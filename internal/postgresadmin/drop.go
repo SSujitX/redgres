@@ -151,6 +151,9 @@ func (s *Service) lookupDropTarget(ctx context.Context, database string) (Catalo
 	if !s.policy.Manageable(row.Name, row.Owner, row.AllowConn, row.IsTemplate) {
 		return CatalogRow{}, ErrNotFound
 	}
+	if row.OwnerIsSuperuser {
+		return CatalogRow{}, ErrProtected
+	}
 	return row, nil
 }
 

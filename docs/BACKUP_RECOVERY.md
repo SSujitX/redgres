@@ -20,7 +20,7 @@ Do not claim PITR or near-zero RPO unless WAL/AOF handling and restore drills pr
 One run:
 
 1. Takes a lock, so a second run stops at once. Removes what a crashed run left behind.
-2. Checks that PostgreSQL, Redis and enough free disk space are there: about the size of all databases plus Redis memory for the set, twice the databases plus 512 MiB and Redis memory for the restore test in `/var/tmp`, and 256 MiB that must stay free. The PostgreSQL cluster is the one that the installer recorded in `/etc/redgres/tls-targets`; a `REDGRES_POSTGRES_PORT` that points elsewhere stops the run.
+2. Checks that PostgreSQL, Redis and enough free disk space are there: about the size of all databases plus Redis memory for the set, twice the databases plus 512 MiB and Redis memory for the restore test in `/var/tmp`, and 256 MiB that must stay free. The PostgreSQL cluster is the one that the installer recorded in `/etc/redgres/tls-targets` (hosts installed before 1.1.6 get that file with their next update); a `REDGRES_POSTGRES_PORT` that points elsewhere stops the run.
 3. Writes every artifact into a hidden directory, with a SHA-256 checksum and size for each file. The directory is flushed to disk and renamed into place only when it is complete.
 4. Restores the whole set into throwaway copies (section 4).
 5. Runs the optional off-host command (section 5), publishes `current.json` and prunes old sets (section 6).
@@ -29,7 +29,7 @@ A failed or cancelled run never damages an older set and leaves no partial files
 
 ## 3. What a set contains
 
-Sets live in `<REDGRES_BACKUP_CATALOG>/sets/<32 hex id>/`, directories 0700 and files 0600. The directory, the manifest and the dumps that Redgres checks before a DROP belong to `redgres`. The globals, Redis, SQLite and dumps of databases owned by a PostgreSQL superuser, such as `postgres`, belong to `root`, so the web application cannot read them.
+Sets live in `<REDGRES_BACKUP_CATALOG>/sets/<32 hex id>/`, directories 0700 and files 0600. The directory, the manifest and the dumps that Redgres checks before a DROP belong to `redgres`. Those are the dumps of databases whose owner role `redgres_admin` belongs to, so the web application can read nothing there that it cannot already read in PostgreSQL. Everything else belongs to `root`: the globals, Redis, SQLite, the credential vault, `postgres`, and databases of any other role.
 
 | File | Contents |
 |---|---|
@@ -58,7 +58,7 @@ PostgreSQL tools have the major version of the running server and run as the `po
 
 All copies are removed afterwards. Every artifact is checked against its checksum while it is read. The test proves that the files restore on this host; it does not prove that applications work with the data.
 
-Limits: the Redis test needs as much free memory as Redis uses and fails without it. When memory runs out anyway, the kernel ends the copy first. The test also stops when less than 256 MiB of disk space is left. Databases with extensions that need special restore steps, such as TimescaleDB, can fail the test although the dump is usable.
+Limits: the Redis test needs as much free memory as Redis uses and fails without it. When memory runs out anyway, the kernel ends the copy first. The test also stops when less than 256 MiB of disk space is left. That is a check four times a second, not a quota: a dump written to do harm can fill the disk faster. The Redis copy lives in Docker's own directory, which the check does not cover when that is another file system. Databases with extensions that need special restore steps, such as TimescaleDB, can fail the test although the dump is usable.
 
 ### Code inside a dump
 
@@ -82,7 +82,7 @@ The sandbox protects the test only. Section 8 restores into the real cluster; re
 
 ## 5. Off-host copy
 
-Redgres has no built-in destination. Set `REDGRES_BACKUP_OFFHOST_COMMAND` to the absolute path of your own executable. It runs as root after the restore test, with the set directory as its only argument, for at most six hours. A set that failed its test is copied as well, because it may be all that is left if this server is lost; its manifest says `failed`. Exit status 0 means that the copy is complete, and only then does the manifest say so. Copying to another disk of the same server is not an off-host copy, and Redgres cannot tell the difference.
+Redgres has no built-in destination. Set `REDGRES_BACKUP_OFFHOST_COMMAND` to the absolute path of your own executable. It runs as root after the restore test, with the set directory as its only argument, for at most six hours. A set that failed its test is copied as well, because it may be all that is left if this server is lost; its manifest says `failed`. Exit status 0 means that the copy is complete, and only then does the manifest say so. Copying to another disk of the same server is not an off-host copy, and Redgres cannot tell the difference. Somebody who already controls the `redgres` account can also swap the directory while your command reads it, so treat a copy made after a break-in as untrusted.
 
 The file must be in `/etc/redgres-offhost`, a regular file owned by `root` with mode `0700`, below directories that only root can write. Its output is discarded because it may contain credentials; let it write its own log if you need one. The unit hides `/home` and `/root`, makes everything except `/var/lib/redgres` read-only, and gives the run its own empty `/tmp` and `/var/tmp`, which are deleted afterwards. So the command has to send the set over the network; it cannot copy it to a mounted disk.
 

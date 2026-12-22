@@ -995,12 +995,12 @@ redgres_enable_postgres_loopback_ssl() {
   redgres_log 'postgres loopback TLS enabled (snakeoil; sslmode=require)'
 }
 
-redgres_write_tls_targets() {
-  local targets='/etc/redgres/tls-targets' tmp pgbouncer=0
-  [[ "${pgbouncer_mode}" == "fresh" ]] && pgbouncer=1
-  tmp="$(/usr/bin/mktemp /etc/redgres/tls-targets.XXXXXX)" || redgres_die 'TLS target manifest could not be created'
-  printf '%s\n' "postgres_cluster=${postgres_version}/main" "pgbouncer=${pgbouncer}" 'pgbouncer_user=postgres' >"${tmp}"
-  /usr/bin/chown root:root "${tmp}"
+redgres_write_tls_targets() { # POSTGRES_MAJOR PGBOUNCER_MODE
+  local targets="${REDGRES_ETC_DIR:-/etc/redgres}/tls-targets" tmp pgbouncer=0
+  [[ "$2" == "fresh" ]] && pgbouncer=1
+  tmp="$(/usr/bin/mktemp "${targets}.XXXXXX")" || redgres_die 'TLS target manifest could not be created'
+  printf '%s\n' "postgres_cluster=$1/main" "pgbouncer=${pgbouncer}" 'pgbouncer_user=postgres' >"${tmp}"
+  [[ "${EUID}" -ne 0 ]] || /usr/bin/chown root:root "${tmp}"
   /usr/bin/chmod 600 "${tmp}"
   /usr/bin/mv -fT "${tmp}" "${targets}"
 }
@@ -1452,7 +1452,7 @@ redgres_live_install() {
   fi
   redgres_write_redis_admin_url
   redgres_write_default_env
-  redgres_write_tls_targets
+  redgres_write_tls_targets "${postgres_version}" "${pgbouncer_mode}"
 
   redgres_section 6 8 'Firewall'
   redgres_journal_stage firewall
