@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Redgres uninstaller (DockLift-parity UX).
-# Default: remove every Redgres-owned resource so the host is clean for a fresh install.
+# Default: remove everything Redgres created on this host, and nothing else.
 #
 # Non-interactive (recommended for scripts):
 #   curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/uninstall.sh | sudo bash -s -- -y
@@ -9,6 +9,9 @@
 #
 # App binary only (preserve PostgreSQL, Redis, config, and data):
 #   curl ... | sudo bash -s -- -y --app-only [--purge-config] [--purge-state]
+#
+# PostgreSQL clusters, Redis, and PgBouncer that Redgres did not create are always
+# left alone unless --purge-all-databases is given.
 set -uo pipefail
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
@@ -106,7 +109,7 @@ redgres_uninstall_local_footprint_present() {
     docker_rows+="${docker_part}"$'\n'
     docker_part="$(docker network ls --format '{{.Name}}|{{.Labels}}' 2>/dev/null)" || return 0
     docker_rows+="${docker_part}"
-    docker_rows="$(printf '%s\n' "${docker_rows}" | awk '$0 ~ /^(redgres|redis-insight|redisinsight|pgadmin-redgres|dpage\/pgadmin4|redis\/redisinsight)/ || $0 ~ /com\.docker\.compose\.project=redgres/')"
+    docker_rows="$(printf '%s\n' "${docker_rows}" | awk '$0 ~ /^(redgres|pgadmin-redgres)/ || $0 ~ /com\.docker\.compose\.project=redgres/')"
     [[ -n "${docker_rows}" ]] && return 0
   fi
   if command -v ss >/dev/null 2>&1; then
@@ -153,8 +156,152 @@ redgres_uninstall_remove_postgres_leftovers() {
   local root="${1:-}" dir
   while IFS= read -r dir || [[ -n "${dir}" ]]; do
     [[ -n "${dir}" ]] || continue
+    if [[ "${dir}" == */var/lib/postgresql && -n "$(find "${dir}" -type f ! -path '*/.*' -print -quit 2>/dev/null)" ]]; then
+      printf '         %s still holds files Redgres did not create; left in place\n' "${dir}" >&2
+      continue
+    fi
     rm -rf "${dir}" 2>/dev/null || true
   done < <(redgres_uninstall_postgres_leftover_dirs "${root}")
+}
+
+redgres_uninstall_file_is_root_only() {
+  [[ -f "$1" && ! -L "$1" && "$(stat -c '%u:%a' "$1" 2>/dev/null || true)" == '0:600' ]]
+}
+
+redgres_uninstall_record_value() {
+  awk -v k="$2" 'index($0, k "=") == 1 { v = substr($0, length(k) + 2) } END { print v }' "$1" 2>/dev/null
+}
+
+# A full-stack install writes all of these; an app-only install writes none.
+redgres_uninstall_is_full_stack() {
+  local root="${1:-}"
+  redgres_uninstall_file_is_root_only "${root}/var/lib/redgres-install/manifest" && return 0
+  [[ -f "${root}/etc/redgres/postgres.pass" && -f "${root}/etc/redgres/redis-compose.yml" ]] || return 1
+  grep -q '^REDGRES_POSTGRES_EXPECTED_MAJOR=' "${root}/etc/redgres/redgres.env" 2>/dev/null
+}
+
+# VERSION/NAME of the one cluster Redgres created, or nothing. Installs older
+# than the manifest are recognised by their own files; those only ever created
+# <major>/main. Records that disagree with each other prove nothing.
+redgres_uninstall_owned_cluster() {
+  local root="${1:-}" manifest targets major recorded cluster
+  manifest="${root}/var/lib/redgres-install/manifest"
+  targets="${root}/etc/redgres/tls-targets"
+  if redgres_uninstall_file_is_root_only "${manifest}"; then
+    cluster="$(redgres_uninstall_record_value "${manifest}" postgres_cluster)"
+  else
+    redgres_uninstall_is_full_stack "${root}" || return 0
+    major="$(redgres_uninstall_record_value "${root}/etc/redgres/redgres.env" REDGRES_POSTGRES_EXPECTED_MAJOR)"
+    cluster="${major}/main"
+    if redgres_uninstall_file_is_root_only "${targets}"; then
+      recorded="$(redgres_uninstall_record_value "${targets}" postgres_cluster)"
+      if [[ -n "${recorded}" && "${recorded}" != "${cluster}" ]]; then
+        printf '%s\n' 'Redgres records disagree about which PostgreSQL cluster it created; no cluster will be dropped.' >&2
+        return 0
+      fi
+    fi
+  fi
+  [[ "${cluster}" =~ ^[0-9]+/main$ ]] || return 0
+  printf '%s\n' "${cluster}"
+}
+
+# Every cluster as VERSION/NAME, including one whose configuration or data
+# directory is all that is left.
+redgres_uninstall_list_clusters() {
+  local root="${1:-}" path
+  {
+    if [[ -z "${root}" ]] && command -v pg_lsclusters >/dev/null 2>&1; then
+      pg_lsclusters -h 2>/dev/null | awk 'NF >= 2 { print $1 "/" $2 }'
+    fi
+    for path in "${root}"/etc/postgresql/*/*/postgresql.conf "${root}"/var/lib/postgresql/*/*/PG_VERSION; do
+      [[ -e "${path}" ]] || continue
+      path="${path%/*}"
+      printf '%s/%s\n' "$(basename "${path%/*}")" "${path##*/}"
+    done
+  } | LC_ALL=C sort -u
+}
+
+redgres_uninstall_pgbouncer_is_ours() {
+  local root="${1:-}" manifest
+  manifest="${root}/var/lib/redgres-install/manifest"
+  if redgres_uninstall_file_is_root_only "${manifest}"; then
+    [[ "$(redgres_uninstall_record_value "${manifest}" pgbouncer)" == '1' ]]
+    return
+  fi
+  redgres_uninstall_is_full_stack "${root}" && grep -q '^auth_user = redgres_admin$' "${root}/etc/pgbouncer/pgbouncer.ini" 2>/dev/null
+}
+
+# Decides once, before the prompt, what a full purge may touch. ARGS: ALL(0|1) ROOT
+redgres_uninstall_plan() {
+  local all="$1" root="${2:-}" owned cluster manifest
+  manifest="${root}/var/lib/redgres-install/manifest"
+  UNINSTALL_DROP_CLUSTERS=()
+  UNINSTALL_KEEP_CLUSTERS=()
+  UNINSTALL_PURGE_POSTGRES=0
+  UNINSTALL_PURGE_PGBOUNCER=0
+  UNINSTALL_PURGE_NATIVE_REDIS=0
+  UNINSTALL_PURGE_CLOUDFLARED=0
+  owned="$(redgres_uninstall_owned_cluster "${root}")"
+  while IFS= read -r cluster; do
+    [[ -n "${cluster}" ]] || continue
+    if [[ "${all}" -eq 1 || "${cluster}" == "${owned}" ]]; then
+      UNINSTALL_DROP_CLUSTERS+=("${cluster}")
+    else
+      UNINSTALL_KEEP_CLUSTERS+=("${cluster}")
+    fi
+  done < <(redgres_uninstall_list_clusters "${root}")
+  if [[ "${all}" -eq 1 ]]; then
+    UNINSTALL_PURGE_POSTGRES=1
+    UNINSTALL_PURGE_PGBOUNCER=1
+    UNINSTALL_PURGE_NATIVE_REDIS=1
+  else
+    if redgres_uninstall_is_full_stack "${root}" && [[ "${#UNINSTALL_KEEP_CLUSTERS[@]}" -eq 0 ]] &&
+      [[ "$(redgres_uninstall_record_value "${manifest}" postgres_packages)" != 'preexisting' ]]; then
+      UNINSTALL_PURGE_POSTGRES=1
+    fi
+    redgres_uninstall_pgbouncer_is_ours "${root}" && UNINSTALL_PURGE_PGBOUNCER=1
+  fi
+  # cloudflared.service is what `cloudflared service install` creates for a tunnel that is not ours.
+  if [[ -f "${root}/etc/systemd/system/cloudflared-redgres.service" && ! -e "${root}/etc/systemd/system/cloudflared.service" ]]; then
+    UNINSTALL_PURGE_CLOUDFLARED=1
+  fi
+  return 0
+}
+
+redgres_uninstall_cluster_databases() {
+  local cluster="$1" port names
+  port="$(pg_lsclusters -h 2>/dev/null | awk -v v="${cluster%%/*}" -v n="${cluster#*/}" '$1 == v && $2 == n && $4 ~ /^online/ { print $3; exit }')"
+  if [[ "${port}" =~ ^[0-9]+$ ]] &&
+    names="$(timeout 15 runuser -u postgres -- psql -w -X -A -t -q -p "${port}" -d postgres \
+      -c 'SELECT datname FROM pg_database WHERE NOT datistemplate ORDER BY datname' </dev/null 2>/dev/null)"; then
+    printf '%s\n' "${names}" | awk 'NF { printf "%s%s", (n++ ? ", " : ""), $0 } END { print "" }'
+  else
+    printf '%s\n' '(names unavailable: the cluster is not running)'
+  fi
+}
+
+redgres_uninstall_print_plan() {
+  local cluster
+  if [[ "${#UNINSTALL_DROP_CLUSTERS[@]}" -eq 0 ]]; then
+    printf '%s\n' '  PostgreSQL clusters to delete: none'
+  fi
+  for cluster in "${UNINSTALL_DROP_CLUSTERS[@]+"${UNINSTALL_DROP_CLUSTERS[@]}"}"; do
+    printf '  PostgreSQL cluster to DELETE: %s\n    databases: %s\n' "${cluster}" "$(redgres_uninstall_cluster_databases "${cluster}")"
+  done
+  for cluster in "${UNINSTALL_KEEP_CLUSTERS[@]+"${UNINSTALL_KEEP_CLUSTERS[@]}"}"; do
+    printf '  PostgreSQL cluster kept (not created by Redgres): %s\n' "${cluster}"
+  done
+  if [[ "${UNINSTALL_PURGE_POSTGRES}" -eq 1 ]]; then
+    printf '%s\n' '  PostgreSQL packages: removed'
+  else
+    printf '%s\n' '  PostgreSQL packages: kept'
+  fi
+  if [[ "${UNINSTALL_PURGE_PGBOUNCER}" -eq 1 ]]; then
+    printf '%s\n' '  PgBouncer: removed'
+  fi
+  if [[ "${UNINSTALL_PURGE_NATIVE_REDIS}" -eq 1 ]]; then
+    printf '%s\n' '  Redis packages installed on the host: removed'
+  fi
 }
 
 # Uninstall reconnects stdin to /dev/tty. needrestart ignores DEBIAN_FRONTEND
@@ -172,23 +319,29 @@ redgres_uninstall_enter_safe_cwd() {
   cd / || cd /tmp || return 1
 }
 
+# ARGS: VERSION/NAME...  Fails if any of them is still there afterwards.
 redgres_uninstall_drop_postgres_clusters() {
-  local ver name _rest
-  command -v pg_lsclusters >/dev/null 2>&1 || return 0
-  while read -r ver name _rest; do
-    [[ -n "${ver}" && -n "${name}" ]] || continue
-    if command -v pg_ctlcluster >/dev/null 2>&1; then
+  local cluster ver name rc=0
+  for cluster in "$@"; do
+    ver="${cluster%%/*}"
+    name="${cluster#*/}"
+    if command -v pg_dropcluster >/dev/null 2>&1; then
       pg_ctlcluster "${ver}" "${name}" stop -m fast 2>/dev/null ||
         pg_ctlcluster "${ver}" "${name}" stop -m immediate 2>/dev/null || true
+      pg_dropcluster --stop "${ver}" "${name}" 2>/dev/null || true
     fi
-    pg_dropcluster --stop "${ver}" "${name}" 2>/dev/null || true
-  done < <(pg_lsclusters --no-header 2>/dev/null || true)
+    if redgres_uninstall_list_clusters | grep -Fxq "${cluster}"; then
+      printf '         PostgreSQL cluster %s could not be deleted\n' "${cluster}" >&2
+      rc=1
+    fi
+  done
+  return "${rc}"
 }
 
 # Operator command output must never echo passwords, URLs-with-userinfo, or AUTH.
+# tolower(), not IGNORECASE: Ubuntu's default awk is mawk, which ignores it.
 redgres_uninstall_cmd_log_safe() {
-  printf '%s\n' "$1" | awk 'BEGIN { IGNORECASE=1 }
-    /requirepass|password|AUTH |masterauth/ { next }
+  printf '%s\n' "$1" | awk 'tolower($0) ~ /requirepass|password|auth |masterauth/ { next }
     { gsub(/:\/\/[^\/[:space:]]+:[^@\/[:space:]]+@/, "://[redacted]@"); gsub(/token=[^[:space:]]+/, "token=[redacted]"); print }'
 }
 
@@ -251,8 +404,7 @@ redgres_uninstall_apt_get() {
     "${apt}" -o Dpkg::Use-Pty=0 -o APT::Get::Assume-Yes=true \
       -o Dpkg::Options::=--force-confdef \
       -o Dpkg::Options::=--force-confold \
-      "$@" </dev/null 2>&1 | awk 'BEGIN { IGNORECASE=1 }
-        /requirepass|password|AUTH |masterauth/ { next }
+      "$@" </dev/null 2>&1 | awk 'tolower($0) ~ /requirepass|password|auth |masterauth/ { next }
         { gsub(/:\/\/[^\/[:space:]]+:[^@\/[:space:]]+@/, "://[redacted]@"); gsub(/token=[^[:space:]]+/, "token=[redacted]"); print }'
     return "${PIPESTATUS[0]}"
   fi
@@ -294,6 +446,57 @@ redgres_uninstall_list_installed_target_packages() {
     'postgresql*' 'redis*' 'redis-server' 'redis-tools' pgbouncer cloudflared 2>/dev/null)" || dpkg_rc=$?
   (( dpkg_rc <= 1 )) || return 0
   printf '%s\n' "${installed}" | awk '$2 == "installed" { print $1 }'
+}
+
+# Installed packages this run is allowed to remove.
+redgres_uninstall_pending_packages() {
+  local pkg
+  while IFS= read -r pkg; do
+    case "${pkg%%:*}" in
+      postgresql|postgresql-*) [[ "${UNINSTALL_PURGE_POSTGRES}" -eq 1 ]] || continue ;;
+      redis|redis-*) [[ "${UNINSTALL_PURGE_NATIVE_REDIS}" -eq 1 ]] || continue ;;
+      pgbouncer) [[ "${UNINSTALL_PURGE_PGBOUNCER}" -eq 1 ]] || continue ;;
+      cloudflared) [[ "${UNINSTALL_PURGE_CLOUDFLARED}" -eq 1 ]] || continue ;;
+      *) continue ;;
+    esac
+    printf '%s\n' "${pkg}"
+  done < <(redgres_uninstall_list_installed_target_packages)
+}
+
+# Removes everything directly in DIR except the named entries.
+redgres_uninstall_clear_dir_except() {
+  local dir="$1" name
+  local -a keep=()
+  shift
+  [[ -d "${dir}" && ! -L "${dir}" ]] || return 0
+  for name in "$@"; do
+    keep+=(! -name "${name}")
+  done
+  find "${dir}" -mindepth 1 -maxdepth 1 "${keep[@]}" -exec rm -rf -- {} +
+}
+
+# --app-only keeps the databases, so --purge-config/--purge-state must also keep
+# the files their containers mount and the key that decrypts the stored project
+# credentials.
+redgres_uninstall_purge_config_dir() {
+  local dir="$1" full_stack="$2"
+  if [[ "${full_stack}" -ne 1 ]]; then
+    rm -rf -- "${dir}"
+    return
+  fi
+  redgres_uninstall_clear_dir_except "${dir}" postgres.pass redis.pass redis.conf redis-compose.yml \
+    expert-tools-compose.yml tls-targets tls-lineage secrets
+  redgres_uninstall_clear_dir_except "${dir}/secrets" legacy-vault-secret legacy-vault-secret.managed
+}
+
+redgres_uninstall_purge_state_dir() {
+  local dir="$1" full_stack="$2"
+  if [[ "${full_stack}" -ne 1 ]]; then
+    rm -rf -- "${dir}"
+    return
+  fi
+  redgres_uninstall_clear_dir_except "${dir}" redis pgadmin redisinsight secrets
+  redgres_uninstall_clear_dir_except "${dir}/secrets" pgadmin.pass pgadmin.master pgadmin-master-hook pgadmin-compose.env
 }
 
 redgres_uninstall_cloudflare_status_confirmed() {
@@ -432,16 +635,20 @@ VAR_ROOT="/var/lib/redgres"
 BACKUP_ROOT="/var/backups/redgres"
 UNIT_PATH="/etc/systemd/system/redgres.service"
 LIBEXEC_ROOT="/usr/libexec/redgres"
+STATE_ROOT="/var/lib/redgres-install"
 
-# Docker resources Redgres may create (never touch unrelated workloads).
-DOCKER_NAME_RE='^(redgres|redgres-|redis-insight|redisinsight|pgadmin-redgres)'
-DOCKER_PROJECT_RE='^redgres'
+# Docker resources Redgres creates (never touch unrelated workloads, such as an
+# operator's own container named redisinsight).
+DOCKER_NAME_RE='^(redgres-(redis|pgadmin|redisinsight|redis-aclcheck)|pgadmin-redgres)$'
+DOCKER_VOLUME_RE='^redgres[_-]'
+DOCKER_PROJECT_RE='^redgres$'
 
 FORCE=0
 APP_ONLY=0
 PURGE_CONFIG=0
 PURGE_STATE=0
 KEEP_REMOTE=0
+PURGE_ALL_DATABASES=0
 
 for arg in "$@"; do
   case "${arg}" in
@@ -450,20 +657,30 @@ for arg in "$@"; do
     --purge-config) PURGE_CONFIG=1 ;;
     --purge-state) PURGE_STATE=1 ;;
     --keep-remote) KEEP_REMOTE=1 ;;
+    --purge-all-databases) PURGE_ALL_DATABASES=1 ;;
     --help|-h)
       cat <<EOF
-Usage: uninstall.sh [-y|--force] [--app-only] [--keep-remote] [--purge-config] [--purge-state]
+Usage: uninstall.sh [-y|--force] [--keep-remote] [--purge-all-databases]
+       uninstall.sh [-y|--force] --app-only [--purge-config] [--purge-state]
 
-Default (no --app-only): full purge — application, config, SQLite state, Cloudflare
-DNS/tunnel/Access (via stored API token + domain inventory, or reconstructible
-local Redgres evidence when SQLite is missing), certbot db/rs certificates,
-tunnel units, bootstrap firewall rule, Redgres Docker workloads, PostgreSQL,
-Redis, PgBouncer, and git checkouts that look like this repository
-(/root/redgres, ~/redgres, or the tree that contains this script).
+Default (no --app-only): full purge of what Redgres created — application, config,
+SQLite state, Cloudflare DNS/tunnel/Access (via stored API token + domain inventory,
+or reconstructible local Redgres evidence when SQLite is missing), certbot db/rs
+certificates, tunnel units, bootstrap firewall rule, Redgres Docker workloads, the
+PostgreSQL cluster and PgBouncer Redgres installed, and git checkouts that look like
+this repository (/root/redgres, ~/redgres, or the tree that contains this script).
+The clusters and databases to be deleted are listed before the question.
+PostgreSQL clusters, PgBouncer, and Redis that Redgres did not create are kept, with
+their packages.
 
+--purge-all-databases: also delete EVERY PostgreSQL cluster on this host and purge the
+            PostgreSQL, PgBouncer, and Redis packages, whoever installed them.
 --keep-remote: local purge only; skip Cloudflare API and certbot delete.
---app-only: remove only /opt/redgres and systemd units; databases preserved unless
-            --purge-config / --purge-state are set.
+--app-only: remove only the application (/opt/redgres and redgres.service) and close
+            port 8989. Config, state, secrets, the redgres user, the Cloudflare
+            Tunnel, and all databases stay.
+--purge-config / --purge-state: with --app-only, also delete /etc/redgres or
+            /var/lib/redgres, except the files the kept databases need.
 EOF
       exit 0
       ;;
@@ -475,9 +692,13 @@ EOF
 done
 
 [[ "${EUID}" -eq 0 ]] || { printf '%b\n' "${RED}Error: Run with sudo${NC}" >&2; exit 1; }
+if [[ "${APP_ONLY}" -eq 1 && "${PURGE_ALL_DATABASES}" -eq 1 ]]; then
+  printf '%b\n' "${RED}Error: --app-only keeps every database; it cannot be combined with --purge-all-databases${NC}" >&2
+  exit 1
+fi
 
 UNINSTALL_LOCAL_PATHS=(
-  "${OPT_ROOT}" "${ETC_ROOT}" "${VAR_ROOT}" "${BACKUP_ROOT}" "${LIBEXEC_ROOT}"
+  "${OPT_ROOT}" "${ETC_ROOT}" "${VAR_ROOT}" "${BACKUP_ROOT}" "${LIBEXEC_ROOT}" "${STATE_ROOT}"
   /var/lib/redgres-tls /var/lib/redgres-release /var/log/redgres /etc/ssl/redgres
   /etc/letsencrypt/renewal-hooks/deploy/redgres-copy-certs.sh
   /usr/local/bin/redgres "${UNIT_PATH}"
@@ -501,11 +722,17 @@ count_lines() { [[ -z "${1:-}" ]] && { echo 0; return; }; grep -c . <<<"${1}" ||
 
 if [[ "${APP_ONLY}" -eq 1 ]]; then
   printf '%b\n' "${YELLOW}${BOLD}This removes the Redgres application binary and systemd unit.${NC}"
-  printf '%b\n' "${DIM}PostgreSQL and Redis are left alone unless you pass --purge-config / --purge-state.${NC}"
+  printf '%b\n' "${DIM}Databases, config, state, secrets, and the Cloudflare Tunnel are kept.${NC}"
 else
   printf '%b\n' ""
   printf '%b\n' "${RED}${BOLD}  WARNING: This permanently deletes ALL Redgres data on this host.${NC}"
-  printf '%b\n' "${RED}${BOLD}  PostgreSQL clusters, Redis, PgBouncer, config, SQLite state, and backups under ${BACKUP_ROOT} will be destroyed.${NC}"
+  printf '%b\n' "${RED}${BOLD}  The databases listed here, the Redgres Redis, config, SQLite state, and backups under ${BACKUP_ROOT} will be destroyed.${NC}"
+  if [[ "${PURGE_ALL_DATABASES}" -eq 1 ]]; then
+    printf '%b\n' "${RED}${BOLD}  --purge-all-databases: this includes clusters Redgres did not create.${NC}"
+  fi
+  printf '%b\n' ""
+  redgres_uninstall_plan "${PURGE_ALL_DATABASES}"
+  redgres_uninstall_print_plan
   printf '%b\n' ""
   printf '%b\n' "${YELLOW}${BOLD}  Back up before continuing:${NC}"
   printf '%b\n' "${YELLOW}    · PostgreSQL  pg_dumpall or your usual backup tool${NC}"
@@ -521,10 +748,10 @@ else
 fi
 
 if [[ "${APP_ONLY}" -eq 1 && "${PURGE_CONFIG}" -eq 1 ]]; then
-  printf '%b\n' "${YELLOW}--purge-config: will delete ${ETC_ROOT}${NC}"
+  printf '%b\n' "${YELLOW}--purge-config: will delete ${ETC_ROOT}, except files the kept databases need${NC}"
 fi
 if [[ "${APP_ONLY}" -eq 1 && "${PURGE_STATE}" -eq 1 ]]; then
-  printf '%b\n' "${YELLOW}--purge-state: will delete ${VAR_ROOT}${NC}"
+  printf '%b\n' "${YELLOW}--purge-state: will delete ${VAR_ROOT} (including stored Cloudflare secrets), except files the kept databases need${NC}"
 fi
 
 confirm_uninstall() {
@@ -1389,7 +1616,7 @@ purge_tls_local_copies() {
 }
 
 purge_cloudflared_package() {
-  [[ "${APP_ONLY}" -eq 1 ]] && return 0
+  [[ "${UNINSTALL_PURGE_CLOUDFLARED}" -eq 1 ]] || return 0
   if command -v apt-get >/dev/null 2>&1; then
     redgres_uninstall_purge_installed cloudflared || true
   elif command -v dnf >/dev/null 2>&1; then
@@ -1406,24 +1633,26 @@ redgres_docker_containers() {
       '$2 ~ n || $3 ~ p {print $1}'
 }
 
+# Only images Redgres pulled for its expert tools; `docker rmi` without -f leaves
+# one that any other container still uses.
 redgres_docker_images() {
   command -v docker >/dev/null 2>&1 || return 0
-  docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null |
-    awk '$0 ~ /^(redgres|redis-insight|redisinsight|pgadmin-redgres|dpage\/pgadmin4|redis\/redisinsight)/ && $0 !~ / /'
+  docker images --format '{{.ID}} {{.Repository}}' 2>/dev/null |
+    awk '$2 == "dpage/pgadmin4" || $2 == "redis/redisinsight" { print $1 }' | sort -u
 }
 
 redgres_docker_volumes() {
   command -v docker >/dev/null 2>&1 || return 0
   docker volume ls --format '{{.Name}}|{{.Labels}}' 2>/dev/null |
-    awk -F'|' -v n="${DOCKER_NAME_RE}" \
-      '$1 ~ n || $2 ~ /com\.docker\.compose\.project=redgres/ {print $1}'
+    awk -F'|' -v n="${DOCKER_VOLUME_RE}" \
+      '$1 ~ n || $2 ~ /com\.docker\.compose\.project=redgres(,|$)/ {print $1}'
 }
 
 redgres_docker_networks() {
   command -v docker >/dev/null 2>&1 || return 0
   docker network ls --format '{{.Name}}|{{.Labels}}' 2>/dev/null |
-    awk -F'|' -v n="${DOCKER_NAME_RE}" \
-      '$1 ~ n || $2 ~ /com\.docker\.compose\.project=redgres/ {print $1}'
+    awk -F'|' -v n="${DOCKER_VOLUME_RE}" \
+      '$1 ~ n || $2 ~ /com\.docker\.compose\.project=redgres(,|$)/ {print $1}'
 }
 
 stop_systemd_unit() {
@@ -1432,26 +1661,116 @@ stop_systemd_unit() {
   systemctl disable "${unit}" 2>/dev/null || true
 }
 
-remove_bootstrap_firewall() {
-  if [[ -x "${LIBEXEC_ROOT}/bootstrap-ufw-remove.sh" ]]; then
-    "${LIBEXEC_ROOT}/bootstrap-ufw-remove.sh" 2>/dev/null || true
-    return 0
+# REDGRES_BOOTSTRAP_UFW_HELPER_BEGIN
+# Copy of deploy/systemd/bootstrap-ufw-remove.sh. Edit that file, then run
+# ./scripts/sync-install-summary-embed.sh
+redgres_bootstrap_ufw_helper_body() {
+  cat <<'REDGRES_BOOTSTRAP_UFW_HELPER'
+#!/bin/bash
+# Removes every UFW rule for the first-run console port 8989, then proves none
+# remain. Root only: redgres-bootstrap-ufw-remove.path starts it when the app
+# writes the request file. Rules for other ports are never touched.
+set -euo pipefail
+umask 077
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C
+
+if [[ "${EUID}" -ne 0 ]]; then
+  printf '%s\n' 'bootstrap-ufw-remove: root is required; nothing was changed' >&2
+  exit 1
+fi
+
+state_dir=/var/lib/redgres
+request="${state_dir}/bootstrap-ufw-remove.requested"
+failed="${state_dir}/bootstrap-ufw-remove.failed"
+
+fail() {
+  printf 'bootstrap-ufw-remove: %s\n' "$1" >&2
+  # Renaming the request stops the path unit from retrying in a loop.
+  if [[ -e "${request}" || -L "${request}" ]]; then
+    rm -rf -- "${failed}"
+    mv -fT -- "${request}" "${failed}" || true
   fi
-  command -v ufw >/dev/null 2>&1 || return 0
-  local i rule
-  for ((i = 0; i < 20; i++)); do
-    rule="$(ufw status numbered 2>/dev/null | grep -E '8989' | head -1 | grep -oE '[[:space:]]*[0-9]+' | tr -d ' ' || true)"
+  exit 1
+}
+
+# First matching rule number. Only the destination ("To") column counts, so
+# 18989, an address, a source port, or a comment containing 8989 is no match.
+first_rule_number() {
+  awk '
+    /^\[ *[0-9]+\] / {
+      number = $0
+      sub(/^\[ */, "", number)
+      sub(/\].*/, "", number)
+      to = $0
+      sub(/^\[ *[0-9]+\] +/, "", to)
+      if (!match(to, / +(ALLOW|DENY|REJECT|LIMIT)( |$)/)) next
+      to = substr(to, 1, RSTART - 1)
+      count = split(to, word, / +/)
+      for (i = 1; i <= count; i++) {
+        if (word[i] == "8989" || word[i] == "8989/tcp" || word[i] == "8989/udp") {
+          print number
+          exit
+        }
+      }
+    }'
+}
+
+# An inactive UFW lists no numbered rules but would apply the saved ones as soon
+# as it is enabled, so those are removed by their own specification.
+first_saved_rule() {
+  awk '
+    /^ufw / {
+      sub(/^ufw /, "")
+      if ($1 == "route") next
+      sub(/ comment .*$/, "")
+      count = split($0, word, / +/)
+      after_to = 0
+      for (i = 1; i <= count; i++) {
+        if (word[i] == "from") after_to = 0
+        if (word[i] == "to") after_to = 1
+        if ((word[i] == "port" && after_to && word[i + 1] == "8989") ||
+            (index($0, " from ") == 0 && index($0, " to ") == 0 && word[i] ~ /^8989(\/(tcp|udp))?$/)) {
+          print
+          exit
+        }
+      }
+    }'
+}
+
+if command -v ufw >/dev/null 2>&1; then
+  for ((round = 0; ; round++)); do
+    status="$(ufw status numbered 2>/dev/null)" || fail 'ufw status failed'
+    if grep -q '^Status: inactive' <<<"${status}"; then
+      saved="$(ufw show added 2>/dev/null)" || fail 'ufw show added failed'
+      rule="$(first_saved_rule <<<"${saved}")"
+      read -r -a spec <<<"${rule}"
+      delete=(delete "${spec[@]}")
+    else
+      rule="$(first_rule_number <<<"${status}")"
+      delete=(delete "${rule}")
+    fi
     [[ -n "${rule}" ]] || break
-    ufw --force delete "${rule}" 2>/dev/null || break
+    (( round < 200 )) || fail 'port 8989 rules remain after 200 deletions'
+    ufw --force "${delete[@]}" >/dev/null 2>&1 || fail 'ufw refused to delete a port 8989 rule'
   done
-  ufw delete allow 8989/tcp >/dev/null 2>&1 || true
+fi
+
+rm -rf -- "${request}" "${failed}"
+REDGRES_BOOTSTRAP_UFW_HELPER
+}
+# REDGRES_BOOTSTRAP_UFW_HELPER_END
+
+# Runs this script's own copy: the one on the host may predate the fix.
+remove_bootstrap_firewall() {
+  redgres_bootstrap_ufw_helper_body | bash -s
 }
 
 remove_owned_bootstrap_firewall_rules() {
   command -v ufw >/dev/null 2>&1 || return 0
   local i line rule
   for ((i = 0; i < 20; i++)); do
-    line="$(ufw status numbered 2>/dev/null | grep -E '8989.*redgres-bootstrap' | head -1 || true)"
+    line="$(ufw status numbered 2>/dev/null | grep -E '^\[ *[0-9]+\] +8989(/tcp)?( \(v6\))? .*# redgres-bootstrap' | head -1 || true)"
     [[ -n "${line}" ]] || return 0
     rule="$(printf '%s\n' "${line}" | grep -oE '^\[[[:space:]]*[0-9]+\]' | tr -cd '0-9')"
     [[ -n "${rule}" ]] || return 1
@@ -1476,7 +1795,19 @@ redgres_uninstall_postgres_packages_present() {
 }
 
 purge_postgresql() {
-  redgres_uninstall_drop_postgres_clusters
+  local remaining
+  if [[ "${#UNINSTALL_DROP_CLUSTERS[@]}" -gt 0 ]]; then
+    redgres_uninstall_drop_postgres_clusters "${UNINSTALL_DROP_CLUSTERS[@]}" || UNINSTALL_DROP_FAILED=1
+  fi
+  [[ "${UNINSTALL_PURGE_POSTGRES}" -eq 1 ]] || return 0
+  # Purging postgresql-N deletes all of /var/lib/postgresql/N, so look again
+  # right before it instead of trusting the plan.
+  remaining="$(redgres_uninstall_list_clusters | tr '\n' ' ')"
+  if [[ -n "${remaining// /}" ]]; then
+    printf '%b\n' "         ${YELLOW}PostgreSQL packages kept: cluster(s) ${remaining}still exist${NC}" >&2
+    UNINSTALL_PURGE_POSTGRES=0
+    return 0
+  fi
   stop_systemd_unit postgresql.service
   stop_systemd_unit postgresql@.service
   if command -v apt-get >/dev/null 2>&1; then
@@ -1494,6 +1825,7 @@ purge_postgresql() {
 }
 
 purge_redis_native() {
+  [[ "${UNINSTALL_PURGE_NATIVE_REDIS}" -eq 1 ]] || return 0
   stop_systemd_unit redis-server.service
   stop_systemd_unit redis.service
   if command -v apt-get >/dev/null 2>&1; then
@@ -1506,6 +1838,7 @@ purge_redis_native() {
 }
 
 purge_pgbouncer() {
+  [[ "${UNINSTALL_PURGE_PGBOUNCER}" -eq 1 ]] || return 0
   stop_systemd_unit pgbouncer.service
   if command -v apt-get >/dev/null 2>&1; then
     redgres_uninstall_purge_installed pgbouncer || true
@@ -1576,17 +1909,31 @@ elif [[ "${APP_ONLY}" -eq 0 && "${KEEP_REMOTE}" -eq 1 ]]; then
 fi
 REDGRES_UNINSTALL_QUIESCE_GUARD=0
 
+# The tunnel and TLS helpers belong to the kept config; without the stored
+# secrets (--purge-state) they have nothing to run with.
+REMOVE_DOMAIN_RUNTIME=1
+if [[ "${APP_ONLY}" -eq 1 && "${PURGE_STATE}" -eq 0 ]]; then
+  REMOVE_DOMAIN_RUNTIME=0
+fi
+FULL_STACK=0
+if redgres_uninstall_is_full_stack; then
+  FULL_STACK=1
+fi
+UNINSTALL_DROP_FAILED=0
+
 # ── 1. Stop Redgres + tunnel units ───────────────────────────────────────────
 if command -v systemctl >/dev/null 2>&1; then
-  step "  ${CYAN}[1/8]${NC} Stopping Redgres and tunnel services... "
+  step "  ${CYAN}[1/8]${NC} Stopping Redgres services... "
   stop_systemd_unit redgres.service
   stop_systemd_unit redgres-bootstrap-ufw-remove.path
   stop_systemd_unit redgres-bootstrap-ufw-remove.service
-  stop_systemd_unit cloudflared-redgres.service
-  stop_systemd_unit cloudflared-redgres.path
-  stop_systemd_unit cloudflared-redgres-restart.service
-  stop_systemd_unit redgres-tls-issue.path
-  stop_systemd_unit redgres-tls-issue.service
+  if [[ "${REMOVE_DOMAIN_RUNTIME}" -eq 1 ]]; then
+    stop_systemd_unit cloudflared-redgres.service
+    stop_systemd_unit cloudflared-redgres.path
+    stop_systemd_unit cloudflared-redgres-restart.service
+    stop_systemd_unit redgres-tls-issue.path
+    stop_systemd_unit redgres-tls-issue.service
+  fi
   step_done
 else
   step "  ${CYAN}[1/8]${NC} systemd not found "
@@ -1595,8 +1942,12 @@ fi
 
 # ── 2. Bootstrap firewall ────────────────────────────────────────────────────
 step "  ${CYAN}[2/8]${NC} Removing bootstrap firewall rule (8989)... "
-remove_bootstrap_firewall
-step_done
+if remove_bootstrap_firewall; then
+  step_done
+else
+  printf '%b\n' "${YELLOW}failed${NC}"
+  printf '%b\n' "         ${YELLOW}a firewall rule for port 8989 remains; see: ufw status numbered${NC}" >&2
+fi
 
 # ── 3. Docker workloads ──────────────────────────────────────────────────────
 if [[ "${APP_ONLY}" -eq 0 ]]; then
@@ -1621,7 +1972,7 @@ if [[ "${APP_ONLY}" -eq 0 ]]; then
       step_skip
     fi
     IMAGES="$(redgres_docker_images || true)"
-    [[ -n "${IMAGES}" ]] && docker rmi -f ${IMAGES} 2>/dev/null || true
+    [[ -n "${IMAGES}" ]] && docker rmi ${IMAGES} >/dev/null 2>&1 || true
     VOLUMES="$(redgres_docker_volumes || true)"
     [[ -n "${VOLUMES}" ]] && docker volume rm -f ${VOLUMES} 2>/dev/null || true
     NETWORKS="$(redgres_docker_networks || true)"
@@ -1646,7 +1997,7 @@ if [[ "${APP_ONLY}" -eq 0 ]]; then
   purge_pgbouncer
   purge_cloudflared_package
   # One retry after repair when a prior interrupted dpkg blocked the first purge.
-  if [[ -n "$(redgres_uninstall_list_installed_target_packages 2>/dev/null || true)" ]]; then
+  if [[ -n "$(redgres_uninstall_pending_packages 2>/dev/null || true)" ]]; then
     printf '%b\n' "         ${YELLOW}retrying package purge after dpkg repair${NC}"
     redgres_uninstall_repair_dpkg
     purge_postgresql
@@ -1655,7 +2006,7 @@ if [[ "${APP_ONLY}" -eq 0 ]]; then
     purge_cloudflared_package
   fi
   # Final leftover wipe only when postgresql packages are actually gone.
-  if ! redgres_uninstall_postgres_packages_present; then
+  if [[ "${UNINSTALL_PURGE_POSTGRES}" -eq 1 ]] && ! redgres_uninstall_postgres_packages_present; then
     redgres_uninstall_remove_postgres_leftovers
   fi
   step_done
@@ -1671,13 +2022,17 @@ step "  ${CYAN}[6/8]${NC} Removing systemd units and helpers... "
 rm -f "${UNIT_PATH}" \
   /etc/systemd/system/redgres-bootstrap-ufw-remove.service \
   /etc/systemd/system/redgres-bootstrap-ufw-remove.path \
-  /etc/systemd/system/cloudflared-redgres.service \
-  /etc/systemd/system/cloudflared-redgres.path \
-  /etc/systemd/system/cloudflared-redgres-restart.service \
-  /etc/systemd/system/redgres-tls-issue.service \
-  /etc/systemd/system/redgres-tls-issue.path \
+  "${LIBEXEC_ROOT}/bootstrap-ufw-remove.sh" \
   2>/dev/null || true
-rm -rf "${LIBEXEC_ROOT}" 2>/dev/null || true
+if [[ "${REMOVE_DOMAIN_RUNTIME}" -eq 1 ]]; then
+  rm -f /etc/systemd/system/cloudflared-redgres.service \
+    /etc/systemd/system/cloudflared-redgres.path \
+    /etc/systemd/system/cloudflared-redgres-restart.service \
+    /etc/systemd/system/redgres-tls-issue.service \
+    /etc/systemd/system/redgres-tls-issue.path \
+    2>/dev/null || true
+  rm -rf "${LIBEXEC_ROOT}" 2>/dev/null || true
+fi
 if command -v systemctl >/dev/null 2>&1; then
   systemctl daemon-reload 2>/dev/null || true
   systemctl reset-failed 2>/dev/null || true
@@ -1687,24 +2042,26 @@ step_done
 # ── 7. Filesystem ────────────────────────────────────────────────────────────
 step "  ${CYAN}[7/8]${NC} Removing Redgres files... "
 redgres_uninstall_enter_safe_cwd || true
-rm -f \
-  "${VAR_ROOT}/secrets/cloudflare-api-token" \
-  "${VAR_ROOT}/secrets/cloudflared-tunnel-token" \
-  "${VAR_ROOT}/secrets/certbot-dns.ini" \
-  "${VAR_ROOT}/secrets/cloudflare-oauth-client.json" \
-  "${VAR_ROOT}/secrets/cloudflare-oauth-token.json" \
-  "${ETC_ROOT}/secrets/cloudflare-oauth-token" \
-  "${ETC_ROOT}/secrets/certbot-dns-token" \
-  2>/dev/null || true
-rmdir "${VAR_ROOT}/secrets" "${ETC_ROOT}/secrets" 2>/dev/null || true
 rm -rf "${OPT_ROOT}" 2>/dev/null || true
 rm -f /usr/local/bin/redgres 2>/dev/null || true
 
-if [[ "${APP_ONLY}" -eq 0 || "${PURGE_CONFIG}" -eq 1 ]]; then
-  rm -rf "${ETC_ROOT}" 2>/dev/null || true
-fi
-if [[ "${APP_ONLY}" -eq 0 || "${PURGE_STATE}" -eq 1 ]]; then
-  rm -rf "${VAR_ROOT}" /var/lib/redgres-tls /var/lib/redgres-release 2>/dev/null || true
+if [[ "${APP_ONLY}" -eq 0 ]]; then
+  rm -rf "${ETC_ROOT}" "${VAR_ROOT}" /var/lib/redgres-tls /var/lib/redgres-release 2>/dev/null || true
+  # Without this record a second run could not tell which cluster is ours.
+  if [[ "${UNINSTALL_DROP_FAILED}" -eq 1 ]]; then
+    install -d -m 0700 "${STATE_ROOT}"
+    (umask 077; printf 'postgres_cluster=%s\n' "${UNINSTALL_DROP_CLUSTERS[0]}" >"${STATE_ROOT}/manifest")
+  else
+    rm -rf "${STATE_ROOT}" 2>/dev/null || true
+  fi
+else
+  if [[ "${PURGE_CONFIG}" -eq 1 ]]; then
+    redgres_uninstall_purge_config_dir "${ETC_ROOT}" "${FULL_STACK}" 2>/dev/null || true
+  fi
+  if [[ "${PURGE_STATE}" -eq 1 ]]; then
+    redgres_uninstall_purge_state_dir "${VAR_ROOT}" "${FULL_STACK}" 2>/dev/null || true
+    rm -rf /var/lib/redgres-tls /var/lib/redgres-release 2>/dev/null || true
+  fi
 fi
 if [[ "${APP_ONLY}" -eq 0 ]]; then
   rm -rf "${BACKUP_ROOT}" /var/log/redgres 2>/dev/null || true
@@ -1721,8 +2078,13 @@ if [[ "${APP_ONLY}" -eq 0 ]] && command -v apt-get >/dev/null 2>&1; then
   step "  ${CYAN}[8/8]${NC} Removing leftover packages... "
   redgres_uninstall_enter_safe_cwd || true
   redgres_uninstall_repair_dpkg
-  redgres_uninstall_apt_get autoremove -y || true
-  APT_PURGE_LEFTOVERS="$(redgres_uninstall_list_installed_target_packages 2>/dev/null || true)"
+  # autoremove could take the packages of a kept cluster, so only clean up after
+  # our own purge on a host where no other cluster lives.
+  if [[ "${#UNINSTALL_KEEP_CLUSTERS[@]}" -eq 0 ]] &&
+    (( UNINSTALL_PURGE_POSTGRES + UNINSTALL_PURGE_PGBOUNCER + UNINSTALL_PURGE_CLOUDFLARED > 0 )); then
+    redgres_uninstall_apt_get autoremove -y || true
+  fi
+  APT_PURGE_LEFTOVERS="$(redgres_uninstall_pending_packages 2>/dev/null || true)"
   if [[ -n "${APT_PURGE_LEFTOVERS}" ]]; then
     printf '%b\n' "${YELLOW}partial${NC}"
     printf '%b\n' "         ${YELLOW}still installed: $(printf '%s' "${APT_PURGE_LEFTOVERS}" | tr '\n' ' ')${NC}"
@@ -1734,11 +2096,14 @@ else
   step_skip
 fi
 
-if id redgres >/dev/null 2>&1; then
-  userdel redgres 2>/dev/null || true
-fi
-if getent group redgres >/dev/null 2>&1; then
-  groupdel redgres 2>/dev/null || true
+# Kept files stay owned by a real account, never by a number another user could get.
+if [[ ! -e "${ETC_ROOT}" && ! -e "${VAR_ROOT}" ]]; then
+  if id redgres >/dev/null 2>&1; then
+    userdel redgres 2>/dev/null || true
+  fi
+  if getent group redgres >/dev/null 2>&1; then
+    groupdel redgres 2>/dev/null || true
+  fi
 fi
 
 BUSY=""
@@ -1749,6 +2114,10 @@ fi
 log=""
 if [[ "${APP_ONLY}" -eq 1 ]]; then
   log="${GREEN}${BOLD}Redgres application uninstalled.${NC}"
+elif [[ "${UNINSTALL_DROP_FAILED}" -eq 1 ]]; then
+  log="${YELLOW}${BOLD}Redgres files removed, but its PostgreSQL cluster ${UNINSTALL_DROP_CLUSTERS[*]} could not be deleted. Run this script again.${NC}"
+elif [[ "${#UNINSTALL_KEEP_CLUSTERS[@]}" -gt 0 ]]; then
+  log="${GREEN}${BOLD}Redgres removed.${NC} Kept PostgreSQL cluster(s) it did not create: ${UNINSTALL_KEEP_CLUSTERS[*]}"
 elif [[ -n "${APT_PURGE_LEFTOVERS}" ]]; then
   log="${YELLOW}${BOLD}Redgres files removed, but some packages are still installed.${NC}"
 else
@@ -1774,5 +2143,9 @@ if [[ "${APP_ONLY}" -eq 0 ]]; then
   printf '%b\n' "  ${DIM}Reinstall: curl -fsSL .../install.sh | sudo bash${NC}"
 else
   printf '%b\n' "  ${DIM}PostgreSQL and Redis were not removed (--app-only).${NC}"
+  if [[ "${REMOVE_DOMAIN_RUNTIME}" -eq 0 && -f /etc/systemd/system/cloudflared-redgres.service ]]; then
+    printf '%b\n' "  ${DIM}The Cloudflare Tunnel connector was left running. Stop it with: systemctl disable --now cloudflared-redgres.service${NC}"
+  fi
+  printf '%b\n' "  ${DIM}Reinstall the application with the same data: curl -fsSL .../install.sh | sudo bash${NC}"
 fi
 printf '%b\n' ""
