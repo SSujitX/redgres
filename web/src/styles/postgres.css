@@ -450,6 +450,96 @@
   padding: 0;
   list-style: none;
 }
+/* Fixed columns: a long name is cut, with the whole of it in its title, instead of pushing answers away. */
+.security-table {
+  min-width: 940px;
+  table-layout: fixed;
+}
+
+.security-table :is(th, td) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.security-table th:nth-child(1) {
+  width: 23%;
+}
+
+.security-table th:nth-child(2) {
+  width: 18%;
+}
+
+.security-table th:nth-child(3) {
+  width: 160px;
+}
+
+.security-table th:nth-child(5) {
+  width: 106px;
+}
+
+.security-table th:nth-child(6) {
+  width: 130px;
+}
+
+.security-table .cell-privileges {
+  padding-block: 10px;
+  white-space: normal;
+}
+
+.security-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.security-table .security-name > .identifier {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.security-name > .ui-icon {
+  color: var(--muted);
+}
+
+.privileges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+}
+
+.security-loading .stat-strip > div {
+  display: grid;
+  gap: 14px;
+  padding: 6px 0 9px;
+}
+
+.security-loading .stat-strip .loading-line:first-child {
+  width: 88px;
+}
+
+.security-loading .stat-strip .loading-line:last-child {
+  width: 40px;
+  height: 20px;
+}
+
+.security-loading .security-section > .loading-line {
+  width: 104px;
+  height: 16px;
+  margin: 4px 0 16px;
+}
+
+.security-loading-rows > div {
+  display: grid;
+  grid-template-columns: 23% 18% 1fr;
+  align-items: center;
+  height: 42px;
+  border-top: 1px solid var(--line);
+}
+
+.security-loading-rows .loading-line {
+  width: 60%;
+}
+
 
 .stack-list > li {
   padding: var(--space-4) 0;

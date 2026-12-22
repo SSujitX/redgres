@@ -6748,15 +6748,16 @@ describe("App session and login", () => {
     const postgresCells = within(rows[1] as HTMLElement).getAllByRole("cell");
     expect(postgresCells[0]).toHaveTextContent("postgres");
     expect(postgresCells[0].querySelector(".identifier.bidi-isolate")).not.toBeNull();
-    expect(postgresCells[2]).toHaveTextContent("Protected");
-    expect(postgresCells[3]).toHaveTextContent("No");
-    expect(postgresCells[4]).toHaveTextContent("Yes");
+    expect(postgresCells[0]).toHaveTextContent("Protected");
+    expect(postgresCells[2]).toHaveTextContent("No");
+    // A superuser can do the rest too, so the other three are not repeated.
+    expect(postgresCells[3]).toHaveTextContent(/^Log in, Superuser$/);
     const projectCells = within(rows[2] as HTMLElement).getAllByRole("cell");
     expect(projectCells[0]).toHaveTextContent("project_a");
     expect(projectCells[0].querySelector(".identifier.bidi-isolate")).not.toBeNull();
-    expect(projectCells[2]).not.toHaveTextContent("Protected");
-    expect(projectCells[3]).toHaveTextContent("Yes");
-    expect(projectCells[4]).toHaveTextContent("No");
+    expect(projectCells[0]).not.toHaveTextContent("Protected");
+    expect(projectCells[2]).toHaveTextContent("Yes");
+    expect(projectCells[3]).toHaveTextContent(/^Log in$/);
     const article = screen.getByRole("heading", { name: "Security overview" }).closest("article");
     expect(article).not.toBeNull();
     expect(within(article as HTMLElement).queryByRole("button", { name: /rotate/i })).not.toBeInTheDocument();
