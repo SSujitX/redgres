@@ -3,6 +3,8 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
@@ -35,36 +37,45 @@ func (s *Server) handleDomainTLSIssue(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Certbot DNS credentials file is not configured")
 		return
 	}
-	if _, err := os.Stat(creds); err != nil {
-		if syncErr := s.syncCertbotDNSCredentialsFromAPIToken(); syncErr != nil {
+	// A token pasted after apply must reach certbot. After an OAuth connect there
+	// is no API token any more and the existing file stays in use.
+	if err := s.syncCertbotDNSCredentialsFromAPIToken(); err != nil {
+		if _, statErr := os.Stat(creds); statErr != nil {
 			s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Certbot DNS credentials are not configured")
 			return
 		}
 	}
-	client, err := s.cloudflareClientFromConfig(r.Context())
+	ctx, cancel := detached(r, s.domainTimeouts.work)
+	defer cancel()
+	client, err := s.cloudflareClientFromConfig(ctx)
 	if err != nil {
 		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Cloudflare credentials are not configured")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
-	defer cancel()
-	ok := false
-	finish := s.beginDomainActivity("tls", "issue_tls")
-	defer finish(&ok)
-	hostnames := []string{dep.DBHostname, dep.rsHostname()}
-	sess := sessionFrom(r)
-	if err := s.audit.Record(sess.Username, "domain.tls.issue", dep.consoleHostname(), "started", requestID(r), requestClientIP(r), map[string]any{"hostname_count": len(hostnames)}); err != nil {
+	job := &tlsIssueJob{
+		s: s, lease: domainLeaseFrom(r), dep: dep, credentials: creds,
+		hostnames: []string{dep.DBHostname, dep.rsHostname()},
+		actor:     sessionFrom(r).Username, requestID: requestID(r), clientIP: requestClientIP(r),
+	}
+	queued := false
+	s.beginDomainActivity("tls", "issue_tls")
+	defer func() {
+		if !queued {
+			s.domainActivity.FailCurrent()
+		}
+	}()
+	if err := job.audit("started"); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
 	defer func() {
-		if !ok {
-			_ = s.audit.Record(sess.Username, "domain.tls.issue", dep.consoleHostname(), "failure", requestID(r), requestClientIP(r), map[string]any{"hostname_count": len(hostnames)})
+		if !queued {
+			_ = job.audit("failure")
 		}
 	}()
 	if tlsops.ReadIssueResult(s.cfg.TLSIssueResultFile) == "failed" {
 		failure := tlsops.ReadIssueFailure(s.cfg.TLSIssueResultFile)
-		if failure.Covers(hostnames) && failure.Code == tlsops.IssueFailureRateLimited && failure.RetryAfter.After(time.Now().UTC()) {
+		if failure.Covers(job.hostnames) && failure.Code == tlsops.IssueFailureRateLimited && failure.RetryAfter.After(time.Now().UTC()) {
 			s.domainActivity.SetFailure("issue_tls", string(failure.Code), failure.RetryAfter.Format(time.RFC3339))
 			s.writeError(w, r, http.StatusTooManyRequests, CodeRateLimited, "TLS certificate requests are temporarily limited")
 			return
@@ -77,83 +88,165 @@ func (s *Server) handleDomainTLSIssue(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if s.cfg.TLSIssueRequestFile != "" {
-		queuedAfter := time.Now()
-		if err := tlsops.WriteTLSIssueRequest(s.cfg.TLSIssueRequestFile, hostnames); err != nil {
+		job.previous = statFile(s.cfg.TLSIssueResultFile)
+		if err := tlsops.WriteTLSIssueRequest(s.cfg.TLSIssueRequestFile, job.hostnames); err != nil {
 			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "TLS issue could not be queued")
 			return
 		}
-		if failure, err := waitTLSIssueResult(ctx, s.cfg.TLSIssueResultFile, hostnames, queuedAfter); err != nil {
-			retryAfter := ""
-			if !failure.RetryAfter.IsZero() {
-				retryAfter = failure.RetryAfter.Format(time.RFC3339)
-			}
-			s.domainActivity.SetFailure("issue_tls", string(failure.Code), retryAfter)
-			dep.TLSStatus = "failed"
-			dep.TLSDBStatus = "failed"
-			dep.TLSRSStatus = "failed"
-			_ = store.Save(ctx, dep)
-			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "TLS issuance failed")
-			return
-		}
-		statuses := tlsops.ReadIssueEndpointStatuses(s.cfg.TLSIssueResultFile)
-		dep.TLSDBStatus = statuses["db"]
-		dep.TLSRSStatus = statuses["rs"]
-	} else {
-		issuer := tlsops.Issuer{Bin: s.cfg.CertbotBin, DNSCredentialsFile: creds}
-		if err := issuer.Issue(ctx, hostnames); err != nil {
-			s.domainActivity.SetFailure("issue_tls", string(tlsops.IssueFailureDependency), "")
-			dep.TLSStatus = "failed"
-			dep.TLSDBStatus = "failed"
-			dep.TLSRSStatus = "failed"
-			_ = store.Save(ctx, dep)
-			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "TLS issuance failed")
-			return
-		}
-		if err := tlsops.VerifyCertFiles(hostnames, time.Now().UTC()); err != nil {
-			dep.TLSStatus = "failed"
-			dep.TLSDBStatus = "failed"
-			dep.TLSRSStatus = "failed"
-			_ = store.Save(ctx, dep)
-			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "TLS verification failed")
-			return
-		}
 	}
-	dep.TLSStatus = "issued"
-	if dep.TLSDBStatus == "" {
-		dep.TLSDBStatus = "certificate_prepared"
+	body := map[string]any{
+		"ok":         true,
+		"status":     "in_progress",
+		"tls":        s.domainTLSMap(dep),
+		"request_id": requestID(r),
 	}
-	if dep.TLSRSStatus == "" {
-		dep.TLSRSStatus = "certificate_prepared"
-	}
-	if err := store.Save(ctx, dep); err != nil {
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
+	queued = true
+	job.lease.detached = true
+	go job.run()
+	s.writeJSON(w, r, http.StatusAccepted, body)
+}
+
+// tlsIssueJob is the part of a TLS issue that outlives the HTTP request. It owns
+// the domain mutation lock until it ends.
+type tlsIssueJob struct {
+	s           *Server
+	lease       *domainLease
+	dep         deployment
+	hostnames   []string
+	credentials string
+	previous    os.FileInfo // result file before the request was queued
+	actor       string
+	requestID   string
+	clientIP    string
+}
+
+func (j *tlsIssueJob) audit(outcome string) error {
+	return j.s.audit.Record(j.actor, "domain.tls.issue", j.dep.consoleHostname(), outcome, j.requestID, j.clientIP, map[string]any{"hostname_count": len(j.hostnames)})
+}
+
+func (j *tlsIssueJob) save() error {
+	// Not the issue context: a timed-out issue must still be recorded.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return domainStore{j.s.db}.Save(ctx, j.dep)
+}
+
+func (j *tlsIssueJob) run() {
+	ok := false
+	// Whatever happens below, the activity ends and the lock is freed.
+	defer j.lease.release(func() {
+		if ok {
+			j.s.domainActivity.Succeed()
+		} else {
+			j.s.domainActivity.FailCurrent()
+		}
+	})
+	defer func() {
+		if rec := recover(); rec != nil {
+			j.s.log.Error("panic", slog.String("type", fmt.Sprintf("%T", rec)), slog.String("request_id", j.requestID))
+			j.s.domainActivity.SetFailure("issue_tls", string(tlsops.IssueFailureDependency), "")
+		}
+		if !ok {
+			_ = j.audit("failure")
+		}
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), j.s.domainTimeouts.tlsIssue)
+	defer cancel()
+	failure, err := j.issue(ctx)
+	if err != nil {
+		retryAfter := ""
+		if !failure.RetryAfter.IsZero() {
+			retryAfter = failure.RetryAfter.Format(time.RFC3339)
+		}
+		j.s.domainActivity.SetFailure("issue_tls", string(failure.Code), retryAfter)
+		j.s.log.Warn("domain.tls.issue", slog.String("request_id", j.requestID), slog.String("failure_code", string(failure.Code)))
+		j.dep.TLSStatus = "failed"
+		j.dep.TLSDBStatus = "failed"
+		j.dep.TLSRSStatus = "failed"
+		_ = j.save()
 		return
 	}
-	if err := s.audit.Record(sess.Username, "domain.tls.issue", dep.consoleHostname(), "success", requestID(r), requestClientIP(r), map[string]any{"hostname_count": len(hostnames)}); err != nil {
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
+	j.dep.TLSStatus = "issued"
+	if j.dep.TLSDBStatus == "" {
+		j.dep.TLSDBStatus = "certificate_prepared"
+	}
+	if j.dep.TLSRSStatus == "" {
+		j.dep.TLSRSStatus = "certificate_prepared"
+	}
+	if err := j.save(); err != nil {
+		j.s.domainActivity.SetFailure("issue_tls", string(tlsops.IssueFailureDependency), "")
+		return
+	}
+	if err := j.audit("success"); err != nil {
+		j.s.domainActivity.SetFailure("issue_tls", string(tlsops.IssueFailureDependency), "")
 		return
 	}
 	ok = true
-	s.writeJSON(w, r, http.StatusOK, map[string]any{
-		"ok":         true,
-		"tls":        dep.tlsMap(),
-		"request_id": requestID(r),
-	})
 }
 
-func waitTLSIssueResult(ctx context.Context, path string, hostnames []string, notBefore time.Time) (tlsops.IssueFailure, error) {
+// issue waits for the root helper, or runs certbot itself when no helper is
+// configured, and stores the endpoint states in dep.
+func (j *tlsIssueJob) issue(ctx context.Context) (tlsops.IssueFailure, error) {
+	cfg := &j.s.cfg
+	if cfg.TLSIssueRequestFile == "" {
+		dependency := tlsops.IssueFailure{Code: tlsops.IssueFailureDependency}
+		issuer := tlsops.Issuer{Bin: cfg.CertbotBin, DNSCredentialsFile: j.credentials}
+		if err := issuer.Issue(ctx, j.hostnames); err != nil {
+			return dependency, err
+		}
+		j.dep.TLSDBStatus, j.dep.TLSRSStatus = "", ""
+		return dependency, tlsops.VerifyCertFiles(j.hostnames, time.Now().UTC())
+	}
+	failure, err := waitTLSIssueResult(ctx, cfg.TLSIssueResultFile, j.hostnames, j.previous)
+	if err != nil {
+		if ctx.Err() != nil {
+			// Nobody claimed the request. Left in place it would block every later
+			// domain change. A claimed request is gone already.
+			_ = os.Remove(cfg.TLSIssueRequestFile)
+		}
+		return failure, err
+	}
+	statuses := tlsops.ReadIssueEndpointStatuses(cfg.TLSIssueResultFile)
+	j.dep.TLSDBStatus, j.dep.TLSRSStatus = statuses["db"], statuses["rs"]
+	return failure, nil
+}
+
+// statFile returns nil when the file does not exist.
+func statFile(path string) os.FileInfo {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil
+	}
+	return info
+}
+
+// fileReplaced compares with an earlier stat instead of the wall clock, because
+// file timestamps can be coarser than, or behind, time.Now.
+func fileReplaced(path string, previous os.FileInfo) bool {
+	info := statFile(path)
+	if info == nil {
+		return false
+	}
+	return previous == nil || !info.ModTime().Equal(previous.ModTime()) || info.Size() != previous.Size() || !os.SameFile(previous, info)
+}
+
+func waitTLSIssueResult(ctx context.Context, path string, hostnames []string, previous os.FileInfo) (tlsops.IssueFailure, error) {
 	if strings.TrimSpace(path) == "" {
 		return tlsops.IssueFailure{Code: tlsops.IssueFailureDependency}, errors.New("tls issue result file is not configured")
 	}
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		if info, err := os.Stat(path); err == nil && !info.ModTime().Before(notBefore) {
+		if fileReplaced(path, previous) {
 			if tlsops.IssueResultCovers(path, hostnames) {
 				return tlsops.IssueFailure{}, nil
 			}
 			if tlsops.ReadIssueResult(path) == "failed" {
-				return tlsops.ReadIssueFailure(path), errors.New("tls issue failed")
+				// The helper omits hostnames when it could not read the request.
+				if failure := tlsops.ReadIssueFailure(path); len(failure.Hostnames) == 0 || failure.Covers(hostnames) {
+					return failure, errors.New("tls issue failed")
+				}
 			}
 		}
 		select {
@@ -164,11 +257,11 @@ func waitTLSIssueResult(ctx context.Context, path string, hostnames []string, no
 	}
 }
 
-func waitTLSCleanupResult(ctx context.Context, path string, notBefore time.Time) error {
+func waitTLSCleanupResult(ctx context.Context, path string, previous os.FileInfo) error {
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		if info, err := os.Stat(path); err == nil && !info.ModTime().Before(notBefore) {
+		if fileReplaced(path, previous) {
 			raw, readErr := os.ReadFile(path)
 			if readErr == nil && string(raw) == "cleaned\n" {
 				return nil

@@ -107,9 +107,9 @@ func readPgAdminPasswordFile(path string) ([]byte, error) {
 func (s *Server) toolPublicURL(tool string) string {
 	switch tool {
 	case toolgate.ToolPgAdmin:
-		return s.cfg.PgAdminURL
+		return s.liveConfig().PgAdminURL
 	case toolgate.ToolRedisInsight:
-		return s.cfg.RedisInsightURL
+		return s.liveConfig().RedisInsightURL
 	default:
 		return ""
 	}

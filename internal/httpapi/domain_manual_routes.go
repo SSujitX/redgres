@@ -24,19 +24,24 @@ func (s *Server) handleDomainManualApplyBody(w http.ResponseWriter, r *http.Requ
 		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid origin IP")
 		return
 	}
-	if _, err := (domainStore{s.db}).Get(r.Context()); err == nil {
-		s.writeError(w, r, http.StatusConflict, CodeConflict, "A domain is already configured; disconnect first")
+	if !s.requireNoDeployment(w, r) {
 		return
 	}
-	ok := false
-	finish := s.beginDomainActivity("manual_apply", "write_instructions", "save_config")
-	defer finish(&ok)
 	greySpecs, err := cloudflare.GreyCloudRecords(originIP)
 	if err != nil {
 		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid origin IP")
 		return
 	}
 	instructions := manualDNSInstructions(hosts, greySpecs)
+	ok := false
+	finish := s.beginDomainActivity("manual_apply", "write_instructions", "save_config")
+	defer finish(&ok)
+	metadata := map[string]any{"instruction_count": len(instructions)}
+	defer func() {
+		if !ok {
+			_ = s.auditDomain(r, "domain.manual.apply", hosts.Console, "failure", metadata)
+		}
+	}()
 	dep := deployment{
 		ZoneName:             zone,
 		Hostname:             hosts.Console,
@@ -49,7 +54,7 @@ func (s *Server) handleDomainManualApplyBody(w http.ResponseWriter, r *http.Requ
 		TLSStatus:            "not_issued",
 		DNSProvider:          "manual",
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := detached(r, 10*time.Second)
 	defer cancel()
 	s.domainActivity.Advance("save_config")
 	if err := (domainStore{s.db}).Save(ctx, dep); err != nil {
@@ -57,9 +62,8 @@ func (s *Server) handleDomainManualApplyBody(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	s.activateToolPublicURLs(hosts)
-	s.refreshConsoleOrigin(r.Context())
-	sess := sessionFrom(r)
-	if err := s.audit.Record(sess.Username, "domain.manual.apply", hosts.Console, "success", requestID(r), requestClientIP(r), map[string]any{"instruction_count": len(instructions)}); err != nil {
+	s.refreshConsoleOrigin(ctx)
+	if err := s.auditDomain(r, "domain.manual.apply", hosts.Console, "success", metadata); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
@@ -98,15 +102,19 @@ func (s *Server) handleDomainManualConfirmAccess(w http.ResponseWriter, r *http.
 	ok := false
 	finish := s.beginDomainActivity("confirm_access", "confirm_access")
 	defer finish(&ok)
+	defer func() {
+		if !ok {
+			_ = s.auditDomain(r, "domain.manual.access", dep.consoleHostname(), "failure", map[string]any{"confirmed": false})
+		}
+	}()
 	dep.AccessManualConfirmed = true
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := detached(r, 10*time.Second)
 	defer cancel()
 	if err := store.Save(ctx, dep); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
-	sess := sessionFrom(r)
-	if err := s.audit.Record(sess.Username, "domain.manual.access", dep.consoleHostname(), "success", requestID(r), requestClientIP(r), map[string]any{"confirmed": true}); err != nil {
+	if err := s.auditDomain(r, "domain.manual.access", dep.consoleHostname(), "success", map[string]any{"confirmed": true}); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}

@@ -52,7 +52,7 @@ func (e OAuthEndpoints) client() *http.Client {
 	if e.HTTPClient != nil {
 		return e.HTTPClient
 	}
-	return http.DefaultClient
+	return defaultHTTPClient
 }
 
 // NewPKCEPair returns a code_verifier and S256 code_challenge (base64url, no padding).
@@ -124,7 +124,7 @@ func RevokeOAuthToken(ctx context.Context, endpoints OAuthEndpoints, clientID, c
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return fmt.Errorf("oauth revoke failed: %d", resp.StatusCode)
 	}
 	return nil
@@ -146,7 +146,7 @@ func postToken(ctx context.Context, endpoints OAuthEndpoints, clientID, clientSe
 	if err != nil {
 		return OAuthTokenSet{}, err
 	}
-	if resp.StatusCode >= 400 {
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return OAuthTokenSet{}, fmt.Errorf("oauth token exchange failed: %d", resp.StatusCode)
 	}
 	var raw struct {

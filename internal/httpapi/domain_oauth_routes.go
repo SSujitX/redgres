@@ -1,9 +1,11 @@
 package httpapi
 
 import (
-	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
+	"errors"
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
@@ -34,11 +36,11 @@ func (s *Server) handleDomainOAuthClient(w http.ResponseWriter, r *http.Request)
 	if err := cloudflare.WriteOAuthClient(s.cfg.CloudflareOAuthClientFile, cloudflare.OAuthClientCredentials{
 		ClientID: clientID, ClientSecret: clientSecret,
 	}); err != nil {
+		_ = s.auditDomain(r, "domain.oauth.client", "", "failure", map[string]any{"configured": false})
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "OAuth client could not be stored")
 		return
 	}
-	sess := sessionFrom(r)
-	if err := s.audit.Record(sess.Username, "domain.oauth.client", "", "success", requestID(r), requestClientIP(r), map[string]any{"configured": true}); err != nil {
+	if err := s.auditDomain(r, "domain.oauth.client", "", "success", map[string]any{"configured": true}); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
@@ -52,6 +54,10 @@ func (s *Server) handleDomainOAuthStart(w http.ResponseWriter, r *http.Request) 
 	}
 	store := domainStore{s.db}
 	dep, err := store.Get(r.Context())
+	if err != nil && !errors.Is(err, errNoDeployment) {
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
+		return
+	}
 	if err != nil {
 		s.writeError(w, r, http.StatusConflict, CodeConflict, "Configure domain hostnames before connecting OAuth")
 		return
@@ -66,28 +72,33 @@ func (s *Server) handleDomainOAuthStart(w http.ResponseWriter, r *http.Request) 
 		s.writeError(w, r, http.StatusConflict, CodeConflict, "Console hostname is not configured")
 		return
 	}
-	redirectURI := "https://" + console + "/api/v1/domain/oauth/callback"
+	redirectURI := "https://" + console + oauthCallbackPath
 	verifier, challenge, err := cloudflare.NewPKCEPair()
 	if err != nil {
 		s.writeError(w, r, http.StatusInternalServerError, CodeInternal, "Internal server error")
 		return
 	}
-	stateBytes := make([]byte, 32)
-	if _, err := rand.Read(stateBytes); err != nil {
+	// The state travels through Cloudflare; the binding never leaves this browser.
+	random := make([]byte, 64)
+	if _, err := rand.Read(random); err != nil {
 		s.writeError(w, r, http.StatusInternalServerError, CodeInternal, "Internal server error")
 		return
 	}
-	state := hex.EncodeToString(stateBytes)
-	sess := sessionFrom(r)
-	if err := s.saveOAuthPending(r.Context(), sess.ID, hashOAuthState(state), verifier); err != nil {
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
-		return
-	}
+	state, binding := hex.EncodeToString(random[:32]), hex.EncodeToString(random[32:])
 	authorizeURL, err := cloudflare.BuildAuthorizeURL(s.oauthEndpoints(), client.ClientID, redirectURI, state, challenge)
 	if err != nil {
 		s.writeError(w, r, http.StatusInternalServerError, CodeInternal, "Internal server error")
 		return
 	}
+	sess := sessionFrom(r)
+	if err := s.saveOAuthPending(r.Context(), oauthPending{
+		sessionID: sess.ID, sessionTokenHash: sess.TokenHash,
+		stateHash: hashOAuthValue(state), bindingHash: hashOAuthValue(binding), codeVerifier: verifier,
+	}); err != nil {
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
+		return
+	}
+	s.setOAuthBindingCookie(w, binding, int(oauthPendingMaxAge.Seconds()))
 	s.writeJSON(w, r, http.StatusOK, map[string]any{
 		"authorize_url": authorizeURL,
 		"redirect_uri":  redirectURI,
@@ -96,61 +107,111 @@ func (s *Server) handleDomainOAuthStart(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
+const (
+	oauthCallbackPath      = "/api/v1/domain/oauth/callback"
+	oauthBindingCookieName = "redgres_oauth"
+)
+
+// setOAuthBindingCookie is Lax because the browser returns from another site and
+// would not send a Strict cookie, such as the session cookie, on that redirect.
+func (s *Server) setOAuthBindingCookie(w http.ResponseWriter, value string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     oauthBindingCookieName,
+		Value:    value,
+		Path:     oauthCallbackPath,
+		HttpOnly: true,
+		Secure:   s.liveConfig().CookieSecure,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   maxAge,
+	})
+}
+
+// handleDomainOAuthCallback is reached without a session: the binding cookie, the
+// state, and the still valid session that started the flow authorize it together.
 func (s *Server) handleDomainOAuthCallback(w http.ResponseWriter, r *http.Request) {
-	code := strings.TrimSpace(r.URL.Query().Get("code"))
-	state := strings.TrimSpace(r.URL.Query().Get("state"))
-	if code == "" || state == "" {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid OAuth callback")
-		return
+	result := "failed"
+	if s.finishOAuth(r) {
+		result = "connected"
 	}
-	sess := sessionFrom(r)
-	if sess.ID == 0 {
-		s.writeError(w, r, http.StatusUnauthorized, CodeUnauthorized, "Session required")
-		return
-	}
-	expectedHash, verifier, err := s.loadOAuthPending(r.Context(), sess.ID)
+	s.setOAuthBindingCookie(w, "", -1)
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, "/?oauth="+result, http.StatusFound)
+}
+
+func (s *Server) finishOAuth(r *http.Request) bool {
+	// The authorization code works once, so a closed tab must not stop the exchange.
+	ctx, cancel := detached(r, 30*time.Second)
+	defer cancel()
+	query := r.URL.Query()
+	pending, err := s.loadOAuthPending(ctx)
 	if err != nil {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "OAuth state is invalid or expired")
-		return
+		return false
 	}
-	if hashOAuthState(state) != expectedHash {
-		s.clearOAuthPending(r.Context(), sess.ID)
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "OAuth state mismatch")
-		return
+	binding := ""
+	if c, err := r.Cookie(oauthBindingCookieName); err == nil {
+		binding = c.Value
 	}
-	store := domainStore{s.db}
-	dep, err := store.Get(r.Context())
+	stateOK := subtle.ConstantTimeCompare([]byte(hashOAuthValue(query.Get("state"))), []byte(pending.stateHash)) == 1
+	bindingOK := subtle.ConstantTimeCompare([]byte(hashOAuthValue(binding)), []byte(pending.bindingHash)) == 1
+	if !stateOK && !bindingOK {
+		// Unrelated to the flow. Anyone can send this, so it must not fill the audit log.
+		return false
+	}
+
+	actor, target := "", ""
+	audit := func(outcome string, configured bool) error {
+		return s.audit.Record(actor, "domain.oauth.connect", target, outcome, requestID(r), requestClientIP(r), map[string]any{"configured": configured})
+	}
+	fail := func() bool {
+		_ = audit("failure", false)
+		return false
+	}
+	if !stateOK || !bindingOK {
+		return fail()
+	}
+	lease, _ := s.acquireDomainMutation(ctx, false, false)
+	if lease == nil {
+		return fail()
+	}
+	defer lease.release(nil)
+	if err := s.consumeOAuthPending(ctx, pending); err != nil {
+		return fail()
+	}
+	now := time.Now().UTC()
+	if pending.expired(now) {
+		return fail()
+	}
+	if actor, err = s.oauthSessionOwner(ctx, pending, now); err != nil || !hasCapability("platform.network") {
+		return fail()
+	}
+	code := strings.TrimSpace(query.Get("code"))
+	if query.Get("error") != "" || code == "" {
+		return fail()
+	}
+	dep, err := (domainStore{s.db}).Get(ctx)
 	if err != nil {
-		s.writeError(w, r, http.StatusConflict, CodeConflict, "No domain configured")
-		return
+		return fail()
 	}
+	target = dep.consoleHostname()
 	client, err := cloudflare.ReadOAuthClient(s.cfg.CloudflareOAuthClientFile)
 	if err != nil {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "OAuth client is not configured")
-		return
+		return fail()
 	}
-	redirectURI := "https://" + dep.consoleHostname() + "/api/v1/domain/oauth/callback"
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-	defer cancel()
-	tokens, err := cloudflare.ExchangeAuthorizationCode(ctx, s.oauthEndpoints(), client.ClientID, client.ClientSecret, redirectURI, code, verifier)
+	tokens, err := cloudflare.ExchangeAuthorizationCode(ctx, s.oauthEndpoints(), client.ClientID, client.ClientSecret, "https://"+target+oauthCallbackPath, code, pending.codeVerifier)
 	if err != nil {
-		s.clearOAuthPending(ctx, sess.ID)
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "OAuth token exchange failed")
-		return
-	}
-	if err := s.audit.Record(sess.Username, "domain.oauth.connect", dep.consoleHostname(), "success", requestID(r), requestClientIP(r), map[string]any{"configured": true}); err != nil {
-		s.clearOAuthPending(ctx, sess.ID)
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
-		return
+		s.log.Warn("domain.oauth.connect", slog.String("request_id", requestID(r)), slog.String("error", "token exchange failed"))
+		return fail()
 	}
 	if err := cloudflare.WriteOAuthToken(s.cfg.CloudflareOAuthTokenFile, tokens); err != nil {
-		s.clearOAuthPending(ctx, sess.ID)
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "OAuth token could not be stored")
-		return
+		return fail()
 	}
-	s.clearOAuthPending(ctx, sess.ID)
+	if err := audit("success", true); err != nil {
+		s.revokeOAuthIfPresent(ctx)
+		_ = os.Remove(s.cfg.CloudflareOAuthTokenFile)
+		return false
+	}
 	if s.cfg.CloudflareTokenFile != "" {
 		_ = os.Remove(s.cfg.CloudflareTokenFile)
 	}
-	http.Redirect(w, r, "/?oauth=connected", http.StatusFound)
+	return true
 }

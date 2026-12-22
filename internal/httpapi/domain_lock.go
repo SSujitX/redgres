@@ -1,46 +1,123 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 )
+
+const domainBusyMessage = "A domain operation is already in progress"
+
+type ctxDomainLeaseKey struct{}
+
+// domainLease is the held domain mutation lock. A handler whose work outlives
+// the request detaches it and calls release itself.
+type domainLease struct {
+	s        *Server
+	detached bool
+}
+
+// release runs finish and frees the lock in one step, so a client that sees the
+// finished activity can immediately start the next mutation.
+func (l *domainLease) release(finish func()) {
+	l.s.domainMutationMu.Lock()
+	defer l.s.domainMutationMu.Unlock()
+	defer func() { l.s.domainMutationActive = false }()
+	if finish != nil {
+		finish()
+	}
+}
+
+func domainLeaseFrom(r *http.Request) *domainLease {
+	lease, _ := r.Context().Value(ctxDomainLeaseKey{}).(*domainLease)
+	return lease
+}
+
+// acquireDomainMutation takes the lock or returns why it is not available.
+func (s *Server) acquireDomainMutation(ctx context.Context, disconnecting, allowPendingDisconnect bool) (*domainLease, string) {
+	if !disconnecting {
+		if !allowPendingDisconnect && s.db != nil {
+			if dep, err := (domainStore{s.db}).Get(ctx); err == nil && dep.DisconnectPending {
+				return nil, "Domain disconnect cleanup is pending"
+			}
+		}
+		for _, path := range s.hostTLSRequestFiles() {
+			if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() {
+				return nil, domainBusyMessage
+			}
+		}
+	}
+	s.domainMutationMu.Lock()
+	defer s.domainMutationMu.Unlock()
+	if s.domainMutationActive {
+		return nil, domainBusyMessage
+	}
+	s.domainMutationActive = true
+	return &domainLease{s: s}, ""
+}
 
 func (s *Server) serializeDomainMutation(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		disconnecting := r.Method == http.MethodDelete && r.URL.Path == "/api/v1/domain"
-		if !disconnecting && s.db != nil {
-			if dep, err := (domainStore{s.db}).Get(r.Context()); err == nil && dep.DisconnectPending {
-				s.writeError(w, r, http.StatusConflict, CodeOperationInProgress, "Domain disconnect cleanup is pending")
-				return
-			}
-		}
-		if !disconnecting && s.cfg.TLSIssueRequestFile != "" {
-			if info, err := os.Lstat(s.cfg.TLSIssueRequestFile); err == nil && info.Mode().IsRegular() {
-				s.writeError(w, r, http.StatusConflict, CodeOperationInProgress, "A domain operation is already in progress")
-				return
-			}
-		}
-		if !disconnecting && s.cfg.TLSIssueResultFile != "" {
-			active := filepath.Join(filepath.Dir(s.cfg.TLSIssueResultFile), "active.request")
-			if info, err := os.Lstat(active); err == nil && info.Mode().IsRegular() {
-				s.writeError(w, r, http.StatusConflict, CodeOperationInProgress, "A domain operation is already in progress")
-				return
-			}
-		}
-		s.domainMutationMu.Lock()
-		if s.domainMutationActive {
-			s.domainMutationMu.Unlock()
-			s.writeError(w, r, http.StatusConflict, CodeOperationInProgress, "A domain operation is already in progress")
+		// A pending disconnect may be waiting for exactly this: a working token.
+		storingToken := r.Method == http.MethodPost && r.URL.Path == "/api/v1/domain/token"
+		lease, busy := s.acquireDomainMutation(r.Context(), disconnecting, storingToken)
+		if lease == nil {
+			s.writeError(w, r, http.StatusConflict, CodeOperationInProgress, busy)
 			return
 		}
-		s.domainMutationActive = true
-		s.domainMutationMu.Unlock()
 		defer func() {
-			s.domainMutationMu.Lock()
-			s.domainMutationActive = false
-			s.domainMutationMu.Unlock()
+			if !lease.detached {
+				lease.release(nil)
+			}
 		}()
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxDomainLeaseKey{}, lease)))
 	})
+}
+
+// hostTLSRequestFiles are the queued request and the root helper's claim on it.
+func (s *Server) hostTLSRequestFiles() []string {
+	var out []string
+	if s.cfg.TLSIssueRequestFile != "" {
+		out = append(out, s.cfg.TLSIssueRequestFile)
+	}
+	if s.cfg.TLSIssueResultFile != "" {
+		out = append(out, filepath.Join(filepath.Dir(s.cfg.TLSIssueResultFile), "active.request"))
+	}
+	return out
+}
+
+type hostTLSState int
+
+const (
+	hostTLSIdle hostTLSState = iota
+	hostTLSRunning
+	hostTLSAbandoned
+)
+
+// hostTLSMaxAge is well above a helper run (DNS propagation plus ACME). An older
+// request means the helper is not there to answer it.
+const hostTLSMaxAge = 15 * time.Minute
+
+// hostTLS derives the helper state from its files only, so it is also correct
+// after the application restarted during an issue.
+func (s *Server) hostTLS() hostTLSState {
+	var resultAt time.Time
+	if info, err := os.Stat(s.cfg.TLSIssueResultFile); err == nil {
+		resultAt = info.ModTime()
+	}
+	state := hostTLSIdle
+	for _, path := range s.hostTLSRequestFiles() {
+		info, err := os.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() || !resultAt.Before(info.ModTime()) {
+			continue
+		}
+		if time.Since(info.ModTime()) <= hostTLSMaxAge {
+			return hostTLSRunning
+		}
+		state = hostTLSAbandoned
+	}
+	return state
 }

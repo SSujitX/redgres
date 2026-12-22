@@ -66,9 +66,10 @@ func TestDomainOAuthFlow(t *testing.T) {
 		t.Fatalf("oauth start = %d %s", rec.Code, rec.Body.String())
 	}
 
+	// Callback failures redirect instead of returning a JSON page (contract C4).
 	rec = serve(handler, authed(http.MethodGet, "/api/v1/domain/oauth/callback?code=abc&state=wrong", cookie, csrf, ""))
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("bad state = %d %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?oauth=failed" {
+		t.Fatalf("bad state = %d %s", rec.Code, rec.Header().Get("Location"))
 	}
 
 	rec = serve(handler, authed(http.MethodPost, "/api/v1/domain/oauth/start", cookie, csrf, `{}`))
@@ -86,9 +87,13 @@ func TestDomainOAuthFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	state := u.Query().Get("state")
-	rec = serve(handler, authed(http.MethodGet, "/api/v1/domain/oauth/callback?code=good&state="+state, cookie, csrf, ""))
-	if rec.Code != http.StatusFound {
-		t.Fatalf("callback = %d %s", rec.Code, rec.Body.String())
+	callback := authed(http.MethodGet, "/api/v1/domain/oauth/callback?code=good&state="+state, cookie, csrf, "")
+	for _, c := range rec.Result().Cookies() {
+		callback.AddCookie(c)
+	}
+	rec = serve(handler, callback)
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?oauth=connected" {
+		t.Fatalf("callback = %d %s", rec.Code, rec.Header().Get("Location"))
 	}
 	if tokenCalls == 0 {
 		t.Fatal("token exchange was not called")
@@ -200,8 +205,19 @@ func TestDomainOAuthPendingRejectsCorruptCreatedAt(t *testing.T) {
 	if rec := serve(handler, authed(http.MethodPost, "/api/v1/domain/oauth-client", cookie, csrf, `{"client_id":"cid","client_secret":"csecret"}`)); rec.Code != http.StatusOK {
 		t.Fatalf("oauth client = %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := serve(handler, authed(http.MethodPost, "/api/v1/domain/oauth/start", cookie, csrf, `{}`)); rec.Code != http.StatusOK {
-		t.Fatalf("oauth start = %d %s", rec.Code, rec.Body.String())
+	start := serve(handler, authed(http.MethodPost, "/api/v1/domain/oauth/start", cookie, csrf, `{}`))
+	if start.Code != http.StatusOK {
+		t.Fatalf("oauth start = %d %s", start.Code, start.Body.String())
+	}
+	var startBody struct {
+		AuthorizeURL string `json:"authorize_url"`
+	}
+	if err := json.Unmarshal(start.Body.Bytes(), &startBody); err != nil {
+		t.Fatal(err)
+	}
+	authorize, err := url.Parse(startBody.AuthorizeURL)
+	if err != nil {
+		t.Fatal(err)
 	}
 	var sessionID int64
 	if err := srv.db.QueryRow(`SELECT session_id FROM domain_oauth_pending LIMIT 1`).Scan(&sessionID); err != nil {
@@ -210,9 +226,13 @@ func TestDomainOAuthPendingRejectsCorruptCreatedAt(t *testing.T) {
 	if _, err := srv.db.Exec(`UPDATE domain_oauth_pending SET created_at = ? WHERE session_id = ?`, "not-a-timestamp", sessionID); err != nil {
 		t.Fatal(err)
 	}
-	rec := serve(handler, authed(http.MethodGet, "/api/v1/domain/oauth/callback?code=good&state=anything", cookie, csrf, ""))
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("corrupt created_at = %d %s", rec.Code, rec.Body.String())
+	callback := authed(http.MethodGet, "/api/v1/domain/oauth/callback?code=good&state="+authorize.Query().Get("state"), cookie, csrf, "")
+	for _, c := range start.Result().Cookies() {
+		callback.AddCookie(c)
+	}
+	rec := serve(handler, callback)
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?oauth=failed" {
+		t.Fatalf("corrupt created_at = %d %s", rec.Code, rec.Header().Get("Location"))
 	}
 	var pendingCount int
 	if err := srv.db.QueryRow(`SELECT COUNT(*) FROM domain_oauth_pending WHERE session_id = ?`, sessionID).Scan(&pendingCount); err != nil {
@@ -247,6 +267,7 @@ func TestDomainTLSIssueQueuesPrivilegedHelper(t *testing.T) {
 		deadline := time.Now().Add(2 * time.Second)
 		for time.Now().Before(deadline) {
 			if _, err := os.Stat(request); err == nil {
+				_ = os.Remove(request)
 				_ = os.WriteFile(result, []byte("issued\ndb.example.com\nrs.example.com\ndb_status=issued\nrs_status=certificate_prepared\n"), 0o644)
 				return
 			}
@@ -256,11 +277,11 @@ func TestDomainTLSIssueQueuesPrivilegedHelper(t *testing.T) {
 
 	rec := serve(handler, authed(http.MethodPost, "/api/v1/domain/tls/issue", cookie, csrf, `{}`))
 	<-done
-	if rec.Code != http.StatusOK {
+	if rec.Code != http.StatusAccepted {
 		t.Fatalf("tls issue = %d %s", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), `"certificate_prepared"`) {
-		t.Fatalf("expected prepared certificate status: %s", rec.Body.String())
+	if view, step := tlsStep(t, handler, cookie); step.State != domainActivityDone || view.TLS["rs"] != "certificate_prepared" {
+		t.Fatalf("expected prepared certificate status: %+v %v", step, view.TLS)
 	}
 	raw, err := os.ReadFile(request)
 	if err == nil && strings.Contains(string(raw), "test-token") {
@@ -296,8 +317,11 @@ func TestDomainTLSIssueWritesCertbotINIFromAPIToken(t *testing.T) {
 	}
 
 	rec := serve(handler, authed(http.MethodPost, "/api/v1/domain/tls/issue", cookie, csrf, `{}`))
-	if rec.Code != http.StatusOK {
+	if rec.Code != http.StatusAccepted {
 		t.Fatalf("tls issue = %d %s", rec.Code, rec.Body.String())
+	}
+	if _, step := tlsStep(t, handler, cookie); step.State != domainActivityDone {
+		t.Fatalf("step = %+v", step)
 	}
 	raw, err := os.ReadFile(creds)
 	if err != nil {
@@ -337,11 +361,11 @@ func TestDomainTLSIssueWithFakeCertbot(t *testing.T) {
 	}
 
 	rec := serve(handler, authed(http.MethodPost, "/api/v1/domain/tls/issue", cookie, csrf, `{}`))
-	if rec.Code != http.StatusOK {
+	if rec.Code != http.StatusAccepted {
 		t.Fatalf("tls issue = %d %s", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), `"certificate_prepared"`) {
-		t.Fatalf("expected prepared certificate status: %s", rec.Body.String())
+	if view, step := tlsStep(t, handler, cookie); step.State != domainActivityDone || view.TLS["db"] != "certificate_prepared" {
+		t.Fatalf("expected prepared certificate status: %+v %v", step, view.TLS)
 	}
 }
 
@@ -364,6 +388,7 @@ func TestDomainTLSIssueHelperReportsFailed(t *testing.T) {
 		deadline := time.Now().Add(2 * time.Second)
 		for time.Now().Before(deadline) {
 			if _, err := os.Stat(srv.cfg.TLSIssueRequestFile); err == nil {
+				_ = os.Remove(srv.cfg.TLSIssueRequestFile)
 				_ = os.WriteFile(srv.cfg.TLSIssueResultFile, []byte("failed\nreason=rate_limited\nhost=db.example.com\nhost=rs.example.com\nretry_after=2026-08-31T10:43:35Z\nraw=canary-secret\n"), 0o644)
 				return
 			}
@@ -371,9 +396,10 @@ func TestDomainTLSIssueHelperReportsFailed(t *testing.T) {
 		}
 	}()
 	rec := serve(handler, authed(http.MethodPost, "/api/v1/domain/tls/issue", cookie, csrf, `{}`))
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("tls issue failed = %d %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("tls issue = %d %s", rec.Code, rec.Body.String())
 	}
+	tlsStep(t, handler, cookie)
 	if strings.Contains(rec.Body.String(), "test-token") {
 		t.Fatal("token leaked in tls failure")
 	}
@@ -406,19 +432,8 @@ func TestDomainTLSIssueRejectsConcurrentOperation(t *testing.T) {
 	_ = os.Remove(srv.cfg.TLSIssueRequestFile)
 	_ = os.Remove(srv.cfg.TLSIssueResultFile)
 
-	firstDone := make(chan *httptest.ResponseRecorder, 1)
-	go func() {
-		firstDone <- serve(handler, authed(http.MethodPost, "/api/v1/domain/tls/issue", cookie, csrf, `{}`))
-	}()
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		if _, err := os.Stat(srv.cfg.TLSIssueRequestFile); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("first TLS operation did not queue")
-		}
-		time.Sleep(10 * time.Millisecond)
+	if first := serve(handler, authed(http.MethodPost, "/api/v1/domain/tls/issue", cookie, csrf, `{}`)); first.Code != http.StatusAccepted {
+		t.Fatalf("first TLS issue = %d %s", first.Code, first.Body.String())
 	}
 	second := serve(handler, authed(http.MethodPost, "/api/v1/domain/tls/issue", cookie, csrf, `{}`))
 	if second.Code != http.StatusConflict || !strings.Contains(second.Body.String(), `"operation_in_progress"`) {
@@ -427,8 +442,8 @@ func TestDomainTLSIssueRejectsConcurrentOperation(t *testing.T) {
 	if err := os.WriteFile(srv.cfg.TLSIssueResultFile, []byte("issued\ndb.example.com\nrs.example.com\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if first := <-firstDone; first.Code != http.StatusOK {
-		t.Fatalf("first TLS issue = %d %s", first.Code, first.Body.String())
+	if _, step := tlsStep(t, handler, cookie); step.State != domainActivityDone {
+		t.Fatalf("first TLS issue = %+v", step)
 	}
 }
 

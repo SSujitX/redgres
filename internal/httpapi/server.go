@@ -37,6 +37,7 @@ type redisHealth interface {
 
 type Server struct {
 	cfg                  config.Config
+	cfgMu                sync.RWMutex
 	db                   *sql.DB
 	assets               fs.FS
 	log                  *slog.Logger
@@ -51,6 +52,7 @@ type Server struct {
 	domainActivity       domainActivity
 	domainMutationMu     sync.Mutex
 	domainMutationActive bool
+	domainTimeouts       domainTimeouts
 }
 
 // bootstrapCloser is the optional first-run public listener (OPS-008).
@@ -77,7 +79,7 @@ func New(cfg config.Config, db *sql.DB, assets fs.FS, logger *slog.Logger, postg
 	if db != nil {
 		ops = operations.NewStore(db)
 	}
-	s := &Server{cfg: cfg, db: db, assets: assets, log: logger, audit: audit.Store{DB: db}, operations: ops, postgres: postgres, redis: redis, tools: toolgate.NewMemory(), console: toolgate.NewOrigin("")}
+	s := &Server{cfg: cfg, db: db, assets: assets, log: logger, audit: audit.Store{DB: db}, operations: ops, postgres: postgres, redis: redis, tools: toolgate.NewMemory(), console: toolgate.NewOrigin(""), domainTimeouts: defaultDomainTimeouts}
 	s.refreshConsoleOrigin(context.Background())
 	return s
 }
@@ -98,7 +100,7 @@ func (s *Server) refreshConsoleOrigin(ctx context.Context) {
 	if ctx != nil {
 		extra = s.configuredConsoleOrigin(ctx)
 	}
-	s.console.Set(toolgate.PreferredConsoleURL(s.cfg.BaseURL, extra))
+	s.console.Set(toolgate.PreferredConsoleURL(s.liveConfig().BaseURL, extra))
 }
 
 func (s *Server) Handler() http.Handler {
@@ -130,7 +132,7 @@ func (s *Server) Handler() http.Handler {
 	r.With(s.longRequest, s.requireSession, s.requireCapability("platform.network"), s.requireMutation, s.serializeDomainMutation).Post("/api/v1/domain/confirm-reachable", s.handleDomainConfirmReachable)
 	r.With(s.longRequest, s.requireSession, s.requireCapability("platform.network"), s.requireMutation, s.serializeDomainMutation).Post("/api/v1/domain/oauth-client", s.handleDomainOAuthClient)
 	r.With(s.longRequest, s.requireSession, s.requireCapability("platform.network"), s.requireMutation, s.serializeDomainMutation).Post("/api/v1/domain/oauth/start", s.handleDomainOAuthStart)
-	r.With(s.longRequest, s.requireSession, s.serializeDomainMutation).Get("/api/v1/domain/oauth/callback", s.handleDomainOAuthCallback)
+	r.With(s.longRequest).Get("/api/v1/domain/oauth/callback", s.handleDomainOAuthCallback)
 	r.With(s.longRequest, s.requireSession, s.requireCapability("platform.network"), s.requireMutation, s.serializeDomainMutation).Post("/api/v1/domain/tls/issue", s.handleDomainTLSIssue)
 	r.With(s.longRequest, s.requireSession, s.requireCapability("platform.network"), s.requireMutation, s.serializeDomainMutation).Post("/api/v1/domain/manual/verify", s.handleDomainManualVerify)
 	r.With(s.longRequest, s.requireSession, s.requireCapability("platform.network"), s.requireMutation, s.serializeDomainMutation).Post("/api/v1/domain/manual/confirm-access", s.handleDomainManualConfirmAccess)
