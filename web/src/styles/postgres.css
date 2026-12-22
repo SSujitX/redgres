@@ -204,22 +204,6 @@
   color: var(--ink-soft);
 }
 
-.spinner {
-  animation: spin 800ms linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(1turn);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .spinner {
-    animation-duration: 4s;
-  }
-}
-
 .empty-state {
   display: flex;
   flex-direction: column;
