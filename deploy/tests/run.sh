@@ -2903,6 +2903,10 @@ domain_env_err="$(
   s2_lib_src
   env_file="${tmpdir}/redgres-domain.env"
   secrets_dir="${tmpdir}/redgres-secrets"
+  # A host with the root TLS helper; install_state_test.sh covers one without it.
+  export REDGRES_SYSTEMD_UNIT_DIR="${tmpdir}/domain-env-units"
+  mkdir -p "${REDGRES_SYSTEMD_UNIT_DIR}"
+  : >"${REDGRES_SYSTEMD_UNIT_DIR}/redgres-tls-issue.path"
   printf '%s\n' 'REDGRES_ENVIRONMENT=production' 'REDGRES_ADDRESS=127.0.0.1:8790' >"${env_file}"
   REDGRES_SECRETS_DIR="${secrets_dir}"
   redgres_domain_secret_env_defaults | grep -q '^REDGRES_CLOUDFLARE_TOKEN_FILE=/var/lib/redgres/secrets/cloudflare-api-token$'

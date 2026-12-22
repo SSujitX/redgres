@@ -247,6 +247,84 @@ t 'an app-only env file gains the database settings and keeps its values' "${env
   printf "REDGRES_BASE_URL=https://keep.example" >"${W}/etc/redgres.env"
   redgres_write_default_env
   grep -qx "REDGRES_BASE_URL=https://keep.example" "${W}/etc/redgres.env"; grep -qx "REDGRES_REDIS_ADMIN_URL_FILE=/etc/redgres/redis.url" "${W}/etc/redgres.env"'
+t 'a full-stack env file names the TLS helper before its unit is installed' "${env_stubs}"'
+  export REDGRES_SYSTEMD_UNIT_DIR="${W}/units"
+  redgres_write_default_env
+  grep -qx "REDGRES_TLS_ISSUE_REQUEST_FILE=/var/lib/redgres/tls-issue.request" "${W}/etc/redgres.env"
+  grep -qx "REDGRES_TLS_ISSUE_RESULT_FILE=/var/lib/redgres-tls/issue.result" "${W}/etc/redgres.env"
+  mkdir "${W}/units"; : >"${W}/units/redgres-tls-issue.path"; rm "${W}/etc/redgres.env"
+  redgres_write_default_env
+  [[ -z "$(cut -d= -f1 "${W}/etc/redgres.env" | sort | uniq -d)" ]]
+  printf "REDGRES_BASE_URL=https://keep.example\n" >"${W}/etc/redgres.env"; rm -r "${W}/units"
+  redgres_write_default_env
+  grep -qx "REDGRES_TLS_ISSUE_REQUEST_FILE=/var/lib/redgres/tls-issue.request" "${W}/etc/redgres.env"'
+# The app-only scripts and an update both run on hosts without the root helper.
+for lib in deploy/lib/app_install.sh scripts/install-summary.sh; do
+  t "without the TLS helper the app is not told to use it (${lib})" '
+    source "${REPO}/'"${lib}"'"
+    export REDGRES_SYSTEMD_UNIT_DIR="${W}/units"
+    env="${W}/etc/redgres.env"
+    echo "REDGRES_ENVIRONMENT=production" >"${env}"
+    redgres_domain_secret_env_defaults >>"${env}"
+    redgres_ensure_domain_secret_env "${env}" || true
+    grep -q "^REDGRES_CLOUDFLARE_TOKEN_FILE=" "${env}"
+    if grep "^REDGRES_TLS_ISSUE" "${env}"; then exit 1; fi
+    # What an older app-only install wrote goes; an operator value stays.
+    printf "REDGRES_TLS_ISSUE_REQUEST_FILE=/var/lib/redgres/tls-issue.request\nREDGRES_TLS_ISSUE_RESULT_FILE=/mine\n" >>"${env}"
+    chmod 640 "${env}"
+    redgres_ensure_domain_secret_env "${env}"
+    [[ "$(grep "^REDGRES_TLS_ISSUE" "${env}")" == "REDGRES_TLS_ISSUE_RESULT_FILE=/mine" && "$(stat -c %a "${env}")" == 640 ]]
+    grep -qx "REDGRES_ENVIRONMENT=production" "${env}"
+    # With the helper installed the lines come back.
+    mkdir "${W}/units"; : >"${W}/units/redgres-tls-issue.path"
+    redgres_ensure_domain_secret_env "${env}"
+    grep -qx "REDGRES_TLS_ISSUE_REQUEST_FILE=/var/lib/redgres/tls-issue.request" "${env}"'
+  t "the closing time follows the service start and the configured limit (${lib})" '
+    source "${REPO}/'"${lib}"'"
+    export TZ=UTC
+    [[ "$(redgres_bootstrap_closes "" "Tue 2026-12-22 16:02:10 UTC")" == "at 16:32 UTC, 30 minutes after the service started" ]]
+    [[ "$(redgres_bootstrap_closes 1h30m "Tue 2026-12-22 23:02:10 UTC")" == "at 00:32 UTC, 90 minutes after the service started" ]]
+    [[ "$(redgres_bootstrap_closes 08m "")" == "8 minutes after the service started" ]]
+    [[ "$(redgres_bootstrap_closes 1.5h "Tue 2026-12-22 23:02:10 UTC")" == "1.5h after the service started" ]]'
+done
+summary_stubs='
+  source "${REPO}/scripts/install-summary.sh"
+  export TZ=UTC REDGRES_SYSTEMD_UNIT_DIR="${W}/units"
+  redgres_summary_env_value() {
+    case "$1" in
+      REDGRES_BOOTSTRAP_ADDRESS) echo 0.0.0.0:8989 ;;
+      REDGRES_SQLITE_PATH) echo "${W}/redgres.db" ;;
+      REDGRES_BASE_URL) echo http://203.0.113.9:8989 ;;
+    esac
+  }
+  redgres_public_ipv4() { echo 203.0.113.9; }
+  redgres_bootstrap_port_open() { [[ ! -e "${W}/bootstrap.closed" ]]; }
+  redgres_service_started_at() { echo "Tue 2026-12-22 16:02:10 UTC"; }
+  redgres_ufw_state() { echo off; }
+  curl() { :; }
+'
+t 'the app-only summary says when the port closes and how to get back in' "${summary_stubs}"'
+  out="$(redgres_print_install_summary 1.0.0 stable)"
+  [[ "${out}" == *"closes for good at 16:32 UTC, 30 minutes after"* ]]
+  [[ "${out}" == *"ssh -L 8790:127.0.0.1:8790 root@203.0.113.9"* && "${out}" == *"http://127.0.0.1:8790 "* ]]
+  : >"${W}/bootstrap.closed"
+  out="$(redgres_print_install_summary 1.0.0 upgrade)"
+  [[ "${out}" == *"Port 8989 is closed for good"* && "${out}" != *"16:32"* && "${out}" == *"ssh -L 8790:127.0.0.1:8790"* ]]'
+t 'the app-only summary does not promise a working domain' "${summary_stubs}"'
+  out="$(redgres_print_install_summary 1.0.0 stable)"
+  [[ "${out}" == *"will not reach this server"* && "${out}" == *"cannot issue or renew certificates"* ]]
+  [[ "${out}" != *"Domain & Network for hostnames"* && "${out}" != *"finish Domain & Network"* ]]
+  mkdir "${W}/units"; : >"${W}/units/redgres-tls-issue.path"
+  out="$(redgres_print_install_summary 1.0.0 upgrade)"
+  [[ "${out}" != *"will not reach this server"* && "${out}" == *"Domain & Network for hostnames"* ]]'
+t 'the finish box says when the port closes and how to get back in' '
+  export TZ=UTC
+  redgres_service_started_at() { echo "Tue 2026-12-22 16:02:10 UTC"; }
+  redgres_pkg_version() { echo x; }; redgres_installed_app_version() { echo x; }; redgres_ufw_on_off() { echo off; }
+  echo "REDGRES_BOOTSTRAP_TTL=45m" >"${W}/etc/redgres.env"
+  out="$(redgres_finish_box_rows http://203.0.113.9:8989 a b c)"
+  [[ "${out}" == *"at 16:47 UTC, 45 minutes after the service started"* ]]
+  [[ "${out}" == *"ssh -L 8790:127.0.0.1:8790 root@203.0.113.9 "* && "${out}" == *"http://127.0.0.1:8790 "* ]]'
 t 'the exposure text matches what really limits port 8989' '
   [[ "$(redgres_bootstrap_exposure "" off 1)" == *"OPEN to every source until the domain is confirmed"* ]]
   [[ "$(redgres_bootstrap_exposure "" "not installed" 0)" == *"OPEN to every source until the domain is confirmed"* ]]

@@ -141,6 +141,14 @@ sudo ./deploy/install.sh --non-interactive --mode fresh-postgres --postgres-vers
 
 Password prints once on your TTY. Open the printed `:8989` URL. It accepts only the IP you installed from; the finish report says so and how to change it (`REDGRES_BOOTSTRAP_ALLOW_FROM` in `/etc/redgres/redgres.env`, then `systemctl restart redgres`).
 
+**The port closes for good 30 minutes after the service starts**, or earlier when you confirm the domain. The finish report prints the exact time. It does not open again, also not after a restart. After that, sign in through SSH from your own computer:
+
+```bash
+ssh -L 8790:127.0.0.1:8790 root@SERVER
+```
+
+Keep that session open and go to `http://127.0.0.1:8790`.
+
 ## Later: upgrade the app only
 
 Databases stay. Run from any directory.
@@ -156,6 +164,8 @@ Already on the latest version? It says so and changes nothing. A failed upgrade 
 # App only (you already have PostgreSQL and Redis)
 
 No clone. Does not install databases.
+
+It also installs no `cloudflared` and no certificate helper. **Domain & Network** can then create the DNS records, tunnel, and Access apps at Cloudflare, but the hostnames do not reach this server and it cannot issue certificates. Use the full stack above for a working domain, or the SSH way in after the first 30 minutes: `ssh -L 8790:127.0.0.1:8790 root@SERVER`, then `http://127.0.0.1:8790`.
 
 ## Latest Redgres
 
@@ -205,7 +215,7 @@ systemctl status redgres.service --no-pager
 ss -lntp | grep -E '8790|8989|5432|6380|6432'
 ```
 
-First-run console is the printed `:8989` URL. The app origin stays loopback `127.0.0.1:8790`. After Domain & Network confirm-reachable (or bootstrap TTL), `:8989` closes.
+First-run console is the printed `:8989` URL. The app origin stays loopback `127.0.0.1:8790`. After Domain & Network confirm-reachable, or 30 minutes after the service starts, `:8989` closes for good; then use `ssh -L 8790:127.0.0.1:8790 root@SERVER` and `http://127.0.0.1:8790`.
 
 ## Logs
 
@@ -315,7 +325,7 @@ ls /opt/redgres/releases
 |---|---|
 | Unit `failed` / `activating` | `journalctl -u redgres.service -n 200 --no-pager` |
 | `healthz` refused | `ss -lntp \| grep 8790` then the same journal |
-| `:8989` closed | Expected after confirm-reachable or TTL; use the HTTPS console origin |
+| `:8989` closed | Expected after confirm-reachable or 30 minutes. Use the HTTPS console origin, or `ssh -L 8790:127.0.0.1:8790 root@SERVER` and `http://127.0.0.1:8790` |
 | Forgot owner password | `create-owner --generate --replace` above |
 | Postgres `pg_isready` fails | `pg_lsclusters` + `journalctl -u 'postgresql@NN-main'` |
 | Redis container exited | `docker logs redgres-redis --tail 100` |
