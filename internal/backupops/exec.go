@@ -64,7 +64,7 @@ func (t tool) result(ctx context.Context, cmd *exec.Cmd, err error, stderr *tail
 	if errors.As(err, &exit) {
 		return fmt.Errorf("%s failed with exit status %d", name, exit.ExitCode())
 	}
-	return fmt.Errorf("%s could not run", name)
+	return fmt.Errorf("%s could not run: %w", name, err)
 }
 
 // tailBuffer keeps the last part of a tool's stderr.
