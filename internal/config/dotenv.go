@@ -7,6 +7,14 @@ import (
 	"strings"
 )
 
+// ApplyEnvFile loads the REDGRES_ entries of the service environment file for a
+// command started outside the service. Existing variables win, a missing file
+// is not an error, and every other name in the file is ignored.
+func ApplyEnvFile(path string) error {
+	_, err := loadDotEnvFile(path)
+	return err
+}
+
 func loadDotEnvFile(path string) (bool, error) {
 	f, err := os.Open(path)
 	if err != nil {

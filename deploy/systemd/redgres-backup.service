@@ -1,0 +1,49 @@
+[Unit]
+Description=Back up PostgreSQL, Redis and Redgres state
+Documentation=https://github.com/SSujitX/redgres
+After=network-online.target postgresql.service docker.service
+Wants=network-online.target
+ConditionPathExists=/etc/redgres/redgres.env
+
+[Service]
+Type=oneshot
+# Runs as root. Do not write User=root: systemd then withholds CAP_SETUID from a
+# NoNewPrivileges service, and the command cannot switch to postgres or redgres.
+UMask=0077
+# The command reads /etc/redgres/redgres.env itself and takes only REDGRES_
+# names from it. Do not add EnvironmentFile: the redgres user can write there.
+Environment=REDGRES_ENVIRONMENT=production
+ExecStart=/opt/redgres/current/redgres backup run
+TimeoutStartSec=13h
+TimeoutStopSec=2min
+
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+CPUWeight=20
+IOWeight=20
+OOMScoreAdjust=500
+
+# Root is needed to reach the postgres and redgres accounts and to hand the
+# finished set to redgres; every other capability is dropped.
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_KILL CAP_SETGID CAP_SETUID
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/redgres
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+LockPersonality=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM

@@ -1,0 +1,292 @@
+package backupops
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"syscall"
+	"time"
+
+	"github.com/SSujitX/redgres/internal/backup"
+	"github.com/SSujitX/redgres/internal/release"
+)
+
+const spareBytes = 256 << 20
+
+// failureError carries the allow-listed code recorded for a failed run.
+type failureError struct {
+	code string
+	err  error
+}
+
+func (e *failureError) Error() string { return e.err.Error() }
+func (e *failureError) Unwrap() error { return e.err }
+
+func failure(code string, err error) error { return &failureError{code, err} }
+
+func failuref(code, format string, args ...any) error {
+	return failure(code, fmt.Errorf(format, args...))
+}
+
+func failureCode(err error) string {
+	var known *failureError
+	switch {
+	case errors.Is(err, context.Canceled):
+		return backup.FailureCancelled
+	case errors.Is(err, syscall.ENOSPC):
+		return backup.FailureDiskFull
+	case errors.As(err, &known) && known.code == backup.FailureRestoreTest:
+		return known.code
+	case errors.Is(err, context.DeadlineExceeded):
+		return backup.FailureTimedOut
+	case known != nil:
+		return known.code
+	default:
+		return backup.FailureStorage
+	}
+}
+
+// space is what a source expects to write into the set and into scratch space.
+type space struct{ set, scratch int64 }
+
+// source is one service in the set. prepare runs before anything is written;
+// scratch is a private directory removed at the end of the run.
+type source interface {
+	prepare(ctx context.Context) (space, error)
+	capture(ctx context.Context, set *backupSet, scratch string) error
+	restoreTest(ctx context.Context, set *backupSet, scratch string) error
+}
+
+type runner struct {
+	catalogDir  string
+	keep        int
+	restoreTest bool
+	offHost     func(ctx context.Context, setDir string) error // nil when not configured
+	version     string
+	owner       *account
+	sources     []source
+	scratchRoot string
+	free        func(path string) (int64, uint64, error)
+	out         io.Writer
+}
+
+func (r *runner) logf(format string, args ...any) { fmt.Fprintf(r.out, format+"\n", args...) }
+
+// run performs one backup and records its result in the status file. A second
+// concurrent run returns ErrAlreadyRunning and leaves the first one's status.
+func (r *runner) run(ctx context.Context) (err error) {
+	ctx, cancel := context.WithTimeout(ctx, backup.MaxRunDuration)
+	defer cancel()
+	catalog, err := openCatalog(r.catalogDir, r.owner)
+	if err != nil {
+		return err
+	}
+	defer catalog.close()
+
+	started := time.Now().UTC()
+	status, statusErr := backup.LoadStatus(r.catalogDir, started)
+	if statusErr != nil {
+		status = backup.Status{}
+	}
+	status.LastRun = &backup.RunStatus{StartedAt: started, Outcome: backup.OutcomeRunning}
+	if err := catalog.saveStatus(status); err != nil {
+		return fmt.Errorf("write backup status: %w", err)
+	}
+
+	err = r.produce(ctx, catalog, &status)
+	finished := time.Now().UTC()
+	status.LastRun.FinishedAt = &finished
+	status.LastRun.Outcome = backup.OutcomeSucceeded
+	if err != nil {
+		code := failureCode(err)
+		status.LastRun.Outcome, status.LastRun.FailureCode = backup.OutcomeFailed, &code
+		err = fmt.Errorf("%s: %w", code, err)
+	}
+	if saveErr := catalog.saveStatus(status); saveErr != nil {
+		err = errors.Join(err, fmt.Errorf("write backup status: %w", saveErr))
+	}
+	return err
+}
+
+func (r *runner) produce(ctx context.Context, catalog *catalog, status *backup.Status) (err error) {
+	if err := catalog.removeLeftovers(); err != nil {
+		return failure(backup.FailureStorage, err)
+	}
+	var need space
+	for _, src := range r.sources {
+		n, err := src.prepare(ctx)
+		if err != nil {
+			return err
+		}
+		need.set += n.set
+		need.scratch += n.scratch
+	}
+	// Other accounts must traverse the scratch directory to reach their own.
+	scratch, err := os.MkdirTemp(r.scratchRoot, "redgres-backup-")
+	if err != nil {
+		return failure(backup.FailureStorage, err)
+	}
+	defer func() {
+		if rmErr := os.RemoveAll(scratch); rmErr != nil && err == nil {
+			err = failuref(backup.FailureStorage, "remove scratch directory: %w", rmErr)
+		}
+	}()
+	if err := os.Chmod(scratch, 0o711); err != nil {
+		return failure(backup.FailureStorage, err)
+	}
+	if err := r.checkSpace(need, scratch); err != nil {
+		return err
+	}
+
+	set, err := r.capture(ctx, catalog, scratch)
+	if err != nil {
+		return err
+	}
+	defer set.close()
+	databases := len(set.artifacts(backup.ArtifactKindPostgresDatabase))
+	status.LastBackup = &backup.BackupStatus{
+		CompletedAt: set.manifest.CompletedAt, DatabaseCount: databases, SizeBytes: set.sizeBytes(),
+	}
+	status.OffHost = backup.OffHostStatus{}
+	r.logf("backup set %s: %d databases, %d bytes", set.id, databases, set.sizeBytes())
+
+	// The set is complete from here on. It is kept even when the restore test
+	// fails, but only a set without a failed test becomes current.
+	testErr := r.testRestore(ctx, set, scratch, status)
+	if err := errors.Join(set.writeManifest(nil), set.handOver()); err != nil {
+		return failure(backup.FailureStorage, err)
+	}
+	if testErr != nil && ctx.Err() != nil {
+		return testErr
+	}
+	if testErr != nil {
+		_, pruneErr := catalog.prune(ctx, r.keep, set.id)
+		return errors.Join(testErr, pruneErr)
+	}
+	if err := catalog.publish(set); err != nil {
+		return failure(backup.FailureStorage, err)
+	}
+	offHostErr := r.copyOffHost(ctx, catalog, set, status)
+	removed, pruneErr := catalog.prune(ctx, r.keep, set.id)
+	if len(removed) > 0 {
+		r.logf("retention removed %d old sets", len(removed))
+	}
+	if offHostErr != nil {
+		return offHostErr
+	}
+	if pruneErr != nil {
+		return failure(backup.FailureRetention, pruneErr)
+	}
+	return nil
+}
+
+// checkSpace compares worst-case estimates with free space before any write.
+func (r *runner) checkSpace(need space, scratch string) error {
+	if !r.restoreTest {
+		need.scratch = 0
+	}
+	setFree, setDevice, err := r.free(r.catalogDir)
+	if err != nil {
+		return failure(backup.FailureStorage, err)
+	}
+	scratchFree, scratchDevice, err := r.free(scratch)
+	if err != nil {
+		return failure(backup.FailureStorage, err)
+	}
+	if setDevice == scratchDevice {
+		need.set += need.scratch
+		need.scratch = 0
+	}
+	for _, check := range []struct {
+		where      string
+		need, free int64
+	}{{"backup catalog", need.set + spareBytes, setFree}, {"restore test in /var/tmp", need.scratch + spareBytes, scratchFree}} {
+		if check.free < check.need {
+			return failuref(backup.FailureDiskFull, "not enough free disk space for the %s: %d MiB needed, %d MiB free",
+				check.where, check.need>>20, check.free>>20)
+		}
+	}
+	return nil
+}
+
+func (r *runner) capture(ctx context.Context, catalog *catalog, scratch string) (_ *backupSet, err error) {
+	set, err := catalog.newSet()
+	if err != nil {
+		return nil, failure(backup.FailureStorage, err)
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, set.close())
+		}
+	}()
+	set.manifest.Redgres = backup.RedgresIdentity{
+		Version: r.version, CompatibilityPolicyRevision: release.CompatibilityPolicyRevision,
+	}
+	for _, src := range r.sources {
+		if err := src.capture(ctx, set, scratch); err != nil {
+			return nil, err
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	set.manifest.CompletedAt = time.Now().UTC()
+	if err := set.writeManifest(nil); err != nil {
+		return nil, failure(backup.FailureStorage, err)
+	}
+	if err := set.place(); err != nil {
+		return nil, failure(backup.FailureStorage, err)
+	}
+	return set, nil
+}
+
+func (r *runner) testRestore(ctx context.Context, set *backupSet, scratch string, status *backup.Status) error {
+	if !r.restoreTest {
+		r.logf("restore test is turned off; this set does not open the DROP gate")
+		return nil
+	}
+	var testErr error
+	for _, src := range r.sources {
+		if testErr = src.restoreTest(ctx, set, scratch); testErr != nil {
+			break
+		}
+	}
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return ctx.Err() // no evidence either way
+	}
+	outcome := backup.RestoreOutcomeSucceeded
+	if testErr != nil {
+		outcome = backup.RestoreOutcomeFailed
+		testErr = failuref(backup.FailureRestoreTest, "isolated restore test: %w", testErr)
+	}
+	now := time.Now().UTC()
+	set.manifest.Restore = backup.RestoreEvidence{Isolated: testErr == nil, Outcome: outcome, BackupSetID: set.id, CompletedAt: now}
+	status.LastRestoreTest = &backup.RestoreStatus{CompletedAt: now, Outcome: outcome}
+	r.logf("isolated restore test %s", outcome)
+	return testErr
+}
+
+func (r *runner) copyOffHost(ctx context.Context, catalog *catalog, set *backupSet, status *backup.Status) error {
+	if r.offHost == nil {
+		return nil
+	}
+	if !set.inPlace() {
+		return failuref(backup.FailureOffHost, "backup set was moved before the off-host copy")
+	}
+	if err := r.offHost(ctx, set.path()); err != nil {
+		return failure(backup.FailureOffHost, err)
+	}
+	if !set.inPlace() {
+		return failuref(backup.FailureOffHost, "backup set was moved during the off-host copy")
+	}
+	now := time.Now().UTC()
+	set.manifest.OffHost = backup.OffHost{Completed: true, CopiedAt: now}
+	if err := errors.Join(set.writeManifest(catalog.owner), catalog.publish(set)); err != nil {
+		return failure(backup.FailureStorage, err)
+	}
+	status.OffHost = backup.OffHostStatus{Completed: true, CopiedAt: &now}
+	r.logf("off-host copy completed")
+	return nil
+}

@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily Redgres backup
+Documentation=https://github.com/SSujitX/redgres
+
+[Timer]
+OnCalendar=*-*-* 02:30:00
+RandomizedDelaySec=30min
+Persistent=true
+Unit=redgres-backup.service
+
+[Install]
+WantedBy=timers.target

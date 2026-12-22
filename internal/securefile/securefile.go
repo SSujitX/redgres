@@ -382,3 +382,37 @@ func openNamedRegular(root *os.Root, name string, flag int, perm fs.FileMode) (*
 func isSymlinkOrNotDir(info fs.FileInfo) bool {
 	return info.Mode()&os.ModeSymlink != 0 || !info.IsDir()
 }
+
+// OpenDir pins an existing real directory. No component of path may be a
+// symlink, and later operations through the handle cannot leave the directory.
+func OpenDir(path string) (*os.Root, error) {
+	path = filepath.Clean(path)
+	if err := verifyRealAncestors(path); err != nil {
+		return nil, err
+	}
+	return openVerifiedRoot(path)
+}
+
+// OpenDirIn pins the real directory name directly below root.
+func OpenDirIn(root *os.Root, name string) (*os.Root, error) {
+	if !filepath.IsLocal(name) || filepath.Base(name) != name || name == "." {
+		return nil, errNotRealDir
+	}
+	before, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if isSymlinkOrNotDir(before) {
+		return nil, errNotRealDir
+	}
+	dir, err := root.OpenRoot(name)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := dir.Stat(".")
+	if err != nil || !os.SameFile(before, opened) {
+		_ = dir.Close()
+		return nil, errNotRealDir
+	}
+	return dir, nil
+}

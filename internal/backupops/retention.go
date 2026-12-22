@@ -33,6 +33,14 @@ var snapshotOperationName = regexp.MustCompile(`^redgres-sqlite-[0-9a-f]{48}$`)
 // path), and only real directories exactly matching the producer namespace are
 // ever touched.
 func ApplyRetention(ctx context.Context, stagingRoot string, keep int, protectName string) (removed []string, err error) {
+	return pruneDirs(ctx, stagingRoot, keep, map[string]bool{protectName: true}, func(name string, info fs.FileInfo) (time.Time, bool) {
+		return info.ModTime(), snapshotOperationName.MatchString(name)
+	})
+}
+
+// pruneDirs is the shared retention pass. owned decides from a name and its
+// Lstat result whether the entry belongs to the producer, and its age.
+func pruneDirs(ctx context.Context, stagingRoot string, keep int, protected map[string]bool, owned func(string, fs.FileInfo) (time.Time, bool)) (removed []string, err error) {
 	if keep < 1 {
 		return nil, errors.New("apply retention: keep must be at least 1")
 	}
@@ -69,11 +77,10 @@ func ApplyRetention(ctx context.Context, stagingRoot string, keep int, protectNa
 			return nil, err
 		}
 		name := entry.Name()
-		if !snapshotOperationName.MatchString(name) {
-			// Never touch entries outside the producer namespace.
+		info, err := root.Lstat(name)
+		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
-		info, err := root.Lstat(name)
 		if err != nil {
 			return nil, fmt.Errorf("apply retention: inspect %q: %w", name, err)
 		}
@@ -81,7 +88,9 @@ func ApplyRetention(ctx context.Context, stagingRoot string, keep int, protectNa
 			// Not a real producer directory: never follow symlinks, never touch.
 			continue
 		}
-		snapshots = append(snapshots, candidate{name: name, mod: info.ModTime()})
+		if mod, ok := owned(name, info); ok {
+			snapshots = append(snapshots, candidate{name: name, mod: mod})
+		}
 	}
 	if len(snapshots) <= keep {
 		return nil, nil
@@ -99,8 +108,7 @@ func ApplyRetention(ctx context.Context, stagingRoot string, keep int, protectNa
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if snapshot.name == protectName {
-			// Never delete the protected (just-captured) snapshot.
+		if protected[snapshot.name] {
 			continue
 		}
 		// Re-verify the pinned root identity and the candidate's real-directory

@@ -9,7 +9,7 @@ import (
 )
 
 // Non-Linux builds are development-only. Production Ubuntu uses the
-// descriptor-bound /proc source in sqlite_restore_source_linux.go.
+// sealed-descriptor source in sqlite_restore_source_linux.go.
 func prepareSQLiteRestoreSource(ctx context.Context, path string, pinned *os.File) (*sqliteRestoreSource, error) {
 	size, digest, err := streamBoundedSQLiteRestoreSnapshot(ctx, path, pinned)
 	if err != nil {

@@ -33,7 +33,10 @@ Status: implemented in `internal/config`.
 | `REDGRES_COOKIE_SECURE` | Yes | `true` | Must be true in production except during the ADR-012 bootstrap window (`REDGRES_BOOTSTRAP_ADDRESS` set), when `false` is allowed for HTTP `:8989`. Confirm-reachable rewrites the env file to `true` and an `https` `REDGRES_BASE_URL`. |
 | `REDGRES_LOG_LEVEL` | No | `info` | `debug`, `info`, `warn`, or `error`. Never enables secret/body logging |
 | `REDGRES_DEV_ASSET_DIR` | No (rejected) | `./internal/web/dist/app` | Development only; must be an existing directory; rejected in production; must not contain `?`, `#`, or NUL. Empty selects the embedded assets |
-| `REDGRES_BACKUP_CATALOG` | No | `/var/lib/redgres/backups` | Optional catalog jail directory. Must not contain `?`, `#`, `%`, or NUL (never echo the path). Production must be `/var/lib/redgres` or a path under it. Empty is allowed at Load. The only catalog file is jail-root `current.json`. HTTP DROP loads that file and evaluates the backup gate. Live dump/copy/restore is installer-recovery. |
+| `REDGRES_BACKUP_CATALOG` | No | `/var/lib/redgres/backups` | Optional catalog jail directory. Must not contain `?`, `#`, `%`, or NUL (never echo the path). Production must be `/var/lib/redgres` or a path under it. Empty is allowed at Load. The only catalog file is jail-root `current.json`. HTTP DROP loads that file and evaluates the backup gate. `redgres backup run` writes sets, `current.json`, and `status.json` there. Empty turns backups and HTTP DROP off. |
+| `REDGRES_BACKUP_KEEP` | No | `7` | Number of newest backup sets to keep, 1–365. The current set and the newest set that passed its restore test are kept in addition. |
+| `REDGRES_BACKUP_RESTORE_TEST` | No | `true` | Restore every new set into throwaway copies. `false` saves time, memory and disk, but then sets carry no restore evidence and HTTP DROP stays closed. |
+| `REDGRES_BACKUP_OFFHOST_COMMAND` | No | `/etc/redgres-offhost/copy` | Absolute path of an owner-supplied executable that copies a set off this host. It runs as root with the set directory as its only argument; exit 0 means copied. It must be owned by root with mode 0700 below root-only-writable directories. No arguments, no shell. Empty means no off-host copy. See [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md) section 5. |
 
 ## PostgreSQL
 
