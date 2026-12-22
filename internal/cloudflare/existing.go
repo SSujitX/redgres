@@ -71,6 +71,13 @@ type Existing struct {
 	// Shared is true for an Access application that also protects a hostname that
 	// was not requested; deleting it would remove that protection.
 	Shared bool
+	// Name is the name of the record or Access application. The fields below are
+	// set for records only. Together they are what the owner needs to restore it.
+	Name    string
+	Type    string
+	Content string
+	Proxied bool
+	TTL     int // seconds; 1 means automatic
 }
 
 // FindExisting is read-only. It reports everything that already occupies the
@@ -125,6 +132,8 @@ func (c *HTTPClient) FindExisting(ctx context.Context, q ExistingQuery) ([]Exist
 			Type    string `json:"type"`
 			Content string `json:"content"`
 			Comment string `json:"comment"`
+			Proxied bool   `json:"proxied"`
+			TTL     int    `json:"ttl"`
 		}](ctx, c, "/zones/"+q.ZoneID+"/dns_records?name.exact="+url.QueryEscape(hostname))
 		if err != nil {
 			return nil, err
@@ -141,7 +150,10 @@ func (c *HTTPClient) FindExisting(ctx context.Context, q ExistingQuery) ([]Exist
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, Existing{Kind: ExistingRecord, ID: rec.ID, Hostname: hostname, Leftover: leftover})
+			out = append(out, Existing{
+				Kind: ExistingRecord, ID: rec.ID, Hostname: hostname, Leftover: leftover,
+				Name: rec.Name, Type: rec.Type, Content: rec.Content, Proxied: rec.Proxied, TTL: rec.TTL,
+			})
 		}
 	}
 
@@ -174,7 +186,7 @@ func (c *HTTPClient) FindExisting(ctx context.Context, q ExistingQuery) ([]Exist
 			continue
 		}
 		out = append(out, Existing{
-			Kind: ExistingApp, ID: app.ID, Hostname: covered, Shared: shared,
+			Kind: ExistingApp, ID: app.ID, Hostname: covered, Shared: shared, Name: app.Name,
 			Leftover: !shared && app.Name == AccessAppName(covered),
 		})
 	}

@@ -113,7 +113,8 @@ manifest() {
   printf '%s\n' "$@" >"${R}/var/lib/redgres-install/manifest"
   chmod 600 "${R}/var/lib/redgres-install/manifest"
 }
-uninstall() {
+# Set by a case that needs another way to start the script.
+prepare() {
   sed -e "s#^PATH=.*#PATH=${fake}:/usr/bin:/bin#" \
     -e "s#0:600#$(id -u):600#g" \
     -e 's#\[\[ "${EUID}" -eq 0 \]\]#true#' -e 's#"${EUID}" -ne 0#1 -ne 1#' \
@@ -121,6 +122,9 @@ uninstall() {
     -e "s#\([\"' ]\|^\|}\)/\(opt\|etc\|var\|root\)/#\1${R}/\2/#g" \
     -e "s#\([\"' ]\|=\)/usr/\(libexec/redgres\|local/bin/redgres\)#\1${R}/usr/\2#g" \
     "${repo}/uninstall.sh" >"${R}/uninstall.sh"
+}
+uninstall() {
+  prepare
   rc=0
   HOME="${R}/home" SUDO_USER='' REDGRES_UNINSTALL_FROM_FILE=1 bash "${R}/uninstall.sh" "$@" </dev/null >"${R}/out" 2>&1 || rc=$?
 }
@@ -209,6 +213,80 @@ rm "${R}/drop-fails"
 uninstall -y
 check 'and the next run still knows its cluster' called '^pg_dropcluster --stop 18 main'
 check 'and finishes' gone /var/lib/postgresql/18/main /var/lib/redgres-install
+
+new_host drop-fails-with-manifest
+manifest postgres_cluster=18/main postgres_packages=preexisting cloudflared_package=preexisting
+cp "${R}/var/lib/redgres-install/manifest" "${R}/manifest.before"
+cluster 16 main 5432
+cluster 18 main 5433
+: >"${R}/drop-fails"
+uninstall -y --purge-all-databases
+check 'a failed drop leaves the manifest of the installer untouched' cmp -s "${R}/manifest.before" "${R}/var/lib/redgres-install/manifest"
+
+new_host drop-fails-not-ours
+cluster 16 main 5432
+cluster 17 other 5433
+: >"${R}/drop-fails"
+uninstall -y --purge-all-databases
+check 'a failed drop never records a cluster Redgres did not create' gone /var/lib/redgres-install/manifest
+check 'and says how to finish' printed 'Run this script again with --purge-all-databases'
+
+new_host drop-fails-legacy-all
+full_stack_files 18
+cluster 16 main 5432
+cluster 18 main 5433
+: >"${R}/drop-fails"
+uninstall -y --purge-all-databases
+check 'an install from before the manifest records its own cluster only' grep -qx 'postgres_cluster=18/main' "${R}/var/lib/redgres-install/manifest"
+
+for case in manifest custom-unit user-unit drop-in ours; do
+  new_host "cloudflared-${case}"
+  full_stack_files 18
+  echo cloudflared >>"${R}/packages"
+  printf '[Unit]\nDescription=connector\n[Service]\nExecStart=/usr/libexec/redgres/cloudflared-run.sh\n' >"${R}/etc/systemd/system/cloudflared-redgres.service"
+  case "${case}" in
+    manifest) manifest postgres_cluster=18/main cloudflared_package=preexisting ;;
+    custom-unit) printf '[Service]\nExecStart=/usr/bin/cloudflared tunnel run shop\n' >"${R}/etc/systemd/system/shop-tunnel.service" ;;
+    user-unit) mkdir -p "${R}/etc/systemd/user"; printf '[Service]\nExecStart=/usr/bin/cloudflared tunnel run\n' >"${R}/etc/systemd/user/t.service" ;;
+    drop-in) mkdir -p "${R}/etc/systemd/system/web.service.d"; printf '[Service]\nExecStartPost=cloudflared tunnel run\n' >"${R}/etc/systemd/system/web.service.d/x.conf" ;;
+    ours) printf '[Unit]\n# not cloudflared\n[Service]\nExecStart=/bin/true\n' >"${R}/etc/systemd/system/other.service" ;;
+  esac
+  uninstall -y
+  if [[ "${case}" == ours ]]; then
+    check 'cloudflared is purged when only Redgres uses it' called '^apt-get .*purge.*cloudflared'
+  else
+    check "cloudflared that Redgres did not bring stays (${case})" not_called '^apt-get .*purge.*cloudflared'
+    check "and the plan says so (${case})" printed 'cloudflared package: kept'
+  fi
+done
+
+new_host no-autoremove
+full_stack_files 18
+manifest postgres_cluster=18/main postgres_packages=installed pgbouncer=1 docker_engine=installed
+printf 'pgbouncer\ndocker.io\ndocker-ce\n' >>"${R}/packages"
+cluster 18 main 5432
+uninstall -y
+check 'a full uninstall never runs apt autoremove' not_called '^apt-get .*autoremove'
+check 'and names the command instead' printed 'sudo apt-get autoremove'
+check 'a Docker engine is never removed' not_called '^apt-get .*(docker|containerd)'
+
+# How the script was started decides whether a fresh copy is downloaded.
+new_host from-file-without-tty
+prepare
+rc=0
+bash "${R}/uninstall.sh" -y </dev/null >"${R}/out" 2>&1 || rc=$?
+check 'a local file without a terminal runs itself, not a download' not_called '^curl .*uninstall\.sh'
+check 'and finishes' gone /opt/redgres /etc/redgres
+new_host from-redirect
+prepare
+bash -s -- -y <"${R}/uninstall.sh" >"${R}/out" 2>&1 || true
+check 'bash < uninstall.sh runs that file, not a download' not_called '^curl .*uninstall\.sh'
+check 'and finishes too' gone /opt/redgres /etc/redgres
+new_host from-pipe
+prepare
+cat "${R}/uninstall.sh" | bash -s -- -y >"${R}/out" 2>&1 || true
+check 'curl | bash downloads a real file first' called '^curl .*uninstall\.sh'
+check 'and nothing is removed when that fails' kept /opt/redgres /etc/redgres
 
 new_host everything
 cluster 16 main 5432

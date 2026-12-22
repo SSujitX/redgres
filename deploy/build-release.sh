@@ -35,7 +35,9 @@ rm -rf "${STAGE}"
 mkdir -p "${STAGE}" "${OUT_DIR}"
 
 echo "Building web assets..."
-(cd web && npm ci && npm run build)
+# The release job holds a token that can write to the repository, so packages must
+# not run install scripts here. None of the build dependencies needs one on Linux.
+(cd web && npm ci --ignore-scripts && npm run --ignore-scripts build)
 
 echo "Building linux/amd64 binary (version ${VERSION_FILE})..."
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "${LDFLAGS}" -o "${STAGE}/redgres" ./cmd/redgres

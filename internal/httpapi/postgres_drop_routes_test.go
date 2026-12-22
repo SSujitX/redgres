@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -973,5 +974,44 @@ func TestPostgresDropGateAllowExistingDropPath(t *testing.T) {
 	}
 	if cat.LastDropSQL != `DROP DATABASE "project_a"` || strings.Contains(strings.ToUpper(cat.LastDropSQL), "FORCE") {
 		t.Fatalf("sql = %s", cat.LastDropSQL)
+	}
+}
+
+type unfinishedDropper struct {
+	*postgresadmin.Service
+	final chan postgresadmin.DropOutcome
+}
+
+func (d unfinishedDropper) DropAfterValidation(context.Context, string, func(context.Context) error) (postgresadmin.DropResult, error) {
+	return postgresadmin.DropResult{}, postgresadmin.DropUnfinished{Final: d.final}
+}
+
+func TestPostgresDropUnfinishedIsReportedAndAuditedTruthfully(t *testing.T) {
+	srv := dropServer(t, dropCatalog(), true)
+	final := make(chan postgresadmin.DropOutcome, 1)
+	srv.postgres = unfinishedDropper{Service: dropService(dropCatalog()), final: final}
+	seedOwner(t, srv)
+	h := srv.Handler()
+	cookie, csrf := login(t, h)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, authed(http.MethodDelete, postgresDropPath, cookie, csrf, dropJSON("project_a", ownerPassword)))
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), postgresDropUnfinishedMessage) {
+		t.Fatalf("status = %d %s", rec.Code, rec.Body.String())
+	}
+	outcomes := func() string {
+		var got string
+		if err := srv.db.QueryRow(`SELECT COALESCE(group_concat(outcome, ','), '') FROM (SELECT outcome FROM audit_events WHERE action = 'postgres.database.drop' ORDER BY id)`).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := outcomes(); got != "started" {
+		t.Fatalf("outcomes while the drop runs = %q", got)
+	}
+	final <- postgresadmin.DropOutcome{Result: postgresadmin.DropResult{Dropped: "project_a", Owner: "app_project_a", DroppedRole: "app_project_a"}}
+	for deadline := time.Now().Add(5 * time.Second); outcomes() != "started,success"; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("final outcomes = %q", outcomes())
+		}
 	}
 }

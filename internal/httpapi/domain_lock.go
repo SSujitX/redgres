@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -44,8 +45,17 @@ func (s *Server) acquireDomainMutation(ctx context.Context, disconnecting, allow
 			}
 		}
 		for _, path := range s.hostTLSRequestFiles() {
-			if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() {
+			info, err := os.Lstat(path)
+			if err != nil || !info.Mode().IsRegular() {
+				continue
+			}
+			if time.Since(info.ModTime()) <= hostTLSMaxAge {
 				return nil, domainBusyMessage
+			}
+			// Nobody answers it any more. Only the queued request is the app's own
+			// file; the helper cleans up its claim itself.
+			if path == s.cfg.TLSIssueRequestFile && os.Remove(path) == nil {
+				s.log.Warn("domain.tls.request_abandoned", slog.String("path", path))
 			}
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/SSujitX/redgres/internal/operations"
 	"github.com/SSujitX/redgres/internal/secrets"
@@ -15,6 +16,7 @@ type Service struct {
 	catalog  Catalog
 	policy   Policy
 	vaultKey string
+	dropWait time.Duration
 
 	lockMu         sync.Mutex
 	held           map[operations.ResourceLock]*heldResource
@@ -26,7 +28,7 @@ func NewService(catalog Catalog, policy Policy) *Service {
 }
 
 func NewServiceWithVaultKey(catalog Catalog, policy Policy, vaultKey string) *Service {
-	return &Service{catalog: catalog, policy: policy, vaultKey: vaultKey}
+	return &Service{catalog: catalog, policy: policy, vaultKey: vaultKey, dropWait: DropWait}
 }
 
 func (s *Service) Ping(ctx context.Context) error {

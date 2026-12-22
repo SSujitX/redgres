@@ -204,7 +204,7 @@ func TestListsFollowEveryPageAndSkipDeletedTunnels(t *testing.T) {
 			}
 			total = 2
 			typ := map[string]string{"1": "TXT", "2": "AAAA"}[q.Get("page")]
-			items = append(items, map[string]any{"id": "rec-" + q.Get("page"), "name": "console.example.com", "type": typ, "content": "x"})
+			items = append(items, map[string]any{"id": "rec-" + q.Get("page"), "name": "console.example.com", "type": typ, "content": "x", "proxied": true, "ttl": 300})
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": items, "result_info": map[string]any{"total_pages": total}})
 	}))
@@ -218,8 +218,8 @@ func TestListsFollowEveryPageAndSkipDeletedTunnels(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Existing{
-		{Kind: ExistingRecord, ID: "rec-2", Hostname: "console.example.com"},
-		{Kind: ExistingApp, ID: "app-3", Hostname: "console.example.com"},
+		{Kind: ExistingRecord, ID: "rec-2", Hostname: "console.example.com", Name: "console.example.com", Type: "AAAA", Content: "x", Proxied: true, TTL: 300},
+		{Kind: ExistingApp, ID: "app-3", Hostname: "console.example.com", Name: "Company"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("existing = %+v", got)

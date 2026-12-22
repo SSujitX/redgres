@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -255,6 +256,41 @@ func waitTLSIssueResult(ctx context.Context, path string, hostnames []string, pr
 		case <-ticker.C:
 		}
 	}
+}
+
+var errTLSHelperAbsent = errors.New("the root TLS helper did not take the request")
+
+// waitTLSCleanup waits for the root helper as long as it has or can still take
+// the request. When nobody takes it, it withdraws the request, so it neither
+// blocks later domain changes nor runs after a new connect.
+func (s *Server) waitTLSCleanup(ctx context.Context, result string, previous os.FileInfo) error {
+	for {
+		claimCtx, cancel := context.WithTimeout(ctx, s.domainTimeouts.tlsClaim)
+		err := waitTLSCleanupResult(claimCtx, result, previous)
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+			return err
+		}
+		active := statFile(filepath.Join(filepath.Dir(result), "active.request"))
+		if active != nil && time.Since(active.ModTime()) <= hostTLSMaxAge {
+			continue // busy with an earlier request
+		}
+		// Fails when the helper claimed the request meanwhile.
+		if os.Remove(s.cfg.TLSIssueRequestFile) == nil {
+			return errTLSHelperAbsent
+		}
+	}
+}
+
+// rootDNSCredentialCopy returns the path of the helper's own copy of the DNS
+// credential, or "" when it certainly does not exist. The directory is readable
+// for the application, the file is not.
+func (s *Server) rootDNSCredentialCopy() string {
+	path := filepath.Join(filepath.Dir(s.cfg.TLSIssueResultFile), "certbot-dns.ini")
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		return ""
+	}
+	return path
 }
 
 func waitTLSCleanupResult(ctx context.Context, path string, previous os.FileInfo) error {

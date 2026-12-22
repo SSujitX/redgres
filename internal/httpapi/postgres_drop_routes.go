@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
@@ -143,6 +144,13 @@ func (s *Server) handlePostgresDatabaseDrop(w http.ResponseWriter, r *http.Reque
 		}
 		return nil
 	})
+	var unfinished postgresadmin.DropUnfinished
+	if errors.As(err, &unfinished) {
+		_ = s.audit.Record(sess.Username, "postgres.database.drop", database, "started", requestID(r), clientIP, meta)
+		go s.auditFinishedDrop(unfinished.Final, sess.Username, database, requestID(r), clientIP)
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, postgresDropUnfinishedMessage)
+		return
+	}
 	if err != nil {
 		outcome := "failure"
 		if result.Dropped != "" {
@@ -171,4 +179,19 @@ func (s *Server) handlePostgresDatabaseDrop(w http.ResponseWriter, r *http.Reque
 		DroppedRole: result.DroppedRole,
 		RequestID:   requestID(r),
 	})
+}
+
+// auditFinishedDrop records how a drop ended that outlived its request.
+func (s *Server) auditFinishedDrop(final <-chan postgresadmin.DropOutcome, actor, database, reqID, clientIP string) {
+	drop := <-final
+	outcome, meta := "failure", map[string]any{"database": database}
+	if drop.Result.Dropped != "" {
+		outcome, meta["owner"] = "success", drop.Result.Owner
+	}
+	if drop.Result.DroppedRole != "" {
+		meta["dropped_role"] = drop.Result.DroppedRole
+	}
+	if err := s.audit.Record(actor, "postgres.database.drop", database, outcome, reqID, clientIP, meta); err != nil {
+		slog.Error("audit of a finished database drop failed", "database", database, "outcome", outcome)
+	}
 }

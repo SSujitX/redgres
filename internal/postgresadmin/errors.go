@@ -22,6 +22,8 @@ const truncateInProgressMessage = "A truncate is already in progress."
 
 const dropInProgressMessage = "A drop is already in progress."
 
+const dropUnfinishedMessage = "PostgreSQL is still dropping this database and will finish on its own."
+
 const mutationInProgressMessage = "Another change to this database or role is in progress."
 
 const truncateBlockedMessage = "Another table that Redgres does not truncate references these tables. No rows were removed."
@@ -72,6 +74,26 @@ func (DropInProgress) Error() string {
 }
 
 func (DropInProgress) Unwrap() error {
+	return ErrOperationInProgress
+}
+
+// DropOutcome is the final result of a drop the caller stopped waiting for.
+type DropOutcome struct {
+	Result DropResult
+	Err    error
+}
+
+// DropUnfinished means DROP DATABASE is still running on the server. It cannot
+// be undone. Final delivers exactly one outcome when it is over.
+type DropUnfinished struct {
+	Final <-chan DropOutcome
+}
+
+func (DropUnfinished) Error() string {
+	return dropUnfinishedMessage
+}
+
+func (DropUnfinished) Unwrap() error {
 	return ErrOperationInProgress
 }
 

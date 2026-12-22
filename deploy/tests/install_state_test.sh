@@ -233,6 +233,80 @@ t 'an update prints how to keep Redis users only on a host that lacks it' "${fak
   ( redgres_redis_acl_persist ) >/dev/null
   [[ -z "$(redgres_redis_acl_notice /nope)" ]]'
 
+# --- a Docker engine that was here first ---
+# PKGS holds installed packages; the live install runs with everything else stubbed.
+docker_host='
+  : >"${W}/log"; PKGS=" "
+  redgres_package_installed() { [[ "${PKGS}" == *" $1 "* ]]; }
+  redgres_docker_binary_present() { [[ -e "${W}/binary" ]]; }
+  redgres_docker_service_exists() { [[ -e "${W}/service" ]]; }
+  redgres_docker() { case "$1" in info) [[ -e "${W}/running" ]] ;; compose) [[ -e "${W}/compose" ]] ;; version) echo 29.1.0 ;; esac; }
+  for name in require_root assert_fresh_vault_env_path read_os require_amd64 refuse_foreign_postgres refuse_foreign_pgbouncer \
+    live_preflight_ports remember_bootstrap_source live_install_traps maybe_set_hostname dpkg_finish_interrupted \
+    disable_auto_cluster enable_pgdg; do eval "redgres_${name}() { :; }"; done
+  redgres_apt_candidate() { echo 1; }
+  redgres_apt_get() { echo "apt $*" >>"${W}/log"; }
+  redgres_apt_install() { echo "install $1" >>"${W}/log"; PKGS+="$1 "; }
+  redgres_ensure_identity() { exit 0; }
+  REDGRES_OS_ID=ubuntu REDGRES_OS_VERSION_ID=24.04 REDGRES_OS_CODENAME=noble
+  engine() { touch "${W}/binary" "${W}/service" "${W}/running" "${W}/compose"; }
+'
+t 'a working docker-ce is used and no Docker package is installed' "${docker_host}"'
+  PKGS=" docker-ce containerd.io "; engine
+  ( redgres_live_install ) >"${W}/out"
+  grep -qx "install postgresql-18" "${W}/log"
+  if grep "docker" "${W}/log"; then exit 1; fi
+  [[ "$(redgres_manifest_get docker_engine)" == preexisting ]]
+  ( redgres_live_install ) >"${W}/out"
+  if grep "docker" "${W}/log"; then exit 1; fi'
+t 'a Docker engine Redgres cannot use is refused before the first change' "${docker_host}"'
+  for case in "docker-ce:info" "containerd.io:compose" "podman-docker:service" ":info"; do
+    engine; PKGS=" ${case%%:*} "
+    case "${case#*:}" in info) rm "${W}/running" ;; compose) rm "${W}/compose" ;; service) rm "${W}/service" ;; esac
+    fails redgres_live_install; said "Nothing was changed"
+    [[ ! -s "${W}/log" && ! -e "${W}/state" ]]
+  done'
+t 'a host without Docker gets the Ubuntu packages, also after an interruption' "${docker_host}"'
+  ( redgres_live_install ) >/dev/null
+  grep -qx "install docker.io" "${W}/log"; grep -qx "install docker-compose-v2" "${W}/log"
+  [[ "$(redgres_manifest_get docker_engine)" == installed ]]
+  : >"${W}/log"; touch "${W}/binary"
+  ( redgres_live_install ) >/dev/null
+  grep -qx "install docker.io" "${W}/log"'
+t 'docker.io that was here before Redgres is kept and recorded as such' "${docker_host}"'
+  PKGS=" docker.io "; engine
+  ( redgres_live_install ) >/dev/null
+  [[ "$(redgres_manifest_get docker_engine)" == preexisting ]]
+  if grep "docker-compose-v2" "${W}/log"; then exit 1; fi'
+t 'the version records tolerate missing Docker packages' "${docker_host}"'
+  PKGS=" docker-ce "; engine; redgres_docker_preflight
+  eval "$(declare -f redgres_record_resolved_packages | sed "s#/usr/bin/dpkg-query#fake_query#")"
+  fake_query() { [[ "${!#}" != docker* ]] || return 1; echo 1.0; }
+  pgbouncer_mode=disabled; out="$(redgres_record_resolved_packages)"
+  [[ "${out}" == *"postgresql-18=1.0"* && "${out}" == *"docker.io=not installed"* ]]
+  redgres_pkg_version() { echo not-installed; }; redgres_installed_app_version() { echo x; }; redgres_ufw_on_off() { echo off; }
+  [[ "$(redgres_finish_box_rows http://203.0.113.9:8989 a b c)" == *"29.1.0  (already on this host"* ]]'
+t 'the install records whether cloudflared was here first' "${docker_host}"'
+  ( redgres_live_install ) >/dev/null
+  [[ "$(redgres_manifest_get cloudflared_package)" == installed ]]
+  PKGS=" cloudflared "; ( redgres_live_install ) >/dev/null
+  [[ "$(redgres_manifest_get cloudflared_package)" == installed ]]
+  rm -r "${W}/state"; ( redgres_live_install ) >/dev/null
+  [[ "$(redgres_manifest_get cloudflared_package)" == preexisting ]]'
+
+# --- tunnel connector ---
+t 'an update gives a running connector the unprivileged unit, once' '
+  export REDGRES_DOMAIN_UNIT_SRC="${REPO}/deploy/systemd" REDGRES_LIBEXEC_DIR="${W}/libexec" REDGRES_SYSTEMD_UNIT_DIR="${W}/units" \
+    REDGRES_CERTBOT_DEPLOY_HOOK_DIR="${W}/hooks" REDGRES_SKIP_DOMAIN_PACKAGES=1 PATH="${W}/bin:${PATH}"
+  mkdir "${W}/bin" "${W}/units"; umask 077; mkdir "${W}/libexec"
+  printf "#!/bin/sh\necho \"\$*\" >>%s/log\n" "${W}" >"${W}/bin/systemctl"; chmod +x "${W}/bin/systemctl"
+  echo "[Service]" >"${W}/units/cloudflared-redgres.service"
+  redgres_install_domain_runtime
+  [[ "$(grep -c "^restart cloudflared-redgres.service" "${W}/log")" -eq 1 && "$(stat -c %a "${W}/libexec")" == 755 ]]
+  grep -qx "DynamicUser=yes" "${W}/units/cloudflared-redgres.service"; grep -qx "CapabilityBoundingSet=" "${W}/units/cloudflared-redgres.service"
+  redgres_install_domain_runtime
+  [[ "$(grep -c "^restart cloudflared-redgres.service" "${W}/log")" -eq 1 ]]'
+
 # --- bootstrap source ---
 env_stubs='
   redgres_bootstrap_base_url() { echo http://203.0.113.9:8989; }
@@ -247,6 +321,84 @@ t 'an app-only env file gains the database settings and keeps its values' "${env
   printf "REDGRES_BASE_URL=https://keep.example" >"${W}/etc/redgres.env"
   redgres_write_default_env
   grep -qx "REDGRES_BASE_URL=https://keep.example" "${W}/etc/redgres.env"; grep -qx "REDGRES_REDIS_ADMIN_URL_FILE=/etc/redgres/redis.url" "${W}/etc/redgres.env"'
+t 'a full-stack env file names the TLS helper before its unit is installed' "${env_stubs}"'
+  export REDGRES_SYSTEMD_UNIT_DIR="${W}/units"
+  redgres_write_default_env
+  grep -qx "REDGRES_TLS_ISSUE_REQUEST_FILE=/var/lib/redgres/tls-issue.request" "${W}/etc/redgres.env"
+  grep -qx "REDGRES_TLS_ISSUE_RESULT_FILE=/var/lib/redgres-tls/issue.result" "${W}/etc/redgres.env"
+  mkdir "${W}/units"; : >"${W}/units/redgres-tls-issue.path"; rm "${W}/etc/redgres.env"
+  redgres_write_default_env
+  [[ -z "$(cut -d= -f1 "${W}/etc/redgres.env" | sort | uniq -d)" ]]
+  printf "REDGRES_BASE_URL=https://keep.example\n" >"${W}/etc/redgres.env"; rm -r "${W}/units"
+  redgres_write_default_env
+  grep -qx "REDGRES_TLS_ISSUE_REQUEST_FILE=/var/lib/redgres/tls-issue.request" "${W}/etc/redgres.env"'
+# The app-only scripts and an update both run on hosts without the root helper.
+for lib in deploy/lib/app_install.sh scripts/install-summary.sh; do
+  t "without the TLS helper the app is not told to use it (${lib})" '
+    source "${REPO}/'"${lib}"'"
+    export REDGRES_SYSTEMD_UNIT_DIR="${W}/units"
+    env="${W}/etc/redgres.env"
+    echo "REDGRES_ENVIRONMENT=production" >"${env}"
+    redgres_domain_secret_env_defaults >>"${env}"
+    redgres_ensure_domain_secret_env "${env}" || true
+    grep -q "^REDGRES_CLOUDFLARE_TOKEN_FILE=" "${env}"
+    if grep "^REDGRES_TLS_ISSUE" "${env}"; then exit 1; fi
+    # What an older app-only install wrote goes; an operator value stays.
+    printf "REDGRES_TLS_ISSUE_REQUEST_FILE=/var/lib/redgres/tls-issue.request\nREDGRES_TLS_ISSUE_RESULT_FILE=/mine\n" >>"${env}"
+    chmod 640 "${env}"
+    redgres_ensure_domain_secret_env "${env}"
+    [[ "$(grep "^REDGRES_TLS_ISSUE" "${env}")" == "REDGRES_TLS_ISSUE_RESULT_FILE=/mine" && "$(stat -c %a "${env}")" == 640 ]]
+    grep -qx "REDGRES_ENVIRONMENT=production" "${env}"
+    # With the helper installed the lines come back.
+    mkdir "${W}/units"; : >"${W}/units/redgres-tls-issue.path"
+    redgres_ensure_domain_secret_env "${env}"
+    grep -qx "REDGRES_TLS_ISSUE_REQUEST_FILE=/var/lib/redgres/tls-issue.request" "${env}"'
+  t "the closing time follows the service start and the configured limit (${lib})" '
+    source "${REPO}/'"${lib}"'"
+    export TZ=UTC
+    [[ "$(redgres_bootstrap_closes "" "Tue 2026-12-22 16:02:10 UTC")" == "at 16:32 UTC, 30 minutes after the service started" ]]
+    [[ "$(redgres_bootstrap_closes 1h30m "Tue 2026-12-22 23:02:10 UTC")" == "at 00:32 UTC, 90 minutes after the service started" ]]
+    [[ "$(redgres_bootstrap_closes 08m "")" == "8 minutes after the service started" ]]
+    [[ "$(redgres_bootstrap_closes 1.5h "Tue 2026-12-22 23:02:10 UTC")" == "1.5h after the service started" ]]'
+done
+summary_stubs='
+  source "${REPO}/scripts/install-summary.sh"
+  export TZ=UTC REDGRES_SYSTEMD_UNIT_DIR="${W}/units"
+  redgres_summary_env_value() {
+    case "$1" in
+      REDGRES_BOOTSTRAP_ADDRESS) echo 0.0.0.0:8989 ;;
+      REDGRES_SQLITE_PATH) echo "${W}/redgres.db" ;;
+      REDGRES_BASE_URL) echo http://203.0.113.9:8989 ;;
+    esac
+  }
+  redgres_public_ipv4() { echo 203.0.113.9; }
+  redgres_bootstrap_port_open() { [[ ! -e "${W}/bootstrap.closed" ]]; }
+  redgres_service_started_at() { echo "Tue 2026-12-22 16:02:10 UTC"; }
+  redgres_ufw_state() { echo off; }
+  curl() { :; }
+'
+t 'the app-only summary says when the port closes and how to get back in' "${summary_stubs}"'
+  out="$(redgres_print_install_summary 1.0.0 stable)"
+  [[ "${out}" == *"closes for good at 16:32 UTC, 30 minutes after"* ]]
+  [[ "${out}" == *"ssh -L 8790:127.0.0.1:8790 root@203.0.113.9"* && "${out}" == *"http://127.0.0.1:8790 "* ]]
+  : >"${W}/bootstrap.closed"
+  out="$(redgres_print_install_summary 1.0.0 upgrade)"
+  [[ "${out}" == *"Port 8989 is closed for good"* && "${out}" != *"16:32"* && "${out}" == *"ssh -L 8790:127.0.0.1:8790"* ]]'
+t 'the app-only summary does not promise a working domain' "${summary_stubs}"'
+  out="$(redgres_print_install_summary 1.0.0 stable)"
+  [[ "${out}" == *"will not reach this server"* && "${out}" == *"cannot issue or renew certificates"* ]]
+  [[ "${out}" != *"Domain & Network for hostnames"* && "${out}" != *"finish Domain & Network"* ]]
+  mkdir "${W}/units"; : >"${W}/units/redgres-tls-issue.path"
+  out="$(redgres_print_install_summary 1.0.0 upgrade)"
+  [[ "${out}" != *"will not reach this server"* && "${out}" == *"Domain & Network for hostnames"* ]]'
+t 'the finish box says when the port closes and how to get back in' '
+  export TZ=UTC
+  redgres_service_started_at() { echo "Tue 2026-12-22 16:02:10 UTC"; }
+  redgres_pkg_version() { echo x; }; redgres_installed_app_version() { echo x; }; redgres_ufw_on_off() { echo off; }
+  echo "REDGRES_BOOTSTRAP_TTL=45m" >"${W}/etc/redgres.env"
+  out="$(redgres_finish_box_rows http://203.0.113.9:8989 a b c)"
+  [[ "${out}" == *"at 16:47 UTC, 45 minutes after the service started"* ]]
+  [[ "${out}" == *"ssh -L 8790:127.0.0.1:8790 root@203.0.113.9 "* && "${out}" == *"http://127.0.0.1:8790 "* ]]'
 t 'the exposure text matches what really limits port 8989' '
   [[ "$(redgres_bootstrap_exposure "" off 1)" == *"OPEN to every source until the domain is confirmed"* ]]
   [[ "$(redgres_bootstrap_exposure "" "not installed" 0)" == *"OPEN to every source until the domain is confirmed"* ]]
