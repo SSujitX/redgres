@@ -44,7 +44,7 @@ A set does **not** contain `/etc/redgres` (configuration, passwords, `secrets/le
 
 A set holds all application data and password hashes unencrypted. Treat every copy as a secret.
 
-The installed Redis has no `aclfile`, so it forgets its ACL users when its container restarts (see ACL persistence in [API.md](API.md)). A backup taken after that holds only the `default` user; take the ACL from an older set, using section 8.4.
+A Redis from an older installer has no `aclfile` and forgets its ACL users when its container restarts (see ACL persistence in [API.md](API.md)). A backup taken after that holds only the `default` user; take the ACL from an older set, using section 8.4. `sudo ./deploy/install.sh redis-acl-persist` ends this.
 
 PostgreSQL tools have the major version of the running server and run as the `postgres` OS user over the local socket, so no database password is used. Dumps of different databases are taken one after another, so they do not share one point in time. There is no WAL archiving: recovery is to the last backup, not to a chosen moment.
 
@@ -214,7 +214,7 @@ systemctl start redgres
 
 ### 8.4 Restore Redis
 
-Redis ignores an RDB file when it starts with `appendonly yes`, so the file is loaded once without it.
+Redis ignores an RDB file when it starts with `appendonly yes`, so the file is loaded once without it. The users come from the set, except `default`, whose password belongs to this host. If `/etc/redgres/redis.conf` has no `aclfile` line, run `sudo ./deploy/install.sh redis-acl-persist` first.
 
 ```bash
 COMPOSE="docker compose -f /etc/redgres/redis-compose.yml"
@@ -223,6 +223,9 @@ $COMPOSE down
 mv "$DATA" "$DATA.before-restore"
 install -d -o 999 -g 999 -m 0750 "$DATA"
 install -o 999 -g 999 -m 0600 "$SET/redis.rdb" "$DATA/dump.rdb"
+{ grep '^user default ' "$DATA.before-restore/users.acl"
+  sed '/^user default /d' "$SET/redis-users.acl"; } |
+  install -o 999 -g 999 -m 0600 /dev/stdin "$DATA/users.acl"
 
 $COMPOSE run --rm --detach --name redgres-redis-load redis redis-server --dir /data --appendonly no --save ''
 load() { docker exec redgres-redis-load redis-cli "$@"; }
@@ -236,15 +239,7 @@ docker stop redgres-redis-load
 $COMPOSE up --detach
 ```
 
-Then the Redis ACL users. The `default` user is skipped, because its password comes from this host's `/etc/redgres/redis.conf`.
-
-```bash
-{ printf 'AUTH '; cat /etc/redgres/redis.pass
-  sed -n '/^user default /d; s/^user \([^ ]*\) /ACL SETUSER \1 reset /p' "$SET/redis-users.acl"
-  echo 'ACL USERS'; } | docker exec -i redgres-redis redis-cli
-```
-
-Every answer must be `OK`, followed by the list of users. If your Redis has an `aclfile`, send `ACL SAVE` the same way. Remove `$DATA.before-restore` when you are satisfied.
+`up` starts Redis with the user file, so check it: `docker exec redgres-redis redis-cli PING` must answer `NOAUTH`, and the Redis users page must list the users of the set. Remove `$DATA.before-restore` when you are satisfied.
 
 ### 8.5 Restore the Redgres control state
 

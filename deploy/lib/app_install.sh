@@ -699,7 +699,7 @@ redgres_install_domain_runtime() {
 }
 
 redgres_bootstrap_base_url() {
-  local ip candidate
+  local ip='' candidate
   for candidate in $(/usr/bin/hostname -I 2>/dev/null); do
     candidate="${candidate// /}"
     [[ -n "${candidate}" ]] || continue

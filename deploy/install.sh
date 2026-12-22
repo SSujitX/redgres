@@ -145,6 +145,7 @@ source_files=(
   "${script_dir}/lib/redis_acl.sh"
   "${script_dir}/lib/mutate.sh"
   "${script_dir}/lib/app_install.sh"
+  "${script_dir}/lib/backup_units.sh"
 )
 redgres_bootstrap_validate_source_tree "${entrypoint}" "${script_dir}" "${source_files[@]}"
 
@@ -220,8 +221,8 @@ rules, then prints a plan preview and skip matrix (result=partial). It never
 sources --config, never mutates, and never resolves packages/preload/restart.
 backup --non-interactive --dry-run --config PATH prints a skip matrix
 (result=partial); it does not invoke pg_dump/pg_restore, Redis BGSAVE/LASTSAVE,
-SQLite backup, checksums, pruning, or off-host copy. Live backup/restore is
-installer-recovery.
+SQLite backup, checksums, pruning, or off-host copy. The real daily backup is
+redgres-backup.timer, set up by install and update (docs/BACKUP_RECOVERY.md).
 postgres-extensions apply --non-interactive --dry-run validates the extension
 plan and prints a skip matrix (result=partial); it never resolves packages,
 reads live cluster state, merges preload, restarts PostgreSQL, or runs DDL.

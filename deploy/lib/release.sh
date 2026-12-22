@@ -643,6 +643,10 @@ UNCHANGED
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" && -e "$(redgres_libexec_dir)/bootstrap-ufw-remove.sh" ]]; then
     redgres_install_bootstrap_ufw_helper || redgres_log 'the helper that closes port 8989 was not refreshed'
   fi
+  # Before the restart, so the console knows where the backup sets are.
+  if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_ensure_backup_env >/dev/null 2>&1; then
+    redgres_ensure_backup_env || true
+  fi
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload || true
     systemctl enable redgres.service >/dev/null 2>&1 || true
@@ -662,6 +666,11 @@ UNCHANGED
   fi
   rm -rf "${staging}"
   redgres_update_release_traps
+  # Only once the new version runs: an older one has no backup command.
+  if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_install_backup_units >/dev/null 2>&1; then
+    redgres_install_backup_units ||
+      redgres_log 'daily backup: NOT set up. The application itself is updated; run the same command with --repair to try again'
+  fi
   cat <<EOF
 Update applied:
 release: extracted
@@ -722,6 +731,9 @@ redgres_rollback_apply() {
   redgres_probe_healthz || redgres_die 'health gate failed after rollback'
   REDGRES_ROLLBACK_GUARD=0
   trap - EXIT
+  if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_pause_backup_units >/dev/null 2>&1; then
+    redgres_pause_backup_units "${dest}/redgres"
+  fi
   cat <<'EOF'
 Rollback applied:
 symlink: switched

@@ -1016,9 +1016,9 @@ expect_backup_partial() {
   for keyword in \
     'Backup (read-only --dry-run; not Complete):' \
     'config: path-ok (unread, not sourced)' \
-    'postgres_dump: skipped (pg_dump/pg_dumpall not invoked; installer-recovery)' \
-    'redis_snapshot: skipped (BGSAVE/LASTSAVE not invoked; installer-recovery)' \
-    'sqlite_backup: skipped (SQLite online backup not invoked; installer-recovery)' \
+    'postgres_dump: skipped (pg_dump/pg_dumpall not invoked; the daily backup is redgres-backup.service)' \
+    'redis_snapshot: skipped (BGSAVE/LASTSAVE not invoked; the daily backup is redgres-backup.service)' \
+    'sqlite_backup: skipped (SQLite online backup not invoked; the daily backup is redgres-backup.service)' \
     'manifest: skipped (no backup manifest written)' \
     'checksums: skipped (no artifact SHA-256 computed)' \
     'retention: skipped (no pruning of manifest-owned paths)' \
@@ -1979,13 +1979,14 @@ uninstall_purge_err="$(
   # Must not wipe datadir before purge while packages can remain.
   ! awk '/^purge_postgresql\(\)/,/^}/ { if ($0 ~ /remove_postgres_leftovers/ && !seen_purge) early=1; if ($0 ~ /purge_postgresql_packages|dnf remove -y postgresql|yum remove -y postgresql/) seen_purge=1 } END { exit early ? 0 : 1 }' "${deploy_dir%/*}/uninstall.sh"
   (
-    present_rc=0
+    dpkg-query() { return 0; }
     redgres_uninstall_list_installed_target_packages() { printf '%s\n' 'postgresql-18' 'pgbouncer'; }
-    redgres_uninstall_postgres_packages_present || present_rc=$?
-    [[ "${present_rc}" -eq 0 ]]
+    redgres_uninstall_postgres_packages_present || exit 1
+    present_rc=0
     redgres_uninstall_list_installed_target_packages() { printf '%s\n' 'pgbouncer' 'redis-tools'; }
-    ! redgres_uninstall_postgres_packages_present
-  )
+    redgres_uninstall_postgres_packages_present || present_rc=$?
+    [[ "${present_rc}" -eq 1 ]] || exit 1
+  ) || exit 1
   grep -q '</dev/null' "${deploy_dir%/*}/uninstall.sh"
   grep -q '/etc/ssl/redgres' "${deploy_dir%/*}/uninstall.sh"
   grep -q 'redgres-copy-certs.sh' "${deploy_dir%/*}/uninstall.sh"

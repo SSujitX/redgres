@@ -629,6 +629,18 @@ redgres_uninstall_delete_trusted_lineage() {
   "${certbot_bin}" delete --non-interactive --cert-name "${cert_name}" 2>/dev/null
 }
 
+redgres_uninstall_postgres_packages_present() {
+  local row
+  command -v dpkg-query >/dev/null 2>&1 || return 1
+  while IFS= read -r row || [[ -n "${row}" ]]; do
+    [[ -n "${row}" ]] || continue
+    case "${row}" in
+      postgresql|postgresql-*) return 0 ;;
+    esac
+  done < <(redgres_uninstall_list_installed_target_packages 2>/dev/null || true)
+  return 1
+}
+
 if [[ "${REDGRES_UNINSTALL_FUNCTIONS_ONLY:-}" == "1" ]]; then
   return 0 2>/dev/null || exit 0
 fi
@@ -677,7 +689,7 @@ STATE_ROOT="/var/lib/redgres-install"
 
 # Docker resources Redgres creates (never touch unrelated workloads, such as an
 # operator's own container named redisinsight).
-DOCKER_NAME_RE='^(redgres-(redis|pgadmin|redisinsight|redis-aclcheck)|pgadmin-redgres)$'
+DOCKER_NAME_RE='^(redgres-(redis|pgadmin|redisinsight|redis-aclcheck|restore-test)|pgadmin-redgres)$'
 DOCKER_VOLUME_RE='^redgres[_-]'
 DOCKER_PROJECT_RE='^redgres$'
 
@@ -747,6 +759,8 @@ UNINSTALL_LOCAL_PATHS=(
   /etc/systemd/system/cloudflared-redgres-restart.service
   /etc/systemd/system/redgres-tls-issue.service
   /etc/systemd/system/redgres-tls-issue.path
+  /etc/systemd/system/redgres-backup.service
+  /etc/systemd/system/redgres-backup.timer
 )
 printf '%b\n' ""
 printf '%b\n' "  ${CYAN}${BOLD}Redgres uninstaller${NC}"
@@ -764,7 +778,7 @@ if [[ "${APP_ONLY}" -eq 1 ]]; then
 else
   printf '%b\n' ""
   printf '%b\n' "${RED}${BOLD}  WARNING: This permanently deletes ALL Redgres data on this host.${NC}"
-  printf '%b\n' "${RED}${BOLD}  The databases listed here, the Redgres Redis, config, SQLite state, and backups under ${BACKUP_ROOT} will be destroyed.${NC}"
+  printf '%b\n' "${RED}${BOLD}  The databases listed here, the Redgres Redis, config, SQLite state, and backups under ${VAR_ROOT}/backups and ${BACKUP_ROOT} will be destroyed.${NC}"
   if [[ "${PURGE_ALL_DATABASES}" -eq 1 ]]; then
     printf '%b\n' "${RED}${BOLD}  --purge-all-databases: this includes clusters Redgres did not create.${NC}"
   fi
@@ -1820,18 +1834,6 @@ remove_owned_bootstrap_firewall_rules() {
 # After clusters are dropped and packages purged, remove dirs dpkg leaves behind.
 # Never wipe /var/lib/postgresql while postgresql-* is still installed — that
 # breaks a later fresh pg_createcluster (initdb Permission denied on 18/main).
-redgres_uninstall_postgres_packages_present() {
-  local row
-  command -v dpkg-query >/dev/null 2>&1 || return 1
-  while IFS= read -r row || [[ -n "${row}" ]]; do
-    [[ -n "${row}" ]] || continue
-    case "${row}" in
-      postgresql|postgresql-*) return 0 ;;
-    esac
-  done < <(redgres_uninstall_list_installed_target_packages 2>/dev/null || true)
-  return 1
-}
-
 purge_postgresql() {
   local remaining
   if [[ "${#UNINSTALL_DROP_CLUSTERS[@]}" -gt 0 ]]; then
@@ -1963,6 +1965,9 @@ UNINSTALL_DROP_FAILED=0
 # ── 1. Stop Redgres + tunnel units ───────────────────────────────────────────
 if command -v systemctl >/dev/null 2>&1; then
   step "  ${CYAN}[1/8]${NC} Stopping Redgres services... "
+  # The backup needs the binary, and must not run while the databases go away.
+  stop_systemd_unit redgres-backup.timer
+  stop_systemd_unit redgres-backup.service
   stop_systemd_unit redgres.service
   stop_systemd_unit redgres-bootstrap-ufw-remove.path
   stop_systemd_unit redgres-bootstrap-ufw-remove.service
@@ -2061,6 +2066,8 @@ step "  ${CYAN}[6/8]${NC} Removing systemd units and helpers... "
 rm -f "${UNIT_PATH}" \
   /etc/systemd/system/redgres-bootstrap-ufw-remove.service \
   /etc/systemd/system/redgres-bootstrap-ufw-remove.path \
+  /etc/systemd/system/redgres-backup.service \
+  /etc/systemd/system/redgres-backup.timer \
   "${LIBEXEC_ROOT}/bootstrap-ufw-remove.sh" \
   2>/dev/null || true
 if [[ "${REMOVE_DOMAIN_RUNTIME}" -eq 1 ]]; then
@@ -2138,6 +2145,11 @@ if [[ "${APP_ONLY}" -eq 0 ]] && command -v apt-get >/dev/null 2>&1; then
 else
   step "  ${CYAN}[8/8]${NC} Leftover packages "
   step_skip
+fi
+
+# Only the restore test ran as this account; it owns no files.
+if id redgres-restore >/dev/null 2>&1; then
+  userdel redgres-restore 2>/dev/null || true
 fi
 
 # Kept files stay owned by a real account, never by a number another user could get.

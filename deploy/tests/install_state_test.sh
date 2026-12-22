@@ -17,7 +17,7 @@ t() {
   out="$(REPO="${repo}" W="${work}/case" bash -c '
     set -euo pipefail
     script_dir="${REPO}/deploy"
-    for lib in common pins state redis_acl mutate app_install release; do
+    for lib in common pins state redis_acl mutate app_install backup_units release; do
       [[ ! -f "${REPO}/deploy/lib/${lib}.sh" ]] || source "${REPO}/deploy/lib/${lib}.sh"
     done
     export REDGRES_INSTALL_STATE_DIR="${W}/state" REDGRES_ETC_DIR="${W}/etc" REDGRES_VAR_DIR="${W}/var" REDGRES_PG_ROOT="${W}/pg"
@@ -416,6 +416,41 @@ t 'an existing owner is kept on resume' '
   export REDGRES_SQLITE_FILE="${W}/redgres.db"
   python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(\"create table owners(id)\"); c.execute(\"insert into owners values(1)\"); c.commit()" "${W}/redgres.db"
   redgres_owner_bootstrap /bin/false >"${W}/out"; [[ "${REDGRES_OWNER_KEPT}" -eq 1 ]]; grep -q -- "--generate --replace" "${W}/out"'
+
+# --- the daily backup follows the installed version ---
+t 'the daily backup is set up only next to PostgreSQL and the Redgres Redis' '
+  export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_REDIS_COMPOSE_FILE="${W}/etc/redis-compose.yml" REDGRES_POSTGRES_BIN_ROOT="${W}/pg"
+  mkdir -p "${W}/units"; : >"${W}/etc/redgres.env"
+  redgres_ensure_restore_account() { :; }
+  systemctl() { printf "%s\n" "$*" >>"${W}/systemctl.log"; }
+  redgres_install_backup_units >/dev/null
+  [[ -z "$(ls "${W}/units")" && ! -e "${W}/systemctl.log" ]]
+  fails redgres_ensure_backup_env "${W}/etc/redgres.env"
+  : >"${W}/etc/redis-compose.yml"
+  redgres_ensure_backup_env "${W}/etc/redgres.env"
+  fails redgres_ensure_backup_env "${W}/etc/redgres.env"
+  [[ "$(grep -c "^REDGRES_BACKUP_CATALOG=/var/lib/redgres/backups$" "${W}/etc/redgres.env")" -eq 1 ]]
+  redgres_install_backup_units >/dev/null
+  [[ -f "${W}/units/redgres-backup.service" && -f "${W}/units/redgres-backup.timer" ]]
+  grep -qx "enable --now redgres-backup.timer" "${W}/systemctl.log"'
+t 'an owner setting for the backup folder is kept' '
+  export REDGRES_REDIS_COMPOSE_FILE="${W}/etc/redis-compose.yml" REDGRES_POSTGRES_BIN_ROOT="${W}/pg"
+  : >"${W}/etc/redis-compose.yml"; printf "REDGRES_BACKUP_CATALOG=/srv/sets\n" >"${W}/etc/redgres.env"
+  fails redgres_ensure_backup_env "${W}/etc/redgres.env"
+  [[ "$(cat "${W}/etc/redgres.env")" == "REDGRES_BACKUP_CATALOG=/srv/sets" ]]'
+t 'a rollback stops the timer only when the old version cannot make backups' '
+  systemctl() { printf "%s\n" "$*" >>"${W}/systemctl.log"; }
+  printf "#!/bin/sh\necho usage: redgres [serve, backup run] >&2; exit 2\n" >"${W}/new"
+  printf "#!/bin/sh\necho usage: redgres [serve, backup] >&2; exit 2\n" >"${W}/old"; chmod +x "${W}/new" "${W}/old"
+  redgres_pause_backup_units "${W}/new"
+  [[ "$(grep -c disable "${W}/systemctl.log" || true)" -eq 0 ]]
+  redgres_pause_backup_units "${W}/old" | grep -q "daily backup: STOPPED"
+  grep -qx "disable --now redgres-backup.timer" "${W}/systemctl.log"'
+t 'an update sets the backup folder before the restart and the timer after the health check' '
+  body="$(declare -f redgres_update_apply)"
+  env_at="${body%%redgres_ensure_backup_env \|\|*}"; restart_at="${body%%systemctl restart redgres.service*}"
+  health_at="${body%%if ! redgres_probe_healthz;*}"; timer_at="${body%%redgres_install_backup_units \|\|*}"
+  [[ "${#env_at}" -lt "${#restart_at}" && "${#health_at}" -lt "${#timer_at}" && "${#timer_at}" -lt "${#body}" ]]'
 
 printf 'install_state_failures=%s\n' "${failures}"
 [[ "${failures}" -eq 0 ]]
