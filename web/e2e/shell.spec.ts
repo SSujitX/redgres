@@ -188,8 +188,8 @@ test.describe("responsive navigation", () => {
   });
 
   test("aggregate health moves between the desktop footer and responsive topbar", async ({ shellPage }) => {
-    const sidebarHealth = shellPage.locator(".app-sidebar").getByLabel("Aggregate health: Degraded");
-    const topbarHealth = shellPage.locator(".topbar-health").getByLabel("Aggregate health: Degraded");
+    const sidebarHealth = shellPage.locator(".app-sidebar").getByLabel("Aggregate health: Healthy");
+    const topbarHealth = shellPage.locator(".topbar-health").getByLabel("Aggregate health: Healthy");
 
     await shellPage.setViewportSize({ width: 1280, height: 800 });
     await expect(sidebarHealth).toBeVisible();
@@ -206,7 +206,7 @@ test.describe("responsive navigation", () => {
     await shellPage.setViewportSize({ width: 360, height: 800 });
     await expect(sidebarHealth).not.toBeVisible();
     await expect(topbarHealth).toBeVisible();
-    await expect(topbarHealth).toHaveAttribute("aria-label", "Aggregate health: Degraded");
+    await expect(topbarHealth).toHaveAttribute("aria-label", "Aggregate health: Healthy");
     await expect(shellPage.locator(".help-button")).not.toBeVisible();
     await expect(shellPage.locator(".topbar-context")).not.toBeVisible();
     await expect(shellPage.getByRole("button", { name: "Search" })).toBeVisible();
