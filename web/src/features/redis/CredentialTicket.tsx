@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { displayText } from "../../text/displayText";
 import { copyText } from "../../text/copyText";
 import Icon from "../../components/icons";
+import { useLeaveGuard } from "../../components/leaveGuard";
 import UrlText from "../../components/UrlText";
 
 export type ShownCredential = {
@@ -16,6 +17,8 @@ export type ShownCredential = {
 type CredentialTicketProps = {
   credential: ShownCredential;
   onDismiss: () => void;
+  /** Clears a one-time password when the owner leaves without it. */
+  onLeave?: () => void;
   kind?: "redis" | "postgres" | "pgadmin";
   rotateWarning?: boolean;
   /** Why an action that opened the ticket did not finish, such as a blocked copy. */
@@ -25,6 +28,7 @@ type CredentialTicketProps = {
 export default function CredentialTicket({
   credential,
   onDismiss,
+  onLeave = onDismiss,
   kind = "redis",
   rotateWarning = false,
   notice = "",
@@ -32,7 +36,16 @@ export default function CredentialTicket({
   const titleId = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
   const [copyNotice, setCopyNotice] = useState<{ ok: boolean; label: string } | null>(null);
+  const [passwordCopied, setPasswordCopied] = useState(false);
+  const stayRef = useRef<HTMLButtonElement>(null);
   const oneTime = kind === "redis";
+  const { question, stay, leave } = useLeaveGuard(oneTime, passwordCopied, onLeave);
+
+  useEffect(() => {
+    if (question) {
+      stayRef.current?.focus();
+    }
+  }, [question]);
 
   useEffect(() => {
     titleRef.current?.focus();
@@ -40,7 +53,7 @@ export default function CredentialTicket({
 
   // Closing the tab would lose the only copy of a one-time password.
   useEffect(() => {
-    if (!oneTime) {
+    if (!oneTime || passwordCopied) {
       return;
     }
     function onBeforeUnload(event: BeforeUnloadEvent) {
@@ -48,11 +61,14 @@ export default function CredentialTicket({
     }
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [oneTime]);
+  }, [oneTime, passwordCopied]);
 
   async function copy(label: string, value: string) {
     const ok = await copyText(value);
     setCopyNotice({ ok, label });
+    if (ok && value.includes(credential.password)) {
+      setPasswordCopied(true);
+    }
   }
 
   const postgres = kind === "postgres";
@@ -140,7 +156,38 @@ export default function CredentialTicket({
           The browser blocked the copy. Select the {copyNotice.label.toLowerCase()} above and copy it yourself.
         </p>
       ) : null}
-      <div className="ticket-foot">
+      {question ? (
+        <div
+          className="ticket-leave"
+          role="group"
+          aria-labelledby={`${titleId}-leave`}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              stay();
+              titleRef.current?.focus();
+            }
+          }}
+        >
+          <p id={`${titleId}-leave`}>This password is shown only once. Leave without copying it?</p>
+          <div className="form-actions">
+            <button
+              ref={stayRef}
+              type="button"
+              className="primary-button"
+              onClick={() => {
+                stay();
+                titleRef.current?.focus();
+              }}
+            >
+              Stay
+            </button>
+            <button type="button" className="text-button" onClick={leave}>
+              Leave
+            </button>
+          </div>
+        </div>
+      ) : null}
+      <div className="ticket-foot" hidden={question !== null}>
         <button type="button" className="primary-button" onClick={onDismiss}>
           I have copied it
         </button>

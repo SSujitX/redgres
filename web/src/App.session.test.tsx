@@ -135,7 +135,7 @@ describe("session", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "wrong" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByText("Invalid username or password.")).toBeInTheDocument();
     expect(screen.queryByText(expired)).not.toBeInTheDocument();
   });
@@ -191,11 +191,11 @@ describe("session", () => {
     fireEvent.change(screen.getByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "wrong" } });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+      fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(screen.getByRole("status")).toHaveTextContent("Try again in 12 seconds.");
-    expect(screen.getByRole("button", { name: "Log in" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeDisabled();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(4_000);
     });
@@ -207,7 +207,7 @@ describe("session", () => {
     });
     expect(screen.getByRole("status")).toHaveTextContent("You can try again now.");
     expect(screen.queryByText("Too many attempts.")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Log in" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
   });
 });
 

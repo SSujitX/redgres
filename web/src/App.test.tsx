@@ -1174,7 +1174,7 @@ describe("App session and login", () => {
       true,
     );
     expect(screen.queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "RedisInsight" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
   });
 
   it("shows the shell when the session is valid", async () => {
@@ -1203,7 +1203,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "wrong-password-x" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Invalid username or password.");
     expect(screen.queryByText("unauthorized")).not.toBeInTheDocument();
     expect(screen.queryByText("wrong-password-x")).not.toBeInTheDocument();
@@ -1223,7 +1223,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "wrong-password-x" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Too many login attempts. Try again later.");
     expect(screen.getByRole("status")).toHaveTextContent("Try again in 12 seconds.");
   });
@@ -1238,7 +1238,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Origin check failed");
   });
 
@@ -1260,7 +1260,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
     expect(screen.queryByDisplayValue("owner-secret-15")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
@@ -1280,7 +1280,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "admin" })).not.toBeInTheDocument();
     expect(fetch.mock.calls.some((call) => String(call[0]).includes("/api/v1/auth/logout"))).toBe(true);
@@ -1314,7 +1314,7 @@ describe("App session and login", () => {
       }),
     ).toBe(true);
     const redisGroup = within(dialog).getByRole("region", { name: "Redis ACL users" });
-    expect(await within(redisGroup).findByText("Not configured")).toBeInTheDocument();
+    expect(await within(redisGroup).findByText("Not set up")).toBeInTheDocument();
     expect(within(dialog).queryByText(/Redis ACL user search is not available yet/)).not.toBeInTheDocument();
     expect(within(dialog).queryByText(/No matching Redis ACL users/i)).not.toBeInTheDocument();
   });
@@ -1406,11 +1406,11 @@ describe("App session and login", () => {
     expect(within(dialog).getByRole("region", { name: "Navigation" })).toBeInTheDocument();
     expect(within(dialog).getByRole("region", { name: "Documentation" })).toBeInTheDocument();
     expect(within(dialog).getByRole("status")).toHaveTextContent("Searching.");
-    expect(within(dialog).getByRole("status").textContent).not.toMatch(/No matching pages/);
+    expect(within(dialog).getByRole("status").textContent).not.toMatch(/Nothing matches/);
     const hit = await screen.findByRole("button", { name: /project_a/ });
     expect(hit.className).toContain("nav-result-postgres");
     expect(within(dialog).getByRole("status")).toHaveTextContent("1 matching database.");
-    expect(screen.queryByText(/^No matching pages/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Nothing matches/)).not.toBeInTheDocument();
     expect(screen.queryByText("canary-secret")).not.toBeInTheDocument();
     expect(dialog.querySelector("input[type=password]")).toBeNull();
     fireEvent.click(hit);
@@ -1689,7 +1689,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     expect(await screen.findByRole("heading", { name: "project_a" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Search" })).not.toBeInTheDocument();
     expect(screen.queryByText("project_a")).not.toBeInTheDocument();
@@ -1881,7 +1881,7 @@ describe("App session and login", () => {
     expect(await screen.findByText("visible-acl-command")).toBeInTheDocument();
     expect(setItem).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByText("visible-acl-command")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "ACL users" })).not.toBeInTheDocument();
@@ -1930,7 +1930,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Sign-in is unavailable. Try again.");
     expect(screen.queryByText(/control-plane/i)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Username")).toHaveAttribute("aria-invalid", "true");
@@ -2433,7 +2433,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     expect(await screen.findByText(maskedDirectUrl)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Database details" })).not.toBeInTheDocument();
     expect(screen.queryByText(maskedDirectUrl)).not.toBeInTheDocument();
@@ -2885,7 +2885,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Reveal" }));
     expect(await screen.findByText("canary-pg-reveal-password-32chars!!")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByText("canary-pg-reveal-password-32chars!!")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("canary-pg-reveal-password-32chars!!");
@@ -3352,7 +3352,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !isPostgresCredentialsRotate(String(call[0]), undefined, call[1]))).toBe(
       true,
@@ -4125,7 +4125,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !isPostgresDatabaseDuplicate(String(call[0]), undefined, call[1]))).toBe(
       true,
@@ -4526,7 +4526,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !isPostgresDatabasesCreate(String(call[0]), call[1]))).toBe(true);
   });
@@ -5668,7 +5668,7 @@ describe("App session and login", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete selected" }));
     fillDeleteRowsDialog(await screen.findByRole("dialog", { name: "Delete selected rows" }));
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Delete selected rows" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Owner password")).not.toBeInTheDocument();
@@ -5695,7 +5695,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
     expect(
       fetch.mock.calls.every(
@@ -6089,7 +6089,7 @@ describe("App session and login", () => {
     fireEvent.click(screen.getByRole("button", { name: "Truncate" }));
     fillTruncateDialog(await screen.findByRole("dialog", { name: "Truncate project data" }));
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Truncate project data" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Owner password")).not.toBeInTheDocument();
@@ -6116,7 +6116,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !isPostgresDatabaseTruncate(String(call[0]), undefined, call[1]))).toBe(
       true,
@@ -6562,7 +6562,7 @@ describe("App session and login", () => {
     fireEvent.click(screen.getByRole("button", { name: "Drop" }));
     fillDropDialog(await screen.findByRole("dialog", { name: "Drop database" }));
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Drop database" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Owner password")).not.toBeInTheDocument();
@@ -6589,7 +6589,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !isPostgresDatabaseDrop(String(call[0]), undefined, call[1]))).toBe(true);
     expect(screen.queryByRole("button", { name: "Drop" })).not.toBeInTheDocument();
@@ -7149,7 +7149,7 @@ describe("App session and login", () => {
     expect(screen.getAllByText("project_a").length).toBeGreaterThan(0);
     expect(localSet).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Security overview" })).not.toBeInTheDocument();
     expect(screen.queryByText("project_a")).not.toBeInTheDocument();
@@ -7650,7 +7650,7 @@ describe("App session and login", () => {
     expect(setItem).not.toHaveBeenCalled();
     expect(window.location.search).not.toMatch(/cursor/);
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByText("visible-audit-actor")).not.toBeInTheDocument();
     expect(screen.queryByText("older-audit-actor")).not.toBeInTheDocument();
@@ -7686,7 +7686,7 @@ describe("App session and login", () => {
     expect(page?.querySelector(".service-rail-redis")).toBeNull();
   });
 
-  it("shows PgBouncer as Not configured from the default disconnected status", async () => {
+  it("shows PgBouncer as Not set up from the default disconnected status", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "status-pgb-noconf".padEnd(64, "0") });
@@ -7694,9 +7694,9 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    expect(await screen.findByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(await screen.findByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
     expect(screen.queryByLabelText("PgBouncer: Not connected")).not.toBeInTheDocument();
-    const pgbouncerDefault = screen.getByLabelText("PgBouncer: Not configured");
+    const pgbouncerDefault = screen.getByLabelText("PgBouncer: Not set up");
     expect(within(pgbouncerDefault).queryByText("Version")).not.toBeInTheDocument();
     expect(within(pgbouncerDefault).queryByText("Ops/s")).not.toBeInTheDocument();
     expect(within(pgbouncerDefault).queryByText("Metrics unavailable")).not.toBeInTheDocument();
@@ -7773,11 +7773,11 @@ describe("App session and login", () => {
     expect(fetch.mock.calls.every((call) => !isStatusUrl(String(call[0])))).toBe(true);
     expect(fetch.mock.calls.every((call) => !isAuditUrl(String(call[0])))).toBe(true);
     expect(fetch.mock.calls.every((call) => !String(call[0]).includes("/api/v1/healthz"))).toBe(true);
-    expect(screen.queryByLabelText("PgBouncer: Not configured")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("PgBouncer: Not set up")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("PgBouncer: Not connected")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Tool links: Not configured")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Tool links: Not set up")).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "RedisInsight" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
   });
 
   it("does not persist Overview status in localStorage or sessionStorage", async () => {
@@ -7792,12 +7792,12 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    expect(await screen.findByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(await screen.findByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
     expect(localSet).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
-    expect(screen.queryByLabelText("PgBouncer: Not configured")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("PgBouncer: Not set up")).not.toBeInTheDocument();
     expect(localSet).not.toHaveBeenCalled();
     localSet.mockRestore();
   });
@@ -7981,8 +7981,8 @@ describe("App session and login", () => {
     expect(screen.getByLabelText("Redis: Reachable")).toBeInTheDocument();
     expect(screen.getAllByText("Reachable").length).toBeGreaterThan(1);
     expect(screen.getByText("Unavailable")).toBeInTheDocument();
-    expect(screen.getByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
-    const pgbouncer = screen.getByLabelText("PgBouncer: Not configured");
+    expect(screen.getByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
+    const pgbouncer = screen.getByLabelText("PgBouncer: Not set up");
     expect(pgbouncer).not.toHaveClass("status-card-postgres");
     expect(pgbouncer).not.toHaveClass("status-card-redis");
     expect(pgbouncer.querySelector(".service-rail-postgres")).toBeNull();
@@ -8072,7 +8072,7 @@ describe("App session and login", () => {
     expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "RedisInsight" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
     expect(screen.queryByRole("complementary", { name: "Redgres" })).not.toBeInTheDocument();
   });
 
@@ -8199,7 +8199,7 @@ describe("App session and login", () => {
     render(<App />);
     expect(await screen.findByLabelText("PostgreSQL direct: Unavailable")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByLabelText("PostgreSQL direct: Unavailable")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();
@@ -8390,9 +8390,9 @@ describe("App session and login", () => {
     render(<App />);
     expect(await screen.findByLabelText("Redgres state: Reachable")).toBeInTheDocument();
     expect(screen.getByLabelText("PostgreSQL direct: Unavailable")).toBeInTheDocument();
-    expect(screen.getByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(screen.getByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
     expect(screen.getByLabelText("Redis: Reachable")).toBeInTheDocument();
-    expect(screen.getByLabelText("Tool links: Not configured")).toBeInTheDocument();
+    expect(screen.getByLabelText("Tool links: Not set up")).toBeInTheDocument();
     expect(await screen.findByRole("alert")).toHaveTextContent("Control-plane storage is unavailable");
     expect(screen.queryByText("No audit events.")).not.toBeInTheDocument();
   });
@@ -8413,9 +8413,9 @@ describe("App session and login", () => {
     render(<App />);
     expect(await screen.findByLabelText("Redgres state: Reachable")).toBeInTheDocument();
     expect(screen.getByLabelText("PostgreSQL direct: Unavailable")).toBeInTheDocument();
-    expect(screen.getByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(screen.getByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
     expect(screen.getByLabelText("Redis: Reachable")).toBeInTheDocument();
-    expect(screen.getByLabelText("Tool links: Not configured")).toBeInTheDocument();
+    expect(screen.getByLabelText("Tool links: Not set up")).toBeInTheDocument();
     expect(await screen.findByRole("alert")).toHaveTextContent("Audit history is unavailable. Try again.");
     expect(screen.queryByText("No audit events.")).not.toBeInTheDocument();
     expect(screen.queryByText("Control-plane storage is unavailable")).not.toBeInTheDocument();
@@ -8587,7 +8587,7 @@ describe("App session and login", () => {
     render(<App />);
     expect(await screen.findByText("logout-audit-action")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByText("logout-audit-action")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Recent audit" })).not.toBeInTheDocument();
@@ -8669,9 +8669,9 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    expect(await screen.findByLabelText("Tool links: Not configured")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Tool links: Not set up")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "RedisInsight" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
   });
 
   it("paints no tool link anchors when session tool_links is empty", async () => {
@@ -8686,9 +8686,9 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    expect(await screen.findByLabelText("Tool links: Not configured")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Tool links: Not set up")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "RedisInsight" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
   });
 
   it("renders a pgAdmin anchor when only that href is configured", async () => {
@@ -8709,7 +8709,7 @@ describe("App session and login", () => {
     const card = await screen.findByLabelText("Tool links: Reachable");
     expect(within(card).getByRole("button", { name: "Open pgAdmin" })).toBeInTheDocument();
     expect(within(card).queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
-    expect(within(card).queryByRole("button", { name: "Open RedisInsight" })).not.toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Open Redis Insight" })).not.toBeInTheDocument();
   });
 
   it("renders pgAdmin and RedisInsight anchors with opener isolation when both hrefs are configured", async () => {
@@ -8732,9 +8732,9 @@ describe("App session and login", () => {
     render(<App />);
     const card = await screen.findByLabelText("Tool links: Reachable");
     expect(within(card).getByRole("button", { name: "Open pgAdmin" })).toBeInTheDocument();
-    expect(within(card).getByRole("button", { name: "Open RedisInsight" })).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Open Redis Insight" })).toBeInTheDocument();
     expect(within(card).queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
-    expect(within(card).queryByRole("link", { name: "RedisInsight" })).not.toBeInTheDocument();
+    expect(within(card).queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
   });
 
   it("does not persist tool link hrefs in localStorage or sessionStorage", async () => {
@@ -8762,12 +8762,12 @@ describe("App session and login", () => {
     expect(await screen.findByRole("button", { name: "Open pgAdmin" })).toBeInTheDocument();
     expect(localSet).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open pgAdmin" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Open RedisInsight" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open Redis Insight" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "RedisInsight" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
     expect(localSet).not.toHaveBeenCalled();
     localSet.mockRestore();
   });
@@ -8835,9 +8835,9 @@ describe("App session and login", () => {
     expect(fetch.mock.calls.every((call) => !String(call[0]).includes("/api/v1/healthz"))).toBe(true);
     fireEvent.change(screen.getByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "Open pgAdmin" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open RedisInsight" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open Redis Insight" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "admin" })).toBeInTheDocument();
     const urls = fetch.mock.calls.map((call) => String(call[0]));
     const loginIndex = urls.findIndex((url) => url.includes("/api/v1/auth/login"));
@@ -8849,7 +8849,7 @@ describe("App session and login", () => {
     expect(sessionAfterLogin).toBeGreaterThan(loginIndex);
     expect(statusIndex).toBeGreaterThan(sessionAfterLogin);
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
   });
@@ -8946,10 +8946,10 @@ describe("App session and login", () => {
     const card = await screen.findByLabelText("Redis: Unavailable");
     expect(card).toHaveClass("status-card-redis");
     expect(screen.getByLabelText("PostgreSQL direct: Reachable")).toBeInTheDocument();
-    expect(screen.getByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(screen.getByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
   });
 
-  it("shows Redis as Not configured from not_configured", async () => {
+  it("shows Redis as Not set up from not_configured", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "status-redis-noconf".padEnd(64, "0") });
@@ -8969,9 +8969,9 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    expect(await screen.findByLabelText("Redis: Not configured")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Redis: Not set up")).toBeInTheDocument();
     expect(screen.getByLabelText("PostgreSQL direct: Reachable")).toBeInTheDocument();
-    expect(screen.getByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(screen.getByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
   });
 
   it("shows Redis as Reachable when redis is ok", async () => {
@@ -8996,7 +8996,7 @@ describe("App session and login", () => {
     render(<App />);
     expect(await screen.findByLabelText("Redis: Reachable")).toBeInTheDocument();
     expect(screen.getByLabelText("PostgreSQL direct: Reachable")).toBeInTheDocument();
-    expect(screen.getByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(screen.getByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
   });
 
   it("shows Redis metrics when /status and /redis/status are both ok", async () => {
@@ -9032,8 +9032,8 @@ describe("App session and login", () => {
     expect(within(redis).getByText("Latency")).toBeInTheDocument();
     expect(within(redis).getByText("1.25 ms")).toHaveClass("metric");
     expect(screen.queryByText("Metrics unavailable")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
-    const pgbouncer = screen.getByLabelText("PgBouncer: Not configured");
+    expect(screen.getByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
+    const pgbouncer = screen.getByLabelText("PgBouncer: Not set up");
     expect(within(pgbouncer).queryByText("Version")).not.toBeInTheDocument();
     expect(within(pgbouncer).queryByText("Ops/s")).not.toBeInTheDocument();
     expect(within(pgbouncer).queryByText("Used / max memory")).not.toBeInTheDocument();
@@ -9071,7 +9071,7 @@ describe("App session and login", () => {
     expect(within(redis).queryByText("Permission denied")).not.toBeInTheDocument();
     expect(within(redis).queryByText("Unreachable")).not.toBeInTheDocument();
     expect(within(redis).queryByText("Ops/s")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(screen.getByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
   });
 
   it("shows Permission denied from /redis/status permission_denied", async () => {
@@ -9176,12 +9176,12 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    const redis = await screen.findByLabelText("Redis: Not configured");
+    const redis = await screen.findByLabelText("Redis: Not set up");
     expect(within(redis).queryByText("Version")).not.toBeInTheDocument();
     expect(within(redis).queryByText("Uptime")).not.toBeInTheDocument();
     expect(within(redis).queryByText("Ops/s")).not.toBeInTheDocument();
     expect(within(redis).queryByText("Metrics unavailable")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(screen.getByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
   });
 
   it("keeps PostgreSQL cards when /redis/status fails alone", async () => {
@@ -9203,7 +9203,7 @@ describe("App session and login", () => {
     expect(within(redis).getByText("Metrics unavailable")).toBeInTheDocument();
     expect(within(redis).queryByText("Ops/s")).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(screen.getByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
   });
 
   it("does not render a canary secret from /redis/status", async () => {
@@ -9381,7 +9381,7 @@ describe("App session and login", () => {
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     goToAclUsers();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Redis is not configured.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redis is not set up.");
     expect(screen.queryByText("No ACL users.")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /create/i })).not.toBeInTheDocument();
   });
@@ -9409,7 +9409,7 @@ describe("App session and login", () => {
     goToAclUsers();
     expect(await screen.findByRole("alert")).toHaveTextContent(copy);
     expect(screen.queryByText("No ACL users.")).not.toBeInTheDocument();
-    expect(screen.queryByText("Redis is not configured.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Redis is not set up.")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /create/i })).not.toBeInTheDocument();
   });
 
@@ -9428,7 +9428,7 @@ describe("App session and login", () => {
     goToAclUsers();
     expect(await screen.findByText("No ACL users.")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(screen.queryByText("Redis is not configured.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Redis is not set up.")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create ACL user" })).toBeInTheDocument();
   });
 
@@ -9687,7 +9687,7 @@ describe("App session and login", () => {
     expect(await screen.findByText("visible-acl-command")).toBeInTheDocument();
     expect(setItem).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByText("visible-acl-command")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "ACL users" })).not.toBeInTheDocument();
@@ -10248,6 +10248,7 @@ describe("App session and login", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
     expect(await screen.findByText("canary-one-time-password-32chars!!")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
     expect(screen.queryByText("canary-one-time-password-32chars!!")).not.toBeInTheDocument();
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: "Create ACL user" }));
@@ -10256,7 +10257,8 @@ describe("App session and login", () => {
     fireEvent.click(within(again).getByRole("button", { name: "Create" }));
     expect(await screen.findByText("canary-one-time-password-32chars!!")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByText("canary-one-time-password-32chars!!")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("canary-one-time-password-32chars!!");
@@ -10295,6 +10297,7 @@ describe("App session and login", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
     expect(await screen.findByText("canary-one-time-password-32chars!!")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /project_b/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
     expect(screen.queryByText("canary-one-time-password-32chars!!")).not.toBeInTheDocument();
     expect(await screen.findByRole("region", { name: "ACL user details" })).toBeInTheDocument();
     expect(await screen.findByText("fresh-command")).toBeInTheDocument();
@@ -10371,7 +10374,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !isRedisUsersCreate(String(call[0]), call[1]))).toBe(true);
     expect(fetch.mock.calls.every((call) => !String(call[0]).includes("/api/v1/redis/users"))).toBe(true);
@@ -10798,7 +10801,7 @@ describe("App session and login", () => {
       expect(screen.getByRole("button", { name: "Disable" })).toHaveAttribute("aria-disabled", "true");
     });
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Enable" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Disable" })).not.toBeInTheDocument();
@@ -10826,7 +10829,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !String(call[0]).includes("/enable"))).toBe(true);
     expect(fetch.mock.calls.every((call) => !String(call[0]).includes("/disable"))).toBe(true);
@@ -11297,7 +11300,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !String(call[0]).includes("/credentials/rotate"))).toBe(true);
     expect(screen.queryByRole("button", { name: "Rotate" })).not.toBeInTheDocument();
@@ -11911,7 +11914,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Edit permissions" }));
     expect(await screen.findByRole("dialog", { name: "Edit permissions" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Edit permissions" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit permissions" })).not.toBeInTheDocument();
@@ -11937,7 +11940,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
     expect(
       fetch.mock.calls.every((call) => String(call[1]?.method ?? "").toUpperCase() !== "PATCH"),
@@ -12536,7 +12539,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
     fillDeleteDialog(await screen.findByRole("dialog", { name: "Delete Redis user" }), "project_b");
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Delete Redis user" })).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
@@ -12612,7 +12615,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => String(call[1]?.method ?? "").toUpperCase() !== "DELETE")).toBe(true);
     expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
@@ -12779,7 +12782,7 @@ describe("App session and login", () => {
     goToPermissionPresets();
     expect(await screen.findByRole("alert")).toHaveTextContent("Permission presets are unavailable.");
     expect(screen.queryByText("Redis is unavailable.")).not.toBeInTheDocument();
-    expect(screen.queryByText("Redis is not configured.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Redis is not set up.")).not.toBeInTheDocument();
     expect(screen.queryByText("No ACL users.")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Cache read/write" })).not.toBeInTheDocument();
     expect(screen.queryByText("eval")).not.toBeInTheDocument();
@@ -12850,7 +12853,7 @@ describe("App session and login", () => {
     expect(screen.getByText("get")).toBeInTheDocument();
     expect(setItem).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Permission presets" })).not.toBeInTheDocument();
     expect(screen.queryByText("get")).not.toBeInTheDocument();
@@ -12970,9 +12973,9 @@ describe("System status page", () => {
     expect(await screen.findByRole("heading", { name: "Expert tools" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open pgAdmin" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reveal pgAdmin login" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open RedisInsight" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open Redis Insight" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "RedisInsight" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
   });
 
   it("opens Expert tools from the System group with Reveal", async () => {
@@ -13002,7 +13005,7 @@ describe("System status page", () => {
     expect(await screen.findByRole("heading", { name: "Expert tools", level: 1 })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reveal pgAdmin login" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Open pgAdmin" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open RedisInsight" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open Redis Insight" })).toBeInTheDocument();
   });
 
   it("GETs one additional /api/v1/status with no CSRF or query and no extra Redis metrics", async () => {
@@ -13014,7 +13017,7 @@ describe("System status page", () => {
     });
     render(<App />);
     await landOnOverview();
-    expect(await screen.findByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(await screen.findByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
     const statusBefore = statusCalls(fetch).length;
     const redisBefore = redisStatusCalls(fetch).length;
     expect(statusBefore).toBeGreaterThanOrEqual(1);
@@ -13032,7 +13035,7 @@ describe("System status page", () => {
     expect(redisStatusCalls(fetch).length).toBe(redisBefore);
   });
 
-  it("paints five System cards in order with PgBouncer Not configured by default", async () => {
+  it("paints five System cards in order with PgBouncer Not set up by default", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "system-cards".padEnd(64, "0") });
@@ -13043,26 +13046,26 @@ describe("System status page", () => {
     await landOnOverview();
     goToSystem();
     expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
-    expect(await screen.findByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(await screen.findByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
     expect(screen.queryByLabelText("PgBouncer: Not connected")).not.toBeInTheDocument();
     const cards = [...document.querySelectorAll(".service-row")];
     expect(cards.map((card) => card.getAttribute("aria-label"))).toEqual([
       "Redgres state: Reachable",
-      "PostgreSQL direct: Not configured",
-      "PgBouncer: Not configured",
-      "Redis: Not configured",
-      "Tool links: Not configured",
+      "PostgreSQL direct: Not set up",
+      "PgBouncer: Not set up",
+      "Redis: Not set up",
+      "Tool links: Not set up",
     ]);
     expect(cards[1].querySelector(".engine-mark-postgres")).not.toBeNull();
     expect(cards[3].querySelector(".engine-mark-redis")).not.toBeNull();
     expect(document.querySelectorAll(".service-row .engine-mark")).toHaveLength(2);
     expect(screen.queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "RedisInsight" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
     goToExpertTools();
     expect(await screen.findByRole("heading", { name: "Expert tools" })).toBeInTheDocument();
     expect(screen.getAllByText(/Set up Domain & Network first/)).toHaveLength(2);
     expect(screen.getByRole("button", { name: "Open pgAdmin" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Open RedisInsight" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Open Redis Insight" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Reveal pgAdmin login" })).toBeDisabled();
   });
 
@@ -13082,9 +13085,9 @@ describe("System status page", () => {
     expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
     expect(await screen.findByLabelText("Redgres state: Reachable")).toBeInTheDocument();
     expect(screen.getByLabelText("PostgreSQL direct: Unavailable")).toBeInTheDocument();
-    expect(screen.getByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(screen.getByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
     expect(screen.getByLabelText("Redis: Reachable")).toBeInTheDocument();
-    expect(screen.getByLabelText("Tool links: Not configured")).toBeInTheDocument();
+    expect(screen.getByLabelText("Tool links: Not set up")).toBeInTheDocument();
     expect(document.querySelectorAll(".service-row")).toHaveLength(5);
   });
 
@@ -13105,11 +13108,11 @@ describe("System status page", () => {
     });
     render(<App />);
     await landOnOverview();
-    expect(await screen.findByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(await screen.findByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
     goToSystem();
     expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again to continue.");
     expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("PgBouncer: Not configured")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("PgBouncer: Not set up")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Username")).toBeInTheDocument();
   });
 
@@ -13149,13 +13152,13 @@ describe("System status page", () => {
     await landOnOverview();
     goToSystem();
     expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
-    expect(await screen.findByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(await screen.findByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     const afterLogout = fetch.mock.calls.length;
     expect(screen.queryByRole("heading", { name: "System" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("PgBouncer: Not configured")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("PgBouncer: Not set up")).not.toBeInTheDocument();
     expect(fetch.mock.calls.slice(afterLogout).every((call) => !isStatusUrl(String(call[0])))).toBe(true);
     expect(fetch.mock.calls.slice(afterLogout).every((call) => !isRedisStatusUrl(String(call[0])))).toBe(true);
   });
@@ -13280,8 +13283,8 @@ describe("System status page", () => {
     expect(screen.queryByText("This view is not available yet.")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Using search" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "System" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Redgres state: Not configured")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("PgBouncer: Not configured")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Redgres state: Not set up")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("PgBouncer: Not set up")).not.toBeInTheDocument();
     release();
     await waitFor(() => {
       expect(rejections).toEqual([]);
@@ -13359,14 +13362,14 @@ describe("System status page", () => {
     await landOnOverview();
     goToSystem();
     expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
-    expect(await screen.findByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(await screen.findByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
     const statusBeforeRefresh = statusCalls(fetch).length;
     const redisBeforeRefresh = redisStatusCalls(fetch).length;
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     await waitFor(() => {
       expect(statusCalls(fetch).length).toBe(statusBeforeRefresh + 1);
     });
-    expect(await screen.findByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(await screen.findByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
     const refreshed = statusCalls(fetch).at(-1);
     expect(refreshed?.[0]).toBe("/api/v1/status");
     expect(new Headers(refreshed?.[1]?.headers).get("X-CSRF-Token")).toBeNull();
@@ -13419,10 +13422,10 @@ describe("System status page", () => {
     expect(header).not.toHaveClass("page-header-redis");
     expect(header?.querySelector(".service-rail-postgres")).toBeNull();
     expect(header?.querySelector(".service-rail-redis")).toBeNull();
-    const postgres = await screen.findByLabelText("PostgreSQL direct: Not configured");
+    const postgres = await screen.findByLabelText("PostgreSQL direct: Not set up");
     expect(postgres.querySelector(".engine-mark-postgres")).not.toBeNull();
-    expect(screen.getByLabelText("Redis: Not configured").querySelector(".engine-mark-redis")).not.toBeNull();
-    expect(screen.getByLabelText("PgBouncer: Not configured").querySelector(".engine-mark-postgres, .engine-mark-redis")).toBeNull();
+    expect(screen.getByLabelText("Redis: Not set up").querySelector(".engine-mark-redis")).not.toBeNull();
+    expect(screen.getByLabelText("PgBouncer: Not set up").querySelector(".engine-mark-postgres, .engine-mark-redis")).toBeNull();
   });
 });
 

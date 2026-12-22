@@ -208,7 +208,7 @@ test.describe("responsive navigation", () => {
     await expect(topbarHealth).toBeVisible();
     await expect(topbarHealth).toHaveAttribute("aria-label", "Aggregate health: Degraded");
     await expect(shellPage.locator(".help-button")).not.toBeVisible();
-    await expect(shellPage.locator(".topbar-context")).toBeVisible();
+    await expect(shellPage.locator(".topbar-context")).not.toBeVisible();
     await expect(shellPage.getByRole("button", { name: "Search" })).toBeVisible();
     await expect(shellPage.getByRole("button", { name: "owner" })).toBeVisible();
   });
@@ -241,7 +241,7 @@ test.describe("topbar", () => {
     await expect(ownerButton).toBeVisible();
   });
 
-  test("owner menu opens and shows Log out", async ({ shellPage }) => {
+  test("owner menu opens and shows Sign out", async ({ shellPage }) => {
     await shellPage.setViewportSize({ width: 1280, height: 800 });
 
     const ownerButton = shellPage.getByRole("button", { name: "owner" });
@@ -251,8 +251,8 @@ test.describe("topbar", () => {
     const menu = shellPage.getByRole("menu");
     await expect(menu).toBeVisible();
 
-    // Log out menu item
-    const logoutItem = menu.getByRole("menuitem", { name: "Log out" });
+    // Sign out menu item
+    const logoutItem = menu.getByRole("menuitem", { name: "Sign out" });
     await expect(logoutItem).toBeVisible();
 
     // Close by pressing Escape
@@ -362,7 +362,7 @@ test.describe("page navigation", () => {
 
     // Navigate to ACL users
     await nav.getByRole("button", { name: "ACL users" }).click();
-    await expect(context).toHaveText("Redis ACL · ACL users");
+    await expect(context).toHaveText("Redis · ACL users");
 
     // Navigate to Audit
     await nav.getByRole("button", { name: "Audit" }).click();
