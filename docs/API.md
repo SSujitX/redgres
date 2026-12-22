@@ -302,6 +302,17 @@ Every key is always present. Times are RFC 3339 UTC with optional fractional sec
 
 An unreadable or invalid status file is `503` `dependency_unavailable`, copy **Backup status is unavailable**.
 
+### Change switches ([ADR-015](decisions/ADR-015-data-changes-from-the-console.md))
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/v1/settings/changes` | What the console may change (`platform.read`) |
+| PUT | `/api/v1/settings/changes/{name}` | Allow or forbid one kind of change (`platform.settings` + CSRF) |
+
+GET answers `{"switches":[{"name":"postgres_row_edit","allowed":false,"set_by":"console"}],"request_id":"…"}` with every name: `postgres_row_edit`, `postgres_row_delete`, `postgres_truncate`, `postgres_drop`, `redis_key_edit`, `redis_key_delete`. `set_by` is `server` when `REDGRES_FEATURE_*` decides it.
+
+PUT takes `{"allowed":true,"owner_password":"…"}`. The password is needed only to allow. Wrong password `403` `reauth_required`; too many attempts `429`; fixed by the server `409` `conflict`; unknown name `404`. Success answers `{"switch":{…},"request_id":"…"}` and writes the audit event `settings.change` in the same transaction.
+
 ## Static asset delivery
 
 The Go binary serves the embedded Vite build for non-API `GET` requests:
@@ -1099,6 +1110,31 @@ The page that shows this answer: [UX.md, Security overview](UX.md#security-overv
 
 PG-012 stays Partial: existence GET, `missing_password_count` (when the vault query succeeds), and read-only `rotation_eligible` are this freeze. POST rotate is a separate PG-006 freeze (Databases inspector only). Gate 4 copied production ciphertext, live PostgreSQL 17/18, and viewport evidence remain outstanding. POST reveal is Databases inspector only (PG-005 Partial); Security overview has no Reveal or Rotate; `REDGRES_LEGACY_VAULT_SECRET_FILE` is POST-reveal `Open`, not this GET. Do not mark Complete.
 
+### Reading and changing rows ([ADR-015](decisions/ADR-015-data-changes-from-the-console.md))
+
+`GET /api/v1/postgres/databases` items also carry `size`, `size_bytes` and `connection_count`. Items of `GET …/{db}/tables` also carry `estimated_rows` (`null` when PostgreSQL has no estimate) and `size_bytes`.
+
+**GET `…/tables/{schema}/{table}/rows`** also takes `sort` (a column name), `dir` (`asc` or `desc`) and `column` (search only there). `q` is plain text and matches anywhere in the text form of a column; `%` and `_` have no special meaning. The answer adds:
+
+- `column_details`: `[{"name","type","nullable","has_default","primary_key","editable","sortable"}]`, in column order. Generated columns and `GENERATED ALWAYS` identities are not editable.
+- `refs`: one opaque row version for each row.
+- `cut`: for each row the names of the columns whose value was cut at 2,000 characters.
+- `total_exact`: `false` when `total` is an estimate, which happens for tables over 1,000,000 rows without a search.
+
+`json` and `jsonb` cells are their exact text. `timestamp without time zone` has no `Z`.
+
+**GET `…/tables/{schema}/{table}/row?ref=…`** answers one row in full: `{"column_details":[…],"row":{…},"ref":"…","cut":[…],"request_id":"…"}`. A value over 256 KiB is cut and listed. A row that changed or is gone is `409` `conflict`.
+
+**POST `…/tables/{schema}/{table}/rows`** adds a row (`postgres_row_edit`): `{"values":{"email":"a@b.c","note":null}}`. A value is text or `null`; a column that is left out gets its default. Success `201` `{"inserted":1,…}`. No password, because nothing is overwritten.
+
+**PATCH `…/tables/{schema}/{table}/rows`** changes up to 100 rows (`postgres_row_edit`): `{"owner_password":"…","changes":[{"ref":"…","set":{"email":"a@b.c"}}]}`. One transaction. Success `200` `{"updated":2,…}`.
+
+**DELETE `…/tables/{schema}/{table}/rows`** takes `refs` (1 to 500) instead of `primary_key_values`; exactly one of the two. With `refs`, one row that changed or is gone refuses the whole request.
+
+**POST `…/tables/{schema}/{table}/truncate`** empties one table (`postgres_truncate`): `{"table_confirmation":"…","owner_password":"…"}`. Success `200` `{"ok":true,…}`.
+
+Refusals of a change: `409` `conflict` **A row changed since you loaded it. Nothing was saved.** (or **was deleted**); `400` `validation_error` with a sentence that names the column and `fields` such as `{"0.email":"unique"}` (index of the change, column; reasons `invalid`, `required`, `unique`, `foreign_key`, `check`, `too_long`, `not_editable`); `403` `forbidden` while the switch is off, before the body is read.
+
 ## Redis endpoints
 
 | Method | Path | Notes |
@@ -1387,6 +1423,24 @@ No `ok`, `user`, `state`, `credential`, `reason`. Sibling redis-ui `{ok: true}` 
 AUTH-006 stays Partial: Redis ACL delete plus PG-008 row delete plus PG-009 truncate (separate freezes). PostgreSQL drop reauth is not REDIS-008. REDIS-008 stays Partial: MemoryClient/HTTP/jsdom; not COMPATIBILITY.md §6; not Playwright viewports. Do not mark Complete.
 
 Delete in the interface: [UX.md, Redis ACL users](UX.md#enable-disable-rotate-delete).
+
+### Keys and values ([ADR-015](decisions/ADR-015-data-changes-from-the-console.md))
+
+The keys of the logical database that the administrative URL names. A key is addressed by `id`, the unpadded base64url form of its raw name, because names can hold any bytes. `name` is for reading. Capability `redis.read` for GET, `redis.destructive` + CSRF for changes.
+
+**GET `/api/v1/redis/keys/groups?prefix=`** groups the keys below a prefix at the next `:`: `{"prefix":"","groups":[{"prefix":"storefront:","count":812,"deeper":true}],"single":3,"scanned":20000,"db_size":58213,"complete":false,…}`. `single` counts the keys without a further `:`. It reads at most 20,000 keys or 2 seconds; `complete` is `false` when keys were left out. At most 200 groups, largest first.
+
+**GET `/api/v1/redis/keys?prefix=&q=&type=&cursor=&limit=`** lists keys. `q` is plain text anywhere in the name; `type` is one of `string`, `hash`, `list`, `set`, `zset`, `stream`; `limit` 1 to 200, default 50. Answer: `{"keys":[{"id","name","printable","type","ttl_ms","size_bytes","length","preview"}],"cursor":"…",…}`. `ttl_ms` is `null` without an expiry. `length` is the number of entries, or bytes for a string. `preview` is the start of a string (120 characters), else `null`. An empty `cursor` means that everything was read; a page can hold fewer keys than `limit`.
+
+**GET `/api/v1/redis/keys/value?id=&cursor=`** answers `{"key":{…as above},"text":"…","entries":[{"field","value","cut","printable"}],"cursor":"…",…}`. `text` is set for a string (at most 256 KiB, else `cut` is `true`), `entries` for the other types, 100 at a time: `field` is the hash field, list index, sorted-set member or stream ID, and is `null` for a set; `value` is the value, the score, the member, or the stream fields as JSON text. An entry value is cut at 8 KiB.
+
+**PATCH `/api/v1/redis/keys/value`** (`redis_key_edit`): `{"id":"…","owner_password":"…","changes":[{"op":"set","field":"…","value":"…","expected":"…"},{"op":"remove","field":"…"}]}`, at most 100. `expected` is the value that was read; it is compared inside `WATCH`/`MULTI`, and any difference refuses everything with `409` **This key changed since you loaded it. Nothing was saved.** Strings and lists take `set`; hashes and sorted sets `set` and `remove`; sets `set` (add) and `remove` with the member in `field`; streams `remove`. Expiry times of the key and of hash fields are kept.
+
+**PATCH `/api/v1/redis/keys/expiry`** (`redis_key_edit`): `{"id":"…","owner_password":"…","ttl_seconds":3600}`; `null` removes the expiry.
+
+**DELETE `/api/v1/redis/keys`** (`redis_key_delete`): `{"ids":["…"],"owner_password":"…"}`, 1 to 500. Answer `{"deleted":3,…}`; keys that were already gone are not counted.
+
+Values are project data and can be secrets. They are `no-store`, never logged, never audited and never part of search. The audit target is the key group (`storefront:session:*`), never the complete name.
 
 ## Credential payload
 

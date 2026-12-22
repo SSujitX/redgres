@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/SSujitX/redgres/internal/changes"
 )
 
 const (
@@ -98,13 +100,19 @@ type Config struct {
 	ToolGateRedisListen       string
 	ToolGateRedisUpstream     string
 
+	FeaturePostgresRowEdit   bool
 	FeaturePostgresRowDelete bool
 	FeaturePostgresTruncate  bool
 	FeaturePostgresDrop      bool
-	BackupCatalogDir         string
-	BackupKeep               int
-	BackupRestoreTest        bool
-	BackupOffHostCommand     string
+	FeatureRedisKeyEdit      bool
+	FeatureRedisKeyDelete    bool
+	// FeaturesFixed holds the switches the environment decides, on or off. The
+	// owner sets every other one in the console.
+	FeaturesFixed        map[changes.Name]bool
+	BackupCatalogDir     string
+	BackupKeep           int
+	BackupRestoreTest    bool
+	BackupOffHostCommand string
 }
 
 func Load(args []string) (Config, error) {
@@ -208,20 +216,8 @@ func Load(args []string) (Config, error) {
 	if err := cfg.loadToolGate(); err != nil {
 		return Config{}, err
 	}
-	if v, err := envBool("REDGRES_FEATURE_POSTGRES_ROW_DELETE"); err != nil {
+	if err := cfg.loadFeatures(); err != nil {
 		return Config{}, err
-	} else if v != nil {
-		cfg.FeaturePostgresRowDelete = *v
-	}
-	if v, err := envBool("REDGRES_FEATURE_POSTGRES_TRUNCATE"); err != nil {
-		return Config{}, err
-	} else if v != nil {
-		cfg.FeaturePostgresTruncate = *v
-	}
-	if v, err := envBool("REDGRES_FEATURE_POSTGRES_DROP"); err != nil {
-		return Config{}, err
-	} else if v != nil {
-		cfg.FeaturePostgresDrop = *v
 	}
 	if err := cfg.loadBackupCatalog(); err != nil {
 		return Config{}, err
@@ -233,6 +229,51 @@ func Load(args []string) (Config, error) {
 		return Config{}, err
 	}
 	return cfg, nil
+}
+
+func (cfg *Config) loadFeatures() error {
+	cfg.FeaturesFixed = map[changes.Name]bool{}
+	for name, env := range map[changes.Name]string{
+		changes.RowEdit:     "REDGRES_FEATURE_POSTGRES_ROW_EDIT",
+		changes.RowDelete:   "REDGRES_FEATURE_POSTGRES_ROW_DELETE",
+		changes.Truncate:    "REDGRES_FEATURE_POSTGRES_TRUNCATE",
+		changes.Drop:        "REDGRES_FEATURE_POSTGRES_DROP",
+		changes.RedisEdit:   "REDGRES_FEATURE_REDIS_KEY_EDIT",
+		changes.RedisDelete: "REDGRES_FEATURE_REDIS_KEY_DELETE",
+	} {
+		v, err := envBool(env)
+		if err != nil {
+			return err
+		}
+		if v != nil {
+			*cfg.feature(name) = *v
+			cfg.FeaturesFixed[name] = true
+		}
+	}
+	return nil
+}
+
+func (cfg *Config) feature(name changes.Name) *bool {
+	switch name {
+	case changes.RowEdit:
+		return &cfg.FeaturePostgresRowEdit
+	case changes.RowDelete:
+		return &cfg.FeaturePostgresRowDelete
+	case changes.Truncate:
+		return &cfg.FeaturePostgresTruncate
+	case changes.Drop:
+		return &cfg.FeaturePostgresDrop
+	case changes.RedisEdit:
+		return &cfg.FeatureRedisKeyEdit
+	case changes.RedisDelete:
+		return &cfg.FeatureRedisKeyDelete
+	}
+	return new(bool)
+}
+
+// FeatureOn reports a switch the server itself turned on.
+func (cfg Config) FeatureOn(name changes.Name) bool {
+	return *cfg.feature(name)
 }
 
 // loadDevAssetDir resolves the optional development frontend asset directory.

@@ -10,6 +10,7 @@ import (
 
 	"github.com/SSujitX/redgres/internal/auth"
 	"github.com/SSujitX/redgres/internal/backup"
+	"github.com/SSujitX/redgres/internal/changes"
 	"github.com/SSujitX/redgres/internal/postgresadmin"
 	"github.com/go-chi/chi/v5"
 )
@@ -60,7 +61,7 @@ func dropGateDenied(reason string) bool {
 }
 
 func (s *Server) handlePostgresDatabaseDrop(w http.ResponseWriter, r *http.Request) {
-	if !s.cfg.FeaturePostgresDrop {
+	if !s.changeAllowed(changes.Drop) {
 		s.writeError(w, r, http.StatusForbidden, CodeForbidden, postgresDropOffMessage)
 		return
 	}

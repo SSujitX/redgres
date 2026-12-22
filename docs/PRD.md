@@ -44,6 +44,7 @@ Requirement IDs are stable. Implementation and test evidence belongs in [TRACEAB
 | AUTH-004 | Mutations require CSRF and same-origin checks. | Missing/invalid CSRF or origin returns a stable 403 error; login is also origin-checked. |
 | AUTH-005 | Login attempts are rate-limited. | Repeated failures per normalized username and client IP produce 429 with `Retry-After`; successful login clears failures. |
 | AUTH-006 | Sensitive/destructive actions can require reauthentication. | PostgreSQL drop/truncate/row delete and Redis delete require typed target confirmation and fresh owner-password verification. |
+| AUTH-007 | The owner decides what the console may change. | Every kind of data change starts off; allowing one needs the owner password; a server setting overrides the console; every switch is audited. |
 | PLAT-001 | Dashboard reports component health. | Redgres state DB, PostgreSQL direct admin path, PgBouncer, Redis, and optional tool links are represented independently; partial failure is visible. |
 | PLAT-002 | Every mutation writes an audit event. | Actor, action, target, outcome, request ID, client IP, redacted metadata, and time are recorded; no secret detector finds credential material. |
 | PLAT-003 | Operators can inspect paginated audit history. | Cursor pagination is stable and failure events are visible without raw internal errors. |
@@ -65,6 +66,8 @@ Requirement IDs are stable. Implementation and test evidence belongs in [TRACEAB
 | PG-010 | Duplicate a database safely. | New database and unique restricted owner are required; source connections/impact are disclosed; source ownership and ACL fingerprint are checked before/after; no `REASSIGN OWNED` against shared roles; cleanup touches only created targets. |
 | PG-011 | Drop a project database safely. | Protected databases cannot be dropped in any mode; feature is off by default; exact name + owner reauthentication required; target sessions exclude the current backend; optional role removal occurs only if ownership/dependencies prove safe. |
 | PG-012 | Expose security overview. | Public CONNECT, owner privilege risks, missing vault entries, active connections, and rotation eligibility are shown without role hashes or passwords. |
+| PG-013 | Edit and add rows. | Off until the owner allows it. Edits are reviewed as old and new values before one transaction saves them; a row that changed since it was read is refused; tables without a primary key work; generated columns are not editable; the audit holds names and counts, never values. |
+| PG-014 | Empty one table. | Same switch, typed name, owner password and protections as PG-009, for one table; a table that others refer to is refused with a reason. |
 
 ### Redis
 
@@ -78,6 +81,8 @@ Requirement IDs are stable. Implementation and test evidence belongs in [TRACEAB
 | REDIS-006 | Update permissions without rotating password. | Key scope and command grants change; existing password remains valid; protected users cannot be modified. |
 | REDIS-007 | Enable/disable and rotate. | State changes preserve permissions; rotate invalidates the previous password immediately; credential response is one-time and `no-store`. |
 | REDIS-008 | Delete with guardrails. | Protected users cannot be deleted; exact username and owner reauthentication required; success/failure audited. |
+| REDIS-009 | Browse keys and values. | Keys are grouped by prefix and read in bounded steps; every type shows its entries; binary values are labelled and not damaged; values never reach logs, audit or search. |
+| REDIS-010 | Change keys and values. | Off until the owner allows it. Changes are reviewed first, need the owner password, keep expiry times, and are refused when the key changed since it was read; deletion lists the keys. |
 
 ### Operations
 

@@ -119,11 +119,18 @@ When set, the value must be an absolute URL with a scheme and host, no userinfo,
 
 ## Feature gates
 
-- `REDGRES_FEATURE_POSTGRES_DROP=false` (PG-011 Partial freeze: load with `envBool`; default unset = off; HTTP 403 **Drop is turned off.** before JSON decode)
-- `REDGRES_FEATURE_POSTGRES_TRUNCATE=false` (PG-009 Partial freeze: **implemented**)
-- `REDGRES_FEATURE_POSTGRES_ROW_DELETE=false` (PG-008 Partial freeze: **implemented**)
+| Key | What it allows |
+|---|---|
+| `REDGRES_FEATURE_POSTGRES_ROW_EDIT` | Edit and add rows |
+| `REDGRES_FEATURE_POSTGRES_ROW_DELETE` | Delete rows |
+| `REDGRES_FEATURE_POSTGRES_TRUNCATE` | Empty a table or every table of a database |
+| `REDGRES_FEATURE_POSTGRES_DROP` | Drop a database (needs a verified backup as well) |
+| `REDGRES_FEATURE_REDIS_KEY_EDIT` | Change Redis keys, values and expiry times |
+| `REDGRES_FEATURE_REDIS_KEY_DELETE` | Delete Redis keys |
 
-`REDGRES_FEATURE_POSTGRES_ROW_DELETE`, `REDGRES_FEATURE_POSTGRES_TRUNCATE`, and `REDGRES_FEATURE_POSTGRES_DROP` are parsed with `envBool`: unset/empty → false; `1`/`true`/`yes`/`on` → true; `0`/`false`/`no`/`off` → false; any other value fails `Load` and names the env var (never echoes the value). Do not use `envBoolDefaultFalse` (it would swallow invalid as off). Do not enable truncate or row-delete from the DROP key, or drop from the truncate/row-delete keys.
+Everything is off by default. A key that is **not set** leaves the decision to the owner, who turns the switch on in the console with the owner password ([ADR-015](decisions/ADR-015-data-changes-from-the-console.md)). A key that **is set** decides it: the console shows the switch and cannot change it. Set a key to `false` to forbid the change for good.
+
+`1`/`true`/`yes`/`on` turn a switch on and `0`/`false`/`no`/`off` turn it off. Any other value stops the start and names the key, never the value. One key never affects another.
 
 There is no `REDGRES_FEATURE_POSTGRES_CREATE`. Create is not a destructive flag.
 There is no `REDGRES_FEATURE_POSTGRES_ROTATE`. Rotate is not a destructive flag.

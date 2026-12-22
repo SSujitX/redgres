@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/SSujitX/redgres/internal/auth"
+	"github.com/SSujitX/redgres/internal/changes"
 	"github.com/SSujitX/redgres/internal/postgresadmin"
 	"github.com/go-chi/chi/v5"
 )
@@ -489,7 +490,7 @@ type postgresRowsDeleteResponse struct {
 }
 
 func (s *Server) handlePostgresRowsDelete(w http.ResponseWriter, r *http.Request) {
-	if !s.cfg.FeaturePostgresRowDelete {
+	if !s.changeAllowed(changes.RowDelete) {
 		s.writeError(w, r, http.StatusForbidden, CodeForbidden, postgresRowsDeleteOffMessage)
 		return
 	}
@@ -576,7 +577,7 @@ type postgresTruncateResponse struct {
 }
 
 func (s *Server) handlePostgresDatabaseTruncate(w http.ResponseWriter, r *http.Request) {
-	if !s.cfg.FeaturePostgresTruncate {
+	if !s.changeAllowed(changes.Truncate) {
 		s.writeError(w, r, http.StatusForbidden, CodeForbidden, postgresTruncateOffMessage)
 		return
 	}

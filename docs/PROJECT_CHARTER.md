@@ -27,8 +27,8 @@ Tagline: **One secure control plane for PostgreSQL and Redis.**
 
 - One Redgres instance managing one PostgreSQL cluster and one Redis instance.
 - One owner account with secure server-side sessions.
-- PostgreSQL project database/role lifecycle and safe data inspection.
-- Redis ACL user lifecycle with key-prefix and command isolation.
+- PostgreSQL project database/role lifecycle and safe reading and changing of rows.
+- Redis ACL user lifecycle with key-prefix and command isolation, and reading and changing keys and values.
 - Audit event viewer, system health, and links to protected expert tools.
 - One-server deployment automation and runbooks.
 
@@ -38,7 +38,6 @@ Tagline: **One secure control plane for PostgreSQL and Redis.**
 - High-availability cluster orchestration, failover, sharding, or Kubernetes.
 - Arbitrary SQL execution or arbitrary Redis command execution.
 - Arbitrary browser-based PostgreSQL package/extension management. The installer may safely adopt/install the approved capabilities in [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md).
-- Redis key browsing/editing (use RedisInsight).
 - Replacing pgAdmin’s advanced administration features.
 - Billing, quotas, organizations, teams, or full RBAC in the first migration release.
 - Automatically managing Cloudflare billing/account policy or guessing DNS zones and credentials.
