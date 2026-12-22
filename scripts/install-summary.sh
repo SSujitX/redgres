@@ -26,6 +26,9 @@ redgres_env_ensure_lines() {
   local env_file="$1"
   local line key added=0
   [[ -f "${env_file}" ]] || return 1
+  if [[ -s "${env_file}" && -n "$(tail -c 1 "${env_file}")" ]]; then
+    printf '\n' >>"${env_file}"
+  fi
   while IFS= read -r line || [[ -n "${line}" ]]; do
     [[ -n "${line}" ]] || continue
     key="${line%%=*}"
@@ -97,6 +100,40 @@ redgres_bootstrap_login_origin() {
   else
     printf 'http://127.0.0.1:%s' "${port}"
   fi
+}
+
+# Root-only work directory: the installer refuses an archive below /tmp.
+redgres_new_release_workdir() {
+  local RELEASE_JAIL='/var/lib/redgres-release'
+  [[ ! -L "${RELEASE_JAIL}" ]] || die "release jail must not be a symlink"
+  install -d -m 0700 -o root -g root "${RELEASE_JAIL}"
+  mktemp -d "${RELEASE_JAIL}/public.XXXXXX"
+}
+
+redgres_remove_release_workdir() {
+  case "$1" in
+    /var/lib/redgres-release/public.*) rm -rf -- "$1" ;;
+    *) printf '%s\n' 'refusing unsafe release cleanup target' >&2 ;;
+  esac
+}
+
+# Replaces an installed release through the installer packaged in the release:
+# snapshot, health gate, and restore on failure. Public scripts never swap an
+# installed release themselves. The archive must already match SHA256SUMS.
+# ARGS: WORKDIR ASSET REPAIR(0|1)
+redgres_apply_release_transaction() {
+  local workdir="$1" asset="$2" repair="$3" INSTALLER
+  INSTALLER="$(find "${workdir}/extract" -type f -path '*/installer/install.sh' | head -n1)"
+  [[ -n "${INSTALLER}" && -f "${INSTALLER}" ]] || die "release lacks its transactional installer"
+  # The installer subtree is covered by SHA256SUMS. It checks that its own tree
+  # is root-owned and not writable by anyone else.
+  chown -R root:root "${workdir}/extract"
+  chmod -R go-w "${workdir}/extract"
+  REDGRES_DOMAIN_RUNTIME_IF_MANAGED=1 REDGRES_DOMAIN_PACKAGES_OPTIONAL=1 \
+    REDGRES_EXPERT_TOOLS_IF_MANAGED=1 REDGRES_EXPERT_TOOLS_OPTIONAL=1 \
+    REDGRES_UPDATE_REPAIR="${repair}" \
+    /bin/bash -p "${INSTALLER}" update \
+    --non-interactive --release "${workdir}/${asset}"
 }
 
 redgres_assert_github_download_url() {
@@ -384,8 +421,8 @@ redgres_prompt_bootstrap_allow_ip() {
   local input="${REDGRES_BOOTSTRAP_ALLOW_TTY:-/dev/tty}" answer i
   [[ -r "${input}" ]] || return 1
   for i in 1 2 3; do
-    redgres_prompt_say 'First-run console (port 8989) opens only for your current public IP.'
-    redgres_prompt_say 'It closes after Domain & Network confirm. Not opened to the internet.'
+    redgres_prompt_say 'First-run console (port 8989) is limited to the public IP you enter.'
+    redgres_prompt_say 'It closes after Domain & Network confirm. Leave blank three times to skip the limit.'
     if [[ -w /dev/tty ]]; then
       printf '%s' 'Public IP you will browse from: ' >/dev/tty
     else
@@ -416,6 +453,56 @@ redgres_resolve_bootstrap_allow_from() {
     return 0
   fi
   return 1
+}
+
+# Resolves the operator IP once, before anything is written, so the env file and
+# UFW agree and the operator is asked at most once. Empty means unknown.
+redgres_remember_bootstrap_source() {
+  local requested="${REDGRES_BOOTSTRAP_ALLOW_FROM:-}" from
+  [[ "${REDGRES_BOOTSTRAP_SOURCE_RESOLVED:-}" != "1" ]] || return 0
+  from="$(redgres_resolve_bootstrap_allow_from || true)"
+  if [[ -n "${requested}" && "${requested}" != "${from}" ]]; then
+    redgres_fw_note 'REDGRES_BOOTSTRAP_ALLOW_FROM ignored: the installer takes one IP address (no list or CIDR)'
+  fi
+  REDGRES_BOOTSTRAP_ALLOW_FROM="${from}"
+  REDGRES_BOOTSTRAP_SOURCE_RESOLVED=1
+}
+
+# An older release ignores REDGRES_BOOTSTRAP_ALLOW_FROM, so ask the installed
+# binary instead of assuming it checks the source.
+redgres_app_checks_bootstrap_source() {
+  local bin="${1:-/opt/redgres/current/redgres}"
+  [[ -f "${bin}" ]] && grep -aq 'REDGRES_BOOTSTRAP_ALLOW_FROM' "${bin}"
+}
+
+# What really limits port 8989 right now. ARGS: ALLOWED_IP UFW(on|off|not installed) APP_CHECKS(0|1)
+redgres_bootstrap_exposure() {
+  local from="$1" ufw_state="$2" app_checks="$3"
+  if [[ -z "${from}" ]]; then
+    if [[ "${ufw_state}" == "on" ]]; then
+      printf '%s' 'no allowed IP is set in Redgres; UFW is on and decides who can reach port 8989'
+    else
+      printf 'port 8989 is OPEN to every source until the domain is confirmed (no allowed IP is set, UFW %s)' "${ufw_state}"
+    fi
+    return 0
+  fi
+  if [[ "${app_checks}" == "1" ]]; then
+    printf '8989/tcp from %s only (checked by Redgres; UFW %s)' "${from}" "${ufw_state}"
+  elif [[ "${ufw_state}" == "on" ]]; then
+    printf '8989/tcp from %s only (UFW)' "${from}"
+  else
+    printf 'port 8989 is OPEN to every source until the domain is confirmed (UFW %s, and Redgres is not checking for %s)' "${ufw_state}" "${from}"
+  fi
+}
+
+redgres_ufw_state() {
+  if ! command -v ufw >/dev/null 2>&1; then
+    printf '%s' 'not installed'
+  elif ufw status 2>/dev/null | grep -q '^Status: active'; then
+    printf '%s' 'on'
+  else
+    printf '%s' 'off'
+  fi
 }
 
 redgres_ufw_bootstrap_allow_argv() {
@@ -755,25 +842,109 @@ redgres_write_app_unit() {
   redgres_app_unit_body "${binary_path}" >"${unit_path}"
 }
 
-redgres_install_bootstrap_ufw_helper() {
-  mkdir -p /usr/libexec/redgres /etc/systemd/system
-  cat >/usr/libexec/redgres/bootstrap-ufw-remove.sh <<'EOF'
+# REDGRES_BOOTSTRAP_UFW_HELPER_BEGIN
+# Copy of deploy/systemd/bootstrap-ufw-remove.sh. Edit that file, then run
+# ./scripts/sync-install-summary-embed.sh
+redgres_bootstrap_ufw_helper_body() {
+  cat <<'REDGRES_BOOTSTRAP_UFW_HELPER'
 #!/bin/bash
+# Removes every UFW rule for the first-run console port 8989, then proves none
+# remain. Root only: redgres-bootstrap-ufw-remove.path starts it when the app
+# writes the request file. Rules for other ports are never touched.
 set -euo pipefail
 umask 077
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
-if command -v ufw >/dev/null 2>&1; then
-  i=0
-  while [[ "${i}" -lt 20 ]]; do
-    rule="$(ufw status numbered 2>/dev/null | grep -E '8989' | head -1 | grep -oE '[[:space:]]*[0-9]+' | tr -d ' ' || true)"
-    [[ -n "${rule}" ]] || break
-    ufw --force delete "${rule}" 2>/dev/null || break
-    i=$((i + 1))
-  done
-  ufw delete allow 8989/tcp 2>/dev/null || true
+export LC_ALL=C
+
+if [[ "${EUID}" -ne 0 ]]; then
+  printf '%s\n' 'bootstrap-ufw-remove: root is required; nothing was changed' >&2
+  exit 1
 fi
-rm -f /var/lib/redgres/bootstrap-ufw-remove.requested
-EOF
+
+state_dir=/var/lib/redgres
+request="${state_dir}/bootstrap-ufw-remove.requested"
+failed="${state_dir}/bootstrap-ufw-remove.failed"
+
+fail() {
+  printf 'bootstrap-ufw-remove: %s\n' "$1" >&2
+  # Renaming the request stops the path unit from retrying in a loop.
+  if [[ -e "${request}" || -L "${request}" ]]; then
+    rm -rf -- "${failed}"
+    mv -fT -- "${request}" "${failed}" || true
+  fi
+  exit 1
+}
+
+# First matching rule number. Only the destination ("To") column counts, so
+# 18989, an address, a source port, or a comment containing 8989 is no match.
+first_rule_number() {
+  awk '
+    /^\[ *[0-9]+\] / {
+      number = $0
+      sub(/^\[ */, "", number)
+      sub(/\].*/, "", number)
+      to = $0
+      sub(/^\[ *[0-9]+\] +/, "", to)
+      if (!match(to, / +(ALLOW|DENY|REJECT|LIMIT)( |$)/)) next
+      to = substr(to, 1, RSTART - 1)
+      count = split(to, word, / +/)
+      for (i = 1; i <= count; i++) {
+        if (word[i] == "8989" || word[i] == "8989/tcp" || word[i] == "8989/udp") {
+          print number
+          exit
+        }
+      }
+    }'
+}
+
+# An inactive UFW lists no numbered rules but would apply the saved ones as soon
+# as it is enabled, so those are removed by their own specification.
+first_saved_rule() {
+  awk '
+    /^ufw / {
+      sub(/^ufw /, "")
+      if ($1 == "route") next
+      sub(/ comment .*$/, "")
+      count = split($0, word, / +/)
+      after_to = 0
+      for (i = 1; i <= count; i++) {
+        if (word[i] == "from") after_to = 0
+        if (word[i] == "to") after_to = 1
+        if ((word[i] == "port" && after_to && word[i + 1] == "8989") ||
+            (index($0, " from ") == 0 && index($0, " to ") == 0 && word[i] ~ /^8989(\/(tcp|udp))?$/)) {
+          print
+          exit
+        }
+      }
+    }'
+}
+
+if command -v ufw >/dev/null 2>&1; then
+  for ((round = 0; ; round++)); do
+    status="$(ufw status numbered 2>/dev/null)" || fail 'ufw status failed'
+    if grep -q '^Status: inactive' <<<"${status}"; then
+      saved="$(ufw show added 2>/dev/null)" || fail 'ufw show added failed'
+      rule="$(first_saved_rule <<<"${saved}")"
+      read -r -a spec <<<"${rule}"
+      delete=(delete "${spec[@]}")
+    else
+      rule="$(first_rule_number <<<"${status}")"
+      delete=(delete "${rule}")
+    fi
+    [[ -n "${rule}" ]] || break
+    (( round < 200 )) || fail 'port 8989 rules remain after 200 deletions'
+    ufw --force "${delete[@]}" >/dev/null 2>&1 || fail 'ufw refused to delete a port 8989 rule'
+  done
+fi
+
+rm -rf -- "${request}" "${failed}"
+REDGRES_BOOTSTRAP_UFW_HELPER
+}
+# REDGRES_BOOTSTRAP_UFW_HELPER_END
+
+redgres_install_bootstrap_ufw_helper() {
+  mkdir -p /usr/libexec/redgres /etc/systemd/system
+  redgres_bootstrap_ufw_helper_body >/usr/libexec/redgres/bootstrap-ufw-remove.sh
   chmod 0755 /usr/libexec/redgres/bootstrap-ufw-remove.sh
   chown root:root /usr/libexec/redgres/bootstrap-ufw-remove.sh 2>/dev/null || true
   cat >/etc/systemd/system/redgres-bootstrap-ufw-remove.service <<'EOF'
@@ -803,22 +974,23 @@ EOF
 }
 
 redgres_ufw_restrict_bootstrap() {
-  local from=""
+  local from
+  redgres_remember_bootstrap_source
+  from="${REDGRES_BOOTSTRAP_ALLOW_FROM}"
   if ! command -v ufw >/dev/null 2>&1; then
-    redgres_fw_note 'ufw: not installed; bootstrap :8989 is not source-restricted'
+    redgres_fw_note 'ufw: not installed; no firewall rule limits port 8989'
     return 0
   fi
-  from="$(redgres_resolve_bootstrap_allow_from || true)"
   if [[ -z "${from}" ]]; then
-    redgres_fw_note 'ufw: operator source IP unknown; not opening 8989 to the world'
+    redgres_fw_note 'ufw: operator source IP unknown; no 8989 rule added'
     return 0
   fi
   # Never `ufw allow 8989/tcp` (that is 0.0.0.0/0).
-  if ufw allow from "${from}" to any port 8989 proto tcp comment 'redgres-bootstrap'; then
+  if ufw allow from "${from}" to any port 8989 proto tcp comment 'redgres-bootstrap' >/dev/null 2>&1; then
     if ufw status 2>/dev/null | grep -q '^Status: active'; then
       redgres_fw_note "ufw: allow 8989/tcp from ${from} only"
     else
-      redgres_fw_note "ufw: inactive; queued allow from ${from} to 8989 (enable UFW or a cloud firewall to enforce)"
+      redgres_fw_note "ufw: inactive, so it limits nothing; saved an allow rule for ${from} to 8989 for when it is enabled"
     fi
   else
     redgres_fw_note 'ufw: failed to add source-restricted 8989 rule'
@@ -897,7 +1069,7 @@ redgres_print_install_summary() {
 
   if [[ "${channel}" == "stable" ]]; then
     printf '  \033[2mScope:\033[0m control-plane binary only — PostgreSQL, Redis, PgBouncer, and Docker are \033[1mnot\033[0m installed by this script.\n'
-    printf '  \033[2mFull stack wizard:\033[0m in development — preview with \033[1mgit clone\033[0m + \033[1mdeploy/install.sh --non-interactive --dry-run\033[0m (see docs/INSTALLER_SPEC.md).\n'
+    printf '  \033[2mFull stack:\033[0m on a fresh Ubuntu 24.04/26.04 server, \033[1mgit clone\033[0m as root and run \033[1m./deploy/install.sh\033[0m to also install PostgreSQL and Redis (add --dry-run to preview).\n'
     printf '\n'
   elif [[ "${channel}" == "upgrade" ]]; then
     printf '  \033[2mScope:\033[0m application binary upgraded — config and SQLite preserved; PostgreSQL/Redis data only if installed separately.\n'
@@ -937,7 +1109,14 @@ redgres_print_install_summary() {
   fi
 
   if [[ "${baddr}" == 0.0.0.0:* || "${baddr}" == [::]:* ]]; then
+    local allow_from app_checks=0
+    allow_from="$(redgres_summary_env_value REDGRES_BOOTSTRAP_ALLOW_FROM "${env_file}")"
+    if redgres_app_checks_bootstrap_source "${opt}/current/redgres"; then
+      app_checks=1
+    fi
     printf '  \033[0;33mBootstrap\033[0m  Open the printed URL, then finish Domain & Network to close :8989.\n'
+    printf '  \033[0;33mAccess\033[0m     %s\n' "$(redgres_bootstrap_exposure "${allow_from}" "$(redgres_ufw_state)" "${app_checks}")"
+    printf '             Change the IP: REDGRES_BOOTSTRAP_ALLOW_FROM in %s, then systemctl restart redgres (and allow it in UFW if on).\n' "${env_file}"
   fi
 
   printf '  \033[2mDomain & TLS:\033[0m System → Domain & Network in the console.\n'

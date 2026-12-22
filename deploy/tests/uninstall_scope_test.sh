@@ -1,0 +1,245 @@
+#!/usr/bin/env bash
+# What uninstall.sh may delete. Runs the whole real script with every absolute
+# path moved below a temporary root and system commands replaced by fakes that
+# keep a small model of the host (clusters, packages, containers).
+set -euo pipefail
+
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+work="$(mktemp -d "${TMPDIR:-/tmp}/redgres-uninstall-scope.XXXXXX")"
+trap 'rm -rf -- "${work}"' EXIT
+failures=0
+check() {
+  local name="$1"
+  shift
+  if "$@"; then
+    printf 'ok - %s\n' "${name}"
+  else
+    printf 'not ok - %s\n%s\n' "${name}" "$(tail -n 12 "${R}/out" | sed 's/^/   /')"
+    failures=$((failures + 1))
+  fi
+}
+gone() { local p; for p in "$@"; do [[ ! -e "${R}${p}" ]] || return 1; done; }
+kept() { local p; for p in "$@"; do [[ -e "${R}${p}" ]] || return 1; done; }
+called() { grep -Eq -- "$1" "${R}/calls"; }
+not_called() { ! grep -Eq -- "$1" "${R}/calls"; }
+printed() { grep -Fq -- "$1" "${R}/out"; }
+
+fake="${work}/bin"
+mkdir -p "${fake}"
+cat >"${fake}/fake" <<'FAKE'
+#!/usr/bin/env bash
+me="$(basename "$0")"
+echo "${me} $*" >>"${R}/calls"
+case "${me}" in
+  pg_lsclusters) cat "${R}/clusters" ;;
+  pg_dropcluster)
+    [[ ! -e "${R}/drop-fails" ]] || exit 1
+    [[ "$1" != --stop ]] || shift
+    awk -v v="$1" -v n="$2" '!($1 == v && $2 == n)' "${R}/clusters" >"${R}/clusters.next"
+    mv "${R}/clusters.next" "${R}/clusters"
+    rm -rf "${R}/var/lib/postgresql/$1/$2" "${R}/etc/postgresql/$1/$2"
+    ;;
+  runuser) printf 'orders\npostgres\n' ;;
+  dpkg-query)
+    case "$*" in
+      *'${Package}'*) awk '{ print $1 "\tinstall ok installed" }' "${R}/packages" ;;
+      *'binary:Package'*) awk '{ print $1 " installed" }' "${R}/packages" ;;
+      *) grep -Fxq -- "${!#}" "${R}/packages" && printf 'install ok installed' ;;
+    esac
+    ;;
+  apt-get)
+    if [[ " $* " == *' purge '* ]]; then
+      for word in "$@"; do grep -Fxv -- "${word}" "${R}/packages" >"${R}/packages.next"; mv "${R}/packages.next" "${R}/packages"; done
+    fi
+    ;;
+  docker) [[ "$1 $2" != 'ps -a' ]] || cat "${R}/containers" ;;
+  systemctl) [[ "$1" != is-active ]] || exit 3 ;;
+  id | getent) [[ -e "${R}/user" ]] || exit 2 ;;
+  userdel) rm -f "${R}/user" ;;
+  ufw) echo 'Status: inactive' ;;
+  curl) exit 1 ;;
+esac
+exit 0
+FAKE
+chmod +x "${fake}/fake"
+for name in pg_lsclusters pg_dropcluster pg_ctlcluster runuser dpkg-query dpkg apt-get docker systemctl id getent userdel groupdel ufw ss curl certbot; do
+  ln -s fake "${fake}/${name}"
+done
+
+# App-only host unless the caller adds more. R is the fake root.
+new_host() {
+  R="${work}/$1"
+  export R
+  mkdir -p "${R}"/{opt/redgres/releases,etc/redgres/secrets,var/lib/redgres/secrets,var/lib/redgres-tls,usr/libexec/redgres,etc/systemd/system,root}
+  : >"${R}/calls"
+  : >"${R}/clusters"
+  : >"${R}/packages"
+  : >"${R}/user"
+  printf 'c1|redisinsight|\nc2|redgres-redis|redgres\n' >"${R}/containers"
+  echo 'REDGRES_ENVIRONMENT=production' >"${R}/etc/redgres/redgres.env"
+  local name
+  for name in cloudflare-api-token cloudflared-tunnel-token certbot-dns.ini cloudflare-oauth-token.json; do
+    echo secret >"${R}/var/lib/redgres/secrets/${name}"
+  done
+  echo db >"${R}/var/lib/redgres/redgres.db"
+  for name in redgres.service cloudflared-redgres.service cloudflared-redgres.path redgres-tls-issue.path redgres-bootstrap-ufw-remove.path; do
+    : >"${R}/etc/systemd/system/${name}"
+  done
+  : >"${R}/usr/libexec/redgres/cloudflared-run.sh"
+  : >"${R}/usr/libexec/redgres/bootstrap-ufw-remove.sh"
+}
+cluster() { # VERSION NAME PORT
+  echo "$1 $2 $3 online postgres" >>"${R}/clusters"
+  mkdir -p "${R}/var/lib/postgresql/$1/$2" "${R}/etc/postgresql/$1/$2"
+  echo "$1" >"${R}/var/lib/postgresql/$1/$2/PG_VERSION"
+  : >"${R}/etc/postgresql/$1/$2/postgresql.conf"
+  printf 'postgresql-%s\npostgresql-common\n' "$1" >>"${R}/packages"
+}
+# What an install from before the manifest leaves behind.
+full_stack_files() {
+  local name
+  for name in postgres.pass redis.pass redis.conf redis-compose.yml expert-tools-compose.yml tls-lineage secrets/legacy-vault-secret; do
+    echo x >"${R}/etc/redgres/${name}"
+  done
+  echo "REDGRES_POSTGRES_EXPECTED_MAJOR=$1" >>"${R}/etc/redgres/redgres.env"
+  printf 'postgres_cluster=%s/main\npgbouncer=1\n' "$1" >"${R}/etc/redgres/tls-targets"
+  chmod 600 "${R}/etc/redgres/tls-targets"
+  mkdir -p "${R}/var/lib/redgres/redis/data" "${R}/var/lib/redgres/pgadmin"
+  echo aof >"${R}/var/lib/redgres/redis/data/users.acl"
+  echo p >"${R}/var/lib/redgres/secrets/pgadmin.master"
+}
+manifest() {
+  mkdir -p "${R}/var/lib/redgres-install"
+  printf '%s\n' "$@" >"${R}/var/lib/redgres-install/manifest"
+  chmod 600 "${R}/var/lib/redgres-install/manifest"
+}
+uninstall() {
+  sed -e "s#^PATH=.*#PATH=${fake}:/usr/bin:/bin#" \
+    -e "s#0:600#$(id -u):600#g" \
+    -e 's#\[\[ "${EUID}" -eq 0 \]\]#true#' -e 's#"${EUID}" -ne 0#1 -ne 1#' \
+    -e "s#/usr/bin/certbot#${fake}/certbot#g" \
+    -e "s#\([\"' ]\|^\|}\)/\(opt\|etc\|var\|root\)/#\1${R}/\2/#g" \
+    -e "s#\([\"' ]\|=\)/usr/\(libexec/redgres\|local/bin/redgres\)#\1${R}/usr/\2#g" \
+    "${repo}/uninstall.sh" >"${R}/uninstall.sh"
+  rc=0
+  HOME="${R}/home" SUDO_USER='' REDGRES_UNINSTALL_FROM_FILE=1 bash "${R}/uninstall.sh" "$@" </dev/null >"${R}/out" 2>&1 || rc=$?
+}
+
+new_host app-only-host
+cluster 16 main 5432
+cluster 17 other 5433
+printf 'redis-server\npgbouncer\n' >>"${R}/packages"
+uninstall -y
+check 'app-only host: full uninstall drops no cluster' not_called '^pg_dropcluster'
+check 'app-only host: no database package is purged' not_called '^apt-get .*purge.*(postgres|redis|pgbouncer)'
+check 'app-only host: apt autoremove cannot take a kept cluster' not_called '^apt-get .*autoremove'
+check 'app-only host: Redgres itself is gone' gone /opt/redgres /etc/redgres /var/lib/redgres /etc/systemd/system/redgres.service
+check 'app-only host: says which clusters it kept' printed 'kept (not created by Redgres): 16/main'
+
+new_host legacy-with-foreign
+full_stack_files 18
+cluster 18 main 5432
+cluster 16 main 5433
+printf 'pgbouncer\nredis-server\n' >>"${R}/packages"
+mkdir -p "${R}/etc/pgbouncer"
+echo 'auth_user = redgres_admin' >"${R}/etc/pgbouncer/pgbouncer.ini"
+uninstall -y
+check 'before-manifest install: only its own cluster is dropped' test "$(grep '^pg_dropcluster' "${R}/calls")" == 'pg_dropcluster --stop 18 main'
+check 'before-manifest install: the other cluster keeps data and packages' kept /var/lib/postgresql/16/main/PG_VERSION /etc/postgresql/16/main/postgresql.conf
+check 'before-manifest install: PostgreSQL packages stay while a foreign cluster exists' not_called '^apt-get .*purge.*postgres'
+check 'before-manifest install: its PgBouncer is purged' called '^apt-get .*purge.*pgbouncer'
+check 'a Redis installed on the host by someone else stays' not_called '^apt-get .*purge.*redis'
+check 'the databases are named before anything is deleted' printed 'databases: orders, postgres'
+check "an operator's own redisinsight container stays" not_called '^docker (rm|stop).* c1'
+check 'the Redgres Redis container is removed' called '^docker rm .*c2'
+
+new_host prompt-no
+full_stack_files 18
+cluster 18 main 5432
+uninstall
+check 'without an answer nothing is deleted' not_called '^(pg_dropcluster|apt-get|docker rm|userdel|systemctl stop)'
+check 'the plan is shown before the question' test "$(grep -n 'cluster to DELETE: 18/main' "${R}/out" | cut -d: -f1)" -lt "$(grep -n 'Uninstall this server' "${R}/out" | cut -d: -f1)"
+check 'without an answer the files stay' kept /etc/redgres/redgres.env /var/lib/redgres/redgres.db
+
+new_host manifest-only-cluster
+full_stack_files 18
+manifest postgres_cluster=18/main postgres_packages=installed pgbouncer=1
+cluster 18 main 5432
+echo pgbouncer >>"${R}/packages"
+uninstall -y
+check 'sole Redgres cluster: dropped and packages purged' called '^apt-get .*purge.*postgresql-18'
+check 'sole Redgres cluster: data directories and records are gone' gone /var/lib/postgresql /etc/postgresql /var/lib/redgres-install
+
+new_host packages-were-here
+full_stack_files 18
+manifest postgres_cluster=18/main postgres_packages=preexisting
+cluster 18 main 5432
+mkdir -p "${R}/var/lib/postgresql/dumps"
+echo dump >"${R}/var/lib/postgresql/dumps/nightly.sql"
+uninstall -y
+check 'packages that were installed before Redgres stay' not_called '^apt-get .*purge.*postgres'
+check 'operator files below /var/lib/postgresql stay' kept /var/lib/postgresql/dumps/nightly.sql
+
+new_host unregistered-data
+full_stack_files 18
+manifest postgres_cluster=18/main postgres_packages=installed
+cluster 18 main 5432
+mkdir -p "${R}/var/lib/postgresql/18/restored"
+echo 18 >"${R}/var/lib/postgresql/18/restored/PG_VERSION"
+uninstall -y
+check 'a data directory unknown to pg_lsclusters blocks the package purge' not_called '^apt-get .*purge.*postgres'
+check 'and is left in place' kept /var/lib/postgresql/18/restored/PG_VERSION
+
+new_host records-disagree
+full_stack_files 18
+sed -i 's/=18$/=17/' "${R}/etc/redgres/redgres.env"
+cluster 17 main 5432
+cluster 18 main 5433
+uninstall -y
+check 'contradicting records: no cluster is dropped' not_called '^pg_dropcluster'
+
+new_host drop-fails
+full_stack_files 18
+cluster 18 main 5432
+: >"${R}/drop-fails"
+uninstall -y
+check 'a failed drop is reported, not called a clean host' printed 'could not be deleted. Run this script again'
+check 'a failed drop keeps the PostgreSQL packages' not_called '^apt-get .*purge.*postgres'
+rm "${R}/drop-fails"
+uninstall -y
+check 'and the next run still knows its cluster' called '^pg_dropcluster --stop 18 main'
+check 'and finishes' gone /var/lib/postgresql/18/main /var/lib/redgres-install
+
+new_host everything
+cluster 16 main 5432
+cluster 17 other 5433
+printf 'redis-server\npgbouncer\n' >>"${R}/packages"
+uninstall -y --purge-all-databases
+check '--purge-all-databases drops every cluster' test "$(grep -c '^pg_dropcluster' "${R}/calls")" -eq 2
+check '--purge-all-databases purges the packages' called '^apt-get .*purge.*postgresql-16'
+
+new_host keep-everything
+full_stack_files 18
+cluster 18 main 5432
+uninstall -y --app-only
+check '--app-only removes the application' gone /opt/redgres /etc/systemd/system/redgres.service
+check '--app-only keeps every secret' kept /var/lib/redgres/secrets/{cloudflare-api-token,cloudflared-tunnel-token,certbot-dns.ini,cloudflare-oauth-token.json}
+check '--app-only keeps config, state, and the vault key' kept /etc/redgres/redgres.env /var/lib/redgres/redgres.db /etc/redgres/secrets/legacy-vault-secret
+check '--app-only does not touch the tunnel' not_called '^systemctl (stop|disable).*cloudflared'
+check '--app-only keeps the tunnel unit and its script' kept /etc/systemd/system/cloudflared-redgres.service /usr/libexec/redgres/cloudflared-run.sh
+check '--app-only keeps the redgres user' not_called '^userdel'
+check '--app-only touches no database, package, or container' not_called '^(pg_dropcluster|apt-get|docker (rm|stop|compose))'
+
+new_host app-only-purge
+full_stack_files 18
+cluster 18 main 5432
+uninstall -y --app-only --purge-config --purge-state
+check 'app-only purge deletes app config, state, and secrets' gone /etc/redgres/redgres.env /var/lib/redgres/redgres.db /var/lib/redgres/secrets/cloudflare-api-token
+check 'app-only purge keeps what the kept databases need' kept /etc/redgres/redis.conf /etc/redgres/postgres.pass /etc/redgres/secrets/legacy-vault-secret /var/lib/redgres/redis/data/users.acl /var/lib/redgres/secrets/pgadmin.master
+
+new_host app-only-purge-app-host
+uninstall -y --app-only --purge-config --purge-state
+check 'app-only purge on an app-only host leaves nothing, so the user goes too' gone /etc/redgres /var/lib/redgres /user
+
+printf 'uninstall_scope_failures=%s\n' "${failures}"
+[[ "${failures}" -eq 0 ]]

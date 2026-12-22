@@ -166,9 +166,9 @@ redgres_extract_release_staging() {
   /usr/bin/mkdir -p "${staging}"
   # Extract only expected member names; refuse absolute/parent paths via --restrict if available.
   if "${tar_bin}" --help 2>&1 | /usr/bin/grep -q -- '--restrict'; then
-    "${tar_bin}" --restrict -xzf "${release_path}" -C "${staging}"
+    "${tar_bin}" --restrict --no-same-owner -xzf "${release_path}" -C "${staging}"
   else
-    "${tar_bin}" -xzf "${release_path}" -C "${staging}"
+    "${tar_bin}" --no-same-owner -xzf "${release_path}" -C "${staging}"
   fi
 }
 
@@ -242,7 +242,7 @@ redgres_probe_healthz() {
     redgres_log 'health_gate: curl unavailable; skipped'
     return 0
   fi
-  for i in 1 2 3 4 5 6 7 8 9 10; do
+  for ((i = 0; i < ${1:-30}; i++)); do
     if "${curl_bin}" -fsS --connect-timeout 2 --max-time 5 "${REDGRES_HEALTHZ_URL}" >/dev/null 2>&1; then
       redgres_log 'health_gate: ok'
       return 0
@@ -414,13 +414,50 @@ EOF
   rm -rf -- "${txn}"
 }
 
+# Undo a same-version repair: put the release that was running back in place.
+redgres_restore_repaired_release() {
+  local backup="${REDGRES_UPDATE_REPAIR_BACKUP:-}" dest="${REDGRES_UPDATE_REPAIR_DEST:-}"
+  [[ -n "${backup}" && -d "${backup}" && -n "${dest}" ]] || return 0
+  /usr/bin/rm -rf -- "${dest}"
+  /usr/bin/mv -T -- "${backup}" "${dest}"
+  REDGRES_UPDATE_REPAIR_BACKUP=''
+}
+
+redgres_release_matches() {
+  local dest="$1" binary_src="$2" version_src="$3"
+  [[ -f "${dest}/redgres" && -x "${dest}/redgres" && ! -L "${dest}/redgres" && -f "${dest}/VERSION" ]] || return 1
+  /usr/bin/cmp -s "${binary_src}" "${dest}/redgres" && /usr/bin/cmp -s "${version_src}" "${dest}/VERSION"
+}
+
+# Fills a new directory beside the final one and renames it, so an interrupted
+# copy never looks like an installed release.
+redgres_stage_release_dir() {
+  local dest="$1" binary_src="$2" version_src="$3" staging="$4" releases_dir incoming
+  releases_dir="$(redgres_opt_releases_dir)"
+  incoming="$(/usr/bin/mktemp -d "${releases_dir}/.incoming.XXXXXX")" || redgres_die 'release directory could not be created'
+  redgres_chmod_opt_layout "${incoming}"
+  /usr/bin/install -m 0755 "${binary_src}" "${incoming}/redgres"
+  /usr/bin/install -m 0644 "${version_src}" "${incoming}/VERSION"
+  if [[ -f "${staging}/SHA256SUMS" ]]; then
+    /usr/bin/install -m 0644 "${staging}/SHA256SUMS" "${incoming}/SHA256SUMS" || true
+  fi
+  # Kept so rollback and redis-acl-persist work on hosts without a git clone.
+  if [[ -f "${staging}/installer/install.sh" ]]; then
+    /usr/bin/cp -r --no-preserve=ownership -- "${staging}/installer" "${incoming}/installer"
+    /usr/bin/chmod 0755 "${incoming}/installer/install.sh"
+  fi
+  /usr/bin/mv -T -- "${incoming}" "${dest}"
+}
+
 redgres_restore_previous_release() {
   local previous="$1" current_link="$2"
   [[ -n "${previous}" && -d "${previous}" ]] || return 1
-  redgres_restore_rollback_runtime "${previous}" || return 1
+  if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]]; then
+    redgres_restore_rollback_runtime "${previous}" || return 1
+  fi
   /usr/bin/ln -sfn "${previous}" "${current_link}"
   redgres_write_unit_file "${current_link}/redgres"
-  if command -v systemctl >/dev/null 2>&1; then
+  if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload || true
     systemctl restart redgres.service || return 1
     if systemctl cat redgres-tls-issue.path >/dev/null 2>&1; then
@@ -436,10 +473,37 @@ redgres_systemctl_try() {
   fi
 }
 
+# Runs on every exit while an update is in progress. A caller that installed its
+# own EXIT handler (the live full-stack install) still gets it afterwards.
+redgres_update_on_exit() {
+  local rc="$1"
+  trap - EXIT
+  if [[ "${REDGRES_UPDATE_GUARD:-0}" == "1" ]]; then
+    redgres_log 'update did not finish; restoring the previous release'
+    redgres_restore_repaired_release || true
+    redgres_restore_previous_release "${REDGRES_UPDATE_PREVIOUS}" "${REDGRES_UPDATE_CURRENT_LINK}" ||
+      redgres_log 'no working previous release could be restored'
+  fi
+  rm -rf -- "${REDGRES_UPDATE_STAGING}"
+  if declare -F redgres_live_install_on_exit >/dev/null 2>&1 && [[ "${REDGRES_LIVE_INSTALL_ACTIVE:-0}" == "1" ]]; then
+    redgres_live_install_on_exit "${rc}"
+  fi
+  exit "${rc}"
+}
+
+redgres_update_release_traps() {
+  trap - EXIT HUP INT TERM
+  if [[ "${REDGRES_LIVE_INSTALL_ACTIVE:-0}" == "1" ]]; then
+    redgres_live_install_traps
+  fi
+}
+
 # Live application update: checksum → extract → /opt/redgres/releases/<ver> → current → unit → restart → healthz.
 # Does not install PostgreSQL/Redis packages. Does not reverse data.
+# The running version is left alone when it is healthy and identical; pass
+# REPAIR=1 to reinstall it through the same transaction.
 redgres_update_apply() {
-  local release_path="$1"
+  local release_path="$1" repair="${2:-0}"
   local staging version dest binary_src version_src previous='' current_link releases_dir
 
   redgres_update_verify_checksum "${release_path}"
@@ -450,14 +514,21 @@ redgres_update_apply() {
 
   if [[ -L "${current_link}" ]]; then
     previous="$(/usr/bin/readlink -f "${current_link}" 2>/dev/null || true)"
+    [[ -d "${previous}" ]] || previous=''
   fi
 
   staging="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/redgres-update.XXXXXX")"
   REDGRES_UPDATE_GUARD=0
   REDGRES_UPDATE_PREVIOUS=""
   REDGRES_UPDATE_CURRENT_LINK=""
+  REDGRES_UPDATE_REPAIR_BACKUP=""
+  REDGRES_UPDATE_REPAIR_DEST=""
   REDGRES_UPDATE_STAGING="${staging}"
-  trap 'rc=$?; if [[ "${REDGRES_UPDATE_GUARD:-0}" == "1" ]]; then redgres_restore_previous_release "${REDGRES_UPDATE_PREVIOUS}" "${REDGRES_UPDATE_CURRENT_LINK}" || true; fi; rm -rf -- "${REDGRES_UPDATE_STAGING}"; exit "${rc}"' EXIT
+  trap 'redgres_update_on_exit "$?"' EXIT
+  # A dropped SSH session must still reach the restore above.
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
 
   redgres_extract_release_staging "${release_path}" "${staging}"
   binary_src="$(redgres_locate_extracted_binary "${staging}")"
@@ -465,8 +536,27 @@ redgres_update_apply() {
   version="$(redgres_read_version_file "${version_src}")"
 
   dest="${releases_dir}/${version}"
-  if [[ -e "${dest}" ]]; then
-    redgres_die 'release version directory already exists'
+  [[ ! -L "${dest}" ]] || redgres_die 'release version directory is not trusted'
+  if [[ -n "${previous}" && "${previous}" == "$(/usr/bin/readlink -f "${dest}" 2>/dev/null || true)" ]]; then
+    if [[ "${repair}" -ne 1 ]] && ! redgres_probe_healthz 5; then
+      redgres_log 'this version is installed but not healthy; repairing it'
+      repair=1
+    fi
+    if [[ "${repair}" -ne 1 ]]; then
+      redgres_release_matches "${dest}" "${binary_src}" "${version_src}" ||
+        redgres_die 'this version is already installed, but from a different build. Add --repair to replace it with this archive.'
+      rm -rf -- "${staging}"
+      redgres_update_release_traps
+      cat <<'UNCHANGED'
+Update not needed:
+release: this version is already installed and healthy (nothing was changed)
+repair: rerun with --repair to reinstall the same version
+result=unchanged
+UNCHANGED
+      return 0
+    fi
+  else
+    repair=0
   fi
   if declare -F redgres_adopt_legacy_vault_secret >/dev/null 2>&1 &&
     [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" || -n "${REDGRES_VAULT_ADOPTION_ENV_FILE:-}" ]]; then
@@ -476,11 +566,22 @@ redgres_update_apply() {
       "${REDGRES_VAULT_ADOPTION_MANIFEST:-/etc/redgres/secrets/legacy-vault-secret.adopt}" ||
       redgres_die 'legacy vault migration requires root authorization: stage the exact existing bytes as root:root 0600 under trusted ancestors, point legacy-vault-secret.adopt at that copy, and retry (docs/CONFIGURATION.md)'
   fi
-  redgres_chmod_opt_layout "${dest}"
-  /usr/bin/install -m 0755 "${binary_src}" "${dest}/redgres"
-  /usr/bin/install -m 0644 "${version_src}" "${dest}/VERSION"
-  if [[ -f "${staging}/SHA256SUMS" ]]; then
-    /usr/bin/install -m 0644 "${staging}/SHA256SUMS" "${dest}/SHA256SUMS" || true
+  redgres_chmod_opt_layout "${releases_dir}"
+  /usr/bin/rm -rf -- "${releases_dir}"/.incoming.*
+  if [[ "${repair}" -ne 1 && -e "${dest}" ]]; then
+    # Left by an update that failed, or by a rollback away from this version.
+    if redgres_release_matches "${dest}" "${binary_src}" "${version_src}"; then
+      redgres_log 'release directory from an earlier attempt matches this archive; reusing it'
+    elif [[ -e "${dest}/.rollback-runtime" ]]; then
+      # It ran before, so it can still be a rollback target: keep it.
+      /usr/bin/mv -T -- "${dest}" "$(/usr/bin/mktemp -u "${dest}.replaced.XXXXXX")"
+      redgres_log 'an earlier build of this version was kept next to the new one'
+    else
+      /usr/bin/rm -rf -- "${dest}"
+    fi
+  fi
+  if [[ "${repair}" -ne 1 && ! -e "${dest}" ]]; then
+    redgres_stage_release_dir "${dest}" "${binary_src}" "${version_src}" "${staging}"
   fi
 
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" && -n "${previous}" ]]; then
@@ -506,9 +607,15 @@ redgres_update_apply() {
       systemctl cat redgres-tls-issue.path >/dev/null 2>&1 && systemctl start redgres-tls-issue.path >/dev/null 2>&1 || true
       redgres_die 'could not quiesce application and TLS helper before update'
     fi
-    REDGRES_UPDATE_GUARD=1
-    REDGRES_UPDATE_PREVIOUS="${previous}"
-    REDGRES_UPDATE_CURRENT_LINK="${current_link}"
+  fi
+  REDGRES_UPDATE_PREVIOUS="${previous}"
+  REDGRES_UPDATE_CURRENT_LINK="${current_link}"
+  REDGRES_UPDATE_GUARD=1
+  if [[ "${repair}" -eq 1 ]]; then
+    REDGRES_UPDATE_REPAIR_DEST="${dest}"
+    REDGRES_UPDATE_REPAIR_BACKUP="$(/usr/bin/mktemp -u "${dest}.before-repair.XXXXXX")"
+    /usr/bin/mv -T -- "${dest}" "${REDGRES_UPDATE_REPAIR_BACKUP}"
+    redgres_stage_release_dir "${dest}" "${binary_src}" "${version_src}" "${staging}"
   fi
 
   /usr/bin/ln -sfn "${dest}" "${current_link}"
@@ -532,6 +639,10 @@ redgres_update_apply() {
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_install_domain_runtime >/dev/null 2>&1; then
     redgres_install_domain_runtime || redgres_die 'domain runtime failed; previous binary, config, and TLS helper restored if available'
   fi
+  # Hosts installed before the fix still run a helper that never closed 8989.
+  if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" && -e "$(redgres_libexec_dir)/bootstrap-ufw-remove.sh" ]]; then
+    redgres_install_bootstrap_ufw_helper || redgres_log 'the helper that closes port 8989 was not refreshed'
+  fi
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload || true
     systemctl enable redgres.service >/dev/null 2>&1 || true
@@ -544,8 +655,13 @@ redgres_update_apply() {
     redgres_die 'health gate failed; previous binary, config, and TLS helper restored if available'
   fi
   REDGRES_UPDATE_GUARD=0
+  if [[ -n "${REDGRES_UPDATE_REPAIR_BACKUP}" ]]; then
+    # Its runtime snapshot goes too: the next update takes a fresh one.
+    /usr/bin/rm -rf -- "${REDGRES_UPDATE_REPAIR_BACKUP}"
+    REDGRES_UPDATE_REPAIR_BACKUP=""
+  fi
   rm -rf "${staging}"
-  trap - EXIT
+  redgres_update_release_traps
   cat <<EOF
 Update applied:
 release: extracted
@@ -558,6 +674,9 @@ postgres_packages: skipped (not part of application update)
 data_reversal: skipped (never reverses PostgreSQL/Redis/vault/credentials/DNS/schema)
 result=applied
 EOF
+  if declare -F redgres_redis_acl_notice >/dev/null 2>&1; then
+    redgres_redis_acl_notice "${dest}/installer/install.sh"
+  fi
 }
 
 redgres_rollback_apply() {

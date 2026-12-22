@@ -25,6 +25,9 @@ builtin unset LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT
 
 redgres_bootstrap_die() {
   builtin printf '%s\n' "$*" >&2
+  if [[ "$*" == 'installer source tree is not trusted' ]]; then
+    builtin printf '%s\n' 'Every file and parent directory must belong to root and be writable by root only. Clone it as root, for example: sudo -i; umask 022; git clone https://github.com/SSujitX/redgres.git /root/redgres' >&2
+  fi
   exit 1
 }
 
@@ -138,6 +141,8 @@ source_files=(
   "${script_dir}/lib/backup.sh"
   "${script_dir}/lib/postgres_extensions.sh"
   "${script_dir}/lib/pins.sh"
+  "${script_dir}/lib/state.sh"
+  "${script_dir}/lib/redis_acl.sh"
   "${script_dir}/lib/mutate.sh"
   "${script_dir}/lib/app_install.sh"
 )
@@ -187,9 +192,11 @@ Usage:
       [--postgres-version 17|18] [--expect-postgres-major 17|18]
       [--redis-version 8.2|8.8] [--expect-redis-series 8.2|8.8]
       [--config PATH] [--extension-plan PATH] [--approve-postgres-restart]
+      [--release-tarball PATH]
   deploy/install.sh verify --non-interactive --dry-run --config PATH
-  deploy/install.sh update --non-interactive [--dry-run] --release PATH
+  deploy/install.sh update --non-interactive [--dry-run] [--repair] --release PATH
   deploy/install.sh rollback --non-interactive [--dry-run] --to VERSION
+  deploy/install.sh redis-acl-persist
   deploy/install.sh backup --non-interactive --dry-run --config PATH
   deploy/install.sh postgres-plan --config PATH --extension-plan PATH
   deploy/install.sh postgres-extensions apply --non-interactive --dry-run --config PATH --extension-plan PATH [--approve-postgres-restart]
@@ -200,8 +207,13 @@ a skip matrix (result=partial); it does not probe DNS/Cloudflare/public TLS.
 update/rollback --dry-run print skip matrices (result=partial). Live update
 (without --dry-run) verifies adjacent SHA256SUMS, extracts under
 /opt/redgres/releases/<VERSION>, switches current, writes systemd unit, and
-probes healthz. Live rollback switches current to --to VERSION only. Neither
+probes healthz. A failed update restores the previous release and can be rerun.
+When the version is already installed and healthy nothing changes (result=unchanged);
+--repair reinstalls it. Live rollback switches current to --to VERSION only. Neither
 reverses PostgreSQL/Redis/vault/credentials/DNS/schema.
+redis-acl-persist is for hosts installed before Redis users were kept in a file. It
+exports the live users, checks them in a test Redis, restarts Redis once with
+aclfile /data/users.acl, and puts everything back if any user is missing.
 postgres-plan --config PATH --extension-plan PATH is a read-only extension-plan
 validator: it checks policy, capability IDs, explicit databases, and scheduler
 rules, then prints a plan preview and skip matrix (result=partial). It never
@@ -223,6 +235,12 @@ release tarball + SHA256SUMS, applies it through update, and prints a boxed fini
 --generate --password-fifo runs only when /dev/tty can be opened and the downloaded
 binary advertises -password-fifo; otherwise --generate prints the password to the TTY.
 The password is shown once in the finish box on a TTY, not in the install log.
+--release-tarball PATH installs a local release instead of the latest GitHub one. The
+archive and its adjacent SHA256SUMS must be root-owned files under directories only
+root can write (for example /root/release), as must this checkout itself.
+A failed live install prints the exact command that continues it. Progress is kept in
+/var/lib/redgres-install; an existing cluster is reused only if that journal says this
+installer created it, and a host with any other PostgreSQL cluster is refused.
 
 Exit 0: --help, valid --non-interactive --dry-run plan, skip matrix, valid postgres-plan, backup or postgres-extensions apply skip matrix
 Exit 1: unsupported, incomplete, missing, unparseable, mismatched selection, or invalid extension plan
@@ -264,6 +282,7 @@ pgbouncer_mode=''
 config_path=''
 extension_plan=''
 approve_restart=0
+release_tarball=''
 
 is_pg_major() {
   case "$1" in
@@ -335,6 +354,7 @@ if [[ "${1:-}" == "update" ]]; then
   update_dry_run=0
   update_non_interactive=0
   update_release_path=''
+  update_repair="${REDGRES_UPDATE_REPAIR:-0}"
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --non-interactive)
@@ -343,6 +363,10 @@ if [[ "${1:-}" == "update" ]]; then
         ;;
       --dry-run)
         update_dry_run=1
+        shift
+        ;;
+      --repair)
+        update_repair=1
         shift
         ;;
       --release)
@@ -373,7 +397,8 @@ if [[ "${1:-}" == "update" ]]; then
   if [[ "${EUID}" -ne 0 && -z "${REDGRES_OPT_ROOT:-}" ]]; then
     redgres_die 'live update requires root (or REDGRES_OPT_ROOT for tests)'
   fi
-  redgres_update_apply "${update_release_path}"
+  [[ "${update_repair}" == '1' ]] || update_repair=0
+  redgres_update_apply "${update_release_path}" "${update_repair}"
   exit 0
 fi
 
@@ -427,6 +452,23 @@ if [[ "${1:-}" == "rollback" ]]; then
     redgres_die 'live rollback requires root (or REDGRES_OPT_ROOT for tests)'
   fi
   redgres_rollback_apply "${rollback_to}"
+  exit 0
+fi
+
+if [[ "${1:-}" == "redis-acl-persist" ]]; then
+  shift
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --help)
+        usage
+        exit 0
+        ;;
+      --non-interactive) shift ;;
+      *) redgres_die "unknown argument: $1" ;;
+    esac
+  done
+  [[ "${EUID}" -eq 0 ]] || redgres_die 'redis-acl-persist requires root'
+  redgres_redis_acl_persist
   exit 0
 fi
 
@@ -656,6 +698,11 @@ while [[ $# -gt 0 ]]; do
       approve_restart=1
       shift
       ;;
+    --release-tarball)
+      [[ $# -ge 2 && -n "$2" ]] || redgres_die "missing value for --release-tarball"
+      release_tarball="$2"
+      shift 2
+      ;;
     -*)
       redgres_die "unknown flag: $1"
       ;;
@@ -749,6 +796,11 @@ else
   fi
 fi
 
+if [[ -n "${release_tarball}" ]]; then
+  [[ "${mode}" == "fresh-postgres" && "${redis_mode}" == "fresh" ]] || redgres_die '--release-tarball is only valid for a fresh install'
+  [[ "${release_tarball}" == /* && -f "${release_tarball}" ]] || redgres_die '--release-tarball must be the absolute path of an existing file'
+fi
+
 if [[ "${dry_run}" -ne 1 ]]; then
   if [[ -n "${extension_plan}" || -n "${config_path}" ]]; then
     redgres_not_implemented "live install with --config or --extension-plan is not implemented"
@@ -772,6 +824,10 @@ if [[ -n "${config_path}" ]]; then
   redgres_config_validate_lifecycle "${config_path}"
 fi
 
+if [[ -n "${release_tarball}" ]]; then
+  redgres_update_verify_checksum "${release_tarball}"
+fi
+
 print_stages
 redgres_inventory_dry_run
 redgres_inventory_cloudflare
@@ -788,5 +844,8 @@ if [[ -n "${redis_version}" ]]; then
 fi
 if [[ -n "${expect_redis_series}" ]]; then
   redgres_log "expect-redis-series=${expect_redis_series}"
+fi
+if [[ -n "${release_tarball}" ]]; then
+  redgres_log 'release-tarball=checksum-verified'
 fi
 exit 0

@@ -81,10 +81,17 @@ redgres_port_free() {
   fi
 }
 
+# On a resumed install a port may already be held by the part that finished.
 redgres_live_preflight_ports() {
-  redgres_port_free 5432
-  redgres_port_free 6380
-  if [[ "${pgbouncer_mode}" == "fresh" ]]; then
+  local resume="${REDGRES_INSTALL_RESUME:-0}"
+  if [[ "${resume}" -ne 1 ]] || ! redgres_journal_get cluster_state >/dev/null; then
+    redgres_port_free 5432
+  fi
+  if [[ "${resume}" -ne 1 ]] || ! redgres_journal_started redis; then
+    redgres_port_free 6380
+  fi
+  # The pgbouncer package starts its service as soon as it is installed.
+  if [[ "${pgbouncer_mode}" == "fresh" ]] && { [[ "${resume}" -ne 1 ]] || ! redgres_journal_started packages; }; then
     redgres_port_free 6432
   fi
 }
@@ -203,11 +210,97 @@ redgres_configure_fresh_pgbouncer() {
   redgres_log 'pgbouncer listening on 127.0.0.1:6432 (password not logged)'
 }
 
-redgres_refuse_existing_postgres_datadir() {
-  local datadir="/var/lib/postgresql/${postgres_version}/main"
-  if [[ -e "${datadir}" ]]; then
+redgres_pg_lsclusters() {
+  [[ -x /usr/bin/pg_lsclusters ]] || return 0
+  /usr/bin/pg_lsclusters -h
+}
+
+# Every cluster on this host as VERSION/NAME, including ones whose
+# configuration or data directory is all that is left.
+redgres_postgres_clusters() {
+  local root="${REDGRES_PG_ROOT:-}" path
+  {
+    redgres_pg_lsclusters | /usr/bin/awk 'NF >= 2 { print $1 "/" $2 }'
+    for path in "${root}"/etc/postgresql/*/*/postgresql.conf "${root}"/var/lib/postgresql/*/*/PG_VERSION; do
+      [[ -e "${path}" ]] || continue
+      path="${path%/*}"
+      printf '%s/%s\n' "$(/usr/bin/basename "${path%/*}")" "${path##*/}"
+    done
+  } | LC_ALL=C /usr/bin/sort -u
+}
+
+# A cluster is ours only when this host's journal says this installer started
+# creating it. Any other cluster stops the install before the first change.
+redgres_refuse_foreign_postgres() {
+  local own="${postgres_version}/main" created='' cluster datadir="${REDGRES_PG_ROOT:-}/var/lib/postgresql/${postgres_version}/main"
+  if [[ "${REDGRES_INSTALL_RESUME:-0}" -eq 1 ]]; then
+    created="$(redgres_journal_get cluster_state || true)"
+  fi
+  while IFS= read -r cluster; do
+    [[ -n "${cluster}" ]] || continue
+    [[ "${cluster}" == "${own}" && -n "${created}" ]] ||
+      redgres_die "refusing fresh-postgres: this host already has PostgreSQL cluster ${cluster}, which this installer did not create"
+  done < <(redgres_postgres_clusters)
+  if [[ -e "${datadir}" && -z "${created}" ]]; then
     redgres_die "refusing fresh-postgres: ${datadir} already exists"
   fi
+}
+
+redgres_package_installed() {
+  [[ "$(/usr/bin/dpkg-query -W -f '${Status}' "$1" 2>/dev/null || true)" == *'install ok installed'* ]]
+}
+
+redgres_refuse_foreign_pgbouncer() {
+  [[ "${pgbouncer_mode}" == "fresh" ]] || return 0
+  if [[ "${REDGRES_INSTALL_RESUME:-0}" -eq 1 ]] && redgres_journal_started packages; then
+    return 0
+  fi
+  if redgres_package_installed pgbouncer; then
+    redgres_die 'refusing --pgbouncer-mode fresh: pgbouncer is already installed and its configuration would be overwritten (use --pgbouncer-mode disabled)'
+  fi
+}
+
+# Uninstall purges the PostgreSQL packages only when this installer brought them.
+redgres_record_postgres_packages() {
+  local origin='installed'
+  if redgres_manifest_get postgres_packages >/dev/null; then
+    return 0
+  fi
+  if redgres_package_installed "postgresql-${postgres_version}" || redgres_package_installed postgresql-common; then
+    origin='preexisting'
+  fi
+  redgres_manifest_set postgres_packages "${origin}"
+}
+
+redgres_pg_createcluster() {
+  redgres_run_quiet 'PostgreSQL cluster' /usr/bin/pg_createcluster --start "${postgres_version}" main
+}
+
+redgres_pg_startcluster() {
+  redgres_run_quiet 'PostgreSQL start' /usr/bin/pg_ctlcluster "${postgres_version}" main start
+}
+
+# Never re-initialises or drops anything: an existing cluster is reused only
+# with journal evidence, and only if it starts.
+redgres_ensure_postgres_cluster() {
+  local own="${postgres_version}/main" state row
+  state="$(redgres_journal_get cluster_state || true)"
+  row="$(redgres_pg_lsclusters | /usr/bin/awk -v v="${postgres_version}" '$1 == v && $2 == "main" { print $4; exit }')"
+  if [[ -n "${row}" ]]; then
+    [[ -n "${state}" ]] || redgres_die "refusing fresh-postgres: a PostgreSQL ${own} cluster already exists"
+    if [[ "${row}" != online* ]]; then
+      redgres_pg_startcluster || redgres_die "the PostgreSQL ${own} cluster from the interrupted install does not start. It holds no Redgres data yet; if you agree, remove it with: pg_dropcluster --stop ${postgres_version} main"
+    fi
+    redgres_log "PostgreSQL ${own} cluster from the earlier run reused"
+  else
+    if [[ -e "${REDGRES_PG_ROOT:-}/var/lib/postgresql/${postgres_version}/main" ]]; then
+      redgres_die "/var/lib/postgresql/${postgres_version}/main exists without a cluster configuration; look at it and move it away before resuming"
+    fi
+    redgres_journal_set cluster_state creating
+    redgres_manifest_set postgres_cluster "${own}"
+    redgres_pg_createcluster || redgres_die 'PostgreSQL cluster create failed'
+  fi
+  redgres_journal_set cluster_state created
 }
 
 # Capture apt-get. Success is quiet; failure dumps a secret-safe tail.
@@ -229,21 +322,43 @@ redgres_apt_bin() {
   printf '%s' "${REDGRES_APT_GET:-/usr/bin/apt-get}"
 }
 
+# Another apt/dpkg run (unattended-upgrades right after first boot) holds a lock.
+redgres_apt_log_is_locked() {
+  /usr/bin/grep -Eq 'Could not get lock|Unable to acquire the dpkg frontend lock|Unable to lock' "$1"
+}
+
+# --force-confdef/confold: we edit createcluster.conf, so a newer
+# postgresql-common would otherwise stop at a conffile prompt with no stdin.
+redgres_apt_run() {
+  NEEDRESTART_SUSPEND=1 NEEDRESTART_MODE=l DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=none \
+    "$(redgres_apt_bin)" -o Dpkg::Use-Pty=0 -o Acquire::Retries=3 \
+    -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$@" </dev/null
+}
+
 redgres_apt_get() {
-  local log rc=0 apt
-  apt="$(redgres_apt_bin)"
-  if [[ "${REDGRES_INSTALL_VERBOSE:-}" == '1' ]]; then
-    NEEDRESTART_SUSPEND=1 NEEDRESTART_MODE=l DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=none \
-      redgres_run_filtered "${apt}" -o Dpkg::Use-Pty=0 "$@" </dev/null
-    return $?
-  fi
+  local log rc attempt=0
   log="$(/usr/bin/mktemp /tmp/redgres-cmd.XXXXXX)" || return 1
   # shellcheck disable=SC2064
   trap "rm -f $(printf '%q' "${log}")" RETURN
-  if ! NEEDRESTART_SUSPEND=1 NEEDRESTART_MODE=l DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=none \
-    "${apt}" -o Dpkg::Use-Pty=0 "$@" </dev/null >"${log}" 2>&1; then
-    rc=$?
-  fi
+  while :; do
+    rc=0
+    if [[ "${REDGRES_INSTALL_VERBOSE:-}" == '1' ]]; then
+      if redgres_apt_run "$@" 2>&1 | /usr/bin/tee "${log}" | redgres_cmd_log_safe_stream; then
+        rc=0
+      else
+        rc="${PIPESTATUS[0]}"
+      fi
+    else
+      redgres_apt_run "$@" >"${log}" 2>&1 || rc=$?
+    fi
+    if [[ "${rc}" -eq 0 ]] || ! redgres_apt_log_is_locked "${log}"; then
+      break
+    fi
+    attempt=$((attempt + 1))
+    (( attempt <= ${REDGRES_APT_LOCK_TRIES:-60} )) || break
+    [[ "${attempt}" -ne 1 ]] || redgres_log 'waiting for another apt/dpkg run to finish (up to 10 minutes)'
+    /usr/bin/sleep "${REDGRES_APT_LOCK_SLEEP:-10}"
+  done
   if ! redgres_apt_handle_log "${log}" "${rc}"; then
     /usr/bin/rm -f "${log}"
     return 1
@@ -267,6 +382,11 @@ redgres_apt_candidate() {
   [[ "${pkg}" =~ ^[a-z0-9][a-z0-9+.-]*$ ]] || return 1
   policy="$(/usr/bin/apt-cache policy "${pkg}")" || return 1
   redgres_apt_candidate_from_policy "${policy}"
+}
+
+redgres_dpkg_finish_interrupted() {
+  redgres_run_quiet 'dpkg --configure -a' redgres_env NEEDRESTART_SUSPEND=1 NEEDRESTART_MODE=l DEBIAN_FRONTEND=noninteractive \
+    /usr/bin/dpkg --force-confdef --force-confold --configure -a </dev/null
 }
 
 redgres_apt_install() {
@@ -297,14 +417,14 @@ redgres_redis_logs_safe() {
 }
 
 redgres_redis_container_status() {
-  /usr/bin/docker inspect -f 'status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' redgres-redis 2>/dev/null || printf 'status=missing'
+  redgres_docker inspect -f 'status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' redgres-redis 2>/dev/null || printf 'status=missing'
 }
 
 redgres_redis_health_report() {
   local status logs
   status="$(redgres_redis_container_status)"
   redgres_log "redis health failed (${status})"
-  logs="$(/usr/bin/docker logs --tail 20 redgres-redis 2>&1 || true)"
+  logs="$(redgres_docker logs --tail 20 redgres-redis 2>&1 || true)"
   redgres_redis_logs_safe "${logs}" >&2
 }
 
@@ -321,7 +441,7 @@ redgres_postgres_health() {
 redgres_wait_redis_container() {
   local i=0 status
   while :; do
-    status="$(/usr/bin/docker inspect -f '{{.State.Status}}' redgres-redis 2>/dev/null || true)"
+    status="$(redgres_docker inspect -f '{{.State.Status}}' redgres-redis 2>/dev/null || true)"
     if [[ "${status}" == "running" ]]; then
       redgres_log 'redis container=running'
       return 0
@@ -336,13 +456,14 @@ redgres_wait_redis_container() {
 }
 
 redgres_redis_health() {
-  local pass out i=0
-  [[ -f /etc/redgres/redis.pass && ! -L /etc/redgres/redis.pass ]] || redgres_die 'redis passfile is not trusted'
-  pass="$(/usr/bin/cat /etc/redgres/redis.pass)"
+  local passfile pass out i=0
+  passfile="$(redgres_etc_dir)/redis.pass"
+  [[ -f "${passfile}" && ! -L "${passfile}" ]] || redgres_die 'redis passfile is not trusted'
+  pass="$(/usr/bin/cat "${passfile}")"
   [[ -n "${pass}" ]] || redgres_die 'redis passfile is empty'
   while :; do
     out="$(
-      /usr/bin/docker exec -i redgres-redis redis-cli -h 127.0.0.1 --raw --no-auth-warning 2>/dev/null <<EOF
+      redgres_docker exec -i redgres-redis redis-cli -h 127.0.0.1 --raw --no-auth-warning 2>/dev/null <<EOF
 AUTH "${pass}"
 PING
 EOF
@@ -419,7 +540,9 @@ redgres_ensure_identity() {
 # root:root is unreadable in the container; the entrypoint then fails to chmod
 # a read-only mount. Own the conf as 999:999 and skip entrypoint perm fixes.
 redgres_apply_redis_conf_perms() {
-  local conf='/etc/redgres/redis.conf' passfile='/etc/redgres/redis.pass'
+  local conf passfile
+  conf="$(redgres_etc_dir)/redis.conf"
+  passfile="$(redgres_etc_dir)/redis.pass"
   [[ -f "${conf}" && ! -L "${conf}" ]] || redgres_die 'redis conf is not trusted'
   [[ -f "${passfile}" && ! -L "${passfile}" ]] || redgres_die 'redis passfile is not trusted'
   /usr/bin/chown 999:999 "${conf}"
@@ -437,31 +560,51 @@ redgres_redis_lowmem_conf() {
   fi
 }
 
+# Each file is renamed into place and created only when missing, so a run
+# interrupted between them continues with the same password.
 redgres_write_redis_conf() {
-  local conf='/etc/redgres/redis.conf' passfile='/etc/redgres/redis.pass' pass extra
-  if [[ -f "${conf}" && -f "${passfile}" ]]; then
+  local conf passfile pass extra
+  conf="$(redgres_etc_dir)/redis.conf"
+  passfile="$(redgres_etc_dir)/redis.pass"
+  if [[ -e "${conf}" && ! -e "${passfile}" ]]; then
+    redgres_die 'redis auth files are inconsistent'
+  fi
+  redgres_write_generated_secret "${passfile}"
+  pass="$(/usr/bin/cat "${passfile}")"
+  if ! redgres_redis_acl_file_exists; then
+    redgres_redis_default_acl_line "${pass}" | redgres_write_redis_acl_file || redgres_die 'the Redis user file could not be written'
+  fi
+  if [[ -f "${conf}" ]]; then
     redgres_apply_redis_conf_perms
     redgres_log 'redis auth files already-correct'
     return 0
   fi
-  if [[ -e "${conf}" || -e "${passfile}" ]]; then
-    redgres_die 'redis auth files are inconsistent'
-  fi
-  pass="$(/usr/bin/dd if=/dev/urandom bs=24 count=1 status=none | /usr/bin/base64 | /usr/bin/tr -d '\n')"
   extra="$(redgres_redis_lowmem_conf)"
   umask 077
-  printf '%s\n' "${pass}" >"${passfile}"
-  /usr/bin/cat >"${conf}" <<EOF
+  /usr/bin/cat >"${conf}.next" <<EOF
 bind 0.0.0.0
 port 6379
 protected-mode yes
 appendonly yes
 dir /data
-requirepass "${pass}"
+aclfile /data/users.acl
 ${extra}
 EOF
+  /usr/bin/mv -fT "${conf}.next" "${conf}"
   redgres_apply_redis_conf_perms
   redgres_log 'redis password written to /etc/redgres/redis.pass (not logged)'
+}
+
+# 24 random bytes, base64. An existing non-empty file is always kept.
+redgres_write_generated_secret() {
+  local file="$1" value
+  [[ ! -L "${file}" ]] || redgres_die 'generated secret file is not trusted'
+  [[ ! -s "${file}" ]] || return 0
+  value="$(/usr/bin/dd if=/dev/urandom bs=24 count=1 status=none | /usr/bin/base64 | /usr/bin/tr -d '\n')"
+  [[ "${#value}" -eq 32 ]] || redgres_die 'a password could not be generated'
+  umask 077
+  printf '%s\n' "${value}" >"${file}.next"
+  /usr/bin/mv -fT "${file}.next" "${file}"
 }
 
 redgres_redis_compose_yaml() {
@@ -511,6 +654,10 @@ redgres_maybe_set_hostname() {
   else
     printf 'redgres\n' >/etc/hostname || redgres_die 'could not write /etc/hostname'
     /usr/bin/hostname redgres || true
+  fi
+  # Without an address for the new name every sudo prints "unable to resolve host".
+  if ! /usr/bin/getent hosts redgres >/dev/null 2>&1; then
+    printf '127.0.1.1 redgres\n' >>/etc/hosts
   fi
   redgres_log 'hostname set to redgres (previous name was a generic default)'
 }
@@ -669,24 +816,32 @@ redgres_prepare_expert_tools_files() {
   fi
 }
 
+# Image pulls fail now and then on a fresh server; three tries before giving up.
+redgres_compose_up() {
+  local title="$1" file="$2" attempt
+  shift 2
+  for attempt in 1 2 3; do
+    if redgres_run_quiet "${title}" redgres_docker compose -f "${file}" up -d "$@"; then
+      return 0
+    fi
+    [[ "${attempt}" -eq 3 ]] || /usr/bin/sleep "$((attempt * ${REDGRES_COMPOSE_RETRY_SLEEP:-10}))"
+  done
+  return 1
+}
+
 redgres_expert_tools_compose_up() {
-  local service="${1:-}"
-  if [[ -n "${service}" ]]; then
-    redgres_run_quiet "${service} compose" /usr/bin/docker compose -f /etc/redgres/expert-tools-compose.yml up -d "${service}" || redgres_die 'expert tools compose failed'
-    return
-  fi
-  redgres_run_quiet 'expert tools compose' /usr/bin/docker compose -f /etc/redgres/expert-tools-compose.yml up -d || redgres_die 'expert tools compose failed'
+  redgres_compose_up 'expert tools compose' /etc/redgres/expert-tools-compose.yml "$@"
 }
 
 redgres_ensure_redisinsight() {
   redgres_prepare_expert_tools_files
-  redgres_expert_tools_compose_up redisinsight
+  redgres_expert_tools_compose_up redisinsight || redgres_die 'expert tools compose failed'
   redgres_log 'Redis Insight 127.0.0.1:5542'
 }
 
 redgres_ensure_pgadmin() {
   redgres_prepare_expert_tools_files
-  redgres_expert_tools_compose_up pgadmin
+  redgres_expert_tools_compose_up pgadmin || redgres_die 'expert tools compose failed'
   redgres_log 'pgAdmin 127.0.0.1:5052'
 }
 
@@ -1053,11 +1208,7 @@ redgres_run_postgres_control_sql() {
 
 redgres_create_postgres_admin() {
   local passfile='/etc/redgres/postgres.pass' pass
-  if [[ ! -f "${passfile}" ]]; then
-    pass="$(/usr/bin/dd if=/dev/urandom bs=24 count=1 status=none | /usr/bin/base64 | /usr/bin/tr -d '\n')"
-    umask 077
-    printf '%s\n' "${pass}" >"${passfile}"
-  fi
+  redgres_write_generated_secret "${passfile}"
   [[ -f "${passfile}" && ! -L "${passfile}" ]] || redgres_die 'postgres passfile is not trusted'
   /usr/bin/chown redgres:redgres "${passfile}"
   /usr/bin/chmod 600 "${passfile}"
@@ -1080,8 +1231,42 @@ redgres_create_postgres_admin() {
   redgres_die 'postgres admin role failed'
 }
 
+redgres_live_resume_command() {
+  local -a words=("${script_dir}/install.sh" --non-interactive --mode "${mode}" --postgres-version "${postgres_version}"
+    --redis-mode "${redis_mode}" --redis-version "${redis_version}" --pgbouncer-mode "${pgbouncer_mode}")
+  [[ -z "${release_tarball:-}" ]] || words+=(--release-tarball "${release_tarball}")
+  printf 'sudo'
+  [[ -z "${REDGRES_BOOTSTRAP_ALLOW_FROM:-}" ]] || printf ' REDGRES_BOOTSTRAP_ALLOW_FROM=%q' "${REDGRES_BOOTSTRAP_ALLOW_FROM}"
+  printf ' %q' "${words[@]}"
+}
+
+redgres_live_install_on_exit() {
+  local rc="$1" stage
+  trap - EXIT
+  /usr/bin/rm -f /tmp/redgres-cmd.*
+  [[ -z "${REDGRES_LIVE_DOWNLOAD_DIR:-}" ]] || /usr/bin/rm -rf -- "${REDGRES_LIVE_DOWNLOAD_DIR}"
+  if [[ "${rc}" -ne 0 && "$(redgres_journal_get state || true)" == 'incomplete' ]]; then
+    stage="$(redgres_journal_get stage || true)"
+    {
+      printf '\nThe install stopped before it finished (step: %s). Nothing was removed.\n' "${stage:-start}"
+      printf 'Fix the problem shown above, then continue where it stopped with:\n  '
+      redgres_live_resume_command
+      printf '\n'
+    } >&2 || true
+  fi
+  exit "${rc}"
+}
+
+redgres_live_install_traps() {
+  trap 'redgres_live_install_on_exit "$?"' EXIT
+  # A dropped SSH session must still print and record where it stopped.
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+}
+
 redgres_live_install() {
-  local pg_pkg
+  local pg_pkg release_path
   [[ "${mode}" == "fresh-postgres" ]] || redgres_not_implemented 'live existing-postgres is not implemented'
   [[ "${redis_mode}" == "fresh" ]] || redgres_not_implemented 'live existing redis is not implemented'
   case "${pgbouncer_mode}" in
@@ -1093,7 +1278,12 @@ redgres_live_install() {
   redgres_assert_fresh_vault_env_path || redgres_die 'fresh install requires REDGRES_LEGACY_VAULT_SECRET_FILE to be absent from redgres.env'
   redgres_read_os
   redgres_require_amd64
-  redgres_refuse_existing_postgres_datadir
+  if [[ -n "${release_tarball:-}" ]]; then
+    redgres_update_verify_checksum "${release_tarball}"
+  fi
+  redgres_journal_begin
+  redgres_refuse_foreign_postgres
+  redgres_refuse_foreign_pgbouncer
   redgres_live_preflight_ports
 
   pg_pkg="postgresql-${postgres_version}"
@@ -1112,17 +1302,27 @@ redgres_live_install() {
 
   redgres_section 1 8 'Preflight'
   redgres_log "os=${REDGRES_OS_ID} ${REDGRES_OS_VERSION_ID} (${REDGRES_OS_CODENAME}) postgres=${postgres_version}"
+  if [[ "${REDGRES_INSTALL_RESUME}" -eq 1 ]]; then
+    redgres_log "resuming the unfinished install (stopped at: $(redgres_journal_get stage || true)); finished steps are checked again"
+  fi
+  redgres_remember_bootstrap_source
+  REDGRES_LIVE_INSTALL_ACTIVE=1
+  redgres_live_install_traps
+  redgres_journal_start
   redgres_maybe_set_hostname
 
   redgres_section 2 8 'Packages'
-  trap 'rm -f /tmp/redgres-cmd.*' EXIT
-  trap 'rm -f /tmp/redgres-cmd.*; exit 130' INT
-  trap 'rm -f /tmp/redgres-cmd.*; exit 143' TERM
+  redgres_journal_stage packages
+  if [[ "${REDGRES_INSTALL_RESUME}" -eq 1 ]]; then
+    redgres_dpkg_finish_interrupted || redgres_die 'dpkg --configure -a failed'
+  fi
   redgres_apt_get update || redgres_die 'apt-get update failed'
+  redgres_record_postgres_packages
   redgres_apt_candidate python3 >/dev/null || redgres_die 'python3 package is unavailable'
   redgres_apt_install python3 || redgres_die 'apt-get failed'
   [[ -x /usr/bin/python3 ]] || redgres_die 'python3 runtime is unavailable'
   redgres_apt_install ca-certificates || redgres_die 'apt-get failed'
+  redgres_apt_install curl || redgres_die 'apt-get failed'
   redgres_apt_install postgresql-common || redgres_die 'apt-get failed'
   redgres_disable_auto_cluster
   redgres_enable_pgdg
@@ -1132,32 +1332,35 @@ redgres_live_install() {
   redgres_apt_install docker.io || redgres_die 'apt-get failed'
   redgres_apt_install docker-compose-v2 || redgres_die 'apt-get failed'
   if [[ "${pgbouncer_mode}" == "fresh" ]]; then
+    redgres_manifest_set pgbouncer 1
     redgres_apt_install pgbouncer || redgres_die 'apt-get failed'
   fi
   redgres_ensure_identity
 
   redgres_section 3 8 'Redis'
+  redgres_journal_stage redis
+  redgres_manifest_set redis_container redgres-redis
   redgres_write_redis_conf
   redgres_write_redis_compose "$(redgres_redis_image_pin "${redis_version}")"
   redgres_run_quiet 'docker enable' /usr/bin/systemctl enable --now docker || redgres_die 'docker enable failed'
   redgres_wait_docker
-  redgres_run_quiet 'redis compose' /usr/bin/docker compose -f /etc/redgres/redis-compose.yml up -d || redgres_die 'redis compose failed'
+  redgres_compose_up 'redis compose' /etc/redgres/redis-compose.yml || redgres_die 'redis compose failed'
   redgres_wait_redis_container
+  redgres_redis_health
+  redgres_redis_acl_save redgres-redis || redgres_die 'Redis cannot write its user file, so users would be lost at the next restart'
   redgres_ensure_redisinsight
 
   redgres_section 4 8 'PostgreSQL'
-  if /usr/bin/pg_lsclusters -h | /usr/bin/awk -v v="${postgres_version}" '$1==v { found=1 } END { exit found ? 0 : 1 }'; then
-    redgres_die "refusing fresh-postgres: a PostgreSQL ${postgres_version} cluster already exists"
-  fi
-  redgres_run_quiet 'PostgreSQL cluster' /usr/bin/pg_createcluster --start "${postgres_version}" main || redgres_die 'PostgreSQL cluster create failed'
+  redgres_journal_stage postgres
+  redgres_ensure_postgres_cluster
   redgres_low_memory_postgres
   redgres_enable_postgres_loopback_ssl
   redgres_postgres_health
-  redgres_redis_health
   redgres_create_postgres_admin
   redgres_ensure_pgadmin
 
   redgres_section 5 8 'PgBouncer'
+  redgres_journal_stage pgbouncer
   if [[ "${pgbouncer_mode}" == "fresh" ]]; then
     redgres_configure_fresh_pgbouncer
   else
@@ -1168,20 +1371,30 @@ redgres_live_install() {
   redgres_write_tls_targets
 
   redgres_section 6 8 'Firewall'
+  redgres_journal_stage firewall
   redgres_install_bootstrap_firewall
 
   redgres_section 7 8 'Domain runtime'
+  redgres_journal_stage domain
   redgres_install_domain_runtime || redgres_log 'domain runtime: units/packages not fully applied'
 
   redgres_section 8 8 'Application'
-  release_path="$(redgres_download_latest_release)"
+  redgres_journal_stage application
+  if [[ -n "${release_tarball:-}" ]]; then
+    release_path="${release_tarball}"
+    redgres_log 'release: local archive (--release-tarball)'
+  else
+    release_path="$(redgres_download_latest_release)"
+    REDGRES_LIVE_DOWNLOAD_DIR="$(/usr/bin/dirname "${release_path}")"
+  fi
   REDGRES_DOMAIN_PACKAGES_OPTIONAL=1
   REDGRES_EXPERT_TOOLS_OPTIONAL=1
-  redgres_update_apply "${release_path}"
-  /usr/bin/rm -rf "$(/usr/bin/dirname "${release_path}")"
+  redgres_update_apply "${release_path}" "${REDGRES_INSTALL_RESUME}"
+  redgres_record_resolved_packages
+  # Last, because the password it creates is shown only in the report below.
   redgres_owner_bootstrap "$(redgres_opt_current_link)/redgres"
   redgres_chown_app_state
-  redgres_record_resolved_packages
+  redgres_journal_set state complete
   redgres_log "live install result=partial mode=${mode} postgres=${postgres_version} redis=${redis_version} pgbouncer=${pgbouncer_mode} os=${REDGRES_OS_CODENAME}"
   redgres_log 'listeners bound to 127.0.0.1 only; UFW public DB ports not opened'
   REDGRES_LOG_PREFIX=''

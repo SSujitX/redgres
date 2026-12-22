@@ -207,19 +207,20 @@ Follow [CLOUDFLARED.md](../CLOUDFLARED.md):
 
 ## Gate G6 — UFW bootstrap rule removal
 
-**Proves:** `REDGRES_BOOTSTRAP_UFW_REMOVE_CMD` runs on confirm-reachable.
+**Proves:** confirm-reachable makes the root path unit remove every port 8989 rule.
 
 ### Setup
 
 - Bootstrap listener open; UFW rule allowing `8989/tcp` from operator IP.
-- Set `REDGRES_BOOTSTRAP_UFW_REMOVE_CMD` to **absolute path** helper script (no shell).
+- Installer-written `REDGRES_BOOTSTRAP_UFW_REMOVE_CMD=/usr/libexec/redgres/bootstrap-ufw-remove.sh`; `systemctl is-active redgres-bootstrap-ufw-remove.path` prints `active`.
+- Add an unrelated rule for `18989/tcp` to prove other ports are left alone.
 
 ### Steps
 
 1. Complete G3 (console reachable through Access) — **human verification** per [ADR-013](../decisions/ADR-013-confirm-reachable-attestation.md).
 2. UI → **Console is reachable — close bootstrap** (hostname echo).
 3. API response: `bootstrap_closed: true`, `bootstrap_ufw_attempted: true`, `bootstrap_ufw_removed: true` (when helper succeeds).
-4. `sudo ufw status` — no `8989` rule.
+4. `sudo ufw status numbered` — no `8989` rule (IPv4 or IPv6); the `18989` rule is still there. Neither `/var/lib/redgres/bootstrap-ufw-remove.requested` nor `.failed` exists.
 5. `:8989` refused from internet; loopback app still on 8790.
 
 ### Evidence

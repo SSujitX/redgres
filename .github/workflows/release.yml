@@ -4,14 +4,19 @@
 #   Actions → release → Run workflow → bump = current | patch | minor | major
 #
 # Starts from root VERSION (1.0.0). No free-typed semver.
-# The job:
+# The gate job (read-only token) must pass first: Go, web, and installer tests on
+# the exact commit being released. The publish job then:
 #   1. Computes next X.Y.Z from VERSION + bump
 #   2. Writes VERSION and syncs web/package*.json via scripts/
-#   3. Commits those files onto the branch so later commits keep that version
-#   4. Creates annotated tag vX.Y.Z
-#   5. Builds linux/amd64 tarball + SHA256SUMS
+#   3. Commits those files and creates annotated tag vX.Y.Z locally
+#   4. Builds linux/amd64 tarball + SHA256SUMS from that commit
+#   5. Pushes the commit and tag, so a failed build leaves neither behind. The push
+#      is rejected if the branch moved since the gate ran; run the workflow again.
 #   6. Creates the GitHub Release with auto-generated commit notes + assets
 #      (install.sh / upgrade.sh download those assets)
+#
+# Actions are pinned to commit SHAs. The first three match ci.yml; softprops is
+# tag v3.1.0, resolved with: git ls-remote https://github.com/softprops/action-gh-release 'v3*'
 name: Release
 run-name: "Release (${{ inputs.bump }}) — ${{ github.ref_name }}"
 
@@ -35,30 +40,73 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  linux-amd64:
+  gate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+          cache: true
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: web unit tests and build
+        working-directory: web
+        run: |
+          npm ci
+          npm run test:run
+          npm run build
+      - name: Go vet and tests
+        run: |
+          go mod verify
+          go vet ./...
+          go test ./...
+      - name: installer tests
+        run: |
+          bash deploy/tests/run.sh
+          bash deploy/tests/interactive_logic_test.sh
+      - name: embedded installer code is in sync
+        run: |
+          bash scripts/sync-install-summary-embed.sh
+          git diff --exit-code install.sh upgrade.sh install-dev.sh uninstall.sh scripts/install-summary.sh
+
+  linux-amd64:
+    needs: gate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # github.sha, not the branch: release the commit the gate tested.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: actions/setup-go@v7
+      # No caches here: a poisoned cache must not reach a published binary.
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
+          check-latest: false
+          cache: false
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: "24.19.0"
-          cache: npm
-          cache-dependency-path: web/package-lock.json
+          node-version-file: web/.nvmrc
+          package-manager-cache: false
 
       - name: Resolve bump from VERSION
         id: ver
@@ -119,7 +167,7 @@ jobs:
           set -euo pipefail
           bash ./scripts/set-version.sh "${{ steps.ver.outputs.version }}"
 
-      - name: Commit VERSION onto branch
+      - name: Commit VERSION and tag (local)
         run: |
           set -euo pipefail
           VER="${{ steps.ver.outputs.version }}"
@@ -133,9 +181,7 @@ jobs:
           else
             git commit -m "chore(release): ${BUMP} VERSION to ${VER}"
           fi
-          git push origin "HEAD:${{ github.ref_name }}"
           git tag -a "${TAG}" -m "Redgres ${TAG}"
-          git push origin "${TAG}"
 
       - name: Build categorized release notes
         id: notes
@@ -166,8 +212,13 @@ jobs:
           grep -Fq "vcs.revision=${REVISION}" <<<"${METADATA}"
           grep -Fq 'vcs.modified=false' <<<"${METADATA}"
 
+      - name: Push release commit and tag
+        run: |
+          set -euo pipefail
+          git push --atomic origin "HEAD:refs/heads/${{ github.ref_name }}" "refs/tags/${{ steps.ver.outputs.tag }}"
+
       - name: Publish GitHub Release + assets
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
           name: Redgres ${{ steps.ver.outputs.tag }}
