@@ -231,6 +231,28 @@ redgres_uninstall_pgbouncer_is_ours() {
   redgres_uninstall_is_full_stack "${root}" && grep -q '^auth_user = redgres_admin$' "${root}/etc/pgbouncer/pgbouncer.ini" 2>/dev/null
 }
 
+# True when a tunnel that is not ours uses the cloudflared package: any other
+# systemd unit that names it, or a running process outside our own unit.
+redgres_uninstall_other_tunnel_exists() {
+  local root="${1:-}" dir path pid
+  for dir in "${root}/etc/systemd/system" "${root}/etc/systemd/user" "${root}/run/systemd/system" \
+    "${root}/usr/local/lib/systemd/system" "${root}/usr/lib/systemd/system" "${root}/lib/systemd/system"; do
+    # What `cloudflared service install` creates.
+    [[ ! -e "${dir}/cloudflared.service" ]] || return 0
+    while IFS= read -r path; do
+      case "${path#"${dir}/"}" in
+        cloudflared-redgres* | redgres* | *.wants/cloudflared-redgres* | *.wants/redgres*) continue ;;
+      esac
+      return 0
+    done < <(grep -RlsE -D skip '^[^#;]*cloudflared' "${dir}" 2>/dev/null)
+  done
+  [[ -z "${root}" ]] && command -v pgrep >/dev/null 2>&1 || return 1
+  for pid in $(pgrep -x cloudflared 2>/dev/null || true); do
+    grep -q 'cloudflared-redgres' "/proc/${pid}/cgroup" 2>/dev/null || return 0
+  done
+  return 1
+}
+
 # Decides once, before the prompt, what a full purge may touch. ARGS: ALL(0|1) ROOT
 redgres_uninstall_plan() {
   local all="$1" root="${2:-}" owned cluster manifest
@@ -242,6 +264,7 @@ redgres_uninstall_plan() {
   UNINSTALL_PURGE_NATIVE_REDIS=0
   UNINSTALL_PURGE_CLOUDFLARED=0
   owned="$(redgres_uninstall_owned_cluster "${root}")"
+  UNINSTALL_OWNED_CLUSTER="${owned}"
   while IFS= read -r cluster; do
     [[ -n "${cluster}" ]] || continue
     if [[ "${all}" -eq 1 || "${cluster}" == "${owned}" ]]; then
@@ -261,8 +284,9 @@ redgres_uninstall_plan() {
     fi
     redgres_uninstall_pgbouncer_is_ours "${root}" && UNINSTALL_PURGE_PGBOUNCER=1
   fi
-  # cloudflared.service is what `cloudflared service install` creates for a tunnel that is not ours.
-  if [[ -f "${root}/etc/systemd/system/cloudflared-redgres.service" && ! -e "${root}/etc/systemd/system/cloudflared.service" ]]; then
+  if [[ -f "${root}/etc/systemd/system/cloudflared-redgres.service" ]] &&
+    [[ "$(redgres_uninstall_record_value "${manifest}" cloudflared_package)" != 'preexisting' ]] &&
+    ! redgres_uninstall_other_tunnel_exists "${root}"; then
     UNINSTALL_PURGE_CLOUDFLARED=1
   fi
   return 0
@@ -302,6 +326,11 @@ redgres_uninstall_print_plan() {
   if [[ "${UNINSTALL_PURGE_NATIVE_REDIS}" -eq 1 ]]; then
     printf '%s\n' '  Redis packages installed on the host: removed'
   fi
+  if [[ "${UNINSTALL_PURGE_CLOUDFLARED}" -eq 1 ]]; then
+    printf '%s\n' '  cloudflared package: removed'
+  elif redgres_uninstall_pkg_installed cloudflared; then
+    printf '%s\n' '  cloudflared package: kept (installed before Redgres, or used by another tunnel)'
+  fi
 }
 
 # Uninstall reconnects stdin to /dev/tty. needrestart ignores DEBIAN_FRONTEND
@@ -322,6 +351,7 @@ redgres_uninstall_enter_safe_cwd() {
 # ARGS: VERSION/NAME...  Fails if any of them is still there afterwards.
 redgres_uninstall_drop_postgres_clusters() {
   local cluster ver name rc=0
+  UNINSTALL_FAILED_CLUSTERS=()
   for cluster in "$@"; do
     ver="${cluster%%/*}"
     name="${cluster#*/}"
@@ -332,6 +362,7 @@ redgres_uninstall_drop_postgres_clusters() {
     fi
     if redgres_uninstall_list_clusters | grep -Fxq "${cluster}"; then
       printf '         PostgreSQL cluster %s could not be deleted\n' "${cluster}" >&2
+      UNINSTALL_FAILED_CLUSTERS+=("${cluster}")
       rc=1
     fi
   done
@@ -604,16 +635,23 @@ fi
 
 REDGRES_UNINSTALL_URL="${REDGRES_UNINSTALL_URL:-https://raw.githubusercontent.com/SSujitX/redgres/master/uninstall.sh}"
 
-# curl | bash leaves stdin on a pipe — re-run from a real file so confirm + heredocs work.
+# curl | bash reads this script from stdin, so the question could not be answered —
+# re-run from a real file. A script that already is a file must run itself, never a
+# downloaded copy: bash leaves BASH_SOURCE empty only when it reads from stdin.
 # With -y, do not attach /dev/tty: apt-get then SIGTTIN-stops on the PG purge prompt.
-if [[ ! -t 0 && "${REDGRES_UNINSTALL_FROM_FILE:-}" != "1" ]]; then
+if [[ ! -t 0 && -z "${BASH_SOURCE[0]:-}" && "${REDGRES_UNINSTALL_FROM_FILE:-}" != "1" ]]; then
   export REDGRES_UNINSTALL_FROM_FILE=1
-  _uninstall_tmp="$(mktemp /tmp/redgres-uninstall.XXXXXX.sh)"
-  if ! curl -fsSL "${REDGRES_UNINSTALL_URL}" -o "${_uninstall_tmp}"; then
-    echo "Error: could not download uninstall script" >&2
-    exit 1
+  if [[ -f "/proc/$$/fd/0" ]]; then
+    # bash < uninstall.sh
+    _uninstall_tmp="$(readlink -f "/proc/$$/fd/0")"
+  else
+    _uninstall_tmp="$(mktemp /tmp/redgres-uninstall.XXXXXX.sh)"
+    if ! curl -fsSL "${REDGRES_UNINSTALL_URL}" -o "${_uninstall_tmp}"; then
+      echo "Error: could not download uninstall script" >&2
+      exit 1
+    fi
+    chmod 700 "${_uninstall_tmp}"
   fi
-  chmod 700 "${_uninstall_tmp}"
   _uninstall_force=0
   for _uninstall_arg in "$@"; do
     case "${_uninstall_arg}" in
@@ -741,7 +779,7 @@ else
   printf '%b\n' "${DIM}  There is no undo. This script does not create or verify backups.${NC}"
   printf '%b\n' ""
   printf '%b\n' "${DIM}  Also removes: Cloudflare DNS/tunnel/Access (API), certbot db/rs certs, tunnel units,${NC}"
-  printf '%b\n' "${DIM}  bootstrap :8989 firewall rule, Redgres Docker workloads, cloudflared package,${NC}"
+  printf '%b\n' "${DIM}  bootstrap :8989 firewall rule, Redgres Docker workloads,${NC}"
   printf '%b\n' "${DIM}  and git clones of this repo at /root/redgres or ~/redgres.${NC}"
   printf '%b\n' "${DIM}  Docker Engine stays installed. Use --keep-remote to skip Cloudflare/certbot.${NC}"
   printf '%b\n' ""
@@ -1797,6 +1835,7 @@ redgres_uninstall_postgres_packages_present() {
 purge_postgresql() {
   local remaining
   if [[ "${#UNINSTALL_DROP_CLUSTERS[@]}" -gt 0 ]]; then
+    UNINSTALL_DROP_FAILED=0
     redgres_uninstall_drop_postgres_clusters "${UNINSTALL_DROP_CLUSTERS[@]}" || UNINSTALL_DROP_FAILED=1
   fi
   [[ "${UNINSTALL_PURGE_POSTGRES}" -eq 1 ]] || return 0
@@ -2047,10 +2086,15 @@ rm -f /usr/local/bin/redgres 2>/dev/null || true
 
 if [[ "${APP_ONLY}" -eq 0 ]]; then
   rm -rf "${ETC_ROOT}" "${VAR_ROOT}" /var/lib/redgres-tls /var/lib/redgres-release 2>/dev/null || true
-  # Without this record a second run could not tell which cluster is ours.
+  # Without a record a second run could not tell which cluster is ours. The one the
+  # installer wrote stays as it is; an older install gets one for its own cluster,
+  # and only while that cluster still exists.
   if [[ "${UNINSTALL_DROP_FAILED}" -eq 1 ]]; then
-    install -d -m 0700 "${STATE_ROOT}"
-    (umask 077; printf 'postgres_cluster=%s\n' "${UNINSTALL_DROP_CLUSTERS[0]}" >"${STATE_ROOT}/manifest")
+    if [[ ! -e "${STATE_ROOT}/manifest" && ! -L "${STATE_ROOT}/manifest" && -n "${UNINSTALL_OWNED_CLUSTER}" ]] &&
+      redgres_uninstall_list_clusters | grep -Fxq -- "${UNINSTALL_OWNED_CLUSTER}"; then
+      install -d -m 0700 "${STATE_ROOT}"
+      (umask 077; printf 'postgres_cluster=%s\n' "${UNINSTALL_OWNED_CLUSTER}" >"${STATE_ROOT}/manifest")
+    fi
   else
     rm -rf "${STATE_ROOT}" 2>/dev/null || true
   fi
@@ -2074,15 +2118,15 @@ step_done
 
 # ── 8. Leftover apt packages (after cwd is off the deleted checkout) ─────────
 APT_PURGE_LEFTOVERS=""
+APT_AUTOREMOVE_HINT=0
 if [[ "${APP_ONLY}" -eq 0 ]] && command -v apt-get >/dev/null 2>&1; then
   step "  ${CYAN}[8/8]${NC} Removing leftover packages... "
   redgres_uninstall_enter_safe_cwd || true
   redgres_uninstall_repair_dpkg
-  # autoremove could take the packages of a kept cluster, so only clean up after
-  # our own purge on a host where no other cluster lives.
-  if [[ "${#UNINSTALL_KEEP_CLUSTERS[@]}" -eq 0 ]] &&
-    (( UNINSTALL_PURGE_POSTGRES + UNINSTALL_PURGE_PGBOUNCER + UNINSTALL_PURGE_CLOUDFLARED > 0 )); then
-    redgres_uninstall_apt_get autoremove -y || true
+  # No autoremove: it would also take packages of the operator that nothing
+  # depends on any more. The report names the command instead.
+  if (( UNINSTALL_PURGE_POSTGRES + UNINSTALL_PURGE_PGBOUNCER + UNINSTALL_PURGE_CLOUDFLARED > 0 )); then
+    APT_AUTOREMOVE_HINT=1
   fi
   APT_PURGE_LEFTOVERS="$(redgres_uninstall_pending_packages 2>/dev/null || true)"
   if [[ -n "${APT_PURGE_LEFTOVERS}" ]]; then
@@ -2115,7 +2159,7 @@ log=""
 if [[ "${APP_ONLY}" -eq 1 ]]; then
   log="${GREEN}${BOLD}Redgres application uninstalled.${NC}"
 elif [[ "${UNINSTALL_DROP_FAILED}" -eq 1 ]]; then
-  log="${YELLOW}${BOLD}Redgres files removed, but its PostgreSQL cluster ${UNINSTALL_DROP_CLUSTERS[*]} could not be deleted. Run this script again.${NC}"
+  log="${YELLOW}${BOLD}Redgres files removed, but PostgreSQL cluster(s) ${UNINSTALL_FAILED_CLUSTERS[*]} could not be deleted. Run this script again$([[ "${PURGE_ALL_DATABASES}" -eq 0 ]] || printf ' with --purge-all-databases').${NC}"
 elif [[ "${#UNINSTALL_KEEP_CLUSTERS[@]}" -gt 0 ]]; then
   log="${GREEN}${BOLD}Redgres removed.${NC} Kept PostgreSQL cluster(s) it did not create: ${UNINSTALL_KEEP_CLUSTERS[*]}"
 elif [[ -n "${APT_PURGE_LEFTOVERS}" ]]; then
@@ -2128,6 +2172,9 @@ printf '%b\n' "  ${log}"
 if [[ -n "${APT_PURGE_LEFTOVERS}" ]]; then
   printf '%b\n' "  ${YELLOW}Run:${NC} sudo dpkg --configure -a && sudo apt-get -f install -y"
   printf '%b\n' "  ${YELLOW}Then:${NC} sudo apt-get purge -y $(printf '%s' "${APT_PURGE_LEFTOVERS}" | tr '\n' ' ')"
+fi
+if [[ "${APT_AUTOREMOVE_HINT}" -eq 1 ]]; then
+  printf '%b\n' "  ${DIM}Dependencies of the removed packages may remain. Check the list before you confirm: sudo apt-get autoremove${NC}"
 fi
 if [[ -n "${BUSY}" ]]; then
   printf '%b\n' "  ${YELLOW}Note:${NC} ports still in use (non-Redgres or stale socket): ${BUSY}"
