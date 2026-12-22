@@ -1071,6 +1071,9 @@ function redisHitSearch(extra: Record<string, unknown> = {}) {
 }
 
 function unknownApi(url: string) {
+  if (url === "/api/v1/backup") {
+    return jsonResponse(200, { configured: false });
+  }
   if (isConnectionUrl(url)) {
     return postgresConnectionAbsent();
   }

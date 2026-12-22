@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ExpertToolsStatus, ToolLinks } from "../../api/auth";
 import { errorMessage, fetchStatus, isStatusPayload, type StatusComponent } from "../../api/status";
+import BackupPanel from "./BackupPanel";
 import ExpertToolsSection from "./ExpertToolsSection";
 
 type CardSpec = {
@@ -177,6 +178,7 @@ export default function SystemPage({
           })}
         </ul>
       ) : null}
+      <BackupPanel refreshNonce={refreshNonce} />
       <ExpertToolsSection
         csrf={csrf}
         toolLinks={toolLinks}

@@ -4,6 +4,7 @@ import { fetchRedisStatus, type RedisStatusMetrics, type RedisStatusPayload } fr
 import { errorMessage, type StatusComponent } from "../../api/status";
 import type { ToolLinks } from "../../api/auth";
 import { displayText } from "../../text/displayText";
+import { formatBytes } from "../../text/formatBytes";
 import type { SectionId } from "../../nav";
 import ExpertToolsSection from "../system/ExpertToolsSection";
 
@@ -132,19 +133,6 @@ function formatUptime(seconds: number): string {
     return `${hours}h ${minutes}m`;
   }
   return `${minutes}m ${secs}s`;
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) {
-    return `${bytes} B`;
-  }
-  if (bytes < 1048576) {
-    return `${(bytes / 1024).toFixed(1)} KiB`;
-  }
-  if (bytes < 1073741824) {
-    return `${(bytes / 1048576).toFixed(1)} MiB`;
-  }
-  return `${(bytes / 1073741824).toFixed(1)} GiB`;
 }
 
 function formatMemory(used: number, max: number): string {

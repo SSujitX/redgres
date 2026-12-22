@@ -331,6 +331,17 @@
   letter-spacing: 0.01em;
 }
 
+.backup-panel {
+  margin-top: var(--space-8);
+}
+
+@media (min-width: 768px) {
+  .backup-panel .fact-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-5);
+  }
+}
+
 .expert-tools {
   margin-top: var(--space-8);
   padding: var(--space-6);
