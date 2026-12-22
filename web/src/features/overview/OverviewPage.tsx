@@ -6,20 +6,25 @@ import type { ToolLinks } from "../../api/auth";
 import { displayText } from "../../text/displayText";
 import { formatBytes } from "../../text/formatBytes";
 import type { SectionId } from "../../nav";
+import { ActionText, OutcomeText, RecordedText, WhenStamp } from "../../components/AuditText";
+import Icon, { EngineMark } from "../../components/icons";
 import ExpertToolsSection from "../system/ExpertToolsSection";
+import Wiring, { type WireState } from "./Wiring";
 
 type CardSpec = {
-  id: string;
+  id: StatusComponent["id"];
   title: string;
+  about: string;
   rail?: "postgres" | "redis";
 };
 
-const CARDS: CardSpec[] = [
-  { id: "redgres_state", title: "Redgres state" },
-  { id: "postgres_direct", title: "PostgreSQL direct", rail: "postgres" },
-  { id: "pgbouncer", title: "PgBouncer" },
-  { id: "redis", title: "Redis", rail: "redis" },
-  { id: "tool_links", title: "Tool links" },
+const HUB: CardSpec = { id: "redgres_state", title: "Redgres state", about: "This console and its own records" };
+
+const NODES: CardSpec[] = [
+  { id: "postgres_direct", title: "PostgreSQL direct", about: "The databases themselves", rail: "postgres" },
+  { id: "pgbouncer", title: "PgBouncer", about: "Pooled connections for busy apps" },
+  { id: "redis", title: "Redis", about: "Caches, sessions and queues", rail: "redis" },
+  { id: "tool_links", title: "Tool links", about: "pgAdmin and Redis Insight" },
 ];
 
 type Tone = "ok" | "unavailable" | "warning";
@@ -149,61 +154,17 @@ function indexById(components: StatusComponent[]): Map<string, StatusComponent> 
   return out;
 }
 
-function IsolatedText({ value, identifier }: { value: string; identifier?: boolean }) {
-  return <span className={identifier ? "bidi-isolate identifier" : "bidi-isolate"}>{displayText(value)}</span>;
-}
-
-function RecordedText({ value, identifier }: { value: string; identifier?: boolean }) {
-  if (value === "") {
-    return (
-      <span className={identifier ? "bidi-isolate identifier" : "bidi-isolate"}>
-        —<span className="visually-hidden"> Not recorded</span>
-      </span>
-    );
-  }
-  return <IsolatedText value={value} identifier={identifier} />;
-}
-
-function WhenStamp({ value }: { value: string }) {
-  const shown = displayText(value);
-  return (
-    <time className="bidi-isolate identifier" dateTime={shown}>
-      {shown} UTC
-    </time>
-  );
-}
-
 function RecentAuditList({ events }: { events: AuditEvent[] }) {
   return (
-    <ol className="overview-recent-audit-list">
+    <ol className="recent-audit">
       {events.map((event) => (
-        <li key={event.id} className="overview-recent-audit-item">
-          <dl>
-            <div>
-              <dt>When</dt>
-              <dd>
-                <WhenStamp value={event.created_at ?? ""} />
-              </dd>
-            </div>
-            <div>
-              <dt>Action</dt>
-              <dd>
-                <IsolatedText value={event.action ?? ""} />
-              </dd>
-            </div>
-            <div>
-              <dt>Target</dt>
-              <dd>
-                <RecordedText value={event.target ?? ""} identifier />
-              </dd>
-            </div>
-            <div>
-              <dt>Outcome</dt>
-              <dd>
-                <IsolatedText value={event.outcome ?? ""} />
-              </dd>
-            </div>
-          </dl>
+        <li key={event.id} className="recent-audit-item">
+          <ActionText value={event.action ?? ""} />
+          <span className="recent-audit-target">
+            <RecordedText value={event.target ?? ""} identifier />
+          </span>
+          <OutcomeText value={event.outcome ?? ""} />
+          <WhenStamp value={event.created_at ?? ""} />
         </li>
       ))}
     </ol>
@@ -239,7 +200,7 @@ function RedisMetrics({
           </div>
           <div>
             <dt>Clients</dt>
-            <dd className="metric">{String(metrics.connected_clients)}</dd>
+            <dd className="metric">{metrics.connected_clients.toLocaleString("en-US")}</dd>
           </div>
           <div>
             <dt>Used / max memory</dt>
@@ -247,11 +208,11 @@ function RedisMetrics({
           </div>
           <div>
             <dt>Ops/s</dt>
-            <dd className="metric">{String(metrics.ops_per_sec)}</dd>
+            <dd className="metric">{metrics.ops_per_sec.toLocaleString("en-US")}</dd>
           </div>
           <div>
             <dt>DB size</dt>
-            <dd className="metric">{String(metrics.db_size)}</dd>
+            <dd className="metric">{metrics.db_size.toLocaleString("en-US")}</dd>
           </div>
           <div>
             <dt>Latency</dt>
@@ -376,14 +337,21 @@ export default function OverviewPage({
   const showRecentAudit = !statusError;
   const showQuickCreate = showCards && byId.get("postgres_direct")?.state === "ok";
 
+  const toneOf = (id: string) => presentation(byId.get(id)?.state);
+
   return (
-    <article>
+    <article className="overview">
       <header className="page-header">
-        <h1>Overview</h1>
-        <p>Independent component status.</p>
-        <button type="button" className="text-button" onClick={refresh}>
-          Refresh
-        </button>
+        <div className="page-header-row">
+          <div className="page-header-copy">
+            <h1>Overview</h1>
+            <p>{showCards ? summary(byId) : "Is everything on this server reachable?"}</p>
+          </div>
+          <button type="button" className="text-button" onClick={refresh}>
+            <Icon name="refresh" size={16} />
+            Refresh
+          </button>
+        </div>
       </header>
       {statusError ? (
         <p className="form-warning" role="alert">
@@ -391,73 +359,124 @@ export default function OverviewPage({
         </p>
       ) : null}
       {statusLoading && statusComponents === null && !statusError ? (
-        <p className="muted-copy" role="status">
+        <p className="visually-hidden" role="status">
           Loading component status.
         </p>
       ) : null}
+      {statusComponents === null && !statusError ? <WiringPlaceholder /> : null}
       {showCards ? (
-        <ul className="status-cards" aria-busy={statusLoading ? "true" : "false"}>
-          {CARDS.map((card) => {
-            const found = byId.get(card.id);
-            const { text, tone } = presentation(found?.state);
-            const className = ["status-card"];
-            if (card.rail === "postgres") {
-              className.push("status-card-postgres");
-            }
-            if (card.rail === "redis") {
-              className.push("status-card-redis");
-            }
-            const statusClass =
-              tone === "ok" ? "status-ok" : tone === "unavailable" ? "status-unavailable" : "not-connected";
-            return (
-              <li key={card.id} className={className.join(" ")} aria-label={`${card.title}: ${text}`}>
-                <h2>{card.title}</h2>
-                <p className={statusClass}>
-                  {tone !== "ok" ? (
-                    <span className="warning-mark" aria-hidden="true">
-                      !
+        <Wiring states={NODES.map((node) => wireState(toneOf(node.id).tone))}>
+          <ul className="status-map" aria-busy={statusLoading ? "true" : "false"}>
+            <li className="status-hub" aria-label={`${HUB.title}: ${toneOf(HUB.id).text}`}>
+              <img
+                data-wire-hub=""
+                className="status-hub-mark"
+                src="/assets/redgres-favicon-light.png"
+                alt=""
+                width={56}
+                height={56}
+              />
+              <div className="status-hub-copy">
+                <h2>{HUB.title}</h2>
+                <p className="muted-copy">{HUB.about}</p>
+                <StateText {...toneOf(HUB.id)} />
+              </div>
+            </li>
+            {NODES.map((node) => {
+              const { text, tone } = toneOf(node.id);
+              return (
+                <li
+                  key={node.id}
+                  className={node.rail ? `status-node status-card-${node.rail}` : "status-node"}
+                  aria-label={`${node.title}: ${text}`}
+                >
+                  <div className="status-node-head" data-wire-node="">
+                    <span className="status-node-mark">
+                      {node.rail ? (
+                        <EngineMark service={node.rail} size={20} />
+                      ) : (
+                        <Icon name={node.id === "pgbouncer" ? "pooler" : "tools"} size={20} />
+                      )}
                     </span>
-                  ) : null}
-                  {text}
-                </p>
-                {card.id === "redis" ? <RedisMetrics headlineTone={tone} detail={redisDetail} /> : null}
-                {card.id === "tool_links" ? <ToolLinkActions csrf={csrf} links={toolLinks} /> : null}
-              </li>
-            );
-          })}
-        </ul>
+                    <div className="status-node-title">
+                      <h2>{node.title}</h2>
+                      <p className="muted-copy">{node.about}</p>
+                    </div>
+                    <StateText text={text} tone={tone} />
+                  </div>
+                  {node.id === "redis" ? <RedisMetrics headlineTone={tone} detail={redisDetail} /> : null}
+                  {node.id === "tool_links" ? <ToolLinkActions csrf={csrf} links={toolLinks} /> : null}
+                </li>
+              );
+            })}
+          </ul>
+        </Wiring>
       ) : null}
-      {onNavigate && showQuickCreate ? (
-        <section className="overview-quick-create" aria-labelledby="overview-quick-create-title">
-          <div>
+      <div className="overview-lower">
+        {showRecentAudit ? (
+          <section className="overview-recent-audit">
+            <h2>Recent audit</h2>
+            {auditError ? (
+              <p className="form-warning" role="alert">
+                {auditError}
+              </p>
+            ) : auditLoading && auditEvents === null ? (
+              <p className="muted-copy" role="status">
+                Loading recent audit.
+              </p>
+            ) : auditEvents !== null && auditEvents.length === 0 ? (
+              <p className="muted-copy" role="status">
+                No audit events.
+              </p>
+            ) : auditEvents !== null && auditEvents.length > 0 ? (
+              <RecentAuditList events={auditEvents} />
+            ) : null}
+          </section>
+        ) : null}
+        {onNavigate && showQuickCreate ? (
+          <section className="overview-quick-create" aria-labelledby="overview-quick-create-title">
             <h2 id="overview-quick-create-title">Quick create</h2>
-            <p className="muted-copy">Start the existing PostgreSQL provisioning flow.</p>
-          </div>
-          <button type="button" className="primary-button" onClick={() => onNavigate("postgres-create")}>
-            Create database
-          </button>
-        </section>
-      ) : null}
-      {showRecentAudit ? (
-        <section className="overview-recent-audit">
-          <h2>Recent audit</h2>
-          {auditError ? (
-            <p className="form-warning" role="alert">
-              {auditError}
-            </p>
-          ) : auditLoading && auditEvents === null ? (
-            <p className="muted-copy" role="status">
-              Loading recent audit.
-            </p>
-          ) : auditEvents !== null && auditEvents.length === 0 ? (
-            <p className="muted-copy" role="status">
-              No audit events.
-            </p>
-          ) : auditEvents !== null && auditEvents.length > 0 ? (
-            <RecentAuditList events={auditEvents} />
-          ) : null}
-        </section>
-      ) : null}
+            <p className="muted-copy">A new database comes with its own user, password and connection URL.</p>
+            <button type="button" className="primary-button" onClick={() => onNavigate("postgres-create")}>
+              Create database
+            </button>
+          </section>
+        ) : null}
+      </div>
     </article>
+  );
+}
+
+function StateText({ text, tone }: { text: string; tone: Tone }) {
+  return (
+    <p className={tone === "ok" ? "status-ok" : tone === "unavailable" ? "status-unavailable" : "not-connected"}>
+      {text}
+    </p>
+  );
+}
+
+function wireState(tone: Tone): WireState {
+  return tone === "ok" ? "ok" : tone === "unavailable" ? "down" : "off";
+}
+
+/** Says only what the status check proved. */
+function summary(byId: Map<string, StatusComponent>): string {
+  const down = [HUB, ...NODES].filter((item) => presentation(byId.get(item.id)?.state).tone === "unavailable");
+  if (down.length === 0) {
+    return "Everything that is set up answered the last check.";
+  }
+  const names = down.map((item) => item.title);
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return `${list} did not answer the last check. The rest keeps working.`;
+}
+
+function WiringPlaceholder() {
+  return (
+    <div className="status-map status-map-loading" aria-hidden="true">
+      <span className="loading-line" />
+      <span className="loading-line" />
+      <span className="loading-line" />
+      <span className="loading-line" />
+    </div>
   );
 }

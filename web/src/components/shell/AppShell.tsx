@@ -4,7 +4,7 @@ import { pageFromPath, pagePath, type PageId } from "../../route";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
 import type { ExpertToolsStatus, ToolLinks } from "../../api/auth";
 import { errorMessage, fetchStatus, isStatusPayload, type StatusComponent } from "../../api/status";
-import Icon from "../icons";
+import Icon, { EngineMark } from "../icons";
 import BrandLogo from "../BrandLogo";
 import NavigationSearch from "../search/NavigationSearch";
 import OverviewPage from "../../features/overview/OverviewPage";
@@ -251,11 +251,8 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
           </div>
           {nav}
           <div className="sidebar-footer">
-            <span className="sidebar-footer-brand">
-              <span>Redgres</span>
-              {version ? <span className="sidebar-footer-version">{displayText(version)}</span> : null}
-            </span>
             <AggregateHealth state={aggregateHealth} />
+            {version ? <span className="sidebar-footer-version">{displayText(version)}</span> : null}
           </div>
         </aside>
 
@@ -272,8 +269,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                 setDrawerOpen(true);
               }}
             >
-              <Icon name="menu" />
-              <span className="button-label">Menu</span>
+              <Icon name="menu" size={20} />
             </button>
             <p className="topbar-context">{sectionTitleSafe(section)}</p>
             <div className="topbar-health">
@@ -282,21 +278,22 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
             <button
               ref={searchButtonRef}
               type="button"
-              className="icon-button"
+              className="search-trigger"
               aria-label="Search"
               onClick={openSearch}
             >
               <Icon name="search" />
-              <span className="button-label">Search</span>
+              <span className="search-trigger-label">Search</span>
+              <kbd aria-hidden="true">/</kbd>
             </button>
             <button
               type="button"
               className="icon-button help-button"
               aria-label="Help"
+              title="Help"
               onClick={() => go("docs")}
             >
-              <Icon name="help" />
-              <span className="button-label">Help</span>
+              <Icon name="help" size={20} />
             </button>
             <ThemeToggle />
             <div className="owner-menu" ref={ownerMenuRef}>
@@ -315,8 +312,11 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                   }
                 }}
               >
-                <Icon name="owner" />
+                <span className="owner-initial" aria-hidden="true">
+                  {displayText(username).slice(0, 1).toUpperCase()}
+                </span>
                 <span className="owner-name">{username}</span>
+                <Icon name="chevron-down" size={14} />
               </button>
               {ownerOpen ? (
                 <div className="owner-dropdown" role="menu">
@@ -328,6 +328,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                       setPasswordOpen(true);
                     }}
                   >
+                    <Icon name="password" />
                     Change password
                   </button>
                   <button
@@ -337,6 +338,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                     disabled={loggingOut}
                     onClick={onLogout}
                   >
+                    <Icon name="sign-out" />
                     Log out
                   </button>
                 </div>
@@ -391,10 +393,13 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
             aria-label="Navigation"
             onClick={(event) => event.stopPropagation()}
           >
+            <div className="nav-drawer-head">
+              <BrandLogo />
+              <button type="button" className="icon-button" aria-label="Close menu" onClick={() => setDrawerOpen(false)}>
+                <Icon name="close" size={20} />
+              </button>
+            </div>
             {nav}
-            <button type="button" className="text-button" onClick={() => setDrawerOpen(false)}>
-              Close menu
-            </button>
           </div>
         </div>
       ) : null}
@@ -448,8 +453,6 @@ function AggregateHealth({ state }: { state: AggregateHealthState }) {
         : state === "unavailable"
           ? "Health unavailable"
           : "Checking health";
-  const showWarning = state === "degraded" || state === "unavailable";
-  const mark = state === "healthy" ? "✓" : state === "loading" ? "…" : "!";
   return (
     <span
       className={`aggregate-health aggregate-health-${state}`}
@@ -457,9 +460,7 @@ function AggregateHealth({ state }: { state: AggregateHealthState }) {
       aria-atomic="true"
       aria-label={`Aggregate health: ${copy}`}
     >
-      <span className={showWarning ? "warning-mark health-mark" : "health-mark"} aria-hidden="true">
-        {mark}
-      </span>
+      <span className="health-mark" aria-hidden="true" />
       <span className="aggregate-health-copy">{copy}</span>
     </span>
   );
@@ -476,31 +477,38 @@ function PrimaryNav({
     <nav className="app-nav" aria-label="Primary">
       {NAV_GROUPS.map((group) => {
         const items = visibleNavEntries(section).filter((entry) => entry.group === group);
-        if (items.length === 0) {
-          return null;
-        }
+        const service = items[0]?.service ?? null;
         return (
           <div key={group} className="nav-group">
-            <p className="nav-group-label">{group}</p>
-            {items.map((entry) => (
-              <button
-                key={entry.id}
-                type="button"
-                className={[
-                  "nav-item",
-                  section === entry.id ? "nav-item-active" : "",
-                  entry.service ? `nav-item-${entry.service}` : "",
-                ]
-                  .filter(Boolean)
-                  .join(" ")}
-                title={entry.label}
-                onClick={() => onSelect(entry.id)}
-                aria-current={section === entry.id ? "page" : undefined}
-              >
-                <Icon name={entry.icon} />
-                <span className="nav-item-label">{entry.label}</span>
-              </button>
-            ))}
+            {service ? (
+              <p className="nav-group-label">
+                <EngineMark service={service} size={14} />
+                {group}
+              </p>
+            ) : null}
+            {items.map((entry) => {
+              const current = section === entry.id;
+              return (
+                <button
+                  key={entry.id}
+                  type="button"
+                  className={[
+                    "nav-item",
+                    current ? "nav-item-active" : "",
+                    entry.nested ? "nav-item-action" : "",
+                    entry.service ? `nav-item-${entry.service}` : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                  title={entry.label}
+                  onClick={() => onSelect(entry.id)}
+                  aria-current={current ? "page" : undefined}
+                >
+                  <Icon name={entry.icon} solid={current} />
+                  <span className="nav-item-label">{entry.label}</span>
+                </button>
+              );
+            })}
           </div>
         );
       })}

@@ -15,7 +15,7 @@ Read these before planning or editing UI:
 - `docs/UX.md` and the relevant `docs/PRD.md` requirements;
 - `docs/API.md`, `docs/SECURITY.md`, and `docs/DATA_AND_SECRETS.md` for behavior and secret boundaries;
 - `AGENTS.md` Language and `docs/GLOSSARY.md` for exact PostgreSQL/Redis vocabulary;
-- `docs/UI_WORKLOG.md` (compact record of the current terminal theme, changed files, and the screenshot index in `web/screenshots/`) — read it before restyling so you reuse the established language and evidence.
+- `docs/UI_WORKLOG.md` for what changed last and the open limits.
 
 Treat target documentation as requirements, not implementation evidence.
 
@@ -23,7 +23,7 @@ Treat target documentation as requirements, not implementation evidence.
 
 Before coding, state the screen’s user job, data states, responsive modes, keyboard path, and affected PRD IDs. Reuse the shared shell and tokens. If a required token, component contract, or API is missing, update/propose the governing spec rather than inventing a page-local convention.
 
-Use the dual-engine operations-ledger direction: quiet neutral surfaces, PostgreSQL/Redis service rail for wayfinding, restrained typography, borders over decorative shadow, and explicit labels. Do not introduce generic dashboard gradients, glass panels, oversized metric cards, ungrounded charts, excessive pills, or decoration that competes with operational data.
+Follow the direction in `docs/UI_DESIGN_SYSTEM.md`: the mark is the map, everything around it is white, ink and hairlines. Its list of banned patterns is binding. Before adding a box, a label, an icon, or a color, name the question it answers for the owner; if there is none, leave it out.
 
 Keep the persistent/sidebar, icon-rail, and mobile-drawer modes coherent. Global search is safe navigation/read-only discovery; it never exposes credentials or directly executes destructive actions. The authenticated owner menu stays top-right. The unauthenticated login route never reveals service health or renders the authenticated shell.
 

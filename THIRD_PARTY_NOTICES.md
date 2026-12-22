@@ -33,3 +33,21 @@ SOFTWARE.
 ```
 
 Before updating these files, verify the upstream license and copyright notice have not changed.
+
+## Red Hat Display, Red Hat Text, Red Hat Mono
+
+`web/src/fonts/*.woff2` are the Latin subsets from `@fontsource-variable/red-hat-display`, `red-hat-text` and `red-hat-mono` 5.3.1.
+
+- Project: https://github.com/RedHatOfficial/RedHatFont
+- License: SIL Open Font License 1.1 (`web/src/fonts/OFL.txt`)
+
+## Phosphor Icons
+
+Icon paths in `web/src/components/icons.tsx` are copied from `@phosphor-icons/core` 2.1.1.
+
+- Project: https://github.com/phosphor-icons/core
+- License: MIT, Copyright (c) 2023 Phosphor Icons (the MIT text above applies)
+
+## Simple Icons
+
+The PostgreSQL and Redis marks in `web/src/components/icons.tsx` are copied from `simple-icons` 16.41.0 (CC0-1.0). They identify the software this console manages; the marks belong to their owners, who do not endorse Redgres.

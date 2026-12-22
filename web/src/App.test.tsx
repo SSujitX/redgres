@@ -1331,11 +1331,11 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
     const dialog = screen.getByRole("dialog", { name: "Navigation" });
-    const close = screen.getByRole("button", { name: "Close menu" });
-    close.focus();
+    const buttons = within(dialog).getAllByRole("button");
+    expect(buttons[0]).toHaveAccessibleName("Close menu");
+    buttons[buttons.length - 1].focus();
     fireEvent.keyDown(dialog, { key: "Tab" });
-    expect(dialog.contains(document.activeElement)).toBe(true);
-    expect(document.activeElement).toHaveAccessibleName("Overview");
+    expect(document.activeElement).toBe(buttons[0]);
   });
 
   it("restores focus to Search when the search dialog closes", async () => {
@@ -7975,7 +7975,7 @@ describe("App session and login", () => {
     expect(pgbouncer.querySelector(".service-rail-redis")).toBeNull();
     expect(screen.getByRole("heading", { name: "Redis" })).toBeInTheDocument();
     expect(screen.queryByText("Adapters are not connected in this release slice.")).not.toBeInTheDocument();
-    expect(screen.getByText("Independent component status.")).toBeInTheDocument();
+    expect(screen.getByText("PostgreSQL direct did not answer the last check. The rest keeps working.")).toBeInTheDocument();
   });
 
   it("summarizes mixed component status as degraded in the sidebar footer", async () => {
@@ -8260,14 +8260,10 @@ describe("App session and login", () => {
     expect(region?.querySelector(".service-rail-redis")).toBeNull();
     expect(region?.querySelector(".audit-stack")).toBeNull();
     expect(region?.querySelector(".audit-grid")).toBeNull();
-    const list = region?.querySelector(".overview-recent-audit-list");
+    const list = region?.querySelector(".recent-audit");
     expect(list).not.toBeNull();
     const listText = list?.textContent ?? "";
     expect(listText.indexOf("newer-action")).toBeLessThan(listText.indexOf("older-action"));
-    expect(listText).toContain("When");
-    expect(listText).toContain("Action");
-    expect(listText).toContain("Target");
-    expect(listText).toContain("Outcome");
     expect(within(region as HTMLElement).getByText("newer-action")).toHaveClass("bidi-isolate");
     expect(within(region as HTMLElement).getByText("failure")).toHaveClass("bidi-isolate");
     const target = within(region as HTMLElement).getByText(/shown-target/);
@@ -8275,12 +8271,11 @@ describe("App session and login", () => {
     expect(target).toHaveClass("identifier");
     expect(target.textContent).toContain("\uFFFD");
     expect(target.textContent).not.toContain("\u202E");
-    const stamp = within(region as HTMLElement).getByText(/2026-08-25T04:11:09\.123456789Z/);
+    const stamp = within(region as HTMLElement).getByText("25 Aug 2026, 04:11:09 UTC");
     expect(stamp.tagName).toBe("TIME");
     expect(stamp).toHaveClass("bidi-isolate");
-    expect(stamp).toHaveClass("identifier");
     expect(stamp).toHaveAttribute("dateTime", "2026-08-25T04:11:09.123456789Z");
-    expect(stamp.textContent).toContain("UTC");
+    expect(stamp).toHaveAttribute("title", "2026-08-25T04:11:09.123456789Z");
     expect(within(region as HTMLElement).getByText("Not recorded")).toHaveClass("visually-hidden");
     expect(screen.queryByText("hidden-actor")).not.toBeInTheDocument();
     expect(screen.queryByText("also-hidden")).not.toBeInTheDocument();

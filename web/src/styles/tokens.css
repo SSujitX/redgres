@@ -1,129 +1,157 @@
+/* Redgres design tokens. docs/UI_DESIGN_SYSTEM.md explains the choices. */
 :root {
   color-scheme: light;
 
-  /* Surfaces */
-  --canvas: #f6f7f9;
+  /* Paper. The workspace is white; everything around it is one quiet step back. */
   --surface: #ffffff;
+  --canvas: #f7f8fa;
   --surface-raised: #ffffff;
-  --surface-sunken: #eef1f6;
-  --surface-hover: #f1f4f9;
+  --surface-sunken: #f4f6f8;
+  --surface-hover: #f3f5f8;
+  --surface-active: #ebeef2;
 
-  /* Ink (text) */
-  --ink: #0f172a;
-  --ink-soft: #334155;
-  --ink-hover: #0b1220;
-  --muted: #5b6779;
-  --faint: #94a3b8;
+  /* Ink, taken from the wordmark */
+  --ink: #17202a;
+  --ink-soft: #3a4653;
+  --muted: #5a6673;
+  --faint: #98a2ae;
 
-  /* Lines */
-  --line: #e2e8f0;
-  --line-strong: #cbd5e1;
+  --line: #e6eaee;
+  --line-strong: #d0d7de;
 
-  /* Service identity */
-  --postgres: #336791;
-  --redis: #c9362b;
+  /* The two engines. Identity only, never status. */
+  --postgres: #2b6693;
+  --postgres-soft: #edf4f9;
+  --redis: #c92e22;
+  --redis-soft: #fdf1ef;
 
-  /* Status */
-  --success: #157a55;
-  --warning: #a15c00;
-  --danger: #b42318;
-  --danger-hover: #9a1d13;
-  --success-soft: #e7f4ee;
-  --warning-soft: #fdf3e4;
-  --danger-soft: #fbeae8;
+  --success: #13754c;
+  --success-mark: #1fa971;
+  --success-soft: #eaf7f1;
+  --warning: #865400;
+  --warning-mark: #c67f00;
+  --warning-soft: #fff8ea;
+  --danger: #b3261e;
+  --danger-hover: #931b14;
+  --danger-soft: #fdf0ee;
 
-  /* Accent (primary actions, links, focus) */
-  --accent: #1a7f37;
-  --accent-hover: #146a2e;
-  --accent-soft: #e9f6ec;
+  /* Primary actions are ink, so no engine or status color ever means "click me". */
+  --accent: #17202a;
+  --accent-hover: #2d3a48;
   --accent-fg: #ffffff;
 
-  /* Interaction */
-  --focus: #1a7f37;
-  --overlay: color-mix(in srgb, #0f172a 40%, transparent);
+  --focus: #2f6fed;
+  --overlay: rgb(23 32 42 / 28%);
 
-  /* Typography */
-  --font-ui: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
-  --font-mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  --font-display: "Red Hat Display", "Segoe UI", system-ui, sans-serif;
+  --font-ui: "Red Hat Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Red Hat Mono", ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
 
-  /* Spacing */
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.90625rem;
+  --text-md: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.625rem;
+
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
   --space-5: 24px;
   --space-6: 32px;
-  --space-8: 48px;
+  --space-7: 40px;
+  --space-8: 56px;
 
-  /* Radius */
-  --radius-control: 10px;
-  --radius-surface: 14px;
   --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 18px;
+  --radius-control: 8px;
+  --radius-surface: 12px;
+  --radius-dialog: 16px;
   --radius-pill: 999px;
 
-  /* Elevation */
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
-  --shadow-md: 0 4px 16px rgba(15, 23, 42, 0.1);
-  --shadow-lg: 0 18px 44px rgba(15, 23, 42, 0.16);
-  --shadow-accent: 0 1px 2px rgba(26, 127, 55, 0.24), 0 6px 16px rgba(26, 127, 55, 0.16);
+  /* Only things that float cast a shadow. */
+  --shadow-control: 0 1px 1px rgb(23 32 42 / 4%);
+  --shadow-float: 0 0 0 1px rgb(23 32 42 / 6%), 0 4px 10px rgb(23 32 42 / 6%), 0 16px 40px rgb(23 32 42 / 12%);
 
-  /* Motion */
-  --motion-fast: 140ms;
-  --motion-base: 200ms;
-  --motion-drawer: 220ms;
-  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
-  --ease-out: cubic-bezier(0, 0, 0.2, 1);
+  --control: 36px;
 
-  /* Shell geometry */
-  --topbar-height: 56px;
+  --motion-fast: 120ms;
+  --motion-base: 180ms;
+  --motion-drawer: 260ms;
+  --motion-draw: 620ms;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  --topbar-height: 60px;
   --sidebar-width: 248px;
-  --sidebar-wide: 264px;
-  --rail-width: 72px;
+  --rail-width: 68px;
+  --gutter: 40px;
+  --content-width: 1160px;
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --canvas: #0a0e14;
-  --surface: #10151d;
-  --surface-raised: #161c26;
-  --surface-sunken: #080b10;
-  --surface-hover: #161c26;
+  --surface: #14181d;
+  --canvas: #0f1215;
+  --surface-raised: #1b2026;
+  --surface-sunken: #101317;
+  --surface-hover: #1b2026;
+  --surface-active: #242a32;
 
-  --ink: #e7edf4;
-  --ink-soft: #c4d0dc;
-  --ink-hover: #d8e1ea;
-  --muted: #93a1b3;
-  --faint: #6b7a8b;
+  --ink: #edf0f3;
+  --ink-soft: #c5ccd4;
+  --muted: #97a2ae;
+  --faint: #66717d;
 
-  --line: #232c38;
-  --line-strong: #334050;
+  --line: #252c34;
+  --line-strong: #37414c;
 
-  --postgres: #6ea6d8;
-  --redis: #e06c62;
+  --postgres: #82b7df;
+  --postgres-soft: #16232e;
+  --redis: #f28178;
+  --redis-soft: #2b1b1a;
 
-  --success: #4cc38a;
-  --warning: #e3a63f;
-  --danger: #f06b61;
-  --danger-hover: #e25a50;
-  --success-soft: #12261e;
-  --warning-soft: #2a2212;
-  --danger-soft: #2a1715;
+  --success: #66cf9e;
+  --success-mark: #35b881;
+  --success-soft: #13251d;
+  --warning: #ecb552;
+  --warning-mark: #dd9a22;
+  --warning-soft: #282011;
+  --danger: #f58a80;
+  --danger-hover: #ffa399;
+  --danger-soft: #2d1a18;
 
-  --accent: #3fb950;
-  --accent-hover: #2ea043;
-  --accent-soft: #12261e;
-  --accent-fg: #0a0e14;
+  --accent: #edf0f3;
+  --accent-hover: #ffffff;
+  --accent-fg: #14181d;
 
-  --focus: #3fb950;
-  --overlay: color-mix(in srgb, #000000 55%, transparent);
+  --focus: #6d9bff;
+  --overlay: rgb(0 0 0 / 55%);
 
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
-  --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.5);
-  --shadow-lg: 0 18px 44px rgba(0, 0, 0, 0.6);
-  --shadow-accent: 0 1px 2px rgba(63, 185, 80, 0.3), 0 6px 18px rgba(0, 0, 0, 0.45);
+  --shadow-control: none;
+  --shadow-float: 0 0 0 1px rgb(255 255 255 / 8%), 0 4px 10px rgb(0 0 0 / 30%), 0 18px 44px rgb(0 0 0 / 50%);
+}
+
+@media (pointer: coarse) {
+  :root {
+    --control: 44px;
+  }
+}
+
+@media (max-width: 767px) {
+  :root {
+    --control: 44px;
+    --topbar-height: 56px;
+    --gutter: 16px;
+    --text-xl: 1.5rem;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  :root {
+    --gutter: 28px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -131,5 +159,6 @@
     --motion-fast: 0ms;
     --motion-base: 0ms;
     --motion-drawer: 0ms;
+    --motion-draw: 0ms;
   }
 }

@@ -1,0 +1,49 @@
+const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * "2026-12-22T15:29:07.391Z" becomes "22 Dec 2026, 15:29:07". The time stays UTC,
+ * as stored, so it can be compared with the server logs. Anything else is
+ * returned unchanged.
+ */
+export function formatUtc(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2}:\d{2})(?:\.\d+)?Z$/.exec(value);
+  const month = match ? months[Number(match[2]) - 1] : undefined;
+  return match && month ? `${Number(match[3])} ${month} ${match[1]}, ${match[4]}` : value;
+}
+
+const actions: Record<string, string> = {
+  "owner.login": "Sign in",
+  "owner.logout": "Sign out",
+  "owner.password_change": "Change password",
+  "owner.replace": "Replace owner",
+  "postgres.database.create": "Create database",
+  "postgres.database.duplicate": "Duplicate database",
+  "postgres.database.truncate": "Truncate project data",
+  "postgres.database.drop": "Drop database",
+  "postgres.rows.delete": "Delete rows",
+  "postgres.credential.reveal": "Reveal password",
+  "postgres.credential.rotate": "Rotate password",
+  "redis.user.create": "Create Redis user",
+  "redis.user.update": "Edit permissions",
+  "redis.user.enable": "Enable Redis user",
+  "redis.user.disable": "Disable Redis user",
+  "redis.user.rotate": "Rotate Redis password",
+  "redis.user.delete": "Delete Redis user",
+  "domain.token.set": "Store Cloudflare token",
+  "domain.apply": "Apply domain",
+  "domain.access.allow": "Allow access",
+  "domain.confirm_reachable": "Close setup address",
+  "domain.disconnect": "Disconnect domain",
+  "domain.tls.issue": "Issue certificates",
+  "domain.manual.apply": "Save DNS plan",
+  "domain.manual.access": "Confirm manual access",
+  "domain.oauth.client": "Store OAuth client",
+  "domain.oauth.connect": "Connect Cloudflare",
+  "tools.launch": "Open tool",
+  "tools.pgadmin.reveal": "Reveal pgAdmin login",
+};
+
+/** Plain words for a known audit action, or null for one this version does not know. */
+export function auditActionName(action: string): string | null {
+  return Object.hasOwn(actions, action) ? actions[action] : null;
+}

@@ -1,0 +1,45 @@
+import { auditActionName, formatUtc } from "../text/auditText";
+import { displayText } from "../text/displayText";
+
+export function IsolatedText({ value, identifier }: { value: string; identifier?: boolean }) {
+  return <span className={identifier ? "bidi-isolate identifier" : "bidi-isolate"}>{displayText(value)}</span>;
+}
+
+export function RecordedText({ value, identifier }: { value: string; identifier?: boolean }) {
+  if (value === "") {
+    return (
+      <span className={identifier ? "bidi-isolate identifier" : "bidi-isolate"}>
+        —<span className="visually-hidden"> Not recorded</span>
+      </span>
+    );
+  }
+  return <IsolatedText value={value} identifier={identifier} />;
+}
+
+export function WhenStamp({ value }: { value: string }) {
+  if (value === "") {
+    return <RecordedText value="" />;
+  }
+  const raw = displayText(value);
+  return (
+    <time className="bidi-isolate when" dateTime={raw} title={raw}>
+      {formatUtc(raw)} UTC
+    </time>
+  );
+}
+
+/** The action in words, with the stored name next to it for searching the logs. */
+export function ActionText({ value }: { value: string }) {
+  const name = auditActionName(value);
+  return (
+    <span className="action-text">
+      {name ? <span className="action-name">{name}</span> : null}
+      <span className="bidi-isolate identifier">{displayText(value)}</span>
+    </span>
+  );
+}
+
+export function OutcomeText({ value }: { value: string }) {
+  const kind = value === "success" ? "ok" : value === "started" ? "started" : "failed";
+  return <span className={`outcome outcome-${kind} bidi-isolate`}>{displayText(value)}</span>;
+}

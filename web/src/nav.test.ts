@@ -2,21 +2,22 @@ import { describe, expect, it } from "vitest";
 import { filterDocs, lookupDoc, visibleNavEntries } from "./nav";
 
 describe("visibleNavEntries", () => {
-  it("hides nested service items until that service is current", () => {
-    const overview = visibleNavEntries("overview").map((entry) => entry.id);
-    expect(overview).toContain("postgres");
-    expect(overview).toContain("redis");
-    expect(overview).not.toContain("postgres-create");
-    expect(overview).not.toContain("postgres-security");
-    expect(overview).not.toContain("redis-presets");
+  it("shows the same pages everywhere, so nothing moves while navigating", () => {
+    const pages = (section: Parameters<typeof visibleNavEntries>[0]) =>
+      visibleNavEntries(section)
+        .filter((entry) => !entry.nested)
+        .map((entry) => entry.id);
+    expect(pages("overview")).toEqual(expect.arrayContaining(["postgres", "postgres-security", "redis", "redis-presets"]));
+    expect(pages("postgres")).toEqual(pages("overview"));
+    expect(pages("redis")).toEqual(pages("overview"));
   });
 
-  it("shows PostgreSQL children only for an active PostgreSQL section", () => {
-    expect(visibleNavEntries("postgres").map((entry) => entry.id)).toEqual(
-      expect.arrayContaining(["postgres", "postgres-create", "postgres-security"]),
-    );
-    expect(visibleNavEntries("postgres-create").map((entry) => entry.id)).toContain("postgres-security");
-    expect(visibleNavEntries("postgres").map((entry) => entry.id)).not.toContain("redis-presets");
+  it("offers the create action only on PostgreSQL pages", () => {
+    const ids = (section: Parameters<typeof visibleNavEntries>[0]) => visibleNavEntries(section).map((entry) => entry.id);
+    expect(ids("overview")).not.toContain("postgres-create");
+    expect(ids("redis")).not.toContain("postgres-create");
+    expect(ids("postgres")).toContain("postgres-create");
+    expect(ids("postgres-security")).toContain("postgres-create");
   });
 
   it("keeps Domain & Network and Expert tools visible in the System group", () => {

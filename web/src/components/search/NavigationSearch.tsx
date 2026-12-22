@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject 
 import { errorMessage, fetchSearch, type SearchGroup } from "../../api/search";
 import { filterDocs, filterNav, type SectionId } from "../../nav";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
+import Icon, { EngineMark } from "../icons";
 import { displayText } from "../../text/displayText";
 
 type NavigationSearchProps = {
@@ -224,10 +225,10 @@ export default function NavigationSearch({
   }
 
   return (
-    <div className="search-backdrop" role="presentation" onClick={onClose}>
+    <div className="search-backdrop palette-backdrop" role="presentation" onClick={onClose}>
       <div
         ref={dialogRef}
-        className="search-dialog"
+        className="search-dialog palette"
         role="dialog"
         aria-modal="true"
         aria-labelledby={`${inputId}-label`}
@@ -237,7 +238,9 @@ export default function NavigationSearch({
         <p id={`${inputId}-label`} className="visually-hidden">
           Search
         </p>
-        <input
+        <div className="palette-field">
+          <Icon name="search" size={20} />
+          <input
           ref={inputRef}
           id={inputId}
           className="search-input"
@@ -247,7 +250,11 @@ export default function NavigationSearch({
           aria-label="Search pages, databases, and ACL users"
           aria-describedby={countId}
           aria-invalid={tooLong || undefined}
-        />
+          />
+          <button type="button" className="icon-button" aria-label="Close search" onClick={onClose}>
+            <Icon name="close" />
+          </button>
+        </div>
         <p id={countId} className="search-hint" role="status" aria-live="polite">
           {statusText}
         </p>
@@ -284,6 +291,7 @@ export default function NavigationSearch({
                           data-search-result=""
                           onClick={() => activateDatabase(name)}
                         >
+                          <EngineMark service="postgres" />
                           <span className="bidi-isolate identifier">{displayText(name)}</span>
                           <span className="nav-result-group">PostgreSQL databases</span>
                         </button>
@@ -319,6 +327,7 @@ export default function NavigationSearch({
                           data-search-result=""
                           onClick={() => activateAclUser(name)}
                         >
+                          <EngineMark service="redis" />
                           <span className="bidi-isolate identifier">{displayText(name)}</span>
                           <span className="nav-result-group">Redis ACL users</span>
                         </button>
@@ -340,6 +349,7 @@ export default function NavigationSearch({
                         data-search-result=""
                         onClick={() => activateSection(entry.id)}
                       >
+                        <Icon name={entry.icon} />
                         <span>{entry.label}</span>
                         <span className="nav-result-group">{entry.group}</span>
                       </button>
@@ -360,6 +370,7 @@ export default function NavigationSearch({
                         data-search-result=""
                         onClick={() => activateSection(entry.id)}
                       >
+                        <Icon name={entry.icon} />
                         <span>{entry.label}</span>
                         <span className="nav-result-group">{entry.group}</span>
                       </button>
@@ -373,6 +384,7 @@ export default function NavigationSearch({
                         data-search-result=""
                         onClick={() => activateArticle(hit.id)}
                       >
+                        <Icon name="docs" />
                         <span>{hit.title}</span>
                         <span className="nav-result-group">Documentation</span>
                       </button>
@@ -383,9 +395,6 @@ export default function NavigationSearch({
             </section>
           </div>
         ) : null}
-        <button type="button" className="text-button" onClick={onClose}>
-          Close search
-        </button>
       </div>
     </div>
   );

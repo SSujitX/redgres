@@ -234,7 +234,7 @@ describe("page addresses", () => {
     stubServer();
     render(<App />);
     expect(await screen.findByText(new RegExp(copy.replace(/\./g, "\\.")))).toBeInTheDocument();
-    expect(window.location.pathname).toBe("/domain");
+    await waitFor(() => expect(window.location.pathname).toBe("/domain"));
     expect(window.location.search).toBe("");
     open("Audit");
     await screen.findByRole("heading", { name: "Audit", level: 1 });
