@@ -9,7 +9,8 @@ const NODE = "[data-wire-node]";
 
 /**
  * Draws one line from the hub to every node inside, like the graph in the
- * Redgres mark. A node that cannot be reached has a broken line. The lines only
+ * Redgres mark. A node that cannot be reached has a broken line that ends in the
+ * failure diamond; the ring means "not set up". The lines only
  * repeat what the list says in words, so they are hidden from screen readers.
  */
 export default function Wiring({ states, children }: { states: WireState[]; children: ReactNode }) {
@@ -65,7 +66,11 @@ export default function Wiring({ states, children }: { states: WireState[]; chil
         {wires.map((wire, index) => (
           <g key={wire.key} className={`wire wire-${wire.state} wire-${index}`}>
             <path d={wire.path} pathLength={wire.state === "ok" ? 1 : undefined} />
-            <circle cx={wire.x} cy={wire.y} r="4.5" />
+            {wire.state === "down" ? (
+              <rect x={wire.x - 4.5} y={wire.y - 4.5} width="9" height="9" rx="1.5" />
+            ) : (
+              <circle cx={wire.x} cy={wire.y} r="4.5" />
+            )}
           </g>
         ))}
       </svg>

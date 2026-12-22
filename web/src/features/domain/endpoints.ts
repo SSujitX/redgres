@@ -31,8 +31,8 @@ export const DOMAIN_ENDPOINTS: DomainEndpointDef[] = [
   {
     key: "rs",
     title: "Redis connection",
-    description: "Reserved: public Redis is not enabled in this release",
-    routing: "Reserved: public Redis is not enabled in this release",
+    description: "Not available in this version.",
+    routing: "Not available in this version.",
     service: "redis",
     placeholder: "rs.example.com",
   },

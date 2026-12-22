@@ -33,53 +33,13 @@
   list-style: none;
 }
 
-.address-row {
-  display: grid;
-  grid-template-columns: 24px minmax(180px, 0.9fr) minmax(0, 1.2fr);
-  align-items: center;
-  gap: 0 14px;
-  min-height: 64px;
-  padding: 10px 0;
-  border-top: 1px solid var(--line);
-}
-
-.address-row:last-child {
-  border-bottom: 1px solid var(--line);
-}
-
-.address-mark {
-  display: grid;
-  place-items: center;
-  color: var(--muted);
-}
-
-.address-name {
+.address-value,
+.address-row > input {
+  flex: 1.15;
   min-width: 0;
 }
 
-.address-name h3,
-.address-name label {
-  font-family: var(--font-ui);
-  font-size: var(--text-base);
-  font-weight: 550;
-  letter-spacing: 0;
-}
-
-.address-name .muted-copy {
-  font-size: var(--text-sm);
-}
-
-.address-row:has(.address-tls) .address-host {
-  align-self: end;
-}
-
-.address-row:has(.address-tls) :is(.address-mark, .address-name) {
-  grid-row: 1 / span 2;
-}
-
 .address-tls {
-  grid-area: 2 / 3;
-  align-self: start;
   color: var(--muted);
   font-size: var(--text-sm);
 }
@@ -317,11 +277,15 @@
   font-weight: 550;
   text-decoration: underline;
   text-decoration-color: var(--line-strong);
+  transition:
+    text-decoration-color var(--motion-fast) ease,
+    transform var(--motion-fast) var(--ease-out);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .token-help a:hover {
     text-decoration-color: currentColor;
+    text-decoration-thickness: 2px;
   }
 }
 
@@ -363,7 +327,7 @@
 }
 
 .inline-form .text-button {
-  min-height: 40px;
+  min-height: max(40px, var(--control));
 }
 
 .field-pair {
@@ -375,20 +339,6 @@
 .field-pair .muted-copy {
   margin-top: -4px;
   font-size: var(--text-sm);
-}
-
-.address-fields > li {
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1.25fr);
-  align-items: center;
-  gap: 0 14px;
-  min-height: 66px;
-  padding: 10px 0;
-  border-top: 1px solid var(--line);
-}
-
-.address-fields > li:last-child {
-  border-bottom: 1px solid var(--line);
 }
 
 .address-fields input {
@@ -420,21 +370,16 @@
 }
 
 @media (max-width: 767px) {
-  .address-row,
-  .address-fields > li {
-    grid-template-columns: 24px minmax(0, 1fr);
-    gap: 6px 12px;
-    padding: 14px 0;
+  .address-row {
+    flex-direction: column;
+    align-items: stretch;
   }
 
-  .address-row > .address-host,
-  .address-tls,
-  .address-fields > li > input {
-    grid-area: auto / 2;
-  }
-
-  .address-row:has(.address-tls) :is(.address-mark, .address-name) {
-    grid-row: auto;
+  /* Under the title, after the mark and its gap. */
+  .address-row > :not(.service-lead) {
+    flex: none;
+    width: auto;
+    margin-left: 42px;
   }
 
   .choice-list,

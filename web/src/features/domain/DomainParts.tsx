@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from "react";
-import Icon, { EngineMark } from "../../components/icons";
+import Icon from "../../components/icons";
+import ServiceLead from "../../components/ServiceRow";
 import type { DomainEndpointDef } from "./endpoints";
 
 export type StepState = "done" | "current" | "todo";
@@ -67,14 +68,6 @@ export function Choice({
   );
 }
 
-export function EndpointMark({ endpoint }: { endpoint: DomainEndpointDef }) {
-  return (
-    <span className="address-mark">
-      {endpoint.service ? <EngineMark service={endpoint.service} size={18} /> : <Icon name="overview" size={18} />}
-    </span>
-  );
-}
-
 export function DomainEndpointField({
   endpoint,
   value,
@@ -88,14 +81,13 @@ export function DomainEndpointField({
 }) {
   const inputId = `domain-endpoint-${endpoint.key}`;
   return (
-    <li>
-      <EndpointMark endpoint={endpoint} />
-      <div className="address-name">
+    <li className="service-row address-row">
+      <ServiceLead mark={endpoint.service ?? "redgres"}>
         <label htmlFor={inputId}>{endpoint.title}</label>
         <p id={`${inputId}-about`} className="muted-copy">
           {endpoint.description}
         </p>
-      </div>
+      </ServiceLead>
       <input
         id={inputId}
         name={`endpoint_${endpoint.key}`}

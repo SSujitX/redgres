@@ -42,16 +42,17 @@
   animation-delay: calc(var(--motion-draw) * 0.55);
 }
 
+/* Parts of the token, so they are gone with it under reduced motion. */
 .wire-1 path {
-  animation-delay: 60ms;
+  animation-delay: calc(var(--motion-draw) * 0.1);
 }
 
 .wire-2 path {
-  animation-delay: 120ms;
+  animation-delay: calc(var(--motion-draw) * 0.2);
 }
 
 .wire-3 path {
-  animation-delay: 180ms;
+  animation-delay: calc(var(--motion-draw) * 0.3);
 }
 
 .wire-down path {
@@ -59,8 +60,13 @@
   stroke-dasharray: 5 6;
 }
 
-.wire-down circle {
-  stroke: var(--danger);
+.wire-down rect {
+  fill: var(--danger);
+  stroke: var(--surface);
+  stroke-width: 2;
+  transform: rotate(45deg);
+  transform-box: fill-box;
+  transform-origin: center;
 }
 
 .wire-off path {
@@ -105,10 +111,12 @@
 .status-hub-mark {
   order: 2;
   flex: none;
+  width: 56px;
+  height: 56px;
   padding: 11px;
   border: 1.5px solid var(--line-strong);
   border-radius: 50%;
-  background: #ffffff;
+  background: var(--surface);
 }
 
 .status-hub-copy {
@@ -241,6 +249,14 @@
   gap: 0 var(--space-4);
   min-height: 44px;
   border-top: 1px solid var(--line);
+}
+
+.recent-audit-loading .loading-line:first-child {
+  width: 70%;
+}
+
+.recent-audit-loading > :nth-child(3n) .loading-line:last-child {
+  width: 64%;
 }
 
 .recent-audit-target {
@@ -429,7 +445,6 @@
   }
 
   .recent-audit-item .outcome {
-  text-transform: capitalize;
     grid-area: 1 / 2;
     justify-self: end;
   }

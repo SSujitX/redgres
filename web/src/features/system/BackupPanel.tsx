@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { fetchBackupStatus, type BackupStatus } from "../../api/backup";
+import { WhenStamp } from "../../components/AuditText";
 import { formatBytes } from "../../text/formatBytes";
 
 // The timer runs daily, so a healthy server never gets this old.
@@ -12,8 +13,7 @@ function parseTime(value: string | undefined): Date | null {
 }
 
 function Stamp({ value }: { value: Date }) {
-  const iso = value.toISOString();
-  return <time dateTime={iso}>{`${iso.slice(0, 16).replace("T", " ")} UTC`}</time>;
+  return <WhenStamp value={value.toISOString()} />;
 }
 
 export default function BackupPanel({ refreshNonce = 0 }: { refreshNonce?: number }) {
@@ -53,9 +53,19 @@ export default function BackupPanel({ refreshNonce = 0 }: { refreshNonce?: numbe
         </p>
       ) : null}
       {!status && !error ? (
-        <p className="muted-copy" role="status">
-          Loading backup status.
-        </p>
+        <>
+          <p className="visually-hidden" role="status">
+            Loading backup status.
+          </p>
+          <div className="backup-facts" aria-hidden="true">
+            {[1, 2, 3].map((key) => (
+              <div key={key}>
+                <span className="loading-line" />
+                <span className="loading-line" />
+              </div>
+            ))}
+          </div>
+        </>
       ) : null}
       {status && !status.configured ? (
         <p className="form-warning">Backups are not set up on this server. Its data cannot be restored after a loss.</p>
@@ -90,10 +100,11 @@ function BackupFacts({ status }: { status: BackupStatus }) {
   const copyOutdated = copied && backupAt !== null && backupAt.getTime() - copiedAt.getTime() > dayMs;
   const stale = backupAt !== null && Date.now() - backupAt.getTime() > staleAfterMs;
   const databases = backup?.database_count;
+  const runFailed = status.last_run?.outcome === "failed";
 
   // The most serious problem first; one message is enough to act on.
   const problem =
-    status.last_run?.outcome === "failed"
+    runFailed
       ? "The last backup run failed."
       : restore.mark === "bad"
         ? "The last restore test failed, so this backup may not be usable."
@@ -111,7 +122,7 @@ function BackupFacts({ status }: { status: BackupStatus }) {
         </p>
       ) : null}
       <dl className="backup-facts">
-        <div className={`backup-${backupAt ? (stale ? "unknown" : "good") : "unknown"}`}>
+        <div className={`backup-${runFailed ? "bad" : backupAt && !stale ? "good" : "unknown"}`}>
           <dt>Last backup</dt>
           <dd>
             {backupAt ? <Stamp value={backupAt} /> : "None yet"}
@@ -125,6 +136,7 @@ function BackupFacts({ status }: { status: BackupStatus }) {
                   .join(", ")}
               </span>
             ) : null}
+            {runFailed ? <span className="backup-detail">The latest run failed</span> : null}
           </dd>
         </div>
         <div className={`backup-${restore.mark}`}>

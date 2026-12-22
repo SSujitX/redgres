@@ -6,28 +6,15 @@ import type { ToolLinks } from "../../api/auth";
 import { displayText } from "../../text/displayText";
 import { formatBytes } from "../../text/formatBytes";
 import type { SectionId } from "../../nav";
-import { ActionText, OutcomeText, RecordedText, WhenStamp } from "../../components/AuditText";
-import Icon, { EngineMark } from "../../components/icons";
+import { RedgresMark } from "../../components/BrandLogo";
+import Icon from "../../components/icons";
+import RecentAudit, { RecentAuditSkeleton } from "../../components/RecentAudit";
+import { ServiceMarkIcon } from "../../components/ServiceRow";
+import { indexById, presentation, SERVICES, StateText, type Tone } from "../../components/serviceStatus";
 import ExpertToolsSection from "../system/ExpertToolsSection";
 import Wiring, { type WireState } from "./Wiring";
 
-type CardSpec = {
-  id: StatusComponent["id"];
-  title: string;
-  about: string;
-  rail?: "postgres" | "redis";
-};
-
-const HUB: CardSpec = { id: "redgres_state", title: "Redgres state", about: "This console and its own records" };
-
-const NODES: CardSpec[] = [
-  { id: "postgres_direct", title: "PostgreSQL direct", about: "The databases themselves", rail: "postgres" },
-  { id: "pgbouncer", title: "PgBouncer", about: "Pooled connections for busy apps" },
-  { id: "redis", title: "Redis", about: "Caches, sessions and queues", rail: "redis" },
-  { id: "tool_links", title: "Tool links", about: "pgAdmin and Redis Insight" },
-];
-
-type Tone = "ok" | "unavailable" | "warning";
+const [HUB, ...NODES] = SERVICES;
 
 type RedisDetail =
   | { kind: "none" }
@@ -41,21 +28,6 @@ const auditUnavailable = "Audit history is unavailable. Try again.";
 
 function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === "AbortError";
-}
-
-function presentation(state: string | undefined): { text: string; tone: Tone } {
-  switch (state) {
-    case "ok":
-      return { text: "Reachable", tone: "ok" };
-    case "unavailable":
-      return { text: "Unavailable", tone: "unavailable" };
-    case "not_configured":
-      return { text: "Not configured", tone: "warning" };
-    case "not_implemented":
-      return { text: "Not connected", tone: "warning" };
-    default:
-      return { text: "Unavailable", tone: "unavailable" };
-  }
 }
 
 function redisReasonCopy(reason: string | undefined): string | null {
@@ -146,31 +118,6 @@ function formatMemory(used: number, max: number): string {
   return `${size(used)} / ${max === 0 ? "Unlimited" : size(max)}`;
 }
 
-function indexById(components: StatusComponent[]): Map<string, StatusComponent> {
-  const out = new Map<string, StatusComponent>();
-  for (const item of components) {
-    out.set(item.id, item);
-  }
-  return out;
-}
-
-function RecentAuditList({ events }: { events: AuditEvent[] }) {
-  return (
-    <ol className="recent-audit">
-      {events.map((event) => (
-        <li key={event.id} className="recent-audit-item">
-          <ActionText value={event.action ?? ""} />
-          <span className="recent-audit-target">
-            <RecordedText value={event.target ?? ""} identifier />
-          </span>
-          <OutcomeText value={event.outcome ?? ""} />
-          <WhenStamp value={event.created_at ?? ""} />
-        </li>
-      ))}
-    </ol>
-  );
-}
-
 function ToolLinkActions({ csrf, links }: { csrf: string; links: ToolLinks }) {
   return <ExpertToolsSection csrf={csrf} toolLinks={links} variant="compact" />;
 }
@@ -257,6 +204,7 @@ export default function OverviewPage({
   const [auditEvents, setAuditEvents] = useState<AuditEvent[] | null>(null);
   const [auditError, setAuditError] = useState("");
   const [auditLoading, setAuditLoading] = useState(true);
+  const [redisLoading, setRedisLoading] = useState(true);
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -269,9 +217,9 @@ export default function OverviewPage({
   }, []);
 
   async function loadAudit(controller: AbortController) {
+    // As with the status above, the rows stay until the next answer arrives.
     setAuditLoading(true);
     setAuditError("");
-    setAuditEvents(null);
     try {
       const result = await fetchAuditEvents({ limit: 8 }, { signal: controller.signal });
       if (controller.signal.aborted) {
@@ -283,9 +231,11 @@ export default function OverviewPage({
         return;
       }
       if (result.status === 401) {
+        setAuditEvents(null);
         setAuditError(sessionExpired);
         return;
       }
+      setAuditEvents(null);
       if (result.status === 503) {
         setAuditError(errorMessage(result.body, storageUnavailable));
         return;
@@ -295,6 +245,7 @@ export default function OverviewPage({
       if (controller.signal.aborted || isAbortError(err)) {
         return;
       }
+      setAuditEvents(null);
       setAuditError(auditUnavailable);
     } finally {
       if (!controller.signal.aborted) {
@@ -304,7 +255,7 @@ export default function OverviewPage({
   }
 
   async function loadSupplementary(controller: AbortController) {
-    setRedisDetail({ kind: "none" });
+    setRedisLoading(true);
     void loadAudit(controller);
     try {
       const redis = await fetchRedisStatus({ signal: controller.signal });
@@ -321,6 +272,10 @@ export default function OverviewPage({
         return;
       }
       setRedisDetail({ kind: "degraded", reasonCopy: null });
+    } finally {
+      if (!controller.signal.aborted) {
+        setRedisLoading(false);
+      }
     }
   }
 
@@ -332,7 +287,7 @@ export default function OverviewPage({
     void loadSupplementary(controller);
   }
 
-  const byId = statusComponents ? indexById(statusComponents) : new Map<string, StatusComponent>();
+  const byId = indexById(statusComponents);
   const showCards = !statusError && statusComponents !== null;
   const showRecentAudit = !statusError;
   const showQuickCreate = showCards && byId.get("postgres_direct")?.state === "ok";
@@ -366,16 +321,11 @@ export default function OverviewPage({
       {statusComponents === null && !statusError ? <WiringPlaceholder /> : null}
       {showCards ? (
         <Wiring states={NODES.map((node) => wireState(toneOf(node.id).tone))}>
-          <ul className="status-map" aria-busy={statusLoading ? "true" : "false"}>
+          <ul className="status-map" aria-busy={statusLoading || redisLoading}>
             <li className="status-hub" aria-label={`${HUB.title}: ${toneOf(HUB.id).text}`}>
-              <img
-                data-wire-hub=""
-                className="status-hub-mark"
-                src="/assets/redgres-favicon-light.png"
-                alt=""
-                width={56}
-                height={56}
-              />
+              <span data-wire-hub="" className="status-hub-mark">
+                <RedgresMark size={31} />
+              </span>
               <div className="status-hub-copy">
                 <h2>{HUB.title}</h2>
                 <p className="muted-copy">{HUB.about}</p>
@@ -387,16 +337,12 @@ export default function OverviewPage({
               return (
                 <li
                   key={node.id}
-                  className={node.rail ? `status-node status-card-${node.rail}` : "status-node"}
+                  className={node.mark === "postgres" || node.mark === "redis" ? `status-node status-card-${node.mark}` : "status-node"}
                   aria-label={`${node.title}: ${text}`}
                 >
                   <div className="status-node-head" data-wire-node="">
                     <span className="status-node-mark">
-                      {node.rail ? (
-                        <EngineMark service={node.rail} size={20} />
-                      ) : (
-                        <Icon name={node.id === "pgbouncer" ? "pooler" : "tools"} size={20} />
-                      )}
+                      <ServiceMarkIcon mark={node.mark} />
                     </span>
                     <div className="status-node-title">
                       <h2>{node.title}</h2>
@@ -421,15 +367,13 @@ export default function OverviewPage({
                 {auditError}
               </p>
             ) : auditLoading && auditEvents === null ? (
-              <p className="muted-copy" role="status">
-                Loading recent audit.
-              </p>
+              <RecentAuditSkeleton rows={8} label="Loading recent audit." />
             ) : auditEvents !== null && auditEvents.length === 0 ? (
               <p className="muted-copy" role="status">
                 No audit events.
               </p>
             ) : auditEvents !== null && auditEvents.length > 0 ? (
-              <RecentAuditList events={auditEvents} />
+              <RecentAudit events={auditEvents} busy={auditLoading} />
             ) : null}
           </section>
         ) : null}
@@ -444,14 +388,6 @@ export default function OverviewPage({
         ) : null}
       </div>
     </article>
-  );
-}
-
-function StateText({ text, tone }: { text: string; tone: Tone }) {
-  return (
-    <p className={tone === "ok" ? "status-ok" : tone === "unavailable" ? "status-unavailable" : "not-connected"}>
-      {text}
-    </p>
   );
 }
 
