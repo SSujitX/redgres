@@ -58,11 +58,7 @@ command -v cloudflared
 cloudflared --version
 ```
 
-If the package installed a default `cloudflared.service`, do **not** use it with a dashboard token pasted on argv. Disable it so only Redgres’s unit runs:
-
-```bash
-systemctl disable --now cloudflared.service 2>/dev/null || true
-```
+The package does not create a `cloudflared.service`; `cloudflared service install` does, for a tunnel of your own. Redgres never stops that one: both connectors can run side by side. Do not run `cloudflared service install` for the Redgres tunnel, because it puts the token on the command line.
 
 ### 3. Install Redgres unit helpers from this repo
 

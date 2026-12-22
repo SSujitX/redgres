@@ -635,7 +635,11 @@ redgres_install_domain_runtime() {
   fi
   if command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload || return 1
-    systemctl disable --now cloudflared.service >/dev/null 2>&1 || true
+    # `cloudflared service install` creates this one for a tunnel that is not ours;
+    # both connectors can run side by side.
+    if systemctl is-active --quiet cloudflared.service; then
+      redgres_log 'another Cloudflare tunnel (cloudflared.service) runs on this host; it was left alone'
+    fi
     systemctl enable cloudflared-redgres.service >/dev/null 2>&1 || return 1
     # ConditionPathExists skips this when the token is not written yet.
     systemctl start cloudflared-redgres.service >/dev/null 2>&1 || true
