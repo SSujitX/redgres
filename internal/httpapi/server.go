@@ -131,6 +131,7 @@ func (s *Server) Handler() http.Handler {
 
 	r.Get("/api/v1/healthz", s.handleHealthz)
 	r.With(s.requireSession, s.requireCapability("platform.read")).Get("/api/v1/status", s.handleStatus)
+	r.With(s.requireSession, s.requireCapability("platform.read")).Get("/api/v1/backup", s.handleBackup)
 	r.With(s.requireSession, s.requireCapability("platform.read")).Get("/api/v1/search", s.handleSearch)
 	r.With(s.requireSession, s.requireCapability("platform.read")).Get("/api/v1/operations/{id}", s.handleGetOperation)
 	r.With(s.requireSession, s.requireCapability("platform.network")).Get("/api/v1/domain", s.handleDomainGet)

@@ -99,20 +99,11 @@ func Open(ctx context.Context, cfg config.Config) (*Service, func(), error) {
 		}
 		return nil, noop, nil
 	}
-	adminURL, err := cfg.RedisAdminURL()
+	opts, err := adminOptions(cfg)
 	if err != nil {
 		return nil, noop, err
 	}
-	opts, err := redis.ParseURL(adminURL)
-	adminURL = ""
-	if err != nil {
-		return nil, noop, errors.New("REDGRES_REDIS_ADMIN_URL_FILE: invalid value")
-	}
-	if opts.TLSConfig != nil && opts.TLSConfig.InsecureSkipVerify {
-		return nil, noop, errors.New("REDGRES_REDIS_ADMIN_URL_FILE: invalid value")
-	}
 	adminUser := opts.Username
-	opts.MaxRetries = 1
 	client := redis.NewClient(opts)
 	closer := func() { _ = client.Close() }
 	probeCtx, cancel := context.WithTimeout(ctx, redisInfoTimeout)
@@ -127,6 +118,19 @@ func Open(ctx context.Context, cfg config.Config) (*Service, func(), error) {
 		return nil, noop, err
 	}
 	return &Service{client: goRedisClient{inner: client}, adminUser: adminUser}, closer, nil
+}
+
+func adminOptions(cfg config.Config) (*redis.Options, error) {
+	adminURL, err := cfg.RedisAdminURL()
+	if err != nil {
+		return nil, err
+	}
+	opts, err := redis.ParseURL(adminURL)
+	if err != nil || (opts.TLSConfig != nil && opts.TLSConfig.InsecureSkipVerify) {
+		return nil, errors.New("REDGRES_REDIS_ADMIN_URL_FILE: invalid value")
+	}
+	opts.MaxRetries = 1
+	return opts, nil
 }
 
 func checkServerSeries(info, expected string) error {

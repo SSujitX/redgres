@@ -1,0 +1,140 @@
+package backup
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/SSujitX/redgres/internal/securefile"
+)
+
+const (
+	StatusName = "status.json"
+
+	OutcomeRunning   = "running"
+	OutcomeSucceeded = "succeeded"
+	OutcomeFailed    = "failed"
+
+	// MaxRunDuration bounds one backup run. A run still marked running after
+	// this long was cut off by a crash or power loss.
+	MaxRunDuration = 12 * time.Hour
+
+	maxStatusBytes = 64 * 1024
+)
+
+// Failure codes are the only failure detail the status file and API carry.
+const (
+	FailureNotSupported        = "not_supported"
+	FailureDiskFull            = "disk_full"
+	FailurePostgresUnavailable = "postgres_unavailable"
+	FailurePostgresBackup      = "postgres_backup_failed"
+	FailureRedisUnavailable    = "redis_unavailable"
+	FailureRedisBackup         = "redis_backup_failed"
+	FailureSQLiteBackup        = "sqlite_backup_failed"
+	FailureStorage             = "storage_failed"
+	FailureRestoreTest         = "restore_test_failed"
+	FailureOffHost             = "off_host_failed"
+	FailureRetention           = "retention_failed"
+	FailureCancelled           = "cancelled"
+	FailureTimedOut            = "timed_out"
+	FailureInterrupted         = "interrupted"
+)
+
+var failureCodes = map[string]bool{
+	FailureNotSupported: true, FailureDiskFull: true,
+	FailurePostgresUnavailable: true, FailurePostgresBackup: true,
+	FailureRedisUnavailable: true, FailureRedisBackup: true,
+	FailureSQLiteBackup: true, FailureStorage: true,
+	FailureRestoreTest: true, FailureOffHost: true, FailureRetention: true,
+	FailureCancelled: true, FailureTimedOut: true, FailureInterrupted: true,
+}
+
+var errInvalidStatus = errors.New("backup status is invalid")
+
+// Status is the secret-free result file the backup command writes and the API
+// reads. OffHost describes LastBackup.
+type Status struct {
+	LastRun         *RunStatus     `json:"last_run"`
+	LastBackup      *BackupStatus  `json:"last_backup"`
+	LastRestoreTest *RestoreStatus `json:"last_restore_test"`
+	OffHost         OffHostStatus  `json:"off_host"`
+}
+
+type RunStatus struct {
+	StartedAt   time.Time  `json:"started_at"`
+	FinishedAt  *time.Time `json:"finished_at"`
+	Outcome     string     `json:"outcome"`
+	FailureCode *string    `json:"failure_code"`
+}
+
+type BackupStatus struct {
+	CompletedAt   time.Time `json:"completed_at"`
+	DatabaseCount int       `json:"database_count"`
+	SizeBytes     int64     `json:"size_bytes"`
+}
+
+type RestoreStatus struct {
+	CompletedAt time.Time `json:"completed_at"`
+	Outcome     string    `json:"outcome"`
+}
+
+type OffHostStatus struct {
+	Completed bool       `json:"completed"`
+	CopiedAt  *time.Time `json:"copied_at"`
+}
+
+// LoadStatus returns an empty Status when no run has been recorded yet.
+func LoadStatus(catalogDir string, now time.Time) (Status, error) {
+	file, err := securefile.OpenRegular(filepath.Join(catalogDir, StatusName), os.O_RDONLY, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Status{}, nil
+	}
+	if err != nil {
+		return Status{}, errInvalidStatus
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(io.LimitReader(file, maxStatusBytes+1))
+	if err != nil || len(raw) > maxStatusBytes {
+		return Status{}, errInvalidStatus
+	}
+	var status Status
+	if err := json.Unmarshal(raw, &status); err != nil || !status.valid() {
+		return Status{}, errInvalidStatus
+	}
+	if run := status.LastRun; run != nil && run.Outcome == OutcomeRunning && now.Sub(run.StartedAt) > MaxRunDuration {
+		code := FailureInterrupted
+		run.Outcome, run.FailureCode = OutcomeFailed, &code
+	}
+	return status, nil
+}
+
+func (s Status) valid() bool {
+	if run := s.LastRun; run != nil {
+		switch run.Outcome {
+		case OutcomeRunning, OutcomeSucceeded:
+			if run.FailureCode != nil {
+				return false
+			}
+		case OutcomeFailed:
+			if run.FailureCode == nil || !failureCodes[*run.FailureCode] {
+				return false
+			}
+		default:
+			return false
+		}
+		if run.StartedAt.IsZero() || (run.Outcome != OutcomeRunning && run.FinishedAt == nil) {
+			return false
+		}
+	}
+	if b := s.LastBackup; b != nil && (b.CompletedAt.IsZero() || b.DatabaseCount < 0 || b.SizeBytes < 0) {
+		return false
+	}
+	if r := s.LastRestoreTest; r != nil && (r.CompletedAt.IsZero() || (r.Outcome != OutcomeSucceeded && r.Outcome != OutcomeFailed)) {
+		return false
+	}
+	return s.OffHost.Completed == (s.OffHost.CopiedAt != nil)
+}

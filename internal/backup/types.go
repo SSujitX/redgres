@@ -7,7 +7,12 @@ import (
 const (
 	SchemaVersion                = 1
 	ArtifactKindPostgresDatabase = "postgres.database"
+	ArtifactKindPostgresGlobals  = "postgres.globals"
+	ArtifactKindRedisRDB         = "redis.rdb"
+	ArtifactKindRedisACL         = "redis.acl"
+	ArtifactKindRedgresSQLite    = "redgres.sqlite"
 	RestoreOutcomeSucceeded      = "succeeded"
+	RestoreOutcomeFailed         = "failed"
 	BackupMaxAge                 = 24 * time.Hour
 	RestoreMaxAge                = 30 * 24 * time.Hour
 )

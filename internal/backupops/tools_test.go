@@ -1,0 +1,169 @@
+package backupops
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+func TestAdaptGlobals(t *testing.T) {
+	in := "CREATE ROLE postgres;\nALTER ROLE postgres WITH SUPERUSER;\nCREATE ROLE app;\n" +
+		"CREATE TABLESPACE fast OWNER app LOCATION '/srv/fast';\nCREATE ROLE postgres;\nlast"
+	want := "ALTER ROLE postgres WITH SUPERUSER;\nCREATE ROLE app;\n" +
+		"CREATE TABLESPACE fast OWNER app LOCATION '';\nCREATE ROLE postgres;\nlast"
+	var out bytes.Buffer
+	if err := adaptGlobals(strings.NewReader(in), &out, "postgres"); err != nil || out.String() != want {
+		t.Fatalf("got %q, %v", out.String(), err)
+	}
+}
+
+func TestConninfoQuotesDatabaseNames(t *testing.T) {
+	p := &postgresSource{port: "5432"}
+	got := p.conninfo(postgresSocketDir, `x' host='evil\`)
+	if want := `host='/var/run/postgresql' port='5432' user='postgres' dbname='x\' host=\'evil\\'`; got != want {
+		t.Fatalf("conninfo = %s", got)
+	}
+}
+
+func requireLinux(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skip("needs Linux processes")
+	}
+}
+
+func script(t *testing.T, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "tool")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestToolErrorsHideStderr(t *testing.T) {
+	requireLinux(t)
+	err := tool{path: script(t, "echo \"PASSWORD 'SCRAM-SHA-256$secret'\" >&2; exit 3")}.run(context.Background())
+	if err == nil || strings.Contains(err.Error(), "secret") || !strings.Contains(err.Error(), "exit status 3") {
+		t.Fatalf("error = %v", err)
+	}
+	err = tool{path: script(t, "echo 'could not write: No space left on device' >&2; exit 1")}.run(context.Background())
+	if !errors.Is(err, syscall.ENOSPC) {
+		t.Fatalf("disk full error = %v", err)
+	}
+}
+
+func TestToolEnvironmentIsClean(t *testing.T) {
+	requireLinux(t)
+	t.Setenv("LD_PRELOAD", "")
+	t.Setenv("REDGRES_SECRET_PROBE", "leak")
+	var out bytes.Buffer
+	if err := (tool{path: script(t, "env"), stdout: &out}).run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "REDGRES_") || strings.Contains(out.String(), "LD_PRELOAD") {
+		t.Fatalf("service environment reached the tool:\n%s", out.String())
+	}
+}
+
+func TestCancelStopsScriptChildren(t *testing.T) {
+	requireLinux(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	err := tool{path: script(t, "sleep 60 & wait")}.run(ctx)
+	if !errors.Is(err, context.DeadlineExceeded) || time.Since(started) > 10*time.Second {
+		t.Fatalf("error = %v after %v", err, time.Since(started))
+	}
+}
+
+func TestOffHostCommandChecks(t *testing.T) {
+	requireLinux(t)
+	if os.Geteuid() != 0 {
+		t.Skip("needs root-owned files")
+	}
+	dir, err := os.MkdirTemp("/root", "off-host-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	command := filepath.Join(dir, "copy")
+	if err := os.WriteFile(command, []byte("#!/bin/sh\ntest \"$#\" = 1 && test -d \"$1\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	run := func() error { return runOffHost(context.Background(), command, dir) }
+	if err := run(); err != nil {
+		t.Fatalf("valid command: %v", err)
+	}
+	for _, mode := range []os.FileMode{0o755, 0o720, 0o702, 0o600} {
+		if err := os.Chmod(command, mode); err != nil {
+			t.Fatal(err)
+		}
+		if run() == nil {
+			t.Fatalf("mode %o was accepted", mode)
+		}
+	}
+	_ = os.Chmod(command, 0o700)
+	_ = os.Chown(command, 999, 999)
+	if run() == nil {
+		t.Fatal("a command not owned by root was accepted")
+	}
+	_ = os.Chown(command, 0, 0)
+	_ = os.Chmod(dir, 0o777)
+	if run() == nil {
+		t.Fatal("a command in a writable directory was accepted")
+	}
+	link := filepath.Join(filepath.Dir(dir), filepath.Base(dir)+"-link")
+	_ = os.Chmod(dir, 0o700)
+	if err := os.Symlink(command, link); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(link)
+	if checkOffHostCommand(link) == nil || checkOffHostCommand("/bin/sh") == nil {
+		t.Fatal("a symlink or a system interpreter was accepted")
+	}
+}
+
+func TestCatalogOwnership(t *testing.T) {
+	requireLinux(t)
+	if os.Geteuid() != 0 {
+		t.Skip("needs root")
+	}
+	r := testRunner(t, &fakeSource{})
+	r.owner = &account{uid: 12345, gid: 12345}
+	mustRun(t, r)
+	err := filepath.Walk(r.catalogDir, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if name := filepath.Base(path); name == lockName {
+			return nil
+		}
+		if ownerOf(info) != 12345 || info.Mode().Perm()&0o077 != 0 {
+			t.Errorf("%s: owner %d mode %v", path, ownerOf(info), info.Mode())
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A directory of another owner renamed into place must not be taken over.
+	other := testRunner(t, &fakeSource{})
+	other.owner = &account{uid: 12345, gid: 12345}
+	if err := os.Mkdir(other.catalogDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := other.run(context.Background()); err == nil {
+		t.Fatal("run took over a foreign directory")
+	}
+	if info, _ := os.Stat(other.catalogDir); ownerOf(info) != 0 || info.Mode().Perm() != 0o755 {
+		t.Fatalf("foreign directory changed: %d %v", ownerOf(info), info.Mode())
+	}
+}
