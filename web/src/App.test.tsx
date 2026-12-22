@@ -706,6 +706,27 @@ function goToPermissionPresets() {
   );
 }
 
+/** The checked option of a named radio group. */
+function chosen(dialog: HTMLElement, group: string) {
+  return within(within(dialog).getByRole("radiogroup", { name: group })).getByRole("radio", { checked: true });
+}
+
+function choose(dialog: HTMLElement, group: string, option: string) {
+  fireEvent.click(within(within(dialog).getByRole("radiogroup", { name: group })).getByRole("radio", { name: option }));
+}
+
+/** A control whose request is running says so, keeps focus, and ignores a second press. */
+function expectBusyWithFocus(control: HTMLElement) {
+  expect(control).toHaveAttribute("aria-disabled", "true");
+  expect(control).toBeEnabled();
+  expect(control).toHaveFocus();
+  fireEvent.click(control);
+}
+
+function requestsTo(fetch: ReturnType<typeof stubFetch>, method: string, path: string) {
+  return fetch.mock.calls.filter((call) => String(call[0]) === path && call[1]?.method === method);
+}
+
 function fillDeleteDialog(dialog: HTMLElement, username = "project_a", password = "owner-secret-15") {
   fireEvent.change(within(dialog).getByLabelText("Confirm username"), { target: { value: username } });
   fireEvent.change(within(dialog).getByLabelText("Owner password"), { target: { value: password } });
@@ -7438,13 +7459,11 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
     fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
-    const stamp = await screen.findAllByText(/2026-08-25T04:11:09\.123456789Z/);
-    expect(stamp.length).toBeGreaterThan(0);
+    expect(await screen.findAllByText("25 Aug 2026, 04:11:09 UTC")).not.toHaveLength(0);
     const time = document.querySelector("time");
     expect(time).toHaveAttribute("dateTime", "2026-08-25T04:11:09.123456789Z");
-    expect(time).toHaveTextContent("2026-08-25T04:11:09.123456789Z");
+    expect(time).toHaveAttribute("title", "2026-08-25T04:11:09.123456789Z");
     expect(time?.textContent).toContain("UTC");
-    expect(time).toHaveClass("identifier");
     expect(document.body.textContent ?? "").not.toMatch(/\b(?:AM|PM)\b/);
     expect(time?.textContent ?? "").not.toContain("/");
   });
@@ -9333,12 +9352,10 @@ describe("App session and login", () => {
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     goToAclUsers();
     const row = await screen.findByRole("button", { name: /project_a/ });
-    expect(row.querySelector(".ledger-badge")).toHaveTextContent("Protected");
     expect(row).toHaveTextContent("Protected");
     expect(row).toHaveTextContent("Limited");
     expect(row).toHaveTextContent("Disabled");
-    expect(row).toHaveTextContent("custom");
-    expect(row).toHaveTextContent("*");
+    expect(row).toHaveTextContent("Custom on *");
     fireEvent.click(row);
     expect(await screen.findByText(/cannot model these rules exactly/)).toBeInTheDocument();
     expect(screen.getByText("get")).toBeInTheDocument();
@@ -9456,12 +9473,12 @@ describe("App session and login", () => {
     fireEvent.click(screen.getByRole("button", { name: /project_a/ }));
     const details = await screen.findByRole("region", { name: "ACL user details" });
     expect(details).toHaveFocus();
-    const list = details.closest("article")?.querySelector(".ledger-list");
-    expect(list).toHaveClass("ledger-list-inspecting");
-    expect(list?.querySelector(".is-selected")).not.toBeNull();
+    expect(details.closest(".acl-layout")).toHaveClass("acl-layout-inspecting");
+    expect(screen.getByRole("button", { name: /project_a/ })).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("button", { name: /project_b/ })).not.toHaveAttribute("aria-current");
     fireEvent.click(screen.getByRole("button", { name: "Back to users" }));
     expect(screen.queryByRole("region", { name: "ACL user details" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /project_a/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /project_a/ })).toHaveFocus();
     expect(screen.getByRole("button", { name: /project_b/ })).toBeInTheDocument();
   });
 
@@ -9724,10 +9741,10 @@ describe("App session and login", () => {
     const dialog = await screen.findByRole("dialog", { name: "Create ACL user" });
     fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "project_a" } });
     expect(within(dialog).getByLabelText("Key prefix")).toHaveValue("project_a:*");
-    expect(within(dialog).getByLabelText("Permission preset")).toHaveDisplayValue("Cache read/write");
-    expect(within(dialog).getByLabelText("Permission preset")).toHaveValue("cache-read-write");
-    expect(within(dialog).queryByLabelText("Queue type")).not.toBeInTheDocument();
-    expect(within(dialog).getByRole("option", { name: "Custom" })).toBeInTheDocument();
+    expect(chosen(dialog, "Permission preset")).toHaveAccessibleName("Cache read/write");
+    expect(chosen(dialog, "Permission preset")).toHaveAttribute("value", "cache-read-write");
+    expect(within(dialog).queryByRole("radiogroup", { name: "Queue type" })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("radio", { name: "Custom" })).not.toBeChecked();
     expect(within(dialog).queryByRole("group", { name: "Commands" })).not.toBeInTheDocument();
     expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !isRedisCommandsUrl(String(call[0])))).toBe(true);
@@ -9775,8 +9792,8 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Create ACL user" }));
     const first = await screen.findByRole("dialog", { name: "Create ACL user" });
     fireEvent.change(within(first).getByLabelText("Username"), { target: { value: "project_a" } });
-    fireEvent.change(within(first).getByLabelText("Permission preset"), { target: { value: "read-only" } });
-    expect(within(first).queryByLabelText("Queue type")).not.toBeInTheDocument();
+    choose(first, "Permission preset", "Read only");
+    expect(within(first).queryByRole("radiogroup", { name: "Queue type" })).not.toBeInTheDocument();
     fireEvent.click(within(first).getByRole("button", { name: "Create" }));
     await waitFor(() => {
       expect(fetch.mock.calls.some((call) => isRedisUsersCreate(String(call[0]), call[1]))).toBe(true);
@@ -9792,10 +9809,10 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Create ACL user" }));
     const second = await screen.findByRole("dialog", { name: "Create ACL user" });
     fireEvent.change(within(second).getByLabelText("Username"), { target: { value: "project_a" } });
-    fireEvent.change(within(second).getByLabelText("Permission preset"), { target: { value: "queue-worker" } });
-    expect(within(second).getByLabelText("Queue type")).toBeInTheDocument();
-    expect(within(second).getByLabelText("Queue type")).toHaveDisplayValue("Lists");
-    fireEvent.change(within(second).getByLabelText("Queue type"), { target: { value: "streams" } });
+    choose(second, "Permission preset", "Queue/worker");
+    expect(within(second).getByRole("radiogroup", { name: "Queue type" })).toBeInTheDocument();
+    expect(chosen(second, "Queue type")).toHaveAccessibleName("Lists");
+    choose(second, "Queue type", "Streams");
     fireEvent.click(within(second).getByRole("button", { name: "Create" }));
     await waitFor(() => {
       expect(fetch.mock.calls.filter((call) => isRedisUsersCreate(String(call[0]), call[1])).length).toBe(2);
@@ -9845,8 +9862,8 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Create ACL user" }));
     const dialog = await screen.findByRole("dialog", { name: "Create ACL user" });
     fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "project_a" } });
-    fireEvent.change(within(dialog).getByLabelText("Permission preset"), { target: { value: "custom" } });
-    expect(within(dialog).queryByLabelText("Queue type")).not.toBeInTheDocument();
+    choose(dialog, "Permission preset", "Custom");
+    expect(within(dialog).queryByRole("radiogroup", { name: "Queue type" })).not.toBeInTheDocument();
     expect(await within(dialog).findByRole("checkbox", { name: "echo" })).not.toBeChecked();
     expect(within(dialog).getByRole("group", { name: "Commands" })).toHaveClass("command-checklist");
     expect(within(dialog).getByRole("checkbox", { name: "get" })).not.toBeChecked();
@@ -9892,7 +9909,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Create ACL user" }));
     const dialog = await screen.findByRole("dialog", { name: "Create ACL user" });
     fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "project_a" } });
-    fireEvent.change(within(dialog).getByLabelText("Permission preset"), { target: { value: "custom" } });
+    choose(dialog, "Permission preset", "Custom");
     fireEvent.click(await within(dialog).findByRole("checkbox", { name: "echo" }));
     fireEvent.click(within(dialog).getByRole("checkbox", { name: "get" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
@@ -9940,11 +9957,11 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Create ACL user" }));
     const dialog = await screen.findByRole("dialog", { name: "Create ACL user" });
     fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "project_a" } });
-    fireEvent.change(within(dialog).getByLabelText("Permission preset"), { target: { value: "custom" } });
+    choose(dialog, "Permission preset", "Custom");
     fireEvent.click(await within(dialog).findByRole("checkbox", { name: "get" }));
-    fireEvent.change(within(dialog).getByLabelText("Permission preset"), { target: { value: "read-only" } });
+    choose(dialog, "Permission preset", "Read only");
     expect(within(dialog).queryByRole("group", { name: "Commands" })).not.toBeInTheDocument();
-    expect(within(dialog).queryByLabelText("Queue type")).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("radiogroup", { name: "Queue type" })).not.toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
     await waitFor(() => {
       expect(fetch.mock.calls.some((call) => isRedisUsersCreate(String(call[0]), call[1]))).toBe(true);
@@ -9996,7 +10013,7 @@ describe("App session and login", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Create ACL user" }));
       const dialog = await screen.findByRole("dialog", { name: "Create ACL user" });
       fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "project_a" } });
-      fireEvent.change(within(dialog).getByLabelText("Permission preset"), { target: { value: "custom" } });
+      choose(dialog, "Permission preset", "Custom");
       expect(await within(dialog).findByRole("alert")).toHaveTextContent(copy);
       expect(within(dialog).getByLabelText("Key prefix")).not.toHaveAttribute("aria-invalid");
       expect(within(dialog).getByRole("button", { name: "Create" })).toBeDisabled();
@@ -10049,9 +10066,9 @@ describe("App session and login", () => {
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: "Create ACL user" }));
     const dialog = await screen.findByRole("dialog", { name: "Create ACL user" });
-    fireEvent.change(within(dialog).getByLabelText("Permission preset"), { target: { value: "custom" } });
+    choose(dialog, "Permission preset", "Custom");
     expect(await within(dialog).findByText("Loading commands.")).toBeInTheDocument();
-    fireEvent.change(within(dialog).getByLabelText("Permission preset"), { target: { value: "cache-read-write" } });
+    choose(dialog, "Permission preset", "Cache read/write");
     expect(within(dialog).queryByRole("group", { name: "Commands" })).not.toBeInTheDocument();
     expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
     releaseCommands();
@@ -10576,7 +10593,8 @@ describe("App session and login", () => {
     const row = screen.getByRole("button", { name: /project_a/ });
     expect(row).toHaveTextContent("Disabled");
     expect(row).not.toHaveTextContent("Enabled");
-    expect(screen.getByRole("button", { name: /project_b/ })).toHaveTextContent("Enabled");
+    // Enabled is the normal case, so a row only names the exception.
+    expect(screen.getByRole("button", { name: /project_b/ })).not.toHaveTextContent("Disabled");
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.queryByText("canary-one-time-password-32chars!!")).not.toBeInTheDocument();
     expect(setItem).not.toHaveBeenCalled();
@@ -10662,7 +10680,7 @@ describe("App session and login", () => {
     const blockedDisable = new Promise<void>((resolve) => {
       releaseDisable = resolve;
     });
-    stubFetch(async (url, init) => {
+    const fetch = stubFetch(async (url, init) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "acl-toggle-wait".padEnd(64, "0") });
       }
@@ -10684,12 +10702,16 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     const details = await screen.findByRole("region", { name: "ACL user details" });
     const action = await within(details).findByRole("button", { name: "Disable" });
+    action.focus();
     fireEvent.click(action);
     await waitFor(() => {
-      expect(action).toBeDisabled();
+      expectBusyWithFocus(action);
     });
+    expect(requestsTo(fetch, "POST", "/api/v1/redis/users/project_a/disable")).toHaveLength(1);
     releaseDisable();
-    expect(await within(details).findByRole("button", { name: "Enable" })).toBeEnabled();
+    const enable = await within(details).findByRole("button", { name: "Enable" });
+    expect(enable).not.toHaveAttribute("aria-disabled");
+    expect(enable).toHaveFocus();
   });
 
   it("does not persist enable or disable action state across logout or section change", async () => {
@@ -11184,7 +11206,7 @@ describe("App session and login", () => {
     const blockedRotate = new Promise<void>((resolve) => {
       releaseRotate = resolve;
     });
-    stubFetch(async (url, init) => {
+    const fetch = stubFetch(async (url, init) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "acl-rotate-wait".padEnd(64, "0") });
       }
@@ -11208,11 +11230,13 @@ describe("App session and login", () => {
     fireEvent.click(await within(details).findByRole("button", { name: "Rotate" }));
     const dialog = await screen.findByRole("dialog", { name: "Rotate password?" });
     const rotateNow = within(dialog).getByRole("button", { name: "Rotate now" });
+    rotateNow.focus();
     fireEvent.click(rotateNow);
     await waitFor(() => {
-      expect(rotateNow).toBeDisabled();
+      expectBusyWithFocus(rotateNow);
       expect(within(details).getByRole("button", { name: "Rotate" })).toBeDisabled();
     });
+    expect(requestsTo(fetch, "POST", "/api/v1/redis/users/project_a/credentials/rotate")).toHaveLength(1);
     releaseRotate();
     expect(await screen.findByRole("alertdialog", { name: /shown now/i })).toBeInTheDocument();
   });
@@ -11366,10 +11390,10 @@ describe("App session and login", () => {
     expect(within(dialog).getByText("project_a")).toBeInTheDocument();
     expect(within(dialog).queryByRole("textbox", { name: "Username" })).not.toBeInTheDocument();
     expect(within(dialog).getByLabelText("Key prefix")).toHaveValue("project_a:*");
-    expect(within(dialog).getByLabelText("Permission preset")).toHaveDisplayValue("Read only");
-    expect(within(dialog).getByLabelText("Permission preset")).toHaveValue("read-only");
-    expect(within(dialog).queryByLabelText("Queue type")).not.toBeInTheDocument();
-    expect(within(dialog).getByRole("option", { name: "Custom" })).toBeInTheDocument();
+    expect(chosen(dialog, "Permission preset")).toHaveAccessibleName("Read only");
+    expect(chosen(dialog, "Permission preset")).toHaveAttribute("value", "read-only");
+    expect(within(dialog).queryByRole("radiogroup", { name: "Queue type" })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("radio", { name: "Custom" })).not.toBeChecked();
     expect(within(dialog).queryByRole("group", { name: "Commands" })).not.toBeInTheDocument();
     expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !isRedisPresetsUrl(String(call[0])))).toBe(true);
@@ -11402,9 +11426,9 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Edit permissions" }));
     const dialog = await screen.findByRole("dialog", { name: "Edit permissions" });
-    expect(within(dialog).getByLabelText("Permission preset")).toHaveDisplayValue("Custom");
-    expect(within(dialog).getByLabelText("Permission preset")).toHaveValue("custom");
-    expect(within(dialog).queryByLabelText("Queue type")).not.toBeInTheDocument();
+    expect(chosen(dialog, "Permission preset")).toHaveAccessibleName("Custom");
+    expect(chosen(dialog, "Permission preset")).toHaveAttribute("value", "custom");
+    expect(within(dialog).queryByRole("radiogroup", { name: "Queue type" })).not.toBeInTheDocument();
     expect(await within(dialog).findByRole("checkbox", { name: "get" })).toBeChecked();
     expect(within(dialog).getByRole("group", { name: "Commands" })).toHaveClass("command-checklist");
     expect(within(dialog).getByRole("checkbox", { name: "ping" })).toBeChecked();
@@ -11475,9 +11499,9 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Edit permissions" }));
     const first = await screen.findByRole("dialog", { name: "Edit permissions" });
-    expect(within(first).getByLabelText("Queue type")).toHaveDisplayValue("Streams");
-    fireEvent.change(within(first).getByLabelText("Permission preset"), { target: { value: "read-only" } });
-    expect(within(first).queryByLabelText("Queue type")).not.toBeInTheDocument();
+    expect(chosen(first, "Queue type")).toHaveAccessibleName("Streams");
+    choose(first, "Permission preset", "Read only");
+    expect(within(first).queryByRole("radiogroup", { name: "Queue type" })).not.toBeInTheDocument();
     fireEvent.click(within(first).getByRole("button", { name: "Save" }));
     await waitFor(() => {
       expect(fetch.mock.calls.some((call) => isRedisUserPatch(String(call[0]), "project_a", call[1]))).toBe(true);
@@ -11492,9 +11516,9 @@ describe("App session and login", () => {
     expect(readOnlyBody).not.toHaveProperty("commands");
     fireEvent.click(await screen.findByRole("button", { name: "Edit permissions" }));
     const second = await screen.findByRole("dialog", { name: "Edit permissions" });
-    fireEvent.change(within(second).getByLabelText("Permission preset"), { target: { value: "queue-worker" } });
-    expect(within(second).getByLabelText("Queue type")).toBeInTheDocument();
-    fireEvent.change(within(second).getByLabelText("Queue type"), { target: { value: "sorted-sets" } });
+    choose(second, "Permission preset", "Queue/worker");
+    expect(within(second).getByRole("radiogroup", { name: "Queue type" })).toBeInTheDocument();
+    choose(second, "Queue type", "Sorted sets");
     fireEvent.click(within(second).getByRole("button", { name: "Save" }));
     await waitFor(() => {
       expect(fetch.mock.calls.filter((call) => isRedisUserPatch(String(call[0]), "project_a", call[1])).length).toBe(2);
@@ -11537,7 +11561,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Edit permissions" }));
     const dialog = await screen.findByRole("dialog", { name: "Edit permissions" });
     fireEvent.change(within(dialog).getByLabelText("Key prefix"), { target: { value: "other:*" } });
-    fireEvent.change(within(dialog).getByLabelText("Permission preset"), { target: { value: "read-only" } });
+    choose(dialog, "Permission preset", "Read only");
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => {
       expect(fetch.mock.calls.some((call) => isRedisUserPatch(String(call[0]), "project_a", call[1]))).toBe(true);
@@ -11586,7 +11610,7 @@ describe("App session and login", () => {
     fireEvent.click(await within(details).findByRole("button", { name: "Edit permissions" }));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Edit permissions" })).getByRole("button", { name: "Save" }));
     await waitFor(() => {
-      expect(within(details).getByText("read-only")).toBeInTheDocument();
+      expect(within(details).getByText("Read only")).toBeInTheDocument();
     });
     expect(screen.queryByRole("dialog", { name: "Edit permissions" })).not.toBeInTheDocument();
     expect(within(details).getByText("other:*")).toBeInTheDocument();
@@ -11595,10 +11619,8 @@ describe("App session and login", () => {
     expect(document.body.textContent).not.toContain("canary-rotated-password-32chars!!");
     expect(document.body.textContent).not.toContain("canary-one-time-password-32chars!!");
     const row = screen.getByRole("button", { name: /project_a/ });
-    expect(row).toHaveTextContent("read-only");
-    expect(row).toHaveTextContent("other:*");
-    expect(screen.getByRole("button", { name: /project_b/ })).toHaveTextContent("cache-read-write");
-    expect(screen.getByRole("button", { name: /project_b/ })).toHaveTextContent("project_b:*");
+    expect(row).toHaveTextContent("Read only on other:*");
+    expect(screen.getByRole("button", { name: /project_b/ })).toHaveTextContent("Cache read/write on project_b:*");
     expect(setItem).not.toHaveBeenCalled();
     setItem.mockRestore();
   });
@@ -11717,7 +11739,7 @@ describe("App session and login", () => {
     const blockedPatch = new Promise<void>((resolve) => {
       releasePatch = resolve;
     });
-    stubFetch(async (url, init) => {
+    const fetch = stubFetch(async (url, init) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "acl-patch-wait".padEnd(64, "0") });
       }
@@ -11741,14 +11763,17 @@ describe("App session and login", () => {
     fireEvent.click(await within(details).findByRole("button", { name: "Edit permissions" }));
     const dialog = await screen.findByRole("dialog", { name: "Edit permissions" });
     const save = within(dialog).getByRole("button", { name: "Save" });
+    save.focus();
     fireEvent.click(save);
     await waitFor(() => {
-      expect(save).toBeDisabled();
+      expectBusyWithFocus(save);
       expect(within(details).getByRole("button", { name: "Edit permissions" })).toBeDisabled();
     });
+    expect(requestsTo(fetch, "PATCH", "/api/v1/redis/users/project_a")).toHaveLength(1);
     releasePatch();
-    expect(await within(details).findByText("read-only")).toBeInTheDocument();
+    expect(await within(details).findByText("Read only")).toBeInTheDocument();
     expect(within(details).getByRole("button", { name: "Edit permissions" })).toBeEnabled();
+    expect(within(details).getByRole("button", { name: "Edit permissions" })).toHaveFocus();
   });
 
   it("disables Edit permissions while enable, rotate, or a ticket is in flight", async () => {
@@ -11905,9 +11930,9 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Edit permissions" }));
     const dialog = await screen.findByRole("dialog", { name: "Edit permissions" });
-    expect(within(dialog).getByLabelText("Permission preset")).toHaveValue("cache-read-write");
+    expect(chosen(dialog, "Permission preset")).toHaveAttribute("value", "cache-read-write");
     expect(fetch.mock.calls.every((call) => !isRedisCommandsUrl(String(call[0])))).toBe(true);
-    fireEvent.change(within(dialog).getByLabelText("Permission preset"), { target: { value: "custom" } });
+    choose(dialog, "Permission preset", "Custom");
     expect(await within(dialog).findByRole("checkbox", { name: "get" })).toBeChecked();
     expect(within(dialog).getByRole("checkbox", { name: "set" })).toBeChecked();
     expect(within(dialog).getByRole("checkbox", { name: "echo" })).not.toBeChecked();
@@ -12026,8 +12051,7 @@ describe("App session and login", () => {
     goToAclUsers();
     const header = screen.getByRole("heading", { name: "ACL users" }).closest("header");
     expect(header).not.toBeNull();
-    expect(header).toHaveTextContent(/delete a non-protected ACL user/i);
-    expect(header).not.toHaveTextContent(/Delete is not available in this slice/);
+    expect(within(header as HTMLElement).queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
     expect(await screen.findByRole("button", { name: /project_a/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /project_a/ }));
@@ -12468,7 +12492,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
     fillDeleteDialog(await screen.findByRole("dialog", { name: "Delete Redis user" }));
     fireEvent.click(screen.getByRole("button", { name: /project_b/ }));
-    expect(await screen.findByText("project_b:*")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "project_b" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Delete Redis user" })).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
@@ -12515,9 +12539,10 @@ describe("App session and login", () => {
     const dialog = await screen.findByRole("dialog", { name: "Delete Redis user" });
     fillDeleteDialog(dialog);
     const confirm = within(dialog).getByRole("button", { name: "Delete" });
+    confirm.focus();
     fireEvent.click(confirm);
     await waitFor(() => {
-      expect(confirm).toBeDisabled();
+      expectBusyWithFocus(confirm);
       expect(within(details).getByRole("button", { name: "Delete" })).toBeDisabled();
     });
     releaseDelete();
@@ -12601,7 +12626,7 @@ describe("App session and login", () => {
     goToPermissionPresets();
     expect(await screen.findByRole("heading", { name: "Permission presets" })).toBeInTheDocument();
     expect(
-      screen.getByText("Named Redis command sets used when creating or editing ACL users. Custom is not listed here."),
+      screen.getByText("An ACL user runs the commands of its preset and no others."),
     ).toBeInTheDocument();
     expect(screen.queryByText("This adapter is not available yet.")).not.toBeInTheDocument();
     expect(screen.queryByText("This view is not available yet.")).not.toBeInTheDocument();

@@ -1,27 +1,13 @@
-import { Fragment, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { fetchRedisPresets, type RedisAclPreset, type RedisAclQueueKind } from "../../api/redis";
-import { displayText } from "../../text/displayText";
+import { commandCount, CommandList, PRESETS, presetLabel, presetPurpose, QUEUE_KINDS } from "./permissions";
 
 const sessionExpired = "Your session has expired. Sign in again to continue.";
 const presetsUnavailable = "Permission presets are unavailable.";
 
-const PRESET_LABELS: { value: Exclude<RedisAclPreset, "custom">; label: string }[] = [
-  { value: "cache-read-write", label: "Cache read/write" },
-  { value: "read-only", label: "Read only" },
-  { value: "queue-worker", label: "Queue/worker" },
-];
-
-const QUEUE_LABELS: { value: RedisAclQueueKind; label: string }[] = [
-  { value: "lists", label: "Lists" },
-  { value: "streams", label: "Streams" },
-  { value: "sorted-sets", label: "Sorted sets" },
-];
-
 type CatalogRow = {
   preset: Exclude<RedisAclPreset, "custom">;
-  label: string;
   queueKind?: RedisAclQueueKind;
-  queueLabel?: string;
   commands: string[];
 };
 
@@ -77,64 +63,86 @@ function parseCatalog(raw: unknown): CatalogRow[] | null {
     if (!preset) {
       continue;
     }
-    const label = PRESET_LABELS.find((option) => option.value === preset)?.label ?? preset;
-    const queueKind = preset === "queue-worker" ? namedQueueKind(record.queue_kind) : undefined;
-    const queueLabel = queueKind
-      ? QUEUE_LABELS.find((option) => option.value === queueKind)?.label
-      : undefined;
     rows.push({
       preset,
-      label,
-      queueKind,
-      queueLabel,
+      queueKind: preset === "queue-worker" ? namedQueueKind(record.queue_kind) : undefined,
       commands: stringList(record.commands),
     });
   }
   return rows;
 }
 
-function IsolatedId({ value }: { value: string }) {
-  return <span className="bidi-isolate identifier">{displayText(value)}</span>;
+function Commands({ values }: { values: string[] }) {
+  return values.length === 0 ? <p className="muted-copy">No commands.</p> : <CommandList values={values} />;
 }
 
-function CommandList({ values }: { values: string[] }) {
-  if (values.length === 0) {
-    return <p className="muted-copy">No commands.</p>;
-  }
+function PresetHead({ preset, count }: { preset: CatalogRow["preset"]; count?: number }) {
   return (
-    <ul className="rule-list">
-      {values.map((value, index) => (
-        <li key={`${value}-${index}`}>
-          <IsolatedId value={value} />
-        </li>
-      ))}
-    </ul>
+    <div className="preset-head">
+      <h2>{presetLabel(preset)}</h2>
+      <p>{PRESETS.find((option) => option.value === preset)?.purpose}</p>
+      {count === undefined ? null : <p className="metric">{commandCount(count)}</p>}
+    </div>
   );
 }
 
 function CatalogSections({ rows }: { rows: CatalogRow[] }) {
   const named = rows.filter((row) => row.preset !== "queue-worker");
-  const queue = rows.filter((row) => row.preset === "queue-worker");
-  const queueHeading = queue[0];
+  const queues = rows.filter((row) => row.preset === "queue-worker");
   return (
-    <>
+    <div className="preset-catalog">
       {named.map((row, index) => (
-        <section key={`${row.preset}-${index}`}>
-          <h2>{row.label}</h2>
-          <CommandList values={row.commands} />
+        <section key={`${row.preset}-${index}`} className="preset-row">
+          <PresetHead preset={row.preset} count={row.commands.length} />
+          <Commands values={row.commands} />
         </section>
       ))}
-      {queueHeading ? (
-        <section className="preset-queue">
-          <h2>{queueHeading.label}</h2>
-          {queue.map((row, index) => (
-            <Fragment key={`${row.preset}-${row.queueKind ?? ""}-${index}`}>
-              {row.queueLabel ? <h3>{row.queueLabel}</h3> : null}
-              <CommandList values={row.commands} />
-            </Fragment>
-          ))}
+      {queues.length > 0 ? (
+        <section className="preset-row">
+          <PresetHead preset="queue-worker" />
+          <div className="preset-queues">
+            {queues.map((row, index) => {
+              const queue = QUEUE_KINDS.find((option) => option.value === row.queueKind);
+              return (
+                <div key={`${row.queueKind ?? ""}-${index}`}>
+                  <div className="preset-queue-head">
+                    {queue ? <h3>{queue.label}</h3> : null}
+                    {queue ? <p>{presetPurpose(row.preset, queue.value)}</p> : null}
+                    <p className="metric">{commandCount(row.commands.length)}</p>
+                  </div>
+                  <Commands values={row.commands} />
+                </div>
+              );
+            })}
+          </div>
         </section>
       ) : null}
+    </div>
+  );
+}
+
+function CatalogSkeleton() {
+  return (
+    <>
+      <p className="visually-hidden" role="status">
+        Loading presets.
+      </p>
+      <div className="preset-catalog preset-catalog-loading" aria-hidden="true">
+        {["a", "b", "c"].map((key) => (
+          <div key={key} className="preset-row">
+            <div className="preset-head">
+              <span className="loading-line" />
+              <span className="loading-line" />
+            </div>
+            <div>
+              <span className="loading-line" />
+              <span className="loading-line" />
+              <span className="loading-line" />
+              <span className="loading-line" />
+            </div>
+          </div>
+        ))}
+      </div>
     </>
   );
 }
@@ -180,18 +188,14 @@ export default function PresetsPage() {
     <article>
       <header className="page-header page-header-redis">
         <h1>Permission presets</h1>
-        <p>Named Redis command sets used when creating or editing ACL users. Custom is not listed here.</p>
+        <p>An ACL user runs the commands of its preset and no others.</p>
       </header>
       {alertCopy ? (
         <p className="form-warning" role="alert">
           {alertCopy}
         </p>
       ) : null}
-      {view.kind === "loading" ? (
-        <p className="muted-copy" role="status">
-          Loading presets.
-        </p>
-      ) : null}
+      {view.kind === "loading" ? <CatalogSkeleton /> : null}
       {view.kind === "ok" ? <CatalogSections rows={view.rows} /> : null}
     </article>
   );

@@ -29,6 +29,16 @@ describe("copyText", () => {
     expect(document.querySelector("textarea")).toBeNull();
   });
 
+  it("gives focus back to the control that asked for the copy", async () => {
+    stubClipboard(undefined);
+    stubExecCommand(true);
+    const button = document.body.appendChild(document.createElement("button"));
+    button.focus();
+    expect(await copyText("value")).toBe(true);
+    expect(button).toHaveFocus();
+    button.remove();
+  });
+
   it("reports failure when the browser refuses both ways", async () => {
     stubClipboard(undefined);
     stubExecCommand(false);

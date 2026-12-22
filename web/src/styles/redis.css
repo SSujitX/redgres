@@ -1,1 +1,653 @@
-/* Redis pages */
+/* Redis pages: ACL users, their dialogs, and the permission presets. */
+
+/* --------------------------------------------------------- Shared parts */
+
+/* Alphabetical columns, so a command is found by eye without a 60-line list. */
+.rule-list {
+  columns: 7rem;
+  column-gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.rule-list li {
+  color: var(--ink-soft);
+  line-height: 23px;
+  break-inside: avoid;
+}
+
+/* The longest names may lean into the gap before they wrap. */
+.rule-list .identifier {
+  display: inline-block;
+  width: max-content;
+  max-width: calc(100% + 10px);
+  vertical-align: top;
+}
+
+/* While a request runs, a control ignores presses but keeps focus. The delay
+   keeps a quick request from flickering. */
+.acl-page button[aria-disabled="true"],
+.acl-dialog button[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.45;
+  transition: opacity var(--motion-fast) ease 120ms;
+}
+
+/* ----------------------------------------------------------- User list */
+
+.acl-browser {
+  min-width: 0;
+}
+
+.acl-browser > .form-warning:not(:last-child) {
+  margin-bottom: var(--space-4);
+}
+
+.acl-list {
+  margin: 0;
+  padding: 0;
+  border-bottom: 1px solid var(--line);
+  list-style: none;
+}
+
+.acl-list > * {
+  border-top: 1px solid var(--line);
+}
+
+/* The hover surface reaches past the text, so the text keeps the page edge. */
+.acl-row {
+  display: grid;
+  grid-template-areas:
+    "name states"
+    "rule rule";
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 1px var(--space-4);
+  width: calc(100% + var(--space-3) * 2);
+  min-height: 60px;
+  margin: 3px calc(var(--space-3) * -1);
+  padding: 8px var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  text-align: left;
+  transition: background-color var(--motion-fast) ease;
+}
+
+.acl-row-name {
+  grid-area: name;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.acl-row-rule {
+  grid-area: rule;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.acl-row-states {
+  display: flex;
+  grid-area: states;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.acl-state {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  color: var(--muted);
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.acl-state .ui-icon {
+  align-self: center;
+}
+
+.acl-row[aria-current="true"] {
+  background: var(--surface-active);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .acl-row:hover:not([aria-current="true"]) {
+    background: var(--surface-hover);
+  }
+}
+
+.acl-row:active:not([aria-current="true"]) {
+  background: var(--surface-active);
+}
+
+.acl-list-loading .acl-row {
+  align-content: center;
+  gap: 10px;
+}
+
+.acl-list-loading .loading-line {
+  grid-column: 1 / -1;
+  width: 180px;
+}
+
+.acl-list-loading .loading-line + .loading-line {
+  width: 260px;
+  height: 10px;
+}
+
+.acl-empty {
+  max-width: 52ch;
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--line);
+}
+
+.acl-empty p {
+  margin: 6px 0 var(--space-5);
+}
+
+.acl-ticket {
+  max-width: 720px;
+}
+
+.acl-ticket > .form-warning {
+  margin-bottom: var(--space-3);
+}
+
+/* ----------------------------------------------------------- Inspector */
+
+.acl-inspector,
+.acl-ticket {
+  scroll-margin-top: calc(var(--topbar-height) + var(--space-4));
+}
+
+.acl-inspector-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-5);
+}
+
+.acl-inspector-head h2 {
+  flex: 1;
+  min-width: min(12rem, 100%);
+  font-size: 1.25rem;
+  line-height: 1.35;
+}
+
+.acl-inspector-head h2 .identifier {
+  font-size: 1em;
+  letter-spacing: -0.02em;
+}
+
+.acl-inspector-state {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+}
+
+.acl-inspector > .form-warning {
+  margin-bottom: var(--space-5);
+}
+
+.acl-access {
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+}
+
+.acl-fact {
+  display: block;
+  font-weight: 550;
+}
+
+.acl-access dt {
+  margin-bottom: 3px;
+}
+
+.acl-fact-note {
+  display: block;
+  max-width: 44ch;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.acl-limited,
+.acl-protected-note {
+  max-width: 68ch;
+  margin-top: var(--space-5);
+}
+
+.acl-rules {
+  margin-top: var(--space-5);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--line);
+}
+
+.acl-rules-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--space-4);
+  margin-bottom: var(--space-2);
+}
+
+.acl-rules-head .muted-copy {
+  font-size: var(--text-sm);
+}
+
+.acl-rules-loading {
+  display: grid;
+  gap: 14px;
+  margin-top: var(--space-5);
+  padding-top: calc(var(--space-5) + 4px);
+  border-top: 1px solid var(--line);
+}
+
+.acl-rules-loading .loading-line:first-child {
+  width: 96px;
+  height: 14px;
+  margin-bottom: 4px;
+}
+
+.acl-rules-loading .loading-line:last-child {
+  width: 64%;
+}
+
+.acl-actions {
+  margin-top: var(--space-5);
+}
+
+.acl-action-result {
+  margin-top: var(--space-3);
+}
+
+.acl-danger {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-5);
+  margin-top: var(--space-6);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--line);
+}
+
+.acl-danger > div {
+  flex: 1 1 18rem;
+}
+
+.acl-danger p {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/* ------------------------------------------------------------- Dialogs */
+
+.field-label {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 550;
+}
+
+.field-hint {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.acl-dialog .field-stack > input:has(+ .field-hint) {
+  margin-bottom: 0;
+}
+
+.acl-dialog .identifier-input {
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+}
+
+/* Cancel comes first in these two, so the confirming button is still on the right. */
+.acl-confirm .form-actions {
+  flex-direction: row;
+  justify-content: flex-end;
+}
+
+.acl-form .command-checklist {
+  grid-template-columns: repeat(auto-fill, minmax(min(8.75rem, 100%), 1fr));
+}
+
+.preset-choices {
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+}
+
+.preset-choice {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: center;
+  gap: 1px var(--space-3);
+  padding: 10px 14px;
+  font-weight: 400;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) ease;
+}
+
+.preset-choice:not(:first-child) {
+  border-top: 1px solid var(--line);
+}
+
+.preset-choice-name {
+  font-weight: 550;
+}
+
+.preset-choice-purpose {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  text-wrap: pretty;
+}
+
+.preset-choice:has(:checked) {
+  background: var(--surface-active);
+}
+
+.preset-choice:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.preset-choice:first-child:has(:focus-visible) {
+  border-radius: 7px 7px 0 0;
+}
+
+.preset-choice:last-child:has(:focus-visible) {
+  border-radius: 0 0 7px 7px;
+}
+
+.preset-choice input:focus-visible {
+  outline: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .preset-choice:hover:not(:has(:checked)) {
+    background: var(--surface-hover);
+  }
+}
+
+.segmented {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  padding: 3px;
+  border-radius: var(--radius-control);
+  background: var(--surface-active);
+}
+
+.segmented label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: calc(var(--control) - 6px);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  color: var(--ink-soft);
+  text-align: center;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) ease,
+    color var(--motion-fast) ease;
+}
+
+.segmented input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.segmented label:has(:checked) {
+  background: var(--surface);
+  box-shadow: var(--shadow-control);
+  color: var(--ink);
+}
+
+:root[data-theme="dark"] .segmented {
+  background: var(--surface-sunken);
+}
+
+:root[data-theme="dark"] .segmented label:has(:checked) {
+  background: var(--surface-active);
+}
+
+.segmented label:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+}
+
+.preset-field > .field-hint {
+  margin-top: 6px;
+}
+
+@media (min-width: 600px) {
+  /* The form grows with the choice. Pinned to the top, it does not move under the pointer. */
+  .acl-form-backdrop {
+    align-items: flex-start;
+    padding-top: clamp(var(--space-4), 7dvh, 88px);
+  }
+
+  .acl-form {
+    width: min(540px, 100%);
+  }
+}
+
+/* The actions stay reachable while a long command list scrolls. */
+.acl-form .form-actions {
+  position: sticky;
+  bottom: calc(var(--space-5) * -1);
+  z-index: 1;
+  margin: 0 calc(var(--space-5) * -1) calc(var(--space-5) * -1);
+  padding: var(--space-4) var(--space-5);
+  background: var(--surface-raised);
+}
+
+@media (max-height: 860px) {
+  .acl-form .form-actions {
+    border-top: 1px solid var(--line);
+  }
+}
+
+/* ------------------------------------------------------------- Presets */
+
+.preset-row {
+  display: grid;
+  grid-template-columns: 208px minmax(0, 1fr);
+  gap: var(--space-4) var(--space-7);
+  padding: var(--space-5) 0 28px;
+  border-top: 1px solid var(--line);
+}
+
+.preset-head p {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.preset-head .metric {
+  margin-top: var(--space-2);
+  color: var(--ink-soft);
+}
+
+.preset-queues {
+  display: grid;
+  gap: 28px;
+}
+
+.preset-queue-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+  margin-bottom: 6px;
+}
+
+.preset-queue-head p {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.preset-queue-head .metric {
+  margin-left: auto;
+  color: var(--ink-soft);
+}
+
+.preset-catalog-loading .loading-line {
+  margin: 6px 0 14px;
+}
+
+.preset-catalog-loading .preset-head .loading-line:first-child {
+  width: 60%;
+}
+
+.preset-catalog-loading .loading-line:last-child:nth-child(4) {
+  width: 55%;
+}
+
+/* --------------------------------------------------------- Breakpoints */
+
+.acl-back .ui-icon + .ui-icon {
+  display: none;
+}
+
+/* Side by side: the list keeps its place in its own pane while the inspector scrolls. */
+@media (min-width: 1024px) {
+  .acl-layout-inspecting {
+    display: grid;
+    grid-template-columns: 260px minmax(0, 1fr);
+    align-items: start;
+    gap: var(--space-6);
+  }
+
+  .acl-layout-inspecting .acl-browser {
+    position: sticky;
+    top: calc(var(--topbar-height) + var(--space-4));
+    max-height: calc(100dvh - var(--topbar-height) - var(--space-5));
+    margin: 0 calc(var(--space-3) * -1);
+    padding: 0 var(--space-3);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .acl-back {
+    order: 3;
+    align-self: flex-start;
+    width: var(--control);
+    margin: -4px -9px 0 0;
+    padding: 0;
+    border-color: transparent;
+    background: none;
+    box-shadow: none;
+    color: var(--muted);
+  }
+
+  .acl-back .ui-icon {
+    display: none;
+  }
+
+  .acl-back .ui-icon + .ui-icon {
+    display: block;
+  }
+
+  .acl-back-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+@media (min-width: 1200px) {
+  .acl-layout-inspecting {
+    grid-template-columns: 280px minmax(0, 1fr);
+    gap: var(--space-7);
+  }
+}
+
+@media (min-width: 1440px) {
+  .acl-layout-inspecting {
+    grid-template-columns: 312px minmax(0, 1fr);
+    gap: var(--space-8);
+  }
+}
+
+/* With no inspector open there is room for columns: who, what, which keys. */
+@media (min-width: 640px) {
+  .acl-layout:not(.acl-layout-inspecting) .acl-row {
+    grid-template-areas: none;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.8fr) minmax(0, 1fr) minmax(9.5rem, auto);
+    align-items: center;
+    min-height: 44px;
+    padding-block: 6px;
+  }
+
+  .acl-layout:not(.acl-layout-inspecting) .acl-row > * {
+    grid-area: auto;
+  }
+
+  .acl-layout:not(.acl-layout-inspecting) .acl-row-rule {
+    display: contents;
+    color: var(--ink-soft);
+    font-size: var(--text-base);
+  }
+
+  .acl-layout:not(.acl-layout-inspecting) .acl-row-on {
+    display: none;
+  }
+}
+
+@media (max-width: 1023px) {
+  .acl-layout-inspecting .acl-browser {
+    display: none;
+  }
+
+  /* The inspector takes the place of the page, with the way back on top. */
+  .acl-page:has(.acl-layout-inspecting) .page-header {
+    margin: 0;
+  }
+
+  .acl-page:has(.acl-layout-inspecting) .page-header h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .acl-page:has(.acl-layout-inspecting) .page-header :is(p, .primary-button) {
+    display: none;
+  }
+
+  .acl-back {
+    margin: 0 calc(100% - 12rem) var(--space-2) -14px;
+  }
+}
+
+@media (max-width: 479px) {
+  .rule-list {
+    columns: 6.25rem;
+    font-size: var(--text-xs);
+  }
+}
+
+@media (max-width: 900px) {
+  .preset-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
