@@ -708,7 +708,7 @@ GET `/api/v1/postgres/security` cluster `saved_credential` is vault-query health
 | `ok` | `""` | Existence query succeeded |
 | `not_available` | `vault_unavailable` | Same failure class; **200** with existing `databases`/`connections` |
 
-Catalog List or connection-group failure remains **503**. `summary.missing_password_count` is a JSON number (including `0`) only when cluster status is `ok`; **omit** the key when `vault_unavailable`. Count is **pre-cap**, over the same non-template `databases` array already returned (includes `postgres` and `database_console_vault`). Missing means the row’s `owner` is not in the returned role_name set.
+Catalog List or connection-group failure remains **503**. `summary.missing_password_count` is a JSON number (including `0`) only when cluster status is `ok`; **omit** the key when `vault_unavailable`. Count is **pre-cap**, over the same non-template `databases` array already returned, without `protected` rows: nobody saves a password for `postgres` or `database_console_vault` here. Missing means the row’s `owner` is not in the returned role_name set.
 
 Documented sibling delta (`security_ops.get_security_overview` at `1c3e8e2`): sibling excludes `database_console_vault` from the database list (`datname <> VAULT_DATABASE`) and uses boolean `has_saved_password`. Redgres keeps listing the vault DB and **does not** add `has_saved_password`. Count may be +1 vs sibling.
 
@@ -1031,7 +1031,7 @@ PG-003 stays Partial. Live PostgreSQL 17/18, COMPATIBILITY.md §6, Playwright, G
 
 Database rows reuse existing catalog facts (`datname`, owner, `public_can_connect`, owner superuser/login/createdb/createrole/replication, `active_connections` from the existing `pg_stat_activity` count). Sort by database name ascending. Connection groups match database-app `get_security_overview` at `1c3e8e2`: `backend_type = 'client backend' AND pid <> pg_backend_pid()`, grouped by `datname`, `usename`, `client_addr`, `application_name`, `state`. `database` is `datname` or `"(none)"`; `user` is `usename` or `"(unknown)"`; `client` is `COALESCE(client_addr::text, 'local')`; `application` is `application_name` or `"—"`; `state` is `state` or `"unknown"`; `count` is the group size. No query text.
 
-`databases` and `connections` are arrays, never `null`. Each list is hard-capped at 500. `truncated` is a single flag: `true` if **either** the database list or the connection-group list exceeds 500. Summary counts are **before** those caps: `database_count` is the non-template database count; `public_connect_count` is how many of those have `public_can_connect`; `active_connection_count` is the sum of group `count`s; `connection_group_count` is the number of groups. The returned arrays are the first 500 of each sorted list.
+`databases` and `connections` are arrays, never `null`. Each list is hard-capped at 500. `truncated` is a single flag: `true` if **either** the database list or the connection-group list exceeds 500. Summary counts are **before** those caps: `database_count` is the non-template database count; `public_connect_count` is how many of those have `public_can_connect` and are not `protected`; `active_connection_count` is the sum of group `count`s; `connection_group_count` is the number of groups. The returned arrays are the first 500 of each sorted list.
 
 Success `200`:
 

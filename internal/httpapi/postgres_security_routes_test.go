@@ -106,7 +106,7 @@ func TestPostgresSecurityReturnsClusterOverview(t *testing.T) {
 	if summary["database_count"] != float64(3) || summary["public_connect_count"] != float64(1) || summary["active_connection_count"] != float64(3) || summary["connection_group_count"] != float64(2) {
 		t.Fatalf("summary = %#v", summary)
 	}
-	if summary["missing_password_count"] != float64(3) {
+	if summary["missing_password_count"] != float64(1) {
 		t.Fatalf("missing_password_count = %#v", summary["missing_password_count"])
 	}
 	dbs, _ := body["databases"].([]any)

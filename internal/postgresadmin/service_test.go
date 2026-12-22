@@ -430,10 +430,10 @@ func TestServiceSecurityOverviewOmitsTemplatesIncludesProtected(t *testing.T) {
 	if got.Truncated {
 		t.Fatal("truncated")
 	}
-	if got.Summary.DatabaseCount != 6 || got.Summary.PublicConnectCount != 2 || got.Summary.ActiveConnectionCount != 3 || got.Summary.ConnectionGroupCount != 2 {
+	if got.Summary.DatabaseCount != 6 || got.Summary.PublicConnectCount != 1 || got.Summary.ActiveConnectionCount != 3 || got.Summary.ConnectionGroupCount != 2 {
 		t.Fatalf("summary = %#v", got.Summary)
 	}
-	if got.Summary.MissingPasswordCount == nil || *got.Summary.MissingPasswordCount != 6 {
+	if got.Summary.MissingPasswordCount == nil || *got.Summary.MissingPasswordCount != 2 {
 		t.Fatalf("missing_password_count = %#v", got.Summary.MissingPasswordCount)
 	}
 	names := make([]string, len(got.Databases))
@@ -773,7 +773,7 @@ func TestServiceSecurityOverviewCountsPresentOwners(t *testing.T) {
 	if got.SavedCredential.Status != "ok" || got.SavedCredential.Reason != "" {
 		t.Fatalf("credential = %#v", got.SavedCredential)
 	}
-	if got.Summary.MissingPasswordCount == nil || *got.Summary.MissingPasswordCount != 3 {
+	if got.Summary.MissingPasswordCount == nil || *got.Summary.MissingPasswordCount != 1 {
 		t.Fatalf("missing = %#v", got.Summary.MissingPasswordCount)
 	}
 }
