@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -77,25 +78,39 @@ func provisionVault(t *testing.T, host, port, passwordFile string) {
 	}
 }
 
-// seedClean removes leftovers from a previous failed run on the same container.
+// fixedLiveDatabases are the other databases this suite creates under fixed
+// names. The owner of each is "app_" plus the database name.
+var fixedLiveDatabases = []string{
+	httpLiveDB, dropLiveDB, bkDB, dupSourceDB, dupCopyDB, serveDB, serveCopyDB,
+	"comp_live", "rot_live", "search_live", "conflict_live", "conflict_live_copy",
+}
+
+var cleanPreviousRun sync.Once
+
+// seedClean removes leftovers on the container. Tests call it again after they
+// created their own database, so only the shared project_live pair is cleaned
+// every time; everything else belongs to a previous run and is cleaned once.
 func seedClean(t *testing.T, host, port, passwordFile string) {
 	t.Helper()
+	cleanPreviousRun.Do(func() { dropLiveDatabases(t, host, port, passwordFile, fixedLiveDatabases) })
+	dropLiveDatabases(t, host, port, passwordFile, []string{liveDB1, liveDB2})
+}
+
+func dropLiveDatabases(t *testing.T, host, port, passwordFile string, names []string) {
+	t.Helper()
 	password := livePGPassword(t, passwordFile)
-	conn := livePGConn(t, host, port, "postgres", "postgres", password)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	conn := livePGConn(t, host, port, "database_console_vault", "postgres", password)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	term := "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('" + liveDB1 + "','" + liveDB2 + "') AND pid <> pg_backend_pid()"
-	if _, err := conn.Exec(ctx, term); err != nil {
-		t.Fatalf("terminate leftovers: %v", err)
-	}
-	for _, stmt := range []string{
-		"DROP DATABASE IF EXISTS " + liveDB1 + " WITH (FORCE)",
-		"DROP DATABASE IF EXISTS " + liveDB2 + " WITH (FORCE)",
-		"DROP ROLE IF EXISTS " + liveOwner1,
-		"DROP ROLE IF EXISTS " + liveOwner2,
-	} {
-		if _, err := conn.Exec(ctx, stmt); err != nil {
-			t.Fatalf("clean %q: %v", stmt, err)
+	for _, name := range names {
+		for _, stmt := range []string{
+			"DROP DATABASE IF EXISTS " + name + " WITH (FORCE)",
+			"DROP ROLE IF EXISTS app_" + name,
+			"DELETE FROM public.project_credentials WHERE role_name = 'app_" + name + "'",
+		} {
+			if _, err := conn.Exec(ctx, stmt); err != nil {
+				t.Fatalf("clean %q: %v", stmt, err)
+			}
 		}
 	}
 }

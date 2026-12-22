@@ -91,12 +91,13 @@ func TestReconcileProbeOutcomes(t *testing.T) {
 	now := time.Date(2026, 8, 26, 6, 0, 0, 0, time.UTC)
 	cases := []struct {
 		name    string
+		phase   Phase
 		outcome ProbeOutcome
 		err     error
 		want    Status
 	}{
 		{name: "nothing_created", outcome: ProbeOutcome{}, want: StatusFailed},
-		{name: "complete", outcome: ProbeOutcome{CloneExists: true, RoleExists: true, VaultRowExists: true}, want: StatusSucceeded},
+		{name: "complete", phase: PhaseVaulting, outcome: ProbeOutcome{CloneExists: true, RoleExists: true, VaultRowExists: true}, want: StatusSucceeded},
 		{name: "vault_only", outcome: ProbeOutcome{VaultRowExists: true}, want: StatusFailed},
 		{name: "partial", outcome: ProbeOutcome{CloneExists: true}, want: StatusFailed},
 		{name: "indeterminate_flag", outcome: ProbeOutcome{Indeterminate: true}, want: StatusIndeterminate},
@@ -111,6 +112,11 @@ func TestReconcileProbeOutcomes(t *testing.T) {
 			}
 			if err := store.Transition(context.Background(), op.ID, Transition{From: StatusQueued, To: StatusRunning, Phase: PhaseCloning}); err != nil {
 				t.Fatal(err)
+			}
+			if tc.phase != "" {
+				if err := store.SetPhase(context.Background(), op.ID, tc.phase); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if err := store.Transition(context.Background(), op.ID, Transition{From: StatusRunning, To: StatusInterrupted}); err != nil {
 				t.Fatal(err)

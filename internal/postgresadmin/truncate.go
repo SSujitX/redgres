@@ -2,9 +2,11 @@ package postgresadmin
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func (s *Service) Truncate(ctx context.Context, database string) (TruncateResult, error) {
@@ -15,10 +17,11 @@ func (s *Service) Truncate(ctx context.Context, database string) (TruncateResult
 	if s == nil || s.catalog == nil {
 		return empty, ErrUnavailable
 	}
-	if err := s.lockTruncate(database); err != nil {
+	unlock, err := s.lock(ctx, mutationTruncate, databaseResource(database))
+	if err != nil {
 		return empty, err
 	}
-	defer s.unlockTruncate(database)
+	defer unlock()
 	if s.policy.DatabaseDenied(database) {
 		return empty, ErrNotFound
 	}
@@ -29,12 +32,18 @@ func (s *Service) Truncate(ctx context.Context, database string) (TruncateResult
 	if !s.policy.Manageable(row.Name, row.Owner, row.AllowConn, row.IsTemplate) {
 		return empty, ErrNotFound
 	}
-	items, err := s.catalog.ListTables(ctx, row.Name)
+	listed, err := s.catalog.ListTables(ctx, row.Name)
 	if err != nil {
 		return empty, mapCatalogError(err)
 	}
-	if len(items) > listCap {
+	if len(listed) > listCap {
 		return empty, TableListTruncated{}
+	}
+	items := make([]TableItem, 0, len(listed))
+	for _, item := range listed {
+		if !item.Extension {
+			items = append(items, item)
+		}
 	}
 	if len(items) == 0 {
 		return TruncateResult{Truncated: 0, Failed: []string{}, TotalTables: 0}, nil
@@ -49,30 +58,9 @@ func (s *Service) Truncate(ctx context.Context, database string) (TruncateResult
 	return TruncateResult{Truncated: n, Failed: []string{}, TotalTables: n}, nil
 }
 
-func (s *Service) lockTruncate(database string) error {
-	// Lock order: truncateMu then dropMu.
-	s.truncateMu.Lock()
-	s.dropMu.Lock()
-	defer s.dropMu.Unlock()
-	defer s.truncateMu.Unlock()
-	if _, held := s.dropping[database]; held {
-		return DropInProgress{}
-	}
-	if s.truncating == nil {
-		s.truncating = map[string]struct{}{}
-	}
-	if _, held := s.truncating[database]; held {
-		return TruncateInProgress{}
-	}
-	s.truncating[database] = struct{}{}
-	return nil
-}
-
-func (s *Service) unlockTruncate(database string) {
-	s.truncateMu.Lock()
-	defer s.truncateMu.Unlock()
-	delete(s.truncating, database)
-}
+// truncateLockTimeout bounds the wait for ACCESS EXCLUSIVE locks. Every other
+// session queues behind that wait, so it must stay short.
+const truncateLockTimeout = "10s"
 
 func (c PoolCatalog) Truncate(ctx context.Context, database string, tables []TableItem) error {
 	if err := ValidateIdentifier(database); err != nil {
@@ -82,15 +70,34 @@ func (c PoolCatalog) Truncate(ctx context.Context, database string, tables []Tab
 	if err != nil {
 		return err
 	}
-	conn, connectCtx, closeConn, err := c.connectTarget(ctx, database)
+	conn, err := c.connectTarget(ctx, database)
 	if err != nil {
 		return err
 	}
-	defer closeConn()
-	if _, err := conn.Exec(connectCtx, sql); err != nil {
-		return ErrUnavailable
+	defer closeConn(conn)
+	return mapTruncateError(c.runTx(ctx, conn, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT pg_catalog.set_config('lock_timeout', $1, true)", truncateLockTimeout); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, sql)
+		return err
+	}))
+}
+
+func mapTruncateError(err error) error {
+	if err == nil {
+		return nil
 	}
-	return nil
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		switch pgErr.Code {
+		case "0A000": // referenced by a table outside the statement
+			return MutationBlocked{Message: truncateBlockedMessage}
+		case "55P03", "40P01":
+			return MutationBlocked{Message: truncateBusyMessage}
+		}
+	}
+	return ErrUnavailable
 }
 
 func formatTruncateSQL(tables []TableItem) (string, error) {

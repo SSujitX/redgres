@@ -113,6 +113,10 @@ func (s *Server) refreshConsoleOrigin(ctx context.Context) {
 }
 
 func (s *Server) Handler() http.Handler {
+	// Every PostgreSQL mutation must respect the durable duplicate locks.
+	if service, ok := s.postgres.(*postgresadmin.Service); ok && service != nil && s.operations != nil {
+		service.UseOperationLocks(s.operations)
+	}
 	r := chi.NewRouter()
 	r.Use(middleware.CleanPath)
 	r.Use(s.withRequestID)

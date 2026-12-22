@@ -160,8 +160,21 @@ func run(args []string) error {
 	}
 }
 
+// reconcileInterval spaces the retries of duplicates whose outcome is still unknown.
+const reconcileInterval = 30 * time.Second
+
+// pollQueuedDuplicates is the only duplicate worker. Reconcile runs on the same
+// goroutine, so every row it finds running or compensating is really orphaned.
 func pollQueuedDuplicates(ctx context.Context, store operations.Store, pg *postgresadmin.Service, auditor postgresadmin.DuplicateAuditor, log *slog.Logger) {
+	probe, compensator := postgresadmin.NewDuplicateProbe(pg), postgresadmin.NewDuplicateCompensator(pg)
+	reconciled := time.Now()
 	run := func() {
+		if time.Since(reconciled) >= reconcileInterval {
+			if err := store.Reconcile(ctx, probe, compensator, time.Now().UTC()); err != nil && ctx.Err() == nil {
+				log.Error("duplicate recovery did not finish")
+			}
+			reconciled = time.Now()
+		}
 		if err := postgresadmin.RunQueuedDuplicates(ctx, store, pg, auditor); err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			log.Error("duplicate worker did not finish")
 		}

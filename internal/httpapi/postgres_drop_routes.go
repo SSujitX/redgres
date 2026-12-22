@@ -14,6 +14,7 @@ import (
 )
 
 const postgresDropCatalogMessage = "Backup catalog is not configured."
+const postgresDropVerifyTimeoutMessage = "The backup could not be verified in time. The database was not dropped."
 
 type postgresDropRequest struct {
 	DatabaseConfirmation string `json:"database_confirmation"`
@@ -132,7 +133,12 @@ func (s *Server) handlePostgresDatabaseDrop(w http.ResponseWriter, r *http.Reque
 			}
 			return postgresDropGateError{status: http.StatusServiceUnavailable, code: CodeDependencyUnavailable, message: postgresDropCatalogMessage}
 		}
-		if err := backup.VerifyPostgresDatabaseArtifact(ctx, s.cfg.BackupCatalogDir, manifest, database); err != nil {
+		verifyCtx, cancelVerify := context.WithTimeout(ctx, postgresBackupVerifyTimeout)
+		defer cancelVerify()
+		if err := backup.VerifyPostgresDatabaseArtifact(verifyCtx, s.cfg.BackupCatalogDir, manifest, database); err != nil {
+			if errors.Is(err, context.DeadlineExceeded) {
+				return postgresDropGateError{status: http.StatusServiceUnavailable, code: CodeDependencyUnavailable, message: postgresDropVerifyTimeoutMessage}
+			}
 			return postgresDropGateError{status: http.StatusServiceUnavailable, code: CodeDependencyUnavailable, message: postgresDropCatalogMessage}
 		}
 		return nil

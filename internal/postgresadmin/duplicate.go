@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/SSujitX/redgres/internal/operations"
 	"github.com/SSujitX/redgres/internal/secrets"
 	"github.com/jackc/pgx/v5"
 )
@@ -18,6 +19,12 @@ WHERE d.datname = $1
 
 // Clone transfer excludes only direct extension members (pg_depend.deptype = 'e').
 // These queries do not infer subsidiary/internal dependency closure.
+//
+// Intentionally left with their source owner: objects of protected or superuser
+// roles, SECURITY DEFINER routines, extensions themselves (PostgreSQL has no
+// ALTER EXTENSION ... OWNER), foreign servers and user mappings (they carry
+// another system's access), event triggers and operator classes (superuser
+// only), and default privileges (they belong to the role, not to an object).
 const cloneNamespaceSQL = `
 SELECT n.nspname, pg_catalog.pg_get_userbyid(n.nspowner), COALESCE(r.rolsuper, false)
 FROM pg_catalog.pg_namespace n
@@ -34,6 +41,9 @@ WHERE n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
   )
 `
 
+// cloneRelationSQL omits indexes and sequences linked to a column (serial is
+// deptype 'a', identity is 'i'). Both follow ALTER TABLE ... OWNER, and
+// PostgreSQL rejects changing a linked sequence on its own.
 const cloneRelationSQL = `
 SELECT
 	n.nspname,
@@ -46,7 +56,7 @@ JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 LEFT JOIN pg_catalog.pg_roles r ON r.oid = c.relowner
 WHERE n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
   AND n.nspname !~ '^pg_(toast|temp)'
-  AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f', 'i', 'I')
+  AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
   AND pg_catalog.pg_get_userbyid(c.relowner) <> $1
   AND NOT EXISTS (
     SELECT 1
@@ -54,6 +64,16 @@ WHERE n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
     WHERE d.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
       AND d.objid = c.oid
       AND d.deptype = 'e'
+  )
+  AND NOT EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_depend d
+    WHERE c.relkind = 'S'
+      AND d.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+      AND d.objid = c.oid
+      AND d.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass
+      AND d.refobjsubid <> 0
+      AND d.deptype IN ('a', 'i')
   )
 ORDER BY
   CASE c.relkind
@@ -120,6 +140,43 @@ WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
       AND d.deptype = 'e'
   )
 `
+
+// cloneOtherSQL lists the remaining kinds an ordinary owner can create.
+// pg_identify_object returns an identity that is already quoted by PostgreSQL.
+const cloneOtherSQL = `
+SELECT
+	i.type,
+	i.identity,
+	r.rolname,
+	r.rolsuper
+FROM pg_catalog.pg_shdepend s
+JOIN pg_catalog.pg_roles r ON r.oid = s.refobjid
+CROSS JOIN LATERAL pg_catalog.pg_identify_object(s.classid, s.objid, 0) i
+WHERE s.dbid = (SELECT oid FROM pg_catalog.pg_database WHERE datname = pg_catalog.current_database())
+  AND s.refclassid = 'pg_catalog.pg_authid'::pg_catalog.regclass
+  AND s.deptype = 'o'
+  AND r.rolname <> $1
+  AND i.type = ANY($2)
+  AND NOT EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_depend d
+    WHERE d.classid = s.classid
+      AND d.objid = s.objid
+      AND d.deptype = 'e'
+  )
+ORDER BY i.type, i.identity
+`
+
+var cloneOtherKindSQL = map[string]string{
+	"collation":                 "ALTER COLLATION",
+	"conversion":                "ALTER CONVERSION",
+	"large object":              "ALTER LARGE OBJECT",
+	"operator":                  "ALTER OPERATOR",
+	"publication":               "ALTER PUBLICATION",
+	"statistics object":         "ALTER STATISTICS",
+	"text search configuration": "ALTER TEXT SEARCH CONFIGURATION",
+	"text search dictionary":    "ALTER TEXT SEARCH DICTIONARY",
+}
 
 const cloneRoleAccessSQL = `
 SELECT
@@ -212,7 +269,23 @@ func formatAlterRoutineOwner(prokind, schema, name, identityArgs, newOwner strin
 	if err != nil {
 		return "", err
 	}
+	if prokind == "a" && identityArgs == "" {
+		identityArgs = "*"
+	}
 	return kind + " " + quotedSchema + "." + quotedName + "(" + identityArgs + ") OWNER TO " + quotedOwner, nil
+}
+
+// formatAlterOtherOwner takes the identity from pg_identify_object, never from a request.
+func formatAlterOtherOwner(kind, identity, newOwner string) (string, error) {
+	command, ok := cloneOtherKindSQL[kind]
+	if !ok || identity == "" {
+		return "", ErrUnavailable
+	}
+	quotedOwner, err := QuoteIdentifier(newOwner)
+	if err != nil {
+		return "", err
+	}
+	return command + " " + identity + " OWNER TO " + quotedOwner, nil
 }
 
 var cloneRelationKindSQL = map[string]string{
@@ -222,8 +295,6 @@ var cloneRelationKindSQL = map[string]string{
 	"m": "ALTER MATERIALIZED VIEW",
 	"S": "ALTER SEQUENCE",
 	"f": "ALTER FOREIGN TABLE",
-	"i": "ALTER INDEX",
-	"I": "ALTER INDEX",
 }
 
 var cloneProcKindSQL = map[string]string{
@@ -429,87 +500,95 @@ func (s *Service) PrepareDuplicate(ctx context.Context, source, database, owner 
 	return nil
 }
 
+func duplicateMarker(operationID string) string {
+	return roleMarkerPrefix + "duplicate " + operationID
+}
+
+// Duplicate runs one clone in the caller's context. The queue worker uses the
+// same steps with durable phases and durable compensation.
 func (s *Service) Duplicate(ctx context.Context, source, database, owner string) (CreatedDatabase, error) {
+	if s == nil {
+		return CreatedDatabase{}, ErrUnavailable
+	}
+	unlock, err := s.lock(ctx, mutationDuplicate, duplicateResources(source, database, owner)...)
+	if err != nil {
+		return CreatedDatabase{}, err
+	}
+	defer unlock()
 	if err := s.PrepareDuplicate(ctx, source, database, owner); err != nil {
 		return CreatedDatabase{}, err
 	}
+	id, err := operations.NewID()
+	if err != nil {
+		return CreatedDatabase{}, ErrUnavailable
+	}
+	marker := duplicateMarker(id)
+	created, err := s.cloneDatabase(ctx, source, database, owner, marker, func(context.Context, operations.Phase) error { return nil })
+	if err != nil {
+		s.compensateCreate(ctx, database, owner, marker, true)
+		return CreatedDatabase{}, err
+	}
+	return created, nil
+}
 
+// cloneDatabase creates the role, the copy and the vault row. It leaves whatever
+// it made in place on failure; the caller removes it by marker. The vault row is
+// written last, after every check, so its presence in PhaseVaulting proves that
+// the duplicate is complete.
+func (s *Service) cloneDatabase(ctx context.Context, source, database, owner, marker string, enter func(context.Context, operations.Phase) error) (CreatedDatabase, error) {
 	password, err := GeneratePassword()
 	if err != nil {
 		return CreatedDatabase{}, ErrUnavailable
 	}
-	if !s.tryLockDuplicate(source, database, owner) {
-		return CreatedDatabase{}, DuplicateInProgress{}
+	token, err := secrets.Encrypt(s.vaultKey, []byte(password))
+	if err != nil {
+		return CreatedDatabase{}, ErrUnavailable
 	}
-	defer s.unlockDuplicate(source, database, owner)
-
 	snapshot, err := s.catalog.OwnershipSnapshot(ctx, source)
 	if err != nil {
 		return CreatedDatabase{}, mapCatalogError(err)
 	}
 
-	var createdRole, createdDB, insertedVault bool
-	compensate := func() {
-		s.compensateCreate(ctx, database, owner, createdRole, createdDB, insertedVault)
-	}
-
-	if err := s.catalog.CreateRole(ctx, owner, password); err != nil {
+	if err := s.catalog.CreateRole(ctx, owner, password, marker); err != nil {
 		return CreatedDatabase{}, mapCatalogError(err)
 	}
-	createdRole = true
-
 	admin := s.policy.AdminUser()
 	if !skipGrantSetRole(admin, owner) {
 		if err := s.catalog.GrantSetRole(ctx, owner, admin); err != nil {
-			compensate()
 			return CreatedDatabase{}, mapCatalogError(err)
 		}
 	}
-
 	if err := s.catalog.TerminateSessions(ctx, source); err != nil {
-		compensate()
 		return CreatedDatabase{}, mapCatalogError(err)
 	}
-
 	if err := s.catalog.CreateDatabaseTemplate(ctx, database, source, owner); err != nil {
-		compensate()
 		return CreatedDatabase{}, mapCatalogError(err)
 	}
-	createdDB = true
-
 	if err := s.catalog.LockConnect(ctx, database, owner); err != nil {
-		compensate()
 		return CreatedDatabase{}, mapCatalogError(err)
 	}
-
 	if err := s.assertSourceUnchanged(ctx, source, snapshot); err != nil {
-		compensate()
 		return CreatedDatabase{}, err
 	}
 
-	token, err := secrets.Encrypt(s.vaultKey, []byte(password))
-	if err != nil {
-		compensate()
+	if err := enter(ctx, operations.PhaseTransferringOwnership); err != nil {
 		return CreatedDatabase{}, ErrUnavailable
 	}
-	if err := s.catalog.InsertCredential(ctx, owner, token); err != nil {
-		compensate()
-		return CreatedDatabase{}, mapCatalogError(err)
-	}
-	insertedVault = true
-
 	if err := s.catalog.TransferCloneOwnership(ctx, database, owner, admin, func(current string) bool {
 		return skipCloneObjectOwner(s.policy, current)
 	}); err != nil {
-		compensate()
 		return CreatedDatabase{}, mapCatalogError(err)
 	}
-
 	if err := s.assertSourceUnchanged(ctx, source, snapshot); err != nil {
-		compensate()
 		return CreatedDatabase{}, err
 	}
 
+	if err := enter(ctx, operations.PhaseVaulting); err != nil {
+		return CreatedDatabase{}, ErrUnavailable
+	}
+	if err := s.catalog.InsertCredential(ctx, owner, token); err != nil {
+		return CreatedDatabase{}, mapCatalogError(err)
+	}
 	return CreatedDatabase{Database: database, Owner: owner, Password: password}, nil
 }
 
@@ -522,36 +601,6 @@ func (s *Service) assertSourceUnchanged(ctx context.Context, source string, snap
 		return IsolationChanged{}
 	}
 	return nil
-}
-
-func duplicateLockKeys(source, database, owner string) []string {
-	return []string{"db:" + source, "db:" + database, "role:" + owner}
-}
-
-func (s *Service) tryLockDuplicate(source, database, owner string) bool {
-	s.duplicateMu.Lock()
-	defer s.duplicateMu.Unlock()
-	if s.duplicating == nil {
-		s.duplicating = map[string]struct{}{}
-	}
-	keys := duplicateLockKeys(source, database, owner)
-	for _, key := range keys {
-		if _, held := s.duplicating[key]; held {
-			return false
-		}
-	}
-	for _, key := range keys {
-		s.duplicating[key] = struct{}{}
-	}
-	return true
-}
-
-func (s *Service) unlockDuplicate(source, database, owner string) {
-	s.duplicateMu.Lock()
-	defer s.duplicateMu.Unlock()
-	for _, key := range duplicateLockKeys(source, database, owner) {
-		delete(s.duplicating, key)
-	}
 }
 
 func (c PoolCatalog) OwnershipSnapshot(ctx context.Context, database string) (OwnershipSnapshot, error) {
@@ -590,7 +639,7 @@ func (c PoolCatalog) CreateDatabaseTemplate(ctx context.Context, database, sourc
 	if err != nil {
 		return err
 	}
-	return c.execSimple(ctx, sql)
+	return c.createDatabase(ctx, sql, database, owner)
 }
 
 func (c PoolCatalog) TransferCloneOwnership(ctx context.Context, database, newOwner, admin string, skipOwner func(string) bool) error {
@@ -603,44 +652,34 @@ func (c PoolCatalog) TransferCloneOwnership(ctx context.Context, database, newOw
 	if skipOwner == nil {
 		skipOwner = func(string) bool { return false }
 	}
-	conn, queryCtx, closeConn, err := c.connectClone(ctx, database)
+	conn, err := c.connectTarget(ctx, database)
 	if err != nil {
 		return ErrUnavailable
 	}
-	defer closeConn()
-
-	tx, err := conn.Begin(queryCtx)
-	if err != nil {
-		return ErrUnavailable
-	}
-	defer func() {
-		_ = tx.Rollback(context.Background())
-	}()
-	memberships := newCloneMembershipManager(pgxCloneRoleExecutor{tx: tx}, admin)
-
-	if err := c.transferCloneNamespaces(queryCtx, tx, newOwner, memberships, skipOwner); err != nil {
-		return err
-	}
-	if err := c.transferCloneRelations(queryCtx, tx, newOwner, memberships, skipOwner); err != nil {
-		return err
-	}
-	if err := c.transferCloneTypes(queryCtx, tx, newOwner, memberships, skipOwner); err != nil {
-		return err
-	}
-	if err := c.transferCloneRoutines(queryCtx, tx, newOwner, memberships, skipOwner); err != nil {
-		return err
-	}
-	if err := memberships.release(queryCtx); err != nil {
-		return err
-	}
-	if err := tx.Commit(queryCtx); err != nil {
-		return ErrUnavailable
-	}
-	return nil
+	defer closeConn(conn)
+	return c.runTx(ctx, conn, func(tx pgx.Tx) error {
+		return c.transferClone(ctx, tx, newOwner, admin, skipOwner)
+	})
 }
 
-func (c PoolCatalog) connectClone(ctx context.Context, database string) (*pgx.Conn, context.Context, context.CancelFunc, error) {
-	return c.connectTarget(ctx, database)
+func (c PoolCatalog) transferClone(ctx context.Context, tx pgx.Tx, newOwner, admin string, skipOwner func(string) bool) error {
+	memberships := newCloneMembershipManager(pgxCloneRoleExecutor{tx: tx}, admin)
+	if err := c.transferCloneNamespaces(ctx, tx, newOwner, memberships, skipOwner); err != nil {
+		return err
+	}
+	if err := c.transferCloneRelations(ctx, tx, newOwner, memberships, skipOwner); err != nil {
+		return err
+	}
+	if err := c.transferCloneTypes(ctx, tx, newOwner, memberships, skipOwner); err != nil {
+		return err
+	}
+	if err := c.transferCloneRoutines(ctx, tx, newOwner, memberships, skipOwner); err != nil {
+		return err
+	}
+	if err := c.transferCloneOthers(ctx, tx, newOwner, memberships, skipOwner); err != nil {
+		return err
+	}
+	return memberships.release(ctx)
 }
 
 func (c PoolCatalog) alterCloneOwner(ctx context.Context, tx pgx.Tx, currentOwner, statement string, memberships *cloneMembershipManager) error {
@@ -822,6 +861,51 @@ func (c PoolCatalog) transferCloneRoutines(ctx context.Context, tx pgx.Tx, newOw
 			return ErrUnavailable
 		}
 		sql, err := formatAlterRoutineOwner(object.kind, object.schema, object.name, object.identityArgs, newOwner)
+		if err != nil {
+			return err
+		}
+		if err := c.alterCloneOwner(ctx, tx, object.owner, sql, memberships); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type cloneOther struct {
+	kind             string
+	identity         string
+	owner            string
+	ownerIsSuperuser bool
+}
+
+func (c PoolCatalog) transferCloneOthers(ctx context.Context, tx pgx.Tx, newOwner string, memberships *cloneMembershipManager, skipOwner func(string) bool) error {
+	kinds := make([]string, 0, len(cloneOtherKindSQL))
+	for kind := range cloneOtherKindSQL {
+		kinds = append(kinds, kind)
+	}
+	rows, err := tx.Query(ctx, cloneOtherSQL, newOwner, kinds)
+	if err != nil {
+		return ErrUnavailable
+	}
+	var objects []cloneOther
+	for rows.Next() {
+		var object cloneOther
+		if err := rows.Scan(&object.kind, &object.identity, &object.owner, &object.ownerIsSuperuser); err != nil {
+			rows.Close()
+			return ErrUnavailable
+		}
+		objects = append(objects, object)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return ErrUnavailable
+	}
+	rows.Close()
+	for _, object := range objects {
+		if skipCloneTransferOwner(skipOwner, object.owner, object.ownerIsSuperuser) {
+			continue
+		}
+		sql, err := formatAlterOtherOwner(object.kind, object.identity, newOwner)
 		if err != nil {
 			return err
 		}
