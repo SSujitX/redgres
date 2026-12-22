@@ -1,5 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { errorMessage, fetchAuditEvents, type AuditEvent } from "../../api/audit";
+import { ActionText, OutcomeText, RecordedText, WhenStamp } from "../../components/AuditText";
+import Icon from "../../components/icons";
+import { copyText } from "../../text/copyText";
 import { displayText } from "../../text/displayText";
 
 function isAbortError(err: unknown): boolean {
@@ -20,6 +23,32 @@ export default function AuditPage() {
   const [cursors, setCursors] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const abortRef = useRef<AbortController | null>(null);
+  const paged = useRef(false);
+  const resultsRef = useRef<HTMLDivElement | null>(null);
+  const gridRef = useRef<HTMLDivElement | null>(null);
+
+  // A new page starts at its first row.
+  useEffect(() => {
+    if (gridRef.current) {
+      gridRef.current.scrollTop = 0;
+    }
+    if (resultsRef.current && resultsRef.current.getBoundingClientRect().top < 0) {
+      resultsRef.current.scrollIntoView({ block: "start" });
+    }
+  }, [events]);
+
+  // The button that was pressed may have nothing left to do and be disabled. Then
+  // focus moves to the results instead of being dropped on <body>.
+  useEffect(() => {
+    if (loading || !paged.current) {
+      return;
+    }
+    paged.current = false;
+    const active = document.activeElement;
+    if (active === null || active === document.body || active.matches(":disabled")) {
+      resultsRef.current?.focus({ preventScroll: true });
+    }
+  }, [loading]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -31,9 +60,8 @@ export default function AuditPage() {
   }, []);
 
   async function loadPage(cursor: string | undefined, controller: AbortController) {
+    // The rows stay until the next page arrives, so paging does not flash.
     setLoading(true);
-    setError("");
-    setEvents(null);
     try {
       const result = await fetchAuditEvents(cursor, { signal: controller.signal });
       if (controller.signal.aborted) {
@@ -43,6 +71,7 @@ export default function AuditPage() {
         const more = result.body.has_more === true;
         const next = typeof result.body.next_cursor === "string" ? result.body.next_cursor : "";
         if (more && next === "") {
+          setEvents(null);
           setHasMore(false);
           setNextCursor("");
           setBadCursor(false);
@@ -56,6 +85,7 @@ export default function AuditPage() {
         setError("");
         return;
       }
+      setEvents(null);
       setHasMore(false);
       setNextCursor("");
       if (result.status === 401) {
@@ -80,6 +110,7 @@ export default function AuditPage() {
       if (controller.signal.aborted || isAbortError(err)) {
         return;
       }
+      setEvents(null);
       setHasMore(false);
       setNextCursor("");
       setBadCursor(false);
@@ -92,6 +123,7 @@ export default function AuditPage() {
   }
 
   function startLoad(cursor: string | undefined) {
+    paged.current = true;
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -119,57 +151,122 @@ export default function AuditPage() {
     startLoad(stack.length > 0 ? stack[stack.length - 1] : undefined);
   }
 
+  // While a page loads, the buttons ignore presses but keep focus.
+  const busy = loading || undefined;
   const newestEnabled = cursors.length > 0 || badCursor;
-  const newerEnabled = !loading && !error && cursors.length > 0;
-  const olderEnabled = !loading && !error && hasMore && nextCursor !== "";
+  const newerEnabled = !error && cursors.length > 0;
+  const olderEnabled = !error && hasMore && nextCursor !== "";
 
   return (
     <article className="audit-page">
       <header className="page-header">
         <h1>Audit</h1>
-        <p>Security-relevant events, newest first. One page at a time.</p>
         <p>
-          Source address is the address Redgres observed on the connection. Behind Cloudflare Tunnel
-          this is the tunnel connector, not the browser&apos;s public address.
+          Sign-ins and changes made through this console, newest first. Behind Cloudflare Tunnel, the source address is
+          the tunnel connector, not the browser&apos;s public address.
         </p>
       </header>
-      <div className="row-pager">
-        <button type="button" className="text-button" onClick={goNewest}>
-          Refresh
-        </button>
-        <button type="button" className="text-button" disabled={!newestEnabled} onClick={goNewest}>
-          Newest
-        </button>
-        <button type="button" className="text-button" disabled={!newerEnabled} onClick={goNewer}>
-          Newer
-        </button>
-        <button type="button" className="text-button" disabled={!olderEnabled} onClick={goOlder}>
-          Older
-        </button>
+      <div ref={resultsRef} className="audit-results" aria-busy={loading} tabIndex={-1}>
+        <div className="audit-toolbar">
+          <p className="metric" aria-hidden={events === null || events.length === 0}>
+            {events !== null && events.length > 0
+              ? `Page ${cursors.length + 1}, ${events.length === 1 ? "1 event" : `${events.length} events`}`
+              : null}
+          </p>
+          <div className="audit-pager">
+            <button
+              type="button"
+              className="text-button quiet-button"
+              disabled={!newestEnabled}
+              aria-disabled={busy}
+              onClick={() => {
+                if (!loading) {
+                  goNewest();
+                }
+              }}
+            >
+              Newest
+            </button>
+            <button
+              type="button"
+              className="text-button"
+              disabled={!newerEnabled}
+              aria-disabled={busy}
+              onClick={() => {
+                if (!loading) {
+                  goNewer();
+                }
+              }}
+            >
+              <Icon name="chevron-left" size={14} />
+              Newer
+            </button>
+            <button
+              type="button"
+              className="text-button"
+              disabled={!olderEnabled}
+              aria-disabled={busy}
+              onClick={() => {
+                if (!loading) {
+                  goOlder();
+                }
+              }}
+            >
+              Older
+              <Icon name="chevron-right" size={14} />
+            </button>
+          </div>
+          <button type="button" className="text-button audit-refresh" title="Refresh" onClick={goNewest}>
+            <Icon name="refresh" size={16} />
+            <span className="audit-refresh-label">Refresh</span>
+          </button>
+        </div>
+        {loading ? (
+          <p className="visually-hidden" role="status">
+            Loading audit events.
+          </p>
+        ) : null}
+        {error ? (
+          <p className="form-warning" role="alert">
+            {error}
+          </p>
+        ) : events === null ? (
+          <AuditSkeleton />
+        ) : events.length === 0 ? (
+          <div className="audit-empty">
+            <p role="status">No audit events.</p>
+            <p className="muted-copy">Every sign-in and every change made through Redgres is recorded here.</p>
+          </div>
+        ) : (
+          <AuditResults events={events} gridRef={gridRef} />
+        )}
       </div>
-      {error ? (
-        <p className="form-warning" role="alert">
-          {error}
-        </p>
-      ) : loading && events === null ? (
-        <p className="muted-copy" role="status">
-          Loading audit events.
-        </p>
-      ) : events !== null && events.length === 0 ? (
-        <p className="muted-copy" role="status">
-          No audit events.
-        </p>
-      ) : events !== null && events.length > 0 ? (
-        <AuditResults events={events} />
-      ) : null}
     </article>
   );
 }
 
-function AuditResults({ events }: { events: AuditEvent[] }) {
+function AuditSkeleton() {
   return (
-    <div className="audit-results">
-      <div className="audit-grid-wrap">
+    <div className="audit-skeleton" aria-hidden="true">
+      {Array.from({ length: 10 }, (_, index) => (
+        <div key={index}>
+          <span className="loading-line" />
+          <span className="loading-line" />
+          <span className="loading-line" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function AuditResults({ events, gridRef }: { events: AuditEvent[]; gridRef: RefObject<HTMLDivElement | null> }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <>
+      <p className="visually-hidden" role="status">
+        {copied ? "Request ID copied." : ""}
+      </p>
+      <div ref={gridRef} className="audit-grid-wrap">
         <table className="audit-grid">
           <caption className="visually-hidden">Audit events</caption>
           <thead>
@@ -179,8 +276,8 @@ function AuditResults({ events }: { events: AuditEvent[] }) {
               <th scope="col">Action</th>
               <th scope="col">Target</th>
               <th scope="col">Outcome</th>
-              <th scope="col">Request ID</th>
               <th scope="col">Source address</th>
+              <th scope="col">Request ID</th>
             </tr>
           </thead>
           <tbody>
@@ -189,23 +286,23 @@ function AuditResults({ events }: { events: AuditEvent[] }) {
                 <td>
                   <WhenStamp value={event.created_at ?? ""} />
                 </td>
-                <td>
+                <td className="audit-name">
                   <RecordedText value={event.actor ?? ""} identifier />
                 </td>
                 <td>
-                  <IsolatedText value={event.action ?? ""} />
+                  <ActionText value={event.action ?? ""} />
                 </td>
-                <td>
+                <td className="audit-name">
                   <RecordedText value={event.target ?? ""} identifier />
                 </td>
                 <td>
-                  <IsolatedText value={event.outcome ?? ""} />
-                </td>
-                <td>
-                  <IsolatedText value={event.request_id ?? ""} identifier />
+                  <OutcomeText value={event.outcome ?? ""} />
                 </td>
                 <td>
                   <RecordedText value={event.client_ip ?? ""} identifier />
+                </td>
+                <td>
+                  <RequestId value={event.request_id ?? ""} onCopied={setCopied} />
                 </td>
               </tr>
             ))}
@@ -214,8 +311,26 @@ function AuditResults({ events }: { events: AuditEvent[] }) {
       </div>
       <ol className="audit-stack" aria-label="Audit events">
         {events.map((event) => (
-          <li key={event.id} className="audit-stack-item">
+          <li key={event.id}>
             <dl>
+              <div className="audit-stack-action">
+                <dt className="visually-hidden">Action</dt>
+                <dd>
+                  <ActionText value={event.action ?? ""} />
+                </dd>
+              </div>
+              <div className="audit-stack-outcome">
+                <dt className="visually-hidden">Outcome</dt>
+                <dd>
+                  <OutcomeText value={event.outcome ?? ""} />
+                </dd>
+              </div>
+              <div>
+                <dt>Target</dt>
+                <dd>
+                  <RecordedText value={event.target ?? ""} identifier />
+                </dd>
+              </div>
               <div>
                 <dt>When</dt>
                 <dd>
@@ -229,63 +344,69 @@ function AuditResults({ events }: { events: AuditEvent[] }) {
                 </dd>
               </div>
               <div>
-                <dt>Action</dt>
+                <dt>Source address</dt>
                 <dd>
-                  <IsolatedText value={event.action ?? ""} />
-                </dd>
-              </div>
-              <div>
-                <dt>Target</dt>
-                <dd>
-                  <RecordedText value={event.target ?? ""} identifier />
-                </dd>
-              </div>
-              <div>
-                <dt>Outcome</dt>
-                <dd>
-                  <IsolatedText value={event.outcome ?? ""} />
+                  <RecordedText value={event.client_ip ?? ""} identifier />
                 </dd>
               </div>
               <div>
                 <dt>Request ID</dt>
                 <dd>
-                  <IsolatedText value={event.request_id ?? ""} identifier />
-                </dd>
-              </div>
-              <div>
-                <dt>Source address</dt>
-                <dd>
-                  <RecordedText value={event.client_ip ?? ""} identifier />
+                  <RequestId value={event.request_id ?? ""} onCopied={setCopied} />
                 </dd>
               </div>
             </dl>
           </li>
         ))}
       </ol>
-    </div>
+    </>
   );
 }
 
-function IsolatedText({ value, identifier }: { value: string; identifier?: boolean }) {
-  return <span className={identifier ? "bidi-isolate identifier" : "bidi-isolate"}>{displayText(value)}</span>;
-}
+/** The table shortens the ID on screen only: the full text stays in the page, and the button copies it. */
+function RequestId({ value, onCopied }: { value: string; onCopied: (copied: boolean) => void }) {
+  const [result, setResult] = useState<"" | "copied" | "blocked">("");
+  const reset = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-function RecordedText({ value, identifier }: { value: string; identifier?: boolean }) {
+  useEffect(() => () => clearTimeout(reset.current), []);
+
   if (value === "") {
-    return (
-      <span className={identifier ? "bidi-isolate identifier" : "bidi-isolate"}>
-        —<span className="visually-hidden"> Not recorded</span>
-      </span>
+    return <RecordedText value="" identifier />;
+  }
+
+  async function copy() {
+    const ok = await copyText(value);
+    setResult(ok ? "copied" : "blocked");
+    onCopied(ok);
+    clearTimeout(reset.current);
+    reset.current = setTimeout(
+      () => {
+        setResult("");
+        onCopied(false);
+      },
+      ok ? 1600 : 6000,
     );
   }
-  return <IsolatedText value={value} identifier={identifier} />;
-}
 
-function WhenStamp({ value }: { value: string }) {
-  const shown = displayText(value);
   return (
-    <time className="bidi-isolate identifier" dateTime={shown}>
-      {shown} UTC
-    </time>
+    <span className="request-id">
+      <span className="bidi-isolate identifier" title={displayText(value)}>
+        {displayText(value)}
+      </span>
+      <button
+        type="button"
+        className={result === "copied" ? "icon-button request-id-copied" : "icon-button"}
+        aria-label="Copy request ID"
+        title="Copy request ID"
+        onClick={() => void copy()}
+      >
+        <Icon name={result === "copied" ? "check" : "copy"} size={15} />
+      </button>
+      {result === "blocked" ? (
+        <span className="request-id-blocked" role="alert">
+          The browser blocked the copy.
+        </span>
+      ) : null}
+    </span>
   );
 }
