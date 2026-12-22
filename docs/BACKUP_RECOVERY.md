@@ -167,7 +167,7 @@ Check the data, then remove the old copy: `sql -v db="${DB}_before_restore" <<<'
 ### 8.3 Restore the whole PostgreSQL cluster on a new host
 
 1. Install the same Redgres version and PostgreSQL major with the full-stack installer, plus every extension package that the old host had. Create the directories of any tablespaces named in `postgres-globals.sql`, owned by `postgres`.
-2. Put back the old `/etc/redgres/secrets/legacy-vault-secret` with its owner and mode.
+2. Put back the old `/etc/redgres/secrets/legacy-vault-secret` (`root:root`, mode 0600).
 3. Restore. Errors that a role already exists are expected while the globals load; nothing else is.
 
 ```bash
@@ -226,7 +226,7 @@ Every answer must be `OK`, followed by the list of users. If your Redis has an `
 
 ### 8.5 Restore the Redgres control state
 
-This brings back the owner account, sessions and audit log as they were.
+This brings back the owner account, sessions and audit log as they were. The owner password is the one from the time of the backup.
 
 ```bash
 DB_FILE=/var/lib/redgres/redgres.db
