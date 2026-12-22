@@ -15,6 +15,7 @@ type DomainState = {
   dnsProvider: string;
   credential: string;
   instructions: string[];
+  existingDNS: boolean;
 };
 
 function defaultState(): DomainState {
@@ -25,6 +26,7 @@ function defaultState(): DomainState {
     dnsProvider: "cloudflare",
     credential: "api_token",
     instructions: [],
+    existingDNS: false,
   };
 }
 
@@ -74,7 +76,20 @@ async function interceptDomainAPIs(page: Page, state: DomainState) {
     }
 
     if (url.endsWith("/api/v1/domain/apply") && method === "POST") {
-      const body = req.postDataJSON() as { dns_provider?: string };
+      const body = req.postDataJSON() as { dns_provider?: string; replace_existing?: boolean };
+      if (state.existingDNS && !body.replace_existing) {
+        return route.fulfill({
+          status: 409,
+          contentType: "application/json",
+          body: JSON.stringify({
+            error: {
+              code: "conflict",
+              message: "Some hostnames already exist in Cloudflare.",
+              fields: { "hostnames.db": "exists" },
+            },
+          }),
+        });
+      }
       state.configured = true;
       state.access = "deny_by_default";
       state.bootstrapOpen = true;
@@ -178,16 +193,16 @@ test.describe("Domain & Network wizard", () => {
     await expect(page.getByText("Token stored on the server")).toBeVisible();
 
     await page.getByLabel("Zone").fill(ZONE);
-    await page.getByLabel("Origin IP (grey-cloud A or AAAA)").fill(ORIGIN);
+    await page.getByLabel(/^Origin IP/).fill(ORIGIN);
     await page.getByRole("button", { name: "Apply domain" }).click();
 
     await expect(page.getByRole("heading", { name: "Apply result" })).toBeVisible();
-    await expect(page.getByText("tun-e2e-1")).toBeVisible();
+    await expect(page.getByText("tun-e2e-1").first()).toBeVisible();
     await expect(page.getByText("Allow policy configured")).not.toBeVisible();
 
     await page.getByLabel("Allowed email 1").fill("owner@example.com");
     await page.getByRole("button", { name: "Add Access allow policy" }).click();
-    await expect(page.getByText("Allow policy configured")).toBeVisible();
+    await expect(page.getByText("Allow policy configured").first()).toBeVisible();
 
     await page.getByRole("button", { name: "Console is reachable — close bootstrap" }).click();
     const dialog = page.getByRole("dialog", { name: "Close bootstrap listener" });
@@ -195,8 +210,27 @@ test.describe("Domain & Network wizard", () => {
     await dialog.getByLabel("Confirm hostname").fill(CONSOLE);
     await dialog.getByRole("button", { name: "Close bootstrap" }).click();
 
-    await expect(page.getByText("Closed or not configured")).toBeVisible();
+    await expect(page.getByText("Closed or not configured").first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Console is reachable — close bootstrap" })).not.toBeVisible();
+  });
+
+  test("existing Cloudflare entries are replaced only after the typed hostname", async ({ page }) => {
+    const state = { ...defaultState(), existingDNS: true };
+    await openDomainPage(page, state);
+
+    await page.getByLabel("Zone").fill(ZONE);
+    await page.getByLabel(/^Origin IP/).fill(ORIGIN);
+    await page.getByRole("button", { name: "Apply domain" }).click();
+
+    const dialog = page.getByRole("dialog", { name: "Replace existing Cloudflare entries" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Replace and apply" })).toBeDisabled();
+    await page.setViewportSize({ width: 360, height: 800 });
+    const box = await dialog.boundingBox();
+    expect(box && box.x >= 0 && box.x + box.width <= 360).toBe(true);
+    await dialog.getByLabel("Confirm hostname").fill(CONSOLE);
+    await dialog.getByRole("button", { name: "Replace and apply" }).click();
+    await expect(page.getByRole("heading", { name: "Apply result" })).toBeVisible();
   });
 
   test("manual DNS path: save plan, confirm access, close bootstrap offered", async ({ page }) => {
@@ -204,10 +238,10 @@ test.describe("Domain & Network wizard", () => {
     await openDomainPage(page, state);
 
     await page.getByLabel("Manual DNS (instructions only)").check();
-    await expect(page.getByLabel("API token")).not.toBeVisible();
+    await expect(page.getByRole("textbox", { name: "API token" })).not.toBeVisible();
 
     await page.getByLabel("Zone").fill(ZONE);
-    await page.getByLabel("Origin IP (grey-cloud A or AAAA)").fill(ORIGIN);
+    await page.getByLabel(/^Origin IP/).fill(ORIGIN);
     await page.getByRole("button", { name: "Save manual plan" }).click();
 
     await expect(page.getByRole("heading", { name: "3. Manual DNS and Access" })).toBeVisible();
@@ -215,7 +249,7 @@ test.describe("Domain & Network wizard", () => {
     await expect(page.getByRole("button", { name: "Console is reachable — close bootstrap" })).not.toBeVisible();
 
     await page.getByRole("button", { name: "Access configured manually" }).click();
-    await expect(page.getByText("Allow policy configured")).toBeVisible();
+    await expect(page.getByText("Allow policy configured").first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Console is reachable — close bootstrap" })).toBeVisible();
   });
 });

@@ -73,6 +73,7 @@ export type DomainApplyInput = {
   originIP: string;
   hostnames: DomainHostnames;
   dnsProvider?: "cloudflare" | "manual";
+  replaceExisting?: boolean;
 };
 
 export async function fetchDomain(init: RequestInit = {}) {
@@ -96,6 +97,9 @@ export async function applyDomain(input: DomainApplyInput, csrf: string, init: R
   };
   if (input.dnsProvider === "manual") {
     body.dns_provider = "manual";
+  }
+  if (input.replaceExisting) {
+    body.replace_existing = true;
   }
   return apiRequest<DomainApplyPayload & ApiErrorBody>("/api/v1/domain/apply", {
     ...init,

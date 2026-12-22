@@ -19,14 +19,18 @@ import {
 } from "../../api/domain";
 import { displayText } from "../../text/displayText";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
+import type { OAuthResult } from "../../components/shell/AppShell";
 
 type DomainNetworkPageProps = {
   csrf: string;
+  oauthResult?: OAuthResult | null;
 };
 
 const sessionExpired = "Your session has expired. Sign in again to continue.";
 const domainUnavailable = "Domain status is unavailable. Try again.";
 const maxTokenLength = 512;
+const pollEvery = 1500;
+const pollTimeout = 15_000;
 
 /** Dashboard permission labels for the per-zone token (OPS-009 token-first apply). */
 export const CLOUDFLARE_TOKEN_PERMISSIONS = [
@@ -222,7 +226,15 @@ function activityTitle(operation: string | undefined): string {
   return ACTIVITY_TITLES[operation] ?? "Domain activity";
 }
 
-export default function DomainNetworkPage({ csrf }: DomainNetworkPageProps) {
+/** Endpoint titles from a 409 that names hostnames already used in Cloudflare. */
+function existingEndpoints(fields: Record<string, string> | undefined): string[] {
+  return DOMAIN_ENDPOINTS.filter((endpoint) => {
+    const field = endpoint.key === "redis" ? "redisinsight" : endpoint.key;
+    return fields?.[`hostnames.${field}`] === "exists";
+  }).map((endpoint) => endpoint.title);
+}
+
+export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNetworkPageProps) {
   const [status, setStatus] = useState<DomainStatusPayload | null>(null);
   const [statusError, setStatusError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -255,6 +267,8 @@ export default function DomainNetworkPage({ csrf }: DomainNetworkPageProps) {
   const [applyError, setApplyError] = useState("");
   const [applyBusy, setApplyBusy] = useState(false);
   const [applyResult, setApplyResult] = useState<DomainApplyPayload | null>(null);
+  const [replaceTitles, setReplaceTitles] = useState<string[]>([]);
+  const [replaceTyped, setReplaceTyped] = useState("");
 
   const [disconnectOpen, setDisconnectOpen] = useState(false);
   const [disconnectConfirm, setDisconnectConfirm] = useState("");
@@ -283,6 +297,7 @@ export default function DomainNetworkPage({ csrf }: DomainNetworkPageProps) {
   const tokenInputRef = useRef<HTMLInputElement | null>(null);
   const disconnectButtonRef = useRef<HTMLButtonElement | null>(null);
   const confirmButtonRef = useRef<HTMLButtonElement | null>(null);
+  const applyButtonRef = useRef<HTMLButtonElement | null>(null);
 
   function clearTokenField() {
     setToken("");
@@ -312,19 +327,27 @@ export default function DomainNetworkPage({ csrf }: DomainNetworkPageProps) {
       return;
     }
     const poll = () => {
-      if (document.hidden) {
+      // Let a slow answer finish: aborting it on every tick would mean progress
+      // never appears when the server takes longer than one interval.
+      if (document.hidden || pollAbortRef.current) {
         return;
       }
-      pollAbortRef.current?.abort();
       const controller = new AbortController();
       pollAbortRef.current = controller;
-      void loadStatus(controller, { quiet: true });
+      const timeout = window.setTimeout(() => controller.abort(), pollTimeout);
+      void loadStatus(controller, { quiet: true }).finally(() => {
+        window.clearTimeout(timeout);
+        if (pollAbortRef.current === controller) {
+          pollAbortRef.current = null;
+        }
+      });
     };
     poll();
-    const timer = window.setInterval(poll, 1500);
+    const timer = window.setInterval(poll, pollEvery);
     return () => {
       window.clearInterval(timer);
       pollAbortRef.current?.abort();
+      pollAbortRef.current = null;
     };
   }, [applyBusy, allowBusy, tlsBusy, confirmBusy, disconnectBusy, status?.activity?.in_progress]);
 
@@ -435,8 +458,7 @@ export default function DomainNetworkPage({ csrf }: DomainNetworkPageProps) {
     }
   }
 
-  async function handleApply(event: FormEvent) {
-    event.preventDefault();
+  async function submitApply(replaceExisting: boolean) {
     const z = zone.trim().toLowerCase();
     const consoleHost = hostname.trim().toLowerCase();
     const dbHost = dbHostname.trim().toLowerCase();
@@ -460,6 +482,7 @@ export default function DomainNetworkPage({ csrf }: DomainNetworkPageProps) {
     setApplyBusy(true);
     setApplyError("");
     setApplyResult(null);
+    setReplaceTitles([]);
     try {
       const result = await applyDomain(
         {
@@ -473,6 +496,7 @@ export default function DomainNetworkPage({ csrf }: DomainNetworkPageProps) {
             redis: redisHost,
           },
           dnsProvider,
+          replaceExisting,
         },
         csrf,
       );
@@ -496,12 +520,24 @@ export default function DomainNetworkPage({ csrf }: DomainNetworkPageProps) {
         setApplyError(sessionExpired);
         return;
       }
+      // A second 409 means the server cannot replace them; its message says why.
+      const existing =
+        result.status === 409 && !replaceExisting ? existingEndpoints(result.body.error?.fields) : [];
+      if (existing.length > 0) {
+        setReplaceTitles(existing);
+        return;
+      }
       setApplyError(errorMessage(result.body, "Domain apply failed."));
     } catch {
       setApplyError("Domain apply failed.");
     } finally {
       setApplyBusy(false);
     }
+  }
+
+  function handleApply(event: FormEvent) {
+    event.preventDefault();
+    void submitApply(false);
   }
 
   async function handleDisconnect() {
@@ -623,7 +659,8 @@ export default function DomainNetworkPage({ csrf }: DomainNetworkPageProps) {
     setTlsError("");
     try {
       const result = await issueDomainTLS(csrf);
-      if (result.status === 200 && result.body.ok === true) {
+      // 202 means the server keeps working on it; status polling shows the result.
+      if ((result.status === 202 || result.status === 200) && result.body.ok === true) {
         refresh();
         return;
       }
@@ -728,6 +765,7 @@ export default function DomainNetworkPage({ csrf }: DomainNetworkPageProps) {
     !applyBusy &&
     (dnsProvider === "manual" || authMethod === "api_token");
   const accessAllow = status?.access === "allow";
+  const operationRunning = status?.activity?.in_progress === true;
   const bootstrapOpen = status?.bootstrap_still_open === true;
   const resultAccess = status?.access ?? applyResult?.access;
   const resultBootstrapOpen = status?.bootstrap_still_open ?? applyResult?.bootstrap_still_open;
@@ -771,6 +809,16 @@ export default function DomainNetworkPage({ csrf }: DomainNetworkPageProps) {
         </div>
       </header>
 
+      {oauthResult === "connected" ? (
+        <p className="muted-copy" role="status">
+          Cloudflare OAuth is connected.
+        </p>
+      ) : null}
+      {oauthResult === "failed" ? (
+        <p className="form-warning" role="alert">
+          Cloudflare OAuth did not finish. The previous authorization is unchanged. Start the connection again.
+        </p>
+      ) : null}
       {statusError ? (
         <p className="form-warning" role="alert">
           {statusError}
@@ -1023,7 +1071,7 @@ export default function DomainNetworkPage({ csrf }: DomainNetworkPageProps) {
                   <button
                     type="button"
                     className="primary-button"
-                    disabled={tlsBusy || tlsCooldownActive}
+                    disabled={tlsBusy || tlsCooldownActive || operationRunning}
                     onClick={() => void handleTLSIssue()}
                   >
                     {tlsCooldownActive && tlsRetryAfter ? `Retry after ${tlsRetryAfter}` : "Issue TLS certificates"}
@@ -1293,7 +1341,7 @@ export default function DomainNetworkPage({ csrf }: DomainNetworkPageProps) {
                   (it is not re-checked in this browser session).
                 </p>
               ) : null}
-              <button type="submit" className="primary-button" disabled={!canApply}>
+              <button ref={applyButtonRef} type="submit" className="primary-button" disabled={!canApply}>
                 {dnsProvider === "manual" ? "Save manual plan" : "Apply domain"}
               </button>
             </form>
@@ -1338,6 +1386,34 @@ export default function DomainNetworkPage({ csrf }: DomainNetworkPageProps) {
             Tunnel ID is a Cloudflare resource identifier (also visible in the public CNAME), not a secret token.
           </p>
         </section>
+      ) : null}
+
+      {replaceTitles.length > 0 && showWizard ? (
+        <HostnameConfirmDialog
+          title="Replace existing Cloudflare entries"
+          description={
+            <>
+              Cloudflare already has DNS records or Access apps that Redgres did not create for these hostnames:{" "}
+              {replaceTitles.join(", ")}. Continuing deletes and replaces them, and whatever uses them now stops
+              working. Nothing has changed yet. Type the exact console hostname to replace them.
+            </>
+          }
+          hostname={hostname.trim().toLowerCase()}
+          confirmation={replaceTyped}
+          error=""
+          submitting={applyBusy}
+          submitLabel="Replace and apply"
+          restoreFocusRef={applyButtonRef}
+          onConfirmationChange={setReplaceTyped}
+          onCancel={() => {
+            setReplaceTitles([]);
+            setReplaceTyped("");
+          }}
+          onConfirm={() => {
+            setReplaceTyped("");
+            void submitApply(true);
+          }}
+        />
       ) : null}
 
       {disconnectOpen && configured && status?.hostname ? (

@@ -8,12 +8,15 @@ import {
   type ExpertToolsStatus,
   type ToolLinks,
 } from "./api/auth";
-import AppShell from "./components/shell/AppShell";
+import { subscribeCsrf, subscribeSessionExpired } from "./api/client";
+import AppShell, { type OAuthResult } from "./components/shell/AppShell";
 import LoginPage from "./features/auth/LoginPage";
+
+const sessionExpired = "Your session has expired. Sign in again to continue.";
 
 type View =
   | { kind: "loading" }
-  | { kind: "login" }
+  | { kind: "login"; notice?: string }
   | { kind: "shell"; username: string; csrf: string; toolLinks: ToolLinks; expertTools: ExpertToolsStatus; version?: string };
 
 function shellFromSession(body: {
@@ -36,7 +39,14 @@ function shellFromSession(body: {
   };
 }
 
+/** The Cloudflare callback returns to /?oauth=connected or /?oauth=failed. */
+function oauthResultFromSearch(search: string): OAuthResult | null {
+  const value = new URLSearchParams(search).get("oauth");
+  return value === "connected" || value === "failed" ? value : null;
+}
+
 export default function App() {
+  const [oauthResult, setOAuthResult] = useState(() => oauthResultFromSearch(window.location.search));
   const [view, setView] = useState<View>({ kind: "loading" });
   const [loggingOut, setLoggingOut] = useState(false);
   const [sessionError, setSessionError] = useState("");
@@ -65,6 +75,34 @@ export default function App() {
     return () => controller.abort();
   }, []);
 
+  useEffect(() => {
+    if (oauthResult) {
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+  }, [oauthResult]);
+
+  useEffect(() => {
+    const stopCsrf = subscribeCsrf((csrf) => {
+      setView((current) => (current.kind === "shell" ? { ...current, csrf } : current));
+    });
+    // Leaving the shell unmounts every page, which clears tickets and other
+    // sensitive state before the sign-in form appears.
+    const stopExpired = subscribeSessionExpired(() => {
+      setOAuthResult(null);
+      setView((current) => (current.kind === "shell" ? { kind: "login", notice: sessionExpired } : current));
+    });
+    return () => {
+      stopCsrf();
+      stopExpired();
+    };
+  }, []);
+
+  function showSignedOut() {
+    setOAuthResult(null);
+    window.history.replaceState(null, "", "/");
+    setView({ kind: "login" });
+  }
+
   async function handleLogout() {
     if (view.kind !== "shell") {
       return;
@@ -73,12 +111,8 @@ export default function App() {
     setSessionError("");
     try {
       const result = await logout(view.csrf);
-      if (result.status === 200) {
-        setView({ kind: "login" });
-        return;
-      }
-      if (result.status === 401) {
-        setView({ kind: "login" });
+      if (result.status === 200 || result.status === 401) {
+        showSignedOut();
         return;
       }
       setSessionError(errorMessage(result.body, "Sign-out failed"));
@@ -98,6 +132,7 @@ export default function App() {
   if (view.kind === "login") {
     return (
       <LoginPage
+        notice={view.notice}
         onSuccess={() => {
           setSessionError("");
           setView({ kind: "loading" });
@@ -134,7 +169,8 @@ export default function App() {
         expertTools={view.expertTools}
         version={view.version}
         onLogout={() => void handleLogout()}
-        onPasswordChanged={() => setView({ kind: "login" })}
+        oauthResult={oauthResult}
+        onPasswordChanged={showSignedOut}
         loggingOut={loggingOut}
       />
     </>

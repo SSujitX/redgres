@@ -4865,7 +4865,6 @@ describe("App session and login", () => {
   });
 
   it("renders markup-looking cells as text and keeps q off the location bar", async () => {
-    const hrefBefore = window.location.href;
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "y".repeat(64) });
@@ -4899,7 +4898,9 @@ describe("App session and login", () => {
     expect(document.querySelector('img[src="x"]')).toBeNull();
     fireEvent.change(screen.getByLabelText("Search rows"), { target: { value: "tokenish" } });
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-    expect(window.location.href).toBe(hrefBefore);
+    expect(window.location.pathname).toBe("/postgres");
+    expect(window.location.search).toBe("");
+    expect(window.location.hash).toBe("");
     expect(window.location.search).not.toMatch(/[?&]q=/);
   });
 
@@ -7490,12 +7491,12 @@ describe("App session and login", () => {
     expect(screen.queryByRole("columnheader", { name: "Client IP" })).not.toBeInTheDocument();
   });
 
-  it("shows a session-expired alert without an empty audit log (AC-10)", async () => {
+  it("returns to sign-in without an empty audit log when the session expired (AC-10)", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "audit-m".padEnd(64, "0") });
       }
-      if (isAuditUrl(url)) {
+      if (isAuditUrl(url) && !isCompactAuditUrl(url)) {
         return jsonResponse(401, { error: { code: "unauthorized", message: "Authentication required" } });
       }
       return unknownApi(url);
@@ -7506,7 +7507,7 @@ describe("App session and login", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again to continue.");
     expect(screen.queryByText("No audit events.")).not.toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Username")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Username")).toBeInTheDocument();
   });
 
   it("recovers from a bad cursor without echoing the submitted value (AC-10)", async () => {
@@ -8039,7 +8040,7 @@ describe("App session and login", () => {
     expect(screen.queryByRole("region", { name: "Quick create" })).not.toBeInTheDocument();
   });
 
-  it("shows a session-expired Overview alert without status cards", async () => {
+  it("returns to sign-in without status cards when the session expired", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "status-b".padEnd(64, "0") });
@@ -8052,11 +8053,10 @@ describe("App session and login", () => {
     render(<App />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again to continue.");
     expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Username")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "RedisInsight" })).not.toBeInTheDocument();
-    const sidebar = screen.getByRole("complementary", { name: "Redgres" });
-    expect(within(sidebar).getByLabelText("Aggregate health: Health unavailable")).toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "Redgres" })).not.toBeInTheDocument();
   });
 
   it("shows a generic Overview alert when status fetch throws", async () => {
@@ -8341,7 +8341,7 @@ describe("App session and login", () => {
     expect(screen.queryByText("Loading recent audit.")).not.toBeInTheDocument();
   });
 
-  it("keeps Overview status cards when compact audit returns 401", async () => {
+  it("returns to sign-in when the compact audit request finds the session expired", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "ov-audit-401".padEnd(64, "0") });
@@ -8355,14 +8355,9 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    expect(await screen.findByLabelText("Redgres state: Reachable")).toBeInTheDocument();
-    expect(screen.getByLabelText("PostgreSQL direct: Unavailable")).toBeInTheDocument();
-    expect(screen.getByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
-    expect(screen.getByLabelText("Redis: Reachable")).toBeInTheDocument();
-    expect(screen.getByLabelText("Tool links: Not configured")).toBeInTheDocument();
     expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again to continue.");
     expect(screen.queryByText("No audit events.")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Username")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Username")).toBeInTheDocument();
   });
 
   it("keeps Overview status cards when compact audit returns 503", async () => {
@@ -9499,7 +9494,7 @@ describe("App session and login", () => {
     expect(screen.queryByText("No commands.")).not.toBeInTheDocument();
   });
 
-  it("shows a session-expired ACL users alert without an empty list", async () => {
+  it("returns to sign-in without an empty ACL users list when the session expired", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "acl-401".padEnd(64, "0") });
@@ -9514,7 +9509,7 @@ describe("App session and login", () => {
     goToAclUsers();
     expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again to continue.");
     expect(screen.queryByText("No ACL users.")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Username")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Username")).toBeInTheDocument();
   });
 
   it("shows a not-found alert for a missing ACL user without a healthy inspector", async () => {
@@ -9969,9 +9964,9 @@ describe("App session and login", () => {
 
   it.each([
     {
-      status: 401,
-      body: { error: { code: "unauthorized", message: "Authentication required" } },
-      copy: "Your session has expired. Sign in again to continue.",
+      status: 500,
+      body: { error: { code: "internal_error", message: "Something went wrong." } },
+      copy: "Something went wrong.",
     },
     {
       status: 503,
@@ -11976,9 +11971,9 @@ describe("App session and login", () => {
 
   it.each([
     {
-      status: 401,
-      body: { error: { code: "unauthorized", message: "Authentication required" } },
-      copy: "Your session has expired. Sign in again to continue.",
+      status: 500,
+      body: { error: { code: "internal_error", message: "Something went wrong." } },
+      copy: "Something went wrong.",
     },
     {
       status: 503,
@@ -13036,7 +13031,7 @@ describe("System status page", () => {
     expect(document.querySelectorAll(".status-card")).toHaveLength(5);
   });
 
-  it("shows a session-expired System alert without status cards", async () => {
+  it("returns to sign-in when the System status request finds the session expired", async () => {
     let statusCount = 0;
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
@@ -13056,10 +13051,9 @@ describe("System status page", () => {
     expect(await screen.findByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
     goToSystem();
     expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again to continue.");
-    expect(screen.getByRole("heading", { name: "System" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("PgBouncer: Not configured")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Username")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Username")).toBeInTheDocument();
   });
 
   it("shows a generic System alert when status fetch throws", async () => {

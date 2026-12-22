@@ -19,6 +19,7 @@ type InternalApiRequestInit = ApiRequestInit & {
 
 const csrfHashInvalidMessage = "CSRF token is invalid";
 const sessionPath = "/api/v1/session";
+const loginPath = "/api/v1/auth/login";
 
 const csrfListeners = new Set<(csrf: string) => void>();
 
@@ -32,6 +33,22 @@ export function subscribeCsrf(listener: (csrf: string) => void): () => void {
 function publishCsrf(csrf: string): void {
   for (const listener of csrfListeners) {
     listener(csrf);
+  }
+}
+
+const sessionExpiredListeners = new Set<() => void>();
+
+/** Notified when the server no longer accepts this browser's session. */
+export function subscribeSessionExpired(listener: () => void): () => void {
+  sessionExpiredListeners.add(listener);
+  return () => {
+    sessionExpiredListeners.delete(listener);
+  };
+}
+
+function publishSessionExpired(): void {
+  for (const listener of sessionExpiredListeners) {
+    listener();
   }
 }
 
@@ -53,6 +70,9 @@ async function refreshSessionCsrf(): Promise<string | null> {
     credentials: "same-origin",
     headers: { Accept: "application/json" },
   });
+  if (response.status === 401) {
+    publishSessionExpired();
+  }
   if (response.status !== 200) {
     return null;
   }
@@ -98,6 +118,9 @@ export async function apiRequest<T>(
     body,
     retryAfter: headerGet(response.headers, "Retry-After"),
   };
+  if (result.status === 401 && path !== sessionPath && path !== loginPath) {
+    publishSessionExpired();
+  }
   if (!csrfRetried && path !== sessionPath && isCsrfHashInvalid(result.status, result.body)) {
     const nextCsrf = await refreshSessionCsrf();
     if (nextCsrf) {

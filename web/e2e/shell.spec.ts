@@ -385,6 +385,19 @@ test.describe("page navigation", () => {
     await expect(context).toHaveText("Overview");
   });
 
+  test("reload keeps the page and Back returns to the previous one", async ({ shellPage }) => {
+    await shellPage.setViewportSize({ width: 1280, height: 800 });
+    const nav = shellPage.getByRole("navigation", { name: "Primary" });
+    const context = shellPage.locator(".topbar-context");
+
+    await nav.getByRole("button", { name: "Audit" }).click();
+    await expect(shellPage).toHaveURL(/\/audit$/);
+    await shellPage.reload();
+    await expect(context).toHaveText("Audit");
+    await shellPage.goBack();
+    await expect(context).toHaveText("Overview");
+  });
+
   test("mobile drawer navigation changes page and closes drawer", async ({ shellPage }) => {
     await shellPage.setViewportSize({ width: 360, height: 800 });
 

@@ -5,9 +5,10 @@ import ThemeToggle from "../../components/ThemeToggle";
 
 type LoginPageProps = {
   onSuccess: (username: string, csrf: string) => void;
+  notice?: string;
 };
 
-export default function LoginPage({ onSuccess }: LoginPageProps) {
+export default function LoginPage({ onSuccess, notice }: LoginPageProps) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -164,6 +165,16 @@ export default function LoginPage({ onSuccess }: LoginPageProps) {
     };
   }, []);
 
+  // The button is disabled during a lockout, so nothing else could re-enable it.
+  useEffect(() => {
+    const seconds = formatRetryAfter(retryAfter)?.seconds;
+    if (!seconds) {
+      return;
+    }
+    const timer = window.setTimeout(() => setRetryAfter(null), Math.min(seconds * 1000, 2_147_483_647));
+    return () => window.clearTimeout(timer);
+  }, [retryAfter]);
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError("");
@@ -260,6 +271,11 @@ export default function LoginPage({ onSuccess }: LoginPageProps) {
                   {showPassword ? "Hide password" : "Show password"}
                 </button>
               </div>
+              {notice && !error ? (
+                <p className="form-warning" role="alert">
+                  {notice}
+                </p>
+              ) : null}
               {error ? (
                 <p id={errorId} className="form-error" role="alert">
                   {error}
@@ -282,18 +298,18 @@ export default function LoginPage({ onSuccess }: LoginPageProps) {
   );
 }
 
-export function formatRetryAfter(value: string | null): { text: string; disable: boolean } | null {
+export function formatRetryAfter(value: string | null): { text: string; disable: boolean; seconds?: number } | null {
   if (!value) {
     return null;
   }
   const trimmed = value.trim();
   if (/^\d+$/.test(trimmed)) {
-    return { text: `Try again in ${trimmed} seconds.`, disable: true };
+    return { text: `Try again in ${trimmed} seconds.`, disable: true, seconds: Number(trimmed) };
   }
   const when = Date.parse(trimmed);
   if (!Number.isNaN(when)) {
     const seconds = Math.max(1, Math.ceil((when - Date.now()) / 1000));
-    return { text: `Try again in ${seconds} seconds.`, disable: true };
+    return { text: `Try again in ${seconds} seconds.`, disable: true, seconds };
   }
   return { text: "Try again later.", disable: false };
 }

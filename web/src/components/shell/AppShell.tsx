@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { lookupDoc, navEntries, visibleNavEntries, type SectionId } from "../../nav";
+import { pageFromPath, pagePath, type PageId } from "../../route";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
 import type { ExpertToolsStatus, ToolLinks } from "../../api/auth";
 import { errorMessage, fetchStatus, isStatusPayload, type StatusComponent } from "../../api/status";
@@ -13,12 +14,15 @@ import ChangePasswordDialog from "../../features/auth/ChangePasswordDialog";
 import { displayText } from "../../text/displayText";
 import ThemeToggle from "../ThemeToggle";
 
+export type OAuthResult = "connected" | "failed";
+
 type AppShellProps = {
   username: string;
   csrf: string;
   toolLinks: ToolLinks;
   expertTools?: ExpertToolsStatus;
   version?: string;
+  oauthResult?: OAuthResult | null;
   onLogout: () => void;
   onPasswordChanged: () => void;
   loggingOut: boolean;
@@ -32,8 +36,11 @@ const HEALTH_COMPONENT_IDS: StatusComponent["id"][] = ["redgres_state", "postgre
 
 type AggregateHealthState = "loading" | "healthy" | "degraded" | "unavailable";
 
-export default function AppShell({ username, csrf, toolLinks, expertTools = emptyExpertTools, version, onLogout, onPasswordChanged, loggingOut }: AppShellProps) {
-  const [section, setSection] = useState<SectionId>("overview");
+export default function AppShell({ username, csrf, toolLinks, expertTools = emptyExpertTools, version, oauthResult = null, onLogout, onPasswordChanged, loggingOut }: AppShellProps) {
+  const [section, setSection] = useState<PageId>(() =>
+    oauthResult ? "domain" : pageFromPath(window.location.pathname),
+  );
+  const [oauthNotice, setOAuthNotice] = useState(oauthResult);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [ownerOpen, setOwnerOpen] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
@@ -58,6 +65,25 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
   useEffect(() => {
     document.title = `${sectionTitleSafe(section)} — Redgres`;
   }, [section]);
+
+  useEffect(() => {
+    if (window.location.pathname !== pagePath(section)) {
+      window.history.replaceState(null, "", pagePath(section));
+    }
+    function onPopState() {
+      setPostgresCreateIntent(false);
+      setFocusDatabase(null);
+      setFocusUsername(null);
+      setFocusArticle(null);
+      setOAuthNotice(null);
+      setDrawerOpen(false);
+      setSearchOpen(false);
+      setOwnerOpen(false);
+      setSection(pageFromPath(window.location.pathname));
+    }
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
 
   useEffect(() => {
     statusAbortRef.current?.abort();
@@ -143,20 +169,35 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
     return () => document.removeEventListener("mousedown", onPointer);
   }, [ownerOpen]);
 
+  function acceptStatus(components: StatusComponent[] | null, error: string) {
+    statusAbortRef.current?.abort();
+    setStatusComponents(components);
+    setStatusError(error);
+    setStatusLoading(false);
+  }
+
+  function showPage(page: PageId) {
+    if (window.location.pathname !== pagePath(page)) {
+      window.history.pushState(null, "", pagePath(page));
+    }
+    setSection(page);
+    setDrawerOpen(false);
+    setSearchOpen(false);
+    setOwnerOpen(false);
+  }
+
   function go(id: SectionId) {
     const nextSection = id === "postgres-create" ? "postgres" : id;
     setPostgresCreateIntent(id === "postgres-create");
     setFocusArticle(null);
+    setOAuthNotice(null);
     if (nextSection !== "postgres") {
       setFocusDatabase(null);
     }
     if (nextSection !== "redis") {
       setFocusUsername(null);
     }
-    setSection(nextSection);
-    setDrawerOpen(false);
-    setSearchOpen(false);
-    setOwnerOpen(false);
+    showPage(nextSection);
   }
 
   function selectDatabase(name: string) {
@@ -181,10 +222,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
     setFocusUsername(null);
     setFocusArticle(article.id);
     setFocusNonce((n) => n + 1);
-    setSection("docs");
-    setDrawerOpen(false);
-    setSearchOpen(false);
-    setOwnerOpen(false);
+    showPage("docs");
   }
 
   function openSearch() {
@@ -330,7 +368,8 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                 csrf={csrf}
                 toolLinks={toolLinks}
                 expertTools={expertTools}
-                focusDatabase={focusDatabase}
+                oauthResult={oauthNotice}
+                onStatus={acceptStatus}
                 focusUsername={focusUsername}
                 focusArticle={focusArticle}
                 focusNonce={focusNonce}

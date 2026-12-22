@@ -1,0 +1,324 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import App from "./App";
+
+type Handler = (url: string, init?: RequestInit) => Response | Promise<Response> | undefined;
+
+const requestId = "a".repeat(32);
+const csrf = "csrf".padEnd(64, "0");
+const expired = "Your session has expired. Sign in again to continue.";
+
+function json(status: number, body: unknown, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json", ...headers },
+  });
+}
+
+const unauthorized = () => json(401, { error: { code: "unauthorized", message: "Authentication required" } });
+
+function statusBody(postgres: string) {
+  return {
+    components: [
+      { id: "redgres_state", state: "ok" },
+      postgres === "ok"
+        ? { id: "postgres_direct", state: "ok" }
+        : { id: "postgres_direct", state: "unavailable", reason: "unreachable" },
+      { id: "pgbouncer", state: "ok" },
+      { id: "redis", state: "ok" },
+      { id: "tool_links", state: "ok" },
+    ],
+    request_id: requestId,
+  };
+}
+
+const aclUser = {
+  username: "project_a",
+  enabled: true,
+  protected: false,
+  rule_fidelity: "exact",
+  preset: "read-only",
+  key_pattern: "project_a:*",
+};
+
+/** Answers the calls every page makes; `handler` takes the ones a test cares about. */
+function stubServer(handler: Handler = () => undefined) {
+  const mock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const special = await handler(url, init);
+    if (special) {
+      return special;
+    }
+    if (url === "/api/v1/session") {
+      return json(200, { owner: { username: "admin" }, csrf_token: csrf, request_id: requestId });
+    }
+    if (url === "/api/v1/status") {
+      return json(200, statusBody("ok"));
+    }
+    if (url === "/api/v1/redis/status") {
+      return json(200, { state: "not_configured", request_id: requestId });
+    }
+    if (url.startsWith("/api/v1/audit")) {
+      return json(200, { events: [], next_before: null, request_id: requestId });
+    }
+    if (url.startsWith("/api/v1/redis/users")) {
+      return json(200, { state: "ok", users: [aclUser], truncated: false, request_id: requestId });
+    }
+    if (url === "/api/v1/domain") {
+      return json(200, { configured: false, request_id: requestId });
+    }
+    return json(404, { error: { code: "not_found", message: "Not found" } });
+  });
+  vi.stubGlobal("fetch", mock);
+  return mock;
+}
+
+function open(name: string) {
+  fireEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name }));
+}
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("session", () => {
+  it("returns to sign-in with a reason when any request finds the session gone", async () => {
+    let live = true;
+    stubServer((url) => (!live && url.startsWith("/api/v1/audit") ? unauthorized() : undefined));
+    render(<App />);
+    await screen.findByRole("heading", { name: "Overview" });
+    live = false;
+    open("Audit");
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(expired);
+    expect(screen.queryByRole("navigation", { name: "Primary" })).not.toBeInTheDocument();
+  });
+
+  it("clears a one-time Redis password when the session ends", async () => {
+    let live = true;
+    stubServer((url, init) => {
+      if (url === "/api/v1/redis/users" && init?.method === "POST") {
+        return json(201, {
+          resource: { type: "redis_user", name: "project_b" },
+          user: { ...aclUser, username: "project_b" },
+          credential: { username: "project_b", password: "canary-one-time-password", one_time: true },
+          acl_persisted: true,
+          request_id: requestId,
+        });
+      }
+      return !live && url.startsWith("/api/v1/redis/users") ? unauthorized() : undefined;
+    });
+    render(<App />);
+    await screen.findByRole("heading", { name: "Overview" });
+    open("ACL users");
+    fireEvent.click(await screen.findByRole("button", { name: "Create ACL user" }));
+    const dialog = await screen.findByRole("dialog", { name: "Create ACL user" });
+    fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "project_b" } });
+    live = false;
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("canary-one-time-password");
+  });
+
+  it("does not report a wrong password as an expired session", async () => {
+    stubServer((url) => {
+      if (url === "/api/v1/session") {
+        return unauthorized();
+      }
+      if (url === "/api/v1/auth/login") {
+        return json(401, { error: { code: "unauthorized", message: "Invalid username or password." } });
+      }
+      return undefined;
+    });
+    render(<App />);
+    fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "wrong" } });
+    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    expect(await screen.findByText("Invalid username or password.")).toBeInTheDocument();
+    expect(screen.queryByText(expired)).not.toBeInTheDocument();
+  });
+
+  it("reuses a rotated CSRF token for the next request", async () => {
+    const rotated = "rotated".padEnd(64, "1");
+    let sessions = 0;
+    const sent: string[] = [];
+    stubServer((url, init) => {
+      if (url === "/api/v1/session") {
+        sessions += 1;
+        return json(200, { owner: { username: "admin" }, csrf_token: sessions === 1 ? csrf : rotated });
+      }
+      if (url.startsWith("/api/v1/redis/users/project_a/") && init?.method === "POST") {
+        const token = new Headers(init.headers).get("X-CSRF-Token") ?? "";
+        sent.push(token);
+        return token === rotated
+          ? json(503, { error: { code: "dependency_unavailable", message: "Redis is unavailable." } })
+          : json(403, { error: { code: "csrf_invalid", message: "CSRF token is invalid" } });
+      }
+      if (url === "/api/v1/redis/users/project_a") {
+        return json(200, { state: "ok", user: { ...aclUser, commands: [], categories: [] }, request_id: requestId });
+      }
+      return undefined;
+    });
+    render(<App />);
+    await screen.findByRole("heading", { name: "Overview" });
+    open("ACL users");
+    fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Disable" }));
+    await screen.findByText("Redis is unavailable.");
+    expect(sent).toEqual([csrf, rotated]);
+    fireEvent.click(screen.getByRole("button", { name: "Disable" }));
+    await waitFor(() => expect(sent).toHaveLength(3));
+    expect(sent[2]).toBe(rotated);
+    expect(sessions).toBe(2);
+  });
+
+  it("lets the owner sign in again once a lockout has passed", async () => {
+    vi.useFakeTimers();
+    stubServer((url) => {
+      if (url === "/api/v1/session") {
+        return unauthorized();
+      }
+      if (url === "/api/v1/auth/login") {
+        return json(429, { error: { code: "rate_limited", message: "Too many attempts." } }, { "Retry-After": "12" });
+      }
+      return undefined;
+    });
+    await act(async () => {
+      render(<App />);
+    });
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "admin" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "wrong" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByText("Try again in 12 seconds.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Log in" })).toBeDisabled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(12_000);
+    });
+    expect(screen.queryByText("Try again in 12 seconds.")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Log in" })).toBeEnabled();
+  });
+});
+
+describe("page addresses", () => {
+  it("opens the page named by the address", async () => {
+    window.history.replaceState(null, "", "/system");
+    stubServer();
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "System", level: 1 })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/system");
+  });
+
+  it("follows the browser's Back and Forward buttons", async () => {
+    stubServer();
+    render(<App />);
+    await screen.findByRole("heading", { name: "Overview" });
+    open("Audit");
+    await screen.findByRole("heading", { name: "Audit", level: 1 });
+    expect(window.location.pathname).toBe("/audit");
+    act(() => window.history.back());
+    expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
+    act(() => window.history.forward());
+    expect(await screen.findByRole("heading", { name: "Audit", level: 1 })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["connected", "Cloudflare OAuth is connected."],
+    ["failed", "Cloudflare OAuth did not finish."],
+  ])("opens Domain after Cloudflare returns with oauth=%s", async (result, copy) => {
+    window.history.replaceState(null, "", `/?oauth=${result}`);
+    stubServer();
+    render(<App />);
+    expect(await screen.findByText(new RegExp(copy.replace(/\./g, "\\.")))).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/domain");
+    expect(window.location.search).toBe("");
+    open("Audit");
+    await screen.findByRole("heading", { name: "Audit", level: 1 });
+    open("Domain & Network");
+    await screen.findByLabelText("API token");
+    expect(screen.queryByText(new RegExp(copy.replace(/\./g, "\\.")))).not.toBeInTheDocument();
+  });
+
+  it("ignores an oauth value the server never sends", async () => {
+    window.history.replaceState(null, "", "/?oauth=%3Cscript%3E");
+    stubServer();
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
+  });
+});
+
+describe("health and persistence notices", () => {
+  it("updates the header when System is refreshed", async () => {
+    let postgres = "ok";
+    stubServer((url) => (url === "/api/v1/status" ? json(200, statusBody(postgres)) : undefined));
+    render(<App />);
+    await screen.findByRole("heading", { name: "Overview" });
+    open("System");
+    await screen.findByRole("heading", { name: "System", level: 1 });
+    await waitFor(() => expect(screen.getAllByLabelText("Aggregate health: Healthy").length).toBeGreaterThan(0));
+    postgres = "unavailable";
+    fireEvent.click(await screen.findByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(screen.getAllByLabelText("Aggregate health: Degraded").length).toBeGreaterThan(0));
+    expect(screen.queryByLabelText("Aggregate health: Healthy")).not.toBeInTheDocument();
+  });
+
+  it("warns on Overview when Redis keeps users in memory only", async () => {
+    let persistence = "memory";
+    stubServer((url) =>
+      url === "/api/v1/redis/status"
+        ? json(200, {
+            state: "ok",
+            metrics: {
+              version: "8.8.2",
+              uptime_seconds: 60,
+              connected_clients: 1,
+              used_memory_bytes: 1024,
+              max_memory_bytes: 0,
+              ops_per_sec: 0,
+              db_size: 0,
+              latency_ms: 1,
+            },
+            acl_persistence: persistence,
+            request_id: requestId,
+          })
+        : undefined,
+    );
+    const { unmount } = render(<App />);
+    expect(await screen.findByText(/ACL users are kept in memory only/)).toBeInTheDocument();
+    unmount();
+    persistence = "file";
+    render(<App />);
+    expect(await screen.findByText("8.8.2")).toBeInTheDocument();
+    expect(screen.queryByText(/ACL users are kept in memory only/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [false, true],
+    [true, false],
+  ])("handles acl_persisted=%s after disabling a user", async (persisted, warns) => {
+    stubServer((url, init) => {
+      if (url === "/api/v1/redis/users/project_a/disable" && init?.method === "POST") {
+        return json(200, {
+          user: { ...aclUser, enabled: false, commands: [], categories: [] },
+          acl_persisted: persisted,
+          request_id: requestId,
+        });
+      }
+      if (url === "/api/v1/redis/users/project_a") {
+        return json(200, { state: "ok", user: { ...aclUser, commands: [], categories: [] }, request_id: requestId });
+      }
+      return undefined;
+    });
+    render(<App />);
+    await screen.findByRole("heading", { name: "Overview" });
+    open("ACL users");
+    fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Disable" }));
+    expect(await screen.findByRole("button", { name: "Enable" })).toBeInTheDocument();
+    expect(screen.queryAllByText(/Redis did not save it to disk/)).toHaveLength(warns ? 1 : 0);
+  });
+});

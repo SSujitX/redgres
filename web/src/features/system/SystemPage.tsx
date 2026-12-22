@@ -53,10 +53,12 @@ export default function SystemPage({
   csrf = "",
   toolLinks = {},
   expertTools = {},
+  onStatus,
 }: {
   csrf?: string;
   toolLinks?: ToolLinks;
   expertTools?: ExpertToolsStatus;
+  onStatus?: (components: StatusComponent[] | null, error: string) => void;
 }) {
   const [components, setComponents] = useState<StatusComponent[] | null>(null);
   const [error, setError] = useState("");
@@ -85,18 +87,22 @@ export default function SystemPage({
       if (result.status === 200 && isStatusPayload(result.body)) {
         setComponents(result.body.components);
         setError("");
+        onStatus?.(result.body.components, "");
         return;
       }
       if (result.status === 401) {
         setError(sessionExpired);
         return;
       }
-      setError(errorMessage(result.body, statusUnavailable));
+      const message = errorMessage(result.body, statusUnavailable);
+      setError(message);
+      onStatus?.(null, message);
     } catch (err) {
       if (controller.signal.aborted || isAbortError(err)) {
         return;
       }
       setError(statusUnavailable);
+      onStatus?.(null, statusUnavailable);
     } finally {
       if (!controller.signal.aborted) {
         setLoading(false);
