@@ -84,7 +84,7 @@ The sandbox protects the test only. Section 8 restores into the real cluster; re
 
 Redgres has no built-in destination. Set `REDGRES_BACKUP_OFFHOST_COMMAND` to the absolute path of your own executable. It runs as root after the restore test succeeded, with the set directory as its only argument, for at most six hours. Exit status 0 means that the copy is complete, and only then does the manifest say so. Copying to another disk of the same server is not an off-host copy, and Redgres cannot tell the difference.
 
-The file must be a regular file owned by `root` with mode `0700`, below directories that only root can write. Its output is discarded because it may contain credentials; let it write its own log if you need one. The unit hides `/home` and `/root` and makes everything except `/var/lib/redgres`, `/tmp` and `/var/tmp` read-only.
+The file must be a regular file owned by `root` with mode `0700`, below directories that only root can write. Its output is discarded because it may contain credentials; let it write its own log if you need one. The unit hides `/home` and `/root`, makes everything except `/var/lib/redgres` read-only, and gives the run its own empty `/tmp` and `/var/tmp`, which are deleted afterwards. So the command has to send the set over the network; it cannot copy it to a mounted disk.
 
 Example with [restic](https://restic.readthedocs.io/), which encrypts before upload:
 
@@ -238,6 +238,8 @@ load INFO persistence | grep '^aof_last_bgrewrite_status:ok'    # must print the
 docker stop redgres-redis-load
 $COMPOSE up --detach
 ```
+
+Compose warns about orphan containers and a network still in use, because pgAdmin and Redis Insight belong to the same project. Ignore both warnings and do not use `--remove-orphans`.
 
 `up` starts Redis with the user file, so check it: `docker exec redgres-redis redis-cli PING` must answer `NOAUTH`, and the Redis users page must list the users of the set. Remove `$DATA.before-restore` when you are satisfied.
 

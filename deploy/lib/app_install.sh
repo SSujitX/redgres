@@ -1042,7 +1042,7 @@ redgres_finish_box_rows() {
   server="${server%:*}"
   [[ "${server}" != 127.0.0.1 ]] || server=SERVER
   redgres_print_finish_box \
-    "Redgres install complete (Partial)" \
+    "Redgres is installed" \
     "Mode           ${mode:-unknown}" \
     "OS             ${os_line}" \
     "Bootstrap UI   ${origin}" \
@@ -1070,8 +1070,9 @@ redgres_finish_box_rows() {
 
 redgres_finish_report() {
   local origin login_line pg_login_line pg_master_line pg_login_secret pg_master_secret email
-  origin="$(redgres_bootstrap_base_url)"
-  origin="${origin%$'\n'}"
+  # What the application was told, not a second guess that can differ.
+  origin="$(sed -n 's/^REDGRES_BASE_URL=\(http:.*:8989\)$/\1/p' "${REDGRES_ENV_FILE:-/etc/redgres/redgres.env}" 2>/dev/null | tail -n1 || true)"
+  [[ -n "${origin}" ]] || origin="$(redgres_bootstrap_base_url)"
   if redgres_finish_show_owner_password; then
     login_line="admin / ${REDGRES_FINISH_OWNER_PASSWORD}"
   elif [[ -n "${REDGRES_FINISH_OWNER_PASSWORD}" ]]; then
