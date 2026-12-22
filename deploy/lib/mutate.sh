@@ -723,10 +723,11 @@ redgres_maybe_set_hostname() {
     redgres_log "hostname kept (${current})"
     return 0
   fi
+  # The name is a convenience; container hosts refuse to change it.
   if [[ -x /usr/bin/hostnamectl ]]; then
-    /usr/bin/hostnamectl set-hostname redgres || redgres_die 'hostnamectl set-hostname failed'
+    /usr/bin/hostnamectl set-hostname redgres >/dev/null 2>&1 || { redgres_log "hostname kept (${current}): this host does not allow changing it"; return 0; }
   else
-    printf 'redgres\n' >/etc/hostname || redgres_die 'could not write /etc/hostname'
+    printf 'redgres\n' 2>/dev/null >/etc/hostname || { redgres_log "hostname kept (${current}): this host does not allow changing it"; return 0; }
     /usr/bin/hostname redgres || true
   fi
   # Without an address for the new name every sudo prints "unable to resolve host".
@@ -894,8 +895,9 @@ redgres_prepare_expert_tools_files() {
 redgres_compose_up() {
   local title="$1" file="$2" attempt
   shift 2
+  redgres_log "${title}: starting (the first time, this downloads the image)"
   for attempt in 1 2 3; do
-    if redgres_run_quiet "${title}" redgres_docker compose -f "${file}" up -d "$@"; then
+    if redgres_run_quiet "${title}" redgres_docker compose -f "${file}" up -d --quiet-pull "$@"; then
       return 0
     fi
     [[ "${attempt}" -eq 3 ]] || /usr/bin/sleep "$((attempt * ${REDGRES_COMPOSE_RETRY_SLEEP:-10}))"
@@ -1383,7 +1385,9 @@ redgres_live_install() {
   redgres_section 1 8 'Preflight'
   redgres_log "os=${REDGRES_OS_ID} ${REDGRES_OS_VERSION_ID} (${REDGRES_OS_CODENAME}) postgres=${postgres_version}"
   if [[ "${REDGRES_INSTALL_RESUME}" -eq 1 ]]; then
-    redgres_log "resuming the unfinished install (stopped at: $(redgres_journal_get stage || true)); finished steps are checked again"
+    local stopped_at
+    stopped_at="$(redgres_journal_get stage || true)"
+    redgres_log "resuming the unfinished install (stopped at: ${stopped_at:-start}); finished steps are checked again"
   fi
   redgres_remember_bootstrap_source
   REDGRES_LIVE_INSTALL_ACTIVE=1

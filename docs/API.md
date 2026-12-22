@@ -285,8 +285,8 @@ Every key is always present. Times are RFC 3339 UTC with optional fractional sec
 
 | `failure_code` | Meaning |
 |---|---|
-| `not_supported` | PostgreSQL or Redis does not run on this host, or its version has no tools here |
-| `disk_full` | Not enough free space before the start, or the disk filled up |
+| `not_supported` | PostgreSQL or Redis does not run on this host, its version has no tools here, or the configured port is not the installed cluster's |
+| `disk_full` | Not enough free space before the start, or the disk was about to fill up |
 | `postgres_unavailable` | The local PostgreSQL socket did not answer |
 | `postgres_backup_failed` | A role or database dump failed |
 | `redis_unavailable` | Redis or its container did not answer |

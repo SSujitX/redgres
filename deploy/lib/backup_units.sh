@@ -28,9 +28,18 @@ redgres_ensure_restore_account() {
   fi
 }
 
+# Returns 0 when a line was added, like the other env helpers.
+redgres_ensure_backup_env() {
+  local env_file="${1:-/etc/redgres/redgres.env}"
+  redgres_backup_host_supported || return 1
+  [[ -f "${env_file}" ]] || return 1
+  redgres_backup_env_defaults | redgres_env_ensure_lines "${env_file}"
+}
+
 # Idempotent. The backup command creates the catalog directory on its first run.
+# A timer that is installed but disabled was turned off by the owner: it stays off.
 redgres_install_backup_units() {
-  local env_file="${1:-/etc/redgres/redgres.env}" src dest_sys
+  local src dest_sys off=0
   if ! redgres_backup_host_supported; then
     redgres_log 'backup units: skipped (PostgreSQL and redgres-redis are not on this host)'
     return 0
@@ -38,31 +47,40 @@ redgres_install_backup_units() {
   redgres_ensure_restore_account || return 1
   src="$(redgres_domain_unit_src)"
   dest_sys="$(redgres_systemd_unit_dir)"
+  if [[ -f "${dest_sys}/redgres-backup.timer" ]] && ! systemctl is-enabled --quiet redgres-backup.timer 2>/dev/null; then
+    off=1
+  fi
   redgres_install_file "${src}/redgres-backup.service" "${dest_sys}/redgres-backup.service" 0644 || return 1
   redgres_install_file "${src}/redgres-backup.timer" "${dest_sys}/redgres-backup.timer" 0644 || return 1
-  if [[ -f "${env_file}" ]]; then
-    redgres_backup_env_defaults | redgres_env_ensure_lines "${env_file}" || true
+  command -v systemctl >/dev/null 2>&1 || return 0
+  systemctl daemon-reload || return 1
+  if [[ "${off}" -eq 1 ]]; then
+    redgres_log 'daily backup: left OFF, because redgres-backup.timer was disabled on this host. Turn it on: systemctl enable --now redgres-backup.timer'
+    return 0
   fi
-  if command -v systemctl >/dev/null 2>&1; then
-    systemctl daemon-reload || return 1
-    systemctl enable --now redgres-backup.timer >/dev/null 2>&1 || return 1
+  if ! systemctl enable --now redgres-backup.timer >/dev/null 2>&1; then
+    /usr/bin/rm -f "${dest_sys}/redgres-backup.timer"
+    return 1
   fi
-  redgres_log 'backup units: daily backup enabled (redgres-backup.timer)'
+  redgres_log 'daily backup: on (redgres-backup.timer)'
 }
 
-# Leaves the backup sets and the REDGRES_BACKUP_ settings in place.
-redgres_remove_backup_units() {
-  local dest_sys
+# Called with the running binary after every update and rollback. A version
+# without `backup run` would only fail every night, so its units are removed
+# until an update brings the command.
+redgres_sync_backup_units() {
+  local binary="$1" usage dest_sys
+  usage="$("${binary}" help 2>&1 || true)"
+  if [[ "${usage}" == *'backup run'* ]]; then
+    redgres_install_backup_units
+    return
+  fi
+  redgres_log 'daily backup: OFF, because this version cannot make backups. Updating turns it on'
   dest_sys="$(redgres_systemd_unit_dir)"
+  [[ -f "${dest_sys}/redgres-backup.timer" ]] || return 0
   if command -v systemctl >/dev/null 2>&1; then
     systemctl disable --now redgres-backup.timer >/dev/null 2>&1 || true
-    systemctl stop redgres-backup.service >/dev/null 2>&1 || true
   fi
-  /usr/bin/rm -f "${dest_sys}/redgres-backup.service" "${dest_sys}/redgres-backup.timer"
-  if /usr/bin/getent passwd redgres-restore >/dev/null; then
-    /usr/sbin/userdel redgres-restore >/dev/null 2>&1 || redgres_log 'backup units: OS user redgres-restore was not removed'
-  fi
-  if command -v systemctl >/dev/null 2>&1; then
-    systemctl daemon-reload || true
-  fi
+  /usr/bin/rm -f "${dest_sys}/redgres-backup.timer" "${dest_sys}/redgres-backup.service"
+  systemctl daemon-reload >/dev/null 2>&1 || true
 }

@@ -447,7 +447,7 @@ redgres_bootstrap_exposure() {
 redgres_ufw_state() {
   if ! command -v ufw >/dev/null 2>&1; then
     printf '%s' 'not installed'
-  elif ufw status 2>/dev/null | grep -q '^Status: active'; then
+  elif grep -q '^Status: active' <<<"$(ufw status 2>/dev/null)"; then
     printf '%s' 'on'
   else
     printf '%s' 'off'
@@ -534,7 +534,7 @@ redgres_ufw_restrict_bootstrap() {
   fi
   # Never `ufw allow 8989/tcp` (that is 0.0.0.0/0).
   if ufw allow from "${from}" to any port 8989 proto tcp comment 'redgres-bootstrap' >/dev/null 2>&1; then
-    if ufw status 2>/dev/null | grep -q '^Status: active'; then
+    if grep -q '^Status: active' <<<"$(ufw status 2>/dev/null)"; then
       redgres_fw_note "ufw: allow 8989/tcp from ${from} only"
     else
       redgres_fw_note "ufw: inactive, so it limits nothing; saved an allow rule for ${from} to 8989 for when it is enabled"
@@ -699,7 +699,7 @@ redgres_install_domain_runtime() {
 }
 
 redgres_bootstrap_base_url() {
-  local ip candidate
+  local ip='' candidate
   for candidate in $(/usr/bin/hostname -I 2>/dev/null); do
     candidate="${candidate// /}"
     [[ -n "${candidate}" ]] || continue
@@ -766,7 +766,7 @@ redgres_prepare_release_download_dir() {
 redgres_download_latest_release() {
   local api='https://api.github.com/repos/SSujitX/redgres'
   local json urls tarball_url sums_url asset workdir
-  json="$(/usr/bin/curl -fsSL --retry 3 --connect-timeout 20 -H 'Accept: application/vnd.github+json' "${api}/releases/latest")" || redgres_die 'GitHub latest release not found'
+  json="$(/usr/bin/curl -fsSL --retry 3 --connect-timeout 20 -H 'Accept: application/vnd.github+json' "${api}/releases/latest")" || redgres_die 'GitHub did not name the latest release. It may be limiting requests from this address: wait an hour and continue, or download the release yourself and add --release-tarball'
   urls="$(redgres_release_urls_from_json "${json}")"
   tarball_url="$(printf '%s\n' "${urls}" | /usr/bin/sed -n '1p')"
   sums_url="$(printf '%s\n' "${urls}" | /usr/bin/sed -n '2p')"
@@ -1042,7 +1042,7 @@ redgres_finish_box_rows() {
   server="${server%:*}"
   [[ "${server}" != 127.0.0.1 ]] || server=SERVER
   redgres_print_finish_box \
-    "Redgres install complete (Partial)" \
+    "Redgres is installed" \
     "Mode           ${mode:-unknown}" \
     "OS             ${os_line}" \
     "Bootstrap UI   ${origin}" \
@@ -1070,8 +1070,9 @@ redgres_finish_box_rows() {
 
 redgres_finish_report() {
   local origin login_line pg_login_line pg_master_line pg_login_secret pg_master_secret email
-  origin="$(redgres_bootstrap_base_url)"
-  origin="${origin%$'\n'}"
+  # What the application was told, not a second guess that can differ.
+  origin="$(sed -n 's/^REDGRES_BASE_URL=\(http:.*:8989\)$/\1/p' "${REDGRES_ENV_FILE:-/etc/redgres/redgres.env}" 2>/dev/null | tail -n1 || true)"
+  [[ -n "${origin}" ]] || origin="$(redgres_bootstrap_base_url)"
   if redgres_finish_show_owner_password; then
     login_line="admin / ${REDGRES_FINISH_OWNER_PASSWORD}"
   elif [[ -n "${REDGRES_FINISH_OWNER_PASSWORD}" ]]; then

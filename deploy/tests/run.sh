@@ -1016,9 +1016,9 @@ expect_backup_partial() {
   for keyword in \
     'Backup (read-only --dry-run; not Complete):' \
     'config: path-ok (unread, not sourced)' \
-    'postgres_dump: skipped (pg_dump/pg_dumpall not invoked; installer-recovery)' \
-    'redis_snapshot: skipped (BGSAVE/LASTSAVE not invoked; installer-recovery)' \
-    'sqlite_backup: skipped (SQLite online backup not invoked; installer-recovery)' \
+    'postgres_dump: skipped (pg_dump/pg_dumpall not invoked; the daily backup is redgres-backup.service)' \
+    'redis_snapshot: skipped (BGSAVE/LASTSAVE not invoked; the daily backup is redgres-backup.service)' \
+    'sqlite_backup: skipped (SQLite online backup not invoked; the daily backup is redgres-backup.service)' \
     'manifest: skipped (no backup manifest written)' \
     'checksums: skipped (no artifact SHA-256 computed)' \
     'retention: skipped (no pruning of manifest-owned paths)' \
@@ -1694,13 +1694,13 @@ postgres_control_err="$(
   if redgres_assert_postgres_admin_password 'bad$redgres$; SELECT 1; --'; then exit 1; fi
   if redgres_assert_postgres_admin_password $'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nB'; then exit 1; fi
   sql="$(redgres_postgres_control_sql "${test_pass}")" || exit 1
-  printf '%s\n' "${sql}" | grep -q 'ALTER ROLE redgres_admin WITH LOGIN CREATEDB CREATEROLE NOSUPERUSER NOREPLICATION PASSWORD' || exit 1
-  printf '%s\n' "${sql}" | grep -q 'CREATE ROLE redgres_admin LOGIN CREATEDB CREATEROLE NOSUPERUSER NOREPLICATION PASSWORD' || exit 1
-  printf '%s\n' "${sql}" | grep -q 'CREATE DATABASE database_console_vault OWNER redgres_admin' || exit 1
-  printf '%s\n' "${sql}" | grep -q 'REVOKE CONNECT ON DATABASE database_console_vault FROM PUBLIC' || exit 1
-  printf '%s\n' "${sql}" | grep -q 'CREATE TABLE IF NOT EXISTS public.project_credentials' || exit 1
-  printf '%s\n' "${sql}" | grep -q 'ALTER TABLE public.project_credentials OWNER TO redgres_admin' || exit 1
-  printf '%s\n' "${sql}" | grep -q "${test_pass}" || exit 1
+  grep -q 'ALTER ROLE redgres_admin WITH LOGIN CREATEDB CREATEROLE NOSUPERUSER NOREPLICATION PASSWORD' <<<"${sql}" || exit 1
+  grep -q 'CREATE ROLE redgres_admin LOGIN CREATEDB CREATEROLE NOSUPERUSER NOREPLICATION PASSWORD' <<<"${sql}" || exit 1
+  grep -q 'CREATE DATABASE database_console_vault OWNER redgres_admin' <<<"${sql}" || exit 1
+  grep -q 'REVOKE CONNECT ON DATABASE database_console_vault FROM PUBLIC' <<<"${sql}" || exit 1
+  grep -q 'CREATE TABLE IF NOT EXISTS public.project_credentials' <<<"${sql}" || exit 1
+  grep -q 'ALTER TABLE public.project_credentials OWNER TO redgres_admin' <<<"${sql}" || exit 1
+  grep -q "${test_pass}" <<<"${sql}" || exit 1
   sql_capture="${tmpdir}/postgres-control.sql"
   redgres_postgres_control_exec() { /usr/bin/cat >"${sql_capture}"; }
   redgres_run_postgres_control_sql "${test_pass}" || exit 1
@@ -1979,13 +1979,14 @@ uninstall_purge_err="$(
   # Must not wipe datadir before purge while packages can remain.
   ! awk '/^purge_postgresql\(\)/,/^}/ { if ($0 ~ /remove_postgres_leftovers/ && !seen_purge) early=1; if ($0 ~ /purge_postgresql_packages|dnf remove -y postgresql|yum remove -y postgresql/) seen_purge=1 } END { exit early ? 0 : 1 }' "${deploy_dir%/*}/uninstall.sh"
   (
-    present_rc=0
+    dpkg-query() { return 0; }
     redgres_uninstall_list_installed_target_packages() { printf '%s\n' 'postgresql-18' 'pgbouncer'; }
-    redgres_uninstall_postgres_packages_present || present_rc=$?
-    [[ "${present_rc}" -eq 0 ]]
+    redgres_uninstall_postgres_packages_present || exit 1
+    present_rc=0
     redgres_uninstall_list_installed_target_packages() { printf '%s\n' 'pgbouncer' 'redis-tools'; }
-    ! redgres_uninstall_postgres_packages_present
-  )
+    redgres_uninstall_postgres_packages_present || present_rc=$?
+    [[ "${present_rc}" -eq 1 ]] || exit 1
+  ) || exit 1
   grep -q '</dev/null' "${deploy_dir%/*}/uninstall.sh"
   grep -q '/etc/ssl/redgres' "${deploy_dir%/*}/uninstall.sh"
   grep -q 'redgres-copy-certs.sh' "${deploy_dir%/*}/uninstall.sh"
@@ -2175,19 +2176,19 @@ progress_err="$(
   package_sec="$(/usr/bin/awk '/redgres_section 2 8 .Packages./,/redgres_section 3 8 .Redis./' "${deploy_dir}/lib/mutate.sh")"
   redis_sec="$(/usr/bin/awk '/redgres_section 3 8 .Redis./,/redgres_section 4 8 .PostgreSQL./' "${deploy_dir}/lib/mutate.sh")"
   pg_sec="$(/usr/bin/awk '/redgres_section 4 8 .PostgreSQL./,/redgres_section 5 8 .PgBouncer./' "${deploy_dir}/lib/mutate.sh")"
-  printf '%s\n' "${package_sec}" | /usr/bin/grep -Fq 'redgres_apt_candidate python3' || exit 1
-  printf '%s\n' "${package_sec}" | /usr/bin/grep -Fq 'redgres_apt_install python3' || exit 1
-  printf '%s\n' "${package_sec}" | /usr/bin/grep -Fq '[[ -x /usr/bin/python3 ]]' || exit 1
+  /usr/bin/grep -Fq 'redgres_apt_candidate python3' <<<"${package_sec}" || exit 1
+  /usr/bin/grep -Fq 'redgres_apt_install python3' <<<"${package_sec}" || exit 1
+  /usr/bin/grep -Fq '[[ -x /usr/bin/python3 ]]' <<<"${package_sec}" || exit 1
   python_candidate_line="$(printf '%s\n' "${package_sec}" | /usr/bin/awk '/redgres_apt_candidate python3/ { print NR; exit }')" || exit 1
   python_install_line="$(printf '%s\n' "${package_sec}" | /usr/bin/awk '/redgres_apt_install python3/ { print NR; exit }')" || exit 1
   ca_install_line="$(printf '%s\n' "${package_sec}" | /usr/bin/awk '/redgres_apt_install ca-certificates/ { print NR; exit }')" || exit 1
   [[ -n "${python_candidate_line}" && -n "${python_install_line}" && -n "${ca_install_line}" ]] || exit 1
   (( python_candidate_line < python_install_line && python_install_line < ca_install_line )) || exit 1
-  printf '%s\n' "${redis_sec}" | /usr/bin/grep -q redgres_ensure_redisinsight
-  ! printf '%s\n' "${redis_sec}" | /usr/bin/grep -q redgres_ensure_pgadmin
-  ! printf '%s\n' "${redis_sec}" | /usr/bin/grep -q redgres_ensure_expert_tools
-  printf '%s\n' "${pg_sec}" | /usr/bin/grep -q redgres_ensure_pgadmin
-  ! printf '%s\n' "${pg_sec}" | /usr/bin/grep -q redgres_ensure_redisinsight
+  /usr/bin/grep -q redgres_ensure_redisinsight <<<"${redis_sec}"
+  ! /usr/bin/grep -q redgres_ensure_pgadmin <<<"${redis_sec}"
+  ! /usr/bin/grep -q redgres_ensure_expert_tools <<<"${redis_sec}"
+  /usr/bin/grep -q redgres_ensure_pgadmin <<<"${pg_sec}"
+  ! /usr/bin/grep -q redgres_ensure_redisinsight <<<"${pg_sec}"
   grep -q 'REDGRES_DOMAIN_PACKAGES_OPTIONAL=1' "${deploy_dir}/lib/mutate.sh"
   grep -q "redgres_install_domain_runtime || redgres_die 'domain runtime failed" "${deploy_dir}/lib/release.sh"
   grep -q 'NEEDRESTART_SUSPEND=1' "${deploy_dir}/lib/mutate.sh"
@@ -2213,9 +2214,9 @@ compose_yaml_rc=0
 compose_yaml_err="$(
   s2_lib_src
   yaml="$(redgres_redis_compose_yaml "$(redgres_redis_image_pin 8.8)")"
-  printf '%s\n' "${yaml}" | /usr/bin/grep -q 'SKIP_FIX_PERMS: "1"'
-  printf '%s\n' "${yaml}" | /usr/bin/grep -q 'redis.conf:/usr/local/etc/redis/redis.conf:ro'
-  printf '%s\n' "${yaml}" | /usr/bin/grep -q 'redis:8.8.2@sha256:c514823c0ec1a40764df434efc2dc4ab5ec669c71c1cb00e4f7b1a694cee9fc3'
+  /usr/bin/grep -q 'SKIP_FIX_PERMS: "1"' <<<"${yaml}"
+  /usr/bin/grep -q 'redis.conf:/usr/local/etc/redis/redis.conf:ro' <<<"${yaml}"
+  /usr/bin/grep -q 'redis:8.8.2@sha256:c514823c0ec1a40764df434efc2dc4ab5ec669c71c1cb00e4f7b1a694cee9fc3' <<<"${yaml}"
 )" 2>&1 || compose_yaml_rc=$?
 
 expert_pin_rc=0
@@ -2224,23 +2225,23 @@ expert_pin_err="$(
   printf '%s\n' "$(redgres_pgadmin_image_pin)" | /usr/bin/grep -q 'dpage/pgadmin4:9.17@sha256:2f4ce946ddf8360680d7eff4eaba1d91859eb6b4003e6623bad5c63a322c2f4d' || exit 1
   printf '%s\n' "$(redgres_redisinsight_image_pin)" | /usr/bin/grep -q 'redis/redisinsight:3.8.0@sha256:b5e19ee240abef6edb435871b90ff8a210995422e8e018ab61c0339d318a1f84' || exit 1
   yaml="$(redgres_expert_tools_compose_yaml)" || exit 1
-  printf '%s\n' "${yaml}" | /usr/bin/grep -q '127.0.0.1:5052:80' || exit 1
-  printf '%s\n' "${yaml}" | /usr/bin/grep -q '127.0.0.1:5542:5540' || exit 1
-  printf '%s\n' "${yaml}" | /usr/bin/grep -q "PGADMIN_CONFIG_AUTHENTICATION_SOURCES" || exit 1
-  printf '%s\n' "${yaml}" | /usr/bin/grep -q "PGADMIN_CONFIG_MASTER_PASSWORD_HOOK" || exit 1
-  printf '%s\n' "${yaml}" | /usr/bin/grep -q 'pgadmin.master:/run/redgres/pgadmin.master:ro' || exit 1
-  printf '%s\n' "${yaml}" | /usr/bin/grep -q 'pgadmin-master-hook:/pgadmin4/redgres-master-hook:ro' || exit 1
-  ! printf '%s\n' "${yaml}" | /usr/bin/grep -q 'MASTER_PASSWORD_REQUIRED' || exit 1
-  ! printf '%s\n' "${yaml}" | /usr/bin/grep -qi 'DEFAULT_PASSWORD' || exit 1
+  /usr/bin/grep -q '127.0.0.1:5052:80' <<<"${yaml}" || exit 1
+  /usr/bin/grep -q '127.0.0.1:5542:5540' <<<"${yaml}" || exit 1
+  /usr/bin/grep -q "PGADMIN_CONFIG_AUTHENTICATION_SOURCES" <<<"${yaml}" || exit 1
+  /usr/bin/grep -q "PGADMIN_CONFIG_MASTER_PASSWORD_HOOK" <<<"${yaml}" || exit 1
+  /usr/bin/grep -q 'pgadmin.master:/run/redgres/pgadmin.master:ro' <<<"${yaml}" || exit 1
+  /usr/bin/grep -q 'pgadmin-master-hook:/pgadmin4/redgres-master-hook:ro' <<<"${yaml}" || exit 1
+  ! /usr/bin/grep -q 'MASTER_PASSWORD_REQUIRED' <<<"${yaml}" || exit 1
+  ! /usr/bin/grep -qi 'DEFAULT_PASSWORD' <<<"${yaml}" || exit 1
   expert_write="$(/usr/bin/awk '/^redgres_write_expert_tools_compose\(\)/,/^}/' "${deploy_dir}/lib/mutate.sh")" || exit 1
-  printf '%s\n' "${expert_write}" | /usr/bin/grep -Fq 'redgres_prepare_owned_dir_no_follow /var/lib/redgres pgadmin 5050 5050 700' || exit 1
-  printf '%s\n' "${expert_write}" | /usr/bin/grep -Fq 'redgres_prepare_owned_dir_no_follow /var/lib/redgres redisinsight 1000 1000 700' || exit 1
-  ! printf '%s\n' "${expert_write}" | /usr/bin/grep -Eq '/usr/bin/(mkdir|chown|chmod) .*\b(pgadmin|redisinsight)\b' || exit 1
+  /usr/bin/grep -Fq 'redgres_prepare_owned_dir_no_follow /var/lib/redgres pgadmin 5050 5050 700' <<<"${expert_write}" || exit 1
+  /usr/bin/grep -Fq 'redgres_prepare_owned_dir_no_follow /var/lib/redgres redisinsight 1000 1000 700' <<<"${expert_write}" || exit 1
+  ! /usr/bin/grep -Eq '/usr/bin/(mkdir|chown|chmod) .*\b(pgadmin|redisinsight)\b' <<<"${expert_write}" || exit 1
   owned_helper="$(/usr/bin/awk '/^redgres_prepare_owned_dir_no_follow\(\)/,/^}/' "${deploy_dir}/lib/mutate.sh")" || exit 1
-  printf '%s\n' "${owned_helper}" | /usr/bin/grep -Fq 'os.O_NOFOLLOW' || exit 1
-  printf '%s\n' "${owned_helper}" | /usr/bin/grep -Fq 'dir_fd=parent_fd' || exit 1
-  printf '%s\n' "${owned_helper}" | /usr/bin/grep -Fq 'os.fchown(child_fd' || exit 1
-  printf '%s\n' "${owned_helper}" | /usr/bin/grep -Fq 'os.fchmod(child_fd' || exit 1
+  /usr/bin/grep -Fq 'os.O_NOFOLLOW' <<<"${owned_helper}" || exit 1
+  /usr/bin/grep -Fq 'dir_fd=parent_fd' <<<"${owned_helper}" || exit 1
+  /usr/bin/grep -Fq 'os.fchown(child_fd' <<<"${owned_helper}" || exit 1
+  /usr/bin/grep -Fq 'os.fchmod(child_fd' <<<"${owned_helper}" || exit 1
 
   if [[ "$(/usr/bin/uname -s)" == Linux* ]]; then
     [[ -x /usr/bin/python3 ]] || exit 1
@@ -2380,11 +2381,11 @@ logs_safe_rc=0
 logs_safe_err="$(
   s2_lib_src
   got="$(redgres_redis_logs_safe $'Fatal error, cannot open config file\nrequirepass hunter2\nWarning: cannot change owner\nAUTH leaked\nPermission denied')"
-  printf '%s\n' "${got}" | /usr/bin/grep -q 'Permission denied'
-  printf '%s\n' "${got}" | /usr/bin/grep -q 'cannot change owner'
-  ! printf '%s\n' "${got}" | /usr/bin/grep -qi 'requirepass'
-  ! printf '%s\n' "${got}" | /usr/bin/grep -qi 'hunter2'
-  ! printf '%s\n' "${got}" | /usr/bin/grep -q 'AUTH leaked'
+  /usr/bin/grep -q 'Permission denied' <<<"${got}"
+  /usr/bin/grep -q 'cannot change owner' <<<"${got}"
+  ! /usr/bin/grep -qi 'requirepass' <<<"${got}"
+  ! /usr/bin/grep -qi 'hunter2' <<<"${got}"
+  ! /usr/bin/grep -q 'AUTH leaked' <<<"${got}"
 )" 2>&1 || logs_safe_rc=$?
 if [[ "${logs_safe_rc}" -eq 0 ]]; then
   pass 'redis log filter keeps permission errors and drops secrets'
@@ -2933,10 +2934,10 @@ domain_env_err="$(
   : >"${REDGRES_SYSTEMD_UNIT_DIR}/redgres-tls-issue.path"
   printf '%s\n' 'REDGRES_ENVIRONMENT=production' 'REDGRES_ADDRESS=127.0.0.1:8790' >"${env_file}"
   REDGRES_SECRETS_DIR="${secrets_dir}"
-  redgres_domain_secret_env_defaults | grep -q '^REDGRES_CLOUDFLARE_TOKEN_FILE=/var/lib/redgres/secrets/cloudflare-api-token$'
-  redgres_domain_secret_env_defaults | grep -q '^REDGRES_TUNNEL_TOKEN_FILE=/var/lib/redgres/secrets/cloudflared-tunnel-token$'
-  redgres_domain_secret_env_defaults | grep -q '^REDGRES_TLS_ISSUE_REQUEST_FILE=/var/lib/redgres/tls-issue.request$'
-  redgres_domain_secret_env_defaults | grep -q '^REDGRES_TLS_ISSUE_RESULT_FILE=/var/lib/redgres-tls/issue.result$'
+  grep -q '^REDGRES_CLOUDFLARE_TOKEN_FILE=/var/lib/redgres/secrets/cloudflare-api-token$' <<<"$(redgres_domain_secret_env_defaults)"
+  grep -q '^REDGRES_TUNNEL_TOKEN_FILE=/var/lib/redgres/secrets/cloudflared-tunnel-token$' <<<"$(redgres_domain_secret_env_defaults)"
+  grep -q '^REDGRES_TLS_ISSUE_REQUEST_FILE=/var/lib/redgres/tls-issue.request$' <<<"$(redgres_domain_secret_env_defaults)"
+  grep -q '^REDGRES_TLS_ISSUE_RESULT_FILE=/var/lib/redgres-tls/issue.result$' <<<"$(redgres_domain_secret_env_defaults)"
   redgres_ensure_domain_secret_env "${env_file}"
   grep -q '^REDGRES_CLOUDFLARE_TOKEN_FILE=/var/lib/redgres/secrets/cloudflare-api-token$' "${env_file}"
   grep -q '^REDGRES_TUNNEL_TOKEN_FILE=/var/lib/redgres/secrets/cloudflared-tunnel-token$' "${env_file}"

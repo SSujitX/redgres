@@ -5,6 +5,8 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"strconv"
+	"strings"
 	"syscall"
 )
 
@@ -45,6 +47,21 @@ func diskFree(path string) (int64, uint64, error) {
 		device = s.Dev
 	}
 	return int64(stat.Bavail) * stat.Bsize, device, nil
+}
+
+// availableMemory is what new processes can use without swapping, in bytes.
+func availableMemory() (int64, error) {
+	raw, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
+		return 0, err
+	}
+	_, rest, _ := strings.Cut(string(raw), "MemAvailable:")
+	value, _, _ := strings.Cut(rest, " kB")
+	kib, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
+	if err != nil {
+		return 0, errors.New("the kernel does not report available memory")
+	}
+	return kib << 10, nil
 }
 
 // confine runs cmd as the account in its own process group, so cancellation

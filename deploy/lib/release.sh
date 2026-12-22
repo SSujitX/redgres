@@ -165,7 +165,7 @@ redgres_extract_release_staging() {
   redgres_validate_trusted_path 'tar' "${tar_bin}" executable
   /usr/bin/mkdir -p "${staging}"
   # Extract only expected member names; refuse absolute/parent paths via --restrict if available.
-  if "${tar_bin}" --help 2>&1 | /usr/bin/grep -q -- '--restrict'; then
+  if /usr/bin/grep -q -- '--restrict' <<<"$("${tar_bin}" --help 2>&1)"; then
     "${tar_bin}" --restrict --no-same-owner -xzf "${release_path}" -C "${staging}"
   else
     "${tar_bin}" --no-same-owner -xzf "${release_path}" -C "${staging}"
@@ -643,6 +643,10 @@ UNCHANGED
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" && -e "$(redgres_libexec_dir)/bootstrap-ufw-remove.sh" ]]; then
     redgres_install_bootstrap_ufw_helper || redgres_log 'the helper that closes port 8989 was not refreshed'
   fi
+  # Before the restart, so the console knows where the backup sets are.
+  if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_ensure_backup_env >/dev/null 2>&1; then
+    redgres_ensure_backup_env || true
+  fi
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload || true
     systemctl enable redgres.service >/dev/null 2>&1 || true
@@ -662,6 +666,10 @@ UNCHANGED
   fi
   rm -rf "${staging}"
   redgres_update_release_traps
+  if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_sync_backup_units >/dev/null 2>&1; then
+    redgres_sync_backup_units "${REDGRES_OPT_ROOT}/current/redgres" ||
+      redgres_log 'daily backup: NOT set up. The application itself is updated; run the same command with --repair to try again'
+  fi
   cat <<EOF
 Update applied:
 release: extracted
@@ -722,6 +730,9 @@ redgres_rollback_apply() {
   redgres_probe_healthz || redgres_die 'health gate failed after rollback'
   REDGRES_ROLLBACK_GUARD=0
   trap - EXIT
+  if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_sync_backup_units >/dev/null 2>&1; then
+    redgres_sync_backup_units "${dest}/redgres" || redgres_log 'daily backup: NOT set up'
+  fi
   cat <<'EOF'
 Rollback applied:
 symlink: switched

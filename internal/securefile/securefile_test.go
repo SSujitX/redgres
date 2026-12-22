@@ -153,3 +153,48 @@ func TestVerifyRegularPathRejectsReplacement(t *testing.T) {
 		t.Fatalf("err = %v, want ErrNotRegular", err)
 	}
 }
+
+func TestOpenDirWalksOnlyRealDirectories(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	inner := filepath.Join(base, "real", "inner")
+	if err := os.MkdirAll(inner, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := OpenDir(inner + string(filepath.Separator))
+	if err != nil {
+		t.Fatalf("real directory: %v", err)
+	}
+	opened, err1 := dir.Stat(".")
+	want, err2 := os.Stat(inner)
+	if err := errors.Join(err1, err2, dir.Close()); err != nil || !os.SameFile(opened, want) {
+		t.Fatalf("opened another directory (%v)", err)
+	}
+	if top, err := OpenDir(filepath.VolumeName(base) + string(filepath.Separator)); err != nil {
+		t.Fatalf("top directory: %v", err)
+	} else {
+		_ = top.Close()
+	}
+	file := filepath.Join(base, "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"relative", file, filepath.Join(base, "missing"), filepath.Join(file, "below")} {
+		if dir, err := OpenDir(path); err == nil {
+			_ = dir.Close()
+			t.Errorf("%s was opened", path)
+		}
+	}
+	link := filepath.Join(base, "link")
+	if err := os.Symlink(filepath.Join(base, "real"), link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	for _, path := range []string{link, filepath.Join(link, "inner")} {
+		if dir, err := OpenDir(path); err == nil {
+			_ = dir.Close()
+			t.Errorf("%s was opened through a symlink", path)
+		}
+	}
+}

@@ -82,7 +82,7 @@ new_host() {
     echo secret >"${R}/var/lib/redgres/secrets/${name}"
   done
   echo db >"${R}/var/lib/redgres/redgres.db"
-  for name in redgres.service cloudflared-redgres.service cloudflared-redgres.path redgres-tls-issue.path redgres-bootstrap-ufw-remove.path; do
+  for name in redgres.service cloudflared-redgres.service cloudflared-redgres.path redgres-tls-issue.path redgres-bootstrap-ufw-remove.path redgres-backup.service redgres-backup.timer; do
     : >"${R}/etc/systemd/system/${name}"
   done
   : >"${R}/usr/libexec/redgres/cloudflared-run.sh"
@@ -305,7 +305,10 @@ check '--app-only keeps every secret' kept /var/lib/redgres/secrets/{cloudflare-
 check '--app-only keeps config, state, and the vault key' kept /etc/redgres/redgres.env /var/lib/redgres/redgres.db /etc/redgres/secrets/legacy-vault-secret
 check '--app-only does not touch the tunnel' not_called '^systemctl (stop|disable).*cloudflared'
 check '--app-only keeps the tunnel unit and its script' kept /etc/systemd/system/cloudflared-redgres.service /usr/libexec/redgres/cloudflared-run.sh
-check '--app-only keeps the redgres user' not_called '^userdel'
+check '--app-only keeps the redgres user' not_called '^userdel redgres$'
+check '--app-only removes the daily backup' gone /etc/systemd/system/redgres-backup.service /etc/systemd/system/redgres-backup.timer
+check 'and its restore-test account' called '^userdel redgres-restore$'
+check 'and stops it before anything else' test "$(grep -E '^systemctl (stop|disable)' "${R}/calls" | head -1 | grep -c redgres-backup)" -eq 1
 check '--app-only touches no database, package, or container' not_called '^(pg_dropcluster|apt-get|docker (rm|stop|compose))'
 
 new_host app-only-purge

@@ -40,6 +40,6 @@ Redis/SQLite artifacts are optional on the manifest for this DROP predicate.
 
 ## Consequences
 
-- HTTP DROP runs the gate after AUTH-006, after it has locked the database and read the target and its policy from PostgreSQL, and before any destructive SQL. The target is read again after hashing. Hashing has its own bound inside the request (45s); when it expires, the answer is `503` and the database is untouched. Unset/unusable catalog is `503` **Backup catalog is not configured.** (not BF-1). Live dump/copy/restore remains installer-recovery; OPS-004 stays Partial.
+- HTTP DROP runs the gate after AUTH-006, after it has locked the database and read the target and its policy from PostgreSQL, and before any destructive SQL. The target is read again after hashing. Hashing has its own bound inside the request (45s); when it expires, the answer is `503` and the database is untouched. Unset/unusable catalog is `503` **Backup catalog is not configured.** (not BF-1). `redgres backup run` writes the catalog ([BACKUP_RECOVERY.md](../BACKUP_RECOVERY.md)); the off-host copy is the owner's command.
 - OPS-004 Complete still requires live backup/restore evidence.
 - Transport credentials must never appear on the manifest.

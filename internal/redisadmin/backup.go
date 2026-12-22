@@ -107,7 +107,7 @@ func (c *BackupClient) Save(ctx context.Context) (Snapshot, error) {
 		if err != nil {
 			return Snapshot{}, backupError(ctx, err)
 		}
-		if state["rdb_last_bgsave_status"] != "ok" || last <= before {
+		if state["rdb_last_bgsave_status"] != "ok" || last == before {
 			return Snapshot{}, errors.New("Redis background save failed")
 		}
 		break
@@ -130,8 +130,9 @@ func (c *BackupClient) startSave(ctx context.Context, snapshot *Snapshot) (int64
 		if err != nil {
 			return 0, backupError(ctx, err)
 		}
-		// LASTSAVE counts whole seconds; saving twice in one would hide the second.
-		if now.Unix() > before {
+		// LASTSAVE counts whole seconds; saving twice in one would hide the
+		// second. It can lie ahead of now when the clock was set back.
+		if now.Unix() != before {
 			// One pipeline, so the counts surround the fork without a gap.
 			pipe := c.inner.Pipeline()
 			first := pipe.Info(ctx, "keyspace")

@@ -13,7 +13,11 @@ import (
 	"github.com/SSujitX/redgres/internal/release"
 )
 
-const spareBytes = 256 << 20
+const (
+	// spareBytes stays free on every disk a run writes to.
+	spareBytes         = 256 << 20
+	spaceCheckInterval = 250 * time.Millisecond
+)
 
 // failureError carries the allow-listed code recorded for a failed run.
 type failureError struct {
@@ -31,13 +35,19 @@ func failuref(code, format string, args ...any) error {
 }
 
 func failureCode(err error) string {
-	var known *failureError
-	switch {
-	case errors.Is(err, context.Canceled):
+	if errors.Is(err, context.Canceled) {
 		return backup.FailureCancelled
+	}
+	var known *failureError
+	if errors.As(err, &known) {
+		err = known // of several failures, the first one counts
+	}
+	switch {
+	case known != nil && known.code == backup.FailureOffHost: // its disk or time limit is not ours
+		return known.code
 	case errors.Is(err, syscall.ENOSPC):
 		return backup.FailureDiskFull
-	case errors.As(err, &known) && known.code == backup.FailureRestoreTest:
+	case known != nil && known.code == backup.FailureRestoreTest:
 		return known.code
 	case errors.Is(err, context.DeadlineExceeded):
 		return backup.FailureTimedOut
@@ -155,31 +165,35 @@ func (r *runner) produce(ctx context.Context, catalog *catalog, status *backup.S
 	// The set is complete from here on. It is kept even when the restore test
 	// fails, but only a set without a failed test becomes current.
 	testErr := r.testRestore(ctx, set, scratch, status)
-	if err := errors.Join(set.writeManifest(nil), set.handOver()); err != nil {
+	if err := set.writeManifest(); err != nil {
 		return failure(backup.FailureStorage, err)
 	}
-	if testErr != nil && ctx.Err() != nil {
-		return testErr
+	var offHostErr error
+	if ctx.Err() == nil {
+		// A set that failed the test is copied as well: if this server is lost,
+		// it may be all there is. The set still belongs to root here, so nobody
+		// can plant a link for the owner's command to follow.
+		offHostErr = r.copyOffHost(ctx, set, status)
 	}
-	if testErr != nil {
-		_, pruneErr := catalog.prune(ctx, r.keep, set.id)
-		return errors.Join(testErr, pruneErr)
-	}
-	if err := catalog.publish(set); err != nil {
+	if err := set.handOver(); err != nil {
 		return failure(backup.FailureStorage, err)
 	}
-	offHostErr := r.copyOffHost(ctx, catalog, set, status)
+	if testErr == nil {
+		if err := catalog.publish(set); err != nil {
+			return failure(backup.FailureStorage, err)
+		}
+	}
+	if err := errors.Join(testErr, offHostErr); err != nil && ctx.Err() != nil {
+		return err
+	}
 	removed, pruneErr := catalog.prune(ctx, r.keep, set.id)
 	if len(removed) > 0 {
 		r.logf("retention removed %d old sets", len(removed))
 	}
-	if offHostErr != nil {
-		return offHostErr
-	}
 	if pruneErr != nil {
-		return failure(backup.FailureRetention, pruneErr)
+		pruneErr = failure(backup.FailureRetention, pruneErr)
 	}
-	return nil
+	return errors.Join(testErr, offHostErr, pruneErr)
 }
 
 // checkSpace compares worst-case estimates with free space before any write.
@@ -233,7 +247,7 @@ func (r *runner) capture(ctx context.Context, catalog *catalog, scratch string) 
 		return nil, err
 	}
 	set.manifest.CompletedAt = time.Now().UTC()
-	if err := set.writeManifest(nil); err != nil {
+	if err := set.writeManifest(); err != nil {
 		return nil, failure(backup.FailureStorage, err)
 	}
 	if err := set.place(); err != nil {
@@ -247,14 +261,20 @@ func (r *runner) testRestore(ctx context.Context, set *backupSet, scratch string
 		r.logf("restore test is turned off; this set does not open the DROP gate")
 		return nil
 	}
+	testCtx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	go r.watchSpace(testCtx, scratch, stop)
 	var testErr error
 	for _, src := range r.sources {
-		if testErr = src.restoreTest(ctx, set, scratch); testErr != nil {
+		if testErr = src.restoreTest(testCtx, set, scratch); testErr != nil {
 			break
 		}
 	}
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return ctx.Err() // no evidence either way
+	}
+	if cause := context.Cause(testCtx); testErr != nil && errors.Is(cause, syscall.ENOSPC) {
+		testErr = cause
 	}
 	outcome := backup.RestoreOutcomeSucceeded
 	if testErr != nil {
@@ -268,7 +288,26 @@ func (r *runner) testRestore(ctx context.Context, set *backupSet, scratch string
 	return testErr
 }
 
-func (r *runner) copyOffHost(ctx context.Context, catalog *catalog, set *backupSet, status *backup.Status) error {
+// watchSpace stops the restore test when less than spareBytes is left. The space
+// check before the run is an estimate, code in a dump can write as much as it
+// likes, and the real databases usually share this disk.
+func (r *runner) watchSpace(ctx context.Context, scratch string, stop context.CancelCauseFunc) {
+	ticker := time.NewTicker(spaceCheckInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if free, _, err := r.free(scratch); err == nil && free < spareBytes {
+				stop(fmt.Errorf("stopped because only %d MiB of disk space was left: %w", free>>20, syscall.ENOSPC))
+				return
+			}
+		}
+	}
+}
+
+func (r *runner) copyOffHost(ctx context.Context, set *backupSet, status *backup.Status) error {
 	if r.offHost == nil {
 		return nil
 	}
@@ -283,7 +322,7 @@ func (r *runner) copyOffHost(ctx context.Context, catalog *catalog, set *backupS
 	}
 	now := time.Now().UTC()
 	set.manifest.OffHost = backup.OffHost{Completed: true, CopiedAt: now}
-	if err := errors.Join(set.writeManifest(catalog.owner), catalog.publish(set)); err != nil {
+	if err := set.writeManifest(); err != nil {
 		return failure(backup.FailureStorage, err)
 	}
 	status.OffHost = backup.OffHostStatus{Completed: true, CopiedAt: &now}

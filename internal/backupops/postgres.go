@@ -25,6 +25,9 @@ const (
 	restoreOSUser     = "redgres-restore"
 	postgresSocketDir = "/var/run/postgresql"
 	postgresBinRoot   = "/usr/lib/postgresql"
+	listClusters      = "/usr/bin/pg_lsclusters"
+	// Every full-stack install since the first one writes this, for root only.
+	clusterRecord = "/etc/redgres/tls-targets"
 
 	queryTimeout    = 5 * time.Minute
 	databaseTimeout = 3 * time.Hour
@@ -33,13 +36,15 @@ const (
 	maxQueryOutput = 64 << 20
 	// The manifest parser accepts 1024 artifacts; four are not databases.
 	maxDatabases = 1020
+	// A new cluster, its WAL and temporary files, on top of the data itself.
+	throwawayOverhead = 512 << 20
 )
 
 type postgresSource struct {
 	as        *account
 	restoreAs func() (*account, error)
 	box       sandbox
-	port      string
+	port      string // as configured; prepare checks it
 	adminDB   string
 	bin       string
 	cluster   clusterInfo
@@ -56,9 +61,14 @@ type clusterInfo struct {
 	Databases        []struct {
 		Name  string `json:"name"`
 		Bytes int64  `json:"bytes"`
+		// SuperuserOwned databases, such as postgres, cannot be dropped by the
+		// Redgres role, so the application user never needs their dump.
+		SuperuserOwned bool `json:"superuser_owned"`
 	} `json:"databases"`
 }
 
+// An interrupted DROP leaves a database with datconnlimit -2. PostgreSQL refuses
+// every connection to it; only dropping it again is possible.
 const clusterSQL = `SELECT json_build_object(
  'version', current_setting('server_version_num')::int,
  'system_identifier', (SELECT system_identifier::text FROM pg_control_system()),
@@ -66,8 +76,9 @@ const clusterSQL = `SELECT json_build_object(
  'bootstrap_ident', (SELECT quote_ident(rolname) FROM pg_roles WHERE oid = 10),
  'preload', current_setting('shared_preload_libraries'),
  'cron_database', current_setting('cron.database_name', true),
- 'databases', (SELECT json_agg(json_build_object('name', datname, 'bytes', pg_database_size(oid)) ORDER BY oid)
-               FROM pg_database WHERE datallowconn AND NOT datistemplate));`
+ 'databases', (SELECT json_agg(json_build_object('name', datname, 'bytes', pg_database_size(oid),
+                'superuser_owned', (SELECT rolsuper FROM pg_roles WHERE pg_roles.oid = datdba)) ORDER BY oid)
+               FROM pg_database WHERE datallowconn AND NOT datistemplate AND datconnlimit <> -2));`
 
 // rowCountSQL prints one line per user table: its name and its row count, capped
 // so that a huge table costs little. Rows of extension-owned tables are not in a
@@ -94,6 +105,9 @@ func (p *postgresSource) prepare(ctx context.Context) (space, error) {
 	if p.bin == "" {
 		return space{}, failuref(backup.FailureNotSupported, "PostgreSQL 17 or 18 server tools are not installed on this host; %s", scopeNote)
 	}
+	if err := p.checkPort(ctx); err != nil {
+		return space{}, err
+	}
 	raw, err := p.query(ctx, postgresSocketDir, p.adminDB, clusterSQL)
 	if err != nil {
 		return space{}, failuref(backup.FailurePostgresUnavailable, "read cluster details as the postgres OS user over the local socket: %w", err)
@@ -118,7 +132,62 @@ func (p *postgresSource) prepare(ctx context.Context) (space, error) {
 	for _, database := range p.cluster.Databases {
 		total += database.Bytes
 	}
-	return space{set: total, scratch: total + total/4}, nil
+	return space{set: total, scratch: 2*total + throwawayOverhead}, nil
+}
+
+// checkPort accepts only the port of the cluster this installer created. The
+// application user can edit the configured port, and with another one the tools,
+// which run as the PostgreSQL superuser, would open somebody else's cluster.
+func (p *postgresSource) checkPort(ctx context.Context) error {
+	name, err := recordedCluster(clusterRecord)
+	if err != nil {
+		return failuref(backup.FailureNotSupported, "%w; %s", err, scopeNote)
+	}
+	var clusters bytes.Buffer
+	if err := (tool{as: p.as, path: listClusters, args: []string{"--no-header"}, stdout: &clusters}).run(ctx); err != nil {
+		return failuref(backup.FailurePostgresUnavailable, "list PostgreSQL clusters: %w", err)
+	}
+	port := clusterPort(clusters.String(), name)
+	switch port {
+	case "":
+		return failuref(backup.FailurePostgresUnavailable, "the PostgreSQL cluster %s is not running", name)
+	case p.port:
+		return nil
+	}
+	return failuref(backup.FailureNotSupported, "REDGRES_POSTGRES_PORT is %s, but the PostgreSQL cluster %s of this install uses port %s", p.port, name, port)
+}
+
+func recordedCluster(path string) (string, error) {
+	file, err := os.OpenFile(path, os.O_RDONLY|openNoFollow, 0)
+	if err != nil {
+		return "", fmt.Errorf("%s is missing, so the PostgreSQL cluster of this install is unknown", path)
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o022 != 0 || ownerOf(info) != os.Geteuid() {
+		return "", fmt.Errorf("%s must be a regular file that only root can write", path)
+	}
+	raw, err := io.ReadAll(io.LimitReader(file, 4096))
+	if err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if name, ok := strings.CutPrefix(line, "postgres_cluster="); ok && name != "" {
+			return name, nil
+		}
+	}
+	return "", fmt.Errorf("%s does not name a PostgreSQL cluster", path)
+}
+
+// clusterPort finds a running cluster, named like 18/main, in pg_lsclusters output.
+func clusterPort(clusters, name string) string {
+	for _, line := range strings.Split(clusters, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) > 3 && fields[0]+"/"+fields[1] == name && strings.HasPrefix(fields[3], "online") {
+			return fields[2]
+		}
+	}
+	return ""
 }
 
 func (p *postgresSource) capture(ctx context.Context, set *backupSet, _ string) error {
@@ -166,6 +235,9 @@ func (p *postgresSource) dump(ctx context.Context, set *backupSet, index int, da
 	})
 	if err != nil {
 		return err
+	}
+	if !p.cluster.Databases[index].SuperuserOwned {
+		set.shared = append(set.shared, artifact.Path)
 	}
 	file, err := set.root.Open(artifact.Path)
 	if err != nil {
@@ -234,7 +306,7 @@ func (p *postgresSource) startThrowaway(ctx context.Context) (stop func(), err e
 	settings := map[string]string{
 		"listen_addresses": "", "unix_socket_directories": sandboxWork, "port": "5432", "ssl": "off",
 		"fsync": "off", "full_page_writes": "off", "synchronous_commit": "off", "autovacuum": "off",
-		"wal_level": "minimal", "max_wal_senders": "0", "shared_buffers": "32MB",
+		"wal_level": "minimal", "max_wal_senders": "0", "max_wal_size": "64MB", "shared_buffers": "32MB",
 		"dynamic_shared_memory_type": "mmap", "allow_in_place_tablespaces": "on",
 		// Some extensions restore only when preloaded, but their background
 		// workers (such as pg_cron jobs) must not run against the copy.
