@@ -28,7 +28,7 @@ Truncate and row-delete stay ungated.
 
 ### Path defense
 
-Catalog directory is `REDGRES_BACKUP_CATALOG`. Production must be under `/var/lib/redgres`. Reject `?`, `#`, `%`, NUL without echoing the path. Unset is allowed at Load; HTTP DROP fail-closed `503` **Backup catalog is not configured.** is a later writer. Reuse `internal/securefile` (`OpenRegularUnder`, `filepath.IsLocal`). Reject `..`, absolute paths, NUL, `?`, `#`, `%`, symlink escape. `EvaluateDropGate` checks the checksum **format** only; `VerifyPostgresDatabaseArtifact` then hashes the file in the jail, and a missing or different file fails closed.
+Catalog directory is `REDGRES_BACKUP_CATALOG`. Production must be under `/var/lib/redgres`. Reject `?`, `#`, `%`, NUL without echoing the path. Unset is allowed at Load; HTTP DROP fail-closed `503` **Redgres found no usable backup. The database was not dropped.** is a later writer. Reuse `internal/securefile` (`OpenRegularUnder`, `filepath.IsLocal`). Reject `..`, absolute paths, NUL, `?`, `#`, `%`, symlink escape. `EvaluateDropGate` checks the checksum **format** only; `VerifyPostgresDatabaseArtifact` then hashes the file in the jail, and a missing or different file fails closed.
 
 ### Parser bounds
 
@@ -40,6 +40,6 @@ Redis/SQLite artifacts are optional on the manifest for this DROP predicate.
 
 ## Consequences
 
-- HTTP DROP runs the gate after AUTH-006, after it has locked the database and read the target and its policy from PostgreSQL, and before any destructive SQL. The target is read again after hashing. Hashing has its own bound inside the request (45s); when it expires, the answer is `503` and the database is untouched. Unset/unusable catalog is `503` **Backup catalog is not configured.** (not BF-1). `redgres backup run` writes the catalog ([BACKUP_RECOVERY.md](../BACKUP_RECOVERY.md)); the off-host copy is the owner's command.
+- HTTP DROP runs the gate after AUTH-006, after it has locked the database and read the target and its policy from PostgreSQL, and before any destructive SQL. The target is read again after hashing. Hashing has its own bound inside the request (45s); when it expires, the answer is `503` and the database is untouched. Unset/unusable catalog is `503` **Redgres found no usable backup. The database was not dropped.** (not BF-1). `redgres backup run` writes the catalog ([BACKUP_RECOVERY.md](../BACKUP_RECOVERY.md)); the off-host copy is the owner's command.
 - OPS-004 Complete still requires live backup/restore evidence.
 - Transport credentials must never appear on the manifest.
