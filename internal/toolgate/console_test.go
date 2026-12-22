@@ -5,10 +5,10 @@ import "testing"
 func TestPreferredConsoleURLRejectsBootstrap(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
-		name       string
-		base       string
-		persisted  string
-		want       string
+		name      string
+		base      string
+		persisted string
+		want      string
 	}{
 		{name: "persisted https wins", base: "http://203.0.113.10:8989", persisted: "https://console.redgres.com", want: "https://console.redgres.com"},
 		{name: "https base", base: "https://console.example.com", persisted: "", want: "https://console.example.com"},

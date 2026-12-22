@@ -231,10 +231,10 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		"owner":        map[string]any{"username": sess.Username},
 		"csrf_token":   raw,
 		"capabilities": defaultCapabilities,
-		"tool_links":    s.sessionToolLinks(),
-		"expert_tools":  s.sessionExpertTools(),
-		"version":       version.Version,
-		"request_id":    requestID(r),
+		"tool_links":   s.sessionToolLinks(),
+		"expert_tools": s.sessionExpertTools(),
+		"version":      version.Version,
+		"request_id":   requestID(r),
 	})
 }
 
