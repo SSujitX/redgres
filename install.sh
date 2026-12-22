@@ -1339,7 +1339,7 @@ pick_release_tag() {
     return 0
   fi
 
-  json="$(curl -fsSL -H 'Accept: application/vnd.github+json' "${API}/releases/latest")" || die "GitHub latest release not found"
+  json="$(curl -fsSL -H 'Accept: application/vnd.github+json' "${API}/releases/latest")" || die "GitHub did not name the latest release. It may be limiting requests from this address: wait an hour and try again"
   RELEASE_JSON="${json}"
   latest_ver="$(release_version_from_json "${json}" || true)"
   [[ -n "${latest_ver}" ]] || latest_ver="unknown"

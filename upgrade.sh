@@ -1269,7 +1269,7 @@ log "  ${CYAN}${BOLD}Redgres upgrade${NC}"
 log "  ${DIM}Preserves config and SQLite; installs latest GitHub release only${NC}"
 log ""
 
-JSON="$(curl -fsSL -H 'Accept: application/vnd.github+json' "${API}/releases/latest")" || die "GitHub latest release not found"
+JSON="$(curl -fsSL -H 'Accept: application/vnd.github+json' "${API}/releases/latest")" || die "GitHub did not name the latest release. It may be limiting requests from this address: wait an hour and try again"
 TAG="$(printf '%s' "${JSON}" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
 VERSION="${TAG#v}"
 [[ -n "${VERSION}" ]] || die "latest tag_name missing"

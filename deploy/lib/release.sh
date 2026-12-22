@@ -666,9 +666,8 @@ UNCHANGED
   fi
   rm -rf "${staging}"
   redgres_update_release_traps
-  # Only once the new version runs: an older one has no backup command.
-  if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_install_backup_units >/dev/null 2>&1; then
-    redgres_install_backup_units ||
+  if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_sync_backup_units >/dev/null 2>&1; then
+    redgres_sync_backup_units "${REDGRES_OPT_ROOT}/current/redgres" ||
       redgres_log 'daily backup: NOT set up. The application itself is updated; run the same command with --repair to try again'
   fi
   cat <<EOF
@@ -731,8 +730,8 @@ redgres_rollback_apply() {
   redgres_probe_healthz || redgres_die 'health gate failed after rollback'
   REDGRES_ROLLBACK_GUARD=0
   trap - EXIT
-  if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_pause_backup_units >/dev/null 2>&1; then
-    redgres_pause_backup_units "${dest}/redgres"
+  if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_sync_backup_units >/dev/null 2>&1; then
+    redgres_sync_backup_units "${dest}/redgres" || redgres_log 'daily backup: NOT set up'
   fi
   cat <<'EOF'
 Rollback applied:

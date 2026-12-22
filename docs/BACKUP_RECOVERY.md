@@ -15,7 +15,7 @@ Do not claim PITR or near-zero RPO unless WAL/AOF handling and restore drills pr
 
 ## 2. What the daily backup does
 
-`redgres-backup.timer` starts `redgres-backup.service` every day at 02:30 plus up to 30 minutes. The service runs `redgres backup run` as root. It covers the full-stack install only: PostgreSQL 17 or 18 and the `redgres-redis` container on the same host. On any other install the command says so, records `not_supported`, exits non-zero and creates no set.
+`redgres-backup.timer` starts `redgres-backup.service` every day at 02:30 plus up to 30 minutes. The service runs `redgres backup run` as root. It covers the full-stack install only: PostgreSQL 17 or 18 and the `redgres-redis` container on the same host. On any other install the command says so, records `not_supported`, exits non-zero and creates no set. Install and update turn the timer on. To keep it off, run `systemctl disable --now redgres-backup.timer`; updates respect that.
 
 One run:
 

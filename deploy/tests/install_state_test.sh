@@ -438,18 +438,27 @@ t 'an owner setting for the backup folder is kept' '
   : >"${W}/etc/redis-compose.yml"; printf "REDGRES_BACKUP_CATALOG=/srv/sets\n" >"${W}/etc/redgres.env"
   fails redgres_ensure_backup_env "${W}/etc/redgres.env"
   [[ "$(cat "${W}/etc/redgres.env")" == "REDGRES_BACKUP_CATALOG=/srv/sets" ]]'
-t 'a rollback stops the timer only when the old version cannot make backups' '
-  systemctl() { printf "%s\n" "$*" >>"${W}/systemctl.log"; }
+t 'the daily backup follows the installed version, and stays off when the owner disabled it' '
+  export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_REDIS_COMPOSE_FILE="${W}/etc/redis-compose.yml" REDGRES_POSTGRES_BIN_ROOT="${W}/pg"
+  mkdir -p "${W}/units"; : >"${W}/etc/redis-compose.yml"
+  redgres_ensure_restore_account() { :; }
+  systemctl() { case "$1" in is-enabled) [[ -e "${W}/on" ]] ;; enable) : >"${W}/on" ;; disable) rm -f "${W}/on" ;; esac; }
   printf "#!/bin/sh\necho usage: redgres [serve, backup run] >&2; exit 2\n" >"${W}/new"
   printf "#!/bin/sh\necho usage: redgres [serve, backup] >&2; exit 2\n" >"${W}/old"; chmod +x "${W}/new" "${W}/old"
-  redgres_pause_backup_units "${W}/new"
-  [[ "$(grep -c disable "${W}/systemctl.log" || true)" -eq 0 ]]
-  redgres_pause_backup_units "${W}/old" | grep -q "daily backup: STOPPED"
-  grep -qx "disable --now redgres-backup.timer" "${W}/systemctl.log"'
+  redgres_sync_backup_units "${W}/old" | grep -q "daily backup: OFF"
+  [[ -z "$(ls "${W}/units")" && ! -e "${W}/on" ]]
+  redgres_sync_backup_units "${W}/new" >/dev/null
+  [[ -e "${W}/on" && -f "${W}/units/redgres-backup.timer" ]]
+  redgres_sync_backup_units "${W}/old" >/dev/null
+  [[ -z "$(ls "${W}/units")" && ! -e "${W}/on" ]]
+  redgres_sync_backup_units "${W}/new" >/dev/null
+  [[ -e "${W}/on" ]]; rm "${W}/on"
+  redgres_sync_backup_units "${W}/new" | grep -q "left OFF"
+  [[ ! -e "${W}/on" && -f "${W}/units/redgres-backup.service" ]]'
 t 'an update sets the backup folder before the restart and the timer after the health check' '
   body="$(declare -f redgres_update_apply)"
   env_at="${body%%redgres_ensure_backup_env \|\|*}"; restart_at="${body%%systemctl restart redgres.service*}"
-  health_at="${body%%if ! redgres_probe_healthz;*}"; timer_at="${body%%redgres_install_backup_units \|\|*}"
+  health_at="${body%%if ! redgres_probe_healthz;*}"; timer_at="${body%%redgres_sync_backup_units \"*}"
   [[ "${#env_at}" -lt "${#restart_at}" && "${#health_at}" -lt "${#timer_at}" && "${#timer_at}" -lt "${#body}" ]]'
 
 printf 'install_state_failures=%s\n' "${failures}"

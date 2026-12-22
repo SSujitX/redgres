@@ -766,7 +766,7 @@ redgres_prepare_release_download_dir() {
 redgres_download_latest_release() {
   local api='https://api.github.com/repos/SSujitX/redgres'
   local json urls tarball_url sums_url asset workdir
-  json="$(/usr/bin/curl -fsSL --retry 3 --connect-timeout 20 -H 'Accept: application/vnd.github+json' "${api}/releases/latest")" || redgres_die 'GitHub latest release not found'
+  json="$(/usr/bin/curl -fsSL --retry 3 --connect-timeout 20 -H 'Accept: application/vnd.github+json' "${api}/releases/latest")" || redgres_die 'GitHub did not name the latest release. It may be limiting requests from this address: wait an hour and continue, or download the release yourself and add --release-tarball'
   urls="$(redgres_release_urls_from_json "${json}")"
   tarball_url="$(printf '%s\n' "${urls}" | /usr/bin/sed -n '1p')"
   sums_url="$(printf '%s\n' "${urls}" | /usr/bin/sed -n '2p')"
