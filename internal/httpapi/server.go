@@ -77,9 +77,6 @@ func New(cfg config.Config, db *sql.DB, assets fs.FS, logger *slog.Logger, postg
 	if db != nil {
 		ops = operations.NewStore(db)
 	}
-	if service, ok := postgres.(*postgresadmin.Service); ok && service != nil && ops != nil {
-		service.UseOperationLocks(ops)
-	}
 	s := &Server{cfg: cfg, db: db, assets: assets, log: logger, audit: audit.Store{DB: db}, operations: ops, postgres: postgres, redis: redis, tools: toolgate.NewMemory(), console: toolgate.NewOrigin("")}
 	s.refreshConsoleOrigin(context.Background())
 	return s
@@ -105,6 +102,10 @@ func (s *Server) refreshConsoleOrigin(ctx context.Context) {
 }
 
 func (s *Server) Handler() http.Handler {
+	// Every PostgreSQL mutation must respect the durable duplicate locks.
+	if service, ok := s.postgres.(*postgresadmin.Service); ok && service != nil && s.operations != nil {
+		service.UseOperationLocks(s.operations)
+	}
 	r := chi.NewRouter()
 	r.Use(middleware.CleanPath)
 	r.Use(s.withRequestID)

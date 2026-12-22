@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -77,21 +78,31 @@ func provisionVault(t *testing.T, host, port, passwordFile string) {
 	}
 }
 
-// fixedLiveDatabases are the databases this suite creates under fixed names.
-// The owner of each is "app_" plus the database name.
+// fixedLiveDatabases are the other databases this suite creates under fixed
+// names. The owner of each is "app_" plus the database name.
 var fixedLiveDatabases = []string{
-	liveDB1, liveDB2, httpLiveDB, dropLiveDB, bkDB, dupSourceDB, dupCopyDB,
-	"comp_live", "search_live", "conflict_live", "conflict_live_copy",
+	httpLiveDB, dropLiveDB, bkDB, dupSourceDB, dupCopyDB, serveDB, serveCopyDB,
+	"comp_live", "rot_live", "search_live", "conflict_live", "conflict_live_copy",
 }
 
-// seedClean removes leftovers from a previous run on the same container.
+var cleanPreviousRun sync.Once
+
+// seedClean removes leftovers on the container. Tests call it again after they
+// created their own database, so only the shared project_live pair is cleaned
+// every time; everything else belongs to a previous run and is cleaned once.
 func seedClean(t *testing.T, host, port, passwordFile string) {
+	t.Helper()
+	cleanPreviousRun.Do(func() { dropLiveDatabases(t, host, port, passwordFile, fixedLiveDatabases) })
+	dropLiveDatabases(t, host, port, passwordFile, []string{liveDB1, liveDB2})
+}
+
+func dropLiveDatabases(t *testing.T, host, port, passwordFile string, names []string) {
 	t.Helper()
 	password := livePGPassword(t, passwordFile)
 	conn := livePGConn(t, host, port, "database_console_vault", "postgres", password)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	for _, name := range fixedLiveDatabases {
+	for _, name := range names {
 		for _, stmt := range []string{
 			"DROP DATABASE IF EXISTS " + name + " WITH (FORCE)",
 			"DROP ROLE IF EXISTS app_" + name,
