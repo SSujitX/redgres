@@ -152,6 +152,7 @@
 
 .preset-choices {
   overflow: hidden;
+.preset-choice:active,
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-control);
 }
@@ -313,27 +314,18 @@
   color: var(--ink-soft);
 }
 
-.preset-queues {
-  display: grid;
-  gap: 28px;
+/* The kinds of queue belong to one preset: a gap parts them, not a line. */
+.preset-group {
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--line);
 }
 
-.preset-queue-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 var(--space-3);
-  margin-bottom: 6px;
+.preset-group > .preset-row {
+  border-top: 0;
 }
 
-.preset-queue-head p {
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-
-.preset-queue-head .metric {
-  margin-left: auto;
-  color: var(--ink-soft);
+.preset-group > .preset-row:not(:last-child) {
+  padding-bottom: 0;
 }
 
 .preset-catalog-loading .loading-line {
