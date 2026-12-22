@@ -28,6 +28,7 @@ type MemoryClient struct {
 	ACLSaveCalls    int
 	ACLFilePath     string
 	ACLFileErr      error
+	MemoryKeys
 }
 
 func (m *MemoryClient) ACLSave(ctx context.Context) error {

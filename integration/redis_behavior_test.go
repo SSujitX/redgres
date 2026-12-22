@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -47,6 +48,23 @@ func openLiveRedis(t *testing.T) (*redisadmin.Service, string) {
 		t.Cleanup(closer)
 	}
 	return svc, opts.Addr
+}
+
+// openLiveRedisAs opens the admin service as another ACL user.
+func openLiveRedisAs(t *testing.T, addr, username, password string) *redisadmin.Service {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "redis-url")
+	if err := os.WriteFile(file, []byte("redis://"+username+":"+password+"@"+addr+"/0"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	svc, closer, err := redisadmin.Open(ctx, config.Config{Environment: config.EnvironmentDevelopment, RedisAdminURLFile: file})
+	if err != nil {
+		t.Fatalf("Open as %s: %v", username, err)
+	}
+	t.Cleanup(closer)
+	return svc
 }
 
 // liveRedisClient dials Redis as username/password (empty username = default

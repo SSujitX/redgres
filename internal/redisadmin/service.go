@@ -29,6 +29,7 @@ type Client interface {
 	ACLDelUser(ctx context.Context, username string) (int64, error)
 	ACLSave(ctx context.Context) error
 	ACLFile(ctx context.Context) (string, error)
+	KeyClient
 }
 
 // ACL persistence modes reported by Service.ACLPersistence.
