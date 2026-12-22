@@ -1,1 +1,194 @@
-/* Docs pages */
+/* Documentation: a list of articles, and one column of text to read. */
+
+.docs-index {
+  max-width: 640px;
+}
+
+.docs-list {
+  margin: 0;
+  padding: 0;
+  border-bottom: 1px solid var(--line);
+  list-style: none;
+}
+
+.docs-list li {
+  border-top: 1px solid var(--line);
+}
+
+.docs-link {
+  display: block;
+  width: calc(100% + var(--space-3) * 2);
+  min-height: 44px;
+  margin: 3px calc(var(--space-3) * -1);
+  padding: 12px var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  text-align: left;
+  transition: background-color var(--motion-fast) ease;
+}
+
+.docs-link-title {
+  display: block;
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-weight: 600;
+  letter-spacing: -0.011em;
+}
+
+.docs-link-summary {
+  display: block;
+  color: var(--muted);
+}
+
+.docs-link:active,
+.docs-link[aria-current="true"] {
+  background: var(--surface-active);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .docs-link:hover:not([aria-current="true"]) {
+    background: var(--surface-hover);
+  }
+}
+
+/* ------------------------------------------------------------- Article */
+
+.doc-article {
+  max-width: 40.5rem;
+  color: var(--ink-soft);
+  font-size: var(--text-md);
+  line-height: 1.7;
+}
+
+.doc-article :is(h1, h2, dt) {
+  color: var(--ink);
+}
+
+.doc-article > h1 {
+  margin-bottom: var(--space-4);
+  font-size: 2rem;
+  line-height: 1.15;
+  letter-spacing: -0.028em;
+}
+
+.doc-article > .doc-lead {
+  margin-bottom: var(--space-6);
+  color: var(--ink);
+  font-size: var(--text-lg);
+  line-height: 1.6;
+}
+
+.doc-article > h2 {
+  margin: 36px 0 6px;
+  font-size: 1.1875rem;
+}
+
+.doc-article > p + p {
+  margin-top: var(--space-3);
+}
+
+.doc-article > .doc-terms + p {
+  margin-top: var(--space-5);
+}
+
+.doc-terms {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: 10px;
+}
+
+.doc-terms dt {
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.doc-article kbd {
+  display: inline-block;
+  min-width: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: 20px;
+  text-align: center;
+}
+
+.docs-back {
+  margin: 0 0 var(--space-5) -14px;
+}
+
+@media (max-width: 1023px) {
+  .docs-page-reading .docs-index {
+    display: none;
+  }
+
+  .doc-article {
+    margin: 0 auto;
+  }
+}
+
+@media (max-width: 767px) {
+  .doc-article > h1 {
+    font-size: 1.75rem;
+  }
+
+  .doc-article > .doc-lead {
+    margin-bottom: var(--space-5);
+    font-size: 1.0625rem;
+  }
+}
+
+/* Reading: the index becomes a narrow table of contents beside the article. */
+@media (min-width: 1024px) {
+  .docs-page-reading {
+    display: grid;
+    grid-template-columns: 208px minmax(0, 1fr);
+    align-items: start;
+    gap: var(--space-8);
+  }
+
+  .docs-page-reading .docs-index {
+    position: sticky;
+    top: calc(var(--topbar-height) + var(--space-5));
+  }
+
+  /* Both titles sit on one baseline. */
+  .docs-page-reading .doc-article > h1 {
+    margin-top: -5px;
+  }
+
+  .docs-page-reading .page-header {
+    margin-bottom: var(--space-4);
+  }
+
+  .docs-page-reading .page-header p,
+  .docs-page-reading .docs-link-summary,
+  .docs-page-reading .docs-back {
+    display: none;
+  }
+
+  .docs-page-reading .docs-list,
+  .docs-page-reading .docs-list li {
+    border: 0;
+  }
+
+  .docs-page-reading .docs-link {
+    min-height: 0;
+    margin-block: 2px;
+    padding-block: 6px;
+  }
+
+  .docs-page-reading .docs-link-title {
+    font-family: var(--font-ui);
+    font-size: var(--text-base);
+    font-weight: 500;
+    letter-spacing: normal;
+  }
+
+  .docs-page-reading [aria-current="true"] .docs-link-title {
+    font-weight: 600;
+  }
+}

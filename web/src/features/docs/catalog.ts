@@ -5,6 +5,8 @@ export type DocArticleId = (typeof docArticleIds)[number];
 export type DocArticle = {
   id: DocArticleId;
   title: string;
+  /** One line for the list of articles: what the reader will be able to do. */
+  summary: string;
   keywords: readonly string[];
 };
 
@@ -12,21 +14,25 @@ export const docArticles: readonly DocArticle[] = [
   {
     id: "using-search",
     title: "Using search",
+    summary: "Open a page, a database or a Redis user from the keyboard.",
     keywords: ["search", "palette", "keyboard", "navigation"],
   },
   {
     id: "postgres-databases",
     title: "PostgreSQL databases",
+    summary: "Create, inspect, duplicate and remove project databases.",
     keywords: ["databases", "inspect", "tables", "rows"],
   },
   {
     id: "redis-acl-users",
     title: "Redis ACL users",
+    summary: "Give each application its own Redis user and its own keys.",
     keywords: ["ACL", "username", "preset", "prefix"],
   },
   {
     id: "credentials",
     title: "Passwords and tickets",
+    summary: "Where passwords are kept, and which ones you see only once.",
     keywords: ["credential", "ticket", "reveal", "rotate", "vault"],
   },
 ];
