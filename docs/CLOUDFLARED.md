@@ -75,11 +75,12 @@ systemctl daemon-reload
 
 How the connector gets the token:
 
-1. Apply writes the plaintext connector token to `/var/lib/redgres/secrets/cloudflared-tunnel-token` (`0600` via `securefile`). The token **does** live on disk by design; keep the parent directory `0700` root-owned.
+1. Apply writes the plaintext connector token to `/var/lib/redgres/secrets/cloudflared-tunnel-token` (`0600` via `securefile`). The token **does** live on disk by design; the parent directory is `0700` and belongs to the app user `redgres`.
 2. `cloudflared-redgres.service` uses `LoadCredential=TUNNEL_TOKEN:<that path>` (systemd copies into `$CREDENTIALS_DIRECTORY/TUNNEL_TOKEN`).
 3. `cloudflared-run.sh` exports `TUNNEL_TOKEN` and execs `cloudflared tunnel --no-autoupdate run` — **no `--token` on argv** (avoids process-list exposure). “Never on argv” does **not** mean the token exists only inside systemd.
 4. `cloudflared-redgres.service` has `ConditionPathExists` on the token file and is enabled so boot starts the connector when the file already exists.
-5. `cloudflared-redgres.path` uses **PathChanged only** (not PathExists). PathExists + the oneshot restart retriggers in a loop once the file exists (register/unregister, Error 1033). PathChanged restarts only when apply rewrites the token.
+5. The connector does not run as root. The app user controls the token file, so the unit uses `DynamicUser=yes`: a throwaway account without capabilities that cannot read `/etc/redgres`, `/var/lib/redgres`, or the original token file, only its own systemd copy. `/usr/libexec/redgres` must therefore be mode `0755`. An update installs this unit on existing hosts and restarts a running connector once, which interrupts the tunnel for a few seconds.
+6. `cloudflared-redgres.path` uses **PathChanged only** (not PathExists). PathExists + the oneshot restart retriggers in a loop once the file exists (register/unregister, Error 1033). PathChanged restarts only when apply rewrites the token.
 
 ### 4. Enable connector + path watcher
 

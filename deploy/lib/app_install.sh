@@ -586,12 +586,22 @@ redgres_install_file() {
   /usr/bin/install -m "${mode}" "${src}" "${dest}"
 }
 
+# Sets REDGRES_TUNNEL_UNIT_CHANGED=1 when a running connector needs a restart to
+# pick up the new unit or start script.
 redgres_install_cloudflared_units() {
   local src dest_lib dest_sys
   src="$(redgres_domain_unit_src)"
   dest_lib="$(redgres_libexec_dir)"
   dest_sys="$(redgres_systemd_unit_dir)"
-  /usr/bin/mkdir -p "${dest_lib}" "${dest_sys}"
+  /usr/bin/mkdir -p "${dest_sys}"
+  # The installer runs with umask 077, but the connector's unprivileged user must
+  # be able to reach its start script.
+  /usr/bin/install -d -m 0755 "${dest_lib}" || return 1
+  REDGRES_TUNNEL_UNIT_CHANGED=0
+  if ! /usr/bin/cmp -s "${src}/cloudflared-run.sh" "${dest_lib}/cloudflared-run.sh" ||
+    ! /usr/bin/cmp -s "${src}/cloudflared-redgres.service" "${dest_sys}/cloudflared-redgres.service"; then
+    REDGRES_TUNNEL_UNIT_CHANGED=1
+  fi
   redgres_install_file "${src}/cloudflared-run.sh" "${dest_lib}/cloudflared-run.sh" 0755
   redgres_install_file "${src}/cloudflared-redgres.service" "${dest_sys}/cloudflared-redgres.service" 0644
   redgres_install_file "${src}/cloudflared-redgres-restart.service" "${dest_sys}/cloudflared-redgres-restart.service" 0644
@@ -674,6 +684,12 @@ redgres_install_domain_runtime() {
       redgres_log 'another Cloudflare tunnel (cloudflared.service) runs on this host; it was left alone'
     fi
     systemctl enable cloudflared-redgres.service >/dev/null 2>&1 || return 1
+    # Bounded, because the unit is only "started" once Cloudflare answers.
+    if [[ "${REDGRES_TUNNEL_UNIT_CHANGED:-0}" -eq 1 ]] && systemctl is-active --quiet cloudflared-redgres.service; then
+      redgres_log 'cloudflared: restarting the Redgres tunnel connector with its new unit'
+      /usr/bin/timeout 60 systemctl restart cloudflared-redgres.service >/dev/null 2>&1 ||
+        redgres_log 'cloudflared: the connector is not connected yet; see: journalctl -u cloudflared-redgres.service'
+    fi
     # ConditionPathExists skips this when the token is not written yet.
     systemctl start cloudflared-redgres.service >/dev/null 2>&1 || true
     systemctl enable --now cloudflared-redgres.path >/dev/null 2>&1 || return 1

@@ -294,6 +294,19 @@ t 'the install records whether cloudflared was here first' "${docker_host}"'
   rm -r "${W}/state"; ( redgres_live_install ) >/dev/null
   [[ "$(redgres_manifest_get cloudflared_package)" == preexisting ]]'
 
+# --- tunnel connector ---
+t 'an update gives a running connector the unprivileged unit, once' '
+  export REDGRES_DOMAIN_UNIT_SRC="${REPO}/deploy/systemd" REDGRES_LIBEXEC_DIR="${W}/libexec" REDGRES_SYSTEMD_UNIT_DIR="${W}/units" \
+    REDGRES_CERTBOT_DEPLOY_HOOK_DIR="${W}/hooks" REDGRES_SKIP_DOMAIN_PACKAGES=1 PATH="${W}/bin:${PATH}"
+  mkdir "${W}/bin" "${W}/units"; umask 077; mkdir "${W}/libexec"
+  printf "#!/bin/sh\necho \"\$*\" >>%s/log\n" "${W}" >"${W}/bin/systemctl"; chmod +x "${W}/bin/systemctl"
+  echo "[Service]" >"${W}/units/cloudflared-redgres.service"
+  redgres_install_domain_runtime
+  [[ "$(grep -c "^restart cloudflared-redgres.service" "${W}/log")" -eq 1 && "$(stat -c %a "${W}/libexec")" == 755 ]]
+  grep -qx "DynamicUser=yes" "${W}/units/cloudflared-redgres.service"; grep -qx "CapabilityBoundingSet=" "${W}/units/cloudflared-redgres.service"
+  redgres_install_domain_runtime
+  [[ "$(grep -c "^restart cloudflared-redgres.service" "${W}/log")" -eq 1 ]]'
+
 # --- bootstrap source ---
 env_stubs='
   redgres_bootstrap_base_url() { echo http://203.0.113.9:8989; }
