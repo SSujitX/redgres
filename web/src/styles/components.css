@@ -304,7 +304,8 @@ button:disabled {
 }
 
 input::placeholder {
-  color: var(--faint);
+  color: var(--muted);
+  opacity: 1;
 }
 
 input:focus-visible,
@@ -349,8 +350,28 @@ label {
   gap: 6px;
 }
 
-.field-stack > :where(input, select, .readonly-field, .password-row):not(:last-child) {
+.field-stack > :where(input, select, .readonly-field, .password-row, .field-hint, .field-problem):not(:last-child) {
   margin-bottom: 10px;
+}
+
+.field-stack > input:has(+ :is(.field-hint, .field-problem)) {
+  margin-bottom: 0;
+}
+
+.field-hint,
+.field-problem {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.field-problem {
+  color: var(--danger);
+}
+
+.identifier-input {
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
 }
 
 .readonly-field {
@@ -628,6 +649,33 @@ label {
   }
 }
 
+/* A wide table or a long URL fades out at the side that has more. Without support for scroll
+   timelines the browser's own scroll bar is the sign. */
+@property --edge {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@supports (animation-timeline: scroll()) {
+  :is(.table-wrap, .row-grid-wrap, .ticket-url) {
+    mask-image: linear-gradient(to left, transparent, black var(--edge));
+    animation: more-to-the-side linear both;
+    animation-timeline: scroll(self inline);
+  }
+}
+
+@keyframes more-to-the-side {
+  0%,
+  85% {
+    --edge: 40px;
+  }
+
+  100% {
+    --edge: 0px;
+  }
+}
+
 /* Keeps the name in view while a wide table scrolls sideways. */
 .table-pinned :is(th, td):first-child {
   position: sticky;
@@ -644,14 +692,15 @@ label {
 
 /* ------------------------------------------------------------- Dialogs */
 
+/* A dialog grows with what is typed in it. Pinned to the top, it does not move under the pointer. */
 .search-backdrop {
   position: fixed;
   inset: 0;
   z-index: 20;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  padding: var(--space-4);
+  padding: clamp(var(--space-4), 14dvh - 40px, 112px) var(--space-4) var(--space-4);
   background: var(--overlay);
   transition: opacity var(--motion-base) ease;
 }
@@ -660,7 +709,7 @@ label {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  width: min(480px, 100%);
+  width: min(540px, 100%);
   max-height: 100%;
   overflow: auto;
   padding: var(--space-5);
@@ -670,6 +719,17 @@ label {
   transition:
     opacity var(--motion-base) ease,
     transform var(--motion-base) var(--ease-out);
+}
+
+/* The actions stay in view while the rest scrolls. The hairline above them shows
+   only then: a cover that scrolls with the content hides it at the end. */
+.search-dialog:has(> form) {
+  --dialog-foot: calc(var(--control) + var(--space-4) + var(--space-5));
+  scroll-padding-bottom: calc(var(--dialog-foot) + var(--space-2));
+  background:
+    linear-gradient(var(--surface-raised) 0 0) 0 calc(100% - var(--dialog-foot)) / 100% 2px no-repeat local,
+    linear-gradient(var(--line-strong) 0 0) 0 calc(100% - var(--dialog-foot)) / 100% 1px no-repeat scroll,
+    var(--surface-raised);
 }
 
 @starting-style {
@@ -699,13 +759,21 @@ label {
 }
 
 .search-dialog .form-actions {
+  position: sticky;
+  bottom: calc(var(--space-5) * -1);
+  z-index: 1;
   justify-content: flex-end;
-  margin-top: var(--space-1);
+  margin: 0 calc(var(--space-5) * -1) calc(var(--space-5) * -1);
+  padding: var(--space-4) var(--space-5) var(--space-5);
+  background: var(--surface-raised);
 }
 
-/* The confirming action is always last, whatever its place in the markup. */
-.search-dialog .form-actions > [type="submit"] {
-  order: 1;
+/* While a request runs, a control ignores presses but keeps focus. The delay
+   keeps a quick request from flickering. */
+:is(.search-dialog, .browse-page) button[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.45;
+  transition: opacity var(--motion-fast) ease 120ms;
 }
 
 @media (max-width: 599px) {
@@ -716,8 +784,11 @@ label {
 
   .search-dialog {
     width: 100%;
-    padding-bottom: max(var(--space-5), env(safe-area-inset-bottom, 0px));
     border-radius: var(--radius-dialog) var(--radius-dialog) 0 0;
+  }
+
+  .search-dialog .form-actions {
+    padding-bottom: max(var(--space-5), env(safe-area-inset-bottom, 0px));
   }
 
   .search-dialog .form-actions > button {

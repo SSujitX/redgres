@@ -83,4 +83,20 @@ describe("ChangePasswordDialog", () => {
     expect(await screen.findByText("New passwords do not match.")).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it("closes with Escape, but not while the password is being changed", async () => {
+    let answer: (response: Response) => void = () => {};
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))));
+    const onClose = vi.fn();
+    render(<ChangePasswordDialog csrf={csrf} onClose={onClose} onSuccess={() => {}} />);
+    fill("wrong", "new-secret-password", "new-secret-password");
+    fireEvent.click(screen.getByRole("button", { name: "Change password" }));
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onClose).not.toHaveBeenCalled();
+    answer(jsonResponse(403, { error: { code: "reauth_required", message: "no" }, request_id: "r1" }));
+    expect(await screen.findByText("Current password is incorrect.")).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });

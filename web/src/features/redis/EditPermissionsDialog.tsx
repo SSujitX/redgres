@@ -1,6 +1,7 @@
-import { FormEvent, useId, useRef, useState, type RefObject } from "react";
+import { useId, useState, type RefObject } from "react";
 import type { RedisAclPreset, RedisAclQueueKind } from "../../api/redis";
-import { useFocusTrap } from "../../hooks/useFocusTrap";
+import Dialog, { DialogError } from "../../components/Dialog";
+import NameField from "../../components/NameField";
 import { displayText } from "../../text/displayText";
 import { KeyPrefixHint, PermissionFields, useCommandCatalog } from "./permissions";
 
@@ -38,20 +39,10 @@ export default function EditPermissionsDialog({
   const [preset, setPreset] = useState<RedisAclPreset>(initialPreset);
   const [queueKind, setQueueKind] = useState<RedisAclQueueKind>(initialQueueKind);
   const catalog = useCommandCatalog(preset === "custom", inspectCommands);
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  const titleId = useId();
   const errorId = useId();
   const prefixHintId = useId();
-  useFocusTrap(dialogRef, true, returnFocusRef);
 
-  const shownError = error || catalog.error;
-  const incomplete = preset === "custom" && !catalog.ready;
-
-  function handleSubmit(event: FormEvent) {
-    event.preventDefault();
-    if (submitting || incomplete) {
-      return;
-    }
+  function handleConfirm() {
     if (preset === "custom") {
       onSubmit(keyPattern, preset, undefined, catalog.chosen);
       return;
@@ -64,81 +55,44 @@ export default function EditPermissionsDialog({
   }
 
   return (
-    <div className="search-backdrop acl-form-backdrop">
-      <div
-        ref={dialogRef}
-        className="search-dialog acl-dialog acl-form"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-busy={submitting || catalog.loading}
-        onKeyDown={(event) => {
-          if (event.key === "Escape" && !submitting) {
-            onCancel();
-          }
-        }}
-      >
-        <h2 id={titleId}>Edit permissions</h2>
-        <p>
+    <Dialog
+      title="Edit permissions"
+      intro={
+        <>
           <span className="visually-hidden">Username </span>
           <span className="bidi-isolate identifier">{displayText(username)}</span>
-        </p>
-        <form onSubmit={handleSubmit} autoComplete="off">
-          <div className="field-stack">
-            <label htmlFor="acl-edit-key-prefix">Key prefix</label>
-            <input
-              id="acl-edit-key-prefix"
-              className="identifier-input"
-              name="key_pattern"
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              value={keyPattern}
-              onChange={(event) => setKeyPattern(event.target.value)}
-              required
-              readOnly={submitting}
-              aria-invalid={error ? true : undefined}
-              aria-describedby={error ? `${prefixHintId} ${errorId}` : prefixHintId}
-            />
-            <KeyPrefixHint id={prefixHintId} input={keyPattern} />
-          </div>
-          <PermissionFields
-            preset={preset}
-            queueKind={queueKind}
-            catalog={catalog}
-            submitting={submitting}
-            onPresetChange={setPreset}
-            onQueueKindChange={setQueueKind}
-          />
-          {shownError ? (
-            <p id={errorId} className="form-error" role="alert">
-              {shownError}
-            </p>
-          ) : null}
-          <div className="form-actions">
-            <button
-              type="submit"
-              className="primary-button"
-              disabled={incomplete}
-              aria-disabled={submitting || undefined}
-            >
-              Save
-            </button>
-            <button
-              type="button"
-              className="text-button"
-              onClick={() => {
-                if (!submitting) {
-                  onCancel();
-                }
-              }}
-              aria-disabled={submitting || undefined}
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
+        </>
+      }
+      confirmLabel="Save"
+      incomplete={preset === "custom" && !catalog.ready}
+      submitting={submitting}
+      loading={catalog.loading}
+      returnFocusRef={returnFocusRef}
+      onCancel={onCancel}
+      onConfirm={handleConfirm}
+    >
+      <div className="field-stack">
+        <NameField
+          label="Key prefix"
+          name="key_pattern"
+          value={keyPattern}
+          onChange={setKeyPattern}
+          invalid={error !== ""}
+          describedBy={error ? `${prefixHintId} ${errorId}` : prefixHintId}
+          required
+          readOnly={submitting}
+        />
+        <KeyPrefixHint id={prefixHintId} input={keyPattern} />
       </div>
-    </div>
+      <PermissionFields
+        preset={preset}
+        queueKind={queueKind}
+        catalog={catalog}
+        submitting={submitting}
+        onPresetChange={setPreset}
+        onQueueKindChange={setQueueKind}
+      />
+      <DialogError id={errorId}>{error || catalog.error}</DialogError>
+    </Dialog>
   );
 }

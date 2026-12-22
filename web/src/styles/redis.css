@@ -26,15 +26,6 @@
   vertical-align: top;
 }
 
-/* While a request runs, a control ignores presses but keeps focus. The delay
-   keeps a quick request from flickering. */
-.acl-page button[aria-disabled="true"],
-.acl-dialog button[aria-disabled="true"] {
-  cursor: default;
-  opacity: 0.45;
-  transition: opacity var(--motion-fast) ease 120ms;
-}
-
 /* -------------------------------------------------- Users and one user */
 
 .acl-page {
@@ -125,34 +116,12 @@
   font-weight: 550;
 }
 
-.field-hint {
-  color: var(--muted);
-  font-size: var(--text-sm);
-  overflow-wrap: anywhere;
-}
-
-.acl-dialog .field-stack > input:has(+ .field-hint) {
-  margin-bottom: 0;
-}
-
-.acl-dialog .identifier-input {
-  font-family: var(--font-mono);
-  font-variant-ligatures: none;
-}
-
-/* Cancel comes first in these two, so the confirming button is still on the right. */
-.acl-confirm .form-actions {
-  flex-direction: row;
-  justify-content: flex-end;
-}
-
-.acl-form .command-checklist {
+.preset-field .command-checklist {
   grid-template-columns: repeat(auto-fill, minmax(min(8.75rem, 100%), 1fr));
 }
 
 .preset-choices {
   overflow: hidden;
-.preset-choice:active,
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-control);
 }
@@ -183,6 +152,7 @@
   text-wrap: pretty;
 }
 
+.preset-choice:active,
 .preset-choice:has(:checked) {
   background: var(--surface-active);
 }
@@ -263,34 +233,6 @@
 
 .preset-field > .field-hint {
   margin-top: 6px;
-}
-
-@media (min-width: 600px) {
-  /* The form grows with the choice. Pinned to the top, it does not move under the pointer. */
-  .acl-form-backdrop {
-    align-items: flex-start;
-    padding-top: clamp(var(--space-4), 7dvh, 88px);
-  }
-
-  .acl-form {
-    width: min(540px, 100%);
-  }
-}
-
-/* The actions stay reachable while a long command list scrolls. */
-.acl-form .form-actions {
-  position: sticky;
-  bottom: calc(var(--space-5) * -1);
-  z-index: 1;
-  margin: 0 calc(var(--space-5) * -1) calc(var(--space-5) * -1);
-  padding: var(--space-4) var(--space-5);
-  background: var(--surface-raised);
-}
-
-@media (max-height: 860px) {
-  .acl-form .form-actions {
-    border-top: 1px solid var(--line);
-  }
 }
 
 /* ------------------------------------------------------------- Presets */

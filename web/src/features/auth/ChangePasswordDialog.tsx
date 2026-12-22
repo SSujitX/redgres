@@ -1,11 +1,12 @@
-import { FormEvent, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState, type RefObject } from "react";
 import { changePassword, errorMessage } from "../../api/auth";
+import Dialog, { DialogError } from "../../components/Dialog";
 import LockoutText from "./LockoutText";
 import { useLockout } from "./useLockout";
-import { useFocusTrap } from "../../hooks/useFocusTrap";
 
 type ChangePasswordDialogProps = {
   csrf: string;
+  returnFocusRef?: RefObject<HTMLElement | null>;
   onClose: () => void;
   onSuccess: () => void;
 };
@@ -13,7 +14,12 @@ type ChangePasswordDialogProps = {
 const wrongCurrent = "Current password is incorrect.";
 const unavailable = "Password change is unavailable. Try again.";
 
-export default function ChangePasswordDialog({ csrf, onClose, onSuccess }: ChangePasswordDialogProps) {
+export default function ChangePasswordDialog({
+  csrf,
+  returnFocusRef,
+  onClose,
+  onSuccess,
+}: ChangePasswordDialogProps) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -21,13 +27,9 @@ export default function ChangePasswordDialog({ csrf, onClose, onSuccess }: Chang
   const [fieldError, setFieldError] = useState("");
   const lockout = useLockout(() => setError(""));
   const [submitting, setSubmitting] = useState(false);
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  const titleId = useId();
   const errorId = useId();
   const fieldErrorId = useId();
   const lockoutId = useId();
-
-  useFocusTrap(dialogRef, true);
 
   // Clear secrets on unmount so they never linger in component state.
   useEffect(() => {
@@ -47,8 +49,7 @@ export default function ChangePasswordDialog({ csrf, onClose, onSuccess }: Chang
     onClose();
   }
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault();
+  async function handleConfirm() {
     setError("");
     setFieldError("");
     lockout.clear();
@@ -86,86 +87,69 @@ export default function ChangePasswordDialog({ csrf, onClose, onSuccess }: Chang
   }
 
   return (
-    <div className="search-backdrop" onClick={close}>
-      <div
-        ref={dialogRef}
-        className="search-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-busy={submitting}
-        onClick={(event) => event.stopPropagation()}
-      >
-        <h2 id={titleId}>Change password</h2>
-        <p>At least 15 characters. You will sign in again with the new password.</p>
-        <form onSubmit={handleSubmit}>
-          <div className="field-stack">
-            <label htmlFor="change-current-password">Current password</label>
-            <input
-              id="change-current-password"
-              name="current_password"
-              type="password"
-              autoComplete="current-password"
-              value={current}
-              onChange={(event) => setCurrent(event.target.value)}
-              required
-              readOnly={submitting}
-              aria-invalid={error ? true : undefined}
-              aria-describedby={error ? errorId : undefined}
-            />
-          </div>
-          <div className="field-stack">
-            <label htmlFor="change-new-password">New password</label>
-            <input
-              id="change-new-password"
-              name="new_password"
-              type="password"
-              autoComplete="new-password"
-              value={next}
-              onChange={(event) => setNext(event.target.value)}
-              required
-              minLength={15}
-              readOnly={submitting}
-              aria-invalid={fieldError ? true : undefined}
-              aria-describedby={fieldError ? fieldErrorId : undefined}
-            />
-          </div>
-          <div className="field-stack">
-            <label htmlFor="change-confirm-password">Confirm new password</label>
-            <input
-              id="change-confirm-password"
-              name="confirm_password"
-              type="password"
-              autoComplete="new-password"
-              value={confirm}
-              onChange={(event) => setConfirm(event.target.value)}
-              required
-              readOnly={submitting}
-              aria-invalid={fieldError ? true : undefined}
-              aria-describedby={fieldError ? fieldErrorId : undefined}
-            />
-          </div>
-          {fieldError ? (
-            <p id={fieldErrorId} className="form-warning" role="alert">
-              {fieldError}
-            </p>
-          ) : null}
-          {error ? (
-            <p id={errorId} className="form-error" role="alert">
-              {error}
-            </p>
-          ) : null}
-          <LockoutText id={lockoutId} lockout={lockout} />
-          <div className="form-actions">
-            <button type="button" className="text-button" onClick={close} disabled={submitting}>
-              Cancel
-            </button>
-            <button type="submit" className="primary-button" disabled={submitting || lockout.locked}>
-              Change password
-            </button>
-          </div>
-        </form>
+    <Dialog
+      title="Change password"
+      intro="At least 15 characters. You will sign in again with the new password."
+      confirmLabel="Change password"
+      incomplete={lockout.locked}
+      submitting={submitting}
+      returnFocusRef={returnFocusRef}
+      onCancel={close}
+      onConfirm={() => void handleConfirm()}
+    >
+      <div className="field-stack">
+        <label htmlFor="change-current-password">Current password</label>
+        <input
+          id="change-current-password"
+          name="current_password"
+          type="password"
+          autoComplete="current-password"
+          value={current}
+          onChange={(event) => setCurrent(event.target.value)}
+          required
+          readOnly={submitting}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
+        />
       </div>
-    </div>
+      <div className="field-stack">
+        <label htmlFor="change-new-password">New password</label>
+        <input
+          id="change-new-password"
+          name="new_password"
+          type="password"
+          autoComplete="new-password"
+          value={next}
+          onChange={(event) => setNext(event.target.value)}
+          required
+          minLength={15}
+          readOnly={submitting}
+          aria-invalid={fieldError ? true : undefined}
+          aria-describedby={fieldError ? fieldErrorId : undefined}
+        />
+      </div>
+      <div className="field-stack">
+        <label htmlFor="change-confirm-password">Confirm new password</label>
+        <input
+          id="change-confirm-password"
+          name="confirm_password"
+          type="password"
+          autoComplete="new-password"
+          value={confirm}
+          onChange={(event) => setConfirm(event.target.value)}
+          required
+          readOnly={submitting}
+          aria-invalid={fieldError ? true : undefined}
+          aria-describedby={fieldError ? fieldErrorId : undefined}
+        />
+      </div>
+      {fieldError ? (
+        <p id={fieldErrorId} className="form-warning" role="alert">
+          {fieldError}
+        </p>
+      ) : null}
+      <DialogError id={errorId}>{error}</DialogError>
+      <LockoutText id={lockoutId} lockout={lockout} />
+    </Dialog>
   );
 }

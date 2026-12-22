@@ -418,6 +418,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
       {passwordOpen ? (
         <ChangePasswordDialog
           csrf={csrf}
+          returnFocusRef={ownerMenuRef}
           onClose={() => setPasswordOpen(false)}
           onSuccess={onPasswordChanged}
         />

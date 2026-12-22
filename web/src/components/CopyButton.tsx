@@ -1,0 +1,23 @@
+import type { ComponentProps } from "react";
+import Icon from "./icons";
+
+type CopyButtonProps = Omit<ComponentProps<"button">, "children" | "className" | "type" | "aria-label"> & {
+  /** What it copies, such as "Copy password". */
+  label: string;
+  copied: boolean;
+};
+
+/** Says "Copied" in the same place and size once the value is in the clipboard. */
+export default function CopyButton({ label, copied, ...button }: CopyButtonProps) {
+  return (
+    <button
+      {...button}
+      type="button"
+      className={copied ? "text-button copy-button is-copied" : "text-button copy-button"}
+      aria-label={label}
+    >
+      <Icon key={copied ? "check" : "copy"} name={copied ? "check" : "copy"} size={16} />
+      {copied ? "Copied" : "Copy"}
+    </button>
+  );
+}

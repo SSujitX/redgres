@@ -70,6 +70,7 @@ describe("a change Redis will not keep", () => {
     render(<AclUsersPage csrf="c" />);
     const details = await openUser();
     fireEvent.click(within(details).getByRole("button", { name: "Rotate" }));
+    fireEvent.change(screen.getByLabelText("Confirm username"), { target: { value: "app_a" } });
     fireEvent.click(screen.getByRole("button", { name: "Rotate now" }));
     const ticket = await screen.findByRole("alertdialog");
     expect(ticket.parentElement).toHaveTextContent(notSaved);
@@ -82,7 +83,7 @@ describe("a change Redis will not keep", () => {
     fireEvent.click(within(details).getByRole("button", { name: "Delete" }));
     const dialog = screen.getByRole("dialog", { name: "Delete Redis user" });
     fireEvent.change(within(dialog).getByLabelText("Confirm username"), { target: { value: "app_a" } });
-    fireEvent.change(within(dialog).getByLabelText("Owner password"), { target: { value: "owner-password" } });
+    fireEvent.change(within(dialog).getByLabelText("Your Redgres password"), { target: { value: "owner-password" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(notSaved);
     expect(screen.queryByRole("region", { name: "ACL user details" })).not.toBeInTheDocument();
@@ -103,6 +104,15 @@ describe("focus around the dialogs", () => {
     }
   });
 
+  it("returns to Create ACL user with Escape", async () => {
+    render(<AclUsersPage csrf="c" />);
+    const opener = await screen.findByRole("button", { name: "Create ACL user" });
+    fireEvent.click(opener);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+  });
+
   it("goes to the password field when the owner password is refused", async () => {
     stubApi((_url, method) =>
       method === "DELETE"
@@ -114,10 +124,10 @@ describe("focus around the dialogs", () => {
     fireEvent.click(within(details).getByRole("button", { name: "Delete" }));
     const dialog = screen.getByRole("dialog", { name: "Delete Redis user" });
     fireEvent.change(within(dialog).getByLabelText("Confirm username"), { target: { value: "app_a" } });
-    fireEvent.change(within(dialog).getByLabelText("Owner password"), { target: { value: "wrong" } });
+    fireEvent.change(within(dialog).getByLabelText("Your Redgres password"), { target: { value: "wrong" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Owner password is incorrect");
-    expect(within(dialog).getByLabelText("Owner password")).toHaveFocus();
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Your Redgres password is incorrect.");
+    expect(within(dialog).getByLabelText("Your Redgres password")).toHaveFocus();
   });
 });
 
@@ -155,5 +165,51 @@ describe("the list", () => {
     expect(await screen.findByText("@all")).toBeInTheDocument();
     expect(screen.getByText(/cannot model these rules exactly/)).toBeInTheDocument();
     expect(screen.queryByText("No commands.")).not.toBeInTheDocument();
+  });
+});
+
+describe("the username field", () => {
+  async function openCreate() {
+    render(<AclUsersPage csrf="c" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Create ACL user" }));
+    return screen.getByLabelText("Username");
+  }
+
+  it("says what is wrong while the name is typed", async () => {
+    const field = await openCreate();
+    for (const name of ["App", "-app", "my app"]) {
+      fireEvent.change(field, { target: { value: name } });
+      expect(field).toHaveAccessibleDescription(/Use lowercase letters, numbers, hyphens and underscores/);
+      expect(field).toHaveAttribute("aria-invalid", "true");
+    }
+    fireEvent.change(field, { target: { value: "a".repeat(49) } });
+    expect(field).toHaveAccessibleDescription("Use 3 to 48 characters.");
+    fireEvent.change(field, { target: { value: "app_c" } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(field).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("only calls a name too short once it is sent", async () => {
+    const field = await openCreate();
+    fireEvent.change(field, { target: { value: "ab" } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Use 3 to 48 characters.");
+    expect(field).toHaveFocus();
+    expect(vi.mocked(fetch).mock.calls.every((call) => call[1]?.method !== "POST")).toBe(true);
+  });
+});
+
+describe("the one-time ticket", () => {
+  it("keeps Create ACL user in place, disabled, until it is closed", async () => {
+    render(<AclUsersPage csrf="c" />);
+    const details = await openUser();
+    fireEvent.click(within(details).getByRole("button", { name: "Rotate" }));
+    fireEvent.change(screen.getByLabelText("Confirm username"), { target: { value: "app_a" } });
+    fireEvent.click(screen.getByRole("button", { name: "Rotate now" }));
+    await screen.findByRole("alertdialog", { name: "This password is shown once. Copy it now." });
+    expect(screen.getByRole("button", { name: "Create ACL user" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "I have copied it" }));
+    expect(screen.getByRole("button", { name: "Create ACL user" })).toBeEnabled();
   });
 });

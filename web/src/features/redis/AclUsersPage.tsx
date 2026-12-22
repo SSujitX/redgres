@@ -13,6 +13,7 @@ import {
   type RedisAclQueueKind,
   type RedisAclUserListItem,
 } from "../../api/redis";
+import { wrongOwnerPassword } from "../../components/DestructiveDialog";
 import Icon, { EngineMark } from "../../components/icons";
 import { useInspectorFocus } from "../../components/useInspectorFocus";
 import { displayText } from "../../text/displayText";
@@ -762,7 +763,7 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
       }
       if (result.status === 403) {
         if (result.body.error?.code === "reauth_required") {
-          setDeleteError(errorMessage(result.body, "Owner password is incorrect"));
+          setDeleteError(wrongOwnerPassword);
           setDeletePassword("");
           return;
         }
@@ -805,7 +806,7 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
             ? list.copy
             : "";
 
-  const canCreate = list.kind === "ok" && ticket === null;
+  const canCreate = list.kind === "ok";
   const empty = list.kind === "ok" && list.users.length === 0;
   const createdTicket = ticket !== null && pendingInspect !== null;
   // The list already knows most of a user, so opening one does not start blank.
@@ -822,7 +823,13 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
   ) : null;
 
   const createButton = (
-    <button ref={createRef} type="button" className="primary-button" onClick={() => setCreateOpen(true)}>
+    <button
+      ref={createRef}
+      type="button"
+      className="primary-button"
+      disabled={ticket !== null}
+      onClick={() => setCreateOpen(true)}
+    >
       Create ACL user
     </button>
   );
@@ -853,8 +860,9 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
           }
         />
       ) : null}
-      {rotateOpen ? (
+      {rotateOpen && detail ? (
         <RotatePasswordDialog
+          username={detail.username}
           error={rotateError}
           submitting={rotating}
           returnFocusRef={rotateRef}

@@ -1,6 +1,7 @@
-import { FormEvent, useId, useRef, useState, type RefObject } from "react";
+import { useId, useRef, useState, type RefObject } from "react";
 import type { RedisAclPreset, RedisAclQueueKind } from "../../api/redis";
-import { useFocusTrap } from "../../hooks/useFocusTrap";
+import Dialog, { DialogError } from "../../components/Dialog";
+import NameField from "../../components/NameField";
 import { KeyPrefixHint, PermissionFields, useCommandCatalog } from "./permissions";
 
 type CreateAclUserFormProps = {
@@ -16,6 +17,20 @@ type CreateAclUserFormProps = {
     commands?: string[],
   ) => void;
 };
+
+const minUsernameLength = 3;
+const maxUsernameLength = 48;
+
+/** Why Redgres refuses a username like this. Too short is only wrong once it is sent. */
+function usernameProblem(username: string, sent: boolean): string {
+  if (username !== "" && !/^[a-z0-9][a-z0-9_-]*$/.test(username)) {
+    return "Use lowercase letters, numbers, hyphens and underscores. Start with a letter or number.";
+  }
+  if (username.length > maxUsernameLength || (sent && username.length < minUsernameLength)) {
+    return `Use ${minUsernameLength} to ${maxUsernameLength} characters.`;
+  }
+  return "";
+}
 
 function suggestedKeyPattern(username: string): string {
   if (username === "") {
@@ -37,14 +52,10 @@ export default function CreateAclUserForm({
   const [queueKind, setQueueKind] = useState<RedisAclQueueKind>("lists");
   const catalog = useCommandCatalog(preset === "custom");
   const prefixEdited = useRef(false);
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  const titleId = useId();
+  const [sent, setSent] = useState(false);
+  const usernameRef = useRef<HTMLInputElement | null>(null);
   const errorId = useId();
   const prefixHintId = useId();
-  useFocusTrap(dialogRef, true, returnFocusRef);
-
-  const shownError = error || catalog.error;
-  const incomplete = preset === "custom" && !catalog.ready;
 
   function handleUsername(value: string) {
     setUsername(value);
@@ -53,9 +64,10 @@ export default function CreateAclUserForm({
     }
   }
 
-  function handleSubmit(event: FormEvent) {
-    event.preventDefault();
-    if (submitting || incomplete) {
+  function handleConfirm() {
+    if (usernameProblem(username, true) !== "") {
+      setSent(true);
+      usernameRef.current?.focus();
       return;
     }
     if (preset === "custom") {
@@ -70,95 +82,53 @@ export default function CreateAclUserForm({
   }
 
   return (
-    <div className="search-backdrop acl-form-backdrop">
-      <div
-        ref={dialogRef}
-        className="search-dialog acl-dialog acl-form"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-busy={submitting || catalog.loading}
-        onKeyDown={(event) => {
-          if (event.key === "Escape" && !submitting) {
-            onCancel();
-          }
-        }}
-      >
-        <h2 id={titleId}>Create ACL user</h2>
-        <form onSubmit={handleSubmit} autoComplete="off">
-          <div className="field-stack">
-            <label htmlFor="acl-create-username">Username</label>
-            <input
-              id="acl-create-username"
-              className="identifier-input"
-              name="username"
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              value={username}
-              onChange={(event) => handleUsername(event.target.value)}
-              required
-              readOnly={submitting}
-              aria-invalid={error ? true : undefined}
-              aria-describedby={error ? errorId : undefined}
-            />
-            <label htmlFor="acl-create-key-prefix">Key prefix</label>
-            <input
-              id="acl-create-key-prefix"
-              className="identifier-input"
-              name="key_pattern"
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              value={keyPattern}
-              onChange={(event) => {
-                prefixEdited.current = true;
-                setKeyPattern(event.target.value);
-              }}
-              required
-              readOnly={submitting}
-              aria-invalid={error ? true : undefined}
-              aria-describedby={error ? `${prefixHintId} ${errorId}` : prefixHintId}
-            />
-            <KeyPrefixHint id={prefixHintId} input={keyPattern} />
-          </div>
-          <PermissionFields
-            preset={preset}
-            queueKind={queueKind}
-            catalog={catalog}
-            submitting={submitting}
-            onPresetChange={setPreset}
-            onQueueKindChange={setQueueKind}
-          />
-          {shownError ? (
-            <p id={errorId} className="form-error" role="alert">
-              {shownError}
-            </p>
-          ) : null}
-          <div className="form-actions">
-            <button
-              type="submit"
-              className="primary-button"
-              disabled={incomplete}
-              aria-disabled={submitting || undefined}
-            >
-              Create
-            </button>
-            <button
-              type="button"
-              className="text-button"
-              onClick={() => {
-                if (!submitting) {
-                  onCancel();
-                }
-              }}
-              aria-disabled={submitting || undefined}
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
+    <Dialog
+      title="Create ACL user"
+      confirmLabel="Create"
+      incomplete={preset === "custom" && !catalog.ready}
+      submitting={submitting}
+      loading={catalog.loading}
+      returnFocusRef={returnFocusRef}
+      onCancel={onCancel}
+      onConfirm={handleConfirm}
+    >
+      <div className="field-stack">
+        <NameField
+          label="Username"
+          name="username"
+          value={username}
+          onChange={handleUsername}
+          problem={usernameProblem(username, sent)}
+          invalid={error !== ""}
+          describedBy={error ? errorId : undefined}
+          inputRef={usernameRef}
+          required
+          readOnly={submitting}
+        />
+        <NameField
+          label="Key prefix"
+          name="key_pattern"
+          value={keyPattern}
+          onChange={(value) => {
+            prefixEdited.current = true;
+            setKeyPattern(value);
+          }}
+          invalid={error !== ""}
+          describedBy={error ? `${prefixHintId} ${errorId}` : prefixHintId}
+          required
+          readOnly={submitting}
+        />
+        <KeyPrefixHint id={prefixHintId} input={keyPattern} />
       </div>
-    </div>
+      <PermissionFields
+        preset={preset}
+        queueKind={queueKind}
+        catalog={catalog}
+        submitting={submitting}
+        onPresetChange={setPreset}
+        onQueueKindChange={setQueueKind}
+      />
+      <DialogError id={errorId}>{error || catalog.error}</DialogError>
+    </Dialog>
   );
 }

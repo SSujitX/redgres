@@ -19,7 +19,7 @@ function closeTab(): boolean {
 describe("CredentialTicket", () => {
   it("moves focus to its heading", () => {
     render(<CredentialTicket credential={credential} onDismiss={() => {}} />);
-    expect(screen.getByRole("heading", { name: "This Redis password is shown now." })).toHaveFocus();
+    expect(screen.getByRole("heading", { name: "This password is shown once. Copy it now." })).toHaveFocus();
   });
 
   it("warns before the tab closes only while a one-time password is shown", () => {

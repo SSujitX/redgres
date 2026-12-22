@@ -1,8 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { displayText } from "../../text/displayText";
 import { copyText } from "../../text/copyText";
-import Icon from "../../components/icons";
-import UrlText from "../../components/UrlText";
+import CopyButton from "../../components/CopyButton";
 
 export type ShownCredential = {
   username: string;
@@ -63,12 +62,12 @@ export default function CredentialTicket({
     ? "This pgAdmin password is still saved."
     : postgres
       ? "This PostgreSQL password is still saved."
-      : "This Redis password is shown now.";
+      : "This password is shown once. Copy it now.";
   const semantics = pgadmin
     ? "Redgres can show this login again from the server file."
     : postgres
       ? "Redgres can show this password again from the encrypted vault."
-      : "This is a one-time Redis credential. Redgres cannot show the password again after you dismiss this ticket.";
+      : "Redgres cannot show this Redis password again after you close this ticket. If you lose it, rotate it.";
 
   const rows: { label: string; copyName: string; value: string }[] = [
     { label: identityLabel, copyName: identityCopy, value: credential.username },
@@ -110,22 +109,24 @@ export default function CredentialTicket({
       ) : null}
       <dl className="ticket-rows">
         {rows.map((row) => {
-          const copied = copyNotice?.ok === true && copyNotice.label === row.label;
+          const isUrl = row.label.endsWith("URL");
           return (
             <div key={row.label}>
               <dt>{row.label}</dt>
               <dd className="bidi-isolate identifier">
-                {row.label.endsWith("URL") ? <UrlText value={row.value} /> : displayText(row.value)}
+                {isUrl ? (
+                  <span className="ticket-url" role="group" aria-label={row.label} tabIndex={0}>
+                    {displayText(row.value)}
+                  </span>
+                ) : (
+                  displayText(row.value)
+                )}
               </dd>
-              <button
-                type="button"
-                className={copied ? "text-button copy-button is-copied" : "text-button copy-button"}
-                aria-label={row.copyName}
+              <CopyButton
+                label={row.copyName}
+                copied={copyNotice?.ok === true && copyNotice.label === row.label}
                 onClick={() => void copy(row.label, row.value)}
-              >
-                <Icon key={copied ? "check" : "copy"} name={copied ? "check" : "copy"} size={16} />
-                {copied ? "Copied" : "Copy"}
-              </button>
+              />
             </div>
           );
         })}
@@ -144,9 +145,7 @@ export default function CredentialTicket({
         <button type="button" className="primary-button" onClick={onDismiss}>
           I have copied it
         </button>
-        <p className="muted-copy">
-          Copied values remain in the operating system clipboard history outside Redgres control.
-        </p>
+        <p className="muted-copy">What you copy stays in your computer&rsquo;s clipboard, outside Redgres.</p>
       </div>
     </section>
   );

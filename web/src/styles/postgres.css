@@ -77,16 +77,25 @@
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-height: 38px;
+  min-height: var(--control);
   padding: 5px 10px;
   border: 0;
   border-radius: var(--radius-control);
   background: none;
   text-align: left;
+  transition:
+    background-color var(--motion-fast) ease,
+    transform var(--motion-fast) var(--ease-out);
+}
+
+.table-name-item:active {
+  background: var(--surface-active);
+  transform: scale(0.975);
 }
 
 .table-name-item .ui-icon {
   color: var(--faint);
+  transition: color var(--motion-fast) ease;
 }
 
 .table-name {
@@ -102,7 +111,7 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .table-name-item:hover {
+  .table-name-item:hover:not(:active) {
     background: var(--surface-hover);
   }
 
@@ -146,7 +155,7 @@
 
 .row-search > .text-button,
 .row-delete {
-  min-height: 40px;
+  min-height: max(40px, var(--control));
 }
 
 .row-delete {
@@ -168,10 +177,6 @@
   text-overflow: ellipsis;
 }
 
-.row-grid td.muted-copy {
-  color: var(--faint);
-}
-
 .row-select {
   width: 44px;
   padding: 0 !important;
@@ -181,7 +186,7 @@
   display: grid;
   place-items: center;
   width: 44px;
-  height: 42px;
+  height: max(42px, var(--control));
   cursor: pointer;
 }
 
@@ -216,7 +221,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .spinner {
-    animation-duration: 4s;
+    animation: none;
   }
 }
 
@@ -252,13 +257,13 @@
   margin: var(--space-4) 0;
 }
 
+/* Label above value, so a value has the width of the ticket. */
 .ticket-rows > div {
   display: grid;
-  grid-template-columns: 124px minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--space-4);
-  min-height: 56px;
-  padding: 9px 0;
+  gap: 1px var(--space-4);
+  padding: 10px 0;
   border-top: 1px solid var(--line);
 }
 
@@ -268,14 +273,28 @@
 
 .ticket-rows dt {
   color: var(--muted);
+  font-size: var(--text-sm);
 }
 
 .ticket-rows dd {
+  grid-row: 2;
   user-select: all;
 }
 
+/* A URL stays on one line and scrolls inside its row. */
+.ticket-url {
+  display: block;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  white-space: nowrap;
+}
+
+.ticket-rows .copy-button {
+  grid-area: 1 / 2 / span 2;
+}
+
 .copy-button {
-  min-width: 96px;
+  min-width: 104px;
 }
 
 .copy-button .ui-icon {
@@ -356,19 +375,6 @@
     padding: var(--space-4);
   }
 
-  .ticket-rows > div {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 2px var(--space-3);
-  }
-
-  .ticket-rows dd {
-    grid-row: 2;
-  }
-
-  .ticket-rows .copy-button {
-    grid-area: 1 / 2 / span 2;
-  }
-
   .ticket-foot .primary-button {
     width: 100%;
   }
@@ -444,12 +450,6 @@
   text-align: right;
 }
 
-.stack-list {
-  display: none;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
 /* Fixed columns: a long name is cut, with the whole of it in its title, instead of pushing answers away. */
 .security-table {
   min-width: 940px;
@@ -540,6 +540,12 @@
   width: 60%;
 }
 
+.stack-list {
+  display: none;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
 
 .stack-list > li {
   padding: var(--space-4) 0;

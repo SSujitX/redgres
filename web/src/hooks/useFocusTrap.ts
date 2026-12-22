@@ -9,6 +9,21 @@ function focusableIn(root: HTMLElement): HTMLElement[] {
   );
 }
 
+/**
+ * Focuses the control the reader came from. A container stands for its first
+ * control, and a control that is disabled by now for the region around it.
+ */
+export function returnFocus(target: HTMLElement | null | undefined) {
+  if (!target?.isConnected) {
+    return;
+  }
+  const control = target.matches("button, input, [tabindex]") ? target : focusableIn(target)[0];
+  control?.focus();
+  if (document.activeElement !== control) {
+    target.closest<HTMLElement>('[tabindex="-1"]')?.focus({ preventScroll: true });
+  }
+}
+
 export function useFocusTrap(
   containerRef: RefObject<HTMLElement | null>,
   active: boolean,
@@ -28,7 +43,7 @@ export function useFocusTrap(
     start?.focus();
 
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== "Tab" || !root) {
+      if (event.key !== "Tab" || !root || !ownsKey(root, event)) {
         return;
       }
       const items = focusableIn(root);
@@ -38,21 +53,27 @@ export function useFocusTrap(
       }
       const firstItem = items[0];
       const lastItem = items[items.length - 1];
-      if (event.shiftKey && document.activeElement === firstItem) {
+      const outside = !root.contains(document.activeElement);
+      if (event.shiftKey && (outside || document.activeElement === firstItem)) {
         event.preventDefault();
         lastItem.focus();
         return;
       }
-      if (!event.shiftKey && document.activeElement === lastItem) {
+      if (!event.shiftKey && (outside || document.activeElement === lastItem)) {
         event.preventDefault();
         firstItem.focus();
       }
     }
 
-    root.addEventListener("keydown", onKeyDown);
+    document.addEventListener("keydown", onKeyDown);
     return () => {
-      root.removeEventListener("keydown", onKeyDown);
-      restoreFocusRef?.current?.focus();
+      document.removeEventListener("keydown", onKeyDown);
+      returnFocus(restoreFocusRef?.current);
     };
   }, [active, containerRef, restoreFocusRef]);
+}
+
+/** Pressing on plain text moves focus to <body>, and the keys still belong to what is open. */
+export function ownsKey(root: HTMLElement, event: KeyboardEvent): boolean {
+  return event.target === document.body || (event.target instanceof Node && root.contains(event.target));
 }
