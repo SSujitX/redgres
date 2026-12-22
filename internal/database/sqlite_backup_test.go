@@ -457,11 +457,17 @@ func TestCleanupTargetPreservesReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	target.file = nil
+	// Write the replacement while the target still exists: ext4 gives a removed
+	// file's inode to the next new file, which would look like the same file.
+	const replacement = "caller-owned-replacement"
+	other := filepath.Join(t.TempDir(), "replacement")
+	if err := os.WriteFile(other, []byte(replacement), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Remove(target.path); err != nil {
 		t.Fatal(err)
 	}
-	const replacement = "caller-owned-replacement"
-	if err := os.WriteFile(target.path, []byte(replacement), 0o600); err != nil {
+	if err := os.Rename(other, target.path); err != nil {
 		t.Fatal(err)
 	}
 
