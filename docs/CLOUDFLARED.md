@@ -131,6 +131,14 @@ Apply creates an Access **application** only (deny by default). Use Domain & Net
 systemctl stop cloudflared-redgres.service
 ```
 
+The console hostname and the expert tool links stop working. Reach the console through SSH instead, from any computer that can sign in to the server:
+
+```bash
+ssh -L 8790:127.0.0.1:8790 root@your-server
+```
+
+Then open `http://127.0.0.1:8790`. This also works when the tunnel or Access is misconfigured. Use Chrome, Edge, or Firefox: Safari does not send the secure session cookie over plain HTTP.
+
 ## Security rules
 
 - Never put the tunnel token in unit `Environment=`, shell history, or long-lived `cloudflared … --token …` commands.

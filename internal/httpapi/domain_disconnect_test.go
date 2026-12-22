@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -163,4 +164,59 @@ func TestDomainConfirmReachableReportsAnUnansweredFirewallRequest(t *testing.T) 
 		t.Fatalf("confirm = %d %s", rec.Code, rec.Body.String())
 	}
 	eventually(t, "bootstrap close", func() bool { return !boot.Open() })
+}
+
+func TestSSHForwardCanSignInAfterThePublicAddressIsGone(t *testing.T) {
+	srv, _ := testServer(t, nil)
+	seedOwner(t, srv)
+	srv.cfg.BaseURL = "https://console.example.com"
+	handler := srv.Handler()
+	for _, tc := range []struct {
+		name, remote, host, origin, cf string
+		want                           int
+	}{
+		{"forwarded port", "127.0.0.1:50000", "127.0.0.1:9000", "http://127.0.0.1:9000", "", http.StatusOK},
+		{"localhost name", "127.0.0.1:50000", "localhost:8790", "http://localhost:8790", "", http.StatusOK},
+		{"IPv6 loopback", "[::1]:50000", "[::1]:8790", "http://[::1]:8790", "", http.StatusOK},
+		{"another local app", "127.0.0.1:50000", "127.0.0.1:8790", "http://127.0.0.1:3000", "", http.StatusForbidden},
+		{"DNS rebinding", "127.0.0.1:50000", "evil.example:8790", "http://evil.example:8790", "", http.StatusForbidden},
+		{"through the tunnel", "127.0.0.1:50000", "127.0.0.1:8790", "http://127.0.0.1:8790", "203.0.113.9", http.StatusForbidden},
+		{"remote peer", "203.0.113.9:50000", "127.0.0.1:8790", "http://127.0.0.1:8790", "", http.StatusForbidden},
+		{"no origin", "127.0.0.1:50000", "127.0.0.1:8790", "", "", http.StatusForbidden},
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"username":"admin","password":"`+ownerPassword+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.RemoteAddr, req.Host = tc.remote, tc.host
+		if tc.origin != "" {
+			req.Header.Set("Origin", tc.origin)
+		}
+		if tc.cf != "" {
+			req.Header.Set("CF-Connecting-IP", tc.cf)
+		}
+		if rec := serve(handler, req); rec.Code != tc.want {
+			t.Errorf("%s: login = %d, want %d: %s", tc.name, rec.Code, tc.want, rec.Body.String())
+		}
+	}
+}
+
+func TestDomainDisconnectRemovesToolLinks(t *testing.T) {
+	srv, handler, cookie, csrf, _ := newCFServer(t)
+	srv.cfg.EnvFile = filepath.Join(t.TempDir(), "redgres.env")
+	if err := os.WriteFile(srv.cfg.EnvFile, []byte("REDGRES_ENVIRONMENT=production\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mustApply(t, handler, cookie, csrf)
+	if links := srv.sessionToolLinks(); len(links) != 2 {
+		t.Fatalf("links after apply = %v", links)
+	}
+	if rec := serve(handler, authed(http.MethodDelete, "/api/v1/domain", cookie, csrf, "")); rec.Code != http.StatusOK {
+		t.Fatalf("disconnect = %d %s", rec.Code, rec.Body.String())
+	}
+	if links := srv.sessionToolLinks(); len(links) != 0 {
+		t.Fatalf("links after disconnect = %v", links)
+	}
+	env, err := os.ReadFile(srv.cfg.EnvFile)
+	if err != nil || !strings.Contains(string(env), "REDGRES_PGADMIN_URL=\nREDGRES_REDISINSIGHT_URL=\n") {
+		t.Fatalf("env after disconnect = %q, %v", env, err)
+	}
 }

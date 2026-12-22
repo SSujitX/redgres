@@ -136,6 +136,10 @@ func (s domainStore) Clear(ctx context.Context) error {
 }
 
 func (s *Server) handleDomainGet(w http.ResponseWriter, r *http.Request) {
+	// Progress is read before the state it describes. The other way round, a
+	// client could see a finished operation next to the state from before it, and
+	// stop polling.
+	activity, hasActivity := s.domainActivity.Snapshot()
 	dep, err := (domainStore{s.db}).Get(r.Context())
 	if err != nil {
 		if errors.Is(err, errNoDeployment) {
@@ -144,7 +148,9 @@ func (s *Server) handleDomainGet(w http.ResponseWriter, r *http.Request) {
 				"bootstrap_still_open": s.bootstrapOpen(),
 				"request_id":           requestID(r),
 			}
-			s.attachDomainActivity(resp)
+			if hasActivity {
+				resp["activity"] = activity
+			}
 			s.writeJSON(w, r, http.StatusOK, resp)
 			return
 		}
@@ -162,7 +168,6 @@ func (s *Server) handleDomainGet(w http.ResponseWriter, r *http.Request) {
 		"hostnames":            dep.hostnamesMap(),
 		"origin_ip":            dep.OriginIP,
 		"access":               access,
-		"tls":                  s.domainTLSMap(dep),
 		"credential":           s.domainCredentialKind(),
 		"dns_provider":         dep.DNSProvider,
 		"bootstrap_still_open": s.bootstrapOpen(),
@@ -177,7 +182,10 @@ func (s *Server) handleDomainGet(w http.ResponseWriter, r *http.Request) {
 			resp["instructions"] = instructions
 		}
 	}
-	s.attachDomainActivity(resp)
+	if current := s.currentDomainActivity(dep, activity, hasActivity); current != nil {
+		resp["activity"] = current
+	}
+	resp["tls"] = s.domainTLSMap(dep)
 	s.writeJSON(w, r, http.StatusOK, resp)
 }
 
@@ -660,6 +668,8 @@ func (s *Server) handleDomainDisconnect(w http.ResponseWriter, r *http.Request) 
 		_ = os.Remove(s.cfg.TunnelTokenFile)
 	}
 	s.removeCloudflareCredentialFiles()
+	s.setToolPublicURLs("", "")
+	s.refreshConsoleOrigin(ctx)
 	if err := s.audit.Record(sess.Username, "domain.disconnect", dep.consoleHostname(), "success", requestID(r), requestClientIP(r), map[string]any{"zone": dep.ZoneName}); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
@@ -674,7 +684,34 @@ func (s *Server) originAllowed(r *http.Request) bool {
 	if extra := s.configuredConsoleOrigin(r.Context()); extra != "" {
 		bases = append(bases, extra)
 	}
+	if local := localConsoleOrigin(r); local != "" {
+		bases = append(bases, local)
+	}
 	return auth.SameOriginAny(r.Header.Get("Origin"), r.Header.Get("Referer"), bases...)
+}
+
+// localConsoleOrigin is the origin of a browser on this server or behind an SSH
+// port forward to it. It keeps the console reachable when the public address is
+// gone, for example after a disconnect. The Host must be loopback too, so a page
+// that rebinds its DNS name to 127.0.0.1 does not match.
+func localConsoleOrigin(r *http.Request) string {
+	peer, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil || !loopbackHost(peer) || r.Header.Get("CF-Connecting-IP") != "" {
+		return ""
+	}
+	host, _, err := net.SplitHostPort(r.Host)
+	if err != nil || !loopbackHost(host) {
+		return ""
+	}
+	return "http://" + r.Host
+}
+
+func loopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func (s *Server) configuredConsoleOrigin(ctx context.Context) string {

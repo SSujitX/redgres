@@ -180,8 +180,11 @@ func (s *Server) activateToolPublicURLs(hosts domainHostnames) {
 	if hosts.PgAdmin == "" || hosts.RedisInsight == "" {
 		return
 	}
-	pg := "https://" + hosts.PgAdmin
-	ri := "https://" + hosts.RedisInsight
+	s.setToolPublicURLs("https://"+hosts.PgAdmin, "https://"+hosts.RedisInsight)
+}
+
+// setToolPublicURLs stores the expert tool links; empty values remove them.
+func (s *Server) setToolPublicURLs(pg, ri string) {
 	if _, err := config.PersistToolPublicURLs(s.cfg.EnvFile, pg, ri); err != nil {
 		s.log.Warn("domain.tool_urls", slog.String("error", "expert tool links could not be persisted"))
 	}

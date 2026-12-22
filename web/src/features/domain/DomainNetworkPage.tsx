@@ -1423,7 +1423,9 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
             <>
               Deletes only the tunnel, DNS record, and Access app Redgres created for{" "}
               <span className="bidi-isolate identifier">{displayText(status.hostname)}</span>. Unrelated zone records are
-              not touched. Type the exact hostname to confirm.
+              not touched. This address stops working. To open the console again, run{" "}
+              <code>ssh -L 8790:127.0.0.1:8790 root@your-server</code> and open <code>http://127.0.0.1:8790</code>. Type
+              the exact hostname to confirm.
             </>
           }
           hostname={status.hostname}

@@ -213,31 +213,16 @@ func (s *Server) beginDomainActivity(operation string, ids ...string) func(*bool
 	}
 }
 
-func (s *Server) attachDomainActivity(resp map[string]any) {
-	snap, ok := s.domainActivity.Snapshot()
-	if ok && snap["in_progress"] == true {
-		resp["activity"] = snap
-		return
+// currentDomainActivity prefers the running operation of this process. Otherwise
+// the root helper's files decide: it works outside this process, so after an
+// apply, a timeout, or a restart they are the only truth.
+func (s *Server) currentDomainActivity(dep deployment, snap map[string]any, ok bool) map[string]any {
+	if ok && snap["in_progress"] == true || dep.DisconnectPending || dep.DNSProvider == "manual" {
+		return snap
 	}
-	if configured, _ := resp["configured"].(bool); !configured {
-		if ok {
-			resp["activity"] = snap
-		}
-		return
-	}
-	if ok {
-		resp["activity"] = snap
-	}
-	pending, _ := resp["disconnect_pending"].(bool)
-	if pending || resp["dns_provider"] == "manual" {
-		return
-	}
-	// The root helper works outside this process: after an apply, a timeout, or a
-	// restart its files are the only truth.
 	step := domainActivityStep{ID: "issue_tls", Label: domainActivityLabels["issue_tls"]}
 	hostState := s.hostTLS()
-	names, _ := resp["hostnames"].(map[string]string)
-	hosts := []string{names["db"], names["rs"]}
+	hosts := []string{dep.DBHostname, dep.rsHostname()}
 	resultFile := s.cfg.TLSIssueResultFile
 	switch {
 	case hostState == hostTLSRunning:
@@ -255,13 +240,13 @@ func (s *Server) attachDomainActivity(resp map[string]any) {
 	case tlsops.IssueResultCovers(resultFile, hosts):
 		info, err := os.Stat(resultFile)
 		if ok && (err != nil || !s.domainActivity.failedBefore("tls", info.ModTime())) {
-			return
+			return snap
 		}
 		step.State = domainActivityDone
 	default:
-		return
+		return snap
 	}
-	resp["activity"] = map[string]any{
+	return map[string]any{
 		"operation":   "tls",
 		"in_progress": step.State == domainActivityRunning,
 		"steps":       []domainActivityStep{step},
