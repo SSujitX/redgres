@@ -4,6 +4,36 @@ All notable changes to Redgres will be documented here. The project intends to f
 
 ## Unreleased
 
+### Upgrade notes
+
+- Redis on servers installed with 1.2.3 or earlier keeps its ACL users in memory only: a Redis restart deletes them. After updating, run the `redis-acl-persist` command that the update prints. Redis restarts for a few seconds.
+- `uninstall.sh` now deletes only the PostgreSQL cluster, PgBouncer, and Redis that Redgres created. `--purge-all-databases` is the explicit way to delete everything.
+- TLS issuance answers `202` and continues in the background; read the result from `GET /api/v1/domain`.
+
+### Added
+
+- Pages have their own address, so reload, bookmarks, and Back work.
+- `install.sh --release-tarball` installs a local release. A failed install prints the command that continues it. Updates can be retried, and `--repair` reinstalls the running version.
+- The console is always reachable through an SSH port forward, also after the domain was disconnected.
+
+### Fixed
+
+- Redis: every ACL change is saved to disk, and rules left by hand-written selectors are cleared. The console warns when Redis cannot save them.
+- PostgreSQL: duplicating a database keeps sequence ownership; a clone interrupted by a restart is never reported as finished without proof; other changes to the same database wait for it; large integer keys are exact; extension tables are not truncated.
+- Domain: connecting with Cloudflare OAuth works from a normal browser; a failed apply removes what it created; existing DNS records and Access apps are never replaced without confirmation; port 8989 is really closed; a disconnect can be finished with a new token.
+- Sessions: an expired session returns to the sign-in form and clears shown passwords; signing out also ends access to pgAdmin and Redis Insight, including open connections; a sign-in lockout ends without a reload.
+- Long operations are no longer cut off by the server's write timeout.
+- Installer: command failures that were hidden now stop the install; passwords are filtered from logs with Ubuntu's default `awk`; the first-run port is limited to the operator's address by the listener as well as the firewall; another Cloudflare tunnel on the server keeps running.
+- The audit log is bounded to one year and 100,000 rows.
+
+### Release process
+
+- GitHub Actions are pinned to commits, and a release is published only after the Go, web, and installer tests pass.
+
+## 1.2.3 and earlier
+
+Release notes are on GitHub. Early foundation work:
+
 ### Fixed
 
 - Databases details ignore a slower prior selection; long identifiers wrap; details announce loading and show the full security flag set.
@@ -21,7 +51,3 @@ All notable changes to Redgres will be documented here. The project intends to f
 - Databases inspector row browse (PG-007 partial): activate a table to load a bounded row grid, submit `q`, and page Previous/Next. No DELETE.
 - Initial product, architecture, security, migration, deployment, backup, testing, operations, and open-source specifications.
 - Agent instructions, architecture decision records, contribution templates, and requirements traceability skeleton.
-
-### Important
-
-- Vault decrypt, PostgreSQL mutations, Redis, and installer behavior are not implemented. Redgres is not production-supported.
