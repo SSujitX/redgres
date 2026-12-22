@@ -282,7 +282,7 @@ func TestLivePostgresServiceBehavior(t *testing.T) {
 	if len(pk) != 1 || pk[0] != "id" {
 		t.Fatalf("primary key = %v", pk)
 	}
-	page, err := svc.Rows(ctx, liveDB1, "public", "items", "", 0, 10)
+	page, err := svc.Rows(ctx, liveDB1, "public", "items", postgresadmin.RowQuery{Limit: 10})
 	if err != nil {
 		t.Fatalf("Rows: %v", err)
 	}
@@ -296,7 +296,7 @@ func TestLivePostgresServiceBehavior(t *testing.T) {
 	if deleted != 2 {
 		t.Fatalf("deleted = %d want 2", deleted)
 	}
-	page2, err := svc.Rows(ctx, liveDB1, "public", "items", "", 0, 10)
+	page2, err := svc.Rows(ctx, liveDB1, "public", "items", postgresadmin.RowQuery{Limit: 10})
 	if err != nil {
 		t.Fatalf("Rows after delete: %v", err)
 	}
@@ -306,7 +306,7 @@ func TestLivePostgresServiceBehavior(t *testing.T) {
 	if _, err := svc.Truncate(ctx, liveDB1); err != nil {
 		t.Fatalf("Truncate: %v", err)
 	}
-	page3, err := svc.Rows(ctx, liveDB1, "public", "items", "", 0, 10)
+	page3, err := svc.Rows(ctx, liveDB1, "public", "items", postgresadmin.RowQuery{Limit: 10})
 	if err != nil {
 		t.Fatalf("Rows after truncate: %v", err)
 	}

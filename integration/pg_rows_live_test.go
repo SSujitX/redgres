@@ -22,7 +22,7 @@ type liveRowPage struct {
 // back through the HTTP delete, and requires that this one row disappears. The
 // integers sit next to a neighbour that float64 rounding would hit instead.
 func TestLiveRowKeysRoundTrip(t *testing.T) {
-	h, cookie, csrf, host, port, _ := buildLiveHTTPServer(t, nil)
+	h, cookie, csrf, host, port, _ := buildLivePostgresHTTPServer(t, "", nil)
 	pg := openLiveAdmin(t, false)
 	suffix := liveSuffix(t)
 	name, owner := "rows_"+suffix, "app_rows_"+suffix
@@ -52,13 +52,13 @@ func TestLiveRowKeysRoundTrip(t *testing.T) {
 		{"text", []string{"'a'", "'it''s \"q\" ü'", "'c'"}, `"it's \"q\" ü"`},
 		{"varchar(20)", []string{"'1'", "'01'", "'true'"}, `"01"`},
 		{"timestamptz", []string{"'2026-08-26T05:00:00.123456+02'", "'2026-08-26T05:00:00.123457+02'", "'2026-01-01Z'"}, `"2026-08-26T03:00:00.123457Z"`},
-		{"timestamp", []string{"'2026-08-26T05:00:00.123456'", "'2026-08-26T05:00:00.123457'", "'2026-01-01'"}, `"2026-08-26T05:00:00.123457Z"`},
+		{"timestamp", []string{"'2026-08-26T05:00:00.123456'", "'2026-08-26T05:00:00.123457'", "'2026-01-01'"}, `"2026-08-26T05:00:00.123457"`},
 		{"date", []string{"'2026-08-26'", "'2026-08-27'", "'2026-08-28'"}, `"2026-08-27"`},
 		{"time", []string{"'01:02:03'", "'01:02:04'", "'05:00'"}, `"01:02:04"`},
 		{"interval", []string{"'1 day'", "'2 days 03:00'", "'1 month'"}, `"2 days 03:00:00"`},
 		{"boolean", []string{"true", "false"}, `false`},
 		{"float8", []string{"0.1", "0.30000000000000004", "1e300"}, `0.30000000000000004`},
-		{"real", []string{"0.1", "0.2", "0.3"}, ``},
+		{"real", []string{"0.1", "0.2", "0.3"}, `0.2`},
 		{"bytea", []string{"'\\x00'", "'\\x00ff'", "'\\x01'"}, `"\\x00ff"`},
 		{"inet", []string{"'10.0.0.1'", "'10.0.0.2'", "'10.0.0.0/8'"}, `"10.0.0.2/32"`},
 		{"mood", []string{"'ok'", "'bad'", "'odd'"}, `"bad"`},
@@ -133,7 +133,7 @@ func TestLiveRowKeysRoundTrip(t *testing.T) {
 			t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 		}
 		row := page.Rows[0]
-		if string(row["body"]) != `{"a":[1,"x"]}` || string(row["extra"]) != `{"n":9007199254740993}` || string(row["amounts"]) != `"{1.5}"` || string(row["at"]) != `"(1,2)"` {
+		if string(row["body"]) != `"{\"a\": [1, \"x\"]}"` || string(row["extra"]) != `"{\"n\": 9007199254740993}"` || string(row["amounts"]) != `"{1.5}"` || string(row["at"]) != `"(1,2)"` {
 			t.Fatalf("row = %s", rec.Body.String())
 		}
 	})
@@ -170,7 +170,7 @@ INSERT INTO a DEFAULT VALUES; INSERT INTO b VALUES (1, 1); INSERT INTO p (at) VA
 	if err != nil || len(tables.Tables) != 5 {
 		t.Fatalf("tables = %+v %v", tables, err)
 	}
-	page, err := pg.svc.Rows(ctx, name, "public", "ext_config", "", 0, 10)
+	page, err := pg.svc.Rows(ctx, name, "public", "ext_config", postgresadmin.RowQuery{Limit: 10})
 	if err != nil || len(page.Rows) != 1 {
 		t.Fatalf("browse = %+v %v", page, err)
 	}

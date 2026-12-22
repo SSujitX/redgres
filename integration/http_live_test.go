@@ -123,10 +123,20 @@ func statusStates(t *testing.T, rec *httptest.ResponseRecorder) map[string]strin
 // is applied before the server is constructed.
 func buildLiveHTTPServer(t *testing.T, cfgExtra func(*config.Config)) (http.Handler, string, string, string, string, string) {
 	t.Helper()
+	redisURLFile, ok := liveRedisEnv(t)
+	if !ok {
+		t.Skip(skipLiveEnv)
+	}
+	return buildLivePostgresHTTPServer(t, redisURLFile, cfgExtra)
+}
+
+// buildLivePostgresHTTPServer is the same server without Redis when
+// redisURLFile is empty.
+func buildLivePostgresHTTPServer(t *testing.T, redisURLFile string, cfgExtra func(*config.Config)) (http.Handler, string, string, string, string, string) {
+	t.Helper()
 	clearInheritedRedgresEnv(t)
-	pgHost, pgPort, pgPassFile, pgOK := livePostgresEnv(t)
-	redisURLFile, redisOK := liveRedisEnv(t)
-	if !pgOK || !redisOK {
+	pgHost, pgPort, pgPassFile, ok := livePostgresEnv(t)
+	if !ok {
 		t.Skip(skipLiveEnv)
 	}
 	provisionVault(t, pgHost, pgPort, pgPassFile)
@@ -165,6 +175,7 @@ func buildLiveHTTPServer(t *testing.T, cfgExtra func(*config.Config)) (http.Hand
 		LegacyVaultSecretFile:    secretFile,
 		RedisAdminURLFile:        redisURLFile,
 		RedisExpectedSeries:      liveRedisExpectedSeries(t),
+		FeaturePostgresRowEdit:   true,
 		FeaturePostgresRowDelete: true,
 		FeaturePostgresTruncate:  true,
 		FeaturePostgresDrop:      true,

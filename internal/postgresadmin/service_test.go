@@ -68,7 +68,7 @@ func TestServiceUnavailableWithoutCatalog(t *testing.T) {
 	if _, err := svc.Tables(context.Background(), "project_a"); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("tables: %v", err)
 	}
-	if _, err := svc.Rows(context.Background(), "project_a", "public", "items", "", 0, 50); !errors.Is(err, ErrUnavailable) {
+	if _, err := svc.Rows(context.Background(), "project_a", "public", "items", RowQuery{Limit: 50}); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("rows: %v", err)
 	}
 	if _, err := svc.SecurityOverview(context.Background()); !errors.Is(err, ErrUnavailable) {
@@ -205,7 +205,7 @@ func TestServiceRejectsInvalidDetailsName(t *testing.T) {
 	if _, err := svc.Tables(context.Background(), "bad-name"); !errors.Is(err, ErrInvalidIdentifier) {
 		t.Fatalf("tables: %v", err)
 	}
-	if _, err := svc.Rows(context.Background(), "bad-name", "public", "items", "", 0, 50); !errors.Is(err, ErrInvalidIdentifier) {
+	if _, err := svc.Rows(context.Background(), "bad-name", "public", "items", RowQuery{Limit: 50}); !errors.Is(err, ErrInvalidIdentifier) {
 		t.Fatalf("rows db: %v", err)
 	}
 	if _, err := svc.Connection(context.Background(), "bad-name"); !errors.Is(err, ErrInvalidIdentifier) {
@@ -221,7 +221,7 @@ func TestServiceRowsRequiresManageableDatabase(t *testing.T) {
 		},
 	}
 	svc := NewService(cat, NewPolicy(config.Config{PostgresDatabase: "postgres"}))
-	got, err := svc.Rows(context.Background(), "project_a", "public", "items", "", 0, 50)
+	got, err := svc.Rows(context.Background(), "project_a", "public", "items", RowQuery{Limit: 50})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ func TestServiceRowsRequiresManageableDatabase(t *testing.T) {
 		t.Fatalf("LastRowsKey = %q", cat.LastRowsKey)
 	}
 	cat.LastRowsKey = ""
-	if _, err := svc.Rows(context.Background(), "postgres", "public", "items", "", 0, 50); !errors.Is(err, ErrNotFound) {
+	if _, err := svc.Rows(context.Background(), "postgres", "public", "items", RowQuery{Limit: 50}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("protected: %v", err)
 	}
 	if cat.LastRowsKey != "" {
@@ -251,7 +251,7 @@ func TestServiceRowsClampsLimitAndOffset(t *testing.T) {
 		},
 	}
 	svc := NewService(cat, NewPolicy(config.Config{}))
-	got, err := svc.Rows(context.Background(), "project_a", "public", "items", "", -3, 501)
+	got, err := svc.Rows(context.Background(), "project_a", "public", "items", RowQuery{Offset: -3, Limit: 501})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +267,7 @@ func TestServiceRowsEmptyExistingTable(t *testing.T) {
 			"project_a.public.items": {Columns: []string{"id"}},
 		},
 	}, NewPolicy(config.Config{}))
-	got, err := svc.Rows(context.Background(), "project_a", "public", "items", "", 0, 50)
+	got, err := svc.Rows(context.Background(), "project_a", "public", "items", RowQuery{Limit: 50})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,10 +280,10 @@ func TestServiceRowsMissingTable(t *testing.T) {
 	svc := NewService(&MemoryCatalog{
 		Rows: []CatalogRow{projectRow("project_a", "project_a_role")},
 	}, NewPolicy(config.Config{}))
-	if _, err := svc.Rows(context.Background(), "project_a", "public", "missing", "", 0, 50); !errors.Is(err, ErrNotFound) {
+	if _, err := svc.Rows(context.Background(), "project_a", "public", "missing", RowQuery{Limit: 50}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v", err)
 	}
-	if _, err := svc.Rows(context.Background(), "project_a", "pg_catalog", "pg_class", "", 0, 50); !errors.Is(err, ErrNotFound) {
+	if _, err := svc.Rows(context.Background(), "project_a", "pg_catalog", "pg_class", RowQuery{Limit: 50}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("catalog: %v", err)
 	}
 }
@@ -293,7 +293,7 @@ func TestServiceRowsMapsCanaryErrors(t *testing.T) {
 		Rows:    []CatalogRow{projectRow("project_a", "project_a_role")},
 		RowsErr: errors.New("postgresql://canary:secret@127.0.0.1/db"),
 	}, NewPolicy(config.Config{}))
-	_, err := svc.Rows(context.Background(), "project_a", "public", "items", "", 0, 50)
+	_, err := svc.Rows(context.Background(), "project_a", "public", "items", RowQuery{Limit: 50})
 	if !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("err = %v", err)
 	}

@@ -522,18 +522,18 @@ func TestPostgresRowsDeleteAuditFailClosed(t *testing.T) {
 	}
 }
 
-func TestPostgresRowsDeleteRejectsPOST(t *testing.T) {
+func TestPostgresRowsRejectsPUT(t *testing.T) {
 	cat := rowDeleteCatalog()
 	srv := rowDeleteServer(t, cat, true)
 	seedOwner(t, srv)
 	h := srv.Handler()
 	cookie, csrf := login(t, h)
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, authed(http.MethodPost, postgresRowsPath, cookie, csrf, `{}`))
+	h.ServeHTTP(rec, authed(http.MethodPut, postgresRowsPath, cookie, csrf, `{}`))
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("status = %d %s", rec.Code, rec.Body.String())
 	}
 	if cat.DeleteRowsCalls != 0 {
-		t.Fatalf("POST must not delete: %d", cat.DeleteRowsCalls)
+		t.Fatalf("PUT must not delete: %d", cat.DeleteRowsCalls)
 	}
 }

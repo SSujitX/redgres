@@ -32,6 +32,34 @@ const truncateBusyMessage = "The tables are in use. No rows were removed. Try ag
 
 const rowsReferencedMessage = "Other rows reference the selected rows. No rows were deleted."
 
+const rowChangedMessage = "A row changed or was deleted since you loaded it. Nothing was saved."
+
+const rowsChangedMessage = "A row changed or was deleted since you loaded it. No rows were deleted."
+
+const rowGoneMessage = "This row changed or was deleted since you loaded it."
+
+const rowsBusyMessage = "Another session is using these rows. Nothing was saved. Try again."
+
+const deleteBusyMessage = "Another session is using these rows. No rows were deleted. Try again."
+
+const changeTooSlowMessage = "The change took too long and was stopped. Nothing was saved."
+
+const deleteTooSlowMessage = "This took too long and was stopped. No rows were deleted."
+
+const changeSkippedMessage = "A trigger in the database held the change back. Nothing was saved."
+
+const deleteSkippedMessage = "A trigger in the database held the change back. No rows were deleted."
+
+const refusedMessage = "PostgreSQL did not accept the change. Nothing was saved."
+
+const tableLockedMessage = "Another session has locked this table. Try again."
+
+const tableReferencedMessage = "Another table references this table. No rows were removed."
+
+const tableBusyMessage = "The table is in use. No rows were removed. Try again."
+
+const readTooSlowMessage = "This table is too big for that. Search or sort by one column that has an index."
+
 const invalidKeyValuesMessage = "A primary key value does not match the column type. No rows were deleted."
 
 const roleDropFailedMessage = "The database was dropped but the project role could not be removed."
@@ -97,7 +125,7 @@ func (DropUnfinished) Unwrap() error {
 	return ErrOperationInProgress
 }
 
-// MutationInProgress is a 409 for a running create or row delete.
+// MutationInProgress is a 409 for a running create, row change or row delete.
 type MutationInProgress struct{}
 
 func (MutationInProgress) Error() string {
@@ -120,6 +148,17 @@ func (e MutationBlocked) Error() string {
 
 func (MutationBlocked) Unwrap() error {
 	return ErrConflict
+}
+
+// ReadTooSlow is a 503 for a read PostgreSQL could not finish in time.
+type ReadTooSlow struct{}
+
+func (ReadTooSlow) Error() string {
+	return readTooSlowMessage
+}
+
+func (ReadTooSlow) Unwrap() error {
+	return ErrUnavailable
 }
 
 // RoleDropFailed is a 503 after DROP DATABASE succeeded but DROP ROLE failed.

@@ -3,7 +3,9 @@ package postgresadmin
 import "context"
 
 type MemoryTable struct {
-	Extension  bool
+	Extension bool
+	// Details describes the columns; without it every column is plain text.
+	Details    []ColumnDetail
 	Columns    []string
 	Rows       []map[string]any
 	PrimaryKey []string
@@ -27,6 +29,13 @@ type MemoryCatalog struct {
 	LastDeleteColumn       string
 	LastDeleteValues       []any
 	DeletedCount           int64
+	LastRowQuery           RowQuery
+	RowErr                 error
+	ChangeErr              error
+	LastChangeKey          string
+	LastChanges            []RowChange
+	LastDeleteRefs         []RowRef
+	LastTruncateTable      string
 	TruncateCalls          int
 	TruncateErr            error
 	LastTruncateDB         string
@@ -174,55 +183,160 @@ func memoryTableKey(database, schema, table string) string {
 	return database + "." + schema + "." + table
 }
 
-func (m *MemoryCatalog) ListRows(_ context.Context, database, schema, table, _ string, offset, limit int) (RowPage, error) {
-	if err := ValidateIdentifier(database); err != nil {
-		return RowPage{}, err
+func (m *MemoryCatalog) TableSizes(_ context.Context, database string, _ []TableItem) error {
+	return ValidateIdentifier(database)
+}
+
+// memoryRowRef is the version MemoryCatalog gives the row at index.
+func memoryRowRef(index int) RowRef {
+	return RowRef{table: 16384, offset: uint16(index + 1), xmin: 700}
+}
+
+func (t MemoryTable) details() []ColumnDetail {
+	if t.Details != nil {
+		return t.Details
 	}
-	if err := ValidateIdentifier(schema); err != nil {
-		return RowPage{}, err
+	out := make([]ColumnDetail, len(t.Columns))
+	for i, name := range t.Columns {
+		out[i] = ColumnDetail{Name: name, Type: "text", Nullable: true, Editable: true, Sortable: true}
 	}
-	if err := ValidateIdentifier(table); err != nil {
-		return RowPage{}, err
+	return out
+}
+
+func (m *MemoryCatalog) memoryTable(database, schema, table string) (MemoryTable, error) {
+	if err := validateTablePath(database, schema, table); err != nil {
+		return MemoryTable{}, err
 	}
-	if catalogSchemaDenied(schema) {
-		return RowPage{}, ErrNotFound
+	data, ok := m.TableData[memoryTableKey(database, schema, table)]
+	if !ok || len(data.Columns) == 0 {
+		return MemoryTable{}, ErrNotFound
 	}
-	key := memoryTableKey(database, schema, table)
-	m.LastRowsKey = key
+	return data, nil
+}
+
+func (m *MemoryCatalog) ListRows(_ context.Context, database, schema, table string, query RowQuery) (RowPage, error) {
+	m.LastRowsKey = memoryTableKey(database, schema, table)
+	m.LastRowQuery = query
 	if m.RowsErr != nil {
 		return RowPage{}, m.RowsErr
 	}
 	if m.Err != nil {
 		return RowPage{}, m.Err
 	}
-	data, ok := m.TableData[key]
-	if !ok || len(data.Columns) == 0 {
-		return RowPage{}, ErrNotFound
+	data, err := m.memoryTable(database, schema, table)
+	if err != nil {
+		return RowPage{}, err
 	}
-	if offset < 0 {
-		offset = 0
+	if _, _, err := rowSearchClause(data.details(), query); err != nil {
+		return RowPage{}, err
 	}
-	if limit <= 0 {
-		limit = defaultRowLimit
+	if _, err := rowOrderClause("t", data.details(), query); err != nil {
+		return RowPage{}, err
 	}
-	total := int64(len(data.Rows))
-	if offset > len(data.Rows) {
-		return RowPage{Columns: append([]string{}, data.Columns...), Rows: []map[string]any{}, Total: total, Offset: offset, Limit: limit}, nil
+	page := RowPage{
+		Columns:       append([]string{}, data.Columns...),
+		ColumnDetails: data.details(),
+		Total:         int64(len(data.Rows)),
+		TotalExact:    true,
+		Offset:        query.Offset,
+		Limit:         query.Limit,
 	}
-	end := offset + limit
-	if end > len(data.Rows) {
-		end = len(data.Rows)
+	for i := query.Offset; i < min(query.Offset+query.Limit, len(data.Rows)); i++ {
+		page.Rows = append(page.Rows, data.Rows[i])
+		page.Refs = append(page.Refs, memoryRowRef(i).String())
+		page.Cut = append(page.Cut, []string{})
 	}
-	page := data.Rows[offset:end]
-	out := make([]map[string]any, len(page))
-	copy(out, page)
-	return RowPage{
-		Columns: append([]string{}, data.Columns...),
-		Rows:    out,
-		Total:   total,
-		Offset:  offset,
-		Limit:   limit,
-	}, nil
+	return page, nil
+}
+
+func (m *MemoryCatalog) GetRow(_ context.Context, database, schema, table string, ref RowRef) (RowDetail, error) {
+	if m.RowErr != nil {
+		return RowDetail{}, m.RowErr
+	}
+	data, err := m.memoryTable(database, schema, table)
+	if err != nil {
+		return RowDetail{}, err
+	}
+	for i, row := range data.Rows {
+		if memoryRowRef(i) == ref {
+			return RowDetail{ColumnDetails: data.details(), Row: row, Ref: ref.String(), Cut: []string{}}, nil
+		}
+	}
+	return RowDetail{}, MutationBlocked{Message: rowGoneMessage}
+}
+
+func (m *MemoryCatalog) saveRows(database, schema, table string, changes []RowChange, versioned bool) ([]string, error) {
+	data, err := m.memoryTable(database, schema, table)
+	if err != nil {
+		return nil, err
+	}
+	if data.Extension {
+		return nil, ErrProtected
+	}
+	m.LastChangeKey = memoryTableKey(database, schema, table)
+	m.LastChanges = changes
+	columns, err := changedColumns(data.details(), changes)
+	if err != nil {
+		return nil, err
+	}
+	if m.ChangeErr != nil {
+		return nil, m.ChangeErr
+	}
+	for _, change := range changes {
+		if versioned && !data.holds(change.Ref) {
+			return nil, MutationBlocked{Message: rowChangedMessage}
+		}
+	}
+	return columns, nil
+}
+
+func (t MemoryTable) holds(ref RowRef) bool {
+	for i := range t.Rows {
+		if memoryRowRef(i) == ref {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *MemoryCatalog) InsertRow(_ context.Context, database, schema, table string, values map[string]*string) ([]string, error) {
+	return m.saveRows(database, schema, table, []RowChange{{Set: values}}, false)
+}
+
+func (m *MemoryCatalog) UpdateRows(_ context.Context, database, schema, table string, changes []RowChange) ([]string, error) {
+	return m.saveRows(database, schema, table, changes, true)
+}
+
+func (m *MemoryCatalog) DeleteRowVersions(_ context.Context, database, schema, table string, refs []RowRef) (int64, error) {
+	data, err := m.memoryTable(database, schema, table)
+	if err != nil {
+		return 0, err
+	}
+	if data.Extension {
+		return 0, ErrProtected
+	}
+	m.LastDeleteRefs = refs
+	if m.DeleteRowsErr != nil {
+		return 0, m.DeleteRowsErr
+	}
+	for _, ref := range refs {
+		if !data.holds(ref) {
+			return 0, MutationBlocked{Message: rowsChangedMessage}
+		}
+	}
+	return int64(len(refs)), nil
+}
+
+func (m *MemoryCatalog) TruncateTable(_ context.Context, database, schema, table string) error {
+	data, err := m.memoryTable(database, schema, table)
+	if err != nil {
+		return err
+	}
+	if data.Extension {
+		return ErrProtected
+	}
+	m.LastTruncateTable = memoryTableKey(database, schema, table)
+	return m.TruncateErr
 }
 
 func (m *MemoryCatalog) PrimaryKey(_ context.Context, database, schema, table string) ([]string, error) {

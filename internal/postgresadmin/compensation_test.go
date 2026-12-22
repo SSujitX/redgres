@@ -266,7 +266,7 @@ func TestTruncateSkipsExtensionTables(t *testing.T) {
 func TestReadsAreBounded(t *testing.T) {
 	cat := &deadlineCatalog{MemoryCatalog: itemsCatalog()}
 	svc := NewService(cat, NewPolicy(config.Config{}))
-	if _, err := svc.Rows(context.Background(), "project_a", "public", "items", "", 0, 10); err != nil {
+	if _, err := svc.Rows(context.Background(), "project_a", "public", "items", RowQuery{Limit: 10}); err != nil {
 		t.Fatal(err)
 	}
 	if cat.left <= connectTimeout || cat.left > readTimeout {
@@ -279,9 +279,9 @@ type deadlineCatalog struct {
 	left time.Duration
 }
 
-func (c *deadlineCatalog) ListRows(ctx context.Context, database, schema, table, q string, offset, limit int) (RowPage, error) {
+func (c *deadlineCatalog) ListRows(ctx context.Context, database, schema, table string, query RowQuery) (RowPage, error) {
 	if deadline, ok := ctx.Deadline(); ok {
 		c.left = time.Until(deadline)
 	}
-	return c.MemoryCatalog.ListRows(ctx, database, schema, table, q, offset, limit)
+	return c.MemoryCatalog.ListRows(ctx, database, schema, table, query)
 }

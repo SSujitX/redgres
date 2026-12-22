@@ -508,18 +508,6 @@ func TestPostgresRowsRejectsBadLimit(t *testing.T) {
 	}
 }
 
-func TestPostgresRowsRejectsPOST(t *testing.T) {
-	srv := testServerWithPostgres(t, rowService(t))
-	seedOwner(t, srv)
-	h := srv.Handler()
-	cookie, csrf := login(t, h)
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, authed(http.MethodPost, "/api/v1/postgres/databases/project_a/tables/public/items/rows", cookie, csrf, `{}`))
-	if rec.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("status = %d", rec.Code)
-	}
-}
-
 func TestPostgresRowsMissingTableIsNotFound(t *testing.T) {
 	srv := testServerWithPostgres(t, rowService(t))
 	seedOwner(t, srv)
