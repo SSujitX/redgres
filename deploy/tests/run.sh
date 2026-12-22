@@ -1548,12 +1548,12 @@ update_order_rc=0
   quiesce_line="$(grep -n 'systemctl stop redgres-tls-issue.path' "${release_lib}" | head -n1 | cut -d: -f1)"
   runtime_line="$(grep -n 'redgres_install_domain_runtime || redgres_die' "${release_lib}" | head -n1 | cut -d: -f1)"
   restart_line="$(grep -n 'systemctl restart redgres.service || {' "${release_lib}" | head -n1 | cut -d: -f1)"
-  adoption_line="$(grep -n 'redgres_adopt_legacy_vault_secret || redgres_die' "${release_lib}" | head -n1 | cut -d: -f1)"
-  dest_create_line="$(grep -n 'redgres_chmod_opt_layout "${dest}"' "${release_lib}" | head -n1 | cut -d: -f1)"
-  [[ -n "${quiesce_line}" && -n "${runtime_line}" && -n "${restart_line}" && -n "${adoption_line}" && -n "${dest_create_line}" ]]
-  [[ "${quiesce_line}" -lt "${runtime_line}" && "${runtime_line}" -lt "${restart_line}" ]]
-  [[ "${adoption_line}" -lt "${dest_create_line}" && "${dest_create_line}" -lt "${quiesce_line}" ]]
-  grep -q 'if systemctl is-active --quiet redgres.service; then' "${release_lib}"
+  adoption_line="$(grep -n '^    redgres_adopt_legacy_vault_secret ' "${release_lib}" | head -n1 | cut -d: -f1)"
+  dest_create_line="$(grep -n '^    redgres_stage_release_dir "${dest}"' "${release_lib}" | head -n1 | cut -d: -f1)"
+  [[ -n "${quiesce_line}" && -n "${runtime_line}" && -n "${restart_line}" && -n "${adoption_line}" && -n "${dest_create_line}" ]] || exit 1
+  [[ "${quiesce_line}" -lt "${runtime_line}" && "${runtime_line}" -lt "${restart_line}" ]] || exit 1
+  [[ "${adoption_line}" -lt "${dest_create_line}" && "${dest_create_line}" -lt "${quiesce_line}" ]] || exit 1
+  grep -q 'if systemctl is-active --quiet redgres.service; then' "${release_lib}" || exit 1
   # Inactive/missing unit: stop is best-effort (|| true), not a die gate.
   grep -q 'systemctl stop redgres.service >/dev/null 2>&1 || true' "${release_lib}"
 ) || update_order_rc=$?
@@ -1622,6 +1622,25 @@ expect_status 'update unknown --config flag exits 1' 1
 run_install update --non-interactive --dry-run --release "${release_file}" --mode existing-postgres
 expect_status 'update unknown --mode flag exits 1' 1
 
+# --- local release archive for a full-stack install ---
+fresh_flags=(--non-interactive --mode fresh-postgres --postgres-version 18 --redis-mode fresh --redis-version 8.8 --pgbouncer-mode disabled)
+run_install "${fresh_flags[@]}" --dry-run --release-tarball "${release_file}"
+expect_status_keyword 'install dry-run accepts a checksummed --release-tarball' 0 'release-tarball=checksum-verified'
+
+printf '%064d  %s\n' 0 "${release_file##*/}" >"${checksum_file}"
+run_install "${fresh_flags[@]}" --dry-run --release-tarball "${release_file}"
+expect_status_keyword 'install rejects a --release-tarball that does not match SHA256SUMS' 1 'checksum verification failed'
+printf '%s  %s\n' "${release_digest}" "${release_file##*/}" >"${checksum_file}"
+
+run_install "${fresh_flags[@]}" --dry-run --release-tarball "${release_file##*/}"
+expect_status_keyword 'install rejects a relative --release-tarball' 1 'must be the absolute path'
+
+run_install --non-interactive --dry-run --mode existing-postgres --redis-mode existing --pgbouncer-mode disabled --release-tarball "${release_file}"
+expect_status_keyword 'existing mode rejects --release-tarball' 1 'only valid for a fresh install'
+
+run_install redis-acl-persist --unknown
+expect_status 'redis-acl-persist rejects unknown arguments' 1
+
 # --- OPS-005 rollback --dry-run skip matrix ---
 run_install rollback --help
 expect_status 'rollback --help exits 0' 0
@@ -1658,6 +1677,10 @@ s2_lib_src() {
   source "${deploy_dir}/lib/common.sh"
   # shellcheck disable=SC1091
   source "${deploy_dir}/lib/pins.sh"
+  # shellcheck disable=SC1091
+  source "${deploy_dir}/lib/state.sh"
+  # shellcheck disable=SC1091
+  source "${deploy_dir}/lib/redis_acl.sh"
   # shellcheck disable=SC1091
   source "${deploy_dir}/lib/mutate.sh"
   source "${deploy_dir}/lib/app_install.sh"
@@ -1894,6 +1917,23 @@ else
   fail "uninstall git-checkout detector (rc=${uninstall_checkout_rc})"
   printf '%s\n' "${uninstall_checkout_err}" >&2
 fi
+
+# Independent suites; each uses its own temporary directory.
+suites='ufw_helper_test.sh release_retry_test.sh install_state_test.sh uninstall_scope_test.sh'
+for suite in ${suites}; do
+  PATH="${original_path}" bash "${tests_dir}/${suite}" >"${tmpdir}/${suite}.out" 2>&1 &
+  printf '%s\n' "$!" >"${tmpdir}/${suite}.pid"
+done
+for suite in ${suites}; do
+  suite_rc=0
+  wait "$(cat "${tmpdir}/${suite}.pid")" || suite_rc=$?
+  cat "${tmpdir}/${suite}.out"
+  if [[ "${suite_rc}" -eq 0 ]]; then
+    pass "${suite}"
+  else
+    fail "${suite} (rc=${suite_rc})"
+  fi
+done
 
 uninstall_cloudflare_output=""
 if uninstall_cloudflare_output="$(bash "${tests_dir}/uninstall_cloudflare_test.sh" 2>&1)" && \
@@ -3167,6 +3207,9 @@ tls_helper_rc=0
     export REDGRES_CERTBOT_BIN="${fake_certbot_guard}"
     export REDGRES_TLS_TARGETS_FILE="${targets}"
   fi
+
+  # The real-OpenSSL block above recorded its own lineage.
+  printf '%s\n' "${tmpdir}/le-live/db.example.com-0001" >"${lineage_state}"
 
   # Malformed root state fails closed on the matching renewal path.
   printf '%s\n' 'pgbouncer=maybe' >"${targets}"

@@ -22,8 +22,8 @@ redgres_section() {
 
 # Drop secret-bearing lines; redact URL userinfo and token= in place so apt HTTPS errors remain.
 redgres_cmd_log_safe_stream() {
-  /usr/bin/awk 'BEGIN { IGNORECASE=1 }
-    /requirepass|password|AUTH |masterauth/ { next }
+  # tolower(), not IGNORECASE: Ubuntu's default awk is mawk, which ignores it.
+  /usr/bin/awk 'tolower($0) ~ /requirepass|password|auth |masterauth/ { next }
     { gsub(/:\/\/[^\/[:space:]]+:[^@\/[:space:]]+@/, "://[redacted]@"); gsub(/token=[^[:space:]]+/, "token=[redacted]"); print }'
 }
 
@@ -50,11 +50,12 @@ redgres_run_quiet() {
   log="$(/usr/bin/mktemp /tmp/redgres-cmd.XXXXXX)" || return 1
   # shellcheck disable=SC2064
   trap "rm -f $(printf '%q' "${log}")" RETURN
-  if "$@" >"${log}" 2>&1; then
+  # Not `if cmd; then ... fi; rc=$?`: after a false `if` with no else, $? is 0.
+  "$@" >"${log}" 2>&1 || rc=$?
+  if [[ "${rc}" -eq 0 ]]; then
     /usr/bin/rm -f "${log}"
     return 0
   fi
-  rc=$?
   redgres_log "${title} failed"
   redgres_cmd_log_safe "$(/usr/bin/tail -n 50 "${log}")" >&2
   /usr/bin/rm -f "${log}"

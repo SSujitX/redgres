@@ -1,0 +1,269 @@
+#!/usr/bin/env bash
+# Failure propagation, install journal/resume, Redis user file, and the
+# bootstrap source restriction. No host mutation: system commands are functions.
+set -euo pipefail
+
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+base="${HOME:-${repo}}"
+work="$(mktemp -d "${base}/redgres-state-test.XXXXXX")"
+trap 'rm -rf -- "${work}"' EXIT
+failures=0
+
+# Runs BODY in a fresh `set -e` shell with the installer libraries loaded, so a
+# failed step anywhere in the body fails the test.
+t() {
+  local name="$1" body="$2" out rc=0
+  mkdir -p "${work}/case"
+  out="$(REPO="${repo}" W="${work}/case" bash -c '
+    set -euo pipefail
+    script_dir="${REPO}/deploy"
+    for lib in common pins state redis_acl mutate app_install release; do
+      [[ ! -f "${REPO}/deploy/lib/${lib}.sh" ]] || source "${REPO}/deploy/lib/${lib}.sh"
+    done
+    export REDGRES_INSTALL_STATE_DIR="${W}/state" REDGRES_ETC_DIR="${W}/etc" REDGRES_VAR_DIR="${W}/var" REDGRES_PG_ROOT="${W}/pg"
+    export REDGRES_ENV_FILE="${W}/etc/redgres.env" REDGRES_SECRETS_DIR="${W}/var/secrets"
+    mkdir -p "${W}/etc" "${W}/var/redis/data" "${W}/pg"
+    mode=fresh-postgres postgres_version=18 redis_mode=fresh redis_version=8.2 pgbouncer_mode=fresh
+    fails() { local rc=0; ( set -e; "$@" ) >"${W}/fails.out" 2>&1 || rc=$?; [[ "${rc}" -ne 0 ]]; }
+    said() { grep -Fq -- "$1" "${W}/fails.out" || { cat "${W}/fails.out"; return 1; }; }
+    '"${body}" 2>&1)" || rc=$?
+  if [[ "${rc}" -eq 0 ]]; then
+    printf 'ok - %s\n' "${name}"
+  else
+    printf 'not ok - %s (rc=%s)\n%s\n' "${name}" "${rc}" "$(printf '%s\n' "${out}" | tail -n 6 | sed 's/^/   /')"
+    failures=$((failures + 1))
+  fi
+  rm -rf -- "${work}/case"
+}
+
+# --- failures must reach the caller ---
+t 'redgres_run_quiet returns the exit status of the failed command' '
+  rc=0; redgres_run_quiet demo bash -c "exit 7" >/dev/null 2>&1 || rc=$?
+  [[ "${rc}" -eq 7 ]]'
+t 'redgres_apt_get fails when apt-get fails' '
+  printf "#!/bin/sh\necho E: broken; exit 100\n" >"${W}/apt"; chmod +x "${W}/apt"
+  rc=0; REDGRES_APT_GET="${W}/apt" redgres_apt_get update >/dev/null 2>&1 || rc=$?
+  [[ "${rc}" -ne 0 ]]'
+t 'redgres_apt_get waits for another apt run instead of failing' '
+  printf "#!/bin/sh\nif [ ! -e %s/second ]; then : >%s/second; echo \"E: Could not get lock /var/lib/dpkg/lock-frontend\"; exit 100; fi\n: >%s/third\n" "${W}" "${W}" "${W}" >"${W}/apt"
+  chmod +x "${W}/apt"
+  REDGRES_APT_LOCK_SLEEP=0 REDGRES_APT_GET="${W}/apt" redgres_apt_get update
+  [[ -e "${W}/third" ]]'
+t 'apt never stops at a conffile prompt' '
+  printf "#!/bin/sh\nprintf \"%%s\\\\n\" \"\$@\" >%s/args\n" "${W}" >"${W}/apt"; chmod +x "${W}/apt"
+  REDGRES_APT_GET="${W}/apt" redgres_apt_get install -y x
+  grep -qx -- "Dpkg::Options::=--force-confold" "${W}/args"'
+t 'command output drops password lines in any letter case' '
+  out="$(redgres_cmd_log_safe "$(printf "LINE 4: ALTER ROLE x PASSWORD canary\nRequirePass canary\nkeep this")")"
+  [[ "${out}" == "keep this" ]]'
+t 'a failed expert-tools compose is reported to an update, not fatal to it' '
+  redgres_prepare_expert_tools_files() { :; }
+  redgres_docker() { return 1; }
+  REDGRES_COMPOSE_RETRY_SLEEP=0
+  redgres_ensure_expert_tools >/dev/null 2>&1 || survived=1
+  [[ "${survived}" -eq 1 ]]'
+
+# --- journal and resume ---
+t 'a first run records its selections and is not a resume' '
+  redgres_journal_begin; [[ "${REDGRES_INSTALL_RESUME}" -eq 0 ]]
+  redgres_journal_start
+  redgres_journal_begin; [[ "${REDGRES_INSTALL_RESUME}" -eq 1 ]]
+  [[ "$(stat -c %a "${W}/state/journal")" == 600 && "$(stat -c %a "${W}/state")" == 700 ]]'
+t 'resuming with another selection stops and names the recorded one' '
+  redgres_journal_begin; redgres_journal_start
+  postgres_version=17
+  fails redgres_journal_begin; said "postgres_version=18"'
+t 'a completed install is not restarted' '
+  redgres_journal_begin; redgres_journal_start; redgres_journal_set state complete
+  fails redgres_journal_begin; said "already installed"'
+t 'a journal others can write is refused' '
+  redgres_journal_begin; redgres_journal_start; chmod 666 "${W}/state/journal"
+  fails redgres_journal_begin; said "not trusted"'
+t 'a foreign cluster of any version is refused before anything changes' '
+  redgres_pg_lsclusters() { echo "16 main 5433 online postgres /x /y"; }
+  redgres_journal_begin
+  fails redgres_refuse_foreign_postgres; said "16/main"'
+t 'an unregistered data directory counts as a foreign cluster' '
+  redgres_pg_lsclusters() { :; }
+  mkdir -p "${W}/pg/var/lib/postgresql/16/old"; : >"${W}/pg/var/lib/postgresql/16/old/PG_VERSION"
+  redgres_journal_begin
+  fails redgres_refuse_foreign_postgres; said "16/old"'
+t 'an existing 18/main without journal evidence is refused, even on resume' '
+  redgres_pg_lsclusters() { echo "18 main 5432 online postgres /x /y"; }
+  redgres_journal_begin; redgres_journal_start; redgres_journal_begin
+  fails redgres_refuse_foreign_postgres; said "18/main"
+  fails redgres_ensure_postgres_cluster; said "already exists"'
+t 'the cluster this install created is reused, never created again' '
+  : >"${W}/clusters"
+  redgres_pg_lsclusters() { cat "${W}/clusters"; }
+  redgres_pg_createcluster() { [[ "$(redgres_journal_get cluster_state)" == creating ]]; echo "18 main 5432 down postgres /x /y" >"${W}/clusters"; echo create >>"${W}/log"; return 1; }
+  redgres_pg_startcluster() { echo start >>"${W}/log"; }
+  redgres_journal_begin; redgres_journal_start
+  fails redgres_ensure_postgres_cluster
+  redgres_journal_begin; redgres_refuse_foreign_postgres
+  redgres_ensure_postgres_cluster
+  [[ "$(tr "\n" " " <"${W}/log")" == "create start " ]]
+  [[ "$(redgres_journal_get cluster_state)" == created && "$(redgres_manifest_get postgres_cluster)" == 18/main ]]'
+t 'resume accepts the ports its own finished steps hold' '
+  redgres_port_free() { echo "$1" >>"${W}/ports"; }
+  redgres_journal_begin; redgres_journal_start
+  redgres_live_preflight_ports; [[ "$(tr "\n" " " <"${W}/ports")" == "5432 6380 6432 " ]]
+  redgres_journal_stage packages; redgres_journal_stage redis; redgres_journal_set cluster_state created
+  redgres_journal_begin; : >"${W}/ports"
+  redgres_live_preflight_ports; [[ ! -s "${W}/ports" ]]'
+t 'a pgbouncer that was here first is not overwritten' '
+  redgres_package_installed() { [[ "$1" == pgbouncer ]]; }
+  redgres_journal_begin
+  fails redgres_refuse_foreign_pgbouncer; said "already installed"
+  redgres_journal_start; redgres_journal_stage packages; redgres_journal_begin
+  redgres_refuse_foreign_pgbouncer'
+t 'PostgreSQL packages that were here first are recorded as such, once' '
+  redgres_package_installed() { return 0; }; redgres_record_postgres_packages
+  redgres_package_installed() { return 1; }; redgres_record_postgres_packages
+  [[ "$(redgres_manifest_get postgres_packages)" == preexisting ]]'
+t 'a failed live install keeps its place and prints the exact resume command' '
+  release_tarball=/root/rel/redgres_1.2.3_linux_amd64.tar.gz
+  REDGRES_BOOTSTRAP_ALLOW_FROM=198.51.100.20
+  redgres_require_root() { :; }; redgres_assert_fresh_vault_env_path() { :; }; redgres_require_amd64() { :; }
+  redgres_read_os() { REDGRES_OS_ID=ubuntu REDGRES_OS_VERSION_ID=24.04 REDGRES_OS_CODENAME=noble; }
+  redgres_update_verify_checksum() { :; }
+  redgres_pg_lsclusters() { :; }; redgres_package_installed() { return 1; }; redgres_port_free() { :; }
+  redgres_maybe_set_hostname() { :; }
+  redgres_apt_get() { return 1; }
+  fails redgres_live_install
+  said "apt-get update failed"
+  said "sudo REDGRES_BOOTSTRAP_ALLOW_FROM=198.51.100.20 ${script_dir}/install.sh --non-interactive --mode fresh-postgres --postgres-version 18 --redis-mode fresh --redis-version 8.2 --pgbouncer-mode fresh --release-tarball ${release_tarball}"
+  [[ "$(redgres_journal_get state)/$(redgres_journal_get stage)" == incomplete/packages ]]'
+t 'a refused host is not journaled and gets no resume command' '
+  redgres_require_root() { :; }; redgres_assert_fresh_vault_env_path() { :; }; redgres_require_amd64() { :; }; redgres_read_os() { :; }
+  redgres_pg_lsclusters() { echo "17 main 5432 online"; }
+  fails redgres_live_install; said "17/main"
+  [[ ! -e "${W}/state" ]]
+  ! grep -q "install.sh --non-interactive" "${W}/fails.out"'
+
+# --- Redis users in a file ---
+fixture_redis='
+  redgres_apply_redis_conf_perms() { :; }
+  redgres_redis_own_file() { chmod 600 "$1"; }
+  redgres_redis_lowmem_conf() { echo "maxmemory 64mb"; }
+  REDGRES_REDIS_UID="$(id -u)" REDGRES_REDIS_GID="$(id -g)"
+'
+t 'a fresh Redis starts from an ACL file holding only the hashed default user' "${fixture_redis}"'
+  redgres_write_redis_conf
+  pass="$(cat "${W}/etc/redis.pass")"; [[ "${#pass}" -eq 32 ]]
+  hash="$(printf %s "${pass}" | sha256sum | cut -d" " -f1)"
+  [[ "$(cat "${W}/var/redis/data/users.acl")" == "user default on #${hash} ~* &* +@all" ]]
+  [[ "$(stat -c %a "${W}/var/redis/data/users.acl")" == 600 ]]
+  grep -qx "aclfile /data/users.acl" "${W}/etc/redis.conf"; grep -qx "maxmemory 64mb" "${W}/etc/redis.conf"
+  if grep -Fq -e requirepass -e "${pass}" "${W}/etc/redis.conf"; then exit 1; fi'
+t 'an interrupted Redis step continues with the same password and users' "${fixture_redis}"'
+  redgres_write_redis_conf; pass="$(cat "${W}/etc/redis.pass")"
+  rm "${W}/etc/redis.conf"; echo "user kept off" >>"${W}/var/redis/data/users.acl"
+  redgres_write_redis_conf
+  [[ "$(cat "${W}/etc/redis.pass")" == "${pass}" ]]; grep -qx "user kept off" "${W}/var/redis/data/users.acl"'
+t 'the user file is never written through a symlink' "${fixture_redis}"'
+  mkdir "${W}/elsewhere"; rm -r "${W}/var/redis/data"; ln -s "${W}/elsewhere" "${W}/var/redis/data"
+  fails redgres_write_redis_conf; [[ -z "$(ls -A "${W}/elsewhere")" ]]'
+
+# A small Redis: live users in ${W}/live, restart reloads from the ACL file when
+# redis.conf names one and otherwise starts with only the default user.
+fake_redis="${fixture_redis}"'
+  command() { [[ "$*" != "-v systemctl" ]] || return 0; builtin command "$@"; }
+  systemctl() { echo "systemctl $*" >>"${W}/log"; }
+  redgres_wait_redis_container() { :; }; redgres_redis_health() { :; }
+  D="user default on sanitize-payload #aa ~* &* +@all"
+  A="user app on sanitize-payload #bb ~app:* resetchannels -@all +get (~x\"y:* resetchannels -@all +get)"
+  printf "%s\n%s\n" "${A}" "${D}" >"${W}/live"
+  echo pw >"${W}/etc/redis.pass"; echo "services:" >"${W}/etc/redis-compose.yml"
+  printf "appendonly yes\nrequirepass \"pw\"\nmaxmemory 64mb\n" >"${W}/etc/redis.conf"
+  cp "${W}/etc/redis.conf" "${W}/conf.old"
+  redgres_docker() {
+    local line
+    case "$1 $*" in
+      "inspect "*) echo image ;;
+      "rm "*) : ;;
+      "run "*) echo run >>"${W}/log"; [[ ! -e "${W}/check-loses-users" ]] || : >"${W}/check-empty" ;;
+      "compose "*)
+        echo recreate >>"${W}/log"
+        if grep -q "^aclfile " "${W}/etc/redis.conf"; then
+          cp "${W}/users.acl" "${W}/live"
+          if [[ -e "${W}/restart-loses-users" ]]; then echo "${D}" >"${W}/live"; fi
+        else
+          echo "${D}" >"${W}/live"
+        fi ;;
+      *" sh -c "*) cat >"${W}/users.acl" ;;
+      "exec "*)
+        while IFS= read -r line; do
+          case "${line}" in
+            AUTH*) echo OK ;;
+            "ACL LIST") if [[ "$*" == *aclcheck* && -e "${W}/check-empty" ]]; then echo "${D}"; else cat "${W}/live"; fi ;;
+            "ACL SAVE") if grep -q "^aclfile " "${W}/etc/redis.conf"; then echo OK; else echo "ERR no file"; fi ;;
+            "CONFIG GET aclfile") echo aclfile; sed -n "s/^aclfile //p" "${W}/etc/redis.conf" | grep . || echo ;;
+            "ACL SETUSER \"app\" \"reset\""*) echo "${line}" >>"${W}/setuser"; echo "${A}" >>"${W}/live"; echo OK ;;
+          esac
+        done ;;
+    esac
+  }
+'
+t 'redis-acl-persist moves live users into the file and keeps every one' "${fake_redis}"'
+  sorted="$(sort "${W}/live")"
+  ( redgres_redis_acl_persist ) >"${W}/out"
+  [[ "$(sort "${W}/live")" == "${sorted}" ]]; grep -qx "aclfile /data/users.acl" "${W}/etc/redis.conf"
+  grep -qx "maxmemory 64mb" "${W}/etc/redis.conf"
+  if grep -q requirepass "${W}/etc/redis.conf" || grep -q "#bb" "${W}/out"; then exit 1; fi
+  [[ ! -e "${W}/etc/redis.conf.before-acl" ]]; [[ -z "$(find "${W}/state" -mindepth 1)" ]]
+  grep -q "1 user(s) verified" "${W}/out"
+  [[ "$(tr "\n" ";" <"${W}/log")" == *"stop redgres.service;run;recreate;systemctl start redgres.service;" ]]'
+t 'redis-acl-persist is idempotent and does not restart Redis again' "${fake_redis}"'
+  ( redgres_redis_acl_persist ) >/dev/null; : >"${W}/log"
+  ( redgres_redis_acl_persist ) >"${W}/out"; grep -q "already kept" "${W}/out"; [[ ! -s "${W}/log" ]]'
+t 'when users are lost in the switch, config and users are put back' "${fake_redis}"'
+  sorted="$(sort "${W}/live")"; : >"${W}/restart-loses-users"
+  fails redgres_redis_acl_persist; said "every Redis user are back"
+  cmp "${W}/etc/redis.conf" "${W}/conf.old"; [[ "$(sort "${W}/live")" == "${sorted}" ]]
+  grep -Fq "\"(~x\\\"y:*\"" "${W}/setuser"; grep -q "start redgres.service" "${W}/log"
+  if grep -q "#bb" "${W}/fails.out"; then exit 1; fi'
+t 'when the test copy loses users, the real Redis is not touched' "${fake_redis}"'
+  : >"${W}/check-loses-users"
+  fails redgres_redis_acl_persist; said "nothing was changed"
+  cmp "${W}/etc/redis.conf" "${W}/conf.old"; grep -q "start redgres.service" "${W}/log"
+  if grep -q recreate "${W}/log"; then exit 1; fi'
+t 'an update prints how to keep Redis users only on a host that lacks it' "${fake_redis}"'
+  [[ "$(redgres_redis_acl_notice /nope)" == *"${script_dir}/install.sh redis-acl-persist"* ]]
+  ( redgres_redis_acl_persist ) >/dev/null
+  [[ -z "$(redgres_redis_acl_notice /nope)" ]]'
+
+# --- bootstrap source ---
+env_stubs='
+  redgres_bootstrap_base_url() { echo http://203.0.113.9:8989; }
+  eval "$(declare -f redgres_write_default_env | sed -e "s#/usr/bin/chown#:#; s#/usr/bin/getent group redgres#:#")"
+'
+t 'a new env file carries the operator IP and all database settings' "${env_stubs}"'
+  REDGRES_BOOTSTRAP_ALLOW_FROM=198.51.100.20 redgres_write_default_env
+  grep -qx "REDGRES_BOOTSTRAP_ALLOW_FROM=198.51.100.20" "${W}/etc/redgres.env"
+  grep -qx "REDGRES_POSTGRES_EXPECTED_MAJOR=18" "${W}/etc/redgres.env"; [[ "$(stat -c %a "${W}/etc/redgres.env")" == 660 ]]
+  [[ -z "$(cut -d= -f1 "${W}/etc/redgres.env" | sort | uniq -d)" ]]'
+t 'an app-only env file gains the database settings and keeps its values' "${env_stubs}"'
+  printf "REDGRES_BASE_URL=https://keep.example" >"${W}/etc/redgres.env"
+  redgres_write_default_env
+  grep -qx "REDGRES_BASE_URL=https://keep.example" "${W}/etc/redgres.env"; grep -qx "REDGRES_REDIS_ADMIN_URL_FILE=/etc/redgres/redis.url" "${W}/etc/redgres.env"'
+t 'the exposure text matches what really limits port 8989' '
+  [[ "$(redgres_bootstrap_exposure "" off 1)" == *"OPEN to every source until the domain is confirmed"* ]]
+  [[ "$(redgres_bootstrap_exposure "" "not installed" 0)" == *"OPEN to every source until the domain is confirmed"* ]]
+  [[ "$(redgres_bootstrap_exposure "" on 1)" == *"UFW is on and decides"* ]]
+  [[ "$(redgres_bootstrap_exposure 1.2.3.4 off 1)" == "8989/tcp from 1.2.3.4 only (checked by Redgres; UFW off)" ]]
+  [[ "$(redgres_bootstrap_exposure 1.2.3.4 on 0)" == "8989/tcp from 1.2.3.4 only (UFW)" ]]
+  [[ "$(redgres_bootstrap_exposure 1.2.3.4 off 0)" == *"OPEN to every source"* ]]'
+t 'the report does not claim a source check an older release lacks' '
+  redgres_opt_current_link() { echo "${W}/current"; }; mkdir "${W}/current"
+  redgres_ufw_state() { echo off; }
+  echo "REDGRES_BOOTSTRAP_ALLOW_FROM=1.2.3.4" >"${W}/etc/redgres.env"
+  echo old >"${W}/current/redgres"; [[ "$(redgres_ufw_bootstrap_note)" == *OPEN* ]]
+  echo REDGRES_BOOTSTRAP_ALLOW_FROM >"${W}/current/redgres"; [[ "$(redgres_ufw_bootstrap_note)" == *"1.2.3.4 only (checked by Redgres"* ]]'
+t 'an existing owner is kept on resume' '
+  export REDGRES_SQLITE_FILE="${W}/redgres.db"
+  python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(\"create table owners(id)\"); c.execute(\"insert into owners values(1)\"); c.commit()" "${W}/redgres.db"
+  redgres_owner_bootstrap /bin/false >"${W}/out"; [[ "${REDGRES_OWNER_KEPT}" -eq 1 ]]; grep -q -- "--generate --replace" "${W}/out"'
+
+printf 'install_state_failures=%s\n' "${failures}"
+[[ "${failures}" -eq 0 ]]
