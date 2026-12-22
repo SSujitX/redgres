@@ -1271,6 +1271,8 @@ export default function DatabasesPage({
         setDropConfirmation("");
         setDropPassword("");
         setDropError(errorMessage(result.body, postgresUnavailable));
+        // The database can be gone although its user could not be removed.
+        refreshList();
         return;
       }
       if (result.status === 200) {

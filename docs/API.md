@@ -628,7 +628,7 @@ Success `200`:
 
 `dropped_role` is **omitted** (not `null`) if the role was not dropped. No sibling `message`. No SQL, password, URLs, `err.Error()`.
 
-**Audit:** `postgres.database.drop`. Success metadata: `database`, `owner`, and `dropped_role` only when the role was dropped. Failure metadata: `database` only. Never passwords, SQL, URLs, ciphertext, raw errors.
+**Audit:** `postgres.database.drop`. Success metadata: `database`, `owner`, and `dropped_role` only when the role was dropped. Failure metadata: `database` only. When the database was dropped but its role or vault row was not, the answer is still `503`, and the audit row is `success` without `dropped_role`, because the data is gone. Never passwords, SQL, URLs, ciphertext, raw errors.
 
 Sibling deltas (do not copy): FastAPI `DELETE /databases/{name}`; session only; no CSRF; `ENABLE_DESTRUCTIVE_ACTIONS`; no owner password; terminate without excluding current backend; vault-only explicit block; swallowed `DROP ROLE`; `{dropped, dropped_role?}`; HTTP 500 `str(e)`; client backup checkbox as readiness.
 

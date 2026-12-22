@@ -144,7 +144,12 @@ func (s *Server) handlePostgresDatabaseDrop(w http.ResponseWriter, r *http.Reque
 		return nil
 	})
 	if err != nil {
-		_ = s.audit.Record(sess.Username, "postgres.database.drop", database, "failure", requestID(r), requestClientIP(r), meta)
+		outcome := "failure"
+		if result.Dropped != "" {
+			// The data is gone; only the role or vault cleanup failed.
+			outcome, meta["owner"] = "success", result.Owner
+		}
+		_ = s.audit.Record(sess.Username, "postgres.database.drop", database, outcome, requestID(r), requestClientIP(r), meta)
 		var gateErr postgresDropGateError
 		if errors.As(err, &gateErr) {
 			s.writeError(w, r, gateErr.status, gateErr.code, gateErr.message)

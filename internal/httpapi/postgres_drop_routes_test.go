@@ -466,16 +466,16 @@ func TestPostgresDropRoleFailure503(t *testing.T) {
 	if cat.DropCalls != 1 || cat.DropRoleCalls != 1 || cat.DeleteCredentialCalls != 0 {
 		t.Fatalf("drop=%d role=%d vault=%d", cat.DropCalls, cat.DropRoleCalls, cat.DeleteCredentialCalls)
 	}
-	var metadata string
-	if err := srv.db.QueryRow(`SELECT metadata FROM audit_events WHERE action = 'postgres.database.drop' ORDER BY id DESC LIMIT 1`).Scan(&metadata); err != nil {
+	var outcome, metadata string
+	if err := srv.db.QueryRow(`SELECT outcome, metadata FROM audit_events WHERE action = 'postgres.database.drop' ORDER BY id DESC LIMIT 1`).Scan(&outcome, &metadata); err != nil {
 		t.Fatal(err)
 	}
 	var meta map[string]any
 	if err := json.Unmarshal([]byte(metadata), &meta); err != nil {
 		t.Fatal(err)
 	}
-	if meta["database"] != "project_a" || len(meta) != 1 {
-		t.Fatalf("failure metadata = %s", metadata)
+	if outcome != "success" || meta["database"] != "project_a" || meta["owner"] != "app_project_a" || len(meta) != 2 {
+		t.Fatalf("audit for a dropped database whose role stayed = %s %s", outcome, metadata)
 	}
 }
 
