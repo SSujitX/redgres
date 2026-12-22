@@ -15,6 +15,7 @@ export type RedisStatusPayload = {
   state?: string;
   reason?: string;
   metrics?: RedisStatusMetrics;
+  acl_persistence?: string;
   request_id?: string;
 };
 
@@ -74,6 +75,7 @@ export type RedisCreateUserPayload = {
   resource?: { type?: string; name?: string };
   user?: RedisAclUserListItem;
   credential?: RedisCreateCredential;
+  acl_persisted?: boolean;
   request_id?: string;
 };
 
@@ -120,6 +122,7 @@ export async function createRedisUser(
 
 export type RedisToggleUserPayload = {
   user?: RedisAclUserDetail;
+  acl_persisted?: boolean;
   request_id?: string;
 };
 
@@ -224,6 +227,7 @@ export async function fetchRedisPresets(init: RequestInit = {}) {
 }
 
 export type RedisDeleteUserPayload = {
+  acl_persisted?: boolean;
   request_id?: string;
 };
 

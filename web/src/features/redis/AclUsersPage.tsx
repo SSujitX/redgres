@@ -27,6 +27,8 @@ const truncatedCopy = "ACL user list truncated.";
 const notFound = "ACL user not found.";
 const redisUnavailable = "Redis is unavailable.";
 const protectedCopy = "This Redis user is protected";
+const notSavedCopy =
+  "This change is live, but Redis did not save it to disk. A Redis restart will undo it until Redis runs with an ACL file.";
 const limitedCopy = "Redgres cannot model these rules exactly. They are labeled limited rather than rewritten.";
 
 type ListUser = {
@@ -176,6 +178,7 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
   const [pendingInspect, setPendingInspect] = useState<string | null>(null);
   const [toggling, setToggling] = useState(false);
   const [actionError, setActionError] = useState("");
+  const [notSaved, setNotSaved] = useState(false);
   const [rotateOpen, setRotateOpen] = useState(false);
   const [rotating, setRotating] = useState(false);
   const [rotateError, setRotateError] = useState("");
@@ -443,6 +446,7 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
         setCreateOpen(false);
         setCreateError("");
         setTicket(shown);
+        setNotSaved(result.body.acl_persisted === false);
         setPendingInspect(shown.username);
         requestList();
         return;
@@ -495,6 +499,7 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
         const parsed = parseDetailUser(result.body.user);
         if (parsed && parsed.username === username) {
           setDetail(parsed);
+          setNotSaved(result.body.acl_persisted === false);
           setList((current) => {
             if (current.kind !== "ok") {
               return current;
@@ -570,6 +575,7 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
         setRotateOpen(false);
         setRotateError("");
         setTicket(shown);
+        setNotSaved(result.body.acl_persisted === false);
         return;
       }
       setRotateError(errorMessage(result.body, redisUnavailable));
@@ -642,6 +648,7 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
           setEditOpen(false);
           setEditError("");
           setDetail(parsed);
+          setNotSaved(result.body.acl_persisted === false);
           setList((current) => {
             if (current.kind !== "ok") {
               return current;
@@ -741,6 +748,7 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
         setDeleteConfirmation("");
         setDeletePassword("");
         clearSelection();
+        setNotSaved(result.body.acl_persisted === false);
         requestList();
         return;
       }
@@ -855,6 +863,11 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
           }}
           onConfirm={() => void handleDelete()}
         />
+      ) : null}
+      {notSaved ? (
+        <p className="form-warning" role="alert">
+          {notSavedCopy}
+        </p>
       ) : null}
       {listAlert ? (
         <p className="form-warning" role="alert">

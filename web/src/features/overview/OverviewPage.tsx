@@ -26,7 +26,7 @@ type Tone = "ok" | "unavailable" | "warning";
 type RedisDetail =
   | { kind: "none" }
   | { kind: "not_configured" }
-  | { kind: "ok"; metrics: RedisStatusMetrics }
+  | { kind: "ok"; metrics: RedisStatusMetrics; usersInMemoryOnly: boolean }
   | { kind: "degraded"; reasonCopy: string | null };
 
 const sessionExpired = "Your session has expired. Sign in again to continue.";
@@ -110,7 +110,7 @@ function parseRedisDetail(payload: RedisStatusPayload): RedisDetail {
   if (payload.state === "ok") {
     const metrics = parseRedisMetrics(payload.metrics);
     if (metrics) {
-      return { kind: "ok", metrics };
+      return { kind: "ok", metrics, usersInMemoryOnly: payload.acl_persistence === "memory" };
     }
   }
   return { kind: "degraded", reasonCopy: null };
@@ -239,36 +239,43 @@ function RedisMetrics({
   if (detail.kind === "ok") {
     const { metrics } = detail;
     return (
-      <dl className="redis-metrics">
-        <div>
-          <dt>Version</dt>
-          <dd className="bidi-isolate identifier">{displayText(metrics.version)}</dd>
-        </div>
-        <div>
-          <dt>Uptime</dt>
-          <dd className="metric">{formatUptime(metrics.uptime_seconds)}</dd>
-        </div>
-        <div>
-          <dt>Clients</dt>
-          <dd className="metric">{String(metrics.connected_clients)}</dd>
-        </div>
-        <div>
-          <dt>Used / max memory</dt>
-          <dd className="metric">{formatMemory(metrics.used_memory_bytes, metrics.max_memory_bytes)}</dd>
-        </div>
-        <div>
-          <dt>Ops/s</dt>
-          <dd className="metric">{String(metrics.ops_per_sec)}</dd>
-        </div>
-        <div>
-          <dt>DB size</dt>
-          <dd className="metric">{String(metrics.db_size)}</dd>
-        </div>
-        <div>
-          <dt>Latency</dt>
-          <dd className="metric">{`${metrics.latency_ms} ms`}</dd>
-        </div>
-      </dl>
+      <>
+        <dl className="redis-metrics">
+          <div>
+            <dt>Version</dt>
+            <dd className="bidi-isolate identifier">{displayText(metrics.version)}</dd>
+          </div>
+          <div>
+            <dt>Uptime</dt>
+            <dd className="metric">{formatUptime(metrics.uptime_seconds)}</dd>
+          </div>
+          <div>
+            <dt>Clients</dt>
+            <dd className="metric">{String(metrics.connected_clients)}</dd>
+          </div>
+          <div>
+            <dt>Used / max memory</dt>
+            <dd className="metric">{formatMemory(metrics.used_memory_bytes, metrics.max_memory_bytes)}</dd>
+          </div>
+          <div>
+            <dt>Ops/s</dt>
+            <dd className="metric">{String(metrics.ops_per_sec)}</dd>
+          </div>
+          <div>
+            <dt>DB size</dt>
+            <dd className="metric">{String(metrics.db_size)}</dd>
+          </div>
+          <div>
+            <dt>Latency</dt>
+            <dd className="metric">{`${metrics.latency_ms} ms`}</dd>
+          </div>
+        </dl>
+        {detail.usersInMemoryOnly ? (
+          <p className="form-warning">
+            ACL users are kept in memory only. A Redis restart removes them until Redis runs with an ACL file.
+          </p>
+        ) : null}
+      </>
     );
   }
   const showUnavailableLead = headlineTone === "ok" || detail.reasonCopy == null;
