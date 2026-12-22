@@ -345,6 +345,7 @@
 }
 
 .sheet-tools {
+  container-type: inline-size;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -431,6 +432,18 @@
   margin: 0 var(--space-2);
   color: var(--ink-soft);
   text-align: right;
+}
+
+/* On a line of its own it uses both edges. */
+@container (max-width: 760px) {
+  .sheet-pager {
+    flex: 1 1 100%;
+  }
+
+  .sheet-pager > p {
+    flex: 1;
+    min-width: 0;
+  }
 }
 
 .sheet-message {
@@ -1172,13 +1185,9 @@ ol.strip-names {
     clip-path: inset(50%);
   }
 
-  .sheet-pager {
-    flex: 1 1 100%;
-  }
-
-  .sheet-pager > p {
-    flex: 1;
-    min-width: 0;
+  /* The range beside it says what the number is. */
+  .sheet-pager label > span {
+    display: none;
   }
 
   .change-bar {

@@ -65,12 +65,15 @@ type Ask = { kind: "review" } | { kind: "delete" } | { kind: "expiry" } | { kind
 export default function KeyView({
   csrf,
   item,
+  refreshKey,
   permissions,
   onChanged,
   onGone,
 }: {
   csrf: string;
   item: KeyItem;
+  /** Grows when the page is refreshed. */
+  refreshKey: number;
   permissions: ChangePermissions;
   onChanged: () => void;
   onGone: () => void;
@@ -147,10 +150,13 @@ export default function KeyView({
 
   useEffect(() => {
     void load("");
+    return () => loadAbort.current?.abort();
+  }, [refreshKey]);
+
+  useEffect(() => {
     const region = regionRef.current;
     region?.focus({ preventScroll: true });
     region?.scrollIntoView?.({ block: "nearest" });
-    return () => loadAbort.current?.abort();
   }, []);
 
   function nameOf(entry: KeyEntry): string {

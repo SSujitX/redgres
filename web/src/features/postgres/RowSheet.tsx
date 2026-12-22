@@ -74,6 +74,8 @@ export default function RowSheet({
   const { schema, name } = table;
   const [query, setQuery] = useState<RowQuery>({ offset: 0, limit: 50 });
   const [page, setPage] = useState<RowPage | null>(null);
+  /** The search that `page` answers, which is not the new one while that loads. */
+  const [searched, setSearched] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [searchText, setSearchText] = useState("");
@@ -118,6 +120,7 @@ export default function RowSheet({
       }
       if (result.status === 200 && Array.isArray(result.body.columns) && Array.isArray(result.body.rows)) {
         setPage(result.body);
+        setSearched(next.q ?? "");
         gridRef.current?.scrollTo?.(0, 0);
       } else if (result.status === 400 && result.body.error?.fields?.q) {
         setSearchError(errorMessage(result.body, "This search is too long."));
@@ -299,7 +302,7 @@ export default function RowSheet({
   const limit = page?.limit ?? query.limit ?? 50;
   const total = page?.total ?? 0;
   const exact = page?.total_exact !== false;
-  const searching = (query.q ?? "") !== "";
+  const searching = searched !== "";
   const tableLabel = `${displayText(schema)}.${displayText(name)}`;
   const chosenRows = rows.filter((row) => chosen.has(row.id));
   const last = offset + rows.length;
@@ -404,7 +407,7 @@ export default function RowSheet({
             value={searchText}
             onChange={(event) => {
               setSearchText(event.target.value);
-              if (event.target.value === "" && searching) {
+              if (event.target.value === "" && query.q) {
                 setSearchError("");
                 void load({ ...query, q: "", column: "", offset: 0 });
               }
@@ -444,6 +447,18 @@ export default function RowSheet({
               ? `${formatCount(offset + 1)}–${formatCount(last)} of ${exact ? "" : "about "}${formatCount(total)}`
               : ""}
           </p>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Refresh rows"
+            title="Refresh rows"
+            onClick={() => {
+              setNote("");
+              void load(query);
+            }}
+          >
+            <Icon name="refresh" size={16} />
+          </button>
           <button
             type="button"
             className="icon-button"
@@ -500,7 +515,7 @@ export default function RowSheet({
       )}
       {page && rows.length === 0 && !error ? (
         <p className="sheet-none muted-copy" role="status">
-          {searching ? `No row contains “${displayText(query.q ?? "")}”.` : "This table has no rows."}
+          {searching ? `No row contains “${displayText(searched)}”.` : "This table has no rows."}
         </p>
       ) : null}
       {page && !error ? (

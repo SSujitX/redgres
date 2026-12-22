@@ -49,11 +49,7 @@ export function OpenRowDialog({
         }
         const { row, column_details: details } = result.body;
         if (result.status !== 200 || !row || !details) {
-          setError(
-            result.status === 409
-              ? "This row changed or was deleted since you loaded it. Load the rows again."
-              : errorMessage(result.body, "This row could not be loaded. Try again."),
-          );
+          setError(errorMessage(result.body, "This row could not be loaded. Try again."));
           return;
         }
         setStored(Object.fromEntries(details.map((column) => [column.name, cellValue(row[column.name])])));

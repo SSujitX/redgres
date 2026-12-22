@@ -211,6 +211,7 @@ export default function KeysPage({ csrf, start = "" }: { csrf: string; start?: s
               key={openKey.id}
               csrf={csrf}
               item={openKey}
+              refreshKey={version}
               permissions={permissions}
               onChanged={() => {
                 keyChanged.current = true;

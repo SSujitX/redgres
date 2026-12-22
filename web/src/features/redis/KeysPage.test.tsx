@@ -231,6 +231,18 @@ describe("finding keys", () => {
     expect(screen.queryByText("Redis holds no keys yet.")).not.toBeInTheDocument();
   });
 
+  it("reads an open key again when the page is refreshed", async () => {
+    const view = await openKey("shop:config");
+    const values = () => calls.filter((call) => call.method === "GET" && call.url.pathname === `${base}/value`).length;
+    expect(values()).toBe(1);
+    const refresh = screen.getByRole("button", { name: "Refresh" });
+    refresh.focus();
+    fireEvent.click(refresh);
+    await waitFor(() => expect(values()).toBe(2));
+    expect(view).toBeInTheDocument();
+    expect(refresh).toHaveFocus();
+  });
+
   it("goes back from a key to its row", async () => {
     const view = await openKey("shop:config");
     expect(view).toHaveFocus();

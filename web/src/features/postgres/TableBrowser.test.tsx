@@ -200,6 +200,8 @@ describe("reading a table", () => {
     fireEvent.change(within(sheet).getByLabelText("Search rows"), { target: { value: "ada" } });
     fireEvent.change(within(sheet).getByLabelText("Search in"), { target: { value: "email" } });
     fireEvent.click(within(sheet).getByRole("button", { name: "Search" }));
+    // Until the answer is here, the number belongs to the rows on screen.
+    expect(within(sheet).getByText("120 rows")).toBeInTheDocument();
     await settled();
     expect(reads().at(-1)?.url.search).toBe("?q=ada&column=email&limit=50");
     expect(within(sheet).getByText("120 found")).toBeInTheDocument();
@@ -402,15 +404,25 @@ describe("changing rows", () => {
     expect(review).toHaveTextContent('New value: {"a": 2}');
   });
 
-  it("says that an opened row is gone or changed", async () => {
+  it("says why a row cannot be opened", async () => {
     stubApi((call) =>
-      call.url.pathname === `${base}/public/customers/row` ? problem(409, "conflict", "stale") : undefined,
+      call.url.pathname === `${base}/public/customers/row` ? problem(409, "conflict", "The saved password no longer works.") : undefined,
     );
     const { sheet } = await openCustomers();
     fireEvent.click(within(sheet).getByRole("button", { name: "Open id 1" }));
     const row = await screen.findByRole("dialog", { name: "id 1" });
-    expect(await within(row).findByRole("alert")).toHaveTextContent("This row changed or was deleted since you loaded it.");
+    expect(await within(row).findByRole("alert")).toHaveTextContent("The saved password no longer works.");
     expect(within(row).queryByRole("button", { name: "Review changes" })).not.toBeInTheDocument();
+  });
+
+  it("reads the rows again and keeps what was typed", async () => {
+    const { sheet } = await openCustomers();
+    typeInto(cell("ada@example.com"), "other");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Refresh rows" }));
+    await waitFor(() => expect(reads()).toHaveLength(2));
+    expect(reads()[1].url.search).toBe(reads()[0].url.search);
+    await waitFor(() => expect(sheet).toHaveAttribute("aria-busy", "false"));
+    expect(within(sheet).getByText("other")).toBeInTheDocument();
   });
 
   it("asks before unsaved changes are left behind", async () => {
