@@ -158,6 +158,11 @@ func (s store) Reconcile(ctx context.Context, probe Probe, compensator Compensat
 	} else {
 		now = now.UTC()
 	}
+	// Read first, so an operation that becomes unresolved in this pass waits for the next one.
+	unresolved, err := s.unresolvedIDs(ctx)
+	if err != nil {
+		return err
+	}
 	running, err := s.idsByStatus(ctx, StatusRunning)
 	if err != nil {
 		return err
@@ -191,83 +196,79 @@ func (s store) Reconcile(ctx context.Context, probe Probe, compensator Compensat
 			return err
 		}
 	}
+	for _, id := range unresolved {
+		if err := s.retryUnresolved(ctx, id, probe, compensator, now); err != nil {
+			return err
+		}
+	}
 	return s.pruneTerminal(ctx, now)
 }
 
+const unresolvedMessage = "Redgres could not confirm the cleanup. Check for a leftover copy database and role."
+
 func (s store) resolveInterrupted(ctx context.Context, id string, probe Probe, compensator Compensator, now time.Time) error {
-	if probe == nil {
-		return s.transition(ctx, id, Transition{
-			From:       StatusInterrupted,
-			To:         StatusIndeterminate,
-			FinishedAt: &now,
-			Error:      &OperationError{Code: "probe_unavailable", Message: "Probe could not determine duplicate state."},
-		}, now)
-	}
 	op, err := s.Get(ctx, id)
 	if err != nil {
 		return err
 	}
-	outcome, err := probe.DuplicateState(ctx, op)
-	if err != nil || outcome.Indeterminate {
+	outcome, known := probeDuplicate(ctx, probe, op)
+	if !known {
 		return s.transition(ctx, id, Transition{
 			From:       StatusInterrupted,
 			To:         StatusIndeterminate,
-			FinishedAt: &now,
+			FinishedAt: firstUnresolved(op, now),
+			KeepLocks:  true,
 			Error:      &OperationError{Code: "probe_indeterminate", Message: "Probe could not determine duplicate state."},
 		}, now)
 	}
-	if outcome.VaultRowExists && !outcome.CloneExists && !outcome.RoleExists {
-		return s.transition(ctx, id, Transition{
+	return s.applyOutcome(ctx, op, outcome, compensator, now)
+}
+
+func probeDuplicate(ctx context.Context, probe Probe, op Operation) (ProbeOutcome, bool) {
+	if probe == nil {
+		return ProbeOutcome{}, false
+	}
+	outcome, err := probe.DuplicateState(ctx, op)
+	return outcome, err == nil && !outcome.Indeterminate
+}
+
+// applyOutcome finishes an interrupted operation. The vault row is written last
+// and only after PhaseVaulting is stored, so that phase plus all three objects
+// proves the duplicate completed. Every other combination is rolled back.
+func (s store) applyOutcome(ctx context.Context, op Operation, outcome ProbeOutcome, compensator Compensator, now time.Time) error {
+	if !outcome.CloneExists && !outcome.RoleExists {
+		return s.transition(ctx, op.ID, Transition{
 			From:       StatusInterrupted,
 			To:         StatusFailed,
 			FinishedAt: &now,
 			Error:      &OperationError{Code: "duplicate_incomplete", Message: "Duplicate did not create a database."},
 		}, now)
 	}
-	created := 0
-	if outcome.CloneExists {
-		created++
-	}
-	if outcome.RoleExists {
-		created++
-	}
-	if outcome.VaultRowExists {
-		created++
-	}
-	switch created {
-	case 0:
-		return s.transition(ctx, id, Transition{
-			From:       StatusInterrupted,
-			To:         StatusFailed,
-			FinishedAt: &now,
-			Error:      &OperationError{Code: "duplicate_incomplete", Message: "Duplicate did not create a database."},
-		}, now)
-	case 3:
-		locks, err := s.locksFor(ctx, id)
+	if op.Phase == PhaseVaulting && outcome.CloneExists && outcome.RoleExists && outcome.VaultRowExists {
+		locks, err := s.locksFor(ctx, op.ID)
 		if err != nil {
 			return err
 		}
 		result := resultFrom(op, locks)
-		return s.transition(ctx, id, Transition{
+		return s.transition(ctx, op.ID, Transition{
 			From:       StatusInterrupted,
 			To:         StatusSucceeded,
 			Phase:      PhaseVaulting,
 			Result:     &result,
 			FinishedAt: &now,
 		}, now)
-	default:
-		if err := s.transition(ctx, id, Transition{
-			From:  StatusInterrupted,
-			To:    StatusCompensating,
-			Phase: PhaseCompensating,
-		}, now); err != nil {
-			return err
-		}
-		return s.finishCompensation(ctx, id, compensator, now, &OperationError{
-			Code:    "duplicate_incomplete",
-			Message: "Duplicate was incomplete.",
-		})
 	}
+	if err := s.transition(ctx, op.ID, Transition{
+		From:  StatusInterrupted,
+		To:    StatusCompensating,
+		Phase: PhaseCompensating,
+	}, now); err != nil {
+		return err
+	}
+	return s.finishCompensation(ctx, op.ID, compensator, now, &OperationError{
+		Code:    "duplicate_incomplete",
+		Message: "Duplicate was incomplete.",
+	})
 }
 
 func (s store) finishCompensation(ctx context.Context, id string, compensator Compensator, now time.Time, fail *OperationError) error {
@@ -281,7 +282,7 @@ func (s store) finishCompensation(ctx context.Context, id string, compensator Co
 				From:       StatusCompensating,
 				To:         StatusIndeterminate,
 				Phase:      PhaseCompensating,
-				FinishedAt: &now,
+				FinishedAt: firstUnresolved(op, now),
 				KeepLocks:  true,
 				Error:      &OperationError{Code: "compensation_incomplete", Message: "Compensation did not finish."},
 			}, now)
@@ -296,6 +297,128 @@ func (s store) finishCompensation(ctx context.Context, id string, compensator Co
 	}, now)
 }
 
+// retryUnresolved gives an indeterminate operation that still holds locks
+// another chance. It only inspects and compensates; it never creates anything.
+func (s store) retryUnresolved(ctx context.Context, id string, probe Probe, compensator Compensator, now time.Time) error {
+	op, err := s.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if op.Phase == PhaseCompensating {
+		if compensator == nil || compensator.CompensateDuplicate(ctx, op) != nil {
+			return s.releaseExpired(ctx, op, now)
+		}
+		return s.transition(ctx, id, Transition{
+			From:       StatusIndeterminate,
+			To:         StatusFailed,
+			FinishedAt: &now,
+			Error:      &OperationError{Code: "duplicate_incomplete", Message: "Duplicate was incomplete."},
+		}, now)
+	}
+	outcome, known := probeDuplicate(ctx, probe, op)
+	if !known {
+		return s.releaseExpired(ctx, op, now)
+	}
+	if err := s.transition(ctx, id, Transition{From: StatusIndeterminate, To: StatusInterrupted}, now); err != nil {
+		return err
+	}
+	return s.applyOutcome(ctx, op, outcome, compensator, now)
+}
+
+// firstUnresolved keeps the time an operation first became unresolved, so
+// retries cannot extend ResolveWindow.
+func firstUnresolved(op Operation, now time.Time) *time.Time {
+	if op.FinishedAt != nil {
+		return op.FinishedAt
+	}
+	return &now
+}
+
+// releaseExpired ends the retries of an operation once ResolveWindow has
+// passed. Leftovers stay protected by the existence checks of create and
+// duplicate, so holding the source any longer would only block the owner.
+func (s store) releaseExpired(ctx context.Context, op Operation, now time.Time) error {
+	if op.FinishedAt != nil && now.Sub(*op.FinishedAt) < ResolveWindow {
+		return nil
+	}
+	code := "probe_indeterminate"
+	if op.Phase == PhaseCompensating {
+		code = "compensation_incomplete"
+	}
+	errorJSON, err := errorJSONFor(StatusIndeterminate, &OperationError{Code: code, Message: unresolvedMessage}, nil)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `
+UPDATE operations SET error_json = ?, updated_at = ? WHERE id = ? AND status = ?`,
+		errorJSON, formatTime(now), op.ID, string(StatusIndeterminate)); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM operation_locks WHERE operation_id = ?`, op.ID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+var runningPhaseOrder = map[Phase]int{
+	PhaseCloning:               1,
+	PhaseTransferringOwnership: 2,
+	PhaseVaulting:              3,
+}
+
+func (s store) SetPhase(ctx context.Context, id string, phase Phase) error {
+	if !validID(id) {
+		return ErrInvalidID
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	current, err := getForUpdate(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	next, known := runningPhaseOrder[phase]
+	if current.Status != StatusRunning || !known || next < runningPhaseOrder[current.Phase] {
+		return ErrIllegalEdge
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE operations SET phase = ?, updated_at = ? WHERE id = ?`,
+		string(phase), formatTime(time.Now()), id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s store) LockHeld(ctx context.Context, locks []ResourceLock) (bool, error) {
+	for _, lock := range locks {
+		held, err := hasRow(ctx, s.db, `
+SELECT 1 FROM operation_locks WHERE resource_kind = ? AND resource_name = ?`, string(lock.Kind), lock.Name)
+		if err != nil || held {
+			return held, err
+		}
+	}
+	return false, nil
+}
+
+type rowQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func hasRow(ctx context.Context, q rowQuerier, query string, args ...any) (bool, error) {
+	var one int
+	err := q.QueryRowContext(ctx, query, args...).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func (s store) pruneTerminal(ctx context.Context, now time.Time) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -304,25 +427,17 @@ func (s store) pruneTerminal(ctx context.Context, now time.Time) error {
 	defer func() { _ = tx.Rollback() }()
 	cutoff := formatTime(now.Add(-TerminalRetention))
 	if _, err := tx.ExecContext(ctx, `
-DELETE FROM operation_locks
- WHERE operation_id IN (
-    SELECT id FROM operations
-     WHERE status IN ('succeeded','failed','canceled','indeterminate')
-       AND finished_at IS NOT NULL
-       AND finished_at < ?
- )`, cutoff); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `
 DELETE FROM operations
  WHERE status IN ('succeeded','failed','canceled','indeterminate')
    AND finished_at IS NOT NULL
-   AND finished_at < ?`, cutoff); err != nil {
+   AND finished_at < ?
+   AND id NOT IN (SELECT operation_id FROM operation_locks)`, cutoff); err != nil {
 		return err
 	}
 	rows, err := tx.QueryContext(ctx, `
 SELECT id FROM operations
  WHERE status IN ('succeeded','failed','canceled','indeterminate')
+   AND id NOT IN (SELECT operation_id FROM operation_locks)
  ORDER BY finished_at ASC, id ASC`)
 	if err != nil {
 		return err
@@ -345,9 +460,6 @@ SELECT id FROM operations
 	}
 	if overflow := len(ids) - MaxTerminalOperations; overflow > 0 {
 		for _, id := range ids[:overflow] {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM operation_locks WHERE operation_id = ?`, id); err != nil {
-				return err
-			}
 			if _, err := tx.ExecContext(ctx, `DELETE FROM operations WHERE id = ?`, id); err != nil {
 				return err
 			}
@@ -357,7 +469,17 @@ SELECT id FROM operations
 }
 
 func (s store) idsByStatus(ctx context.Context, status Status) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id FROM operations WHERE status = ?`, string(status))
+	return s.selectIDs(ctx, `SELECT id FROM operations WHERE status = ?`, string(status))
+}
+
+func (s store) unresolvedIDs(ctx context.Context) ([]string, error) {
+	return s.selectIDs(ctx, `
+SELECT id FROM operations
+ WHERE status = ? AND id IN (SELECT operation_id FROM operation_locks)`, string(StatusIndeterminate))
+}
+
+func (s store) selectIDs(ctx context.Context, query string, args ...any) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -437,6 +559,15 @@ func (s store) transition(ctx context.Context, id string, change Transition, now
 	}
 	if current.Status != change.From {
 		return ErrIllegalEdge
+	}
+	if change.From == StatusIndeterminate {
+		held, err := hasRow(ctx, tx, `SELECT 1 FROM operation_locks WHERE operation_id = ?`, id)
+		if err != nil {
+			return err
+		}
+		if !held {
+			return ErrIllegalEdge
+		}
 	}
 	if change.To == StatusSucceeded && change.Result == nil {
 		return ErrUnsafeResult
@@ -587,6 +718,9 @@ func legalEdge(from, to Status) bool {
 		return to == StatusFailed || to == StatusIndeterminate
 	case StatusInterrupted:
 		return to == StatusSucceeded || to == StatusFailed || to == StatusCompensating || to == StatusIndeterminate
+	case StatusIndeterminate:
+		// Only while the operation still holds its locks; see transition.
+		return to == StatusInterrupted || to == StatusFailed
 	default:
 		return false
 	}
