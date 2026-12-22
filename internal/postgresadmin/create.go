@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/operations"
 	"github.com/SSujitX/redgres/internal/secrets"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -15,6 +16,11 @@ import (
 const (
 	projectRoleConnectionLimit = 20
 	createCompensateTimeout    = 30 * time.Second
+
+	// roleMarkerPrefix starts the comment on every role Redgres creates. The
+	// rest is unique per operation, which proves later that this operation, and
+	// not somebody else, created the role.
+	roleMarkerPrefix = "redgres "
 )
 
 const insertCredentialSQL = `INSERT INTO public.project_credentials (role_name, encrypted_password, updated_at) VALUES ($1, $2, now())`
@@ -25,7 +31,28 @@ const databaseExistsSQL = `SELECT 1 FROM pg_database WHERE datname = $1`
 
 const roleExistsSQL = `SELECT 1 FROM pg_roles WHERE rolname = $1`
 
-const terminateDatabaseSQL = `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()`
+const databaseOwnerSQL = `SELECT pg_catalog.pg_get_userbyid(datdba) FROM pg_catalog.pg_database WHERE datname = $1`
+
+const roleMarkerSQL = `SELECT COALESCE(pg_catalog.shobj_description(oid, 'pg_authid'), '') FROM pg_catalog.pg_roles WHERE rolname = $1`
+
+const roleUnusedSQL = `
+SELECT r.rolcanlogin
+  AND NOT (r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls)
+  AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_database d WHERE d.datdba = r.oid)
+  AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members m WHERE m.member = r.oid)
+  AND NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_auth_members m
+    WHERE m.roleid = r.oid AND pg_catalog.pg_get_userbyid(m.member) <> $2
+  )
+  AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_stat_activity a WHERE a.usesysid = r.oid)
+FROM pg_catalog.pg_roles r
+WHERE r.rolname = $1
+`
+
+// terminateDatabaseSQL leaves server processes alone: the restricted
+// administrator may not signal autovacuum workers, and one refusal would fail
+// the whole statement. CREATE and DROP DATABASE stop those workers themselves.
+const terminateDatabaseSQL = `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid() AND backend_type = 'client backend'`
 
 const ownedDatabaseCountSQL = `SELECT COUNT(*)::int FROM pg_database WHERE pg_catalog.pg_get_userbyid(datdba) = $1`
 
@@ -39,6 +66,14 @@ func formatCreateRole(owner, password string) (string, error) {
 		return "", err
 	}
 	return "CREATE ROLE " + quotedOwner + " LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION CONNECTION LIMIT " + strconv.Itoa(projectRoleConnectionLimit) + " PASSWORD " + quoteStringLiteral(password), nil
+}
+
+func formatRoleMarker(owner, marker string) (string, error) {
+	quotedOwner, err := QuoteIdentifier(owner)
+	if err != nil {
+		return "", err
+	}
+	return "COMMENT ON ROLE " + quotedOwner + " IS " + quoteStringLiteral(marker), nil
 }
 
 func formatGrantSetRole(owner, admin string) (string, error) {
@@ -125,6 +160,12 @@ func (s *Service) Create(ctx context.Context, database, owner string) (CreatedDa
 		return CreatedDatabase{}, ErrUnavailable
 	}
 
+	unlock, err := s.lock(ctx, mutationCreate, databaseResource(database), roleResource(owner))
+	if err != nil {
+		return CreatedDatabase{}, err
+	}
+	defer unlock()
+
 	existsDB, err := s.catalog.DatabaseExists(ctx, database)
 	if err != nil {
 		return CreatedDatabase{}, mapCatalogError(err)
@@ -132,84 +173,144 @@ func (s *Service) Create(ctx context.Context, database, owner string) (CreatedDa
 	if existsDB {
 		return CreatedDatabase{}, Conflict{Field: conflictFieldDatabase}
 	}
-	existsRole, err := s.catalog.RoleExists(ctx, owner)
-	if err != nil {
-		return CreatedDatabase{}, mapCatalogError(err)
-	}
-	if existsRole {
-		return CreatedDatabase{}, Conflict{Field: conflictFieldOwner}
+	if err := s.clearLeftoverRole(ctx, owner); err != nil {
+		return CreatedDatabase{}, err
 	}
 
 	password, err := GeneratePassword()
 	if err != nil {
 		return CreatedDatabase{}, ErrUnavailable
 	}
-
-	var createdRole, createdDB, insertedVault bool
-	compensate := func() {
-		s.compensateCreate(ctx, database, owner, createdRole, createdDB, insertedVault)
-	}
-
-	if err := s.catalog.CreateRole(ctx, owner, password); err != nil {
-		return CreatedDatabase{}, mapCatalogError(err)
-	}
-	createdRole = true
-
-	admin := s.policy.AdminUser()
-	if !skipGrantSetRole(admin, owner) {
-		if err := s.catalog.GrantSetRole(ctx, owner, admin); err != nil {
-			compensate()
-			return CreatedDatabase{}, mapCatalogError(err)
-		}
-	}
-
-	if err := s.catalog.CreateDatabase(ctx, database, owner); err != nil {
-		compensate()
-		return CreatedDatabase{}, mapCatalogError(err)
-	}
-	createdDB = true
-
-	if err := s.catalog.LockConnect(ctx, database, owner); err != nil {
-		compensate()
-		return CreatedDatabase{}, mapCatalogError(err)
-	}
-
-	token, err := secrets.Encrypt(s.vaultKey, []byte(password))
+	id, err := operations.NewID()
 	if err != nil {
-		compensate()
 		return CreatedDatabase{}, ErrUnavailable
 	}
-	if err := s.catalog.InsertCredential(ctx, owner, token); err != nil {
-		compensate()
+	marker := roleMarkerPrefix + "create " + id
+
+	vaultTouched := false
+	fail := func(cause error) (CreatedDatabase, error) {
+		s.compensateCreate(ctx, database, owner, marker, vaultTouched)
+		return CreatedDatabase{}, mapCatalogError(cause)
+	}
+
+	if err := s.catalog.CreateRole(ctx, owner, password, marker); err != nil {
+		if errors.Is(err, errOutcomeUnknown) {
+			return fail(err)
+		}
 		return CreatedDatabase{}, mapCatalogError(err)
 	}
-	insertedVault = true
-
+	if admin := s.policy.AdminUser(); !skipGrantSetRole(admin, owner) {
+		if err := s.catalog.GrantSetRole(ctx, owner, admin); err != nil {
+			return fail(err)
+		}
+	}
+	if err := s.catalog.CreateDatabase(ctx, database, owner); err != nil {
+		return fail(err)
+	}
+	if err := s.catalog.LockConnect(ctx, database, owner); err != nil {
+		return fail(err)
+	}
+	token, err := secrets.Encrypt(s.vaultKey, []byte(password))
+	if err != nil {
+		return fail(ErrUnavailable)
+	}
+	if err := s.catalog.InsertCredential(ctx, owner, token); err != nil {
+		vaultTouched = errors.Is(err, errOutcomeUnknown)
+		return fail(err)
+	}
 	return CreatedDatabase{Database: database, Owner: owner, Password: password}, nil
 }
 
-func (s *Service) compensateCreate(ctx context.Context, database, owner string, createdRole, createdDB, insertedVault bool) {
-	cctx, cancel := compensateContext(ctx)
+// clearLeftoverRole removes what an interrupted drop or create left behind for
+// this role name: a role Redgres manages that nothing uses, or a vault row
+// without a role. Any other existing role is a conflict.
+func (s *Service) clearLeftoverRole(ctx context.Context, owner string) error {
+	marker, exists, err := s.catalog.RoleMarker(ctx, owner)
+	if err != nil {
+		return mapCatalogError(err)
+	}
+	// An unreachable vault fails later, when the credential is stored.
+	saved, vaultErr := s.catalog.SavedRoleNames(ctx, []string{owner})
+	_, hasCredential := saved[owner]
+	if exists {
+		if !strings.HasPrefix(marker, roleMarkerPrefix) && !hasCredential {
+			return Conflict{Field: conflictFieldOwner}
+		}
+		unused, err := s.catalog.RoleUnused(ctx, owner, s.policy.AdminUser())
+		if err != nil {
+			return mapCatalogError(err)
+		}
+		// PostgreSQL itself refuses the drop while the role owns objects or
+		// holds privileges in any database.
+		if !unused || s.catalog.DropRole(ctx, owner) != nil {
+			return Conflict{Field: conflictFieldOwner}
+		}
+	}
+	if vaultErr == nil && hasCredential {
+		if err := s.catalog.DeleteCredential(ctx, owner); err != nil {
+			return ErrUnavailable
+		}
+	}
+	return nil
+}
+
+func (s *Service) compensateCreate(ctx context.Context, database, owner, marker string, vaultTouched bool) {
+	cctx, cancel := detached(ctx, createCompensateTimeout)
 	defer cancel()
-	if insertedVault {
-		_ = s.catalog.DeleteCredential(cctx, owner)
-	}
-	if createdDB && !s.policy.DatabaseDenied(database) {
-		_ = s.catalog.TerminateAndDropDatabase(cctx, database)
-	}
-	if createdRole && !s.policy.OwnerDenied(owner) {
-		n, err := s.catalog.OwnedDatabaseCount(cctx, owner)
-		if err == nil && n == 0 {
-			_ = s.catalog.DropRole(cctx, owner)
+	for s.removeCreated(cctx, database, owner, marker, vaultTouched) != nil {
+		if !waitOutcome(cctx) {
+			return
 		}
 	}
 }
 
-func compensateContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	if ctx.Err() == nil {
-		return ctx, func() {}
+// removeCreated drops exactly what one create or duplicate made. The marker
+// proves the role is its own, and a database counts as its own only while that
+// role owns it. The role goes last, because it carries the proof.
+func (s *Service) removeCreated(ctx context.Context, database, owner, marker string, vaultTouched bool) error {
+	if s.policy.OwnerDenied(owner) {
+		return nil
 	}
-	return context.WithTimeout(context.WithoutCancel(ctx), createCompensateTimeout)
+	found, exists, err := s.catalog.RoleMarker(ctx, owner)
+	if err != nil {
+		return ErrUnavailable
+	}
+	if !exists || marker == "" || found != marker {
+		return nil
+	}
+	if !s.policy.DatabaseDenied(database) {
+		databaseOwner, exists, err := s.catalog.DatabaseOwner(ctx, database)
+		if err != nil {
+			return ErrUnavailable
+		}
+		if exists && databaseOwner == owner {
+			if err := s.catalog.TerminateAndDropDatabase(ctx, database); err != nil {
+				return ErrUnavailable
+			}
+		}
+	}
+	n, err := s.catalog.OwnedDatabaseCount(ctx, owner)
+	if err != nil {
+		return ErrUnavailable
+	}
+	if n > 0 {
+		return nil
+	}
+	if vaultTouched {
+		saved, err := s.catalog.SavedRoleNames(ctx, []string{owner})
+		if err != nil {
+			return ErrUnavailable
+		}
+		if _, present := saved[owner]; present {
+			if err := s.catalog.DeleteCredential(ctx, owner); err != nil {
+				return ErrUnavailable
+			}
+		}
+	}
+	if err := s.catalog.DropRole(ctx, owner); err != nil {
+		return ErrUnavailable
+	}
+	return nil
 }
 
 func (c PoolCatalog) execSimple(ctx context.Context, sql string) error {
@@ -271,12 +372,56 @@ func (c PoolCatalog) RoleExists(ctx context.Context, name string) (bool, error) 
 	return c.existsQuery(ctx, roleExistsSQL, name)
 }
 
-func (c PoolCatalog) CreateRole(ctx context.Context, owner, password string) error {
-	sql, err := formatCreateRole(owner, password)
+func (c PoolCatalog) queryNamed(ctx context.Context, sql, name string) (string, bool, error) {
+	if err := ValidateIdentifier(name); err != nil {
+		return "", false, err
+	}
+	if c.pool == nil {
+		return "", false, ErrUnavailable
+	}
+	var value string
+	err := c.pool.QueryRow(ctx, sql, name).Scan(&value)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, ErrUnavailable
+	}
+	return value, true, nil
+}
+
+func (c PoolCatalog) DatabaseOwner(ctx context.Context, name string) (string, bool, error) {
+	return c.queryNamed(ctx, databaseOwnerSQL, name)
+}
+
+func (c PoolCatalog) RoleMarker(ctx context.Context, name string) (string, bool, error) {
+	return c.queryNamed(ctx, roleMarkerSQL, name)
+}
+
+func (c PoolCatalog) RoleUnused(ctx context.Context, name, admin string) (bool, error) {
+	if err := ValidateIdentifier(name); err != nil {
+		return false, err
+	}
+	if c.pool == nil {
+		return false, ErrUnavailable
+	}
+	var unused bool
+	if err := c.pool.QueryRow(ctx, roleUnusedSQL, name, admin).Scan(&unused); err != nil {
+		return false, ErrUnavailable
+	}
+	return unused, nil
+}
+
+func (c PoolCatalog) CreateRole(ctx context.Context, owner, password, marker string) error {
+	create, err := formatCreateRole(owner, password)
 	if err != nil {
 		return err
 	}
-	return c.execSimple(ctx, sql)
+	comment, err := formatRoleMarker(owner, marker)
+	if err != nil {
+		return err
+	}
+	return c.adminTx(ctx, create, comment)
 }
 
 func (c PoolCatalog) GrantSetRole(ctx context.Context, owner, admin string) error {
@@ -292,7 +437,22 @@ func (c PoolCatalog) CreateDatabase(ctx context.Context, database, owner string)
 	if err != nil {
 		return err
 	}
-	return c.execSimple(ctx, sql)
+	return c.createDatabase(ctx, sql, database, owner)
+}
+
+// createDatabase treats the database as created when the new role owns it. That
+// role was made moments earlier by this operation, so nobody else could have
+// created a database for it.
+func (c PoolCatalog) createDatabase(ctx context.Context, sql, database, owner string) error {
+	return c.execDatabaseCommand(ctx, databaseCommand{
+		sql:    sql,
+		prefix: "CREATE DATABASE",
+		stop:   true,
+		applied: func(ctx context.Context) (bool, error) {
+			current, exists, err := c.DatabaseOwner(ctx, database)
+			return exists && current == owner, err
+		},
+	})
 }
 
 func (c PoolCatalog) LockConnect(ctx context.Context, database, owner string) error {
@@ -314,30 +474,28 @@ func (c PoolCatalog) InsertCredential(ctx context.Context, role, encrypted strin
 	if err := ValidateIdentifier(role); err != nil {
 		return err
 	}
-	conn, connectCtx, closeConn, err := c.connectTarget(ctx, vaultDatabase)
+	return c.execVault(ctx, insertCredentialSQL, role, encrypted)
+}
+
+func (c PoolCatalog) execVault(ctx context.Context, sql string, args ...any) error {
+	conn, vctx, closeVault, err := c.connectVault(ctx)
 	if err != nil {
-		return ErrUnavailable
+		return err
 	}
-	defer closeConn()
-	if _, err := conn.Exec(connectCtx, insertCredentialSQL, role, encrypted); err != nil {
-		return mapCreateSQLError(err)
-	}
-	return nil
+	defer closeVault()
+	return c.runTx(vctx, conn, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(vctx, sql, args...); err != nil {
+			return mapCreateSQLError(err)
+		}
+		return nil
+	})
 }
 
 func (c PoolCatalog) DeleteCredential(ctx context.Context, role string) error {
 	if err := ValidateIdentifier(role); err != nil {
 		return err
 	}
-	conn, connectCtx, closeConn, err := c.connectTarget(ctx, vaultDatabase)
-	if err != nil {
-		return ErrUnavailable
-	}
-	defer closeConn()
-	if _, err := conn.Exec(connectCtx, deleteCredentialSQL, role); err != nil {
-		return ErrUnavailable
-	}
-	return nil
+	return c.execVault(ctx, deleteCredentialSQL, role)
 }
 
 func (c PoolCatalog) TerminateAndDropDatabase(ctx context.Context, database string) error {

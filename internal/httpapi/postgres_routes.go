@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -14,10 +15,16 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-const postgresCreateTimeout = 30 * time.Second
-const postgresRotateTimeout = 30 * time.Second
-const postgresDuplicateTimeout = 30 * time.Second
-const postgresRowsDeleteTimeout = 30 * time.Second
+// Handler bounds plus the detached work that may follow them (outcome checks,
+// compensation, vault save, post-drop cleanup) stay below 90 seconds, inside the
+// response budget of longRequest.
+const postgresCreateTimeout = 45 * time.Second
+const postgresRotateTimeout = 45 * time.Second
+const postgresRowsDeleteTimeout = 75 * time.Second
+
+// The duplicate POST only validates and enqueues. It is not a long request, so
+// it must answer before the ordinary 30 second write timeout.
+const postgresDuplicateTimeout = 20 * time.Second
 const postgresRowsDeleteOffMessage = "Row delete is turned off."
 const postgresRowsDeleteConfirmMessage = "Type the exact table name to confirm deletion"
 const postgresRowsDeletePKValuesMessage = "Select between 1 and 500 primary key values."
@@ -27,12 +34,16 @@ const postgresRotateVaultUnsyncedMessage = "The PostgreSQL password was changed 
 const postgresDuplicateInProgressMessage = "A database duplicate is already in progress."
 const postgresDuplicateIsolationMessage = "The source database ownership or CONNECT ACL changed during duplicate. The clone was rolled back."
 const postgresDuplicateSameNameMessage = "The copy must use a new database name."
-const postgresTruncateTimeout = 30 * time.Second
+const postgresTruncateTimeout = 75 * time.Second
 const postgresTruncateOffMessage = "Truncate is turned off."
 const postgresTruncateConfirmMessage = "Type the exact database name to confirm truncate"
 const postgresTruncateInProgressMessage = "A truncate is already in progress."
 const postgresTruncateTableListMessage = "Table list is truncated. Truncate cannot run."
-const postgresDropTimeout = 30 * time.Second
+const postgresDropTimeout = 50 * time.Second
+
+// postgresBackupVerifyTimeout leaves time inside postgresDropTimeout to re-read
+// the target and end its sessions after the artifact was hashed.
+const postgresBackupVerifyTimeout = 45 * time.Second
 const postgresDropOffMessage = "Drop is turned off."
 const postgresDropConfirmMessage = "Type the exact database name to confirm drop"
 const postgresDropInProgressMessage = "A drop is already in progress."
@@ -443,9 +454,32 @@ func (s *Server) handlePostgresPrimaryKey(w http.ResponseWriter, r *http.Request
 }
 
 type postgresRowsDeleteRequest struct {
-	TableConfirmation string `json:"table_confirmation"`
-	OwnerPassword     string `json:"owner_password"`
-	PrimaryKeyValues  []any  `json:"primary_key_values"`
+	TableConfirmation string        `json:"table_confirmation"`
+	OwnerPassword     string        `json:"owner_password"`
+	PrimaryKeyValues  []rowKeyValue `json:"primary_key_values"`
+}
+
+// rowKeyValue keeps a JSON scalar as its exact text. Decoding numbers to
+// float64 would round large keys and address another row.
+type rowKeyValue struct {
+	text  string
+	valid bool
+}
+
+func (v *rowKeyValue) UnmarshalJSON(raw []byte) error {
+	*v = rowKeyValue{}
+	switch raw[0] {
+	case '"':
+		if err := json.Unmarshal(raw, &v.text); err != nil {
+			return err
+		}
+	case 'n', '{', '[':
+		return nil
+	default: // number, true, false
+		v.text = string(raw)
+	}
+	v.valid = true
+	return nil
 }
 
 type postgresRowsDeleteResponse struct {
@@ -482,7 +516,8 @@ func (s *Server) handlePostgresRowsDelete(w http.ResponseWriter, r *http.Request
 		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, postgresRowsDeleteConfirmMessage, map[string]string{"table_confirmation": "invalid"})
 		return
 	}
-	if !validRowDeletePKValues(body.PrimaryKeyValues) {
+	keys, ok := rowDeleteKeys(body.PrimaryKeyValues)
+	if !ok {
 		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, postgresRowsDeletePKValuesMessage, map[string]string{"primary_key_values": "invalid"})
 		return
 	}
@@ -512,7 +547,7 @@ func (s *Server) handlePostgresRowsDelete(w http.ResponseWriter, r *http.Request
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
 		return
 	}
-	deleted, err := s.postgres.DeleteRows(ctx, database, schema, table, body.PrimaryKeyValues)
+	deleted, err := s.postgres.DeleteRows(ctx, database, schema, table, keys)
 	if err != nil {
 		_ = s.audit.Record(sess.Username, "postgres.rows.delete", database, "failure", requestID(r), requestClientIP(r), meta)
 		s.writePostgresError(w, r, err)
@@ -611,18 +646,20 @@ func postgresRowsDeleteMeta(database, schema, table string) map[string]any {
 	return map[string]any{"database": database, "schema": schema, "table": table}
 }
 
-func validRowDeletePKValues(values []any) bool {
+// rowDeleteKeys returns the keys as text, which PostgreSQL parses with the type
+// of the key column.
+func rowDeleteKeys(values []rowKeyValue) ([]any, bool) {
 	if len(values) < 1 || len(values) > postgresadmin.MaxRowDeleteValues {
-		return false
+		return nil, false
 	}
+	keys := make([]any, 0, len(values))
 	for _, value := range values {
-		switch value.(type) {
-		case string, float64, bool:
-		default:
-			return false
+		if !value.valid {
+			return nil, false
 		}
+		keys = append(keys, value.text)
 	}
-	return true
+	return keys, true
 }
 
 func (s *Server) handlePostgresSecurity(w http.ResponseWriter, r *http.Request) {
@@ -669,6 +706,16 @@ func (s *Server) writePostgresError(w http.ResponseWriter, r *http.Request, err 
 	var truncateInProgress postgresadmin.TruncateInProgress
 	if errors.As(err, &truncateInProgress) {
 		s.writeError(w, r, http.StatusConflict, CodeOperationInProgress, postgresTruncateInProgressMessage)
+		return
+	}
+	var mutationInProgress postgresadmin.MutationInProgress
+	if errors.As(err, &mutationInProgress) {
+		s.writeError(w, r, http.StatusConflict, CodeOperationInProgress, mutationInProgress.Error())
+		return
+	}
+	var blocked postgresadmin.MutationBlocked
+	if errors.As(err, &blocked) {
+		s.writeError(w, r, http.StatusConflict, CodeConflict, blocked.Error())
 		return
 	}
 	var roleDropFailed postgresadmin.RoleDropFailed

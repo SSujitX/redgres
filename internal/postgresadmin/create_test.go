@@ -256,7 +256,7 @@ func TestPoolCatalogCreateNilPoolIsUnavailable(t *testing.T) {
 	if _, err := c.DatabaseExists(context.Background(), "project_a"); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("exists: %v", err)
 	}
-	if err := c.CreateRole(context.Background(), "app_project_a", "secret"); !errors.Is(err, ErrUnavailable) {
+	if err := c.CreateRole(context.Background(), "app_project_a", "secret", "redgres create x"); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("create role: %v", err)
 	}
 }

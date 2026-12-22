@@ -77,6 +77,9 @@ func New(cfg config.Config, db *sql.DB, assets fs.FS, logger *slog.Logger, postg
 	if db != nil {
 		ops = operations.NewStore(db)
 	}
+	if service, ok := postgres.(*postgresadmin.Service); ok && service != nil && ops != nil {
+		service.UseOperationLocks(ops)
+	}
 	s := &Server{cfg: cfg, db: db, assets: assets, log: logger, audit: audit.Store{DB: db}, operations: ops, postgres: postgres, redis: redis, tools: toolgate.NewMemory(), console: toolgate.NewOrigin("")}
 	s.refreshConsoleOrigin(context.Background())
 	return s

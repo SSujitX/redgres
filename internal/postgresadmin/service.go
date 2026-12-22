@@ -7,21 +7,18 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/SSujitX/redgres/internal/operations"
 	"github.com/SSujitX/redgres/internal/secrets"
 )
 
 type Service struct {
-	catalog     Catalog
-	policy      Policy
-	vaultKey    string
-	rotateMu    sync.Mutex
-	rotating    map[string]struct{}
-	duplicateMu sync.Mutex
-	duplicating map[string]struct{}
-	truncateMu  sync.Mutex
-	truncating  map[string]struct{}
-	dropMu      sync.Mutex
-	dropping    map[string]struct{}
+	catalog  Catalog
+	policy   Policy
+	vaultKey string
+
+	lockMu         sync.Mutex
+	held           map[operations.ResourceLock]*heldResource
+	operationLocks OperationLocks
 }
 
 func NewService(catalog Catalog, policy Policy) *Service {
@@ -53,6 +50,8 @@ func (s *Service) PingPooled(ctx context.Context) error {
 }
 
 func (s *Service) List(ctx context.Context) (ListResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
 	if s == nil || s.catalog == nil {
 		return ListResult{}, ErrUnavailable
 	}
@@ -99,6 +98,8 @@ func (s *Service) Search(ctx context.Context, q string, limit int) (SearchResult
 }
 
 func (s *Service) Details(ctx context.Context, name string) (DatabaseDetails, error) {
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
 	if err := ValidateIdentifier(name); err != nil {
 		return DatabaseDetails{}, err
 	}
@@ -138,6 +139,8 @@ func (s *Service) Details(ctx context.Context, name string) (DatabaseDetails, er
 }
 
 func (s *Service) Connection(ctx context.Context, name string) (Connection, error) {
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
 	if err := ValidateIdentifier(name); err != nil {
 		return Connection{}, err
 	}
@@ -162,6 +165,8 @@ func (s *Service) Connection(ctx context.Context, name string) (Connection, erro
 }
 
 func (s *Service) Reveal(ctx context.Context, name string) (RevealedConnection, error) {
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
 	if err := ValidateIdentifier(name); err != nil {
 		return RevealedConnection{}, err
 	}
@@ -199,6 +204,8 @@ func (s *Service) Reveal(ctx context.Context, name string) (RevealedConnection, 
 }
 
 func (s *Service) Tables(ctx context.Context, name string) (TableListResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
 	if err := ValidateIdentifier(name); err != nil {
 		return TableListResult{}, err
 	}
@@ -231,6 +238,8 @@ func (s *Service) Tables(ctx context.Context, name string) (TableListResult, err
 }
 
 func (s *Service) Rows(ctx context.Context, database, schema, table, q string, offset, limit int) (RowPage, error) {
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
 	if err := ValidateIdentifier(database); err != nil {
 		return RowPage{}, err
 	}
@@ -273,6 +282,8 @@ func (s *Service) Rows(ctx context.Context, database, schema, table, q string, o
 }
 
 func (s *Service) PrimaryKey(ctx context.Context, database, schema, table string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
 	if err := ValidateIdentifier(database); err != nil {
 		return nil, err
 	}
@@ -327,6 +338,11 @@ func (s *Service) DeleteRows(ctx context.Context, database, schema, table string
 	if s.policy.DatabaseDenied(database) {
 		return 0, ErrNotFound
 	}
+	unlock, err := s.lock(ctx, mutationRowDelete, sharedDatabaseResource(database))
+	if err != nil {
+		return 0, err
+	}
+	defer unlock()
 	row, err := s.catalog.Lookup(ctx, database)
 	if err != nil {
 		return 0, mapCatalogError(err)
@@ -349,6 +365,8 @@ func (s *Service) DeleteRows(ctx context.Context, database, schema, table string
 }
 
 func (s *Service) SecurityOverview(ctx context.Context) (SecurityOverview, error) {
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
 	if s == nil || s.catalog == nil {
 		return SecurityOverview{}, ErrUnavailable
 	}

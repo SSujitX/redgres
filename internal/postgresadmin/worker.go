@@ -3,6 +3,7 @@ package postgresadmin
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/SSujitX/redgres/internal/operations"
 )
@@ -25,56 +26,13 @@ func (c duplicateCompensator) CompensateDuplicate(ctx context.Context, op operat
 	if c.svc == nil || c.svc.catalog == nil {
 		return ErrUnavailable
 	}
-	database, owner, source, ok := duplicateTargetNames(op)
+	database, owner, _, ok := duplicateTargetNames(op)
 	if !ok {
 		return ErrUnavailable
 	}
-	cctx, cancel := compensateContext(ctx)
+	cctx, cancel := detached(ctx, createCompensateTimeout)
 	defer cancel()
-
-	if database != source && !c.svc.policy.DatabaseDenied(database) {
-		exists, err := c.svc.catalog.DatabaseExists(cctx, database)
-		if err != nil {
-			return ErrUnavailable
-		}
-		if exists {
-			if err := c.svc.catalog.TerminateAndDropDatabase(cctx, database); err != nil {
-				return ErrUnavailable
-			}
-		}
-	}
-
-	roleExists, err := c.svc.catalog.RoleExists(cctx, owner)
-	if err != nil {
-		return ErrUnavailable
-	}
-	if !roleExists {
-		return nil
-	}
-	n, err := c.svc.catalog.OwnedDatabaseCount(cctx, owner)
-	if err != nil {
-		return ErrUnavailable
-	}
-	if n > 0 {
-		return nil
-	}
-
-	saved, err := c.svc.catalog.SavedRoleNames(cctx, []string{owner})
-	if err != nil {
-		return ErrUnavailable
-	}
-	if _, present := saved[owner]; present {
-		if err := c.svc.catalog.DeleteCredential(cctx, owner); err != nil {
-			return ErrUnavailable
-		}
-	}
-	if c.svc.policy.OwnerDenied(owner) {
-		return nil
-	}
-	if err := c.svc.catalog.DropRole(cctx, owner); err != nil {
-		return ErrUnavailable
-	}
-	return nil
+	return c.svc.removeCreated(cctx, database, owner, duplicateMarker(op.ID), true)
 }
 
 // RunQueuedDuplicates claims queued postgres.database.duplicate rows and runs TEMPLATE clone
@@ -116,16 +74,29 @@ func runQueuedDuplicate(ctx context.Context, store operations.Store, svc *Servic
 
 	database, owner, source, ok := duplicateTargetNames(op)
 	if !ok {
-		return failQueuedDuplicate(ctx, store, compensator, op, ErrUnavailable)
+		return rejectQueuedDuplicate(ctx, store, op, ErrUnavailable)
 	}
-
-	created, err := svc.Duplicate(workCtx, source, database, owner)
+	unlock, err := svc.lock(workCtx, mutationDuplicate, duplicateResources(source, database, owner)...)
+	if err != nil {
+		return rejectQueuedDuplicate(ctx, store, op, err)
+	}
+	defer unlock()
+	if err := svc.PrepareDuplicate(workCtx, source, database, owner); err != nil {
+		return rejectQueuedDuplicate(ctx, store, op, err)
+	}
+	created, err := svc.cloneDatabase(workCtx, source, database, owner, duplicateMarker(op.ID), func(ctx context.Context, phase operations.Phase) error {
+		return store.SetPhase(ctx, op.ID, phase)
+	})
 	if err != nil {
 		return failQueuedDuplicate(ctx, store, compensator, op, err)
 	}
 
+	// The clone is complete. A failure here leaves the row running, and the next
+	// Reconcile proves completion from the vaulting phase.
 	result := operations.DuplicateResult{Database: created.Database, Owner: created.Owner, Source: source}
-	if err := store.Transition(ctx, op.ID, operations.Transition{
+	storeCtx, cancelStore := detached(ctx, duplicateStoreTimeout)
+	defer cancelStore()
+	if err := store.Transition(storeCtx, op.ID, operations.Transition{
 		From:   operations.StatusRunning,
 		To:     operations.StatusSucceeded,
 		Phase:  operations.PhaseVaulting,
@@ -145,45 +116,50 @@ func runQueuedDuplicate(ctx context.Context, store operations.Store, svc *Servic
 	return nil
 }
 
+const duplicateStoreTimeout = 10 * time.Second
+
+// rejectQueuedDuplicate ends an operation that has not changed PostgreSQL yet.
+func rejectQueuedDuplicate(ctx context.Context, store operations.Store, op operations.Operation, cause error) error {
+	sctx, cancel := detached(ctx, duplicateStoreTimeout)
+	defer cancel()
+	return store.Transition(sctx, op.ID, operations.Transition{
+		From:  operations.StatusRunning,
+		To:    operations.StatusFailed,
+		Error: duplicateOperationError(cause),
+	})
+}
+
+// failQueuedDuplicate always compensates: the compensator removes only objects
+// that carry this operation's marker, so it is a no-op when nothing was made.
 func failQueuedDuplicate(ctx context.Context, store operations.Store, compensator operations.Compensator, op operations.Operation, cause error) error {
-	fail := duplicateOperationError(cause)
-	if err := store.Transition(ctx, op.ID, operations.Transition{
+	// A service stop cancels ctx, but the rollback still has to be attempted.
+	fctx, cancel := detached(ctx, createCompensateTimeout+2*duplicateStoreTimeout)
+	defer cancel()
+	if err := store.Transition(fctx, op.ID, operations.Transition{
 		From:  operations.StatusRunning,
 		To:    operations.StatusCompensating,
 		Phase: operations.PhaseCompensating,
 	}); err != nil {
 		return err
 	}
-	if compensator != nil && !skipDuplicateCompensation(cause) {
-		if err := compensator.CompensateDuplicate(ctx, op); err != nil {
-			return store.Transition(ctx, op.ID, operations.Transition{
-				From:      operations.StatusCompensating,
-				To:        operations.StatusIndeterminate,
-				Phase:     operations.PhaseCompensating,
-				KeepLocks: true,
-				Error: &operations.OperationError{
-					Code:    "compensation_incomplete",
-					Message: "Compensation did not finish.",
-				},
-			})
-		}
+	if err := compensator.CompensateDuplicate(fctx, op); err != nil {
+		return store.Transition(fctx, op.ID, operations.Transition{
+			From:      operations.StatusCompensating,
+			To:        operations.StatusIndeterminate,
+			Phase:     operations.PhaseCompensating,
+			KeepLocks: true,
+			Error: &operations.OperationError{
+				Code:    "compensation_incomplete",
+				Message: "Compensation did not finish.",
+			},
+		})
 	}
-	return store.Transition(ctx, op.ID, operations.Transition{
+	return store.Transition(fctx, op.ID, operations.Transition{
 		From:  operations.StatusCompensating,
 		To:    operations.StatusFailed,
 		Phase: operations.PhaseCompensating,
-		Error: fail,
+		Error: duplicateOperationError(cause),
 	})
-}
-
-func skipDuplicateCompensation(err error) bool {
-	var conflict Conflict
-	var field FieldError
-	var inProgress DuplicateInProgress
-	if errors.As(err, &conflict) || errors.As(err, &field) || errors.As(err, &inProgress) {
-		return true
-	}
-	return errors.Is(err, ErrNotFound) || errors.Is(err, ErrProtected)
 }
 
 func duplicateOperationError(err error) *operations.OperationError {

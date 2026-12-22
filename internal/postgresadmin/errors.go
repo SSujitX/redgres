@@ -22,6 +22,16 @@ const truncateInProgressMessage = "A truncate is already in progress."
 
 const dropInProgressMessage = "A drop is already in progress."
 
+const mutationInProgressMessage = "Another change to this database or role is in progress."
+
+const truncateBlockedMessage = "Another table that Redgres does not truncate references these tables. No rows were removed."
+
+const truncateBusyMessage = "The tables are in use. No rows were removed. Try again."
+
+const rowsReferencedMessage = "Other rows reference the selected rows. No rows were deleted."
+
+const invalidKeyValuesMessage = "A primary key value does not match the column type. No rows were deleted."
+
 const roleDropFailedMessage = "The database was dropped but the project role could not be removed."
 
 const vaultDeleteFailedMessage = "The database and role were dropped but the vault row could not be removed."
@@ -63,6 +73,31 @@ func (DropInProgress) Error() string {
 
 func (DropInProgress) Unwrap() error {
 	return ErrOperationInProgress
+}
+
+// MutationInProgress is a 409 for a running create or row delete.
+type MutationInProgress struct{}
+
+func (MutationInProgress) Error() string {
+	return mutationInProgressMessage
+}
+
+func (MutationInProgress) Unwrap() error {
+	return ErrOperationInProgress
+}
+
+// MutationBlocked is a 409 for a statement PostgreSQL rolled back because of
+// other data or sessions. Message is one of the fixed messages above.
+type MutationBlocked struct {
+	Message string
+}
+
+func (e MutationBlocked) Error() string {
+	return e.Message
+}
+
+func (MutationBlocked) Unwrap() error {
+	return ErrConflict
 }
 
 // RoleDropFailed is a 503 after DROP DATABASE succeeded but DROP ROLE failed.

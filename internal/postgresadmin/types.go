@@ -38,7 +38,14 @@ type Catalog interface {
 	EncryptedPassword(ctx context.Context, role string) (string, error)
 	DatabaseExists(ctx context.Context, name string) (bool, error)
 	RoleExists(ctx context.Context, name string) (bool, error)
-	CreateRole(ctx context.Context, owner, password string) error
+	// DatabaseOwner returns the owner name, or false when the database is missing.
+	DatabaseOwner(ctx context.Context, name string) (string, bool, error)
+	// RoleMarker returns the comment CreateRole stored, or false when the role is missing.
+	RoleMarker(ctx context.Context, name string) (string, bool, error)
+	// RoleUnused reports an ordinary login role without databases, sessions, or
+	// memberships other than the one of admin.
+	RoleUnused(ctx context.Context, name, admin string) (bool, error)
+	CreateRole(ctx context.Context, owner, password, marker string) error
 	GrantSetRole(ctx context.Context, owner, admin string) error
 	CreateDatabase(ctx context.Context, database, owner string) error
 	LockConnect(ctx context.Context, database, owner string) error
@@ -151,6 +158,8 @@ type DatabaseDetails struct {
 type TableItem struct {
 	Schema string `json:"schema"`
 	Name   string `json:"name"`
+	// Extension marks a table an extension owns. It can be browsed but not changed.
+	Extension bool `json:"-"`
 }
 
 type TableListResult struct {

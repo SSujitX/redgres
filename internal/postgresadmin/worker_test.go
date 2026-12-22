@@ -13,6 +13,8 @@ import (
 	"github.com/SSujitX/redgres/migrations"
 )
 
+const testDuplicateID = "0123456789abcdef0123456789abcdef"
+
 type fakeDuplicateAuditor struct {
 	err      error
 	calls    int
@@ -180,11 +182,13 @@ func TestDuplicateCompensatorKeepsOtherProjectVault(t *testing.T) {
 			eligibleDuplicateRow("other_db", "app_project_a_copy"),
 		},
 		CreatedRoles: []string{"app_project_a_copy"},
+		RoleMarkers:  map[string]string{"app_project_a_copy": duplicateMarker(testDuplicateID)},
 		SavedRoles:   []string{"app_project_a_copy"},
 		OwnedCount:   1,
 	}
 	svc := duplicateService(t, cat, createVaultKey(t))
 	err := NewDuplicateCompensator(svc).CompensateDuplicate(context.Background(), operations.Operation{
+		ID:     testDuplicateID,
 		Result: &operations.DuplicateResult{Database: "project_a_copy", Owner: "app_project_a_copy", Source: "project_a"},
 	})
 	if err != nil {
@@ -208,6 +212,7 @@ func TestDuplicateCompensatorLeavesVaultOnlyRow(t *testing.T) {
 	}
 	svc := duplicateService(t, cat, createVaultKey(t))
 	err := NewDuplicateCompensator(svc).CompensateDuplicate(context.Background(), operations.Operation{
+		ID:     testDuplicateID,
 		Result: &operations.DuplicateResult{Database: "project_a_copy", Owner: "app_project_a_copy", Source: "project_a"},
 	})
 	if err != nil {
@@ -259,10 +264,12 @@ func TestDuplicateCompensatorDropsLeftoversNotSource(t *testing.T) {
 			eligibleDuplicateRow("project_a_copy", "app_project_a_copy"),
 		},
 		CreatedRoles: []string{"app_project_a_copy"},
+		RoleMarkers:  map[string]string{"app_project_a_copy": duplicateMarker(testDuplicateID)},
 		SavedRoles:   []string{"app_project_a_copy"},
 	}
 	svc := duplicateService(t, cat, createVaultKey(t))
 	err := NewDuplicateCompensator(svc).CompensateDuplicate(context.Background(), operations.Operation{
+		ID:     testDuplicateID,
 		Result: &operations.DuplicateResult{Database: "project_a_copy", Owner: "app_project_a_copy", Source: "project_a"},
 	})
 	if err != nil {
@@ -290,11 +297,13 @@ func TestDuplicateCompensatorErrorDoesNotLeak(t *testing.T) {
 	cat := &MemoryCatalog{
 		Rows:                []CatalogRow{eligibleDuplicateRow("project_a_copy", "app_project_a_copy")},
 		CreatedRoles:        []string{"app_project_a_copy"},
+		RoleMarkers:         map[string]string{"app_project_a_copy": duplicateMarker(testDuplicateID)},
 		SavedRoles:          []string{"app_project_a_copy"},
 		DeleteCredentialErr: errors.New(canary),
 	}
 	svc := duplicateService(t, cat, createVaultKey(t))
 	err := NewDuplicateCompensator(svc).CompensateDuplicate(context.Background(), operations.Operation{
+		ID:     testDuplicateID,
 		Result: &operations.DuplicateResult{Database: "project_a_copy", Owner: "app_project_a_copy", Source: "project_a"},
 	})
 	if !errors.Is(err, ErrUnavailable) {
@@ -309,9 +318,9 @@ func TestRunQueuedDuplicatesCompensatorErrorKeepsLocks(t *testing.T) {
 	store := newDuplicateStore(t)
 	canary := "postgresql://canary-token:secret@10.0.0.1/db"
 	cat := &MemoryCatalog{
-		Rows:                []CatalogRow{eligibleDuplicateRow("project_a", "app_project_a")},
-		TransferErr:         ErrUnavailable,
-		DeleteCredentialErr: errors.New(canary),
+		Rows:        []CatalogRow{eligibleDuplicateRow("project_a", "app_project_a")},
+		TransferErr: ErrUnavailable,
+		DropRoleErr: errors.New(canary),
 	}
 	svc := duplicateService(t, cat, createVaultKey(t))
 	op := insertQueuedDuplicateOp(t, store, "project_a", "project_a_copy", "app_project_a_copy")

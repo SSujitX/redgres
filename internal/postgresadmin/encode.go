@@ -20,11 +20,13 @@ func encodeCell(dataType string, value any) (any, error) {
 	case bool:
 		return v, nil
 	case int:
-		return v, nil
+		return encodeInteger(int64(v)), nil
+	case int16:
+		return int64(v), nil
 	case int32:
 		return int64(v), nil
 	case int64:
-		return v, nil
+		return encodeInteger(v), nil
 	case float32:
 		return encodeFloat(float64(v))
 	case float64:
@@ -61,7 +63,7 @@ func encodeCell(dataType string, value any) (any, error) {
 		if kind == "smallint" || kind == "integer" || kind == "bigint" {
 			n, err := strconv.ParseInt(v, 10, 64)
 			if err == nil {
-				return n, nil
+				return encodeInteger(n), nil
 			}
 		}
 		if kind == "real" || kind == "double precision" {
@@ -79,6 +81,18 @@ func encodeCell(dataType string, value any) (any, error) {
 	default:
 		return fmt.Sprint(v), nil
 	}
+}
+
+// maxSafeInteger is the largest integer a JavaScript number holds exactly.
+const maxSafeInteger = 1<<53 - 1
+
+// encodeInteger returns a string outside the JavaScript safe range, because a
+// browser would silently round the number and later address another row.
+func encodeInteger(v int64) any {
+	if v > maxSafeInteger || v < -maxSafeInteger {
+		return strconv.FormatInt(v, 10)
+	}
+	return v
 }
 
 func encodeFloat(v float64) (any, error) {

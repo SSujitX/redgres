@@ -77,25 +77,29 @@ func provisionVault(t *testing.T, host, port, passwordFile string) {
 	}
 }
 
-// seedClean removes leftovers from a previous failed run on the same container.
+// fixedLiveDatabases are the databases this suite creates under fixed names.
+// The owner of each is "app_" plus the database name.
+var fixedLiveDatabases = []string{
+	liveDB1, liveDB2, httpLiveDB, dropLiveDB, bkDB, dupSourceDB, dupCopyDB,
+	"comp_live", "search_live", "conflict_live", "conflict_live_copy",
+}
+
+// seedClean removes leftovers from a previous run on the same container.
 func seedClean(t *testing.T, host, port, passwordFile string) {
 	t.Helper()
 	password := livePGPassword(t, passwordFile)
-	conn := livePGConn(t, host, port, "postgres", "postgres", password)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	conn := livePGConn(t, host, port, "database_console_vault", "postgres", password)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	term := "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('" + liveDB1 + "','" + liveDB2 + "') AND pid <> pg_backend_pid()"
-	if _, err := conn.Exec(ctx, term); err != nil {
-		t.Fatalf("terminate leftovers: %v", err)
-	}
-	for _, stmt := range []string{
-		"DROP DATABASE IF EXISTS " + liveDB1 + " WITH (FORCE)",
-		"DROP DATABASE IF EXISTS " + liveDB2 + " WITH (FORCE)",
-		"DROP ROLE IF EXISTS " + liveOwner1,
-		"DROP ROLE IF EXISTS " + liveOwner2,
-	} {
-		if _, err := conn.Exec(ctx, stmt); err != nil {
-			t.Fatalf("clean %q: %v", stmt, err)
+	for _, name := range fixedLiveDatabases {
+		for _, stmt := range []string{
+			"DROP DATABASE IF EXISTS " + name + " WITH (FORCE)",
+			"DROP ROLE IF EXISTS app_" + name,
+			"DELETE FROM public.project_credentials WHERE role_name = 'app_" + name + "'",
+		} {
+			if _, err := conn.Exec(ctx, stmt); err != nil {
+				t.Fatalf("clean %q: %v", stmt, err)
+			}
 		}
 	}
 }

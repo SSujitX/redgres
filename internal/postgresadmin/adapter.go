@@ -67,6 +67,13 @@ GROUP BY datname, usename, client_addr, application_name, state
 ORDER BY datname, usename, client_addr
 `
 
+const (
+	connectTimeout = 5 * time.Second
+	// readTimeout keeps every read below the 30 second HTTP write timeout.
+	readTimeout  = 20 * time.Second
+	vaultTimeout = 10 * time.Second
+)
+
 type PoolCatalog struct {
 	pool   *pgxpool.Pool
 	pooled *pgxpool.Pool
@@ -95,7 +102,10 @@ func Open(ctx context.Context, cfg config.Config) (*Service, func(), error) {
 		password = ""
 		return nil, noop, err
 	}
-	if err := checkServerMajor(ctx, pool, cfg.PostgresExpectedMajor); err != nil {
+	majorCtx, cancel := context.WithTimeout(ctx, connectTimeout)
+	err = checkServerMajor(majorCtx, pool, cfg.PostgresExpectedMajor)
+	cancel()
+	if err != nil {
 		password = ""
 		pool.Close()
 		return nil, noop, err
@@ -129,7 +139,7 @@ func connectPool(ctx context.Context, cfg config.Config, password string) (*pgxp
 	if err != nil {
 		return nil, ErrUnavailable
 	}
-	pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	pingCtx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
 	if err := pool.Ping(pingCtx); err != nil {
 		pool.Close()
@@ -344,40 +354,67 @@ func (c PoolCatalog) List(ctx context.Context) ([]CatalogRow, error) {
 const tableSearchPath = "pg_catalog,information_schema,pg_temp"
 
 const listTablesSQL = `
-SELECT table_schema, table_name
-FROM information_schema.tables
+SELECT table_schema, table_name, ` + extensionMemberSQL + `
+FROM information_schema.tables t
 WHERE table_type = 'BASE TABLE'
   AND table_schema NOT IN ('pg_catalog', 'information_schema')
 ORDER BY table_schema, table_name
 LIMIT 501
 `
 
-func (c PoolCatalog) connectTarget(ctx context.Context, database string) (*pgx.Conn, context.Context, context.CancelFunc, error) {
+// extensionMemberSQL is true for a row t of information_schema.tables that an
+// extension created. Its rows are extension configuration, not project data.
+const extensionMemberSQL = `EXISTS (
+	SELECT 1
+	FROM pg_catalog.pg_depend d
+	JOIN pg_catalog.pg_class c ON c.oid = d.objid
+	JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+	WHERE d.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+	  AND d.deptype = 'e'
+	  AND n.nspname = t.table_schema
+	  AND c.relname = t.table_name
+)`
+
+// connectTarget opens a short-lived connection to one database. Only connecting
+// is bounded here; the caller's context bounds the statements that follow.
+func (c PoolCatalog) connectTarget(ctx context.Context, database string) (*pgx.Conn, error) {
 	if c.pool == nil {
-		return nil, nil, func() {}, ErrUnavailable
+		return nil, ErrUnavailable
 	}
-	cfg := c.pool.Config()
-	connCfg := cfg.ConnConfig.Copy()
-	params := make(map[string]string, len(connCfg.RuntimeParams)+1)
+	connCfg := c.pool.Config().ConnConfig.Copy()
+	params := make(map[string]string, len(connCfg.RuntimeParams)+2)
 	for key, value := range connCfg.RuntimeParams {
 		params[key] = value
 	}
 	params["search_path"] = tableSearchPath
+	// Row keys are rendered as text and sent back, so both directions must agree.
+	params["datestyle"] = "ISO"
 	connCfg.RuntimeParams = params
 	connCfg.Database = database
-	connectCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	connectCtx, cancel := context.WithTimeout(ctx, connectTimeout)
+	defer cancel()
 	conn, err := pgx.ConnectConfig(connectCtx, connCfg)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	if _, err := conn.Exec(connectCtx, "SELECT pg_catalog.set_config('search_path', $1, false)", tableSearchPath); err != nil {
+		closeConn(conn)
+		return nil, ErrUnavailable
+	}
+	return conn, nil
+}
+
+// connectVault bounds connect plus statements, because every vault operation
+// touches at most a few hundred short rows.
+func (c PoolCatalog) connectVault(ctx context.Context) (*pgx.Conn, context.Context, context.CancelFunc, error) {
+	vctx, cancel := context.WithTimeout(ctx, vaultTimeout)
+	conn, err := c.connectTarget(vctx, vaultDatabase)
 	if err != nil {
 		cancel()
 		return nil, nil, func() {}, ErrUnavailable
 	}
-	if _, err := conn.Exec(connectCtx, "SELECT pg_catalog.set_config('search_path', $1, false)", tableSearchPath); err != nil {
-		_ = conn.Close(context.Background())
-		cancel()
-		return nil, nil, func() {}, ErrUnavailable
-	}
-	return conn, connectCtx, func() {
-		_ = conn.Close(context.Background())
+	return conn, vctx, func() {
+		closeConn(conn)
 		cancel()
 	}, nil
 }
@@ -386,12 +423,12 @@ func (c PoolCatalog) ListTables(ctx context.Context, database string) ([]TableIt
 	if err := ValidateIdentifier(database); err != nil {
 		return nil, err
 	}
-	conn, connectCtx, closeConn, err := c.connectTarget(ctx, database)
+	conn, err := c.connectTarget(ctx, database)
 	if err != nil {
 		return nil, err
 	}
-	defer closeConn()
-	rows, err := conn.Query(connectCtx, listTablesSQL)
+	defer closeConn(conn)
+	rows, err := conn.Query(ctx, listTablesSQL)
 	if err != nil {
 		return nil, ErrUnavailable
 	}
@@ -402,7 +439,7 @@ func (c PoolCatalog) ListTables(ctx context.Context, database string) ([]TableIt
 			break
 		}
 		var item TableItem
-		if err := rows.Scan(&item.Schema, &item.Name); err != nil {
+		if err := rows.Scan(&item.Schema, &item.Name, &item.Extension); err != nil {
 			return nil, ErrUnavailable
 		}
 		out = append(out, item)
@@ -511,12 +548,12 @@ func (c PoolCatalog) SavedRoleNames(ctx context.Context, roles []string) (map[st
 	if len(unique) == 0 {
 		return map[string]struct{}{}, nil
 	}
-	conn, connectCtx, closeConn, err := c.connectTarget(ctx, vaultDatabase)
+	conn, vctx, closeVault, err := c.connectVault(ctx)
 	if err != nil {
 		return nil, mapVaultError(err)
 	}
-	defer closeConn()
-	rows, err := conn.Query(connectCtx, savedRoleNamesSQL, unique)
+	defer closeVault()
+	rows, err := conn.Query(vctx, savedRoleNamesSQL, unique)
 	if err != nil {
 		return nil, mapVaultError(err)
 	}
@@ -558,13 +595,13 @@ func (c PoolCatalog) EncryptedPassword(ctx context.Context, role string) (string
 	if err := ValidateIdentifier(role); err != nil {
 		return "", err
 	}
-	conn, connectCtx, closeConn, err := c.connectTarget(ctx, vaultDatabase)
+	conn, vctx, closeVault, err := c.connectVault(ctx)
 	if err != nil {
 		return "", ErrUnavailable
 	}
-	defer closeConn()
+	defer closeVault()
 	var token string
-	if err := conn.QueryRow(connectCtx, encryptedPasswordSQL, role).Scan(&token); err != nil {
+	if err := conn.QueryRow(vctx, encryptedPasswordSQL, role).Scan(&token); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "", ErrNotFound
 		}

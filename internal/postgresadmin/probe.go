@@ -10,7 +10,8 @@ type duplicateProbe struct {
 	svc *Service
 }
 
-// NewDuplicateProbe inspects clone, role, and vault-row existence without decrypting.
+// NewDuplicateProbe reports the clone and role only when the marker proves that
+// the operation made them. The vault row is checked for existence, never decrypted.
 func NewDuplicateProbe(svc *Service) operations.Probe {
 	return duplicateProbe{svc: svc}
 }
@@ -20,14 +21,17 @@ func (p duplicateProbe) DuplicateState(ctx context.Context, op operations.Operat
 		return operations.ProbeOutcome{Indeterminate: true}, nil
 	}
 	database, owner, _, ok := duplicateTargetNames(op)
-	if !ok {
+	if !ok || op.ID == "" {
 		return operations.ProbeOutcome{Indeterminate: true}, nil
 	}
-	clone, err := p.svc.catalog.DatabaseExists(ctx, database)
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
+	marker, exists, err := p.svc.catalog.RoleMarker(ctx, owner)
 	if err != nil {
 		return operations.ProbeOutcome{}, ErrUnavailable
 	}
-	role, err := p.svc.catalog.RoleExists(ctx, owner)
+	role := exists && marker == duplicateMarker(op.ID)
+	databaseOwner, exists, err := p.svc.catalog.DatabaseOwner(ctx, database)
 	if err != nil {
 		return operations.ProbeOutcome{}, ErrUnavailable
 	}
@@ -37,7 +41,7 @@ func (p duplicateProbe) DuplicateState(ctx context.Context, op operations.Operat
 	}
 	_, vault := saved[owner]
 	return operations.ProbeOutcome{
-		CloneExists:    clone,
+		CloneExists:    role && exists && databaseOwner == owner,
 		RoleExists:     role,
 		VaultRowExists: vault,
 	}, nil

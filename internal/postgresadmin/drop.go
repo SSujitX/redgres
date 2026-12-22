@@ -3,6 +3,12 @@ package postgresadmin
 import (
 	"context"
 	"errors"
+	"time"
+)
+
+const (
+	dropDatabaseTimeout = 18 * time.Second
+	dropCleanupTimeout  = 10 * time.Second
 )
 
 func (s *Service) SystemIdentifier(ctx context.Context) (string, error) {
@@ -35,14 +41,22 @@ func (s *Service) DropAfterValidation(ctx context.Context, database string, befo
 	if s == nil || s.catalog == nil {
 		return DropResult{}, ErrUnavailable
 	}
-	if err := s.lockDrop(database); err != nil {
+	unlock, err := s.lock(ctx, mutationDrop, databaseResource(database))
+	if err != nil {
 		return DropResult{}, err
 	}
-	defer s.unlockDrop(database)
+	defer unlock()
 	row, err := s.lookupDropTarget(ctx, database)
 	if err != nil {
 		return DropResult{}, err
 	}
+	// The owner may be dropped too, so a rotation must not revive its vault row.
+	unlockOwner, err := s.lock(ctx, mutationDrop, roleResource(row.Owner))
+	if err != nil {
+		return DropResult{}, err
+	}
+	defer unlockOwner()
+	owner := row.Owner
 	if beforeDrop != nil {
 		if err := beforeDrop(ctx); err != nil {
 			return DropResult{}, err
@@ -53,15 +67,27 @@ func (s *Service) DropAfterValidation(ctx context.Context, database string, befo
 		if err != nil {
 			return DropResult{}, err
 		}
+		if row.Owner != owner {
+			return DropResult{}, ErrNotFound
+		}
 	}
 	if err := s.catalog.TerminateSessions(ctx, row.Name); err != nil {
 		return DropResult{}, dropExecError(err)
 	}
-	if err := s.catalog.DropDatabase(ctx, row.Name); err != nil {
+	// Nothing was dropped yet. Past this point a canceled request must not stop
+	// halfway: an interrupted DROP DATABASE leaves an unusable database.
+	if ctx.Err() != nil {
+		return DropResult{}, ErrUnavailable
+	}
+	dropCtx, cancelDrop := detached(ctx, dropDatabaseTimeout)
+	defer cancelDrop()
+	if err := s.catalog.DropDatabase(dropCtx, row.Name); err != nil {
 		return DropResult{}, dropExecError(err)
 	}
 	result := DropResult{Dropped: row.Name, Owner: row.Owner}
-	droppedRole, err := s.dropOwnerIfUnowned(ctx, row.Owner)
+	cleanupCtx, cancelCleanup := detached(ctx, dropCleanupTimeout)
+	defer cancelCleanup()
+	droppedRole, err := s.dropOwnerIfUnowned(cleanupCtx, row.Owner)
 	if err != nil {
 		return result, err
 	}
@@ -107,35 +133,17 @@ func (s *Service) dropOwnerIfUnowned(ctx context.Context, owner string) (string,
 	return owner, nil
 }
 
-func (s *Service) lockDrop(database string) error {
-	// Lock order: truncateMu then dropMu.
-	s.truncateMu.Lock()
-	s.dropMu.Lock()
-	defer s.dropMu.Unlock()
-	defer s.truncateMu.Unlock()
-	if _, held := s.truncating[database]; held {
-		return TruncateInProgress{}
-	}
-	if s.dropping == nil {
-		s.dropping = map[string]struct{}{}
-	}
-	if _, held := s.dropping[database]; held {
-		return DropInProgress{}
-	}
-	s.dropping[database] = struct{}{}
-	return nil
-}
-
-func (s *Service) unlockDrop(database string) {
-	s.dropMu.Lock()
-	defer s.dropMu.Unlock()
-	delete(s.dropping, database)
-}
-
 func (c PoolCatalog) DropDatabase(ctx context.Context, database string) error {
 	sql, err := formatOperatorDropDatabase(database)
 	if err != nil {
 		return err
 	}
-	return c.execSimple(ctx, sql)
+	return c.execDatabaseCommand(ctx, databaseCommand{
+		sql:    sql,
+		prefix: "DROP DATABASE",
+		applied: func(ctx context.Context) (bool, error) {
+			exists, err := c.DatabaseExists(ctx, database)
+			return !exists, err
+		},
+	})
 }

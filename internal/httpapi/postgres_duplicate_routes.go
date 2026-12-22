@@ -27,6 +27,7 @@ type postgresDuplicateAcceptedOperation struct {
 
 type duplicatePreparer interface {
 	PrepareDuplicate(ctx context.Context, source, database, owner string) error
+	EnqueueDuplicate(ctx context.Context, source, database, owner string, insert func(context.Context) error) error
 }
 
 func (s *Server) handlePostgresDatabasesDuplicate(w http.ResponseWriter, r *http.Request) {
@@ -108,9 +109,15 @@ func (s *Server) handlePostgresDatabasesDuplicate(w http.ResponseWriter, r *http
 		{Kind: operations.ResourceDatabase, Name: body.Database},
 		{Kind: operations.ResourceRole, Name: body.Owner},
 	}
-	if err := s.operations.InsertQueued(ctx, op, locks); err != nil {
+	if err := preparer.EnqueueDuplicate(ctx, source, body.Database, body.Owner, func(ctx context.Context) error {
+		return s.operations.InsertQueued(ctx, op, locks)
+	}); err != nil {
 		if errors.Is(err, operations.ErrLockHeld) {
 			s.writeError(w, r, http.StatusConflict, CodeOperationInProgress, postgresDuplicateInProgressMessage)
+			return
+		}
+		if errors.Is(err, postgresadmin.ErrOperationInProgress) {
+			s.writePostgresError(w, r, err)
 			return
 		}
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
