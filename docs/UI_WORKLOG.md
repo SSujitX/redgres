@@ -14,7 +14,7 @@ Where to look, and how to see a page with realistic data.
 `web/src/styles/globals.css` imports them in this order, and later files win:
 
 1. `fonts.css`, `tokens.css`
-2. `components.css`, `browse.css`: shared pieces
+2. `components.css`, `browse.css`, `data.css`: shared pieces
 3. `shell.css`, `login.css`
 4. one file per area: `overview.css`, `postgres.css`, `redis.css`, `audit.css`, `system.css`, `domain.css`, `docs.css`
 

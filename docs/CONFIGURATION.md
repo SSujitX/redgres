@@ -44,7 +44,7 @@ Status: administrative connection + protected lists implemented for inventory. O
 
 | Variable | Status | Purpose |
 |---|---|---|
-| `REDGRES_POSTGRES_HOST` / `PORT` / `DATABASE` / `USER` | Implemented | Direct administrative connection components. Never a full admin DSN on the CLI. |
+| `REDGRES_POSTGRES_HOST` / `PORT` / `DATABASE` / `USER` | Implemented | Direct administrative connection components. Never a full admin DSN on the CLI. Redgres also signs in here as the role of a project to show and change its rows, so `pg_hba.conf` must accept those roles with a password from the address of Redgres. The PostgreSQL packages of Debian and Ubuntu allow this from the same machine by default. |
 | `REDGRES_POSTGRES_PASSWORD_FILE` | Implemented | Only password source. Symlinks and non-regular files are rejected. Production also rejects missing, empty, or group/world-readable files. |
 | `REDGRES_POSTGRES_SSLMODE` | Implemented | Development default `prefer`. Production requires `require`, `verify-ca`, or `verify-full`. |
 | `REDGRES_POSTGRES_SSLROOTCERT` | Implemented | Trusted CA path when verifying |

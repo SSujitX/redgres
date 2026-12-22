@@ -2,7 +2,7 @@
 
 This page owns where things are in the Redgres console and how its workflows behave. [UI_DESIGN_SYSTEM.md](UI_DESIGN_SYSTEM.md) owns how they look and move, [API.md](API.md) owns requests, fields and error codes, and [SECURITY.md](SECURITY.md) owns what the server enforces. [TRACEABILITY.md](TRACEABILITY.md) owns what is implemented and proven.
 
-The user is the owner of one server. The main tasks: see whether everything is reachable, create or change a project database or Redis ACL user, and hand its credential to an application.
+The user is the owner of one server. The main tasks: see whether everything is reachable, create or change a project database or Redis ACL user, hand its credential to an application, and look at or correct the data that applications stored.
 
 ## Navigation and paths
 
@@ -11,7 +11,8 @@ The user is the owner of one server. The main tasks: see whether everything is r
 | | **Overview** | `/` |
 | **PostgreSQL** | **Databases** | `/postgres` |
 | | **Security overview** | `/postgres/security` |
-| **Redis** | **ACL users** | `/redis` |
+| **Redis** | **Keys** | `/redis/keys` |
+| | **ACL users** | `/redis` |
 | | **Permission presets** | `/redis/presets` |
 | | **Audit** | `/audit` |
 | **System** | **System** | `/system` |
@@ -20,7 +21,7 @@ The user is the owner of one server. The main tasks: see whether everything is r
 | | **Documentation** | `/docs` |
 
 - Reload, bookmarks, Back and Forward work. An unknown path shows Overview.
-- The path names the page and nothing else. A chosen database, ACL user, article, search text or credential never enters the URL.
+- The path names the page and nothing else. A chosen database, table, key, ACL user, article, search text or credential never enters the URL.
 - Sign-out and a password change return the path to `/`.
 
 ## Shell
@@ -55,7 +56,7 @@ The user is the owner of one server. The main tasks: see whether everything is r
 ## Search
 
 - Open it with **Search**, `/`, or Ctrl/Cmd+K. The keys do nothing while the owner types in a field.
-- It finds pages, documentation articles, project databases and Redis ACL users. Protected ACL users are left out.
+- It finds pages, documentation articles, project databases and Redis ACL users. Protected ACL users are left out. Rows and Redis keys are searched on their own pages.
 - It only opens things. It never runs an action or shows a credential.
 - Pages and articles are matched in the browser. The server is asked shortly after typing stops, and an older request is cancelled.
 - If the server search fails, page and article results stay. If only one service fails, its group says **Unavailable** or **Not set up** and the others stay.
@@ -108,9 +109,30 @@ The user is the owner of one server. The main tasks: see whether everything is r
 - Escape and **Cancel** close a dialog and return focus to the control that opened it. A click beside it does not close it.
 - Errors stay inside the dialog, and what was typed stays with them.
 - While a request runs, the dialog cannot be closed or sent twice.
-- Truncating, dropping, deleting rows and deleting an ACL user ask for the exact name **and** the owner's Redgres password.
+- Truncating, dropping, deleting rows and deleting an ACL user ask for the exact name **and** the owner's Redgres password. Deleting Redis keys lists them and asks for the password.
 - A wrong Redgres password clears only that field and puts the focus there. Closing, success, another selection and the end of the session clear both.
 - The dialog is not the protection. The server checks the name, the password and every other rule again.
+
+### Opening something from a list
+
+- A list has the full width. Opening an entry puts it in the place of the list, also at full width.
+- A strip above it leads back (**All databases**, **All users**) and to the other entries of that list. On wide screens and phones alike.
+- Focus moves to what was opened, and back to its row in the list.
+
+### Changing stored data
+
+Rows and Redis values share one way of working. ADR-015 has the reasons, [API.md](API.md) the limits.
+
+- Everything that changes stored data starts turned off. **System** lists the six permissions: change rows, delete rows, empty tables, delete databases, change Redis values, delete Redis keys.
+- A button for something that is turned off asks **Allow changing rows?** or the like, takes the Redgres password, and then goes on with what was asked. **Allow changes** below the data does the same.
+- If the server configuration forbids a change, its button is disabled and the page says so. The console cannot turn it on.
+- A second click, a double click or Enter on a cell edits it in place. Enter and Tab keep the text, Escape drops it.
+- What was typed is marked and waits. A bar below the data counts it: "3 changes in 2 rows. Nothing is saved yet.", with **Discard** and **Review and save**.
+- The review shows every old value next to its new one, says that Redgres keeps no copy of the old ones, and asks for the Redgres password.
+- Everything in one review is saved, or nothing is. If a value was refused, the reason stands beside it.
+- If somebody else changed the same row or value since it was loaded, nothing is saved and the dialog says so.
+- Leaving with changes that are not saved asks **Leave without saving?**, with **Stay** and **Discard and leave**. The browser asks in its own words when the tab is closed or reloaded.
+- Adding a row overwrites nothing, so it asks for no password. If the answer is lost, the page says that the row may have been saved.
 
 ## Overview
 
@@ -128,11 +150,10 @@ It answers one question: is everything on this server reachable?
 
 ## Databases
 
-### List and details
+### List and open database
 
-- The list holds manageable project databases with their project user. System, state and other protected databases do not appear.
-- From 1024px the list and the details stand side by side. Below, the details replace the list and **Back to databases** returns to it.
-- Selecting a database moves focus into its details; closing returns it to the row.
+- The list shows each manageable project database with its user, size and open connections. System, state and other protected databases do not appear.
+- An open database is one page, read from top to bottom: its URLs, its tables, the rows of the chosen table, then settings and **Remove data**.
 - Details, connection URLs and tables load separately, and each can fail alone.
 - Choosing another database, leaving the page, sign-out and session expiry clear the ticket, dialogs, rows, row search and row selection.
 - A cut-off list says so: 500 databases, 500 tables.
@@ -169,12 +190,19 @@ It answers one question: is everything on this server reachable?
 
 ### Tables and rows
 
-- Opening a table replaces the list of tables. **Back to tables** returns focus to it.
-- Rows come 50 at a time, with the range and the total.
-- **Search rows** finds rows where any column contains the text, up to 128 characters. It runs on **Search**, not while typing.
-- A database null is shown as "Null". "No rows." shows only after a successful answer.
-- Rows can be ticked only if the table has a primary key of exactly one column.
-- **Delete selected** opens **Delete selected rows**, which asks for the table name. Success reloads the page of rows.
+- **Tables** is an index in columns: each name with its estimated number of rows. From 13 names it can be filtered; a long one starts with 60 and **Show … more**.
+- Choosing a table opens its rows below the index. The index stays, and the table's own name is a menu that leads to the other tables.
+- Rows come 50 at a time, or 25, 100 or 200, with the range and the total. A total that was not counted to the end reads "about".
+- **Search rows** finds rows where the chosen column, or any column, contains the text, up to 128 characters. It runs on **Search**, not while typing.
+- A column heading sorts by that column: up, down, then not at all.
+- NULL is shown as **NULL**, so it differs from an empty text. "This table has no rows." shows only after a successful answer.
+- The grid is one Tab stop. Arrow keys, Home, End, Page Up and Page Down move between cells, Ctrl/Cmd+C copies the value of the cell.
+- **Open row**, at the start of a row, shows every column with its whole value and a field for each. A value over 256 KiB shows its start only and cannot be changed.
+- **Add row** offers every column that can be filled. An empty field says what the column then gets: its default, NULL, or that it needs a value.
+- Ticked rows bring **Delete … rows**. The dialog names the rows and asks for the table name and the Redgres password.
+- **Empty table** removes every row of this one table and says how many, also when a search shows fewer.
+- Columns that PostgreSQL fills itself can be read, not changed.
+- Rows are read and changed as the database's own project user, never as the administrator. If its saved password no longer works, the page says so and asks to rotate it.
 
 ### Truncate and drop
 
@@ -183,7 +211,7 @@ It answers one question: is everything on this server reachable?
 - Drop needs a backup from the last 24 hours that passed its restore test and was copied off this server. The page says so.
 - The server enforces it, and also wants a passed restore test of that backup. A refusal appears in the dialog with the reason.
 - A drop can fail after the database is already gone. The list is then read again.
-- Truncate, drop and row delete are off until the server configuration turns them on. The buttons still show, and the dialog reports, for example, **Drop is turned off.**
+- Both are off until the owner allows them, as described under [Changing stored data](#changing-stored-data).
 
 ## Security overview
 
@@ -197,13 +225,29 @@ It answers who can reach each database, and which project users can do more than
 - **Rotation eligible** only informs. The action is in the database details.
 - Connections are grouped by database, role, client address, application and state. SQL text is not shown.
 
+## Redis keys
+
+It answers what the applications store in Redis, and lets the owner correct it.
+
+- Names are grouped at their colons. **Groups** is the same index as the tables of a database: `storefront:` with its number of keys, then `storefront:session:` inside it. A path above it leads back to **All keys**.
+- In a large Redis the groups are counted from a part of the keys. The page says of how many.
+- The keys of the chosen group stand below: name, type, what they hold, memory, expiry and the start of the value.
+- **Search keys** finds keys whose name contains the text, within the chosen group. It can be limited to one type. A search through many keys can come back short; **Load more** or **Keep searching** goes on.
+- Opening a key shows its value in the place of the list: a text, or a grid of its fields, items, members or entries. The path above leads back to its group.
+- Texts, fields, list items and scores can be changed. Fields and members can be added and removed; stream entries can only be removed.
+- **Change expiry** sets a time or **Never expires**. It says what applies now, and asks for the Redgres password.
+- **Delete key**, or **Delete … keys** for ticked ones, names every key, says that it cannot be undone, and asks for the Redgres password.
+- A value that is not plain text, or that is too long to load whole, can be read and not changed. The page says which it is.
+- Values of a type Redgres does not know are not shown. The page points at Redis Insight.
+- Keys and values are never written to the audit or a log.
+
 ## Redis ACL users
 
-### List and details
+### List and open user
 
 - The list shows each user's preset, key prefix and states: **Disabled**, **Protected**, **Limited**.
 - Not set up, unreachable, authentication failed and permission denied have their own messages. None of them looks like an empty list.
-- Details show whether the user is enabled, what its key prefix reaches in words, and its commands and categories.
+- An open user shows whether it is enabled, what its key prefix reaches in words, and its commands and categories. **Show these keys** opens the Keys page at that prefix.
 - **Limited** means that Redgres cannot model the user's rules exactly. Saving new permissions replaces all of them.
 - Protected users can be read, not changed. The page says why.
 - Password hashes and raw ACL rules are never shown.
@@ -236,7 +280,7 @@ It answers who can reach each database, and which project users can do more than
 
 A ticket shows a real password. It opens after a create, a reveal or a rotation.
 
-- The heading names the user the password is for. The line below says which kind it is. PostgreSQL and pgAdmin passwords are **still saved** and can be revealed again; a Redis password is **shown once**.
+- The PostgreSQL heading names the project user, and the text below says that the password is **still saved** and can be revealed again. The same holds for the pgAdmin login. The Redis heading says that the password is **shown once**.
 - Each value has its own **Copy**. If the browser blocks it, the ticket asks the owner to select the text and copy it.
 - Nothing is copied, downloaded or sent on its own.
 - The credential lives only in the memory of the open page. It never enters browser storage, the URL, search, the audit or any log, and the response is `no-store`.
@@ -274,7 +318,8 @@ It answers whether everything is running, and whether the owner could get it bac
 - A backup counts as too old after 36 hours, a restore test after 30 days.
 - Without a copy on another server the page says that losing this server also loses its backups.
 - If the backup state cannot be read, the page says so and the services stay.
-- It is read only. [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md) describes how backups run.
+- Backups are read only here. [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md) describes how they run.
+- **Changes to your data** holds the six permissions of [Changing stored data](#changing-stored-data) as switches. Turning one on asks for the Redgres password; turning one off does not. A switch that the server configuration sets says so and cannot be moved.
 
 ## Expert tools
 
@@ -312,7 +357,7 @@ The server side of each step is in [DOMAIN_AND_NETWORK.md](DOMAIN_AND_NETWORK.md
 
 ## Documentation
 
-- Four short articles: **Using search**, **PostgreSQL databases**, **Redis ACL users**, **Passwords and tickets**.
+- Five short articles: **Using search**, **PostgreSQL databases**, **Redis keys**, **Redis ACL users**, **Passwords and tickets**.
 - From 1024px the article stands beside the contents. Below, it replaces them and **Back to documentation** returns.
 - An article is a step in the browser history: Back returns to the list, on the article it came from, and a reload keeps the article open.
 - Articles are part of the application.

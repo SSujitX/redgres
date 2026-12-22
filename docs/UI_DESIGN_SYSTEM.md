@@ -19,7 +19,7 @@ What makes a screen feel generated is banned here:
 
 ## 2. Visual foundation
 
-Tokens live in `web/src/styles/tokens.css`; feature code never uses raw color values. `globals.css` loads the style files in this order: `fonts.css`, `tokens.css`, `components.css`, `browse.css`, `shell.css`, then one file per page. A page file styles only its own classes.
+Tokens live in `web/src/styles/tokens.css`; feature code never uses raw color values. `globals.css` loads the style files in this order: `fonts.css`, `tokens.css`, `components.css`, `browse.css` (lists of things to open), `data.css` (stored data), `shell.css`, then one file per page. A page file styles only its own classes.
 
 ### Color
 
@@ -34,6 +34,7 @@ Tokens live in `web/src/styles/tokens.css`; feature code never uses raw color va
 | `postgres`, `redis` | `#2B6693`, `#C92E22` | `#82B7DF`, `#F28178` | Engine identity only: the engine marks and the active navigation icon |
 | `success`, `warning`, `danger` | `#13754C`, `#865400`, `#B3261E` | `#66CF9E`, `#ECB552`, `#F58A80` | State. `-soft` is the background of a message; `success-mark` and `warning-mark` color the marks |
 | `focus` | `#2F6FED` | `#6D9BFF` | Keyboard focus only |
+| `overlay-ink`, `overlay-strength` | `#17202A`, 28% | black, 55% | The page behind a dialog. The strip beside the scrollbar takes the same mix, so no light edge remains |
 
 Every text pair passes WCAG 2.2 AA in both themes. State is never color alone: reachable is a dot, a failure is a diamond, not set up is a ring, each next to a word. Redis red is identity; a failure is `danger`.
 
@@ -55,7 +56,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 - Radius: 6px for a part inside a control, 8px controls, 12px surfaces, 16px dialogs.
 - Only things that float (menus, dialogs, tooltips) have a shadow.
 - Controls are 36px high for a mouse, and 44px for touch and on every screen under 768px (`--control`). Text fields are 40px and grow to 44px in the same cases.
-- Page content is at most 1280px wide (`--content-width`) and centred in the space beside the sidebar. The top bar uses the same two edges (`--edge-space`).
+- Page content is at most 1280px wide (`--content-width`) and centred in the space beside the sidebar. The top bar uses the same two edges (`--edge-space`). Pages that show stored data (an open database, Redis keys) grow to 1720px, because columns need it.
 - Icons: Phosphor, regular weight, solid for the current page (`Icon`). PostgreSQL and Redis use their own marks (`EngineMark`). An icon button without visible text needs an accessible name and a `title`; the rail shows its own label instead.
 
 ### Shared components
@@ -82,8 +83,17 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `.ticket-url` | A URL in a credential ticket: one line that scrolls sideways |
 | `confirmLeave`, `useLeaveGuard` (`leaveGuard.ts`) | Everything that leaves a page asks here first, so a one-time password can stop it |
 | `ServiceLead` with `.service-row`, `StateText` | One service or tool: mark, name, purpose, state. Overview, System and Expert tools share it |
-| `.browse` and `.browse-row` | The list with its details, for databases and ACL users |
-| `useInspectorFocus` | Moves focus into opened details and back to the row |
+| `.browse` and `.browse-row` | A full-width list of things to open, for databases and ACL users |
+| `ItemStrip` | Stands above an opened thing: the way back, and its neighbours in the list |
+| `useInspectorFocus` | Moves focus into what was opened and back to its row |
+| `IndexList` | Names in ruled columns, read downwards like the index of a book, each with its number. Tables and key groups |
+| `.sheet` with `DataGrid` | Stored data: rows, keys, the parts of a key. Header, tools, grid, bar. One Tab stop, arrow keys between cells. The header, and each row's checkbox and number, stay in view |
+| `ChangeBar` | The foot of a sheet: how to change something, or how many changes wait |
+| `ReviewDialog` | Old value struck through, new value below it, the Redgres password. Nothing is overwritten without it |
+| `ValueField` | One value with its type, NULL, undo and the room it needs |
+| `useChangeSwitches` | What this console may change, and the question that allows it |
+| `UnsavedQuestion` | Asks before unsaved changes are lost |
+| `PasswordField` | The owner's Redgres password. Always the last field of a dialog |
 | `RecentAudit` | The short audit list of Overview and Expert tools |
 | `.danger-zone` | The destructive actions at the end of a page |
 | `.loading-line` and the page skeletons | The first load. A skeleton has the shape of the content it stands for, and it does not move. What is known before the answer (service names, labels) is already real text |
@@ -93,7 +103,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 ## 3. Authenticated application shell
 
 - **Sidebar**, 248px on `canvas`: wordmark, navigation, then health and version. Overview stands alone; the PostgreSQL and Redis groups carry their mark; the pages about the server follow after a gap. The set of pages never changes while navigating, so nothing jumps. Entries and wordmark are links (`PageLink`), so a page can be opened in a new tab. "Create database" is an action and a button: it appears as a plus on the Databases row while a PostgreSQL page is open.
-- **Rail**, 68px between 768 and 1023px: icons with a label on hover and focus.
+- **Rail**, 69px between 768 and 1023px: icons with a label on hover and focus.
 - **Drawer** under 768px, opened from the top bar, 300px wide and at most 86% of the screen. It traps focus, closes on selection and Escape, and restores focus.
 - **Top bar**, 60px (56px on phones), white; a rule appears only when content scrolls under it. Search at the left edge of the page content; help, theme and the owner menu at its right edge. The page names itself in its title, not in the bar. On phones search becomes an icon, and Help leaves: Documentation is in the drawer.
 - Health in the sidebar comes from the shell-owned status request. Below 1024px it is a mark in the top bar that opens System. No shell surface shows hostnames, URLs or DSNs.
@@ -113,13 +123,13 @@ Breakpoints describe behavior, not device brands:
 |---|---|---|
 | 320–599px | top bar and drawer | One column, 16px gutters. Dialogs are bottom sheets, and their actions share the width |
 | 600–767px | top bar and drawer | One column, 16px gutters. Dialogs float again |
-| 768–1023px | 68px rail and top bar | 28px gutters. Details replace the list |
-| 1024px and above | 248px sidebar and top bar | 40px gutters. List and details side by side; the list is 260px, 280px from 1200px, 312px from 1440px |
+| 768–1023px | 69px rail and top bar | 28px gutters |
+| 1024px and above | 248px sidebar and top bar | 40px gutters |
 
 Required responsive invariants:
 
 - Core workflows function at 320 CSS px width and at 200% browser zoom.
-- The viewport itself has no horizontal scrolling. Database rows scroll inside their own frame under a sticky header; the audit and security tables become labelled stacks under 768px.
+- The viewport itself has no horizontal scrolling. Rows and keys scroll inside their own frame under a sticky header, and on phones that frame uses the whole width of the screen; the audit and security tables become labelled stacks under 768px.
 - Destructive confirmation and credential tickets remain explicit and are not compressed into tiny cards.
 - Safe-area insets are respected on mobile. Virtual keyboard appearance must not hide the focused control or primary action.
 - Hover enhancements are optional; all information and actions work with touch, keyboard, and pointer.
@@ -138,16 +148,23 @@ Required responsive invariants:
 
 One title, at most one sentence that helps the owner, at most one primary action on the right.
 
-### Lists and inspectors
+### Lists and what they open
 
-- From 1024px a list and its inspector sit side by side: a narrow list (260–312px) and a wide inspector. Selecting keeps the list and scroll position. Below 1024px the inspector replaces the list, with a way back.
-- The inspector answers in the order people ask: how do I connect, what is in it, what are its settings, and last, separated, what can I destroy.
+- A list uses the full width and shows in columns what tells its entries apart. What is opened takes the place of the list, at full width, below a strip that leads back and to its neighbours. There is no side panel: it would leave the least room for the data that matters most.
+- An open database answers in the order people ask: how do I connect, what is in it, what are its settings, and last, separated, what can I destroy.
 - Empty states say why the list is empty and offer the next action.
 - On phones a row keeps its labels; a table never becomes a stack of unlabeled values.
 
+### Stored data
+
+- The data is the content, so it carries no decoration: hairlines between rows, no zebra, no icons in cells. Numbers stand right, NULL is a small muted word, and long values are cut in the grid and whole in the row.
+- A changed cell keeps its place and gets the `warning-soft` ground; a removed row is struck through, an added one stands on top. The bar below says how many changes wait.
+- The editor lies over its cell, so no column or row changes its size while someone types.
+- Every change goes through one of three gates: the review, the typed name, or the list of what is deleted. They stay when a permission is on.
+
 ### Dialogs
 
-- 540px wide and pinned near the top, so it does not move when its content grows. Under 600px it is a sheet at the bottom edge.
+- 540px wide, 780px where values are read or compared, and pinned near the top, so it does not move when its content grows. Under 600px it is a sheet at the bottom edge.
 - The actions stay in view at the bottom while the body scrolls. A hairline above them appears only while content is hidden; a browser without scroll-driven animation always shows it.
 - Escape and Cancel close it; a click on the backdrop does not.
 
@@ -186,6 +203,7 @@ Motion explains where something came from or confirms a press. It is never decor
 | Dialog | fades, rises 6px and scales from 0.98, `--motion-base`; a phone sheet rises 24px. Cancel and Escape fade it out in `--motion-fast` |
 | Drawer | slides, `--motion-base`, `--ease-drawer` |
 | Wiring | draws once when Overview or sign-in opens, `--motion-draw` |
+| Choosing a table | the page scrolls to its rows; at once under reduced motion |
 | Search, page changes, selection, theme | none: they happen too often, many by keyboard. The theme changes everywhere in one frame |
 
 Entrances use `@starting-style` with `--ease-out`; nothing uses ease-in or bounce. `--motion-fast` is 120ms, `--motion-base` 180ms, `--motion-draw` 620ms; they become zero under `prefers-reduced-motion`. The one loop is the spinner of a running operation, and reduced motion stops it. Credential reveal and destructive confirmation get no extra motion.

@@ -75,6 +75,8 @@ PG-004/PG-005 Partial masked connection GET (no decrypt): `GET /api/v1/postgres/
 
 PG-005 Partial HTTP reveal: `POST /api/v1/postgres/databases/{db}/connection/reveal` loads `REDGRES_LEGACY_VAULT_SECRET_FILE` in `postgresadmin.Open` (derived Fernet key only; raw secret wiped). Catalog SQL is `SELECT encrypted_password FROM public.project_credentials WHERE role_name = $1` (no `updated_at`, no `ensure_vault`). Decrypt uses existing `secrets.DeriveVaultKey` + `secrets.Decrypt` (no TTL; fixtures in `internal/secrets/testdata/python49.json`). `internal/secrets` still does not read env or HTTP. Missing vault row is HTTP 404. Vault unavailable, missing secret file, and invalid token are HTTP 503. Success audit metadata is `database` and `owner` only. Fail-closed: audit insert failure after decrypt must not return the credential. Gate 4 copied production ciphertext remains outstanding and blocks Complete.
 
+Row reading, row changes and truncate (PG-007 to PG-009, PG-013, PG-014) decrypt the saved password of the database owner on each request, with the same query and key as the reveal, and use it only to sign in to PostgreSQL as that role ([ADR-015](decisions/ADR-015-data-changes-from-the-console.md)). It is not returned, logged, audited or cached. A missing or unusable entry is `409` and nothing is read or changed.
+
 PG-003 Partial HTTP create (vault write): `POST /api/v1/postgres/databases` encrypts the generated password with `secrets.Encrypt` and INSERTs:
 
 ```sql
