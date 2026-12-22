@@ -21,7 +21,6 @@ export function useInspectorFocus(
       if (top < 64 || top > window.innerHeight / 2) {
         inspector?.scrollIntoView?.({ block: "start" });
       }
-      revealSelectedRow(paneRef.current);
       return;
     }
     if (returnTo.current !== null) {
@@ -37,17 +36,4 @@ export function useInspectorFocus(
   return (name: string | null) => {
     returnTo.current = name;
   };
-}
-
-/** Keeps the chosen row in view when the list becomes a narrow pane with its own scroll. */
-function revealSelectedRow(pane: HTMLElement | null) {
-  const row = pane?.querySelector<HTMLElement>('[aria-current="true"]');
-  if (!pane || !row) {
-    return;
-  }
-  const paneBox = pane.getBoundingClientRect();
-  const rowBox = row.getBoundingClientRect();
-  if (rowBox.top < paneBox.top || rowBox.bottom > paneBox.bottom) {
-    pane.scrollTop += rowBox.top - paneBox.top - (paneBox.height - rowBox.height) / 2;
-  }
 }

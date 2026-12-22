@@ -1,4 +1,4 @@
-export const docArticleIds = ["using-search", "postgres-databases", "redis-acl-users", "credentials"] as const;
+export const docArticleIds = ["using-search", "postgres-databases", "redis-keys", "redis-acl-users", "credentials"] as const;
 
 export type DocArticleId = (typeof docArticleIds)[number];
 
@@ -20,8 +20,14 @@ export const docArticles: readonly DocArticle[] = [
   {
     id: "postgres-databases",
     title: "PostgreSQL databases",
-    summary: "Create, inspect, duplicate and remove project databases.",
-    keywords: ["databases", "inspect", "tables", "rows"],
+    summary: "Create, open, duplicate and remove project databases, and change their rows.",
+    keywords: ["databases", "inspect", "tables", "rows", "edit", "delete"],
+  },
+  {
+    id: "redis-keys",
+    title: "Redis keys",
+    summary: "See what your applications store in Redis, and correct it.",
+    keywords: ["keys", "values", "expiry", "hash", "list", "stream"],
   },
   {
     id: "redis-acl-users",

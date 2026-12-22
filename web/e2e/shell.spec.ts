@@ -73,6 +73,7 @@ test.describe("responsive navigation", () => {
     await expect(firstItem).toBeVisible();
     await expect(firstItem).toBeFocused();
     await expect(nav.getByRole("link", { name: "Databases" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Keys" })).toBeVisible();
     await expect(nav.getByRole("link", { name: "ACL users" })).toBeVisible();
     await expect(nav.getByRole("link", { name: "Audit" })).toBeVisible();
     await expect(nav.getByRole("link", { name: "System" })).toBeVisible();
@@ -118,7 +119,7 @@ test.describe("responsive navigation", () => {
 
     // The sidebar should have the narrow rail width, not the full sidebar
     const width = await sidebar.evaluate((el) => el.getBoundingClientRect().width);
-    // Rail width is 68px (var(--rail-width))
+    // var(--rail-width)
     expect(width).toBeLessThanOrEqual(80);
     expect(width).toBeGreaterThanOrEqual(60);
 
@@ -157,6 +158,7 @@ test.describe("responsive navigation", () => {
     // Nav item labels should be visible at desktop
     await expect(nav.getByRole("link", { name: "Overview", exact: true })).toBeVisible();
     await expect(nav.getByRole("link", { name: "Databases" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Keys" })).toBeVisible();
     await expect(nav.getByRole("link", { name: "ACL users" })).toBeVisible();
     await expect(nav.getByRole("link", { name: "Audit" })).toBeVisible();
     await expect(nav.getByRole("link", { name: "System" })).toBeVisible();
@@ -372,6 +374,10 @@ test.describe("page navigation", () => {
     await nav.getByRole("link", { name: "Databases" }).click();
     await expect(context).toHaveText("Databases");
 
+    // Navigate to Keys
+    await nav.getByRole("link", { name: "Keys" }).click();
+    await expect(context).toHaveText("Keys");
+
     // Navigate to ACL users
     await nav.getByRole("link", { name: "ACL users" }).click();
     await expect(context).toHaveText("ACL users");
@@ -418,7 +424,7 @@ test.describe("page navigation", () => {
       const overflow = await shellPage.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       );
-      expect(overflow, `at ${width}px`).toBe(0);
+      expect(overflow, `at ${width}px`).toBeLessThanOrEqual(0);
     }
   });
 

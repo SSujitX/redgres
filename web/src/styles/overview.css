@@ -369,6 +369,10 @@
 
 /* On narrow screens the hub sits on top and the wires run down its left side. */
 @media (max-width: 767px) {
+  .status-node .state-loading {
+    margin-block: 5px;
+  }
+
   .status-map {
     display: block;
   }

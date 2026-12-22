@@ -31,6 +31,20 @@ html {
   scrollbar-width: thin;
 }
 
+/* A short page and a long one start at the same place. Phones draw the scroll
+   bar over the page and would lose the space. */
+@media (min-width: 768px) {
+  html {
+    scrollbar-gutter: stable;
+    transition: background-color var(--motion-base) ease;
+  }
+
+  /* An overlay ends at the gutter, which shows the background of the root. */
+  html:has(.search-backdrop) {
+    background: color-mix(in srgb, var(--surface), var(--overlay-ink) var(--overlay-strength));
+  }
+}
+
 body {
   font-family: var(--font-ui);
   font-size: var(--text-base);
@@ -344,7 +358,7 @@ button:disabled {
 
 /* -------------------------------------------------------------- Fields */
 
-:where(.field-stack, .row-search-field, .domain-page, .login-form) :where(input:not([type="checkbox"], [type="radio"]), select, textarea),
+:where(.field-stack, .value-field, .domain-page, .login-form) :where(input:not([type="checkbox"], [type="radio"]), select, textarea),
 .readonly-field {
   width: 100%;
   min-width: 0;
@@ -360,13 +374,13 @@ button:disabled {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  :where(.field-stack, .row-search-field, .domain-page, .login-form) :where(input:not([type="checkbox"], [type="radio"], [readonly]), select, textarea):hover {
+  :where(.field-stack, .value-field, .domain-page, .login-form) :where(input:not([type="checkbox"], [type="radio"], [readonly]), select, textarea):hover {
     border-color: var(--faint);
   }
 }
 
 @media (pointer: coarse), (max-width: 767px) {
-  :where(.field-stack, .row-search-field, .domain-page, .login-form) :where(input:not([type="checkbox"], [type="radio"]), select, textarea),
+  :where(.field-stack, .value-field, .domain-page, .login-form) :where(input:not([type="checkbox"], [type="radio"]), select, textarea),
   .readonly-field {
     min-height: 44px;
     /* Smaller text makes iOS zoom the page on focus. */

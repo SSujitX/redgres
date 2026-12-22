@@ -62,6 +62,9 @@ function opensElsewhere(event: ReactMouseEvent): boolean {
   return event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
 }
 
+/** Pages that show a list and what was opened from it. Their own entry leads back to the list. */
+const listPages: SectionId[] = ["postgres", "redis", "redis-keys"];
+
 export default function AppShell({ username, csrf, toolLinks, expertTools = emptyExpertTools, version, oauthResult = null, onLogout, onPasswordChanged, loggingOut }: AppShellProps) {
   const [section, setSection] = useState<PageId>(() =>
     oauthResult ? "domain" : pageFromPath(window.location.pathname),
@@ -77,6 +80,8 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
   const [focusArticle, setFocusArticle] = useState<string | null>(() =>
     section === "docs" ? entryArticle(window.history.state) : null,
   );
+  const [focusKeys, setFocusKeys] = useState("");
+  const [visit, setVisit] = useState(0);
   const [focusNonce, setFocusNonce] = useState(0);
   const [postgresCreateIntent, setPostgresCreateIntent] = useState(false);
   const [statusComponents, setStatusComponents] = useState<StatusComponent[] | null>(null);
@@ -303,8 +308,17 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
 
   function go(id: SectionId) {
     const nextSection = id === "postgres-create" ? "postgres" : id;
-    if (nextSection === section) {
+    if (nextSection === section && !listPages.includes(id)) {
       openSection(id, nextSection);
+      return;
+    }
+    if (nextSection === section) {
+      leave(() => {
+        setFocusDatabase(null);
+        setFocusUsername(null);
+        setVisit((n) => n + 1);
+        openSection(id, nextSection);
+      });
       return;
     }
     leave(() => openSection(id, nextSection));
@@ -320,6 +334,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
     if (nextSection !== "redis") {
       setFocusUsername(null);
     }
+    setFocusKeys("");
     showPage(nextSection);
   }
 
@@ -336,6 +351,13 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
       setFocusUsername(name);
       setFocusNonce((n) => n + 1);
       openSection("redis", "redis");
+    });
+  }
+
+  function showKeys(prefix: string) {
+    leave(() => {
+      openSection("redis-keys", "redis-keys");
+      setFocusKeys(prefix);
     });
   }
 
@@ -522,6 +544,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
               />
             ) : section === "postgres" ? (
               <DatabasesPage
+                key={visit}
                 csrf={csrf}
                 focusDatabase={focusDatabase}
                 focusNonce={focusNonce}
@@ -530,6 +553,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
               />
             ) : (
               <SectionPage
+                key={`${section} ${visit}`}
                 section={section}
                 csrf={csrf}
                 toolLinks={toolLinks}
@@ -537,6 +561,8 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                 oauthResult={oauthNotice}
                 onStatus={acceptStatus}
                 focusUsername={focusUsername}
+                focusKeys={focusKeys}
+                onShowKeys={showKeys}
                 focusArticle={focusArticle}
                 focusNonce={focusNonce}
                 onSelectArticle={selectArticle}
@@ -653,6 +679,7 @@ function PageLink({
     <a
       href={pagePath(id)}
       className={className}
+      draggable={false}
       aria-label={label}
       title={label}
       aria-current={current ? "page" : undefined}

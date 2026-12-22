@@ -17,6 +17,7 @@ import { wrongOwnerPassword } from "../../components/DestructiveDialog";
 import Icon, { EngineMark } from "../../components/icons";
 import NameText from "../../components/NameText";
 import { confirmLeave } from "../../components/leaveGuard";
+import ItemStrip from "../../components/ItemStrip";
 import { useInspectorFocus } from "../../components/useInspectorFocus";
 import CreateAclUserForm from "./CreateAclUserForm";
 import CredentialTicket, { type ShownCredential } from "./CredentialTicket";
@@ -171,9 +172,11 @@ type AclUsersPageProps = {
   csrf: string;
   focusUsername?: string | null;
   focusNonce?: number;
+  /** Opens the Keys page at the group a user may use. */
+  onShowKeys?: (prefix: string) => void;
 };
 
-export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 0 }: AclUsersPageProps) {
+export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 0, onShowKeys }: AclUsersPageProps) {
   const [list, setList] = useState<ListView>({ kind: "loading" });
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<DetailUser | null>(null);
@@ -812,7 +815,6 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
             ? list.copy
             : "";
 
-  const canCreate = list.kind === "ok";
   const empty = list.kind === "ok" && list.users.length === 0;
   const createdTicket = ticket !== null && pendingInspect !== null;
   // The list already knows most of a user, so opening one does not start blank.
@@ -832,25 +834,42 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
     <button
       ref={createRef}
       type="button"
-      className="primary-button"
-      disabled={ticket !== null}
+      className={selected ? "text-button quiet-button strip-create" : "primary-button"}
+      disabled={ticket !== null || list.kind !== "ok"}
       onClick={() => setCreateOpen(true)}
     >
+      {selected ? <Icon name="add" size={16} /> : null}
       Create ACL user
     </button>
   );
 
   return (
     <article className="acl-page browse-page">
-      <header className="page-header page-header-redis">
-        <div className="page-header-row">
-          <div className="page-header-copy">
-            <h1>ACL users</h1>
-            <p>Who can sign in to Redis, which keys they reach, and what they may do there.</p>
+      {selected ? (
+        <>
+          <h1 className="visually-hidden">ACL users</h1>
+          <ItemStrip
+            label="ACL users"
+            back="All users"
+            names={list.kind === "ok" ? list.users.map((item) => item.username) : []}
+            selected={selected}
+            onBack={() => confirmLeave(backToUsers)}
+            onSelect={(name) => confirmLeave(() => openDetails(name))}
+          >
+            {createButton}
+          </ItemStrip>
+        </>
+      ) : (
+        <header className="page-header">
+          <div className="page-header-row">
+            <div className="page-header-copy">
+              <h1>ACL users</h1>
+              <p>Who can sign in to Redis, which keys they reach, and what they may do there.</p>
+            </div>
+            {createButton}
           </div>
-          {canCreate ? createButton : null}
-        </div>
-      </header>
+        </header>
+      )}
       {createdTicket ? ticketCard : null}
       {createOpen ? (
         <CreateAclUserForm
@@ -926,9 +945,121 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
           onConfirm={() => void handleDelete()}
         />
       ) : null}
-      <div className={selected ? "browse browse-inspecting" : "browse"}>
-        <div ref={browserRef} className="browse-pane" tabIndex={-1}>
-          {!selected && !ticket ? notSavedAlert : null}
+      {selected ? (
+        <>
+          {createdTicket ? null : ticketCard}
+          <section
+            ref={inspectorRef}
+            className="open-item"
+            aria-label="ACL user details"
+            aria-busy={loadingDetail}
+            tabIndex={-1}
+          >
+            <div className="open-head">
+              <div className="open-title">
+                <h2>
+                  <IsolatedId value={selected} />
+                </h2>
+                {shown ? (
+                  <p className="acl-about">
+                    {shown.enabled ? (
+                      <span className="status-ok">Enabled</span>
+                    ) : (
+                      <span className="not-connected">Disabled</span>
+                    )}
+                    {shown.protected ? <ProtectedMark /> : null}
+                  </p>
+                ) : null}
+              </div>
+              {detail && list.kind === "ok" && !detail.protected ? (
+                <div className="form-actions">
+                  <button
+                    ref={editRef}
+                    type="button"
+                    className="text-button"
+                    disabled={loadingDetail || editing || toggling || rotating || deleting || ticket !== null}
+                    onClick={() => {
+                      setEditError("");
+                      setEditOpen(true);
+                    }}
+                  >
+                    <Icon name="sliders" size={16} />
+                    Edit permissions
+                  </button>
+                  <button
+                    ref={rotateRef}
+                    type="button"
+                    className="text-button"
+                    disabled={loadingDetail || rotating || ticket !== null || editing || deleting}
+                    onClick={() => {
+                      setRotateError("");
+                      setRotateOpen(true);
+                    }}
+                  >
+                    <Icon name="refresh" size={16} />
+                    Rotate
+                  </button>
+                  <button
+                    type="button"
+                    className="text-button"
+                    disabled={loadingDetail || editing || deleting}
+                    aria-disabled={toggling || undefined}
+                    onClick={() => void handleToggleEnabled()}
+                  >
+                    <Icon name={detail.enabled ? "off" : "power"} size={16} />
+                    {detail.enabled ? "Disable" : "Enable"}
+                  </button>
+                </div>
+              ) : null}
+            </div>
+            {detailError ? (
+              <p className="form-warning" role="alert">
+                {detailError}
+              </p>
+            ) : null}
+            {detail && actionError ? (
+              <p className="form-warning" role="alert">
+                {actionError}
+              </p>
+            ) : null}
+            {detail && !ticket && notSaved === selected ? <NotSavedWarning /> : null}
+            {shown ? <Access user={shown} queueKind={detail?.queue_kind ?? ""} onShowKeys={onShowKeys} /> : null}
+            {loadingDetail && !detail ? <RulesSkeleton /> : null}
+            {detail ? <Rules user={detail} /> : null}
+            {detail && list.kind === "ok" && !detail.protected ? (
+              <div className="danger-zone">
+                <div className="danger-zone-row">
+                  <div>
+                    <h3>Delete this user</h3>
+                    <p>Its password stops working and its connections end at once. Its keys stay in Redis.</p>
+                  </div>
+                  <button
+                    ref={deleteRef}
+                    type="button"
+                    className="danger-button"
+                    disabled={loadingDetail || deleting || toggling || rotating || editing || ticket !== null}
+                    onClick={() => {
+                      setDeleteError("");
+                      setDeleteConfirmation("");
+                      setDeletePassword("");
+                      setDeleteOpen(true);
+                    }}
+                  >
+                    Delete
+                  </button>
+                </div>
+              </div>
+            ) : null}
+            {detail?.protected ? (
+              <p className="muted-copy acl-protected-note">
+                Redis or Redgres depends on this account, so it cannot be changed here.
+              </p>
+            ) : null}
+          </section>
+        </>
+      ) : (
+        <div ref={browserRef} className="browse" tabIndex={-1}>
+          {ticket ? null : notSavedAlert}
           {listAlert ? (
             <p className="form-warning" role="alert">
               {listAlert}
@@ -960,155 +1091,43 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
             </p>
           ) : null}
           {list.kind === "ok" && !empty ? (
-            <ul className="browse-list" aria-label="ACL users">
-              {list.users.map((item) => (
-                <li key={item.username}>
-                  <button
-                    type="button"
-                    className="browse-row"
-                    data-row={item.username}
-                    aria-current={selected === item.username ? "true" : undefined}
-                    onClick={() => confirmLeave(() => openDetails(item.username))}
-                  >
-                    <span className="browse-row-name">
-                      <IsolatedId value={item.username} />
-                    </span>{" "}
-                    <span className="browse-row-about">
-                      <span>{presetLabel(item.preset)}</span> <span className="acl-row-on">on</span>{" "}
-                      <span>
-                        {item.key_pattern === "" ? "no keys" : <IsolatedId value={item.key_pattern} />}
+            <>
+              <div className="browse-head" aria-hidden="true">
+                <span>Name</span>
+                <span>May do</span>
+                <span>Keys</span>
+              </div>
+              <ul className="browse-list" aria-label="ACL users">
+                {list.users.map((item) => (
+                  <li key={item.username}>
+                    <button
+                      type="button"
+                      className="browse-row"
+                      data-row={item.username}
+                      onClick={() => confirmLeave(() => openDetails(item.username))}
+                    >
+                      <span className="browse-row-name">
+                        <IsolatedId value={item.username} />
+                      </span>{" "}
+                      <span className="browse-row-about">
+                        <span>{presetLabel(item.preset)}</span> <span className="acl-row-on">on</span>{" "}
+                        <span>
+                          {item.key_pattern === "" ? "no keys" : <IsolatedId value={item.key_pattern} />}
+                        </span>
+                      </span>{" "}
+                      <span className="browse-row-states">
+                        {item.enabled ? null : <span className="not-connected">Disabled</span>}
+                        {item.protected ? <ProtectedMark /> : null}
+                        {item.limited ? <span className="acl-state">Limited</span> : null}
                       </span>
-                    </span>{" "}
-                    <span className="browse-row-states">
-                      {item.enabled ? null : <span className="not-connected">Disabled</span>}
-                      {item.protected ? <ProtectedMark /> : null}
-                      {item.limited ? <span className="acl-state">Limited</span> : null}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
           ) : null}
         </div>
-        {selected ? (
-          <div className="browse-detail">
-            {createdTicket ? null : ticketCard}
-            <section
-              ref={inspectorRef}
-              className="inspector"
-              aria-label="ACL user details"
-              aria-busy={loadingDetail}
-              tabIndex={-1}
-            >
-              <div className="inspector-head">
-                <button type="button" className="text-button quiet-button inspector-back" title="Back to users" onClick={() => confirmLeave(backToUsers)}>
-                  <Icon name="arrow-left" size={16} />
-                  <Icon name="close" size={16} />
-                  <span className="inspector-back-label">Back to users</span>
-                </button>
-                <div className="inspector-title">
-                  <h2>
-                    <IsolatedId value={selected} />
-                  </h2>
-                  {shown ? (
-                    <p className="inspector-about">
-                      {shown.enabled ? (
-                        <span className="status-ok">Enabled</span>
-                      ) : (
-                        <span className="not-connected">Disabled</span>
-                      )}
-                      {shown.protected ? <ProtectedMark /> : null}
-                    </p>
-                  ) : null}
-                </div>
-                {detail && list.kind === "ok" && !detail.protected ? (
-                  <div className="form-actions">
-                    <button
-                      ref={editRef}
-                      type="button"
-                      className="text-button"
-                      disabled={loadingDetail || editing || toggling || rotating || deleting || ticket !== null}
-                      onClick={() => {
-                        setEditError("");
-                        setEditOpen(true);
-                      }}
-                    >
-                      <Icon name="sliders" size={16} />
-                      Edit permissions
-                    </button>
-                    <button
-                      ref={rotateRef}
-                      type="button"
-                      className="text-button"
-                      disabled={loadingDetail || rotating || ticket !== null || editing || deleting}
-                      onClick={() => {
-                        setRotateError("");
-                        setRotateOpen(true);
-                      }}
-                    >
-                      <Icon name="refresh" size={16} />
-                      Rotate
-                    </button>
-                    <button
-                      type="button"
-                      className="text-button"
-                      disabled={loadingDetail || editing || deleting}
-                      aria-disabled={toggling || undefined}
-                      onClick={() => void handleToggleEnabled()}
-                    >
-                      <Icon name={detail.enabled ? "off" : "power"} size={16} />
-                      {detail.enabled ? "Disable" : "Enable"}
-                    </button>
-                  </div>
-                ) : null}
-              </div>
-              {detailError ? (
-                <p className="form-warning" role="alert">
-                  {detailError}
-                </p>
-              ) : null}
-              {detail && actionError ? (
-                <p className="form-warning" role="alert">
-                  {actionError}
-                </p>
-              ) : null}
-              {detail && !ticket && notSaved === selected ? <NotSavedWarning /> : null}
-              {shown ? <Access user={shown} queueKind={detail?.queue_kind ?? ""} /> : null}
-              {loadingDetail && !detail ? <RulesSkeleton /> : null}
-              {detail ? <Rules user={detail} /> : null}
-              {detail && list.kind === "ok" && !detail.protected ? (
-                <div className="danger-zone">
-                  <div className="danger-zone-row">
-                    <div>
-                      <h3>Delete this user</h3>
-                      <p>Its password stops working and its connections end at once. Its keys stay in Redis.</p>
-                    </div>
-                    <button
-                      ref={deleteRef}
-                      type="button"
-                      className="danger-button"
-                      disabled={loadingDetail || deleting || toggling || rotating || editing || ticket !== null}
-                      onClick={() => {
-                        setDeleteError("");
-                        setDeleteConfirmation("");
-                        setDeletePassword("");
-                        setDeleteOpen(true);
-                      }}
-                    >
-                      Delete
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-              {detail?.protected ? (
-                <p className="muted-copy acl-protected-note">
-                  Redis or Redgres depends on this account, so it cannot be changed here.
-                </p>
-              ) : null}
-            </section>
-          </div>
-        ) : null}
-      </div>
+      )}
     </article>
   );
 }
@@ -1173,7 +1192,22 @@ function accessNote(user: ListUser, queueKind: string): string {
   return user.preset === "custom" ? "Runs only the commands listed below." : presetPurpose(user.preset, queueKind);
 }
 
-function Access({ user, queueKind }: { user: ListUser; queueKind: string }) {
+/** The group of keys a pattern names, such as `shop:` for `shop:*`. Null for any other pattern. */
+function keyGroup(pattern: string): string | null {
+  const group = pattern.endsWith("*") ? pattern.slice(0, -1) : null;
+  return group !== null && /^$|^[^*?[\]\\]+:$/.test(group) ? group : null;
+}
+
+function Access({
+  user,
+  queueKind,
+  onShowKeys,
+}: {
+  user: ListUser;
+  queueKind: string;
+  onShowKeys?: (prefix: string) => void;
+}) {
+  const group = keyGroup(user.key_pattern);
   const queue = QUEUE_KINDS.find((option) => option.value === queueKind);
   return (
     <dl className="fact-list acl-access">
@@ -1196,6 +1230,11 @@ function Access({ user, queueKind }: { user: ListUser; queueKind: string }) {
           <span className="acl-fact-note">
             <KeyReach pattern={user.key_pattern} />
           </span>
+          {onShowKeys && group !== null ? (
+            <button type="button" className="link-button acl-show-keys" onClick={() => onShowKeys(group)}>
+              Show these keys
+            </button>
+          ) : null}
         </dd>
       </div>
     </dl>

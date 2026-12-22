@@ -41,7 +41,9 @@
   --accent-fg: #ffffff;
 
   --focus: #2f6fed;
-  --overlay: rgb(23 32 42 / 28%);
+  --overlay-ink: rgb(23 32 42);
+  --overlay-strength: 28%;
+  --overlay: color-mix(in srgb, var(--overlay-ink) var(--overlay-strength), transparent);
 
   --font-display: "Red Hat Display", "Segoe UI", system-ui, sans-serif;
   --font-ui: "Red Hat Text", "Segoe UI", system-ui, sans-serif;
@@ -85,7 +87,7 @@
 
   --topbar-height: 60px;
   --sidebar-width: 248px;
-  --rail-width: 68px;
+  --rail-width: 69px;
   --gutter: 40px;
   --content-width: 1280px;
 }
@@ -128,7 +130,9 @@
   --accent-fg: #14181d;
 
   --focus: #6d9bff;
-  --overlay: rgb(0 0 0 / 55%);
+  --overlay-ink: rgb(0 0 0);
+  --overlay-strength: 55%;
+  --overlay: color-mix(in srgb, var(--overlay-ink) var(--overlay-strength), transparent);
 
   --shadow-control: none;
   --shadow-float: 0 0 0 1px rgb(255 255 255 / 8%), 0 4px 10px rgb(0 0 0 / 30%), 0 18px 44px rgb(0 0 0 / 50%);

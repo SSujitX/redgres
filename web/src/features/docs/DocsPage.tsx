@@ -90,6 +90,8 @@ function ArticleBody({ id }: { id: DocArticleId }) {
       return <UsingSearchArticle />;
     case "postgres-databases":
       return <PostgresDatabasesArticle />;
+    case "redis-keys":
+      return <RedisKeysArticle />;
     case "redis-acl-users":
       return <RedisAclUsersArticle />;
     case "credentials":
@@ -126,6 +128,7 @@ function UsingSearchArticle() {
         <Term name="Navigation">The pages of this console.</Term>
         <Term name="Documentation">These articles, by title and subject.</Term>
       </dl>
+      <p>To find a row or a Redis key, use the search field above the rows or the keys.</p>
     </>
   );
 }
@@ -135,12 +138,23 @@ function PostgresDatabasesArticle() {
     <>
       <p className="doc-lead">
         The Databases page lists the project databases you can manage. Templates and other protected databases are left
-        out. Select one to see its owner, size, connections, tables and rows.
+        out. Open one to see its connection URLs, its tables and, below them, the rows of the table you choose.
       </p>
-      <h2>Tables and rows</h2>
+      <h2>Change rows</h2>
       <p>
-        Open a table to page through its rows. You can search within a table; the search is bounded, so it cannot run
-        away on a large one. Selecting another database closes the table.
+        Click a cell and click it again, or press <kbd>Enter</kbd> on it, to change its value. What you type is marked
+        and waits: nothing is saved until you choose Review and save, see every old value next to the new one, and
+        enter your Redgres password. If someone changed the same row in the meantime, nothing is saved and Redgres
+        says so.
+      </p>
+      <p>
+        Open row, at the start of a row, shows its long values whole. Tick rows to delete them. Redgres keeps no copy
+        of what you overwrite or delete.
+      </p>
+      <h2>What is allowed</h2>
+      <p>
+        Changing and deleting data starts turned off. The first time you try, Redgres asks for your password to turn it
+        on. The switches are under System, and the settings of the server can forbid a change for good.
       </p>
       <h2>Create a database</h2>
       <p>
@@ -157,12 +171,46 @@ function PostgresDatabasesArticle() {
           Copies the database. Active connections to the source are ended first. When the copy is done, use Reveal to
           see its password.
         </Term>
-        <Term name="Truncate, Drop and Delete selected rows">
-          Remove data. They stay off until you enable them on the server, and each asks for a typed confirmation and
-          your Redgres password.
+        <Term name="Empty table and Truncate">
+          Remove every row of one table, or of all tables. The tables stay. You type the name and your Redgres password.
+        </Term>
+        <Term name="Drop">
+          Deletes the database. It also needs a backup from the last 24 hours that passed its restore test and was copied
+          off this server.
         </Term>
       </dl>
       <p>Security overview is a separate page for checking roles and connections. It changes nothing.</p>
+    </>
+  );
+}
+
+function RedisKeysArticle() {
+  return (
+    <>
+      <p className="doc-lead">
+        The Keys page shows what your applications store in Redis. Names are grouped at their colons, so{" "}
+        <code>storefront:session:81</code> stands under <code>storefront:</code> and then <code>session:</code>.
+      </p>
+      <h2>Find a key</h2>
+      <p>
+        Open a group, or search for a part of the name. In a large Redis a search looks through a part of the keys at a
+        time; Load more goes on from there.
+      </p>
+      <h2>Change a value</h2>
+      <p>
+        Open a key to see everything in it. Changes wait until you choose Review and save, and need your Redgres
+        password. If an application changed the same value in the meantime, nothing is saved. The expiry time of a key
+        stays as it is unless you change it.
+      </p>
+      <p>
+        Like all changes to stored data, this starts turned off. The first time you try, Redgres asks for your password
+        to turn it on.
+      </p>
+      <h2>What cannot be changed here</h2>
+      <p>
+        Values that are not plain text, and very long ones, can be read but not changed. Items cannot be added to a list
+        or removed from it, and new keys come from your applications.
+      </p>
     </>
   );
 }

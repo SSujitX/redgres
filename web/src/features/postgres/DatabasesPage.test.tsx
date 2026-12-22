@@ -100,17 +100,6 @@ describe("the dialogs", () => {
     }
   });
 
-  it("do the same for deleting rows", async () => {
-    await openShop();
-    fireEvent.click(screen.getByRole("button", { name: /Table items/ }));
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Select row 1" }));
-    const opener = screen.getByRole("button", { name: "Delete selected" });
-    fireEvent.click(opener);
-    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(opener).toHaveFocus();
-  });
-
   it("stay open while the request runs", async () => {
     let answer: (response: Response) => void = () => {};
     stubApi((url) =>

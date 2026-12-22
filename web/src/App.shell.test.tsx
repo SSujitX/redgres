@@ -516,4 +516,43 @@ describe("page links", () => {
     act(() => window.history.back());
     await page("Overview");
   });
+
+  it("leads back to the list when the page already shows what was opened from it", async () => {
+    stubServer();
+    render(<App />);
+    await page("Overview");
+    open("ACL users");
+    fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
+    expect(await screen.findByRole("region", { name: "ACL user details" })).toBeInTheDocument();
+    open("ACL users");
+    expect(screen.queryByRole("region", { name: "ACL user details" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("list", { name: "ACL users" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/redis");
+  });
+
+  it("goes from an ACL user to the keys it reaches, and to all keys from the menu", async () => {
+    const asked: string[] = [];
+    stubServer((url) => {
+      if (url.startsWith("/api/v1/redis/keys")) {
+        asked.push(url);
+        return url.startsWith("/api/v1/redis/keys/groups")
+          ? json(200, { prefix: "", groups: [], single: 1, scanned: 1, db_size: 1, complete: true })
+          : json(200, { keys: [], cursor: "" });
+      }
+      return undefined;
+    });
+    render(<App />);
+    await page("Overview");
+    open("ACL users");
+    fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Show these keys" }));
+    await page("Keys");
+    expect(asked).toContain("/api/v1/redis/keys/groups?prefix=project_a%3A");
+    // The name of the group stays out of the address.
+    expect(window.location.href).not.toContain("project_a");
+    asked.length = 0;
+    open("Keys");
+    await waitFor(() => expect(asked).toContain("/api/v1/redis/keys/groups"));
+    expect(screen.queryByRole("navigation", { name: "Key group" })).not.toBeInTheDocument();
+  });
 });

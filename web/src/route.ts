@@ -2,12 +2,13 @@ import type { SectionId } from "./nav";
 
 export type PageId = Exclude<SectionId, "postgres-create">;
 
-// Paths name pages only. Database names, Redis users and searches never enter
+// Paths name pages only. Database, key and user names and searches never enter
 // the URL, so they cannot leak through history, bookmarks or proxy logs.
 const PAGE_PATHS: Record<PageId, string> = {
   overview: "/",
   postgres: "/postgres",
   "postgres-security": "/postgres/security",
+  "redis-keys": "/redis/keys",
   redis: "/redis",
   "redis-presets": "/redis/presets",
   audit: "/audit",

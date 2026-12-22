@@ -58,10 +58,13 @@ export default function BackupPanel({ refreshNonce = 0 }: { refreshNonce?: numbe
             Loading backup status.
           </p>
           <div className="backup-facts" aria-hidden="true">
-            {[1, 2, 3].map((key) => (
-              <div key={key}>
-                <span className="loading-line" />
-                <span className="loading-line" />
+            {["Last backup", "Last restore test", "Copy on another server"].map((label) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>
+                  <span className="loading-line" />
+                  <span className="loading-line" />
+                </dd>
               </div>
             ))}
           </div>

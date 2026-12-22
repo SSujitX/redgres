@@ -138,6 +138,30 @@ const REDIS_PRESETS_BODY = {
   request_id: "0000000000000000000000000000000a",
 };
 
+const CHANGE_SWITCHES_BODY = {
+  switches: [
+    "postgres_row_edit",
+    "postgres_row_delete",
+    "postgres_truncate",
+    "postgres_drop",
+    "redis_key_edit",
+    "redis_key_delete",
+  ].map((name) => ({ name, allowed: false, set_by: "console" })),
+  request_id: "0000000000000000000000000000000d",
+};
+
+const REDIS_KEYS_BODY = { keys: [], cursor: "", request_id: "0000000000000000000000000000000e" };
+
+const REDIS_KEY_GROUPS_BODY = {
+  prefix: "",
+  groups: [],
+  single: 0,
+  scanned: 0,
+  db_size: 0,
+  complete: true,
+  request_id: "0000000000000000000000000000000f",
+};
+
 function jsonRoute(route: Route, method: string, body: unknown) {
   if (route.request().method() !== method) {
     return route.fulfill({
@@ -206,6 +230,13 @@ async function interceptShellAPIs(page: Page) {
       request_id: "0000000000000000000000000000000b",
     }),
   );
+
+  // Changes to data: everything turned off, as on a new install
+  await page.route("**/api/v1/settings/changes", (route) => jsonRoute(route, "GET", CHANGE_SWITCHES_BODY));
+
+  // Redis keys
+  await page.route("**/api/v1/redis/keys**", (route) => jsonRoute(route, "GET", REDIS_KEYS_BODY));
+  await page.route("**/api/v1/redis/keys/groups**", (route) => jsonRoute(route, "GET", REDIS_KEY_GROUPS_BODY));
 
   // Logout
   await page.route("**/api/v1/auth/logout", (route) =>

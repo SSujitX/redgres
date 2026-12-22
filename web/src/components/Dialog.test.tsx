@@ -102,4 +102,27 @@ describe("Dialog", () => {
       document.documentElement.style.removeProperty("--motion-fast");
     }
   });
+
+  it.each([
+    ["120ms", 120],
+    // The same time as the build writes it.
+    [".12s", 120],
+    ["0ms", 0],
+  ])("fades out in %s", (motion, duration) => {
+    document.documentElement.style.setProperty("--motion-fast", motion);
+    const animate = vi.fn(() => ({ finished: Promise.resolve(), cancel: () => {}, addEventListener: () => {} }));
+    Object.defineProperty(HTMLElement.prototype, "animate", { configurable: true, value: animate });
+    try {
+      open();
+      fireEvent.keyDown(screen.getByLabelText("Name"), { key: "Escape" });
+      if (duration > 0) {
+        expect((animate.mock.calls[0] as unknown[])[1]).toMatchObject({ duration });
+      } else {
+        expect(animate).not.toHaveBeenCalled();
+      }
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, "animate");
+      document.documentElement.style.removeProperty("--motion-fast");
+    }
+  });
 });

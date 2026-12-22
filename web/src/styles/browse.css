@@ -1,17 +1,23 @@
 /* A list, and what is inside the chosen row. Databases and ACL users share it:
-   one full-width table until something is chosen, then a list beside the details. */
+   the list has the page until something is chosen, and then that has the page. */
 
-.browse-pane,
-.browse-detail,
-.inspector {
+.browse {
   min-width: 0;
 }
 
-.browse-pane > .form-warning:not(:last-child) {
+.browse-head {
+  display: none;
+}
+
+.browse-number {
+  text-align: right;
+}
+
+.browse > .form-warning:not(:last-child) {
   margin-bottom: var(--space-4);
 }
 
-.browse-pane > .browse-list + .form-warning {
+.browse > .browse-list + .form-warning {
   margin-top: var(--space-4);
 }
 
@@ -99,68 +105,82 @@
   height: 10px;
 }
 
-/* ------------------------------------------------------------ Details */
+/* ----------------------------------------------------------- Open item */
 
-.inspector,
-.browse-ticket {
+/* What was chosen takes the page, below the strip that names the others. */
+.open-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
   scroll-margin-top: calc(var(--topbar-height) + var(--space-4));
+}
+
+/* The gap already keeps the parts apart. */
+.open-item > :is(.form-warning, .browse-ticket, .danger-zone) {
+  margin: 0;
+}
+
+.open-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-5);
+  margin-bottom: calc(var(--space-2) * -1);
+}
+
+.open-head h2.identifier {
+  font-size: var(--text-xl);
+  --leading: 1.3;
+}
+
+.open-about {
+  margin-top: 4px;
+}
+
+.open-more {
+  display: grid;
+  gap: var(--space-6) var(--space-8);
+  margin-top: var(--space-4);
+}
+
+.open-more > section {
+  min-width: 0;
+}
+
+.open-more h3 {
+  margin-bottom: var(--space-3);
+}
+
+.open-more .fact-list {
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+}
+
+.open-more .danger-zone {
+  margin-top: 0;
+}
+
+.open-title {
+  flex: 1 1 11rem;
+  min-width: 0;
+}
+
+.open-title h2 {
+  overflow-wrap: anywhere;
+}
+
+.open-title h2 .identifier {
+  font-size: 1em;
 }
 
 .browse-ticket {
   max-width: 720px;
   margin-bottom: var(--space-6);
+  scroll-margin-top: calc(var(--topbar-height) + var(--space-4));
 }
 
 .browse-ticket > .form-warning {
   margin-bottom: var(--space-3);
-}
-
-.inspector-head {
-  position: relative;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-3) var(--space-4);
-  margin-bottom: var(--space-5);
-}
-
-.inspector-title {
-  flex: 1 1 11rem;
-  min-width: 0;
-}
-
-.inspector-title h2 {
-  font-size: var(--text-title);
-  font-weight: 600;
-  --leading: 1.4;
-}
-
-.inspector-title h2 .identifier,
-.inspector-title h2.identifier {
-  font-size: var(--text-title);
-  letter-spacing: -0.02em;
-  overflow-wrap: anywhere;
-}
-
-.inspector-title h2 .identifier {
-  font-size: 1em;
-}
-
-.inspector-about {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--space-4);
-  margin-top: 1px;
-  color: var(--muted);
-}
-
-.inspector > .form-warning {
-  margin-bottom: var(--space-5);
-}
-
-.inspector-back .ui-icon + .ui-icon {
-  display: none;
 }
 
 /* -------------------------------------------------------- Danger zone */
@@ -180,7 +200,8 @@
   border-bottom: 1px solid var(--line);
 }
 
-.danger-zone-row h3 {
+.danger-zone-row :is(h3, h4) {
+  margin: 0;
   font-family: var(--font-ui);
   font-size: var(--text-base);
   font-weight: 550;
@@ -199,9 +220,17 @@
 
 /* -------------------------------------------------------- Breakpoints */
 
-/* With nothing chosen there is room for columns. */
 @media (min-width: 640px) {
-  .browse:not(.browse-inspecting) .browse-row {
+  .browse-head {
+    display: grid;
+    grid-template-columns: var(--browse-columns);
+    gap: var(--space-4);
+    padding-bottom: 9px;
+    color: var(--muted);
+    font-size: var(--text-sm);
+  }
+
+  .browse .browse-row {
     grid-template-areas: none;
     grid-template-columns: var(--browse-columns);
     align-items: center;
@@ -209,123 +238,43 @@
     padding-block: 6px;
   }
 
-  .browse:not(.browse-inspecting) .browse-row > * {
+  .browse .browse-row > * {
     grid-area: auto;
   }
 
-  .browse:not(.browse-inspecting) .browse-row-about {
+  .browse .browse-row-about {
     display: contents;
     color: var(--ink-soft);
     font-size: var(--text-base);
   }
 }
 
-/* Side by side: the list keeps its place in its own pane while the details scroll. */
-@media (min-width: 1024px) {
-  .browse-inspecting {
-    display: grid;
-    grid-template-columns: 260px minmax(0, 1fr);
-    align-items: start;
-    gap: var(--space-6);
-  }
-
-  .browse-inspecting .browse-pane {
-    position: sticky;
-    top: calc(var(--topbar-height) + var(--space-4));
-    max-height: calc(100dvh - var(--topbar-height) - var(--space-5));
-    margin: 0 calc(var(--space-3) * -1);
-    padding: 0 var(--space-3);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-
-  .inspector-head {
-    padding-right: calc(var(--control) + var(--space-2));
-  }
-
-  .inspector-back {
-    position: absolute;
-    top: 0;
-    right: -9px;
-    width: var(--control);
-    padding: 0;
-    color: var(--muted);
-  }
-
-  .inspector-back .ui-icon {
-    display: none;
-  }
-
-  .inspector-back .ui-icon + .ui-icon {
-    display: block;
-  }
-
-  .inspector-back-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-}
-
-@media (min-width: 1200px) {
-  .browse-inspecting {
-    grid-template-columns: 280px minmax(0, 1fr);
-    gap: var(--space-7);
-  }
-}
-
-@media (min-width: 1440px) {
-  .browse-inspecting {
-    grid-template-columns: 312px minmax(0, 1fr);
-    gap: var(--space-8);
-  }
-}
-
-@media (max-width: 1023px) {
-  .browse-inspecting .browse-pane {
-    display: none;
-  }
-
-  /* The details take the place of the page, with the way back on top. */
-  .browse-page:has(.browse-inspecting) .page-header {
-    margin: 0 0 calc(var(--space-4) * -1);
-  }
-
-  .browse-page:has(.browse-inspecting) .page-header h1 {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-
-  .browse-page:has(.browse-inspecting) .page-header :is(p, .primary-button) {
-    display: none;
-  }
-
-  .inspector-back {
-    margin: 0 calc(100% - 13rem) 0 -14px;
+@media (min-width: 1100px) {
+  .open-more {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
   }
 }
 
 @media (max-width: 599px) {
-  .inspector-title {
+  .open-title {
     flex-basis: 100%;
   }
 
-  .inspector-head .form-actions {
+  .open-head .form-actions {
     width: 100%;
   }
 
-  .inspector-head .form-actions > button {
+  .open-head .form-actions > button {
     flex: 1 1 auto;
     padding-inline: 8px;
   }
 
-  .inspector-head .form-actions .ui-icon {
+  .open-head .form-actions .ui-icon {
     display: none;
+  }
+
+  .open-more .fact-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .danger-zone-row {

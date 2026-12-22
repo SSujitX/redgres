@@ -7,6 +7,7 @@ import DocsPage from "../docs/DocsPage";
 import DomainNetworkPage from "../domain/DomainNetworkPage";
 import SecurityOverview from "../postgres/SecurityOverview";
 import AclUsersPage from "../redis/AclUsersPage";
+import KeysPage from "../redis/KeysPage";
 import PresetsPage from "../redis/PresetsPage";
 import ExpertToolsPage from "../system/ExpertToolsPage";
 import SystemPage from "../system/SystemPage";
@@ -19,6 +20,9 @@ type PageProps = {
   oauthResult?: OAuthResult | null;
   onStatus?: (components: StatusComponent[] | null, error: string) => void;
   focusUsername?: string | null;
+  /** The group of Redis keys to start with. */
+  focusKeys?: string;
+  onShowKeys?: (prefix: string) => void;
   focusArticle?: string | null;
   focusNonce?: number;
   onSelectArticle?: (id: string) => void;
@@ -33,6 +37,8 @@ export function SectionPage({
   oauthResult = null,
   onStatus,
   focusUsername = null,
+  focusKeys = "",
+  onShowKeys,
   focusArticle = null,
   focusNonce = 0,
   onSelectArticle = () => {},
@@ -46,8 +52,12 @@ export function SectionPage({
     return <AuditPage />;
   }
 
+  if (section === "redis-keys") {
+    return <KeysPage csrf={csrf} start={focusKeys} />;
+  }
+
   if (section === "redis") {
-    return <AclUsersPage csrf={csrf} focusUsername={focusUsername} focusNonce={focusNonce} />;
+    return <AclUsersPage csrf={csrf} focusUsername={focusUsername} focusNonce={focusNonce} onShowKeys={onShowKeys} />;
   }
 
   if (section === "redis-presets") {
@@ -55,7 +65,7 @@ export function SectionPage({
   }
 
   if (section === "system") {
-    return <SystemPage onStatus={onStatus} />;
+    return <SystemPage csrf={csrf} onStatus={onStatus} />;
   }
 
   if (section === "domain") {

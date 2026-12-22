@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type RefObject } from "react";
+import { useEffect, useId, useState, type RefObject, type KeyboardEvent } from "react";
 import { changePassword, errorMessage } from "../../api/auth";
 import Dialog, { DialogError } from "../../components/Dialog";
 import LockoutText from "./LockoutText";
@@ -86,6 +86,13 @@ export default function ChangePasswordDialog({
     }
   }
 
+  /** Enter says "done", so what is wrong may be said now. */
+  function showProblemsOnEnter(event: KeyboardEvent) {
+    if (event.key === "Enter") {
+      setLeft({ next: true, confirm: confirm !== "" });
+    }
+  }
+
   // Characters as the server counts them, not UTF-16 units.
   const tooShort = Array.from(next).length < minimumLength;
   const nextProblem = left.next && next !== "" && tooShort ? `Use at least ${minimumLength} characters.` : fieldError;
@@ -131,6 +138,7 @@ export default function ChangePasswordDialog({
             setFieldError("");
           }}
           onBlur={() => setLeft((value) => ({ ...value, next: true }))}
+          onKeyDown={showProblemsOnEnter}
           required
           readOnly={submitting}
           aria-invalid={nextProblem ? true : undefined}
@@ -156,6 +164,7 @@ export default function ChangePasswordDialog({
           value={confirm}
           onChange={(event) => setConfirm(event.target.value)}
           onBlur={() => setLeft((value) => ({ ...value, confirm: true }))}
+          onKeyDown={showProblemsOnEnter}
           required
           readOnly={submitting}
           aria-invalid={confirmProblem ? true : undefined}

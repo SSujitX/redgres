@@ -1,23 +1,42 @@
-import { useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 
 type Proceed = () => void;
 
-/** The one-time ticket on screen. `ask` is null once its password is copied. */
-let ticket: { ask: ((proceed: Proceed) => void) | null } | null = null;
+/** Something on the page that leaving would lose: a password shown once, or changes nobody saved. */
+type Guard = {
+  oneTime: boolean;
+  /** Null once there is nothing left to lose. */
+  ask: ((proceed: Proceed) => void) | null;
+};
+
+const guards: Guard[] = [];
+
+function hold(guard: Guard) {
+  guards.push(guard);
+  return () => release(guard);
+}
+
+function release(guard: Guard) {
+  const at = guards.indexOf(guard);
+  if (at >= 0) {
+    guards.splice(at, 1);
+  }
+}
 
 export function oneTimeTicketOpen(): boolean {
-  return ticket !== null;
+  return guards.some((guard) => guard.oneTime);
 }
 
-/** True while leaving would lose a password that nobody can show again. */
+/** True while leaving would lose something. */
 export function leaveNeedsAnswer(): boolean {
-  return ticket !== null && ticket.ask !== null;
+  return guards.some((guard) => guard.ask !== null);
 }
 
-/** Runs `proceed` now, or after the owner answers "Leave" in the open ticket. */
+/** Runs `proceed` now, or after the owner agrees to lose what is open. */
 export function confirmLeave(proceed: Proceed): void {
-  if (ticket?.ask) {
-    ticket.ask(proceed);
+  const ask = guards.find((guard) => guard.ask !== null)?.ask;
+  if (ask) {
+    ask(proceed);
     return;
   }
   proceed();
@@ -29,30 +48,50 @@ export function confirmLeave(proceed: Proceed): void {
  * ends the guard without asking.
  */
 export function useLeaveGuard(oneTime: boolean, copied: boolean, onLeave: () => void) {
-  const [pending, setPending] = useState<{ proceed: Proceed } | null>(null);
+  const guard = useGuard(oneTime, !copied, onLeave, true);
+  return { ...guard, question: copied ? null : guard.question };
+}
 
-  // With the commit that shows the password: a plain effect may run after the first click.
-  useLayoutEffect(() => {
-    if (!oneTime) {
+/** The same question for changes that are not saved. The browser asks when the tab is closed. */
+export function useUnsavedGuard(unsaved: boolean, onLeave: () => void) {
+  useEffect(() => {
+    if (!unsaved) {
       return;
     }
-    const own = { ask: copied ? null : (proceed: Proceed) => setPending({ proceed }) };
-    ticket = own;
-    return () => {
-      if (ticket === own) {
-        ticket = null;
-      }
-    };
-  }, [oneTime, copied]);
+    function onBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+    }
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [unsaved]);
+  return useGuard(unsaved, true, onLeave, false);
+}
+
+function useGuard(active: boolean, asks: boolean, onLeave: () => void, oneTime: boolean) {
+  const [pending, setPending] = useState<{ guard: Guard; proceed: Proceed } | null>(null);
+
+  // With the commit that shows it: a plain effect may run after the first click.
+  useLayoutEffect(() => {
+    if (!active) {
+      return;
+    }
+    const guard: Guard = { oneTime, ask: null };
+    guard.ask = asks ? (proceed) => setPending({ guard, proceed }) : null;
+    return hold(guard);
+  }, [active, asks, oneTime]);
 
   return {
-    question: copied ? null : pending,
+    question: pending,
     stay: () => setPending(null),
     leave: () => {
-      ticket = null;
+      if (!pending) {
+        return;
+      }
+      release(pending.guard);
       setPending(null);
       onLeave();
-      pending?.proceed();
+      // Something else on the page may have its own question.
+      confirmLeave(pending.proceed);
     },
   };
 }

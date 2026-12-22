@@ -1,44 +1,40 @@
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fetchOperation } from "../../api/operations";
 import {
   createPostgresDatabase,
-  deletePostgresRows,
   dropPostgresDatabase,
   duplicatePostgresDatabase,
   errorMessage,
   fetchPostgresConnection,
   fetchPostgresDatabase,
   fetchPostgresDatabases,
-  fetchPostgresPrimaryKey,
-  fetchPostgresRows,
-  fetchPostgresTables,
   revealPostgresConnection,
   rotatePostgresCredentials,
   truncatePostgresDatabase,
   type DatabaseDetails,
   type DatabaseListItem,
-  type RowPage,
-  type TableItem,
 } from "../../api/postgres";
 import CopyButton from "../../components/CopyButton";
 import { wrongOwnerPassword } from "../../components/DestructiveDialog";
 import Icon, { EngineMark } from "../../components/icons";
+import { confirmLeave } from "../../components/leaveGuard";
+import ItemStrip from "../../components/ItemStrip";
 import NameText from "../../components/NameText";
 import UrlText from "../../components/UrlText";
 import { useInspectorFocus } from "../../components/useInspectorFocus";
 import CredentialTicket, { type ShownCredential } from "../redis/CredentialTicket";
+import { useChangeSwitches } from "../data/useChangeSwitches";
 import CreateDatabaseForm from "./CreateDatabaseForm";
-import DeleteSelectedRowsDialog from "./DeleteSelectedRowsDialog";
 import DropDatabaseDialog from "./DropDatabaseDialog";
 import DuplicateDatabaseForm from "./DuplicateDatabaseForm";
 import RotatePasswordDialog from "./RotatePasswordDialog";
+import TableBrowser from "./TableBrowser";
 import TruncateProjectDataDialog from "./TruncateProjectDataDialog";
 import { returnFocus } from "../../hooks/useFocusTrap";
 import { displayText } from "../../text/displayText";
 import { formatPostgresSize } from "../../text/formatBytes";
 import { copyText, copyTextFromPromise } from "../../text/copyText";
 
-const maxRowQueryRunes = 128;
 const sessionExpired = "Your session has expired. Sign in again to continue.";
 const postgresUnavailable = "PostgreSQL is unavailable.";
 const copyBlocked = "The browser blocked the copy. Use the copy buttons below.";
@@ -105,11 +101,6 @@ function rotationEligible(details: DatabaseDetails | null): boolean {
 
 type UrlKind = "direct" | "pooled";
 
-type SelectedTable = {
-  schema: string;
-  name: string;
-};
-
 function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === "AbortError";
 }
@@ -134,21 +125,6 @@ function delay(ms: number, signal: AbortSignal): Promise<void> {
     }
     signal.addEventListener("abort", onAbort, { once: true });
   });
-}
-
-function queryRuneCount(value: string): number {
-  return Array.from(value).length;
-}
-
-function pkScalar(value: unknown): string | number | boolean | null {
-  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-    return value;
-  }
-  return null;
-}
-
-function pkKey(value: string | number | boolean): string {
-  return JSON.stringify(value);
 }
 
 type DatabasesPageProps = {
@@ -203,24 +179,6 @@ export default function DatabasesPage({
   /** The control that opened the current dialog or ticket. */
   const openerRef = useRef<HTMLElement | null>(null);
   const returnFocusAfterTicket = useRef(false);
-  const [tables, setTables] = useState<TableItem[] | null>(null);
-  const [tablesError, setTablesError] = useState("");
-  const [tablesTruncated, setTablesTruncated] = useState(false);
-  const [loadingTables, setLoadingTables] = useState(false);
-  const [selectedTable, setSelectedTable] = useState<SelectedTable | null>(null);
-  const [rowPage, setRowPage] = useState<RowPage | null>(null);
-  const [rowsError, setRowsError] = useState("");
-  const [rowsQueryError, setRowsQueryError] = useState("");
-  const [loadingRows, setLoadingRows] = useState(false);
-  const [queryDraft, setQueryDraft] = useState("");
-  const [appliedQuery, setAppliedQuery] = useState("");
-  const [primaryKey, setPrimaryKey] = useState<string[]>([]);
-  const [selectedPks, setSelectedPks] = useState<Map<string, string | number | boolean>>(() => new Map());
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteConfirmation, setDeleteConfirmation] = useState("");
-  const [deletePassword, setDeletePassword] = useState("");
-  const [deleteError, setDeleteError] = useState("");
-  const [deleting, setDeleting] = useState(false);
   const [truncateOpen, setTruncateOpen] = useState(false);
   const [truncateConfirmation, setTruncateConfirmation] = useState("");
   const [truncatePassword, setTruncatePassword] = useState("");
@@ -232,11 +190,11 @@ export default function DatabasesPage({
   const [dropError, setDropError] = useState("");
   const [dropping, setDropping] = useState(false);
   const selectionAbort = useRef<AbortController | null>(null);
-  const rowsAbort = useRef<AbortController | null>(null);
-  const deleteAbort = useRef<AbortController | null>(null);
+  /** Grows when every table was emptied, so that the tables and rows load again. */
+  const [dataVersion, setDataVersion] = useState(0);
+  const permissions = useChangeSwitches(csrf);
   const truncateAbort = useRef<AbortController | null>(null);
   const dropAbort = useRef<AbortController | null>(null);
-  const rowsRegionRef = useRef<HTMLElement | null>(null);
   const paneRef = useRef<HTMLDivElement | null>(null);
   const inspectorRef = useRef<HTMLElement | null>(null);
   const returnToRow = useInspectorFocus(selected, paneRef, inspectorRef);
@@ -280,11 +238,9 @@ export default function DatabasesPage({
     return () => {
       controller.abort();
       selectionAbort.current?.abort();
-      rowsAbort.current?.abort();
       revealAbort.current?.abort();
       rotateAbort.current?.abort();
       duplicateAbort.current?.abort();
-      deleteAbort.current?.abort();
       truncateAbort.current?.abort();
       dropAbort.current?.abort();
     };
@@ -316,31 +272,11 @@ export default function DatabasesPage({
   }, [openCreate, items, listError, ticket, duplicating, onCreateIntentConsumed]);
 
   useEffect(() => {
-    if (!selectedTable) {
-      return;
-    }
-    const node = rowsRegionRef.current;
-    // The chosen name makes room for its rows, so focus goes with the reader.
-    node?.focus({ preventScroll: true });
-    if (node && typeof node.scrollIntoView === "function") {
-      node.scrollIntoView({ block: "nearest", inline: "nearest" });
-    }
-  }, [selectedTable]);
-
-  useEffect(() => {
     if (ticket === null && returnFocusAfterTicket.current) {
       returnFocusAfterTicket.current = false;
       returnFocus(openerRef.current ?? inspectorRef.current);
     }
   }, [ticket]);
-
-  function clearDeleteSecrets() {
-    setDeleteOpen(false);
-    setDeleteConfirmation("");
-    setDeletePassword("");
-    setDeleteError("");
-    setDeleting(false);
-  }
 
   function clearTruncateSecrets() {
     setTruncateOpen(false);
@@ -356,23 +292,6 @@ export default function DatabasesPage({
     setDropPassword("");
     setDropError("");
     setDropping(false);
-  }
-
-  function clearRowSelection() {
-    setSelectedPks(new Map());
-    clearDeleteSecrets();
-  }
-
-  function clearRowState() {
-    setSelectedTable(null);
-    setRowPage(null);
-    setRowsError("");
-    setRowsQueryError("");
-    setQueryDraft("");
-    setAppliedQuery("");
-    setLoadingRows(false);
-    setPrimaryKey([]);
-    clearRowSelection();
   }
 
   function clearTicket() {
@@ -398,11 +317,9 @@ export default function DatabasesPage({
 
   function clearSelection() {
     selectionAbort.current?.abort();
-    rowsAbort.current?.abort();
     revealAbort.current?.abort();
     rotateAbort.current?.abort();
     duplicateAbort.current?.abort();
-    deleteAbort.current?.abort();
     truncateAbort.current?.abort();
     setSelected(null);
     setDetails(null);
@@ -411,22 +328,15 @@ export default function DatabasesPage({
     setConnection(null);
     setConnectionError("");
     setLoadingConnection(false);
-    setTables(null);
-    setTablesError("");
-    setTablesTruncated(false);
-    setLoadingTables(false);
     clearTicket();
     clearTruncateSecrets();
-    clearRowState();
   }
 
   function openDetails(name: string) {
     selectionAbort.current?.abort();
-    rowsAbort.current?.abort();
     revealAbort.current?.abort();
     rotateAbort.current?.abort();
     duplicateAbort.current?.abort();
-    deleteAbort.current?.abort();
     truncateAbort.current?.abort();
     dropAbort.current?.abort();
     const controller = new AbortController();
@@ -438,18 +348,12 @@ export default function DatabasesPage({
     setConnection(null);
     setConnectionError("");
     setLoadingConnection(true);
-    setTables(null);
-    setTablesError("");
-    setTablesTruncated(false);
-    setLoadingTables(true);
     setPendingSelect(null);
     clearTicket();
     clearTruncateSecrets();
     clearDropSecrets();
-    clearRowState();
     void loadDetails(name, controller);
     void loadConnection(name, controller);
-    void loadTables(name, controller);
   }
 
   useEffect(() => {
@@ -930,273 +834,8 @@ export default function DatabasesPage({
     }
   }
 
-  async function loadTables(name: string, controller: AbortController) {
-    try {
-      const result = await fetchPostgresTables(name, { signal: controller.signal });
-      if (controller.signal.aborted) {
-        return;
-      }
-      if (result.status === 200 && Array.isArray(result.body.tables)) {
-        setTables(result.body.tables);
-        setTablesTruncated(result.body.truncated === true);
-        setTablesError("");
-        return;
-      }
-      setTables(null);
-      setTablesTruncated(false);
-      setTablesError(errorMessage(result.body, "Tables are unavailable"));
-    } catch (err) {
-      if (controller.signal.aborted || isAbortError(err)) {
-        return;
-      }
-      setTables(null);
-      setTablesTruncated(false);
-      setTablesError("Tables are unavailable.");
-    } finally {
-      if (!controller.signal.aborted) {
-        setLoadingTables(false);
-      }
-    }
-  }
-
-  function openTable(table: SelectedTable) {
-    if (!selected) {
-      return;
-    }
-    rowsAbort.current?.abort();
-    deleteAbort.current?.abort();
-    const controller = new AbortController();
-    rowsAbort.current = controller;
-    setSelectedTable(table);
-    setQueryDraft("");
-    setAppliedQuery("");
-    setRowsQueryError("");
-    setRowPage(null);
-    setRowsError("");
-    setLoadingRows(true);
-    setPrimaryKey([]);
-    clearRowSelection();
-    void loadRows(selected, table.schema, table.name, "", 0, controller);
-  }
-
-  function closeTable() {
-    rowsAbort.current?.abort();
-    deleteAbort.current?.abort();
-    clearTruncateSecrets();
-    clearDropSecrets();
-    clearRowState();
-  }
-
-  function applySearch() {
-    if (!selected || !selectedTable) {
-      return;
-    }
-    if (queryRuneCount(queryDraft) > maxRowQueryRunes) {
-      setRowsQueryError("Query is too long.");
-      return;
-    }
-    rowsAbort.current?.abort();
-    const controller = new AbortController();
-    rowsAbort.current = controller;
-    setAppliedQuery(queryDraft);
-    setRowsQueryError("");
-    setRowPage(null);
-    setRowsError("");
-    setLoadingRows(true);
-    void loadRows(selected, selectedTable.schema, selectedTable.name, queryDraft, 0, controller);
-  }
-
-  function pageRows(nextOffset: number) {
-    if (!selected || !selectedTable || !rowPage) {
-      return;
-    }
-    rowsAbort.current?.abort();
-    const controller = new AbortController();
-    rowsAbort.current = controller;
-    setRowPage(null);
-    setRowsError("");
-    setLoadingRows(true);
-    void loadRows(selected, selectedTable.schema, selectedTable.name, appliedQuery, nextOffset, controller);
-  }
-
-  async function loadRows(
-    db: string,
-    schema: string,
-    table: string,
-    q: string,
-    offset: number,
-    controller: AbortController,
-  ) {
-    try {
-      const pkRequest = fetchPostgresPrimaryKey(db, schema, table, { signal: controller.signal }).catch((err) => {
-        if (controller.signal.aborted || isAbortError(err)) {
-          throw err;
-        }
-        return null;
-      });
-      const [result, pkResult] = await Promise.all([
-        fetchPostgresRows(db, schema, table, { q, offset }, { signal: controller.signal }),
-        pkRequest,
-      ]);
-      if (controller.signal.aborted) {
-        return;
-      }
-      if (pkResult && pkResult.status === 200 && Array.isArray(pkResult.body.primary_key)) {
-        setPrimaryKey(pkResult.body.primary_key.filter((column): column is string => typeof column === "string"));
-      } else {
-        setPrimaryKey([]);
-      }
-      if (result.status === 200 && Array.isArray(result.body.columns) && Array.isArray(result.body.rows)) {
-        setRowPage(result.body);
-        setRowsError("");
-        setRowsQueryError("");
-        return;
-      }
-      setRowPage(null);
-      if (result.status === 400 && result.body.error?.fields?.q) {
-        setRowsQueryError(errorMessage(result.body, "Query is too long"));
-        setRowsError("");
-        return;
-      }
-      if (result.status === 404) {
-        setRowsError(errorMessage(result.body, "Not found"));
-        return;
-      }
-      setRowsError(errorMessage(result.body, postgresUnavailable));
-    } catch (err) {
-      if (controller.signal.aborted || isAbortError(err)) {
-        return;
-      }
-      setRowPage(null);
-      setPrimaryKey([]);
-      setRowsError(postgresUnavailable);
-    } finally {
-      if (!controller.signal.aborted) {
-        setLoadingRows(false);
-      }
-    }
-  }
-
-  function toggleSelectedPk(value: string | number | boolean) {
-    const key = pkKey(value);
-    setSelectedPks((current) => {
-      const next = new Map(current);
-      if (next.has(key)) {
-        next.delete(key);
-      } else {
-        next.set(key, value);
-      }
-      return next;
-    });
-  }
-
-  async function handleDeleteRows() {
-    if (!selected || !selectedTable || deleting || truncating || dropping || ticket !== null || selectedPks.size === 0) {
-      return;
-    }
-    if (deleteConfirmation !== selectedTable.name || deletePassword.length === 0) {
-      return;
-    }
-    const db = selected;
-    const schema = selectedTable.schema;
-    const table = selectedTable.name;
-    const tableConfirmation = deleteConfirmation;
-    const ownerPassword = deletePassword;
-    const primaryKeyValues = Array.from(selectedPks.values());
-    const reloadOffset = rowPage?.offset ?? 0;
-    const reloadQuery = appliedQuery;
-    deleteAbort.current?.abort();
-    const controller = new AbortController();
-    deleteAbort.current = controller;
-    setDeleting(true);
-    setDeleteError("");
-    try {
-      const result = await deletePostgresRows(
-        db,
-        schema,
-        table,
-        csrf,
-        tableConfirmation,
-        ownerPassword,
-        primaryKeyValues,
-        { signal: controller.signal },
-      );
-      if (controller.signal.aborted) {
-        return;
-      }
-      if (result.status === 401) {
-        setDeleteOpen(false);
-        setDeleteError("");
-        setDeleteConfirmation("");
-        setDeletePassword("");
-        setSelectedPks(new Map());
-        clearTicket();
-        setRowsError(sessionExpired);
-        return;
-      }
-      if (result.status === 403) {
-        if (result.body.error?.code === "reauth_required") {
-          setDeleteError(wrongOwnerPassword);
-          setDeletePassword("");
-          return;
-        }
-        setDeleteError(errorMessage(result.body, "Row delete is turned off."));
-        return;
-      }
-      if (result.status === 400) {
-        setDeleteError(errorMessage(result.body, "Type the exact table name to confirm deletion"));
-        return;
-      }
-      if (result.status === 404) {
-        setDeleteOpen(false);
-        setDeleteError("");
-        setDeleteConfirmation("");
-        setDeletePassword("");
-        setSelectedPks(new Map());
-        setRowsError(errorMessage(result.body, "Not found"));
-        return;
-      }
-      if (result.status === 503) {
-        setDeleteOpen(false);
-        setDeleteError("");
-        setDeleteConfirmation("");
-        setDeletePassword("");
-        setSelectedPks(new Map());
-        setRowsError(errorMessage(result.body, postgresUnavailable));
-        return;
-      }
-      if (result.status === 200) {
-        setDeleteOpen(false);
-        setDeleteError("");
-        setDeleteConfirmation("");
-        setDeletePassword("");
-        setSelectedPks(new Map());
-        // The button that opened the dialog goes away with the selection.
-        openerRef.current = rowsRegionRef.current;
-        rowsAbort.current?.abort();
-        const reload = new AbortController();
-        rowsAbort.current = reload;
-        setRowPage(null);
-        setRowsError("");
-        setLoadingRows(true);
-        void loadRows(db, schema, table, reloadQuery, reloadOffset, reload);
-        return;
-      }
-      setDeleteError(errorMessage(result.body, postgresUnavailable));
-    } catch (err) {
-      if (controller.signal.aborted || isAbortError(err)) {
-        return;
-      }
-      setDeleteError(postgresUnavailable);
-    } finally {
-      if (!controller.signal.aborted) {
-        setDeleting(false);
-      }
-    }
-  }
-
   async function handleTruncate() {
-    if (!selected || truncating || dropping || revealing || rotating || creating || duplicating || deleting || ticket) {
+    if (!selected || truncating || dropping || revealing || rotating || creating || duplicating || ticket) {
       return;
     }
     if (truncateConfirmation !== selected || truncatePassword.length === 0) {
@@ -1205,9 +844,6 @@ export default function DatabasesPage({
     const db = selected;
     const databaseConfirmation = truncateConfirmation;
     const ownerPassword = truncatePassword;
-    const table = selectedTable;
-    const reloadOffset = rowPage?.offset ?? 0;
-    const reloadQuery = appliedQuery;
     truncateAbort.current?.abort();
     const controller = new AbortController();
     truncateAbort.current = controller;
@@ -1264,20 +900,8 @@ export default function DatabasesPage({
         setTruncateConfirmation("");
         setTruncatePassword("");
         setTruncateError("");
-        setSelectedPks(new Map());
-        const tablesController = selectionAbort.current ?? new AbortController();
-        selectionAbort.current = tablesController;
-        setLoadingTables(true);
-        void loadTables(db, tablesController);
-        if (table) {
-          rowsAbort.current?.abort();
-          const rowsReload = new AbortController();
-          rowsAbort.current = rowsReload;
-          setRowPage(null);
-          setRowsError("");
-          setLoadingRows(true);
-          void loadRows(db, table.schema, table.name, reloadQuery, reloadOffset, rowsReload);
-        }
+        setDataVersion((version) => version + 1);
+        refreshList();
         return;
       }
       setTruncateError(errorMessage(result.body, postgresUnavailable));
@@ -1294,7 +918,7 @@ export default function DatabasesPage({
   }
 
   async function handleDrop() {
-    if (!selected || dropping || truncating || revealing || rotating || creating || duplicating || deleting || ticket) {
+    if (!selected || dropping || truncating || revealing || rotating || creating || duplicating || ticket) {
       return;
     }
     if (dropConfirmation !== selected || dropPassword.length === 0) {
@@ -1388,24 +1012,39 @@ export default function DatabasesPage({
   const showDuplicate = !loadingDetails && rotationEligible(details);
   const showTruncate = !loadingDetails && details !== null;
   const showDrop = !loadingDetails && details !== null;
-  const showCreate = items !== null && listError === "";
   const connectionCopyDisabled = !showReveal || rotating || creating || duplicating || truncating || dropping;
   const mutationBusy = creating || revealing || rotating || duplicating || truncating || dropping || ticket !== null;
-  const createDisabled = mutationBusy;
-  const truncateDisabled = mutationBusy || deleting;
-  const dropDisabled = mutationBusy || deleting;
+  const createDisabled = mutationBusy || items === null || listError !== "";
+  const truncateDisabled = mutationBusy;
+  const dropDisabled = mutationBusy;
+
+  function openCreateDialog() {
+    // The new database opens afterwards, so changes that are not saved come first.
+    confirmLeave(() => {
+      setCreateError("");
+      setCreateOpen(true);
+    });
+  }
+
+  /** Asks to allow it when it is turned off, and about changes that would be lost. */
+  function askToDestroy(kind: "postgres_truncate" | "postgres_drop", opener: HTMLElement, proceed: () => void) {
+    confirmLeave(() =>
+      permissions.withPermission(kind, opener, () => {
+        openerRef.current = opener;
+        proceed();
+      }),
+    );
+  }
 
   const createButton = (
     <button
       ref={createButtonRef}
       type="button"
-      className="primary-button"
+      className={selected ? "text-button quiet-button strip-create" : "primary-button"}
       disabled={createDisabled}
-      onClick={() => {
-        setCreateError("");
-        setCreateOpen(true);
-      }}
+      onClick={openCreateDialog}
     >
+      {selected ? <Icon name="add" size={16} /> : null}
       Create database
     </button>
   );
@@ -1423,15 +1062,31 @@ export default function DatabasesPage({
 
   return (
     <article className="databases-page browse-page">
-      <header className="page-header">
-        <div className="page-header-row">
-          <div className="page-header-copy">
-            <h1>Databases</h1>
-            <p>Each project database has its own user, password and connection URLs.</p>
+      {selected ? (
+        <>
+          <h1 className="visually-hidden">Databases</h1>
+          <ItemStrip
+            label="Databases"
+            back="All databases"
+            names={(items ?? []).flatMap((item) => item.name ?? [])}
+            selected={selected}
+            onBack={() => confirmLeave(backToDatabases)}
+            onSelect={(name) => confirmLeave(() => openDetails(name))}
+          >
+            {createButton}
+          </ItemStrip>
+        </>
+      ) : (
+        <header className="page-header">
+          <div className="page-header-row">
+            <div className="page-header-copy">
+              <h1>Databases</h1>
+              <p>Each project database has its own user, password and connection URLs.</p>
+            </div>
+            {createButton}
           </div>
-          {showCreate ? createButton : null}
-        </div>
-      </header>
+        </header>
+      )}
       {duplicateProgress ? (
         <p className="progress-note" role="status">
           <Icon name="spinner" size={16} className="spinner" />
@@ -1444,6 +1099,7 @@ export default function DatabasesPage({
           {duplicateError}
         </p>
       ) : null}
+      {permissions.dialog}
       {createOpen ? (
         <CreateDatabaseForm
           error={createError}
@@ -1492,30 +1148,6 @@ export default function DatabasesPage({
           onSubmit={(database, owner) => void handleDuplicate(database, owner)}
         />
       ) : null}
-      {deleteOpen && selectedTable ? (
-        <DeleteSelectedRowsDialog
-          schema={selectedTable.schema}
-          table={selectedTable.name}
-          selectedCount={selectedPks.size}
-          confirmation={deleteConfirmation}
-          password={deletePassword}
-          error={deleteError}
-          submitting={deleting}
-          returnFocusRef={openerRef}
-          onConfirmationChange={setDeleteConfirmation}
-          onPasswordChange={setDeletePassword}
-          onCancel={() => {
-            if (deleting) {
-              return;
-            }
-            setDeleteOpen(false);
-            setDeleteError("");
-            setDeleteConfirmation("");
-            setDeletePassword("");
-          }}
-          onConfirm={() => void handleDeleteRows()}
-        />
-      ) : null}
       {truncateOpen && selected ? (
         <TruncateProjectDataDialog
           database={selected}
@@ -1560,301 +1192,282 @@ export default function DatabasesPage({
           onConfirm={() => void handleDrop()}
         />
       ) : null}
-      {selected ? null : ticketCard}
-      <div className={selected ? "browse browse-inspecting" : "browse"}>
-        <div ref={paneRef} className="browse-pane" tabIndex={-1}>
-          {listError ? (
-            <p className="form-warning" role="alert">
-              {listError}
-            </p>
-          ) : items === null ? (
-            <>
-              <p className="visually-hidden">Loading databases.</p>
-              <ListPlaceholder />
-            </>
-          ) : items.length === 0 ? (
-            <div className="empty-state">
-              <EngineMark service="postgres" size={32} />
-              <h2>No project databases yet.</h2>
-              <p className="muted-copy">
-                Create one and Redgres sets up its user, its password and the connection URL for your app.
+      {selected ? (
+        <section
+          ref={inspectorRef}
+          className="open-item db-open"
+          aria-label="Database details"
+          aria-busy={loadingDetails || loadingConnection}
+          tabIndex={-1}
+        >
+          <header className="open-head">
+            <div className="open-title">
+              <h2 className="identifier">
+                <NameText value={selected} />
+              </h2>
+              <p className="muted-copy open-about meta-line" role={loadingDetails ? "status" : undefined}>
+                {details ? (
+                  <>
+                    {details.size ? <span>{formatPostgresSize(details.size)}</span> : null}
+                    {details.connection_count == null ? null : (
+                      <span>
+                        {details.connection_count} open {details.connection_count === 1 ? "connection" : "connections"}
+                      </span>
+                    )}
+                  </>
+                ) : loadingDetails ? (
+                  "Loading details."
+                ) : null}
               </p>
             </div>
-          ) : (
-            <ul className="browse-list" aria-label="Databases">
-              {items.map((item) => {
-                const name = item.name ?? "";
-                if (!name) {
-                  return null;
-                }
-                return (
-                  <li key={name}>
-                    <button
-                      type="button"
-                      className="browse-row"
-                      data-row={name}
-                      aria-current={selected === name ? "true" : undefined}
-                      onClick={() => void openDetails(name)}
-                    >
-                      <span className="browse-row-name identifier">
-                        <NameText value={name} />
-                      </span>{" "}
-                      <span className="browse-row-about">
-                        <span className="identifier">
-                          <NameText value={item.owner ?? ""} />
-                        </span>
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          {truncated ? <p className="form-warning">List truncated at 500 databases.</p> : null}
-        </div>
-        {selected ? (
-          <div className="browse-detail">
-            {ticketCard}
-            <section
-              ref={inspectorRef}
-              className="inspector db-inspector"
-              aria-label="Database details"
-              aria-busy={loadingDetails || loadingConnection || loadingTables || loadingRows}
-              tabIndex={-1}
-            >
-              <header className="inspector-head">
-                <button
-                  type="button"
-                  className="text-button quiet-button inspector-back"
-                  title="Back to databases"
-                  onClick={backToDatabases}
-                >
-                  <Icon name="arrow-left" size={16} />
-                  <Icon name="close" size={16} />
-                  <span className="inspector-back-label">Back to databases</span>
-                </button>
-                <div className="inspector-title">
-                  <h2 className="identifier">
-                    <NameText value={selected} />
-                  </h2>
-                  {details ? (
-                    <p className="muted-copy">
-                      {[
-                        details.size && formatPostgresSize(details.size),
-                        details.connection_count == null
-                          ? null
-                          : `${details.connection_count} open ${details.connection_count === 1 ? "connection" : "connections"}`,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </p>
-                  ) : null}
-                  {loadingDetails ? (
-                    <p className="muted-copy" role="status">
-                      Loading details.
-                    </p>
-                  ) : null}
-                </div>
-                {showReveal || showRotate || showDuplicate ? (
-                  <div className="form-actions">
-                    {showReveal ? (
-                      <button
-                        type="button"
-                        className="text-button"
-                        disabled={mutationBusy && !revealing}
-                        aria-disabled={revealing || undefined}
-                        onClick={(event) => {
-                          openerRef.current = event.currentTarget;
-                          void handleReveal();
-                        }}
-                      >
-                        <Icon name="eye" size={16} />
-                        Reveal
-                      </button>
+            {showReveal || showRotate || showDuplicate ? (
+              <div className="form-actions">
+                {showReveal ? (
+                  <button
+                    type="button"
+                    className="text-button"
+                    disabled={mutationBusy && !revealing}
+                    aria-disabled={revealing || undefined}
+                    onClick={(event) => {
+                      openerRef.current = event.currentTarget;
+                      void handleReveal();
+                    }}
+                  >
+                    <Icon name="eye" size={16} />
+                    Reveal
+                  </button>
+                ) : null}
+                {showRotate ? (
+                  <button
+                    type="button"
+                    className="text-button"
+                    disabled={mutationBusy}
+                    onClick={(event) => {
+                      openerRef.current = event.currentTarget;
+                      setRotateError("");
+                      setRotateOpen(true);
+                    }}
+                  >
+                    <Icon name="refresh" size={16} />
+                    Rotate
+                  </button>
+                ) : null}
+                {showDuplicate ? (
+                  <button
+                    type="button"
+                    className="text-button"
+                    disabled={mutationBusy}
+                    onClick={(event) => {
+                      const opener = event.currentTarget;
+                      confirmLeave(() => {
+                        openerRef.current = opener;
+                        setDuplicateError("");
+                        setDuplicateOpen(true);
+                      });
+                    }}
+                  >
+                    <Icon name="duplicate" size={16} />
+                    Duplicate
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+          </header>
+          {detailsError ? (
+            <p className="form-warning" role="alert">
+              {detailsError}
+            </p>
+          ) : null}
+          {ticketCard}
+          {loadingConnection ? (
+            <p className="visually-hidden" role="status">
+              Loading connection.
+            </p>
+          ) : null}
+          {connectionError ? (
+            <p className="form-warning" role="alert">
+              {connectionError}
+            </p>
+          ) : null}
+          {connection ? (
+            <ConnectionFacts
+              urls={connection}
+              copyDisabled={connectionCopyDisabled}
+              copyBusy={copying || revealing}
+              copied={copiedUrl}
+              onCopy={(kind, button) => {
+                openerRef.current = button;
+                void handleCopyUrl(kind);
+              }}
+            />
+          ) : null}
+          {revealError && !ticket ? (
+            <p className="form-warning" role="alert">
+              {revealError}
+            </p>
+          ) : null}
+          <TableBrowser
+            key={selected}
+            csrf={csrf}
+            db={selected}
+            busy={mutationBusy}
+            refreshKey={dataVersion}
+            permissions={permissions}
+          />
+          {details ? (
+            <div className="open-more">
+              <section aria-label="Settings">
+                <h3>Settings</h3>
+                <DetailsFacts details={details} />
+              </section>
+              <section aria-label="Remove data">
+                <h3>Remove data</h3>
+                {!truncateOpen && truncateError ? (
+                  <p className="form-warning" role="alert">
+                    {truncateError}
+                  </p>
+                ) : null}
+                {!dropOpen && dropError ? (
+                  <p className="form-warning" role="alert">
+                    {dropError}
+                  </p>
+                ) : null}
+                {showTruncate || showDrop ? (
+                  <div className="danger-zone">
+                    {showTruncate ? (
+                      <DangerRow
+                        title="Empty every table"
+                        text="The tables stay; all their rows are gone."
+                        label="Truncate"
+                        allowed={permissions.state("postgres_truncate") !== "server-off"}
+                        disabled={truncateDisabled}
+                        onClick={(opener) =>
+                          askToDestroy("postgres_truncate", opener, () => {
+                            setTruncateError("");
+                            setTruncateOpen(true);
+                          })
+                        }
+                      />
                     ) : null}
-                    {showRotate ? (
-                      <button
-                        type="button"
-                        className="text-button"
-                        disabled={mutationBusy}
-                        onClick={(event) => {
-                          openerRef.current = event.currentTarget;
-                          setRotateError("");
-                          setRotateOpen(true);
-                        }}
-                      >
-                        <Icon name="refresh" size={16} />
-                        Rotate
-                      </button>
-                    ) : null}
-                    {showDuplicate ? (
-                      <button
-                        type="button"
-                        className="text-button"
-                        disabled={mutationBusy}
-                        onClick={(event) => {
-                          openerRef.current = event.currentTarget;
-                          setDuplicateError("");
-                          setDuplicateOpen(true);
-                        }}
-                      >
-                        <Icon name="duplicate" size={16} />
-                        Duplicate
-                      </button>
+                    {showDrop ? (
+                      <DangerRow
+                        title="Delete this database"
+                        text="The database and all its data are gone. Needs a backup from the last 24 hours that passed its restore test and was copied off this server."
+                        label="Drop"
+                        allowed={permissions.state("postgres_drop") !== "server-off"}
+                        disabled={dropDisabled}
+                        onClick={(opener) =>
+                          askToDestroy("postgres_drop", opener, () => {
+                            setDropError("");
+                            setDropOpen(true);
+                          })
+                        }
+                      />
                     ) : null}
                   </div>
                 ) : null}
-              </header>
-              {detailsError ? (
-                <p className="form-warning" role="alert">
-                  {detailsError}
+              </section>
+            </div>
+          ) : null}
+        </section>
+      ) : (
+        <>
+          {ticketCard}
+          <div ref={paneRef} className="browse" tabIndex={-1}>
+            {listError ? (
+              <p className="form-warning" role="alert">
+                {listError}
+              </p>
+            ) : items === null ? (
+              <>
+                <p className="visually-hidden">Loading databases.</p>
+                <ListPlaceholder />
+              </>
+            ) : items.length === 0 ? (
+              <div className="empty-state">
+                <EngineMark service="postgres" size={32} />
+                <h2>No project databases yet.</h2>
+                <p className="muted-copy">
+                  Create one and Redgres sets up its user, its password and the connection URL for your app.
                 </p>
-              ) : null}
-              {loadingConnection ? (
-                <p className="visually-hidden" role="status">
-                  Loading connection.
-                </p>
-              ) : null}
-              {connectionError ? (
-                <p className="form-warning" role="alert">
-                  {connectionError}
-                </p>
-              ) : null}
-              {connection ? (
-                <ConnectionFacts
-                  urls={connection}
-                  copyDisabled={connectionCopyDisabled}
-                  copyBusy={copying || revealing}
-                  copied={copiedUrl}
-                  onCopy={(kind, button) => {
-                    openerRef.current = button;
-                    void handleCopyUrl(kind);
-                  }}
-                />
-              ) : null}
-              {revealError && !ticket ? (
-                <p className="form-warning" role="alert">
-                  {revealError}
-                </p>
-              ) : null}
-              <div className="db-section">
-                <h3>Tables</h3>
-                {loadingTables ? (
-                  <p className="muted-copy" role="status">
-                    Loading tables.
-                  </p>
-                ) : null}
-                {tablesError ? (
-                  <p className="form-warning" role="alert">
-                    {tablesError}
-                  </p>
-                ) : null}
-                {tablesTruncated ? <p className="form-warning">Table list truncated at 500 tables.</p> : null}
-                {tables && tables.length === 0 && !tablesError ? <p className="muted-copy">No tables.</p> : null}
-                {tables && tables.length > 0 ? (
-                  <TableNameList
-                    tables={tables}
-                    selected={selectedTable}
-                    onSelect={openTable}
-                    onBack={closeTable}
-                    rows={
-                      selectedTable ? (
-                        <RowsPanel
-                          regionRef={rowsRegionRef}
-                          table={selectedTable}
-                          page={rowPage}
-                          error={rowsError}
-                          queryError={rowsQueryError}
-                          loading={loadingRows}
-                          queryDraft={queryDraft}
-                          onQueryDraftChange={setQueryDraft}
-                          onSearch={applySearch}
-                          onPrevious={() => pageRows(Math.max(0, (rowPage?.offset ?? 0) - (rowPage?.limit ?? 0)))}
-                          onNext={() => pageRows((rowPage?.offset ?? 0) + (rowPage?.limit ?? 0))}
-                          primaryKey={primaryKey}
-                          selectedPks={selectedPks}
-                          ticketOpen={ticket !== null}
-                          deleting={deleting}
-                          onToggleSelected={toggleSelectedPk}
-                          onDeleteSelected={(event) => {
-                            openerRef.current = event.currentTarget;
-                            setDeleteError("");
-                            setDeleteOpen(true);
-                          }}
-                        />
-                      ) : null
-                    }
-                  />
-                ) : null}
               </div>
-              {details ? (
-                <div className="db-section">
-                  <h3>Settings</h3>
-                  <DetailsFacts details={details} />
+            ) : (
+              <>
+                <div className="browse-head" aria-hidden="true">
+                  <span>Name</span>
+                  <span>User</span>
+                  <span className="browse-number">Size</span>
+                  <span className="browse-number">Open connections</span>
                 </div>
-              ) : null}
-              {!truncateOpen && truncateError ? (
-                <p className="form-warning" role="alert">
-                  {truncateError}
-                </p>
-              ) : null}
-              {!dropOpen && dropError ? (
-                <p className="form-warning" role="alert">
-                  {dropError}
-                </p>
-              ) : null}
-              {showTruncate || showDrop ? (
-                <div className="danger-zone">
-                  {showTruncate ? (
-                    <div className="danger-zone-row">
-                      <div>
-                        <h3>Empty every table</h3>
-                        <p>The tables stay; all their rows are gone.</p>
-                      </div>
-                      <button
-                        type="button"
-                        className="danger-button"
-                        disabled={truncateDisabled}
-                        onClick={(event) => {
-                          openerRef.current = event.currentTarget;
-                          setTruncateError("");
-                          setTruncateOpen(true);
-                        }}
-                      >
-                        Truncate
-                      </button>
-                    </div>
-                  ) : null}
-                  {showDrop ? (
-                    <div className="danger-zone-row">
-                      <div>
-                        <h3>Delete this database</h3>
-                        <p>
-                          The database and all its data are gone. Needs a backup from the last 24 hours that passed its
-                          restore test and was copied off this server.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        className="danger-button"
-                        disabled={dropDisabled}
-                        onClick={(event) => {
-                          openerRef.current = event.currentTarget;
-                          setDropError("");
-                          setDropOpen(true);
-                        }}
-                      >
-                        Drop
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-            </section>
+                <ul className="browse-list" aria-label="Databases">
+                  {items.map((item) => (item.name ? <DatabaseRow key={item.name} item={item} onOpen={openDetails} /> : null))}
+                </ul>
+              </>
+            )}
+            {truncated ? <p className="form-warning">List truncated at 500 databases.</p> : null}
           </div>
-        ) : null}
-      </div>
+        </>
+      )}
     </article>
+  );
+}
+
+function DatabaseRow({ item, onOpen }: { item: DatabaseListItem; onOpen: (name: string) => void }) {
+  const name = item.name ?? "";
+  return (
+    <li>
+      <button type="button" className="browse-row" data-row={name} onClick={() => onOpen(name)}>
+        <span className="browse-row-name identifier">
+          <NameText value={name} />
+        </span>{" "}
+        <span className="browse-row-about">
+          <span className="identifier">
+            <NameText value={item.owner ?? ""} />
+          </span>{" "}
+          <span className="browse-number metric">{item.size ? formatPostgresSize(item.size) : ""}</span>{" "}
+          <span className="browse-number metric">
+            {item.connection_count ?? ""}
+            {item.connection_count == null ? null : (
+              <span className="db-unit"> {item.connection_count === 1 ? "connection" : "connections"}</span>
+            )}
+          </span>
+        </span>
+      </button>
+    </li>
+  );
+}
+
+function DangerRow({
+  title,
+  text,
+  label,
+  allowed,
+  disabled,
+  onClick,
+}: {
+  title: string;
+  text: string;
+  label: string;
+  /** False when an environment variable on the server forbids it. */
+  allowed: boolean;
+  disabled: boolean;
+  onClick: (opener: HTMLElement) => void;
+}) {
+  return (
+    <div className="danger-zone-row">
+      <div>
+        <h4>{title}</h4>
+        <p>{allowed ? text : "This server does not allow it."}</p>
+      </div>
+      <button
+        type="button"
+        className="danger-button"
+        disabled={disabled || !allowed}
+        onClick={(event) => onClick(event.currentTarget)}
+      >
+        {label}
+      </button>
+    </div>
   );
 }
 
@@ -1871,317 +1484,6 @@ function ListPlaceholder() {
       ))}
     </div>
   );
-}
-
-function TableNameList({
-  tables,
-  selected,
-  onSelect,
-  onBack,
-  rows,
-}: {
-  tables: TableItem[];
-  selected: SelectedTable | null;
-  onSelect: (table: SelectedTable) => void;
-  onBack: () => void;
-  rows: ReactNode;
-}) {
-  const listRef = useRef<HTMLUListElement | null>(null);
-  const opened = useRef<SelectedTable | null>(null);
-
-  useEffect(() => {
-    if (!selected && opened.current) {
-      const { schema, name } = opened.current;
-      const items = listRef.current?.querySelectorAll<HTMLButtonElement>(".table-name-item") ?? [];
-      Array.from(items)
-        .find((item) => item.dataset.schema === schema && item.dataset.table === name)
-        ?.focus();
-    }
-    opened.current = selected;
-  }, [selected]);
-
-  return (
-    <>
-      {selected ? (
-        <button type="button" className="text-button quiet-button table-back" onClick={onBack}>
-          <Icon name="arrow-left" size={16} />
-          Back to tables
-        </button>
-      ) : null}
-      <ul ref={listRef} className={selected ? "table-name-list table-name-list-inspecting" : "table-name-list"}>
-        {tables.flatMap((table) => {
-          const schema = table.schema ?? "";
-          const name = table.name ?? "";
-          if (!schema || !name) {
-            return [];
-          }
-          const active = selected?.schema === schema && selected?.name === name;
-          return [
-            <li key={`${schema}.${name}`} className={active ? "is-selected" : undefined}>
-              <button
-                type="button"
-                className={active ? "table-name-item table-name-item-active" : "table-name-item"}
-                data-schema={schema}
-                data-table={name}
-                aria-label={`Schema ${schema} Table ${name}`}
-                aria-current={active ? "true" : undefined}
-                onClick={() => onSelect({ schema, name })}
-              >
-                <Icon name="table" size={16} />
-                <span className="table-name">
-                  <span className="identifier table-schema">{schema}</span>
-                  <span className="identifier">{name}</span>
-                </span>
-              </button>
-            </li>,
-            active ? (
-              <li key={`${schema}.${name}.rows`} className="table-rows-slot is-selected">
-                {rows}
-              </li>
-            ) : null,
-          ];
-        })}
-      </ul>
-    </>
-  );
-}
-
-function RowsPanel({
-  regionRef,
-  table,
-  page,
-  error,
-  queryError,
-  loading,
-  queryDraft,
-  onQueryDraftChange,
-  onSearch,
-  onPrevious,
-  onNext,
-  primaryKey,
-  selectedPks,
-  ticketOpen,
-  deleting,
-  onToggleSelected,
-  onDeleteSelected,
-}: {
-  regionRef: RefObject<HTMLElement | null>;
-  table: SelectedTable;
-  page: RowPage | null;
-  error: string;
-  queryError: string;
-  loading: boolean;
-  queryDraft: string;
-  onQueryDraftChange: (value: string) => void;
-  onSearch: () => void;
-  onPrevious: () => void;
-  onNext: () => void;
-  primaryKey: string[];
-  selectedPks: Map<string, string | number | boolean>;
-  ticketOpen: boolean;
-  deleting: boolean;
-  onToggleSelected: (value: string | number | boolean) => void;
-  onDeleteSelected: (event: MouseEvent<HTMLButtonElement>) => void;
-}) {
-  const columns = page?.columns ?? [];
-  const rows = page?.rows ?? [];
-  const offset = page?.offset ?? 0;
-  const total = page?.total ?? 0;
-  const previousDisabled = page == null || offset === 0;
-  const nextDisabled = page == null || offset + rows.length >= total;
-  const range =
-    rows.length > 0
-      ? `${(offset + 1).toLocaleString("en-US")}–${(offset + rows.length).toLocaleString("en-US")} of ${total.toLocaleString("en-US")}`
-      : "";
-  const pkColumn = primaryKey.length === 1 ? primaryKey[0] : "";
-  const showDelete = !loading && pkColumn !== "";
-  const deleteDisabled = deleting || ticketOpen || selectedPks.size === 0;
-
-  return (
-    <section
-      ref={regionRef}
-      className="rows-region"
-      tabIndex={-1}
-      aria-label={`Rows for ${table.schema}.${table.name}`}
-      aria-busy={loading}
-    >
-      <h3 className="rows-title">
-        <span className="identifier">{table.schema}</span>
-        <span className="muted-copy">.</span>
-        <span className="identifier">{table.name}</span>
-      </h3>
-      <form
-        className="row-search"
-        onSubmit={(event) => {
-          event.preventDefault();
-          onSearch();
-        }}
-      >
-        <div className="row-search-field">
-          <label htmlFor="row-query">Search rows</label>
-          <input
-            id="row-query"
-            autoComplete="off"
-            value={queryDraft}
-            onChange={(event) => onQueryDraftChange(event.target.value)}
-            aria-invalid={queryError ? true : undefined}
-            aria-describedby={queryError ? "row-query-hint row-query-error" : "row-query-hint"}
-          />
-        </div>
-        <button type="submit" className="text-button">
-          Search
-        </button>
-        {showDelete ? (
-          <button
-            type="button"
-            className="danger-button danger-button-quiet row-delete"
-            disabled={deleteDisabled}
-            onClick={onDeleteSelected}
-          >
-            Delete selected
-          </button>
-        ) : null}
-        <p id="row-query-hint" className="muted-copy">
-          Finds rows where any column contains this text, up to 128 characters.
-        </p>
-      </form>
-      {queryError ? (
-        <p id="row-query-error" className="form-error" role="alert">
-          {queryError}
-        </p>
-      ) : null}
-      {loading ? (
-        <p className="muted-copy" role="status">
-          Loading rows.
-        </p>
-      ) : null}
-      {error ? (
-        <p className="form-warning" role="alert">
-          {error}
-        </p>
-      ) : null}
-      {page && rows.length === 0 && !error ? (
-        <p className="muted-copy" role="status">
-          No rows.
-        </p>
-      ) : null}
-      {page && rows.length > 0 && !error ? (
-        <RowGrid
-          schema={table.schema}
-          table={table.name}
-          columns={columns}
-          rows={rows}
-          pkColumn={pkColumn}
-          selectedPks={selectedPks}
-          onToggleSelected={onToggleSelected}
-        />
-      ) : null}
-      {page && !error ? (
-        <div className="row-pager">
-          {range ? (
-            <p className="muted-copy metric" role="status">
-              {range}
-            </p>
-          ) : null}
-          <button type="button" className="text-button" disabled={previousDisabled} onClick={onPrevious}>
-            Previous
-          </button>
-          <button type="button" className="text-button" disabled={nextDisabled} onClick={onNext}>
-            Next
-          </button>
-        </div>
-      ) : null}
-    </section>
-  );
-}
-
-function RowGrid({
-  schema,
-  table,
-  columns,
-  rows,
-  pkColumn,
-  selectedPks,
-  onToggleSelected,
-}: {
-  schema: string;
-  table: string;
-  columns: string[];
-  rows: Array<Record<string, unknown>>;
-  pkColumn: string;
-  selectedPks: Map<string, string | number | boolean>;
-  onToggleSelected: (value: string | number | boolean) => void;
-}) {
-  const showSelect = pkColumn !== "";
-  return (
-    <div className="row-grid-wrap">
-      <table className="row-grid">
-        <caption className="visually-hidden">
-          Rows for {schema}.{table}
-        </caption>
-        <thead>
-          <tr>
-            {showSelect ? (
-              <th className="row-select" scope="col">
-                <span className="visually-hidden">Select</span>
-              </th>
-            ) : null}
-            {columns.map((column) => (
-              <th key={column} scope="col">
-                <span className="identifier">{column}</span>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, index) => {
-            const scalar = showSelect ? pkScalar(row[pkColumn]) : null;
-            const key = scalar === null ? String(index) : pkKey(scalar);
-            return (
-              <tr key={key}>
-                {showSelect ? (
-                  <td className="row-select">
-                    {scalar === null ? null : (
-                      <label className="row-select-label">
-                        <input
-                          type="checkbox"
-                          checked={selectedPks.has(pkKey(scalar))}
-                          onChange={() => onToggleSelected(scalar)}
-                          aria-label={`Select row ${displayText(String(scalar))}`}
-                        />
-                      </label>
-                    )}
-                  </td>
-                ) : null}
-                {columns.map((column) => {
-                  const cell = formatCell(row[column]);
-                  return (
-                    <td key={column} className={cell.nullish ? "muted-copy" : "identifier"}>
-                      {cell.text}
-                    </td>
-                  );
-                })}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function formatCell(value: unknown): { text: string; nullish: boolean } {
-  if (value === null || value === undefined) {
-    return { text: "Null", nullish: true };
-  }
-  if (typeof value === "boolean" || typeof value === "number" || typeof value === "string") {
-    return { text: String(value), nullish: false };
-  }
-  try {
-    return { text: JSON.stringify(value), nullish: false };
-  } catch {
-    return { text: "Null", nullish: true };
-  }
 }
 
 function ConnectionFacts({
@@ -2304,7 +1606,7 @@ function Fact({
   return (
     <div>
       <dt>{label}</dt>
-      <dd className={kind === "identifier" ? "identifier" : kind === "metric" ? "metric" : undefined}>{value}</dd>
+      <dd className={kind === "identifier" ? "identifier" : kind === "metric" ? "metric" : undefined}>{kind === "identifier" ? <NameText value={value} /> : value}</dd>
     </div>
   );
 }

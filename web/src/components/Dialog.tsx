@@ -5,7 +5,11 @@ type DialogProps = {
   title: string;
   intro?: ReactNode;
   children?: ReactNode;
-  confirmLabel: string;
+  /** Without one the dialog only shows something. */
+  confirmLabel?: string;
+  cancelLabel?: string;
+  /** For content that needs the width, such as a row or a list of changes. */
+  wide?: boolean;
   danger?: boolean;
   /** What is entered so far cannot be sent. */
   incomplete?: boolean;
@@ -14,12 +18,18 @@ type DialogProps = {
   loading?: boolean;
   returnFocusRef?: RefObject<HTMLElement | null>;
   onCancel: () => void;
-  onConfirm: () => void;
+  onConfirm?: () => void;
 };
+
+/** A CSS time in milliseconds. The build writes `120ms` as `.12s`. */
+function milliseconds(value: string): number {
+  const time = parseFloat(value);
+  return /[^m]s\s*$/.test(value) ? time * 1000 : time;
+}
 
 /** Fades the dialog out before it is taken away. Without animations it goes at once. */
 function fadeOut(element: HTMLElement | null, done: () => void) {
-  const duration = element ? parseFloat(getComputedStyle(element).getPropertyValue("--motion-fast")) : 0;
+  const duration = element ? milliseconds(getComputedStyle(element).getPropertyValue("--motion-fast")) : 0;
   if (!element || typeof element.animate !== "function" || !(duration > 0)) {
     done();
     return;
@@ -38,6 +48,8 @@ export default function Dialog({
   intro,
   children,
   confirmLabel,
+  cancelLabel = "Cancel",
+  wide = false,
   danger = false,
   incomplete = false,
   submitting,
@@ -73,7 +85,7 @@ export default function Dialog({
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (!submitting && !incomplete && !leaving.current) {
-      onConfirm();
+      onConfirm?.();
     }
   }
 
@@ -81,7 +93,7 @@ export default function Dialog({
     <div ref={backdropRef} className="search-backdrop">
       <div
         ref={dialogRef}
-        className="search-dialog"
+        className={wide ? "search-dialog dialog-wide" : "search-dialog"}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -98,16 +110,18 @@ export default function Dialog({
               aria-disabled={submitting || undefined}
               onClick={cancel}
             >
-              Cancel
+              {cancelLabel}
             </button>
-            <button
-              type="submit"
-              className={danger ? "danger-button" : "primary-button"}
-              disabled={incomplete}
-              aria-disabled={submitting || undefined}
-            >
-              {confirmLabel}
-            </button>
+            {confirmLabel ? (
+              <button
+                type="submit"
+                className={danger ? "danger-button" : "primary-button"}
+                disabled={incomplete}
+                aria-disabled={submitting || undefined}
+              >
+                {confirmLabel}
+              </button>
+            ) : null}
           </div>
         </form>
       </div>
