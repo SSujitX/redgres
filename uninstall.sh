@@ -1997,6 +1997,7 @@ fi
 if [[ "${APP_ONLY}" -eq 0 ]]; then
   step "  ${CYAN}[3/8]${NC} Removing Redgres Docker containers... "
   if command -v docker >/dev/null 2>&1; then
+    FOUND_CONTAINERS="$(redgres_docker_containers || true)"
     if [[ -f "${VAR_ROOT}/redis/docker-compose.yml" ]]; then
       (cd "${VAR_ROOT}/redis" && docker compose down --volumes --remove-orphans 2>/dev/null) || true
     fi
@@ -2008,10 +2009,12 @@ if [[ "${APP_ONLY}" -eq 0 ]]; then
     fi
     CONTAINERS="$(redgres_docker_containers || true)"
     if [[ -n "${CONTAINERS}" ]]; then
-      docker stop ${CONTAINERS} 2>/dev/null || true
-      docker rm -f -v ${CONTAINERS} 2>/dev/null || true
+      docker stop ${CONTAINERS} >/dev/null 2>&1 || true
+      docker rm -f -v ${CONTAINERS} >/dev/null 2>&1 || true
+    fi
+    if [[ -n "${FOUND_CONTAINERS}" ]]; then
       step_done
-      printf '%b\n' "         ${DIM}removed $(count_lines "${CONTAINERS}") container(s)${NC}"
+      printf '%b\n' "         ${DIM}removed $(count_lines "${FOUND_CONTAINERS}") container(s)${NC}"
     else
       step_skip
     fi
