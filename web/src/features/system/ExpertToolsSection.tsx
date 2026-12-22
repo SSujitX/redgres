@@ -9,7 +9,8 @@ import {
   type ExpertTool,
 } from "../../api/tools";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
-import { displayText } from "../../text/displayText";
+import { ActionText, OutcomeText, RecordedText, WhenStamp } from "../../components/AuditText";
+import Icon, { EngineMark } from "../../components/icons";
 import CredentialTicket, { type ShownCredential } from "../redis/CredentialTicket";
 
 const sessionExpired = "Your session has expired. Sign in again to continue.";
@@ -30,33 +31,6 @@ type ExpertToolsSectionProps = {
 
 function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === "AbortError";
-}
-
-function IsolatedText({ value, identifier }: { value: string; identifier?: boolean }) {
-  return <span className={identifier ? "bidi-isolate identifier" : "bidi-isolate"}>{displayText(value)}</span>;
-}
-
-function RecordedText({ value, identifier }: { value: string; identifier?: boolean }) {
-  if (value === "") {
-    return (
-      <span className={identifier ? "bidi-isolate identifier" : "bidi-isolate"}>
-        —<span className="visually-hidden"> Not recorded</span>
-      </span>
-    );
-  }
-  return <IsolatedText value={value} identifier={identifier} />;
-}
-
-function WhenStamp({ value }: { value: string }) {
-  if (value === "") {
-    return <RecordedText value="" identifier />;
-  }
-  const shown = displayText(value);
-  return (
-    <time className="bidi-isolate identifier" dateTime={shown}>
-      {shown} UTC
-    </time>
-  );
 }
 
 function toolEvents(events: AuditEvent[]): AuditEvent[] {
@@ -293,73 +267,7 @@ export default function ExpertToolsSection({
   }
 
   return (
-    <section className="expert-tools panel" aria-labelledby="expert-tools-heading">
-      <h2 id="expert-tools-heading">Expert tools</h2>
-      <p className="muted-copy">
-        Open from this signed-in console. After Open, pgAdmin skips its login form. Reveal copies the saved email,
-        login password, and master password. RedisInsight has no separate login. Cloudflare Access still asks for
-        email on those hostnames. Domain & Network never shows these passwords.
-      </p>
-      <div className="expert-tools-grid">
-        <article className="expert-tool-card panel-sub">
-          <div className="expert-tool-card-head">
-            <h3>pgAdmin</h3>
-            <p className={hasPgAdmin ? "status-ok" : "not-connected"}>{hasPgAdmin ? "Ready" : "Waiting for Domain"}</p>
-          </div>
-          <p>
-            PostgreSQL browser. Open launches it already signed in. Reveal shows the saved email, login password, and
-            master password from server files. The ticket clears when you dismiss it; those files stay on the host.
-          </p>
-          <div className="expert-tool-actions">
-            <button
-              type="button"
-              className="primary-button"
-              disabled={!hasPgAdmin || busy !== "" || ticket !== null}
-              onClick={() => void openTool("pgadmin")}
-            >
-              {busy === "pgadmin" ? "Opening pgAdmin" : "Open pgAdmin"}
-            </button>
-            <button
-              ref={revealRef}
-              type="button"
-              className="text-button"
-              disabled={!canReveal || busy !== "" || ticket !== null}
-              onClick={() => void revealLogin()}
-            >
-              {busy === "reveal" ? "Revealing login" : "Reveal pgAdmin login"}
-            </button>
-          </div>
-          {!hasPgAdmin ? (
-            <p className="muted-copy">Finish Domain & Network Apply so Open can use the public hostname.</p>
-          ) : null}
-          {hasPgAdmin && !canReveal ? (
-            <p className="muted-copy">pgAdmin login file is not configured on this host yet.</p>
-          ) : null}
-        </article>
-        <article className="expert-tool-card panel-sub">
-          <div className="expert-tool-card-head">
-            <h3>RedisInsight</h3>
-            <p className={hasRedisInsight ? "status-ok" : "not-connected"}>{hasRedisInsight ? "Ready" : "Waiting for Domain"}</p>
-          </div>
-          <p>
-            Redis data explorer. Open it from here after Domain apply. RedisInsight does not have a Redgres-stored
-            password.
-          </p>
-          <div className="expert-tool-actions">
-            <button
-              type="button"
-              className="primary-button"
-              disabled={!hasRedisInsight || busy !== "" || ticket !== null}
-              onClick={() => void openTool("redisinsight")}
-            >
-              {busy === "redisinsight" ? "Opening RedisInsight" : "Open RedisInsight"}
-            </button>
-          </div>
-          {!hasRedisInsight ? (
-            <p className="muted-copy">Finish Domain & Network Apply so Open can use the public hostname.</p>
-          ) : null}
-        </article>
-      </div>
+    <section className="expert-tools" aria-label="Expert tools">
       {error ? (
         <p className="form-warning" role="alert">
           {error}
@@ -370,11 +278,66 @@ export default function ExpertToolsSection({
           <CredentialTicket kind="pgadmin" credential={ticket} onDismiss={() => setTicket(null)} />
         </div>
       ) : null}
-      <div className="expert-tool-activity">
-        <h3>Recent tool activity</h3>
-        <p className="muted-copy">
-          Launch and reveal events from the existing audit log. Passwords, tickets, and request IDs are not shown.
-        </p>
+      <article className="tool-row">
+        <span className="service-mark">
+          <EngineMark service="postgres" size={28} />
+        </span>
+        <div className="tool-copy">
+          <h2>pgAdmin</h2>
+          <p className="muted-copy">
+            Browse and query PostgreSQL. Opens already signed in; the saved login is for using it any other way.
+          </p>
+          {!hasPgAdmin ? <p className="tool-blocked">Set up Domain &amp; Network first; pgAdmin opens on its own address.</p> : null}
+          {hasPgAdmin && !canReveal ? (
+            <p className="tool-blocked">The pgAdmin login file is not configured on this server yet.</p>
+          ) : null}
+        </div>
+        <div className="form-actions">
+          <button
+            ref={revealRef}
+            type="button"
+            className="text-button"
+            disabled={!canReveal || busy !== "" || ticket !== null}
+            onClick={() => void revealLogin()}
+          >
+            {busy === "reveal" ? "Revealing login" : "Reveal pgAdmin login"}
+          </button>
+          <button
+            type="button"
+            className="primary-button"
+            disabled={!hasPgAdmin || busy !== "" || ticket !== null}
+            onClick={() => void openTool("pgadmin")}
+          >
+            {busy === "pgadmin" ? "Opening pgAdmin" : "Open pgAdmin"}
+            <Icon name="external" size={16} />
+          </button>
+        </div>
+      </article>
+      <article className="tool-row">
+        <span className="service-mark">
+          <EngineMark service="redis" size={26} />
+        </span>
+        <div className="tool-copy">
+          <h2>RedisInsight</h2>
+          <p className="muted-copy">Browse keys and watch commands in Redis. It has no login of its own.</p>
+          {!hasRedisInsight ? (
+            <p className="tool-blocked">Set up Domain &amp; Network first; RedisInsight opens on its own address.</p>
+          ) : null}
+        </div>
+        <div className="form-actions">
+          <button
+            type="button"
+            className="primary-button"
+            disabled={!hasRedisInsight || busy !== "" || ticket !== null}
+            onClick={() => void openTool("redisinsight")}
+          >
+            {busy === "redisinsight" ? "Opening RedisInsight" : "Open RedisInsight"}
+            <Icon name="external" size={16} />
+          </button>
+        </div>
+      </article>
+      <div className="tool-activity">
+        <h2>Recent tool activity</h2>
         {activityError ? (
           <p className="form-warning" role="alert">
             {activityError}
@@ -386,38 +349,18 @@ export default function ExpertToolsSection({
           </p>
         ) : null}
         {activity !== null && activity.length === 0 && !activityError ? (
-          <p className="muted-copy">No tool events in the latest audit page.</p>
+          <p className="muted-copy">No tool use among the latest audit events.</p>
         ) : null}
         {activity !== null && activity.length > 0 ? (
-          <ol className="overview-recent-audit-list">
+          <ol className="recent-audit">
             {activity.map((event) => (
-              <li key={event.id} className="overview-recent-audit-item">
-                <dl>
-                  <div>
-                    <dt>When</dt>
-                    <dd>
-                      <WhenStamp value={event.created_at ?? ""} />
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Action</dt>
-                    <dd>
-                      <IsolatedText value={event.action ?? ""} />
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Target</dt>
-                    <dd>
-                      <RecordedText value={event.target ?? ""} identifier />
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Outcome</dt>
-                    <dd>
-                      <IsolatedText value={event.outcome ?? ""} />
-                    </dd>
-                  </div>
-                </dl>
+              <li key={event.id} className="recent-audit-item">
+                <ActionText value={event.action ?? ""} />
+                <span className="recent-audit-target">
+                  <RecordedText value={event.target ?? ""} identifier />
+                </span>
+                <OutcomeText value={event.outcome ?? ""} />
+                <WhenStamp value={event.created_at ?? ""} />
               </li>
             ))}
           </ol>

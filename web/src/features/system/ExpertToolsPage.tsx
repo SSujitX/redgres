@@ -14,10 +14,7 @@ export default function ExpertToolsPage({
     <article className="expert-tools-page">
       <header className="page-header">
         <h1>Expert tools</h1>
-        <p>
-          Open pgAdmin and Redis Insight from this signed-in console. Reveal shows the saved pgAdmin email, login
-          password, and master password.
-        </p>
+        <p>For work this console does not do: writing queries, browsing keys, changing tables.</p>
       </header>
       <ExpertToolsSection csrf={csrf} toolLinks={toolLinks} expertTools={expertTools} variant="full" />
     </article>

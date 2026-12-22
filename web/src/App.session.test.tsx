@@ -252,7 +252,11 @@ describe("page addresses", () => {
     ["failed", "Cloudflare OAuth did not finish."],
   ])("opens Domain after Cloudflare returns with oauth=%s", async (result, copy) => {
     window.history.replaceState(null, "", `/?oauth=${result}`);
-    stubServer();
+    stubServer((url) =>
+      url === "/api/v1/domain" && result === "connected"
+        ? json(200, { configured: false, credential: "oauth", request_id: requestId })
+        : undefined,
+    );
     render(<App />);
     expect(await screen.findByText(new RegExp(copy.replace(/\./g, "\\.")))).toBeInTheDocument();
     await waitFor(() => expect(window.location.pathname).toBe("/domain"));
@@ -260,8 +264,16 @@ describe("page addresses", () => {
     open("Audit");
     await screen.findByRole("heading", { name: "Audit", level: 1 });
     open("Domain & Network");
-    await screen.findByLabelText("API token");
+    await screen.findByRole("heading", { name: "Choose who manages your DNS" });
     expect(screen.queryByText(new RegExp(copy.replace(/\./g, "\\.")))).not.toBeInTheDocument();
+  });
+
+  it("does not claim OAuth is connected when only the address says so", async () => {
+    window.history.replaceState(null, "", "/?oauth=connected");
+    stubServer();
+    render(<App />);
+    expect(await screen.findByText(/Cloudflare OAuth did not finish\./)).toBeInTheDocument();
+    expect(screen.queryByText(/Cloudflare OAuth is connected\./)).not.toBeInTheDocument();
   });
 
   it("ignores an oauth value the server never sends", async () => {

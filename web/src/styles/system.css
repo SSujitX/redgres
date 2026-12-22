@@ -1,1 +1,194 @@
-/* System pages */
+/* System: services and backups. Expert tools: two doors and who used them. */
+
+.service-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.service-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 68px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.service-row:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.service-mark {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  flex: none;
+  color: var(--ink-soft);
+}
+
+.service-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.service-name h2 {
+  font-size: var(--text-md);
+}
+
+.service-name .muted-copy {
+  font-size: var(--text-sm);
+}
+
+.service-loading {
+  width: 84px;
+}
+
+.backup-panel {
+  margin-top: var(--space-8);
+}
+
+.backup-panel > h2 {
+  margin-bottom: var(--space-3);
+}
+
+.backup-panel > .form-warning {
+  margin-bottom: var(--space-5);
+}
+
+.backup-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.backup-facts > div {
+  position: relative;
+  padding: 18px var(--space-5) 20px 26px;
+}
+
+.backup-facts > div + div {
+  border-left: 1px solid var(--line);
+}
+
+.backup-facts > div:first-child {
+  padding-left: 18px;
+}
+
+.backup-facts dt {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.backup-facts dd {
+  margin-top: 2px;
+  font-weight: 600;
+}
+
+.backup-detail {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.backup-facts > div::before {
+  content: "";
+  position: absolute;
+  top: 24px;
+  left: 10px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.backup-facts > div:first-child::before {
+  left: 0;
+}
+
+.backup-good::before {
+  background: var(--success-mark);
+}
+
+.backup-bad::before {
+  border-radius: 2px !important;
+  background: var(--danger);
+  transform: rotate(45deg);
+}
+
+.backup-unknown::before {
+  border: 2px solid var(--warning-mark);
+}
+
+.expert-tools > .form-warning {
+  margin-bottom: var(--space-5);
+}
+
+.tool-row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3) 18px;
+  padding: 22px 0;
+  border-top: 1px solid var(--line);
+}
+
+.tool-row:last-of-type {
+  border-bottom: 1px solid var(--line);
+}
+
+.tool-row h2 {
+  font-size: var(--text-md);
+}
+
+.tool-copy .muted-copy {
+  max-width: 56ch;
+}
+
+.tool-blocked {
+  margin-top: 4px;
+  color: var(--warning);
+  font-size: var(--text-sm);
+}
+
+.tool-activity {
+  margin-top: var(--space-8);
+}
+
+.tool-activity > h2 {
+  margin-bottom: var(--space-3);
+}
+
+@media (max-width: 767px) {
+  .backup-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .backup-facts > div,
+  .backup-facts > div:first-child {
+    padding: 14px 0 14px 18px;
+  }
+
+  .backup-facts > div::before {
+    top: 20px;
+    left: 0;
+  }
+
+  .backup-facts > div + div {
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+
+  .tool-row {
+    grid-template-columns: 32px minmax(0, 1fr);
+  }
+
+  .tool-row .form-actions {
+    grid-column: 1 / -1;
+  }
+
+  .tool-row .form-actions > button {
+    flex: 1 1 auto;
+  }
+}

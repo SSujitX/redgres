@@ -48,7 +48,11 @@ describe("DomainNetworkPage long operations", () => {
     render(<DomainNetworkPage csrf={csrf} />);
     fireEvent.click(await screen.findByRole("button", { name: "Issue TLS certificates" }));
     expect(await screen.findByRole("heading", { name: "Issuing certificates" })).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Issue TLS certificates" })).toBeDisabled());
+    const issue = screen.getByRole("button", { name: "Issue TLS certificates" });
+    await waitFor(() => expect(issue).toHaveAttribute("aria-disabled", "true"));
+    const posts = () => fetchMock.mock.calls.filter((call) => call[1]?.method === "POST").length;
+    fireEvent.click(issue);
+    expect(posts()).toBe(1);
     expect(screen.queryByText(/TLS issuance failed/)).not.toBeInTheDocument();
   });
 
@@ -116,6 +120,44 @@ describe("DomainNetworkPage long operations", () => {
   });
 });
 
+describe("DomainNetworkPage OAuth result", () => {
+  it.each([
+    ["oauth", /Cloudflare OAuth is connected/],
+    ["none", /Cloudflare OAuth did not finish/],
+  ])("believes the server, not the address: credential %s", async (credential, copy) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => json(200, { ...connected, credential })),
+    );
+    render(<DomainNetworkPage csrf={csrf} oauthResult="connected" />);
+    expect(await screen.findByText(copy)).toBeInTheDocument();
+  });
+});
+
+describe("DomainNetworkPage focus", () => {
+  it("keeps focus in the dialog when the request fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
+        init?.method === "DELETE"
+          ? json(503, { error: { code: "dependency_unavailable", message: "Cloudflare is unavailable." } })
+          : json(200, connected),
+      ),
+    );
+    render(<DomainNetworkPage csrf={csrf} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Disconnect domain" }));
+    const dialog = await screen.findByRole("dialog", { name: "Disconnect domain" });
+    const field = within(dialog).getByLabelText("Confirm hostname");
+    field.focus();
+    fireEvent.change(field, { target: { value: "console.example.com" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Disconnect" }));
+    expect(await within(dialog).findByText("Cloudflare is unavailable.")).toBeInTheDocument();
+    expect(field).toHaveFocus();
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
 describe("DomainNetworkPage existing Cloudflare entries", () => {
   const shared = "An existing Access application also protects other hostnames; change it in Cloudflare first";
 
@@ -160,7 +202,7 @@ describe("DomainNetworkPage existing Cloudflare entries", () => {
     expect(confirm).toBeDisabled();
     fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "console.example.com" } });
     fireEvent.click(confirm);
-    expect(await screen.findByRole("heading", { name: "Apply result" })).toBeInTheDocument();
+    expect(await screen.findByText(/is connected\. Continue with the next step/)).toBeInTheDocument();
     expect(applied).toHaveLength(2);
     expect(applied[1]).toMatchObject({ zone: "example.com", replace_existing: true });
   });

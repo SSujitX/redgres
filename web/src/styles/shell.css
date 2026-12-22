@@ -610,7 +610,16 @@
   }
 
   .topbar-health {
-    margin-right: var(--space-3);
+    margin-right: var(--space-2);
+  }
+
+  /* The mark is enough beside a full topbar; the words stay for screen readers. */
+  .topbar .aggregate-health-copy {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   .app-sidebar {

@@ -33,9 +33,9 @@ describe("BackupPanel", () => {
     serve(200, healthy);
     render(<BackupPanel />);
     expect(await screen.findByText("2030-01-02 03:04 UTC")).toBeInTheDocument();
-    expect(fact("Last backup")).toHaveTextContent("2030-01-02 03:04 UTC, 3 databases, 5.0 MiB");
-    expect(fact("Last restore test")).toHaveTextContent("Passed, 2030-01-02 03:10 UTC");
-    expect(fact("Copy on another server")).toHaveTextContent("Copied, 2030-01-02 03:20 UTC");
+    expect(fact("Last backup")).toHaveTextContent("2030-01-02 03:04 UTC3 databases, 5.0 MiB");
+    expect(fact("Last restore test")).toHaveTextContent("Passed2030-01-02 03:10 UTC");
+    expect(fact("Copy on another server")).toHaveTextContent("Copied2030-01-02 03:20 UTC");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -50,6 +50,7 @@ describe("BackupPanel", () => {
     render(<BackupPanel />);
     expect(await screen.findByRole("alert")).toHaveTextContent("The last backup run failed.");
     expect(fact("Last backup")).toHaveTextContent(/1 database$/);
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
     expect(fact("Last restore test")).toHaveTextContent(/^Failed/);
     expect(fact("Copy on another server")).toHaveTextContent("Not copied");
   });
@@ -60,6 +61,36 @@ describe("BackupPanel", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("There is no backup from the last day.");
     expect(fact("Last restore test")).toHaveTextContent("Not run yet");
     expect(fact("Copy on another server")).toHaveTextContent("Losing this server also loses its backups.");
+  });
+
+  it("does not call an unfinished or unknown restore test failed", async () => {
+    serve(200, {
+      configured: true,
+      last_backup: { completed_at: hoursAgo(1) },
+      last_restore_test: { completed_at: hoursAgo(1), outcome: "running" },
+    });
+    render(<BackupPanel />);
+    expect(await screen.findByText("Result not reported")).toBeInTheDocument();
+    expect(screen.queryByText(/failed/i)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["a failed restore test", { completed_at: hoursAgo(2), outcome: "failed" }, "The last restore test failed"],
+    ["an old restore test", { completed_at: hoursAgo(24 * 40), outcome: "succeeded" }, "No restore test has passed in the last 30 days"],
+  ])("warns about %s", async (_name, last_restore_test, copy) => {
+    serve(200, { configured: true, last_backup: { completed_at: hoursAgo(1) }, last_restore_test });
+    render(<BackupPanel />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(copy);
+  });
+
+  it("flags a copy that is older than the last backup", async () => {
+    serve(200, {
+      configured: true,
+      last_backup: { completed_at: hoursAgo(1) },
+      off_host: { configured: true, completed: true, copied_at: hoursAgo(24 * 60) },
+    });
+    render(<BackupPanel />);
+    expect(await screen.findByText("Older than the last backup")).toBeInTheDocument();
   });
 
   it.each([

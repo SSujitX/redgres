@@ -196,22 +196,22 @@ test.describe("Domain & Network wizard", () => {
     await page.getByLabel(/^Origin IP/).fill(ORIGIN);
     await page.getByRole("button", { name: "Apply domain" }).click();
 
-    await expect(page.getByRole("heading", { name: "Apply result" })).toBeVisible();
+    await expect(page.getByText(/is connected\. Continue with the next step/)).toBeVisible();
     await expect(page.getByText("tun-e2e-1").first()).toBeVisible();
-    await expect(page.getByText("Allow policy configured")).not.toBeVisible();
+    await expect(page.getByText("Only allowed emails")).not.toBeVisible();
 
     await page.getByLabel("Allowed email 1").fill("owner@example.com");
-    await page.getByRole("button", { name: "Add Access allow policy" }).click();
-    await expect(page.getByText("Allow policy configured").first()).toBeVisible();
+    await page.getByRole("button", { name: "Allow these people" }).click();
+    await expect(page.getByText("Only allowed emails").first()).toBeVisible();
 
-    await page.getByRole("button", { name: "Console is reachable — close bootstrap" }).click();
-    const dialog = page.getByRole("dialog", { name: "Close bootstrap listener" });
+    await page.getByRole("button", { name: "Close the setup address" }).click();
+    const dialog = page.getByRole("dialog", { name: "Close the setup address" });
     await expect(dialog).toBeVisible();
     await dialog.getByLabel("Confirm hostname").fill(CONSOLE);
-    await dialog.getByRole("button", { name: "Close bootstrap" }).click();
+    await dialog.getByRole("button", { name: "Close address" }).click();
 
     await expect(page.getByText("Closed or not configured").first()).toBeVisible();
-    await expect(page.getByRole("button", { name: "Console is reachable — close bootstrap" })).not.toBeVisible();
+    await expect(page.getByRole("button", { name: "Close the setup address" })).not.toBeVisible();
   });
 
   test("existing Cloudflare entries are replaced only after the typed hostname", async ({ page }) => {
@@ -230,26 +230,26 @@ test.describe("Domain & Network wizard", () => {
     expect(box && box.x >= 0 && box.x + box.width <= 360).toBe(true);
     await dialog.getByLabel("Confirm hostname").fill(CONSOLE);
     await dialog.getByRole("button", { name: "Replace and apply" }).click();
-    await expect(page.getByRole("heading", { name: "Apply result" })).toBeVisible();
+    await expect(page.getByText(/is connected\. Continue with the next step/)).toBeVisible();
   });
 
   test("manual DNS path: save plan, confirm access, close bootstrap offered", async ({ page }) => {
     const state = defaultState();
     await openDomainPage(page, state);
 
-    await page.getByLabel("Manual DNS (instructions only)").check();
+    await page.getByRole("radio", { name: /Manual DNS/ }).check();
     await expect(page.getByRole("textbox", { name: "API token" })).not.toBeVisible();
 
     await page.getByLabel("Zone").fill(ZONE);
     await page.getByLabel(/^Origin IP/).fill(ORIGIN);
     await page.getByRole("button", { name: "Save manual plan" }).click();
 
-    await expect(page.getByRole("heading", { name: "3. Manual DNS and Access" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Add the records and protect the console" })).toBeVisible();
     await expect(page.getByText(`Create a proxied CNAME for ${CONSOLE}`)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Console is reachable — close bootstrap" })).not.toBeVisible();
+    await expect(page.getByRole("button", { name: "Close the setup address" })).not.toBeVisible();
 
     await page.getByRole("button", { name: "Access configured manually" }).click();
-    await expect(page.getByText("Allow policy configured").first()).toBeVisible();
-    await expect(page.getByRole("button", { name: "Console is reachable — close bootstrap" })).toBeVisible();
+    await expect(page.getByText("Only allowed emails").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Close the setup address" })).toBeVisible();
   });
 });

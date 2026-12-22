@@ -1,21 +1,21 @@
 import { useEffect, useRef, useState } from "react";
-import type { ExpertToolsStatus, ToolLinks } from "../../api/auth";
 import { errorMessage, fetchStatus, isStatusPayload, type StatusComponent } from "../../api/status";
+import Icon, { EngineMark, type IconName } from "../../components/icons";
 import BackupPanel from "./BackupPanel";
-import ExpertToolsSection from "./ExpertToolsSection";
 
-type CardSpec = {
+type ServiceSpec = {
   id: string;
   title: string;
-  rail?: "postgres" | "redis";
+  about: string;
+  mark: "postgres" | "redis" | IconName;
 };
 
-const CARDS: CardSpec[] = [
-  { id: "redgres_state", title: "Redgres state" },
-  { id: "postgres_direct", title: "PostgreSQL direct", rail: "postgres" },
-  { id: "pgbouncer", title: "PgBouncer" },
-  { id: "redis", title: "Redis", rail: "redis" },
-  { id: "tool_links", title: "Tool links" },
+const SERVICES: ServiceSpec[] = [
+  { id: "redgres_state", title: "Redgres state", about: "Sign-ins, the audit log and running operations", mark: "overview" },
+  { id: "postgres_direct", title: "PostgreSQL direct", about: "Every project database", mark: "postgres" },
+  { id: "pgbouncer", title: "PgBouncer", about: "Pooled connections to the same databases", mark: "pooler" },
+  { id: "redis", title: "Redis", about: "Every key and ACL user", mark: "redis" },
+  { id: "tool_links", title: "Tool links", about: "The addresses of pgAdmin and Redis Insight", mark: "tools" },
 ];
 
 type Tone = "ok" | "unavailable" | "warning";
@@ -51,14 +51,8 @@ function indexById(components: StatusComponent[]): Map<string, StatusComponent> 
 }
 
 export default function SystemPage({
-  csrf = "",
-  toolLinks = {},
-  expertTools = {},
   onStatus,
 }: {
-  csrf?: string;
-  toolLinks?: ToolLinks;
-  expertTools?: ExpertToolsStatus;
   onStatus?: (components: StatusComponent[] | null, error: string) => void;
 }) {
   const [components, setComponents] = useState<StatusComponent[] | null>(null);
@@ -128,12 +122,10 @@ export default function SystemPage({
         <div className="page-header-row">
           <div className="page-header-copy">
             <h1>System</h1>
-            <p>
-              Component status for Redgres, PostgreSQL, PgBouncer, Redis, and tool links. Open pgAdmin and RedisInsight
-              from Expert tools below — Domain & Network never shows those logins.
-            </p>
+            <p>Is everything running, and could you get it back after a loss?</p>
           </div>
           <button type="button" className="text-button" onClick={refresh}>
+            <Icon name="refresh" size={16} />
             Refresh
           </button>
         </div>
@@ -144,48 +136,44 @@ export default function SystemPage({
         </p>
       ) : null}
       {loading && components === null && !error ? (
-        <p className="muted-copy" role="status">
+        <p className="visually-hidden" role="status">
           Loading component status.
         </p>
       ) : null}
-      {showCards ? (
-        <ul className="status-cards" aria-busy={loading ? "true" : "false"}>
-          {CARDS.map((card) => {
-            const found = byId.get(card.id);
-            const { text, tone } = presentation(found?.state);
-            const className = ["status-card"];
-            if (card.rail === "postgres") {
-              className.push("status-card-postgres");
-            }
-            if (card.rail === "redis") {
-              className.push("status-card-redis");
-            }
-            const statusClass =
-              tone === "ok" ? "status-ok" : tone === "unavailable" ? "status-unavailable" : "not-connected";
+      {error ? null : (
+        <ul className="service-list" aria-busy={loading ? "true" : "false"}>
+          {SERVICES.map((service) => {
+            const { text, tone } = presentation(byId.get(service.id)?.state);
             return (
-              <li key={card.id} className={className.join(" ")} aria-label={`${card.title}: ${text}`}>
-                <h2>{card.title}</h2>
-                <p className={statusClass}>
-                  {tone !== "ok" ? (
-                    <span className="warning-mark" aria-hidden="true">
-                      !
-                    </span>
-                  ) : null}
-                  {text}
-                </p>
+              <li key={service.id} className="service-row" aria-label={showCards ? `${service.title}: ${text}` : undefined}>
+                <span className="service-mark">
+                  {service.mark === "postgres" || service.mark === "redis" ? (
+                    <EngineMark service={service.mark} size={20} />
+                  ) : (
+                    <Icon name={service.mark} size={20} />
+                  )}
+                </span>
+                <div className="service-name">
+                  <h2>{service.title}</h2>
+                  <p className="muted-copy">{service.about}</p>
+                </div>
+                {showCards ? (
+                  <p
+                    className={
+                      tone === "ok" ? "status-ok" : tone === "unavailable" ? "status-unavailable" : "not-connected"
+                    }
+                  >
+                    {text}
+                  </p>
+                ) : (
+                  <span className="loading-line service-loading" aria-hidden="true" />
+                )}
               </li>
             );
           })}
         </ul>
-      ) : null}
+      )}
       <BackupPanel refreshNonce={refreshNonce} />
-      <ExpertToolsSection
-        csrf={csrf}
-        toolLinks={toolLinks}
-        expertTools={expertTools}
-        variant="full"
-        refreshNonce={refreshNonce}
-      />
     </article>
   );
 }

@@ -6841,7 +6841,7 @@ describe("App session and login", () => {
     expect(screen.queryByText("Saved credential")).not.toBeInTheDocument();
     expect(screen.queryByText("Not available")).not.toBeInTheDocument();
     expect(screen.queryByText(/not loaded in this slice/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/Passwords are not revealed/)).toBeInTheDocument();
+    expect(within(screen.getByRole("main")).queryByRole("button", { name: /reveal/i })).not.toBeInTheDocument();
     const article = screen.getByRole("heading", { name: "Security overview" }).closest("article");
     expect(article).not.toBeNull();
     expect(within(article as HTMLElement).queryByRole("button", { name: /reveal/i })).not.toBeInTheDocument();
@@ -6908,7 +6908,7 @@ describe("App session and login", () => {
     expect(factValue("Saved credential")).toHaveTextContent("Not available");
     expect(screen.queryByText("Missing vault entries")).not.toBeInTheDocument();
     expect(screen.queryByText(/not loaded in this slice/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/Passwords are not revealed/)).toBeInTheDocument();
+    expect(within(screen.getByRole("main")).queryByRole("button", { name: /reveal/i })).not.toBeInTheDocument();
     expectNoVaultReasonCopy();
   });
 
@@ -8593,7 +8593,7 @@ describe("App session and login", () => {
     localSet.mockRestore();
   });
 
-  it("GETs compact audit on System Expert tools then does not GET /audit from Documentation, Permission presets, Databases, or ACL users", async () => {
+  it("GETs compact audit on Expert tools but not from System, Documentation, Permission presets, Databases, or ACL users", async () => {
     const fetch = stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "ov-audit-leave".padEnd(64, "0") });
@@ -8618,10 +8618,13 @@ describe("App session and login", () => {
     await waitFor(() => {
       expect(screen.queryByText("Loading component status.")).not.toBeInTheDocument();
     });
+    expect(fetch.mock.calls.filter((call) => isAuditUrl(String(call[0]))).length).toBe(countAfterOverview);
+    goToExpertTools();
+    expect(await screen.findByRole("heading", { name: "Expert tools" })).toBeInTheDocument();
     await waitFor(() => {
       expect(fetch.mock.calls.filter((call) => isAuditUrl(String(call[0]))).length).toBe(countAfterOverview + 1);
     });
-    const countAfterSystem = fetch.mock.calls.filter((call) => isAuditUrl(String(call[0]))).length;
+    const countAfterTools = fetch.mock.calls.filter((call) => isAuditUrl(String(call[0]))).length;
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
     fireEvent.click(
       within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Documentation" }),
@@ -8633,7 +8636,7 @@ describe("App session and login", () => {
     expect(await screen.findByRole("heading", { name: "Databases" })).toBeInTheDocument();
     goToAclUsers();
     expect(await screen.findByRole("heading", { name: "ACL users" })).toBeInTheDocument();
-    expect(fetch.mock.calls.filter((call) => isAuditUrl(String(call[0]))).length).toBe(countAfterSystem);
+    expect(fetch.mock.calls.filter((call) => isAuditUrl(String(call[0]))).length).toBe(countAfterTools);
     expect(fetch.mock.calls.filter((call) => isAuditUrl(String(call[0]))).every((call) => isCompactAuditUrl(String(call[0])))).toBe(
       true,
     );
@@ -12899,7 +12902,9 @@ describe("System status page", () => {
     expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
     expect(screen.queryByText("This view is not available yet.")).not.toBeInTheDocument();
     expect(await screen.findByLabelText("Tool links: Reachable")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Expert tools" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open pgAdmin" })).not.toBeInTheDocument();
+    goToExpertTools();
+    expect(await screen.findByRole("heading", { name: "Expert tools" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open pgAdmin" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reveal pgAdmin login" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open RedisInsight" })).toBeInTheDocument();
@@ -12977,7 +12982,7 @@ describe("System status page", () => {
     expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
     expect(await screen.findByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
     expect(screen.queryByLabelText("PgBouncer: Not connected")).not.toBeInTheDocument();
-    const cards = [...document.querySelectorAll(".status-card")];
+    const cards = [...document.querySelectorAll(".service-row")];
     expect(cards.map((card) => card.getAttribute("aria-label"))).toEqual([
       "Redgres state: Reachable",
       "PostgreSQL direct: Not configured",
@@ -12985,24 +12990,20 @@ describe("System status page", () => {
       "Redis: Not configured",
       "Tool links: Not configured",
     ]);
-    expect(cards[1]).toHaveClass("status-card-postgres");
-    expect(cards[3]).toHaveClass("status-card-redis");
-    expect(cards[0]).not.toHaveClass("status-card-postgres");
-    expect(cards[0]).not.toHaveClass("status-card-redis");
-    expect(cards[2]).not.toHaveClass("status-card-postgres");
-    expect(cards[2]).not.toHaveClass("status-card-redis");
-    expect(cards[4]).not.toHaveClass("status-card-postgres");
-    expect(cards[4]).not.toHaveClass("status-card-redis");
+    expect(cards[1].querySelector(".engine-mark-postgres")).not.toBeNull();
+    expect(cards[3].querySelector(".engine-mark-redis")).not.toBeNull();
+    expect(document.querySelectorAll(".service-row .engine-mark")).toHaveLength(2);
     expect(screen.queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "RedisInsight" })).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Expert tools" })).toBeInTheDocument();
-    expect(screen.getAllByText("Waiting for Domain").length).toBe(2);
+    goToExpertTools();
+    expect(await screen.findByRole("heading", { name: "Expert tools" })).toBeInTheDocument();
+    expect(screen.getAllByText(/Set up Domain & Network first/)).toHaveLength(2);
     expect(screen.getByRole("button", { name: "Open pgAdmin" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Open RedisInsight" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Reveal pgAdmin login" })).toBeDisabled();
   });
 
-  it("keeps all five System cards when one component is Unavailable", async () => {
+  it("keeps all five System rows when one component is Unavailable", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "system-mixed".padEnd(64, "0") });
@@ -13021,7 +13022,7 @@ describe("System status page", () => {
     expect(screen.getByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
     expect(screen.getByLabelText("Redis: Reachable")).toBeInTheDocument();
     expect(screen.getByLabelText("Tool links: Not configured")).toBeInTheDocument();
-    expect(document.querySelectorAll(".status-card")).toHaveLength(5);
+    expect(document.querySelectorAll(".service-row")).toHaveLength(5);
   });
 
   it("returns to sign-in when the System status request finds the session expired", async () => {
@@ -13116,7 +13117,7 @@ describe("System status page", () => {
     localSet.mockRestore();
   });
 
-  it("shows System loading status then replaces it with cards", async () => {
+  it("shows System loading status then replaces it with states", async () => {
     let statusCount = 0;
     let release: () => void = () => {};
     const blocked = new Promise<void>((resolve) => {
@@ -13155,7 +13156,10 @@ describe("System status page", () => {
     goToSystem();
     expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
     expect(await screen.findByRole("status")).toHaveTextContent("Loading component status.");
-    expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();
+    // The names hold their place, but nothing claims a state before the server has answered.
+    expect(screen.getByRole("heading", { name: "Redgres state" })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Redgres state:/)).not.toBeInTheDocument();
+    expect(document.querySelector(".service-row .status-ok, .service-row .status-unavailable, .service-row .not-connected")).toBeNull();
     release();
     expect(await screen.findByLabelText("Redgres state: Reachable")).toBeInTheDocument();
     expect(screen.queryByText("Loading component status.")).not.toBeInTheDocument();
@@ -13352,8 +13356,10 @@ describe("System status page", () => {
     expect(header).not.toHaveClass("page-header-redis");
     expect(header?.querySelector(".service-rail-postgres")).toBeNull();
     expect(header?.querySelector(".service-rail-redis")).toBeNull();
-    expect(await screen.findByLabelText("PostgreSQL direct: Not configured")).toHaveClass("status-card-postgres");
-    expect(screen.getByLabelText("Redis: Not configured")).toHaveClass("status-card-redis");
+    const postgres = await screen.findByLabelText("PostgreSQL direct: Not configured");
+    expect(postgres.querySelector(".engine-mark-postgres")).not.toBeNull();
+    expect(screen.getByLabelText("Redis: Not configured").querySelector(".engine-mark-redis")).not.toBeNull();
+    expect(screen.getByLabelText("PgBouncer: Not configured").querySelector(".engine-mark-postgres, .engine-mark-redis")).toBeNull();
   });
 });
 

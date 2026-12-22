@@ -228,7 +228,7 @@ describe("ExpertToolsSection", () => {
         variant="full"
       />,
     );
-    expect(await screen.findByText("No tool events in the latest audit page.")).toBeInTheDocument();
+    expect(await screen.findByText("No tool use among the latest audit events.")).toBeInTheDocument();
     expect(screen.queryByText("No tool launches or reveals yet.")).not.toBeInTheDocument();
   });
 
@@ -241,7 +241,7 @@ describe("ExpertToolsSection", () => {
     expect(screen.getByRole("button", { name: "Open pgAdmin" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Open RedisInsight" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Reveal pgAdmin login" })).toBeEnabled();
-    expect(screen.getAllByText("Waiting for Domain").length).toBe(2);
+    expect(screen.getAllByText(/Set up Domain & Network first/)).toHaveLength(2);
   });
 
   it("does not poll tool activity while the tab is hidden", async () => {

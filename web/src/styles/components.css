@@ -220,11 +220,12 @@ button:disabled {
   transform: scale(0.975);
 }
 
-.primary-button:disabled,
-.text-button:disabled,
-.danger-button:disabled,
-.icon-button:disabled {
+:is(.primary-button, .text-button, .danger-button, .icon-button):is(:disabled, [aria-disabled="true"]) {
   opacity: 0.45;
+}
+
+[aria-disabled="true"] {
+  cursor: not-allowed;
 }
 
 .icon-button {
@@ -427,6 +428,20 @@ label {
 
 .form-error::before {
   background: var(--danger);
+}
+
+.success-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius-control);
+  background: var(--success-soft);
+}
+
+.success-note > .ui-icon {
+  margin-top: 2px;
+  color: var(--success-mark);
 }
 
 .form-warning + .form-warning {

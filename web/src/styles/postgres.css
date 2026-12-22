@@ -302,6 +302,7 @@
 }
 
 .danger-zone-row .danger-button {
+  flex: none;
   min-width: 92px;
 }
 

@@ -45,7 +45,7 @@ export default function BackupPanel({ refreshNonce = 0 }: { refreshNonce?: numbe
   }, [refreshNonce]);
 
   return (
-    <section className="panel backup-panel" aria-labelledby="backup-heading">
+    <section className="backup-panel" aria-labelledby="backup-heading">
       <h2 id="backup-heading">Backups</h2>
       {error ? (
         <p className="form-warning" role="alert">
@@ -65,63 +65,86 @@ export default function BackupPanel({ refreshNonce = 0 }: { refreshNonce?: numbe
   );
 }
 
+type Judgement = { mark: "good" | "bad" | "unknown"; text: string };
+
+const dayMs = 24 * 60 * 60 * 1000;
+const restoreEvidenceMs = 30 * dayMs;
+
+function judgeRestore(outcome: string | undefined, at: Date | null): Judgement {
+  if (!at) {
+    return { mark: "unknown", text: "Not run yet" };
+  }
+  if (outcome === "succeeded") {
+    return { mark: Date.now() - at.getTime() > restoreEvidenceMs ? "unknown" : "good", text: "Passed" };
+  }
+  return outcome === "failed" ? { mark: "bad", text: "Failed" } : { mark: "unknown", text: "Result not reported" };
+}
+
 function BackupFacts({ status }: { status: BackupStatus }) {
   const backup = status.last_backup;
   const backupAt = parseTime(backup?.completed_at);
   const testAt = parseTime(status.last_restore_test?.completed_at);
-  const testPassed = status.last_restore_test?.outcome === "succeeded";
+  const restore = judgeRestore(status.last_restore_test?.outcome, testAt);
   const copiedAt = parseTime(status.off_host?.copied_at);
-  const runFailed = status.last_run?.outcome === "failed";
+  const copied = status.off_host?.completed === true && copiedAt !== null;
+  const copyOutdated = copied && backupAt !== null && backupAt.getTime() - copiedAt.getTime() > dayMs;
   const stale = backupAt !== null && Date.now() - backupAt.getTime() > staleAfterMs;
   const databases = backup?.database_count;
 
+  // The most serious problem first; one message is enough to act on.
+  const problem =
+    status.last_run?.outcome === "failed"
+      ? "The last backup run failed."
+      : restore.mark === "bad"
+        ? "The last restore test failed, so this backup may not be usable."
+        : stale
+          ? "There is no backup from the last day."
+          : testAt && restore.mark === "unknown"
+            ? "No restore test has passed in the last 30 days."
+            : "";
+
   return (
     <>
-      {runFailed || stale ? (
+      {problem ? (
         <p className="form-warning" role="alert">
-          {runFailed ? "The last backup run failed." : "There is no backup from the last day."} Check it on the server with{" "}
-          <code>journalctl -u redgres-backup.service</code>.
+          {problem} See why on the server with <code>journalctl -u redgres-backup.service</code>.
         </p>
       ) : null}
-      <dl className="fact-list">
-        <div>
+      <dl className="backup-facts">
+        <div className={`backup-${backupAt ? (stale ? "unknown" : "good") : "unknown"}`}>
           <dt>Last backup</dt>
           <dd>
-            {backupAt ? (
-              <>
-                <Stamp value={backupAt} />
-                {typeof databases === "number" ? `, ${databases} ${databases === 1 ? "database" : "databases"}` : ""}
-                {typeof backup?.size_bytes === "number" ? `, ${formatBytes(backup.size_bytes)}` : ""}
-              </>
-            ) : (
-              "None yet"
-            )}
+            {backupAt ? <Stamp value={backupAt} /> : "None yet"}
+            {backupAt && (typeof databases === "number" || typeof backup?.size_bytes === "number") ? (
+              <span className="backup-detail">
+                {[
+                  typeof databases === "number" ? `${databases} ${databases === 1 ? "database" : "databases"}` : "",
+                  typeof backup?.size_bytes === "number" ? formatBytes(backup.size_bytes) : "",
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
+              </span>
+            ) : null}
           </dd>
         </div>
-        <div>
+        <div className={`backup-${restore.mark}`}>
           <dt>Last restore test</dt>
           <dd>
+            {restore.text}
             {testAt ? (
-              <>
-                {testPassed ? "Passed" : "Failed"}, <Stamp value={testAt} />
-              </>
-            ) : (
-              "Not run yet"
-            )}
+              <span className="backup-detail">
+                <Stamp value={testAt} />
+              </span>
+            ) : null}
           </dd>
         </div>
-        <div>
+        <div className={`backup-${copied && !copyOutdated ? "good" : "unknown"}`}>
           <dt>Copy on another server</dt>
           <dd>
-            {status.off_host?.completed && copiedAt ? (
-              <>
-                Copied, <Stamp value={copiedAt} />
-              </>
-            ) : status.off_host?.configured ? (
-              "Not copied"
-            ) : (
-              "Not set up. Losing this server also loses its backups."
-            )}
+            {copied ? (copyOutdated ? "Older than the last backup" : "Copied") : status.off_host?.configured ? "Not copied" : "Not set up"}
+            <span className="backup-detail">
+              {copied ? <Stamp value={copiedAt} /> : "Losing this server also loses its backups."}
+            </span>
           </dd>
         </div>
       </dl>

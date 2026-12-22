@@ -55,7 +55,7 @@ export function SectionPage({
   }
 
   if (section === "system") {
-    return <SystemPage csrf={csrf} toolLinks={toolLinks} expertTools={expertTools} onStatus={onStatus} />;
+    return <SystemPage onStatus={onStatus} />;
   }
 
   if (section === "domain") {
