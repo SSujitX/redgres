@@ -47,6 +47,7 @@ const postgresBackupVerifyTimeout = 45 * time.Second
 const postgresDropOffMessage = "Drop is turned off."
 const postgresDropConfirmMessage = "Type the exact database name to confirm drop"
 const postgresDropInProgressMessage = "A drop is already in progress."
+const postgresDropUnfinishedMessage = "PostgreSQL is still dropping this database and will finish on its own. It cannot be undone. Refresh the list in a few minutes."
 const postgresDropRoleFailedMessage = "The database was dropped but the project role could not be removed."
 const postgresDropVaultFailedMessage = "The database and role were dropped but the vault row could not be removed."
 

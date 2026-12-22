@@ -4,12 +4,21 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 const (
-	dropDatabaseTimeout = 18 * time.Second
-	dropCleanupTimeout  = 10 * time.Second
+	// DropWait bounds how long a request waits for DROP DATABASE. The statement
+	// itself is never interrupted: it runs on, bounded only by dropRunLimit.
+	DropWait = 28 * time.Second
+	// DropCleanupTimeout bounds removing the role and its vault row afterwards.
+	DropCleanupTimeout = 10 * time.Second
+	dropRunLimit       = time.Hour
 )
+
+// The server answers this when a drop that was still running earlier is done.
+const databaseMissingCode = "3D000"
 
 func (s *Service) SystemIdentifier(ctx context.Context) (string, error) {
 	if s == nil || s.catalog == nil {
@@ -45,7 +54,19 @@ func (s *Service) DropAfterValidation(ctx context.Context, database string, befo
 	if err != nil {
 		return DropResult{}, err
 	}
-	defer unlock()
+	// A drop that outlives this call keeps its locks until it is really over.
+	unlocks := []func(){unlock}
+	release := func() {
+		for _, unlock := range unlocks {
+			unlock()
+		}
+	}
+	handedOver := false
+	defer func() {
+		if !handedOver {
+			release()
+		}
+	}()
 	row, err := s.lookupDropTarget(ctx, database)
 	if err != nil {
 		return DropResult{}, err
@@ -55,7 +76,7 @@ func (s *Service) DropAfterValidation(ctx context.Context, database string, befo
 	if err != nil {
 		return DropResult{}, err
 	}
-	defer unlockOwner()
+	unlocks = append(unlocks, unlockOwner)
 	owner := row.Owner
 	if beforeDrop != nil {
 		if err := beforeDrop(ctx); err != nil {
@@ -79,14 +100,38 @@ func (s *Service) DropAfterValidation(ctx context.Context, database string, befo
 	if ctx.Err() != nil {
 		return DropResult{}, ErrUnavailable
 	}
-	dropCtx, cancelDrop := detached(ctx, dropDatabaseTimeout)
-	defer cancelDrop()
-	if err := s.catalog.DropDatabase(dropCtx, row.Name); err != nil {
-		return DropResult{}, dropExecError(err)
+	done := make(chan error, 1)
+	go func() {
+		runCtx, cancel := detached(ctx, dropRunLimit)
+		defer cancel()
+		done <- s.catalog.DropDatabase(runCtx, row.Name)
+	}()
+	wait := time.NewTimer(s.dropWait)
+	defer wait.Stop()
+	select {
+	case err := <-done:
+		return s.finishDrop(ctx, row, err)
+	case <-wait.C:
+	}
+	handedOver = true
+	final := make(chan DropOutcome, 1)
+	go func() {
+		result, err := s.finishDrop(ctx, row, <-done)
+		release()
+		final <- DropOutcome{Result: result, Err: err}
+	}()
+	return DropResult{}, DropUnfinished{Final: final}
+}
+
+// finishDrop turns the answer to DROP DATABASE into a result and removes the
+// project role when it owns nothing else.
+func (s *Service) finishDrop(ctx context.Context, row CatalogRow, dropErr error) (DropResult, error) {
+	if dropErr != nil {
+		return DropResult{}, dropExecError(dropErr)
 	}
 	result := DropResult{Dropped: row.Name, Owner: row.Owner}
-	cleanupCtx, cancelCleanup := detached(ctx, dropCleanupTimeout)
-	defer cancelCleanup()
+	cleanupCtx, cancel := detached(ctx, DropCleanupTimeout)
+	defer cancel()
 	droppedRole, err := s.dropOwnerIfUnowned(cleanupCtx, row.Owner)
 	if err != nil {
 		return result, err
@@ -138,10 +183,17 @@ func (c PoolCatalog) DropDatabase(ctx context.Context, database string) error {
 	if err != nil {
 		return err
 	}
-	return c.execDatabaseCommand(ctx, databaseCommand{
-		sql:        sql,
+	pid, err := c.execUninterrupted(ctx, sql)
+	if pid == 0 {
+		return err
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == databaseMissingCode {
+		return nil
+	}
+	return c.settleDatabaseCommand(ctx, databaseCommand{
 		prefix:     "DROP DATABASE",
 		resultSQL:  databaseMissingSQL,
 		resultArgs: []any{database},
-	})
+	}, pid, err)
 }

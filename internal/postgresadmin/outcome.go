@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgproto3"
 )
 
 const (
@@ -150,8 +151,7 @@ type databaseCommand struct {
 	sql string
 	// prefix identifies the statement in pg_stat_activity.
 	prefix string
-	// stop ends the server process that received the statement. DROP DATABASE must be left to finish:
-	// interrupting it leaves an unusable database behind.
+	// stop ends the server process that received the statement.
 	stop bool
 	// resultSQL is true when the intended result is in place.
 	resultSQL  string
@@ -166,7 +166,7 @@ WHERE pid = $1
   AND ($3 OR (state = 'active' AND pg_catalog.starts_with(query, $2)))
 `
 
-// execDatabaseCommand runs CREATE or DROP DATABASE, which cannot be part of a
+// execDatabaseCommand runs CREATE DATABASE, which cannot be part of a
 // transaction. When the reply is lost it waits until the server process is done
 // and then inspects the result instead of guessing.
 func (c PoolCatalog) execDatabaseCommand(ctx context.Context, command databaseCommand) error {
@@ -180,6 +180,10 @@ func (c PoolCatalog) execDatabaseCommand(ctx context.Context, command databaseCo
 	pid := conn.Conn().PgConn().PID()
 	_, err = conn.Conn().PgConn().Exec(ctx, command.sql).ReadAll()
 	conn.Release()
+	return c.settleDatabaseCommand(ctx, command, pid, err)
+}
+
+func (c PoolCatalog) settleDatabaseCommand(ctx context.Context, command databaseCommand, pid uint32, err error) error {
 	if err == nil {
 		return nil
 	}
@@ -194,4 +198,58 @@ func (c PoolCatalog) execDatabaseCommand(ctx context.Context, command databaseCo
 		err = conn.QueryRow(ctx, command.resultSQL, command.resultArgs...).Scan(&applied)
 		return err == nil, applied, err
 	})
+}
+
+// A timeout or a vanished client must not make PostgreSQL interrupt the statement.
+const uninterruptedSessionSQL = `SELECT
+	pg_catalog.set_config('statement_timeout', '0', false),
+	pg_catalog.set_config('client_connection_check_interval', '0', false)`
+
+// execUninterrupted runs one statement on its own connection and lets the server
+// finish it whatever happens here. pgx sends a cancel request as soon as a
+// context expires or a read fails; an interrupted DROP DATABASE leaves an
+// unusable database behind. So the connection is taken away from pgx and is only
+// closed. The returned pid is 0 when the statement was never sent.
+func (c PoolCatalog) execUninterrupted(ctx context.Context, sql string) (uint32, error) {
+	if c.pool == nil {
+		return 0, ErrUnavailable
+	}
+	conn, err := c.connectTarget(ctx, c.pool.Config().ConnConfig.Database)
+	if err != nil {
+		return 0, err
+	}
+	if _, err := conn.Exec(ctx, uninterruptedSessionSQL); err != nil {
+		closeConn(conn)
+		return 0, ErrUnavailable
+	}
+	raw, err := conn.PgConn().Hijack()
+	if err != nil {
+		closeConn(conn)
+		return 0, ErrUnavailable
+	}
+	defer raw.Conn.Close()
+	stop := context.AfterFunc(ctx, func() { _ = raw.Conn.SetDeadline(time.Now()) })
+	defer stop()
+	raw.Frontend.Send(&pgproto3.Query{String: sql})
+	if err := raw.Frontend.Flush(); err != nil {
+		return raw.PID, err
+	}
+	var rejected error
+	for {
+		message, err := raw.Frontend.Receive()
+		if err != nil {
+			if rejected != nil {
+				return raw.PID, rejected
+			}
+			return raw.PID, err
+		}
+		switch message := message.(type) {
+		case *pgproto3.ErrorResponse:
+			rejected = pgconn.ErrorResponseToPgError(message)
+		case *pgproto3.ReadyForQuery:
+			raw.Frontend.Send(&pgproto3.Terminate{})
+			_ = raw.Frontend.Flush()
+			return raw.PID, rejected
+		}
+	}
 }
