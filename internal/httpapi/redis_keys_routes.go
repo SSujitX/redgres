@@ -25,6 +25,8 @@ const (
 	redisKeyGoneMessage      = "This key no longer exists."
 	redisKeyDeniedMessage    = "Redis does not allow this for the administrative user of Redgres."
 	redisKeyRefusedMessage   = "Redis refused the change. Nothing was saved."
+	redisKeyTooLargeMessage  = "The next entry of this key is larger than 16 MB. Redgres does not load it."
+	redisKeyNoCompareMessage = "This key holds a value larger than 16 MB, which Redgres does not load. Nothing was saved."
 	redisKeyUnknownMessage   = "Redis did not answer in time. Load the key again to see whether the change was saved."
 )
 
@@ -90,6 +92,7 @@ type redisKeyChange struct {
 
 type redisKeyEditRequest struct {
 	ID            *string          `json:"id"`
+	Type          string           `json:"type"`
 	OwnerPassword string           `json:"owner_password"`
 	Changes       []redisKeyChange `json:"changes"`
 }
@@ -245,6 +248,8 @@ func (s *Server) writeRedisKeyReadError(w http.ResponseWriter, r *http.Request, 
 		s.writeError(w, r, http.StatusNotFound, CodeNotFound, redisKeyGoneMessage)
 	case errors.Is(err, redisadmin.ErrConflict):
 		s.writeError(w, r, http.StatusConflict, CodeConflict, redisKeyMovedMessage)
+	case errors.Is(err, redisadmin.ErrTooLarge):
+		s.writeError(w, r, http.StatusConflict, CodeConflict, redisKeyTooLargeMessage)
 	case errors.Is(err, redisadmin.ErrPermissionDenied):
 		s.writeError(w, r, http.StatusForbidden, CodeForbidden, redisKeyDeniedMessage)
 	default:
@@ -260,6 +265,8 @@ func (s *Server) writeRedisKeyChangeError(w http.ResponseWriter, r *http.Request
 		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "A key of this type cannot be changed this way", map[string]string{"changes": "invalid"})
 	case errors.Is(err, redisadmin.ErrConflict):
 		s.writeError(w, r, http.StatusConflict, CodeConflict, redisKeyConflictMessage)
+	case errors.Is(err, redisadmin.ErrTooLarge):
+		s.writeError(w, r, http.StatusConflict, CodeConflict, redisKeyNoCompareMessage)
 	case errors.Is(err, redisadmin.ErrPermissionDenied):
 		s.writeError(w, r, http.StatusForbidden, CodeForbidden, redisKeyDeniedMessage)
 	case errors.Is(err, redisadmin.ErrRefused):
@@ -315,6 +322,10 @@ func (s *Server) handleRedisKeyEdit(w http.ResponseWriter, r *http.Request) {
 		s.writeRedisKeyIDError(w, r, "id")
 		return
 	}
+	if body.Type == "" {
+		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "Send the type of the key as you loaded it", map[string]string{"type": "required"})
+		return
+	}
 	wanted := make([]redisadmin.KeyChange, 0, len(body.Changes))
 	for _, change := range body.Changes {
 		wanted = append(wanted, redisadmin.KeyChange(change))
@@ -327,7 +338,7 @@ func (s *Server) handleRedisKeyEdit(w http.ResponseWriter, r *http.Request) {
 	meta := map[string]any{}
 	if !s.changeRedisKeys(w, r, body.OwnerPassword, "redis.keys.update", redisadmin.KeyGroupName(name), meta, func(ctx context.Context) error {
 		var err error
-		edit, err = s.redis.EditKey(ctx, name, wanted)
+		edit, err = s.redis.EditKey(ctx, name, body.Type, wanted)
 		if edit.Type != "" {
 			meta["type"] = edit.Type
 		}

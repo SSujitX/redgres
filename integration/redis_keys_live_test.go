@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -144,7 +145,15 @@ func (k *liveKeys) read(name, cursor string) liveKeyAnswer {
 
 func (k *liveKeys) edit(name string, changes ...map[string]any) (int, liveKeyAnswer) {
 	k.t.Helper()
-	raw, err := json.Marshal(map[string]any{"id": liveKeyID(name), "owner_password": liveOwnerPassword, "changes": changes})
+	keyType, err := k.rdb.Type(context.Background(), name).Result()
+	must(k.t, err)
+	return k.editAs(name, keyType, changes...)
+}
+
+// editAs sends the type that was read, which a replaced key no longer has.
+func (k *liveKeys) editAs(name, keyType string, changes ...map[string]any) (int, liveKeyAnswer) {
+	k.t.Helper()
+	raw, err := json.Marshal(map[string]any{"id": liveKeyID(name), "type": keyType, "owner_password": liveOwnerPassword, "changes": changes})
 	if err != nil {
 		k.t.Fatal(err)
 	}
@@ -288,7 +297,9 @@ func TestLiveRedisKeysEveryType(t *testing.T) {
 	// The string is a hash now: neither changed nor replaced.
 	must(t, rdb.Del(ctx, "kt:s").Err())
 	must(t, rdb.HSet(ctx, "kt:s", "a", "1").Err())
-	k.conflict("kt:s", setText("x", "bye"))
+	if status, out := k.editAs("kt:s", "string", setText("x", "bye")); status != http.StatusConflict {
+		t.Errorf("a string that became a hash: %d %+v", status, out.Error)
+	}
 	must(t, rdb.Del(ctx, "kt:s").Err())
 	k.conflict("kt:s", setText("x", "bye"))
 	if rdb.Exists(ctx, "kt:s").Val() != 0 {
@@ -491,6 +502,47 @@ func TestLiveRedisKeysLargeValues(t *testing.T) {
 	}
 }
 
+// One entry may be 512 MB. Redgres stops taking it in, shows what comes before
+// it and goes on working.
+func TestLiveRedisKeysOneHugeEntry(t *testing.T) {
+	k := openLiveKeys(t, "kx:")
+	ctx, rdb := context.Background(), k.rdb
+	huge := strings.Repeat("x", 20<<20)
+	must(t, rdb.RPush(ctx, "kx:list", "a", "b", huge, "c").Err())
+	must(t, rdb.HSet(ctx, "kx:hash", "small", "1", "huge", huge).Err())
+	must(t, rdb.HSet(ctx, "kx:alone", "huge", huge).Err())
+	must(t, rdb.XAdd(ctx, &redis.XAddArgs{Stream: "kx:stream", Values: []string{"n", huge}}).Err())
+
+	first := k.read("kx:list", "")
+	if len(first.Entries) != 2 || first.Entries[1].Value != "b" || first.Cursor == "" {
+		t.Fatalf("list: %d entries, cursor %q", len(first.Entries), first.Cursor)
+	}
+	for name, cursor := range map[string]string{"kx:list": first.Cursor, "kx:alone": "", "kx:stream": ""} {
+		status, out := k.call(http.MethodGet, "/value?"+url.Values{"id": {liveKeyID(name)}, "cursor": {cursor}}.Encode(), "")
+		if status != http.StatusConflict || out.Error.Message != "The next entry of this key is larger than 16 MB. Redgres does not load it." {
+			t.Errorf("%s: %d %+v", name, status, out.Error)
+		}
+	}
+	// The connection that was given up must not disturb the ones after it.
+	for range 20 {
+		if got := k.read("kx:list", ""); len(got.Entries) != 2 {
+			t.Fatalf("list again: %d entries", len(got.Entries))
+		}
+	}
+	k.saved("kx:hash", set("small", "2", "1"))
+	k.saved("kx:list", set("3", "d", "c"))
+	if status, out := k.edit("kx:hash", set("small", "3", "2"), set("huge", "y", "x")); status != http.StatusConflict || !strings.HasSuffix(out.Error.Message, "Nothing was saved.") {
+		t.Errorf("change of the huge field: %d %+v", status, out.Error)
+	}
+	if got := rdb.HGet(ctx, "kx:hash", "small").Val(); got != "2" {
+		t.Errorf("small = %q", got)
+	}
+	k.saved("kx:hash", remove("huge"))
+	if got := k.read("kx:hash", ""); len(got.Entries) != 1 {
+		t.Errorf("hash after removing the huge field: %+v", got.Entries)
+	}
+}
+
 func TestLiveRedisKeysKeepExpiry(t *testing.T) {
 	k := openLiveKeys(t, "ke:")
 	ctx, rdb := context.Background(), k.rdb
@@ -551,13 +603,20 @@ func TestLiveRedisKeysChangedMeanwhile(t *testing.T) {
 		t.Errorf("half of the changes were saved: a = %q", v)
 	}
 	k.conflict("kc:l", set("0", "X", "x"))
+	// The same member is in the new key, but it is another kind of key.
+	must(t, rdb.Del(ctx, "kc:h").Err())
+	must(t, rdb.SAdd(ctx, "kc:h", "a", "b").Err())
+	if status, out := k.editAs("kc:h", "hash", remove("a")); status != http.StatusConflict || rdb.SCard(ctx, "kc:h").Val() != 2 {
+		t.Errorf("a replaced key: %d %+v", status, out.Error)
+	}
 	if v := rdb.LRange(ctx, "kc:l", 0, -1).Val(); fmt.Sprint(v) != "[w x y]" {
 		t.Errorf("list = %v", v)
 	}
 }
 
 // The service is called directly so that another client writes after the reads
-// and before EXEC. A busy writer hits that gap on some of the edits.
+// and before EXEC. A busy writer hits that gap on some of the edits; how many
+// edits that takes depends on the machine, so they go on until it happened.
 func TestLiveRedisKeysWatchCatchesARace(t *testing.T) {
 	svc, addr := openLiveRedis(t)
 	k := newLiveKeys(t, svc, addr, "kr:")
@@ -577,14 +636,16 @@ func TestLiveRedisKeysWatchCatchesARace(t *testing.T) {
 			}
 		}
 	}()
-	field, saved, refused := "a", 0, 0
-	for i := range 100 {
+	field, saved, refused, edits := "a", 0, 0, 0
+	for start := time.Now(); edits < 100 || (refused < 3 && time.Since(start) < 20*time.Second); edits++ {
+		i := edits
 		value, expected := fmt.Sprint(i+1), fmt.Sprint(saved)
-		_, err := svc.EditKey(ctx, "kr:h", []redisadmin.KeyChange{{Op: "set", Field: &field, Value: &value, Expected: &expected}})
+		_, err := svc.EditKey(ctx, "kr:h", "hash", []redisadmin.KeyChange{{Op: "set", Field: &field, Value: &value, Expected: &expected}})
 		if err == nil {
 			saved = i + 1
-		} else {
-			refused++
+		} else if refused++; !errors.Is(err, redisadmin.ErrConflict) {
+			t.Errorf("edit %d: %v", i, err)
+			break
 		}
 	}
 	close(stop)
@@ -593,13 +654,13 @@ func TestLiveRedisKeysWatchCatchesARace(t *testing.T) {
 	if got := k.rdb.HGet(ctx, "kr:h", "a").Val(); got != fmt.Sprint(saved) {
 		t.Fatalf("a = %s, last saved %d", got, saved)
 	}
-	if _, err := svc.EditKey(ctx, "kr:h", []redisadmin.KeyChange{{Op: "set", Field: &field, Value: &value, Expected: &expected}}); err != nil {
+	if _, err := svc.EditKey(ctx, "kr:h", "hash", []redisadmin.KeyChange{{Op: "set", Field: &field, Value: &value, Expected: &expected}}); err != nil {
 		t.Fatalf("edit without another writer: %v", err)
 	}
 	if refused == 0 {
 		t.Fatal("no edit met another write; WATCH was not exercised")
 	}
-	t.Logf("%d of 100 edits were refused", refused)
+	t.Logf("%d of %d edits were refused", refused, edits)
 }
 
 func TestLiveRedisKeysRestrictedAdmin(t *testing.T) {

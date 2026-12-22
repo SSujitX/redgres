@@ -311,6 +311,39 @@ func TestEntryPagesSurviveAHashThatGrows(t *testing.T) {
 	}
 }
 
+func TestReadKeyShowsEverythingBeforeAnEntryThatIsTooLarge(t *testing.T) {
+	list, hash := []string{}, map[string]string{}
+	for i := range 60 {
+		value := "v"
+		if i == 37 {
+			value = strings.Repeat("x", 1000)
+		}
+		list = append(list, value)
+		hash[fmt.Sprintf("f%02d", i)] = value
+	}
+	svc, mem := keyService(map[string]*MemoryKey{
+		"l": {Type: TypeList, List: list},
+		"h": {Type: TypeHash, Hash: hash, Scanned: true},
+	})
+	mem.ReplyLimit = 900
+	for _, name := range []string{"l", "h"} {
+		page, err := svc.ReadKey(context.Background(), name, "")
+		if err != nil || len(page.Entries) != 37 || page.Cursor == "" {
+			t.Fatalf("%s: %d entries, cursor %q, %v", name, len(page.Entries), page.Cursor, err)
+		}
+		if _, err := svc.ReadKey(context.Background(), name, page.Cursor); !errors.Is(err, ErrTooLarge) {
+			t.Fatalf("%s: the large entry gave %v", name, err)
+		}
+	}
+	// The entries fit once they are read in smaller steps.
+	mem.ReplyLimit = 1003
+	for _, name := range []string{"l", "h"} {
+		if got := len(readAll(t, svc, name)); got != 60 {
+			t.Errorf("%s: %d entries", name, got)
+		}
+	}
+}
+
 func TestReadKeyCutsAndLabels(t *testing.T) {
 	svc, _ := keyService(map[string]*MemoryKey{
 		"big":    {Type: TypeString, Text: strings.Repeat("✓", 100_000)},
@@ -373,17 +406,28 @@ func TestKeyReadsNameTheFailure(t *testing.T) {
 }
 
 func TestKeyGroupName(t *testing.T) {
-	token := strings.Repeat("9f", 20)
 	for name, want := range map[string]string{
-		"plain":                           "*",
-		"":                                "*",
-		"shop:session:abc":                "shop:session:*",
-		"session:" + token + ":data":      "session:*",
-		token + ":data":                   "*",
-		"a:\x00b:c":                       "a:*",
-		"redis://user:pw@host:6379":       "*",
-		strings.Repeat("abcdefg:", 30):    strings.Repeat("abcdefg:", 15) + "*",
-		"queue:https://user:pw@host/x:80": "queue:*",
+		"plain":                             "*",
+		"":                                  "*",
+		":a":                                "*",
+		"shop:session:abc":                  "shop:*",
+		"rate_limit:10.0.0.7":               "rate_limit:*",
+		"my-app:x":                          "my-app:*",
+		"session:9f9f9f9f:data":             "session:*",
+		"user:anna.berg@example.com:cart":   "user:*",
+		"otp:4915112345678:code":            "otp:*",
+		"9f9f9f9f:data":                     "*",
+		"anna@example.com:cart":             "*",
+		"4915112345678:code":                "*",
+		"user42:cart":                       "*",
+		"-x:a":                              "*",
+		"größe:a":                           "*",
+		"a\x00b:c":                          "*",
+		"two words:c":                       "*",
+		"sixteenletterabc:x":                "sixteenletterabc:*",
+		"seventeenletterab:x":               "*",
+		"redis://user:pw@host:6379":         "redis:*",
+		strings.Repeat("abcdefg:", 30) + "": "abcdefg:*",
 	} {
 		if got := KeyGroupName(name); got != want {
 			t.Errorf("KeyGroupName(%q) = %q, want %q", name, got, want)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -50,6 +51,8 @@ var (
 	ErrInvalidKeyFilter = errors.New("invalid key filter")
 	ErrInvalidKeyChange = errors.New("invalid key change")
 	ErrUnsupportedType  = errors.New("unsupported key type")
+	// ErrTooLarge means that one entry alone is more than Redgres takes in.
+	ErrTooLarge = errors.New("value too large")
 	// ErrRefused means that Redis answered with an error and changed nothing.
 	ErrRefused = errors.New("refused by redis")
 	// ErrOutcomeUnknown means that the answer to a change was lost.
@@ -467,6 +470,16 @@ func (s *Service) readOrdered(ctx context.Context, info KeyInfo, pos *entryCurso
 		} else {
 			raw, err = s.client.Range(ctx, info.Name, info.Type, int64(pos.scan), want)
 		}
+		if errors.Is(err, ErrTooLarge) {
+			// The entries differ much in size. Find the large one.
+			if want > 1 {
+				batch = want / 2
+				continue
+			}
+			if len(out) > 0 {
+				return out, nil
+			}
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -504,6 +517,16 @@ func (s *Service) readScanned(ctx context.Context, info KeyInfo, pos *entryCurso
 	seen := map[string]struct{}{}
 	for bytes := 0; len(out) < entryPage && bytes < entryPageBytes && time.Since(start) < keyScanBudget; {
 		found, next, err := s.client.ScanEntries(ctx, info.Name, info.Type, pos.scan, step)
+		if errors.Is(err, ErrTooLarge) {
+			if step > 1 {
+				step /= 2
+				largest = step
+				continue
+			}
+			if len(out) > 0 {
+				return out, nil
+			}
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -601,7 +624,7 @@ func jsonText(text string) string {
 
 // classifyKeyError keeps a refusal by Redis apart from an outage.
 func classifyKeyError(err error) error {
-	for _, known := range []error{ErrInvalidCursor, ErrConflict, ErrRefused, ErrOutcomeUnknown, ErrInvalidKeyChange, ErrUnsupportedType} {
+	for _, known := range []error{ErrInvalidCursor, ErrConflict, ErrRefused, ErrOutcomeUnknown, ErrInvalidKeyChange, ErrUnsupportedType, ErrTooLarge} {
 		if errors.Is(err, known) {
 			return known
 		}
@@ -612,24 +635,17 @@ func classifyKeyError(err error) error {
 	return classifyRedisError(err)
 }
 
-const (
-	maxGroupName = 120
-	// A longer part of a name is more likely a token or an ID than a word.
-	maxGroupPart = 24
-)
+// groupRe is a word that names a kind of keys. Tokens, numbers, addresses and
+// most other personal data do not fit.
+var groupRe = regexp.MustCompile(`^[A-Za-z][A-Za-z_-]{0,15}$`)
 
-// KeyGroupName names a key in the audit without giving it away: everything up
-// to the last ":". It stops earlier at a part that could be a secret, because
-// "session:<token>:data" is a common pattern.
+// KeyGroupName names a key in the audit without giving it away: the first part,
+// when it can only be the name of a group. Anything after it may already belong
+// to somebody, as in "session:<token>" or "user:<email>:cart".
 func KeyGroupName(name string) string {
-	group := ""
-	for rest := name; ; {
-		part, tail, found := strings.Cut(rest, ":")
-		if _, ok := PrintableName(part); !found || !ok || len(part) > maxGroupPart || strings.HasPrefix(tail, "//") ||
-			len(group)+len(part) >= maxGroupName {
-			return group + "*"
-		}
-		group += part + ":"
-		rest = tail
+	group, _, found := strings.Cut(name, ":")
+	if !found || !groupRe.MatchString(group) {
+		return "*"
 	}
+	return group + ":*"
 }

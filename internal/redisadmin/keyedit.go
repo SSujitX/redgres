@@ -119,9 +119,10 @@ func CheckKeyChanges(changes []KeyChange) error {
 	return nil
 }
 
-// EditKey applies all changes or none. The result names the type even when the
-// edit is refused, for the audit.
-func (s *Service) EditKey(ctx context.Context, name string, changes []KeyChange) (KeyEdit, error) {
+// EditKey applies all changes or none, and only while the key still has the type
+// that was read. The result names the type even when the edit is refused, for
+// the audit.
+func (s *Service) EditKey(ctx context.Context, name, keyType string, changes []KeyChange) (KeyEdit, error) {
 	var edit KeyEdit
 	if err := CheckKeyChanges(changes); err != nil {
 		return edit, err
@@ -130,14 +131,17 @@ func (s *Service) EditKey(ctx context.Context, name string, changes []KeyChange)
 		return edit, ErrNotConfigured
 	}
 	exists, err := s.client.ChangeKey(ctx, name, func(tx KeyTx) ([]KeyWrite, error) {
-		keyType, err := tx.Type(ctx)
+		now, err := tx.Type(ctx)
 		if err != nil {
 			return nil, err
 		}
-		if keyType == typeNone {
+		if now == typeNone {
 			return nil, ErrConflict
 		}
-		edit.Type = keyType
+		edit.Type = now
+		if now != keyType {
+			return nil, ErrConflict
+		}
 		return planChanges(ctx, tx, keyType, changes)
 	})
 	if err != nil {
@@ -185,15 +189,14 @@ func planChanges(ctx context.Context, tx KeyTx, keyType string, changes []KeyCha
 	return append(sets, removes...), nil
 }
 
-// changeField checks one change against the type of the key. A change without a
-// field was made for a string, so on another type the key was replaced.
+// changeField checks one change against the type of the key.
 func changeField(keyType string, change KeyChange) (string, error) {
 	if !knownKeyType(keyType) {
 		return "", ErrUnsupportedType
 	}
 	if keyType == TypeString {
 		if change.Field != nil && *change.Field != "" {
-			return "", ErrConflict
+			return "", ErrInvalidKeyChange
 		}
 		if change.Op != ChangeSet {
 			return "", ErrUnsupportedType
@@ -204,7 +207,7 @@ func changeField(keyType string, change KeyChange) (string, error) {
 		return "", nil
 	}
 	if change.Field == nil {
-		return "", ErrConflict
+		return "", ErrInvalidKeyChange
 	}
 	field, set := *change.Field, change.Op == ChangeSet
 	if (keyType == TypeList && !set) || (keyType == TypeStream && set) {

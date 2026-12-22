@@ -188,7 +188,7 @@ func TestRedisKeyReadRefusals(t *testing.T) {
 }
 
 func editBody(name, password, changes string) string {
-	return `{"id":"` + keyID(name) + `","owner_password":"` + password + `","changes":[` + changes + `]}`
+	return `{"id":"` + keyID(name) + `","type":"` + map[bool]string{true: "hash", false: "string"}[name == "shop:cart"] + `","owner_password":"` + password + `","changes":[` + changes + `]}`
 }
 
 func TestRedisKeySwitchesAreCheckedBeforeTheBody(t *testing.T) {
@@ -232,7 +232,7 @@ func TestRedisKeyEdit(t *testing.T) {
 	if code, _ := keyError(body); status != http.StatusForbidden || code != CodeReauthRequired || len(mem.Writes) != 0 {
 		t.Fatalf("wrong password: %d %v", status, body)
 	}
-	if got := lastKeyAudit(t, srv, "redis.keys.update"); got != (keyAudit{"shop:session:*", "failure", "{}"}) {
+	if got := lastKeyAudit(t, srv, "redis.keys.update"); got != (keyAudit{"shop:*", "failure", "{}"}) {
 		t.Fatalf("audit = %+v", got)
 	}
 
@@ -240,7 +240,7 @@ func TestRedisKeyEdit(t *testing.T) {
 	if status != http.StatusOK || body["changed"] != 1.0 || body["exists"] != true || mem.Keys[keyCanaryName].Text != "canary-new" || mem.Keys[keyCanaryName].TTLMS == nil {
 		t.Fatalf("edit: %d %v", status, body)
 	}
-	if got := lastKeyAudit(t, srv, "redis.keys.update"); got != (keyAudit{"shop:session:*", "success", `{"removed":0,"set":1,"type":"string"}`}) {
+	if got := lastKeyAudit(t, srv, "redis.keys.update"); got != (keyAudit{"shop:*", "success", `{"removed":0,"set":1,"type":"string"}`}) {
 		t.Fatalf("audit = %+v", got)
 	}
 
@@ -249,7 +249,7 @@ func TestRedisKeyEdit(t *testing.T) {
 	if code, message := keyError(body); status != http.StatusConflict || code != CodeConflict || message != redisKeyConflictMessage {
 		t.Fatalf("conflict: %d %v", status, body)
 	}
-	if got := lastKeyAudit(t, srv, "redis.keys.update"); got != (keyAudit{"shop:session:*", "failure", `{"type":"string"}`}) {
+	if got := lastKeyAudit(t, srv, "redis.keys.update"); got != (keyAudit{"shop:*", "failure", `{"type":"string"}`}) {
 		t.Fatalf("audit = %+v", got)
 	}
 
@@ -271,6 +271,7 @@ func TestRedisKeyEditBadRequests(t *testing.T) {
 		"no changes":     {http.MethodPatch, "/value", editBody("k", ownerPassword, ""), "Invalid change"},
 		"101 changes":    {http.MethodPatch, "/value", editBody("k", ownerPassword, many), "Invalid change"},
 		"no id":          {http.MethodPatch, "/value", `{"owner_password":"x","changes":[]}`, "Invalid key"},
+		"no type":        {http.MethodPatch, "/value", `{"id":"YQ","owner_password":"x","changes":[{"op":"remove","field":"a"}]}`, "Send the type of the key as you loaded it"},
 		"bad id":         {http.MethodPatch, "/value", `{"id":"a b","changes":[]}`, "Invalid key"},
 		"unknown field":  {http.MethodPatch, "/value", `{"id":"YQ","force":true}`, "Unknown field"},
 		"too large":      {http.MethodPatch, "/value", editBody("k", ownerPassword, `{"op":"set","expected":"","value":"`+strings.Repeat("x", 64<<10)+`"}`), "Request body is too large"},
@@ -304,6 +305,7 @@ func TestRedisKeyChangeFailuresAreNamed(t *testing.T) {
 	}{
 		{redisadmin.ErrPermissionDenied, http.StatusForbidden, redisKeyDeniedMessage},
 		{redisadmin.ErrRefused, http.StatusServiceUnavailable, redisKeyRefusedMessage},
+		{redisadmin.ErrTooLarge, http.StatusConflict, redisKeyNoCompareMessage},
 		{redisadmin.ErrOutcomeUnknown, http.StatusServiceUnavailable, redisKeyUnknownMessage},
 		{errors.New("read tcp 10.9.8.7: reset"), http.StatusServiceUnavailable, redisUnavailableMessage},
 	} {
@@ -358,7 +360,7 @@ func TestRedisKeysDelete(t *testing.T) {
 	if status, _ := send("wrong-canary", keyCanaryName); status != http.StatusForbidden || len(mem.Keys) != 4 {
 		t.Fatalf("wrong password: %d", status)
 	}
-	if got := lastKeyAudit(t, srv, "redis.keys.delete"); got != (keyAudit{"shop:session:*", "failure", `{"requested":1}`}) {
+	if got := lastKeyAudit(t, srv, "redis.keys.delete"); got != (keyAudit{"shop:*", "failure", `{"requested":1}`}) {
 		t.Fatalf("audit = %+v", got)
 	}
 	if status, body := send(ownerPassword, keyCanaryName, "\xff\x00", "gone"); status != http.StatusOK || body["deleted"] != 2.0 || len(mem.Keys) != 2 {

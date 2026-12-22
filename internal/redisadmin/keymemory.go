@@ -36,6 +36,8 @@ type MemoryKeys struct {
 	Bucket int
 	// BeforeExec runs between the reads and the writes of a change.
 	BeforeExec func()
+	// ReplyLimit, when set, is the most one answer with entries may hold.
+	ReplyLimit int
 	Scans      int
 	Writes     []KeyWrite
 }
@@ -148,6 +150,17 @@ func (k *MemoryKeys) StringHead(ctx context.Context, name string, limit int64) (
 	return "", nil
 }
 
+func (k *MemoryKeys) bounded(entries []RawEntry) error {
+	size := 0
+	for _, entry := range entries {
+		size += len(entry.Field) + len(entry.Value)
+	}
+	if k.ReplyLimit > 0 && size > k.ReplyLimit {
+		return ErrTooLarge
+	}
+	return nil
+}
+
 func (k *MemoryKeys) ScanEntries(ctx context.Context, name, keyType string, cursor uint64, count int64) ([]RawEntry, uint64, error) {
 	if err := k.ready(ctx); err != nil {
 		return nil, 0, err
@@ -164,10 +177,10 @@ func (k *MemoryKeys) ScanEntries(ctx context.Context, name, keyType string, curs
 		all = append(all, RawEntry{Field: member, Value: member})
 	}
 	if !key.Scanned {
-		return all, 0, nil
+		return all, 0, k.bounded(all)
 	}
 	from, to, next := k.step(cursor, count, len(all))
-	return all[from:to], next, nil
+	return all[from:to], next, k.bounded(all[from:to])
 }
 
 func (k *MemoryKeys) Range(ctx context.Context, name, keyType string, start, count int64) ([]RawEntry, error) {
@@ -193,7 +206,8 @@ func (k *MemoryKeys) Range(ctx context.Context, name, keyType string, start, cou
 		}
 	}
 	from := min(start, int64(len(all)))
-	return all[from:min(from+count, int64(len(all)))], nil
+	all = all[from:min(from+count, int64(len(all)))]
+	return all, k.bounded(all)
 }
 
 func (k *MemoryKeys) StreamAfter(ctx context.Context, name, after string, count int64) ([]RawEntry, error) {

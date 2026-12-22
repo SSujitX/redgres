@@ -50,13 +50,13 @@ func TestEditKeyWrites(t *testing.T) {
 		"last entry": {"z", []KeyChange{remove("x")}, []KeyWrite{{RemoveScore, "x", ""}}, false},
 	} {
 		svc, mem := keyService(editKeys())
-		edit, err := svc.EditKey(context.Background(), tc.key, tc.changes)
+		edit, err := svc.EditKey(context.Background(), tc.key, mem.Keys[tc.key].Type, tc.changes)
 		if err != nil || edit.Exists != tc.exists || edit.Set+edit.Removed != len(tc.changes) || !reflect.DeepEqual(mem.Writes, tc.want) {
 			t.Errorf("%s: %+v %v, writes %+v", name, edit, err, mem.Writes)
 		}
 	}
 	svc, mem := keyService(editKeys())
-	if _, err := svc.EditKey(context.Background(), "h1", []KeyChange{remove("a"), add("b", "1")}); err != nil || mem.Keys["h1"].TTLMS == nil {
+	if _, err := svc.EditKey(context.Background(), "h1", TypeHash, []KeyChange{remove("a"), add("b", "1")}); err != nil || mem.Keys["h1"].TTLMS == nil {
 		t.Errorf("renaming the only field dropped the expiry: %v", err)
 	}
 }
@@ -83,8 +83,8 @@ func TestEditKeyRefusals(t *testing.T) {
 		"list is shorter":      {"l", one(set("9", "z", "y")), ErrConflict},
 		"score differs":        {"z", one(set("x", "2", "1.6")), ErrConflict},
 		"entry is gone":        {"x", one(remove("3-0")), ErrConflict},
-		"now a hash":           {"h", one(KeyChange{Op: ChangeSet, Value: text("n"), Expected: text("o")}), ErrConflict},
-		"now a string":         {"s", one(remove("a")), ErrConflict},
+		"hash without field":   {"h", one(KeyChange{Op: ChangeSet, Value: text("n"), Expected: text("o")}), ErrInvalidKeyChange},
+		"string with field":    {"s", one(remove("a")), ErrInvalidKeyChange},
 		"list remove":          {"l", one(remove("0")), ErrUnsupportedType},
 		"stream set":           {"x", one(add("1-0", "x")), ErrUnsupportedType},
 		"module":               {"j", one(remove("a")), ErrUnsupportedType},
@@ -105,7 +105,11 @@ func TestEditKeyRefusals(t *testing.T) {
 		"string unread":        {"s", one(KeyChange{Op: ChangeSet, Value: text("n")}), ErrInvalidKeyChange},
 	} {
 		svc, mem := keyService(editKeys())
-		if _, err := svc.EditKey(context.Background(), tc.key, tc.changes); !errors.Is(err, tc.want) {
+		keyType := TypeString
+		if key := mem.Keys[tc.key]; key != nil {
+			keyType = key.Type
+		}
+		if _, err := svc.EditKey(context.Background(), tc.key, keyType, tc.changes); !errors.Is(err, tc.want) {
 			t.Errorf("%s: %v, want %v", name, err, tc.want)
 		}
 		if len(mem.Writes) != 0 || !reflect.DeepEqual(mem.Keys, editKeys()) {
@@ -114,24 +118,47 @@ func TestEditKeyRefusals(t *testing.T) {
 	}
 }
 
+func TestEditKeyRefusesAnotherType(t *testing.T) {
+	// The member exists in the set too, and nothing else would tell them apart.
+	keys := map[string]*MemoryKey{
+		"k": {Type: TypeSet, Set: map[string]bool{"a": true}},
+		"s": {Type: TypeString, Text: "1"},
+	}
+	for _, tc := range []struct {
+		key, read string
+		change    KeyChange
+	}{
+		{"k", TypeHash, remove("a")},
+		{"k", TypeZSet, remove("a")},
+		{"k", "", remove("a")},
+		{"s", TypeHash, KeyChange{Op: ChangeSet, Value: text("2"), Expected: text("1")}},
+	} {
+		svc, mem := keyService(keys)
+		edit, err := svc.EditKey(context.Background(), tc.key, tc.read, []KeyChange{tc.change})
+		if !errors.Is(err, ErrConflict) || edit.Type != keys[tc.key].Type || len(mem.Writes) != 0 {
+			t.Errorf("%s read as %q: %+v %v, writes %+v", tc.key, tc.read, edit, err, mem.Writes)
+		}
+	}
+}
+
 func TestEditKeyRefusesAChangeBetweenReadAndWrite(t *testing.T) {
 	svc, mem := keyService(editKeys())
 	mem.BeforeExec = func() { mem.Keys["h"].Hash["other"] = "1" }
-	if edit, err := svc.EditKey(context.Background(), "h", []KeyChange{set("a", "9", "1")}); !errors.Is(err, ErrConflict) || edit.Type != TypeHash {
+	if edit, err := svc.EditKey(context.Background(), "h", TypeHash, []KeyChange{set("a", "9", "1")}); !errors.Is(err, ErrConflict) || edit.Type != TypeHash {
 		t.Fatalf("changed: %+v %v", edit, err)
 	}
 	mem.BeforeExec = func() { delete(mem.Keys, "s") }
-	if _, err := svc.EditKey(context.Background(), "s", []KeyChange{{Op: ChangeSet, Value: text("n"), Expected: text("old")}}); !errors.Is(err, ErrConflict) || mem.Keys["s"] != nil {
+	if _, err := svc.EditKey(context.Background(), "s", TypeString, []KeyChange{{Op: ChangeSet, Value: text("n"), Expected: text("old")}}); !errors.Is(err, ErrConflict) || mem.Keys["s"] != nil {
 		t.Fatalf("vanished: %v", err)
 	}
 	mem.BeforeExec = nil
 	mem.Keys["h"].FieldTTL["b"] = 10
-	if _, err := svc.EditKey(context.Background(), "h", []KeyChange{set("b", "9", "2")}); !errors.Is(err, ErrConflict) {
+	if _, err := svc.EditKey(context.Background(), "h", TypeHash, []KeyChange{set("b", "9", "2")}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("field about to run out: %v", err)
 	}
 	for _, failure := range []error{ErrRefused, ErrOutcomeUnknown, ErrPermissionDenied} {
 		mem.WriteErr = failure
-		if _, err := svc.EditKey(context.Background(), "h", []KeyChange{set("a", "9", "1")}); !errors.Is(err, failure) {
+		if _, err := svc.EditKey(context.Background(), "h", TypeHash, []KeyChange{set("a", "9", "1")}); !errors.Is(err, failure) {
 			t.Errorf("%v became %v", failure, err)
 		}
 	}

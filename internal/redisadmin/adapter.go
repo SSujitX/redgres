@@ -131,6 +131,7 @@ func adminOptions(cfg config.Config) (*redis.Options, error) {
 	}
 	opts.MaxRetries = 1
 	opts.ContextTimeoutEnabled = true
+	boundReplies(opts)
 	return opts, nil
 }
 

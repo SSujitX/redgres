@@ -40,7 +40,7 @@ type redisHealth interface {
 	KeyGroups(ctx context.Context, prefix string) (redisadmin.KeyGroups, error)
 	ListKeys(ctx context.Context, filter redisadmin.KeyFilter, cursor string, limit int) (redisadmin.KeyPage, error)
 	ReadKey(ctx context.Context, name, cursor string) (redisadmin.KeyValue, error)
-	EditKey(ctx context.Context, name string, changes []redisadmin.KeyChange) (redisadmin.KeyEdit, error)
+	EditKey(ctx context.Context, name, keyType string, changes []redisadmin.KeyChange) (redisadmin.KeyEdit, error)
 	SetKeyExpiry(ctx context.Context, name string, seconds *int64) (keyType string, err error)
 	DeleteKeys(ctx context.Context, names []string) (int64, error)
 }
