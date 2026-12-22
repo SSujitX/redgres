@@ -32,11 +32,11 @@ const truncateBusyMessage = "The tables are in use. No rows were removed. Try ag
 
 const rowsReferencedMessage = "Other rows reference the selected rows. No rows were deleted."
 
-const rowChangedMessage = "A row changed or was deleted since you loaded it. Nothing was saved."
+const rowChangedMessage = "A row changed or was deleted since you loaded it. Nothing was saved. Discard your changes to see the rows as they are now."
 
-const rowsChangedMessage = "A row changed or was deleted since you loaded it. No rows were deleted."
+const rowsChangedMessage = "A row changed or was deleted since you loaded it. No rows were deleted. Refresh the rows and select them again."
 
-const rowGoneMessage = "This row changed or was deleted since you loaded it."
+const rowGoneMessage = "This row changed or was deleted since you loaded it. Refresh the rows."
 
 const rowsBusyMessage = "Another session is using these rows. Nothing was saved. Try again."
 
@@ -65,6 +65,14 @@ const changeNotAllowedMessage = "The role of this database may not change this t
 const deleteNotAllowedMessage = "The role of this database may not delete from this table. No rows were deleted."
 
 const truncateNotAllowedMessage = "The role of this database is not allowed to do this. No rows were removed."
+
+const changeReadOnlyMessage = "This database or its role is set to read only. Nothing was saved."
+
+const deleteReadOnlyMessage = "This database or its role is set to read only. No rows were deleted."
+
+const truncateReadOnlyMessage = "This database or its role is set to read only. No rows were removed."
+
+const truncateTooSlowMessage = "This took too long and was stopped. No rows were removed."
 
 const tableBusyMessage = "The table is in use. No rows were removed. Try again."
 

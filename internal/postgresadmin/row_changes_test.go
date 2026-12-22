@@ -3,11 +3,13 @@ package postgresadmin
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/SSujitX/redgres/internal/config"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func TestRowRefRoundTrip(t *testing.T) {
@@ -29,9 +31,14 @@ func TestRowRefCondition(t *testing.T) {
 	first, _ := ParseRowRef("5.10.20.0.1.7")
 	second, _ := ParseRowRef("5.11.21.2.3.8")
 	where, args := rowRefCondition([]RowRef{first, second}, []any{"x"})
-	want := currentDatabaseSQL + " = $10::pg_catalog.oid AND (" +
-		"(tableoid = $2::pg_catalog.oid AND ctid = $3::pg_catalog.tid AND xmin = $4::pg_catalog.xid AND pg_catalog.pg_relation_filenode(tableoid) = $5::pg_catalog.oid) OR " +
-		"(tableoid = $6::pg_catalog.oid AND ctid = $7::pg_catalog.tid AND xmin = $8::pg_catalog.xid AND pg_catalog.pg_relation_filenode(tableoid) = $9::pg_catalog.oid))"
+	// An operator without a schema could be one of the project.
+	eq := " OPERATOR(pg_catalog.=) "
+	version := func(table, ctid, xmin, file string) string {
+		return "(tableoid" + eq + table + "::pg_catalog.oid AND ctid" + eq + ctid + "::pg_catalog.tid AND xmin" + eq + xmin +
+			"::pg_catalog.xid AND pg_catalog.pg_relation_filenode(tableoid)" + eq + file + "::pg_catalog.oid)"
+	}
+	want := "(SELECT d.oid FROM pg_catalog.pg_database d WHERE d.datname" + eq + "pg_catalog.current_database())" + eq +
+		"$10::pg_catalog.oid AND (" + version("$2", "$3", "$4", "$5") + " OR " + version("$6", "$7", "$8", "$9") + ")"
 	if where != want || !reflect.DeepEqual(args, []any{"x", "10", "(0,1)", "7", "20", "11", "(2,3)", "8", "21", "5"}) {
 		t.Fatalf("%s %#v", where, args)
 	}
@@ -127,5 +134,19 @@ func TestServiceRowChangesMapUnknownErrors(t *testing.T) {
 	svc := signedIn(cat, NewPolicy(config.Config{}))
 	if _, err := svc.InsertRow(context.Background(), "project_a", "public", "items", nil); err != ErrUnavailable {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestReadOnlyAndTimeoutsAreNamed(t *testing.T) {
+	fail := func(code string) error { return fmt.Errorf("exec: %w", &pgconn.PgError{Code: code, Message: "canary"}) }
+	for name, tc := range map[string]struct{ got, want error }{
+		"save":           {refusal{current: -1}.explain(context.Background(), fail("25006")), MutationBlocked{Message: changeReadOnlyMessage}},
+		"delete":         {mapDeleteRowsError(fail("25006")), MutationBlocked{Message: deleteReadOnlyMessage}},
+		"truncate":       {mapTruncateError(fail("25006")), MutationBlocked{Message: truncateReadOnlyMessage}},
+		"truncate, slow": {mapTruncateError(fail("57014")), MutationBlocked{Message: truncateTooSlowMessage}},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("%s = %v", name, tc.got)
+		}
 	}
 }

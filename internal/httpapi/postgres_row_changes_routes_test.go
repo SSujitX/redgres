@@ -130,6 +130,10 @@ func TestPostgresRowsAnswerDescribesColumnsAndVersions(t *testing.T) {
 	if rec := call(h, http.MethodGet, postgresItemsPath+"/rows", cookie, "", ""); rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "too big") {
 		t.Errorf("slow read = %d %s", rec.Code, rec.Body.String())
 	}
+	cat.RowsErr = postgresadmin.LoginRefused{Message: "Rotate the password to save a new one."}
+	if rec := call(h, http.MethodGet, postgresItemsPath+"/rows", cookie, "", ""); rec.Code != http.StatusConflict || errorOf(t, rec).Code != CodeConflict || !strings.Contains(rec.Body.String(), "Rotate the password to save a new one.") {
+		t.Errorf("no sign-in = %d %s", rec.Code, rec.Body.String())
+	}
 }
 
 func TestPostgresOneRow(t *testing.T) {
@@ -249,7 +253,7 @@ func TestPostgresRowsUpdate(t *testing.T) {
 	}
 
 	stale := call(h, http.MethodPatch, postgresItemsPath+"/rows", cookie, csrf, patchJSON(ownerPassword, `[{"ref":"5.16384.16390.0.1.1","set":{"name":"x"}}]`))
-	if got := errorOf(t, stale); stale.Code != http.StatusConflict || got.Code != CodeConflict || !strings.HasSuffix(got.Message, "Nothing was saved.") {
+	if got := errorOf(t, stale); stale.Code != http.StatusConflict || got.Code != CodeConflict || !strings.Contains(got.Message, "Nothing was saved.") {
 		t.Fatalf("stale = %d %+v", stale.Code, got)
 	}
 	if got := lastAuditEvent(t, srv); got != failure {

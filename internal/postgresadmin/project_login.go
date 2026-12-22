@@ -3,10 +3,12 @@ package postgresadmin
 import (
 	"context"
 	"errors"
+	"io"
 
 	"github.com/SSujitX/redgres/internal/secrets"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgproto3"
 )
 
 // ProjectLogin signs in to a project database as the role that owns it.
@@ -87,20 +89,106 @@ func (s *Service) projectLogin(ctx context.Context, row CatalogRow) (ProjectLogi
 	return ProjectLogin{Database: row.Name, Role: row.Owner, Password: string(plain)}, nil
 }
 
-// connectProject opens a short-lived connection as the role of the database. It
-// keeps the search path of that role, so a trigger finds the tables it finds
-// for the application.
-func (c PoolCatalog) connectProject(ctx context.Context, login ProjectLogin) (*pgx.Conn, error) {
+const (
+	readLockTimeout        = "3s"
+	readStatementTimeout   = "18s"
+	changeLockTimeout      = "3s"
+	changeStatementTimeout = "60s"
+	// truncateLockTimeout is longer, because it waits for every table of a
+	// database. Every other session queues behind that wait.
+	truncateLockTimeout = "10s"
+
+	// maxMessageBytes holds the largest row Redgres asks for. Errors and notices
+	// that project code raises can be far larger.
+	maxMessageBytes = 4*maxRowBytes + 1<<20
+)
+
+// projectConn is a session as the role of a project database. It starts with
+// only pg_catalog in its search path, so that Redgres' own questions about a
+// table cannot find an operator of the project first. Statements that touch rows
+// run with the search path of the role, because triggers and casts expect it.
+type projectConn struct {
+	*pgx.Conn
+	catalog    PoolCatalog
+	login      ProjectLogin
+	searchPath string
+}
+
+// takeSearchPathSQL reads the path before it changes it.
+const takeSearchPathSQL = `
+WITH role AS MATERIALIZED (SELECT pg_catalog.current_setting('search_path') AS path)
+SELECT role.path FROM role WHERE pg_catalog.set_config('search_path', 'pg_catalog, pg_temp', false) IS NOT NULL`
+
+// connectProject opens a short-lived connection as the role of the database.
+// PostgreSQL itself gives up on a read shortly before readTimeout; a canceled
+// request alone could leave a long scan running on the server.
+func (c PoolCatalog) connectProject(ctx context.Context, login ProjectLogin) (*projectConn, error) {
 	if c.pool == nil {
 		return nil, ErrUnavailable
 	}
 	connCfg := c.targetConfig(login.Database)
 	connCfg.User, connCfg.Password = login.Role, login.Password
+	connCfg.RuntimeParams["lock_timeout"] = readLockTimeout
+	connCfg.RuntimeParams["statement_timeout"] = readStatementTimeout
+	connCfg.RuntimeParams["transaction_timeout"] = "0"
+	connCfg.RuntimeParams["client_min_messages"] = "error"
+	connCfg.BuildFrontend = func(r io.Reader, w io.Writer) *pgproto3.Frontend {
+		frontend := pgproto3.NewFrontend(r, w)
+		frontend.SetMaxBodyLen(maxMessageBytes)
+		return frontend
+	}
 	connectCtx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
 	conn, err := pgx.ConnectConfig(connectCtx, connCfg)
 	if err != nil {
 		return nil, mapLoginError(err, login.Role)
 	}
-	return conn, nil
+	project := &projectConn{Conn: conn, catalog: c, login: login}
+	if err := conn.QueryRow(connectCtx, takeSearchPathSQL).Scan(&project.searchPath); err != nil {
+		project.close()
+		return nil, ErrUnavailable
+	}
+	return project, nil
+}
+
+// useProjectPath is for reading rows, which needs no transaction.
+func (p *projectConn) useProjectPath(ctx context.Context) error {
+	_, err := p.Exec(ctx, "SELECT pg_catalog.set_config('search_path', $1, false)", p.searchPath)
+	return err
+}
+
+// change runs statements in one transaction. An application may hold a lock on
+// the rows or the table: a change gives up early and says so instead of hanging
+// until the request ends. When the transaction is over, the session is back at
+// its own search path and limits.
+func (p *projectConn) change(ctx context.Context, lockTimeout string, statements func(tx pgx.Tx) error) error {
+	return p.catalog.runTx(ctx, p.Conn, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT
+	pg_catalog.set_config('search_path', $1, true),
+	pg_catalog.set_config('lock_timeout', $2, true),
+	pg_catalog.set_config('statement_timeout', $3, true)`, p.searchPath, lockTimeout, changeStatementTimeout); err != nil {
+			return err
+		}
+		return statements(tx)
+	})
+}
+
+const endProjectSessionSQL = `
+SELECT pg_catalog.pg_terminate_backend(pid)
+FROM pg_catalog.pg_stat_activity
+WHERE pid = $1 AND usename = $2 AND datname = $3`
+
+// close also ends the server side of a session that was given up in the middle
+// of a statement. Project code can catch a cancellation and go on, and would
+// keep one of the few connections of its role.
+func (p *projectConn) close() {
+	abandoned := p.IsClosed()
+	pid := p.PgConn().PID()
+	closeConn(p.Conn)
+	if !abandoned || pid == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
+	defer cancel()
+	_, _ = p.catalog.pool.Exec(ctx, endProjectSessionSQL, int32(pid), p.login.Role, p.login.Database)
 }

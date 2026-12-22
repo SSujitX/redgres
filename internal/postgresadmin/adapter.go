@@ -402,6 +402,11 @@ func (c PoolCatalog) connectTarget(ctx context.Context, database string) (*pgx.C
 	}
 	connCfg := c.targetConfig(database)
 	connCfg.RuntimeParams["search_path"] = tableSearchPath
+	// Whoever owns the database can give it defaults that would stop this session.
+	connCfg.RuntimeParams["statement_timeout"] = "0"
+	connCfg.RuntimeParams["lock_timeout"] = "0"
+	connCfg.RuntimeParams["transaction_timeout"] = "0"
+	connCfg.RuntimeParams["default_transaction_read_only"] = "off"
 	connectCtx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
 	conn, err := pgx.ConnectConfig(connectCtx, connCfg)

@@ -10,21 +10,9 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// An application may hold a lock on the rows or the table. Every change gives
-// up early and says so instead of hanging until the request ends.
-const (
-	changeLockTimeout      = "3s"
-	changeStatementTimeout = "60s"
-)
-
-func boundChange(ctx context.Context, tx pgx.Tx) error {
-	_, err := tx.Exec(ctx, "SELECT pg_catalog.set_config('lock_timeout', $1, true), pg_catalog.set_config('statement_timeout', $2, true)", changeLockTimeout, changeStatementTimeout)
-	return err
-}
-
 // openChangeTable connects for changing one table. Rows of a table an extension
 // owns are its configuration, not project data.
-func (c PoolCatalog) openChangeTable(ctx context.Context, login ProjectLogin, schema, table string) (*pgx.Conn, error) {
+func (c PoolCatalog) openChangeTable(ctx context.Context, login ProjectLogin, schema, table string) (*projectConn, error) {
 	if err := validateTablePath(login.Database, schema, table); err != nil {
 		return nil, err
 	}
@@ -44,7 +32,7 @@ func (c PoolCatalog) openChangeTable(ctx context.Context, login ProjectLogin, sc
 	default:
 		return conn, nil
 	}
-	closeConn(conn)
+	conn.close()
 	return nil, err
 }
 
@@ -83,7 +71,7 @@ func (c PoolCatalog) saveRows(ctx context.Context, login ProjectLogin, schema, t
 	if err != nil {
 		return nil, err
 	}
-	defer closeConn(conn)
+	defer conn.close()
 	columns, err := tableColumns(ctx, conn, schema, table)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
@@ -97,10 +85,7 @@ func (c PoolCatalog) saveRows(ctx context.Context, login ProjectLogin, schema, t
 	}
 	relation := pgx.Identifier{schema, table}.Sanitize()
 	current := -1
-	err = c.runTx(ctx, conn, func(tx pgx.Tx) error {
-		if err := boundChange(ctx, tx); err != nil {
-			return err
-		}
+	err = conn.change(ctx, changeLockTimeout, func(tx pgx.Tx) error {
 		for i, change := range changes {
 			current = i
 			var names []string
@@ -179,13 +164,10 @@ func (c PoolCatalog) DeleteRowVersions(ctx context.Context, login ProjectLogin, 
 	if err != nil {
 		return 0, err
 	}
-	defer closeConn(conn)
+	defer conn.close()
 	relation := pgx.Identifier{schema, table}.Sanitize()
 	where, args := rowRefCondition(refs, nil)
-	err = c.runTx(ctx, conn, func(tx pgx.Tx) error {
-		if err := boundChange(ctx, tx); err != nil {
-			return err
-		}
+	err = conn.change(ctx, changeLockTimeout, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, "DELETE FROM "+relation+" WHERE "+where, args...)
 		if err != nil {
 			return err
@@ -209,14 +191,15 @@ func (c PoolCatalog) DeleteRowVersions(ctx context.Context, login ProjectLogin, 
 
 // inheritedSQL is true for an ordinary table that other tables inherit from.
 // TRUNCATE would empty those too, and nothing on the page names them.
-// The partitions of a partitioned table are part of it.
+// The partitions of a partitioned table are part of it. The operators are
+// spelled out because this runs with the search path of the project.
 const inheritedSQL = `
 SELECT EXISTS (
 	SELECT 1
 	FROM pg_catalog.pg_inherits i
-	JOIN pg_catalog.pg_class c ON c.oid = i.inhparent
-	JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-	WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind = 'r'
+	JOIN pg_catalog.pg_class c ON c.oid OPERATOR(pg_catalog.=) i.inhparent
+	JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace
+	WHERE n.nspname OPERATOR(pg_catalog.=) $1 AND c.relname OPERATOR(pg_catalog.=) $2 AND c.relkind OPERATOR(pg_catalog.=) 'r'
 )`
 
 // TruncateTable empties one table.
@@ -229,11 +212,8 @@ func (c PoolCatalog) TruncateTable(ctx context.Context, login ProjectLogin, sche
 	if err != nil {
 		return err
 	}
-	defer closeConn(conn)
-	err = c.runTx(ctx, conn, func(tx pgx.Tx) error {
-		if err := boundChange(ctx, tx); err != nil {
-			return err
-		}
+	defer conn.close()
+	err = conn.change(ctx, changeLockTimeout, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, sql); err != nil {
 			return err
 		}
@@ -261,7 +241,9 @@ func (c PoolCatalog) TruncateTable(ctx context.Context, login ProjectLogin, sche
 		case "42501":
 			return MutationBlocked{Message: truncateNotAllowedMessage}
 		case "57014":
-			return MutationBlocked{Message: deleteTooSlowMessage}
+			return MutationBlocked{Message: truncateTooSlowMessage}
+		case "25006":
+			return MutationBlocked{Message: truncateReadOnlyMessage}
 		}
 	}
 	if err != nil {

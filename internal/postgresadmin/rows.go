@@ -43,18 +43,6 @@ const (
 	exactCountLimit = 1_000_000
 )
 
-const (
-	readLockTimeout      = "3s"
-	readStatementTimeout = "18s"
-)
-
-// boundRead makes PostgreSQL itself give up shortly before readTimeout. A
-// canceled request alone would leave a long scan running on the server.
-func boundRead(ctx context.Context, conn *pgx.Conn) error {
-	_, err := conn.Exec(ctx, "SELECT pg_catalog.set_config('lock_timeout', $1, false), pg_catalog.set_config('statement_timeout', $2, false)", readLockTimeout, readStatementTimeout)
-	return err
-}
-
 func mapReadError(ctx context.Context, err error) error {
 	if errors.Is(err, ErrNotFound) {
 		return ErrNotFound
@@ -77,7 +65,7 @@ func mapReadError(ctx context.Context, err error) error {
 }
 
 // openTable connects for reading one table and loads its columns.
-func (c PoolCatalog) openTable(ctx context.Context, login ProjectLogin, schema, table string) (*pgx.Conn, []ColumnDetail, error) {
+func (c PoolCatalog) openTable(ctx context.Context, login ProjectLogin, schema, table string) (*projectConn, []ColumnDetail, error) {
 	if err := validateTablePath(login.Database, schema, table); err != nil {
 		return nil, nil, err
 	}
@@ -86,9 +74,6 @@ func (c PoolCatalog) openTable(ctx context.Context, login ProjectLogin, schema, 
 		return nil, nil, err
 	}
 	columns, err := func() ([]ColumnDetail, error) {
-		if err := boundRead(ctx, conn); err != nil {
-			return nil, err
-		}
 		var exists int
 		if err := conn.QueryRow(ctx, confirmBaseTableSQL, schema, table).Scan(&exists); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -96,10 +81,14 @@ func (c PoolCatalog) openTable(ctx context.Context, login ProjectLogin, schema, 
 			}
 			return nil, err
 		}
-		return tableColumns(ctx, conn, schema, table)
+		columns, err := tableColumns(ctx, conn, schema, table)
+		if err != nil {
+			return nil, err
+		}
+		return columns, conn.useProjectPath(ctx)
 	}()
 	if err != nil {
-		closeConn(conn)
+		conn.close()
 		return nil, nil, mapReadError(ctx, err)
 	}
 	return conn, columns, nil
@@ -110,7 +99,7 @@ func (c PoolCatalog) ListRows(ctx context.Context, login ProjectLogin, schema, t
 	if err != nil {
 		return RowPage{}, err
 	}
-	defer closeConn(conn)
+	defer conn.close()
 	relation := pgx.Identifier{schema, table}.Sanitize()
 	where, args, err := rowSearchClause(columns, query)
 	if err != nil {
@@ -155,7 +144,7 @@ func (c PoolCatalog) GetRow(ctx context.Context, login ProjectLogin, schema, tab
 	if err != nil {
 		return RowDetail{}, err
 	}
-	defer closeConn(conn)
+	defer conn.close()
 	limit := cellLimit(maxRowCellBytes, maxRowBytes, len(columns))
 	where, args := rowRefCondition([]RowRef{ref}, nil)
 	data, err := conn.Query(ctx, "SELECT "+rowSelectList(columns, limit)+" FROM "+pgx.Identifier{schema, table}.Sanitize()+" WHERE "+where, args...)
@@ -241,7 +230,7 @@ func scanRow(data pgx.Rows, columns []ColumnDetail, shorten func(string) (string
 
 // countRows counts, except for a big table without a search: there it returns
 // what the planner expects, which follows the size of the table on disk.
-func countRows(ctx context.Context, conn *pgx.Conn, relation, where string, args []any) (int64, bool, error) {
+func countRows(ctx context.Context, conn *projectConn, relation, where string, args []any) (int64, bool, error) {
 	if where == "" {
 		var raw []byte
 		if err := conn.QueryRow(ctx, "EXPLAIN (FORMAT JSON) SELECT 1 FROM "+relation).Scan(&raw); err != nil {
@@ -405,12 +394,9 @@ func (c PoolCatalog) DeleteRows(ctx context.Context, login ProjectLogin, schema,
 	if err != nil {
 		return 0, err
 	}
-	defer closeConn(conn)
+	defer conn.close()
 	var deleted int64
-	err = c.runTx(ctx, conn, func(tx pgx.Tx) error {
-		if err := boundChange(ctx, tx); err != nil {
-			return err
-		}
+	err = conn.change(ctx, changeLockTimeout, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, sql, values...)
 		deleted = tag.RowsAffected()
 		return err
@@ -447,6 +433,8 @@ func mapDeleteRowsError(err error) error {
 			return MutationBlocked{Message: rowsChangedMessage}
 		case "42501":
 			return MutationBlocked{Message: deleteNotAllowedMessage}
+		case "25006":
+			return MutationBlocked{Message: deleteReadOnlyMessage}
 		case "P0001": // raised by a trigger
 			return MutationBlocked{Message: deleteSkippedMessage}
 		case "22P02", "22003", "22007", "22008", "22021", "22023":

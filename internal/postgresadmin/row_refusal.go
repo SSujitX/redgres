@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -45,7 +44,7 @@ func newRowRefusal(index int, columns []string, reason, message string) RowRefus
 // refusal finds out which column a failed change is about. PostgreSQL names
 // only a constraint, or nothing at all when a value does not fit its type.
 type refusal struct {
-	conn    *pgx.Conn
+	conn    *projectConn
 	schema  string
 	table   string
 	columns []ColumnDetail
@@ -72,6 +71,8 @@ func (r refusal) explain(ctx context.Context, err error) error {
 		return MutationBlocked{Message: rowChangedMessage}
 	case "42501":
 		return MutationBlocked{Message: changeNotAllowedMessage}
+	case "25006":
+		return MutationBlocked{Message: changeReadOnlyMessage}
 	case "23502":
 		return r.missing(ctx, pgErr)
 	case "23505", "23P01", "23503", "23001", "23514":
@@ -115,7 +116,7 @@ func (r refusal) value(ctx context.Context) error {
 			continue
 		}
 		var code *string
-		err := r.conn.QueryRow(ctx, "SELECT sql_error_code FROM pg_catalog.pg_input_error_info($1, $2)", *value, col.Type).Scan(&code)
+		err := r.conn.QueryRow(ctx, "SELECT sql_error_code FROM pg_catalog.pg_input_error_info($1, $2)", *value, col.typeName).Scan(&code)
 		if err != nil {
 			var pgErr *pgconn.PgError
 			if !errors.As(err, &pgErr) {

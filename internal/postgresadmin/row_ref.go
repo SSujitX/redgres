@@ -22,7 +22,10 @@ type RowRef struct {
 	xmin     uint32
 }
 
-const currentDatabaseSQL = "(SELECT d.oid FROM pg_catalog.pg_database d WHERE d.datname = pg_catalog.current_database())"
+// equals cannot be an operator of the project, whatever its search path says.
+const equals = " OPERATOR(pg_catalog.=) "
+
+const currentDatabaseSQL = "(SELECT d.oid FROM pg_catalog.pg_database d WHERE d.datname" + equals + "pg_catalog.current_database())"
 
 // rowRefExpression prints the reference of a row; a ctid looks like "(0,1)".
 const rowRefExpression = "pg_catalog.concat_ws('.', " + currentDatabaseSQL +
@@ -87,10 +90,10 @@ func rowRefCondition(refs []RowRef, args []any) (string, []any) {
 	}
 	ors := make([]string, len(refs))
 	for i, ref := range refs {
-		ors[i] = "(tableoid = " + param(oidText(ref.table), "oid") +
-			" AND ctid = " + param(ref.ctid(), "tid") +
-			" AND xmin = " + param(oidText(ref.xmin), "xid") +
-			" AND pg_catalog.pg_relation_filenode(tableoid) = " + param(oidText(ref.file), "oid") + ")"
+		ors[i] = "(tableoid" + equals + param(oidText(ref.table), "oid") +
+			" AND ctid" + equals + param(ref.ctid(), "tid") +
+			" AND xmin" + equals + param(oidText(ref.xmin), "xid") +
+			" AND pg_catalog.pg_relation_filenode(tableoid)" + equals + param(oidText(ref.file), "oid") + ")"
 	}
-	return currentDatabaseSQL + " = " + param(oidText(refs[0].database), "oid") + " AND (" + strings.Join(ors, " OR ") + ")", args
+	return currentDatabaseSQL + equals + param(oidText(refs[0].database), "oid") + " AND (" + strings.Join(ors, " OR ") + ")", args
 }

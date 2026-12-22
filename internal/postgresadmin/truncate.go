@@ -62,10 +62,6 @@ func (s *Service) Truncate(ctx context.Context, database string) (TruncateResult
 	return TruncateResult{Truncated: n, Failed: []string{}, TotalTables: n}, nil
 }
 
-// truncateLockTimeout bounds the wait for ACCESS EXCLUSIVE locks. Every other
-// session queues behind that wait, so it must stay short.
-const truncateLockTimeout = "10s"
-
 func (c PoolCatalog) Truncate(ctx context.Context, login ProjectLogin, tables []TableItem) error {
 	if err := ValidateIdentifier(login.Database); err != nil {
 		return err
@@ -78,11 +74,8 @@ func (c PoolCatalog) Truncate(ctx context.Context, login ProjectLogin, tables []
 	if err != nil {
 		return err
 	}
-	defer closeConn(conn)
-	return mapTruncateError(c.runTx(ctx, conn, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SELECT pg_catalog.set_config('lock_timeout', $1, true)", truncateLockTimeout); err != nil {
-			return err
-		}
+	defer conn.close()
+	return mapTruncateError(conn.change(ctx, truncateLockTimeout, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, sql)
 		return err
 	}))
@@ -101,6 +94,10 @@ func mapTruncateError(err error) error {
 			return MutationBlocked{Message: truncateBusyMessage}
 		case "42501":
 			return MutationBlocked{Message: truncateNotAllowedMessage}
+		case "57014":
+			return MutationBlocked{Message: truncateTooSlowMessage}
+		case "25006":
+			return MutationBlocked{Message: truncateReadOnlyMessage}
 		}
 	}
 	return ErrUnavailable

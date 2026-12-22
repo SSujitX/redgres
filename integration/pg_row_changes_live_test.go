@@ -492,8 +492,8 @@ ANALYZE`)
 		page := l.page(t, "plain", "?sort=a")
 		mustExec(t, l.app, "UPDATE plain SET b = 'theirs' WHERE a = 2; DELETE FROM plain WHERE a = 3")
 		mine := func(i int) liveChange { return liveChange{page.Refs[i], map[string]*string{"b": str("mine")}} }
-		wantConflict(t, "changed", l.patch(t, "plain", mine(0), mine(1)), "A row changed or was deleted since you loaded it. Nothing was saved.")
-		wantConflict(t, "deleted", l.patch(t, "plain", mine(0), mine(2)), "A row changed or was deleted since you loaded it. Nothing was saved.")
+		wantConflict(t, "changed", l.patch(t, "plain", mine(0), mine(1)), "A row changed or was deleted since you loaded it. Nothing was saved. Discard your changes to see the rows as they are now.")
+		wantConflict(t, "deleted", l.patch(t, "plain", mine(0), mine(2)), "A row changed or was deleted since you loaded it. Nothing was saved. Discard your changes to see the rows as they are now.")
 		wantConflict(t, "delete", l.remove(t, "plain", page.Refs[0], page.Refs[1]), "No rows were deleted.")
 		wantConflict(t, "read", l.call(t, http.MethodGet, "plain", "/row?ref="+page.Refs[1], ""), "changed or was deleted")
 		// Even an update that keeps every value is another version.

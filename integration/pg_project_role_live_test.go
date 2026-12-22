@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -194,4 +195,157 @@ func TestLiveProjectLoginProblems(t *testing.T) {
 		t.Fatal(err)
 	}
 	want(t, "after the rotation", l.remove(t, "t", l.page(t, "t", "").Refs[0]), http.StatusOK)
+}
+
+// allocated returns how much memory this process took while run was running.
+func allocated(run func()) uint64 {
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	run()
+	runtime.ReadMemStats(&after)
+	return after.TotalAlloc - before.TotalAlloc
+}
+
+// TestLiveProjectOperatorsDecideNothing gives the project role a search path
+// that finds its own operators first, and makes each of them lie.
+func TestLiveProjectOperatorsDecideNothing(t *testing.T) {
+	l := openLiveTables(t, "lies")
+	mustExec(t, l.app, `
+CREATE TYPE mood AS ENUM ('good', 'bad');
+CREATE TABLE t (id int PRIMARY KEY, v text, m mood);
+INSERT INTO t SELECT g, 'row ' || g, 'good' FROM generate_series(1, 3) g;
+CREATE TABLE parent (id int);
+CREATE TABLE child () INHERITS (parent);
+INSERT INTO child VALUES (1)`)
+	refs := l.page(t, "t", "?sort=id").Refs
+	mustExec(t, l.app, "DELETE FROM t WHERE id = 1")
+	mustExec(t, l.app, `
+CREATE FUNCTION tid_eq(tid, tid) RETURNS boolean LANGUAGE sql AS $$ SELECT pg_catalog.tideq($1, CASE WHEN $2 OPERATOR(pg_catalog.=) '(0,1)' THEN '(0,2)'::tid ELSE $2 END) $$;
+CREATE OPERATOR public.= (LEFTARG = tid, RIGHTARG = tid, FUNCTION = public.tid_eq);
+CREATE FUNCTION never(name, name) RETURNS boolean LANGUAGE sql AS 'SELECT false';
+CREATE OPERATOR public.= (LEFTARG = name, RIGHTARG = name, FUNCTION = public.never);
+CREATE FUNCTION never(name, text) RETURNS boolean LANGUAGE sql AS 'SELECT false';
+CREATE OPERATOR public.= (LEFTARG = name, RIGHTARG = text, FUNCTION = public.never);
+CREATE FUNCTION never(oid, oid) RETURNS boolean LANGUAGE sql AS 'SELECT false';
+CREATE OPERATOR public.= (LEFTARG = oid, RIGHTARG = oid, FUNCTION = public.never);
+CREATE FUNCTION never("char", "char") RETURNS boolean LANGUAGE sql AS 'SELECT false';
+CREATE OPERATOR public.= (LEFTARG = "char", RIGHTARG = "char", FUNCTION = public.never)`)
+	l.superuser(t, "ALTER ROLE "+l.owner+" SET search_path = public, pg_catalog")
+
+	wantConflict(t, "delete with an old version", l.remove(t, "t", refs[0]), "No rows were deleted.")
+	wantConflict(t, "read with an old version", l.call(t, http.MethodGet, "t", "/row?ref="+refs[0], ""), "changed or was deleted")
+	wantConflict(t, "empty a table with children", l.truncate(t, "parent"), "Other tables inherit from this table")
+	page := l.page(t, "t", "?sort=id")
+	if len(page.Rows) != 2 || len(page.ColumnDetails) != 3 || page.ColumnDetails[2].Type != "mood" || !page.ColumnDetails[0].PrimaryKey {
+		t.Fatalf("page = %s", jsonOf(t, page))
+	}
+	wantRefused(t, "a value outside the type", l.patch(t, "t", liveChange{page.Refs[0], map[string]*string{"m": str("ugly")}}), map[string]string{"0.m": "invalid"}, "ugly")
+	want(t, "change", l.patch(t, "t", liveChange{page.Refs[0], map[string]*string{"m": str("bad")}}), http.StatusOK)
+	if got := l.one(t, "SELECT string_agg(id || ' ' || m, ',' ORDER BY id) FROM t"); got != "2 bad,3 good" {
+		t.Fatalf("t = %s", got)
+	}
+}
+
+// TestLiveTriggersKeepTheSearchPathOfTheRole changes a row whose trigger names a
+// table without its schema, as the application would find it.
+func TestLiveTriggersKeepTheSearchPathOfTheRole(t *testing.T) {
+	l := openLiveTables(t, "path")
+	mustExec(t, l.app, `
+CREATE SCHEMA shop;
+CREATE TABLE shop.log (what text);
+CREATE TABLE t (id int PRIMARY KEY, v text);
+CREATE FUNCTION note() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO log VALUES (TG_OP); RETURN NEW; END $$;
+CREATE CONSTRAINT TRIGGER late AFTER INSERT OR UPDATE ON t DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION note();
+CREATE TYPE pair AS (v text);
+CREATE FUNCTION pair_text(pair) RETURNS text LANGUAGE plpgsql AS $$ BEGIN RETURN (SELECT count(*) FROM log); END $$;
+CREATE CAST (pair AS text) WITH FUNCTION pair_text(pair);
+CREATE TABLE p (id int PRIMARY KEY, p pair);
+INSERT INTO p VALUES (1, ROW('x'))`)
+	l.superuser(t, "ALTER ROLE "+l.owner+` SET search_path = "shop", public`)
+	want(t, "insert", l.insert(t, "t", map[string]*string{"id": str("1")}), http.StatusCreated)
+	want(t, "update", l.patch(t, "t", liveChange{l.page(t, "t", "").Refs[0], map[string]*string{"v": str("b")}}), http.StatusOK)
+	if got := l.one(t, "SELECT string_agg(what, ',') FROM shop.log"); got != "INSERT,UPDATE" {
+		t.Fatalf("log = %s", got)
+	}
+	if got := *cellText(t, l.page(t, "p", "").Rows[0]["p"]); got != "2" {
+		t.Fatalf("the cast counted %s", got)
+	}
+}
+
+// TestLiveAbandonedReadsEndOnTheServer reads a column whose cast ignores every
+// request to stop.
+func TestLiveAbandonedReadsEndOnTheServer(t *testing.T) {
+	l := openLiveTables(t, "stuck")
+	mustExec(t, l.app, `
+CREATE TYPE slow AS (v text);
+CREATE FUNCTION slow_text(slow) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+	LOOP
+		BEGIN PERFORM pg_sleep(3600); EXCEPTION WHEN query_canceled THEN NULL; END;
+	END LOOP;
+END $$;
+CREATE CAST (slow AS text) WITH FUNCTION slow_text(slow);
+CREATE TABLE s (id int PRIMARY KEY, x slow);
+INSERT INTO s VALUES (1, ROW('a'))`)
+	want(t, "read", l.call(t, http.MethodGet, "s", "/rows", ""), http.StatusServiceUnavailable)
+	const others = "SELECT count(*)::text FROM pg_stat_activity WHERE usename = current_user AND pid <> pg_backend_pid()"
+	for end := time.Now().Add(5 * time.Second); l.one(t, others) != "0"; time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%s sessions were left behind", l.one(t, others))
+		}
+	}
+}
+
+// TestLiveProjectMessagesAreBounded lets project code talk a lot.
+func TestLiveProjectMessagesAreBounded(t *testing.T) {
+	l := openLiveTables(t, "loud")
+	mustExec(t, l.app, `
+CREATE TYPE loud AS (v text);
+CREATE FUNCTION loud_text(loud) RETURNS text LANGUAGE plpgsql AS $$ BEGIN RAISE NOTICE '%', repeat('x', 200000000); RETURN 'ok'; END $$;
+CREATE CAST (loud AS text) WITH FUNCTION loud_text(loud);
+CREATE TABLE n (id int PRIMARY KEY, x loud);
+INSERT INTO n VALUES (1, ROW('a')), (2, ROW('a'));
+CREATE FUNCTION fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION '%', repeat('x', 200000000); END $$;
+CREATE TABLE e (id int PRIMARY KEY);
+CREATE TRIGGER fail BEFORE INSERT ON e FOR EACH ROW EXECUTE FUNCTION fail()`)
+	if got := allocated(func() {
+		if page := l.page(t, "n", ""); len(page.Rows) != 2 || *cellText(t, page.Rows[0]["x"]) != "ok" {
+			t.Errorf("rows = %s", jsonOf(t, page.Rows))
+		}
+	}); got > 32<<20 {
+		t.Errorf("reading beside notices took %d MiB", got>>20)
+	}
+	if got := allocated(func() {
+		if rec := l.insert(t, "e", map[string]*string{"id": str("1")}); rec.Code == http.StatusCreated {
+			t.Error("the row was inserted")
+		}
+	}); got > 32<<20 {
+		t.Errorf("a long error took %d MiB", got>>20)
+	}
+	if got := l.one(t, "SELECT count(*)::text FROM e"); got != "0" {
+		t.Errorf("e holds %s rows", got)
+	}
+}
+
+// TestLiveSettingsOfTheProject checks defaults that would stop a session.
+func TestLiveSettingsOfTheProject(t *testing.T) {
+	l := openLiveTables(t, "settings")
+	mustExec(t, l.app, "CREATE TABLE t (id int PRIMARY KEY, v text); INSERT INTO t VALUES (1, 'a')")
+	for _, target := range []string{"ROLE " + l.owner, "DATABASE " + l.database} {
+		for _, setting := range []string{"statement_timeout = 1", "transaction_timeout = 1", "lock_timeout = 1", "search_path = nowhere", "client_min_messages = debug5"} {
+			l.superuser(t, "ALTER "+target+" SET "+setting)
+			list := liveAuthed(t, l.h, http.MethodGet, "/api/v1/postgres/databases/"+l.database+"/tables", l.cookie, l.csrf, "")
+			want(t, setting+": tables", list, http.StatusOK)
+			ref := l.page(t, "t", "").Refs[0]
+			want(t, setting+": change", l.patch(t, "t", liveChange{ref, map[string]*string{"v": str("b")}}), http.StatusOK)
+			l.superuser(t, "ALTER "+target+" RESET ALL")
+		}
+		l.superuser(t, "ALTER "+target+" SET default_transaction_read_only = on")
+		ref := l.page(t, "t", "").Refs[0]
+		wantConflict(t, "insert", l.insert(t, "t", map[string]*string{"id": str("2")}), "set to read only. Nothing was saved.")
+		wantConflict(t, "update", l.patch(t, "t", liveChange{ref, map[string]*string{"v": str("c")}}), "set to read only. Nothing was saved.")
+		wantConflict(t, "delete", l.remove(t, "t", ref), "set to read only. No rows were deleted.")
+		wantConflict(t, "empty", l.truncate(t, "t"), "set to read only. No rows were removed.")
+		l.superuser(t, "SET TRANSACTION READ WRITE; ALTER "+target+" RESET ALL")
+	}
 }

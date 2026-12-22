@@ -2,12 +2,14 @@ package postgresadmin
 
 import (
 	"context"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// ColumnDetail describes one column. Type is PostgreSQL's own spelling.
+// ColumnDetail describes one column. Type is PostgreSQL's own spelling, without
+// the schema of a type in "public".
 type ColumnDetail struct {
 	Name       string `json:"name"`
 	Type       string `json:"type"`
@@ -19,6 +21,9 @@ type ColumnDetail struct {
 
 	// kind is the type OID below any domain.
 	kind uint32
+	// typeName is the type with its schema, as only pg_catalog is in the search
+	// path when it is read.
+	typeName string
 }
 
 // tableColumnsSQL follows domains and arrays to the type that decides how a
@@ -82,7 +87,7 @@ FROM col
 ORDER BY col.attnum
 `
 
-func tableColumns(ctx context.Context, conn *pgx.Conn, schema, table string) ([]ColumnDetail, error) {
+func tableColumns(ctx context.Context, conn *projectConn, schema, table string) ([]ColumnDetail, error) {
 	rows, err := conn.Query(ctx, tableColumnsSQL, schema, table)
 	if err != nil {
 		return nil, err
@@ -91,9 +96,10 @@ func tableColumns(ctx context.Context, conn *pgx.Conn, schema, table string) ([]
 	var out []ColumnDetail
 	for rows.Next() {
 		var col ColumnDetail
-		if err := rows.Scan(&col.Name, &col.Type, &col.Nullable, &col.HasDefault, &col.PrimaryKey, &col.Editable, &col.Sortable, &col.kind); err != nil {
+		if err := rows.Scan(&col.Name, &col.typeName, &col.Nullable, &col.HasDefault, &col.PrimaryKey, &col.Editable, &col.Sortable, &col.kind); err != nil {
 			return nil, err
 		}
+		col.Type = strings.TrimPrefix(col.typeName, "public.")
 		out = append(out, col)
 	}
 	if err := rows.Err(); err != nil {
