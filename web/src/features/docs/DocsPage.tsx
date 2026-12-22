@@ -142,15 +142,18 @@ function PostgresDatabasesArticle() {
       </p>
       <h2>Change rows</h2>
       <p>
-        Click a cell and click it again, or press <kbd>Enter</kbd> on it, to change its value. What you type is marked
-        and waits: nothing is saved until you choose Review and save, see every old value next to the new one, and
-        enter your Redgres password. If someone changed the same row in the meantime, nothing is saved and Redgres
-        says so.
+        Double-click a cell, or select it and type. What you enter is marked and waits: nothing is saved until you
+        choose Review and save, see every old value next to the new one, and enter your Redgres password. If someone
+        changed the same row in the meantime, nothing is saved and Redgres says so.
       </p>
-      <p>
-        Open row, at the start of a row, shows its long values whole. Tick rows to delete them. Redgres keeps no copy
-        of what you overwrite or delete.
-      </p>
+      <dl className="doc-terms">
+        <Term name="Open row">Shows one row as a form, with its long values whole. It stands at the start of a row.</Term>
+        <Term name="Add row">
+          Fills in a new row. A field you leave empty gets the value it names, such as the column&apos;s default.
+        </Term>
+        <Term name="Delete rows">Tick the rows first. You type the name of the table and your Redgres password.</Term>
+      </dl>
+      <p>Redgres keeps no copy of what you overwrite or delete.</p>
       <h2>What is allowed</h2>
       <p>
         Changing and deleting data starts turned off. The first time you try, Redgres asks for your password to turn it
@@ -162,6 +165,7 @@ function PostgresDatabasesArticle() {
         and Reveal shows it again whenever you need it.
       </p>
       <h2>Actions on a database</h2>
+      <p>Truncate and Drop are under Settings and data removal, above the tables.</p>
       <dl className="doc-terms">
         <Term name="Reveal">Shows the saved password, when the vault has one.</Term>
         <Term name="Rotate">
@@ -198,10 +202,16 @@ function RedisKeysArticle() {
       </p>
       <h2>Change a value</h2>
       <p>
-        Open a key to see everything in it. Changes wait until you choose Review and save, and need your Redgres
-        password. If an application changed the same value in the meantime, nothing is saved. The expiry time of a key
-        stays as it is unless you change it.
+        Open a key to see everything in it. Double-click a value, or select it and type. Changes wait until you choose
+        Review and save, and need your Redgres password. If an application changed the same value in the meantime,
+        nothing is saved. The expiry time of a key stays as it is unless you change it.
       </p>
+      <dl className="doc-terms">
+        <Term name="Add field or member">For hashes, sets and sorted sets.</Term>
+        <Term name="Remove">Tick fields, members or stream entries. The review lists them before anything happens.</Term>
+        <Term name="Change expiry">Sets when Redis removes the key by itself, or that it never does.</Term>
+        <Term name="Delete key">Removes the key at once. To delete several, tick them in the list.</Term>
+      </dl>
       <p>
         Like all changes to stored data, this starts turned off. The first time you try, Redgres asks for your password
         to turn it on.

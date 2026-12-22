@@ -43,7 +43,7 @@ Inputs and controls keep a light resting border (`line-strong`, under 3:1) on pu
 ### Typography
 
 - **Red Hat Display** for page titles and section headings, 600–650 weight, slightly tight.
-- **Red Hat Text** for everything else. Base 14.5px, 13px in tables, 12px only for metadata. A page title is 26px, 24px on phones; the title of an opened database or ACL user is 20px; the sign-in title is 30px.
+- **Red Hat Text** for everything else. Base 14.5px, 13px in tables, 12px only for metadata. A page title is 26px, 24px on phones; the title of an opened database, key or ACL user is 20px; the sign-in title is 30px.
 - Font sizes come from the `--text-*` tokens only. Set the line height with `--leading`, not `line-height`: it is rounded to whole pixels, so rows and rules stay sharp.
 - **Red Hat Mono** for identifiers, URLs and commands (`.identifier`, `code`).
 - Numbers that are compared use tabular figures. Sentence case everywhere.
@@ -55,8 +55,8 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 - 4px grid. 40px page gutters on desktop, 28px on tablet, 16px on phones. Sections are separated by space first, a hairline second, a box last.
 - Radius: 6px for a part inside a control, 8px controls, 12px surfaces, 16px dialogs.
 - Only things that float (menus, dialogs, tooltips) have a shadow.
-- Controls are 36px high for a mouse, and 44px for touch and on every screen under 768px (`--control`). Text fields are 40px and grow to 44px in the same cases.
-- Page content is at most 1280px wide (`--content-width`) and centred in the space beside the sidebar. The top bar uses the same two edges (`--edge-space`). Pages that show stored data (an open database, Redis keys) grow to 1720px, because columns need it.
+- Controls are 36px high for a mouse, and 44px for touch and on every screen under 768px (`--control`). Text fields in a form are 40px, those in a toolbar (search, filter) 36px, and the page-size menu 28px. All of them grow to 44px in the same cases.
+- Page content is at most 1720px wide (`--content-width`) and centred in the space beside the sidebar. The top bar uses the same two edges (`--edge-space`). The measure is the same on every page, so nothing moves sideways between them; text keeps its own shorter measure.
 - Icons: Phosphor, regular weight, solid for the current page (`Icon`). PostgreSQL and Redis use their own marks (`EngineMark`). An icon button without visible text needs an accessible name and a `title`; the rail shows its own label instead.
 
 ### Shared components
@@ -73,7 +73,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `.fact-list` | Label above value. Group by question, most needed first; no boxes per fact |
 | `ActionText`, `OutcomeText`, `WhenStamp`, `RecordedText` | Audit data in words. Times are UTC and say so; the stored value stays in `title` |
 | `.field-stack`, `NameField`, `.field-hint`, `.field-problem` | A form: label, field, hint, and the problem tied to its field. `NameField` is for typed names: mono, no autocorrect |
-| `Dialog`, `DialogError` | Every dialog: title, intro, body, actions. It traps focus, locks its fields while a request runs, and returns focus. See section 6 |
+| `Dialog`, `DialogError` | Every dialog: title, intro, body, actions. It keeps focus, locks its fields while a request runs, returns focus, shows its error beside its buttons, and asks before it drops what was typed (`unsaved`). See section 6 |
 | `DestructiveDialog` | A `Dialog` that takes the typed name and the owner's Redgres password |
 | `RotateDialog` | A `Dialog` that takes the typed name, for both engines |
 | `CopyButton` | Copy with an icon. It becomes "Copied" in the same place and at the same size |
@@ -84,9 +84,9 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `confirmLeave`, `useLeaveGuard` (`leaveGuard.ts`) | Everything that leaves a page asks here first, so a one-time password can stop it |
 | `ServiceLead` with `.service-row`, `StateText` | One service or tool: mark, name, purpose, state. Overview, System and Expert tools share it |
 | `.browse` and `.browse-row` | A full-width list of things to open, for databases and ACL users |
-| `ItemStrip` | Stands above an opened thing: the way back, and its neighbours in the list |
+| `ItemStrip` | Stands above an opened thing: the way back, and its neighbours in the list. One Tab stop, arrow keys between the neighbours |
 | `useInspectorFocus` | Moves focus into what was opened and back to its row |
-| `IndexList` | Names in ruled columns, read downwards like the index of a book, each with its number. Tables and key groups |
+| `IndexList` | Names in ruled columns, read downwards like the index of a book, each with its number. Tables and key groups. While it loads it keeps the length it had last time |
 | `.sheet` with `DataGrid` | Stored data: rows, keys, the parts of a key. Header, tools, grid, bar. One Tab stop, arrow keys between cells. The header, and each row's checkbox and number, stay in view |
 | `ChangeBar` | The foot of a sheet: how to change something, or how many changes wait |
 | `ReviewDialog` | Old value struck through, new value below it, the Redgres password. Nothing is overwritten without it |
@@ -95,7 +95,8 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `UnsavedQuestion` | Asks before unsaved changes are lost |
 | `PasswordField` | The owner's Redgres password. Always the last field of a dialog |
 | `RecentAudit` | The short audit list of Overview and Expert tools |
-| `.danger-zone` | The destructive actions at the end of a page |
+| `.danger-zone` | The destructive actions, at the end of what they belong to |
+| `.open-more` | What is needed rarely, closed under its name: the settings and data removal of a database |
 | `.loading-line` and the page skeletons | The first load. A skeleton has the shape of the content it stands for, and it does not move. What is known before the answer (service names, labels) is already real text |
 
 `.table-wrap`, `.row-grid-wrap` and `.ticket-url` fade at the edge while there is more to scroll to, in browsers that support scroll-driven animation.
@@ -151,7 +152,7 @@ One title, at most one sentence that helps the owner, at most one primary action
 ### Lists and what they open
 
 - A list uses the full width and shows in columns what tells its entries apart. What is opened takes the place of the list, at full width, below a strip that leads back and to its neighbours. There is no side panel: it would leave the least room for the data that matters most.
-- An open database answers in the order people ask: how do I connect, what is in it, what are its settings, and last, separated, what can I destroy.
+- An open database answers in the order people ask: how do I connect, and what is in it. Its settings and what can be destroyed stand between the two, closed.
 - Empty states say why the list is empty and offer the next action.
 - On phones a row keeps its labels; a table never becomes a stack of unlabeled values.
 
@@ -165,8 +166,9 @@ One title, at most one sentence that helps the owner, at most one primary action
 ### Dialogs
 
 - 540px wide, 780px where values are read or compared, and pinned near the top, so it does not move when its content grows. Under 600px it is a sheet at the bottom edge.
-- The actions stay in view at the bottom while the body scrolls. A hairline above them appears only while content is hidden; a browser without scroll-driven animation always shows it.
-- Escape and Cancel close it; a click on the backdrop does not.
+- The actions stay in view at the bottom while the body scrolls. A dialog that compares values scrolls only its list (`.dialog-scroll`), so its title, the password and the actions stay. A hairline above the actions appears only while content is hidden; a browser without scroll-driven animation always shows it.
+- An error stands in the row of the actions, where the reader is looking after pressing the button.
+- Escape and Cancel close it; a click on the backdrop does not. If something typed would be lost, a small dialog above it asks first.
 
 ### Forms and checklists
 
@@ -189,7 +191,7 @@ Audit history (and any later surface that renders stored actor, target, action, 
 
 - A credential ticket shows each value with its copy control beside it; a URL stays on one line and scrolls. Copying is confirmed at that control, without repeating the value.
 - Never toast a password or a complete connection URL.
-- Destructive actions sit in a `.danger-zone` at the end of the page, each with one line about what is lost.
+- Destructive actions sit in a `.danger-zone`, each with one line about what is lost.
 
 ## 7. Motion
 

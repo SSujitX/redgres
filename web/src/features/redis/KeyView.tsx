@@ -492,7 +492,9 @@ export default function KeyView({
           permission={editState}
           hint={
             shape?.edits
-              ? "Double-click a value, or press Enter on it, to change it."
+              ? rows.length === 0
+                ? ""
+                : "Double-click a value to change it, or select it and type."
               : shape?.removes
                 ? `Select ${shape.one === "entry" ? "entries" : `${shape.one}s`} to remove them.`
                 : ""
@@ -560,6 +562,7 @@ export default function KeyView({
           danger
           incomplete={password === ""}
           submitting={submitting}
+          error={askError}
           returnFocusRef={openerRef}
           onCancel={close}
           onConfirm={() =>
@@ -574,7 +577,7 @@ export default function KeyView({
             )
           }
         >
-          <PasswordField value={password} error={askError} submitting={submitting} onChange={setPassword} />
+          <PasswordField value={password} submitting={submitting} onChange={setPassword} />
         </Dialog>
       ) : null}
       {ask?.kind === "expiry" ? (
@@ -662,11 +665,12 @@ function AddEntryDialog({
       wide
       incomplete={!name || problem !== "" || badScore || (score && !value)}
       submitting={false}
+      unsaved={name || value ? `The new ${shape.one} would be lost.` : ""}
       returnFocusRef={returnFocusRef}
       onCancel={onCancel}
       onConfirm={() => onAdd(name ?? "", value ?? "")}
     >
-      <div className="value-fields">
+      <div className="value-fields dialog-scroll">
         <ValueField name="name" label={shape.name} type="" nullable={false} value={name} problem={problem} onChange={setName} />
         {shape.value === null ? null : (
           <ValueField
@@ -712,11 +716,12 @@ function EntryDialog({
       wide
       incomplete={value === draft}
       submitting={false}
+      unsaved={(value ?? entry.value) === (draft ?? entry.value) ? "" : "What you changed here would be lost."}
       returnFocusRef={returnFocusRef}
       onCancel={onCancel}
       onConfirm={() => onKeep(value ?? entry.value)}
     >
-      <div className="key-text">
+      <div className="key-text dialog-scroll">
         <ValueField
           name="value"
           label="Value"
@@ -789,6 +794,7 @@ function ExpiryDialog({
       confirmLabel="Change expiry"
       incomplete={password === "" || (!never && !valid)}
       submitting={submitting}
+      error={error}
       returnFocusRef={returnFocusRef}
       onCancel={onCancel}
       onConfirm={() => onConfirm(never ? null : seconds)}
@@ -822,7 +828,7 @@ function ExpiryDialog({
           <span>Never expires</span>
         </label>
       </fieldset>
-      <PasswordField value={password} error={error} submitting={submitting} onChange={onPasswordChange} />
+      <PasswordField value={password} submitting={submitting} onChange={onPasswordChange} />
     </Dialog>
   );
 }

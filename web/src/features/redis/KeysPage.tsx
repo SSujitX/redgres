@@ -33,9 +33,11 @@ export default function KeysPage({ csrf, start = "" }: { csrf: string; start?: s
   const abortRef = useRef<AbortController | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const pathRef = useRef<HTMLOListElement | null>(null);
+  const groupsRef = useRef<HTMLElement | null>(null);
   /** The open key was changed, so the list below it is out of date. */
   const keyChanged = useRef(false);
   const returnToList = useRef(false);
+  const goToGroups = useRef(false);
 
   const prefix = leaf ?? level;
 
@@ -75,6 +77,14 @@ export default function KeysPage({ csrf, start = "" }: { csrf: string; start?: s
     return () => abortRef.current?.abort();
   }, [level]);
 
+  // The group that was chosen gives way to the ones in it, so focus goes to those.
+  useEffect(() => {
+    if (goToGroups.current) {
+      goToGroups.current = false;
+      (groupsRef.current ?? listRef.current?.querySelector<HTMLElement>("section"))?.focus({ preventScroll: true });
+    }
+  }, [level]);
+
   // A long path shows its end, which is where the reader is.
   useEffect(() => {
     if (pathRef.current) {
@@ -102,6 +112,7 @@ export default function KeysPage({ csrf, start = "" }: { csrf: string; start?: s
       setOpenKey(null);
       if (next.level !== level) {
         setGroups(null);
+        goToGroups.current = true;
       }
       setLevel(next.level);
       setLeaf(next.leaf);
@@ -190,6 +201,8 @@ export default function KeysPage({ csrf, start = "" }: { csrf: string; start?: s
             <IndexList
               key={level}
               title="Groups"
+              of={level}
+              regionRef={groupsRef}
               about={about}
               items={
                 groups === null
@@ -198,7 +211,7 @@ export default function KeysPage({ csrf, start = "" }: { csrf: string; start?: s
                       key: group.prefix,
                       name: group.prefix,
                       content: displayText(group.prefix.slice(level.length)),
-                      count: formatCount(group.count),
+                      count: group.count.toLocaleString("en-US"),
                       current: group.prefix === leaf,
                       fixed: group.printable === false,
                     }))

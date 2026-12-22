@@ -12693,8 +12693,8 @@ describe("Documentation catalog", () => {
     expect(await screen.findByRole("heading", { name: "Using search" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Back to documentation" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Back to documentation" }));
+    await waitFor(expectLanding);
     expect(screen.queryByRole("heading", { name: "Using search" })).not.toBeInTheDocument();
-    expectLanding();
   });
 
   it("returns a Documentation article hit from a unique keyword and still GETs /search", async () => {
@@ -12799,7 +12799,7 @@ describe("Documentation catalog", () => {
       expectNoCanary();
       expectNoArticlePersistence();
       fireEvent.click(screen.getByRole("button", { name: "Back to documentation" }));
-      expectLanding();
+      await waitFor(expectLanding);
       expectNoArticlePersistence();
     }
     fireEvent.click(screen.getByRole("button", { name: "Passwords and tickets" }));

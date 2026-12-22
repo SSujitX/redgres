@@ -43,6 +43,15 @@ html {
   html:has(.search-backdrop) {
     background: color-mix(in srgb, var(--surface), var(--overlay-ink) var(--overlay-strength));
   }
+
+  /* A question over a dialog darkens the page a second time. */
+  html:has(.search-backdrop .search-backdrop) {
+    background: color-mix(
+      in srgb,
+      color-mix(in srgb, var(--surface), var(--overlay-ink) var(--overlay-strength)),
+      var(--overlay-ink) var(--overlay-strength)
+    );
+  }
 }
 
 body {
@@ -875,6 +884,11 @@ label {
     transform var(--motion-base) var(--ease-out);
 }
 
+/* A press on its text keeps focus in the dialog, which is nothing to show. */
+.search-dialog:focus {
+  outline: none;
+}
+
 .search-dialog:has(> form) {
   scroll-padding-bottom: calc(var(--control) + var(--space-4) + var(--space-5) + var(--space-2));
 }
@@ -922,6 +936,79 @@ label {
   }
 }
 
+/* What went wrong stands beside the actions: always in view, and nothing moves for it. */
+.search-dialog .form-actions > .form-error {
+  flex: 1 1 14rem;
+  align-self: center;
+  margin-right: var(--space-2);
+  padding: 0 0 0 26px;
+  background: none;
+  color: var(--danger);
+  font-size: var(--text-sm);
+}
+
+.search-dialog .form-actions > .form-error::before {
+  top: 1px;
+  left: 0;
+}
+
+/* With the height for it, only the long part of a wide dialog scrolls. */
+.dialog-wide {
+  width: min(780px, 100%);
+}
+
+@media (min-height: 560px) {
+  .dialog-wide {
+    overflow: hidden;
+  }
+
+  .dialog-wide > form {
+    min-height: 0;
+  }
+
+  .dialog-wide > :not(form),
+  .dialog-wide > form > :not(.dialog-scroll) {
+    flex: none;
+  }
+
+  .dialog-scroll {
+    min-height: 0;
+    margin-inline: calc(var(--space-5) * -1);
+    padding-inline: var(--space-5);
+    overflow-y: auto;
+    border-block: 1px solid var(--line);
+    scroll-padding-block: var(--space-3);
+  }
+
+  .dialog-scroll:focus-visible {
+    outline-offset: -2px;
+  }
+
+  /* The hairlines say on which side there is more. */
+  @supports (animation-timeline: scroll()) {
+    .dialog-scroll {
+      border-block-color: transparent;
+      animation: more-around linear both;
+      animation-timeline: scroll(self);
+    }
+  }
+}
+
+@keyframes more-around {
+  0% {
+    border-block-color: transparent var(--line-strong);
+  }
+
+  6%,
+  94% {
+    border-block-color: var(--line-strong);
+  }
+
+  100% {
+    border-block-color: var(--line-strong) transparent;
+  }
+}
+
 @keyframes more-below {
   0%,
   92% {
@@ -941,8 +1028,15 @@ label {
   transition: opacity var(--motion-fast) ease 120ms;
 }
 
+/* A question over a dialog stands in the middle of it. */
+.search-backdrop > .search-backdrop {
+  align-items: center;
+  padding-block: var(--space-4);
+}
+
 @media (max-width: 599px) {
-  .search-backdrop {
+  .search-backdrop,
+  .search-backdrop > .search-backdrop {
     align-items: flex-end;
     padding: var(--space-6) 0 0;
   }
@@ -958,6 +1052,11 @@ label {
 
   .search-dialog .form-actions > button {
     flex: 1 1 auto;
+  }
+
+  .search-dialog .form-actions > .form-error {
+    flex-basis: 100%;
+    margin-right: 0;
   }
 
   @starting-style {

@@ -93,6 +93,8 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
   const ownerMenuRef = useRef<HTMLDivElement>(null);
   const ownerButtonRef = useRef<HTMLButtonElement>(null);
   const ownerOpensAtEnd = useRef(false);
+  /** The step of the history that opened an article from the list of articles. */
+  const openedFromList = useRef<number | null>(null);
   const mainRef = useRef<HTMLElement>(null);
   const shownSection = useRef(section);
   const historyIndex = useRef(0);
@@ -368,11 +370,13 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
       return;
     }
     leave(() => {
+      const fromList = section === "docs" && focusArticle === null;
       setFocusDatabase(null);
       setFocusUsername(null);
       setFocusArticle(article.id);
       setFocusNonce((n) => n + 1);
       showPage("docs", article.id);
+      openedFromList.current = fromList ? historyIndex.current : null;
     });
   }
 
@@ -502,32 +506,31 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                   <span className="owner-name">{username}</span>
                   <Icon name="chevron-down" size={14} />
                 </button>
-                {ownerOpen ? (
-                  <div className="owner-dropdown" role="menu" aria-label={username} onKeyDown={onOwnerMenuKeyDown}>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      tabIndex={-1}
-                      onClick={() => {
-                        setOwnerOpen(false);
-                        leave(() => setPasswordOpen(true));
-                      }}
-                    >
-                      <Icon name="password" />
-                      Change password
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      tabIndex={-1}
-                      disabled={loggingOut}
-                      onClick={() => leave(onLogout)}
-                    >
-                      <Icon name="sign-out" />
-                      Sign out
-                    </button>
-                  </div>
-                ) : null}
+                {/* Stays in the page, so that it can fade out. */}
+                <div className="owner-dropdown" hidden={!ownerOpen} role="menu" aria-label={username} onKeyDown={onOwnerMenuKeyDown}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    tabIndex={-1}
+                    onClick={() => {
+                      setOwnerOpen(false);
+                      leave(() => setPasswordOpen(true));
+                    }}
+                  >
+                    <Icon name="password" />
+                    Change password
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    tabIndex={-1}
+                    disabled={loggingOut}
+                    onClick={() => leave(onLogout)}
+                  >
+                    <Icon name="sign-out" />
+                    Sign out
+                  </button>
+                </div>
               </div>
             </div>
           </header>
@@ -566,7 +569,14 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                 focusArticle={focusArticle}
                 focusNonce={focusNonce}
                 onSelectArticle={selectArticle}
-                onBackToDocs={() => go("docs")}
+                onBackToDocs={() => {
+                  // The list is the step before this one, so going back does not add another.
+                  if (openedFromList.current === historyIndex.current) {
+                    window.history.back();
+                  } else {
+                    go("docs");
+                  }
+                }}
               />
             )}
           </main>

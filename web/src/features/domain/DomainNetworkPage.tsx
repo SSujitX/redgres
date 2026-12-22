@@ -17,7 +17,7 @@ import {
   type DomainApplyPayload,
   type DomainStatusPayload,
 } from "../../api/domain";
-import Dialog, { DialogError } from "../../components/Dialog";
+import Dialog from "../../components/Dialog";
 import Icon from "../../components/icons";
 import NameField from "../../components/NameField";
 import ServiceLead from "../../components/ServiceRow";
@@ -1590,6 +1590,8 @@ function HostnameConfirmDialog({
       danger
       incomplete={confirmation !== hostname}
       submitting={submitting}
+      error={error}
+      errorId={errorId}
       returnFocusRef={restoreFocusRef}
       onCancel={onCancel}
       onConfirm={onConfirm}
@@ -1605,7 +1607,6 @@ function HostnameConfirmDialog({
           onChange={onConfirmationChange}
         />
       </div>
-      <DialogError id={errorId}>{error}</DialogError>
     </Dialog>
   );
 }

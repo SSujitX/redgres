@@ -1,7 +1,8 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { errorMessage, fetchPostgresRow, type ColumnDetail } from "../../api/postgres";
-import Dialog, { DialogError } from "../../components/Dialog";
+import Dialog from "../../components/Dialog";
 import { displayText } from "../../text/displayText";
+import { countOf } from "../../text/formatCount";
 import ValueField from "../data/ValueField";
 import { cellValue } from "./rows";
 
@@ -37,7 +38,8 @@ export function OpenRowDialog({
   const [columns, setColumns] = useState<ColumnDetail[] | null>(null);
   const [stored, setStored] = useState<RowValues>({});
   const [cut, setCut] = useState<string[]>([]);
-  const [values, setValues] = useState<RowValues>(() => Object.fromEntries(drafts ?? []));
+  const [before] = useState<RowValues>(() => Object.fromEntries(drafts ?? []));
+  const [values, setValues] = useState(before);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -75,6 +77,10 @@ export function OpenRowDialog({
   }, [columns, focusColumn]);
 
   const changed = Object.entries(values).filter(([name, value]) => value !== stored[name]);
+  /** What was entered since this row was opened. */
+  const entered = (columns ?? []).filter(
+    ({ name }) => (values[name] === undefined ? stored[name] : values[name]) !== (before[name] === undefined ? stored[name] : before[name]),
+  ).length;
 
   return (
     <Dialog
@@ -90,18 +96,23 @@ export function OpenRowDialog({
       incomplete={changed.length === 0 && !drafts?.size}
       submitting={false}
       loading={columns === null && error === ""}
+      unsaved={entered > 0 ? `${countOf(entered, "change")} in this row would be lost.` : ""}
       returnFocusRef={returnFocusRef}
       onCancel={onClose}
       onConfirm={() => onKeep(Object.fromEntries(changed), stored)}
     >
-      <DialogError>{error}</DialogError>
+      {error ? (
+        <p className="form-warning" role="alert">
+          {error}
+        </p>
+      ) : null}
       {columns === null && error === "" ? (
         <p className="muted-copy" role="status">
           Loading the row.
         </p>
       ) : null}
       {columns ? (
-        <div className="value-fields">
+        <div className="value-fields dialog-scroll">
           {columns.map((column) => {
             const partial = cut.includes(column.name);
             return (
@@ -165,6 +176,13 @@ export function AddRowDialog({
   onConfirm: (values: RowValues) => void;
 }) {
   const [values, setValues] = useState<RowValues>({});
+  const listRef = useRef<HTMLDivElement | null>(null);
+
+  // To the first value that was refused, which can be out of view.
+  useEffect(() => {
+    listRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [error]);
+
   const fields = columns.filter((column) => column.editable);
   const missing = fields.some((column) => !column.nullable && !column.has_default && values[column.name] === undefined);
   return (
@@ -183,11 +201,13 @@ export function AddRowDialog({
       wide
       incomplete={missing}
       submitting={submitting}
+      error={error}
+      unsaved={Object.keys(values).length > 0 ? "The new row would be lost." : ""}
       returnFocusRef={returnFocusRef}
       onCancel={onCancel}
       onConfirm={() => onConfirm(values)}
     >
-      <div className="value-fields">
+      <div ref={listRef} className="value-fields dialog-scroll">
         {fields.map((column) => (
           <ValueField
             key={column.name}
@@ -212,7 +232,6 @@ export function AddRowDialog({
           />
         ))}
       </div>
-      <DialogError>{error}</DialogError>
     </Dialog>
   );
 }

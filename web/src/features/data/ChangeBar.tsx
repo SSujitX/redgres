@@ -1,4 +1,5 @@
-import { type RefObject } from "react";
+import { useRef, useState, type RefObject } from "react";
+import Dialog from "../../components/Dialog";
 import { countOf } from "../../text/formatCount";
 import type { PermissionState } from "./useChangeSwitches";
 
@@ -27,6 +28,8 @@ export default function ChangeBar({
   onDiscard: () => void;
   onReview: () => void;
 }) {
+  const [asking, setAsking] = useState(false);
+  const discardRef = useRef<HTMLButtonElement | null>(null);
   if (changes > 0) {
     return (
       <div className="change-bar has-changes" role="group" aria-label="Changes that are not saved">
@@ -37,12 +40,33 @@ export default function ChangeBar({
           </strong>{" "}
           <span>{note || "Nothing is saved yet."}</span>
         </p>
-        <button type="button" className="text-button quiet-button" onClick={onDiscard}>
+        <button
+          ref={discardRef}
+          type="button"
+          className="text-button quiet-button"
+          onClick={() => (changes > 1 ? setAsking(true) : onDiscard())}
+        >
           Discard
         </button>
         <button ref={reviewRef} type="button" className="primary-button" onClick={onReview}>
           Review and save
         </button>
+        {asking ? (
+          <Dialog
+            title={`Discard ${countOf(changes, "change")}?`}
+            intro="What you entered would be lost. The stored values stay as they are."
+            cancelLabel="Keep them"
+            confirmLabel="Discard"
+            danger
+            submitting={false}
+            returnFocusRef={discardRef}
+            onCancel={() => setAsking(false)}
+            onConfirm={() => {
+              setAsking(false);
+              onDiscard();
+            }}
+          />
+        ) : null}
       </div>
     );
   }

@@ -364,13 +364,14 @@ export default function RowSheet({
           ) : (
             <button
               type="button"
-              className="text-button quiet-button sheet-empty"
+              className="danger-button danger-button-quiet"
               disabled={busy || page === null || total === 0 || permissions.state("postgres_truncate") === "server-off"}
               onClick={(event) => {
                 const opener = event.currentTarget;
                 permissions.withPermission("postgres_truncate", opener, () => open({ kind: "empty" }, opener));
               }}
             >
+              <Icon name="trash" size={16} />
               Empty table
             </button>
           )}
@@ -493,7 +494,10 @@ export default function RowSheet({
       ) : null}
       {error ? (
         <p className="form-warning sheet-message" role="alert">
-          {error}
+          {error}{" "}
+          <button type="button" className="link-button" onClick={() => void load(query)}>
+            Try again
+          </button>
         </p>
       ) : page === null ? (
         <SheetPlaceholder rows={Math.min(expectedRows, query.limit ?? 50)} />
@@ -511,6 +515,7 @@ export default function RowSheet({
           sort={query.sort ? { column: query.sort, dir: query.dir ?? "asc" } : null}
           onSort={sortBy}
           scrollRef={gridRef}
+          rowCount={exact ? total : undefined}
         />
       )}
       {page && rows.length === 0 && !error ? (
@@ -523,7 +528,7 @@ export default function RowSheet({
           changes={changeCount}
           about={`in ${countOf(drafts.size, "row")}`}
           permission={editState}
-          hint="Double-click a cell, or press Enter on it, to change it."
+          hint={rows.length > 0 ? "Double-click a cell to change it, or select it and type." : ""}
           note={note}
           reviewRef={reviewRef}
           onAllow={(opener) => permissions.withPermission("postgres_row_edit", opener, () => {})}

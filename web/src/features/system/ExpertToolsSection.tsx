@@ -8,7 +8,7 @@ import {
   revealPgAdminCredentials,
   type ExpertTool,
 } from "../../api/tools";
-import { useFocusTrap } from "../../hooks/useFocusTrap";
+import { returnFocus } from "../../hooks/useFocusTrap";
 import Icon from "../../components/icons";
 import RecentAudit, { RecentAuditSkeleton } from "../../components/RecentAudit";
 import ServiceLead from "../../components/ServiceRow";
@@ -99,7 +99,14 @@ export default function ExpertToolsSection({
     }
   }
 
-  useFocusTrap(ticketRef, ticket !== null, revealRef);
+  const ticketOpen = ticket !== null;
+  // To the login, and afterwards back to the button it came from.
+  useEffect(() => {
+    if (ticketOpen) {
+      returnFocus(ticketRef.current);
+      return () => returnFocus(revealRef.current);
+    }
+  }, [ticketOpen]);
 
   useEffect(() => {
     return () => {

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode, type RefObject } from "react";
-import Dialog, { DialogError } from "./Dialog";
+import Dialog from "./Dialog";
 import NameField from "./NameField";
 
 export const wrongOwnerPassword = "Your Redgres password is incorrect.";
@@ -61,6 +61,8 @@ export default function DestructiveDialog({
       danger
       incomplete={confirmation !== name || password === ""}
       submitting={submitting}
+      error={error}
+      errorId={`${id}-error`}
       returnFocusRef={returnFocusRef}
       onCancel={onCancel}
       onConfirm={onConfirm}
@@ -80,7 +82,6 @@ export default function DestructiveDialog({
           aria-describedby={error ? `${id}-error` : undefined}
         />
       </div>
-      <DialogError id={`${id}-error`}>{error}</DialogError>
     </Dialog>
   );
 }

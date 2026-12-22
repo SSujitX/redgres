@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { errorMessage, fetchPostgresTables, type TableItem } from "../../api/postgres";
 import { confirmLeave } from "../../components/leaveGuard";
 import { displayText } from "../../text/displayText";
-import { formatCount } from "../../text/formatCount";
 import IndexList from "../data/IndexList";
 import type { ChangePermissions } from "../data/useChangeSwitches";
 import RowSheet, { type ChosenTable } from "./RowSheet";
@@ -83,6 +82,7 @@ export default function TableBrowser({
           ) : null}
           <IndexList
             title="Tables"
+            of={db}
             about="row counts are estimates"
             items={
               tables === null
@@ -96,7 +96,8 @@ export default function TableBrowser({
                         {displayText(table.name)}
                       </>
                     ),
-                    count: table.estimated_rows == null ? "" : formatCount(table.estimated_rows),
+                    // In full, so that the lengths can be compared down the column.
+                    count: table.estimated_rows == null ? null : table.estimated_rows.toLocaleString("en-US"),
                     current: chosen !== null && keyOf(chosen) === keyOf(table),
                   }))
             }

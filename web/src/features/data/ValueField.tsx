@@ -70,7 +70,7 @@ export default function ValueField({
                 {stored === undefined ? "Clear" : "Undo"}
               </button>
             ) : null}
-            {nullable && shown !== null ? (
+            {nullable && shown !== null && !(shown === undefined && placeholder === "NULL") ? (
               <button type="button" onClick={() => onChange(null)}>
                 Set to NULL
               </button>

@@ -20,3 +20,18 @@ it("leads back to the list and to the others in it", () => {
   rerender(<ItemStrip label="Databases" back="All databases" names={["shop"]} selected="shop" onBack={onBack} onSelect={onSelect} />);
   expect(screen.queryByRole("button", { name: "shop" })).not.toBeInTheDocument();
 });
+
+it("is one Tab stop, and the arrow keys move between the names", () => {
+  render(
+    <ItemStrip label="Databases" back="All databases" names={["crm", "shop", "wiki"]} selected="shop" onBack={() => {}} onSelect={() => {}} />,
+  );
+  const name = (text: string) => screen.getByRole("button", { name: text });
+  expect(["crm", "shop", "wiki"].map((text) => name(text).tabIndex)).toEqual([-1, 0, -1]);
+  name("shop").focus();
+  fireEvent.keyDown(name("shop"), { key: "ArrowRight" });
+  expect(name("wiki")).toHaveFocus();
+  fireEvent.keyDown(name("wiki"), { key: "ArrowRight" });
+  expect(name("wiki")).toHaveFocus();
+  fireEvent.keyDown(name("wiki"), { key: "Home" });
+  expect(name("crm")).toHaveFocus();
+});

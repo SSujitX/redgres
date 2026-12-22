@@ -57,7 +57,7 @@ export default function BackupPanel({ refreshNonce = 0 }: { refreshNonce?: numbe
           <p className="visually-hidden" role="status">
             Loading backup status.
           </p>
-          <div className="backup-facts" aria-hidden="true">
+          <dl className="backup-facts" aria-hidden="true">
             {["Last backup", "Last restore test", "Copy on another server"].map((label) => (
               <div key={label}>
                 <dt>{label}</dt>
@@ -67,7 +67,7 @@ export default function BackupPanel({ refreshNonce = 0 }: { refreshNonce?: numbe
                 </dd>
               </div>
             ))}
-          </div>
+          </dl>
         </>
       ) : null}
       {status && !status.configured ? (

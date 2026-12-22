@@ -177,8 +177,8 @@ test.describe("responsive navigation", () => {
     await expect(menuButton).not.toBeVisible();
   });
 
-  test("wide desktop (1920x1000): the sidebar keeps its width and the page keeps its measure", async ({ shellPage }) => {
-    await shellPage.setViewportSize({ width: 1920, height: 1000 });
+  test("wide desktop (2560x1000): the sidebar keeps its width and the page keeps its measure", async ({ shellPage }) => {
+    await shellPage.setViewportSize({ width: 2560, height: 1000 });
 
     const sidebar = shellPage.locator(".app-sidebar");
     await expect(sidebar).toBeVisible();
@@ -186,7 +186,7 @@ test.describe("responsive navigation", () => {
     const width = await sidebar.evaluate((el) => el.getBoundingClientRect().width);
     expect(Math.round(width)).toBe(248);
     const page = await shellPage.locator("main article").evaluate((el) => el.getBoundingClientRect().width);
-    expect(page).toBe(1280);
+    expect(page).toBe(1720);
   });
 
   test("aggregate health moves between the desktop footer and responsive topbar", async ({ shellPage }) => {

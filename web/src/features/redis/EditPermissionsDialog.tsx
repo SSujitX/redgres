@@ -1,6 +1,6 @@
 import { useId, useState, type RefObject } from "react";
 import type { RedisAclPreset, RedisAclQueueKind } from "../../api/redis";
-import Dialog, { DialogError } from "../../components/Dialog";
+import Dialog from "../../components/Dialog";
 import NameField from "../../components/NameField";
 import { displayText } from "../../text/displayText";
 import { KeyPrefixHint, PermissionFields, useCommandCatalog } from "./permissions";
@@ -66,6 +66,8 @@ export default function EditPermissionsDialog({
       confirmLabel="Save"
       incomplete={preset === "custom" && !catalog.ready}
       submitting={submitting}
+      error={error || catalog.error}
+      errorId={errorId}
       loading={catalog.loading}
       returnFocusRef={returnFocusRef}
       onCancel={onCancel}
@@ -92,7 +94,6 @@ export default function EditPermissionsDialog({
         onPresetChange={setPreset}
         onQueueKindChange={setQueueKind}
       />
-      <DialogError id={errorId}>{error || catalog.error}</DialogError>
     </Dialog>
   );
 }

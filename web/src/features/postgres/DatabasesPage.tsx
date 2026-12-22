@@ -1306,6 +1306,69 @@ export default function DatabasesPage({
               {revealError}
             </p>
           ) : null}
+          {!truncateOpen && truncateError ? (
+            <p className="form-warning" role="alert">
+              {truncateError}
+            </p>
+          ) : null}
+          {!dropOpen && dropError ? (
+            <p className="form-warning" role="alert">
+              {dropError}
+            </p>
+          ) : null}
+          {details || loadingDetails ? (
+            <details className="open-more">
+              <summary>
+                <Icon name="chevron-right" size={16} />
+                Settings and data removal
+              </summary>
+              {details ? (
+                <div>
+                  <section aria-label="Settings">
+                    <h3>Settings</h3>
+                    <DetailsFacts details={details} />
+                  </section>
+                  <section aria-label="Remove data">
+                    <h3>Remove data</h3>
+                    {showTruncate || showDrop ? (
+                      <div className="danger-zone">
+                        {showTruncate ? (
+                          <DangerRow
+                            title="Empty every table"
+                            text="The tables stay; all their rows are gone."
+                            label="Truncate"
+                            allowed={permissions.state("postgres_truncate") !== "server-off"}
+                            disabled={truncateDisabled}
+                            onClick={(opener) =>
+                              askToDestroy("postgres_truncate", opener, () => {
+                                setTruncateError("");
+                                setTruncateOpen(true);
+                              })
+                            }
+                          />
+                        ) : null}
+                        {showDrop ? (
+                          <DangerRow
+                            title="Delete this database"
+                            text="The database and all its data are gone. Needs a backup from the last 24 hours that passed its restore test and was copied off this server."
+                            label="Drop"
+                            allowed={permissions.state("postgres_drop") !== "server-off"}
+                            disabled={dropDisabled}
+                            onClick={(opener) =>
+                              askToDestroy("postgres_drop", opener, () => {
+                                setDropError("");
+                                setDropOpen(true);
+                              })
+                            }
+                          />
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </section>
+                </div>
+              ) : null}
+            </details>
+          ) : null}
           <TableBrowser
             key={selected}
             csrf={csrf}
@@ -1314,61 +1377,6 @@ export default function DatabasesPage({
             refreshKey={dataVersion}
             permissions={permissions}
           />
-          {details ? (
-            <div className="open-more">
-              <section aria-label="Settings">
-                <h3>Settings</h3>
-                <DetailsFacts details={details} />
-              </section>
-              <section aria-label="Remove data">
-                <h3>Remove data</h3>
-                {!truncateOpen && truncateError ? (
-                  <p className="form-warning" role="alert">
-                    {truncateError}
-                  </p>
-                ) : null}
-                {!dropOpen && dropError ? (
-                  <p className="form-warning" role="alert">
-                    {dropError}
-                  </p>
-                ) : null}
-                {showTruncate || showDrop ? (
-                  <div className="danger-zone">
-                    {showTruncate ? (
-                      <DangerRow
-                        title="Empty every table"
-                        text="The tables stay; all their rows are gone."
-                        label="Truncate"
-                        allowed={permissions.state("postgres_truncate") !== "server-off"}
-                        disabled={truncateDisabled}
-                        onClick={(opener) =>
-                          askToDestroy("postgres_truncate", opener, () => {
-                            setTruncateError("");
-                            setTruncateOpen(true);
-                          })
-                        }
-                      />
-                    ) : null}
-                    {showDrop ? (
-                      <DangerRow
-                        title="Delete this database"
-                        text="The database and all its data are gone. Needs a backup from the last 24 hours that passed its restore test and was copied off this server."
-                        label="Drop"
-                        allowed={permissions.state("postgres_drop") !== "server-off"}
-                        disabled={dropDisabled}
-                        onClick={(opener) =>
-                          askToDestroy("postgres_drop", opener, () => {
-                            setDropError("");
-                            setDropOpen(true);
-                          })
-                        }
-                      />
-                    ) : null}
-                  </div>
-                ) : null}
-              </section>
-            </div>
-          ) : null}
         </section>
       ) : (
         <>
@@ -1521,7 +1529,7 @@ function ConnectionFacts({
         {pooledUrl ? (
           <ConnectionRow
             label="Pooled URL"
-            about="For web apps with many short requests"
+            about="For short web app requests"
             url={pooledUrl}
             copyDisabled={copyDisabled}
             copyBusy={copyBusy}

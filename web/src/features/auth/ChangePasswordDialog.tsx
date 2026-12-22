@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type RefObject, type KeyboardEvent } from "react";
 import { changePassword, errorMessage } from "../../api/auth";
-import Dialog, { DialogError } from "../../components/Dialog";
+import Dialog from "../../components/Dialog";
 import LockoutText from "./LockoutText";
 import { useLockout } from "./useLockout";
 
@@ -106,6 +106,8 @@ export default function ChangePasswordDialog({
       confirmLabel="Change password"
       incomplete={lockout.locked || current === "" || tooShort || confirm !== next}
       submitting={submitting}
+      error={error}
+      errorId={errorId}
       returnFocusRef={returnFocusRef}
       onCancel={close}
       onConfirm={() => void handleConfirm()}
@@ -176,7 +178,6 @@ export default function ChangePasswordDialog({
           </p>
         ) : null}
       </div>
-      <DialogError id={errorId}>{error}</DialogError>
       <LockoutText id={lockoutId} lockout={lockout} />
     </Dialog>
   );

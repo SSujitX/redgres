@@ -82,6 +82,21 @@ describe("moving through the grid", () => {
     expect(at(0, 0)).toHaveFocus();
   });
 
+  it("steps over the head of the open buttons, which holds nothing", () => {
+    render(<Grid />);
+    at(0, 0).focus();
+    press("ArrowRight");
+    expect(at(0, 2)).toHaveFocus();
+    press("ArrowLeft");
+    expect(at(0, 0)).toHaveFocus();
+  });
+
+  it("says how many rows there are in all, and which ones these are", () => {
+    render(<DataGrid caption="Things" columns={columns} rows={rows} rowCount={12873} drafts={new Map()} />);
+    expect(screen.getByRole("grid")).toHaveAttribute("aria-rowcount", "12874");
+    expect(at(3, 0).closest("tr")).toHaveAttribute("aria-rowindex", "4");
+  });
+
   it("copies the value of the cell and not a cut one", () => {
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
@@ -108,6 +123,25 @@ describe("changing a cell", () => {
     expect(onEdit).toHaveBeenCalledExactlyOnceWith(rows[0], columns[1], "new");
     expect(editor()).toBeNull();
     expect(at(1, 3)).toHaveFocus();
+  });
+
+  it("starts with what is typed on the cell, in place of the old value", () => {
+    render(<Grid />);
+    at(1, 3).focus();
+    press(" ");
+    press("a", { ctrlKey: true });
+    press("ArrowDown", { shiftKey: true });
+    at(1, 3).focus();
+    expect(editor()).toBeNull();
+    press("x");
+    expect(editor()).toHaveValue("x");
+    press("Enter");
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith(rows[0], columns[1], "x");
+    // Cells that open the row do so with Enter and not by accident.
+    at(1, 6).focus();
+    press("x");
+    expect(editor()).toBeNull();
+    expect(onOpen).not.toHaveBeenCalled();
   });
 
   it("leaves the cell as it was with Escape, and without typing", () => {

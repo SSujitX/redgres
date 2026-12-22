@@ -1,12 +1,18 @@
 import { useEffect, type RefObject } from "react";
 
 const FOCUSABLE =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+const CONTROL = "button, [href], input, select, textarea, summary, [tabindex]";
 
 function focusableIn(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
     (node) => !node.hasAttribute("disabled") && node.tabIndex !== -1,
   );
+}
+
+/** The region around a control, which can take focus when the control is gone. */
+function regionOf(node: Element | null | undefined): HTMLElement | null {
+  return node?.parentElement?.closest<HTMLElement>('[tabindex="-1"]:not([data-cell])') ?? null;
 }
 
 /**
@@ -17,13 +23,25 @@ export function returnFocus(target: HTMLElement | null | undefined) {
   if (!target?.isConnected) {
     return;
   }
-  const control = target.matches("button, input, [tabindex]") ? target : focusableIn(target)[0];
+  const control = target.matches(CONTROL) ? target : focusableIn(target)[0];
   control?.focus();
   if (document.activeElement !== control) {
-    target.closest<HTMLElement>('[tabindex="-1"]')?.focus({ preventScroll: true });
+    regionOf(target)?.focus({ preventScroll: true });
   }
 }
 
+/** What holds focus, in the order it was opened. Only the last one answers. */
+const holders: HTMLElement[] = [];
+
+/** True for what was opened last. The keys are meant for it, wherever focus is. */
+export function ownsKeys(root: HTMLElement): boolean {
+  return holders[holders.length - 1] === root;
+}
+
+/**
+ * Keeps focus inside what is open, and gives it back afterwards: to
+ * `restoreFocusRef`, or without one to what had it before.
+ */
 export function useFocusTrap(
   containerRef: RefObject<HTMLElement | null>,
   active: boolean,
@@ -37,13 +55,18 @@ export function useFocusTrap(
     if (!root) {
       return;
     }
+    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const region = regionOf(restoreFocusRef?.current ?? before);
+    holders.push(root);
 
-    // A menu opens where the reader already is; anything else opens at its first control.
-    const start = root.querySelector<HTMLElement>('[aria-current="page"]') ?? focusableIn(root)[0];
-    start?.focus();
+    // A menu opens where the reader already is; anything else at its first control,
+    // or at the one it is there for. The top of the dialog stays in view.
+    const chosen = root.querySelector<HTMLElement>("[data-autofocus]");
+    const start = chosen ?? root.querySelector<HTMLElement>('[aria-current="page"]') ?? focusableIn(root)[0] ?? root;
+    start.focus({ preventScroll: start === chosen });
 
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== "Tab" || !root || !ownsKey(root, event)) {
+      if (event.key !== "Tab" || !root || !ownsKeys(root)) {
         return;
       }
       const items = focusableIn(root);
@@ -51,29 +74,43 @@ export function useFocusTrap(
         event.preventDefault();
         return;
       }
-      const firstItem = items[0];
-      const lastItem = items[items.length - 1];
-      const outside = !root.contains(document.activeElement);
-      if (event.shiftKey && (outside || document.activeElement === firstItem)) {
+      const at = document.activeElement;
+      const outside = !root.contains(at);
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && (outside || at === first || at === root)) {
         event.preventDefault();
-        lastItem.focus();
-        return;
+        last.focus();
+      } else if (!event.shiftKey && (outside || at === last)) {
+        event.preventDefault();
+        first.focus();
       }
-      if (!event.shiftKey && (outside || document.activeElement === lastItem)) {
-        event.preventDefault();
-        firstItem.focus();
+    }
+
+    // Tab can also come from the bars of the browser, and then arrives behind the dialog.
+    // What an extension adds next to the app is left alone.
+    let app: HTMLElement = root;
+    while (app.parentElement && app.parentElement !== document.body) {
+      app = app.parentElement;
+    }
+    function onFocusIn(event: FocusEvent) {
+      if (root && ownsKeys(root) && event.target instanceof Node && !root.contains(event.target) && app.contains(event.target)) {
+        (focusableIn(root)[0] ?? root).focus();
       }
     }
 
     document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("focusin", onFocusIn);
     return () => {
       document.removeEventListener("keydown", onKeyDown);
-      returnFocus(restoreFocusRef?.current);
+      document.removeEventListener("focusin", onFocusIn);
+      holders.splice(holders.lastIndexOf(root), 1);
+      const target = restoreFocusRef ? restoreFocusRef.current : before;
+      if (target?.isConnected) {
+        returnFocus(target);
+      } else if (document.activeElement === document.body) {
+        region?.focus({ preventScroll: true });
+      }
     };
   }, [active, containerRef, restoreFocusRef]);
-}
-
-/** Pressing on plain text moves focus to <body>, and the keys still belong to what is open. */
-export function ownsKey(root: HTMLElement, event: KeyboardEvent): boolean {
-  return event.target === document.body || (event.target instanceof Node && root.contains(event.target));
 }

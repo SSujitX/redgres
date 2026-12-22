@@ -177,7 +177,7 @@
 }
 
 .switch[aria-checked="true"] {
-  background: var(--success-mark);
+  background: var(--accent);
 }
 
 .switch[aria-checked="true"] > span {

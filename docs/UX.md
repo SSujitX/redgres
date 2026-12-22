@@ -107,7 +107,9 @@ The user is the owner of one server. The main tasks: see whether everything is r
 ### Dialogs
 
 - Escape and **Cancel** close a dialog and return focus to the control that opened it. A click beside it does not close it.
-- Errors stay inside the dialog, and what was typed stays with them.
+- Errors stay inside the dialog, beside its buttons, and what was typed stays with them.
+- Closing a dialog in which something was typed about stored data asks **Close without keeping it?**, with **Keep editing** and **Discard**.
+- Enter sends a dialog from a field of one line, Ctrl/Cmd+Enter from a field of several.
 - While a request runs, the dialog cannot be closed or sent twice.
 - Truncating, dropping, deleting rows and deleting an ACL user ask for the exact name **and** the owner's Redgres password. Deleting Redis keys lists them and asks for the password.
 - A wrong Redgres password clears only that field and puts the focus there. Closing, success, another selection and the end of the session clear both.
@@ -116,7 +118,7 @@ The user is the owner of one server. The main tasks: see whether everything is r
 ### Opening something from a list
 
 - A list has the full width. Opening an entry puts it in the place of the list, also at full width.
-- A strip above it leads back (**All databases**, **All users**) and to the other entries of that list. On wide screens and phones alike.
+- A strip above it leads back (**All databases**, **All users**) and to the other entries of that list. On wide screens and phones alike. The entries are one Tab stop; arrow keys, Home and End move between them.
 - Focus moves to what was opened, and back to its row in the list.
 
 ### Changing stored data
@@ -126,11 +128,11 @@ Rows and Redis values share one way of working. ADR-015 has the reasons, [API.md
 - Everything that changes stored data starts turned off. **System** lists the six permissions: change rows, delete rows, empty tables, delete databases, change Redis values, delete Redis keys.
 - A button for something that is turned off asks **Allow changing rows?** or the like, takes the Redgres password, and then goes on with what was asked. **Allow changes** below the data does the same.
 - If the server configuration forbids a change, its button is disabled and the page says so. The console cannot turn it on.
-- A second click, a double click or Enter on a cell edits it in place. Enter and Tab keep the text, Escape drops it.
-- What was typed is marked and waits. A bar below the data counts it: "3 changes in 2 rows. Nothing is saved yet.", with **Discard** and **Review and save**.
+- A double click, a second click, Enter, or simply typing on a chosen cell edits it in place. Enter, Tab and a click elsewhere keep the text, Escape drops it.
+- What was typed is marked and waits. A bar below the data counts it: "3 changes in 2 rows. Nothing is saved yet.", with **Discard** and **Review and save**. Discarding more than one change asks first.
 - The review shows every old value next to its new one, says that Redgres keeps no copy of the old ones, and asks for the Redgres password.
 - Everything in one review is saved, or nothing is. If a value was refused, the reason stands beside it.
-- If somebody else changed the same row or value since it was loaded, nothing is saved and the dialog says so.
+- If somebody else changed the same row or value since it was loaded, nothing is saved. The dialog says so, and **Discard** then loads what is stored now.
 - Leaving with changes that are not saved asks **Leave without saving?**, with **Stay** and **Discard and leave**. The browser asks in its own words when the tab is closed or reloaded.
 - Adding a row overwrites nothing, so it asks for no password. If the answer is lost, the page says that the row may have been saved.
 
@@ -153,14 +155,14 @@ It answers one question: is everything on this server reachable?
 ### List and open database
 
 - The list shows each manageable project database with its user, size and open connections. System, state and other protected databases do not appear.
-- An open database is one page, read from top to bottom: its URLs, its tables, the rows of the chosen table, then settings and **Remove data**.
+- An open database is one page, read from top to bottom: its URLs, its tables and the rows of the chosen table. **Settings and data removal** stands closed above the tables, so that a long table never pushes it out of reach.
 - Details, connection URLs and tables load separately, and each can fail alone.
 - Choosing another database, leaving the page, sign-out and session expiry clear the ticket, dialogs, rows, row search and row selection.
 - A cut-off list says so: 500 databases, 500 tables.
 
 ### Connection URLs
 
-- **Direct URL** is for migrations and long sessions, **Pooled URL** for web apps with many short requests. Each shows only when the server has an endpoint for it.
+- **Direct URL** is for migrations and long sessions, **Pooled URL** for the many short requests of a web app. Each shows only when the server has an endpoint for it.
 - The password in the URL on screen is masked.
 - **Copy** fetches the real URL and puts it in the clipboard without showing it. The button then says **Copied**.
 - If the browser refuses the clipboard, a credential ticket opens so that the owner can copy there.
@@ -190,9 +192,10 @@ It answers one question: is everything on this server reachable?
 
 ### Tables and rows
 
-- **Tables** is an index in columns: each name with its estimated number of rows. From 13 names it can be filtered; a long one starts with 60 and **Show … more**.
+- **Tables** is an index in columns: each name with its estimated number of rows, or a dash if PostgreSQL has none. From 13 names it can be filtered; a long one starts with 60 and **Show … more**.
 - Choosing a table opens its rows below the index. The index stays, and the table's own name is a menu that leads to the other tables.
 - Rows come 50 at a time, or 25, 100 or 200, with the range and the total. A total that was not counted to the end reads "about".
+- **Refresh rows** reads the page of rows again and keeps what was typed.
 - **Search rows** finds rows where the chosen column, or any column, contains the text, up to 128 characters. It runs on **Search**, not while typing.
 - A column heading sorts by that column: up, down, then not at all.
 - NULL is shown as **NULL**, so it differs from an empty text. "This table has no rows." shows only after a successful answer.

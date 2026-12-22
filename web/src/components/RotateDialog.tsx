@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode, type RefObject } from "react";
-import Dialog, { DialogError } from "./Dialog";
+import Dialog from "./Dialog";
 import NameField from "./NameField";
 
 export type RotateDialogState = {
@@ -38,6 +38,8 @@ export default function RotateDialog({
       confirmLabel="Rotate now"
       incomplete={confirmation !== name}
       submitting={submitting}
+      error={error}
+      errorId={errorId}
       returnFocusRef={returnFocusRef}
       onCancel={onCancel}
       onConfirm={() => onConfirm(confirmation)}
@@ -53,7 +55,6 @@ export default function RotateDialog({
           readOnly={submitting}
         />
       </div>
-      <DialogError id={errorId}>{error}</DialogError>
     </Dialog>
   );
 }

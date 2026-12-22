@@ -328,3 +328,188 @@ test("stored values never reach the address or browser storage", async ({ shellP
   expect(kept).not.toContain(secretValue);
   expect(kept).not.toContain("storefront");
 });
+
+/** Changes the `email` of the first rows with the keyboard alone. */
+async function changeEmails(page: Page, sheet: Locator, count: number) {
+  await sheet.locator('[data-cell="1:3"]').click();
+  for (let row = 1; row <= count; row += 1) {
+    await expect(sheet.locator(`[data-cell="${row}:3"]`)).toBeFocused();
+    await page.keyboard.type(`new.${row}@example.com`);
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("ArrowDown");
+  }
+  await expect(sheet.getByText(`${count} changes in ${count} rows`)).toBeVisible();
+}
+
+for (const { width, height } of [
+  { width: 360, height: 800 },
+  { width: 1280, height: 800 },
+]) {
+  test(`a long review keeps its title, password and refusal in view at ${width}x${height}`, async ({ shellPage: page }) => {
+    await stubData(page);
+    await page.setViewportSize({ width, height });
+    const sheet = await openRows(page);
+    await changeEmails(page, sheet, 9);
+    await page.route("**/customers/rows**", (route) =>
+      route.request().method() === "PATCH"
+        ? route.fulfill({ status: 403, json: { error: { code: "reauth_required", message: "no" } } })
+        : route.fallback(),
+    );
+    await sheet.getByRole("button", { name: "Review and save" }).click();
+    const review = page.getByRole("dialog", { name: "Save 9 changes?" });
+    const password = review.getByLabel("Your Redgres password");
+    const inView = async () => {
+      await expect(review.getByRole("heading", { name: "Save 9 changes?" })).toBeInViewport({ ratio: 1 });
+      await expect(password).toBeInViewport({ ratio: 1 });
+      await expect(review.getByRole("button", { name: "Save 9 changes" })).toBeInViewport({ ratio: 1 });
+      // Only the list scrolls, from its start.
+      expect(await review.evaluate((node) => node.scrollTop)).toBe(0);
+      expect(await review.locator(".review").evaluate((node) => [node.scrollTop, node.scrollHeight > node.clientHeight])).toEqual([0, true]);
+    };
+    await expect(password).toBeFocused();
+    await inView();
+    const button = review.getByRole("button", { name: "Cancel" });
+    await page.waitForTimeout(250);
+    const before = await button.boundingBox();
+    await password.fill("wrong");
+    await page.keyboard.press("Enter");
+    const alert = review.getByRole("alert");
+    await expect(alert).toHaveText("Your Redgres password is incorrect.");
+    await expect(alert).toBeInViewport({ ratio: 1 });
+    await inView();
+    await expect(password).toBeFocused();
+    // Nothing covers the words.
+    expect(
+      await alert.evaluate((node) => {
+        const at = node.getBoundingClientRect();
+        return node.contains(document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2));
+      }),
+    ).toBe(true);
+    // The buttons stay under the pointer.
+    expect((await button.boundingBox())!.y).toBeCloseTo(before!.y, 0);
+  });
+}
+
+test("a press beside a dialog leaves its keys working", async ({ shellPage: page }) => {
+  await stubData(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const sheet = await openRows(page);
+  await sheet.getByRole("button", { name: "Empty table" }).click();
+  const dialog = page.getByRole("dialog", { name: "Empty customers?" });
+  await page.mouse.click(1240, 780);
+  await dialog.getByRole("heading").click();
+  for (let press = 0; press < 6; press += 1) {
+    await page.keyboard.press(press < 3 ? "Tab" : "Shift+Tab");
+    expect(await dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+  }
+  await page.mouse.click(1240, 780);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(sheet.getByRole("button", { name: "Empty table" })).toBeFocused();
+});
+
+test("closing a row with something entered asks first", async ({ shellPage: page }) => {
+  await stubData(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const sheet = await openRows(page);
+  await sheet.getByRole("button", { name: "Add row" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add a row" });
+  await dialog.getByLabel(/^email/).fill("new@example.com");
+  await page.keyboard.press("Escape");
+  const question = page.getByRole("dialog", { name: "Close without keeping it?" });
+  await expect(question.getByRole("button", { name: "Keep editing" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(question).toBeHidden();
+  await expect(dialog.getByLabel(/^email/)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await question.getByRole("button", { name: "Discard" }).click();
+  await expect(dialog).toBeHidden();
+});
+
+test("the chosen cell and its editor stay clear of the columns that do not scroll", async ({ shellPage: page }) => {
+  await stubData(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const sheet = await openRows(page);
+  await sheet.locator('[data-cell="2:3"]').click();
+  await page.keyboard.press("End");
+  const clear = () =>
+    page.evaluate(() => {
+      const leads = document.querySelectorAll("thead .grid-lead");
+      const edge = leads[leads.length - 1].getBoundingClientRect().right;
+      const wrap = document.querySelector(".row-grid-wrap")!.getBoundingClientRect();
+      const node = document.querySelector(".cell-editor") ?? document.activeElement!;
+      const at = node.getBoundingClientRect();
+      return at.left >= edge - 1 && (at.right <= wrap.right + 1 || at.left <= edge + 1);
+    });
+  for (let press = 0; press < 9; press += 1) {
+    expect(await clear()).toBe(true);
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".cell-editor")).toBeVisible();
+    expect(await clear()).toBe(true);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("ArrowLeft");
+  }
+});
+
+test("nothing moves sideways when a database opens on a wide screen", async ({ shellPage: page }) => {
+  await stubData(page);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto("/postgres");
+  const edges = (content: string) =>
+    page.evaluate(
+      (selectors) => selectors.map((selector) => Math.round(document.querySelector(selector)!.getBoundingClientRect().left)),
+      [".search-trigger", content],
+    );
+  await expect(page.getByRole("list", { name: "Databases" })).toBeVisible();
+  const list = await edges("main h1");
+  expect(list[0]).toBe(list[1]);
+  await page.getByRole("list", { name: "Databases" }).getByRole("button", { name: /^shop/ }).click();
+  await expect(page.getByRole("region", { name: "Tables" })).toBeVisible();
+  expect(await edges("main .open-item h2")).toEqual(list);
+});
+
+test("settings and removal lie above the rows, which take the wheel", async ({ shellPage: page }) => {
+  await stubData(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openRows(page);
+  const more = page.getByText("Settings and data removal");
+  await expect(page.getByRole("button", { name: "Drop" })).toBeHidden();
+  await more.click();
+  await expect(page.getByRole("button", { name: "Drop" })).toBeVisible();
+  const order = await page.evaluate(() =>
+    [".open-more", ".data-index", ".sheet"].map((selector) => document.querySelector(selector)!.getBoundingClientRect().top),
+  );
+  expect(order).toEqual([...order].sort((a, b) => a - b));
+});
+
+test.describe("with a finger", () => {
+  test.use({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true });
+
+  test("everything in the data pages is large enough to hit", async ({ shellPage: page }) => {
+    await stubData(page);
+    /** The names of controls that take less than 44px of the screen, with the room added around them. */
+    const small = (scope: Locator) =>
+      scope.evaluate((root) =>
+        Array.from(root.querySelectorAll<HTMLElement>("button, select, input, summary"))
+          .filter((node) => node.checkVisibility({ opacityProperty: true }) && node.getClientRects().length > 0)
+          // A box is hit through its label, and a hidden submit button not at all.
+          .map((node) => (node.closest("label.grid-check") as HTMLElement | null) ?? node)
+          .filter((node) => getComputedStyle(node).clipPath === "none")
+          .map((node) => {
+            const at = node.getBoundingClientRect();
+            const around = getComputedStyle(node, "::before");
+            const more = around.content !== "none" && around.position === "absolute" ? -2 * parseFloat(around.top) : 0;
+            return { name: node.textContent || node.getAttribute("aria-label") || node.tagName, height: at.height + Math.max(0, more) };
+          })
+          .filter((item) => item.height < 43.5)
+          .map((item) => `${item.name} ${item.height}`),
+      );
+    const sheet = await openRows(page);
+    expect(await small(sheet)).toEqual([]);
+    await sheet.getByRole("button", { name: "Add row" }).click();
+    expect(await small(page.getByRole("dialog", { name: "Add a row" }))).toEqual([]);
+    await page.goto("/redis/keys");
+    await expect(page.getByRole("button", { name: "storefront:config" })).toBeVisible();
+    expect(await small(page.locator(".keys-page"))).toEqual([]);
+  });
+});

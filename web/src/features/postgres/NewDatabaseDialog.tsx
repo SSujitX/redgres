@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
-import Dialog, { DialogError } from "../../components/Dialog";
+import Dialog from "../../components/Dialog";
 import NameField from "../../components/NameField";
 import { identifierProblem, isValidIdentifier, suggestedOwner } from "./identifier";
 
@@ -49,6 +49,8 @@ export default function NewDatabaseDialog({
       confirmLabel={confirmLabel}
       incomplete={!isValidIdentifier(database) || !isValidIdentifier(owner) || database === source}
       submitting={submitting}
+      error={error}
+      errorId={`${id}-error`}
       returnFocusRef={returnFocusRef}
       onCancel={onCancel}
       onConfirm={() => onSubmit(database, owner)}
@@ -93,7 +95,6 @@ export default function NewDatabaseDialog({
       <p id={`${id}-hint`} className="muted-copy">
         {hint}
       </p>
-      <DialogError id={`${id}-error`}>{error}</DialogError>
     </Dialog>
   );
 }

@@ -377,6 +377,46 @@ describe("changing rows", () => {
     expect(sheet).toHaveFocus();
   });
 
+  it("asks before several changes are discarded", async () => {
+    const { sheet } = await openCustomers();
+    typeInto(cell("ada@example.com"), "other");
+    typeInto(cell("10.50"), "12");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Discard" }));
+    const question = screen.getByRole("dialog", { name: "Discard 2 changes?" });
+    fireEvent.click(within(question).getByRole("button", { name: "Keep them" }));
+    expect(within(sheet).getByText("other")).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Discard" })).toHaveFocus();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Discard" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(within(sheet).queryByText("other")).not.toBeInTheDocument());
+    expect(sheet).toHaveFocus();
+  });
+
+  it("asks before a row with something entered is closed", async () => {
+    const { sheet } = await openCustomers();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Add row" }));
+    const add = screen.getByRole("dialog", { name: "Add a row" });
+    fireEvent.change(within(add).getByLabelText(/^email/), { target: { value: "new@example.com" } });
+    fireEvent.keyDown(within(add).getByLabelText(/^email/), { key: "Escape" });
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Close without keeping it?" })).getByRole("button", { name: "Keep editing" }));
+    expect(within(add).getByLabelText(/^email/)).toHaveValue("new@example.com");
+    // Nothing entered, nothing to ask.
+    fireEvent.click(within(add).getByRole("button", { name: "Clear" }));
+    fireEvent.click(within(add).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("offers to try again when the rows cannot be read", async () => {
+    let down = true;
+    stubApi((call) => (down && call.url.pathname === rowsPath ? problem(503, "unavailable", "PostgreSQL is unavailable.") : undefined));
+    render(<Page />);
+    fireEvent.click(await screen.findByRole("button", { name: /^customers/ }));
+    const again = await screen.findByRole("button", { name: "Try again" });
+    down = false;
+    fireEvent.click(again);
+    expect(await screen.findByText("ada@example.com")).toBeInTheDocument();
+  });
+
   it("opens a row for its long values and leads from there to the review", async () => {
     stubApi((call) =>
       call.url.pathname === `${base}/public/customers/row`
@@ -582,6 +622,17 @@ describe("while changing data is turned off", () => {
     expect(put?.url.pathname).toBe("/api/v1/settings/changes/postgres_row_edit");
     expect(put?.body).toEqual({ allowed: true, owner_password: "owner-pass" });
     expect(within(sheet).getByRole("grid")).not.toHaveAttribute("aria-readonly");
+  });
+
+  it("goes to the rows once changes are allowed", async () => {
+    allow();
+    const { sheet } = await openCustomers();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Allow changes" }));
+    const dialog = screen.getByRole("dialog", { name: "Allow changing rows?" });
+    fireEvent.change(within(dialog).getByLabelText("Your Redgres password"), { target: { value: "owner-pass" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Allow" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(sheet).toHaveFocus();
   });
 
   it("offers nothing when the settings of the server decide it", async () => {

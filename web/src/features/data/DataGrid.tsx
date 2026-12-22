@@ -82,13 +82,16 @@ type DataGridProps = {
   sort?: GridSort;
   onSort?: (column: string) => void;
   scrollRef?: RefObject<HTMLDivElement | null>;
+  /** How many rows there are in all, when that is known and the rows are numbered. */
+  rowCount?: number;
   /** The columns are named by the console and not by the data. */
   ownLabels?: boolean;
 };
 
 type RowHandlers = { open: (row: GridRow, node: HTMLElement) => void; toggle: (id: string) => void };
 
-type Editing = { row: string; column: string };
+/** `typed` is what started the edit, and replaces the old value. */
+type Editing = { row: string; column: string; typed?: string };
 
 const shownLength = 240;
 
@@ -102,9 +105,27 @@ function position(target: EventTarget | null): { node: HTMLElement; row: number;
   return node && Number.isInteger(row) && Number.isInteger(column) ? { node, row, column } : null;
 }
 
+/** Where the columns that stay in view end, on the screen. */
+function leadEdge(wrap: HTMLElement): number {
+  const leads = wrap.querySelectorAll<HTMLElement>("thead .grid-lead");
+  return leads.length > 0 ? leads[leads.length - 1].getBoundingClientRect().right : wrap.getBoundingClientRect().left;
+}
+
+/** Scrolls sideways until a cell is not behind the columns that stay in view, nor cut off at the end. */
+function showBeside(wrap: HTMLElement, cell: HTMLElement) {
+  const at = cell.getBoundingClientRect();
+  const start = leadEdge(wrap);
+  const end = wrap.getBoundingClientRect().left + wrap.clientWidth;
+  if (at.left < start) {
+    wrap.scrollLeft -= start - at.left;
+  } else if (at.right > end) {
+    wrap.scrollLeft += Math.min(at.right - end, at.left - start);
+  }
+}
+
 /**
- * Rows to read and change. One Tab stop: the arrow keys move between cells, Enter
- * or a second click changes the chosen one, Escape leaves it as it was.
+ * Rows to read and change. One Tab stop: the arrow keys move between cells. Enter,
+ * a second click or typing changes the chosen one, Escape leaves it as it was.
  */
 export default function DataGrid({
   caption,
@@ -119,6 +140,7 @@ export default function DataGrid({
   sort = null,
   onSort,
   scrollRef,
+  rowCount,
   ownLabels = false,
 }: DataGridProps) {
   const ownScrollRef = useRef<HTMLDivElement | null>(null);
@@ -171,11 +193,21 @@ export default function DataGrid({
     current.current = at.node;
   }
 
-  function focusCell(row: number, column: number) {
-    wrapRef.current?.querySelector<HTMLElement>(cellSelector(row, column))?.focus();
+  /** `step` is the way to go on where a cell holds nothing to focus, as in the head of the open buttons. */
+  function focusCell(row: number, column: number, step = 0) {
+    const wrap = wrapRef.current;
+    const cell = wrap?.querySelector<HTMLElement>(cellSelector(row, column));
+    if (wrap && cell) {
+      cell.focus();
+      if (column >= lead) {
+        showBeside(wrap, cell);
+      }
+    } else if (step !== 0 && column + step >= 0 && column + step < lead + columns.length) {
+      focusCell(row, column + step, step);
+    }
   }
 
-  function activate(row: number, column: number, node: HTMLElement) {
+  function activate(row: number, column: number, node: HTMLElement, typed?: string) {
     const item = rows[row - 1];
     const field = columns[column - lead];
     if (!item || !field) {
@@ -188,10 +220,15 @@ export default function DataGrid({
       onEdit && !item.removed && field.editable && !field.long && !cell.cut && !/[\r\n]/.test(value ?? "") && (value ?? "").length <= 200;
     if (inPlace) {
       window.getSelection()?.removeAllRanges();
-      setEditing({ row: item.id, column: field.id });
+      if (wrapRef.current) {
+        showBeside(wrapRef.current, node);
+      }
+      setEditing({ row: item.id, column: field.id, typed: field.boolean ? undefined : typed });
       return;
     }
-    onOpen?.(item, field.id, node);
+    if (typed === undefined) {
+      onOpen?.(item, field.id, node);
+    }
   }
 
   function onKeyDown(event: KeyboardEvent) {
@@ -226,12 +263,18 @@ export default function DataGrid({
     const next = target[event.key];
     if (next) {
       event.preventDefault();
-      focusCell(...next);
+      focusCell(...next, event.key === "ArrowLeft" || event.key === "End" ? -1 : 1);
       return;
     }
     if (row > 0 && column >= lead && (event.key === "Enter" || event.key === "F2")) {
       event.preventDefault();
       activate(row, column, node);
+      return;
+    }
+    // Space scrolls, and the other keys that write one character start an edit with it.
+    if (row > 0 && column >= lead && onEdit && event.key.length === 1 && event.key !== " " && !jump && !event.altKey) {
+      event.preventDefault();
+      activate(row, column, node, event.key);
     }
   }
 
@@ -281,6 +324,8 @@ export default function DataGrid({
           className="row-grid"
           role="grid"
           aria-readonly={onEdit ? undefined : true}
+          aria-multiselectable={chooses || undefined}
+          aria-rowcount={rowCount === undefined ? undefined : rowCount + 1}
           onFocus={onFocus}
           onKeyDown={onKeyDown}
           onMouseDown={onMouseDown}
@@ -288,7 +333,7 @@ export default function DataGrid({
         >
           <caption className="visually-hidden">{caption}</caption>
           <thead>
-            <tr>
+            <tr aria-rowindex={rowCount === undefined ? undefined : 1}>
               {chooses ? (
                 <th className="grid-lead" scope="col">
                   <label className="grid-check">
@@ -357,6 +402,7 @@ export default function DataGrid({
               ? (drafts.get(editing.row)?.get(editing.column) ?? null)
               : rows[editRow].cells[editColumn].value
           }
+          typed={editing.typed}
           onDone={(value, move) => {
             finish(value);
             focusCell(editRow + 1, lead + Math.min(columns.length - 1, Math.max(0, editColumn + move)));
@@ -450,6 +496,7 @@ const Row = memo(function Row({
   const lead = (chooses ? 1 : 0) + (opens ? 1 : 0);
   return (
     <tr
+      aria-rowindex={row.number === undefined ? undefined : row.number + 1}
       className={
         [chosen ? "is-chosen" : "", row.removed ? "is-removed" : "", row.added ? "is-added" : ""]
           .filter(Boolean)
@@ -542,6 +589,7 @@ function CellEditor({
   row,
   column,
   value,
+  typed,
   onDone,
   onLeave,
 }: {
@@ -550,12 +598,13 @@ function CellEditor({
   row: GridRow;
   column: GridColumn;
   value: string | null;
+  typed: string | undefined;
   /** `undefined` keeps the cell as it was; `move` is where Tab goes. */
   onDone: (value: string | null | undefined, move: number) => void;
   onLeave: (value: string | null | undefined) => void;
 }) {
-  const [text, setText] = useState(value ?? "");
-  const [touched, setTouched] = useState(false);
+  const [text, setText] = useState(typed ?? value ?? "");
+  const [touched, setTouched] = useState(typed !== undefined);
   const [box, setBox] = useState<{ left: number; top: number; width: number; height: number; hidden: boolean } | null>(null);
   const fieldRef = useRef<HTMLInputElement & HTMLSelectElement>(null);
   const done = useRef(false);
@@ -571,13 +620,16 @@ function CellEditor({
       }
       const at = cell.getBoundingClientRect();
       const around = frame.getBoundingClientRect();
-      const width = Math.min(Math.max(at.width, 260), around.width);
+      const start = leadEdge(wrap) - around.left;
+      const width = Math.min(Math.max(at.width, 260), around.width - start);
+      const left = at.left - around.left;
       setBox({
-        left: Math.max(0, Math.min(at.left - around.left, around.width - width)),
+        left: Math.max(start, Math.min(left, around.width - width)),
         top: at.top - around.top,
         width,
         height: at.height,
-        hidden: at.top < around.top || at.bottom > around.bottom + 1,
+        hidden:
+          at.top < around.top || at.bottom > around.bottom + 1 || left + at.width < start || left > around.width,
       });
     }
     place();
@@ -591,7 +643,7 @@ function CellEditor({
 
   useEffect(() => {
     fieldRef.current?.focus({ preventScroll: true });
-    if (!column.boolean) {
+    if (!column.boolean && typed === undefined) {
       fieldRef.current?.select();
     }
   }, []);

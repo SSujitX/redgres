@@ -14,7 +14,7 @@ export default function ExpertToolsPage({
     <article className="expert-tools-page">
       <header className="page-header">
         <h1>Expert tools</h1>
-        <p>For work this console does not do: writing queries, browsing keys, changing tables.</p>
+        <p>For work this console does not do: queries, table structure, live commands.</p>
       </header>
       <ExpertToolsSection csrf={csrf} toolLinks={toolLinks} expertTools={expertTools} variant="full" />
     </article>

@@ -129,22 +129,63 @@
   margin-bottom: calc(var(--space-2) * -1);
 }
 
-.open-head h2.identifier {
-  font-size: var(--text-xl);
-  --leading: 1.3;
+.open-title h2 {
+  font-size: var(--text-title);
+  --leading: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .open-about {
   margin-top: 4px;
 }
 
+/* Needed now and then, so it is one line above the data until it is asked for. */
 .open-more {
-  display: grid;
-  gap: var(--space-6) var(--space-8);
-  margin-top: var(--space-4);
+  margin-block: calc(var(--space-3) * -1);
 }
 
-.open-more > section {
+.open-more > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control);
+  margin-left: -10px;
+  padding: 0 10px 0 6px;
+  border-radius: var(--radius-control);
+  color: var(--ink-soft);
+  font-weight: 550;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+
+.open-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.open-more > summary > .ui-icon {
+  color: var(--muted);
+  transition: transform var(--motion-base) var(--ease-out);
+}
+
+.open-more[open] > summary > .ui-icon {
+  transform: rotate(90deg);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .open-more > summary:hover {
+    background: var(--surface-hover);
+    color: var(--ink);
+  }
+}
+
+.open-more > div {
+  display: grid;
+  gap: var(--space-6) var(--space-8);
+  padding: var(--space-3) 0 var(--space-4);
+}
+
+.open-more section {
   min-width: 0;
 }
 
@@ -163,10 +204,6 @@
 .open-title {
   flex: 1 1 11rem;
   min-width: 0;
-}
-
-.open-title h2 {
-  overflow-wrap: anywhere;
 }
 
 .open-title h2 .identifier {
@@ -250,7 +287,7 @@
 }
 
 @media (min-width: 1100px) {
-  .open-more {
+  .open-more > div {
     grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
   }
 }

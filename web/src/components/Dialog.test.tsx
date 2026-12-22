@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useRef, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import Dialog from "./Dialog";
+import PasswordField from "./PasswordField";
 
 /** A page with one button that opens a dialog. */
 function Page({ submitting = false, onConfirm = () => {} }: { submitting?: boolean; onConfirm?: () => void }) {
@@ -53,6 +54,80 @@ describe("Dialog", () => {
     (document.activeElement as HTMLElement).blur();
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("keeps focus when the page behind it is pressed or takes focus", () => {
+    render(
+      <section tabIndex={-1} aria-label="Behind">
+        <Page />
+      </section>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    const dialog = screen.getByRole("dialog");
+    // A press beside the dialog would focus the section.
+    expect(fireEvent.mouseDown(dialog.parentElement as HTMLElement)).toBe(false);
+    expect(fireEvent.mouseDown(screen.getByText("Plain text."))).toBe(true);
+    screen.getByRole("region", { name: "Behind" }).focus();
+    expect(screen.getByLabelText("Name")).toHaveFocus();
+    // A press on its own text focuses the dialog, and Tab goes on from there.
+    dialog.focus();
+    expect(dialog).toHaveFocus();
+    fireEvent.keyDown(dialog, { key: "Tab", shiftKey: true });
+    expect(screen.getByRole("button", { name: "Go" })).toHaveFocus();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("asks before something entered is lost, and only the question hears the keys then", () => {
+    const onCancel = vi.fn();
+    render(
+      <Dialog title="New row" unsaved="The new row would be lost." submitting={false} onCancel={onCancel}>
+        <textarea aria-label="Name" />
+      </Dialog>,
+    );
+    fireEvent.keyDown(screen.getByLabelText("Name"), { key: "Escape" });
+    const question = screen.getByRole("dialog", { name: "Close without keeping it?" });
+    expect(question).toHaveTextContent("The new row would be lost.");
+    expect(screen.getByRole("button", { name: "Keep editing" })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Escape" });
+    expect(question).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "New row" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Name")).toHaveFocus();
+    expect(onCancel).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(onCancel).toHaveBeenCalledOnce();
+  });
+
+  it("says what went wrong beside the actions, and the password field says it too", () => {
+    const { rerender } = render(
+      <Dialog title="Save" confirmLabel="Save" error="" submitting={false} onCancel={() => {}}>
+        <PasswordField first value="" submitting={false} onChange={() => {}} />
+      </Dialog>,
+    );
+    expect(screen.getByLabelText("Your Redgres password")).toHaveFocus();
+    screen.getByRole("button", { name: "Cancel" }).focus();
+    rerender(
+      <Dialog title="Save" confirmLabel="Save" error="Wrong password." submitting={false} onCancel={() => {}}>
+        <PasswordField first value="" submitting={false} onChange={() => {}} />
+      </Dialog>,
+    );
+    expect(screen.getByRole("alert").parentElement).toHaveClass("form-actions");
+    expect(screen.getByLabelText("Your Redgres password")).toHaveAccessibleDescription("Wrong password.");
+    expect(screen.getByLabelText("Your Redgres password")).toHaveFocus();
+  });
+
+  it("sends from a field with several lines only with Ctrl or Cmd", () => {
+    const onConfirm = vi.fn();
+    render(
+      <Dialog title="Edit" confirmLabel="Save" submitting={false} onCancel={() => {}} onConfirm={onConfirm}>
+        <textarea aria-label="Notes" />
+      </Dialog>,
+    );
+    fireEvent.keyDown(screen.getByLabelText("Notes"), { key: "Enter" });
+    expect(onConfirm).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByLabelText("Notes"), { key: "Enter", ctrlKey: true });
+    expect(onConfirm).toHaveBeenCalledOnce();
   });
 
   it("leaves Escape to an input method that is composing", () => {

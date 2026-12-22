@@ -1,8 +1,11 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { displayText } from "../text/displayText";
 import Icon from "./icons";
 
-/** Stands above what was opened from a list: the way back, and the others in that list. */
+/**
+ * Stands above what was opened from a list: the way back, and the others in that
+ * list. Those are one Tab stop, and the arrow keys move between them.
+ */
 export default function ItemStrip({
   label,
   back,
@@ -32,19 +35,30 @@ export default function ItemStrip({
     }
   }, [selected, names.length]);
 
+  function onKeyDown(event: KeyboardEvent) {
+    const items = Array.from(namesRef.current?.querySelectorAll<HTMLElement>("button") ?? []);
+    const at = items.indexOf(event.target as HTMLElement);
+    const next = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: items.length - 1 }[event.key];
+    if (at >= 0 && next !== undefined) {
+      event.preventDefault();
+      items[next]?.focus();
+    }
+  }
+
   return (
     <nav className="strip" aria-label={label}>
       <button type="button" className="text-button quiet-button strip-back" onClick={onBack}>
         <Icon name="arrow-left" size={16} />
         {back}
       </button>
-      <div ref={namesRef} className="strip-names">
+      <div ref={namesRef} className="strip-names" onKeyDown={onKeyDown}>
         {names.length > 1
           ? names.map((name) => (
               <button
                 key={name}
                 type="button"
                 className="strip-name identifier"
+                tabIndex={name === selected ? undefined : -1}
                 aria-current={name === selected ? "true" : undefined}
                 onClick={() => {
                   if (name !== selected) {

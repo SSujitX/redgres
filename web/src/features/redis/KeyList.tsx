@@ -29,8 +29,9 @@ const columns: GridColumn[] = [
   { id: "holds", label: "Holds", numeric: true, words: true },
   { id: "memory", label: "Memory", numeric: true, words: true },
   { id: "expires", label: "Expires", words: true },
-  { id: "preview", label: "Starts with" },
 ];
+/** Only text has a start to show. */
+const columnsWithPreview: GridColumn[] = [...columns, { id: "preview", label: "Starts with" }];
 
 /** The keys below one prefix. */
 export default function KeyList({
@@ -157,6 +158,7 @@ export default function KeyList({
     setSubmitting(false);
   }
 
+  const previews = (keys ?? []).some((key) => key.preview);
   const rows = useMemo<GridRow[]>(
     () =>
       (keys ?? []).map((key) => ({
@@ -170,10 +172,10 @@ export default function KeyList({
           { value: holdsText(key) },
           { value: key.size_bytes === null ? "" : formatBytes(key.size_bytes) },
           key.ttl_ms === null ? { value: "never", quiet: true } : { value: `in ${formatTtl(key.ttl_ms)}` },
-          { value: key.preview ?? "" },
+          ...(previews ? [{ value: key.preview ?? "" }] : []),
         ],
       })),
-    [keys, prefix],
+    [keys, prefix, previews],
   );
   const chosenKeys = (keys ?? []).filter((key) => chosen.has(key.id));
   const filtered = search !== "" || type !== "";
@@ -248,7 +250,10 @@ export default function KeyList({
       ) : null}
       {error ? (
         <p className="form-warning sheet-message" role="alert">
-          {error}
+          {error}{" "}
+          <button type="button" className="link-button" onClick={() => void load({ q: search, type }, false)}>
+            Try again
+          </button>
         </p>
       ) : keys === null ? (
         <div className="sheet-loading" aria-hidden="true">
@@ -260,7 +265,7 @@ export default function KeyList({
         <DataGrid
           caption="Keys"
           ownLabels
-          columns={columns}
+          columns={previews ? columnsWithPreview : columns}
           rows={rows}
           busy={loading}
           drafts={noDrafts}
@@ -309,18 +314,19 @@ export default function KeyList({
           danger
           incomplete={password === ""}
           submitting={submitting}
+          error={deleteError}
           returnFocusRef={openerRef}
           onCancel={closeDialog}
           onConfirm={() => void confirmDelete()}
         >
-          <ul className="key-names">
+          <ul className="key-names" aria-label="Keys to delete" tabIndex={0}>
             {chosenKeys.map((key) => (
               <li key={key.id} className="identifier">
                 {displayText(key.name)}
               </li>
             ))}
           </ul>
-          <PasswordField value={password} error={deleteError} submitting={submitting} onChange={setPassword} />
+          <PasswordField first value={password} submitting={submitting} onChange={setPassword} />
         </Dialog>
       ) : null}
     </section>

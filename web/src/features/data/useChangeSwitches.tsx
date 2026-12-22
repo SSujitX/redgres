@@ -168,11 +168,12 @@ export function useChangeSwitches(csrf: string) {
       confirmLabel="Allow"
       incomplete={password === ""}
       submitting={submitting}
+      error={error}
       returnFocusRef={openerRef}
       onCancel={close}
       onConfirm={() => void allow()}
     >
-      <PasswordField value={password} error={error} submitting={submitting} onChange={setPassword} />
+      <PasswordField value={password} submitting={submitting} onChange={setPassword} />
     </Dialog>
   ) : null;
 

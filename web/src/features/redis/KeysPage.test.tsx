@@ -173,12 +173,27 @@ describe("finding keys", () => {
     await openPage();
     fireEvent.click(await screen.findByRole("button", { name: /^cache:/ }));
     expect(await screen.findByRole("button", { name: /^page:/ })).toBeInTheDocument();
+    // The group that was chosen is gone, so focus is on the ones in it.
+    expect(screen.getByRole("region", { name: "Groups" })).toHaveFocus();
     const path = screen.getByRole("navigation", { name: "Key group" });
     expect(within(path).getByRole("button", { name: "cache:" })).toHaveAttribute("aria-current", "true");
     fireEvent.click(within(path).getByRole("button", { name: "All keys" }));
     fireEvent.click(await screen.findByRole("button", { name: /^shop: 6/ }));
     expect(screen.getByRole("button", { name: /^shop: 6/ })).toHaveAttribute("aria-current", "true");
     await waitFor(() => expect(calls.at(-1)?.url.search).toBe("?prefix=shop%3A&limit=50"));
+  });
+
+  it("shows the start of the values only when one has a start to show", async () => {
+    const list = await openPage();
+    expect(within(list).getByRole("columnheader", { name: "Starts with" })).toBeInTheDocument();
+    stubApi((call) =>
+      call.url.pathname === base && call.method === "GET"
+        ? Response.json({ keys: [item("shop:queue", { type: "list", preview: null })], cursor: "" })
+        : undefined,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(screen.queryByRole("columnheader", { name: "Starts with" })).not.toBeInTheDocument());
+    expect(await screen.findByRole("button", { name: "shop:queue" })).toBeInTheDocument();
   });
 
   it("starts in the group it was sent to", async () => {

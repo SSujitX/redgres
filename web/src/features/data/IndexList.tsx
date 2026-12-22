@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { formatCount } from "../../text/formatCount";
 
 export type IndexItem = {
@@ -6,7 +6,8 @@ export type IndexItem = {
   /** What a screen reader says, and what the filter searches. */
   name: string;
   content: ReactNode;
-  count: string;
+  /** Null when nobody has counted. */
+  count: string | null;
   current?: boolean;
   /** Cannot be opened. */
   fixed?: boolean;
@@ -14,6 +15,8 @@ export type IndexItem = {
 
 const collapsedLength = 60;
 const filterFrom = 13;
+/** How many lines an index had when it was last shown, so that nothing moves when it is shown again. */
+const lastLengths = new Map<string, number>();
 
 /**
  * Names in ruled columns, read downwards like the index of a book, each with its
@@ -21,13 +24,18 @@ const filterFrom = 13;
  */
 export default function IndexList({
   title,
+  of,
   about,
   items,
+  regionRef,
   onSelect,
 }: {
   title: string;
+  /** What it belongs to, such as the database. */
+  of: string;
   about?: ReactNode;
   items: IndexItem[] | null;
+  regionRef?: RefObject<HTMLElement | null>;
   onSelect: (key: string) => void;
 }) {
   const [filter, setFilter] = useState("");
@@ -42,6 +50,13 @@ export default function IndexList({
     }
   }, [whole]);
 
+  const place = `${title} ${of}`;
+  useEffect(() => {
+    if (items) {
+      lastLengths.set(place, Math.min(items.length, collapsedLength));
+    }
+  }, [items, place]);
+
   const wanted = filter.trim().toLowerCase();
   const found = (items ?? []).filter((item) => item.name.toLowerCase().includes(wanted));
   const shown =
@@ -49,7 +64,7 @@ export default function IndexList({
   const hidden = found.length - shown.length;
 
   return (
-    <section className="data-index" aria-label={title}>
+    <section ref={regionRef} className="data-index" aria-label={title} tabIndex={-1}>
       <header className="data-index-head">
         <h3>{title}</h3>
         {items && items.length > 0 ? (
@@ -74,7 +89,7 @@ export default function IndexList({
       </header>
       {items === null ? (
         <div className="data-index-list data-index-loading" aria-hidden="true">
-          {Array.from({ length: 8 }, (_, index) => (
+          {Array.from({ length: Math.max(1, lastLengths.get(place) ?? 4) }, (_, index) => (
             <span key={index} className="loading-line" />
           ))}
         </div>
@@ -91,7 +106,9 @@ export default function IndexList({
                 onClick={() => onSelect(item.key)}
               >
                 <span className="identifier">{item.content}</span>{" "}
-                <span className="metric">{item.count}</span>
+                <span className="metric" aria-hidden={item.count === null || undefined}>
+                  {item.count ?? "–"}
+                </span>
               </button>
             </li>
           ))}

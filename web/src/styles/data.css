@@ -1,11 +1,6 @@
 /* Reading and changing data: an index of what there is, a sheet with the rows of
    what was chosen, and the dialogs that change them. PostgreSQL and Redis share it. */
 
-/* Data gets the room that a page of text would not want. */
-.workspace:has(.db-open, .keys-page) {
-  max-width: calc(1720px + var(--gutter) * 2);
-}
-
 .data-browser {
   display: flex;
   flex-direction: column;
@@ -69,12 +64,13 @@
   align-self: center;
 }
 
+/* Their text stands on the edges of the page. */
 .strip-back {
-  margin-left: -14px;
+  margin-left: -15px;
 }
 
 .strip-create {
-  margin-right: -14px;
+  margin-right: -15px;
 }
 
 .strip-names {
@@ -130,12 +126,12 @@
 
 .strip-name {
   flex: none;
-  min-height: 48px;
+  min-height: 49px;
   padding: 0 var(--space-3);
   border: 0;
   background: none;
   color: var(--muted);
-  font-size: 0.8125rem;
+  font-size: var(--text-sm);
   white-space: nowrap;
 }
 
@@ -185,7 +181,8 @@
   columns: 248px;
   column-gap: 33px;
   column-rule: 1px solid var(--line);
-  margin: 0;
+  /* The hover surface reaches past the text, so the text keeps the page edge. */
+  margin: 0 -10px;
   padding: 0;
   list-style: none;
 }
@@ -237,7 +234,7 @@
 }
 
 .data-index-more {
-  margin: var(--space-2) 0 0 -4px;
+  margin: var(--space-2) 0 0 -11px;
   padding-inline: 10px;
   color: var(--muted);
 }
@@ -278,6 +275,12 @@
   border-radius: var(--radius-surface);
   background: var(--surface);
   scroll-margin-block: calc(var(--topbar-height) + var(--space-3)) var(--space-3);
+}
+
+@media (max-height: 520px) {
+  .sheet {
+    --sheet-room: max(200px, calc(100dvh - var(--topbar-height) - 192px));
+  }
 }
 
 .sheet-head {
@@ -332,16 +335,13 @@
 }
 
 .sheet-title :is(h2, h3) {
+  --leading: 1.45;
   font-size: var(--text-lg);
   letter-spacing: -0.02em;
 }
 
 .sheet-title p {
   font-size: var(--text-sm);
-}
-
-.sheet-empty {
-  color: var(--muted);
 }
 
 .sheet-tools {
@@ -459,7 +459,7 @@
 .sheet-loading {
   max-height: var(--sheet-room);
   margin-bottom: 45px;
-  padding: 50px 18px 0;
+  padding: 51px 18px 0;
   overflow: hidden;
   border-top: 1px solid var(--line);
 }
@@ -490,7 +490,7 @@
   border: 0;
   border-top: 1px solid var(--line);
   border-radius: 0;
-  scroll-padding: 50px 24px 4px 92px;
+  scroll-padding: 51px 24px 4px 92px;
   overscroll-behavior-x: contain;
   transition: opacity var(--motion-fast) ease;
 }
@@ -510,6 +510,10 @@
   padding: 0 var(--space-3);
 }
 
+.sheet .row-grid tbody tr:last-child td {
+  height: 36px;
+}
+
 .row-grid td {
   max-width: 320px;
   overflow: hidden;
@@ -518,7 +522,7 @@
 
 .sheet .row-grid th {
   z-index: 2;
-  height: 50px;
+  height: 51px;
   padding: 0;
   background: var(--surface);
 }
@@ -529,7 +533,7 @@
   align-items: flex-start;
   justify-content: center;
   width: 100%;
-  height: 49px;
+  height: 50px;
   padding: 0 var(--space-3);
   border: 0;
   background: none;
@@ -562,6 +566,11 @@
 
 .grid-number .grid-head {
   align-items: flex-end;
+}
+
+/* Without a number below it, the name of the column starts where the others do. */
+.row-grid:not(:has(tbody tr)) .grid-head {
+  align-items: flex-start;
 }
 
 .grid-head:focus-visible,
@@ -651,6 +660,8 @@
   min-width: 44px;
   padding: 0;
   overflow: visible;
+  /* On screens scaled to 150% the cells below would show through the seam. */
+  box-shadow: -1px 0 0 var(--row);
 }
 
 .sheet .row-grid th.grid-lead {
@@ -750,9 +761,10 @@
   display: flex;
   border-radius: 3px;
   background: var(--surface-raised);
+  font-size: var(--text-sm);
   box-shadow:
     0 0 0 2px var(--focus),
-    0 6px 18px rgb(23 32 42 / 16%);
+    var(--shadow-float);
 }
 
 .cell-editor[data-hidden] {
@@ -765,7 +777,7 @@
   padding: 0 var(--space-3);
   border: 0;
   background: none;
-  font-size: calc(var(--text-sm) * 0.9286);
+  font-size: 0.9286em;
 }
 
 .cell-editor > :is(input, select):focus-visible {
@@ -798,6 +810,12 @@ ol.strip-names {
   padding-bottom: var(--space-3);
 }
 
+/* What it holds stands below the name, whether that is short or long. */
+.key-title {
+  flex-direction: column;
+  gap: 2px;
+}
+
 /* The parts of a key name read as the name they come from. */
 .key-path .strip-name {
   display: grid;
@@ -822,16 +840,23 @@ ol.strip-names {
   grid-column: 1;
 }
 
-.dialog .key-text {
+.key-text.dialog-scroll {
   padding: 0;
+}
+
+@media (min-height: 560px) {
+  .key-text.dialog-scroll {
+    padding-inline: var(--space-5);
+  }
 }
 
 .key-text textarea {
   max-height: max(240px, calc(100dvh - var(--topbar-height) - 340px));
 }
 
-.dialog .key-text textarea {
-  max-height: 50dvh;
+/* The dialog around it scrolls. */
+.key-text.dialog-scroll textarea {
+  max-height: none;
 }
 
 .key-more {
@@ -908,7 +933,7 @@ ol.strip-names {
   position: sticky;
   bottom: 0;
   z-index: 5;
-  min-height: 56px;
+  min-height: 57px;
   border-radius: 0 0 calc(var(--radius-surface) - 1px) calc(var(--radius-surface) - 1px);
   background: var(--warning-soft);
   font-size: var(--text-base);
@@ -927,10 +952,6 @@ ol.strip-names {
 }
 
 /* -------------------------------------------------------------- Review */
-
-.dialog-wide {
-  width: min(780px, 100%);
-}
 
 .review {
   display: flex;
@@ -1101,15 +1122,30 @@ ol.strip-names {
   }
 
   .sheet-pager select {
-    min-height: 36px;
+    min-height: 44px;
   }
 
   .sheet .row-grid td {
     height: 45px;
   }
 
-  .grid-check {
+  .grid-check,
+  .grid-open,
+  .grid-link > button {
     height: 44px;
+  }
+
+  /* The words stay where they are, and the finger gets the room around them. */
+  .value-field-acts button,
+  .link-button {
+    position: relative;
+  }
+
+  .value-field-acts button::before,
+  .link-button::before {
+    content: "";
+    position: absolute;
+    inset: -13px -8px;
   }
 
   .cell-editor > :is(input, select) {

@@ -139,6 +139,11 @@
     gap: var(--space-8);
   }
 
+  /* Both titles stand on one line. */
+  .docs-page-reading .docs-index h2 {
+    margin-block: 7px -7px;
+  }
+
   .docs-page-reading .docs-index {
     position: sticky;
     top: calc(var(--topbar-height) + var(--space-5));

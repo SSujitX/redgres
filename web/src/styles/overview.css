@@ -144,8 +144,12 @@
   padding: 0 0 0 var(--space-4);
 }
 
-.status-node:not(:last-child) {
+.status-node {
   border-bottom: 1px solid var(--line);
+}
+
+.status-node:last-child {
+  border-bottom-color: transparent;
 }
 
 .status-node-head {
@@ -172,10 +176,16 @@
 
 .redis-metrics {
   display: grid;
-  /* Four columns at most: seven facts then make two rows of about the same length. */
+  /* With four columns, seven facts make two rows of about the same length. */
   grid-template-columns: repeat(auto-fill, minmax(max(148px, (100% - 3 * var(--space-4)) / 4), 1fr));
   gap: var(--space-3) var(--space-4);
   padding: 0 0 18px 38px;
+}
+
+@media (min-width: 1024px) {
+  .redis-metrics {
+    grid-template-columns: repeat(3, minmax(max-content, 1fr)) minmax(132px, 1fr);
+  }
 }
 
 .redis-metrics dt {

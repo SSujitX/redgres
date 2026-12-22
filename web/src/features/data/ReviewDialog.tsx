@@ -1,4 +1,4 @@
-import { type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import Dialog from "../../components/Dialog";
 import Icon from "../../components/icons";
 import PasswordField from "../../components/PasswordField";
@@ -50,6 +50,13 @@ export default function ReviewDialog({
   onConfirm,
 }: ReviewDialogProps) {
   const total = groups.reduce((sum, group) => sum + group.items.length, 0);
+  const listRef = useRef<HTMLDivElement | null>(null);
+
+  // A change that was refused can be far down the list.
+  useEffect(() => {
+    listRef.current?.querySelector(".review-refused")?.scrollIntoView?.({ block: "nearest" });
+  }, [error]);
+
   return (
     <Dialog
       title={`Save ${countOf(total, "change")}?`}
@@ -63,11 +70,12 @@ export default function ReviewDialog({
       wide
       incomplete={password === ""}
       submitting={submitting}
+      error={error}
       returnFocusRef={returnFocusRef}
       onCancel={onCancel}
       onConfirm={onConfirm}
     >
-      <div className="review">
+      <div ref={listRef} className="review dialog-scroll" role="group" aria-label="Changes" tabIndex={0}>
         {groups.map((group) => (
           <section key={group.key} aria-label={group.label || undefined}>
             {group.label ? <h3 className="identifier">{displayText(group.label)}</h3> : null}
@@ -99,7 +107,7 @@ export default function ReviewDialog({
           </section>
         ))}
       </div>
-      <PasswordField value={password} error={error} submitting={submitting} onChange={onPasswordChange} />
+      <PasswordField first value={password} submitting={submitting} onChange={onPasswordChange} />
     </Dialog>
   );
 }

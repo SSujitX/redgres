@@ -109,7 +109,7 @@ export default function SystemPage({
         </p>
       ) : null}
       {error ? null : (
-        <ul className="service-list" aria-busy={loading}>
+        <ul className="service-list" aria-busy={loading && components !== null}>
           {SERVICES.map((service) => {
             const { text, tone } = presentation(byId.get(service.id)?.state);
             return (
