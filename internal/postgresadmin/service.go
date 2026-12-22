@@ -386,10 +386,12 @@ func (s *Service) SecurityOverview(ctx context.Context) (SecurityOverview, error
 		if row.IsTemplate {
 			continue
 		}
-		if row.PublicCanConnect {
+		protected := !s.policy.Manageable(row.Name, row.Owner, row.AllowConn, row.IsTemplate)
+		// PostgreSQL's own database is open to every role on any server, so
+		// only project databases count as something to look at.
+		if row.PublicCanConnect && !protected {
 			publicConnect++
 		}
-		protected := !s.policy.Manageable(row.Name, row.Owner, row.AllowConn, row.IsTemplate)
 		databases = append(databases, SecurityDatabase{
 			Name:              row.Name,
 			Owner:             row.Owner,
@@ -475,7 +477,8 @@ func (s *Service) applyVaultExistence(ctx context.Context, out *SecurityOverview
 	out.SavedCredential = SavedCredential{Status: "ok", Reason: ""}
 	missing := 0
 	for _, db := range out.Databases {
-		if _, ok := names[db.Owner]; !ok {
+		// Nobody saves a password for a protected database here.
+		if _, ok := names[db.Owner]; !ok && !db.Protected {
 			missing++
 		}
 	}
