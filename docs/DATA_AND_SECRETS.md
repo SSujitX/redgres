@@ -10,7 +10,7 @@
 | Redis ACL file/config | Redis ACL users and password hashes/rules | Plaintext issued project passwords |
 | `/etc/redgres` | Non-secret service configuration | World-readable secrets |
 | `/etc/redgres/secrets` | Root-protected token/admin credential files | Application logs or backups without encryption |
-| `/var/lib/redgres/backups` | Backup sets: all application data, PostgreSQL and Redis password hashes, encrypted vault rows, SQLite control state, manifests (0700/0600; `redgres` owns the manifests and project dumps, `root` the rest) | The vault key, configuration, off-host credentials, plaintext passwords |
+| `/var/lib/redgres/backups` | Backup sets: all application data, PostgreSQL and Redis password hashes, encrypted vault rows, SQLite control state, manifests (0700/0600; `redgres` owns the manifests and the dumps of databases that `redgres_admin` may drop, `root` the rest) | The vault key, configuration, off-host credentials, plaintext passwords |
 | `/var/lib/redgres-tls` | Root-owned TLS result/cooldown, active request, cleanup acknowledgement, and Certbot renewal credential snapshot | Application-writable state or raw diagnostic output |
 
 ## Secret classes

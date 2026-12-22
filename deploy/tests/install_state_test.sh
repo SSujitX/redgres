@@ -433,6 +433,24 @@ t 'the daily backup is set up only next to PostgreSQL and the Redgres Redis' '
   redgres_install_backup_units >/dev/null
   [[ -f "${W}/units/redgres-backup.service" && -f "${W}/units/redgres-backup.timer" ]]
   grep -qx "enable --now redgres-backup.timer" "${W}/systemctl.log"'
+t 'a host from before the cluster record gets one, but only when the cluster is certain' '
+  export REDGRES_POSTGRES_CONFIG_ROOT="${W}/pgconf" REDGRES_PGBOUNCER_INI="${W}/pgbouncer.ini"
+  cluster() { mkdir -p "${W}/pgconf/$1"; : >"${W}/pgconf/$1/postgresql.conf"; }
+  cluster 17/main; cluster 18/other
+  redgres_ensure_cluster_record; [[ ! -e "${W}/etc/tls-targets" ]]
+  : >"${W}/etc/postgres.pass"; : >"${W}/etc/redis-compose.yml"
+  cluster 18/main
+  redgres_ensure_cluster_record | grep -q "2 PostgreSQL clusters named main"
+  [[ ! -e "${W}/etc/tls-targets" ]]; rm -r "${W}/pgconf/18/main"
+  redgres_ensure_cluster_record
+  [[ "$(cat "${W}/etc/tls-targets")" == "postgres_cluster=17/main
+pgbouncer=0
+pgbouncer_user=postgres" ]]
+  [[ "$(ls "${W}/etc" | grep -c tls-targets)" -eq 1 && "$(stat -c %a "${W}/etc/tls-targets")" == 600 ]]
+  rm "${W}/etc/tls-targets"; printf "auth_user = redgres_admin\n" >"${W}/pgbouncer.ini"
+  redgres_ensure_cluster_record; grep -qx "pgbouncer=1" "${W}/etc/tls-targets"
+  echo "postgres_cluster=18/main" >"${W}/etc/tls-targets"
+  redgres_ensure_cluster_record; [[ "$(cat "${W}/etc/tls-targets")" == "postgres_cluster=18/main" ]]'
 t 'an owner setting for the backup folder is kept' '
   export REDGRES_REDIS_COMPOSE_FILE="${W}/etc/redis-compose.yml" REDGRES_POSTGRES_BIN_ROOT="${W}/pg"
   : >"${W}/etc/redis-compose.yml"; printf "REDGRES_BACKUP_CATALOG=/srv/sets\n" >"${W}/etc/redgres.env"

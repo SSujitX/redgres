@@ -26,7 +26,8 @@ const (
 	postgresSocketDir = "/var/run/postgresql"
 	postgresBinRoot   = "/usr/lib/postgresql"
 	listClusters      = "/usr/bin/pg_lsclusters"
-	// Every full-stack install since the first one writes this, for root only.
+	// Written by the installer, for root only. Installs older than 1.1.6 get it
+	// with their next update.
 	clusterRecord = "/etc/redgres/tls-targets"
 
 	queryTimeout    = 5 * time.Minute
@@ -61,14 +62,17 @@ type clusterInfo struct {
 	Databases        []struct {
 		Name  string `json:"name"`
 		Bytes int64  `json:"bytes"`
-		// SuperuserOwned databases, such as postgres, cannot be dropped by the
-		// Redgres role, so the application user never needs their dump.
-		SuperuserOwned bool `json:"superuser_owned"`
+		// Shared dumps are those the application user must read, because it can
+		// only drop a database after checking its dump. JSON null means no.
+		Shared bool `json:"shared"`
 	} `json:"databases"`
 }
 
 // An interrupted DROP leaves a database with datconnlimit -2. PostgreSQL refuses
 // every connection to it; only dropping it again is possible.
+//
+// The role name in 'shared' is the one the installer creates. It is not taken
+// from the settings, which the application user can edit.
 const clusterSQL = `SELECT json_build_object(
  'version', current_setting('server_version_num')::int,
  'system_identifier', (SELECT system_identifier::text FROM pg_control_system()),
@@ -77,7 +81,9 @@ const clusterSQL = `SELECT json_build_object(
  'preload', current_setting('shared_preload_libraries'),
  'cron_database', current_setting('cron.database_name', true),
  'databases', (SELECT json_agg(json_build_object('name', datname, 'bytes', pg_database_size(oid),
-                'superuser_owned', (SELECT rolsuper FROM pg_roles WHERE pg_roles.oid = datdba)) ORDER BY oid)
+                'shared', datname <> 'database_console_vault'
+                  AND NOT (SELECT rolsuper FROM pg_roles WHERE pg_roles.oid = datdba)
+                  AND (SELECT pg_has_role(r.oid, datdba, 'USAGE') FROM pg_roles r WHERE r.rolname = 'redgres_admin')) ORDER BY oid)
                FROM pg_database WHERE datallowconn AND NOT datistemplate AND datconnlimit <> -2));`
 
 // rowCountSQL prints one line per user table: its name and its row count, capped
@@ -160,7 +166,7 @@ func (p *postgresSource) checkPort(ctx context.Context) error {
 func recordedCluster(path string) (string, error) {
 	file, err := os.OpenFile(path, os.O_RDONLY|openNoFollow, 0)
 	if err != nil {
-		return "", fmt.Errorf("%s is missing, so the PostgreSQL cluster of this install is unknown", path)
+		return "", fmt.Errorf("%s is missing, so the PostgreSQL cluster of this install is unknown; an update with the installer writes it", path)
 	}
 	defer file.Close()
 	info, err := file.Stat()
@@ -236,7 +242,7 @@ func (p *postgresSource) dump(ctx context.Context, set *backupSet, index int, da
 	if err != nil {
 		return err
 	}
-	if !p.cluster.Databases[index].SuperuserOwned {
+	if p.cluster.Databases[index].Shared {
 		set.shared = append(set.shared, artifact.Path)
 	}
 	file, err := set.root.Open(artifact.Path)

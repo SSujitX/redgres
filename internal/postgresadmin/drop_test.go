@@ -96,6 +96,18 @@ func TestServiceDropDisallowConnAndTemplateNoSQL(t *testing.T) {
 	}
 }
 
+func TestServiceDropRefusesSuperuserOwner(t *testing.T) {
+	cat := dropCatalog()
+	cat.Rows[0].OwnerIsSuperuser = true
+	svc := NewService(cat, NewPolicy(config.Config{}))
+	if _, err := svc.Drop(context.Background(), "project_a"); !errors.Is(err, ErrProtected) {
+		t.Fatalf("err = %v", err)
+	}
+	if cat.TerminateCalls != 0 || cat.DropCalls != 0 {
+		t.Fatalf("SQL on a superuser's database: terminate=%d drop=%d", cat.TerminateCalls, cat.DropCalls)
+	}
+}
+
 func TestServiceDropMissingNoSQL(t *testing.T) {
 	cat := dropCatalog()
 	svc := NewService(cat, NewPolicy(config.Config{}))
