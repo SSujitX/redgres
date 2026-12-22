@@ -360,7 +360,7 @@ redgres_uninstall_drop_postgres_clusters() {
         pg_ctlcluster "${ver}" "${name}" stop -m immediate 2>/dev/null || true
       pg_dropcluster --stop "${ver}" "${name}" 2>/dev/null || true
     fi
-    if redgres_uninstall_list_clusters | grep -Fxq "${cluster}"; then
+    if grep -Fxq -- "${cluster}" <<<"$(redgres_uninstall_list_clusters)"; then
       printf '         PostgreSQL cluster %s could not be deleted\n' "${cluster}" >&2
       UNINSTALL_FAILED_CLUSTERS+=("${cluster}")
       rc=1
@@ -2101,7 +2101,7 @@ if [[ "${APP_ONLY}" -eq 0 ]]; then
   # and only while that cluster still exists.
   if [[ "${UNINSTALL_DROP_FAILED}" -eq 1 ]]; then
     if [[ ! -e "${STATE_ROOT}/manifest" && ! -L "${STATE_ROOT}/manifest" && -n "${UNINSTALL_OWNED_CLUSTER}" ]] &&
-      redgres_uninstall_list_clusters | grep -Fxq -- "${UNINSTALL_OWNED_CLUSTER}"; then
+      grep -Fxq -- "${UNINSTALL_OWNED_CLUSTER}" <<<"$(redgres_uninstall_list_clusters)"; then
       install -d -m 0700 "${STATE_ROOT}"
       (umask 077; printf 'postgres_cluster=%s\n' "${UNINSTALL_OWNED_CLUSTER}" >"${STATE_ROOT}/manifest")
     fi

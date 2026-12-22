@@ -244,11 +244,11 @@ redgres_bootstrap_port_open() {
   addr="${1:-$(redgres_summary_env_value REDGRES_BOOTSTRAP_ADDRESS "${env_file}")}"
   port="$(redgres_bootstrap_port "${addr}")"
   if command -v ss >/dev/null; then
-    ss -ltn 2>/dev/null | grep -qE ":${port}\\b"
+    grep -qE ":${port}\\b" <<<"$(ss -ltn 2>/dev/null)"
     return $?
   fi
   if command -v netstat >/dev/null; then
-    netstat -ltn 2>/dev/null | grep -qE ":${port}\\b"
+    grep -qE ":${port}\\b" <<<"$(netstat -ltn 2>/dev/null)"
     return $?
   fi
   return 1
@@ -598,7 +598,7 @@ redgres_bootstrap_exposure() {
 redgres_ufw_state() {
   if ! command -v ufw >/dev/null 2>&1; then
     printf '%s' 'not installed'
-  elif ufw status 2>/dev/null | grep -q '^Status: active'; then
+  elif grep -q '^Status: active' <<<"$(ufw status 2>/dev/null)"; then
     printf '%s' 'on'
   else
     printf '%s' 'off'
@@ -1087,7 +1087,7 @@ redgres_ufw_restrict_bootstrap() {
   fi
   # Never `ufw allow 8989/tcp` (that is 0.0.0.0/0).
   if ufw allow from "${from}" to any port 8989 proto tcp comment 'redgres-bootstrap' >/dev/null 2>&1; then
-    if ufw status 2>/dev/null | grep -q '^Status: active'; then
+    if grep -q '^Status: active' <<<"$(ufw status 2>/dev/null)"; then
       redgres_fw_note "ufw: allow 8989/tcp from ${from} only"
     else
       redgres_fw_note "ufw: inactive, so it limits nothing; saved an allow rule for ${from} to 8989 for when it is enabled"

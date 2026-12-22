@@ -165,7 +165,7 @@ redgres_extract_release_staging() {
   redgres_validate_trusted_path 'tar' "${tar_bin}" executable
   /usr/bin/mkdir -p "${staging}"
   # Extract only expected member names; refuse absolute/parent paths via --restrict if available.
-  if "${tar_bin}" --help 2>&1 | /usr/bin/grep -q -- '--restrict'; then
+  if /usr/bin/grep -q -- '--restrict' <<<"$("${tar_bin}" --help 2>&1)"; then
     "${tar_bin}" --restrict --no-same-owner -xzf "${release_path}" -C "${staging}"
   else
     "${tar_bin}" --no-same-owner -xzf "${release_path}" -C "${staging}"
