@@ -164,7 +164,7 @@ describe("ExpertToolsSection", () => {
       />,
     );
     expect(screen.getByRole("button", { name: "Open pgAdmin" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open RedisInsight" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open Redis Insight" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reveal pgAdmin login" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Expert tools" })).not.toBeInTheDocument();
@@ -228,7 +228,7 @@ describe("ExpertToolsSection", () => {
         variant="full"
       />,
     );
-    expect(await screen.findByText("No tool use among the latest audit events.")).toBeInTheDocument();
+    expect(await screen.findByText("Nobody has opened these tools recently.")).toBeInTheDocument();
     expect(screen.queryByText("No tool launches or reveals yet.")).not.toBeInTheDocument();
   });
 
@@ -237,9 +237,9 @@ describe("ExpertToolsSection", () => {
     vi.stubGlobal("fetch", fetch);
     render(<ExpertToolsSection csrf={csrf} toolLinks={{}} expertTools={{ pgadmin_login: true }} variant="full" />);
     expect(screen.getByRole("heading", { name: "pgAdmin" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "RedisInsight" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Redis Insight" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open pgAdmin" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Open RedisInsight" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Open Redis Insight" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Reveal pgAdmin login" })).toBeEnabled();
     expect(screen.getAllByText(/Set up Domain & Network first/)).toHaveLength(2);
   });

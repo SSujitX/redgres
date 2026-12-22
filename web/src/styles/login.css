@@ -69,9 +69,7 @@
 .password-row .icon-button {
   position: absolute;
   top: 50%;
-  right: 4px;
-  width: 36px;
-  height: 36px;
+  right: calc((44px - var(--control)) / 2);
   translate: 0 -50%;
 }
 
@@ -106,11 +104,11 @@
   fill: none;
   stroke: var(--line-strong);
   stroke-width: 2;
-  animation: wire-draw 900ms var(--ease-out) 120ms backwards;
+  animation: wire-draw var(--motion-draw) var(--ease-out) backwards;
 }
 
 .login-art-lines path + path {
-  animation-delay: 220ms;
+  animation-delay: calc(var(--motion-draw) * 0.1);
 }
 
 .login-art-hub,
@@ -119,8 +117,8 @@
   display: grid;
   place-items: center;
   border-radius: 50%;
+  border: 1px solid var(--line);
   background: var(--surface);
-  box-shadow: 0 0 0 1px var(--line), 0 12px 32px rgb(23 32 42 / 7%);
   translate: -50% -50%;
 }
 
@@ -129,18 +127,16 @@
   top: 50%;
   width: 28.5%;
   aspect-ratio: 1;
-  background: #ffffff;
 }
 
-.login-art-hub img {
+.login-art-hub .redgres-mark {
   width: 52%;
-  height: auto;
 }
 
 .login-art-node {
   width: 22%;
   aspect-ratio: 1;
-  animation: node-land var(--motion-drawer) var(--ease-out) 420ms backwards;
+  animation: node-land var(--motion-base) var(--ease-out) calc(var(--motion-draw) * 0.55) backwards;
 }
 
 .login-art-node > span {
@@ -161,20 +157,13 @@
 .login-art-redis {
   left: 72%;
   top: 79.1%;
-  animation-delay: 520ms;
+  animation-delay: calc(var(--motion-draw) * 0.65);
 }
 
 @keyframes node-land {
   from {
     opacity: 0;
     transform: scale(0.94);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .login-art-lines path,
-  .login-art-node {
-    animation: none;
   }
 }
 

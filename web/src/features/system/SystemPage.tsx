@@ -1,53 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { errorMessage, fetchStatus, isStatusPayload, type StatusComponent } from "../../api/status";
-import Icon, { EngineMark, type IconName } from "../../components/icons";
+import Icon from "../../components/icons";
+import ServiceLead from "../../components/ServiceRow";
+import { indexById, presentation, SERVICES, StateText } from "../../components/serviceStatus";
 import BackupPanel from "./BackupPanel";
-
-type ServiceSpec = {
-  id: string;
-  title: string;
-  about: string;
-  mark: "postgres" | "redis" | IconName;
-};
-
-const SERVICES: ServiceSpec[] = [
-  { id: "redgres_state", title: "Redgres state", about: "Sign-ins, the audit log and running operations", mark: "overview" },
-  { id: "postgres_direct", title: "PostgreSQL direct", about: "Every project database", mark: "postgres" },
-  { id: "pgbouncer", title: "PgBouncer", about: "Pooled connections to the same databases", mark: "pooler" },
-  { id: "redis", title: "Redis", about: "Every key and ACL user", mark: "redis" },
-  { id: "tool_links", title: "Tool links", about: "The addresses of pgAdmin and Redis Insight", mark: "tools" },
-];
-
-type Tone = "ok" | "unavailable" | "warning";
 
 const sessionExpired = "Your session has expired. Sign in again to continue.";
 const statusUnavailable = "Component status is unavailable. Try again.";
 
 function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === "AbortError";
-}
-
-function presentation(state: string | undefined): { text: string; tone: Tone } {
-  switch (state) {
-    case "ok":
-      return { text: "Reachable", tone: "ok" };
-    case "unavailable":
-      return { text: "Unavailable", tone: "unavailable" };
-    case "not_configured":
-      return { text: "Not configured", tone: "warning" };
-    case "not_implemented":
-      return { text: "Not connected", tone: "warning" };
-    default:
-      return { text: "Unavailable", tone: "unavailable" };
-  }
-}
-
-function indexById(components: StatusComponent[]): Map<string, StatusComponent> {
-  const out = new Map<string, StatusComponent>();
-  for (const item of components) {
-    out.set(item.id, item);
-  }
-  return out;
 }
 
 export default function SystemPage({
@@ -71,9 +33,9 @@ export default function SystemPage({
   }, []);
 
   async function load(controller: AbortController) {
+    // The last answer stays on the page until the new one arrives.
     setLoading(true);
     setError("");
-    setComponents(null);
     try {
       const result = await fetchStatus({ signal: controller.signal });
       if (controller.signal.aborted) {
@@ -86,9 +48,11 @@ export default function SystemPage({
         return;
       }
       if (result.status === 401) {
+        setComponents(null);
         setError(sessionExpired);
         return;
       }
+      setComponents(null);
       const message = errorMessage(result.body, statusUnavailable);
       setError(message);
       onStatus?.(null, message);
@@ -96,6 +60,7 @@ export default function SystemPage({
       if (controller.signal.aborted || isAbortError(err)) {
         return;
       }
+      setComponents(null);
       setError(statusUnavailable);
       onStatus?.(null, statusUnavailable);
     } finally {
@@ -113,7 +78,7 @@ export default function SystemPage({
     void load(controller);
   }
 
-  const byId = components ? indexById(components) : new Map<string, StatusComponent>();
+  const byId = indexById(components);
   const showCards = !error && components !== null;
 
   return (
@@ -141,30 +106,17 @@ export default function SystemPage({
         </p>
       ) : null}
       {error ? null : (
-        <ul className="service-list" aria-busy={loading ? "true" : "false"}>
+        <ul className="service-list" aria-busy={loading}>
           {SERVICES.map((service) => {
             const { text, tone } = presentation(byId.get(service.id)?.state);
             return (
               <li key={service.id} className="service-row" aria-label={showCards ? `${service.title}: ${text}` : undefined}>
-                <span className="service-mark">
-                  {service.mark === "postgres" || service.mark === "redis" ? (
-                    <EngineMark service={service.mark} size={20} />
-                  ) : (
-                    <Icon name={service.mark} size={20} />
-                  )}
-                </span>
-                <div className="service-name">
+                <ServiceLead mark={service.mark}>
                   <h2>{service.title}</h2>
                   <p className="muted-copy">{service.about}</p>
-                </div>
+                </ServiceLead>
                 {showCards ? (
-                  <p
-                    className={
-                      tone === "ok" ? "status-ok" : tone === "unavailable" ? "status-unavailable" : "not-connected"
-                    }
-                  >
-                    {text}
-                  </p>
+                  <StateText text={text} tone={tone} />
                 ) : (
                   <span className="loading-line service-loading" aria-hidden="true" />
                 )}

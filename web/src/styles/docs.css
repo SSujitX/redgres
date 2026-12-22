@@ -25,7 +25,6 @@
   border-radius: var(--radius-control);
   background: none;
   text-align: left;
-  transition: background-color var(--motion-fast) ease;
 }
 
 .docs-link-title {
@@ -41,7 +40,6 @@
   color: var(--muted);
 }
 
-.docs-link:active,
 .docs-link[aria-current="true"] {
   background: var(--surface-active);
 }

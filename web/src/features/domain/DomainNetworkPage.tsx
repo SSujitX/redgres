@@ -18,7 +18,8 @@ import {
   type DomainStatusPayload,
 } from "../../api/domain";
 import Icon from "../../components/icons";
-import { Choice, DomainEndpointField, EndpointMark, Step, type StepState } from "./DomainParts";
+import ServiceLead from "../../components/ServiceRow";
+import { Choice, DomainEndpointField, Step, type StepState } from "./DomainParts";
 import { DOMAIN_ENDPOINTS, type DomainEndpointDef } from "./endpoints";
 import { displayText } from "../../text/displayText";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
@@ -776,18 +777,19 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
                 : (status.hostnames?.[endpoint.key] ?? "");
             const tlsStatus = endpoint.key === "db" ? tlsDb : endpoint.key === "rs" ? tlsRS : undefined;
             return (
-              <li key={endpoint.key} className="address-row">
-                <EndpointMark endpoint={endpoint} />
-                <div className="address-name">
+              <li key={endpoint.key} className="service-row address-row">
+                <ServiceLead mark={endpoint.service ?? "redgres"}>
                   <h3>{endpoint.title}</h3>
                   <p className="muted-copy">{endpoint.routing}</p>
+                </ServiceLead>
+                <div className="address-value">
+                  <p className="bidi-isolate identifier">{host ? displayText(host) : "—"}</p>
+                  {tlsStatus ? (
+                    <p className={tlsStatus === "failed" ? "address-tls address-tls-failed" : "address-tls"}>
+                      TLS: {tlsStatusLabel(endpoint, tlsStatus)}
+                    </p>
+                  ) : null}
                 </div>
-                <p className="bidi-isolate identifier address-host">{host ? displayText(host) : "—"}</p>
-                {tlsStatus ? (
-                  <p className={tlsStatus === "failed" ? "address-tls address-tls-failed" : "address-tls"}>
-                    TLS: {tlsStatusLabel(endpoint, tlsStatus)}
-                  </p>
-                ) : null}
               </li>
             );
           })}
@@ -815,11 +817,11 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
           </div>
           <div>
             <dt>Setup address</dt>
-            <dd>{bootstrapOpen ? "Still open" : "Closed or not configured"}</dd>
+            <dd>{bootstrapOpen ? "Still open" : "Closed"}</dd>
           </div>
           {status.tunnel_id || resultTunnelID ? (
             <div className="domain-fact-wide">
-              <dt>Tunnel ID (public, not a secret token)</dt>
+              <dt>Tunnel ID</dt>
               <dd className="bidi-isolate identifier">{displayText(status.tunnel_id ?? resultTunnelID ?? "")}</dd>
             </div>
           ) : null}
@@ -1271,7 +1273,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
           number={manualSteps ? 4 : oauthPending ? 7 : 6}
           title="Close the setup address"
           state={stepState(configured && accessAllow && bootstrapOpen, configured && !bootstrapOpen)}
-          summary={configured && !bootstrapOpen ? "Closed or not configured" : undefined}
+          summary={configured && !bootstrapOpen ? "Closed" : undefined}
         >
           {configured && accessAllow && bootstrapOpen ? (
             <>

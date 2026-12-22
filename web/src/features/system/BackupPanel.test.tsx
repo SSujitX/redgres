@@ -32,10 +32,10 @@ describe("BackupPanel", () => {
   it("shows the last backup, restore test and copy separately", async () => {
     serve(200, healthy);
     render(<BackupPanel />);
-    expect(await screen.findByText("2030-01-02 03:04 UTC")).toBeInTheDocument();
-    expect(fact("Last backup")).toHaveTextContent("2030-01-02 03:04 UTC3 databases, 5.0 MiB");
-    expect(fact("Last restore test")).toHaveTextContent("Passed2030-01-02 03:10 UTC");
-    expect(fact("Copy on another server")).toHaveTextContent("Copied2030-01-02 03:20 UTC");
+    expect(await screen.findByText("2 Jan 2030, 03:04:05 UTC")).toBeInTheDocument();
+    expect(fact("Last backup")).toHaveTextContent("2 Jan 2030, 03:04:05 UTC3 databases, 5.0 MiB");
+    expect(fact("Last restore test")).toHaveTextContent("Passed2 Jan 2030, 03:10:00 UTC");
+    expect(fact("Copy on another server")).toHaveTextContent("Copied2 Jan 2030, 03:20:00 UTC");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -49,7 +49,8 @@ describe("BackupPanel", () => {
     });
     render(<BackupPanel />);
     expect(await screen.findByRole("alert")).toHaveTextContent("The last backup run failed.");
-    expect(fact("Last backup")).toHaveTextContent(/1 database$/);
+    expect(fact("Last backup")).toHaveTextContent(/1 databaseThe latest run failed$/);
+    expect(fact("Last backup")?.parentElement).toHaveClass("backup-bad");
     expect(screen.getAllByRole("alert")).toHaveLength(1);
     expect(fact("Last restore test")).toHaveTextContent(/^Failed/);
     expect(fact("Copy on another server")).toHaveTextContent("Not copied");

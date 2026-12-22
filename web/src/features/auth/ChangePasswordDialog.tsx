@@ -91,7 +91,7 @@ export default function ChangePasswordDialog({
       title="Change password"
       intro="At least 15 characters. You will sign in again with the new password."
       confirmLabel="Change password"
-      incomplete={lockout.locked}
+      incomplete={lockout.locked || current === "" || next === "" || confirm === ""}
       submitting={submitting}
       returnFocusRef={returnFocusRef}
       onCancel={close}

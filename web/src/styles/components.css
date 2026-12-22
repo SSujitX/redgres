@@ -136,6 +136,41 @@ code {
   flex: none;
 }
 
+.redgres-mark img {
+  width: 100%;
+  height: auto;
+}
+
+/* Each picture is shown in its own theme. */
+.brand-logo-light {
+  display: block;
+}
+
+.brand-logo-dark,
+:root[data-theme="dark"] .brand-logo-light {
+  display: none;
+}
+
+:root[data-theme="dark"] .brand-logo-dark {
+  display: block;
+}
+
+.spinner {
+  animation: spin 800ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
+}
+
 .engine-mark-postgres {
   color: var(--postgres);
 }
@@ -158,6 +193,21 @@ textarea {
 button {
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color var(--motion-fast) ease,
+    border-color var(--motion-fast) ease,
+    color var(--motion-fast) ease,
+    transform var(--motion-fast) var(--ease-out);
+}
+
+/* Everything that can be pressed gives way a little; a wide row gives way less,
+   so that its ends move about as far as those of a button. */
+:where(a, button, label:has(> input[type="radio"])):active:not(:disabled, [aria-disabled="true"], :has(> :disabled)) {
+  transform: scale(var(--press, 0.975));
+}
+
+:where(.nav-item, .nav-result, .docs-link, .browse-row, .choice, .preset-choice) {
+  --press: 0.99;
 }
 
 button:disabled {
@@ -179,11 +229,6 @@ button:disabled {
   line-height: 1.2;
   white-space: nowrap;
   text-decoration: none;
-  transition:
-    background-color var(--motion-fast) ease,
-    border-color var(--motion-fast) ease,
-    color var(--motion-fast) ease,
-    transform var(--motion-fast) var(--ease-out);
 }
 
 .primary-button {
@@ -213,13 +258,6 @@ button:disabled {
   color: var(--ink-soft);
 }
 
-.primary-button:active:not(:disabled),
-.text-button:active:not(:disabled),
-.danger-button:active:not(:disabled),
-.icon-button:active:not(:disabled) {
-  transform: scale(0.975);
-}
-
 :is(.primary-button, .text-button, .danger-button, .icon-button):is(:disabled, [aria-disabled="true"]) {
   opacity: 0.45;
 }
@@ -240,10 +278,6 @@ button:disabled {
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--muted);
-  transition:
-    background-color var(--motion-fast) ease,
-    color var(--motion-fast) ease,
-    transform var(--motion-fast) var(--ease-out);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -553,6 +587,74 @@ label {
   min-width: 0;
 }
 
+/* One line of text beside a control: their centres meet at the title. */
+@media (min-width: 768px) {
+  .page-header-row > :not(.page-header-copy) {
+    margin-top: calc((var(--text-xl) * 1.2 - var(--control)) / 2);
+  }
+}
+
+/* ------------------------------------------------------- Service rows */
+
+.service-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2) var(--space-5);
+  min-height: 68px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.service-row:last-of-type {
+  border-bottom: 1px solid var(--line);
+}
+
+.service-lead {
+  display: flex;
+  flex: 1;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* As tall as the first line of text, so the mark sits on the title. */
+.service-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 1.4em;
+  color: var(--ink-soft);
+  font-size: var(--text-md);
+}
+
+.service-mark > .redgres-mark {
+  width: 20px;
+}
+
+.service-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.service-name :is(h2, h3, label) {
+  display: block;
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.011em;
+}
+
+.service-name > p {
+  font-size: var(--text-sm);
+}
+
+/* The last answer steps back while a new one is on its way. */
+:is(.wiring:has(> .status-map[aria-busy="true"]), .service-list[aria-busy="true"], .recent-audit[aria-busy="true"]) {
+  opacity: 0.5;
+  transition: opacity var(--motion-base) ease 120ms;
+}
+
 .panel {
   padding: var(--space-5);
   border: 1px solid var(--line);
@@ -812,6 +914,24 @@ label {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-surface);
   background: var(--surface);
+}
+
+/* The question takes the place of the foot, in the ticket it is about. */
+.ticket-foot[hidden] {
+  display: none;
+}
+
+.ticket-leave {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+  margin-top: var(--space-5);
+  scroll-margin-block: calc(var(--topbar-height) + var(--space-4));
+}
+
+.ticket-leave > p {
+  font-weight: 550;
 }
 
 .boot {

@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useId, useState } from "react";
 import { errorMessage, login } from "../../api/auth";
 import LockoutText from "./LockoutText";
 import { useLockout } from "./useLockout";
-import BrandLogo from "../../components/BrandLogo";
+import BrandLogo, { RedgresMark } from "../../components/BrandLogo";
 import Icon, { EngineMark } from "../../components/icons";
 import ThemeToggle from "../../components/ThemeToggle";
 
@@ -121,7 +121,7 @@ export default function LoginPage({ onSuccess, notice }: LoginPageProps) {
               </div>
             </div>
             <button type="submit" className="primary-button" disabled={submitting || lockout.locked}>
-              Log in
+              Sign in
             </button>
           </form>
         </section>
@@ -141,7 +141,7 @@ function LoginArt() {
           <path pathLength={1} d="M150 220C250 220 230 348 346 348" />
         </svg>
         <span className="login-art-hub">
-          <img src="/assets/redgres-favicon-light.png" alt="" width={72} height={72} />
+          <RedgresMark size={72} />
         </span>
         <span className="login-art-node login-art-postgres">
           <EngineMark service="postgres" size={44} />

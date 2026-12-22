@@ -39,7 +39,7 @@ export default function DocsPage({
     <article className={article ? "docs-page docs-page-reading" : "docs-page"}>
       <div className="docs-index">
         <header className="page-header">
-          <h1>Documentation</h1>
+          {article ? <h2>Documentation</h2> : <h1>Documentation</h1>}
           <p>Short notes on what this console does, and what it leaves to you.</p>
         </header>
         <ul ref={listRef} className="docs-list" aria-label="Articles">
@@ -161,7 +161,7 @@ function PostgresDatabasesArticle() {
         </Term>
         <Term name="Truncate, Drop and Delete selected rows">
           Remove data. They stay off until you enable them on the server, and each asks for a typed confirmation and
-          the owner password.
+          your Redgres password.
         </Term>
       </dl>
       <p>Security overview is a separate page for checking roles and connections. It changes nothing.</p>
@@ -191,8 +191,8 @@ function RedisAclUsersArticle() {
         <Term name="Rotate">Issues a new password in a one-time ticket. The old one stops working immediately.</Term>
         <Term name="Disable">Blocks new sign-ins until you enable the user again. Open connections stay.</Term>
         <Term name="Delete">
-          Removes the user and ends its connections. Its keys stay. You type the username and the owner password to
-          confirm.
+          Removes the user and ends its connections. Its keys stay. You type the username and your Redgres password
+          to confirm.
         </Term>
       </dl>
       <h2>Protected and limited users</h2>
@@ -227,7 +227,7 @@ function CredentialsArticle() {
       </p>
       <h2>Tickets</h2>
       <p>
-        A ticket lives in the memory of this browser tab. Dismissing it, leaving the page or logging out clears it.
+        A ticket lives in the memory of this browser tab. Dismissing it, leaving the page or signing out clears it.
         Redgres never writes passwords to browser storage.
       </p>
       <p>

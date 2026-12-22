@@ -34,6 +34,7 @@ import RotatePasswordDialog from "./RotatePasswordDialog";
 import TruncateProjectDataDialog from "./TruncateProjectDataDialog";
 import { returnFocus } from "../../hooks/useFocusTrap";
 import { displayText } from "../../text/displayText";
+import { formatPostgresSize } from "../../text/formatBytes";
 import { copyText, copyTextFromPromise } from "../../text/copyText";
 
 const maxRowQueryRunes = 128;
@@ -1632,7 +1633,7 @@ export default function DatabasesPage({
                   {details ? (
                     <p className="muted-copy">
                       {[
-                        details.size,
+                        details.size && formatPostgresSize(details.size),
                         details.connection_count == null
                           ? null
                           : `${details.connection_count} open ${details.connection_count === 1 ? "connection" : "connections"}`,

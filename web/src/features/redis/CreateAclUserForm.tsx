@@ -85,7 +85,7 @@ export default function CreateAclUserForm({
     <Dialog
       title="Create ACL user"
       confirmLabel="Create"
-      incomplete={preset === "custom" && !catalog.ready}
+      incomplete={username === "" || keyPattern === "" || (preset === "custom" && !catalog.ready)}
       submitting={submitting}
       loading={catalog.loading}
       returnFocusRef={returnFocusRef}

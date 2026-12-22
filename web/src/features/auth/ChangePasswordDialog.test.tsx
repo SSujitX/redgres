@@ -40,6 +40,7 @@ describe("ChangePasswordDialog", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<ChangePasswordDialog csrf={csrf} onClose={() => {}} onSuccess={onSuccess} />);
+    expect(screen.getByRole("button", { name: "Change password" })).toBeDisabled();
     fill("old-secret-password", "new-secret-password", "new-secret-password");
     fireEvent.click(screen.getByRole("button", { name: "Change password" }));
 

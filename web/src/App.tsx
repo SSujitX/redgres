@@ -77,7 +77,7 @@ export default function App() {
 
   useEffect(() => {
     if (oauthResult) {
-      window.history.replaceState(null, "", window.location.pathname);
+      window.history.replaceState(window.history.state, "", window.location.pathname);
     }
   }, [oauthResult]);
 
@@ -99,7 +99,7 @@ export default function App() {
 
   function showSignedOut() {
     setOAuthResult(null);
-    window.history.replaceState(null, "", "/");
+    window.history.replaceState(window.history.state, "", "/");
     setView({ kind: "login" });
   }
 

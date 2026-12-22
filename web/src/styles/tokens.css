@@ -77,7 +77,6 @@
 
   --motion-fast: 120ms;
   --motion-base: 180ms;
-  --motion-drawer: 260ms;
   --motion-draw: 620ms;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
@@ -158,7 +157,18 @@
   :root {
     --motion-fast: 0ms;
     --motion-base: 0ms;
-    --motion-drawer: 0ms;
     --motion-draw: 0ms;
+  }
+}
+
+/* Resting borders are light on purpose. Whoever asks the system for more
+   contrast gets controls outlined at 3:1 or better on every surface. */
+@media (prefers-contrast: more) {
+  :root {
+    --line-strong: #7a8591;
+  }
+
+  :root[data-theme="dark"] {
+    --line-strong: #75818e;
   }
 }

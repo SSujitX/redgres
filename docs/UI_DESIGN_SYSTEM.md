@@ -36,6 +36,8 @@ Tokens live in `web/src/styles/tokens.css`; feature code never uses raw color va
 
 Every text pair passes WCAG 2.2 AA in both themes. State is never color alone: reachable is a dot, a failure is a diamond, not set up is a ring, each next to a word. Redis red is identity; a failure is `danger`.
 
+Inputs and controls keep a light resting border (`line-strong`, under 3:1) on purpose: the label, the fill and the 2px focus ring identify the field, and a heavier border on every field would make forms loud. When the system asks for more contrast (`prefers-contrast: more`), `line-strong` rises to at least 3:1 in both themes.
+
 ### Typography
 
 - **Red Hat Display** for page titles and section headings, 600–650 weight, slightly tight.

@@ -13,7 +13,7 @@ async function waitForLogin(page: Page) {
     await expect(page.locator(".brand-logo-login .brand-logo-light")).toBeVisible();
   await expect(page.getByLabel("Username")).toBeVisible();
   await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Log in" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
   await expect(page.getByRole("navigation")).toHaveCount(0);
 }
 
@@ -46,7 +46,7 @@ test("login does not persist credentials", async ({ page }) => {
   await waitForLogin(page);
   await page.getByLabel("Username").fill("owner");
   await page.getByLabel("Password", { exact: true }).fill("not-a-real-password");
-  await page.getByRole("button", { name: "Log in" }).click();
+  await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("alert")).toBeVisible({ timeout: 10_000 });
   expect(page.url()).not.toMatch(/password=/i);
   const stored = await page.evaluate(() => {

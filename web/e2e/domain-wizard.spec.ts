@@ -210,7 +210,7 @@ test.describe("Domain & Network wizard", () => {
     await dialog.getByLabel("Confirm hostname").fill(CONSOLE);
     await dialog.getByRole("button", { name: "Close address" }).click();
 
-    await expect(page.getByText("Closed or not configured").first()).toBeVisible();
+    await expect(page.getByText("Closed").first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Close the setup address" })).not.toBeVisible();
   });
 

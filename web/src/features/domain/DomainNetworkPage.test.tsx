@@ -571,7 +571,7 @@ describe("DomainNetworkPage", () => {
     });
     fireEvent.click(within(dialog).getByRole("button", { name: "Close address" }));
     await waitFor(() => {
-      expect(screen.getAllByText("Closed or not configured").length).toBeGreaterThan(0);
+      expect(screen.getAllByText("Closed").length).toBeGreaterThan(0);
     });
     expect(screen.queryByRole("button", { name: "Close the setup address" })).not.toBeInTheDocument();
   });
@@ -627,7 +627,7 @@ describe("DomainNetworkPage", () => {
     const status = screen.getByRole("heading", { name: "Status" }).closest("section") as HTMLElement;
     await waitFor(() => expect(within(status).getByText("Only allowed emails")).toBeInTheDocument());
     expect(within(status).getByText("tun-1")).toBeInTheDocument();
-    expect(within(status).getByText(/not a secret token/)).toBeInTheDocument();
+    expect(within(status).getByText("Tunnel ID")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     expect(screen.queryByText("Nobody yet")).not.toBeInTheDocument();
   });

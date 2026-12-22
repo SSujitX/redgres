@@ -9,13 +9,14 @@ import {
   type ExpertTool,
 } from "../../api/tools";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
-import { ActionText, OutcomeText, RecordedText, WhenStamp } from "../../components/AuditText";
-import Icon, { EngineMark } from "../../components/icons";
+import Icon from "../../components/icons";
+import RecentAudit, { RecentAuditSkeleton } from "../../components/RecentAudit";
+import ServiceLead from "../../components/ServiceRow";
 import CredentialTicket, { type ShownCredential } from "../redis/CredentialTicket";
 
 const sessionExpired = "Your session has expired. Sign in again to continue.";
 const openFailed = "Could not open the expert tool.";
-const revealFailed = "pgAdmin login is not configured.";
+const revealFailed = "The pgAdmin login is not set up.";
 const popupBlocked = "Allow pop-ups for this site, then try Open again.";
 const activityUnavailable = "Tool activity is unavailable.";
 const activityPollMs = 8000;
@@ -171,7 +172,7 @@ export default function ExpertToolsSection({
         return;
       }
       popup?.close();
-      setError(errorMessage(result.body, result.status === 404 ? "Expert tool is not configured" : openFailed));
+      setError(errorMessage(result.body, result.status === 404 ? "Expert tool is not set up" : openFailed));
     } catch (err) {
       popup?.close();
       if (controller.signal.aborted || isAbortError(err)) {
@@ -254,7 +255,7 @@ export default function ExpertToolsSection({
             disabled={busy !== ""}
             onClick={() => void openTool("redisinsight")}
           >
-            {busy === "redisinsight" ? "Opening RedisInsight" : "Open RedisInsight"}
+            {busy === "redisinsight" ? "Opening Redis Insight" : "Open Redis Insight"}
           </button>
         ) : null}
         {error ? (
@@ -278,20 +279,15 @@ export default function ExpertToolsSection({
           <CredentialTicket kind="pgadmin" credential={ticket} onDismiss={() => setTicket(null)} />
         </div>
       ) : null}
-      <article className="tool-row">
-        <span className="service-mark">
-          <EngineMark service="postgres" size={28} />
-        </span>
-        <div className="tool-copy">
+      <article className="service-row">
+        <ServiceLead mark="postgres">
           <h2>pgAdmin</h2>
-          <p className="muted-copy">
-            Browse and query PostgreSQL. Opens already signed in; the saved login is for using it any other way.
-          </p>
+          <p className="muted-copy">Browse and query PostgreSQL. It opens already signed in.</p>
           {!hasPgAdmin ? <p className="tool-blocked">Set up Domain &amp; Network first; pgAdmin opens on its own address.</p> : null}
           {hasPgAdmin && !canReveal ? (
-            <p className="tool-blocked">The pgAdmin login file is not configured on this server yet.</p>
+            <p className="tool-blocked">The pgAdmin login file is not set up on this server yet.</p>
           ) : null}
-        </div>
+        </ServiceLead>
         <div className="form-actions">
           <button
             ref={revealRef}
@@ -304,7 +300,7 @@ export default function ExpertToolsSection({
           </button>
           <button
             type="button"
-            className="primary-button"
+            className="text-button"
             disabled={!hasPgAdmin || busy !== "" || ticket !== null}
             onClick={() => void openTool("pgadmin")}
           >
@@ -313,25 +309,22 @@ export default function ExpertToolsSection({
           </button>
         </div>
       </article>
-      <article className="tool-row">
-        <span className="service-mark">
-          <EngineMark service="redis" size={26} />
-        </span>
-        <div className="tool-copy">
-          <h2>RedisInsight</h2>
+      <article className="service-row">
+        <ServiceLead mark="redis">
+          <h2>Redis Insight</h2>
           <p className="muted-copy">Browse keys and watch commands in Redis. It has no login of its own.</p>
           {!hasRedisInsight ? (
-            <p className="tool-blocked">Set up Domain &amp; Network first; RedisInsight opens on its own address.</p>
+            <p className="tool-blocked">Set up Domain &amp; Network first; Redis Insight opens on its own address.</p>
           ) : null}
-        </div>
+        </ServiceLead>
         <div className="form-actions">
           <button
             type="button"
-            className="primary-button"
+            className="text-button"
             disabled={!hasRedisInsight || busy !== "" || ticket !== null}
             onClick={() => void openTool("redisinsight")}
           >
-            {busy === "redisinsight" ? "Opening RedisInsight" : "Open RedisInsight"}
+            {busy === "redisinsight" ? "Opening Redis Insight" : "Open Redis Insight"}
             <Icon name="external" size={16} />
           </button>
         </div>
@@ -344,26 +337,13 @@ export default function ExpertToolsSection({
           </p>
         ) : null}
         {activity === null && !activityError ? (
-          <p className="muted-copy" role="status">
-            Loading tool activity.
-          </p>
+          <RecentAuditSkeleton rows={3} label="Loading tool activity." />
         ) : null}
         {activity !== null && activity.length === 0 && !activityError ? (
-          <p className="muted-copy">No tool use among the latest audit events.</p>
+          <p className="muted-copy">Nobody has opened these tools recently.</p>
         ) : null}
         {activity !== null && activity.length > 0 ? (
-          <ol className="recent-audit">
-            {activity.map((event) => (
-              <li key={event.id} className="recent-audit-item">
-                <ActionText value={event.action ?? ""} />
-                <span className="recent-audit-target">
-                  <RecordedText value={event.target ?? ""} identifier />
-                </span>
-                <OutcomeText value={event.outcome ?? ""} />
-                <WhenStamp value={event.created_at ?? ""} />
-              </li>
-            ))}
-          </ol>
+          <RecentAudit events={activity} />
         ) : null}
       </div>
     </section>

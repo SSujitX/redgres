@@ -15,6 +15,7 @@ import {
 } from "../../api/redis";
 import { wrongOwnerPassword } from "../../components/DestructiveDialog";
 import Icon, { EngineMark } from "../../components/icons";
+import { confirmLeave } from "../../components/leaveGuard";
 import { useInspectorFocus } from "../../components/useInspectorFocus";
 import { displayText } from "../../text/displayText";
 import CreateAclUserForm from "./CreateAclUserForm";
@@ -25,7 +26,7 @@ import { CommandList, KeyReach, presetLabel, presetPurpose, QUEUE_KINDS } from "
 import RotatePasswordDialog from "./RotatePasswordDialog";
 
 const sessionExpired = "Your session has expired. Sign in again to continue.";
-const notConfigured = "Redis is not configured.";
+const notConfigured = "Redis is not set up.";
 const emptyUsers = "No ACL users.";
 const truncatedCopy = "ACL user list truncated.";
 const notFound = "ACL user not found.";
@@ -335,6 +336,7 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
 
   function backToUsers() {
     returnToRow(selected);
+    clearTicket();
     clearSelection();
   }
 
@@ -818,7 +820,7 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
   const ticketCard = ticket ? (
     <div className="browse-ticket">
       {notSavedAlert}
-      <CredentialTicket credential={ticket} onDismiss={dismissTicket} />
+      <CredentialTicket credential={ticket} onDismiss={dismissTicket} onLeave={clearTicket} />
     </div>
   ) : null;
 
@@ -962,7 +964,7 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
                     className="browse-row"
                     data-row={item.username}
                     aria-current={selected === item.username ? "true" : undefined}
-                    onClick={() => void openDetails(item.username)}
+                    onClick={() => confirmLeave(() => openDetails(item.username))}
                   >
                     <span className="browse-row-name">
                       <IsolatedId value={item.username} />
@@ -995,7 +997,7 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
               tabIndex={-1}
             >
               <div className="inspector-head">
-                <button type="button" className="text-button quiet-button inspector-back" title="Back to users" onClick={backToUsers}>
+                <button type="button" className="text-button quiet-button inspector-back" title="Back to users" onClick={() => confirmLeave(backToUsers)}>
                   <Icon name="arrow-left" size={16} />
                   <Icon name="close" size={16} />
                   <span className="inspector-back-label">Back to users</span>
