@@ -140,10 +140,8 @@
             <span id="install-heading">Full stack on Ubuntu 24.04 or 26.04</span>
             <button type="button" class="copy" data-copy="home-install">Copy</button>
           </div>
-          <pre id="home-install"><code>cd ~
-git clone https://github.com/SSujitX/redgres.git
-cd ~/redgres
-sudo ./deploy/install.sh</code></pre>
+          <pre id="home-install"><code>sudo -i
+umask 022; cd &amp;&amp; git clone https://github.com/SSujitX/redgres.git &amp;&amp; cd redgres &amp;&amp; ./deploy/install.sh</code></pre>
         </section>
 
         <h2>What you get</h2>

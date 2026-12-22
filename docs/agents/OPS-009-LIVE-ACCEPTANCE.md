@@ -25,7 +25,7 @@ zone: <test-zone.example.com>   # dedicated test zone, not production
 
 | Item | Requirement |
 |---|---|
-| VM | Ubuntu 22.04 or 24.04, public IPv4, sudo |
+| VM | Ubuntu 24.04 or 26.04, public IPv4, sudo |
 | Zone | Cloudflare-managed test zone; you can delete all wizard-created resources |
 | Redgres | Built from baseline commit; `REDGRES_ENVIRONMENT=production` paths under `/var/lib/redgres` |
 | Bootstrap | `REDGRES_BOOTSTRAP_ADDRESS=0.0.0.0:8989`; UFW allow `8989/tcp` from your IP only |
@@ -300,7 +300,7 @@ After acceptance or abort:
 ## Agent loop when a gate fails
 
 1. Operator captures **request_id**, HTTP status, redacted body, Cloudflare error code.
-2. Parent agent: `redgres-planner` → bounded fix packet → `go test` / vitest → **ruthless-reviewer**.
+2. Parent agent: `redgres-planner` → bounded fix packet → `go test` / vitest → `redgres-security-reviewer`.
 3. No production/DNS changes by agents.
 4. Operator re-runs failed gate only.
 5. Repeat until G1–G8 pass; then G9 + TRACEABILITY.

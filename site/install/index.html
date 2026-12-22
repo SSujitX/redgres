@@ -41,12 +41,12 @@
           {
             "@type": "HowToStep",
             "name": "Clone",
-            "text": "cd ~ && git clone https://github.com/SSujitX/redgres.git && cd ~/redgres"
+            "text": "sudo -i, then: umask 022; cd && git clone https://github.com/SSujitX/redgres.git && cd redgres"
           },
           {
             "@type": "HowToStep",
             "name": "Install",
-            "text": "sudo ./deploy/install.sh"
+            "text": "./deploy/install.sh"
           },
           {
             "@type": "HowToStep",
@@ -91,22 +91,21 @@
         <h2>1. Clone</h2>
         <section class="panel">
           <div class="term-head">
-            <span>Creates ~/redgres</span>
+            <span>As root; creates /root/redgres</span>
             <button type="button" class="copy" data-copy="clone">Copy</button>
           </div>
-          <pre id="clone"><code>cd ~
-git clone https://github.com/SSujitX/redgres.git
-cd ~/redgres</code></pre>
+          <pre id="clone"><code>sudo -i
+umask 022; cd &amp;&amp; git clone https://github.com/SSujitX/redgres.git &amp;&amp; cd redgres</code></pre>
         </section>
 
         <h2>2. Ask on the terminal</h2>
-        <p>Defaults: PostgreSQL 18, Redis 8.2, PgBouncer off.</p>
+        <p>Defaults: PostgreSQL 18, Redis 8.2, PgBouncer fresh.</p>
         <section class="panel">
           <div class="term-head">
             <span>Interactive</span>
             <button type="button" class="copy" data-copy="ask">Copy</button>
           </div>
-          <pre id="ask"><code>sudo ./deploy/install.sh</code></pre>
+          <pre id="ask"><code>./deploy/install.sh</code></pre>
         </section>
 
         <h2>3. Or pin versions (no prompts)</h2>
@@ -116,7 +115,7 @@ cd ~/redgres</code></pre>
             <span>PostgreSQL 18 + Redis 8.2</span>
             <button type="button" class="copy" data-copy="pin">Copy</button>
           </div>
-          <pre id="pin"><code>sudo ./deploy/install.sh --non-interactive --mode fresh-postgres --postgres-version 18 --redis-mode fresh --redis-version 8.2 --pgbouncer-mode disabled</code></pre>
+          <pre id="pin"><code>./deploy/install.sh --non-interactive --mode fresh-postgres --postgres-version 18 --redis-mode fresh --redis-version 8.2 --pgbouncer-mode disabled</code></pre>
         </section>
 
         <h2>After install</h2>
