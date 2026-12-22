@@ -42,6 +42,7 @@ Core error codes: `unauthorized`, `forbidden`, `csrf_invalid`, `rate_limited`, `
 | GET | `/api/v1/session` | Return owner identity, rotated CSRF, enabled capabilities/tool links |
 | GET | `/api/v1/healthz` | Liveness/state DB health, no auth secrets |
 | GET | `/api/v1/status` | Authenticated component status |
+| GET | `/api/v1/backup` | Last backup run, last backup, last restore test and off-host copy (`platform.read`) |
 | GET | `/api/v1/search?q=&limit=` | Authenticated bounded search over manageable resource metadata/navigation; no secrets or destructive execution |
 | GET | `/api/v1/audit?cursor=&limit=` | Paginated redacted audit history (implemented) |
 | GET | `/api/v1/operations/{id}` | Long-operation state/result summary (`platform.read`; ADR-010; no CSRF) |
@@ -252,6 +253,54 @@ The audit `metadata` column is **never returned and never selected**. At write t
 `cursor` is opaque and must be treated as such by clients: it is base64url (unpadded) of a versioned `a1:<id>` payload. Paging orders by `id`, the SQLite rowid alias, because it is unique and assigned during the insert. `created_at` is not an ordering key: it is `TEXT` in RFC3339Nano form whose fractional second drops trailing zeros, so SQLite's string comparison is not chronological (`…05Z` sorts above `…05.5Z` while being earlier), and it is sampled before the insert. `id` is exposed as a stable per-event identifier for client keying only, not for ordering or arithmetic; ordering position is carried solely by `next_cursor`.
 
 The cursor is exclusive: a page returns events strictly older than it. A well-formed cursor whose row no longer exists is **not** an error; it returns whatever is older, possibly an empty page. Default `limit` is 50; `limit<=0` or `limit>500` clamps to 50 and the response echoes the effective `limit`. A non-integer `limit` is `400` `validation_error` with `fields.limit`, and a malformed `cursor` is `400` `validation_error` with `fields.cursor`; neither queries, and the submitted cursor value is never echoed back. `actor`, `target`, and `client_ip` are nullable in storage and are emitted as `""` when null. `created_at` is returned verbatim as stored. There is no `total`, because the table grows without bound. A storage failure is `503` `dependency_unavailable` with the fixed control-plane storage message and no driver, path, or SQL text.
+
+**GET `/api/v1/backup`** requires a session cookie and the `platform.read` capability, and does not require CSRF. It is read-only: backups are started by `redgres-backup.timer` or on the host, never over HTTP. There are no query parameters. `Cache-Control: no-store`. Other methods are `405` `method_not_allowed`.
+
+The answer comes from the status file that `redgres backup run` writes. It never contains a path, command, database name, set ID, credential, or tool output. Success `200`:
+
+```json
+{
+  "configured": true,
+  "last_run": {"finished_at": "2026-12-22T02:41:07.5Z", "outcome": "succeeded", "failure_code": null},
+  "last_backup": {"completed_at": "2026-12-22T02:35:12.1Z", "database_count": 3, "size_bytes": 10485760},
+  "last_restore_test": {"completed_at": "2026-12-22T02:40:44.9Z", "outcome": "succeeded"},
+  "off_host": {"configured": true, "completed": true, "copied_at": "2026-12-22T02:41:07.4Z"},
+  "request_id": "<32 lowercase hex>"
+}
+```
+
+Every key is always present. Times are RFC 3339 UTC with optional fractional seconds.
+
+| Field | Meaning |
+|---|---|
+| `configured` | `REDGRES_BACKUP_CATALOG` is set. When `false`, every object below is `null` and all three `off_host` fields are `false`, `false`, `null`. |
+| `last_run` | `null` until the first run starts. The most recent run, successful or not. |
+| `last_run.outcome` | `running`, `succeeded`, or `failed`. |
+| `last_run.finished_at` | `null` while `running`, and for a run that was cut off (`interrupted`). |
+| `last_run.failure_code` | One of the codes below when `outcome` is `failed`, otherwise `null`. |
+| `last_backup` | `null` until a complete set exists. The newest complete set, which a later failed run does not change. `database_count` includes `postgres` and `database_console_vault`. `size_bytes` is the sum of all artifacts. |
+| `last_restore_test` | `null` until a restore test has finished. `outcome` is `succeeded` or `failed`. When the test is turned off or a run is cancelled, this keeps the older result, so compare `completed_at` with `last_backup.completed_at`: an earlier time means the newest backup has not been tested. |
+| `off_host.configured` | `REDGRES_BACKUP_OFFHOST_COMMAND` is set. |
+| `off_host.completed`, `off_host.copied_at` | Describe `last_backup`. `true` and a time only after the owner's command exited 0 for that set; otherwise `false` and `null`. |
+
+| `failure_code` | Meaning |
+|---|---|
+| `not_supported` | PostgreSQL or Redis does not run on this host, or its version has no tools here |
+| `disk_full` | Not enough free space before the start, or the disk filled up |
+| `postgres_unavailable` | The local PostgreSQL socket did not answer |
+| `postgres_backup_failed` | A role or database dump failed |
+| `redis_unavailable` | Redis or its container did not answer |
+| `redis_backup_failed` | Saving or copying the Redis dump failed |
+| `sqlite_backup_failed` | The Redgres state snapshot failed or did not verify |
+| `storage_failed` | The backup catalog could not be written |
+| `restore_test_failed` | The set was written, but it did not restore correctly |
+| `off_host_failed` | The set is good locally, but the off-host command failed or was refused |
+| `retention_failed` | The backup succeeded, but old sets could not be removed |
+| `cancelled` | The run was stopped |
+| `timed_out` | A step took longer than its limit |
+| `interrupted` | The run never finished, for example after a power loss |
+
+An unreadable or invalid status file is `503` `dependency_unavailable`, copy **Backup status is unavailable**.
 
 ## Static asset delivery
 
