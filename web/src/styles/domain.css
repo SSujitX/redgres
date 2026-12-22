@@ -313,6 +313,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  min-height: 24px;
   font-weight: 550;
   text-decoration: underline;
   text-decoration-color: var(--line-strong);
@@ -416,13 +417,6 @@
 
 .domain-page > .danger-zone {
   margin-top: var(--space-7);
-}
-
-.danger-zone-row h3 {
-  font-family: var(--font-ui);
-  font-size: var(--text-base);
-  font-weight: 550;
-  letter-spacing: 0;
 }
 
 @media (max-width: 767px) {

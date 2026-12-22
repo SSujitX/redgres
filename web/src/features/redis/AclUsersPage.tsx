@@ -13,7 +13,8 @@ import {
   type RedisAclQueueKind,
   type RedisAclUserListItem,
 } from "../../api/redis";
-import Icon from "../../components/icons";
+import Icon, { EngineMark } from "../../components/icons";
+import { useInspectorFocus } from "../../components/useInspectorFocus";
 import { displayText } from "../../text/displayText";
 import CreateAclUserForm from "./CreateAclUserForm";
 import CredentialTicket, { type ShownCredential } from "./CredentialTicket";
@@ -205,29 +206,7 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
   const rotateRef = useRef<HTMLButtonElement | null>(null);
   const editRef = useRef<HTMLButtonElement | null>(null);
   const deleteRef = useRef<HTMLButtonElement | null>(null);
-  /** The row to return to when the inspector closes; "" means the list itself. */
-  const returnTo = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (selected) {
-      const inspector = inspectorRef.current;
-      inspector?.focus({ preventScroll: true });
-      // Under the top bar, or so far down that only its first line shows.
-      const top = inspector?.getBoundingClientRect().top ?? 0;
-      if (top < 64 || top > window.innerHeight / 2) {
-        inspector?.scrollIntoView?.({ block: "start" });
-      }
-      revealSelectedRow(browserRef.current);
-      return;
-    }
-    if (returnTo.current !== null) {
-      const username = returnTo.current;
-      returnTo.current = null;
-      const rows = browserRef.current?.querySelectorAll<HTMLButtonElement>("button[data-username]") ?? [];
-      const row = Array.from(rows).find((item) => item.dataset.username === username);
-      (row ?? browserRef.current)?.focus();
-    }
-  }, [selected]);
+  const returnToRow = useInspectorFocus(selected, browserRef, inspectorRef);
 
   // A result that removes the focused control must not leave focus on <body>.
   useEffect(() => {
@@ -354,7 +333,7 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
   }, [focusUsername, focusNonce]);
 
   function backToUsers() {
-    returnTo.current = selected;
+    returnToRow(selected);
     clearSelection();
   }
 
@@ -796,7 +775,7 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
         setDeleteError("");
         setDeleteConfirmation("");
         setDeletePassword("");
-        returnTo.current = "";
+        returnToRow("");
         clearSelection();
         setNotSaved(result.body.acl_persisted === false ? username : null);
         void requestList();
@@ -836,7 +815,7 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
 
   const notSavedAlert = notSaved !== null ? <NotSavedWarning /> : null;
   const ticketCard = ticket ? (
-    <div className="acl-ticket">
+    <div className="browse-ticket">
       {notSavedAlert}
       <CredentialTicket credential={ticket} onDismiss={dismissTicket} />
     </div>
@@ -849,14 +828,14 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
   );
 
   return (
-    <article className="acl-page">
+    <article className="acl-page browse-page">
       <header className="page-header page-header-redis">
         <div className="page-header-row">
           <div className="page-header-copy">
             <h1>ACL users</h1>
             <p>Who can sign in to Redis, which keys they reach, and what they may do there.</p>
           </div>
-          {canCreate && !empty ? createButton : null}
+          {canCreate ? createButton : null}
         </div>
       </header>
       {createdTicket ? ticketCard : null}
@@ -933,8 +912,8 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
           onConfirm={() => void handleDelete()}
         />
       ) : null}
-      <div className={selected ? "acl-layout acl-layout-inspecting" : "acl-layout"}>
-        <div ref={browserRef} className="acl-browser" tabIndex={-1}>
+      <div className={selected ? "browse browse-inspecting" : "browse"}>
+        <div ref={browserRef} className="browse-pane" tabIndex={-1}>
           {!selected && !ticket ? notSavedAlert : null}
           {listAlert ? (
             <p className="form-warning" role="alert">
@@ -953,12 +932,12 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
           ) : null}
           {list.kind === "loading" ? <LedgerSkeleton /> : null}
           {empty ? (
-            <div className="acl-empty">
+            <div className="empty-state">
+              <EngineMark service="redis" size={32} />
               <h2>{emptyUsers}</h2>
               <p className="muted-copy">
                 Create one for each application. Each gets its own password and reaches only its own keys.
               </p>
-              {canCreate ? createButton : null}
             </div>
           ) : null}
           {list.kind === "ok" && list.truncated ? (
@@ -967,26 +946,26 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
             </p>
           ) : null}
           {list.kind === "ok" && !empty ? (
-            <ul className="acl-list" aria-label="ACL users">
+            <ul className="browse-list" aria-label="ACL users">
               {list.users.map((item) => (
                 <li key={item.username}>
                   <button
                     type="button"
-                    className="acl-row"
-                    data-username={item.username}
+                    className="browse-row"
+                    data-row={item.username}
                     aria-current={selected === item.username ? "true" : undefined}
                     onClick={() => void openDetails(item.username)}
                   >
-                    <span className="acl-row-name">
+                    <span className="browse-row-name">
                       <IsolatedId value={item.username} />
                     </span>{" "}
-                    <span className="acl-row-rule">
+                    <span className="browse-row-about">
                       <span>{presetLabel(item.preset)}</span> <span className="acl-row-on">on</span>{" "}
                       <span>
                         {item.key_pattern === "" ? "no keys" : <IsolatedId value={item.key_pattern} />}
                       </span>
                     </span>{" "}
-                    <span className="acl-row-states">
+                    <span className="browse-row-states">
                       {item.enabled ? null : <span className="not-connected">Disabled</span>}
                       {item.protected ? <ProtectedMark /> : null}
                       {item.limited ? <span className="acl-state">Limited</span> : null}
@@ -998,46 +977,38 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
           ) : null}
         </div>
         {selected ? (
-          <div className="acl-detail">
+          <div className="browse-detail">
             {createdTicket ? null : ticketCard}
             <section
               ref={inspectorRef}
-              className="acl-inspector"
+              className="inspector"
               aria-label="ACL user details"
               aria-busy={loadingDetail}
               tabIndex={-1}
             >
-              <div className="acl-inspector-head">
-                <button type="button" className="text-button quiet-button acl-back" title="Back to users" onClick={backToUsers}>
+              <div className="inspector-head">
+                <button type="button" className="text-button quiet-button inspector-back" title="Back to users" onClick={backToUsers}>
                   <Icon name="arrow-left" size={16} />
                   <Icon name="close" size={16} />
-                  <span className="acl-back-label">Back to users</span>
+                  <span className="inspector-back-label">Back to users</span>
                 </button>
-                <h2>
-                  <IsolatedId value={selected} />
-                </h2>
-                {shown ? (
-                  <span className="acl-inspector-state">
-                    {shown.enabled ? (
-                      <span className="status-ok">Enabled</span>
-                    ) : (
-                      <span className="not-connected">Disabled</span>
-                    )}
-                    {shown.protected ? <ProtectedMark /> : null}
-                  </span>
-                ) : null}
-              </div>
-              {detailError ? (
-                <p className="form-warning" role="alert">
-                  {detailError}
-                </p>
-              ) : null}
-              {shown ? <Access user={shown} queueKind={detail?.queue_kind ?? ""} /> : null}
-              {loadingDetail && !detail ? <RulesSkeleton /> : null}
-              {detail ? <Rules user={detail} /> : null}
-              {detail && list.kind === "ok" && !detail.protected ? (
-                <>
-                  <div className="form-actions acl-actions">
+                <div className="inspector-title">
+                  <h2>
+                    <IsolatedId value={selected} />
+                  </h2>
+                  {shown ? (
+                    <p className="inspector-about">
+                      {shown.enabled ? (
+                        <span className="status-ok">Enabled</span>
+                      ) : (
+                        <span className="not-connected">Disabled</span>
+                      )}
+                      {shown.protected ? <ProtectedMark /> : null}
+                    </p>
+                  ) : null}
+                </div>
+                {detail && list.kind === "ok" && !detail.protected ? (
+                  <div className="form-actions">
                     <button
                       ref={editRef}
                       type="button"
@@ -1048,6 +1019,7 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
                         setEditOpen(true);
                       }}
                     >
+                      <Icon name="sliders" size={16} />
                       Edit permissions
                     </button>
                     <button
@@ -1060,6 +1032,7 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
                         setRotateOpen(true);
                       }}
                     >
+                      <Icon name="refresh" size={16} />
                       Rotate
                     </button>
                     <button
@@ -1069,20 +1042,29 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
                       aria-disabled={toggling || undefined}
                       onClick={() => void handleToggleEnabled()}
                     >
+                      <Icon name={detail.enabled ? "off" : "power"} size={16} />
                       {detail.enabled ? "Disable" : "Enable"}
                     </button>
                   </div>
-                  {actionError ? (
-                    <p className="form-warning acl-action-result" role="alert">
-                      {actionError}
-                    </p>
-                  ) : null}
-                  {!ticket && notSaved === selected ? (
-                    <div className="acl-action-result">
-                      <NotSavedWarning />
-                    </div>
-                  ) : null}
-                  <div className="danger-zone acl-danger">
+                ) : null}
+              </div>
+              {detailError ? (
+                <p className="form-warning" role="alert">
+                  {detailError}
+                </p>
+              ) : null}
+              {detail && actionError ? (
+                <p className="form-warning" role="alert">
+                  {actionError}
+                </p>
+              ) : null}
+              {detail && !ticket && notSaved === selected ? <NotSavedWarning /> : null}
+              {shown ? <Access user={shown} queueKind={detail?.queue_kind ?? ""} /> : null}
+              {loadingDetail && !detail ? <RulesSkeleton /> : null}
+              {detail ? <Rules user={detail} /> : null}
+              {detail && list.kind === "ok" && !detail.protected ? (
+                <div className="danger-zone">
+                  <div className="danger-zone-row">
                     <div>
                       <h3>Delete this user</h3>
                       <p>Its password stops working and its connections end at once. Its keys stay in Redis.</p>
@@ -1102,7 +1084,7 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
                       Delete
                     </button>
                   </div>
-                </>
+                </div>
               ) : null}
               {detail?.protected ? (
                 <p className="muted-copy acl-protected-note">
@@ -1115,19 +1097,6 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
       </div>
     </article>
   );
-}
-
-/** Keeps the opened row in view when the list becomes a narrow pane with its own scroll. */
-function revealSelectedRow(pane: HTMLElement | null) {
-  const row = pane?.querySelector<HTMLElement>('[aria-current="true"]');
-  if (!pane || !row) {
-    return;
-  }
-  const paneBox = pane.getBoundingClientRect();
-  const rowBox = row.getBoundingClientRect();
-  if (rowBox.top < paneBox.top || rowBox.bottom > paneBox.bottom) {
-    pane.scrollTop += rowBox.top - paneBox.top - (paneBox.height - rowBox.height) / 2;
-  }
 }
 
 function NotSavedWarning() {
@@ -1153,10 +1122,10 @@ function LedgerSkeleton() {
       <p className="visually-hidden" role="status">
         Loading ACL users.
       </p>
-      <div className="acl-list acl-list-loading" aria-hidden="true">
+      <div className="browse-list browse-list-loading" aria-hidden="true">
         {["a", "b", "c", "d", "e"].map((key) => (
           <div key={key}>
-            <div className="acl-row">
+            <div className="browse-row">
               <span className="loading-line" />
               <span className="loading-line" />
             </div>

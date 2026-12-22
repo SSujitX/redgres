@@ -2,6 +2,7 @@
 @import "./fonts.css";
 @import "./tokens.css";
 @import "./components.css";
+@import "./browse.css";
 @import "./shell.css";
 @import "./login.css";
 @import "./overview.css";

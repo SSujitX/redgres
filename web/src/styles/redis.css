@@ -35,69 +35,10 @@
   transition: opacity var(--motion-fast) ease 120ms;
 }
 
-/* ----------------------------------------------------------- User list */
+/* -------------------------------------------------- Users and one user */
 
-.acl-browser {
-  min-width: 0;
-}
-
-.acl-browser > .form-warning:not(:last-child) {
-  margin-bottom: var(--space-4);
-}
-
-.acl-list {
-  margin: 0;
-  padding: 0;
-  border-bottom: 1px solid var(--line);
-  list-style: none;
-}
-
-.acl-list > * {
-  border-top: 1px solid var(--line);
-}
-
-/* The hover surface reaches past the text, so the text keeps the page edge. */
-.acl-row {
-  display: grid;
-  grid-template-areas:
-    "name states"
-    "rule rule";
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 1px var(--space-4);
-  width: calc(100% + var(--space-3) * 2);
-  min-height: 60px;
-  margin: 3px calc(var(--space-3) * -1);
-  padding: 8px var(--space-3);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  text-align: left;
-  transition: background-color var(--motion-fast) ease;
-}
-
-.acl-row-name {
-  grid-area: name;
-  min-width: 0;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.acl-row-rule {
-  grid-area: rule;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-
-.acl-row-states {
-  display: flex;
-  grid-area: states;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 0 var(--space-3);
-  font-size: var(--text-sm);
+.acl-page {
+  --browse-columns: minmax(0, 1.35fr) minmax(0, 0.8fr) minmax(0, 1fr) minmax(9.5rem, auto);
 }
 
 .acl-state {
@@ -111,90 +52,6 @@
 
 .acl-state .ui-icon {
   align-self: center;
-}
-
-.acl-row[aria-current="true"] {
-  background: var(--surface-active);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .acl-row:hover:not([aria-current="true"]) {
-    background: var(--surface-hover);
-  }
-}
-
-.acl-row:active:not([aria-current="true"]) {
-  background: var(--surface-active);
-}
-
-.acl-list-loading .acl-row {
-  align-content: center;
-  gap: 10px;
-}
-
-.acl-list-loading .loading-line {
-  grid-column: 1 / -1;
-  width: 180px;
-}
-
-.acl-list-loading .loading-line + .loading-line {
-  width: 260px;
-  height: 10px;
-}
-
-.acl-empty {
-  max-width: 52ch;
-  padding-top: var(--space-5);
-  border-top: 1px solid var(--line);
-}
-
-.acl-empty p {
-  margin: 6px 0 var(--space-5);
-}
-
-.acl-ticket {
-  max-width: 720px;
-}
-
-.acl-ticket > .form-warning {
-  margin-bottom: var(--space-3);
-}
-
-/* ----------------------------------------------------------- Inspector */
-
-.acl-inspector,
-.acl-ticket {
-  scroll-margin-top: calc(var(--topbar-height) + var(--space-4));
-}
-
-.acl-inspector-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-2) var(--space-4);
-  margin-bottom: var(--space-5);
-}
-
-.acl-inspector-head h2 {
-  flex: 1;
-  min-width: min(12rem, 100%);
-  font-size: 1.25rem;
-  line-height: 1.35;
-}
-
-.acl-inspector-head h2 .identifier {
-  font-size: 1em;
-  letter-spacing: -0.02em;
-}
-
-.acl-inspector-state {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--space-4);
-}
-
-.acl-inspector > .form-warning {
-  margin-bottom: var(--space-5);
 }
 
 .acl-access {
@@ -258,34 +115,6 @@
 
 .acl-rules-loading .loading-line:last-child {
   width: 64%;
-}
-
-.acl-actions {
-  margin-top: var(--space-5);
-}
-
-.acl-action-result {
-  margin-top: var(--space-3);
-}
-
-.acl-danger {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3) var(--space-5);
-  margin-top: var(--space-6);
-  padding-top: var(--space-5);
-  border-top: 1px solid var(--line);
-}
-
-.acl-danger > div {
-  flex: 1 1 18rem;
-}
-
-.acl-danger p {
-  color: var(--muted);
-  font-size: var(--text-sm);
 }
 
 /* ------------------------------------------------------------- Dialogs */
@@ -521,121 +350,9 @@
 
 /* --------------------------------------------------------- Breakpoints */
 
-.acl-back .ui-icon + .ui-icon {
-  display: none;
-}
-
-/* Side by side: the list keeps its place in its own pane while the inspector scrolls. */
-@media (min-width: 1024px) {
-  .acl-layout-inspecting {
-    display: grid;
-    grid-template-columns: 260px minmax(0, 1fr);
-    align-items: start;
-    gap: var(--space-6);
-  }
-
-  .acl-layout-inspecting .acl-browser {
-    position: sticky;
-    top: calc(var(--topbar-height) + var(--space-4));
-    max-height: calc(100dvh - var(--topbar-height) - var(--space-5));
-    margin: 0 calc(var(--space-3) * -1);
-    padding: 0 var(--space-3);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-
-  .acl-back {
-    order: 3;
-    align-self: flex-start;
-    width: var(--control);
-    margin: -4px -9px 0 0;
-    padding: 0;
-    border-color: transparent;
-    background: none;
-    box-shadow: none;
-    color: var(--muted);
-  }
-
-  .acl-back .ui-icon {
-    display: none;
-  }
-
-  .acl-back .ui-icon + .ui-icon {
-    display: block;
-  }
-
-  .acl-back-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-}
-
-@media (min-width: 1200px) {
-  .acl-layout-inspecting {
-    grid-template-columns: 280px minmax(0, 1fr);
-    gap: var(--space-7);
-  }
-}
-
-@media (min-width: 1440px) {
-  .acl-layout-inspecting {
-    grid-template-columns: 312px minmax(0, 1fr);
-    gap: var(--space-8);
-  }
-}
-
-/* With no inspector open there is room for columns: who, what, which keys. */
 @media (min-width: 640px) {
-  .acl-layout:not(.acl-layout-inspecting) .acl-row {
-    grid-template-areas: none;
-    grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.8fr) minmax(0, 1fr) minmax(9.5rem, auto);
-    align-items: center;
-    min-height: 44px;
-    padding-block: 6px;
-  }
-
-  .acl-layout:not(.acl-layout-inspecting) .acl-row > * {
-    grid-area: auto;
-  }
-
-  .acl-layout:not(.acl-layout-inspecting) .acl-row-rule {
-    display: contents;
-    color: var(--ink-soft);
-    font-size: var(--text-base);
-  }
-
-  .acl-layout:not(.acl-layout-inspecting) .acl-row-on {
+  .browse:not(.browse-inspecting) .acl-row-on {
     display: none;
-  }
-}
-
-@media (max-width: 1023px) {
-  .acl-layout-inspecting .acl-browser {
-    display: none;
-  }
-
-  /* The inspector takes the place of the page, with the way back on top. */
-  .acl-page:has(.acl-layout-inspecting) .page-header {
-    margin: 0;
-  }
-
-  .acl-page:has(.acl-layout-inspecting) .page-header h1 {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-
-  .acl-page:has(.acl-layout-inspecting) .page-header :is(p, .primary-button) {
-    display: none;
-  }
-
-  .acl-back {
-    margin: 0 calc(100% - 12rem) var(--space-2) -14px;
   }
 }
 

@@ -1,75 +1,7 @@
-/* PostgreSQL: databases, their inspector, rows, and the security table */
+/* PostgreSQL: databases, their details, rows, and the security table */
 
-.db-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-5);
-}
-
-.db-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.db-row {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 1px;
-  width: 100%;
-  min-height: 56px;
-  padding: 7px 12px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  text-align: left;
-}
-
-.db-row .identifier:first-child {
-  font-weight: 550;
-}
-
-.db-row .muted-copy {
-  font-size: var(--text-xs);
-}
-
-.db-row-active {
-  background: var(--surface-active);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .db-row:hover:not(.db-row-active) {
-    background: var(--surface-hover);
-  }
-}
-
-.db-list-placeholder {
-  display: grid;
-  gap: 36px;
-  padding: 16px 12px;
-}
-
-.db-list-placeholder .loading-line:nth-child(even) {
-  width: 68%;
-}
-
-.db-list-column > .form-warning {
-  margin-top: var(--space-3);
-}
-
-.db-list-column,
-.db-inspector-column,
-.db-inspector {
-  min-width: 0;
-}
-
-.db-hint {
-  display: none;
-}
-
-.db-back {
-  margin: 0 0 var(--space-4) -14px;
+.databases-page {
+  --browse-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 
 .db-inspector {
@@ -78,24 +10,9 @@
   gap: var(--space-6);
 }
 
-.db-inspector-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-3) var(--space-5);
-}
-
-.db-inspector-title {
-  flex: 1 1 14rem;
-  min-width: 0;
-}
-
-.db-inspector-title h2 {
-  font-size: 1.25rem;
-  font-weight: 600;
-  line-height: 1.35;
-  letter-spacing: -0.02em;
+/* The gap already keeps the parts apart. */
+.db-inspector > :is(.inspector-head, .form-warning, .danger-zone) {
+  margin: 0;
 }
 
 /* How to connect is what people come for, so it is the one filled block. */
@@ -278,34 +195,6 @@
   flex: 1;
 }
 
-/* Actions that destroy data: last, apart, each with what is lost. */
-.danger-zone {
-  border-top: 1px solid var(--line);
-}
-
-.danger-zone-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3) var(--space-5);
-  padding: 14px 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.danger-zone-row p {
-  color: var(--muted);
-}
-
-.danger-zone-row strong {
-  color: var(--ink);
-  font-weight: 550;
-}
-
-.danger-zone-row .danger-button {
-  flex: none;
-  min-width: 92px;
-}
-
 .progress-note {
   display: flex;
   align-items: center;
@@ -420,77 +309,9 @@
 
 /* ----------------------------------------------------------- Breakpoints */
 
-@media (min-width: 1024px) {
-  .db-layout {
-    grid-template-columns: 272px minmax(0, 1fr);
-    gap: var(--space-7);
-  }
-
-  .db-layout-empty {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .db-list-column {
-    position: sticky;
-    top: calc(var(--topbar-height) + 8px);
-    align-self: start;
-    max-height: calc(100dvh - var(--topbar-height) - 32px);
-    margin-left: -12px;
-    overflow-y: auto;
-  }
-
-  .db-layout-empty .db-list-column {
-    margin-left: 0;
-  }
-
-  .db-inspector-column {
-    min-height: 320px;
-    padding-left: var(--space-7);
-    border-left: 1px solid var(--line);
-  }
-
-  .db-layout-empty .db-inspector-column {
-    display: none;
-  }
-
-  .db-hint {
-    display: block;
-    padding-top: var(--space-3);
-  }
-
-  .db-back {
-    display: none;
-  }
-}
-
-@media (max-width: 1023px) {
-  .db-layout-inspecting .db-list-column {
-    display: none;
-  }
-
-  /* One database fills the screen; the page introduction would only push it down. */
-  .databases-page:has(.db-layout-inspecting) .page-header {
-    margin-bottom: var(--space-3);
-  }
-
-  .databases-page:has(.db-layout-inspecting) :is(.page-header p, .page-header .primary-button) {
-    display: none;
-  }
-
-  .db-list {
-    margin: 0 -12px;
-  }
-}
-
 @media (max-width: 599px) {
-  .db-inspector-head .form-actions,
   .row-pager {
     width: 100%;
-  }
-
-  .db-inspector-head .form-actions > button {
-    flex: 1;
-    padding: 0 8px;
   }
 
   .db-connect {
@@ -528,15 +349,6 @@
 
   .row-delete {
     grid-area: 3 / 1 / auto / -1;
-  }
-
-  .danger-zone-row {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .danger-zone-row .danger-button {
-    width: 100%;
   }
 
   .credential-ticket {

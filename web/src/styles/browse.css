@@ -1,0 +1,335 @@
+/* A list, and what is inside the chosen row. Databases and ACL users share it:
+   one full-width table until something is chosen, then a list beside the details. */
+
+.browse-pane,
+.browse-detail,
+.inspector {
+  min-width: 0;
+}
+
+.browse-pane > .form-warning:not(:last-child) {
+  margin-bottom: var(--space-4);
+}
+
+.browse-pane > .browse-list + .form-warning {
+  margin-top: var(--space-4);
+}
+
+.browse-list {
+  margin: 0;
+  padding: 0;
+  border-bottom: 1px solid var(--line);
+  list-style: none;
+}
+
+.browse-list > * {
+  border-top: 1px solid var(--line);
+}
+
+/* The hover surface reaches past the text, so the text keeps the page edge. */
+.browse-row {
+  display: grid;
+  grid-template-areas:
+    "name states"
+    "about about";
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 1px var(--space-4);
+  width: calc(100% + var(--space-3) * 2);
+  min-height: 60px;
+  margin: 3px calc(var(--space-3) * -1);
+  padding: 8px var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  text-align: left;
+  transition: background-color var(--motion-fast) ease;
+}
+
+.browse-row-name {
+  grid-area: name;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.browse-row-about {
+  grid-area: about;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.browse-row-states {
+  display: flex;
+  grid-area: states;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.browse-row[aria-current="true"] {
+  background: var(--surface-active);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .browse-row:hover:not([aria-current="true"]) {
+    background: var(--surface-hover);
+  }
+}
+
+.browse-row:active:not([aria-current="true"]) {
+  background: var(--surface-active);
+}
+
+.browse-list-loading .browse-row {
+  align-content: center;
+  gap: 10px;
+}
+
+.browse-list-loading .loading-line {
+  grid-column: 1 / -1;
+  width: 180px;
+}
+
+.browse-list-loading .loading-line + .loading-line {
+  width: 260px;
+  height: 10px;
+}
+
+/* ------------------------------------------------------------ Details */
+
+.inspector,
+.browse-ticket {
+  scroll-margin-top: calc(var(--topbar-height) + var(--space-4));
+}
+
+.browse-ticket {
+  max-width: 720px;
+  margin-bottom: var(--space-6);
+}
+
+.browse-ticket > .form-warning {
+  margin-bottom: var(--space-3);
+}
+
+.inspector-head {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-5);
+}
+
+.inspector-title {
+  flex: 1 1 11rem;
+  min-width: 0;
+}
+
+.inspector-title h2 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.inspector-title h2 .identifier,
+.inspector-title h2.identifier {
+  font-size: 1.25rem;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.inspector-title h2 .identifier {
+  font-size: 1em;
+}
+
+.inspector-about {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+  margin-top: 1px;
+  color: var(--muted);
+}
+
+.inspector > .form-warning {
+  margin-bottom: var(--space-5);
+}
+
+.inspector-back .ui-icon + .ui-icon {
+  display: none;
+}
+
+/* -------------------------------------------------------- Danger zone */
+
+/* Actions that destroy data: last, apart, each with what is lost. */
+.danger-zone {
+  margin-top: var(--space-6);
+  border-top: 1px solid var(--line);
+}
+
+.danger-zone-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-5);
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.danger-zone-row h3 {
+  font-family: var(--font-ui);
+  font-size: var(--text-base);
+  font-weight: 550;
+  letter-spacing: 0;
+}
+
+.danger-zone-row p {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.danger-zone-row .danger-button {
+  flex: none;
+  min-width: 92px;
+}
+
+/* -------------------------------------------------------- Breakpoints */
+
+/* With nothing chosen there is room for columns. */
+@media (min-width: 640px) {
+  .browse:not(.browse-inspecting) .browse-row {
+    grid-template-areas: none;
+    grid-template-columns: var(--browse-columns);
+    align-items: center;
+    min-height: 44px;
+    padding-block: 6px;
+  }
+
+  .browse:not(.browse-inspecting) .browse-row > * {
+    grid-area: auto;
+  }
+
+  .browse:not(.browse-inspecting) .browse-row-about {
+    display: contents;
+    color: var(--ink-soft);
+    font-size: var(--text-base);
+  }
+}
+
+/* Side by side: the list keeps its place in its own pane while the details scroll. */
+@media (min-width: 1024px) {
+  .browse-inspecting {
+    display: grid;
+    grid-template-columns: 260px minmax(0, 1fr);
+    align-items: start;
+    gap: var(--space-6);
+  }
+
+  .browse-inspecting .browse-pane {
+    position: sticky;
+    top: calc(var(--topbar-height) + var(--space-4));
+    max-height: calc(100dvh - var(--topbar-height) - var(--space-5));
+    margin: 0 calc(var(--space-3) * -1);
+    padding: 0 var(--space-3);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .inspector-head {
+    padding-right: calc(var(--control) + var(--space-2));
+  }
+
+  .inspector-back {
+    position: absolute;
+    top: 0;
+    right: -9px;
+    width: var(--control);
+    padding: 0;
+    color: var(--muted);
+  }
+
+  .inspector-back .ui-icon {
+    display: none;
+  }
+
+  .inspector-back .ui-icon + .ui-icon {
+    display: block;
+  }
+
+  .inspector-back-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+@media (min-width: 1200px) {
+  .browse-inspecting {
+    grid-template-columns: 280px minmax(0, 1fr);
+    gap: var(--space-7);
+  }
+}
+
+@media (min-width: 1440px) {
+  .browse-inspecting {
+    grid-template-columns: 312px minmax(0, 1fr);
+    gap: var(--space-8);
+  }
+}
+
+@media (max-width: 1023px) {
+  .browse-inspecting .browse-pane {
+    display: none;
+  }
+
+  /* The details take the place of the page, with the way back on top. */
+  .browse-page:has(.browse-inspecting) .page-header {
+    margin: 0 0 calc(var(--space-4) * -1);
+  }
+
+  .browse-page:has(.browse-inspecting) .page-header h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .browse-page:has(.browse-inspecting) .page-header :is(p, .primary-button) {
+    display: none;
+  }
+
+  .inspector-back {
+    margin: 0 calc(100% - 13rem) 0 -14px;
+  }
+}
+
+@media (max-width: 599px) {
+  .inspector-title {
+    flex-basis: 100%;
+  }
+
+  .inspector-head .form-actions {
+    width: 100%;
+  }
+
+  .inspector-head .form-actions > button {
+    flex: 1 1 auto;
+    padding-inline: 8px;
+  }
+
+  .inspector-head .form-actions .ui-icon {
+    display: none;
+  }
+
+  .danger-zone-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}

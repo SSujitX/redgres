@@ -9473,13 +9473,46 @@ describe("App session and login", () => {
     fireEvent.click(screen.getByRole("button", { name: /project_a/ }));
     const details = await screen.findByRole("region", { name: "ACL user details" });
     expect(details).toHaveFocus();
-    expect(details.closest(".acl-layout")).toHaveClass("acl-layout-inspecting");
+    expect(details.closest(".browse")).toHaveClass("browse-inspecting");
     expect(screen.getByRole("button", { name: /project_a/ })).toHaveAttribute("aria-current", "true");
     expect(screen.getByRole("button", { name: /project_b/ })).not.toHaveAttribute("aria-current");
     fireEvent.click(screen.getByRole("button", { name: "Back to users" }));
     expect(screen.queryByRole("region", { name: "ACL user details" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /project_a/ })).toHaveFocus();
     expect(screen.getByRole("button", { name: /project_b/ })).toBeInTheDocument();
+  });
+
+  it("moves focus into the database details and back to the row it came from", async () => {
+    stubFetch((url) => {
+      if (url.includes("/api/v1/session")) {
+        return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "pg-focus".padEnd(64, "0") });
+      }
+      if (url.endsWith("/api/v1/postgres/databases")) {
+        return jsonResponse(200, {
+          databases: [
+            { name: "project_a", owner: "project_a_role" },
+            { name: "project_b", owner: "project_b_role" },
+          ],
+          truncated: false,
+        });
+      }
+      if (isTablesUrl(url, "project_b")) {
+        return jsonResponse(200, { tables: [], truncated: false });
+      }
+      if (isDetailsUrl(url, "project_b")) {
+        return jsonResponse(200, { database: { name: "project_b", owner: "project_b_role" } });
+      }
+      return unknownApi(url);
+    });
+    render(<App />);
+    await goToDatabases();
+    fireEvent.click(await screen.findByRole("button", { name: /project_b/ }));
+    const details = await screen.findByRole("region", { name: "Database details" });
+    expect(details).toHaveFocus();
+    expect(screen.getByRole("button", { name: /project_b/ })).toHaveAttribute("aria-current", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Back to databases" }));
+    expect(screen.queryByRole("region", { name: "Database details" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /project_b/ })).toHaveFocus();
   });
 
   it("maps ACL user detail unavailable reasons", async () => {

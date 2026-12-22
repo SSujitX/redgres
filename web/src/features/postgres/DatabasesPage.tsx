@@ -22,6 +22,7 @@ import {
 } from "../../api/postgres";
 import Icon, { EngineMark } from "../../components/icons";
 import UrlText from "../../components/UrlText";
+import { useInspectorFocus } from "../../components/useInspectorFocus";
 import CredentialTicket, { type ShownCredential } from "../redis/CredentialTicket";
 import CreateDatabaseForm from "./CreateDatabaseForm";
 import DeleteSelectedRowsDialog from "./DeleteSelectedRowsDialog";
@@ -223,6 +224,9 @@ export default function DatabasesPage({
   const truncateAbort = useRef<AbortController | null>(null);
   const dropAbort = useRef<AbortController | null>(null);
   const rowsRegionRef = useRef<HTMLElement | null>(null);
+  const paneRef = useRef<HTMLDivElement | null>(null);
+  const inspectorRef = useRef<HTMLElement | null>(null);
+  const returnToRow = useInspectorFocus(selected, paneRef, inspectorRef);
 
   async function loadList(controller: AbortController) {
     try {
@@ -361,6 +365,11 @@ export default function DatabasesPage({
     setDuplicateError("");
     setDuplicating(false);
     setDuplicateProgress(null);
+  }
+
+  function backToDatabases() {
+    returnToRow(selected);
+    clearSelection();
   }
 
   function clearSelection() {
@@ -1306,6 +1315,7 @@ export default function DatabasesPage({
         setDropConfirmation("");
         setDropPassword("");
         setDropError("");
+        returnToRow("");
         clearSelection();
         refreshList();
         return;
@@ -1340,28 +1350,41 @@ export default function DatabasesPage({
   const truncateDisabled = mutationBusy || deleting;
   const dropDisabled = mutationBusy || deleting;
 
+  const createButton = (
+    <button
+      ref={createButtonRef}
+      type="button"
+      className="primary-button"
+      disabled={createDisabled}
+      onClick={() => {
+        setCreateError("");
+        setCreateOpen(true);
+      }}
+    >
+      Create database
+    </button>
+  );
+  const ticketCard = ticket ? (
+    <div className="browse-ticket">
+      <CredentialTicket
+        kind="postgres"
+        credential={ticket}
+        rotateWarning={ticketRotateWarning}
+        notice={revealError}
+        onDismiss={dismissTicket}
+      />
+    </div>
+  ) : null;
+
   return (
-    <article className="databases-page">
+    <article className="databases-page browse-page">
       <header className="page-header">
         <div className="page-header-row">
           <div className="page-header-copy">
             <h1>Databases</h1>
             <p>Each project database has its own user, password and connection URLs.</p>
           </div>
-          {showCreate ? (
-            <button
-              ref={createButtonRef}
-              type="button"
-              className="primary-button"
-              disabled={createDisabled}
-              onClick={() => {
-                setCreateError("");
-                setCreateOpen(true);
-              }}
-            >
-              Create database
-            </button>
-          ) : null}
+          {showCreate ? createButton : null}
         </div>
       </header>
       {duplicateProgress ? (
@@ -1487,16 +1510,9 @@ export default function DatabasesPage({
           onConfirm={() => void handleDrop()}
         />
       ) : null}
-      <div
-        className={[
-          "db-layout",
-          selected || ticket ? "db-layout-inspecting" : "",
-          items?.length === 0 && !ticket ? "db-layout-empty" : "",
-        ]
-          .filter(Boolean)
-          .join(" ")}
-      >
-        <div className="db-list-column">
+      {selected ? null : ticketCard}
+      <div className={selected ? "browse browse-inspecting" : "browse"}>
+        <div ref={paneRef} className="browse-pane" tabIndex={-1}>
           {listError ? (
             <p className="form-warning" role="alert">
               {listError}
@@ -1515,7 +1531,7 @@ export default function DatabasesPage({
               </p>
             </div>
           ) : (
-            <ul className="db-list">
+            <ul className="browse-list" aria-label="Databases">
               {items.map((item) => {
                 const name = item.name ?? "";
                 if (!name) {
@@ -1525,255 +1541,261 @@ export default function DatabasesPage({
                   <li key={name}>
                     <button
                       type="button"
-                      className={selected === name ? "db-row db-row-active" : "db-row"}
+                      className="browse-row"
+                      data-row={name}
                       aria-current={selected === name ? "true" : undefined}
                       onClick={() => void openDetails(name)}
                     >
-                      <span className="identifier">{name}</span>
-                      <span className="muted-copy identifier">{item.owner ?? ""}</span>
+                      <span className="browse-row-name identifier">{name}</span>{" "}
+                      <span className="browse-row-about">
+                        <span className="identifier">{item.owner ?? ""}</span>
+                      </span>
                     </button>
                   </li>
                 );
               })}
             </ul>
           )}
-            {truncated ? <p className="form-warning">List truncated at 500 databases.</p> : null}
-          </div>
-          <div className="db-inspector-column">
-            {selected ? (
-              <button type="button" className="text-button quiet-button db-back" onClick={clearSelection}>
-                <Icon name="arrow-left" size={16} />
-                All databases
-              </button>
-            ) : null}
-            {ticket ? (
-              <CredentialTicket
-                kind="postgres"
-                credential={ticket}
-                rotateWarning={ticketRotateWarning}
-                notice={revealError}
-                onDismiss={dismissTicket}
-              />
-            ) : null}
-            {selected ? (
-              <section
-                className="db-inspector"
-                aria-label="Database details"
-                aria-busy={loadingDetails || loadingConnection || loadingTables || loadingRows}
-              >
-                <header className="db-inspector-head">
-                  <div className="db-inspector-title">
-                    <h2 className="identifier">{selected}</h2>
-                    {details ? (
-                      <p className="muted-copy">
-                        {[
-                          details.size,
-                          details.connection_count == null
-                            ? null
-                            : `${details.connection_count} open ${details.connection_count === 1 ? "connection" : "connections"}`,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </p>
-                    ) : null}
-                    {loadingDetails ? (
-                      <p className="muted-copy" role="status">
-                        Loading details.
-                      </p>
-                    ) : null}
-                  </div>
-                  {showReveal || showRotate || showDuplicate ? (
-                    <div className="form-actions">
-                      {showReveal ? (
-                        <button
-                          type="button"
-                          className="text-button"
-                          disabled={mutationBusy}
-                          onClick={() => void handleReveal()}
-                        >
-                          <Icon name="eye" size={16} />
-                          Reveal
-                        </button>
-                      ) : null}
-                      {showRotate ? (
-                        <button
-                          type="button"
-                          className="text-button"
-                          disabled={mutationBusy}
-                          onClick={() => {
-                            setRotateError("");
-                            setRotateOpen(true);
-                          }}
-                        >
-                          <Icon name="refresh" size={16} />
-                          Rotate
-                        </button>
-                      ) : null}
-                      {showDuplicate ? (
-                        <button
-                          type="button"
-                          className="text-button"
-                          disabled={mutationBusy}
-                          onClick={() => {
-                            setDuplicateError("");
-                            setDuplicateOpen(true);
-                          }}
-                        >
-                          <Icon name="duplicate" size={16} />
-                          Duplicate
-                        </button>
-                      ) : null}
-                    </div>
+          {truncated ? <p className="form-warning">List truncated at 500 databases.</p> : null}
+        </div>
+        {selected ? (
+          <div className="browse-detail">
+            {ticketCard}
+            <section
+              ref={inspectorRef}
+              className="inspector db-inspector"
+              aria-label="Database details"
+              aria-busy={loadingDetails || loadingConnection || loadingTables || loadingRows}
+              tabIndex={-1}
+            >
+              <header className="inspector-head">
+                <button
+                  type="button"
+                  className="text-button quiet-button inspector-back"
+                  title="Back to databases"
+                  onClick={backToDatabases}
+                >
+                  <Icon name="arrow-left" size={16} />
+                  <Icon name="close" size={16} />
+                  <span className="inspector-back-label">Back to databases</span>
+                </button>
+                <div className="inspector-title">
+                  <h2 className="identifier">{selected}</h2>
+                  {details ? (
+                    <p className="muted-copy">
+                      {[
+                        details.size,
+                        details.connection_count == null
+                          ? null
+                          : `${details.connection_count} open ${details.connection_count === 1 ? "connection" : "connections"}`,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
                   ) : null}
-                </header>
-                {detailsError ? (
-                  <p className="form-warning" role="alert">
-                    {detailsError}
-                  </p>
-                ) : null}
-                {loadingConnection ? (
-                  <p className="visually-hidden" role="status">
-                    Loading connection.
-                  </p>
-                ) : null}
-                {connectionError ? (
-                  <p className="form-warning" role="alert">
-                    {connectionError}
-                  </p>
-                ) : null}
-                {connection ? (
-                  <ConnectionFacts
-                    urls={connection}
-                    copyDisabled={connectionCopyDisabled}
-                    onCopyDirect={() => void handleReveal({ copyKind: "direct" })}
-                    onCopyPooled={() => void handleReveal({ copyKind: "pooled" })}
-                  />
-                ) : null}
-                {revealError && !ticket ? (
-                  <p className="form-warning" role="alert">
-                    {revealError}
-                  </p>
-                ) : null}
-                <div className="db-section">
-                  <h3>Tables</h3>
-                  {loadingTables ? (
+                  {loadingDetails ? (
                     <p className="muted-copy" role="status">
-                      Loading tables.
+                      Loading details.
                     </p>
-                  ) : null}
-                  {tablesError ? (
-                    <p className="form-warning" role="alert">
-                      {tablesError}
-                    </p>
-                  ) : null}
-                  {tablesTruncated ? <p className="form-warning">Table list truncated at 500 tables.</p> : null}
-                  {tables && tables.length === 0 && !tablesError ? <p className="muted-copy">No tables.</p> : null}
-                  {tables && tables.length > 0 ? (
-                    <TableNameList
-                      tables={tables}
-                      selected={selectedTable}
-                      onSelect={openTable}
-                      onBack={closeTable}
-                      rows={
-                        selectedTable ? (
-                          <RowsPanel
-                            regionRef={rowsRegionRef}
-                            table={selectedTable}
-                            page={rowPage}
-                            error={rowsError}
-                            queryError={rowsQueryError}
-                            loading={loadingRows}
-                            queryDraft={queryDraft}
-                            onQueryDraftChange={setQueryDraft}
-                            onSearch={applySearch}
-                            onPrevious={() => pageRows(Math.max(0, (rowPage?.offset ?? 0) - (rowPage?.limit ?? 0)))}
-                            onNext={() => pageRows((rowPage?.offset ?? 0) + (rowPage?.limit ?? 0))}
-                            primaryKey={primaryKey}
-                            selectedPks={selectedPks}
-                            ticketOpen={ticket !== null}
-                            deleting={deleting}
-                            onToggleSelected={toggleSelectedPk}
-                            onDeleteSelected={() => {
-                              setDeleteError("");
-                              setDeleteOpen(true);
-                            }}
-                          />
-                        ) : null
-                      }
-                    />
                   ) : null}
                 </div>
-                {details ? (
-                  <div className="db-section">
-                    <h3>Settings</h3>
-                    <DetailsFacts details={details} />
-                  </div>
-                ) : null}
-                {!truncateOpen && truncateError ? (
-                  <p className="form-warning" role="alert">
-                    {truncateError}
-                  </p>
-                ) : null}
-                {!dropOpen && dropError ? (
-                  <p className="form-warning" role="alert">
-                    {dropError}
-                  </p>
-                ) : null}
-                {showTruncate || showDrop ? (
-                  <div className="danger-zone">
-                    {showTruncate ? (
-                      <div className="danger-zone-row">
-                        <p>
-                          <strong>Empty every table.</strong> The tables stay; all their rows are gone.
-                        </p>
-                        <button
-                          type="button"
-                          className="danger-button"
-                          disabled={truncateDisabled}
-                          onClick={() => {
-                            setTruncateError("");
-                            setTruncateOpen(true);
-                          }}
-                        >
-                          Truncate
-                        </button>
-                      </div>
+                {showReveal || showRotate || showDuplicate ? (
+                  <div className="form-actions">
+                    {showReveal ? (
+                      <button
+                        type="button"
+                        className="text-button"
+                        disabled={mutationBusy}
+                        onClick={() => void handleReveal()}
+                      >
+                        <Icon name="eye" size={16} />
+                        Reveal
+                      </button>
                     ) : null}
-                    {showDrop ? (
-                      <div className="danger-zone-row">
-                        <p>
-                          <strong>Delete this database.</strong> Needs a verified backup from the last day.
-                        </p>
-                        <button
-                          type="button"
-                          className="danger-button"
-                          disabled={dropDisabled}
-                          onClick={() => {
-                            setDropError("");
-                            setDropOpen(true);
-                          }}
-                        >
-                          Drop
-                        </button>
-                      </div>
+                    {showRotate ? (
+                      <button
+                        type="button"
+                        className="text-button"
+                        disabled={mutationBusy}
+                        onClick={() => {
+                          setRotateError("");
+                          setRotateOpen(true);
+                        }}
+                      >
+                        <Icon name="refresh" size={16} />
+                        Rotate
+                      </button>
+                    ) : null}
+                    {showDuplicate ? (
+                      <button
+                        type="button"
+                        className="text-button"
+                        disabled={mutationBusy}
+                        onClick={() => {
+                          setDuplicateError("");
+                          setDuplicateOpen(true);
+                        }}
+                      >
+                        <Icon name="duplicate" size={16} />
+                        Duplicate
+                      </button>
                     ) : null}
                   </div>
                 ) : null}
-              </section>
-            ) : ticket || !items || items.length === 0 ? null : (
-              <p className="db-hint muted-copy">Choose a database to see how to connect to it and what is inside.</p>
-            )}
+              </header>
+              {detailsError ? (
+                <p className="form-warning" role="alert">
+                  {detailsError}
+                </p>
+              ) : null}
+              {loadingConnection ? (
+                <p className="visually-hidden" role="status">
+                  Loading connection.
+                </p>
+              ) : null}
+              {connectionError ? (
+                <p className="form-warning" role="alert">
+                  {connectionError}
+                </p>
+              ) : null}
+              {connection ? (
+                <ConnectionFacts
+                  urls={connection}
+                  copyDisabled={connectionCopyDisabled}
+                  onCopyDirect={() => void handleReveal({ copyKind: "direct" })}
+                  onCopyPooled={() => void handleReveal({ copyKind: "pooled" })}
+                />
+              ) : null}
+              {revealError && !ticket ? (
+                <p className="form-warning" role="alert">
+                  {revealError}
+                </p>
+              ) : null}
+              <div className="db-section">
+                <h3>Tables</h3>
+                {loadingTables ? (
+                  <p className="muted-copy" role="status">
+                    Loading tables.
+                  </p>
+                ) : null}
+                {tablesError ? (
+                  <p className="form-warning" role="alert">
+                    {tablesError}
+                  </p>
+                ) : null}
+                {tablesTruncated ? <p className="form-warning">Table list truncated at 500 tables.</p> : null}
+                {tables && tables.length === 0 && !tablesError ? <p className="muted-copy">No tables.</p> : null}
+                {tables && tables.length > 0 ? (
+                  <TableNameList
+                    tables={tables}
+                    selected={selectedTable}
+                    onSelect={openTable}
+                    onBack={closeTable}
+                    rows={
+                      selectedTable ? (
+                        <RowsPanel
+                          regionRef={rowsRegionRef}
+                          table={selectedTable}
+                          page={rowPage}
+                          error={rowsError}
+                          queryError={rowsQueryError}
+                          loading={loadingRows}
+                          queryDraft={queryDraft}
+                          onQueryDraftChange={setQueryDraft}
+                          onSearch={applySearch}
+                          onPrevious={() => pageRows(Math.max(0, (rowPage?.offset ?? 0) - (rowPage?.limit ?? 0)))}
+                          onNext={() => pageRows((rowPage?.offset ?? 0) + (rowPage?.limit ?? 0))}
+                          primaryKey={primaryKey}
+                          selectedPks={selectedPks}
+                          ticketOpen={ticket !== null}
+                          deleting={deleting}
+                          onToggleSelected={toggleSelectedPk}
+                          onDeleteSelected={() => {
+                            setDeleteError("");
+                            setDeleteOpen(true);
+                          }}
+                        />
+                      ) : null
+                    }
+                  />
+                ) : null}
+              </div>
+              {details ? (
+                <div className="db-section">
+                  <h3>Settings</h3>
+                  <DetailsFacts details={details} />
+                </div>
+              ) : null}
+              {!truncateOpen && truncateError ? (
+                <p className="form-warning" role="alert">
+                  {truncateError}
+                </p>
+              ) : null}
+              {!dropOpen && dropError ? (
+                <p className="form-warning" role="alert">
+                  {dropError}
+                </p>
+              ) : null}
+              {showTruncate || showDrop ? (
+                <div className="danger-zone">
+                  {showTruncate ? (
+                    <div className="danger-zone-row">
+                      <div>
+                        <h3>Empty every table</h3>
+                        <p>The tables stay; all their rows are gone.</p>
+                      </div>
+                      <button
+                        type="button"
+                        className="danger-button"
+                        disabled={truncateDisabled}
+                        onClick={() => {
+                          setTruncateError("");
+                          setTruncateOpen(true);
+                        }}
+                      >
+                        Truncate
+                      </button>
+                    </div>
+                  ) : null}
+                  {showDrop ? (
+                    <div className="danger-zone-row">
+                      <div>
+                        <h3>Delete this database</h3>
+                        <p>Needs a verified backup from the last day.</p>
+                      </div>
+                      <button
+                        type="button"
+                        className="danger-button"
+                        disabled={dropDisabled}
+                        onClick={() => {
+                          setDropError("");
+                          setDropOpen(true);
+                        }}
+                      >
+                        Drop
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </section>
           </div>
-        </div>
+        ) : null}
+      </div>
     </article>
   );
 }
 
 function ListPlaceholder() {
   return (
-    <div className="db-list-placeholder" aria-hidden="true">
+    <div className="browse-list browse-list-loading" aria-hidden="true">
       {Array.from({ length: 6 }, (_, index) => (
-        <span key={index} className="loading-line" />
+        <div key={index}>
+          <div className="browse-row">
+            <span className="loading-line" />
+            <span className="loading-line" />
+          </div>
+        </div>
       ))}
     </div>
   );
