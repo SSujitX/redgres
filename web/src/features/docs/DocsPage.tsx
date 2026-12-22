@@ -39,7 +39,7 @@ export default function DocsPage({
     <article className={article ? "docs-page docs-page-reading" : "docs-page"}>
       <div className="docs-index">
         <header className="page-header">
-          <h1>Documentation</h1>
+          {article ? <h2>Documentation</h2> : <h1>Documentation</h1>}
           <p>Short notes on what this console does, and what it leaves to you.</p>
         </header>
         <ul ref={listRef} className="docs-list" aria-label="Articles">
@@ -227,7 +227,7 @@ function CredentialsArticle() {
       </p>
       <h2>Tickets</h2>
       <p>
-        A ticket lives in the memory of this browser tab. Dismissing it, leaving the page or logging out clears it.
+        A ticket lives in the memory of this browser tab. Dismissing it, leaving the page or signing out clears it.
         Redgres never writes passwords to browser storage.
       </p>
       <p>

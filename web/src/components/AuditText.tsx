@@ -6,7 +6,7 @@ export function IsolatedText({ value, identifier }: { value: string; identifier?
 }
 
 export function RecordedText({ value, identifier }: { value: string; identifier?: boolean }) {
-  if (value === "") {
+  if (value.trim() === "") {
     return (
       <span className={identifier ? "bidi-isolate identifier" : "bidi-isolate"}>
         —<span className="visually-hidden"> Not recorded</span>
@@ -17,7 +17,7 @@ export function RecordedText({ value, identifier }: { value: string; identifier?
 }
 
 export function WhenStamp({ value }: { value: string }) {
-  if (value === "") {
+  if (value.trim() === "") {
     return <RecordedText value="" />;
   }
   const raw = displayText(value);
@@ -30,6 +30,9 @@ export function WhenStamp({ value }: { value: string }) {
 
 /** The action in words, with the stored name next to it for searching the logs. */
 export function ActionText({ value }: { value: string }) {
+  if (value.trim() === "") {
+    return <RecordedText value="" />;
+  }
   const name = auditActionName(value);
   return (
     <span className="action-text">
@@ -40,6 +43,9 @@ export function ActionText({ value }: { value: string }) {
 }
 
 export function OutcomeText({ value }: { value: string }) {
+  if (value.trim() === "") {
+    return <RecordedText value="" />;
+  }
   const kind = value === "success" ? "ok" : value === "started" ? "started" : "failed";
   return <span className={`outcome outcome-${kind} bidi-isolate`}>{displayText(value)}</span>;
 }

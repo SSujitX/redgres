@@ -104,6 +104,14 @@
   margin-right: -8px;
 }
 
+@media (pointer: coarse) {
+  .audit-grid .request-id .icon-button {
+    width: var(--control);
+    height: var(--control);
+    margin-right: -14px;
+  }
+}
+
 .request-id .request-id-copied {
   color: var(--success);
 }

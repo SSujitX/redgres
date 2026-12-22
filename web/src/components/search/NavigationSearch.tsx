@@ -51,7 +51,7 @@ function resultCountText(
   }
   const total = pages + databases + aclUsers;
   if (total === 0) {
-    return "No matching pages. Try Overview, PostgreSQL, or Redis.";
+    return "Nothing matches. Try the name of a page, database or ACL user.";
   }
   const kinds = [pages > 0, databases > 0, aclUsers > 0].filter(Boolean).length;
   if (kinds === 1) {
@@ -251,7 +251,7 @@ export default function NavigationSearch({
           aria-describedby={countId}
           aria-invalid={tooLong || undefined}
           />
-          <button type="button" className="icon-button" aria-label="Close search" onClick={onClose}>
+          <button type="button" className="icon-button" aria-label="Close search" title="Close search" onClick={onClose}>
             <Icon name="close" />
           </button>
         </div>
@@ -275,7 +275,7 @@ export default function NavigationSearch({
                   <span className="warning-mark" aria-hidden="true">
                     !
                   </span>
-                  Not configured
+                  Not set up
                 </p>
               ) : null}
               {postgres?.truncated ? <p className="search-hint">Results truncated.</p> : null}
@@ -311,7 +311,7 @@ export default function NavigationSearch({
                   <span className="warning-mark" aria-hidden="true">
                     !
                   </span>
-                  Not configured
+                  Not set up
                 </p>
               ) : null}
               {redis?.truncated ? <p className="search-hint">Results truncated.</p> : null}
