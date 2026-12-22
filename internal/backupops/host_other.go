@@ -20,6 +20,7 @@ var errLocked = errors.New("lock is held")
 func lockFile(*os.File) error                { return nil }
 func ownerOf(fs.FileInfo) int                { return -1 }
 func diskFree(string) (int64, uint64, error) { return math.MaxInt64, 0, nil }
+func availableMemory() (int64, error)        { return math.MaxInt64, nil }
 func confine(*exec.Cmd, *account)            {}
 func killGroup(*exec.Cmd)                    {}
 func isolate(*exec.Cmd)                      {}

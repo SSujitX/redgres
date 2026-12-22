@@ -96,7 +96,7 @@ func enterEmptyRoot(work string) error {
 	if err := bind(work, root+"/work", syscall.MS_NOSUID|syscall.MS_NODEV); err != nil {
 		return fmt.Errorf("provide /work: %w", err)
 	}
-	for _, dir := range []string{"/etc/redgres", "/etc/redgres-offhost"} {
+	for _, dir := range []string{"/etc/redgres", offHostDir} {
 		if _, err := os.Lstat(dir); err == nil {
 			if err := syscall.Mount("tmpfs", root+dir, "tmpfs", readOnly, "size=4k,mode=000"); err != nil {
 				return fmt.Errorf("hide %s: %w", dir, err)

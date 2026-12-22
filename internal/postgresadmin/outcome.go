@@ -203,6 +203,7 @@ func (c PoolCatalog) settleDatabaseCommand(ctx context.Context, command database
 // A timeout or a vanished client must not make PostgreSQL interrupt the statement.
 const uninterruptedSessionSQL = `SELECT
 	pg_catalog.set_config('statement_timeout', '0', false),
+	pg_catalog.set_config('transaction_timeout', '0', false),
 	pg_catalog.set_config('client_connection_check_interval', '0', false)`
 
 // execUninterrupted runs one statement on its own connection and lets the server

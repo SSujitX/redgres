@@ -36,7 +36,7 @@ Status: implemented in `internal/config`.
 | `REDGRES_BACKUP_CATALOG` | No | `/var/lib/redgres/backups` | Optional catalog jail directory. Must not contain `?`, `#`, `%`, or NUL (never echo the path). Production must be `/var/lib/redgres` or a path under it. Empty is allowed at Load. The only catalog file is jail-root `current.json`. HTTP DROP loads that file and evaluates the backup gate. `redgres backup run` writes sets, `current.json`, and `status.json` there. Empty turns backups and HTTP DROP off. |
 | `REDGRES_BACKUP_KEEP` | No | `7` | Number of newest backup sets to keep, 1–365. The current set and the newest set that passed its restore test are kept in addition. |
 | `REDGRES_BACKUP_RESTORE_TEST` | No | `true` | Restore every new set into throwaway copies. `false` saves time, memory and disk, but then sets carry no restore evidence and HTTP DROP stays closed. |
-| `REDGRES_BACKUP_OFFHOST_COMMAND` | No | `/etc/redgres-offhost/copy` | Absolute path of an owner-supplied executable that copies a set off this host. It runs as root with the set directory as its only argument; exit 0 means copied. It must be owned by root with mode 0700 below root-only-writable directories. No arguments, no shell. Empty means no off-host copy. See [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md) section 5. |
+| `REDGRES_BACKUP_OFFHOST_COMMAND` | No | `/etc/redgres-offhost/copy` | Absolute path of an owner-supplied executable that copies a set off this host. It runs as root with the set directory as its only argument; exit 0 means copied. It must be in `/etc/redgres-offhost`, owned by root with mode 0700, below directories that only root can write. No arguments, no shell. Empty means no off-host copy. See [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md) section 5. |
 
 ## PostgreSQL
 

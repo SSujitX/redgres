@@ -33,6 +33,43 @@ func TestConninfoQuotesDatabaseNames(t *testing.T) {
 	}
 }
 
+func TestClusterRecordDecidesThePort(t *testing.T) {
+	const clusters = `17 main  5432 online          postgres /var/lib/postgresql/17/main /var/log/17.log
+18 main  5433 online,recovery postgres /var/lib/postgresql/18/main /var/log/18.log
+18 other 5434 down            postgres /var/lib/postgresql/18/other /var/log/other.log
+`
+	for name, want := range map[string]string{"17/main": "5432", "18/main": "5433", "18/other": "", "16/main": ""} {
+		if got := clusterPort(clusters, name); got != want {
+			t.Errorf("port of %s = %q, want %q", name, got, want)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "tls-targets")
+	if _, err := recordedCluster(path); err == nil {
+		t.Fatal("a missing record was accepted")
+	}
+	if err := os.WriteFile(path, []byte("pgbouncer=1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := recordedCluster(path); err == nil {
+		t.Fatal("a record without a cluster was accepted")
+	}
+	if err := os.WriteFile(path, []byte("pgbouncer=1\npostgres_cluster=18/main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "linux" {
+		return // file owners exist only there
+	}
+	if name, err := recordedCluster(path); err != nil || name != "18/main" {
+		t.Fatalf("cluster = %q, %v", name, err)
+	}
+	if err := os.Chmod(path, 0o620); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := recordedCluster(path); err == nil {
+		t.Fatal("a record that others can write was accepted")
+	}
+}
+
 func requireLinux(t *testing.T) {
 	t.Helper()
 	if runtime.GOOS != "linux" {
@@ -90,13 +127,19 @@ func TestOffHostCommandChecks(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("needs root-owned files")
 	}
-	dir, err := os.MkdirTemp("/root", "off-host-")
+	if err := os.MkdirAll(offHostDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(offHostDir) // only when empty
+	dir, err := os.MkdirTemp(offHostDir, "test-")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(dir)
+	body := []byte("#!/bin/sh\ntest \"$#\" = 1 && test -d \"$1\"\n")
 	command := filepath.Join(dir, "copy")
-	if err := os.WriteFile(command, []byte("#!/bin/sh\ntest \"$#\" = 1 && test -d \"$1\"\n"), 0o700); err != nil {
+	elsewhere := filepath.Join(t.TempDir(), "copy")
+	if err := errors.Join(os.WriteFile(command, body, 0o700), os.WriteFile(elsewhere, body, 0o700)); err != nil {
 		t.Fatal(err)
 	}
 	run := func() error { return runOffHost(context.Background(), command, dir) }
@@ -127,8 +170,10 @@ func TestOffHostCommandChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.Remove(link)
-	if checkOffHostCommand(link) == nil || checkOffHostCommand("/bin/sh") == nil {
-		t.Fatal("a symlink or a system interpreter was accepted")
+	for _, path := range []string{link, elsewhere, "/bin/sh", offHostDir, offHostDir + "-other/copy"} {
+		if checkOffHostCommand(path) == nil {
+			t.Fatalf("%s was accepted", path)
+		}
 	}
 }
 
@@ -139,15 +184,23 @@ func TestCatalogOwnership(t *testing.T) {
 	}
 	r := testRunner(t, &fakeSource{})
 	r.owner = &account{uid: 12345, gid: 12345}
+	r.offHost = func(_ context.Context, dir string) error {
+		info, err := os.Stat(dir)
+		if err == nil && ownerOf(info) != 0 {
+			t.Errorf("the set belongs to %d while root's command reads it", ownerOf(info))
+		}
+		return err
+	}
 	mustRun(t, r)
 	err := filepath.Walk(r.catalogDir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}
-		if name := filepath.Base(path); name == lockName {
-			return nil
+		owner := 12345
+		if name := filepath.Base(path); name == lockName || name == "postgres-globals.sql" {
+			owner = 0
 		}
-		if ownerOf(info) != 12345 || info.Mode().Perm()&0o077 != 0 {
+		if ownerOf(info) != owner || info.Mode().Perm()&0o077 != 0 {
 			t.Errorf("%s: owner %d mode %v", path, ownerOf(info), info.Mode())
 		}
 		return nil

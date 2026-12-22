@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -23,28 +24,36 @@ type fakeSource struct {
 	testErr    error
 	onCapture  func()
 	onTest     func()
+	hang       bool // the restore test runs until it is stopped
 }
 
 func (f *fakeSource) prepare(context.Context) (space, error) { return f.need, f.prepareErr }
 
 func (f *fakeSource) capture(ctx context.Context, set *backupSet, _ string) error {
 	set.manifest.Cluster.SystemIdentifier = "7300000000000000001"
-	_, err := set.add(ctx, backup.ArtifactKindPostgresDatabase, "app", "postgres-0001.dump", func(file *os.File) error {
+	write := func(file *os.File) error {
 		_, err := file.WriteString("dump")
 		return err
-	})
-	if err != nil {
+	}
+	_, err1 := set.add(ctx, backup.ArtifactKindPostgresGlobals, "globals", "postgres-globals.sql", write)
+	dump, err2 := set.add(ctx, backup.ArtifactKindPostgresDatabase, "app", "postgres-0001.dump", write)
+	if err := errors.Join(err1, err2); err != nil {
 		return err
 	}
+	set.shared = append(set.shared, dump.Path)
 	if f.onCapture != nil {
 		f.onCapture()
 	}
 	return f.captureErr
 }
 
-func (f *fakeSource) restoreTest(context.Context, *backupSet, string) error {
+func (f *fakeSource) restoreTest(ctx context.Context, _ *backupSet, _ string) error {
 	if f.onTest != nil {
 		f.onTest()
+	}
+	if f.hang {
+		<-ctx.Done()
+		return ctx.Err()
 	}
 	return f.testErr
 }
@@ -136,7 +145,7 @@ func TestRunPublishesVerifiedSet(t *testing.T) {
 	}
 	status := loadStatus(t, r)
 	if status.LastRun.Outcome != backup.OutcomeSucceeded || status.LastBackup.DatabaseCount != 1 ||
-		status.LastBackup.SizeBytes != 4 || status.LastRestoreTest.Outcome != backup.OutcomeSucceeded || status.OffHost.Completed {
+		status.LastBackup.SizeBytes != 8 || status.LastRestoreTest.Outcome != backup.OutcomeSucceeded || status.OffHost.Completed {
 		t.Fatalf("status = %+v", status)
 	}
 	r.offHost = func(_ context.Context, dir string) error {
@@ -238,6 +247,54 @@ func TestOffHostFailureIsNotClaimed(t *testing.T) {
 	}
 }
 
+func TestFailedRestoreTestIsStillCopiedOffHost(t *testing.T) {
+	src := &fakeSource{}
+	r := testRunner(t, src)
+	var copied []string
+	r.offHost = func(_ context.Context, dir string) error {
+		copied = append(copied, filepath.Base(dir))
+		return nil
+	}
+	verified := mustRun(t, r).BackupSetID
+	src.testErr = errors.New("pg_restore failed")
+	wantFailure(t, r, r.run(context.Background()), backup.FailureRestoreTest)
+	if len(copied) != 2 || copied[1] == verified {
+		t.Fatalf("copied = %v, want both sets", copied)
+	}
+	if current := loadCurrent(t, r); current.BackupSetID != verified {
+		t.Fatal("a set that failed its restore test became current")
+	}
+	manifest, err := backup.ParseManifest(filepath.Join(r.catalogDir, setsName, copied[1]), manifestName)
+	if err != nil || !manifest.OffHost.Completed || manifest.Restore.Outcome != backup.RestoreOutcomeFailed {
+		t.Fatalf("manifest = %+v, %v", manifest, err)
+	}
+	if status := loadStatus(t, r); !status.OffHost.Completed || status.LastRestoreTest.Outcome != backup.OutcomeFailed {
+		t.Fatalf("status = %+v", status)
+	}
+	r.offHost = func(context.Context, string) error { return syscall.ENOSPC }
+	wantFailure(t, r, r.run(context.Background()), backup.FailureRestoreTest)
+	src.testErr = nil
+	wantFailure(t, r, r.run(context.Background()), backup.FailureOffHost)
+}
+
+func TestRestoreTestStopsBeforeTheDiskIsFull(t *testing.T) {
+	src := &fakeSource{}
+	r := testRunner(t, src)
+	mustRun(t, r)
+	src.hang = true
+	calls := atomic.Int32{}
+	r.free = func(string) (int64, uint64, error) {
+		if calls.Add(1) > 2 { // the check before the run asks twice
+			return spareBytes - 1, 1, nil
+		}
+		return 1 << 40, 1, nil
+	}
+	wantFailure(t, r, r.run(context.Background()), backup.FailureDiskFull)
+	if status := loadStatus(t, r); status.LastRestoreTest.Outcome != backup.OutcomeFailed {
+		t.Fatalf("status = %+v", status.LastRestoreTest)
+	}
+}
+
 func TestDisabledRestoreTestGivesNoEvidence(t *testing.T) {
 	r := testRunner(t, &fakeSource{testErr: errors.New("must not run")})
 	r.restoreTest = false
@@ -277,6 +334,42 @@ func TestRetentionKeepsNewestVerifiedSet(t *testing.T) {
 	}
 	if _, err := os.Stat(foreign); err != nil {
 		t.Fatalf("directory without a manifest was pruned: %v", err)
+	}
+}
+
+func TestSetsFromTheFutureLoseTheirPlaceFirst(t *testing.T) {
+	r := testRunner(t, &fakeSource{})
+	future := map[string]bool{}
+	for range 3 {
+		id := mustRun(t, r).BackupSetID
+		dir := filepath.Join(r.catalogDir, setsName, id)
+		manifest, err := backup.ParseManifest(dir, manifestName)
+		if err != nil {
+			t.Fatal(err)
+		}
+		manifest.CompletedAt = manifest.CompletedAt.AddDate(1, 0, 0)
+		manifest.Restore.CompletedAt = manifest.CompletedAt
+		root, err := os.OpenRoot(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(writeJSON(root, manifestName, manifest, nil, nil), root.Close()); err != nil {
+			t.Fatal(err)
+		}
+		future[id] = true
+	}
+	r.keep = 3
+	for range 3 {
+		mustRun(t, r)
+	}
+	names := setNames(t, r)
+	for _, name := range names {
+		if future[name] {
+			t.Errorf("set %s from the future was kept", name)
+		}
+	}
+	if len(names) != 3 {
+		t.Fatalf("sets = %v, want 3", names)
 	}
 }
 

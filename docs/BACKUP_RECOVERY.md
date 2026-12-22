@@ -20,22 +20,22 @@ Do not claim PITR or near-zero RPO unless WAL/AOF handling and restore drills pr
 One run:
 
 1. Takes a lock, so a second run stops at once. Removes what a crashed run left behind.
-2. Checks that PostgreSQL, Redis and enough free disk space are there: about the size of all databases plus Redis memory for the set, and 1.25 times the databases for the restore test in `/var/tmp`.
+2. Checks that PostgreSQL, Redis and enough free disk space are there: about the size of all databases plus Redis memory for the set, twice the databases plus 512 MiB and Redis memory for the restore test in `/var/tmp`, and 256 MiB that must stay free. The PostgreSQL cluster is the one that the installer recorded in `/etc/redgres/tls-targets`; a `REDGRES_POSTGRES_PORT` that points elsewhere stops the run.
 3. Writes every artifact into a hidden directory, with a SHA-256 checksum and size for each file. The directory is flushed to disk and renamed into place only when it is complete.
 4. Restores the whole set into throwaway copies (section 4).
-5. Publishes `current.json`, runs the optional off-host command (section 5) and prunes old sets (section 6).
+5. Runs the optional off-host command (section 5), publishes `current.json` and prunes old sets (section 6).
 
-A failed or cancelled run never damages an older set and leaves no partial files. If the restore test fails, the new set stays on disk, marked as failed, for inspection; `current.json` stays on the previous set. If only the off-host command fails, the local set is published without off-host evidence and the run still exits non-zero.
+A failed or cancelled run never damages an older set and leaves no partial files. If the restore test fails, the new set stays on disk, marked as failed, for inspection, and is still copied off the host; `current.json` stays on the previous set. If only the off-host command fails, the local set is published without off-host evidence and the run still exits non-zero.
 
 ## 3. What a set contains
 
-Sets live in `<REDGRES_BACKUP_CATALOG>/sets/<32 hex id>/`, owned by `redgres`, directories 0700 and files 0600.
+Sets live in `<REDGRES_BACKUP_CATALOG>/sets/<32 hex id>/`, directories 0700 and files 0600. The directory, the manifest and the dumps that Redgres checks before a DROP belong to `redgres`. The globals, Redis, SQLite and dumps of databases owned by a PostgreSQL superuser, such as `postgres`, belong to `root`, so the web application cannot read them.
 
 | File | Contents |
 |---|---|
 | `manifest.json` | Schema v1 manifest of this set, with paths relative to the set directory |
 | `postgres-globals.sql` | Roles, password hashes, grants and tablespaces from `pg_dumpall --globals-only` |
-| `postgres-NNNN.dump` | One custom-format dump per connectable database that is not a template, including `database_console_vault` and `postgres`. The manifest maps each file to its database name |
+| `postgres-NNNN.dump` | One custom-format dump per connectable database that is not a template, including `database_console_vault` and `postgres`. The manifest maps each file to its database name. A database that an interrupted `DROP DATABASE` left behind is skipped: PostgreSQL refuses every connection to it, and it can only be dropped again |
 | `redis.rdb` | The RDB written by a `BGSAVE` that this run started and saw succeed |
 | `redis-users.acl` | `ACL LIST` output: Redis users with password hashes |
 | `redgres.sqlite` | Consistent SQLite control state (section 7) |
@@ -58,7 +58,7 @@ PostgreSQL tools have the major version of the running server and run as the `po
 
 All copies are removed afterwards. Every artifact is checked against its checksum while it is read. The test proves that the files restore on this host; it does not prove that applications work with the data.
 
-Limits: the Redis test needs as much free memory as Redis uses. Databases with extensions that need special restore steps, such as TimescaleDB, can fail the test although the dump is usable.
+Limits: the Redis test needs as much free memory as Redis uses and fails without it. When memory runs out anyway, the kernel ends the copy first. The test also stops when less than 256 MiB of disk space is left. Databases with extensions that need special restore steps, such as TimescaleDB, can fail the test although the dump is usable.
 
 ### Code inside a dump
 
@@ -82,9 +82,9 @@ The sandbox protects the test only. Section 8 restores into the real cluster; re
 
 ## 5. Off-host copy
 
-Redgres has no built-in destination. Set `REDGRES_BACKUP_OFFHOST_COMMAND` to the absolute path of your own executable. It runs as root after the restore test succeeded, with the set directory as its only argument, for at most six hours. Exit status 0 means that the copy is complete, and only then does the manifest say so. Copying to another disk of the same server is not an off-host copy, and Redgres cannot tell the difference.
+Redgres has no built-in destination. Set `REDGRES_BACKUP_OFFHOST_COMMAND` to the absolute path of your own executable. It runs as root after the restore test, with the set directory as its only argument, for at most six hours. A set that failed its test is copied as well, because it may be all that is left if this server is lost; its manifest says `failed`. Exit status 0 means that the copy is complete, and only then does the manifest say so. Copying to another disk of the same server is not an off-host copy, and Redgres cannot tell the difference.
 
-The file must be a regular file owned by `root` with mode `0700`, below directories that only root can write. Its output is discarded because it may contain credentials; let it write its own log if you need one. The unit hides `/home` and `/root`, makes everything except `/var/lib/redgres` read-only, and gives the run its own empty `/tmp` and `/var/tmp`, which are deleted afterwards. So the command has to send the set over the network; it cannot copy it to a mounted disk.
+The file must be in `/etc/redgres-offhost`, a regular file owned by `root` with mode `0700`, below directories that only root can write. Its output is discarded because it may contain credentials; let it write its own log if you need one. The unit hides `/home` and `/root`, makes everything except `/var/lib/redgres` read-only, and gives the run its own empty `/tmp` and `/var/tmp`, which are deleted afterwards. So the command has to send the set over the network; it cannot copy it to a mounted disk.
 
 Example with [restic](https://restic.readthedocs.io/), which encrypts before upload:
 
@@ -115,6 +115,7 @@ Then set `REDGRES_BACKUP_OFFHOST_COMMAND=/etc/redgres-offhost/copy` in `/etc/red
 ## 6. Storage and retention
 
 - The newest `REDGRES_BACKUP_KEEP` sets are kept (default 7). The current set and the newest set that passed its restore test are always kept as well.
+- A set dated in the future, written while the clock was wrong, counts as the oldest.
 - Only directories below `sets/` with a 32-hex name and a readable manifest of their own are pruned. Anything else is left alone. Symlinks are never followed.
 - Plan disk space for `REDGRES_BACKUP_KEEP` + 1 sets, plus the restore test in `/var/tmp`.
 - The catalog directory must belong to `redgres` with mode 0700. The run creates it when missing and refuses it otherwise.
@@ -189,8 +190,9 @@ Check the data, then remove the old copy: `sql -v db="${DB}_before_restore" <<<'
 ### 8.3 Restore the whole PostgreSQL cluster on a new host
 
 1. Install the same Redgres version and PostgreSQL major with the full-stack installer, plus every extension package that the old host had. Create the directories of any tablespaces named in `postgres-globals.sql`, owned by `postgres`.
-2. Put back the old `/etc/redgres/secrets/legacy-vault-secret` (`root:root`, mode 0600).
-3. Restore. Errors that a role already exists are expected while the globals load; nothing else is.
+2. If the old cluster set `shared_preload_libraries`, for example for `pg_cron` or TimescaleDB, set it on the new one too, together with settings such as `cron.database_name`, and restart PostgreSQL. Databases using these extensions do not restore without it.
+3. Put back the old `/etc/redgres/secrets/legacy-vault-secret` (`root:root`, mode 0600).
+4. Restore. Errors that a role already exists are expected while the globals load; nothing else is.
 
 ```bash
 systemctl stop redgres

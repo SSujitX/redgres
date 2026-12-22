@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/backup"
@@ -20,6 +21,7 @@ import (
 const (
 	appOSUser      = "redgres"
 	scratchRoot    = "/var/tmp"
+	offHostDir     = "/etc/redgres-offhost"
 	offHostTimeout = 6 * time.Hour
 
 	scopeNote = "backup run supports only the full-stack install, where PostgreSQL and the redgres-redis container run on this host"
@@ -123,10 +125,13 @@ func runOffHost(ctx context.Context, command, setDir string) error {
 }
 
 // checkOffHostCommand accepts only an executable that nobody but root can
-// change or even read. The application user can edit the setting and owns the
-// set directory, so accepting world-executable programs would let it name an
-// interpreter that runs a file planted there.
+// change, in the one directory where the owner puts it for this purpose. The
+// application user can edit the setting, and must not be able to choose which of
+// the programs on this host root runs.
 func checkOffHostCommand(command string) error {
+	if !strings.HasPrefix(command, offHostDir+"/") {
+		return errors.New("the off-host command must be in " + offHostDir)
+	}
 	for path := command; ; path = filepath.Dir(path) {
 		info, err := os.Lstat(path)
 		if err != nil {

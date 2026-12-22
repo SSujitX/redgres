@@ -233,6 +233,7 @@ type backupSet struct {
 	catalog  *catalog
 	root     *os.Root
 	placed   bool
+	shared   []string        // artifacts the application user may read
 	manifest backup.Manifest // artifact paths are relative to the set
 }
 
@@ -322,8 +323,8 @@ func (s *backupSet) sizeBytes() (total int64) {
 	return total
 }
 
-func (s *backupSet) writeManifest(owner *account) error {
-	return writeJSON(s.root, manifestName, s.manifest, owner, nil)
+func (s *backupSet) writeManifest() error {
+	return writeJSON(s.root, manifestName, s.manifest, nil, nil)
 }
 
 // place renames the complete directory to its final name.
@@ -335,14 +336,10 @@ func (s *backupSet) place() error {
 	return syncDir(s.catalog.sets)
 }
 
-// handOver gives the finished set to the application user, which verifies
-// artifact checksums before a DROP.
+// handOver gives the application user the manifest and the dumps whose checksum
+// it verifies before a DROP. Password hashes and everything else stay with root.
 func (s *backupSet) handOver() error {
-	names := []string{manifestName}
-	for _, artifact := range s.manifest.Artifacts {
-		names = append(names, artifact.Path)
-	}
-	for _, name := range append(names, ".") {
+	for _, name := range append([]string{manifestName, "."}, s.shared...) {
 		if err := chownIn(s.root, name, s.catalog.owner); err != nil {
 			return err
 		}
@@ -383,7 +380,8 @@ func (r contextReader) Read(p []byte) (int, error) {
 
 // prune applies retention to placed sets, newest completion time first. The
 // published set and the newest set with a successful restore test are kept
-// whatever their age.
+// whatever their age. Sets dated in the future, written while the clock was
+// wrong, count as older than all others, or they would hold their place for good.
 func (c *catalog) prune(ctx context.Context, keep int, protect ...string) ([]string, error) {
 	protected := map[string]bool{}
 	for _, name := range protect {
@@ -396,6 +394,7 @@ func (c *catalog) prune(ctx context.Context, keep int, protect ...string) ([]str
 	if err != nil {
 		return nil, err
 	}
+	now := time.Now()
 	completed := map[string]time.Time{}
 	var verified string
 	for _, entry := range entries {
@@ -408,12 +407,15 @@ func (c *catalog) prune(ctx context.Context, keep int, protect ...string) ([]str
 			continue // not provably a set this command wrote
 		}
 		completed[id] = manifest.CompletedAt
-		if manifest.Restore.Outcome == backup.RestoreOutcomeSucceeded && (verified == "" || manifest.CompletedAt.After(completed[verified])) {
+		if manifest.CompletedAt.After(now) {
+			completed[id] = manifest.CompletedAt.AddDate(-10000, 0, 0) // keeps their order
+		}
+		if manifest.Restore.Outcome == backup.RestoreOutcomeSucceeded && (verified == "" || completed[id].After(completed[verified])) {
 			verified = id
 		}
 	}
 	protected[verified] = true
-	return pruneDirs(ctx, filepath.Join(c.dir, setsName), keep, protected, func(name string, _ fs.FileInfo) (time.Time, bool) {
+	return pruneIn(ctx, c.sets, nil, keep, protected, func(name string, _ fs.FileInfo) (time.Time, bool) {
 		at, ok := completed[name]
 		return at, ok
 	})

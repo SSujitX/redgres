@@ -385,12 +385,30 @@ func isSymlinkOrNotDir(info fs.FileInfo) bool {
 
 // OpenDir pins an existing real directory. No component of path may be a
 // symlink, and later operations through the handle cannot leave the directory.
+// It walks down one pinned directory at a time, so a component that is swapped
+// for a symlink on the way cannot lead it elsewhere.
 func OpenDir(path string) (*os.Root, error) {
 	path = filepath.Clean(path)
-	if err := verifyRealAncestors(path); err != nil {
+	if !filepath.IsAbs(path) {
+		return nil, errNotRealDir
+	}
+	top := filepath.VolumeName(path) + string(filepath.Separator)
+	dir, err := openVerifiedRoot(top)
+	if err != nil {
 		return nil, err
 	}
-	return openVerifiedRoot(path)
+	for _, name := range strings.Split(strings.TrimPrefix(path, top), string(filepath.Separator)) {
+		if name == "" {
+			break // path is the top itself
+		}
+		next, err := OpenDirIn(dir, name)
+		_ = dir.Close()
+		if err != nil {
+			return nil, err
+		}
+		dir = next
+	}
+	return dir, nil
 }
 
 // OpenDirIn pins the real directory name directly below root.
