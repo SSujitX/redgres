@@ -13,9 +13,36 @@ REDGRES_TUNNEL_TOKEN_FILE=/var/lib/redgres/secrets/cloudflared-tunnel-token
 REDGRES_CLOUDFLARE_OAUTH_CLIENT_FILE=/var/lib/redgres/secrets/cloudflare-oauth-client.json
 REDGRES_CLOUDFLARE_OAUTH_TOKEN_FILE=/var/lib/redgres/secrets/cloudflare-oauth-token.json
 REDGRES_CERTBOT_DNS_TOKEN_FILE=/var/lib/redgres/secrets/certbot-dns.ini
+EOF
+  if redgres_tls_helper_installed; then
+    redgres_tls_helper_env_lines
+  fi
+}
+
+# Only the full-stack installer puts the root helper on a host. Without it the
+# app must not queue requests that nothing will ever pick up.
+redgres_tls_helper_env_lines() {
+  cat <<'EOF'
 REDGRES_TLS_ISSUE_REQUEST_FILE=/var/lib/redgres/tls-issue.request
 REDGRES_TLS_ISSUE_RESULT_FILE=/var/lib/redgres-tls/issue.result
 EOF
+}
+
+redgres_tls_helper_installed() {
+  [[ -e "$(redgres_systemd_unit_dir)/redgres-tls-issue.path" ]]
+}
+
+# An older app-only install wrote the helper paths anyway. Removes only the exact
+# lines Redgres wrote. Returns 0 when it changed the file.
+redgres_drop_tls_helper_env() {
+  local env_file="$1" tmp
+  ! redgres_tls_helper_installed || return 1
+  redgres_tls_helper_env_lines | grep -Fxqf - "${env_file}" || return 1
+  tmp="$(/usr/bin/mktemp "${env_file}.XXXXXX")" || return 1
+  redgres_tls_helper_env_lines | grep -Fxvf - "${env_file}" >"${tmp}" || true
+  /usr/bin/chmod --reference="${env_file}" "${tmp}" 2>/dev/null || /usr/bin/chmod 600 "${tmp}"
+  /usr/bin/chown --reference="${env_file}" "${tmp}" 2>/dev/null || true
+  /usr/bin/mv -fT "${tmp}" "${env_file}"
 }
 
 # Append missing KEY=value lines from stdin. Never overwrite an existing key.
@@ -69,6 +96,7 @@ redgres_ensure_domain_secret_env() {
   redgres_ensure_secrets_dir
   [[ -f "${env_file}" ]] || return 1
   redgres_migrate_tls_result_path "${env_file}" && changed=1
+  redgres_drop_tls_helper_env "${env_file}" && changed=1
   redgres_domain_secret_env_defaults | redgres_env_ensure_lines "${env_file}" && changed=1
   [[ "${changed}" -eq 1 ]]
 }
@@ -136,6 +164,10 @@ redgres_write_default_env() {
     if redgres_ensure_domain_secret_env "${env_file}"; then
       added=1
     fi
+    # This run installs the TLS helper after the env file.
+    if redgres_tls_helper_env_lines | redgres_env_ensure_lines "${env_file}"; then
+      added=1
+    fi
     if redgres_ensure_pgbouncer_env "${env_file}"; then
       added=1
     fi
@@ -169,6 +201,7 @@ REDGRES_BOOTSTRAP_UFW_REMOVE_CMD=/usr/libexec/redgres/bootstrap-ufw-remove.sh
 EOF
   redgres_full_stack_env_lines >>"${tmp}"
   redgres_domain_secret_env_defaults >>"${tmp}"
+  redgres_tls_helper_env_lines | redgres_env_ensure_lines "${tmp}" || true
   redgres_pgbouncer_env_lines >>"${tmp}"
   redgres_expert_tool_env_defaults >>"${tmp}"
   /usr/bin/chmod 660 "${tmp}"
@@ -553,12 +586,22 @@ redgres_install_file() {
   /usr/bin/install -m "${mode}" "${src}" "${dest}"
 }
 
+# Sets REDGRES_TUNNEL_UNIT_CHANGED=1 when a running connector needs a restart to
+# pick up the new unit or start script.
 redgres_install_cloudflared_units() {
   local src dest_lib dest_sys
   src="$(redgres_domain_unit_src)"
   dest_lib="$(redgres_libexec_dir)"
   dest_sys="$(redgres_systemd_unit_dir)"
-  /usr/bin/mkdir -p "${dest_lib}" "${dest_sys}"
+  /usr/bin/mkdir -p "${dest_sys}"
+  # The installer runs with umask 077, but the connector's unprivileged user must
+  # be able to reach its start script.
+  /usr/bin/install -d -m 0755 "${dest_lib}" || return 1
+  REDGRES_TUNNEL_UNIT_CHANGED=0
+  if ! /usr/bin/cmp -s "${src}/cloudflared-run.sh" "${dest_lib}/cloudflared-run.sh" ||
+    ! /usr/bin/cmp -s "${src}/cloudflared-redgres.service" "${dest_sys}/cloudflared-redgres.service"; then
+    REDGRES_TUNNEL_UNIT_CHANGED=1
+  fi
   redgres_install_file "${src}/cloudflared-run.sh" "${dest_lib}/cloudflared-run.sh" 0755
   redgres_install_file "${src}/cloudflared-redgres.service" "${dest_sys}/cloudflared-redgres.service" 0644
   redgres_install_file "${src}/cloudflared-redgres-restart.service" "${dest_sys}/cloudflared-redgres-restart.service" 0644
@@ -641,6 +684,12 @@ redgres_install_domain_runtime() {
       redgres_log 'another Cloudflare tunnel (cloudflared.service) runs on this host; it was left alone'
     fi
     systemctl enable cloudflared-redgres.service >/dev/null 2>&1 || return 1
+    # Bounded, because the unit is only "started" once Cloudflare answers.
+    if [[ "${REDGRES_TUNNEL_UNIT_CHANGED:-0}" -eq 1 ]] && systemctl is-active --quiet cloudflared-redgres.service; then
+      redgres_log 'cloudflared: restarting the Redgres tunnel connector with its new unit'
+      /usr/bin/timeout 60 systemctl restart cloudflared-redgres.service >/dev/null 2>&1 ||
+        redgres_log 'cloudflared: the connector is not connected yet; see: journalctl -u cloudflared-redgres.service'
+    fi
     # ConditionPathExists skips this when the token is not written yet.
     systemctl start cloudflared-redgres.service >/dev/null 2>&1 || true
     systemctl enable --now cloudflared-redgres.path >/dev/null 2>&1 || return 1
@@ -853,6 +902,32 @@ redgres_finish_app_binary() {
   fi
 }
 
+# When the first-run port closes for good. ARGS: TTL (a Go duration, empty for the
+# 30m default) SERVICE_START (as systemd prints it, or empty)
+redgres_bootstrap_closes() {
+  local ttl="${1:-30m}" started="$2" seconds=0 since at='' limit
+  if [[ "${ttl}" =~ ^(([0-9]{1,6})h)?(([0-9]{1,6})m)?(([0-9]{1,6})s)?$ ]]; then
+    seconds=$((10#${BASH_REMATCH[2]:-0} * 3600 + 10#${BASH_REMATCH[4]:-0} * 60 + 10#${BASH_REMATCH[6]:-0}))
+  fi
+  limit="${ttl}"
+  if ((seconds > 0 && seconds % 60 == 0)); then
+    limit="$((seconds / 60)) minutes"
+  fi
+  if ((seconds > 0)) && [[ -n "${started}" ]] && since="$(date -d "${started}" +%s 2>/dev/null)"; then
+    at="$(date -d "@$((since + seconds))" '+%H:%M %Z' 2>/dev/null)" || at=''
+  fi
+  if [[ -n "${at}" ]]; then
+    printf 'at %s, %s after the service started' "${at}" "${limit}"
+  else
+    printf '%s after the service started' "${limit}"
+  fi
+}
+
+redgres_service_started_at() {
+  command -v systemctl >/dev/null 2>&1 || return 0
+  systemctl show redgres.service -p ActiveEnterTimestamp --value 2>/dev/null || true
+}
+
 redgres_ufw_bootstrap_note() {
   local from checks=0 configured
   if [[ "${REDGRES_BOOTSTRAP_SOURCE_RESOLVED:-}" == "1" ]]; then
@@ -941,10 +1016,13 @@ redgres_print_finish_box() {
 
 redgres_finish_box_rows() {
   local origin="$1" login_line="$2" pg_login_line="$3" pg_master_line="$4"
-  local app_ver pg_ver docker_ver pgb_ver pgb_line ufw_line ufw_boot os_line
+  local app_ver pg_ver docker_ver pgb_ver pgb_line ufw_line ufw_boot os_line closes ttl server
   app_ver="$(redgres_installed_app_version)"
   pg_ver="$(redgres_pkg_version "postgresql-${postgres_version:-unknown}")"
   docker_ver="$(redgres_pkg_version docker.io)"
+  if [[ "${REDGRES_DOCKER_ENGINE:-}" == 'preexisting' ]]; then
+    docker_ver="$(redgres_docker version --format '{{.Server.Version}}' 2>/dev/null || printf '%s' 'version unknown')  (already on this host; Redgres does not manage it)"
+  fi
   ufw_line="$(redgres_ufw_on_off)"
   ufw_boot="$(redgres_ufw_bootstrap_note)"
   os_line="${REDGRES_OS_ID:-unknown} ${REDGRES_OS_VERSION_ID:-} (${REDGRES_OS_CODENAME:-})"
@@ -958,6 +1036,11 @@ redgres_finish_box_rows() {
   else
     pgb_line="${pgbouncer_mode:-skipped}"
   fi
+  ttl="$(sed -n 's/^REDGRES_BOOTSTRAP_TTL=//p' "${REDGRES_ENV_FILE:-/etc/redgres/redgres.env}" 2>/dev/null | tail -n1 || true)"
+  closes="$(redgres_bootstrap_closes "${ttl}" "$(redgres_service_started_at)")"
+  server="${origin#http://}"
+  server="${server%:*}"
+  [[ "${server}" != 127.0.0.1 ]] || server=SERVER
   redgres_print_finish_box \
     "Redgres install complete (Partial)" \
     "Mode           ${mode:-unknown}" \
@@ -977,6 +1060,10 @@ redgres_finish_box_rows() {
     "First console  ${ufw_boot}" \
     "Change that IP REDGRES_BOOTSTRAP_ALLOW_FROM in /etc/redgres/redgres.env," \
     "               then: systemctl restart redgres (and allow it in UFW if on)" \
+    "Closes for good ${closes}," \
+    "               or as soon as the domain is confirmed. It does not reopen." \
+    "Way back in    ssh -L 8790:127.0.0.1:8790 root@${server}" \
+    "               then open http://127.0.0.1:8790 on your own computer" \
     "Public DB      ports not opened" \
     "Next           sign in, then Domain & Network for TLS"
 }

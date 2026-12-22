@@ -646,6 +646,7 @@ func (s *Server) handleDomainDisconnect(w http.ResponseWriter, r *http.Request) 
 	}
 
 	s.revokeOAuthIfPresent(ctx)
+	rootCopyUnconfirmed := false
 	if s.cfg.TLSIssueRequestFile != "" {
 		cleanupResult := filepath.Join(filepath.Dir(s.cfg.TLSIssueResultFile), "cleanup.result")
 		previous := statFile(cleanupResult)
@@ -654,7 +655,18 @@ func (s *Server) handleDomainDisconnect(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if s.cfg.TLSIssueResultFile != "" {
-			if err := waitTLSCleanupResult(ctx, cleanupResult, previous); err != nil {
+			err := s.waitTLSCleanup(ctx, cleanupResult, previous)
+			if errors.Is(err, errTLSHelperAbsent) {
+				if rootCopy := s.rootDNSCredentialCopy(); rootCopy != "" {
+					rootCopyUnconfirmed = true
+					s.log.Error("domain.disconnect.root_copy_unconfirmed",
+						slog.String("request_id", requestID(r)),
+						slog.String("reason", "the root TLS helper did not take the cleanup request"),
+						slog.String("path", rootCopy),
+						slog.String("action", "delete this file as root, or revoke the Cloudflare API token"),
+					)
+				}
+			} else if err != nil {
 				s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "TLS credential cleanup did not complete")
 				return
 			}
@@ -670,13 +682,18 @@ func (s *Server) handleDomainDisconnect(w http.ResponseWriter, r *http.Request) 
 	s.removeCloudflareCredentialFiles()
 	s.setToolPublicURLs("", "")
 	s.refreshConsoleOrigin(ctx)
-	if err := s.audit.Record(sess.Username, "domain.disconnect", dep.consoleHostname(), "success", requestID(r), requestClientIP(r), map[string]any{"zone": dep.ZoneName}); err != nil {
+	meta := map[string]any{"zone": dep.ZoneName}
+	body := map[string]any{"ok": true, "request_id": requestID(r)}
+	if rootCopyUnconfirmed {
+		meta["root_copy_removed"], body["root_copy_removed"] = false, false
+	}
+	if err := s.audit.Record(sess.Username, "domain.disconnect", dep.consoleHostname(), "success", requestID(r), requestClientIP(r), meta); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
 	ok = true
 	s.domainActivity.Clear()
-	s.writeJSON(w, r, http.StatusOK, map[string]any{"ok": true, "request_id": requestID(r)})
+	s.writeJSON(w, r, http.StatusOK, body)
 }
 
 func (s *Server) originAllowed(r *http.Request) bool {

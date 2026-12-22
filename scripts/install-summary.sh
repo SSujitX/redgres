@@ -17,9 +17,36 @@ REDGRES_TUNNEL_TOKEN_FILE=/var/lib/redgres/secrets/cloudflared-tunnel-token
 REDGRES_CLOUDFLARE_OAUTH_CLIENT_FILE=/var/lib/redgres/secrets/cloudflare-oauth-client.json
 REDGRES_CLOUDFLARE_OAUTH_TOKEN_FILE=/var/lib/redgres/secrets/cloudflare-oauth-token.json
 REDGRES_CERTBOT_DNS_TOKEN_FILE=/var/lib/redgres/secrets/certbot-dns.ini
+EOF
+  if redgres_tls_helper_installed; then
+    redgres_tls_helper_env_lines
+  fi
+}
+
+# Only the full-stack installer puts the root helper on a host. Without it the
+# app must not queue requests that nothing will ever pick up.
+redgres_tls_helper_env_lines() {
+  cat <<'EOF'
 REDGRES_TLS_ISSUE_REQUEST_FILE=/var/lib/redgres/tls-issue.request
 REDGRES_TLS_ISSUE_RESULT_FILE=/var/lib/redgres-tls/issue.result
 EOF
+}
+
+redgres_tls_helper_installed() {
+  [[ -e "${REDGRES_SYSTEMD_UNIT_DIR:-/etc/systemd/system}/redgres-tls-issue.path" ]]
+}
+
+# An older app-only install wrote the helper paths anyway. Removes only the exact
+# lines Redgres wrote. Returns 0 when it changed the file.
+redgres_drop_tls_helper_env() {
+  local env_file="$1" tmp
+  ! redgres_tls_helper_installed || return 1
+  redgres_tls_helper_env_lines | grep -Fxqf - "${env_file}" || return 1
+  tmp="$(/usr/bin/mktemp "${env_file}.XXXXXX")" || return 1
+  redgres_tls_helper_env_lines | grep -Fxvf - "${env_file}" >"${tmp}" || true
+  /usr/bin/chmod --reference="${env_file}" "${tmp}" 2>/dev/null || /usr/bin/chmod 600 "${tmp}"
+  /usr/bin/chown --reference="${env_file}" "${tmp}" 2>/dev/null || true
+  /usr/bin/mv -fT "${tmp}" "${env_file}"
 }
 
 redgres_env_ensure_lines() {
@@ -72,6 +99,7 @@ redgres_ensure_domain_secret_env() {
   redgres_ensure_secrets_dir
   [[ -f "${env_file}" ]] || return 1
   redgres_migrate_tls_result_path "${env_file}" && changed=1
+  redgres_drop_tls_helper_env "${env_file}" && changed=1
   redgres_domain_secret_env_defaults | redgres_env_ensure_lines "${env_file}" && changed=1
   [[ "${changed}" -eq 1 ]]
 }
@@ -473,6 +501,32 @@ redgres_remember_bootstrap_source() {
 redgres_app_checks_bootstrap_source() {
   local bin="${1:-/opt/redgres/current/redgres}"
   [[ -f "${bin}" ]] && grep -aq 'REDGRES_BOOTSTRAP_ALLOW_FROM' "${bin}"
+}
+
+# When the first-run port closes for good. ARGS: TTL (a Go duration, empty for the
+# 30m default) SERVICE_START (as systemd prints it, or empty)
+redgres_bootstrap_closes() {
+  local ttl="${1:-30m}" started="$2" seconds=0 since at='' limit
+  if [[ "${ttl}" =~ ^(([0-9]{1,6})h)?(([0-9]{1,6})m)?(([0-9]{1,6})s)?$ ]]; then
+    seconds=$((10#${BASH_REMATCH[2]:-0} * 3600 + 10#${BASH_REMATCH[4]:-0} * 60 + 10#${BASH_REMATCH[6]:-0}))
+  fi
+  limit="${ttl}"
+  if ((seconds > 0 && seconds % 60 == 0)); then
+    limit="$((seconds / 60)) minutes"
+  fi
+  if ((seconds > 0)) && [[ -n "${started}" ]] && since="$(date -d "${started}" +%s 2>/dev/null)"; then
+    at="$(date -d "@$((since + seconds))" '+%H:%M %Z' 2>/dev/null)" || at=''
+  fi
+  if [[ -n "${at}" ]]; then
+    printf 'at %s, %s after the service started' "${at}" "${limit}"
+  else
+    printf '%s after the service started' "${limit}"
+  fi
+}
+
+redgres_service_started_at() {
+  command -v systemctl >/dev/null 2>&1 || return 0
+  systemctl show redgres.service -p ActiveEnterTimestamp --value 2>/dev/null || true
 }
 
 # What really limits port 8989 right now. ARGS: ALLOWED_IP UFW(on|off|not installed) APP_CHECKS(0|1)
@@ -1010,8 +1064,9 @@ redgres_print_install_summary() {
   local version="$1" channel="${2:-stable}" mode="${3:-}"
   local listen pub boot_url console_url health_ok="" svc="" owner_ok=0 bport
   local opt="/opt/redgres" etc_dir="/etc/redgres" env_file="/etc/redgres/redgres.env"
-  local healthz="http://127.0.0.1:8790/api/v1/healthz"
+  local healthz="http://127.0.0.1:8790/api/v1/healthz" domain_step=' → Domain & Network for hostnames' sqlite
 
+  sqlite="$(redgres_summary_env_value REDGRES_SQLITE_PATH "${env_file}")"
   listen="$(redgres_summary_env_value REDGRES_ADDRESS "${env_file}")"
   [[ -n "${listen}" ]] || listen="127.0.0.1:8790"
   pub="$(redgres_public_ipv4)"
@@ -1114,21 +1169,35 @@ redgres_print_install_summary() {
     if redgres_app_checks_bootstrap_source "${opt}/current/redgres"; then
       app_checks=1
     fi
-    printf '  \033[0;33mBootstrap\033[0m  Open the printed URL, then finish Domain & Network to close :8989.\n'
+    if redgres_bootstrap_port_open; then
+      printf '  \033[0;33mBootstrap\033[0m  Open the printed URL now. Port %s closes for good %s.\n' "${bport}" \
+        "$(redgres_bootstrap_closes "$(redgres_summary_env_value REDGRES_BOOTSTRAP_TTL "${env_file}")" "$(redgres_service_started_at)")"
+    elif [[ -e "$(dirname "${sqlite:-/var/lib/redgres/redgres.db}")/bootstrap.closed" ]]; then
+      printf '  \033[0;33mBootstrap\033[0m  Port %s is closed for good.\n' "${bport}"
+    fi
+    printf '  \033[0;33mWay back in\033[0m ssh -L 8790:127.0.0.1:8790 root@%s  then open http://127.0.0.1:8790 on your own computer\n' "${pub:-SERVER}"
     printf '  \033[0;33mAccess\033[0m     %s\n' "$(redgres_bootstrap_exposure "${allow_from}" "$(redgres_ufw_state)" "${app_checks}")"
     printf '             Change the IP: REDGRES_BOOTSTRAP_ALLOW_FROM in %s, then systemctl restart redgres (and allow it in UFW if on).\n' "${env_file}"
   fi
 
-  printf '  \033[2mDomain & TLS:\033[0m System → Domain & Network in the console.\n'
+  if redgres_tls_helper_installed; then
+    printf '  \033[2mDomain & TLS:\033[0m System → Domain & Network in the console.\n'
+  else
+    domain_step=''
+    printf '  \033[0;33mDomain\033[0m     This install has no tunnel connector (cloudflared) and no certificate helper.\n'
+    printf '             Domain & Network can create the DNS records, tunnel, and Access apps at Cloudflare, but the\n'
+    printf '             hostnames will not reach this server and it cannot issue or renew certificates.\n'
+    printf '             For a working domain use the full stack: git clone, then ./deploy/install.sh as root.\n'
+  fi
   printf '\n'
   if [[ "${owner_ok}" -eq 1 ]]; then
-    printf '  \033[1mNext\033[0m       sign in at bootstrap URL → change password if prompted → Domain & Network for hostnames.\n'
+    printf '  \033[1mNext\033[0m       sign in at bootstrap URL → change password if prompted%s.\n' "${domain_step}"
   elif [[ "${owner_ok}" -eq -1 ]]; then
     printf '  \033[1mNext\033[0m       sign in at bootstrap URL (or create owner if this is a fresh host).\n'
   else
     printf '  \033[1mNext\033[0m       create owner:\n'
     printf '    %s/current/redgres create-owner --username admin --sqlite-path /var/lib/redgres/redgres.db\n' "${opt}"
-    printf '  \033[2mThen\033[0m       sign in at bootstrap URL → configure PostgreSQL/Redis in Settings → Domain & Network for hostnames.\n'
+    printf '  \033[2mThen\033[0m       sign in at bootstrap URL → configure PostgreSQL/Redis in Settings%s.\n' "${domain_step}"
   fi
   printf '\n'
   printf '  \033[2mLoopback:\033[0m http://%s  (tunnel origin — not public)\n' "${listen}"

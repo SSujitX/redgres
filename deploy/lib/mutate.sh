@@ -272,6 +272,80 @@ redgres_record_postgres_packages() {
   redgres_manifest_set postgres_packages "${origin}"
 }
 
+# Must run before anything of ours is installed. A host installed before this
+# record existed has no entry; uninstall then looks for other tunnel units.
+redgres_record_cloudflared_package() {
+  local origin='installed'
+  if redgres_manifest_get cloudflared_package >/dev/null; then
+    return 0
+  fi
+  if redgres_package_installed cloudflared; then
+    origin='preexisting'
+  fi
+  redgres_manifest_set cloudflared_package "${origin}"
+}
+
+redgres_docker_binary_present() {
+  local dir name
+  for dir in /usr/bin /usr/local/bin /snap/bin; do
+    for name in docker dockerd; do
+      [[ ! -e "${dir}/${name}" ]] || return 0
+    done
+  done
+  return 1
+}
+
+redgres_docker_service_exists() {
+  /usr/bin/systemctl cat docker.service >/dev/null 2>&1
+}
+
+# Installing docker.io makes apt remove docker-ce/containerd.io and stops every
+# container on the host. Decides before the first change which engine is used.
+# Sets REDGRES_DOCKER_ENGINE: installed (docker.io from Ubuntu) or preexisting.
+redgres_docker_preflight() {
+  local pkg found=''
+  REDGRES_DOCKER_ENGINE='installed'
+  for pkg in docker-ce docker-ce-cli docker-ee containerd.io moby-engine moby-cli moby-containerd podman-docker; do
+    if redgres_package_installed "${pkg}"; then
+      found="${found:+${found}, }${pkg}"
+    fi
+  done
+  if [[ -z "${found}" ]]; then
+    if redgres_package_installed docker.io; then
+      [[ "$(redgres_manifest_get docker_engine || true)" == 'installed' ]] || REDGRES_DOCKER_ENGINE='preexisting'
+      return 0
+    fi
+    # An interrupted run of ours leaves a half-installed docker.io behind.
+    if [[ "$(redgres_manifest_get docker_engine || true)" == 'installed' ]] || ! redgres_docker_binary_present; then
+      return 0
+    fi
+    found='not from an Ubuntu package'
+  fi
+  REDGRES_DOCKER_ENGINE='preexisting'
+  # docker.service restarts the containers at boot; podman-docker and the snap have none.
+  if redgres_docker_service_exists && redgres_docker info >/dev/null 2>&1 && redgres_docker compose version >/dev/null 2>&1; then
+    return 0
+  fi
+  redgres_die "this host already has a Docker engine (${found}) that Redgres cannot use, and installing Ubuntu's docker.io would remove it and stop its containers. Nothing was changed. Make 'systemctl status docker', 'docker info', and 'docker compose version' work, or remove that engine, then run this command again"
+}
+
+redgres_install_docker_packages() {
+  if ! redgres_manifest_get docker_engine >/dev/null; then
+    redgres_manifest_set docker_engine "${REDGRES_DOCKER_ENGINE}"
+  fi
+  if [[ "${REDGRES_DOCKER_ENGINE}" == 'preexisting' ]] && ! redgres_package_installed docker.io; then
+    redgres_log 'docker: using the engine already on this host; no Docker package is installed'
+    return 0
+  fi
+  redgres_apt_install docker.io || return 1
+  # The Compose plugin from Docker's own repository owns the same file.
+  if ! redgres_package_installed docker-compose-v2 && redgres_docker compose version >/dev/null 2>&1; then
+    redgres_log 'docker: using the Compose plugin already on this host'
+    return 0
+  fi
+  redgres_apt_install docker-compose-v2
+}
+
 redgres_pg_createcluster() {
   redgres_run_quiet 'PostgreSQL cluster' /usr/bin/pg_createcluster --start "${postgres_version}" main
 }
@@ -876,6 +950,11 @@ redgres_low_memory_postgres() {
 redgres_record_resolved_packages() {
   local pkg
   for pkg in "postgresql-${postgres_version}" "postgresql-client-${postgres_version}" docker.io docker-compose-v2; do
+    # An engine that was here before Redgres has other package names.
+    if [[ "${pkg}" == docker* ]] && ! redgres_package_installed "${pkg}"; then
+      redgres_log "resolved ${pkg}=not installed (using the Docker already on this host)"
+      continue
+    fi
     redgres_log "resolved ${pkg}=$(/usr/bin/dpkg-query -W -f '${Version}' "${pkg}")"
   done
   if [[ "${pgbouncer_mode}" == "fresh" ]]; then
@@ -1284,6 +1363,7 @@ redgres_live_install() {
   redgres_journal_begin
   redgres_refuse_foreign_postgres
   redgres_refuse_foreign_pgbouncer
+  redgres_docker_preflight
   redgres_live_preflight_ports
 
   pg_pkg="postgresql-${postgres_version}"
@@ -1318,6 +1398,7 @@ redgres_live_install() {
   fi
   redgres_apt_get update || redgres_die 'apt-get update failed'
   redgres_record_postgres_packages
+  redgres_record_cloudflared_package
   redgres_apt_candidate python3 >/dev/null || redgres_die 'python3 package is unavailable'
   redgres_apt_install python3 || redgres_die 'apt-get failed'
   [[ -x /usr/bin/python3 ]] || redgres_die 'python3 runtime is unavailable'
@@ -1329,8 +1410,7 @@ redgres_live_install() {
   redgres_apt_get update || redgres_die 'apt-get update failed'
   redgres_apt_install "postgresql-client-${postgres_version}" || redgres_die 'apt-get failed'
   redgres_apt_install "${pg_pkg}" || redgres_die 'apt-get failed'
-  redgres_apt_install docker.io || redgres_die 'apt-get failed'
-  redgres_apt_install docker-compose-v2 || redgres_die 'apt-get failed'
+  redgres_install_docker_packages || redgres_die 'apt-get failed'
   if [[ "${pgbouncer_mode}" == "fresh" ]]; then
     redgres_manifest_set pgbouncer 1
     redgres_apt_install pgbouncer || redgres_die 'apt-get failed'

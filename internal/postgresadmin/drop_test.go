@@ -468,3 +468,36 @@ func TestServiceTruncateRefusesWhenDropHeld(t *testing.T) {
 		t.Fatalf("truncate SQL while drop held: %d", cat.TruncateCalls)
 	}
 }
+
+func TestServiceDropUnfinishedKeepsLocksAndFinishesLater(t *testing.T) {
+	cat := dropCatalog()
+	cat.DropHold = make(chan struct{})
+	svc := NewService(cat, NewPolicy(config.Config{}))
+	svc.dropWait = 20 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	_, err := svc.Drop(ctx, "project_a")
+	var unfinished DropUnfinished
+	if !errors.As(err, &unfinished) {
+		t.Fatalf("err = %v", err)
+	}
+	cancel()
+	var inProgress DropInProgress
+	if _, err := svc.Drop(context.Background(), "project_a"); !errors.As(err, &inProgress) {
+		t.Fatalf("drop during the running drop = %v", err)
+	}
+	if cat.DropRoleCalls != 0 {
+		t.Fatal("role removed before the database was gone")
+	}
+	close(cat.DropHold)
+	select {
+	case final := <-unfinished.Final:
+		if final.Err != nil || final.Result.Dropped != "project_a" || final.Result.DroppedRole != "app_project_a" {
+			t.Fatalf("final = %+v", final)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no final outcome")
+	}
+	if len(svc.held) != 0 {
+		t.Fatalf("locks left = %v", svc.held)
+	}
+}

@@ -19,6 +19,7 @@ type domainTimeouts struct {
 	cleanup    time.Duration // compensation after a failure
 	disconnect time.Duration
 	tlsIssue   time.Duration
+	tlsClaim   time.Duration // the root helper takes a queued cleanup request
 	ufwWait    time.Duration
 }
 
@@ -27,6 +28,7 @@ var defaultDomainTimeouts = domainTimeouts{
 	cleanup:    30 * time.Second,
 	disconnect: 80 * time.Second,
 	tlsIssue:   5 * time.Minute,
+	tlsClaim:   10 * time.Second,
 	ufwWait:    8 * time.Second,
 }
 

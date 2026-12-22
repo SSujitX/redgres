@@ -55,7 +55,7 @@ echo "Syncing product version $VERSION"
 # web/package.json + web/package-lock.json root version fields
 (
   cd web
-  npm version "$VERSION" --no-git-tag-version --allow-same-version
+  npm version "$VERSION" --no-git-tag-version --allow-same-version --ignore-scripts
 )
 
 echo "Done: package files now at $VERSION"

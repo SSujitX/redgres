@@ -101,6 +101,9 @@ func TestPostgresHandlerBoundsFitResponseBudget(t *testing.T) {
 			t.Errorf("%s bound %s leaves no room for the response", name, bound)
 		}
 	}
+	if total := postgresDropTimeout + postgresadmin.DropWait + postgresadmin.DropCleanupTimeout; total > 90*time.Second {
+		t.Errorf("a drop can take %s, more than the 90 second handler budget", total)
+	}
 	if postgresBackupVerifyTimeout >= postgresDropTimeout {
 		t.Error("hashing must end before the drop bound")
 	}
