@@ -52,13 +52,33 @@ PostgreSQL tools have the major version of the running server and run as the `po
 
 `REDGRES_BACKUP_RESTORE_TEST` (default `true`) controls it. When it is off, sets get no restore evidence and the DROP gate closes.
 
-- **PostgreSQL:** a new cluster of the same major in a private directory under `/var/tmp`, reachable only over a socket there. Globals and every dump are restored; any error fails the test. Table counts and row counts (up to 100,000 rows per table) must equal those taken in the dump's own snapshot. Background workers are off, so `pg_cron` jobs do not run.
+- **PostgreSQL:** a new cluster of the same major in a private directory under `/var/tmp`, reachable only over a socket there, inside the sandbox described below. Globals and every dump are restored; any error fails the test. Table counts and row counts (up to 100,000 rows per table) must equal those taken in the dump's own snapshot. Background workers are off, so `pg_cron` jobs do not run.
 - **Redis:** a container named `redgres-restore-test` from the running image, without network. It loads the RDB and the ACL. The key count and the user names must match.
 - **SQLite:** `database.VerifySQLiteSnapshotRestore` (section 7).
 
 All copies are removed afterwards. Every artifact is checked against its checksum while it is read. The test proves that the files restore on this host; it does not prove that applications work with the data.
 
-Limits: the Redis test needs as much free memory as Redis uses. Databases with extensions that need special restore steps, such as TimescaleDB, can fail the test although the dump is usable. Restoring runs code stored in the databases (functions used by constraints, indexes and materialized views) as a superuser of the throwaway cluster, as any `pg_restore` does.
+Limits: the Redis test needs as much free memory as Redis uses. Databases with extensions that need special restore steps, such as TimescaleDB, can fail the test although the dump is usable.
+
+### Code inside a dump
+
+Restoring a database runs functions that its owner stored in it, for example in a CHECK constraint, and in the throwaway cluster they run as superuser. A project's database password is enough to plant such a function, and a superuser can start programs. The restore test therefore treats every dump as hostile. `initdb`, `postgres`, `pg_restore` and `psql` all run in a sandbox:
+
+- The OS account is `redgres-restore`. The backup units create it. It has no home, no login shell and no other group, and nothing on the host belongs to it. If it is missing, the set is kept, the restore test is recorded as failed and the run exits non-zero.
+- The sandbox has its own mount, PID, network and IPC namespaces. It has no network, not even the host's loopback. Its root holds only `/usr`, `/etc` without `/etc/redgres`, a few devices such as `/dev/null`, and its own work directory. Everything but the work directory is read-only. `/run`, with the socket of the real PostgreSQL and of Docker, and `/var/lib` do not exist there.
+- The dumps come in as open read-only file descriptors. The process has no capabilities, cannot gain any (`no_new_privs`), and is limited to 256 processes.
+- When the test ends, fails or is cancelled, the kernel ends every process in the sandbox. The run then checks that no process of the account is left, and only after that deletes the work directory, without following symlinks.
+
+The Redis copy gets no host directory, network or capabilities either.
+
+What such code can still do:
+
+- Read the other databases, the role password hashes and the vault rows (still encrypted) that are restored into the same throwaway cluster. It has no way to send them anywhere.
+- Falsify the result: make the test fail, or make a broken dump of another database look restored. Dumps, checksums and the real cluster stay out of its reach.
+- Use CPU, memory and disk space in `/var/tmp` until the run ends.
+- Attack the Linux kernel. Keep the host updated.
+
+The sandbox protects the test only. Section 8 restores into the real cluster; read its warning.
 
 ## 5. Off-host copy
 
@@ -111,6 +131,8 @@ Then set `REDGRES_BACKUP_OFFHOST_COMMAND=/etc/redgres-offhost/copy` in `/etc/red
 ## 8. Restore runbook
 
 Run everything as root in one `bash` shell. The commands use PostgreSQL 18; change the path for 17. Try a restore on an isolated host before you replace production data.
+
+**Warning:** the commands restore as the PostgreSQL superuser, so functions stored in the dump run with full control of the cluster and of the `postgres` OS account. That is how `pg_restore` works. If you suspect that somebody misused a project's password, do not restore its dump this way. Read it first with `pg_restore --file=- "$DUMP" | less`, looking at functions, triggers and CHECK constraints, or restore it on a throwaway machine.
 
 ### 8.1 Choose and check a set
 

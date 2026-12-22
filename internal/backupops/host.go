@@ -58,7 +58,7 @@ func Run(ctx context.Context, cfg config.Config, version string, out io.Writer) 
 		return r.run(ctx)
 	}
 	r.sources = []source{
-		&postgresSource{as: postgres, port: cfg.PostgresPort, adminDB: cfg.PostgresDatabase},
+		&postgresSource{as: postgres, restoreAs: restoreAccount, box: sandbox{executable: executable}, port: cfg.PostgresPort, adminDB: cfg.PostgresDatabase},
 		&redisSource{cfg: cfg},
 		&sqliteSource{as: app, executable: executable, database: cfg.SQLitePath},
 	}
@@ -68,6 +68,25 @@ func Run(ctx context.Context, cfg config.Config, version string, out io.Writer) 
 func isLoopback(host string) bool {
 	ip := net.ParseIP(host)
 	return host == "localhost" || filepath.IsAbs(host) || (ip != nil && ip.IsLoopback())
+}
+
+// restoreAccount returns the OS account for the throwaway cluster. It must not
+// share an identity with anything that owns data or answers peer authentication.
+func restoreAccount() (*account, error) {
+	restore, err := lookupAccount(restoreOSUser)
+	if err != nil {
+		return nil, fmt.Errorf("OS user %s does not exist; install the backup units again to create it", restoreOSUser)
+	}
+	for _, name := range []string{"root", postgresOSUser, appOSUser} {
+		other, err := lookupAccount(name)
+		if err != nil {
+			return nil, err
+		}
+		if restore.uid == other.uid || restore.gid == other.gid {
+			return nil, fmt.Errorf("OS user %s must not share its user or group ID with %s", restoreOSUser, name)
+		}
+	}
+	return restore, nil
 }
 
 func lookupAccount(name string) (*account, error) {
