@@ -130,6 +130,7 @@ func adminOptions(cfg config.Config) (*redis.Options, error) {
 		return nil, errors.New("REDGRES_REDIS_ADMIN_URL_FILE: invalid value")
 	}
 	opts.MaxRetries = 1
+	opts.ContextTimeoutEnabled = true
 	return opts, nil
 }
 
