@@ -306,7 +306,7 @@ With manual DNS, step 2 falls away, and **Add the records and protect the consol
 - The Redis address reads **Reserved. Redis cannot be reached from outside in this version.** Its certificate reads **Certificate ready, not in use yet**; it is not called a working endpoint.
 - While an operation runs, its steps show as **Waiting**, **In progress**, **Done** or **Failed**. An unknown step or raw error text is not painted.
 - If a background read of the state fails, the last known state stays.
-- **Disconnect domain** asks for the console's host name. It shows the command that opens the console afterwards. If the server still has cleanup to do, the page says so and it can be repeated.
+- **Disconnect domain** asks for the console's host name. It shows the command that opens the console afterwards. If the server still has cleanup to do, the page says so and it can be repeated. If a copy of the Cloudflare token may remain on the server, the page says that too.
 
 The server side of each step is in [DOMAIN_AND_NETWORK.md](DOMAIN_AND_NETWORK.md).
 

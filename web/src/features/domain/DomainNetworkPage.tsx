@@ -225,6 +225,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
   const [disconnectConfirm, setDisconnectConfirm] = useState("");
   const [disconnectError, setDisconnectError] = useState("");
   const [disconnectBusy, setDisconnectBusy] = useState(false);
+  const [tokenCopyLeft, setTokenCopyLeft] = useState(false);
 
   const [allowEmails, setAllowEmails] = useState<string[]>([""]);
   const [allowError, setAllowError] = useState("");
@@ -248,6 +249,8 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
   const pollAbortRef = useRef<AbortController | null>(null);
   const tokenInputRef = useRef<HTMLInputElement | null>(null);
   const disconnectButtonRef = useRef<HTMLButtonElement | null>(null);
+  const disconnectReturnRef = useRef<HTMLElement | null>(null);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
   const confirmButtonRef = useRef<HTMLButtonElement | null>(null);
   const applyButtonRef = useRef<HTMLButtonElement | null>(null);
 
@@ -511,6 +514,9 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
     try {
       const result = await disconnectDomain(csrf);
       if (result.status === 200 && result.body.ok === true) {
+        // The button leaves with the domain, so focus goes to the page.
+        disconnectReturnRef.current = headingRef.current;
+        setTokenCopyLeft(result.body.root_copy_removed === false);
         setDisconnectOpen(false);
         setDisconnectConfirm("");
         setApplyResult(null);
@@ -1314,7 +1320,9 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
       <header className="page-header">
         <div className="page-header-row">
           <div className="page-header-copy">
-            <h1>Domain & Network</h1>
+            <h1 ref={headingRef} tabIndex={-1}>
+              Domain & Network
+            </h1>
             <p>
               {configured || status === null
                 ? "The addresses of this server, who may open them, and their certificates."
@@ -1343,6 +1351,12 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
         <p className="form-warning" role="alert">
           The setup address is closed, but its firewall rule could not be removed. On the server, find its number
           with <code>ufw status numbered</code>, then remove it with <code>ufw delete</code> and that number.
+        </p>
+      ) : null}
+      {tokenCopyLeft ? (
+        <p className="form-warning" role="alert">
+          The domain is disconnected, but a copy of its Cloudflare token may still be on the server. Revoke the token at
+          Cloudflare, or delete the file that <code>journalctl -u redgres</code> names.
         </p>
       ) : null}
       {statusError ? (
@@ -1393,6 +1407,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
               onClick={() => {
                 setDisconnectConfirm("");
                 setDisconnectError("");
+                disconnectReturnRef.current = disconnectButtonRef.current;
                 setDisconnectOpen(true);
               }}
             >
@@ -1444,7 +1459,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
           error={disconnectError}
           submitting={disconnectBusy}
           submitLabel="Disconnect"
-          restoreFocusRef={disconnectButtonRef}
+          restoreFocusRef={disconnectReturnRef}
           onConfirmationChange={setDisconnectConfirm}
           onCancel={() => {
             setDisconnectOpen(false);

@@ -121,6 +121,7 @@ describe("ExpertToolsSection", () => {
     expect(screen.queryByText("pgadmin-master-canary-32chars!!!!")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("pgadmin-canary-password-32chars!!");
     expect(document.body.textContent).not.toContain("pgadmin-master-canary-32chars!!!!");
+    expect(screen.getByRole("button", { name: "Reveal pgAdmin login" })).toHaveFocus();
   });
 
   it("clears the ticket on unmount and does not persist secrets", async () => {

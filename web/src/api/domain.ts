@@ -63,6 +63,8 @@ export type DomainOkPayload = {
   tls?: Record<string, string>;
   bootstrap_still_open?: boolean;
   bootstrap_closed?: boolean;
+  /** Only on a disconnect, and only false: a root copy of the Cloudflare token may remain. */
+  root_copy_removed?: boolean;
   bootstrap_ufw_removed?: boolean;
   bootstrap_ufw_attempted?: boolean;
   request_id?: string;

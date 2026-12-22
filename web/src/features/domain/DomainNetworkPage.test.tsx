@@ -430,7 +430,7 @@ describe("DomainNetworkPage", () => {
       if (url === "/api/v1/domain" && init?.method === "DELETE") {
         expect(new Headers(init.headers).get("X-CSRF-Token")).toBe("csrf".padEnd(64, "0"));
         configured = false;
-        return jsonResponse(200, { ok: true, request_id: "r5" });
+        return jsonResponse(200, { ok: true, root_copy_removed: false, request_id: "r5" });
       }
       throw new Error(`unexpected ${url}`);
     });
@@ -463,6 +463,8 @@ describe("DomainNetworkPage", () => {
       expect(screen.getByLabelText("Zone")).toBeInTheDocument();
     });
     expect(screen.queryByRole("dialog", { name: "Disconnect domain" })).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("a copy of its Cloudflare token may still be on the server");
+    expect(screen.getByRole("heading", { name: "Domain & Network" })).toHaveFocus();
   });
 
   it("refreshes into pending cleanup state after a failed disconnect", async () => {
