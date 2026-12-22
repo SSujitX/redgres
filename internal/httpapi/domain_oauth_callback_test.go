@@ -120,9 +120,8 @@ func TestDomainOAuthCallbackWorksWithoutSessionCookie(t *testing.T) {
 			}
 		}
 	}
-	var stored string
-	if err := f.srv.db.QueryRow(`SELECT COUNT(*) FROM domain_oauth_pending`).Scan(&stored); err != nil || stored != "0" {
-		t.Fatalf("pending rows = %s err=%v", stored, err)
+	if _, ok := f.srv.oauth.current(); ok {
+		t.Fatal("the finished flow is still pending")
 	}
 }
 
@@ -131,12 +130,13 @@ func TestDomainOAuthPendingStoresOnlyHashes(t *testing.T) {
 	if f.binding == nil {
 		t.Fatal("oauth/start set no binding cookie")
 	}
-	var stateHash, bindingHash string
-	if err := f.srv.db.QueryRow(`SELECT state_hash, binding_hash FROM domain_oauth_pending`).Scan(&stateHash, &bindingHash); err != nil {
-		t.Fatal(err)
+	pending, ok := f.srv.oauth.current()
+	if !ok || pending.stateHash == f.state || pending.bindingHash == f.binding.Value || pending.bindingHash == "" {
+		t.Fatal("the pending flow keeps a raw value")
 	}
-	if stateHash == f.state || bindingHash == f.binding.Value || bindingHash == "" {
-		t.Fatal("pending row stores a raw value")
+	var rows int
+	if err := f.srv.db.QueryRow(`SELECT COUNT(*) FROM domain_oauth_pending`).Scan(&rows); err != nil || rows != 0 {
+		t.Fatalf("the flow was written to disk: %d rows, %v", rows, err)
 	}
 }
 
@@ -157,10 +157,7 @@ func TestDomainOAuthCallbackRejects(t *testing.T) {
 			return "error=access_denied&error_description=canary-provider-detail&state=" + f.state
 		}},
 		"expired flow": {prepare: func(t *testing.T, f *oauthFlow) {
-			old := time.Now().UTC().Add(-11 * time.Minute).Format(time.RFC3339Nano)
-			if _, err := f.srv.db.Exec(`UPDATE domain_oauth_pending SET created_at = ?`, old); err != nil {
-				t.Fatal(err)
-			}
+			f.srv.oauth.pending.createdAt = time.Now().Add(-11 * time.Minute)
 		}},
 		"session logged out": {prepare: func(t *testing.T, f *oauthFlow) {
 			if rec := serve(f.handler, authed(http.MethodPost, "/api/v1/auth/logout", f.cookie, f.csrf, "")); rec.Code != http.StatusOK {

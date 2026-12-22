@@ -192,57 +192,6 @@ func TestDomainManualApplyReturnsInstructions(t *testing.T) {
 	}
 }
 
-func TestDomainOAuthPendingRejectsCorruptCreatedAt(t *testing.T) {
-	srv, handler, cookie, csrf, _ := newDomainServer(t)
-	srv.cfg.CloudflareOAuthClientFile = filepath.Join(t.TempDir(), "oauth-client.json")
-	srv.cfg.CloudflareOAuthTokenFile = filepath.Join(t.TempDir(), "oauth-token.json")
-	srv.cfg.CloudflareOAuthAuthURL = "https://example.com/oauth2/auth"
-	srv.cfg.CloudflareOAuthTokenURL = "https://example.com/oauth2/token"
-	body := `{"dns_provider":"manual","zone":"example.com","origin_ip":"203.0.113.10","hostnames":{"console":"console.example.com","db":"db.example.com","redis":"redis.example.com"}}`
-	if rec := serve(handler, authed(http.MethodPost, "/api/v1/domain/apply", cookie, csrf, body)); rec.Code != http.StatusOK {
-		t.Fatalf("manual apply = %d %s", rec.Code, rec.Body.String())
-	}
-	if rec := serve(handler, authed(http.MethodPost, "/api/v1/domain/oauth-client", cookie, csrf, `{"client_id":"cid","client_secret":"csecret"}`)); rec.Code != http.StatusOK {
-		t.Fatalf("oauth client = %d %s", rec.Code, rec.Body.String())
-	}
-	start := serve(handler, authed(http.MethodPost, "/api/v1/domain/oauth/start", cookie, csrf, `{}`))
-	if start.Code != http.StatusOK {
-		t.Fatalf("oauth start = %d %s", start.Code, start.Body.String())
-	}
-	var startBody struct {
-		AuthorizeURL string `json:"authorize_url"`
-	}
-	if err := json.Unmarshal(start.Body.Bytes(), &startBody); err != nil {
-		t.Fatal(err)
-	}
-	authorize, err := url.Parse(startBody.AuthorizeURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var sessionID int64
-	if err := srv.db.QueryRow(`SELECT session_id FROM domain_oauth_pending LIMIT 1`).Scan(&sessionID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := srv.db.Exec(`UPDATE domain_oauth_pending SET created_at = ? WHERE session_id = ?`, "not-a-timestamp", sessionID); err != nil {
-		t.Fatal(err)
-	}
-	callback := authed(http.MethodGet, "/api/v1/domain/oauth/callback?code=good&state="+authorize.Query().Get("state"), cookie, csrf, "")
-	for _, c := range start.Result().Cookies() {
-		callback.AddCookie(c)
-	}
-	rec := serve(handler, callback)
-	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?oauth=failed" {
-		t.Fatalf("corrupt created_at = %d %s", rec.Code, rec.Header().Get("Location"))
-	}
-	var pendingCount int
-	if err := srv.db.QueryRow(`SELECT COUNT(*) FROM domain_oauth_pending WHERE session_id = ?`, sessionID).Scan(&pendingCount); err != nil {
-		t.Fatal(err)
-	}
-	if pendingCount != 0 {
-		t.Fatal("expected pending row cleared after corrupt created_at")
-	}
-}
-
 func TestDomainTLSIssueQueuesPrivilegedHelper(t *testing.T) {
 	srv, handler, cookie, csrf, tokenPath := newDomainServer(t)
 	if err := writeTokenFile(tokenPath, "test-token"); err != nil {

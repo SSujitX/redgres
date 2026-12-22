@@ -3,10 +3,10 @@ package httpapi
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"errors"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/cloudflare"
@@ -63,65 +63,49 @@ func hashOAuthValue(value string) string {
 
 const oauthPendingMaxAge = 10 * time.Minute
 
-// oauthPending is the one OAuth flow in progress. It holds hashes only, plus the
-// PKCE verifier, which is useless without the authorization code.
+// oauthPending is one OAuth flow in progress. The session token hash identifies
+// the session that started it, because SQLite reuses session row ids.
 type oauthPending struct {
 	sessionID        int64
 	sessionTokenHash []byte
 	stateHash        string
 	bindingHash      string
 	codeVerifier     string
-	createdAt        string
+	createdAt        time.Time
 }
 
-var errNoOAuthPending = errors.New("no oauth flow is pending")
-
-// saveOAuthPending replaces any earlier flow, so at most one can complete. The
-// session token hash is stored because SQLite reuses session row ids.
-func (s *Server) saveOAuthPending(ctx context.Context, p oauthPending) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM domain_oauth_pending`); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO domain_oauth_pending (session_id, session_token_hash, state_hash, binding_hash, code_verifier, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
-		p.sessionID, p.sessionTokenHash, p.stateHash, p.bindingHash, p.codeVerifier, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
-		return err
-	}
-	return tx.Commit()
+// oauthFlows holds at most one pending flow, in memory: a restart within the ten
+// minutes only means that the owner starts the connection again.
+type oauthFlows struct {
+	mu      sync.Mutex
+	pending *oauthPending
 }
 
-func (s *Server) loadOAuthPending(ctx context.Context) (oauthPending, error) {
-	var p oauthPending
-	err := s.db.QueryRowContext(ctx,
-		`SELECT session_id, session_token_hash, state_hash, binding_hash, code_verifier, created_at FROM domain_oauth_pending LIMIT 1`).
-		Scan(&p.sessionID, &p.sessionTokenHash, &p.stateHash, &p.bindingHash, &p.codeVerifier, &p.createdAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return oauthPending{}, errNoOAuthPending
-	}
-	return p, err
+// start replaces any earlier flow, so at most one can complete.
+func (f *oauthFlows) start(p oauthPending) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pending = &p
 }
 
-// consumeOAuthPending succeeds for exactly one caller.
-func (s *Server) consumeOAuthPending(ctx context.Context, p oauthPending) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM domain_oauth_pending WHERE state_hash = ? AND binding_hash = ?`, p.stateHash, p.bindingHash)
-	if err != nil {
-		return err
+func (f *oauthFlows) current() (oauthPending, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.pending == nil {
+		return oauthPending{}, false
 	}
-	if n, err := res.RowsAffected(); err != nil || n != 1 {
-		return errNoOAuthPending
-	}
-	return nil
+	return *f.pending, true
 }
 
-func (p oauthPending) expired(now time.Time) bool {
-	created, err := time.Parse(time.RFC3339Nano, p.createdAt)
-	return err != nil || now.Sub(created) > oauthPendingMaxAge
+// consume succeeds for exactly one caller.
+func (f *oauthFlows) consume(p oauthPending) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.pending == nil || f.pending.stateHash != p.stateHash {
+		return false
+	}
+	f.pending = nil
+	return true
 }
 
 // oauthSessionOwner returns the owner of the session that started the flow, but

@@ -57,6 +57,7 @@ type Server struct {
 	domainMutationMu     sync.Mutex
 	domainMutationActive bool
 	domainTimeouts       domainTimeouts
+	oauth                oauthFlows
 }
 
 // bootstrapCloser is the optional first-run public listener (OPS-008).

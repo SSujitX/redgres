@@ -91,13 +91,11 @@ func (s *Server) handleDomainOAuthStart(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	sess := sessionFrom(r)
-	if err := s.saveOAuthPending(r.Context(), oauthPending{
+	s.oauth.start(oauthPending{
 		sessionID: sess.ID, sessionTokenHash: sess.TokenHash,
 		stateHash: hashOAuthValue(state), bindingHash: hashOAuthValue(binding), codeVerifier: verifier,
-	}); err != nil {
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
-		return
-	}
+		createdAt: time.Now(),
+	})
 	s.setOAuthBindingCookie(w, binding, int(oauthPendingMaxAge.Seconds()))
 	s.writeJSON(w, r, http.StatusOK, map[string]any{
 		"authorize_url": authorizeURL,
@@ -143,8 +141,8 @@ func (s *Server) finishOAuth(r *http.Request) bool {
 	ctx, cancel := detached(r, 30*time.Second)
 	defer cancel()
 	query := r.URL.Query()
-	pending, err := s.loadOAuthPending(ctx)
-	if err != nil {
+	pending, ok := s.oauth.current()
+	if !ok {
 		return false
 	}
 	binding := ""
@@ -174,13 +172,14 @@ func (s *Server) finishOAuth(r *http.Request) bool {
 		return fail()
 	}
 	defer lease.release(nil)
-	if err := s.consumeOAuthPending(ctx, pending); err != nil {
+	if !s.oauth.consume(pending) {
 		return fail()
 	}
 	now := time.Now().UTC()
-	if pending.expired(now) {
+	if now.Sub(pending.createdAt) > oauthPendingMaxAge {
 		return fail()
 	}
+	var err error
 	if actor, err = s.oauthSessionOwner(ctx, pending, now); err != nil || !hasCapability("platform.network") {
 		return fail()
 	}

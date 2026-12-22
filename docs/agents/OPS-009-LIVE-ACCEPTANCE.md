@@ -164,7 +164,7 @@ Follow [CLOUDFLARED.md](../CLOUDFLARED.md):
 2. Create Cloudflare OAuth app; redirect URI: `https://console.<zone>/api/v1/domain/oauth/callback`
 3. UI step 4 → paste client ID/secret → **Connect Cloudflare** (or API `oauth-client`, `oauth/start`, browser authorize, callback).
 4. Verify: API token file removed; OAuth token file exists mode 0600; GET `/domain` → `credential: oauth`.
-5. Optional negative: OAuth pending row expires after 10m (stale callback → 400).
+5. Optional negative: an OAuth flow expires after 10m, and a restart ends it (stale callback → `/?oauth=failed`).
 
 ### Pass criteria
 
