@@ -23,10 +23,12 @@ IOSchedulingPriority=7
 CPUWeight=20
 IOWeight=20
 OOMScoreAdjust=500
+TasksMax=1024
 
 # Root is needed to reach the postgres and redgres accounts and to hand the
-# finished set to redgres; every other capability is dropped.
-CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_KILL CAP_SETGID CAP_SETUID
+# finished set to redgres. CAP_SYS_ADMIN is for the namespaces and mounts that
+# lock in the restore test; code from a dump never holds any capability.
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_KILL CAP_SETGID CAP_SETUID CAP_SYS_ADMIN
 NoNewPrivileges=true
 ProtectSystem=strict
 ReadWritePaths=/var/lib/redgres
@@ -40,10 +42,10 @@ ProtectKernelLogs=true
 ProtectKernelModules=true
 ProtectKernelTunables=true
 LockPersonality=true
-RestrictNamespaces=true
+RestrictNamespaces=mnt pid net ipc
 RestrictRealtime=true
 RestrictSUIDSGID=true
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 SystemCallArchitectures=native
-SystemCallFilter=@system-service
+SystemCallFilter=@system-service @mount
 SystemCallErrorNumber=EPERM

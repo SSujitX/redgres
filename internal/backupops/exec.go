@@ -8,6 +8,7 @@ import (
 	"io"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"syscall"
 	"time"
 )
@@ -20,21 +21,44 @@ type account struct{ uid, gid int }
 
 type tool struct {
 	as     *account
+	box    *sandbox
 	path   string
 	args   []string
 	env    []string
 	stdin  io.Reader
 	stdout io.Writer
+	// clean marks a tool that never sees data, so its stderr is safe to show.
+	clean bool
 }
+
+// sandbox runs a tool as an account that owns nothing on this host, without
+// network and with a root filesystem holding only programs and work, seen there
+// as sandboxWork. Restoring a dump runs code that project roles stored in it.
+type sandbox struct {
+	as         *account
+	executable string
+	work       string
+}
+
+const sandboxWork = "/work"
 
 // command builds a tool process with a fixed environment, so nothing from the
 // service environment file reaches it.
 func (t tool) command(ctx context.Context) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, t.path, t.args...)
+	path, args := t.path, t.args
+	if t.box != nil {
+		path, args = t.box.executable, append([]string{"backup", "sandbox",
+			strconv.Itoa(t.box.as.uid), strconv.Itoa(t.box.as.gid), t.box.work, t.path}, t.args...)
+	}
+	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Dir = "/"
 	cmd.Env = append([]string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C.UTF-8", "HOME=/nonexistent"}, t.env...)
 	cmd.Stdin, cmd.Stdout = t.stdin, t.stdout
-	confine(cmd, t.as)
+	if t.box != nil {
+		isolate(cmd)
+	} else {
+		confine(cmd, t.as)
+	}
 	return cmd
 }
 
@@ -62,6 +86,9 @@ func (t tool) result(ctx context.Context, cmd *exec.Cmd, err error, stderr *tail
 	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
+		if t.clean {
+			return fmt.Errorf("%s failed with exit status %d: %s", name, exit.ExitCode(), bytes.TrimSpace(stderr.data))
+		}
 		return fmt.Errorf("%s failed with exit status %d", name, exit.ExitCode())
 	}
 	return fmt.Errorf("%s could not run: %w", name, err)
