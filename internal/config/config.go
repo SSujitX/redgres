@@ -10,6 +10,7 @@ import (
 	"os"
 	pathpkg "path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -26,6 +27,7 @@ const (
 	DefaultSessionTTL         = 12 * time.Hour
 	DefaultAbsoluteSessionTTL = 24 * time.Hour
 	DefaultLogLevel           = "info"
+	DefaultBackupKeep         = 7
 	ProductionStateDirectory  = "/var/lib/redgres"
 	DefaultEnvFile            = "/etc/redgres/redgres.env"
 	ProductionCertbotDNSFile  = "/var/lib/redgres/secrets/certbot-dns.ini"
@@ -100,6 +102,9 @@ type Config struct {
 	FeaturePostgresTruncate  bool
 	FeaturePostgresDrop      bool
 	BackupCatalogDir         string
+	BackupKeep               int
+	BackupRestoreTest        bool
+	BackupOffHostCommand     string
 }
 
 func Load(args []string) (Config, error) {
@@ -219,6 +224,9 @@ func Load(args []string) (Config, error) {
 		cfg.FeaturePostgresDrop = *v
 	}
 	if err := cfg.loadBackupCatalog(); err != nil {
+		return Config{}, err
+	}
+	if err := cfg.loadBackupRun(); err != nil {
 		return Config{}, err
 	}
 	if err := cfg.validate(); err != nil {
@@ -562,6 +570,28 @@ func (c *Config) loadBackupCatalog() error {
 		}
 	}
 	c.BackupCatalogDir = raw
+	return nil
+}
+
+func (c *Config) loadBackupRun() error {
+	c.BackupKeep = DefaultBackupKeep
+	if raw := strings.TrimSpace(os.Getenv("REDGRES_BACKUP_KEEP")); raw != "" {
+		keep, err := strconv.Atoi(raw)
+		if err != nil || keep < 1 || keep > 365 {
+			return errors.New("REDGRES_BACKUP_KEEP: must be between 1 and 365")
+		}
+		c.BackupKeep = keep
+	}
+	c.BackupRestoreTest = true
+	if v, err := envBool("REDGRES_BACKUP_RESTORE_TEST"); err != nil {
+		return err
+	} else if v != nil {
+		c.BackupRestoreTest = *v
+	}
+	c.BackupOffHostCommand = strings.TrimSpace(os.Getenv("REDGRES_BACKUP_OFFHOST_COMMAND"))
+	if command := c.BackupOffHostCommand; command != "" && (!pathpkg.IsAbs(command) || pathpkg.Clean(command) != command || strings.ContainsRune(command, 0)) {
+		return errors.New("REDGRES_BACKUP_OFFHOST_COMMAND: must be a clean absolute path without arguments")
+	}
 	return nil
 }
 

@@ -1,6 +1,6 @@
 # Backup and recovery specification
 
-A successful backup command is not proof of recoverability. Redgres backup sets require consistency, checksums, retention, off-host copies, and restore evidence.
+A successful dump is not proof of recoverability. Redgres makes a daily backup set, restores it into throwaway copies, and hands it to an off-host command that the owner supplies. This document describes what exists, its limits, and how to restore.
 
 ## 1. Recovery objectives
 
@@ -13,82 +13,240 @@ Initial targets, to be adjusted after business review:
 
 Do not claim PITR or near-zero RPO unless WAL/AOF handling and restore drills prove it.
 
-## 2. Backup set
+## 2. What the daily backup does
 
-One timestamped manifest links:
+`redgres-backup.timer` starts `redgres-backup.service` every day at 02:30 plus up to 30 minutes. The service runs `redgres backup run` as root. It covers the full-stack install only: PostgreSQL 17 or 18 and the `redgres-redis` container on the same host. On any other install the command says so, records `not_supported`, exits non-zero and creates no set.
 
-- PostgreSQL globals (`pg_dumpall --globals-only`) and per-database custom-format dumps, including `database_console_vault`.
-- PostgreSQL version, cluster system identifier, extension package origin/exact versions, installed extension version/schema/owner per database, preload configuration, PgBouncer version/config checksum, role/database inventory, and dump tool version.
-- Redis verified RDB snapshot, AOF directory/files when enabled, ACL file (`users.acl`) and sanitized configuration metadata.
-- Consistent Redgres SQLite backup using SQLite online backup API or `.backup`, followed by integrity check.
-- Redgres version/release metadata and non-secret configuration checksums.
-- Cloudflare/DNS/TLS reconstruction notes or exported non-secret identifiers; secrets are backed up separately under an approved secret-management process.
-- SHA-256 checksum and size for every artifact.
+One run:
 
-## 3. PostgreSQL procedure
+1. Takes a lock, so a second run stops at once. Removes what a crashed run left behind.
+2. Checks that PostgreSQL, Redis and enough free disk space are there: about the size of all databases plus Redis memory for the set, and 1.25 times the databases for the restore test in `/var/tmp`.
+3. Writes every artifact into a hidden directory, with a SHA-256 checksum and size for each file. The directory is flushed to disk and renamed into place only when it is complete.
+4. Restores the whole set into throwaway copies (section 4).
+5. Publishes `current.json`, runs the optional off-host command (section 5) and prunes old sets (section 6).
 
-1. Confirm server and `pg_dump` major compatibility.
-2. Capture globals.
-3. Enumerate intended databases from the server, not shell-parsed untrusted output.
-4. Dump each database in custom format with failure-on-error behavior and restrictive umask.
-5. Run `pg_restore --list` for structural readability and checksum all files.
-6. Copy encrypted/off-host.
-7. Periodically restore into clean test clusters for every supported PostgreSQL major and run logical validation. Cross-major restore/upgrade claims require separate evidence.
+A failed or cancelled run never damages an older set and leaves no partial files. If the restore test fails, the new set stays on disk, marked as failed, for inspection; `current.json` stays on the previous set. If only the off-host command fails, the local set is published without off-host evidence and the run still exits non-zero.
 
-For larger/stricter RPO deployments, add base backups and WAL archiving through an ADR; logical dumps alone are not PITR.
+## 3. What a set contains
 
-## 4. Redis atomic capture
+Sets live in `<REDGRES_BACKUP_CATALOG>/sets/<32 hex id>/`, owned by `redgres`, directories 0700 and files 0600.
 
-Never copy an actively changing live RDB/AOF directory blindly.
+| File | Contents |
+|---|---|
+| `manifest.json` | Schema v1 manifest of this set, with paths relative to the set directory |
+| `postgres-globals.sql` | Roles, password hashes, grants and tablespaces from `pg_dumpall --globals-only` |
+| `postgres-NNNN.dump` | One custom-format dump per connectable database that is not a template, including `database_console_vault` and `postgres`. The manifest maps each file to its database name |
+| `redis.rdb` | The RDB written by a `BGSAVE` that this run started and saw succeed |
+| `redis-users.acl` | `ACL LIST` output: Redis users with password hashes |
+| `redgres.sqlite` | Consistent SQLite control state (section 7) |
 
-1. Record `LASTSAVE`, persistence configuration, AOF state, data directory, and ACL file location.
-2. Trigger `BGSAVE` through a backup identity allowed only the required persistence/status commands.
-3. Poll persistence status and require successful completion plus an advanced `LASTSAVE`; fail on `rdb_last_bgsave_status != ok`.
-4. Copy the completed RDB to a staging directory on the same filesystem where possible, then checksum.
-5. If AOF is enabled, use Redis-supported safe AOF backup procedure for the installed version; capture the complete manifest/multipart AOF set consistently.
-6. Copy `users.acl` and required sanitized config with permissions preserved.
-7. Restore into an isolated instance of every supported Redis series; verify load, key count/sample, ACL users/rules, representative auth, and detected persistence layout.
+A set does **not** contain `/etc/redgres` (configuration, passwords, `secrets/legacy-vault-secret`), TLS keys, Cloudflare tokens, PostgreSQL configuration files, template databases or extension packages. Without `legacy-vault-secret` the project passwords in the vault cannot be read again. Keep these files separately, encrypted, and not next to the sets.
 
-The exact AOF procedure must be validated against the deployed Redis version because persistence layouts and safe capture procedures can vary between series. Backup manifests record the full detected version and compatibility-policy revision.
+A set holds all application data and password hashes unencrypted. Treat every copy as a secret.
 
-## 5. SQLite capture
+The installed Redis has no `aclfile`, so it forgets its ACL users when its container restarts (see ACL persistence in [API.md](API.md)). A backup taken after that holds only the `default` user; take the ACL from an older set, using section 8.4.
 
-- Use SQLite online backup API while the app runs, or stop Redgres cleanly and copy DB plus any required WAL state.
-- Prefer online backup into a standalone database, then run `PRAGMA integrity_check` on the copy.
-- Copying only `redgres.db` while WAL mode is active is not a valid general backup procedure.
-- Confirm owner/session/audit/operation table counts within expected ranges after restore. Sessions may be intentionally invalidated during disaster recovery.
+PostgreSQL tools have the major version of the running server and run as the `postgres` OS user over the local socket, so no database password is used. Dumps of different databases are taken one after another, so they do not share one point in time. There is no WAL archiving: recovery is to the last backup, not to a chosen moment.
 
-`database.CaptureSQLiteSnapshot` is the bounded producer for the preferred online path. It accepts an already-open SQLite handle and an existing private staging root, creates an identity-pinned operation-private directory and exclusive target, verifies the pinned driver's pathname-reopened destination before its first copy step, and copies in cancellation-aware batches. It independently requires the standalone copy's `PRAGMA integrity_check` result to be exactly `ok` between two matching size/SHA-256 passes. The returned path is the retained file inside that generated operation directory.
+## 4. The restore test
 
-`database.VerifySQLiteSnapshotRestore` performs isolated verification of that exact producer artifact and accepts snapshots no larger than 512 MiB. On Linux it copies and hashes the pinned bytes into a write/grow/shrink/seal-protected `memfd`, confirms the complete seal set, re-hashes the frozen descriptor, and binds the driver source through `/proc/self/fd`; the lexical non-Linux source is development-only. The verifier checks retained identity and metadata, opens the sealed source read-only, restores in bounded steps into one fresh connection-owned in-memory database, requires exact integrity success and zero foreign-key violations, verifies a bounded complete embedded migration set with exact checksums and no missing/newer version, and returns non-secret counts for owners, sessions, login attempts, audit events, operations, and operation locks. The destination is discarded and matching original source size/SHA-256 is required afterward. This is not whole-set or production restore evidence: neither function publishes `current.json`, applies retention, performs off-host transport, or coordinates PostgreSQL/Redis/config restore, and the live installer backup command does not call them yet.
+`REDGRES_BACKUP_RESTORE_TEST` (default `true`) controls it. When it is off, sets get no restore evidence and the DROP gate closes.
+
+- **PostgreSQL:** a new cluster of the same major in a private directory under `/var/tmp`, reachable only over a socket there. Globals and every dump are restored; any error fails the test. Table counts and row counts (up to 100,000 rows per table) must equal those taken in the dump's own snapshot. Background workers are off, so `pg_cron` jobs do not run.
+- **Redis:** a container named `redgres-restore-test` from the running image, without network. It loads the RDB and the ACL. The key count and the user names must match.
+- **SQLite:** `database.VerifySQLiteSnapshotRestore` (section 7).
+
+All copies are removed afterwards. Every artifact is checked against its checksum while it is read. The test proves that the files restore on this host; it does not prove that applications work with the data.
+
+Limits: the Redis test needs as much free memory as Redis uses. Databases with extensions that need special restore steps, such as TimescaleDB, can fail the test although the dump is usable. Restoring runs code stored in the databases (functions used by constraints, indexes and materialized views) as a superuser of the throwaway cluster, as any `pg_restore` does.
+
+## 5. Off-host copy
+
+Redgres has no built-in destination. Set `REDGRES_BACKUP_OFFHOST_COMMAND` to the absolute path of your own executable. It runs as root after the restore test succeeded, with the set directory as its only argument, for at most six hours. Exit status 0 means that the copy is complete, and only then does the manifest say so. Copying to another disk of the same server is not an off-host copy, and Redgres cannot tell the difference.
+
+The file must be a regular file owned by `root` with mode `0700`, below directories that only root can write. Its output is discarded because it may contain credentials; let it write its own log if you need one. The unit hides `/home` and `/root` and makes everything except `/var/lib/redgres`, `/tmp` and `/var/tmp` read-only.
+
+Example with [restic](https://restic.readthedocs.io/), which encrypts before upload:
+
+```bash
+install -d -m 0700 /etc/redgres-offhost
+# repository: one line such as sftp:backup@backup.example.com:/srv/redgres
+# password:   one long random line; keep a second copy away from this server
+install -m 0600 /dev/null /etc/redgres-offhost/repository
+install -m 0600 /dev/null /etc/redgres-offhost/password
+editor /etc/redgres-offhost/repository
+editor /etc/redgres-offhost/password
+
+cat >/etc/redgres-offhost/copy <<'SCRIPT'
+#!/bin/bash
+set -euo pipefail
+export RESTIC_REPOSITORY_FILE=/etc/redgres-offhost/repository
+export RESTIC_PASSWORD_FILE=/etc/redgres-offhost/password
+exec /usr/bin/restic --no-cache backup --host redgres --tag redgres "$1"
+SCRIPT
+chmod 0700 /etc/redgres-offhost/copy
+
+RESTIC_REPOSITORY_FILE=/etc/redgres-offhost/repository \
+RESTIC_PASSWORD_FILE=/etc/redgres-offhost/password restic init
+```
+
+Then set `REDGRES_BACKUP_OFFHOST_COMMAND=/etc/redgres-offhost/copy` in `/etc/redgres/redgres.env`, restart `redgres`, and run a backup. For SFTP, name the SSH key and `known_hosts` file explicitly with restic's `sftp.args` option, because `/root/.ssh` is not visible to the unit. Redgres never deletes remote copies. Whoever controls root on this server can delete whatever these credentials can delete, so prefer an append-only destination and prune from another machine.
 
 ## 6. Storage and retention
 
-- Local staging: `/var/backups/redgres`, `root:root 0700`, separate capacity monitoring.
-- Off-host: encrypted at rest and in transit, with credentials not stored inside the same backup set.
-- Example retention: 7 daily, 4 weekly, 12 monthly; business/legal requirements override.
-- Do not delete the last known-good backup until a newer restore is verified.
-- Backup pruning targets only manifest-owned paths and is tested against path traversal/broad deletion.
+- The newest `REDGRES_BACKUP_KEEP` sets are kept (default 7). The current set and the newest set that passed its restore test are always kept as well.
+- Only directories below `sets/` with a 32-hex name and a readable manifest of their own are pruned. Anything else is left alone. Symlinks are never followed.
+- Plan disk space for `REDGRES_BACKUP_KEEP` + 1 sets, plus the restore test in `/var/tmp`.
+- The catalog directory must belong to `redgres` with mode 0700. The run creates it when missing and refuses it otherwise.
+- A full `uninstall.sh` removes `/var/lib/redgres` including all sets. Copy them away first.
 
-## 7. Restore order
+## 7. SQLite capture
 
-1. Provision isolated host/network; do not restore over production first.
-2. Install exact compatible PostgreSQL/Redis/Redgres versions, PgBouncer, and every extension package/control/library required by the manifest before database restore.
-3. Verify manifest/signatures/checksums.
-4. Restore PostgreSQL globals then databases; verify extension objects/data against [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md) and validate vault access using the protected legacy secret.
-5. Restore Redis data/AOF/ACL using the matching persistence configuration.
-6. Restore SQLite; invalidate sessions if security policy requires.
-7. Restore non-secret configuration and inject secrets through approved mechanism.
-8. Run complete verification and application smoke tests.
-9. For production recovery, change DNS/firewall only after approval and final backup/evidence capture.
+`redgres backup run` starts the SQLite part as the `redgres` OS user, because that user can write to the directory of the database.
 
-## 8. Required restore evidence
+`database.CaptureSQLiteSnapshot` is the bounded producer for the online path. It accepts an already-open SQLite handle and an existing private staging root, creates an identity-pinned operation-private directory and exclusive target, verifies the pinned driver's pathname-reopened destination before its first copy step, and copies in cancellation-aware batches. It independently requires the standalone copy's `PRAGMA integrity_check` result to be exactly `ok` between two matching size/SHA-256 passes. The returned path is the retained file inside that generated operation directory.
 
-Each drill records date, backup manifest, isolated target, commands/tool versions, duration, checksums, database counts, Redis key/ACL checks, vault fixture reveal, Redgres login/audit check, failures, and approver. A backup status UI must display last successful **backup** and last successful **restore test** separately.
+`database.VerifySQLiteSnapshotRestore` performs isolated verification of that exact producer artifact and accepts snapshots no larger than 512 MiB. On Linux it copies and hashes the pinned bytes into a write/grow/shrink/seal-protected `memfd`, confirms the complete seal set, re-hashes the frozen descriptor, and serves that descriptor to SQLite through a read-only VFS; the lexical non-Linux source is development-only. The verifier checks retained identity and metadata, opens the sealed source read-only, restores in bounded steps into one fresh connection-owned in-memory database, requires exact integrity success and zero foreign-key violations, verifies a bounded complete embedded migration set with exact checksums and no missing/newer version, and returns non-secret counts for owners, sessions, login attempts, audit events, operations, and operation locks. The destination is discarded and matching original source size/SHA-256 is required afterward. A state database larger than 512 MiB therefore fails the backup run.
+
+## 8. Restore runbook
+
+Run everything as root in one `bash` shell. The commands use PostgreSQL 18; change the path for 17. Try a restore on an isolated host before you replace production data.
+
+### 8.1 Choose and check a set
+
+`redgres backup status` shows the last results. `current.json` names the current set in `backup_set_id`. For a remote copy, fetch the set directory first and set `SET` to it.
+
+```bash
+BACKUPS=/var/lib/redgres/backups
+ID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["backup_set_id"])' "$BACKUPS/current.json")
+SET=$BACKUPS/sets/$ID
+PG=/usr/lib/postgresql/18/bin
+
+# Every line must end in OK.
+(cd "$SET" && python3 -c 'import json
+for a in json.load(open("manifest.json"))["artifacts"]: print(a["sha256"] + "  " + a["path"])' | sha256sum -c)
+
+# When it was made, whether its restore test passed, and which file is which database.
+python3 -c 'import json,sys
+m = json.load(open(sys.argv[1]))
+print(m["completed_at"], "restore test:", m["restore"]["outcome"])
+for a in m["artifacts"]: print(a["path"], a["kind"], a["name"])' "$SET/manifest.json"
+```
+
+### 8.2 Restore one PostgreSQL database
+
+This keeps the damaged database under another name until you are satisfied. Replace `shop` and the file name with the values from 8.1.
+
+```bash
+DB=shop
+DUMP=$SET/postgres-0003.dump
+sql() { runuser -u postgres -- "$PG/psql" -X -v ON_ERROR_STOP=1 "$@"; }
+cd /
+
+# Skip this block if the database no longer exists.
+sql -v db="$DB" <<'SQL'
+ALTER DATABASE :"db" ALLOW_CONNECTIONS false;
+SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = :'db';
+SELECT :'db' || '_before_restore' AS old \gset
+ALTER DATABASE :"db" RENAME TO :"old";
+SQL
+
+runuser -u postgres -- "$PG/pg_restore" --create --exit-on-error --dbname=template1 <"$DUMP"
+```
+
+If `pg_restore` reports that a role does not exist, the role was deleted too. Restore that role from the globals, drop the half-restored database, and run `pg_restore` again:
+
+```bash
+ROLE=app_shop
+grep -E "^((CREATE|ALTER) ROLE $ROLE[ ;]|GRANT ($ROLE TO |[^ ]+ TO $ROLE[ ;]))" "$SET/postgres-globals.sql" | sql -q
+sql -v db="$DB" <<<'DROP DATABASE IF EXISTS :"db";'
+```
+
+Check the data, then remove the old copy: `sql -v db="${DB}_before_restore" <<<'DROP DATABASE :"db";'`. If the project was deleted through Redgres, its stored password is gone from the vault as well: rotate the password of the project role in Redgres to create a new one.
+
+### 8.3 Restore the whole PostgreSQL cluster on a new host
+
+1. Install the same Redgres version and PostgreSQL major with the full-stack installer, plus every extension package that the old host had. Create the directories of any tablespaces named in `postgres-globals.sql`, owned by `postgres`.
+2. Put back the old `/etc/redgres/secrets/legacy-vault-secret` (`root:root`, mode 0600).
+3. Restore. Errors that a role already exists are expected while the globals load; nothing else is.
+
+```bash
+systemctl stop redgres
+cd /
+runuser -u postgres -- "$PG/psql" -X -q -d template1 <"$SET/postgres-globals.sql"
+
+python3 -c 'import json,sys
+for a in json.load(open(sys.argv[1]))["artifacts"]:
+    if a["kind"] == "postgres.database": print(a["path"])' "$SET/manifest.json" |
+while read -r file; do
+  echo "$file"
+  runuser -u postgres -- "$PG/pg_restore" --create --clean --if-exists --exit-on-error --dbname=template1 <"$SET/$file" || break
+done
+
+# The globals brought back the old administrator password. Use the new host's.
+{ printf "ALTER ROLE redgres_admin PASSWORD '"; tr -d '\n' </etc/redgres/postgres.pass; printf "';\n"; } |
+  runuser -u postgres -- "$PG/psql" -X -q -d template1
+runuser -u postgres -- "$PG/vacuumdb" --all --analyze-in-stages --quiet
+systemctl start redgres
+```
+
+### 8.4 Restore Redis
+
+Redis ignores an RDB file when it starts with `appendonly yes`, so the file is loaded once without it.
+
+```bash
+COMPOSE="docker compose -f /etc/redgres/redis-compose.yml"
+DATA=/var/lib/redgres/redis/data
+$COMPOSE down
+mv "$DATA" "$DATA.before-restore"
+install -d -o 999 -g 999 -m 0750 "$DATA"
+install -o 999 -g 999 -m 0600 "$SET/redis.rdb" "$DATA/dump.rdb"
+
+$COMPOSE run --rm --detach --name redgres-redis-load redis redis-server --dir /data --appendonly no --save ''
+load() { docker exec redgres-redis-load redis-cli "$@"; }
+until load INFO persistence | grep -q '^loading:0'; do sleep 1; done
+load DBSIZE
+load CONFIG SET appendonly yes
+until load INFO persistence | grep -q '^aof_rewrite_in_progress:0' &&
+      load INFO persistence | grep -q '^aof_rewrite_scheduled:0'; do sleep 1; done
+load INFO persistence | grep '^aof_last_bgrewrite_status:ok'    # must print the line
+docker stop redgres-redis-load
+$COMPOSE up --detach
+```
+
+Then the Redis ACL users. The `default` user is skipped, because its password comes from this host's `/etc/redgres/redis.conf`.
+
+```bash
+{ printf 'AUTH '; cat /etc/redgres/redis.pass
+  sed -n '/^user default /d; s/^user \([^ ]*\) /ACL SETUSER \1 reset /p' "$SET/redis-users.acl"
+  echo 'ACL USERS'; } | docker exec -i redgres-redis redis-cli
+```
+
+Every answer must be `OK`, followed by the list of users. If your Redis has an `aclfile`, send `ACL SAVE` the same way. Remove `$DATA.before-restore` when you are satisfied.
+
+### 8.5 Restore the Redgres control state
+
+This brings back the owner account, sessions and audit log as they were. The owner password is the one from the time of the backup.
+
+```bash
+DB_FILE=/var/lib/redgres/redgres.db
+systemctl stop redgres
+for f in "$DB_FILE" "$DB_FILE-wal" "$DB_FILE-shm"; do [ ! -e "$f" ] || mv "$f" "$f.before-restore"; done
+install -o redgres -g redgres -m 0600 "$SET/redgres.sqlite" "$DB_FILE"
+systemctl start redgres
+```
+
+Sign in, and check the audit log. Use a Redgres version that is not older than the one in the manifest.
+
+### 8.6 After a restore
+
+Check that applications can connect, reveal one project password (this proves the vault key), and run `systemctl start redgres-backup.service` so that a set of the restored state exists. Change DNS or firewall rules only after that.
+
+For each drill record the date, backup set ID, target host, tool versions, duration, checksum result, database and table counts, Redis key and user counts, the vault reveal, the Redgres sign-in, failures, and who approved it.
 
 ## 9. DROP gate catalog (schema v1)
 
-Live dump, off-host copy, restore, and `deploy/backup.sh` are installer-recovery. This section freezes the filesystem manifest types used by `backup.EvaluateDropGate` ([ADR-011](decisions/ADR-011-drop-backup-gate.md)). There is no SQLite backup table. The catalog jail is `REDGRES_BACKUP_CATALOG`. The only manifest file is jail-root **`current.json`**; artifact files referenced by that manifest also live below the jail. Clients never supply a path.
+`redgres backup run` writes this catalog. This section freezes the filesystem manifest types used by `backup.EvaluateDropGate` ([ADR-011](decisions/ADR-011-drop-backup-gate.md)). There is no SQLite backup table. The catalog jail is `REDGRES_BACKUP_CATALOG`. The only manifest the gate reads is jail-root **`current.json`**; artifact files referenced by that manifest also live below the jail. `status.json` next to it records the last run for `GET /api/v1/backup` and has no influence on the gate. Clients never supply a path.
 
 Required identity: `schema_version` = 1; `backup_set_id` 32 lowercase hex; `completed_at` RFC3339Nano; `cluster.system_identifier` decimal string of `SELECT system_identifier FROM pg_control_system()` ([17](https://www.postgresql.org/docs/17/functions-info.html), [18](https://www.postgresql.org/docs/18/functions-info.html)).
 
@@ -99,3 +257,5 @@ Off-host: `off_host.completed=true` and `completed_at` ≤ `copied_at` ≤ evalu
 Restore evidence: `restore.isolated=true`, `restore.outcome=succeeded`, `restore.backup_set_id` equal, and `completed_at` ≤ `restore.completed_at` ≤ evaluation `Now`; restore evidence must also be ≤30d old. Evaluation `Now` must be non-zero (fail closed).
 
 `completed_at` must not be in the future and must be ≤24h old at evaluation time. `ParseManifest` reads at most 8 MiB, accepts at most 1024 artifacts before typed allocation, requires valid UTF-8 and well-formed JSON surrogate pairs, requires exact case-sensitive root/nested schema keys, rejects duplicate keys, and bounds JSON depth/tokens plus artifact kind/name/path, system identifier, restore evidence, and Redgres identity text. Fail closed on missing fields, extra JSON, case aliases, traversal (`..`, absolute, NUL, `?`, `#`, `%`), oversized input, or identity mismatch. Truncate and row-delete stay ungated. Optional empty `redgres.version` / `redgres.compatibility_policy_revision` do not fail DROP evaluation. Redis/SQLite artifacts are optional for this predicate. `EvaluateDropGate` remains a pure manifest predicate and does not read artifact bytes. After that predicate allows HTTP DROP, `backup.VerifyPostgresDatabaseArtifact` requires exactly one matching `postgres.database` artifact, opens the existing regular file without creating paths or following symlinks, streams its bytes with request cancellation, rechecks file identity, and verifies exact size plus lowercase SHA-256 before terminate/`DROP DATABASE`. Missing, replaced, non-regular, wrong-size, or wrong-hash artifacts fail closed as a secret-safe `503`.
+
+A set is valid for DROP for 24 hours. The daily start varies by up to 30 minutes and a run takes time, so the gate can be closed for a while around the daily run; `systemctl start redgres-backup.service` opens it again. Without an off-host command the gate never opens.

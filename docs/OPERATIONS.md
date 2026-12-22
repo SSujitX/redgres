@@ -6,7 +6,7 @@ This runbook defines operator intent. Exact commands must be generated/validated
 
 - Redgres, PostgreSQL, PgBouncer, Redis, cloudflared service health (`cloudflared-redgres.service` — see [CLOUDFLARED.md](CLOUDFLARED.md)).
 - Loopback/public listener conformance.
-- Backup completion, checksums, off-host transfer, disk capacity.
+- Backup result (`redgres backup status`, see below) and disk capacity.
 - Certificate remaining lifetime.
 - PostgreSQL connection saturation and storage growth.
 - Redis memory, eviction, persistence errors, fragmentation, and rejected connections.
@@ -31,17 +31,43 @@ This runbook defines operator intent. Exact commands must be generated/validated
 
 ## Monthly/quarterly
 
-- Restore latest backup set into an isolated environment.
+- Follow the restore runbook in [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md) section 8 on an isolated host, starting from the off-host copy.
 - Rotate/validate selected operational credentials according to policy.
 - Review protected database/role/user lists.
 - Rehearse application release rollback.
 - Review operator access, SSH keys, Cloudflare tokens, and off-host backup access.
 - Capacity-plan using actual PostgreSQL/Redis metrics.
 
+## Backups
+
+Full-stack hosts back up once a day (`redgres-backup.timer`). What a set holds, its limits and the restore runbook are in [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md).
+
+```bash
+/opt/redgres/current/redgres backup status          # last run, set, restore test, off-host copy
+systemctl list-timers redgres-backup.timer          # next run
+systemctl start redgres-backup.service              # run now; waits and fails when the backup fails
+journalctl -u redgres-backup.service --no-pager     # steps and the reason for a failure
+systemctl stop redgres-backup.service               # cancel; earlier sets stay as they are
+```
+
+The settings are `REDGRES_BACKUP_*` in `/etc/redgres/redgres.env` ([CONFIGURATION.md](CONFIGURATION.md)). The next run reads changes by itself; restart `redgres` so that the console sees them too.
+
+| Failure code | Meaning and first step |
+|---|---|
+| `not_supported` | PostgreSQL or the `redgres-redis` container is not on this host. Back up at the remote service instead. |
+| `disk_full` | Too little space for the set or the restore test. The log names the place and the amount. Free space or lower `REDGRES_BACKUP_KEEP`. |
+| `postgres_unavailable`, `redis_unavailable` | The service did not answer. Check it, then run again. |
+| `postgres_backup_failed`, `redis_backup_failed`, `sqlite_backup_failed` | A tool failed; the log names the step and database. Tool messages are withheld because they can quote data. Run the same tool by hand as `postgres` to see them. |
+| `storage_failed` | The catalog directory is missing rights or has the wrong owner. It must belong to `redgres` with mode 0700. |
+| `restore_test_failed` | The new set could not be restored. It is kept and marked as failed; `current.json` still names the previous set. Treat the new set as unusable until the reason is known. |
+| `off_host_failed` | The local set is good, the copy is not proven. Check the command and its own log. |
+| `retention_failed` | The set is good, old sets could not be removed. Watch disk space. |
+| `cancelled`, `timed_out`, `interrupted` | The run was stopped, reached its limit, or ended with the host. Run again. |
+
 ## Release/update procedure
 
 1. Read release notes and schema compatibility.
-2. Capture/verify a current backup.
+2. Run `systemctl start redgres-backup.service` and check that it succeeded.
 3. Run preflight and configuration diff.
 4. Install immutable release and verify checksum/signature.
 5. Run migrations and local health on staging/new port.
