@@ -3,8 +3,8 @@ import { useCallback, useEffect, useState } from "react";
 export type Theme = "light" | "dark";
 
 const STORAGE_KEY = "redgres-theme";
-const THEME_COLOR_LIGHT = "#f4f6f8";
-const THEME_COLOR_DARK = "#0e1217";
+const THEME_COLOR_LIGHT = "#f6f7f9";
+const THEME_COLOR_DARK = "#0a0e14";
 
 function systemTheme(): Theme {
   if (typeof window !== "undefined" && typeof window.matchMedia === "function") {

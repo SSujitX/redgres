@@ -16,26 +16,8 @@
       media="(prefers-color-scheme: dark)"
       href="/assets/redgres-favicon-dark.png"
     />
-    <meta name="theme-color" content="#f4f6f8" />
-    <script>
-      (function () {
-        try {
-          var stored = localStorage.getItem("redgres-theme");
-          var theme =
-            stored === "dark" || stored === "light"
-              ? stored
-              : window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
-                ? "dark"
-                : "light";
-          document.documentElement.dataset.theme = theme;
-          document.documentElement.style.colorScheme = theme;
-          var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) {
-            meta.setAttribute("content", theme === "dark" ? "#0e1217" : "#f4f6f8");
-          }
-        } catch (e) {}
-      })();
-    </script>
+    <meta name="theme-color" content="#f6f7f9" />
+    <script src="/assets/theme-boot.6711c5b8.js"></script>
   </head>
   <body>
     <div id="root"></div>
