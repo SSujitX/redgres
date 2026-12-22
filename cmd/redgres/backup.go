@@ -32,6 +32,12 @@ func runBackup(args []string) error {
 	if len(args) > 1 {
 		return fmt.Errorf("backup %s takes no arguments", args[0])
 	}
+	if args[0] == "run" {
+		// Only the full-stack install is supported, so its path rules always apply.
+		if err := os.Setenv("REDGRES_ENVIRONMENT", config.EnvironmentProduction); err != nil {
+			return err
+		}
+	}
 	if err := config.ApplyEnvFile(config.DefaultEnvFile); err != nil {
 		return err
 	}
