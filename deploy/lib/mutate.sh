@@ -1479,7 +1479,7 @@ redgres_live_install() {
   redgres_owner_bootstrap "$(redgres_opt_current_link)/redgres"
   redgres_chown_app_state
   redgres_journal_set state complete
-  redgres_log "live install result=partial mode=${mode} postgres=${postgres_version} redis=${redis_version} pgbouncer=${pgbouncer_mode} os=${REDGRES_OS_CODENAME}"
+  redgres_log "live install result=installed mode=${mode} postgres=${postgres_version} redis=${redis_version} pgbouncer=${pgbouncer_mode} os=${REDGRES_OS_CODENAME}"
   redgres_log 'listeners bound to 127.0.0.1 only; UFW public DB ports not opened'
   REDGRES_LOG_PREFIX=''
   redgres_finish_report
