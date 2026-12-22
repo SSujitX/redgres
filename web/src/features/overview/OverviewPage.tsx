@@ -23,7 +23,7 @@ type RedisDetail =
   | { kind: "degraded"; reasonCopy: string | null };
 
 const sessionExpired = "Your session has expired. Sign in again to continue.";
-const storageUnavailable = "Control-plane storage is unavailable";
+const storageUnavailable = "Control-plane storage is unavailable.";
 const auditUnavailable = "Audit history is unavailable. Try again.";
 
 function isAbortError(err: unknown): boolean {

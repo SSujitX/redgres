@@ -5217,7 +5217,7 @@ describe("App session and login", () => {
     const before = fetch.mock.calls.filter((call) => String(call[0]).includes("/rows")).length;
     fireEvent.change(screen.getByLabelText("Search rows"), { target: { value: "🙂" + "x".repeat(128) } });
     fireEvent.click(within(screen.getByRole("region", { name: "Database details" })).getByRole("button", { name: "Search" }));
-    expect(await screen.findByText("Query is too long")).toBeInTheDocument();
+    expect(await screen.findByText("Query is too long.")).toBeInTheDocument();
     expect(screen.getByLabelText("Search rows")).toHaveAttribute("aria-invalid", "true");
     expect(fetch.mock.calls.filter((call) => String(call[0]).includes("/rows"))).toHaveLength(before);
   });

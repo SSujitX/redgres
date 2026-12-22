@@ -10,7 +10,7 @@ import Icon from "../../components/icons";
 import { displayText } from "../../text/displayText";
 
 const sessionExpired = "Your session has expired. Sign in again to continue.";
-const postgresUnavailable = "PostgreSQL is unavailable";
+const postgresUnavailable = "PostgreSQL is unavailable.";
 const truncatedCopy = "Security overview truncated at 500 databases or connection groups.";
 
 type OverviewData = {

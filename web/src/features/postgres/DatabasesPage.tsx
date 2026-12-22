@@ -476,7 +476,7 @@ export default function DatabasesPage({
         return;
       }
       setDetails(null);
-      setDetailsError("PostgreSQL is unavailable");
+      setDetailsError(postgresUnavailable);
     } finally {
       if (!controller.signal.aborted) {
         setLoadingDetails(false);
@@ -950,7 +950,7 @@ export default function DatabasesPage({
       }
       setTables(null);
       setTablesTruncated(false);
-      setTablesError("Tables are unavailable");
+      setTablesError("Tables are unavailable.");
     } finally {
       if (!controller.signal.aborted) {
         setLoadingTables(false);
@@ -991,7 +991,7 @@ export default function DatabasesPage({
       return;
     }
     if (queryRuneCount(queryDraft) > maxRowQueryRunes) {
-      setRowsQueryError("Query is too long");
+      setRowsQueryError("Query is too long.");
       return;
     }
     rowsAbort.current?.abort();
@@ -1061,14 +1061,14 @@ export default function DatabasesPage({
         setRowsError(errorMessage(result.body, "Not found"));
         return;
       }
-      setRowsError(errorMessage(result.body, "PostgreSQL is unavailable"));
+      setRowsError(errorMessage(result.body, postgresUnavailable));
     } catch (err) {
       if (controller.signal.aborted || isAbortError(err)) {
         return;
       }
       setRowPage(null);
       setPrimaryKey([]);
-      setRowsError("PostgreSQL is unavailable");
+      setRowsError(postgresUnavailable);
     } finally {
       if (!controller.signal.aborted) {
         setLoadingRows(false);

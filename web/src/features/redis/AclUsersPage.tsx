@@ -31,7 +31,7 @@ const emptyUsers = "No ACL users.";
 const truncatedCopy = "ACL user list truncated.";
 const notFound = "ACL user not found.";
 const redisUnavailable = "Redis is unavailable.";
-const protectedCopy = "This Redis user is protected";
+const protectedCopy = "This Redis user is protected.";
 const notSavedCopy = "Redis has no ACL file, so this change is lost when Redis restarts.";
 const limitedCopy = "Redgres cannot model these rules exactly, so this page may not show everything this user can do.";
 

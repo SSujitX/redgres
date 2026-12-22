@@ -11,7 +11,7 @@ function isAbortError(err: unknown): boolean {
 
 const sessionExpired = "Your session has expired. Sign in again to continue.";
 const badCursorRecovery = "This audit page could not be loaded. Return to the newest events.";
-const storageUnavailable = "Control-plane storage is unavailable";
+const storageUnavailable = "Control-plane storage is unavailable.";
 const auditUnavailable = "Audit history is unavailable. Try again.";
 
 export default function AuditPage() {
