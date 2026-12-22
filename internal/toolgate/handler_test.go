@@ -1,11 +1,15 @@
 package toolgate
 
 import (
+	"bufio"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestGateRequiresLaunch(t *testing.T) {
@@ -14,7 +18,7 @@ func TestGateRequiresLaunch(t *testing.T) {
 		_, _ = io.WriteString(w, "tool-ok")
 	}))
 	t.Cleanup(upstream.Close)
-	store := NewMemory()
+	store := NewMemory(signedIn)
 	gate, err := NewGate(ToolPgAdmin, upstream.URL, store, false, "https://console.example.com")
 	if err != nil {
 		t.Fatal(err)
@@ -26,7 +30,7 @@ func TestGateRequiresLaunch(t *testing.T) {
 		t.Fatalf("deny = %d %s", denied.Code, denied.Header().Get("Location"))
 	}
 
-	raw, err := store.Issue(ToolPgAdmin)
+	raw, err := store.Issue(ToolPgAdmin, "console")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +63,7 @@ func TestGateRequiresLaunch(t *testing.T) {
 
 func TestGateDenyNeverUsesBootstrapOrigin(t *testing.T) {
 	t.Parallel()
-	store := NewMemory()
+	store := NewMemory(signedIn)
 	gate, err := NewGate(ToolPgAdmin, "http://127.0.0.1:5052", store, false, "http://203.0.113.10:8989")
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +80,7 @@ func TestGateDenyNeverUsesBootstrapOrigin(t *testing.T) {
 
 func TestGateDenyFollowsLiveOrigin(t *testing.T) {
 	t.Parallel()
-	store := NewMemory()
+	store := NewMemory(signedIn)
 	gate, err := NewGate(ToolPgAdmin, "http://127.0.0.1:5052", store, false, "http://203.0.113.10:8989")
 	if err != nil {
 		t.Fatal(err)
@@ -105,13 +109,13 @@ func TestGateInjectsRemoteUserAfterCookie(t *testing.T) {
 		_, _ = io.WriteString(w, "ok")
 	}))
 	t.Cleanup(upstream.Close)
-	store := NewMemory()
+	store := NewMemory(signedIn)
 	gate, err := NewGate(ToolPgAdmin, upstream.URL, store, false, "https://console.example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
 	gate.RemoteUser = "admin@redgres.com"
-	raw, err := store.Issue(ToolPgAdmin)
+	raw, err := store.Issue(ToolPgAdmin, "console")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,12 +145,12 @@ func TestGateInjectsRemoteUserAfterCookie(t *testing.T) {
 
 func TestGateHeadDoesNotConsumeTicket(t *testing.T) {
 	t.Parallel()
-	store := NewMemory()
+	store := NewMemory(signedIn)
 	gate, err := NewGate(ToolPgAdmin, "http://127.0.0.1:5052", store, false, "https://console.example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := store.Issue(ToolPgAdmin)
+	raw, err := store.Issue(ToolPgAdmin, "console")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,5 +163,63 @@ func TestGateHeadDoesNotConsumeTicket(t *testing.T) {
 	gate.ServeHTTP(get, httptest.NewRequest(http.MethodGet, LaunchPath+"?ticket="+raw, nil))
 	if get.Code != http.StatusSeeOther {
 		t.Fatalf("GET after HEAD = %d", get.Code)
+	}
+}
+
+func TestGateClosesOpenWebSocketAfterSignOut(t *testing.T) {
+	t.Parallel()
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, rw, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.Close()
+		_, _ = rw.WriteString("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\nhello")
+		_ = rw.Flush()
+		_, _ = io.Copy(io.Discard, conn)
+	}))
+	t.Cleanup(upstream.Close)
+	var signedOut atomic.Bool
+	store := NewMemory(func(string) bool { return !signedOut.Load() })
+	gate, err := NewGate(ToolPgAdmin, upstream.URL, store, false, "https://console.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate.checkEvery = 20 * time.Millisecond
+	front := httptest.NewServer(gate)
+	t.Cleanup(front.Close)
+	raw, err := store.Issue(ToolPgAdmin, "console")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := store.Consume(raw, ToolPgAdmin)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	conn, err := net.Dial("tcp", strings.TrimPrefix(front.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+	if _, err := io.WriteString(conn, "GET / HTTP/1.1\r\nHost: tool\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nCookie: "+CookieName+"="+token+"\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	reader := bufio.NewReader(conn)
+	res, err := http.ReadResponse(reader, nil)
+	if err != nil || res.StatusCode != http.StatusSwitchingProtocols {
+		t.Fatalf("upgrade = %v err = %v", res, err)
+	}
+	greeting := make([]byte, 5)
+	if _, err := io.ReadFull(reader, greeting); err != nil || string(greeting) != "hello" {
+		t.Fatalf("greeting = %q err = %v", greeting, err)
+	}
+	signedOut.Store(true)
+	if _, err := reader.ReadByte(); err == nil {
+		t.Fatal("received data after sign-out")
+	} else if ne, ok := err.(net.Error); ok && ne.Timeout() {
+		t.Fatal("the WebSocket stayed open after sign-out")
 	}
 }

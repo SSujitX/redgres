@@ -1,6 +1,7 @@
 package toolgate
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -8,6 +9,9 @@ import (
 	"strings"
 	"time"
 )
+
+// liveCheckInterval bounds how long an open WebSocket outlives its session.
+const liveCheckInterval = 15 * time.Second
 
 // Gate reverse-proxies one expert tool after a valid launch cookie.
 type Gate struct {
@@ -17,6 +21,7 @@ type Gate struct {
 	Secure     bool
 	Origin     *Origin
 	RemoteUser string
+	checkEvery time.Duration
 }
 
 func NewGate(tool, upstream string, store *Memory, secure bool, consoleURL string) (*Gate, error) {
@@ -36,6 +41,8 @@ func NewGate(tool, upstream string, store *Memory, secure bool, consoleURL strin
 		Store:    store,
 		Secure:   secure,
 		Origin:   NewOrigin(PreferredConsoleURL(consoleURL, "")),
+
+		checkEvery: liveCheckInterval,
 	}, nil
 }
 
@@ -55,6 +62,14 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.deny(w, r)
 		return
 	}
+	if r.Header.Get("Upgrade") != "" {
+		// An upgraded connection is checked only once, when it opens. Cancelling
+		// the request context makes ReverseProxy close it.
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		go g.cancelWhenRevoked(ctx, cancel, cookie.Value)
+		r = r.WithContext(ctx)
+	}
 	proxy := httputil.NewSingleHostReverseProxy(g.Upstream)
 	director := proxy.Director
 	proxy.Director = func(req *http.Request) {
@@ -67,6 +82,22 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	proxy.ServeHTTP(w, r)
+}
+
+func (g *Gate) cancelWhenRevoked(ctx context.Context, cancel context.CancelFunc, token string) {
+	ticker := time.NewTicker(g.checkEvery)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if !g.Store.ValidSession(token, g.Tool) {
+				cancel()
+				return
+			}
+		}
+	}
 }
 
 func (g *Gate) consumeLaunch(w http.ResponseWriter, r *http.Request) {

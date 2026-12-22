@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/SSujitX/redgres/internal/auth"
+	"github.com/SSujitX/redgres/internal/buildinfo"
 )
 
 const ownerPassword = "owner-secret-15"
@@ -843,5 +844,75 @@ func TestConcurrentLoginReservesFailureBeforeHash(t *testing.T) {
 	}
 	if unauthorized != 5 || limited != extra {
 		t.Fatalf("unauthorized=%d limited=%d codes=%v", unauthorized, limited, codes)
+	}
+}
+
+func TestLoginLockoutIsAuditedOnce(t *testing.T) {
+	srv, _ := testServer(t, nil)
+	seedOwner(t, srv)
+	h := srv.Handler()
+	now := time.Now().UTC()
+	seedLoginFailures(t, srv, "admin", "10.0.0.8", 5, now)
+	for i := 0; i < 20; i++ {
+		seedLoginFailures(t, srv, "probe"+strconv.Itoa(i), "10.0.0.9", 1, now)
+	}
+	count := func() (n int) {
+		t.Helper()
+		if err := srv.db.QueryRow(`SELECT COUNT(*) FROM audit_events WHERE action = 'owner.login' AND outcome = 'rate_limited'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for i := 0; i < 10; i++ {
+		req := loginRequest(ownerPassword)
+		req.RemoteAddr = "10.0.0.8:9999"
+		if rec := serve(h, req); rec.Code != http.StatusTooManyRequests {
+			t.Fatalf("username lockout = %d", rec.Code)
+		}
+	}
+	if got := count(); got != 1 {
+		t.Fatalf("username lockout wrote %d audit rows", got)
+	}
+	for i := 0; i < 10; i++ {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"username":"guess`+strconv.Itoa(i)+`","password":"x"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", loginRequest("x").Header.Get("Origin"))
+		req.RemoteAddr = "10.0.0.9:9999"
+		if rec := serve(h, req); rec.Code != http.StatusTooManyRequests {
+			t.Fatalf("IP lockout = %d %s", rec.Code, rec.Body.String())
+		}
+	}
+	if got := count(); got != 2 {
+		t.Fatalf("IP lockout wrote %d audit rows for new usernames", got-1)
+	}
+}
+
+func TestLockoutNoticesReopenAndStayBounded(t *testing.T) {
+	var n lockoutNotices
+	now := time.Now()
+	if !n.first("a", now, time.Minute) || n.first("a", now.Add(59*time.Second), time.Minute) {
+		t.Fatal("a lockout must be reported exactly once")
+	}
+	if !n.first("a", now.Add(time.Minute), time.Minute) {
+		t.Fatal("the next lockout must be reported again")
+	}
+	for i := 0; i < 3*maxLockoutNotices; i++ {
+		n.first(strconv.Itoa(i), now, time.Hour)
+	}
+	if len(n.until) > maxLockoutNotices {
+		t.Fatalf("notices grew to %d", len(n.until))
+	}
+}
+
+func TestSessionReportsReleaseVersion(t *testing.T) {
+	old := buildinfo.Version
+	buildinfo.Version = "9.8.7"
+	t.Cleanup(func() { buildinfo.Version = old })
+	srv, _ := testServer(t, nil)
+	seedOwner(t, srv)
+	h := srv.Handler()
+	cookie, csrf := login(t, h)
+	if rec := serve(h, authed(http.MethodGet, "/api/v1/session", cookie, csrf, "")); !strings.Contains(rec.Body.String(), `"version":"9.8.7"`) {
+		t.Fatalf("session = %s", rec.Body.String())
 	}
 }

@@ -79,7 +79,7 @@ Generic failure is `401` `unauthorized` with message `Invalid username or passwo
 }
 ```
 
-`version` is the Redgres release string; `"dev"` means an untagged local build, and release pipelines set it at build time via `-ldflags "-X github.com/SSujitX/redgres/internal/version.Version=…"`. It is operator-facing metadata only (not a capability, not a secret), so the shell footer can display it.
+`version` is the Redgres release string; `"dev"` means an untagged local build, and release pipelines set it at build time via `-ldflags "-X github.com/SSujitX/redgres/internal/buildinfo.Version=…"`. It is operator-facing metadata only (not a capability, not a secret), so the shell footer can display it.
 
 `tool_links` is an object, never `null`. Unconfigured (both `REDGRES_PGADMIN_URL` and `REDGRES_REDISINSIGHT_URL` empty/unset) is `{}`. Configured keys are present only when that URL is set: string hrefs, never `null`, never `""`. Allowed keys: `pgadmin`, `redisinsight`. Example when both are set:
 

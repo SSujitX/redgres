@@ -9,8 +9,10 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/SSujitX/redgres/internal/audit"
+	"github.com/SSujitX/redgres/internal/auth"
 	"github.com/SSujitX/redgres/internal/cloudflare"
 	"github.com/SSujitX/redgres/internal/config"
 	"github.com/SSujitX/redgres/internal/operations"
@@ -49,6 +51,7 @@ type Server struct {
 	bootstrapCloser      bootstrapCloser
 	tools                *toolgate.Memory
 	console              *toolgate.Origin
+	lockouts             lockoutNotices
 	domainActivity       domainActivity
 	domainMutationMu     sync.Mutex
 	domainMutationActive bool
@@ -78,7 +81,11 @@ func New(cfg config.Config, db *sql.DB, assets fs.FS, logger *slog.Logger, postg
 	if db != nil {
 		ops = operations.NewStore(db)
 	}
-	s := &Server{cfg: cfg, db: db, assets: assets, log: logger, audit: audit.Store{DB: db}, operations: ops, postgres: postgres, redis: redis, tools: toolgate.NewMemory(), console: toolgate.NewOrigin("")}
+	s := &Server{cfg: cfg, db: db, assets: assets, log: logger, audit: audit.Store{DB: db}, operations: ops, postgres: postgres, redis: redis, console: toolgate.NewOrigin("")}
+	s.tools = toolgate.NewMemory(func(console string) bool {
+		live, err := auth.SessionActive(db, []byte(console), time.Now())
+		return err == nil && live
+	})
 	s.refreshConsoleOrigin(context.Background())
 	return s
 }

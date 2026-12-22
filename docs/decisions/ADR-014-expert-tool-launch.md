@@ -12,6 +12,7 @@ pgAdmin and RedisInsight stay separate expert tools ([ADR-012](ADR-012-ui-bootst
 - The owner opens tools only from the authenticated Redgres UI.
 - `POST /api/v1/tools/{pgadmin|redisinsight}/launch` (session + CSRF + `platform.network`) mints a one-time, short-lived ticket and returns a `launch_url` on that tool hostname. The raw ticket is not logged or audited.
 - A loopback **tool gate** in `redgres serve` sits on the Tunnel origin ports and reverse-proxies to the container. It consumes `/__redgres/launch?ticket=` and sets an HttpOnly `SameSite=Strict` host-only tool cookie on that hostname. Requests without a valid cookie are not proxied.
+- A ticket and its tool cookie belong to the console session that opened them. They stop working when that session ends: sign-out, password change, a newer sign-in, owner replacement, or the absolute session limit. Open WebSockets close within 15 seconds. The console idle timeout alone does not end a tool session; the tool cookie itself lasts at most 4 hours.
 - Redgres does not proxy the tools on the console origin and does not iframe them.
 - Cloudflare Access remains the outer hostname gate.
 - pgAdmin login email/password are revealed from a server-side file via `POST /api/v1/tools/pgadmin/credentials/reveal` (`no-store`); the UI clears them on dismiss, navigation, and selection change.

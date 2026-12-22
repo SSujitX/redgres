@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/SSujitX/redgres/internal/auth"
-	"github.com/SSujitX/redgres/internal/version"
+	"github.com/SSujitX/redgres/internal/buildinfo"
 )
 
 const (
@@ -107,9 +107,14 @@ func requestClientIP(r *http.Request) string {
 	return auth.EffectiveClientIP(r.RemoteAddr, cf)
 }
 
-func (s *Server) writeLoginRateLimited(w http.ResponseWriter, r *http.Request, remaining time.Duration, username, ip string) {
+// writeLoginRateLimited audits a lockout once, not once per refused request.
+// scope is empty when the whole IP is locked out: a client can invent a new
+// username per request, so usernames must not multiply the rows.
+func (s *Server) writeLoginRateLimited(w http.ResponseWriter, r *http.Request, remaining time.Duration, scope, username, ip string) {
 	w.Header().Set("Retry-After", strconv.Itoa(int(remaining.Seconds())+1))
-	_ = s.audit.Record(username, "owner.login", username, "rate_limited", requestID(r), ip, map[string]any{"username": username})
+	if s.lockouts.first(scope+"|"+ip, time.Now(), remaining) {
+		_ = s.audit.Record(username, "owner.login", username, "rate_limited", requestID(r), ip, map[string]any{"username": username})
+	}
 	s.writeError(w, r, http.StatusTooManyRequests, CodeRateLimited, rateLimitedMessage)
 }
 
@@ -141,13 +146,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		if auth.ValidateUsername(username) != nil {
 			auditUsername = "invalid_username"
 		}
-		s.writeLoginRateLimited(w, r, ipRemaining, auditUsername, ip)
+		s.writeLoginRateLimited(w, r, ipRemaining, "", auditUsername, ip)
 		return
 	}
 	if err := auth.ValidateUsername(username); err != nil {
 		if err := store.ReserveFailure("invalid_username", ip, now); err != nil {
 			if errors.Is(err, auth.ErrRateLimited) {
-				s.writeLoginRateLimited(w, r, auth.RateLimitRemaining(err), "invalid_username", ip)
+				s.writeLoginRateLimited(w, r, auth.RateLimitRemaining(err), "invalid_username", "invalid_username", ip)
 				return
 			}
 			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
@@ -166,7 +171,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := store.ReserveFailure(username, ip, now); err != nil {
 		if errors.Is(err, auth.ErrRateLimited) {
-			s.writeLoginRateLimited(w, r, auth.RateLimitRemaining(err), username, ip)
+			s.writeLoginRateLimited(w, r, auth.RateLimitRemaining(err), username, username, ip)
 			return
 		}
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
@@ -233,7 +238,7 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		"capabilities": defaultCapabilities,
 		"tool_links":   s.sessionToolLinks(),
 		"expert_tools": s.sessionExpertTools(),
-		"version":      version.Version,
+		"version":      buildinfo.Version,
 		"request_id":   requestID(r),
 	})
 }
