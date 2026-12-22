@@ -385,6 +385,31 @@ test.describe("page navigation", () => {
     await expect(context).toHaveText("Overview");
   });
 
+  test("audit rows with missing values never widen the page", async ({ shellPage }) => {
+    const events = Array.from({ length: 30 }, (_, id) => ({
+      id,
+      actor: "",
+      action: "postgres.database.duplicate",
+      target: "",
+      outcome: "rate_limited",
+      request_id: "a".repeat(32),
+      client_ip: "",
+      created_at: "2026-08-25T12:00:00.123456789Z",
+    }));
+    await shellPage.route("**/api/v1/audit**", (route) =>
+      route.fulfill({ json: { events, has_more: false, limit: 50, request_id: "b".repeat(32) } }),
+    );
+    for (const width of [360, 768, 900, 1024, 1280]) {
+      await shellPage.setViewportSize({ width, height: 800 });
+      await shellPage.goto("/audit");
+      await expect(shellPage.getByText("postgres.database.duplicate").filter({ visible: true }).first()).toBeVisible();
+      const overflow = await shellPage.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(overflow, `at ${width}px`).toBe(0);
+    }
+  });
+
   test("reload keeps the page and Back returns to the previous one", async ({ shellPage }) => {
     await shellPage.setViewportSize({ width: 1280, height: 800 });
     const nav = shellPage.getByRole("navigation", { name: "Primary" });
