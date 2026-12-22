@@ -14,7 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-const postgresDropCatalogMessage = "Backup catalog is not configured."
+const postgresDropCatalogMessage = "Redgres found no usable backup. The database was not dropped."
 const postgresDropVerifyTimeoutMessage = "The backup could not be verified in time. The database was not dropped."
 
 type postgresDropRequest struct {
