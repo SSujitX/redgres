@@ -12,7 +12,7 @@
 | `db.onelifeltd.xyz` | PostgreSQL direct and pooled client endpoint | public `5432`, `6432` | DNS-only | Permanent raw DB endpoint |
 | `rs.onelifeltd.xyz` | Redis TLS client endpoint | public `6380` | DNS-only | Permanent raw DB endpoint |
 
-`redis-admin` always means ACL user administration. `redis-insight` always means RedisInsight. Do not reuse `redis.onelifeltd.xyz`; if it already exists, redirect/retire it deliberately to remove ambiguity.
+`redis-admin` always means ACL user administration. `redis-insight` always means RedisInsight. The Domain wizard defaults RedisInsight to `redis.<zone>` and the raw Redis endpoint to `rs.<zone>`; a different RedisInsight hostname such as `redis-insight.<zone>` can be entered. Never publish the raw Redis endpoint as `redis.<zone>`. If that name already exists for something else, apply reports the conflict before changing anything.
 
 ## Traffic rules
 
@@ -38,9 +38,9 @@
 ### Redis
 
 - Local plaintext Redis may remain bound only to loopback/container network for trusted local services.
-- Public `6380` is TLS + Redis ACL only; no anonymous/default-user access.
+- Public `6380` is TLS + Redis ACL only; no anonymous access.
 - Restrict source IPs when possible. Redis ACLs do not replace firewalling or TLS.
-- Redgres uses a dedicated Redis ACL administrator with only the commands needed to inspect status and manage ACL users.
+- Redgres connects as the password-protected Redis `default` user, which the installer configures. A dedicated, command-restricted ACL administrator is not implemented; treat the `default` password as a full Redis administrator credential and never give it to applications.
 
 ## Public inbound ports
 
@@ -67,22 +67,22 @@ HTTP UI origin ports must not appear in public firewall allow rules or bind to `
 
 Runtime wizard (System → Domain & Network) implements token-first Cloudflare apply or manual DNS instructions:
 
-1. **Cloudflare path:** choose API token (paste once) or OAuth (only after the live console hostname). API token apply `{zone, origin_ip, hostnames}` creates the tunnel, proxied CNAME, grey-cloud db/rs **A or AAAA**, and deny-by-default Access apps; durably saves the deployment, then queues Let's Encrypt for db/rs. TLS reuses a valid matching canonical or suffixed Certbot lineage before ACME, persists host-bound cooldowns, transactionally applies PostgreSQL/PgBouncer certificates, and ignores unrelated renewals. `rs` remains `certificate_prepared` until Redis TLS is actually applied. Disconnect is retryable/acknowledged, removes the root renewal credential, and preserves lineage/cooldown. A leftover tunnel named `redgres-{console}` with status `inactive` or `down` and no connections is replaced; a healthy/connected tunnel conflicts. Access allow emails → operator confirms console reachable → bootstrap closes. The wizard does not ask for OAuth after an API-token apply.
-2. **Manual DNS path:** apply with `dns_provider:manual` returns operator instructions; `POST /manual/confirm-access` attests Access configured manually; `POST /manual/verify` checks public DNS for db/redis; then confirm-reachable closes bootstrap.
+1. **Cloudflare path:** choose API token (paste once) or OAuth (only after the live console hostname). API token apply `{zone, origin_ip, hostnames}` creates the tunnel, proxied CNAME, grey-cloud db/rs **A or AAAA**, and deny-by-default Access apps; durably saves the deployment, then queues Let's Encrypt for db/rs. A preflight reports DNS records and Access apps that Redgres did not create before any change; they are replaced only with `replace_existing`. TLS reuses a valid matching canonical or suffixed Certbot lineage before ACME, persists host-bound cooldowns, transactionally applies PostgreSQL/PgBouncer certificates, and ignores unrelated renewals. `rs` remains `certificate_prepared` until Redis TLS is actually applied. Disconnect is retryable/acknowledged, removes the root renewal credential, and preserves lineage/cooldown. A leftover tunnel named `redgres-{console}` with status `inactive` or `down` and no connections is replaced; a healthy/connected tunnel conflicts. A later TLS issue runs in the background and is followed through GET `/domain`. Access allow emails → operator confirms console reachable → bootstrap closes. The wizard does not ask for OAuth after an API-token apply.
+2. **Manual DNS path:** apply with `dns_provider:manual` returns operator instructions; `POST /manual/confirm-access` attests Access configured manually; `POST /manual/verify` checks public DNS for db/rs; then confirm-reachable closes bootstrap.
 
 Confirm-reachable is operator attestation only (no server-side HTTP probe) per [ADR-013](decisions/ADR-013-confirm-reachable-attestation.md). Live acceptance: [agents/OPS-009-LIVE-ACCEPTANCE.md](agents/OPS-009-LIVE-ACCEPTANCE.md).
 
 Wizard secrets stay server-side (`0600` under `/var/lib/redgres/secrets`); never SQLite, browser storage, logs, or audit. Live install writes the path keys in `redgres.env`; the files are created when the owner pastes a token or apply writes the tunnel token. Token-first apply (bootstrap host is not a valid OAuth callback); OAuth runs on the live console hostname. Capability is `platform.network`. Disconnect deletes only wizard-created tunnel/DNS/Access objects. Bootstrap closes on confirm-reachable success, with a 30-minute hard-cap timer. Mutations: session + CSRF + origin + audit allow-list. Store token uses the same CSRF path as other mutations; a stale header (`CSRF token is invalid`) is recovered by one `/session` refresh and retry. A missing token-file path is `400`, not CSRF.
 
-Apply uses the API token file for bootstrap and reuses it for Access and certbot DNS-01. Steady-state Cloudflare mutations use OAuth only when the owner later connects OAuth (`resolveCloudflareBearer`). OAuth callback is a session-bound GET with PKCE state (no CSRF header). See [API.md](API.md) and [CONFIGURATION.md](CONFIGURATION.md).
+Apply uses the API token file for bootstrap and reuses it for Access and certbot DNS-01. Steady-state Cloudflare mutations use OAuth only when the owner later connects OAuth (`resolveCloudflareBearer`). The OAuth callback is a GET bound to the starting browser and session by a callback-only cookie, state and PKCE; it needs no session cookie or CSRF header. See [API.md](API.md) and [CONFIGURATION.md](CONFIGURATION.md).
 
 
 Documentation examples outside the OneLife profile use:
 
 - `console.example.com`
 - `db.example.com:5432/6432`
-- `redis.example.com:6380`
+- `rs.example.com:6380`
 - `pgadmin.example.com`
-- `redis-insight.example.com`
+- `redis.example.com` (RedisInsight)
 
 The application must not hard-code `onelifeltd.xyz`; these values are deployment configuration.

@@ -287,21 +287,21 @@ Password comes from `REDGRES_PGADMIN_PASSWORD_FILE`. `master_password` comes fro
 
 UI: System → **Domain & Network** drives these endpoints (token paste, full hostname apply, Access allow emails, OAuth connect, TLS issue, confirm-reachable bootstrap close, status, disconnect). Live Cloudflare e2e and Playwright full wizard flow remain deferred.
 
-All require a session cookie and the `platform.network` capability; mutations also require `X-CSRF-Token` (origin + CSRF). OAuth callback requires session cookie only. The per-zone Cloudflare API token is pasted once for bootstrap apply and reused for Access and certbot DNS-01; OAuth is optional after the live console hostname. Neither token nor OAuth secrets are ever returned by the API. Responses are `Cache-Control: no-store`.
+All require a session cookie and the `platform.network` capability; mutations also require `X-CSRF-Token` (origin + CSRF). The OAuth callback is the one exception: it is reached by a cross-site redirect, so it needs no session cookie and is authorized as described below. The per-zone Cloudflare API token is pasted once for bootstrap apply and reused for Access and certbot DNS-01; OAuth is optional after the live console hostname. Neither token nor OAuth secrets are ever returned by the API. Responses are `Cache-Control: no-store`.
 
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/api/v1/domain` | Status: `hostnames`, `origin_ip`, `access`, `tls`, `credential`, `dns_provider`, `instructions` (manual), `bootstrap_still_open`, `tunnel_id` (Cloudflare resource id, not the connector token), optional `activity` |
 | POST | `/api/v1/domain/token` | Paste Cloudflare API token → server-side 0600 file |
-| POST | `/api/v1/domain/apply` | `{zone, origin_ip, hostnames:{console,db,redis}}` or `dns_provider:manual` → tunnel + proxied CNAME + grey-cloud db/redis A or AAAA + Access app (Cloudflare) or manual instructions |
+| POST | `/api/v1/domain/apply` | `{zone, origin_ip, hostnames:{console,db,rs,pgadmin,redis}, replace_existing?}` or `dns_provider:manual` → tunnel + proxied CNAMEs + grey-cloud db/rs A or AAAA + Access apps (Cloudflare) or manual instructions. `rs` is the raw Redis endpoint; `redis` is RedisInsight |
 | POST | `/api/v1/domain/access-policy` | `{emails:[…]}` (max 8) → Access allow policy |
 | POST | `/api/v1/domain/oauth-client` | Store OAuth `{client_id, client_secret}` |
 | POST | `/api/v1/domain/oauth/start` | PKCE start → `{authorize_url, redirect_uri, scopes}` |
-| GET | `/api/v1/domain/oauth/callback` | OAuth callback (session); redirects to `/` |
-| POST | `/api/v1/domain/tls/issue` | certbot DNS-01 for db + rs hostnames |
-| POST | `/api/v1/domain/manual/verify` | Public DNS check for manual mode db/redis |
+| GET | `/api/v1/domain/oauth/callback` | OAuth callback (no session cookie); redirects to `/?oauth=connected` or `/?oauth=failed` |
+| POST | `/api/v1/domain/tls/issue` | Start certbot DNS-01 for db + rs hostnames; `202`, result through GET |
+| POST | `/api/v1/domain/manual/verify` | Public DNS check for manual mode db/rs |
 | POST | `/api/v1/domain/manual/confirm-access` | Operator attests manual Access configured (manual DNS only) |
-| POST | `/api/v1/domain/confirm-reachable` | Close bootstrap; optional UFW helper |
+| POST | `/api/v1/domain/confirm-reachable` | Close bootstrap; waits for the root UFW helper |
 | DELETE | `/api/v1/domain` | Delete persisted resources; revoke OAuth if present |
 
 **POST `/api/v1/domain/apply`** body (Cloudflare):
@@ -313,12 +313,27 @@ All require a session cookie and the `platform.network` capability; mutations al
   "hostnames": {
     "console": "console.example.com",
     "db": "db.example.com",
-    "rs": "rs.example.com"
-  }
+    "rs": "rs.example.com",
+    "pgadmin": "pgadmin.example.com",
+    "redis": "redis.example.com"
+  },
+  "replace_existing": false
 }
 ```
 
-Defaults: `console.<zone>`, `db.<zone>`, `rs.<zone>`. Creates proxied CNAME for console, DNS-only **A or AAAA** (one record type per origin IP) for db/rs, deny-by-default Access app. Apply durably saves the deployment before dispatching the hostnames-only TLS request, so a queue failure remains retryable through GET/TLS issue/disconnect. Success includes `hostnames`, `origin_ip`, `tls`, `access: deny_by_default`, `bootstrap_still_open: true`.
+Defaults: `console.<zone>`, `db.<zone>`, `rs.<zone>` (raw Redis), `pgadmin.<zone>`, `redis.<zone>` (RedisInsight). Hostnames must be distinct and inside the zone (`400`). Creates proxied CNAMEs for console, pgadmin and redis, DNS-only **A or AAAA** (one record type per origin IP) for db/rs, and one deny-by-default Access app per proxied hostname.
+
+A read-only preflight runs before any change. If an A, AAAA, CNAME or NS record, or an Access app, that Redgres did not create already uses a requested hostname, the call returns `409`:
+
+```json
+{"error":{"code":"conflict","message":"Existing Cloudflare resources use these hostnames","fields":{"hostnames.console":"exists"}},"request_id":"…"}
+```
+
+Field keys are `hostnames.<console|db|rs|pgadmin|redisinsight>`. With `"replace_existing": true` those records and apps are deleted just before their replacement is created; other record types (TXT, MX, …) are never touched. An Access app that also protects a hostname outside this request is never deleted: the call stays `409` with `An existing Access application also protects other hostnames; change it in Cloudflare first`. Redgres marks what it creates (DNS record comment `Managed by Redgres (tunnel <id>)`, Access app name `Redgres: <hostname>`). A marked record, or a CNAME to a `redgres-*` tunnel, is replaced without asking when that tunnel is disconnected; so is a CNAME to a tunnel that no longer exists in the account. Records of another Redgres whose tunnel is still connected count as conflicts.
+
+The work continues when the browser disconnects. After a failure Redgres removes what it created on a separate time budget; if something could not be removed, the error message says that Cloudflare resources may remain, the ids are in the server log (`domain.leftovers`), and the failure audit carries `leftover_count`.
+
+ Apply durably saves the deployment before dispatching the hostnames-only TLS request, so a queue failure remains retryable through GET/TLS issue/disconnect. Success includes `hostnames`, `origin_ip`, `tls`, `access: deny_by_default`, `bootstrap_still_open: true`.
 
 GET `/api/v1/domain` may include `activity` while a Domain mutation is running and after it finishes (cleared on successful disconnect):
 
@@ -338,13 +353,13 @@ GET `/api/v1/domain` may include `activity` while a Domain mutation is running a
 
 Apply, TLS issue, and disconnect reserve a durable secret-safe audit event with outcome `started` before external mutation. Terminal `success` or `failure` events use the same request ID; if the initial audit insert fails, mutation does not start. Operator diagnostics remain in `journalctl -u redgres.service`, `journalctl -u redgres-tls-issue.service`, and `/var/log/letsencrypt/letsencrypt.log`; raw server diagnostics are never copied into API activity.
 
-Domain mutations are serialized in-process. A second apply/access/TLS/confirm request while one is active returns `409 operation_in_progress`. Disconnect may supersede a queued/running TLS request and waits for acknowledged privileged credential cleanup before deleting the durable deployment.
+Domain mutations are serialized in-process. A second mutation while one is active, including an asynchronous TLS issue and including disconnect, returns `409 operation_in_progress`. While a disconnect is pending only disconnect and `POST /domain/token` are accepted, so a revoked token can be replaced. Disconnect may supersede a TLS request that only the root helper is still working on, and waits for acknowledged privileged credential cleanup before deleting the durable deployment.
 
 Manual mode: `"dns_provider":"manual"` with the same hostname map returns `{instructions:[…]}` without Cloudflare mutations.
 
-**POST `/api/v1/domain/oauth/start`** returns `{authorize_url, redirect_uri, scopes}`. Callback redirect URI: `https://{console_hostname}/api/v1/domain/oauth/callback`. On success the API token file is removed and `credential` becomes `oauth`.
+**POST `/api/v1/domain/oauth/start`** returns `{authorize_url, redirect_uri, scopes}`. Callback redirect URI: `https://{console_hostname}/api/v1/domain/oauth/callback`. Start also sets the `redgres_oauth` cookie (random, `HttpOnly`, `SameSite=Lax`, `Secure` like the session cookie, path limited to the callback, 10 minutes). The callback requires that cookie, the state, PKCE, and that the session that started the flow is still valid; the `SameSite=Strict` session cookie is not sent on this redirect and is not required. A flow is single-use and is consumed before the token exchange; a new start replaces the previous flow. Success redirects to `/?oauth=connected`; every failure, including a Cloudflare `error` reply, redirects to `/?oauth=failed` without detail. On success the API token file is removed and `credential` becomes `oauth`; storing an API token again revokes and removes the OAuth grant.
 
-**POST `/api/v1/domain/tls/issue`** writes certbot DNS credentials from the stored API token if the ini is missing. The privileged helper snapshots that credential into root-only renewal state, then scans canonical and suffixed lineages for an existing matching certificate with at least seven days remaining; an expiring suffixed exact-set lineage is renewed by its own Certbot name. It validates the cert/key pair, atomically updates selected targets, rolls all copies/config back on reload failure, and verifies the served leaf. A host-bound future rate-limit retry time rejects without queuing (`429 rate_limited`) and survives disconnect/reapply. Full-stack success is `{ok:true,tls:{db:"issued",rs:"certificate_prepared"}}`; app-only/no-PostgreSQL-target success reports both as `certificate_prepared` and never implies TLS was applied. Redis TLS is not applied by this Partial. Other failure → generic `503`; GET activity carries only the safe failure class/retry time.
+**POST `/api/v1/domain/tls/issue`** validates synchronously (existing `4xx`/`503` codes, including `429`), queues the work and returns `202` `{"ok":true,"status":"in_progress","tls":{…},"request_id":"…"}`. The issue then runs up to 5 minutes independently of the request. Poll GET `/api/v1/domain`: `activity.operation` is `tls`, step `issue_tls` ends `done` or `failed` with `failure_code`/`retry_after`, and `tls` has the endpoint states. GET derives the same state from the helper's files, so it stays correct after an application restart or when the helper finishes after the 5 minutes; a request nobody answered for 15 minutes is reported as failed. The certbot DNS credentials are rewritten from the stored API token when there is one. The privileged helper snapshots that credential into root-only renewal state, then scans canonical and suffixed lineages for an existing matching certificate with at least seven days remaining; an expiring suffixed exact-set lineage is renewed by its own Certbot name. It validates the cert/key pair, atomically updates selected targets, rolls all copies/config back on reload failure, and verifies the served leaf. A host-bound future rate-limit retry time rejects without queuing (`429 rate_limited`) and survives disconnect/reapply. Full-stack success is `tls:{db:"issued",rs:"certificate_prepared"}`; app-only/no-PostgreSQL-target success reports both as `certificate_prepared` and never implies TLS was applied. Redis TLS is not applied by this Partial. GET activity carries only the safe failure class/retry time.
 
 **POST `/api/v1/domain/manual/confirm-access`** operator attests Access was configured manually (manual DNS mode only). Success `{ok:true, access:"allow"}`.
 
@@ -361,7 +376,7 @@ Manual mode: `"dns_provider":"manual"` with the same hostname map returns `{inst
 }
 ```
 
-`bootstrap_closed` is `true` when this call scheduled close of an open bootstrap listener (force Close remains the hard-cap timer path). The handler also writes `bootstrap.closed` next to SQLite (so a systemd restart does not reopen `:8989`) and rewrites `/etc/redgres/redgres.env` to empty `REDGRES_BOOTSTRAP_ADDRESS`, `REDGRES_COOKIE_SECURE=true`, and `https://{console_hostname}` `REDGRES_BASE_URL`. Response includes `bootstrap_ufw_removed` and `bootstrap_ufw_attempted` when `REDGRES_BOOTSTRAP_UFW_REMOVE_CMD` is set; a path unit also removes UFW when `bootstrap-ufw-remove.requested` appears. No Access allow yet → `409` `conflict`. No deployment → `404`. The UI requires typing the exact hostname before calling this endpoint.
+`bootstrap_closed` is `true` when this call scheduled close of an open bootstrap listener (force Close remains the hard-cap timer path). The handler also writes `bootstrap.closed` next to SQLite (so a systemd restart does not reopen `:8989`) and rewrites `/etc/redgres/redgres.env` to empty `REDGRES_BOOTSTRAP_ADDRESS`, `REDGRES_COOKIE_SECURE=true`, and `https://{console_hostname}` `REDGRES_BASE_URL`. The app never changes the firewall itself: writing `bootstrap-ufw-remove.requested` starts the root path unit. When `REDGRES_BOOTSTRAP_UFW_REMOVE_CMD` is set, `bootstrap_ufw_attempted` is `true` and the call waits up to 8 seconds; `bootstrap_ufw_removed` is `true` only when the helper removed the request file and left no `bootstrap-ufw-remove.failed`. No Access allow yet → `409` `conflict`. No deployment → `404`. The UI requires typing the exact hostname before calling this endpoint.
 
 **POST `/api/v1/domain/access-policy`** body `{"emails":["owner@example.com"]}`. Creates an Access **allow** policy on the wizard’s Access app (exact email selectors; trimmed/lowercased; deduped; max 8), verifies the policy via API reflection, then persists the policy id. Success `200`:
 
@@ -374,11 +389,11 @@ Manual mode: `"dns_provider":"manual"` with the same hostname map returns `{inst
 }
 ```
 
-Emails are never returned. Empty/invalid email → `400` `validation_error`. No deployment → `404`. Policy already set → `409` `conflict`. Verify failure compensates by deleting the created policy.
+Emails are never returned. Empty/invalid email → `400` `validation_error`. No deployment → `404`. Policy already set → `409` `conflict`. If any app fails or the result cannot be saved, the allow policy is removed again from every app; if that fails, the error message says that a policy may remain active. The failure is audited.
 
-**DELETE `/api/v1/domain`** success `200` `{"ok":true,"request_id":"…"}`. No deployment → `404` `not_found`. A durable `disconnect_pending` record keeps partial failures retryable. The handler deletes Access policy/app, DNS records, and tunnel, queues root credential cleanup, waits for a fresh `cleanup.result` acknowledgement, then clears the deployment and app credentials. Disconnect removes the root DNS-token snapshot but preserves the Certbot lineage, renewal configuration, and unexpired host-bound cooldown for safe reconnect/reuse. Full uninstall owns destructive lineage removal.
+**DELETE `/api/v1/domain`** success `200` `{"ok":true,"request_id":"…"}`. No deployment → `404` `not_found`. A durable `disconnect_pending` record keeps partial failures retryable. The handler deletes Access policy/app, DNS records, and tunnel, queues root credential cleanup, waits for a fresh `cleanup.result` acknowledgement, then clears the deployment and app credentials. Resources already missing at Cloudflare count as deleted, transient failures are retried, and the work continues when the browser disconnects. A rejected token is `403`: store a new one and retry. Disconnect removes the root DNS-token snapshot but preserves the Certbot lineage, renewal configuration, and unexpired host-bound cooldown for safe reconnect/reuse. Full uninstall owns destructive lineage removal.
 
-Missing/invalid token or tunnel-token file config → `400` `validation_error`. Cloudflare auth failure → `403` `forbidden` (`Cloudflare token is unauthorized`). Cloudflare not-found → `404` `not_found`. An existing **healthy** or connected tunnel already named `redgres-{console hostname}` → `409` `conflict` (`A Cloudflare tunnel with this hostname already exists`). Apply replaces leftover tunnels with that name when Cloudflare reports `inactive` or `down` and no connections, and replaces conflicting DNS records and Access apps for the same wizard hostnames. Other Cloudflare failures → `503` `dependency_unavailable`. No response contains the token, the tunnel token, or a raw Cloudflare error body. Cloudflare API status/code may be logged without the error body.
+Missing/invalid token or tunnel-token file config → `400` `validation_error`. Cloudflare auth failure → `403` `forbidden` (`Cloudflare token is unauthorized`). Cloudflare not-found → `404` `not_found`. An existing **healthy** or connected tunnel already named `redgres-{console hostname}` → `409` `conflict` (`A Cloudflare tunnel with this hostname already exists`). Apply replaces leftover tunnels with that name when Cloudflare reports `inactive` or `down` and no connections. Other Cloudflare failures → `503` `dependency_unavailable`. No response contains the token, the tunnel token, or a raw Cloudflare error body. Cloudflare API status/code may be logged without the error body.
 
 ## PostgreSQL endpoints
 
