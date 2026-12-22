@@ -1004,6 +1004,9 @@ redgres_finish_box_rows() {
   app_ver="$(redgres_installed_app_version)"
   pg_ver="$(redgres_pkg_version "postgresql-${postgres_version:-unknown}")"
   docker_ver="$(redgres_pkg_version docker.io)"
+  if [[ "${REDGRES_DOCKER_ENGINE:-}" == 'preexisting' ]]; then
+    docker_ver="$(redgres_docker version --format '{{.Server.Version}}' 2>/dev/null || printf '%s' 'version unknown')  (already on this host; Redgres does not manage it)"
+  fi
   ufw_line="$(redgres_ufw_on_off)"
   ufw_boot="$(redgres_ufw_bootstrap_note)"
   os_line="${REDGRES_OS_ID:-unknown} ${REDGRES_OS_VERSION_ID:-} (${REDGRES_OS_CODENAME:-})"

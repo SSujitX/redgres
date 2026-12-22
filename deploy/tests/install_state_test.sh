@@ -233,6 +233,67 @@ t 'an update prints how to keep Redis users only on a host that lacks it' "${fak
   ( redgres_redis_acl_persist ) >/dev/null
   [[ -z "$(redgres_redis_acl_notice /nope)" ]]'
 
+# --- a Docker engine that was here first ---
+# PKGS holds installed packages; the live install runs with everything else stubbed.
+docker_host='
+  : >"${W}/log"; PKGS=" "
+  redgres_package_installed() { [[ "${PKGS}" == *" $1 "* ]]; }
+  redgres_docker_binary_present() { [[ -e "${W}/binary" ]]; }
+  redgres_docker_service_exists() { [[ -e "${W}/service" ]]; }
+  redgres_docker() { case "$1" in info) [[ -e "${W}/running" ]] ;; compose) [[ -e "${W}/compose" ]] ;; version) echo 29.1.0 ;; esac; }
+  for name in require_root assert_fresh_vault_env_path read_os require_amd64 refuse_foreign_postgres refuse_foreign_pgbouncer \
+    live_preflight_ports remember_bootstrap_source live_install_traps maybe_set_hostname dpkg_finish_interrupted \
+    disable_auto_cluster enable_pgdg; do eval "redgres_${name}() { :; }"; done
+  redgres_apt_candidate() { echo 1; }
+  redgres_apt_get() { echo "apt $*" >>"${W}/log"; }
+  redgres_apt_install() { echo "install $1" >>"${W}/log"; PKGS+="$1 "; }
+  redgres_ensure_identity() { exit 0; }
+  REDGRES_OS_ID=ubuntu REDGRES_OS_VERSION_ID=24.04 REDGRES_OS_CODENAME=noble
+  engine() { touch "${W}/binary" "${W}/service" "${W}/running" "${W}/compose"; }
+'
+t 'a working docker-ce is used and no Docker package is installed' "${docker_host}"'
+  PKGS=" docker-ce containerd.io "; engine
+  ( redgres_live_install ) >"${W}/out"
+  grep -qx "install postgresql-18" "${W}/log"
+  if grep "docker" "${W}/log"; then exit 1; fi
+  [[ "$(redgres_manifest_get docker_engine)" == preexisting ]]
+  ( redgres_live_install ) >"${W}/out"
+  if grep "docker" "${W}/log"; then exit 1; fi'
+t 'a Docker engine Redgres cannot use is refused before the first change' "${docker_host}"'
+  for case in "docker-ce:info" "containerd.io:compose" "podman-docker:service" ":info"; do
+    engine; PKGS=" ${case%%:*} "
+    case "${case#*:}" in info) rm "${W}/running" ;; compose) rm "${W}/compose" ;; service) rm "${W}/service" ;; esac
+    fails redgres_live_install; said "Nothing was changed"
+    [[ ! -s "${W}/log" && ! -e "${W}/state" ]]
+  done'
+t 'a host without Docker gets the Ubuntu packages, also after an interruption' "${docker_host}"'
+  ( redgres_live_install ) >/dev/null
+  grep -qx "install docker.io" "${W}/log"; grep -qx "install docker-compose-v2" "${W}/log"
+  [[ "$(redgres_manifest_get docker_engine)" == installed ]]
+  : >"${W}/log"; touch "${W}/binary"
+  ( redgres_live_install ) >/dev/null
+  grep -qx "install docker.io" "${W}/log"'
+t 'docker.io that was here before Redgres is kept and recorded as such' "${docker_host}"'
+  PKGS=" docker.io "; engine
+  ( redgres_live_install ) >/dev/null
+  [[ "$(redgres_manifest_get docker_engine)" == preexisting ]]
+  if grep "docker-compose-v2" "${W}/log"; then exit 1; fi'
+t 'the version records tolerate missing Docker packages' "${docker_host}"'
+  PKGS=" docker-ce "; engine; redgres_docker_preflight
+  eval "$(declare -f redgres_record_resolved_packages | sed "s#/usr/bin/dpkg-query#fake_query#")"
+  fake_query() { [[ "${!#}" != docker* ]] || return 1; echo 1.0; }
+  pgbouncer_mode=disabled; out="$(redgres_record_resolved_packages)"
+  [[ "${out}" == *"postgresql-18=1.0"* && "${out}" == *"docker.io=not installed"* ]]
+  redgres_pkg_version() { echo not-installed; }; redgres_installed_app_version() { echo x; }; redgres_ufw_on_off() { echo off; }
+  [[ "$(redgres_finish_box_rows http://203.0.113.9:8989 a b c)" == *"29.1.0  (already on this host"* ]]'
+t 'the install records whether cloudflared was here first' "${docker_host}"'
+  ( redgres_live_install ) >/dev/null
+  [[ "$(redgres_manifest_get cloudflared_package)" == installed ]]
+  PKGS=" cloudflared "; ( redgres_live_install ) >/dev/null
+  [[ "$(redgres_manifest_get cloudflared_package)" == installed ]]
+  rm -r "${W}/state"; ( redgres_live_install ) >/dev/null
+  [[ "$(redgres_manifest_get cloudflared_package)" == preexisting ]]'
+
 # --- bootstrap source ---
 env_stubs='
   redgres_bootstrap_base_url() { echo http://203.0.113.9:8989; }
