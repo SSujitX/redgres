@@ -4,11 +4,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 
 	"golang.org/x/sys/unix"
+	"modernc.org/sqlite/vfs"
 )
 
 func prepareSQLiteRestoreSource(ctx context.Context, _ string, pinned *os.File) (_ *sqliteRestoreSource, finalErr error) {
@@ -39,13 +42,45 @@ func prepareSQLiteRestoreSource(ctx context.Context, _ string, pinned *os.File) 
 	if err := sealAndVerifySQLiteRestoreSource(ctx, sealed, size, digest); err != nil {
 		return nil, err
 	}
+	// SQLite resolves the /proc/self/fd link of a memfd to a name that does not
+	// exist, so the sealed descriptor is served through a read-only VFS instead.
+	name, registered, err := vfs.New(sealedSource{sealed, size})
+	if err != nil {
+		return nil, err
+	}
 	return &sqliteRestoreSource{
-		uri:       fmt.Sprintf("file:/proc/self/fd/%d?mode=ro&immutable=1", sealed.Fd()),
-		size:      size,
-		digest:    digest,
-		closeFunc: sealed.Close,
+		uri:    "file:" + sealedSourceName + "?vfs=" + name + "&mode=ro&immutable=1",
+		size:   size,
+		digest: digest,
+		closeFunc: func() error {
+			return errors.Join(registered.Close(), sealed.Close())
+		},
 	}, nil
 }
+
+const sealedSourceName = "snapshot.db"
+
+// sealedSource is a file system holding only the sealed snapshot.
+type sealedSource struct {
+	file *os.File
+	size int64
+}
+
+func (s sealedSource) Open(name string) (fs.File, error) {
+	if name != sealedSourceName {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+	}
+	return sealedReader{io.NewSectionReader(s.file, 0, s.size), s.file}, nil
+}
+
+// sealedReader has its own offset and leaves the shared descriptor open.
+type sealedReader struct {
+	*io.SectionReader
+	file *os.File
+}
+
+func (r sealedReader) Stat() (fs.FileInfo, error) { return r.file.Stat() }
+func (sealedReader) Close() error                 { return nil }
 
 func copyBoundedSQLiteRestoreSource(
 	ctx context.Context,
