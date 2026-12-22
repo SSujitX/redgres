@@ -11,9 +11,10 @@ import (
 )
 
 const (
-	outcomeTimeout      = 10 * time.Second
-	outcomePollInterval = 250 * time.Millisecond
-	closeTimeout        = 5 * time.Second
+	outcomeTimeout        = 10 * time.Second
+	outcomeAttemptTimeout = 3 * time.Second
+	outcomePollInterval   = 250 * time.Millisecond
+	closeTimeout          = 5 * time.Second
 )
 
 // errOutcomeUnknown means the server may have applied a statement whose reply
@@ -74,22 +75,42 @@ func (c PoolCatalog) runTx(ctx context.Context, conn *pgx.Conn, statements func(
 }
 
 func (c PoolCatalog) transactionOutcome(ctx context.Context, xid string) error {
+	return c.settle(ctx, func(ctx context.Context, conn *pgx.Conn) (known, applied bool, err error) {
+		var status string
+		err = conn.QueryRow(ctx, transactionStatusSQL, xid).Scan(&status)
+		return status == "committed" || status == "aborted", status == "committed", err
+	})
+}
+
+// settle asks PostgreSQL until the outcome is known. Each attempt uses its own
+// connection: pgx keeps the pool slot of a lost connection for up to 15 seconds,
+// so waiting for the small pool could use up the whole bound.
+func (c PoolCatalog) settle(ctx context.Context, inspect func(ctx context.Context, conn *pgx.Conn) (known, applied bool, err error)) error {
 	octx, cancel := detached(ctx, outcomeTimeout)
 	defer cancel()
 	for {
-		var status string
-		if err := c.pool.QueryRow(octx, transactionStatusSQL, xid).Scan(&status); err == nil {
-			switch status {
-			case "committed":
+		known, applied, err := c.inspectOnce(octx, inspect)
+		if err == nil && known {
+			if applied {
 				return nil
-			case "aborted":
-				return ErrUnavailable
 			}
+			return ErrUnavailable
 		}
 		if !waitOutcome(octx) {
 			return errOutcomeUnknown
 		}
 	}
+}
+
+func (c PoolCatalog) inspectOnce(ctx context.Context, inspect func(ctx context.Context, conn *pgx.Conn) (known, applied bool, err error)) (bool, bool, error) {
+	actx, cancel := context.WithTimeout(ctx, outcomeAttemptTimeout)
+	defer cancel()
+	conn, err := c.connectTarget(actx, c.pool.Config().ConnConfig.Database)
+	if err != nil {
+		return false, false, err
+	}
+	defer closeConn(conn)
+	return inspect(actx, conn)
 }
 
 func waitOutcome(ctx context.Context) bool {
@@ -132,8 +153,9 @@ type databaseCommand struct {
 	// stop ends the server process that received the statement. DROP DATABASE must be left to finish:
 	// interrupting it leaves an unusable database behind.
 	stop bool
-	// applied reports whether the intended result is in place.
-	applied func(context.Context) (bool, error)
+	// resultSQL is true when the intended result is in place.
+	resultSQL  string
+	resultArgs []any
 }
 
 const databaseCommandBackendSQL = `
@@ -164,21 +186,12 @@ func (c PoolCatalog) execDatabaseCommand(ctx context.Context, command databaseCo
 	if serverRejected(err) {
 		return mapCreateSQLError(err)
 	}
-	octx, cancel := detached(ctx, outcomeTimeout)
-	defer cancel()
-	for {
-		tag, err := c.pool.Exec(octx, databaseCommandBackendSQL, int32(pid), command.prefix, command.stop)
-		if err == nil && tag.RowsAffected() == 0 {
-			applied, err := command.applied(octx)
-			if err == nil {
-				if applied {
-					return nil
-				}
-				return ErrUnavailable
-			}
+	return c.settle(ctx, func(ctx context.Context, conn *pgx.Conn) (known, applied bool, err error) {
+		tag, err := conn.Exec(ctx, databaseCommandBackendSQL, int32(pid), command.prefix, command.stop)
+		if err != nil || tag.RowsAffected() > 0 {
+			return false, false, err
 		}
-		if !waitOutcome(octx) {
-			return errOutcomeUnknown
-		}
-	}
+		err = conn.QueryRow(ctx, command.resultSQL, command.resultArgs...).Scan(&applied)
+		return err == nil, applied, err
+	})
 }

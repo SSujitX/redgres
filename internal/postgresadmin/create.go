@@ -33,6 +33,10 @@ const roleExistsSQL = `SELECT 1 FROM pg_roles WHERE rolname = $1`
 
 const databaseOwnerSQL = `SELECT pg_catalog.pg_get_userbyid(datdba) FROM pg_catalog.pg_database WHERE datname = $1`
 
+const databaseOwnedSQL = `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_database WHERE datname = $1 AND pg_catalog.pg_get_userbyid(datdba) = $2)`
+
+const databaseMissingSQL = `SELECT NOT EXISTS (SELECT 1 FROM pg_catalog.pg_database WHERE datname = $1)`
+
 const roleMarkerSQL = `SELECT COALESCE(pg_catalog.shobj_description(oid, 'pg_authid'), '') FROM pg_catalog.pg_roles WHERE rolname = $1`
 
 const roleUnusedSQL = `
@@ -445,13 +449,11 @@ func (c PoolCatalog) CreateDatabase(ctx context.Context, database, owner string)
 // created a database for it.
 func (c PoolCatalog) createDatabase(ctx context.Context, sql, database, owner string) error {
 	return c.execDatabaseCommand(ctx, databaseCommand{
-		sql:    sql,
-		prefix: "CREATE DATABASE",
-		stop:   true,
-		applied: func(ctx context.Context) (bool, error) {
-			current, exists, err := c.DatabaseOwner(ctx, database)
-			return exists && current == owner, err
-		},
+		sql:        sql,
+		prefix:     "CREATE DATABASE",
+		stop:       true,
+		resultSQL:  databaseOwnedSQL,
+		resultArgs: []any{database, owner},
 	})
 }
 

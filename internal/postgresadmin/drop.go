@@ -139,11 +139,9 @@ func (c PoolCatalog) DropDatabase(ctx context.Context, database string) error {
 		return err
 	}
 	return c.execDatabaseCommand(ctx, databaseCommand{
-		sql:    sql,
-		prefix: "DROP DATABASE",
-		applied: func(ctx context.Context) (bool, error) {
-			exists, err := c.DatabaseExists(ctx, database)
-			return !exists, err
-		},
+		sql:        sql,
+		prefix:     "DROP DATABASE",
+		resultSQL:  databaseMissingSQL,
+		resultArgs: []any{database},
 	})
 }
