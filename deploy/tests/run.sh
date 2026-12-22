@@ -2341,6 +2341,30 @@ else
   printf '%s\n' "${release_clean_err}" >&2
 fi
 
+release_gate_rc=0
+release_gate_err="$(
+  set -x
+  workflows="${deploy_dir%/*}/.github/workflows"
+  images() { /usr/bin/grep -oE '(postgres|redis):[0-9.]+@sha256:[0-9a-f]{64}' "$1" | LC_ALL=C sort; }
+  [[ "$(images "${workflows}/release.yml" | /usr/bin/uniq | /usr/bin/wc -l)" -eq 4 ]] || exit 1
+  [[ "$(images "${workflows}/release.yml")" == "$(images "${workflows}/ci.yml")" ]] || exit 1
+  publish="$(/usr/bin/awk '/^  linux-amd64:/ { on = 1 } on' "${workflows}/release.yml")"
+  /usr/bin/grep -Fq 'needs: [gate, integration]' <<<"${publish}" || exit 1
+  /usr/bin/grep -Fq "if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)" <<<"${publish}" || exit 1
+  # Everything npm runs in the job with the write token.
+  for file in "${deploy_dir}/build-release.sh" "${deploy_dir%/*}/scripts/sync-version.sh"; do
+    commands="$(/usr/bin/grep -oE 'npm (ci|run|install|version)[^&)]*' "${file}")" || exit 1
+    if /usr/bin/grep -v -- '--ignore-scripts' <<<"${commands}"; then exit 1; fi
+  done
+  if /usr/bin/grep -E 'npm (ci|run|install)' <<<"${publish}"; then exit 1; fi
+)" 2>&1 || release_gate_rc=$?
+if [[ "${release_gate_rc}" -eq 0 ]]; then
+  pass 'a release needs the live tests, the default branch, and no npm install scripts'
+else
+  fail "release gate (rc=${release_gate_rc})"
+  printf '%s\n' "${release_gate_err}" >&2
+fi
+
 encode_rc=0
 encode_got="$(
   s2_lib_src
