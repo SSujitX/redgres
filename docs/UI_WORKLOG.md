@@ -20,8 +20,8 @@ All capture screenshots live in `web/screenshots/` (Playwright, mocked `/api/v1/
 - **Monospace** (`--font-mono`) for identifiers, data, labels, inputs, and action buttons.
 - **Panels**: `.panel` (surface card + mono uppercase header), `.panel-sub` (inset sub-card).
 - **Login**: terminal-window card (title-bar dots, mono form, green button) + block-grid canvas that bumps near the cursor (rAF, disabled under reduced motion). Logo links to `/`.
-- **Light/dark**: `data-theme` on `<html>`, `useTheme` hook, FOUC-prevention script in `web/index.html`.
-- **Version in footer**: GET `/api/v1/session` returns `version` (default `dev`, overridable via `-ldflags "-X github.com/SSujitX/redgres/internal/version.Version=…"`); the sidebar footer renders it as a pill next to "Redgres".
+- **Light/dark**: `data-theme` on `<html>`, `useTheme` hook, FOUC-prevention script in `web/public/assets/theme-boot.<hash>.js` (an inline script would be blocked by the Content-Security-Policy).
+- **Version in footer**: GET `/api/v1/session` returns `version` (default `dev`, overridable via `-ldflags "-X github.com/SSujitX/redgres/internal/buildinfo.Version=…"`); the sidebar footer renders it as a pill next to "Redgres".
 - No gradients/glassmorphism/glow cards; quiet ledger surfaces; danger styling only for destructive.
 
 ## Changed in this pass
@@ -39,12 +39,12 @@ All capture screenshots live in `web/screenshots/` (Playwright, mocked `/api/v1/
 - `web/src/styles/shell.css` — sidebar/topbar/cards, nav section gaps (no left service lines on nav), domain page.
 - `web/src/styles/login.css` — terminal login.
 - `web/src/hooks/useTheme.ts`, `web/src/components/ThemeToggle.tsx`, `web/src/components/icons.tsx` — theme system + sun/moon icons.
-- `web/index.html` — theme boot script + theme-color meta.
+- `web/index.html` — loads the theme boot script; theme-color meta.
 - `web/src/features/auth/LoginPage.tsx` — terminal login (logo→home, block-grid bump).
 - `web/src/features/domain/DomainNetworkPage.tsx` — panelized wizard, button classes, rounded terminal inputs.
 - `web/src/features/postgres/DatabasesPage.tsx` — detail panel card, facts grid, rows sub-panel.
 - `web/src/components/shell/AppShell.tsx` — theme toggle in topbar, logo→home button, footer version pill.
-- `internal/version/version.go` (+ test) — build-time release version, exposed on `/api/v1/session` (`auth_routes.go` + test).
+- `internal/buildinfo` — build-time release version, exposed on `/api/v1/session` (`auth_routes.go` + test).
 
 ## Known browser-harness limitation
 
