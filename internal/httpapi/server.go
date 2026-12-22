@@ -37,6 +37,12 @@ type redisHealth interface {
 	DeleteUser(ctx context.Context, username string) (persisted bool, err error)
 	ACLPersistence(ctx context.Context) string
 	Search(ctx context.Context, q string, limit int) (redisadmin.SearchResult, error)
+	KeyGroups(ctx context.Context, prefix string) (redisadmin.KeyGroups, error)
+	ListKeys(ctx context.Context, filter redisadmin.KeyFilter, cursor string, limit int) (redisadmin.KeyPage, error)
+	ReadKey(ctx context.Context, name, cursor string) (redisadmin.KeyValue, error)
+	EditKey(ctx context.Context, name string, changes []redisadmin.KeyChange) (redisadmin.KeyEdit, error)
+	SetKeyExpiry(ctx context.Context, name string, seconds *int64) (keyType string, err error)
+	DeleteKeys(ctx context.Context, names []string) (int64, error)
 }
 
 type Server struct {
@@ -172,6 +178,12 @@ func (s *Server) Handler() http.Handler {
 	r.With(s.requireSession, s.requireCapability("redis.provision"), s.requireMutation).Post("/api/v1/redis/users/{username}/disable", s.handleRedisUserDisable)
 	r.With(s.requireSession, s.requireCapability("redis.credentials"), s.requireMutation).Post("/api/v1/redis/users/{username}/credentials/rotate", s.handleRedisUserRotate)
 	r.With(s.requireSession, s.requireCapability("redis.destructive"), s.requireMutation).Delete("/api/v1/redis/users/{username}", s.handleRedisUserDelete)
+	r.With(s.requireSession, s.requireCapability("redis.read")).Get("/api/v1/redis/keys/groups", s.handleRedisKeyGroups)
+	r.With(s.requireSession, s.requireCapability("redis.read")).Get("/api/v1/redis/keys", s.handleRedisKeys)
+	r.With(s.requireSession, s.requireCapability("redis.read")).Get("/api/v1/redis/keys/value", s.handleRedisKeyValue)
+	r.With(s.requireSession, s.requireCapability("redis.destructive"), s.requireMutation).Patch("/api/v1/redis/keys/value", s.handleRedisKeyEdit)
+	r.With(s.requireSession, s.requireCapability("redis.destructive"), s.requireMutation).Patch("/api/v1/redis/keys/expiry", s.handleRedisKeyExpiry)
+	r.With(s.requireSession, s.requireCapability("redis.destructive"), s.requireMutation).Delete("/api/v1/redis/keys", s.handleRedisKeysDelete)
 	r.Post("/api/v1/auth/login", s.handleLogin)
 	r.With(s.requireSession, s.requireMutation).Post("/api/v1/auth/logout", s.handleLogout)
 	r.With(s.requireSession, s.requireMutation).Post("/api/v1/auth/password", s.handleOwnerChangePassword)

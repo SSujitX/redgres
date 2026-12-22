@@ -1150,6 +1150,12 @@ Refusals of a change: `409` `conflict` **A row changed since you loaded it. Noth
 | DELETE | `/api/v1/redis/users/{username}` | Exact confirmation + owner password (REDIS-008/AUTH-006 Partial freeze) |
 | GET | `/api/v1/redis/presets` | Versioned named presets/commands for UI/docs (implemented; no Redis) |
 | GET | `/api/v1/redis/commands` | Unique-sorted union of named-preset commands (implemented; no Redis) |
+| GET | `/api/v1/redis/keys/groups` | Keys counted by the next part of their name (implemented; REDIS-009) |
+| GET | `/api/v1/redis/keys` | Keys with type, expiry and size, in pages (implemented; REDIS-009) |
+| GET | `/api/v1/redis/keys/value` | One key and its value, in pages (implemented; REDIS-009) |
+| PATCH | `/api/v1/redis/keys/value` | Reviewed changes to one value; switch `redis_key_edit` + owner password (implemented; REDIS-010) |
+| PATCH | `/api/v1/redis/keys/expiry` | Set or remove an expiry; switch `redis_key_edit` + owner password (implemented; REDIS-010) |
+| DELETE | `/api/v1/redis/keys` | Delete up to 500 keys; switch `redis_key_delete` + owner password (implemented; REDIS-010) |
 
 There is no generic Redis command endpoint.
 
@@ -1426,21 +1432,23 @@ Delete in the interface: [UX.md, Redis ACL users](UX.md#enable-disable-rotate-de
 
 ### Keys and values ([ADR-015](decisions/ADR-015-data-changes-from-the-console.md))
 
-The keys of the logical database that the administrative URL names. A key is addressed by `id`, the unpadded base64url form of its raw name, because names can hold any bytes. `name` is for reading. Capability `redis.read` for GET, `redis.destructive` + CSRF for changes.
+The keys of the logical database that the administrative URL names. A key is addressed by `id`, the unpadded base64url form of its raw name, because names can hold any bytes. `name` is for reading. `printable` is `false` when the bytes are not valid UTF-8 or hold control characters (values may hold line feeds and tabs). The text is then a quoted, escaped form such as `"\xff\x00"`, which is not the value and must not be edited or sent back. Capability `redis.read` for GET, `redis.destructive` + CSRF for changes.
 
-**GET `/api/v1/redis/keys/groups?prefix=`** groups the keys below a prefix at the next `:`: `{"prefix":"","groups":[{"prefix":"storefront:","count":812,"deeper":true}],"single":3,"scanned":20000,"db_size":58213,"complete":false,…}`. `single` counts the keys without a further `:`. It reads at most 20,000 keys or 2 seconds; `complete` is `false` when keys were left out. At most 200 groups, largest first.
+**GET `/api/v1/redis/keys/groups?prefix=`** groups the keys below a prefix at the next `:`: `{"prefix":"","groups":[{"prefix":"storefront:","printable":true,"count":812,"deeper":true}],"single":3,"scanned":20000,"db_size":58213,"complete":false,…}`. `single` counts the keys without a further `:`. It reads at most 20,000 keys or 2 seconds; `complete` is `false` when keys were left out. At most 200 groups, largest first; further groups also make `complete` `false`. `scanned` is counted in steps of 1,000 and never exceeds `db_size`. A group that is not `printable` cannot be opened by its prefix.
 
-**GET `/api/v1/redis/keys?prefix=&q=&type=&cursor=&limit=`** lists keys. `q` is plain text anywhere in the name; `type` is one of `string`, `hash`, `list`, `set`, `zset`, `stream`; `limit` 1 to 200, default 50. Answer: `{"keys":[{"id","name","printable","type","ttl_ms","size_bytes","length","preview"}],"cursor":"…",…}`. `ttl_ms` is `null` without an expiry. `length` is the number of entries, or bytes for a string. `preview` is the start of a string (120 characters), else `null`. An empty `cursor` means that everything was read; a page can hold fewer keys than `limit`.
+**GET `/api/v1/redis/keys?prefix=&q=&type=&cursor=&limit=`** lists keys. `prefix` and `q` are plain text of at most 1,024 bytes; `q` is found anywhere in the name and upper and lower case differ. `type` is one of `string`, `hash`, `list`, `set`, `zset`, `stream`; `limit` 1 to 200, default 50. Answer: `{"keys":[{"id","name","printable","type","ttl_ms","size_bytes","length","preview"}],"cursor":"…",…}`. `ttl_ms` is `null` without an expiry. `length` is the number of entries, or bytes for a string. `preview` is the start of a string (120 characters), else `null`. An empty `cursor` means that everything was read; a page can hold fewer keys than `limit`, or none, because one request also reads at most 20,000 keys or 2 seconds. A cursor belongs to its `prefix`, `q` and `type`; any other use is `400` **Invalid cursor**. A key that exists the whole time is never left out. A key can appear twice when Redis resizes its key table in between, so join pages by `id`. Module types and unknown types are listed with their type name, `length` 0 and no value.
 
-**GET `/api/v1/redis/keys/value?id=&cursor=`** answers `{"key":{…as above},"text":"…","entries":[{"field","value","cut","printable"}],"cursor":"…",…}`. `text` is set for a string (at most 256 KiB, else `cut` is `true`), `entries` for the other types, 100 at a time: `field` is the hash field, list index, sorted-set member or stream ID, and is `null` for a set; `value` is the value, the score, the member, or the stream fields as JSON text. An entry value is cut at 8 KiB.
+**GET `/api/v1/redis/keys/value?id=&cursor=`** answers `{"key":{…as above},"text":"…","cut":false,"printable":true,"entries":[{"field","value","cut","printable"}],"cursor":"…",…}`. `text` is set for a string (at most 256 KiB, else `cut` is `true`) and `null` for the other types; the outer `cut` and `printable` describe `text`, while `key.printable` describes the name. `entries` is set for the other types and `[]` for a string, at most 100 at a time and fewer when they are large: `field` is the hash field, list index, sorted-set member or stream ID, and is `null` for a set; `value` is the value, the score, the member, or the stream fields as JSON text. An entry value is cut at 8 KiB. `printable` of an entry covers both `field` and `value`. A key that does not exist is `404` **This key no longer exists.**
 
-**PATCH `/api/v1/redis/keys/value`** (`redis_key_edit`): `{"id":"…","owner_password":"…","changes":[{"op":"set","field":"…","value":"…","expected":"…"},{"op":"remove","field":"…"}]}`, at most 100. `expected` is the value that was read; it is compared inside `WATCH`/`MULTI`, and any difference refuses everything with `409` **This key changed since you loaded it. Nothing was saved.** Strings and lists take `set`; hashes and sorted sets `set` and `remove`; sets `set` (add) and `remove` with the member in `field`; streams `remove`. Expiry times of the key and of hash fields are kept.
+**PATCH `/api/v1/redis/keys/value`** (`redis_key_edit`): `{"id":"…","owner_password":"…","changes":[{"op":"set","field":"…","value":"…","expected":"…"},{"op":"remove","field":"…"}]}`, at most 100. `expected` is the value that was read; it is compared inside `WATCH`/`MULTI`, and any difference refuses everything with `409` **This key changed since you loaded it. Nothing was saved.** For a string `field` is left out. Without `expected`, `set` adds a new hash field or sorted-set member and is refused when it exists; `remove` then only checks that the entry exists, which is the way to remove a value that is cut or not printable. A field may appear once per request. Strings and lists take `set` and need `expected`; hashes and sorted sets `set` and `remove`; sets `set` (add) and `remove` with the member in `field`; streams `remove`. Scores are decimal numbers or `inf`/`-inf`; `nan` is refused. Expiry times of the key and of hash fields are kept; a hash field with less than a second left counts as changed. Answer `{"changed":2,"exists":true,…}`; `exists` is `false` when the last entry was removed, because Redis then deletes the key. The request is limited to 64 KiB including `expected`, so a string of more than about 30 KB cannot be saved here (`400` **Request body is too large**).
 
-**PATCH `/api/v1/redis/keys/expiry`** (`redis_key_edit`): `{"id":"…","owner_password":"…","ttl_seconds":3600}`; `null` removes the expiry.
+**PATCH `/api/v1/redis/keys/expiry`** (`redis_key_edit`): `{"id":"…","owner_password":"…","ttl_seconds":3600}`, 1 second to 100 years; `null` removes the expiry. Answer `{"ttl_ms":3600000,…}`. A key that is gone is the same `409`.
 
 **DELETE `/api/v1/redis/keys`** (`redis_key_delete`): `{"ids":["…"],"owner_password":"…"}`, 1 to 500. Answer `{"deleted":3,…}`; keys that were already gone are not counted.
 
-Values are project data and can be secrets. They are `no-store`, never logged, never audited and never part of search. The audit target is the key group (`storefront:session:*`), never the complete name.
+**Refusals.** A switch that is off is `403` `forbidden` before the body is read: **Changing Redis keys is turned off.** or **Deleting Redis keys is turned off.** A wrong password is `403` `reauth_required`. When Redis denies a command or key to the administrative user, the answer is `403` `forbidden` **Redis does not allow this for the administrative user of Redgres.** When Redis refuses a write, for example because it is full, it is `503` **Redis refused the change. Nothing was saved.** When the answer to a write is lost, it is `503` **Redis did not answer in time. Load the key again to see whether the change was saved.** Everything else, and a server without Redis, is `503` **Redis is unavailable**.
+
+Values are project data and can be secrets. They are `no-store`, never logged, never audited and never part of search. The audit target is the key group (`storefront:session:*`), never the complete name. The group ends before a part that is longer than 24 characters or not printable, so `session:<token>:data` is recorded as `session:*`. A deletion over several groups has the target `*`. Metadata is `type`, `set` and `removed` for an edit, `type` for an expiry, `requested` and `deleted` for a deletion.
 
 ## Credential payload
 
@@ -1472,6 +1480,7 @@ postgres.database.truncate, postgres.rows.delete
 postgres.credential.reveal, postgres.credential.rotate
 redis.user.create, redis.user.update, redis.user.enable, redis.user.disable
 redis.user.rotate, redis.user.delete
+redis.keys.update, redis.keys.expire, redis.keys.delete
 platform.backup.request, platform.verify.request
 ```
 
