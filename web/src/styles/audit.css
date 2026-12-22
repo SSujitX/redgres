@@ -140,6 +140,14 @@
   padding: 0 14px;
 }
 
+.audit-skeleton .loading-line:nth-child(2) {
+  width: 44%;
+}
+
+.audit-skeleton > div:nth-child(3n) .loading-line:nth-child(2) {
+  width: 58%;
+}
+
 .audit-skeleton > div:first-child {
   height: 38px;
   background: var(--canvas);
@@ -159,8 +167,19 @@
   }
 }
 
+/* A tablet has room for everything up to the outcome; the rest is one swipe away. */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .audit-page .audit-grid .when {
+    display: block;
+    width: 6rem;
+    line-height: 1.4;
+    white-space: normal;
+  }
+}
+
 @media (max-width: 767px) {
-  .audit-page .audit-grid-wrap {
+  .audit-page .audit-grid-wrap,
+  .audit-pager .quiet-button:disabled {
     display: none;
   }
 

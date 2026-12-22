@@ -19,7 +19,7 @@ import CreateAclUserForm from "./CreateAclUserForm";
 import CredentialTicket, { type ShownCredential } from "./CredentialTicket";
 import DeleteAclUserDialog from "./DeleteAclUserDialog";
 import EditPermissionsDialog from "./EditPermissionsDialog";
-import { commandCount, CommandList, KeyReach, presetLabel, presetPurpose, QUEUE_KINDS } from "./permissions";
+import { CommandList, KeyReach, presetLabel, presetPurpose, QUEUE_KINDS } from "./permissions";
 import RotatePasswordDialog from "./RotatePasswordDialog";
 
 const sessionExpired = "Your session has expired. Sign in again to continue.";
@@ -212,9 +212,10 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
     if (selected) {
       const inspector = inspectorRef.current;
       inspector?.focus({ preventScroll: true });
+      // Under the top bar, or so far down that only its first line shows.
       const top = inspector?.getBoundingClientRect().top ?? 0;
-      if (top < 0 || top > window.innerHeight / 2) {
-        inspector?.scrollIntoView({ block: "start" });
+      if (top < 64 || top > window.innerHeight / 2) {
+        inspector?.scrollIntoView?.({ block: "start" });
       }
       revealSelectedRow(browserRef.current);
       return;
@@ -1047,7 +1048,6 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
                         setEditOpen(true);
                       }}
                     >
-                      <Icon name="sliders" size={16} />
                       Edit permissions
                     </button>
                     <button
@@ -1060,7 +1060,6 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
                         setRotateOpen(true);
                       }}
                     >
-                      <Icon name="password" size={16} />
                       Rotate
                     </button>
                     <button
@@ -1070,7 +1069,6 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
                       aria-disabled={toggling || undefined}
                       onClick={() => void handleToggleEnabled()}
                     >
-                      <Icon name={detail.enabled ? "off" : "power"} size={16} />
                       {detail.enabled ? "Disable" : "Enable"}
                     </button>
                   </div>
@@ -1157,9 +1155,11 @@ function LedgerSkeleton() {
       </p>
       <div className="acl-list acl-list-loading" aria-hidden="true">
         {["a", "b", "c", "d", "e"].map((key) => (
-          <div key={key} className="acl-row">
-            <span className="loading-line" />
-            <span className="loading-line" />
+          <div key={key}>
+            <div className="acl-row">
+              <span className="loading-line" />
+              <span className="loading-line" />
+            </div>
           </div>
         ))}
       </div>
@@ -1183,6 +1183,13 @@ function RulesSkeleton() {
   );
 }
 
+function accessNote(user: ListUser, queueKind: string): string {
+  if (user.limited) {
+    return "Its rules match no preset.";
+  }
+  return user.preset === "custom" ? "Runs only the commands listed below." : presetPurpose(user.preset, queueKind);
+}
+
 function Access({ user, queueKind }: { user: ListUser; queueKind: string }) {
   const queue = QUEUE_KINDS.find((option) => option.value === queueKind);
   return (
@@ -1194,7 +1201,7 @@ function Access({ user, queueKind }: { user: ListUser; queueKind: string }) {
             {presetLabel(user.preset)}
             {queue ? `, ${queue.label.toLowerCase()}` : ""}
           </span>
-          <span className="acl-fact-note">{presetPurpose(user.preset, queueKind)}</span>
+          <span className="acl-fact-note">{accessNote(user, queueKind)}</span>
         </dd>
       </div>
       <div>
@@ -1226,7 +1233,7 @@ function Rules({ user }: { user: DetailUser }) {
         <div className="acl-rules">
           <div className="acl-rules-head">
             <h3>Commands</h3>
-            {listed ? <span className="muted-copy metric">{commandCount(user.commands.length)}</span> : null}
+            {listed ? <span className="muted-copy metric">{user.commands.length}</span> : null}
           </div>
           {listed ? <CommandList values={user.commands} /> : <p className="muted-copy">No commands.</p>}
         </div>

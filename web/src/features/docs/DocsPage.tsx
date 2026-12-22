@@ -24,7 +24,7 @@ export default function DocsPage({
   useEffect(() => {
     if (article) {
       articleRef.current?.focus({ preventScroll: true });
-      if ((articleRef.current?.getBoundingClientRect().top ?? 0) < 0) {
+      if (window.scrollY > 0) {
         window.scrollTo(0, 0);
       }
       return;
