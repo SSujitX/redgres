@@ -136,3 +136,42 @@ func TestLoadBootstrapValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestBootstrapAllowFrom(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want []string
+		ok   bool
+	}{
+		{"", nil, true},
+		{"203.0.113.7", []string{"203.0.113.7/32"}, true},
+		{" 203.0.113.7 , 2001:db8::/32 ", []string{"203.0.113.7/32", "2001:db8::/32"}, true},
+		{"10.1.2.3/8", []string{"10.0.0.0/8"}, true},
+		{"::ffff:203.0.113.7", []string{"203.0.113.7/32"}, true},
+		{"203.0.113.7,", nil, false},
+		{"any", nil, false},
+		{"fe80::1%eth0", nil, false},
+		{"203.0.113.7/33", nil, false},
+	} {
+		isolateConfig(t)
+		t.Setenv("REDGRES_BOOTSTRAP_ALLOW_FROM", tc.raw)
+		cfg, err := Load(nil)
+		if (err == nil) != tc.ok {
+			t.Errorf("%q: err = %v want ok = %v", tc.raw, err, tc.ok)
+			continue
+		}
+		if err != nil {
+			continue
+		}
+		sources, err := cfg.BootstrapSources()
+		if err != nil || len(sources) != len(tc.want) {
+			t.Errorf("%q: sources = %v err = %v", tc.raw, sources, err)
+			continue
+		}
+		for i, want := range tc.want {
+			if sources[i].String() != want {
+				t.Errorf("%q: sources[%d] = %s want %s", tc.raw, i, sources[i], want)
+			}
+		}
+	}
+}

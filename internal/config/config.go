@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	pathpkg "path"
@@ -43,6 +44,7 @@ type Config struct {
 	BaseURL                   string
 	BootstrapAddress          string
 	BootstrapTTL              time.Duration
+	BootstrapAllowFrom        string
 	CloudflareTokenFile       string
 	CloudflareOAuthClientFile string
 	CloudflareOAuthTokenFile  string
@@ -116,6 +118,7 @@ func Load(args []string) (Config, error) {
 		BaseURL:                   envOr("REDGRES_BASE_URL", DefaultDevelopmentBaseURL),
 		BootstrapAddress:          envOr("REDGRES_BOOTSTRAP_ADDRESS", DefaultBootstrapAddress),
 		BootstrapTTL:              DefaultBootstrapTTL,
+		BootstrapAllowFrom:        envOr("REDGRES_BOOTSTRAP_ALLOW_FROM", ""),
 		CloudflareTokenFile:       envOr("REDGRES_CLOUDFLARE_TOKEN_FILE", ""),
 		CloudflareOAuthClientFile: envOr("REDGRES_CLOUDFLARE_OAUTH_CLIENT_FILE", ""),
 		CloudflareOAuthTokenFile:  envOr("REDGRES_CLOUDFLARE_OAUTH_TOKEN_FILE", ""),
@@ -157,6 +160,7 @@ func Load(args []string) (Config, error) {
 	fs.StringVar(&cfg.Address, "address", cfg.Address, "listen address")
 	fs.StringVar(&cfg.BaseURL, "base-url", cfg.BaseURL, "public base URL")
 	fs.StringVar(&cfg.BootstrapAddress, "bootstrap-address", cfg.BootstrapAddress, "temporary first-run bootstrap listen address (empty disables)")
+	fs.StringVar(&cfg.BootstrapAllowFrom, "bootstrap-allow-from", cfg.BootstrapAllowFrom, "comma-separated IPs or CIDRs that may reach the bootstrap listener (empty allows any)")
 	fs.DurationVar(&cfg.BootstrapTTL, "bootstrap-ttl", cfg.BootstrapTTL, "bootstrap auto-close hard cap")
 	fs.StringVar(&cfg.CloudflareTokenFile, "cloudflare-token-file", cfg.CloudflareTokenFile, "path to the per-zone Cloudflare API token file (server-side secret)")
 	fs.StringVar(&cfg.CloudflareOAuthClientFile, "cloudflare-oauth-client-file", cfg.CloudflareOAuthClientFile, "path to Cloudflare OAuth client credentials JSON")
@@ -321,6 +325,9 @@ func (c Config) validate() error {
 	if err := validateBootstrapAddress(c.BootstrapAddress, c.Address); err != nil {
 		return err
 	}
+	if _, err := c.BootstrapSources(); err != nil {
+		return err
+	}
 	if c.BootstrapTTL <= 0 {
 		return errors.New("REDGRES_BOOTSTRAP_TTL: must be positive")
 	}
@@ -435,6 +442,32 @@ func validateBootstrapAddress(address, mainAddress string) error {
 		return errors.New("REDGRES_BOOTSTRAP_ADDRESS: must differ from REDGRES_ADDRESS")
 	}
 	return nil
+}
+
+// BootstrapSources parses REDGRES_BOOTSTRAP_ALLOW_FROM. Nil means unrestricted.
+func (c Config) BootstrapSources() ([]netip.Prefix, error) {
+	if strings.TrimSpace(c.BootstrapAllowFrom) == "" {
+		return nil, nil
+	}
+	invalid := errors.New("REDGRES_BOOTSTRAP_ALLOW_FROM: must be a comma-separated list of IP addresses or CIDR ranges")
+	var out []netip.Prefix
+	for _, item := range strings.Split(c.BootstrapAllowFrom, ",") {
+		item = strings.TrimSpace(item)
+		if addr, err := netip.ParseAddr(item); err == nil {
+			if addr.Zone() != "" {
+				return nil, invalid
+			}
+			addr = addr.Unmap()
+			out = append(out, netip.PrefixFrom(addr, addr.BitLen()))
+			continue
+		}
+		prefix, err := netip.ParsePrefix(item)
+		if err != nil || prefix.Addr().Is4In6() {
+			return nil, invalid
+		}
+		out = append(out, prefix.Masked())
+	}
+	return out, nil
 }
 
 func validateBaseURL(raw string, production bool, bootstrapHTTP bool) error {
