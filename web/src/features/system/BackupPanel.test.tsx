@@ -49,7 +49,7 @@ describe("BackupPanel", () => {
     });
     render(<BackupPanel />);
     expect(await screen.findByRole("alert")).toHaveTextContent("The last backup run failed.");
-    expect(fact("Last backup")).toHaveTextContent(/1 databaseThe latest run failed$/);
+    expect(fact("Last backup")).toHaveTextContent(/1 databaseThe last run failed$/);
     expect(fact("Last backup")?.parentElement).toHaveClass("backup-bad");
     expect(screen.getAllByRole("alert")).toHaveLength(1);
     expect(fact("Last restore test")).toHaveTextContent(/^Failed/);

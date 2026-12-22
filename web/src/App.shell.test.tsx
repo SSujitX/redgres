@@ -109,7 +109,7 @@ const page = (name: string) => screen.findByRole("heading", { name, level: 1 });
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 
 function open(name: string) {
-  fireEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name }));
+  fireEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("link", { name }));
 }
 
 async function openTicket() {
@@ -153,7 +153,7 @@ describe("leaving a one-time password", () => {
   const exits: [string, () => void | Promise<void>, () => Promise<unknown>][] = [
     ["a sidebar page", () => open("System"), () => page("System")],
     ["a page of the other engine", () => open("Databases"), () => page("Databases")],
-    ["the brand link", () => fireEvent.click(button("Redgres home")), () => page("Overview")],
+    ["the brand link", () => fireEvent.click(screen.getByRole("link", { name: "Redgres home" })), () => page("Overview")],
     ["Help", () => fireEvent.click(button("Help")), () => page("Documentation")],
     ["the health mark", () => fireEvent.click(button(/^Aggregate health/)), () => page("System")],
     ["Back", () => act(() => window.history.back()), () => page("Audit")],
@@ -230,7 +230,7 @@ describe("leaving a one-time password", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(await page("Audit")).toBeInTheDocument();
     expect(window.location.pathname).toBe("/audit");
-    expect(window.history.state).toEqual({ index: 1 });
+    expect(window.history.state).toEqual({ index: 1, article: null });
   });
 
   it("knows its place in the history from the moment the shell is on the page", async () => {
@@ -245,7 +245,7 @@ describe("leaving a one-time password", () => {
     render(<App />);
     await page("Overview");
     observer.disconnect();
-    expect(first).toEqual({ index: 0 });
+    expect(first).toEqual({ index: 0, article: null });
   });
 
   it("asks before Forward", async () => {
@@ -477,5 +477,43 @@ describe("menu drawer", () => {
     expect(button("Open menu")).toHaveFocus();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(drawer.parentElement).toHaveAttribute("inert");
+  });
+});
+
+describe("page links", () => {
+  it("opens a page here on a plain click and leaves the others to the browser", async () => {
+    stubServer();
+    render(<App />);
+    await page("Overview");
+    const link = within(screen.getByRole("navigation", { name: "Primary" })).getByRole("link", { name: "Permission presets" });
+    expect(link).toHaveAttribute("href", "/redis/presets");
+    for (const kind of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { button: 1 }]) {
+      // true: the browser still does what the click asked for.
+      expect(fireEvent.click(link, kind)).toBe(true);
+    }
+    expect(window.location.pathname).toBe("/");
+    expect(fireEvent.click(link)).toBe(false);
+    await page("Permission presets");
+    expect(window.location.pathname).toBe("/redis/presets");
+  });
+
+  it("goes back from an article to its place in the list, and keeps it open on reload", async () => {
+    stubServer();
+    const view = render(<App />);
+    await page("Overview");
+    open("Documentation");
+    fireEvent.click(await screen.findByRole("button", { name: "Redis ACL users" }));
+    await page("Redis ACL users");
+    expect(window.location.pathname).toBe("/docs");
+    expect(document.title).toBe("Redis ACL users \u2014 Redgres");
+    view.unmount();
+    render(<App />);
+    await page("Redis ACL users");
+    act(() => window.history.back());
+    await page("Documentation");
+    expect(document.title).toBe("Documentation \u2014 Redgres");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Redis ACL users" })).toHaveFocus());
+    act(() => window.history.back());
+    await page("Overview");
   });
 });

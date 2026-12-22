@@ -12,15 +12,16 @@ const NODE = "[data-wire-node]";
  * Redgres mark. A node that cannot be reached has a broken line that ends in the
  * failure diamond; the ring means "not set up". The lines only
  * repeat what the list says in words, so they are hidden from screen readers.
+ * Without states there is no answer yet, and no line.
  */
-export default function Wiring({ states, children }: { states: WireState[]; children: ReactNode }) {
+export default function Wiring({ states, children }: { states: WireState[] | null; children: ReactNode }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const [wires, setWires] = useState<Wire[]>([]);
-  const signature = states.join();
+  const signature = states?.join();
 
   useLayoutEffect(() => {
     const root = ref.current;
-    if (!root) {
+    if (!root || !states) {
       return;
     }
     function measure() {
@@ -47,7 +48,7 @@ export default function Wiring({ states, children }: { states: WireState[]; chil
             const from = Math.round(hub.bottom - box.top);
             path = `M${trunk} ${from}V${y - 12}Q${trunk} ${y} ${trunk + 12} ${y}H${x}`;
           }
-          return { key: String(index), path, x, y, state: states[index] ?? "off" };
+          return { key: String(index), path, x, y, state: states![index] ?? "off" };
         }),
       );
     }

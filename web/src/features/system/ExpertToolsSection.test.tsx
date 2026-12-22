@@ -106,7 +106,7 @@ describe("ExpertToolsSection", () => {
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Reveal pgAdmin login" }));
-    expect(await screen.findByText("This pgAdmin password is still saved.")).toBeInTheDocument();
+    expect(await screen.findByRole("alertdialog", { name: "pgAdmin login" })).toBeInTheDocument();
     expect(screen.getByText("admin@redgres.com")).toBeInTheDocument();
     expect(screen.getByText("pgadmin-canary-password-32chars!!")).toBeInTheDocument();
     expect(screen.getByText("pgadmin-master-canary-32chars!!!!")).toBeInTheDocument();

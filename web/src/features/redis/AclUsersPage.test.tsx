@@ -135,7 +135,7 @@ describe("the list", () => {
   it("offers the first user inside the empty state", async () => {
     stubApi(() => Response.json({ state: "ok", users: [], truncated: false }));
     render(<AclUsersPage csrf="c" />);
-    expect(await screen.findByText("No ACL users.")).toBeInTheDocument();
+    expect(await screen.findByText("No ACL users yet.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Create ACL user" }));
     expect(screen.getByRole("dialog", { name: "Create ACL user" })).toBeInTheDocument();
   });

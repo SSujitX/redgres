@@ -694,15 +694,15 @@ function redisAclDetailOk(extra: Record<string, unknown> = {}) {
 
 function goToAclUsers() {
   fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "ACL users" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "ACL users" }));
 }
 
 function goToPermissionPresets() {
   fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "ACL users" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "ACL users" }));
   fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
   fireEvent.click(
-    within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Permission presets" }),
+    within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Permission presets" }),
   );
 }
 
@@ -739,26 +739,26 @@ function confirmRedisRotate(dialog: HTMLElement, username = "project_a") {
 
 function goToSecurityOverview() {
   fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
   fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
   fireEvent.click(
-    within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Security overview" }),
+    within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Security overview" }),
   );
 }
 
 async function goToDatabases() {
   fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
 }
 
 function goToSystem() {
   fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "System" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "System" }));
 }
 
 function goToExpertTools() {
   fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Expert tools" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Expert tools" }));
 }
 
 function fillDeleteRowsDialog(dialog: HTMLElement, table = "items", password = "owner-secret-15") {
@@ -1356,9 +1356,9 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
     const firstDrawer = screen.getByRole("dialog", { name: "Navigation" });
     expect(within(firstDrawer).queryByRole("button", { name: "Create database" })).not.toBeInTheDocument();
-    const databases = within(firstDrawer).getByRole("button", { name: "Databases" });
+    const databases = within(firstDrawer).getByRole("link", { name: "Databases" });
     expect(databases.querySelector("svg")).not.toBeNull();
-    expect(databases).toHaveAttribute("title", "Databases");
+    expect(databases).toHaveAttribute("href", "/postgres");
     fireEvent.click(databases);
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
     expect(
@@ -2002,7 +2002,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
     expect(await screen.findByRole("button", { name: /project_a/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /project_a/ }));
     expect(await screen.findByText("Saved credential")).toBeInTheDocument();
@@ -2050,7 +2050,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     expect(await screen.findByText("Saved credential")).toBeInTheDocument();
     expect(factValue("Saved credential")).toHaveTextContent("Not saved");
@@ -2089,7 +2089,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     expect(await screen.findByText("Saved credential")).toBeInTheDocument();
     expect(factValue("Saved credential")).toHaveTextContent("Not available");
@@ -2679,7 +2679,7 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Reveal" }));
-    const ticket = await screen.findByRole("alertdialog", { name: "This PostgreSQL password is still saved." });
+    const ticket = await screen.findByRole("alertdialog", { name: /^Password for / });
     expect(ticket).toHaveTextContent("Redgres can show this password again from the encrypted vault.");
     expect(ticket).not.toHaveTextContent(/shown once/i);
     expect(ticket).not.toHaveTextContent(/cannot show the password again/i);
@@ -2738,7 +2738,7 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Reveal" }));
-    const ticket = await screen.findByRole("alertdialog", { name: "This PostgreSQL password is still saved." });
+    const ticket = await screen.findByRole("alertdialog", { name: /^Password for / });
     expect(within(ticket).getByRole("button", { name: "Copy Direct URL" })).toBeInTheDocument();
     expect(within(ticket).queryByRole("button", { name: "Copy Pooled URL" })).not.toBeInTheDocument();
     expect(ticket).toHaveTextContent(revealedDirectUrl);
@@ -2979,7 +2979,7 @@ describe("App session and login", () => {
     expectBusyWithFocus(reveal);
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     releaseReveal();
-    expect(await screen.findByRole("alertdialog", { name: "This PostgreSQL password is still saved." })).toBeInTheDocument();
+    expect(await screen.findByRole("alertdialog", { name: /^Password for / })).toBeInTheDocument();
   });
 
   it("shows inspector Rotate when security flags are eligible", async () => {
@@ -3205,9 +3205,9 @@ describe("App session and login", () => {
     const dialog = await screen.findByRole("dialog", { name: "Rotate password?" });
     fireEvent.change(within(dialog).getByLabelText("Confirm database name"), { target: { value: "project_a" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Rotate now" }));
-    expect(await screen.findByRole("alertdialog", { name: "This PostgreSQL password is still saved." })).toBeInTheDocument();
+    expect(await screen.findByRole("alertdialog", { name: /^Password for / })).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Rotate password?" })).not.toBeInTheDocument();
-    const ticket = screen.getByRole("alertdialog", { name: "This PostgreSQL password is still saved." });
+    const ticket = screen.getByRole("alertdialog", { name: /^Password for / });
     expect(ticket).toHaveTextContent("Redgres can show this password again from the encrypted vault.");
     expect(ticket).not.toHaveTextContent(/shown once/i);
     expect(ticket).not.toHaveTextContent(/cannot show the password again/i);
@@ -3366,7 +3366,7 @@ describe("App session and login", () => {
       expect(within(details).getByRole("button", { name: "Reveal" })).toBeDisabled();
     });
     releaseRotate();
-    expect(await screen.findByRole("alertdialog", { name: "This PostgreSQL password is still saved." })).toBeInTheDocument();
+    expect(await screen.findByRole("alertdialog", { name: /^Password for / })).toBeInTheDocument();
   });
 
   it("never POSTs postgres rotate from the login route", async () => {
@@ -3646,9 +3646,9 @@ describe("App session and login", () => {
     const dialog = await openDuplicateDatabaseDialog();
     fillDuplicateForm(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Duplicate" }));
-    expect(await screen.findByRole("alertdialog", { name: "This PostgreSQL password is still saved." })).toBeInTheDocument();
+    expect(await screen.findByRole("alertdialog", { name: /^Password for / })).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Duplicate database" })).not.toBeInTheDocument();
-    const ticket = screen.getByRole("alertdialog", { name: "This PostgreSQL password is still saved." });
+    const ticket = screen.getByRole("alertdialog", { name: /^Password for / });
     expect(ticket).toHaveTextContent("Redgres can show this password again from the encrypted vault.");
     expect(ticket).not.toHaveTextContent(/shown once/i);
     expect(ticket).not.toHaveTextContent(/cannot show the password again/i);
@@ -4138,7 +4138,7 @@ describe("App session and login", () => {
       expect(within(databasesHeader()).getByRole("button", { name: "Create database" })).toBeDisabled();
     });
     releaseDuplicate();
-    expect(await screen.findByRole("alertdialog", { name: "This PostgreSQL password is still saved." })).toBeInTheDocument();
+    expect(await screen.findByRole("alertdialog", { name: /^Password for / })).toBeInTheDocument();
   });
 
   it("never POSTs postgres duplicate from the login route", async () => {
@@ -4385,7 +4385,7 @@ describe("App session and login", () => {
     expect(body).not.toHaveProperty("role_password");
     expect(body).not.toHaveProperty("create_role");
     expect(screen.queryByRole("dialog", { name: "Create database" })).not.toBeInTheDocument();
-    const ticket = await screen.findByRole("alertdialog", { name: "This PostgreSQL password is still saved." });
+    const ticket = await screen.findByRole("alertdialog", { name: /^Password for / });
     expect(ticket).toHaveTextContent("Redgres can show this password again from the encrypted vault.");
     expect(ticket).not.toHaveTextContent(/shown once/i);
     expect(ticket).not.toHaveTextContent(
@@ -4428,14 +4428,14 @@ describe("App session and login", () => {
     const dialog = await openCreateDatabaseDialog();
     fireEvent.change(within(dialog).getByLabelText("Database name"), { target: { value: "project_a" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
-    expect(await screen.findByRole("alertdialog", { name: "This PostgreSQL password is still saved." })).toBeInTheDocument();
+    expect(await screen.findByRole("alertdialog", { name: /^Password for / })).toBeInTheDocument();
     const postsBeforeNav = fetch.mock.calls.filter((call) => isPostgresDatabasesCreate(String(call[0]), call[1])).length;
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
     fireEvent.click(
       within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Create database" }),
     );
     expect(screen.queryByRole("dialog", { name: "Create database" })).not.toBeInTheDocument();
-    expect(screen.getByRole("alertdialog", { name: "This PostgreSQL password is still saved." })).toBeInTheDocument();
+    expect(screen.getByRole("alertdialog", { name: /^Password for / })).toBeInTheDocument();
     expect(screen.getByText("canary-pg-create-password-32chars!!")).toBeInTheDocument();
     expect(fetch.mock.calls.filter((call) => isPostgresDatabasesCreate(String(call[0]), call[1])).length).toBe(
       postsBeforeNav,
@@ -4633,7 +4633,7 @@ describe("App session and login", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
     const ticket = await screen.findByRole("alertdialog", { name: /shown once/i });
     expect(ticket).toHaveTextContent(/shown once/i);
-    expect(ticket).not.toHaveTextContent("This PostgreSQL password is still saved.");
+    expect(ticket).not.toHaveTextContent("Password for");
   });
 
   it("clears previous details and ignores a slower first selection", async () => {
@@ -4687,7 +4687,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
     expect(await screen.findByRole("button", { name: /project_a/ })).toBeInTheDocument();
     expect(screen.getByText(longName)).toHaveClass("identifier");
     fireEvent.click(screen.getByRole("button", { name: /project_a/ }));
@@ -4720,7 +4720,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     expect(await screen.findByText("No tables.")).toBeInTheDocument();
     expect(screen.queryByText("Tables are unavailable")).not.toBeInTheDocument();
@@ -4748,7 +4748,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     expect(await screen.findByText("owner_a")).toBeInTheDocument();
     expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL is unavailable");
@@ -4776,7 +4776,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     expect(await screen.findByText("Table list truncated at 500 tables.")).toBeInTheDocument();
     expect(screen.getByText("items")).toBeInTheDocument();
@@ -4837,7 +4837,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     expect(await screen.findByText("Loading tables.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /project_b/ }));
@@ -4863,7 +4863,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL is unavailable");
     expect(screen.queryByText("No project databases yet.")).not.toBeInTheDocument();
     expect(within(databasesHeader()).queryByRole("button", { name: "Create database" })).not.toBeInTheDocument();
@@ -4897,7 +4897,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Schema public Table items/ }));
     expect(await screen.findByRole("columnheader", { name: "id" })).toBeInTheDocument();
@@ -4944,7 +4944,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Schema public Table items/ }));
     expect(await screen.findByText("<img src=x onerror=alert(1)>")).toBeInTheDocument();
@@ -4978,7 +4978,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Schema public Table items/ }));
     expect(await screen.findByText("No rows.")).toBeInTheDocument();
@@ -5010,7 +5010,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Schema public Table items/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL is unavailable");
@@ -5039,7 +5039,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Schema public Table items/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Not found");
@@ -5108,7 +5108,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Schema public Table items/ }));
     expect(await screen.findByText("Loading rows.")).toBeInTheDocument();
@@ -5174,7 +5174,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Schema public Table items/ }));
     expect(await screen.findByText("Loading rows.")).toBeInTheDocument();
@@ -5210,7 +5210,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Schema public Table items/ }));
     expect(await screen.findByText("1")).toBeInTheDocument();
@@ -5248,7 +5248,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Schema public Table items/ }));
     expect(await screen.findByText("1")).toBeInTheDocument();
@@ -5294,7 +5294,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Schema public Table items/ }));
     expect(await screen.findByText("page_one")).toBeInTheDocument();
@@ -5653,7 +5653,7 @@ describe("App session and login", () => {
     });
     fireEvent.click(await screen.findByRole("checkbox", { name: "Select row 1" }));
     fireEvent.click(await within(details).findByRole("button", { name: "Reveal" }));
-    expect(await screen.findByRole("alertdialog", { name: "This PostgreSQL password is still saved." })).toBeInTheDocument();
+    expect(await screen.findByRole("alertdialog", { name: /^Password for / })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delete selected" })).toBeDisabled();
   });
 
@@ -6086,7 +6086,7 @@ describe("App session and login", () => {
       expect(screen.queryByRole("dialog", { name: "Truncate project data" })).not.toBeInTheDocument();
     });
     fireEvent.click(await within(details).findByRole("button", { name: "Reveal" }));
-    expect(await screen.findByRole("alertdialog", { name: "This PostgreSQL password is still saved." })).toBeInTheDocument();
+    expect(await screen.findByRole("alertdialog", { name: /^Password for / })).toBeInTheDocument();
     expect(within(details).getByRole("button", { name: "Truncate" })).toBeDisabled();
   });
 
@@ -6558,7 +6558,7 @@ describe("App session and login", () => {
       expect(screen.queryByRole("dialog", { name: "Truncate project data" })).not.toBeInTheDocument();
     });
     fireEvent.click(await within(details).findByRole("button", { name: "Reveal" }));
-    expect(await screen.findByRole("alertdialog", { name: "This PostgreSQL password is still saved." })).toBeInTheDocument();
+    expect(await screen.findByRole("alertdialog", { name: /^Password for / })).toBeInTheDocument();
     expect(within(details).getByRole("button", { name: "Drop" })).toBeDisabled();
     expect(within(details).getByRole("button", { name: "Truncate" })).toBeDisabled();
   });
@@ -7221,7 +7221,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     expect(await screen.findByRole("heading", { name: "Audit" })).toBeInTheDocument();
     expect(await screen.findByRole("table", { name: "Audit events" })).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Audit events" })).toBeInTheDocument();
@@ -7240,7 +7240,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     expect(await screen.findByRole("table", { name: "Audit events" })).toBeInTheDocument();
     const auditCalls = fetch.mock.calls.map((call) => String(call[0])).filter((url) => isAuditUrl(url));
     expect(auditCalls[0]).toBe("/api/v1/audit?limit=8");
@@ -7271,7 +7271,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     expect(await screen.findAllByText("page-one")).not.toHaveLength(0);
     expect(screen.getByRole("button", { name: "Older" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Older" }));
@@ -7300,7 +7300,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Audit history is unavailable. Try again.");
     expect(screen.getByRole("button", { name: "Older" })).toBeDisabled();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
@@ -7323,7 +7323,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Audit history is unavailable. Try again.");
     expect(screen.getByRole("button", { name: "Older" })).toBeDisabled();
   });
@@ -7360,7 +7360,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     expect(await screen.findAllByText("newest")).not.toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Older" }));
     expect(await screen.findAllByText("middle")).not.toHaveLength(0);
@@ -7400,7 +7400,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     const table = await screen.findByRole("table", { name: "Audit events" });
     const tableText = table.textContent ?? "";
     expect(tableText.indexOf("first-shown")).toBeLessThan(tableText.indexOf("second-shown"));
@@ -7434,7 +7434,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     expect(await screen.findByRole("table", { name: "Audit events" })).toBeInTheDocument();
     const forbidden = ["\u200E", "\u200F", "\u061C", "\u202A", "\u202B", "\u202C", "\u202D", "\u202E", "\u2066", "\u2067", "\u2068", "\u2069"];
     const text = document.body.textContent ?? "";
@@ -7469,7 +7469,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     expect(await screen.findAllByText("<img src=x onerror=alert(1)>")).not.toHaveLength(0);
     expect(document.querySelector('img[src="x"]')).toBeNull();
   });
@@ -7490,7 +7490,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     expect(await screen.findAllByText("25 Aug 2026, 04:11:09 UTC")).not.toHaveLength(0);
     const time = document.querySelector("time");
     expect(time).toHaveAttribute("dateTime", "2026-08-25T04:11:09.123456789Z");
@@ -7516,7 +7516,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     expect(await screen.findAllByText("Not recorded")).not.toHaveLength(0);
     expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(3);
     expect(screen.queryByText("Null")).not.toBeInTheDocument();
@@ -7534,7 +7534,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     expect(await screen.findByText(/tunnel connector/)).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Source address" })).toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "Client IP" })).not.toBeInTheDocument();
@@ -7552,7 +7552,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again to continue.");
     expect(screen.queryByText("No audit events.")).not.toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
@@ -7582,7 +7582,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     expect(await screen.findAllByText("page-one")).not.toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Older" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("This audit page could not be loaded. Return to the newest events.");
@@ -7605,7 +7605,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Control-plane storage is unavailable");
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.queryByText("No audit events.")).not.toBeInTheDocument();
@@ -7623,7 +7623,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Audit history is unavailable. Try again.");
     expect(screen.queryByText("No audit events.")).not.toBeInTheDocument();
     expect(screen.queryByText("Control-plane storage is unavailable")).not.toBeInTheDocument();
@@ -7641,7 +7641,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     expect(await screen.findByText("No audit events.")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
@@ -7675,7 +7675,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     expect(await screen.findAllByText("visible-audit-actor")).not.toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Older" }));
     expect(await screen.findAllByText("older-audit-actor")).not.toHaveLength(0);
@@ -7707,7 +7707,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     const table = await screen.findByRole("table", { name: "Audit events" });
     expect(within(table).getByText(actor)).toHaveClass("identifier");
     expect(within(table).getByText(requestId)).toHaveClass("identifier");
@@ -7889,8 +7889,8 @@ describe("App session and login", () => {
     const quickCreate = await screen.findByRole("region", { name: "Quick create" });
     fireEvent.click(within(quickCreate).getByRole("button", { name: "Create database" }));
     const firstDialog = await screen.findByRole("dialog", { name: "Create database" });
-    expect(screen.getByText("PostgreSQL · Databases")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Databases" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("heading", { name: "Databases", level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Databases" })).toHaveAttribute("aria-current", "page");
     fireEvent.keyDown(firstDialog, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "Create database" })).not.toBeInTheDocument();
     const header = screen.getByRole("heading", { name: "Databases" }).closest("header");
@@ -7939,10 +7939,10 @@ describe("App session and login", () => {
     fireEvent.click(within(quickCreate).getByRole("button", { name: "Create database" }));
     expect(await screen.findByRole("heading", { name: "Databases" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Create database" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+    fireEvent.click(screen.getByRole("link", { name: "Overview" }));
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     releaseFirstList();
-    fireEvent.click(screen.getByRole("button", { name: "Databases" }));
+    fireEvent.click(screen.getByRole("link", { name: "Databases" }));
     expect(await screen.findByRole("heading", { name: "Databases" })).toBeInTheDocument();
     expect(
       await within(screen.getByRole("main")).findByRole("button", { name: "Create database" }),
@@ -7987,7 +7987,7 @@ describe("App session and login", () => {
     expect(within(sidebar).getByLabelText("Aggregate health: Checking health")).toBeInTheDocument();
     expect(within(topbar as HTMLElement).getByLabelText("Aggregate health: Checking health")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Quick create" })).not.toBeInTheDocument();
-    fireEvent.click(within(sidebar).getByRole("button", { name: "Databases" }));
+    fireEvent.click(within(sidebar).getByRole("link", { name: "Databases" }));
     expect(await screen.findByRole("heading", { name: "Databases" })).toBeInTheDocument();
     expect(statusSignal?.aborted).toBe(false);
     releaseStatus();
@@ -8007,8 +8007,7 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    expect(await screen.findByRole("heading", { name: "Redgres state" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Redgres state: Reachable")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Redgres state: Reachable")).toBeInTheDocument();
     expect(screen.getByLabelText("PostgreSQL direct: Unavailable")).toBeInTheDocument();
     expect(screen.getByLabelText("Redis: Reachable")).toBeInTheDocument();
     expect(screen.getAllByText("Reachable").length).toBeGreaterThan(1);
@@ -8181,7 +8180,10 @@ describe("App session and login", () => {
     expect(await screen.findByText("Loading component status.")).toHaveAttribute("role", "status");
     const sidebar = screen.getByRole("complementary", { name: "Redgres" });
     expect(within(sidebar).getByLabelText("Aggregate health: Checking health")).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();
+    // The parts of the server are known; how they are is not, and the page says nothing about it.
+    expect(screen.getByRole("heading", { name: "Redgres state" }).closest("[inert]")).not.toBeNull();
+    expect(screen.queryByText(/^(Reachable|Unavailable|Not set up)$/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Redgres state:/)).not.toBeInTheDocument();
     release();
     expect(await screen.findByLabelText("Redgres state: Reachable")).toBeInTheDocument();
     expect(within(sidebar).getByLabelText("Aggregate health: Degraded")).toBeInTheDocument();
@@ -8590,7 +8592,7 @@ describe("App session and login", () => {
     expect(await screen.findByText("Loading recent audit.")).toHaveAttribute("role", "status");
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
     fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Documentation" }),
+      within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Documentation" }),
     );
     expect(await screen.findByRole("heading", { name: "Documentation" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Recent audit" })).not.toBeInTheDocument();
@@ -8678,7 +8680,7 @@ describe("App session and login", () => {
     const countAfterTools = fetch.mock.calls.filter((call) => isAuditUrl(String(call[0]))).length;
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
     fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Documentation" }),
+      within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Documentation" }),
     );
     expect(await screen.findByRole("heading", { name: "Documentation" })).toBeInTheDocument();
     goToPermissionPresets();
@@ -9458,7 +9460,7 @@ describe("App session and login", () => {
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     goToAclUsers();
-    expect(await screen.findByText("No ACL users.")).toBeInTheDocument();
+    expect(await screen.findByText("No ACL users yet.")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByText("Redis is not set up.")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create ACL user" })).toBeInTheDocument();
@@ -10281,7 +10283,7 @@ describe("App session and login", () => {
     fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "project_a" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
     expect(await screen.findByText("canary-one-time-password-32chars!!")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+    fireEvent.click(screen.getByRole("link", { name: "Overview" }));
     fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
     expect(screen.queryByText("canary-one-time-password-32chars!!")).not.toBeInTheDocument();
     goToAclUsers();
@@ -10822,7 +10824,7 @@ describe("App session and login", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Disable" }));
     expect(disableCalls).toBe(1);
-    fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+    fireEvent.click(screen.getByRole("link", { name: "Overview" }));
     expect(screen.queryByRole("button", { name: "Disable" })).not.toBeInTheDocument();
     expect(screen.queryByText("Redis is unavailable.")).not.toBeInTheDocument();
     goToAclUsers();
@@ -11949,7 +11951,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Edit permissions" }));
     const again = await screen.findByRole("dialog", { name: "Edit permissions" });
     expect(within(again).queryByText("Redis is unavailable.")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+    fireEvent.click(screen.getByRole("link", { name: "Overview" }));
     expect(screen.queryByRole("dialog", { name: "Edit permissions" })).not.toBeInTheDocument();
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
@@ -12946,7 +12948,7 @@ describe("App session and login", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Loading presets.");
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
     fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Documentation" }),
+      within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Documentation" }),
     );
     expect(await screen.findByRole("heading", { name: "Documentation" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Permission presets" })).not.toBeInTheDocument();
@@ -13318,7 +13320,7 @@ describe("System status page", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Loading component status.");
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
     fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Documentation" }),
+      within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Documentation" }),
     );
     expect(await screen.findByRole("heading", { name: "Documentation" })).toBeInTheDocument();
     expect(screen.queryByText("This view is not available yet.")).not.toBeInTheDocument();
@@ -13481,7 +13483,7 @@ describe("Documentation catalog", () => {
   function goToDocs() {
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
     fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Documentation" }),
+      within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Documentation" }),
     );
   }
 

@@ -69,15 +69,15 @@ test.describe("responsive navigation", () => {
     // Navigation inside drawer should have items
     const nav = drawer.getByRole("navigation", { name: "Primary" });
     await expect(nav).toBeVisible();
-    const firstItem = nav.getByRole("button", { name: "Overview", exact: true });
+    const firstItem = nav.getByRole("link", { name: "Overview", exact: true });
     await expect(firstItem).toBeVisible();
     await expect(firstItem).toBeFocused();
-    await expect(nav.getByRole("button", { name: "Databases" })).toBeVisible();
-    await expect(nav.getByRole("button", { name: "ACL users" })).toBeVisible();
-    await expect(nav.getByRole("button", { name: "Audit" })).toBeVisible();
-    await expect(nav.getByRole("button", { name: "System" })).toBeVisible();
-    await expect(nav.getByRole("button", { name: "Domain & Network" })).toBeVisible();
-    await expect(nav.getByRole("button", { name: "Documentation" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Databases" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "ACL users" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Audit" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "System" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Domain & Network" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Documentation" })).toBeVisible();
 
     // Close menu button should be present
     const closeButton = drawer.getByRole("button", { name: "Close menu" });
@@ -155,13 +155,13 @@ test.describe("responsive navigation", () => {
     await expect(nav).toBeVisible();
 
     // Nav item labels should be visible at desktop
-    await expect(nav.getByRole("button", { name: "Overview", exact: true })).toBeVisible();
-    await expect(nav.getByRole("button", { name: "Databases" })).toBeVisible();
-    await expect(nav.getByRole("button", { name: "ACL users" })).toBeVisible();
-    await expect(nav.getByRole("button", { name: "Audit" })).toBeVisible();
-    await expect(nav.getByRole("button", { name: "System" })).toBeVisible();
-    await expect(nav.getByRole("button", { name: "Domain & Network" })).toBeVisible();
-    await expect(nav.getByRole("button", { name: "Documentation" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Overview", exact: true })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Databases" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "ACL users" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Audit" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "System" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Domain & Network" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Documentation" })).toBeVisible();
 
     // The full wordmark should be visible without a separate text label.
     const brandLogo = shellPage.locator(".app-sidebar .brand-logo");
@@ -175,8 +175,8 @@ test.describe("responsive navigation", () => {
     await expect(menuButton).not.toBeVisible();
   });
 
-  test("wide desktop (1600x1000): the sidebar keeps its width and the page keeps its measure", async ({ shellPage }) => {
-    await shellPage.setViewportSize({ width: 1600, height: 1000 });
+  test("wide desktop (1920x1000): the sidebar keeps its width and the page keeps its measure", async ({ shellPage }) => {
+    await shellPage.setViewportSize({ width: 1920, height: 1000 });
 
     const sidebar = shellPage.locator(".app-sidebar");
     await expect(sidebar).toBeVisible();
@@ -184,7 +184,7 @@ test.describe("responsive navigation", () => {
     const width = await sidebar.evaluate((el) => el.getBoundingClientRect().width);
     expect(Math.round(width)).toBe(248);
     const page = await shellPage.locator("main article").evaluate((el) => el.getBoundingClientRect().width);
-    expect(page).toBeLessThanOrEqual(1240);
+    expect(page).toBe(1280);
   });
 
   test("aggregate health moves between the desktop footer and responsive topbar", async ({ shellPage }) => {
@@ -208,7 +208,6 @@ test.describe("responsive navigation", () => {
     await expect(topbarHealth).toBeVisible();
     await expect(topbarHealth).toHaveAttribute("aria-label", "Aggregate health: Healthy");
     await expect(shellPage.locator(".help-button")).not.toBeVisible();
-    await expect(shellPage.locator(".topbar-context")).not.toBeVisible();
     await expect(shellPage.getByRole("button", { name: "Search" })).toBeVisible();
     await expect(shellPage.getByRole("button", { name: "owner" })).toBeVisible();
   });
@@ -219,18 +218,13 @@ test.describe("responsive navigation", () => {
 // ---------------------------------------------------------------------------
 
 test.describe("topbar", () => {
-  test("topbar uses sticky positioning and contains context, search, and owner", async ({ shellPage }) => {
+  test("topbar is sticky, holds search and owner, and keeps the edges of the page", async ({ shellPage }) => {
     await shellPage.setViewportSize({ width: 1280, height: 800 });
 
     const topbar = shellPage.locator(".topbar");
     await expect(topbar).toBeVisible();
     await expect(topbar).toHaveCSS("position", "sticky");
     await expect(topbar).toHaveCSS("top", "0px");
-
-    // Context shows current section
-    const context = shellPage.locator(".topbar-context");
-    await expect(context).toBeVisible();
-    await expect(context).toHaveText("Overview");
 
     // Search button
     const searchButton = shellPage.getByRole("button", { name: "Search" });
@@ -239,6 +233,24 @@ test.describe("topbar", () => {
     // Owner button
     const ownerButton = shellPage.getByRole("button", { name: "owner" });
     await expect(ownerButton).toBeVisible();
+
+    for (const width of [1280, 1600, 1920]) {
+      await shellPage.setViewportSize({ width, height: 900 });
+      const title = await shellPage.locator("main h1").boundingBox();
+      const search = await searchButton.boundingBox();
+      const action = await shellPage.locator("main").getByRole("button", { name: "Refresh" }).boundingBox();
+      const arrow = await ownerButton.locator("svg").boundingBox();
+      expect(search!.x, `left edge at ${width}px`).toBe(title!.x);
+      expect(arrow!.x + arrow!.width, `right edge at ${width}px`).toBe(action!.x + action!.width);
+    }
+  });
+
+  test("a page opens in a new tab with Ctrl", async ({ shellPage, context }) => {
+    await shellPage.setViewportSize({ width: 1280, height: 800 });
+    const opened = context.waitForEvent("page");
+    await shellPage.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Audit" }).click({ modifiers: ["Control"] });
+    await expect(await opened).toHaveURL(/\/audit$/);
+    await expect(shellPage.locator("main h1")).toHaveText("Overview");
   });
 
   test("owner menu opens and shows Sign out", async ({ shellPage }) => {
@@ -351,37 +363,37 @@ test.describe("page navigation", () => {
     await shellPage.setViewportSize({ width: 1280, height: 800 });
 
     const nav = shellPage.getByRole("navigation", { name: "Primary" });
-    const context = shellPage.locator(".topbar-context");
+    const context = shellPage.getByRole("main").getByRole("heading", { level: 1 });
 
     // Start on Overview
     await expect(context).toHaveText("Overview");
 
     // Navigate to Databases
-    await nav.getByRole("button", { name: "Databases" }).click();
-    await expect(context).toHaveText("PostgreSQL · Databases");
+    await nav.getByRole("link", { name: "Databases" }).click();
+    await expect(context).toHaveText("Databases");
 
     // Navigate to ACL users
-    await nav.getByRole("button", { name: "ACL users" }).click();
-    await expect(context).toHaveText("Redis · ACL users");
+    await nav.getByRole("link", { name: "ACL users" }).click();
+    await expect(context).toHaveText("ACL users");
 
     // Navigate to Audit
-    await nav.getByRole("button", { name: "Audit" }).click();
+    await nav.getByRole("link", { name: "Audit" }).click();
     await expect(context).toHaveText("Audit");
 
     // Navigate to System
-    await nav.getByRole("button", { name: "System" }).click();
+    await nav.getByRole("link", { name: "System" }).click();
     await expect(context).toHaveText("System");
 
     // Navigate to Domain & Network
-    await nav.getByRole("button", { name: "Domain & Network" }).click();
-    await expect(context).toHaveText("System · Domain & Network");
+    await nav.getByRole("link", { name: "Domain & Network" }).click();
+    await expect(context).toHaveText("Domain & Network");
 
     // Navigate to Documentation
-    await nav.getByRole("button", { name: "Documentation" }).click();
+    await nav.getByRole("link", { name: "Documentation" }).click();
     await expect(context).toHaveText("Documentation");
 
     // Navigate back to Overview
-    await nav.getByRole("button", { name: "Overview", exact: true }).click();
+    await nav.getByRole("link", { name: "Overview", exact: true }).click();
     await expect(context).toHaveText("Overview");
   });
 
@@ -413,9 +425,9 @@ test.describe("page navigation", () => {
   test("reload keeps the page and Back returns to the previous one", async ({ shellPage }) => {
     await shellPage.setViewportSize({ width: 1280, height: 800 });
     const nav = shellPage.getByRole("navigation", { name: "Primary" });
-    const context = shellPage.locator(".topbar-context");
+    const context = shellPage.getByRole("main").getByRole("heading", { level: 1 });
 
-    await nav.getByRole("button", { name: "Audit" }).click();
+    await nav.getByRole("link", { name: "Audit" }).click();
     await expect(shellPage).toHaveURL(/\/audit$/);
     await shellPage.reload();
     await expect(context).toHaveText("Audit");
@@ -432,14 +444,14 @@ test.describe("page navigation", () => {
     await expect(drawer).toBeVisible();
 
     // Navigate to Databases via drawer
-    await drawer.getByRole("button", { name: "Databases" }).click();
+    await drawer.getByRole("link", { name: "Databases" }).click();
 
     // Drawer should close after navigation
     await expect(drawer).not.toBeVisible();
 
     // Context should update
-    const context = shellPage.locator(".topbar-context");
-    await expect(context).toHaveText("PostgreSQL · Databases");
+    const context = shellPage.getByRole("main").getByRole("heading", { level: 1 });
+    await expect(context).toHaveText("Databases");
   });
 
   test("Overview quick create opens the existing Databases dialog and restores focus", async ({ shellPage }) => {
@@ -449,7 +461,7 @@ test.describe("page navigation", () => {
 
     const dialog = shellPage.getByRole("dialog", { name: "Create database" });
     await expect(dialog).toBeVisible();
-    await expect(shellPage.locator(".topbar-context")).toHaveText("PostgreSQL · Databases");
+    await expect(shellPage.locator("main h1")).toHaveText("Databases");
     await expect(dialog.getByLabel("Database name")).toBeFocused();
 
     await dialog.press("Escape");
@@ -468,9 +480,9 @@ test("shell does not persist its session CSRF value in browser storage", async (
 
   // Navigate through several pages to exercise the app
   const nav = shellPage.getByRole("navigation", { name: "Primary" });
-  await nav.getByRole("button", { name: "Databases" }).click();
-  await nav.getByRole("button", { name: "ACL users" }).click();
-  await nav.getByRole("button", { name: "Overview", exact: true }).click();
+  await nav.getByRole("link", { name: "Databases" }).click();
+  await nav.getByRole("link", { name: "ACL users" }).click();
+  await nav.getByRole("link", { name: "Overview", exact: true }).click();
 
   // The session response supplies this exact canary to page JavaScript.
   const stored = await shellPage.evaluate(() => {

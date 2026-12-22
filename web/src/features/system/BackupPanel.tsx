@@ -136,7 +136,7 @@ function BackupFacts({ status }: { status: BackupStatus }) {
                   .join(", ")}
               </span>
             ) : null}
-            {runFailed ? <span className="backup-detail">The latest run failed</span> : null}
+            {runFailed ? <span className="backup-detail">The last run failed</span> : null}
           </dd>
         </div>
         <div className={`backup-${restore.mark}`}>

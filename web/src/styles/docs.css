@@ -56,7 +56,7 @@
   max-width: 40.5rem;
   color: var(--ink-soft);
   font-size: var(--text-md);
-  line-height: 1.7;
+  --leading: 1.7;
 }
 
 .doc-article :is(h1, h2, dt) {
@@ -64,22 +64,18 @@
 }
 
 .doc-article > h1 {
-  margin-bottom: var(--space-4);
-  font-size: 2rem;
-  line-height: 1.15;
-  letter-spacing: -0.028em;
+  margin-bottom: var(--space-3);
 }
 
 .doc-article > .doc-lead {
   margin-bottom: var(--space-6);
   color: var(--ink);
   font-size: var(--text-lg);
-  line-height: 1.6;
+  --leading: 1.6;
 }
 
 .doc-article > h2 {
   margin: 36px 0 6px;
-  font-size: 1.1875rem;
 }
 
 .doc-article > p + p {
@@ -98,7 +94,7 @@
 
 .doc-terms dt {
   font-weight: 600;
-  line-height: 1.5;
+  --leading: 1.5;
 }
 
 .doc-article kbd {
@@ -129,13 +125,8 @@
 }
 
 @media (max-width: 767px) {
-  .doc-article > h1 {
-    font-size: 1.75rem;
-  }
-
   .doc-article > .doc-lead {
     margin-bottom: var(--space-5);
-    font-size: 1.0625rem;
   }
 }
 
@@ -151,11 +142,6 @@
   .docs-page-reading .docs-index {
     position: sticky;
     top: calc(var(--topbar-height) + var(--space-5));
-  }
-
-  /* Both titles sit on one baseline. */
-  .docs-page-reading .doc-article > h1 {
-    margin-top: -5px;
   }
 
   .docs-page-reading .page-header {

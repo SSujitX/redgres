@@ -52,7 +52,9 @@
   --text-base: 0.90625rem;
   --text-md: 1rem;
   --text-lg: 1.125rem;
+  --text-title: 1.25rem;
   --text-xl: 1.625rem;
+  --text-display: 1.875rem;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -85,7 +87,7 @@
   --sidebar-width: 248px;
   --rail-width: 68px;
   --gutter: 40px;
-  --content-width: 1160px;
+  --content-width: 1280px;
 }
 
 :root[data-theme="dark"] {

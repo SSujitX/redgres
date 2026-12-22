@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { displayText } from "../../text/displayText";
 import { copyText } from "../../text/copyText";
 import CopyButton from "../../components/CopyButton";
+import NameText from "../../components/NameText";
 import { useLeaveGuard } from "../../components/leaveGuard";
 
 export type ShownCredential = {
@@ -74,11 +75,18 @@ export default function CredentialTicket({
   const pgadmin = kind === "pgadmin";
   const identityLabel = pgadmin ? "Email" : "Username";
   const identityCopy = pgadmin ? "Copy email" : "Copy username";
-  const title = pgadmin
-    ? "This pgAdmin password is still saved."
-    : postgres
-      ? "This PostgreSQL password is still saved."
-      : "This password is shown once. Copy it now.";
+  const title = pgadmin ? (
+    "pgAdmin login"
+  ) : postgres ? (
+    <>
+      Password for{" "}
+      <span className="bidi-isolate identifier">
+        <NameText value={credential.username} />
+      </span>
+    </>
+  ) : (
+    "This password is shown once. Copy it now."
+  );
   const semantics = pgadmin
     ? "Redgres can show this login again from the server file."
     : postgres

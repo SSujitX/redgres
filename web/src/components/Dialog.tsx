@@ -17,6 +17,17 @@ type DialogProps = {
   onConfirm: () => void;
 };
 
+/** Fades the dialog out before it is taken away. Without animations it goes at once. */
+function fadeOut(element: HTMLElement | null, done: () => void) {
+  const duration = element ? parseFloat(getComputedStyle(element).getPropertyValue("--motion-fast")) : 0;
+  if (!element || typeof element.animate !== "function" || !(duration > 0)) {
+    done();
+    return;
+  }
+  const fade = element.animate({ opacity: [1, 0] }, { duration, easing: "ease", fill: "forwards" });
+  fade.finished.then(done, done);
+}
+
 /**
  * Every dialog of a feature: focus stays inside and goes back to the control
  * that opened it, Escape cancels, and the actions stay in view. Cancel comes
@@ -36,14 +47,23 @@ export default function Dialog({
   onConfirm,
 }: DialogProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const backdropRef = useRef<HTMLDivElement | null>(null);
+  const leaving = useRef(false);
   const titleId = useId();
   useFocusTrap(dialogRef, true, returnFocusRef);
+
+  function cancel() {
+    if (!submitting && !leaving.current) {
+      leaving.current = true;
+      fadeOut(backdropRef.current, onCancel);
+    }
+  }
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       const root = dialogRef.current;
-      if (event.key === "Escape" && !event.isComposing && !submitting && root && ownsKey(root, event)) {
-        onCancel();
+      if (event.key === "Escape" && !event.isComposing && root && ownsKey(root, event)) {
+        cancel();
       }
     }
     document.addEventListener("keydown", onKeyDown);
@@ -52,13 +72,13 @@ export default function Dialog({
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!submitting && !incomplete) {
+    if (!submitting && !incomplete && !leaving.current) {
       onConfirm();
     }
   }
 
   return (
-    <div className="search-backdrop">
+    <div ref={backdropRef} className="search-backdrop">
       <div
         ref={dialogRef}
         className="search-dialog"
@@ -76,11 +96,7 @@ export default function Dialog({
               type="button"
               className="text-button"
               aria-disabled={submitting || undefined}
-              onClick={() => {
-                if (!submitting) {
-                  onCancel();
-                }
-              }}
+              onClick={cancel}
             >
               Cancel
             </button>

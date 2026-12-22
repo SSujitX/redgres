@@ -74,7 +74,7 @@ function stubServer(handler: Handler = () => undefined) {
 }
 
 function open(name: string) {
-  fireEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name }));
+  fireEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("link", { name }));
 }
 
 afterEach(() => {

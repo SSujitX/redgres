@@ -1,4 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+} from "react";
 import { lookupDoc, navEntries, visibleNavEntries, type SectionId } from "../../nav";
 import { pageFromPath, pagePath, type PageId } from "../../route";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
@@ -43,6 +51,17 @@ function entryIndex(state: unknown): number | null {
   return typeof index === "number" ? index : null;
 }
 
+/** The open article is part of the history entry, not of the address, so Back returns to the list. */
+function entryArticle(state: unknown): string | null {
+  const article = (state as { article?: unknown } | null)?.article;
+  return typeof article === "string" ? (lookupDoc(article)?.id ?? null) : null;
+}
+
+/** A click that asks for a new tab or window belongs to the browser. */
+function opensElsewhere(event: ReactMouseEvent): boolean {
+  return event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+}
+
 export default function AppShell({ username, csrf, toolLinks, expertTools = emptyExpertTools, version, oauthResult = null, onLogout, onPasswordChanged, loggingOut }: AppShellProps) {
   const [section, setSection] = useState<PageId>(() =>
     oauthResult ? "domain" : pageFromPath(window.location.pathname),
@@ -55,7 +74,9 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
   const [searchOpen, setSearchOpen] = useState(false);
   const [focusDatabase, setFocusDatabase] = useState<string | null>(null);
   const [focusUsername, setFocusUsername] = useState<string | null>(null);
-  const [focusArticle, setFocusArticle] = useState<string | null>(null);
+  const [focusArticle, setFocusArticle] = useState<string | null>(() =>
+    section === "docs" ? entryArticle(window.history.state) : null,
+  );
   const [focusNonce, setFocusNonce] = useState(0);
   const [postgresCreateIntent, setPostgresCreateIntent] = useState(false);
   const [statusComponents, setStatusComponents] = useState<StatusComponent[] | null>(null);
@@ -77,7 +98,11 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
   useFocusTrap(drawerRef, drawerOpen, menuButtonRef);
 
   useEffect(() => {
-    document.title = `${sectionTitleSafe(section)} — Redgres`;
+    const article = focusArticle ? lookupDoc(focusArticle) : undefined;
+    document.title = `${article?.title ?? sectionTitleSafe(section)} — Redgres`;
+  }, [section, focusArticle]);
+
+  useEffect(() => {
     if (shownSection.current === section) {
       return;
     }
@@ -96,7 +121,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
   // With the first commit: a plain effect may run after the first click.
   useLayoutEffect(() => {
     historyIndex.current = entryIndex(window.history.state) ?? 0;
-    window.history.replaceState({ index: historyIndex.current }, "", pagePath(section));
+    window.history.replaceState({ index: historyIndex.current, article: focusArticle }, "", pagePath(section));
     function onPopState(event: PopStateEvent) {
       const from = historyIndex.current;
       const to = entryIndex(event.state);
@@ -136,7 +161,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
       setPostgresCreateIntent(false);
       setFocusDatabase(null);
       setFocusUsername(null);
-      setFocusArticle(null);
+      setFocusArticle(entryArticle(event.state));
       setOAuthNotice(null);
       closeOverlays();
       setPasswordOpen(false);
@@ -252,14 +277,14 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
     setOwnerOpen(false);
   }
 
-  function pushEntry(page: PageId) {
+  function pushEntry(page: PageId, article: string | null = null) {
     historyIndex.current += 1;
-    window.history.pushState({ index: historyIndex.current }, "", pagePath(page));
+    window.history.pushState({ index: historyIndex.current, article }, "", pagePath(page));
   }
 
-  function showPage(page: PageId) {
-    if (window.location.pathname !== pagePath(page)) {
-      pushEntry(page);
+  function showPage(page: PageId, article: string | null = null) {
+    if (window.location.pathname !== pagePath(page) || entryArticle(window.history.state) !== article) {
+      pushEntry(page, article);
       if (window.scrollY > 0) {
         window.scrollTo(0, 0);
       }
@@ -325,7 +350,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
       setFocusUsername(null);
       setFocusArticle(article.id);
       setFocusNonce((n) => n + 1);
-      showPage("docs");
+      showPage("docs", article.id);
     });
   }
 
@@ -384,15 +409,9 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
         </a>
         <aside className="app-sidebar" aria-label="Redgres">
           <div className="brand">
-            <button
-              type="button"
-              className="brand-home"
-              aria-label="Redgres home"
-              title="Redgres home"
-              onClick={() => go("overview")}
-            >
+            <PageLink id="overview" className="brand-home" label="Redgres home" onSelect={go}>
               <BrandLogo />
-            </button>
+            </PageLink>
           </div>
           {nav}
           <div className="sidebar-footer">
@@ -413,10 +432,6 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
             >
               <Icon name="menu" size={20} />
             </button>
-            <p className="topbar-context">{sectionTitleSafe(section)}</p>
-            <button type="button" className="topbar-health" onClick={() => go("system")}>
-              <AggregateHealth state={aggregateHealth} />
-            </button>
             <button
               ref={searchButtonRef}
               type="button"
@@ -428,65 +443,70 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
               <span className="search-trigger-label">Search</span>
               <kbd aria-hidden="true">/</kbd>
             </button>
-            <button
-              type="button"
-              className="icon-button help-button"
-              aria-label="Help"
-              title="Help"
-              onClick={() => go("docs")}
-            >
-              <Icon name="help" size={20} />
-            </button>
-            <ThemeToggle />
-            <div className="owner-menu" ref={ownerMenuRef}>
-              <button
-                ref={ownerButtonRef}
-                type="button"
-                className="owner-button"
-                aria-label={username}
-                aria-expanded={ownerOpen}
-                aria-haspopup="menu"
-                onClick={() => setOwnerOpen((value) => !value)}
-                onKeyDown={(event) => {
-                  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                    event.preventDefault();
-                    ownerOpensAtEnd.current = event.key === "ArrowUp";
-                    setOwnerOpen(true);
-                  }
-                }}
-              >
-                <span className="owner-initial" aria-hidden="true">
-                  {displayText(username).slice(0, 1).toUpperCase()}
-                </span>
-                <span className="owner-name">{username}</span>
-                <Icon name="chevron-down" size={14} />
+            <div className="topbar-end">
+              <button type="button" className="topbar-health" onClick={() => go("system")}>
+                <AggregateHealth state={aggregateHealth} />
               </button>
-              {ownerOpen ? (
-                <div className="owner-dropdown" role="menu" aria-label={username} onKeyDown={onOwnerMenuKeyDown}>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    tabIndex={-1}
-                    onClick={() => {
-                      setOwnerOpen(false);
-                      leave(() => setPasswordOpen(true));
-                    }}
-                  >
-                    <Icon name="password" />
-                    Change password
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    tabIndex={-1}
-                    disabled={loggingOut}
-                    onClick={() => leave(onLogout)}
-                  >
-                    <Icon name="sign-out" />
-                    Sign out
-                  </button>
-                </div>
-              ) : null}
+              <button
+                type="button"
+                className="icon-button help-button"
+                aria-label="Help"
+                title="Help"
+                onClick={() => go("docs")}
+              >
+                <Icon name="help" size={20} />
+              </button>
+              <ThemeToggle />
+              <div className="owner-menu" ref={ownerMenuRef}>
+                <button
+                  ref={ownerButtonRef}
+                  type="button"
+                  className="owner-button"
+                  aria-label={username}
+                  aria-expanded={ownerOpen}
+                  aria-haspopup="menu"
+                  onClick={() => setOwnerOpen((value) => !value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                      event.preventDefault();
+                      ownerOpensAtEnd.current = event.key === "ArrowUp";
+                      setOwnerOpen(true);
+                    }
+                  }}
+                >
+                  <span className="owner-initial" aria-hidden="true">
+                    {displayText(username).slice(0, 1).toUpperCase()}
+                  </span>
+                  <span className="owner-name">{username}</span>
+                  <Icon name="chevron-down" size={14} />
+                </button>
+                {ownerOpen ? (
+                  <div className="owner-dropdown" role="menu" aria-label={username} onKeyDown={onOwnerMenuKeyDown}>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      tabIndex={-1}
+                      onClick={() => {
+                        setOwnerOpen(false);
+                        leave(() => setPasswordOpen(true));
+                      }}
+                    >
+                      <Icon name="password" />
+                      Change password
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      tabIndex={-1}
+                      disabled={loggingOut}
+                      onClick={() => leave(onLogout)}
+                    >
+                      <Icon name="sign-out" />
+                      Sign out
+                    </button>
+                  </div>
+                ) : null}
+              </div>
             </div>
           </header>
           <main ref={mainRef} className="workspace" tabIndex={-1}>
@@ -613,6 +633,41 @@ function AggregateHealth({ state }: { state: AggregateHealthState }) {
   );
 }
 
+/** A page is a link, so it can also be opened in a new tab. */
+function PageLink({
+  id,
+  className,
+  label,
+  current = false,
+  onSelect,
+  children,
+}: {
+  id: PageId;
+  className: string;
+  label?: string;
+  current?: boolean;
+  onSelect: (id: SectionId) => void;
+  children: ReactNode;
+}) {
+  return (
+    <a
+      href={pagePath(id)}
+      className={className}
+      aria-label={label}
+      title={label}
+      aria-current={current ? "page" : undefined}
+      onClick={(event) => {
+        if (!opensElsewhere(event)) {
+          event.preventDefault();
+          onSelect(id);
+        }
+      }}
+    >
+      {children}
+    </a>
+  );
+}
+
 function PrimaryNav({
   section,
   onSelect,
@@ -635,25 +690,37 @@ function PrimaryNav({
             ) : null}
             {items.map((entry) => {
               const current = section === entry.id;
-              return (
-                <button
-                  key={entry.id}
-                  type="button"
-                  className={[
-                    "nav-item",
-                    current ? "nav-item-active" : "",
-                    entry.nested ? "nav-item-action" : "",
-                    entry.service ? `nav-item-${entry.service}` : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" ")}
-                  title={entry.label}
-                  onClick={() => onSelect(entry.id)}
-                  aria-current={current ? "page" : undefined}
-                >
+              const content = (
+                <>
                   <Icon name={entry.icon} solid={current} />
                   <span className="nav-item-label">{entry.label}</span>
-                </button>
+                </>
+              );
+              if (entry.id === "postgres-create") {
+                return (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    className="nav-item nav-item-action"
+                    title={entry.label}
+                    onClick={() => onSelect(entry.id)}
+                  >
+                    {content}
+                  </button>
+                );
+              }
+              return (
+                <PageLink
+                  key={entry.id}
+                  id={entry.id}
+                  current={current}
+                  className={["nav-item", current ? "nav-item-active" : "", entry.service ? `nav-item-${entry.service}` : ""]
+                    .filter(Boolean)
+                    .join(" ")}
+                  onSelect={onSelect}
+                >
+                  {content}
+                </PageLink>
               );
             })}
           </div>

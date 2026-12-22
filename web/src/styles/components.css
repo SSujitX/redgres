@@ -6,6 +6,18 @@
   box-sizing: border-box;
 }
 
+/* A line is always a whole number of pixels high, so nothing below it lands between two
+   pixels. Set --leading, not line-height. */
+:where(*) {
+  line-height: var(--leading);
+}
+
+@supports (line-height: round(1em, 1px)) {
+  :where(*) {
+    line-height: round(var(--leading) * 1em, 1px);
+  }
+}
+
 html,
 body,
 #root {
@@ -22,7 +34,7 @@ html {
 body {
   font-family: var(--font-ui);
   font-size: var(--text-base);
-  line-height: 1.55;
+  --leading: 1.52;
   color: var(--ink);
   background: var(--surface);
   -webkit-font-smoothing: antialiased;
@@ -50,18 +62,18 @@ h3 {
 h1 {
   font-size: var(--text-xl);
   font-weight: 650;
-  line-height: 1.2;
+  --leading: 1.23;
   letter-spacing: -0.022em;
 }
 
 h2 {
   font-size: var(--text-lg);
-  line-height: 1.35;
+  --leading: 1.35;
 }
 
 h3 {
   font-size: var(--text-md);
-  line-height: 1.4;
+  --leading: 1.4;
 }
 
 p {
@@ -90,6 +102,18 @@ code {
   padding: 1px 5px;
   border-radius: 5px;
   background: var(--surface-active);
+}
+
+/* A command to copy whole: on a line of its own, broken only when the screen is narrower. */
+.command-line {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: var(--space-3) 0;
+  padding: 6px 10px;
+  border-radius: var(--radius-control);
+  color: var(--ink);
+  overflow-wrap: anywhere;
 }
 
 .metric {
@@ -192,6 +216,13 @@ textarea {
 
 button {
   cursor: pointer;
+}
+
+:root[data-theme-switching] :is(*, *::before, *::after) {
+  transition: none !important;
+}
+
+:where(button, .nav-item, .brand-home) {
   -webkit-tap-highlight-color: transparent;
   transition:
     background-color var(--motion-fast) ease,
@@ -226,7 +257,7 @@ button:disabled {
   border: 1px solid transparent;
   border-radius: var(--radius-control);
   font-weight: 550;
-  line-height: 1.2;
+  line-height: 20px;
   white-space: nowrap;
   text-decoration: none;
 }
@@ -328,12 +359,18 @@ button:disabled {
     box-shadow var(--motion-fast) ease;
 }
 
+@media (hover: hover) and (pointer: fine) {
+  :where(.field-stack, .row-search-field, .domain-page, .login-form) :where(input:not([type="checkbox"], [type="radio"], [readonly]), select, textarea):hover {
+    border-color: var(--faint);
+  }
+}
+
 @media (pointer: coarse), (max-width: 767px) {
   :where(.field-stack, .row-search-field, .domain-page, .login-form) :where(input:not([type="checkbox"], [type="radio"]), select, textarea),
   .readonly-field {
     min-height: 44px;
     /* Smaller text makes iOS zoom the page on focus. */
-    font-size: 1rem;
+    font-size: var(--text-md);
   }
 }
 
@@ -590,7 +627,7 @@ label {
 /* One line of text beside a control: their centres meet at the title. */
 @media (min-width: 768px) {
   .page-header-row > :not(.page-header-copy) {
-    margin-top: calc((var(--text-xl) * 1.2 - var(--control)) / 2);
+    margin-top: calc((32px - var(--control)) / 2);
   }
 }
 
@@ -600,12 +637,13 @@ label {
   display: flex;
   align-items: center;
   gap: var(--space-2) var(--space-5);
-  min-height: 68px;
+  min-height: 69px;
   padding: 10px 0;
   border-top: 1px solid var(--line);
 }
 
 .service-row:last-of-type {
+  min-height: 70px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -622,9 +660,8 @@ label {
   place-items: center;
   flex: none;
   width: 28px;
-  height: 1.4em;
+  height: 22px;
   color: var(--ink-soft);
-  font-size: var(--text-md);
 }
 
 .service-mark > .redgres-mark {
@@ -641,7 +678,7 @@ label {
   font-family: var(--font-display);
   font-size: var(--text-md);
   font-weight: 600;
-  line-height: 1.4;
+  --leading: 1.4;
   letter-spacing: -0.011em;
 }
 
@@ -719,7 +756,8 @@ label {
 .row-grid :is(th, td),
 .audit-grid :is(th, td) {
   padding: 0 14px;
-  height: 42px;
+  /* With its hairline; what is left for the text is even. */
+  height: 43px;
   text-align: left;
   white-space: nowrap;
 }
@@ -730,7 +768,7 @@ label {
   position: sticky;
   top: 0;
   z-index: 1;
-  height: 38px;
+  height: 39px;
   border-bottom: 1px solid var(--line);
   background: var(--canvas);
   color: var(--muted);
@@ -823,15 +861,8 @@ label {
     transform var(--motion-base) var(--ease-out);
 }
 
-/* The actions stay in view while the rest scrolls. The hairline above them shows
-   only then: a cover that scrolls with the content hides it at the end. */
 .search-dialog:has(> form) {
-  --dialog-foot: calc(var(--control) + var(--space-4) + var(--space-5));
-  scroll-padding-bottom: calc(var(--dialog-foot) + var(--space-2));
-  background:
-    linear-gradient(var(--surface-raised) 0 0) 0 calc(100% - var(--dialog-foot)) / 100% 2px no-repeat local,
-    linear-gradient(var(--line-strong) 0 0) 0 calc(100% - var(--dialog-foot)) / 100% 1px no-repeat scroll,
-    var(--surface-raised);
+  scroll-padding-bottom: calc(var(--control) + var(--space-4) + var(--space-5) + var(--space-2));
 }
 
 @starting-style {
@@ -845,10 +876,6 @@ label {
   }
 }
 
-.search-dialog > h2 {
-  font-size: 1.1875rem;
-}
-
 .search-dialog > h2 + p {
   margin-top: calc(var(--space-2) * -1);
   color: var(--muted);
@@ -860,14 +887,36 @@ label {
   gap: var(--space-4);
 }
 
+/* The actions stay in view while the rest scrolls, under a hairline that goes away
+   when nothing is left below. Without scroll timelines the hairline simply stays. */
 .search-dialog .form-actions {
   position: sticky;
   bottom: calc(var(--space-5) * -1);
   z-index: 1;
   justify-content: flex-end;
   margin: 0 calc(var(--space-5) * -1) calc(var(--space-5) * -1);
-  padding: var(--space-4) var(--space-5) var(--space-5);
+  padding: calc(var(--space-4) - 1px) var(--space-5) var(--space-5);
+  border-top: 1px solid var(--line);
   background: var(--surface-raised);
+}
+
+@supports (animation-timeline: scroll()) {
+  .search-dialog .form-actions {
+    border-top-color: transparent;
+    animation: more-below linear both;
+    animation-timeline: scroll(nearest);
+  }
+}
+
+@keyframes more-below {
+  0%,
+  92% {
+    border-top-color: var(--line-strong);
+  }
+
+  100% {
+    border-top-color: transparent;
+  }
 }
 
 /* While a request runs, a control ignores presses but keeps focus. The delay

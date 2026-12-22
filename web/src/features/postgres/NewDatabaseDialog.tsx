@@ -69,7 +69,6 @@ export default function NewDatabaseDialog({
               ? "The copy needs a name of its own."
               : identifierProblem(database)
           }
-          invalid={error !== ""}
           describedBy={describedBy}
           readOnly={submitting}
         />
@@ -82,7 +81,6 @@ export default function NewDatabaseDialog({
             setOwner(value);
           }}
           problem={identifierProblem(owner)}
-          invalid={error !== ""}
           describedBy={describedBy}
           readOnly={submitting}
         />

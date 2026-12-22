@@ -36,7 +36,7 @@
 }
 
 .audit-page .audit-grid td {
-  height: 54px;
+  height: 55px;
 }
 
 .audit-page .audit-grid :is(th, td):not(:first-child) {
@@ -54,7 +54,7 @@
 .audit-page .action-text {
   display: inline-flex;
   flex-direction: column;
-  line-height: 1.4;
+  --leading: 1.4;
 }
 
 .audit-page .action-name {
@@ -64,13 +64,14 @@
 .audit-page .action-name + .identifier {
   color: var(--muted);
   font-size: var(--text-xs);
+  --leading: 1.5;
 }
 
 .audit-page .audit-grid .audit-name {
   min-width: 8rem;
   max-width: 17rem;
   white-space: normal;
-  line-height: 1.4;
+  --leading: 1.4;
 }
 
 .audit-page .audit-grid .audit-name:nth-child(2) {
@@ -144,7 +145,7 @@
   grid-template-columns: 150px 1fr 110px;
   align-items: center;
   gap: var(--space-7);
-  height: 54px;
+  height: 55px;
   padding: 0 14px;
 }
 
@@ -188,7 +189,7 @@
   .audit-page .audit-grid .when {
     display: block;
     width: 6rem;
-    line-height: 1.4;
+    --leading: 1.4;
     white-space: normal;
   }
 }

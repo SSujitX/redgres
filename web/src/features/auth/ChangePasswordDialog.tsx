@@ -13,6 +13,7 @@ type ChangePasswordDialogProps = {
 
 const wrongCurrent = "Current password is incorrect.";
 const unavailable = "Password change is unavailable. Try again.";
+const minimumLength = 15;
 
 export default function ChangePasswordDialog({
   csrf,
@@ -25,10 +26,13 @@ export default function ChangePasswordDialog({
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
   const [fieldError, setFieldError] = useState("");
+  /** Fields the reader has finished with: a password still being typed is not a mistake yet. */
+  const [left, setLeft] = useState({ next: false, confirm: false });
   const lockout = useLockout(() => setError(""));
   const [submitting, setSubmitting] = useState(false);
   const errorId = useId();
-  const fieldErrorId = useId();
+  const nextId = useId();
+  const confirmId = useId();
   const lockoutId = useId();
 
   // Clear secrets on unmount so they never linger in component state.
@@ -53,10 +57,6 @@ export default function ChangePasswordDialog({
     setError("");
     setFieldError("");
     lockout.clear();
-    if (next !== confirm) {
-      setFieldError("New passwords do not match.");
-      return;
-    }
     setSubmitting(true);
     try {
       const result = await changePassword(csrf, current, next);
@@ -70,9 +70,9 @@ export default function ChangePasswordDialog({
       if (result.status === 403 && result.body.error?.code === "reauth_required") {
         setError(wrongCurrent);
       } else if (result.status === 422 && result.body.error?.fields?.new_password === "too_long") {
-        setFieldError("New password is too long.");
+        setFieldError("This password is too long.");
       } else if (result.status === 422) {
-        setFieldError("New password is too weak (use at least 15 characters, not equal to the username).");
+        setFieldError("Use at least 15 characters, and not your username.");
       } else if (result.status === 429) {
         lockout.start(result.retryAfter);
         setError(errorMessage(result.body, "Too many attempts. Try again later."));
@@ -86,12 +86,18 @@ export default function ChangePasswordDialog({
     }
   }
 
+  // Characters as the server counts them, not UTF-16 units.
+  const tooShort = Array.from(next).length < minimumLength;
+  const nextProblem = left.next && next !== "" && tooShort ? `Use at least ${minimumLength} characters.` : fieldError;
+  const differs = left.confirm ? confirm !== next : !next.startsWith(confirm);
+  const confirmProblem = confirm !== "" && differs ? "The two passwords do not match." : "";
+
   return (
     <Dialog
       title="Change password"
-      intro="At least 15 characters. You will sign in again with the new password."
+      intro="You will sign in again with the new password."
       confirmLabel="Change password"
-      incomplete={lockout.locked || current === "" || next === "" || confirm === ""}
+      incomplete={lockout.locked || current === "" || tooShort || confirm !== next}
       submitting={submitting}
       returnFocusRef={returnFocusRef}
       onCancel={close}
@@ -120,13 +126,25 @@ export default function ChangePasswordDialog({
           type="password"
           autoComplete="new-password"
           value={next}
-          onChange={(event) => setNext(event.target.value)}
+          onChange={(event) => {
+            setNext(event.target.value);
+            setFieldError("");
+          }}
+          onBlur={() => setLeft((value) => ({ ...value, next: true }))}
           required
-          minLength={15}
           readOnly={submitting}
-          aria-invalid={fieldError ? true : undefined}
-          aria-describedby={fieldError ? fieldErrorId : undefined}
+          aria-invalid={nextProblem ? true : undefined}
+          aria-describedby={nextId}
         />
+        {nextProblem ? (
+          <p id={nextId} className="field-problem" role="alert">
+            {nextProblem}
+          </p>
+        ) : (
+          <p id={nextId} className="field-hint">
+            At least {minimumLength} characters.
+          </p>
+        )}
       </div>
       <div className="field-stack">
         <label htmlFor="change-confirm-password">Confirm new password</label>
@@ -137,17 +155,18 @@ export default function ChangePasswordDialog({
           autoComplete="new-password"
           value={confirm}
           onChange={(event) => setConfirm(event.target.value)}
+          onBlur={() => setLeft((value) => ({ ...value, confirm: true }))}
           required
           readOnly={submitting}
-          aria-invalid={fieldError ? true : undefined}
-          aria-describedby={fieldError ? fieldErrorId : undefined}
+          aria-invalid={confirmProblem ? true : undefined}
+          aria-describedby={confirmProblem ? confirmId : undefined}
         />
+        {confirmProblem ? (
+          <p id={confirmId} className="field-problem" role="alert">
+            {confirmProblem}
+          </p>
+        ) : null}
       </div>
-      {fieldError ? (
-        <p id={fieldErrorId} className="form-warning" role="alert">
-          {fieldError}
-        </p>
-      ) : null}
       <DialogError id={errorId}>{error}</DialogError>
       <LockoutText id={lockoutId} lockout={lockout} />
     </Dialog>

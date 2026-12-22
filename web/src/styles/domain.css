@@ -122,8 +122,8 @@
 .step {
   position: relative;
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
-  gap: 0 18px;
+  grid-template-columns: 29px minmax(0, 1fr);
+  gap: 0 17px;
   padding-bottom: var(--space-5);
 }
 
@@ -133,17 +133,17 @@
   position: absolute;
   top: 34px;
   bottom: -2px;
-  left: 13px;
-  width: 1.5px;
-  background: var(--line-strong);
+  left: 14px;
+  border-left: 1px solid var(--line-strong);
 }
 
 .step-node {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 1.5px solid var(--line-strong);
+  /* An odd size has a middle pixel for the wire. */
+  width: 29px;
+  height: 29px;
+  border: 1px solid var(--line-strong);
   border-radius: 50%;
   background: var(--surface);
   color: var(--muted);
@@ -246,7 +246,6 @@
   display: block;
   color: var(--muted);
   font-size: var(--text-sm);
-  line-height: 1.5;
 }
 
 .choice:has(input:checked) {

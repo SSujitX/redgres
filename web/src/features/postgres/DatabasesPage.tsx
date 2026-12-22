@@ -23,6 +23,7 @@ import {
 import CopyButton from "../../components/CopyButton";
 import { wrongOwnerPassword } from "../../components/DestructiveDialog";
 import Icon, { EngineMark } from "../../components/icons";
+import NameText from "../../components/NameText";
 import UrlText from "../../components/UrlText";
 import { useInspectorFocus } from "../../components/useInspectorFocus";
 import CredentialTicket, { type ShownCredential } from "../redis/CredentialTicket";
@@ -1595,9 +1596,13 @@ export default function DatabasesPage({
                       aria-current={selected === name ? "true" : undefined}
                       onClick={() => void openDetails(name)}
                     >
-                      <span className="browse-row-name identifier">{name}</span>{" "}
+                      <span className="browse-row-name identifier">
+                        <NameText value={name} />
+                      </span>{" "}
                       <span className="browse-row-about">
-                        <span className="identifier">{item.owner ?? ""}</span>
+                        <span className="identifier">
+                          <NameText value={item.owner ?? ""} />
+                        </span>
                       </span>
                     </button>
                   </li>
@@ -1629,7 +1634,9 @@ export default function DatabasesPage({
                   <span className="inspector-back-label">Back to databases</span>
                 </button>
                 <div className="inspector-title">
-                  <h2 className="identifier">{selected}</h2>
+                  <h2 className="identifier">
+                    <NameText value={selected} />
+                  </h2>
                   {details ? (
                     <p className="muted-copy">
                       {[

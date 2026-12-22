@@ -17,12 +17,13 @@ import {
   type DomainApplyPayload,
   type DomainStatusPayload,
 } from "../../api/domain";
+import Dialog, { DialogError } from "../../components/Dialog";
 import Icon from "../../components/icons";
+import NameField from "../../components/NameField";
 import ServiceLead from "../../components/ServiceRow";
 import { Choice, DomainEndpointField, Step, type StepState } from "./DomainParts";
 import { DOMAIN_ENDPOINTS, type DomainEndpointDef } from "./endpoints";
 import { displayText } from "../../text/displayText";
-import { useFocusTrap } from "../../hooks/useFocusTrap";
 import type { OAuthResult } from "../../components/shell/AppShell";
 
 type DomainNetworkPageProps = {
@@ -120,14 +121,14 @@ function tlsStatusLabel(endpoint: DomainEndpointDef, status: string): string {
   if (status === "not_issued") return "Not issued";
   if (endpoint.key === "rs") {
     return status === "issued" || status === "certificate_prepared"
-      ? "Certificate prepared; Redis TLS not applied"
+      ? "Certificate ready, not in use yet"
       : "Unknown";
   }
   if (endpoint.key === "db") {
     return status === "issued"
       ? "Issued and applied"
       : status === "certificate_prepared"
-        ? "Certificate prepared; PostgreSQL TLS not applied"
+        ? "Certificate ready, not in use yet"
         : "Unknown";
   }
   return "Unknown";
@@ -981,11 +982,10 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
                     value={zone}
                     readOnly={applyBusy}
                     onChange={(event) => handleZoneChange(event.target.value)}
-                    placeholder="example.com"
                     aria-describedby="domain-zone-hint"
                   />
                   <p id="domain-zone-hint" className="muted-copy">
-                    Your domain, as it appears at your DNS provider.
+                    Your domain as your DNS provider lists it, for example example.com.
                   </p>
                 </div>
                 <div className="field-stack">
@@ -997,11 +997,11 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
                     value={originIP}
                     readOnly={applyBusy}
                     onChange={(event) => setOriginIP(event.target.value)}
-                    placeholder="203.0.113.10"
                     aria-describedby="domain-origin-hint"
                   />
                   <p id="domain-origin-hint" className="muted-copy">
-                    The public IP of this server. The db and rs addresses point to it directly.
+                    The public IP of this server, for example 203.0.113.10. The db and rs addresses point to it
+                    directly.
                   </p>
                 </div>
               </div>
@@ -1433,9 +1433,10 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
           description={
             <>
               Deletes the tunnel, DNS records and Access apps Redgres created. Other records in your zone stay. To open
-              the console afterwards, run <code>ssh -L 8790:127.0.0.1:8790 root@your-server</code> and open{" "}
-              <code>http://127.0.0.1:8790</code> (use your own port if you changed 8790). Type{" "}
-              <span className="bidi-isolate identifier">{displayText(status.hostname)}</span> to confirm.
+              the console afterwards, run this on your own computer, then go to <code>http://127.0.0.1:8790</code>. Use
+              your own port if you changed 8790.
+              <code className="command-line">ssh -L 8790:127.0.0.1:8790 root@your-server</code>
+              Type <span className="bidi-isolate identifier">{displayText(status.hostname)}</span> to confirm.
             </>
           }
           hostname={status.hostname}
@@ -1565,69 +1566,31 @@ function HostnameConfirmDialog({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  const titleId = useId();
-  const confirmId = useId();
   const errorId = useId();
-  useFocusTrap(dialogRef, true, restoreFocusRef);
-
-  const canSubmit = confirmation === hostname && !submitting;
-
-  function handleSubmit(event: FormEvent) {
-    event.preventDefault();
-    if (!canSubmit) {
-      return;
-    }
-    onConfirm();
-  }
-
   return (
-    <div className="search-backdrop">
-      <div
-        ref={dialogRef}
-        className="search-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-busy={submitting}
-        onKeyDown={(event) => {
-          if (event.key === "Escape" && !submitting) {
-            event.stopPropagation();
-            onCancel();
-          }
-        }}
-      >
-        <h2 id={titleId}>{title}</h2>
-        <p>{description}</p>
-        <form onSubmit={handleSubmit} autoComplete="off">
-          <div className="field-stack">
-            <label htmlFor={confirmId}>Confirm hostname</label>
-            <input
-              id={confirmId}
-              name="hostname_confirmation"
-              autoComplete="off"
-              value={confirmation}
-              readOnly={submitting}
-              onChange={(event) => onConfirmationChange(event.target.value)}
-              aria-invalid={error ? true : undefined}
-              aria-describedby={error ? errorId : undefined}
-            />
-          </div>
-          {error ? (
-            <p id={errorId} className="form-error" role="alert">
-              {error}
-            </p>
-          ) : null}
-          <div className="form-actions">
-            <button type="button" className="text-button" disabled={submitting} onClick={onCancel}>
-              Cancel
-            </button>
-            <button type="submit" className="danger-button" disabled={!canSubmit}>
-              {submitLabel}
-            </button>
-          </div>
-        </form>
+    <Dialog
+      title={title}
+      intro={description}
+      confirmLabel={submitLabel}
+      danger
+      incomplete={confirmation !== hostname}
+      submitting={submitting}
+      returnFocusRef={restoreFocusRef}
+      onCancel={onCancel}
+      onConfirm={onConfirm}
+    >
+      <div className="field-stack">
+        <NameField
+          label="Confirm hostname"
+          name="hostname_confirmation"
+          value={confirmation}
+          readOnly={submitting}
+          invalid={error !== ""}
+          describedBy={error ? errorId : undefined}
+          onChange={onConfirmationChange}
+        />
       </div>
-    </div>
+      <DialogError id={errorId}>{error}</DialogError>
+    </Dialog>
   );
 }

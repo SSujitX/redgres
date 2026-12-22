@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useId, useState } from "react";
+import { FormEvent, useEffect, useId, useRef, useState } from "react";
 import { errorMessage, login } from "../../api/auth";
 import LockoutText from "./LockoutText";
 import { useLockout } from "./useLockout";
@@ -20,15 +20,21 @@ export default function LoginPage({ onSuccess, notice }: LoginPageProps) {
   const [submitting, setSubmitting] = useState(false);
   const errorId = useId();
   const retryId = useId();
+  const usernameRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     document.title = "Sign in — Redgres";
+    usernameRef.current?.focus();
     return () => {
       setPassword("");
     };
   }, []);
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    if (submitting) {
+      return;
+    }
     setError("");
     lockout.clear();
     setSubmitting(true);
@@ -48,6 +54,9 @@ export default function LoginPage({ onSuccess, notice }: LoginPageProps) {
     } finally {
       setSubmitting(false);
     }
+    // Every way to get here is an attempt that failed: the next one starts with the password.
+    passwordRef.current?.select();
+    passwordRef.current?.focus();
   }
 
   const describedBy = [error ? errorId : null, lockout.text ? retryId : null].filter(Boolean).join(" ") || undefined;
@@ -82,6 +91,7 @@ export default function LoginPage({ onSuccess, notice }: LoginPageProps) {
             <div className="login-field">
               <label htmlFor="username">Username</label>
               <input
+                ref={usernameRef}
                 id="username"
                 name="username"
                 autoComplete="username"
@@ -98,6 +108,7 @@ export default function LoginPage({ onSuccess, notice }: LoginPageProps) {
               <label htmlFor="password">Password</label>
               <div className="password-row">
                 <input
+                  ref={passwordRef}
                   id="password"
                   name="password"
                   type={showPassword ? "text" : "password"}
@@ -120,7 +131,12 @@ export default function LoginPage({ onSuccess, notice }: LoginPageProps) {
                 </button>
               </div>
             </div>
-            <button type="submit" className="primary-button" disabled={submitting || lockout.locked}>
+            <button
+              type="submit"
+              className="primary-button"
+              disabled={lockout.locked}
+              aria-disabled={submitting || undefined}
+            >
               Sign in
             </button>
           </form>

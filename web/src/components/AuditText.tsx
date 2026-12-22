@@ -1,8 +1,15 @@
 import { auditActionName, formatUtc } from "../text/auditText";
 import { displayText } from "../text/displayText";
+import NameText from "./NameText";
 
 export function IsolatedText({ value, identifier }: { value: string; identifier?: boolean }) {
-  return <span className={identifier ? "bidi-isolate identifier" : "bidi-isolate"}>{displayText(value)}</span>;
+  return identifier ? (
+    <span className="bidi-isolate identifier">
+      <NameText value={value} />
+    </span>
+  ) : (
+    <span className="bidi-isolate">{displayText(value)}</span>
+  );
 }
 
 export function RecordedText({ value, identifier }: { value: string; identifier?: boolean }) {

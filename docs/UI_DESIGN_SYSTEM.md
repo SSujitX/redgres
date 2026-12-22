@@ -42,7 +42,8 @@ Inputs and controls keep a light resting border (`line-strong`, under 3:1) on pu
 ### Typography
 
 - **Red Hat Display** for page titles and section headings, 600–650 weight, slightly tight.
-- **Red Hat Text** for everything else. Base 14.5px on 1.55 line height, 13px in tables, 12px only for metadata. A page title is 26px, 24px on phones.
+- **Red Hat Text** for everything else. Base 14.5px, 13px in tables, 12px only for metadata. A page title is 26px, 24px on phones; the title of an opened database or ACL user is 20px; the sign-in title is 30px.
+- Font sizes come from the `--text-*` tokens only. Set the line height with `--leading`, not `line-height`: it is rounded to whole pixels, so rows and rules stay sharp.
 - **Red Hat Mono** for identifiers, URLs and commands (`.identifier`, `code`).
 - Numbers that are compared use tabular figures. Sentence case everywhere.
 
@@ -54,8 +55,8 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 - Radius: 6px for a part inside a control, 8px controls, 12px surfaces, 16px dialogs.
 - Only things that float (menus, dialogs, tooltips) have a shadow.
 - Controls are 36px high for a mouse, and 44px for touch and on every screen under 768px (`--control`). Text fields are 40px and grow to 44px in the same cases.
-- Page content is at most 1160px wide (`--content-width`).
-- Icons: Phosphor, regular weight, solid for the current page (`Icon`). PostgreSQL and Redis use their own marks (`EngineMark`). An icon without visible text needs an accessible name and a `title`.
+- Page content is at most 1280px wide (`--content-width`) and centred in the space beside the sidebar. The top bar uses the same two edges (`--edge-space`).
+- Icons: Phosphor, regular weight, solid for the current page (`Icon`). PostgreSQL and Redis use their own marks (`EngineMark`). An icon button without visible text needs an accessible name and a `title`; the rail shows its own label instead.
 
 ### Shared components
 
@@ -76,6 +77,8 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `RotateDialog` | A `Dialog` that takes the typed name, for both engines |
 | `CopyButton` | Copy with an icon. It becomes "Copied" in the same place and at the same size |
 | `UrlText` | A URL in the page. It wraps after a separator, not inside a name |
+| `NameText` | A database, role, user or key name that may be long. It wraps after `_`, `.`, `-` or `:`, not inside a word |
+| `.command-line` | A command the owner runs in a terminal, on its own line |
 | `.ticket-url` | A URL in a credential ticket: one line that scrolls sideways |
 | `confirmLeave`, `useLeaveGuard` (`leaveGuard.ts`) | Everything that leaves a page asks here first, so a one-time password can stop it |
 | `ServiceLead` with `.service-row`, `StateText` | One service or tool: mark, name, purpose, state. Overview, System and Expert tools share it |
@@ -83,16 +86,16 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `useInspectorFocus` | Moves focus into opened details and back to the row |
 | `RecentAudit` | The short audit list of Overview and Expert tools |
 | `.danger-zone` | The destructive actions at the end of a page |
-| `.loading-line` and the page skeletons | The first load. A skeleton has the shape of the content it stands for, and it does not move |
+| `.loading-line` and the page skeletons | The first load. A skeleton has the shape of the content it stands for, and it does not move. What is known before the answer (service names, labels) is already real text |
 
 `.table-wrap`, `.row-grid-wrap` and `.ticket-url` fade at the edge while there is more to scroll to, in browsers that support scroll-driven animation.
 
 ## 3. Authenticated application shell
 
-- **Sidebar**, 248px on `canvas`: wordmark, navigation, then health and version. Overview stands alone; the PostgreSQL and Redis groups carry their mark; the pages about the server follow after a gap. The set of pages never changes while navigating, so nothing jumps. "Create database" is an action: it appears as a plus on the Databases row while a PostgreSQL page is open.
+- **Sidebar**, 248px on `canvas`: wordmark, navigation, then health and version. Overview stands alone; the PostgreSQL and Redis groups carry their mark; the pages about the server follow after a gap. The set of pages never changes while navigating, so nothing jumps. Entries and wordmark are links (`PageLink`), so a page can be opened in a new tab. "Create database" is an action and a button: it appears as a plus on the Databases row while a PostgreSQL page is open.
 - **Rail**, 68px between 768 and 1023px: icons with a label on hover and focus.
 - **Drawer** under 768px, opened from the top bar, 300px wide and at most 86% of the screen. It traps focus, closes on selection and Escape, and restores focus.
-- **Top bar**, 60px (56px on phones), white; a rule appears only when content scrolls under it. Context on the left; search, help, theme and the owner menu on the right. On phones search becomes an icon, and Help leaves: Documentation is in the drawer.
+- **Top bar**, 60px (56px on phones), white; a rule appears only when content scrolls under it. Search at the left edge of the page content; help, theme and the owner menu at its right edge. The page names itself in its title, not in the bar. On phones search becomes an icon, and Help leaves: Documentation is in the drawer.
 - Health in the sidebar comes from the shell-owned status request. Below 1024px it is a mark in the top bar that opens System. No shell surface shows hostnames, URLs or DSNs.
 - Page actions belong in the page header, never in the top bar.
 
@@ -120,12 +123,12 @@ Required responsive invariants:
 - Destructive confirmation and credential tickets remain explicit and are not compressed into tiny cards.
 - Safe-area insets are respected on mobile. Virtual keyboard appearance must not hide the focused control or primary action.
 - Hover enhancements are optional; all information and actions work with touch, keyboard, and pointer.
-- Loading skeletons preserve layout and never animate. Content does not jump when the sidebar changes mode.
+- Loading skeletons preserve layout and never animate. Nothing on the page moves when the answer arrives or when the sidebar changes mode.
 
 ## 5. Sign-in and session surfaces
 
 - From 1024px: the form on white at the left, the hub-and-engines drawing on `canvas` at the right, without any state. Below that, the form alone.
-- One heading, one sentence, username, password with a show/hide control inside the field, and **Sign in**. Messages appear above the fields they concern.
+- One heading, one sentence, username, password with a show/hide control inside the field, and **Sign in**. Username has the focus. Messages appear above the fields they concern; after a refusal the password is focused and selected.
 - No service health, database names, dependency failures, password hints, or account creation.
 - Session expiry clears sensitive state before the form appears and says why.
 
@@ -145,12 +148,12 @@ One title, at most one sentence that helps the owner, at most one primary action
 ### Dialogs
 
 - 540px wide and pinned near the top, so it does not move when its content grows. Under 600px it is a sheet at the bottom edge.
-- The actions stay in view at the bottom while the body scrolls. A hairline above them appears only while content is hidden.
+- The actions stay in view at the bottom while the body scrolls. A hairline above them appears only while content is hidden; a browser without scroll-driven animation always shows it.
 - Escape and Cancel close it; a click on the backdrop does not.
 
 ### Forms and checklists
 
-- Labels above fields, hints below, 6px and 10px apart. Dialog actions: confirm on the right, Cancel left of it; on phones both share the width.
+- Labels above fields, hints below, 6px and 10px apart. An example belongs in the hint, not in a placeholder. A rule that can be checked in the page is said before sending. Dialog actions: confirm on the right, Cancel left of it; on phones both share the width.
 - Command allow-lists use `.command-checklist`: labeled checkboxes in columns.
 - While a request runs the button keeps its place and width, and focus stays where it was: use `aria-disabled`/`readOnly`, or restore focus when the request ends.
 
@@ -180,10 +183,10 @@ Motion explains where something came from or confirms a press. It is never decor
 | Press | scale 0.975, `--motion-fast`. Wide rows (navigation, results, list rows, choices) use 0.99, because the same scale moves their edges further |
 | Hover | color only, `--motion-fast`, only for a real pointer |
 | Menu | fades and scales from 0.96 at its trigger, `--motion-base` |
-| Dialog | fades, rises 6px and scales from 0.98, `--motion-base`; a phone sheet rises 24px |
+| Dialog | fades, rises 6px and scales from 0.98, `--motion-base`; a phone sheet rises 24px. Cancel and Escape fade it out in `--motion-fast` |
 | Drawer | slides, `--motion-base`, `--ease-drawer` |
 | Wiring | draws once when Overview or sign-in opens, `--motion-draw` |
-| Search, page changes, selection | none: they happen too often, many by keyboard |
+| Search, page changes, selection, theme | none: they happen too often, many by keyboard. The theme changes everywhere in one frame |
 
 Entrances use `@starting-style` with `--ease-out`; nothing uses ease-in or bounce. `--motion-fast` is 120ms, `--motion-base` 180ms, `--motion-draw` 620ms; they become zero under `prefers-reduced-motion`. The one loop is the spinner of a running operation, and reduced motion stops it. Credential reveal and destructive confirmation get no extra motion.
 

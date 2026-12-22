@@ -188,7 +188,7 @@ describe("DomainNetworkPage existing Cloudflare entries", () => {
   async function apply() {
     render(<DomainNetworkPage csrf={csrf} />);
     fireEvent.change(await screen.findByLabelText("Zone"), { target: { value: "example.com" } });
-    fireEvent.change(screen.getByPlaceholderText("203.0.113.10"), { target: { value: "203.0.113.10" } });
+    fireEvent.change(screen.getByLabelText("Origin IP"), { target: { value: "203.0.113.10" } });
     fireEvent.click(screen.getByRole("button", { name: "Apply domain" }));
     return screen.findByRole("dialog", { name: "Replace existing Cloudflare entries" });
   }

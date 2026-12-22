@@ -26,10 +26,11 @@ The user is the owner of one server. The main tasks: see whether everything is r
 ## Shell
 
 - The sidebar, 1024px and wider, holds the wordmark (opens Overview), the navigation, the health word and the version.
+- Navigation entries are links. Ctrl/Cmd-click or a middle click opens the page in a new tab; a plain click stays in the console.
 - The rail, 768 to 1023px, holds icons only. A label appears on hover and on keyboard focus.
 - The drawer, below 768px, opens with **Open menu** and starts on the current page. It closes on selection, Escape, **Close menu** or a press on the backdrop.
 - **Create database** is a plus on the Databases row of the sidebar and the drawer. It is there only while a PostgreSQL page is open.
-- The top bar holds the page context, **Search**, **Help** (opens Documentation), the theme button and the owner menu. Phones leave out the context and Help.
+- The top bar holds **Search**, **Help** (opens Documentation), the theme button and the owner menu. Phones leave out Help.
 - The theme follows the operating system until the owner chooses. The choice is the only thing Redgres keeps in browser storage.
 
 ### Health mark
@@ -64,8 +65,10 @@ The user is the owner of one server. The main tasks: see whether everything is r
 ## Sign-in and session
 
 - The sign-in page shows no service state, host, version or counts.
-- A wrong user name and a wrong password give the same answer: **Invalid username or password.**
+- **Username** has the focus when the page opens.
+- A wrong user name and a wrong password give the same answer: **Invalid username or password.** The password is then focused and selected.
 - After too many attempts the button is disabled and a countdown shows, for example "Try again in 1:30 minutes." **Change password** does the same.
+- **Change password** says what is wrong before anything is sent: fewer than 15 characters, or two entries that differ. The button waits until both are right.
 - Screen readers hear the countdown at its start and end only.
 - **Sign out** closes the console and drops every ticket, dialog and typed value with it.
 - If signing out fails, the console stays open and says **Sign-out failed**. It never claims that the session ended.
@@ -92,7 +95,7 @@ The user is the owner of one server. The main tasks: see whether everything is r
 
 ### Loading and refresh
 
-- The first load shows a skeleton of the page.
+- The first load shows a skeleton of the page, with every name and label that is already known. The answers fill it without moving it.
 - **Refresh** keeps the last answer on screen, dims it, and replaces it when the new one arrives.
 - The answer to an earlier selection is cancelled or ignored. It never lands on the current one.
 
@@ -120,7 +123,7 @@ It answers one question: is everything on this server reachable?
 - Redis figures come from their own request. If it fails, **Metrics unavailable** and the reason stand in their place, never zeros.
 - If Redis has no ACL file, the page warns that users created here are lost when Redis restarts.
 - **Recent audit** lists the eight newest events. Its failure leaves the rest of the page alone.
-- **Quick create** offers **Create database** only while PostgreSQL direct is reachable.
+- **Quick create** offers **Create database** only while PostgreSQL direct is reachable. Until that is known its place stays empty.
 - **Refresh** reads the services, the Redis figures and the recent audit again.
 
 ## Databases
@@ -233,7 +236,7 @@ It answers who can reach each database, and which project users can do more than
 
 A ticket shows a real password. It opens after a create, a reveal or a rotation.
 
-- The heading says which kind it is. PostgreSQL and pgAdmin passwords are **still saved** and can be revealed again; a Redis password is **shown once**.
+- The heading names the user the password is for. The line below says which kind it is. PostgreSQL and pgAdmin passwords are **still saved** and can be revealed again; a Redis password is **shown once**.
 - Each value has its own **Copy**. If the browser blocks it, the ticket asks the owner to select the text and copy it.
 - Nothing is copied, downloaded or sent on its own.
 - The credential lives only in the memory of the open page. It never enters browser storage, the URL, search, the audit or any log, and the response is `no-store`.
@@ -300,10 +303,10 @@ With manual DNS, step 2 falls away, and **Add the records and protect the consol
 - Token and secret fields are cleared after sending. A stored token is never shown again.
 - If Cloudflare already has entries for these names, nothing changes until the owner confirms **Replace existing Cloudflare entries** by typing the console's host name.
 - "Cloudflare OAuth is connected." shows only when the server holds the credential, whatever the return address says.
-- Redis over the internet reads **Not available in this version.** A prepared certificate is not called a working endpoint.
+- The Redis address reads **Reserved. Redis cannot be reached from outside in this version.** Its certificate reads **Certificate ready, not in use yet**; it is not called a working endpoint.
 - While an operation runs, its steps show as **Waiting**, **In progress**, **Done** or **Failed**. An unknown step or raw error text is not painted.
 - If a background read of the state fails, the last known state stays.
-- **Disconnect domain** asks for the console's host name. If the server still has cleanup to do, the page says so and it can be repeated.
+- **Disconnect domain** asks for the console's host name. It shows the command that opens the console afterwards. If the server still has cleanup to do, the page says so and it can be repeated.
 
 The server side of each step is in [DOMAIN_AND_NETWORK.md](DOMAIN_AND_NETWORK.md).
 
@@ -311,6 +314,7 @@ The server side of each step is in [DOMAIN_AND_NETWORK.md](DOMAIN_AND_NETWORK.md
 
 - Four short articles: **Using search**, **PostgreSQL databases**, **Redis ACL users**, **Passwords and tickets**.
 - From 1024px the article stands beside the contents. Below, it replaces them and **Back to documentation** returns.
+- An article is a step in the browser history: Back returns to the list, on the article it came from, and a reload keeps the article open.
 - Articles are part of the application.
 
 ## Accessibility

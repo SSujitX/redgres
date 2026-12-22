@@ -172,7 +172,8 @@
 
 .redis-metrics {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  /* Four columns at most: seven facts then make two rows of about the same length. */
+  grid-template-columns: repeat(auto-fill, minmax(max(148px, (100% - 3 * var(--space-4)) / 4), 1fr));
   gap: var(--space-3) var(--space-4);
   padding: 0 0 18px 38px;
 }
@@ -213,15 +214,18 @@
   flex-basis: 100%;
 }
 
-.status-map.status-map-loading {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 60px;
-  padding: 30px 0 30px 336px;
+/* The page is drawn before the answers are here; only these words wait. */
+.state-loading {
+  width: 84px;
 }
 
-.status-map-loading .loading-line:nth-child(even) {
-  width: 72%;
+.status-hub-copy .state-loading {
+  margin-block: calc(var(--space-2) + 5px) 5px;
+}
+
+.redis-metrics .loading-line {
+  width: 64px;
+  margin-block: 5px;
 }
 
 .overview-lower {
@@ -247,7 +251,7 @@
   grid-template-columns: minmax(150px, 1.1fr) minmax(0, 1.3fr) 84px auto;
   align-items: center;
   gap: 0 var(--space-4);
-  min-height: 44px;
+  min-height: 45px;
   border-top: 1px solid var(--line);
 }
 
@@ -418,11 +422,6 @@
 
   .status-node > .form-warning {
     margin-left: 0;
-  }
-
-  .status-map.status-map-loading {
-    display: grid;
-    padding: 90px 0 30px 60px;
   }
 
   .overview-quick-create {

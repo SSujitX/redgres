@@ -28,8 +28,17 @@ export function initialTheme(): Theme {
 
 export function applyTheme(theme: Theme): void {
   const root = document.documentElement;
+  const switching = root.dataset.theme !== undefined && root.dataset.theme !== theme;
+  if (switching) {
+    root.dataset.themeSwitching = "";
+  }
   root.dataset.theme = theme;
   root.style.colorScheme = theme;
+  if (switching) {
+    // The new colours are settled while transitions are off, so the whole page changes in one frame.
+    void root.offsetHeight;
+    delete root.dataset.themeSwitching;
+  }
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   if (meta) {
     meta.content = theme === "dark" ? THEME_COLOR_DARK : THEME_COLOR_LIGHT;

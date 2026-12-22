@@ -110,13 +110,9 @@ describe("DomainNetworkPage", () => {
     );
     render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
     expect(
-      await screen.findByText((_, element) =>
-        element?.textContent === "TLS: Certificate prepared; PostgreSQL TLS not applied"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText((_, element) =>
-        element?.textContent === "TLS: Certificate prepared; Redis TLS not applied"),
-    ).toBeInTheDocument();
+      await screen.findAllByText((_, element) =>
+        element?.tagName === "P" && element.textContent === "TLS: Certificate ready, not in use yet"),
+    ).toHaveLength(2);
     expect(screen.queryByRole("button", { name: "Issue TLS certificates" })).not.toBeInTheDocument();
   });
 
@@ -343,13 +339,13 @@ describe("DomainNetworkPage", () => {
     await screen.findByLabelText("Zone");
 
     fireEvent.change(screen.getByLabelText("Zone"), { target: { value: "example.com" } });
-    expect((screen.getByPlaceholderText("console.example.com") as HTMLInputElement).value).toBe("console.example.com");
+    expect((screen.getByLabelText("Redgres console") as HTMLInputElement).value).toBe("console.example.com");
 
-    fireEvent.change(screen.getByPlaceholderText("console.example.com"), {
+    fireEvent.change(screen.getByLabelText("Redgres console"), {
       target: { value: "app.example.com" },
     });
     fireEvent.change(screen.getByLabelText("Zone"), { target: { value: "other.com" } });
-    expect((screen.getByPlaceholderText("console.example.com") as HTMLInputElement).value).toBe("app.example.com");
+    expect((screen.getByLabelText("Redgres console") as HTMLInputElement).value).toBe("app.example.com");
   });
 
   it("suggests console.<zone> and applies with CSRF", async () => {
@@ -399,10 +395,10 @@ describe("DomainNetworkPage", () => {
     await screen.findByLabelText("Zone");
 
     fireEvent.change(screen.getByLabelText("Zone"), { target: { value: "example.com" } });
-    fireEvent.change(screen.getByPlaceholderText("203.0.113.10"), {
+    fireEvent.change(screen.getByLabelText("Origin IP"), {
       target: { value: "203.0.113.10" },
     });
-    expect((screen.getByPlaceholderText("console.example.com") as HTMLInputElement).value).toBe("console.example.com");
+    expect((screen.getByLabelText("Redgres console") as HTMLInputElement).value).toBe("console.example.com");
     expect(screen.getByRole("button", { name: "Apply domain" })).toBeEnabled();
 
     fireEvent.click(screen.getByRole("button", { name: "Apply domain" }));
@@ -621,7 +617,7 @@ describe("DomainNetworkPage", () => {
     render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
     await screen.findByLabelText("Zone");
     fireEvent.change(screen.getByLabelText("Zone"), { target: { value: "example.com" } });
-    fireEvent.change(screen.getByPlaceholderText("203.0.113.10"), { target: { value: "203.0.113.10" } });
+    fireEvent.change(screen.getByLabelText("Origin IP"), { target: { value: "203.0.113.10" } });
     fireEvent.click(screen.getByRole("button", { name: "Apply domain" }));
     expect(await screen.findByText("Nobody yet")).toBeInTheDocument();
 
@@ -698,7 +694,7 @@ describe("DomainNetworkPage", () => {
 
     fireEvent.click(screen.getByLabelText(/Manual DNS/));
     fireEvent.change(screen.getByLabelText("Zone"), { target: { value: "example.com" } });
-    fireEvent.change(screen.getByPlaceholderText("203.0.113.10"), {
+    fireEvent.change(screen.getByLabelText("Origin IP"), {
       target: { value: "203.0.113.10" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save manual plan" }));

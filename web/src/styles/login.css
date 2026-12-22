@@ -25,6 +25,10 @@
   width: 132px;
 }
 
+.brand-logo-login > .brand-logo-image {
+  height: 48px;
+}
+
 .login-panel {
   align-self: center;
   justify-self: center;
@@ -35,9 +39,9 @@
 
 .login-panel-heading {
   margin-bottom: 6px;
-  font-size: 1.875rem;
+  font-size: var(--text-display);
   font-weight: 650;
-  line-height: 1.2;
+  --leading: 1.2;
   letter-spacing: -0.025em;
 }
 
@@ -144,7 +148,7 @@
   left: calc(100% + 16px);
   color: var(--ink-soft);
   font-family: var(--font-display);
-  font-size: 1.0625rem;
+  font-size: var(--text-md);
   font-weight: 600;
   letter-spacing: -0.01em;
 }

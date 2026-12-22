@@ -94,7 +94,6 @@ export function DomainEndpointField({
         autoComplete="off"
         value={value}
         readOnly={readOnly}
-        placeholder={endpoint.placeholder}
         aria-describedby={`${inputId}-about`}
         onChange={(event) => onChange(event.target.value)}
       />

@@ -18,20 +18,21 @@ export default function DocsPage({
   const article = focusArticle ? lookupDoc(focusArticle) : undefined;
   const articleRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
-  /** The article to return to in the list after "Back to documentation". */
-  const returnTo = useRef<string | null>(null);
+  /** The article that was open, to return to its place in the list. */
+  const shown = useRef<string | null>(null);
 
   useEffect(() => {
     if (article) {
+      shown.current = article.id;
       articleRef.current?.focus({ preventScroll: true });
       if (window.scrollY > 0) {
         window.scrollTo(0, 0);
       }
       return;
     }
-    if (returnTo.current !== null) {
-      listRef.current?.querySelector<HTMLButtonElement>(`[data-article="${returnTo.current}"]`)?.focus();
-      returnTo.current = null;
+    if (shown.current !== null) {
+      listRef.current?.querySelector<HTMLButtonElement>(`[data-article="${shown.current}"]`)?.focus();
+      shown.current = null;
     }
   }, [article, focusNonce]);
 
@@ -70,10 +71,7 @@ export default function DocsPage({
           <button
             type="button"
             className="text-button quiet-button docs-back"
-            onClick={() => {
-              returnTo.current = article.id;
-              onBack();
-            }}
+            onClick={onBack}
           >
             <Icon name="arrow-left" size={16} />
             Back to documentation

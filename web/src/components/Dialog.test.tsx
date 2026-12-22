@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useRef, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import Dialog from "./Dialog";
@@ -78,5 +78,28 @@ describe("Dialog", () => {
     open();
     const names = screen.getByRole("dialog").querySelectorAll(".form-actions button");
     expect([...names].map((button) => button.textContent)).toEqual(["Cancel", "Go"]);
+  });
+
+  it("fades out before it goes, once, and cannot confirm on the way", async () => {
+    const onConfirm = vi.fn();
+    let finish: () => void = () => {};
+    const animate = vi.fn(() => ({ finished: new Promise<void>((resolve) => (finish = resolve)) }));
+    Object.defineProperty(HTMLElement.prototype, "animate", { configurable: true, value: animate });
+    document.documentElement.style.setProperty("--motion-fast", "120ms");
+    try {
+      open({ onConfirm });
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      fireEvent.click(screen.getByRole("button", { name: "Go" }));
+      expect(animate).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      await act(async () => finish());
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Open" })).toHaveFocus();
+      expect(onConfirm).not.toHaveBeenCalled();
+    } finally {
+      delete (HTMLElement.prototype as { animate?: unknown }).animate;
+      document.documentElement.style.removeProperty("--motion-fast");
+    }
   });
 });

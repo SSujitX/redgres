@@ -15,9 +15,9 @@ import {
 } from "../../api/redis";
 import { wrongOwnerPassword } from "../../components/DestructiveDialog";
 import Icon, { EngineMark } from "../../components/icons";
+import NameText from "../../components/NameText";
 import { confirmLeave } from "../../components/leaveGuard";
 import { useInspectorFocus } from "../../components/useInspectorFocus";
-import { displayText } from "../../text/displayText";
 import CreateAclUserForm from "./CreateAclUserForm";
 import CredentialTicket, { type ShownCredential } from "./CredentialTicket";
 import DeleteAclUserDialog from "./DeleteAclUserDialog";
@@ -27,7 +27,7 @@ import RotatePasswordDialog from "./RotatePasswordDialog";
 
 const sessionExpired = "Your session has expired. Sign in again to continue.";
 const notConfigured = "Redis is not set up.";
-const emptyUsers = "No ACL users.";
+const emptyUsers = "No ACL users yet.";
 const truncatedCopy = "ACL user list truncated.";
 const notFound = "ACL user not found.";
 const redisUnavailable = "Redis is unavailable.";
@@ -128,7 +128,11 @@ function parseDetailUser(raw: unknown): DetailUser | null {
 }
 
 function IsolatedId({ value }: { value: string }) {
-  return <span className="bidi-isolate identifier">{displayText(value)}</span>;
+  return (
+    <span className="bidi-isolate identifier">
+      <NameText value={value} />
+    </span>
+  );
 }
 
 function namedPreset(value: string): RedisAclPreset {

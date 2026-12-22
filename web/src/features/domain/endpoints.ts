@@ -6,7 +6,6 @@ export type DomainEndpointDef = {
   description: string;
   routing: string;
   service: "postgres" | "redis" | null;
-  placeholder: string;
 };
 
 const tunneled = "Through Cloudflare, after sign-in";
@@ -15,10 +14,9 @@ export const DOMAIN_ENDPOINTS: DomainEndpointDef[] = [
   {
     key: "console",
     title: "Redgres console",
-    description: "This panel",
+    description: "This console",
     routing: tunneled,
     service: null,
-    placeholder: "console.example.com",
   },
   {
     key: "db",
@@ -26,15 +24,13 @@ export const DOMAIN_ENDPOINTS: DomainEndpointDef[] = [
     description: "For your apps, direct and pooled",
     routing: "Straight to this server, encrypted",
     service: "postgres",
-    placeholder: "db.example.com",
   },
   {
     key: "rs",
     title: "Redis connection",
-    description: "Not available in this version.",
-    routing: "Not available in this version.",
+    description: "Reserved for later",
+    routing: "Reserved. Redis cannot be reached from outside in this version.",
     service: "redis",
-    placeholder: "rs.example.com",
   },
   {
     key: "pgadmin",
@@ -42,7 +38,6 @@ export const DOMAIN_ENDPOINTS: DomainEndpointDef[] = [
     description: "PostgreSQL in the browser",
     routing: tunneled,
     service: "postgres",
-    placeholder: "pgadmin.example.com",
   },
   {
     key: "redis",
@@ -50,6 +45,5 @@ export const DOMAIN_ENDPOINTS: DomainEndpointDef[] = [
     description: "Redis in the browser",
     routing: tunneled,
     service: "redis",
-    placeholder: "redis.example.com",
   },
 ];

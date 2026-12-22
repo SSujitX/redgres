@@ -6,7 +6,9 @@ import {
   type PostgresSecurityDatabase,
   type PostgresSecuritySummary,
 } from "../../api/postgres";
+import { IsolatedText } from "../../components/AuditText";
 import Icon from "../../components/icons";
+import NameText from "../../components/NameText";
 import { displayText } from "../../text/displayText";
 
 const sessionExpired = "Your session has expired. Sign in again to continue.";
@@ -108,7 +110,7 @@ function IsolatedId({ value, title }: { value: string; title?: string }) {
   const shown = displayText(value);
   return (
     <span className="bidi-isolate identifier" title={title ?? shown}>
-      {shown}
+      <NameText value={value} />
     </span>
   );
 }
@@ -427,6 +429,11 @@ function DatabaseLedger({ rows }: { rows: PostgresSecurityDatabase[] }) {
   );
 }
 
+/** What the connections are doing: a word to read, not a name to copy. */
+function ConnectionState({ value }: { value?: string }) {
+  return value ? <IsolatedText value={value} /> : <span className="answer-no">—</span>;
+}
+
 function ConnectionLedger({ rows }: { rows: PostgresSecurityConnection[] }) {
   const cells = (row: PostgresSecurityConnection) =>
     [
@@ -434,7 +441,6 @@ function ConnectionLedger({ rows }: { rows: PostgresSecurityConnection[] }) {
       ["Role", row.user],
       ["Client", row.client],
       ["Application", row.application],
-      ["State", row.state],
     ] as const;
   const key = (row: PostgresSecurityConnection, index: number) =>
     `${row.database}-${row.user}-${row.client}-${row.application}-${row.state}-${index}`;
@@ -463,6 +469,9 @@ function ConnectionLedger({ rows }: { rows: PostgresSecurityConnection[] }) {
                     {value ? <IsolatedId value={value} /> : <span className="answer-no">—</span>}
                   </td>
                 ))}
+                <td>
+                  <ConnectionState value={row.state} />
+                </td>
                 <td className="metric cell-number">{metricText(row.count)}</td>
               </tr>
             ))}
@@ -479,6 +488,12 @@ function ConnectionLedger({ rows }: { rows: PostgresSecurityConnection[] }) {
                   <dd>{value ? <IsolatedId value={value} /> : <span className="answer-no">—</span>}</dd>
                 </div>
               ))}
+              <div>
+                <dt>State</dt>
+                <dd>
+                  <ConnectionState value={row.state} />
+                </dd>
+              </div>
               <div>
                 <dt>Count</dt>
                 <dd className="metric">{metricText(row.count)}</dd>

@@ -122,6 +122,8 @@ function ToolLinkActions({ csrf, links }: { csrf: string; links: ToolLinks }) {
   return <ExpertToolsSection csrf={csrf} toolLinks={links} variant="compact" />;
 }
 
+const REDIS_FACTS = ["Version", "Uptime", "Clients", "Used / max memory", "Ops/s", "DB size", "Latency"];
+
 function RedisMetrics({
   headlineTone,
   detail,
@@ -129,8 +131,22 @@ function RedisMetrics({
   headlineTone: Tone;
   detail: RedisDetail;
 }) {
-  if (detail.kind === "none" || detail.kind === "not_configured") {
+  if (detail.kind === "not_configured") {
     return null;
+  }
+  if (detail.kind === "none") {
+    return (
+      <dl className="redis-metrics" aria-hidden="true">
+        {REDIS_FACTS.map((fact) => (
+          <div key={fact}>
+            <dt>{fact}</dt>
+            <dd>
+              <span className="loading-line" />
+            </dd>
+          </div>
+        ))}
+      </dl>
+    );
   }
   if (detail.kind === "ok") {
     const { metrics } = detail;
@@ -290,7 +306,8 @@ export default function OverviewPage({
   const byId = indexById(statusComponents);
   const showCards = !statusError && statusComponents !== null;
   const showRecentAudit = !statusError;
-  const showQuickCreate = showCards && byId.get("postgres_direct")?.state === "ok";
+  const waiting = statusComponents === null && !statusError;
+  const showQuickCreate = waiting || (showCards && byId.get("postgres_direct")?.state === "ok");
 
   const toneOf = (id: string) => presentation(byId.get(id)?.state);
 
@@ -300,7 +317,7 @@ export default function OverviewPage({
         <div className="page-header-row">
           <div className="page-header-copy">
             <h1>Overview</h1>
-            <p>{showCards ? summary(byId) : "Is everything on this server reachable?"}</p>
+            <p>{showCards ? summary(byId) : waiting ? "Checking everything that is set up on this server." : "Is everything on this server reachable?"}</p>
           </div>
           <button type="button" className="text-button" onClick={refresh}>
             <Icon name="refresh" size={16} />
@@ -313,23 +330,23 @@ export default function OverviewPage({
           {statusError}
         </p>
       ) : null}
-      {statusLoading && statusComponents === null && !statusError ? (
+      {waiting ? (
         <p className="visually-hidden" role="status">
           Loading component status.
         </p>
       ) : null}
-      {statusComponents === null && !statusError ? <WiringPlaceholder /> : null}
-      {showCards ? (
-        <Wiring states={NODES.map((node) => wireState(toneOf(node.id).tone))}>
-          <ul className="status-map" aria-busy={statusLoading || redisLoading}>
-            <li className="status-hub" aria-label={`${HUB.title}: ${toneOf(HUB.id).text}`}>
+      {waiting || showCards ? (
+        // Everything but the answers is known, so nothing moves when they arrive.
+        <Wiring states={waiting ? null : NODES.map((node) => wireState(toneOf(node.id).tone))}>
+          <ul className="status-map" aria-busy={!waiting && (statusLoading || redisLoading)} inert={waiting}>
+            <li className="status-hub" aria-label={waiting ? undefined : `${HUB.title}: ${toneOf(HUB.id).text}`}>
               <span data-wire-hub="" className="status-hub-mark">
                 <RedgresMark size={31} />
               </span>
               <div className="status-hub-copy">
                 <h2>{HUB.title}</h2>
                 <p className="muted-copy">{HUB.about}</p>
-                <StateText {...toneOf(HUB.id)} />
+                {waiting ? <StateLoading /> : <StateText {...toneOf(HUB.id)} />}
               </div>
             </li>
             {NODES.map((node) => {
@@ -338,7 +355,7 @@ export default function OverviewPage({
                 <li
                   key={node.id}
                   className={node.mark === "postgres" || node.mark === "redis" ? `status-node status-card-${node.mark}` : "status-node"}
-                  aria-label={`${node.title}: ${text}`}
+                  aria-label={waiting ? undefined : `${node.title}: ${text}`}
                 >
                   <div className="status-node-head" data-wire-node="">
                     <span className="status-node-mark">
@@ -348,9 +365,11 @@ export default function OverviewPage({
                       <h2>{node.title}</h2>
                       <p className="muted-copy">{node.about}</p>
                     </div>
-                    <StateText text={text} tone={tone} />
+                    {waiting ? <StateLoading /> : <StateText text={text} tone={tone} />}
                   </div>
-                  {node.id === "redis" ? <RedisMetrics headlineTone={tone} detail={redisDetail} /> : null}
+                  {node.id === "redis" && (redisDetail.kind !== "none" || waiting || tone === "ok") ? (
+                    <RedisMetrics headlineTone={tone} detail={redisDetail} />
+                  ) : null}
                   {node.id === "tool_links" ? <ToolLinkActions csrf={csrf} links={toolLinks} /> : null}
                 </li>
               );
@@ -378,7 +397,12 @@ export default function OverviewPage({
           </section>
         ) : null}
         {onNavigate && showQuickCreate ? (
-          <section className="overview-quick-create" aria-labelledby="overview-quick-create-title">
+          <section
+            className="overview-quick-create"
+            // Its place is kept, but nothing is offered before PostgreSQL has answered.
+            style={waiting ? { visibility: "hidden" } : undefined}
+            aria-labelledby="overview-quick-create-title"
+          >
             <h2 id="overview-quick-create-title">Quick create</h2>
             <p className="muted-copy">A new database comes with its own user, password and connection URL.</p>
             <button type="button" className="primary-button" onClick={() => onNavigate("postgres-create")}>
@@ -406,13 +430,6 @@ function summary(byId: Map<string, StatusComponent>): string {
   return `${list} did not answer the last check. The rest keeps working.`;
 }
 
-function WiringPlaceholder() {
-  return (
-    <div className="status-map status-map-loading" aria-hidden="true">
-      <span className="loading-line" />
-      <span className="loading-line" />
-      <span className="loading-line" />
-      <span className="loading-line" />
-    </div>
-  );
+function StateLoading() {
+  return <span className="loading-line state-loading" />;
 }

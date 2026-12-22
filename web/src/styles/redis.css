@@ -2,9 +2,11 @@
 
 /* --------------------------------------------------------- Shared parts */
 
-/* Alphabetical columns, so a command is found by eye without a 60-line list. */
+/* Alphabetical, in columns that line up, so a command is found by eye without a 60-line list. */
 .rule-list {
-  columns: 7rem;
+  display: grid;
+  align-content: start;
+  grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
   column-gap: var(--space-3);
   margin: 0;
   padding: 0;
@@ -14,8 +16,7 @@
 
 .rule-list li {
   color: var(--ink-soft);
-  line-height: 23px;
-  break-inside: avoid;
+  line-height: 24px;
 }
 
 /* The longest names may lean into the gap before they wrap. */
@@ -23,6 +24,7 @@
   display: inline-block;
   width: max-content;
   max-width: calc(100% + 10px);
+  line-height: inherit;
   vertical-align: top;
 }
 
@@ -292,7 +294,7 @@
 
 @media (max-width: 479px) {
   .rule-list {
-    columns: 6.25rem;
+    grid-template-columns: repeat(auto-fill, minmax(6.25rem, 1fr));
     font-size: var(--text-xs);
   }
 }

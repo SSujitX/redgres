@@ -18,6 +18,7 @@
   width: 100%;
   max-width: calc(var(--content-width) + var(--gutter) * 2);
   min-width: 0;
+  margin-inline: auto;
   padding: var(--space-5) var(--gutter) var(--space-8);
 }
 
@@ -72,19 +73,24 @@
   align-items: center;
   height: 44px;
   padding: 0 4px;
-  border: 0;
   border-radius: var(--radius-control);
-  background: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .brand-home:hover {
+    background: var(--surface-active);
+  }
 }
 
 .brand-logo {
   display: block;
-  width: 112px;
+  width: 115px;
 }
 
 .brand-logo-image {
   width: 100%;
-  height: auto;
+  height: 42px;
+  object-fit: contain;
 }
 
 .app-nav {
@@ -139,6 +145,7 @@
   color: var(--ink-soft);
   font-weight: 500;
   text-align: left;
+  text-decoration: none;
 }
 
 .nav-item .ui-icon {
@@ -212,7 +219,7 @@
   justify-content: space-between;
   gap: var(--space-2);
   flex: none;
-  min-height: 36px;
+  min-height: 37px;
   padding: var(--space-3) 10px 0;
   border-top: 1px solid var(--line);
   font-size: var(--text-sm);
@@ -268,14 +275,15 @@
   align-items: center;
   gap: 6px;
   height: var(--topbar-height);
-  padding: 0 calc(var(--gutter) - 8px) 0 var(--gutter);
+  /* The bar spans the window; what is in it keeps the edges of the page below. */
+  --edge-space: max(var(--gutter), (100% - var(--content-width)) / 2);
+  padding: 0 calc(var(--edge-space) - 8px) 0 var(--edge-space);
   background: var(--surface);
 }
 
 /* A rule appears only when content slides under the bar. */
 @supports (animation-timeline: scroll()) {
   .topbar {
-    border-bottom: 1px solid transparent;
     animation: topbar-rule linear both;
     animation-timeline: scroll(root);
     animation-range: 0 24px;
@@ -284,8 +292,15 @@
 
 @keyframes topbar-rule {
   to {
-    border-bottom-color: var(--line);
+    box-shadow: 0 1px 0 var(--line);
   }
+}
+
+.topbar-end {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
 }
 
 .topbar-health {
@@ -337,23 +352,12 @@
   }
 }
 
-.topbar-context {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: var(--text-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .search-trigger {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  width: 232px;
+  width: min(320px, 40vw);
   height: var(--control);
-  margin-right: 6px;
   padding: 0 8px 0 10px;
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
@@ -439,7 +443,7 @@
 .owner-dropdown {
   position: absolute;
   top: calc(100% + 6px);
-  right: 0;
+  right: 8px;
   z-index: 6;
   display: flex;
   flex-direction: column;
@@ -706,6 +710,7 @@
 
   .brand-logo-image {
     width: 104px;
+    height: 38px;
     max-width: none;
   }
 
@@ -761,10 +766,6 @@
   .sidebar-footer {
     display: none;
   }
-
-  .search-trigger {
-    width: 200px;
-  }
 }
 
 @media (max-width: 767px) {
@@ -778,20 +779,16 @@
     padding: 0 4px;
   }
 
-  /* The heading below says it, with room for the whole name. */
-  .topbar-context {
-    display: none;
-  }
-
-  .topbar-health {
-    margin-left: auto;
+  .topbar-end {
+    gap: 0;
+    margin: 0;
   }
 
   .search-trigger {
     justify-content: center;
     width: 44px;
     height: 44px;
-    margin: 0;
+    margin-left: auto;
     padding: 0;
     border: 0;
     background: none;
