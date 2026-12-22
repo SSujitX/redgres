@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"os"
 
@@ -205,12 +206,33 @@ func (a *domainApply) clearExisting(ctx context.Context, kind cloudflare.Existin
 		if item.Kind != kind || item.Hostname != hostname {
 			continue
 		}
+		a.logReplaced(item)
 		if err := a.deleteExisting(ctx, item); err != nil {
 			return a.fail(err)
 		}
 		a.replaced++
 	}
 	return nil
+}
+
+// logReplaced keeps what the owner needs to restore a resource by hand. Nothing
+// else remembers it once it is deleted.
+func (a *domainApply) logReplaced(item cloudflare.Existing) {
+	attrs := []any{
+		slog.String("request_id", requestID(a.r)),
+		slog.String("kind", string(item.Kind)),
+		slog.String("id", item.ID),
+		slog.String("name", item.Name),
+	}
+	if item.Kind == cloudflare.ExistingRecord {
+		attrs = append(attrs,
+			slog.String("type", item.Type),
+			slog.String("content", item.Content),
+			slog.Bool("proxied", item.Proxied),
+			slog.Int("ttl", item.TTL),
+		)
+	}
+	a.s.log.Warn("domain.replaced", attrs...)
 }
 
 func (a *domainApply) deleteExisting(ctx context.Context, item cloudflare.Existing) error {

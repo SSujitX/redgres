@@ -38,7 +38,7 @@ var allowedMetadataKeys = map[string]map[string]struct{}{
 	"domain.apply":                keySet("zone", "hostname_count", "replaced_count", "leftover_count"),
 	"domain.access.allow":         keySet("email_count", "leftover_count"),
 	"domain.confirm_reachable":    keySet("bootstrap_closed"),
-	"domain.disconnect":           keySet("zone"),
+	"domain.disconnect":           keySet("zone", "root_copy_removed"),
 	"domain.oauth.client":         keySet("configured"),
 	"domain.oauth.connect":        keySet("configured"),
 	"domain.tls.issue":            keySet("hostname_count"),
