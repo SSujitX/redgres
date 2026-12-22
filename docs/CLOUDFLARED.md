@@ -13,9 +13,9 @@ Primary Cloudflare references:
 `POST /api/v1/domain/apply` (after a per-zone API token is stored):
 
 1. Creates a **remotely managed** tunnel (`config_src=cloudflare`).
-2. Sets tunnel **ingress**: `hostname` → `http://127.0.0.1:<port>` where `<port>` comes from `REDGRES_ADDRESS` (always loopback origin on this host).
-3. Creates the proxied DNS CNAME to `<tunnel-id>.cfargotunnel.com`.
-4. Creates a deny-by-default Access app for the hostname (you still must add an allow policy).
+2. Sets tunnel **ingress**: `hostname` → `http://127.0.0.1:<port>` where `<port>` comes from `REDGRES_ADDRESS` (always loopback origin on this host), plus the pgAdmin and RedisInsight tool gates.
+3. Creates the proxied DNS CNAMEs to `<tunnel-id>.cfargotunnel.com`, with the comment `Managed by Redgres (tunnel <tunnel-id>)`. Keep the comment: a later install uses it to recognise leftovers.
+4. Creates a deny-by-default Access app named `Redgres: <hostname>` for each of these hostnames (you still must add an allow policy).
 5. Writes the one-time connector token to `REDGRES_TUNNEL_TOKEN_FILE` (mode `0600`, never returned by the API).
 
 Without `cloudflared` running with that token, the public hostname will not reach Redgres.
@@ -125,7 +125,7 @@ Apply creates an Access **application** only (deny by default). Use Domain & Net
 
 ## Disconnect
 
-`DELETE /api/v1/domain` deletes Cloudflare resources Redgres created and removes the tunnel token file. PathChanged treats that delete as a change, so the oneshot restarts the connector; `ConditionPathExists` then fails and the unit stays inactive. Explicit stop is still safe:
+`DELETE /api/v1/domain` deletes Cloudflare resources Redgres created and removes the tunnel token file. Resources you already deleted in the dashboard count as removed. PathChanged treats that delete as a change, so the oneshot restarts the connector; `ConditionPathExists` then fails and the unit stays inactive. Explicit stop is still safe:
 
 ```bash
 systemctl stop cloudflared-redgres.service

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"os"
 	"sync"
 	"time"
 
@@ -56,6 +57,7 @@ type domainActivity struct {
 	operation  string
 	inProgress bool
 	steps      []domainActivityStep
+	finishedAt time.Time
 }
 
 func (a *domainActivity) Start(operation string, ids []string) {
@@ -133,6 +135,7 @@ func (a *domainActivity) Succeed() {
 		}
 	}
 	a.inProgress = false
+	a.finishedAt = time.Now()
 }
 
 func (a *domainActivity) FailCurrent() {
@@ -155,6 +158,7 @@ func (a *domainActivity) FailCurrent() {
 		}
 	}
 	a.inProgress = false
+	a.finishedAt = time.Now()
 }
 
 func (a *domainActivity) Clear() {
@@ -178,6 +182,21 @@ func (a *domainActivity) Snapshot() (map[string]any, bool) {
 		"in_progress": a.inProgress,
 		"steps":       steps,
 	}, true
+}
+
+// failedBefore reports whether the last operation is one that failed before t.
+func (a *domainActivity) failedBefore(operation string, t time.Time) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.operation != operation || a.inProgress || !a.finishedAt.Before(t) {
+		return false
+	}
+	for _, step := range a.steps {
+		if step.State == domainActivityFailed {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) beginDomainActivity(operation string, ids ...string) func(*bool) {
@@ -206,24 +225,45 @@ func (s *Server) attachDomainActivity(resp map[string]any) {
 		}
 		return
 	}
-	failure := tlsops.ReadIssueFailure(s.cfg.TLSIssueResultFile)
-	hosts, _ := resp["hostnames"].(map[string]string)
-	if tlsops.ReadIssueResult(s.cfg.TLSIssueResultFile) != "failed" || !failure.Covers([]string{hosts["db"], hosts["rs"]}) {
-		if ok {
-			resp["activity"] = snap
-		}
+	if ok {
+		resp["activity"] = snap
+	}
+	pending, _ := resp["disconnect_pending"].(bool)
+	if pending || resp["dns_provider"] == "manual" {
 		return
 	}
-	retryAfter := ""
-	if !failure.RetryAfter.IsZero() {
-		retryAfter = failure.RetryAfter.Format(time.RFC3339)
+	// The root helper works outside this process: after an apply, a timeout, or a
+	// restart its files are the only truth.
+	step := domainActivityStep{ID: "issue_tls", Label: domainActivityLabels["issue_tls"]}
+	hostState := s.hostTLS()
+	names, _ := resp["hostnames"].(map[string]string)
+	hosts := []string{names["db"], names["rs"]}
+	resultFile := s.cfg.TLSIssueResultFile
+	switch {
+	case hostState == hostTLSRunning:
+		step.State = domainActivityRunning
+	case hostState == hostTLSAbandoned:
+		step.State = domainActivityFailed
+		step.FailureCode = string(tlsops.IssueFailureDependency)
+	case tlsops.ReadIssueResult(resultFile) == "failed" && tlsops.ReadIssueFailure(resultFile).Covers(hosts):
+		failure := tlsops.ReadIssueFailure(resultFile)
+		step.State = domainActivityFailed
+		step.FailureCode = string(failure.Code)
+		if !failure.RetryAfter.IsZero() {
+			step.RetryAfter = failure.RetryAfter.Format(time.RFC3339)
+		}
+	case tlsops.IssueResultCovers(resultFile, hosts):
+		info, err := os.Stat(resultFile)
+		if ok && (err != nil || !s.domainActivity.failedBefore("tls", info.ModTime())) {
+			return
+		}
+		step.State = domainActivityDone
+	default:
+		return
 	}
-	step := domainActivityStep{
-		ID:          "issue_tls",
-		Label:       domainActivityLabels["issue_tls"],
-		State:       domainActivityFailed,
-		FailureCode: string(failure.Code),
-		RetryAfter:  retryAfter,
+	resp["activity"] = map[string]any{
+		"operation":   "tls",
+		"in_progress": step.State == domainActivityRunning,
+		"steps":       []domainActivityStep{step},
 	}
-	resp["activity"] = map[string]any{"operation": "tls", "in_progress": false, "steps": []domainActivityStep{step}}
 }

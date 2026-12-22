@@ -1,6 +1,8 @@
 package tlsops
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -58,7 +60,7 @@ func WriteCloudflareDNSCredentials(path, token string) error {
 	if token == "" || strings.ContainsAny(token, " \t\r\n=") {
 		return errors.New("invalid cloudflare dns token")
 	}
-	return writeSecureFileAtomic(path, []byte("dns_cloudflare_api_token = "+token+"\n"))
+	return WriteSecretFile(path, []byte("dns_cloudflare_api_token = "+token+"\n"))
 }
 
 // WriteTLSIssueRequest writes hostnames only (no credentials) for the root helper.
@@ -82,7 +84,7 @@ func WriteTLSIssueRequest(path string, hostnames []string) error {
 		b.WriteString(host)
 	}
 	b.WriteByte('\n')
-	return writeSecureFileAtomic(path, []byte(b.String()))
+	return WriteSecretFile(path, []byte(b.String()))
 }
 
 // WriteTLSCredentialCleanupRequest asks the fixed root helper to remove its
@@ -93,7 +95,7 @@ func WriteTLSCredentialCleanupRequest(path string) error {
 	if path == "" {
 		return errors.New("tls cleanup request path is empty")
 	}
-	return writeSecureFileAtomic(path, []byte("cleanup_domain_tls\n"))
+	return WriteSecretFile(path, []byte("cleanup_domain_tls\n"))
 }
 
 // ReadIssueResult returns "issued", "failed", or "" if missing/unknown. Never a secret.
@@ -213,12 +215,22 @@ func parseIssueResult(path string) (string, map[string]struct{}) {
 	return status, covered
 }
 
-func writeSecureFileAtomic(path string, body []byte) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".tls-issue-request-*")
+// WriteSecretFile replaces path with a mode-0600 file in one rename, so a crash
+// or a concurrent reader never sees a truncated secret. Symlinked parents and an
+// existing non-regular target are refused.
+func WriteSecretFile(path string, body []byte) error {
+	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
+		return securefile.ErrNotRegular
+	}
+	suffix := make([]byte, 12)
+	if _, err := rand.Read(suffix); err != nil {
+		return err
+	}
+	tmp := filepath.Join(filepath.Dir(path), ".redgres-"+hex.EncodeToString(suffix))
+	f, err := securefile.OpenRegular(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
-	tmp := f.Name()
 	defer os.Remove(tmp)
 	if err := f.Chmod(0o600); err != nil {
 		_ = f.Close()
@@ -236,21 +248,6 @@ func writeSecureFileAtomic(path string, body []byte) error {
 		return err
 	}
 	return os.Rename(tmp, path)
-}
-
-func writeSecureFile(path string, body []byte) error {
-	f, err := securefile.OpenRegular(path, os.O_WRONLY|os.O_CREATE, 0o600)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	if err := f.Truncate(0); err != nil {
-		return err
-	}
-	if _, err := f.Write(body); err != nil {
-		return err
-	}
-	return f.Sync()
 }
 
 func validIssueHostname(s string) bool {
