@@ -69,7 +69,7 @@ test.describe("responsive navigation", () => {
     // Navigation inside drawer should have items
     const nav = drawer.getByRole("navigation", { name: "Primary" });
     await expect(nav).toBeVisible();
-    const firstItem = nav.getByRole("button", { name: "Overview" });
+    const firstItem = nav.getByRole("button", { name: "Overview", exact: true });
     await expect(firstItem).toBeVisible();
     await expect(firstItem).toBeFocused();
     await expect(nav.getByRole("button", { name: "Databases" })).toBeVisible();
@@ -118,16 +118,16 @@ test.describe("responsive navigation", () => {
 
     // The sidebar should have the narrow rail width, not the full sidebar
     const width = await sidebar.evaluate((el) => el.getBoundingClientRect().width);
-    // Rail width is 72px (var(--rail-width))
+    // Rail width is 68px (var(--rail-width))
     expect(width).toBeLessThanOrEqual(80);
     expect(width).toBeGreaterThanOrEqual(60);
 
-    // The full wordmark remains visible but scales to the narrow icon rail.
+    // The rail shows only the emblem part of the wordmark.
     const brandLogo = shellPage.locator(".app-sidebar .brand-logo");
     await expect(brandLogo).toBeVisible();
     const brandWidth = await brandLogo.evaluate((el) => el.getBoundingClientRect().width);
-    expect(brandWidth).toBeLessThanOrEqual(52);
-    expect(brandWidth).toBeGreaterThanOrEqual(44);
+    expect(brandWidth).toBeLessThanOrEqual(40);
+    expect(brandWidth).toBeGreaterThanOrEqual(28);
 
     // Navigation items should exist and be accessible
     const nav = shellPage.getByRole("navigation", { name: "Primary" });
@@ -155,7 +155,7 @@ test.describe("responsive navigation", () => {
     await expect(nav).toBeVisible();
 
     // Nav item labels should be visible at desktop
-    await expect(nav.getByRole("button", { name: "Overview" })).toBeVisible();
+    await expect(nav.getByRole("button", { name: "Overview", exact: true })).toBeVisible();
     await expect(nav.getByRole("button", { name: "Databases" })).toBeVisible();
     await expect(nav.getByRole("button", { name: "ACL users" })).toBeVisible();
     await expect(nav.getByRole("button", { name: "Audit" })).toBeVisible();
@@ -167,24 +167,24 @@ test.describe("responsive navigation", () => {
     const brandLogo = shellPage.locator(".app-sidebar .brand-logo");
     await expect(brandLogo).toBeVisible();
     const brandWidth = await brandLogo.evaluate((el) => el.getBoundingClientRect().width);
-    expect(brandWidth).toBeGreaterThanOrEqual(150);
-    expect(brandWidth).toBeLessThanOrEqual(170);
+    expect(brandWidth).toBeGreaterThanOrEqual(104);
+    expect(brandWidth).toBeLessThanOrEqual(120);
 
     // Hamburger menu should be hidden
     const menuButton = shellPage.locator(".drawer-toggle");
     await expect(menuButton).not.toBeVisible();
   });
 
-  test("wide desktop (1600x1000): wider sidebar at >= 1440px", async ({ shellPage }) => {
+  test("wide desktop (1600x1000): the sidebar keeps its width and the page keeps its measure", async ({ shellPage }) => {
     await shellPage.setViewportSize({ width: 1600, height: 1000 });
 
     const sidebar = shellPage.locator(".app-sidebar");
     await expect(sidebar).toBeVisible();
 
-    // At >= 1440px, sidebar width is var(--sidebar-wide) = 264px
     const width = await sidebar.evaluate((el) => el.getBoundingClientRect().width);
-    expect(width).toBeGreaterThanOrEqual(256);
-    expect(width).toBeLessThanOrEqual(280);
+    expect(Math.round(width)).toBe(248);
+    const page = await shellPage.locator("main article").evaluate((el) => el.getBoundingClientRect().width);
+    expect(page).toBeLessThanOrEqual(1240);
   });
 
   test("aggregate health moves between the desktop footer and responsive topbar", async ({ shellPage }) => {
@@ -381,7 +381,7 @@ test.describe("page navigation", () => {
     await expect(context).toHaveText("Documentation");
 
     // Navigate back to Overview
-    await nav.getByRole("button", { name: "Overview" }).click();
+    await nav.getByRole("button", { name: "Overview", exact: true }).click();
     await expect(context).toHaveText("Overview");
   });
 
@@ -470,7 +470,7 @@ test("shell does not persist its session CSRF value in browser storage", async (
   const nav = shellPage.getByRole("navigation", { name: "Primary" });
   await nav.getByRole("button", { name: "Databases" }).click();
   await nav.getByRole("button", { name: "ACL users" }).click();
-  await nav.getByRole("button", { name: "Overview" }).click();
+  await nav.getByRole("button", { name: "Overview", exact: true }).click();
 
   // The session response supplies this exact canary to page JavaScript.
   const stored = await shellPage.evaluate(() => {
