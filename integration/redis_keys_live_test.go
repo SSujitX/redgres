@@ -172,7 +172,7 @@ func (k *liveKeys) saved(name string, changes ...map[string]any) liveKeyAnswer {
 func (k *liveKeys) conflict(name string, changes ...map[string]any) {
 	k.t.Helper()
 	status, out := k.edit(name, changes...)
-	if status != http.StatusConflict || out.Error.Message != "This key changed since you loaded it. Nothing was saved." {
+	if status != http.StatusConflict || out.Error.Message != "This key changed since you loaded it. Nothing was saved. Discard your changes to see it as it is now." {
 		k.t.Fatalf("edit %q: %d %+v, want a conflict", name, status, out.Error)
 	}
 }
@@ -537,9 +537,31 @@ func TestLiveRedisKeysOneHugeEntry(t *testing.T) {
 	if got := rdb.HGet(ctx, "kx:hash", "small").Val(); got != "2" {
 		t.Errorf("small = %q", got)
 	}
+	// Redis announces the length first; the memory for it must not be set aside.
+	if got := allocated(func() { k.read("kx:list", "") }); got > 24<<20 {
+		t.Errorf("reading past the large entry took %d MiB", got>>20)
+	}
 	k.saved("kx:hash", remove("huge"))
 	if got := k.read("kx:hash", ""); len(got.Entries) != 1 {
 		t.Errorf("hash after removing the huge field: %+v", got.Entries)
+	}
+}
+
+// A user may create such a key below its own prefix. Everything else must stay
+// within reach.
+func TestLiveRedisKeysOneHugeName(t *testing.T) {
+	k := openLiveKeys(t, "kn:")
+	ctx, rdb := context.Background(), k.rdb
+	must(t, rdb.Set(ctx, "kn:ok:1", "x", 0).Err())
+	must(t, rdb.Set(ctx, "kn:big:"+strings.Repeat("n", 17<<20), "x", 0).Err())
+	const message = "Some of these keys have names too long to list. Redgres takes in at most 16 MB of names at once. Search for a prefix that leaves them out."
+	for _, path := range []string{"?prefix=kn:", "/groups?prefix=kn:"} {
+		if status, out := k.call(http.MethodGet, path, ""); status != http.StatusConflict || out.Error.Message != message {
+			t.Errorf("%s: %d %+v", path, status, out.Error)
+		}
+	}
+	if found := k.pages(url.Values{"prefix": {"kn:ok:"}}, 10); len(found) != 1 {
+		t.Errorf("another prefix: %v", found)
 	}
 }
 

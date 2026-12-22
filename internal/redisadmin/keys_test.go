@@ -426,11 +426,35 @@ func TestKeyGroupName(t *testing.T) {
 		"two words:c":                       "*",
 		"sixteenletterabc:x":                "sixteenletterabc:*",
 		"seventeenletterab:x":               "*",
+		"SHOP:cart":                         "SHOP:*",
+		"QmFzZVNpeHRZRm:x":                  "*",
 		"redis://user:pw@host:6379":         "redis:*",
 		strings.Repeat("abcdefg:", 30) + "": "abcdefg:*",
 	} {
 		if got := KeyGroupName(name); got != want {
 			t.Errorf("KeyGroupName(%q) = %q, want %q", name, got, want)
 		}
+	}
+}
+
+func TestNamesThatAreTooLarge(t *testing.T) {
+	svc, mem := keyService(map[string]*MemoryKey{
+		"a:1":                           {Type: TypeString, Text: "x"},
+		"b:" + strings.Repeat("x", 100): {Type: TypeString, Text: "x"},
+	})
+	mem.ReplyLimit = 50
+	ctx := context.Background()
+	if _, err := svc.ListKeys(ctx, KeyFilter{}, "", 10); !errors.Is(err, ErrNamesTooLarge) {
+		t.Errorf("list: %v", err)
+	}
+	if _, err := svc.KeyGroups(ctx, ""); !errors.Is(err, ErrNamesTooLarge) {
+		t.Errorf("groups: %v", err)
+	}
+	// A prefix that leaves the long name out still works, as the message says.
+	if page, err := svc.ListKeys(ctx, KeyFilter{Prefix: "a:"}, "", 10); err != nil || len(page.Keys) != 1 {
+		t.Errorf("other prefix: %+v %v", page, err)
+	}
+	if groups, err := svc.KeyGroups(ctx, "a:"); err != nil || groups.Single != 1 {
+		t.Errorf("groups of the other prefix: %+v %v", groups, err)
 	}
 }

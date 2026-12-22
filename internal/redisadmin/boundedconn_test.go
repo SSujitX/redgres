@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"net"
+	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -69,5 +71,96 @@ func TestBoundRepliesKeepsTheSocketVisible(t *testing.T) {
 	}
 	if _, ok := conn.(*boundedSocket); !ok {
 		t.Fatalf("connection = %T", conn)
+	}
+}
+
+func TestReplyFollowerStopsAtTheAnnouncedLength(t *testing.T) {
+	huge := strconv.Itoa(maxReplyBytes)
+	for reply, visible := range map[string]string{
+		"$5\r\nhello\r\n:12\r\n":               "",
+		"*2\r\n$-1\r\n$0\r\n\r\n+OK\r\n":       "",
+		"%1\r\n=6\r\ntxt:$9\r\n_\r\n#t\r\n":    "",
+		"-ERR $" + huge + "\r\n:1\r\n":         "",
+		"$" + huge + "\r\nxx":                  "$" + huge + "\r",
+		"*2\r\n$1\r\na\r\n$" + huge + "0\r\nx": "*2\r\n$1\r\na\r\n$" + huge + "0\r",
+		"!" + huge + huge + huge + "\r\nx":     "!" + huge + huge + huge + "\r",
+	} {
+		if visible == "" {
+			visible = reply
+		}
+		// The network may split a reply anywhere.
+		for size := 1; size <= len(reply); size++ {
+			var f replyFollower
+			got, left := "", maxReplyBytes
+			for at := 0; at < len(reply); at += size {
+				part := reply[at:min(at+size, len(reply))]
+				n := f.follow([]byte(part), left)
+				got += part[:n]
+				left -= n
+				if n < len(part) {
+					break
+				}
+			}
+			if got != visible {
+				t.Fatalf("%q in parts of %d: the client saw %q", reply, size, got)
+			}
+		}
+	}
+	// What was read before counts, also across the strings of one reply.
+	var f replyFollower
+	if n := f.follow([]byte("$10\r\n"), 17); n != 5 {
+		t.Fatalf("a string that just fits: %d", n)
+	}
+	f = replyFollower{}
+	if n := f.follow([]byte("$10\r\n"), 16); n != 4 {
+		t.Fatalf("a string that just does not fit: %d", n)
+	}
+}
+
+// The client reserves the memory for a string as soon as it knows its length.
+func TestLargeRepliesAreNotAllocated(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer conn.Close()
+				buf := make([]byte, 4096)
+				for {
+					n, err := conn.Read(buf)
+					if err != nil {
+						return
+					}
+					answer := "-ERR unknown command\r\n"
+					if strings.Contains(string(buf[:n]), "huge") {
+						answer = "$400000000\r\nxxxx"
+					}
+					if _, err := io.WriteString(conn, answer); err != nil {
+						return
+					}
+				}
+			}()
+		}
+	}()
+	opts := &redis.Options{Addr: listener.Addr().String(), Protocol: 2, DisableIdentity: true}
+	boundReplies(opts)
+	client := redis.NewClient(opts)
+	defer client.Close()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	err = client.Get(context.Background(), "huge").Err()
+	runtime.ReadMemStats(&after)
+	if !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("err = %v", err)
+	}
+	if got := after.TotalAlloc - before.TotalAlloc; got > 8<<20 {
+		t.Fatalf("%d bytes were allocated", got)
 	}
 }

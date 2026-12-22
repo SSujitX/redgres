@@ -53,6 +53,8 @@ var (
 	ErrUnsupportedType  = errors.New("unsupported key type")
 	// ErrTooLarge means that one entry alone is more than Redgres takes in.
 	ErrTooLarge = errors.New("value too large")
+	// ErrNamesTooLarge means that the same is true for the names of some keys.
+	ErrNamesTooLarge = errors.New("key names too large")
 	// ErrRefused means that Redis answered with an error and changed nothing.
 	ErrRefused = errors.New("refused by redis")
 	// ErrOutcomeUnknown means that the answer to a change was lost.
@@ -235,7 +237,7 @@ func (s *Service) KeyGroups(ctx context.Context, prefix string) (KeyGroups, erro
 	for {
 		names, next, err := s.client.ScanKeys(ctx, cursor, filter.pattern(), "", scanStep)
 		if err != nil {
-			return KeyGroups{}, classifyKeyError(err)
+			return KeyGroups{}, classifyScanError(err)
 		}
 		out.Scanned += scanStep
 		for _, name := range names {
@@ -321,7 +323,7 @@ func (s *Service) ListKeys(ctx context.Context, filter KeyFilter, cursor string,
 		step = min(step, max(maxScannedKeys-scanned, 1))
 		found, next, err := s.client.ScanKeys(ctx, pos.scan, filter.pattern(), filter.Type, step)
 		if err != nil {
-			return KeyPage{}, classifyKeyError(err)
+			return KeyPage{}, classifyScanError(err)
 		}
 		scanned += step
 		fresh := found[:0:0]
@@ -622,6 +624,13 @@ func jsonText(text string) string {
 	return strings.TrimSuffix(out.String(), "\n")
 }
 
+func classifyScanError(err error) error {
+	if errors.Is(err, ErrTooLarge) {
+		return ErrNamesTooLarge
+	}
+	return classifyKeyError(err)
+}
+
 // classifyKeyError keeps a refusal by Redis apart from an outage.
 func classifyKeyError(err error) error {
 	for _, known := range []error{ErrInvalidCursor, ErrConflict, ErrRefused, ErrOutcomeUnknown, ErrInvalidKeyChange, ErrUnsupportedType, ErrTooLarge} {
@@ -635,9 +644,9 @@ func classifyKeyError(err error) error {
 	return classifyRedisError(err)
 }
 
-// groupRe is a word that names a kind of keys. Tokens, numbers, addresses and
-// most other personal data do not fit.
-var groupRe = regexp.MustCompile(`^[A-Za-z][A-Za-z_-]{0,15}$`)
+// groupRe is a word that names a kind of keys. Tokens, numbers and addresses do
+// not fit; a name in letters only, such as "janedoe", does.
+var groupRe = regexp.MustCompile(`^([a-z][a-z_-]{0,15}|[A-Z][A-Z_-]{0,15})$`)
 
 // KeyGroupName names a key in the audit without giving it away: the first part,
 // when it can only be the name of a group. Anything after it may already belong

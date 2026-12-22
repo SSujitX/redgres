@@ -36,6 +36,7 @@ type boundedConn struct {
 	net.Conn
 	read    int
 	stopped bool
+	replies replyFollower
 }
 
 func (c *boundedConn) Write(p []byte) (int, error) {
@@ -54,8 +55,56 @@ func (c *boundedConn) Read(p []byte) (int, error) {
 	}
 	// One read can return megabytes at once.
 	n, err := c.Conn.Read(p[:min(len(p), left)])
+	if fits := c.replies.follow(p[:n], left); fits < n {
+		c.stopped = true
+		return fits, ErrTooLarge
+	}
 	c.read += n
 	return n, err
+}
+
+// replyFollower reads along with the client. Redis announces the length of a
+// string before it sends it, and the client sets aside that much memory at once:
+// the length has to be stopped, not only the string.
+type replyFollower struct {
+	payload int // bytes still to come of an announced string and its line end
+	inLine  bool
+	sized   bool // the line announces the length of a string
+	length  int
+}
+
+// follow returns how much of p the client may see: all of it, or everything
+// before the end of a line that announces more than what is left of the limit.
+func (f *replyFollower) follow(p []byte, left int) int {
+	for at := 0; at < len(p); {
+		if f.payload > 0 {
+			n := min(f.payload, len(p)-at)
+			f.payload -= n
+			at += n
+			continue
+		}
+		char := p[at]
+		at++
+		switch {
+		case !f.inLine:
+			f.inLine, f.length = true, 0
+			f.sized = char == '$' || char == '=' || char == '!'
+		case char == '\n':
+			f.inLine = false
+			if !f.sized {
+				continue
+			}
+			f.payload = f.length + len("\r\n")
+			if f.payload > left-at {
+				return at - 1
+			}
+		case char == '-':
+			f.sized = false // a string that does not exist has the length -1
+		case char >= '0' && char <= '9' && f.length <= maxReplyBytes:
+			f.length = f.length*10 + int(char-'0')
+		}
+	}
+	return len(p)
 }
 
 type boundedSocket struct {

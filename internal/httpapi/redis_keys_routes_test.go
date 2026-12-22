@@ -178,6 +178,13 @@ func TestRedisKeyReadRefusals(t *testing.T) {
 			}
 		}
 	}
+	mem.Err, mem.ReplyLimit = nil, 5
+	for _, path := range []string{"", "/groups"} {
+		status, body := callKeys(t, h, http.MethodGet, path, cookie, "", "")
+		if _, message := keyError(body); status != http.StatusConflict || message != redisKeyNamesMessage {
+			t.Errorf("long names on %q: %d %v", path, status, body)
+		}
+	}
 	srv.redis = nil
 	if status, _ := callKeys(t, h, http.MethodGet, "/groups", cookie, "", ""); status != http.StatusServiceUnavailable {
 		t.Errorf("not configured: %d", status)

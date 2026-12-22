@@ -36,7 +36,7 @@ type MemoryKeys struct {
 	Bucket int
 	// BeforeExec runs between the reads and the writes of a change.
 	BeforeExec func()
-	// ReplyLimit, when set, is the most one answer with entries may hold.
+	// ReplyLimit, when set, is the most one answer with names or entries may hold.
 	ReplyLimit int
 	Scans      int
 	Writes     []KeyWrite
@@ -95,11 +95,15 @@ func (k *MemoryKeys) ScanKeys(ctx context.Context, cursor uint64, pattern, keyTy
 	}
 	names := slices.Sorted(maps.Keys(k.Keys))
 	from, to, next := k.step(cursor, count, len(names))
-	out := []string{}
+	out, size := []string{}, 0
 	for _, name := range names[from:to] {
 		if globMatch(pattern, name) && (keyType == "" || k.Keys[name].Type == keyType) {
 			out = append(out, name)
+			size += len(name)
 		}
+	}
+	if k.ReplyLimit > 0 && size > k.ReplyLimit {
+		return nil, 0, ErrTooLarge
 	}
 	return out, next, nil
 }

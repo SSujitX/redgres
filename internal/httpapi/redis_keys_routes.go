@@ -20,11 +20,12 @@ const (
 
 	redisKeyEditOffMessage   = "Changing Redis keys is turned off."
 	redisKeyDeleteOffMessage = "Deleting Redis keys is turned off."
-	redisKeyConflictMessage  = "This key changed since you loaded it. Nothing was saved."
+	redisKeyConflictMessage  = "This key changed since you loaded it. Nothing was saved. Discard your changes to see it as it is now."
 	redisKeyMovedMessage     = "This key changed while it was read. Load it again."
 	redisKeyGoneMessage      = "This key no longer exists."
 	redisKeyDeniedMessage    = "Redis does not allow this for the administrative user of Redgres."
 	redisKeyRefusedMessage   = "Redis refused the change. Nothing was saved."
+	redisKeyNamesMessage     = "Some of these keys have names too long to list. Redgres takes in at most 16 MB of names at once. Search for a prefix that leaves them out."
 	redisKeyTooLargeMessage  = "The next entry of this key is larger than 16 MB. Redgres does not load it."
 	redisKeyNoCompareMessage = "This key holds a value larger than 16 MB, which Redgres does not load. Nothing was saved."
 	redisKeyUnknownMessage   = "Redis did not answer in time. Load the key again to see whether the change was saved."
@@ -248,6 +249,8 @@ func (s *Server) writeRedisKeyReadError(w http.ResponseWriter, r *http.Request, 
 		s.writeError(w, r, http.StatusNotFound, CodeNotFound, redisKeyGoneMessage)
 	case errors.Is(err, redisadmin.ErrConflict):
 		s.writeError(w, r, http.StatusConflict, CodeConflict, redisKeyMovedMessage)
+	case errors.Is(err, redisadmin.ErrNamesTooLarge):
+		s.writeError(w, r, http.StatusConflict, CodeConflict, redisKeyNamesMessage)
 	case errors.Is(err, redisadmin.ErrTooLarge):
 		s.writeError(w, r, http.StatusConflict, CodeConflict, redisKeyTooLargeMessage)
 	case errors.Is(err, redisadmin.ErrPermissionDenied):
