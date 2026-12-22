@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { displayText } from "../../text/displayText";
 import { copyText } from "../../text/copyText";
 
@@ -25,6 +25,35 @@ export default function CredentialTicket({
   rotateWarning = false,
 }: CredentialTicketProps) {
   const titleId = useId();
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const [copyNotice, setCopyNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const oneTime = kind === "redis";
+
+  useEffect(() => {
+    titleRef.current?.focus();
+  }, []);
+
+  // Closing the tab would lose the only copy of a one-time password.
+  useEffect(() => {
+    if (!oneTime) {
+      return;
+    }
+    function onBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+    }
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [oneTime]);
+
+  async function copy(label: string, value: string) {
+    const ok = await copyText(value);
+    setCopyNotice(
+      ok
+        ? { ok, text: `${label} copied.` }
+        : { ok, text: `The browser blocked the copy. Select the ${label.toLowerCase()} above and copy it yourself.` },
+    );
+  }
+
   const postgres = kind === "postgres";
   const pgadmin = kind === "pgadmin";
   const identityLabel = pgadmin ? "Email" : "Username";
@@ -41,8 +70,10 @@ export default function CredentialTicket({
       : "This is a one-time Redis credential. Redgres cannot show the password again after you dismiss this ticket.";
 
   return (
-    <section className="credential-ticket" role="alertdialog" aria-labelledby={titleId} aria-modal="true">
-      <h2 id={titleId}>{title}</h2>
+    <section className="credential-ticket" role="alertdialog" aria-labelledby={titleId}>
+      <h2 id={titleId} ref={titleRef} tabIndex={-1}>
+        {title}
+      </h2>
       <p className="muted-copy">{semantics}</p>
       {rotateWarning ? (
         <p className="form-warning">
@@ -53,14 +84,14 @@ export default function CredentialTicket({
         <div>
           <dt>{identityLabel}</dt>
           <dd className="bidi-isolate identifier">{displayText(credential.username)}</dd>
-          <button type="button" className="text-button" onClick={() => void copyText(credential.username)}>
+          <button type="button" className="text-button" onClick={() => void copy(identityLabel, credential.username)}>
             {identityCopy}
           </button>
         </div>
         <div>
           <dt>Password</dt>
           <dd className="bidi-isolate identifier">{displayText(credential.password)}</dd>
-          <button type="button" className="text-button" onClick={() => void copyText(credential.password)}>
+          <button type="button" className="text-button" onClick={() => void copy("Password", credential.password)}>
             Copy password
           </button>
         </div>
@@ -68,7 +99,7 @@ export default function CredentialTicket({
           <div>
             <dt>Master password</dt>
             <dd className="bidi-isolate identifier">{displayText(credential.masterPassword)}</dd>
-            <button type="button" className="text-button" onClick={() => void copyText(credential.masterPassword ?? "")}>
+            <button type="button" className="text-button" onClick={() => void copy("Master password", credential.masterPassword ?? "")}>
               Copy master password
             </button>
           </div>
@@ -79,7 +110,7 @@ export default function CredentialTicket({
               <div>
                 <dt>Direct URL</dt>
                 <dd className="bidi-isolate identifier">{displayText(credential.directUrl)}</dd>
-                <button type="button" className="text-button" onClick={() => void copyText(credential.directUrl ?? "")}>
+                <button type="button" className="text-button" onClick={() => void copy("Direct URL", credential.directUrl ?? "")}>
                   Copy Direct URL
                 </button>
               </div>
@@ -88,7 +119,7 @@ export default function CredentialTicket({
               <div>
                 <dt>Pooled URL</dt>
                 <dd className="bidi-isolate identifier">{displayText(credential.pooledUrl)}</dd>
-                <button type="button" className="text-button" onClick={() => void copyText(credential.pooledUrl ?? "")}>
+                <button type="button" className="text-button" onClick={() => void copy("Pooled URL", credential.pooledUrl ?? "")}>
                   Copy Pooled URL
                 </button>
               </div>
@@ -98,12 +129,17 @@ export default function CredentialTicket({
           <div>
             <dt>URL</dt>
             <dd className="bidi-isolate identifier">{displayText(credential.url)}</dd>
-            <button type="button" className="text-button" onClick={() => void copyText(credential.url ?? "")}>
+            <button type="button" className="text-button" onClick={() => void copy("URL", credential.url ?? "")}>
               Copy URL
             </button>
           </div>
         ) : null}
       </dl>
+      {copyNotice ? (
+        <p className={copyNotice.ok ? "muted-copy" : "form-error"} role={copyNotice.ok ? "status" : "alert"}>
+          {copyNotice.text}
+        </p>
+      ) : null}
       <p className="form-warning">
         Copied values remain in the operating system clipboard history outside Redgres control.
       </p>

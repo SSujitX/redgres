@@ -1,11 +1,12 @@
-export async function copyText(value: string): Promise<void> {
+/** Resolves to false when the browser refused the copy. */
+export async function copyText(value: string): Promise<boolean> {
   if (value === "") {
-    return;
+    return false;
   }
   if (navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(value);
-      return;
+      return true;
     } catch {
       // Fall through to execCommand for permission or transient failures.
     }
@@ -18,21 +19,28 @@ export async function copyText(value: string): Promise<void> {
   document.body.appendChild(area);
   area.select();
   try {
-    document.execCommand("copy");
+    return document.execCommand("copy");
+  } catch {
+    return false;
   } finally {
     document.body.removeChild(area);
   }
 }
 
 /** Keeps a user-gesture alive while an async value is fetched (e.g. POST reveal). */
-export async function copyTextFromPromise(getValue: () => Promise<string>): Promise<void> {
+export async function copyTextFromPromise(getValue: () => Promise<string>): Promise<boolean> {
+  const value = getValue();
   if (navigator.clipboard?.write && typeof ClipboardItem !== "undefined") {
-    await navigator.clipboard.write([
-      new ClipboardItem({
-        "text/plain": getValue().then((value) => new Blob([value], { type: "text/plain" })),
-      }),
-    ]);
-    return;
+    const blob = value.then((text) => new Blob([text], { type: "text/plain" }));
+    // The browser may refuse the write without reading this promise.
+    blob.catch(() => {});
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
+      return true;
+    } catch {
+      // Either the value failed, which awaiting it below reports, or the browser
+      // refused the write, which must not look like a failed request.
+    }
   }
-  await copyText(await getValue());
+  return copyText(await value);
 }

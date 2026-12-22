@@ -33,6 +33,7 @@ import { copyText, copyTextFromPromise } from "../../text/copyText";
 const maxRowQueryRunes = 128;
 const sessionExpired = "Your session has expired. Sign in again to continue.";
 const postgresUnavailable = "PostgreSQL is unavailable";
+const copyBlocked = "The browser blocked the copy. Use the copy buttons on the credential ticket.";
 const vaultOutOfSyncCopy =
   "The PostgreSQL password was changed but the vault could not be saved. Rotate again.";
 const isolationRollbackCopy =
@@ -496,10 +497,9 @@ export default function DatabasesPage({
       return;
     }
     if (ticket) {
-      if (options?.copyKind === "direct" && ticket.directUrl) {
-        await copyText(ticket.directUrl);
-      } else if (options?.copyKind === "pooled" && ticket.pooledUrl) {
-        await copyText(ticket.pooledUrl);
+      const url = options?.copyKind === "direct" ? ticket.directUrl : ticket.pooledUrl;
+      if (options?.copyKind && url) {
+        setRevealError((await copyText(url)) ? "" : copyBlocked);
       }
       return;
     }
@@ -510,7 +510,7 @@ export default function DatabasesPage({
     setRevealError("");
     try {
       if (options?.copyKind) {
-        await copyTextFromPromise(async () => {
+        const copied = await copyTextFromPromise(async () => {
           const shown = await completeReveal(controller);
           if (!shown) {
             throw new Error("reveal failed");
@@ -521,6 +521,9 @@ export default function DatabasesPage({
           }
           return url;
         });
+        if (!copied && !controller.signal.aborted) {
+          setRevealError(copyBlocked);
+        }
         return;
       }
       await completeReveal(controller);
@@ -529,6 +532,10 @@ export default function DatabasesPage({
         return;
       }
       if (err instanceof Error && err.message === "reveal failed") {
+        return;
+      }
+      if (err instanceof Error && err.message === "missing url") {
+        setRevealError(copyBlocked);
         return;
       }
       setTicket(null);
