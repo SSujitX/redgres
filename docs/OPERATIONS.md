@@ -59,7 +59,7 @@ The settings are `REDGRES_BACKUP_*` in `/etc/redgres/redgres.env` ([CONFIGURATIO
 | `postgres_unavailable`, `redis_unavailable` | The service did not answer. Check it, then run again. |
 | `postgres_backup_failed`, `redis_backup_failed`, `sqlite_backup_failed` | A tool failed; the log names the step and database. Tool messages are withheld because they can quote data. Run the same tool by hand as `postgres` to see them. |
 | `storage_failed` | The catalog directory is missing rights or has the wrong owner. It must belong to `redgres` with mode 0700. |
-| `restore_test_failed` | The new set could not be restored. It is kept and marked as failed; `current.json` still names the previous set. Treat the new set as unusable until the reason is known. |
+| `restore_test_failed` | The new set could not be restored. It is kept and marked as failed; `current.json` still names the previous set. Treat the new set as unusable until the reason is known. If the log says that the OS user `redgres-restore` does not exist, install the backup units again. |
 | `off_host_failed` | The local set is good, the copy is not proven. Check the command and its own log. |
 | `retention_failed` | The set is good, old sets could not be removed. Watch disk space. |
 | `cancelled`, `timed_out`, `interrupted` | The run was stopped, reached its limit, or ended with the host. Run again. |

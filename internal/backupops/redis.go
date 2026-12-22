@@ -135,7 +135,7 @@ func (r *redisSource) restoreTest(ctx context.Context, set *backupSet, _ string)
 	}
 	_ = remove() // left by a run cut off by a crash
 	if _, err := docker(ctx, nil, "create", "--name="+throwawayContainer, "--network=none", "--pull=never",
-		"--cap-drop=ALL", "--security-opt=no-new-privileges", "--restart=no", "--user="+strconv.Itoa(redisUID), r.image,
+		"--cap-drop=ALL", "--security-opt=no-new-privileges", "--pids-limit=128", "--restart=no", "--user="+strconv.Itoa(redisUID), r.image,
 		"redis-server", "--port", "0", "--unixsocket", "/data/redis.sock", "--dir", "/data", "--dbfilename", "dump.rdb",
 		"--appendonly", "no", "--save", "", "--aclfile", "/data/users.acl"); err != nil {
 		return fmt.Errorf("create the throwaway Redis: %w", err)

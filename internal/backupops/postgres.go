@@ -22,6 +22,7 @@ import (
 
 const (
 	postgresOSUser    = "postgres"
+	restoreOSUser     = "redgres-restore"
 	postgresSocketDir = "/var/run/postgresql"
 	postgresBinRoot   = "/usr/lib/postgresql"
 
@@ -36,6 +37,8 @@ const (
 
 type postgresSource struct {
 	as        *account
+	restoreAs func() (*account, error)
+	box       sandbox
 	port      string
 	adminDB   string
 	bin       string
@@ -76,7 +79,9 @@ WHERE c.relkind IN ('r', 'p') AND n.nspname <> 'information_schema' AND n.nspnam
   AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')
 ORDER BY n.nspname COLLATE "C", c.relname COLLATE "C" \gexec`
 
-const sessionSQL = `SET client_encoding = 'UTF8'; SET search_path = pg_catalog;
+// sessionSQL also refuses views and foreign tables: a role could swap one in for
+// a table being counted and so run its function as the superuser.
+const sessionSQL = `SET restrict_nonsystem_relation_kind = 'view, foreign-table'; SET client_encoding = 'UTF8'; SET search_path = pg_catalog;
 SET statement_timeout = 0; SET lock_timeout = '5min'; SET idle_in_transaction_session_timeout = 0;`
 
 func (p *postgresSource) prepare(ctx context.Context) (space, error) {
@@ -171,15 +176,28 @@ func (p *postgresSource) dump(ctx context.Context, set *backupSet, index int, da
 }
 
 func (p *postgresSource) restoreTest(ctx context.Context, set *backupSet, scratch string) (err error) {
-	dir := filepath.Join(scratch, "pg")
-	if err := os.Mkdir(dir, 0o700); err != nil {
+	if p.box.as, err = p.restoreAs(); err != nil {
 		return err
 	}
-	if err := os.Chown(dir, p.as.uid, p.as.gid); err != nil {
+	if err := killAccount(p.box.as.uid); err != nil { // left by a run cut off by a crash
 		return err
 	}
-	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
-	stop, err := p.startThrowaway(ctx, dir)
+	p.box.work = filepath.Join(scratch, "pg")
+	if err := os.Mkdir(p.box.work, 0o700); err != nil {
+		return err
+	}
+	if err := os.Lchown(p.box.work, p.box.as.uid, p.box.as.gid); err != nil {
+		return err
+	}
+	// Remove the directory only when nothing can write to it any more.
+	defer func() {
+		killErr := killAccount(p.box.as.uid)
+		if killErr == nil {
+			killErr = os.RemoveAll(p.box.work)
+		}
+		err = errors.Join(err, killErr)
+	}()
+	stop, err := p.startThrowaway(ctx)
 	if err != nil {
 		return err
 	}
@@ -189,29 +207,32 @@ func (p *postgresSource) restoreTest(ctx context.Context, set *backupSet, scratc
 	if len(globals) != 1 {
 		return errors.New("PostgreSQL globals are missing from the set")
 	}
-	if err := p.restoreGlobals(ctx, set, globals[0], dir); err != nil {
+	if err := p.restoreGlobals(ctx, set, globals[0]); err != nil {
 		return fmt.Errorf("restore roles and other globals: %w", err)
 	}
 	for i, artifact := range set.artifacts(backup.ArtifactKindPostgresDatabase) {
-		if err := p.restoreDatabase(ctx, set, artifact, dir, p.rowCounts[i]); err != nil {
+		if err := p.restoreDatabase(ctx, set, artifact, p.rowCounts[i]); err != nil {
 			return fmt.Errorf("restore database %q: %w", artifact.Name, err)
 		}
 	}
 	return nil
 }
 
-// startThrowaway runs a new cluster reachable only through a socket in dir.
-func (p *postgresSource) startThrowaway(ctx context.Context, dir string) (stop func(), err error) {
-	data := filepath.Join(dir, "data")
+// startThrowaway runs a new cluster reachable only through a socket in the
+// sandbox work directory.
+func (p *postgresSource) startThrowaway(ctx context.Context) (stop func(), err error) {
+	const data = sandboxWork + "/data"
 	initCtx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
 	// The same bootstrap role name keeps GRANTED BY clauses in the globals valid.
-	if err := p.tool("initdb", nil, io.Discard, "--pgdata="+data, "--username="+p.cluster.Bootstrap, "--auth=trust",
-		"--encoding=UTF8", "--locale=C", "--no-sync", "--no-instructions").run(initCtx); err != nil {
+	initdb := p.sandboxed("initdb", nil, io.Discard, "--pgdata="+data, "--username="+p.cluster.Bootstrap, "--auth=trust",
+		"--encoding=UTF8", "--locale=C", "--no-sync", "--no-instructions")
+	initdb.clean = true
+	if err := initdb.run(initCtx); err != nil {
 		return nil, err
 	}
 	settings := map[string]string{
-		"listen_addresses": "", "unix_socket_directories": dir, "port": "5432", "ssl": "off",
+		"listen_addresses": "", "unix_socket_directories": sandboxWork, "port": "5432", "ssl": "off",
 		"fsync": "off", "full_page_writes": "off", "synchronous_commit": "off", "autovacuum": "off",
 		"wal_level": "minimal", "max_wal_senders": "0", "shared_buffers": "32MB",
 		"dynamic_shared_memory_type": "mmap", "allow_in_place_tablespaces": "on",
@@ -227,7 +248,7 @@ func (p *postgresSource) startThrowaway(ctx context.Context, dir string) (stop f
 		args = append(args, "-c", name+"="+value)
 	}
 	serverCtx, stopServer := context.WithCancel(ctx)
-	cmd := p.tool("postgres", nil, io.Discard, args...).command(serverCtx)
+	cmd := p.sandboxed("postgres", nil, io.Discard, args...).command(serverCtx)
 	cmd.Stderr = nil // server errors quote statements
 	if err := cmd.Start(); err != nil {
 		stopServer()
@@ -236,17 +257,11 @@ func (p *postgresSource) startThrowaway(ctx context.Context, dir string) (stop f
 	exited := make(chan struct{})
 	go func() { _ = cmd.Wait(); close(exited) }()
 	stop = func() {
-		stopPostmaster(cmd)
-		select {
-		case <-exited:
-		case <-time.After(killDelay):
-		}
-		stopServer()
+		stopServer() // kills it: the cluster is disposable
 		<-exited
-		killGroup(cmd)
 	}
 	for {
-		if _, err := p.query(initCtx, dir, "template1", "SELECT 1;"); err == nil {
+		if _, err := p.query(initCtx, sandboxWork, "template1", "SELECT 1;"); err == nil {
 			return stop, nil
 		}
 		select {
@@ -261,7 +276,7 @@ func (p *postgresSource) startThrowaway(ctx context.Context, dir string) (stop f
 	}
 }
 
-func (p *postgresSource) restoreGlobals(ctx context.Context, set *backupSet, artifact backup.Artifact, dir string) error {
+func (p *postgresSource) restoreGlobals(ctx context.Context, set *backupSet, artifact backup.Artifact) error {
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
 	file, err := set.open(ctx, artifact)
@@ -278,8 +293,8 @@ func (p *postgresSource) restoreGlobals(ctx context.Context, set *backupSet, art
 		err := adaptGlobals(file, writer, p.cluster.BootstrapIdent)
 		adapted <- errors.Join(err, writer.Close())
 	}()
-	err = p.tool("psql", reader, io.Discard, "-X", "-q", "-v", "ON_ERROR_STOP=1", "--file=-",
-		"--dbname="+p.conninfo(dir, "template1")).run(ctx)
+	err = p.sandboxed("psql", reader, io.Discard, "-X", "-q", "-v", "ON_ERROR_STOP=1", "--file=-",
+		"--dbname="+p.conninfo(sandboxWork, "template1")).run(ctx)
 	_ = reader.Close()
 	if adaptErr := <-adapted; err == nil {
 		err = adaptErr
@@ -311,7 +326,7 @@ func adaptGlobals(in io.Reader, out io.Writer, bootstrapIdent string) error {
 	}
 }
 
-func (p *postgresSource) restoreDatabase(ctx context.Context, set *backupSet, artifact backup.Artifact, dir, wantCounts string) error {
+func (p *postgresSource) restoreDatabase(ctx context.Context, set *backupSet, artifact backup.Artifact, wantCounts string) error {
 	ctx, cancel := context.WithTimeout(ctx, databaseTimeout)
 	defer cancel()
 	file, err := set.open(ctx, artifact)
@@ -320,11 +335,11 @@ func (p *postgresSource) restoreDatabase(ctx context.Context, set *backupSet, ar
 	}
 	defer file.Close()
 	// --clean replaces the postgres database that a new cluster already has.
-	if err := p.tool("pg_restore", file, io.Discard, "--create", "--clean", "--if-exists", "--exit-on-error", "--no-password",
-		"--dbname="+p.conninfo(dir, "template1")).run(ctx); err != nil {
+	if err := p.sandboxed("pg_restore", file, io.Discard, "--create", "--clean", "--if-exists", "--exit-on-error", "--no-password",
+		"--dbname="+p.conninfo(sandboxWork, "template1")).run(ctx); err != nil {
 		return err
 	}
-	got, err := p.query(ctx, dir, artifact.Name, rowCountSQL)
+	got, err := p.query(ctx, sandboxWork, artifact.Name, rowCountSQL)
 	if err != nil {
 		return fmt.Errorf("count rows: %w", err)
 	}
@@ -340,6 +355,12 @@ func (p *postgresSource) restoreDatabase(ctx context.Context, set *backupSet, ar
 func (p *postgresSource) tool(name string, stdin io.Reader, stdout io.Writer, args ...string) tool {
 	return tool{as: p.as, path: filepath.Join(p.bin, name), args: args, stdin: stdin, stdout: stdout,
 		env: []string{"PGCONNECT_TIMEOUT=10", "PGAPPNAME=redgres-backup"}}
+}
+
+func (p *postgresSource) sandboxed(name string, stdin io.Reader, stdout io.Writer, args ...string) tool {
+	t := p.tool(name, stdin, stdout, args...)
+	t.as, t.box = nil, &p.box
+	return t
 }
 
 // conninfo quotes every value, so a database name cannot inject parameters.
@@ -375,7 +396,11 @@ type psqlSession struct {
 }
 
 func (p *postgresSource) connect(ctx context.Context, host, database string) (*psqlSession, error) {
-	t := p.tool("psql", nil, nil, "-X", "-q", "-A", "-t", "-w", "-v", "ON_ERROR_STOP=1", "--file=-",
+	newTool := p.tool
+	if host == sandboxWork {
+		newTool = p.sandboxed
+	}
+	t := newTool("psql", nil, nil, "-X", "-q", "-A", "-t", "-w", "-v", "ON_ERROR_STOP=1", "--file=-",
 		"--dbname="+p.conninfo(host, database))
 	s := &psqlSession{ctx: ctx, tool: t, cmd: t.command(ctx), marker: "redgres-" + randomID()}
 	s.cmd.Stderr = &s.stderr

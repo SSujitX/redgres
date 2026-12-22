@@ -64,6 +64,3 @@ func killGroup(cmd *exec.Cmd) {
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
 }
-
-// stopPostmaster asks for an immediate shutdown; the cluster is disposable.
-func stopPostmaster(cmd *exec.Cmd) { _ = cmd.Process.Signal(syscall.SIGQUIT) }

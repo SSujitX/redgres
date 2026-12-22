@@ -26,6 +26,9 @@ func runBackup(args []string) error {
 	if len(args) == 0 {
 		return errors.New("usage: redgres backup run | redgres backup status")
 	}
+	if args[0] == "sandbox" {
+		return backupops.RunSandbox(args[1:])
+	}
 	if args[0] != "run" && args[0] != "status" {
 		return captureSQLite(args)
 	}
