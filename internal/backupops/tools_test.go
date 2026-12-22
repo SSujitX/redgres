@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -165,5 +166,106 @@ func TestCatalogOwnership(t *testing.T) {
 	}
 	if info, _ := os.Stat(other.catalogDir); ownerOf(info) != 0 || info.Mode().Perm() != 0o755 {
 		t.Fatalf("foreign directory changed: %d %v", ownerOf(info), info.Mode())
+	}
+}
+
+// TestMain lets the test binary stand in for the redgres executable.
+func TestMain(m *testing.M) {
+	if len(os.Args) > 3 && os.Args[1] == "backup" && os.Args[2] == "sandbox" {
+		os.Stderr.WriteString(RunSandbox(os.Args[3:]).Error())
+		os.Exit(1)
+	}
+	os.Exit(m.Run())
+}
+
+func TestSandboxHidesTheHost(t *testing.T) {
+	requireLinux(t)
+	if os.Geteuid() != 0 {
+		t.Skip("needs root")
+	}
+	const uid = 23456
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := filepath.Join(t.TempDir(), "work")
+	if err := errors.Join(os.Mkdir(work, 0o700), os.Chown(work, uid, uid)); err != nil {
+		t.Fatal(err)
+	}
+	box := &sandbox{as: &account{uid: uid, gid: uid}, executable: executable, work: work}
+	if err := (tool{box: box, path: "/usr/bin/true", clean: true}).run(context.Background()); err != nil {
+		if strings.Contains(err.Error(), "operation not permitted") {
+			t.Skip("this container does not allow namespaces")
+		}
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	probe := `id -u; id -G; ls /; ls /proc | grep -c '^[0-9]'; grep NoNewPrivs /proc/self/status
+tail -n +3 /proc/net/dev | grep -vc 'lo:'
+touch /x /etc/x /usr/x /dev/x 2>/dev/null; ls /x /etc/x /usr/x /dev/x 2>/dev/null
+ln -s /etc /work/link; mkdir -p /work/deep/dir; chmod 0 /work/deep
+(sleep 60 & ) >/dev/null 2>&1`
+	if err := (tool{box: box, path: "/bin/sh", args: []string{"-c", probe}, stdout: &out}).run(context.Background()); err != nil {
+		t.Fatalf("probe: %v\n%s", err, out.String())
+	}
+	fields := strings.Fields(out.String())
+	if len(fields) < 5 || fields[0] != "23456" || fields[1] != "23456" {
+		t.Fatalf("identity:\n%s", out.String())
+	}
+	for _, name := range []string{"home", "root", "run", "srv", "opt", "old", "/x", "/etc/x", "/usr/x", "/dev/x"} {
+		if slices.Contains(fields, name) {
+			t.Errorf("%s is reachable:\n%s", name, out.String())
+		}
+	}
+	if tail := fields[len(fields)-3:]; tail[0] != "NoNewPrivs:" || tail[1] != "1" || tail[2] != "0" {
+		t.Errorf("no_new_privs or network: %v", tail)
+	}
+	// The kernel ended the background process together with the first one.
+	if out := processesOf(t, uid); out != 0 {
+		t.Fatalf("%d processes outlived the sandbox", out)
+	}
+	if err := os.RemoveAll(work); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat("/etc/passwd"); err != nil {
+		t.Fatal("cleanup followed a symlink")
+	}
+}
+
+func TestKillAccount(t *testing.T) {
+	requireLinux(t)
+	if os.Geteuid() != 0 {
+		t.Skip("needs root")
+	}
+	const uid = 23457
+	cmd := tool{as: &account{uid: uid, gid: uid}, path: "/bin/sh", args: []string{"-c", "sleep 60 & sleep 60"}}.command(context.Background())
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = cmd.Wait() }()
+	if err := killAccount(uid); err != nil || processesOf(t, uid) != 0 {
+		t.Fatalf("killAccount: %v, %d left", err, processesOf(t, uid))
+	}
+}
+
+func processesOf(t *testing.T, uid int) int {
+	t.Helper()
+	matches, err := filepath.Glob("/proc/[0-9]*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, path := range matches {
+		if info, err := os.Stat(path); err == nil && ownerOf(info) == uid {
+			count++
+		}
+	}
+	return count
+}
+
+func TestMissingRestoreAccountFailsTheTest(t *testing.T) {
+	p := &postgresSource{restoreAs: func() (*account, error) { return nil, errors.New("OS user redgres-restore does not exist") }}
+	if err := p.restoreTest(context.Background(), nil, t.TempDir()); err == nil || !strings.Contains(err.Error(), "redgres-restore") {
+		t.Fatalf("error = %v", err)
 	}
 }
