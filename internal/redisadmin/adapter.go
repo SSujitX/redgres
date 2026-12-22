@@ -69,6 +69,28 @@ func (c goRedisClient) ACLDelUser(ctx context.Context, username string) (int64, 
 	return c.inner.ACLDelUser(ctx, username).Result()
 }
 
+func (c goRedisClient) ACLSave(ctx context.Context) error {
+	if c.inner == nil {
+		return ErrUnavailable
+	}
+	return c.inner.Do(ctx, "ACL", "SAVE").Err()
+}
+
+func (c goRedisClient) ACLFile(ctx context.Context) (string, error) {
+	if c.inner == nil {
+		return "", ErrUnavailable
+	}
+	values, err := c.inner.ConfigGet(ctx, "aclfile").Result()
+	if err != nil {
+		return "", err
+	}
+	path, ok := values["aclfile"]
+	if !ok {
+		return "", ErrUnavailable
+	}
+	return path, nil
+}
+
 func Open(ctx context.Context, cfg config.Config) (*Service, func(), error) {
 	noop := func() {}
 	if !cfg.RedisConfigured() {

@@ -77,8 +77,11 @@ type redisDeleteRequest struct {
 	OwnerPassword        string `json:"owner_password"`
 }
 
+// ACLPersisted is false when the change is live but Redis will forget it on
+// restart, so the UI can warn instead of implying it is durable.
 type redisUserDeleteResponse struct {
-	RequestID string `json:"request_id"`
+	ACLPersisted bool   `json:"acl_persisted"`
+	RequestID    string `json:"request_id"`
 }
 
 type redisPresetsBody struct {
@@ -108,22 +111,25 @@ type redisCreateCredential struct {
 }
 
 type redisUserCreateResponse struct {
-	Resource   redisCreateResource   `json:"resource"`
-	User       redisUserSummary      `json:"user"`
-	Credential redisCreateCredential `json:"credential"`
-	RequestID  string                `json:"request_id"`
+	Resource     redisCreateResource   `json:"resource"`
+	User         redisUserSummary      `json:"user"`
+	Credential   redisCreateCredential `json:"credential"`
+	ACLPersisted bool                  `json:"acl_persisted"`
+	RequestID    string                `json:"request_id"`
 }
 
 type redisUserEnableResponse struct {
-	User      redisUserDetail `json:"user"`
-	RequestID string          `json:"request_id"`
+	User         redisUserDetail `json:"user"`
+	ACLPersisted bool            `json:"acl_persisted"`
+	RequestID    string          `json:"request_id"`
 }
 
 type redisUserRotateResponse struct {
-	Resource   redisCreateResource   `json:"resource"`
-	User       redisUserDetail       `json:"user"`
-	Credential redisCreateCredential `json:"credential"`
-	RequestID  string                `json:"request_id"`
+	Resource     redisCreateResource   `json:"resource"`
+	User         redisUserDetail       `json:"user"`
+	Credential   redisCreateCredential `json:"credential"`
+	ACLPersisted bool                  `json:"acl_persisted"`
+	RequestID    string                `json:"request_id"`
 }
 
 func (s *Server) handleRedisUsers(w http.ResponseWriter, r *http.Request) {
@@ -215,6 +221,7 @@ func (s *Server) handleRedisUsersCreate(w http.ResponseWriter, r *http.Request) 
 	if created.User.Preset == redisadmin.PresetQueueWorker {
 		meta["queue_kind"] = created.User.QueueKind
 	}
+	meta["persisted"] = created.Persisted
 	cred := redisCreateCredential{
 		Username: created.User.Username,
 		Password: created.Password,
@@ -234,10 +241,11 @@ func (s *Server) handleRedisUsersCreate(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	s.writeJSON(w, r, http.StatusCreated, redisUserCreateResponse{
-		Resource:   redisCreateResource{Type: "redis_user", Name: created.User.Username},
-		User:       toRedisUserSummary(created.User),
-		Credential: cred,
-		RequestID:  requestID(r),
+		Resource:     redisCreateResource{Type: "redis_user", Name: created.User.Username},
+		User:         toRedisUserSummary(created.User),
+		Credential:   cred,
+		ACLPersisted: created.Persisted,
+		RequestID:    requestID(r),
 	})
 }
 
@@ -274,13 +282,15 @@ func (s *Server) handleRedisUserPatch(w http.ResponseWriter, r *http.Request) {
 	if user.Preset == redisadmin.PresetQueueWorker {
 		meta["queue_kind"] = user.QueueKind
 	}
+	meta["persisted"] = user.Persisted
 	if err := s.audit.Record(sess.Username, "redis.user.update", user.Username, "success", requestID(r), requestClientIP(r), meta); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
 	s.writeJSON(w, r, http.StatusOK, redisUserEnableResponse{
-		User:      toRedisUserDetail(user),
-		RequestID: requestID(r),
+		User:         toRedisUserDetail(user.User),
+		ACLPersisted: user.Persisted,
+		RequestID:    requestID(r),
 	})
 }
 
@@ -319,15 +329,17 @@ func (s *Server) handleRedisUserRotate(w http.ResponseWriter, r *http.Request) {
 		}
 		cred.URLs = &redisCreateURLs{Primary: primary}
 	}
+	meta["persisted"] = rotated.Persisted
 	if err := s.audit.Record(sess.Username, "redis.user.rotate", rotated.User.Username, "success", requestID(r), requestClientIP(r), meta); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
 	s.writeJSON(w, r, http.StatusOK, redisUserRotateResponse{
-		Resource:   redisCreateResource{Type: "redis_user", Name: rotated.User.Username},
-		User:       toRedisUserDetail(rotated.User),
-		Credential: cred,
-		RequestID:  requestID(r),
+		Resource:     redisCreateResource{Type: "redis_user", Name: rotated.User.Username},
+		User:         toRedisUserDetail(rotated.User),
+		Credential:   cred,
+		ACLPersisted: rotated.Persisted,
+		RequestID:    requestID(r),
 	})
 }
 
@@ -372,16 +384,18 @@ func (s *Server) handleRedisUserDelete(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisUnavailableMessage)
 		return
 	}
-	if err := s.redis.DeleteUser(ctx, username); err != nil {
+	persisted, err := s.redis.DeleteUser(ctx, username)
+	if err != nil {
 		_ = s.audit.Record(sess.Username, "redis.user.delete", username, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeRedisEnableError(w, r, err)
 		return
 	}
+	meta["persisted"] = persisted
 	if err := s.audit.Record(sess.Username, "redis.user.delete", username, "success", requestID(r), requestClientIP(r), meta); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
-	s.writeJSON(w, r, http.StatusOK, redisUserDeleteResponse{RequestID: requestID(r)})
+	s.writeJSON(w, r, http.StatusOK, redisUserDeleteResponse{ACLPersisted: persisted, RequestID: requestID(r)})
 }
 
 func (s *Server) handleRedisUserEnable(w http.ResponseWriter, r *http.Request) {
@@ -417,13 +431,15 @@ func (s *Server) setRedisUserEnabled(w http.ResponseWriter, r *http.Request, ena
 		s.writeRedisEnableError(w, r, err)
 		return
 	}
+	meta["persisted"] = user.Persisted
 	if err := s.audit.Record(sess.Username, action, username, "success", requestID(r), requestClientIP(r), meta); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
 	s.writeJSON(w, r, http.StatusOK, redisUserEnableResponse{
-		User:      toRedisUserDetail(user),
-		RequestID: requestID(r),
+		User:         toRedisUserDetail(user.User),
+		ACLPersisted: user.Persisted,
+		RequestID:    requestID(r),
 	})
 }
 

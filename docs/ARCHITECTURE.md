@@ -49,7 +49,7 @@ HTTP transport
   ├── audit endpoints ────► audit service ────► control-state repository (SQLite)
   ├── status endpoint ────► platform.Collect ──► SQLite ping + postgresadmin.Ping + redisadmin.Ping
   ├── redis status endpoint ► redisadmin.Status ──► Ping RTT + INFO sections + DBSIZE
-  ├── redis users endpoints ► redisadmin.ListUsers/GetUser/CreateUser/UpdatePermissions/SetEnabled/RotateUser ──► ACL LIST + ACL SETUSER
+  ├── redis users endpoints ► redisadmin.ListUsers/GetUser/CreateUser/UpdatePermissions/SetEnabled/RotateUser ──► ACL LIST + ACL SETUSER + ACL SAVE
   ├── redis presets endpoint ► redisadmin.NamedPresets (static catalog; no Redis)
   ├── redis commands endpoint ► redisadmin.AllowedCommands (static allow-list; no Redis)
   ├── search endpoint ────► platform.ResourceGroups ► postgresadmin.Search names + redisadmin.Search names
@@ -152,7 +152,7 @@ Generated credential → create/alter PostgreSQL role → persist encrypted vaul
 
 ### Redis
 
-Generated credential → `ACL SETUSER` → return once/no-store. Redgres does not persist the Redis user password. The optional `credential.urls.primary` value is built from `REDGRES_REDIS_PUBLIC_HOST` and `REDGRES_REDIS_PUBLIC_PORT` only; it never copies the administrator URL. Rotation is irreversible for the old password. If the response is lost, rotate again. If `SETUSER` succeeds but the audit insert fails, the credential is not returned.
+Generated credential → `ACL SETUSER` → `ACL SAVE` → return once/no-store. Redgres does not persist the Redis user password; Redis keeps its SHA-256 hash in the ACL file. A failed save is reported as `acl_persisted: false`, because the change is live but would not survive a Redis restart. The optional `credential.urls.primary` value is built from `REDGRES_REDIS_PUBLIC_HOST` and `REDGRES_REDIS_PUBLIC_PORT` only; it never copies the administrator URL. Rotation is irreversible for the old password. If the response is lost, rotate again. If `SETUSER` succeeds but the audit insert fails, the credential is not returned.
 
 ## 10. Configuration
 

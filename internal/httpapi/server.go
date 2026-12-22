@@ -28,10 +28,11 @@ type redisHealth interface {
 	ListUsers(ctx context.Context) (redisadmin.UserList, error)
 	GetUser(ctx context.Context, username string) (redisadmin.User, error)
 	CreateUser(ctx context.Context, username, keyPattern, preset, queueKind string, commands []string) (redisadmin.CreateResult, error)
-	UpdatePermissions(ctx context.Context, username, keyPattern, preset, queueKind string, commands []string) (redisadmin.User, error)
-	SetEnabled(ctx context.Context, username string, enabled bool) (redisadmin.User, error)
+	UpdatePermissions(ctx context.Context, username, keyPattern, preset, queueKind string, commands []string) (redisadmin.UpdateResult, error)
+	SetEnabled(ctx context.Context, username string, enabled bool) (redisadmin.UpdateResult, error)
 	RotateUser(ctx context.Context, username string) (redisadmin.RotateResult, error)
-	DeleteUser(ctx context.Context, username string) error
+	DeleteUser(ctx context.Context, username string) (persisted bool, err error)
+	ACLPersistence(ctx context.Context) string
 	Search(ctx context.Context, q string, limit int) (redisadmin.SearchResult, error)
 }
 

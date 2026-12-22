@@ -572,7 +572,7 @@ func assertHTTPUpdateRulesSafe(t *testing.T, rules []string) {
 	if strings.Contains(joined, ">") {
 		t.Fatalf("forbidden password rule in %#v", rules)
 	}
-	if rules[0] != "resetkeys" || rules[3] != "nocommands" || rules[4] != "-@all" {
+	if rules[0] != "clearselectors" || rules[1] != "resetkeys" || rules[4] != "nocommands" || rules[5] != "-@all" {
 		t.Fatalf("SETUSER shape = %#v", rules)
 	}
 }

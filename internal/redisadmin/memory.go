@@ -24,6 +24,22 @@ type MemoryClient struct {
 	ACLDelUserErr   error
 	ACLDelUserN     *int64
 	ACLDelUserCalls []string
+	ACLSaveErr      error
+	ACLSaveCalls    int
+	ACLFilePath     string
+	ACLFileErr      error
+}
+
+func (m *MemoryClient) ACLSave(ctx context.Context) error {
+	m.ACLSaveCalls++
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return m.ACLSaveErr
+}
+
+func (m *MemoryClient) ACLFile(context.Context) (string, error) {
+	return m.ACLFilePath, m.ACLFileErr
 }
 
 func (m *MemoryClient) Ping(context.Context) error {
@@ -183,6 +199,9 @@ func mergePermissionsUpdate(lines []string, username string, rules []string) boo
 }
 
 func permissionsUpdateGrants(rules []string) (string, []string, bool) {
+	if len(rules) > 0 && rules[0] == "clearselectors" {
+		rules = rules[1:]
+	}
 	if len(rules) < 5 || rules[0] != "resetkeys" {
 		return "", nil, false
 	}

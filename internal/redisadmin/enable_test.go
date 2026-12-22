@@ -20,7 +20,7 @@ func TestSetEnabledDisableThenEnablePreservesRules(t *testing.T) {
 	if disabled.Enabled {
 		t.Fatalf("enabled after disable: %#v", disabled)
 	}
-	assertEnablePreservedInspect(t, disabled)
+	assertEnablePreservedInspect(t, disabled.User)
 	if len(mem.ACLSetUserCalls) != 1 {
 		t.Fatalf("disable SETUSER calls = %d", len(mem.ACLSetUserCalls))
 	}
@@ -34,7 +34,7 @@ func TestSetEnabledDisableThenEnablePreservesRules(t *testing.T) {
 	if !enabled.Enabled {
 		t.Fatalf("enabled after enable: %#v", enabled)
 	}
-	assertEnablePreservedInspect(t, enabled)
+	assertEnablePreservedInspect(t, enabled.User)
 	if len(mem.ACLSetUserCalls) != 2 {
 		t.Fatalf("enable SETUSER calls = %d", len(mem.ACLSetUserCalls))
 	}

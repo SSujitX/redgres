@@ -12,10 +12,11 @@ import (
 const redisStatusTimeout = 2 * time.Second
 
 type redisStatusBody struct {
-	State     string              `json:"state"`
-	Reason    string              `json:"reason,omitempty"`
-	Metrics   *redisadmin.Metrics `json:"metrics,omitempty"`
-	RequestID string              `json:"request_id"`
+	State          string              `json:"state"`
+	Reason         string              `json:"reason,omitempty"`
+	Metrics        *redisadmin.Metrics `json:"metrics,omitempty"`
+	ACLPersistence string              `json:"acl_persistence,omitempty"`
+	RequestID      string              `json:"request_id"`
 }
 
 func (s *Server) handleRedisStatus(w http.ResponseWriter, r *http.Request) {
@@ -45,8 +46,9 @@ func (s *Server) handleRedisStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.writeJSON(w, r, http.StatusOK, redisStatusBody{
-		State:     "ok",
-		Metrics:   &metrics,
-		RequestID: requestID(r),
+		State:          "ok",
+		Metrics:        &metrics,
+		ACLPersistence: s.redis.ACLPersistence(ctx),
+		RequestID:      requestID(r),
 	})
 }

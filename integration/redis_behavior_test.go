@@ -74,7 +74,7 @@ func createLiveRedisUser(t *testing.T, svc *redisadmin.Service, username, prefix
 	t.Cleanup(func() {
 		cleanCtx, cleanCancel := context.WithTimeout(context.Background(), behaviorTimeout)
 		defer cleanCancel()
-		_ = svc.DeleteUser(cleanCtx, username)
+		_, _ = svc.DeleteUser(cleanCtx, username)
 	})
 	return res
 }
@@ -264,7 +264,7 @@ func TestLiveRedisDeleteAndGuards(t *testing.T) {
 	if _, err := svc.CreateUser(ctx, name, "redgres:it", redisadmin.PresetReadOnly, "", nil); !errors.Is(err, redisadmin.ErrConflict) {
 		t.Fatalf("duplicate create = %v, want ErrConflict", err)
 	}
-	if err := svc.DeleteUser(ctx, name); err != nil {
+	if _, err := svc.DeleteUser(ctx, name); err != nil {
 		t.Fatalf("DeleteUser: %v", err)
 	}
 	if _, err := svc.GetUser(ctx, name); !errors.Is(err, redisadmin.ErrNotFound) {
@@ -415,5 +415,76 @@ func TestLiveRedisQueueWorkerSortedSetsWorkload(t *testing.T) {
 	}
 	if _, err := client.ZAdd(ctx, "other:rank", redis.Z{Score: 1, Member: "x"}).Result(); err == nil {
 		t.Fatal("cross-prefix ZAdd allowed")
+	}
+}
+
+// TestLiveRedisACLSurvivesReload proves the change reached the server's ACL
+// file: ACL LOAD drops every in-memory user and reads that file back, exactly
+// as a restart does. A server without an ACL file must report the opposite.
+func TestLiveRedisACLSurvivesReload(t *testing.T) {
+	svc, addr := openLiveRedis(t)
+	ctx, cancel := context.WithTimeout(context.Background(), behaviorTimeout)
+	defer cancel()
+	const name = "redgres_it_persist"
+	res := createLiveRedisUser(t, svc, name, "redgres:persist", redisadmin.PresetCacheReadWrite, "", nil)
+
+	if svc.ACLPersistence(ctx) != redisadmin.ACLPersistenceFile {
+		if got := svc.ACLPersistence(ctx); got != redisadmin.ACLPersistenceMemory {
+			t.Fatalf("ACL persistence = %q", got)
+		}
+		if res.Persisted {
+			t.Fatal("create claimed to be saved on a server without an ACL file")
+		}
+		return
+	}
+	if !res.Persisted {
+		t.Fatal("create was not saved")
+	}
+	rotated, err := svc.RotateUser(ctx, name)
+	if err != nil || !rotated.Persisted {
+		t.Fatalf("RotateUser: persisted=%v err=%v", rotated.Persisted, err)
+	}
+	admin := liveRedisClient(t, addr, "", "")
+	if err := admin.Do(ctx, "ACL", "LOAD").Err(); err != nil {
+		t.Fatalf("ACL LOAD: %v", err)
+	}
+	if err := liveRedisClient(t, addr, name, rotated.Password).Set(ctx, "redgres:persist:k", "v", time.Minute).Err(); err != nil {
+		t.Fatalf("rotated password after reload: %v", err)
+	}
+	if err := liveRedisClient(t, addr, name, res.Password).Ping(ctx).Err(); err == nil {
+		t.Fatal("the replaced password works after reload")
+	}
+	if persisted, err := svc.DeleteUser(ctx, name); err != nil || !persisted {
+		t.Fatalf("DeleteUser: persisted=%v err=%v", persisted, err)
+	}
+	if err := admin.Do(ctx, "ACL", "LOAD").Err(); err != nil {
+		t.Fatalf("ACL LOAD after delete: %v", err)
+	}
+	if _, err := svc.GetUser(ctx, name); !errors.Is(err, redisadmin.ErrNotFound) {
+		t.Fatalf("deleted user came back after reload: %v", err)
+	}
+}
+
+// TestLiveRedisUpdateClearsSelectors covers grants an operator added outside
+// Redgres: narrowing a user must also drop those extra selectors.
+func TestLiveRedisUpdateClearsSelectors(t *testing.T) {
+	svc, addr := openLiveRedis(t)
+	ctx, cancel := context.WithTimeout(context.Background(), behaviorTimeout)
+	defer cancel()
+	const name = "redgres_it_selector"
+	res := createLiveRedisUser(t, svc, name, "redgres:sel", redisadmin.PresetCacheReadWrite, "", nil)
+	admin := liveRedisClient(t, addr, "", "")
+	if err := admin.Do(ctx, "ACL", "SETUSER", name, "(+get ~outside:*)").Err(); err != nil {
+		t.Fatalf("add selector: %v", err)
+	}
+	user := liveRedisClient(t, addr, name, res.Password)
+	if err := user.Get(ctx, "outside:k").Err(); !errors.Is(err, redis.Nil) {
+		t.Fatalf("selector did not grant access before update: %v", err)
+	}
+	if _, err := svc.UpdatePermissions(ctx, name, "redgres:sel", redisadmin.PresetReadOnly, "", nil); err != nil {
+		t.Fatalf("UpdatePermissions: %v", err)
+	}
+	if err := user.Get(ctx, "outside:k").Err(); err == nil || !strings.Contains(err.Error(), "NOPERM") {
+		t.Fatalf("selector survived the update: %v", err)
 	}
 }
