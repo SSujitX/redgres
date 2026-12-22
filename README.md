@@ -55,20 +55,26 @@ Pick **one** install path. Full stack already installs the Redgres app — do no
 
 # Full stack (PostgreSQL + Redis + app)
 
-Ubuntu 24.04 or 26.04. Clone anywhere you can write; the commands below use your home directory and create `~/redgres`. The running binary still lands in `/opt/redgres`.
+Ubuntu 24.04 or 26.04. Clone **as root**: the installer refuses a copy that another user could change. `sudo -i` opens a root shell, so the commands below create `/root/redgres`. The server must not already have a PostgreSQL cluster. The running binary still lands in `/opt/redgres`.
 
 ## One command
 
 Creates `~/redgres` and starts the interactive installer (defaults: PostgreSQL 18, Redis 8.2, PgBouncer fresh on loopback `6432`). If `~/redgres` already exists, remove or rename it first.
 
 ```bash
-cd && git clone https://github.com/SSujitX/redgres.git && cd redgres && sudo ./deploy/install.sh
+sudo -i
 ```
 
-## Go home
+```bash
+umask 022; cd && git clone https://github.com/SSujitX/redgres.git && cd redgres && ./deploy/install.sh
+```
+
+If a step fails, fix the cause and run the exact command the installer prints. It continues where it stopped and keeps the passwords and the cluster it already created.
+
+## Go home, as root
 
 ```bash
-cd ~
+sudo -i
 ```
 
 ## Clone
@@ -133,7 +139,7 @@ sudo ./deploy/install.sh --non-interactive --mode fresh-postgres --postgres-vers
 sudo ./deploy/install.sh --non-interactive --mode fresh-postgres --postgres-version 18 --redis-mode fresh --redis-version 8.2 --pgbouncer-mode disabled
 ```
 
-Password prints once on your TTY. Open the printed `:8989` URL.
+Password prints once on your TTY. Open the printed `:8989` URL. It accepts only the IP you installed from; the finish report says so and how to change it (`REDGRES_BOOTSTRAP_ALLOW_FROM` in `/etc/redgres/redgres.env`, then `systemctl restart redgres`).
 
 ## Later: upgrade the app only
 
@@ -142,6 +148,8 @@ Databases stay. Run from any directory.
 ```bash
 curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/upgrade.sh | sudo bash
 ```
+
+Already on the latest version? It says so and changes nothing. A failed upgrade restores the previous release; run it again after fixing the cause. Add `-s -- --repair` after `bash` to reinstall the same version.
 
 ---
 
@@ -288,11 +296,11 @@ Run the installer, then open the printed `:8989` URL. After Domain & Network con
 
 ## App failed after an upgrade — roll back the binary
 
-From the cloned repo. This switches `/opt/redgres/current` only. It does not undo PostgreSQL, Redis, vault, or credentials.
+From the cloned repo, as root. This switches `/opt/redgres/current` only. It does not undo PostgreSQL, Redis, vault, or credentials, and does not check whether the older release can read a newer SQLite schema.
 
 ```bash
 cd ~/redgres
-sudo ./deploy/install.sh rollback --to VERSION
+./deploy/install.sh rollback --non-interactive --to VERSION
 ```
 
 `VERSION` is a path-safe release directory name under `/opt/redgres/releases/`.
@@ -321,21 +329,27 @@ Full runbook: [docs/OPERATIONS.md](docs/OPERATIONS.md). Tunnel units: [docs/CLOU
 
 ## App only (keep databases)
 
+Keeps config, state, secrets, the Cloudflare Tunnel, and the databases.
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/uninstall.sh | sudo bash -s -- -y --app-only
 ```
 
 ## Ask first
 
+Lists the clusters and databases it will delete, then asks.
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/uninstall.sh | sudo bash
 ```
 
-## Everything (destroys PostgreSQL data on this host)
+## Everything Redgres created (destroys its PostgreSQL and Redis data)
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/uninstall.sh | sudo bash -s -- -y
 ```
+
+PostgreSQL clusters, Redis, and PgBouncer that Redgres did not create are kept, with their packages. To delete **every** PostgreSQL cluster on the server as well, add `--purge-all-databases`.
 
 Full purge also deletes a git clone of this repo at `/root/redgres` or `~/redgres` (and the tree that contains `uninstall.sh` if you ran it from a clone). The script `cd`s away first, then removes leftover PostgreSQL config/log directories and leftover apt packages as `[8/8]`.
 

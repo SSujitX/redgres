@@ -16,7 +16,7 @@ This runbook defines operator intent. Exact commands must be generated/validated
 
 - First-run console may listen on `:8989` until the operator completes Domain & Network steps ([ADR-012](decisions/ADR-012-ui-bootstrap.md)).
 - **Confirm reachable** is operator attestation only; Redgres does not HTTP-probe the console hostname.
-- On confirm, Redgres closes bootstrap gracefully and optionally runs `REDGRES_BOOTSTRAP_UFW_REMOVE_CMD` (absolute path, no shell). If the helper fails, check UFW manually — the API returns `bootstrap_ufw_removed: false`.
+- On confirm, Redgres closes bootstrap gracefully and asks the root helper (`redgres-bootstrap-ufw-remove.path`) to remove every UFW rule for port 8989. If that fails the API returns `bootstrap_ufw_removed: false` and `/var/lib/redgres/bootstrap-ufw-remove.failed` exists: read `journalctl -u redgres-bootstrap-ufw-remove.service`, then run `sudo /usr/libexec/redgres/bootstrap-ufw-remove.sh`.
 - db/rs certificate flow: apply saves deployment state before queueing. The root helper snapshots the DNS token into `/var/lib/redgres-tls`, reuses an exact valid lineage before ACME, enforces host-bound cooldown, validates cert↔key, and transactionally updates only `/etc/redgres/tls-targets`. Reload failure or served-leaf mismatch restores every cert/config copy. `/etc/redgres/tls-lineage` gates renewals; unrelated certificates are ignored. Disconnect waits for root cleanup acknowledgement, deletes the renewal token snapshot, and preserves lineage/cooldown for reconnect. Redis public TLS enablement is not part of this Partial (`rs` is `certificate_prepared`; loopback `6380` stays plaintext).
 - Domain & Network shows a secret-safe **Recent activity** log. Apply/TLS/disconnect also write durable `started` then terminal `success`/`failure` audit events before/after side effects. Server logs: `journalctl -u redgres.service --no-pager` for the app, `journalctl -u redgres-tls-issue.service --no-pager` for the privileged helper, and `/var/log/letsencrypt/letsencrypt.log` for Certbot. Redact before sharing; raw diagnostics are never returned to the browser.
 
@@ -63,10 +63,22 @@ PostgreSQL/PgBouncer/extension packages are not part of an ordinary Redgres appl
 
 Running pg_repack, creating TimescaleDB hypertables/jobs, configuring pg_partman/pg_cron jobs, or broadening pgAudit classes are separate operational/database changes after installation; package/extension availability does not authorize those actions.
 
+A failed `upgrade.sh` or `deploy/install.sh update` restores the previous release; fix the cause and run the same command again. When the version is already installed nothing changes; `--repair` reinstalls it.
+
+## Redis users after a restart
+
+Hosts installed before Redis users were kept in a file lose every ACL user when Redis or the server restarts. An update prints a notice on such hosts. Run once, in a quiet moment (Redis restarts for a few seconds and the console is stopped meanwhile):
+
+```bash
+sudo /opt/redgres/releases/VERSION/installer/install.sh redis-acl-persist
+```
+
+It verifies every user before and after, and puts the old configuration and users back if anything fails. Running it again changes nothing.
+
 ## Application rollback
 
 1. Confirm failure is application/configuration related, not data corruption or external dependency failure.
-2. Verify prior release supports current SQLite schema.
+2. Verify in the release notes that the prior release supports the current SQLite schema; the rollback command does not check it.
 3. Switch `current` to exact prior release, restore compatible config if required, restart.
 4. Verify login, PostgreSQL read-only status, Redis read-only status, and audit.
 5. Do not reverse credentials, PostgreSQL/Redis state, or schema automatically.

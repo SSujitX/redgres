@@ -92,10 +92,11 @@ Each release directory contains:
 
 Deployment extracts to a new immutable release, verifies checksums, runs compatibility/preflight checks, applies forward-safe SQLite migrations, switches `current` atomically, restarts, and runs health verification. Keep at least two prior compatible application releases.
 
-Rollback flips the symlink to a prior binary only if its declared schema compatibility includes the current SQLite schema. It does not modify PostgreSQL/Redis data, vault records, credentials, or DNS.
+Rollback flips the symlink to a prior binary after restoring that release's runtime snapshot, and requires a passing health check. It does **not** check SQLite schema compatibility (releases do not declare one), and prints `schema_compat: not checked`: read the release notes before going back across a migration. It does not modify PostgreSQL/Redis data, vault records, credentials, or DNS.
 
 ## 5. Cloudflare
 
+- `cloudflared` comes from Cloudflare's apt repository. The signing key is trusted because it is downloaded over HTTPS from `pkg.cloudflare.com`. Its fingerprint is not pinned: Cloudflare publishes none to compare with, and replaced the key in October 2025, so a pinned value would add no independent trust and would break installs at the next change. The key is refreshed on every run.
 - One remotely managed tunnel may publish all browser hostnames.
 - Store the tunnel token as a bearer secret, not in shell history, unit command text, repository, or general environment dumps.
 - Cloudflare Access policies should use least privilege, MFA/identity requirements, short sessions, and deny-by-default.
