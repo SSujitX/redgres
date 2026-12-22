@@ -109,7 +109,7 @@ function BackupFacts({ status }: { status: BackupStatus }) {
       : restore.mark === "bad"
         ? "The last restore test failed, so this backup may not be usable."
         : stale
-          ? "There is no backup from the last day."
+          ? "There is no backup from the last 36 hours."
           : testAt && restore.mark === "unknown"
             ? "No restore test has passed in the last 30 days."
             : "";

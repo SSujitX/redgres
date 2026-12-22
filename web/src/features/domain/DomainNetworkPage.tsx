@@ -240,6 +240,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmTyped, setConfirmTyped] = useState("");
   const [confirmError, setConfirmError] = useState("");
+  const [firewallWarning, setFirewallWarning] = useState(false);
   const [confirmBusy, setConfirmBusy] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
@@ -675,7 +676,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
     }
     const expected = status?.hostname ?? "";
     if (confirmTyped !== expected) {
-      setConfirmError("Type the exact hostname to close bootstrap.");
+      setConfirmError("Type the exact hostname to close the setup address.");
       return;
     }
     setConfirmBusy(true);
@@ -685,9 +686,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
       if (result.status === 200 && result.body.ok === true) {
         setConfirmOpen(false);
         setConfirmTyped("");
-        if (result.body.bootstrap_ufw_attempted && result.body.bootstrap_ufw_removed === false) {
-          setConfirmError("Bootstrap closed, but the UFW removal helper did not succeed. Check firewall rules manually.");
-        }
+        setFirewallWarning(result.body.bootstrap_ufw_attempted === true && result.body.bootstrap_ufw_removed === false);
         refresh();
         return;
       }
@@ -1238,7 +1237,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
         {manualSteps ? null : (
           <Step
             number={oauthPending ? 6 : 5}
-            title="Get certificates for db and rs"
+            title="Get the certificates"
             state={stepState(certificatesPending && accessAllow, configured && !certificatesPending)}
             summary={configured && !certificatesPending ? "Issued by Let's Encrypt" : undefined}
           >
@@ -1338,6 +1337,12 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
       {oauthUnconfirmed ? (
         <p className="form-warning" role="alert">
           Cloudflare OAuth did not finish. The previous authorization is unchanged. Start the connection again.
+        </p>
+      ) : null}
+      {firewallWarning ? (
+        <p className="form-warning" role="alert">
+          The setup address is closed, but its firewall rule could not be removed. On the server, find its number
+          with <code>ufw status numbered</code>, then remove it with <code>ufw delete</code> and that number.
         </p>
       ) : null}
       {statusError ? (

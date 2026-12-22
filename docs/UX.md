@@ -35,7 +35,7 @@ The user is the owner of one server. The main tasks: see whether everything is r
 ### Health mark
 
 - The words are **Healthy**, **Degraded**, **Health unavailable** and **Checking health**.
-- Healthy means that Redgres state, PostgreSQL direct, PgBouncer and Redis all report reachable. Tool links do not count.
+- Healthy means that Redgres state, PostgreSQL direct, PgBouncer and Redis each report reachable or are not set up. Tool links do not count.
 - Below 1024px the mark sits in the top bar, shows its word on hover and focus, and opens System.
 - The state is read when the console opens and whenever Overview or System reads it. It is not polled.
 
@@ -177,7 +177,7 @@ It answers one question: is everything on this server reachable?
 
 - **Truncate** (**Empty every table**) empties every project table and restarts the sequences they own. Tables and structure stay.
 - **Drop** (**Delete this database**) closes open connections and deletes the database. The project user is removed too, unless it owns another database.
-- Drop needs a verified backup from the last 24 hours that was copied off this server. The page says so.
+- Drop needs a backup from the last 24 hours that passed its restore test and was copied off this server. The page says so.
 - The server enforces it, and also wants a passed restore test of that backup. A refusal appears in the dialog with the reason.
 - A drop can fail after the database is already gone. The list is then read again.
 - Truncate, drop and row delete are off until the server configuration turns them on. The buttons still show, and the dialog reports, for example, **Drop is turned off.**
@@ -237,7 +237,7 @@ A ticket shows a real password. It opens after a create, a reveal or a rotation.
 - Each value has its own **Copy**. If the browser blocks it, the ticket asks the owner to select the text and copy it.
 - Nothing is copied, downloaded or sent on its own.
 - The credential lives only in the memory of the open page. It never enters browser storage, the URL, search, the audit or any log, and the response is `no-store`.
-- **I have copied it**, another selection, leaving the page, sign-out and session expiry remove it.
+- **I have copied it** (**Done** for a password that stays saved), another selection, leaving the page, sign-out and session expiry remove it.
 - The system clipboard is outside Redgres. The ticket says that what is copied stays there.
 
 ### Before leaving a one-time password
@@ -291,7 +291,7 @@ It is a sequence. The current step is open, finished steps shrink to one line, a
 2. **Connect Cloudflare**: store an API token on the server.
 3. **Name the addresses**: zone, server address and five host names suggested from the zone.
 4. **Say who may sign in**: up to eight e-mail addresses.
-5. **Get certificates for db and rs**: issue them, or wait until the shown time if Let's Encrypt limits requests.
+5. **Get the certificates**: issue them, or wait until the shown time if Let's Encrypt limits requests.
 6. **Close the setup address**: type the console's host name to confirm that it works.
 
 With manual DNS, step 2 falls away, and **Add the records and protect the console** replaces steps 4 and 5. If the owner chose OAuth, **Connect Cloudflare OAuth** comes before the certificates.

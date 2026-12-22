@@ -59,7 +59,7 @@ describe("BackupPanel", () => {
   it("warns when the newest backup is old, and when only this server has it", async () => {
     serve(200, { configured: true, last_backup: { completed_at: hoursAgo(48) }, off_host: { configured: false } });
     render(<BackupPanel />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("There is no backup from the last day.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("There is no backup from the last 36 hours.");
     expect(fact("Last restore test")).toHaveTextContent("Not run yet");
     expect(fact("Copy on another server")).toHaveTextContent("Losing this server also loses its backups.");
   });

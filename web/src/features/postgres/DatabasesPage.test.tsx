@@ -190,7 +190,7 @@ describe("copying a connection URL", () => {
     const reveal = within(details).getByRole("button", { name: "Reveal" });
     fireEvent.click(reveal);
     await screen.findByRole("alertdialog");
-    fireEvent.click(screen.getByRole("button", { name: "I have copied it" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(document.documentElement.outerHTML).not.toContain(password);
     expect(reveal).toHaveFocus();

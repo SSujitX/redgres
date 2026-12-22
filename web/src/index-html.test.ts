@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import indexHtml from "../index.html?raw";
+import themeHook from "./hooks/useTheme.ts?raw";
+import tokens from "./styles/tokens.css?raw";
 
 const bootScripts = import.meta.glob<string>("../public/assets/theme-boot.*.js", {
   query: "?raw",
@@ -32,5 +34,14 @@ describe("index.html", () => {
     const name = `theme-boot.${await shortHash(content.replace(/\r\n/g, "\n"))}.js`;
     expect(path).toBe(`../public/assets/${name}`);
     expect(indexHtml).toContain(`<script src="/assets/${name}"></script>`);
+  });
+
+  it("gives the browser bar the colour of the page behind it", () => {
+    const [light, dark] = Array.from(tokens.matchAll(/--canvas: (#[0-9a-f]{6})/g), (match) => match[1]);
+    const [script] = Object.values(bootScripts);
+    expect(script).toContain(`"${dark}" : "${light}"`);
+    expect(themeHook).toContain(`THEME_COLOR_LIGHT = "${light}"`);
+    expect(themeHook).toContain(`THEME_COLOR_DARK = "${dark}"`);
+    expect(indexHtml).toContain(`content="${light}"`);
   });
 });

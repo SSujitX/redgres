@@ -460,7 +460,7 @@ describe("refresh", () => {
     await screen.findByLabelText("PgBouncer: Reachable");
     fail = true;
     fireEvent.click(button("Refresh"));
-    expect(await screen.findByText("Storage is gone")).toBeInTheDocument();
+    expect(await screen.findByText("Storage is gone.")).toBeInTheDocument();
     expect(screen.queryByLabelText("PgBouncer: Reachable")).not.toBeInTheDocument();
     expect(screen.getAllByLabelText("Aggregate health: Health unavailable").length).toBeGreaterThan(0);
   });

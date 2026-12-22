@@ -2015,7 +2015,7 @@ describe("App session and login", () => {
     expect(screen.getByText("public")).toHaveClass("identifier");
     expect(screen.getByRole("button", { name: /Schema public Table items/ })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Database details" })).toHaveAttribute("aria-busy", "false");
-    expect(screen.queryByText(/healthy/i)).not.toBeInTheDocument();
+    expect(within(screen.getByRole("main")).queryByText(/healthy/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/reachable/i)).not.toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !String(call[0]).includes("/rows"))).toBe(true);
     const details = screen.getByRole("region", { name: "Database details" });
@@ -2693,7 +2693,7 @@ describe("App session and login", () => {
     expect(within(ticket).getByRole("button", { name: "Copy Direct URL" })).toBeInTheDocument();
     expect(within(ticket).getByRole("button", { name: "Copy Pooled URL" })).toBeInTheDocument();
     expect(within(ticket).queryByRole("button", { name: "Copy URL" })).not.toBeInTheDocument();
-    expect(within(ticket).getByRole("button", { name: "I have copied it" })).toBeInTheDocument();
+    expect(within(ticket).getByRole("button", { name: "Done" })).toBeInTheDocument();
     expect(document.body.textContent).not.toContain("should-not-render");
     expect(writeText).not.toHaveBeenCalled();
     expect(localSet).not.toHaveBeenCalled();
@@ -2907,7 +2907,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Reveal" }));
     expect(await screen.findByText("canary-pg-reveal-password-32chars!!")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "I have copied it" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.queryByText("canary-pg-reveal-password-32chars!!")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("canary-pg-reveal-password-32chars!!");
     fireEvent.click(screen.getByRole("button", { name: "Reveal" }));
@@ -3670,7 +3670,7 @@ describe("App session and login", () => {
         !isPostgresDatabaseDuplicate(String(call[0]), undefined, call[1]),
     );
     expect(listGets.length).toBeGreaterThan(1);
-    fireEvent.click(within(ticket).getByRole("button", { name: "I have copied it" }));
+    fireEvent.click(within(ticket).getByRole("button", { name: "Done" }));
     expect(screen.queryByText("canary-pg-duplicate-password-32chars!!")).not.toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "project_a_copy" })).toBeInTheDocument();
     expect(localSet).not.toHaveBeenCalled();
@@ -4403,7 +4403,7 @@ describe("App session and login", () => {
         String(call[0]).endsWith("/api/v1/postgres/databases") && !isPostgresDatabasesCreate(String(call[0]), call[1]),
     );
     expect(listGets.length).toBeGreaterThan(1);
-    fireEvent.click(within(ticket).getByRole("button", { name: "I have copied it" }));
+    fireEvent.click(within(ticket).getByRole("button", { name: "Done" }));
     expect(screen.queryByText("canary-pg-create-password-32chars!!")).not.toBeInTheDocument();
     expect(await screen.findByRole("region", { name: "Database details" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "project_a" })).toBeInTheDocument();
@@ -4724,7 +4724,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     expect(await screen.findByText("No tables.")).toBeInTheDocument();
     expect(screen.queryByText("Tables are unavailable")).not.toBeInTheDocument();
-    expect(screen.queryByText(/healthy/i)).not.toBeInTheDocument();
+    expect(within(screen.getByRole("main")).queryByText(/healthy/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/reachable/i)).not.toBeInTheDocument();
   });
 
@@ -5254,7 +5254,7 @@ describe("App session and login", () => {
     expect(await screen.findByText("1")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Search rows"), { target: { value: "ok" } });
     fireEvent.click(within(screen.getByRole("region", { name: "Database details" })).getByRole("button", { name: "Search" }));
-    expect(await screen.findByText("Query is too long")).toBeInTheDocument();
+    expect(await screen.findByText("Query is too long.")).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 
@@ -6285,7 +6285,7 @@ describe("App session and login", () => {
     expect(dialog).toHaveTextContent("Its user is removed too, unless it owns another database.");
     expect(dialog).toHaveTextContent(/cannot be undone/i);
     // The requirement is known before the dialog opens, not from a refusal.
-    expect(details).toHaveTextContent("Needs a verified backup from the last 24 hours, copied off this server.");
+    expect(details).toHaveTextContent("Needs a backup from the last 24 hours that passed its restore test and was copied off this server.");
     expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
     const confirmDatabase = within(dialog).getByLabelText("Confirm database name");
     const ownerPassword = within(dialog).getByLabelText("Your Redgres password");
@@ -8042,7 +8042,7 @@ describe("App session and login", () => {
     expect(aggregate).not.toHaveTextContent(/host|dsn|url/i);
   });
 
-  it("summarizes healthy probes without treating optional tool links as a health failure", async () => {
+  it("summarizes healthy probes without treating a service nobody set up as a health failure", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "footer-healthy".padEnd(64, "0") });
@@ -8052,7 +8052,7 @@ describe("App session and login", () => {
           components: [
             { id: "redgres_state", state: "ok" },
             { id: "postgres_direct", state: "ok" },
-            { id: "pgbouncer", state: "ok" },
+            { id: "pgbouncer", state: "not_configured" },
             { id: "redis", state: "ok" },
             { id: "tool_links", state: "not_configured" },
           ],

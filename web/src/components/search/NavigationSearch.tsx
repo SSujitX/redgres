@@ -44,7 +44,7 @@ function resultCountText(
   tooLong: boolean,
 ): string {
   if (emptyQuery) {
-    return "Type at least one character to filter navigation.";
+    return "Type at least one character to search.";
   }
   if (tooLong) {
     return "Query is too long.";

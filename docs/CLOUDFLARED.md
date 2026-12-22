@@ -112,7 +112,7 @@ Expect Access challenge / deny until a policy exists — that still proves the t
 
 ### 6. Access policy (required for browser login)
 
-Apply creates an Access **application** only (deny by default). Use Domain & Network steps **Access allow policy** then **Console is reachable — close bootstrap** (`POST /api/v1/domain/access-policy`, `POST /api/v1/domain/confirm-reachable`) before treating the domain as steady-state. Bootstrap `:8989` stays open until confirm succeeds (or the hard-cap TTL fires).
+Apply creates an Access **application** only (deny by default). On Domain & Network, use **Allow these people** and then **Close the setup address** (`POST /api/v1/domain/access-policy`, `POST /api/v1/domain/confirm-reachable`) before treating the domain as steady-state. Bootstrap `:8989` stays open until confirm succeeds (or the hard-cap TTL fires).
 
 ### 7. Firewall
 

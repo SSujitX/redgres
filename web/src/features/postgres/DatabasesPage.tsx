@@ -39,7 +39,7 @@ import { copyText, copyTextFromPromise } from "../../text/copyText";
 
 const maxRowQueryRunes = 128;
 const sessionExpired = "Your session has expired. Sign in again to continue.";
-const postgresUnavailable = "PostgreSQL is unavailable";
+const postgresUnavailable = "PostgreSQL is unavailable.";
 const copyBlocked = "The browser blocked the copy. Use the copy buttons below.";
 const vaultOutOfSyncCopy =
   "The PostgreSQL password was changed but the vault could not be saved. Rotate again.";
@@ -1823,8 +1823,8 @@ export default function DatabasesPage({
                       <div>
                         <h3>Delete this database</h3>
                         <p>
-                          The database and all its data are gone. Needs a verified backup from the last 24 hours, copied
-                          off this server.
+                          The database and all its data are gone. Needs a backup from the last 24 hours that passed its
+                          restore test and was copied off this server.
                         </p>
                       </div>
                       <button

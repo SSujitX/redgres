@@ -586,7 +586,9 @@ function aggregateHealthState(
     return "unavailable";
   }
   const byId = new Map(components.map((component) => [component.id, component]));
-  return HEALTH_COMPONENT_IDS.every((id) => byId.get(id)?.state === "ok") ? "healthy" : "degraded";
+  // A service nobody set up is not a fault, as on the overview.
+  const fine = ["ok", "not_configured", "not_implemented"];
+  return HEALTH_COMPONENT_IDS.every((id) => fine.includes(byId.get(id)?.state ?? "")) ? "healthy" : "degraded";
 }
 
 function AggregateHealth({ state }: { state: AggregateHealthState }) {

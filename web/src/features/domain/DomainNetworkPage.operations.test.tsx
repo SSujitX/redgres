@@ -212,7 +212,7 @@ describe("DomainNetworkPage existing Cloudflare entries", () => {
     const dialog = await apply();
     fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "console.example.com" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Replace and apply" }));
-    expect(await screen.findByText(shared)).toBeInTheDocument();
+    expect(await screen.findByText(`${shared}.`)).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(applied).toHaveLength(2);
   });

@@ -546,6 +546,8 @@ describe("DomainNetworkPage", () => {
           ok: true,
           bootstrap_still_open: false,
           bootstrap_closed: true,
+          bootstrap_ufw_attempted: true,
+          bootstrap_ufw_removed: false,
           request_id: "r3",
         });
       }
@@ -573,6 +575,8 @@ describe("DomainNetworkPage", () => {
     await waitFor(() => {
       expect(screen.getAllByText("Closed").length).toBeGreaterThan(0);
     });
+    // The step is gone by now, but the open firewall rule still needs the owner.
+    expect(screen.getByRole("alert")).toHaveTextContent("its firewall rule could not be removed");
     expect(screen.queryByRole("button", { name: "Close the setup address" })).not.toBeInTheDocument();
   });
 

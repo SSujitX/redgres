@@ -133,7 +133,7 @@ export async function apiRequest<T>(
 export function errorMessage(body: ApiErrorBody, fallback: string): string {
   const message = body.error?.message;
   if (typeof message === "string" && message !== "") {
-    return message;
+    return /[.!?…]$/.test(message) ? message : `${message}.`;
   }
   return fallback;
 }

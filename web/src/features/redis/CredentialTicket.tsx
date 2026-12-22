@@ -190,7 +190,7 @@ export default function CredentialTicket({
       ) : null}
       <div className="ticket-foot" hidden={question !== null}>
         <button type="button" className="primary-button" onClick={onDismiss}>
-          I have copied it
+          {oneTime ? "I have copied it" : "Done"}
         </button>
         <p className="muted-copy">What you copy stays in your computer&rsquo;s clipboard, outside Redgres.</p>
       </div>
