@@ -7,7 +7,8 @@ ConditionPathExists=/etc/redgres/redgres.env
 
 [Service]
 Type=oneshot
-User=root
+# Runs as root. Do not write User=root: systemd then withholds CAP_SETUID from a
+# NoNewPrivileges service, and the command cannot switch to postgres or redgres.
 UMask=0077
 # The command reads /etc/redgres/redgres.env itself and takes only REDGRES_
 # names from it. Do not add EnvironmentFile: the redgres user can write there.

@@ -231,7 +231,7 @@ func (p *postgresSource) startThrowaway(ctx context.Context, dir string) (stop f
 	cmd.Stderr = nil // server errors quote statements
 	if err := cmd.Start(); err != nil {
 		stopServer()
-		return nil, errors.New("postgres could not run")
+		return nil, fmt.Errorf("postgres could not run: %w", err)
 	}
 	exited := make(chan struct{})
 	go func() { _ = cmd.Wait(); close(exited) }()
@@ -389,7 +389,7 @@ func (p *postgresSource) connect(ctx context.Context, host, database string) (*p
 	}
 	s.stdin, s.stdout = stdin, bufio.NewReader(stdout)
 	if err := s.cmd.Start(); err != nil {
-		return nil, errors.New("psql could not run")
+		return nil, fmt.Errorf("psql could not run: %w", err)
 	}
 	if _, err := s.query(sessionSQL); err != nil {
 		s.close()
