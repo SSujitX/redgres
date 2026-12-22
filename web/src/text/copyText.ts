@@ -11,6 +11,8 @@ export async function copyText(value: string): Promise<boolean> {
       // Fall through to execCommand for permission or transient failures.
     }
   }
+  // Selecting the textarea takes focus, and removing it would leave focus on <body>.
+  const focused = document.activeElement;
   const area = document.createElement("textarea");
   area.value = value;
   area.setAttribute("readonly", "true");
@@ -24,6 +26,9 @@ export async function copyText(value: string): Promise<boolean> {
     return false;
   } finally {
     document.body.removeChild(area);
+    if (focused instanceof HTMLElement && focused !== document.body) {
+      focused.focus({ preventScroll: true });
+    }
   }
 }
 
