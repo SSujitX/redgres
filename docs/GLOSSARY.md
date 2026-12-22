@@ -7,7 +7,7 @@
 - **Direct PostgreSQL** — client connection to PostgreSQL on 5432.
 - **Pooled PostgreSQL** — client connection through PgBouncer on 6432.
 - **Project role/user** — least-privilege PostgreSQL login associated with a project database.
-- **Redis ACL user** — Redis identity with password hashes, command permissions, and key patterns. `redis-admin` means ACL administration; `redis-insight` means RedisInsight data exploration.
+- **Redis ACL user** — Redis identity with password hashes, command permissions, and key patterns. `redis-admin` means ACL administration; `redis-insight` means Redis Insight data exploration.
 - **Preset** — versioned explicit Redis command list for a supported workload.
 - **Protected resource** — database, role, or Redis user Redgres must never mutate through ordinary workflows.
 - **Vault** — legacy `database_console_vault` PostgreSQL database holding Fernet-encrypted project passwords.
@@ -18,7 +18,7 @@
 - **DNS-only** — Cloudflare DNS record that resolves directly to the server; traffic is not HTTP-proxied by Cloudflare.
 - **One-time credential** — secret returned on create/rotate and not persistently recoverable from Redgres (Redis).
 - **Revealable credential** — PostgreSQL project secret intentionally encrypted in the vault and returned only by explicit reveal. pgAdmin login from the server password file uses the same UI pattern.
-- **Expert tool** — optional pgAdmin or RedisInsight instance. Opened from the signed-in Redgres UI via a one-time launch ticket; not a standalone Redgres session.
+- **Expert tool** — optional pgAdmin or Redis Insight instance. Opened from the **Expert tools** page via a one-time launch ticket; not a standalone Redgres session.
 - **Tool gate** — loopback reverse proxy in `redgres serve` that consumes a launch ticket and then proxies the expert-tool container.
 - **RPO** — maximum accepted data loss measured in time.
 - **RTO** — target time to restore service.

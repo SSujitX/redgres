@@ -1,138 +1,325 @@
-# User experience and information architecture
+# UX and information architecture
 
-The visual tokens, responsive breakpoints, shell geometry, login composition, search behavior, and review viewports are normative in [UI_DESIGN_SYSTEM.md](UI_DESIGN_SYSTEM.md). This document defines information architecture and workflow behavior.
+This page owns where things are in the Redgres console and how its workflows behave. [UI_DESIGN_SYSTEM.md](UI_DESIGN_SYSTEM.md) owns how they look and move, [API.md](API.md) owns requests, fields and error codes, and [SECURITY.md](SECURITY.md) owns what the server enforces. [TRACEABILITY.md](TRACEABILITY.md) owns what is implemented and proven.
 
-## Navigation
+The user is the owner of one server. The main tasks: see whether everything is reachable, create or change a project database or Redis ACL user, and hand its credential to an application.
 
-```text
-Overview
-PostgreSQL
-  ├── Databases
-  ├── Create database
-  └── Security overview
-Redis
-  ├── ACL users
-  └── Permission presets
-Audit
-System
-Documentation
-```
+## Navigation and paths
 
-PostgreSQL and Redis share a design language but never share ambiguous labels such as “user,” “database,” or “connection” without the product context.
+| Group | Page | Path |
+|---|---|---|
+| | **Overview** | `/` |
+| **PostgreSQL** | **Databases** | `/postgres` |
+| | **Security overview** | `/postgres/security` |
+| **Redis** | **ACL users** | `/redis` |
+| | **Permission presets** | `/redis/presets` |
+| | **Audit** | `/audit` |
+| **System** | **System** | `/system` |
+| | **Domain & Network** | `/domain` |
+| | **Expert tools** | `/tools` |
+| | **Documentation** | `/docs` |
 
-On desktop this hierarchy uses the persistent left sidebar; tablet uses the compact icon rail; mobile uses an accessible navigation drawer. The sticky topbar contains current context, global search, help/health, and the authenticated owner menu at the top-right. Primary create actions remain in the relevant page header.
+- Reload, bookmarks, Back and Forward work. An unknown path shows Overview.
+- The path names the page and nothing else. A chosen database, ACL user, article, search text or credential never enters the URL.
+- Sign-out and a password change return the path to `/`.
 
-## Global search
+## Shell
 
-- Opens from the topbar, `/`, or `Ctrl/Cmd+K`, with a full-screen mobile treatment.
-- Groups results by PostgreSQL databases, Redis ACL users, navigation, and documentation; every result has explicit service/type context.
-- PostgreSQL hits come from authenticated `GET /api/v1/search` (manageable database names only). Redis ACL user hits come from the same endpoint (non-protected usernames). Navigation stays on the client `filterNav`. Documentation landing stays on `filterNav`; article hits use client `filterDocs` (title and keywords) and do not appear under Navigation. Degraded redis or postgres groups use `not_configured` / `unavailable` like each other — never “not available yet” for implemented statuses, and never a fake empty match list.
-- Selecting a PostgreSQL hit opens Databases and selects that name in memory. Selecting a Redis ACL user hit opens ACL users and inspects that username in memory. Selecting a Documentation landing hit opens the catalog. Selecting an article hit opens that article in memory. None of these write `location.hash`, `location.search`, or browser storage.
-- Is read-only discovery/navigation. It never directly executes destructive actions or exposes credentials, protected resources, secret values, or raw audit metadata.
-- Supports keyboard traversal, screen-reader result counts, loading/degraded/no-results states, bounded results, cancellation, and safe focus restoration.
-- Every page has its own path (`/`, `/postgres`, `/postgres/security`, `/redis`, `/redis/presets`, `/audit`, `/system`, `/domain`, `/tools`, `/docs`), so reload, bookmarks, and the browser Back and Forward buttons work. Unknown paths open Overview. Paths name pages only: database names, Redis users, and searches never enter the URL. Sign-out and password change return the path to `/`.
-- Residual: links to a single resource and command-palette actions.
+- The sidebar, 1024px and wider, holds the wordmark (opens Overview), the navigation, the health word and the version.
+- The rail, 768 to 1023px, holds icons only. A label appears on hover and on keyboard focus.
+- The drawer, below 768px, opens with **Open menu** and starts on the current page. It closes on selection, Escape, **Close menu** or a press on the backdrop.
+- **Create database** is a plus on the Databases row of the sidebar and the drawer. It is there only while a PostgreSQL page is open.
+- The top bar holds the page context, **Search**, **Help** (opens Documentation), the theme button and the owner menu. Phones leave out the context and Help.
+- The theme follows the operating system until the owner chooses. The choice is the only thing Redgres keeps in browser storage.
 
-## Login and session entry
+### Health mark
 
-- The unauthenticated route has no application sidebar/topbar and reveals no service health.
-- Wide layouts place a restrained login panel in the upper-right region beside the Redgres dual-service identity field; narrow layouts use one centered/full-width column.
-- Login supports keyboard/password-manager use, password visibility, generic failure messages, lockout/retry guidance, and an optional organization-access-policy note.
-- Successful login uses only a validated safe return route. Session expiry clears sensitive UI state before showing login: a 401 from any request except sign-in leaves the shell, which removes tickets and open dialogs, and the sign-in form says **Your session has expired. Sign in again to continue.** After a lockout the **Log in** button enables itself again when `Retry-After` has passed. POST `/api/v1/auth/login` has no `tool_links`. After login 200, App GET `/api/v1/session` and uses that CSRF plus `tool_links` before rendering the shell. Overview never GET `/session` (that rotation would desync App CSRF). A mutation that returns `403` `csrf_invalid` **CSRF token is invalid** may GET `/session` once and retry that mutation once with the rotated header; the shell then keeps using the rotated value. **Origin check failed** is not retried. Login never fetches `/status` or `/healthz`.
+- The words are **Healthy**, **Degraded**, **Health unavailable** and **Checking health**.
+- Healthy means that Redgres state, PostgreSQL direct, PgBouncer and Redis all report reachable. Tool links do not count.
+- Below 1024px the mark sits in the top bar, shows its word on hover and focus, and opens System.
+- The state is read when the console opens and whenever Overview or System reads it. It is not polled.
+
+### Owner menu
+
+- It contains **Change password** and **Sign out**.
+- Down opens it at the first item, Up at the last.
+- Arrow keys move and wrap; Home and End jump.
+- Escape and Tab close it and return focus to its button. A click outside closes it too.
+
+### Skip link and page focus
+
+- **Skip to content** is the first focus stop. It moves focus to the page and leaves the address alone.
+- After a page change, focus goes to the page heading, or to the database, ACL user or article a search result opened.
+
+## Search
+
+- Open it with **Search**, `/`, or Ctrl/Cmd+K. The keys do nothing while the owner types in a field.
+- It finds pages, documentation articles, project databases and Redis ACL users. Protected ACL users are left out.
+- It only opens things. It never runs an action or shows a credential.
+- Pages and articles are matched in the browser. The server is asked shortly after typing stops, and an older request is cancelled.
+- If the server search fails, page and article results stay. If only one service fails, its group says **Unavailable** or **Not set up** and the others stay.
+- Arrow keys move through the results; Up from the first returns to the field. Escape, **Close search** or the backdrop closes it.
+- Closing clears the text and returns focus to the button that opened it.
+
+## Sign-in and session
+
+- The sign-in page shows no service state, host, version or counts.
+- A wrong user name and a wrong password give the same answer: **Invalid username or password.**
+- After too many attempts the button is disabled and a countdown shows, for example "Try again in 1:30 minutes." **Change password** does the same.
+- Screen readers hear the countdown at its start and end only.
+- **Sign out** closes the console and drops every ticket, dialog and typed value with it.
+- If signing out fails, the console stays open and says **Sign-out failed**. It never claims that the session ended.
+- If the session ends on the server, the next request closes the console, clears the same things, and shows **Your session has expired. Sign in again to continue.**
+- Changing the password asks for the current one and the new one twice, with at least 15 characters. It ends all sessions, so the owner signs in again.
+- A stale CSRF token is refreshed and the request repeated once, without a message.
+
+## Behaviour shared by all pages
+
+### Words for states
+
+| Word | Meaning |
+|---|---|
+| **Reachable** | The last check got an answer |
+| **Unavailable** | It is set up and did not answer, or the answer was not understood |
+| **Not set up** | This server is not configured for it |
+| **Not connected** | This version of Redgres does not connect to it |
+| **Not available** | Redgres could not find out |
+| **Saved** / **Not saved** | The vault holds a password for this project user, or does not |
+
+- A failure is never painted as an empty list, a zero, "No" or "Healthy".
+- An unavailable dependency affects its own section. The other sections keep their content.
+- Messages are the server's own safe texts or fixed ones. Hosts, ports, paths, SQL and raw errors are not shown.
+
+### Loading and refresh
+
+- The first load shows a skeleton of the page.
+- **Refresh** keeps the last answer on screen, dims it, and replaces it when the new one arrives.
+- The answer to an earlier selection is cancelled or ignored. It never lands on the current one.
+
+### Times
+
+- All times are UTC, for example "22 Dec 2026, 15:29:07 UTC". The exact stored value is in the tooltip.
+
+### Dialogs
+
+- Escape and **Cancel** close a dialog and return focus to the control that opened it. A click beside it does not close it.
+- Errors stay inside the dialog, and what was typed stays with them.
+- While a request runs, the dialog cannot be closed or sent twice.
+- Truncating, dropping, deleting rows and deleting an ACL user ask for the exact name **and** the owner's Redgres password.
+- A wrong Redgres password clears only that field and puts the focus there. Closing, success, another selection and the end of the session clear both.
+- The dialog is not the protection. The server checks the name, the password and every other rule again.
 
 ## Overview
 
-- The authenticated application shell loads independent status for Redgres state, PostgreSQL direct, PgBouncer, Redis, and tool links from `GET /api/v1/status` once on shell mount and on Overview Refresh (no polling). Navigation does not abort or restart that request. Overview consumes the shell-owned result as live cards; Refresh also refetches authenticated `GET /api/v1/redis/status` with no query. The client accepts only the complete success contract: exact top-level keys, a 32-character lowercase-hex `request_id`, the fixed ordered five components, each component's ID-specific states, exact component keys, and `unavailable` reason rules. One valid component failure does not blank the page; envelope failures on `/status` (session expired, network, or any malformed/extra/missing field) show an alert and no cards, recent audit, or quick-create. Failure of `/redis/status` alone keeps the `/status` cards and degrades only the Redis metrics area.
-- Redis headline is a live Ping from `/status`: Reachable, Unavailable, or Not configured. Compact labeled metrics (version, uptime, clients, used/max memory, ops/s, DB size, latency) and distinct auth/permission/connectivity copy come from `/redis/status`. `not_configured` omits metric rows. `max_memory_bytes` of `0` displays as Unlimited. If Ping is Reachable but `/redis/status` is not ok, keep Reachable and show “Metrics unavailable” plus the typed reason — never fake zeros. Version is server-supplied text: `displayText()` plus bidi isolate. Development default (no Redis URL file) is **Not configured**. PgBouncer headline is a live Ping from `/status` with the same Reachable / Unavailable / **Not configured** states (no metrics). Development default (no `REDGRES_POSTGRES_POOLED_PORT`) is **Not configured**, not “Not connected”. Tool links headline is config presence from `/status`, not a live probe: both optional URLs empty → **Not configured**; one or both set → **Reachable**. When GET `/session` includes `tool_links.pgadmin` and/or `tool_links.redisinsight`, the card renders **Open pgAdmin** / **Open RedisInsight** buttons (no raw `<a href>`). Click POSTs `/api/v1/tools/{tool}/launch` with CSRF, opens `about:blank` in the same gesture, then navigates that window to `launch_url`. Missing or `{}` `tool_links` paints no Open controls. No iframe or embed. Refresh does not refetch session. Login never shows tool links. pgAdmin reveal/copy lives on System Expert tools, not Overview.
-- Compact Recent audit loads authenticated `GET /api/v1/audit?limit=8` on mount and Refresh (session cookie, no CSRF, no cursor). Rows follow response array order. Painted fields are When, Action, Target, and Outcome only; empty target is an em dash with accessible Not recorded; timestamps are stored UTC with the same WhenStamp semantics as Audit. Actor, request ID, source address, metadata, and extra payload keys are not painted. `/status` envelope failure paints neither cards nor recent-audit; audit 401/503/throw keeps the five `/status` cards. Login never GETs `/audit`. The Audit page first history request remains `GET /api/v1/audit` with no query; Older still uses verbatim `next_cursor`.
-- The Overview PostgreSQL **Create database** quick action is visible only after `/status` loads successfully with `postgres_direct=ok`. It navigates to Databases and opens the existing Create database dialog; it introduces no second form or API path. The intent is consumed once, including when Databases is loading, errored, showing a ticket, or running a duplicate, so later navigation cannot unexpectedly reopen it. Escape/cancel returns focus to the Databases header action. The Backups card and Redis ACL quick-create action remain residual.
+It answers one question: is everything on this server reachable?
 
-## PostgreSQL workflow
+- **Wiring**: one wire for each service leaves Redgres. Solid is reachable, broken is unavailable, dotted is not set up.
+- The drawing is hidden from screen readers. The list beside it says the same in words.
+- The five services are Redgres state, PostgreSQL direct, PgBouncer, Redis and Tool links. Tool links says whether an address is configured, not whether the tool answers.
+- If the service state cannot be read, the page says so and shows no wiring, no recent audit and no quick create.
+- Redis figures come from their own request. If it fails, **Metrics unavailable** and the reason stand in their place, never zeros.
+- If Redis has no ACL file, the page warns that users created here are lost when Redis restarts.
+- **Recent audit** lists the eight newest events. Its failure leaves the rest of the page alone.
+- **Quick create** offers **Create database** only while PostgreSQL direct is reachable.
+- **Refresh** reads the services, the Redis figures and the recent audit again.
 
-- Database ledger/list with owner, size, connections, saved credential state, security warnings.
-- Inspector/detail panel for connection URLs, tables, rows, and saved-credential existence: **Saved**, **Not saved**, or **Not available**. Reason strings (`vault_unavailable`, `vault_not_implemented`, `ok`, `present`, `missing`) are never rendered. Selecting a manageable database loads authenticated `GET /api/v1/postgres/databases/{db}/connection` (session cookie, no CSRF) with the same abort-on-selection-change as details. Labels **Direct URL** / **Pooled URL** appear only when `masked_direct_url` / `masked_pooled_url` are present and show masked values (`********` password slot); **Copy Direct URL** / **Copy Pooled URL** POST reveal (when a vault entry exists), open the PostgreSQL credential ticket, and copy the revealed URL with the real password (no toast of the URL). If a ticket is already open, copy reuses the revealed URLs without a second POST. Absent keys render no URL rows and do not invent “not configured”, `YOUR_PASSWORD`, or a standalone `********`. Loading copy is “Loading connection.” HTTP 503 is “PostgreSQL is unavailable.” HTTP 401 is session-expired and paints no URLs. URLs use `displayText()` plus bidi isolate. When GET connection `saved_credential.status` is `present`, the inspector offers **Reveal** as a `text-button` (not `--danger`), hidden for `missing` / `not_available` / loading / error, and disabled while reveal is in flight or a credential ticket is open. No confirm dialog. POST `/api/v1/postgres/databases/{db}/connection/reveal` uses CSRF, `encodeURIComponent(db)`, and an empty body. HTTP 200 opens the PostgreSQL credential ticket (revealable vault copy, not Redis one-time). 401 clears secrets. 404 / 503 use Databases not-found / unavailable copy and do not open a ticket. When details are loaded and `owner` is non-empty and `security.owner_can_login` is true and `security.owner_is_superuser` is false (missing flags hide the control), the inspector offers **Rotate** as a `text-button` (not `--danger`), including when saved credential is `missing`. Hidden while details loading. Disabled while rotate/reveal/create is in flight or a credential ticket is open. Confirm `role=dialog`, title **Rotate password?**, same focus trap as Redis rotate. Typed database name; **Rotate now** disabled until exact match. Copy: old credentials stop working; the new password is saved in the vault; update every application. POST `/api/v1/postgres/databases/{db}/credentials/rotate` uses CSRF, `encodeURIComponent(db)`, and JSON `{ confirmation }`. HTTP 200 closes the dialog and opens the existing PostgreSQL vault-repeatable ticket plus `form-warning`: **Update every application using this project user. The previous password stops working.** 401 clears secrets. 400/403 stay on the dialog. 404 / generic 503 use inspector families. Vault-out-of-sync 503 uses **The PostgreSQL password was changed but the vault could not be saved. Rotate again.** When details are loaded and `owner` is non-empty and `security.owner_can_login` is true and `security.owner_is_superuser` is false (missing flags hide), the inspector also offers **Duplicate** as a `text-button` (not `--danger`). Hidden while details loading. Disabled while duplicate/create/reveal/rotate is in flight or a credential ticket is open. Dialog `role=dialog`, title **Duplicate database**, same focus trap as Create database. Fields: New database name and Project user. Suggest owner `app_${database}` until the owner field is edited. No password field. Helper: Redgres generates the password and saves it in the encrypted vault. Warning (`form-warning`, not `--danger`): a unique project user is required; **N active connections to {source} will be terminated** (`N` from details `connection_count`, including 0); object owners inside the copy change; source ownership is verified unchanged. Submit Duplicate is disabled until both identifiers are valid and the new name is not the source. POST `/api/v1/postgres/databases/{db}/duplicate` uses CSRF, `encodeURIComponent(source)`, and `{ database, owner }`. HTTP 201 (defensive, not the implemented POST): close the dialog, refresh the list, and open the existing PostgreSQL vault-repeatable ticket. After dismiss, select the new database in memory. HTTP 202 (implemented POST) closes the dialog, shows in-page progress (`muted-copy`, `role=status`) with the operation ID, and polls `GET /api/v1/operations/{id}` every 1s (session cookie, no CSRF). Never open a credential ticket on 202. Never auto-Reveal. Ignore extra credential/password/URL fields. On `succeeded`, close progress, refresh the list, and select `result.database` or the submitted name. `failed` / `indeterminate` / `canceled` announce `error.message` when present and stop polling. GET 401 stops the poll and clears secrets. Duplicate/Create/Reveal/Rotate stay disabled while the poll is in flight. Nav `postgres-create` during the poll is consumed and does not open Create after the poll finishes. A thrown operations GET clears in-page progress and announces PostgreSQL unavailable. Selection change aborts the poll. 401 clears secrets. 400/403/409 stay on the dialog. 404 / generic 503 use inspector families. Isolation-rollback 503 uses **The source database ownership or CONNECT ACL changed during duplicate. The clone was rolled back.** Connection, rotate dialog, duplicate dialog, and ticket state stay in memory only (no `localStorage` / `sessionStorage` / location URL) and clear on dismiss, selection change, Back, and logout. Login never GETs `/connection`, never POSTs `/connection/reveal`, never POSTs `/credentials/rotate`, never POSTs `/duplicate`, never DELETEs `/rows`, never POSTs `/truncate`, and never DELETEs `/api/v1/postgres/databases/{db}`. Search never POSTs reveal, rotate, or duplicate, never DELETEs `/rows`, never POSTs `/truncate`, and never DELETEs a database. When details are loaded, the inspector also offers **Truncate** as a `danger-button` (`--danger`, not PostgreSQL identity blue), not gated on rotation-eligible. Shown when the flag is off (HTTP 403 uses **Truncate is turned off.**). Hidden while details loading. Disabled while truncate/drop/reveal/rotate/duplicate/create/row-delete is in flight or a credential ticket is open. Dialog `role=dialog`, title **Truncate project data**, same focus trap as Redis Delete / row delete. Copy: type the exact database name and owner password; this removes all rows from all tables in `{db}` via `displayText()`; tables remain; the database is not dropped; **Sequences owned by those tables restart.**; **Cannot be undone.** Do not claim backup verification. Fields: database confirm `autocomplete=off`; owner password `type=password` `autocomplete=current-password`. Confirm Truncate disabled until confirmation equals the selected database and password length > 0. POST `/api/v1/postgres/databases/{db}/truncate` uses CSRF, `encodeURIComponent(db)`, and `{ database_confirmation, owner_password }`. HTTP 200 closes the dialog, clears secrets, reloads tables, and reloads the current row page if a table is selected. `reauth_required`: stay, clear password, keep confirmation. 401: session-expired, clear secrets. Flag-off 403 stays on dialog with **Truncate is turned off.** 409 truncated-list / in-progress stay on dialog. 404 / generic 503 inspector families. Truncate dialog state stays in memory only and clears on database change, Back, and logout. When details are loaded, the inspector also offers **Drop** as a `danger-button` (`--danger`, not PostgreSQL identity blue), **distinct** from **Truncate**, not gated on rotation-eligible. Shown when the flag is off (HTTP 403 uses **Drop is turned off.**). Hidden while details loading. Disabled while drop/truncate/reveal/rotate/duplicate/create/row-delete is in flight or a credential ticket is open. Place in the inspector danger action row only. Dialog `role=dialog`, title **Drop database**, same focus trap as Truncate / Redis Delete. Copy: type the exact database name and owner password; this permanently deletes `{db}` via `displayText()`; active connections are terminated; the project role is removed only if it owns no other database; **Cannot be undone.** **Recovery requires a valid external backup.** (disclosure — not a checkbox, not a claim that Redgres verified a backup). Fields: database confirm `autocomplete=off`; owner password `type=password` `autocomplete=current-password`. Confirm Drop disabled until confirmation equals the selected database and password length > 0. DELETE `/api/v1/postgres/databases/{db}` uses CSRF, `encodeURIComponent(db)`, and `{ database_confirmation, owner_password }` only. HTTP 200 closes the dialog, clears secrets, refreshes the list, and clears inspector selection. `reauth_required`: stay, announce, clear password, keep confirmation. 401: session-expired, clear secrets. Flag-off 403 stays on dialog with **Drop is turned off.** 409 in-progress stays on dialog. 404 / generic 503 inspector families. Drop dialog state stays in memory only and clears on database change, Back, and logout.
-- Selecting a table in the Databases inspector loads that table’s rows from the bounded rows API into a horizontally scrollable grid with a sticky header inside a bounded pane, Previous/Next pagination taken from the response `offset`, `limit`, and `total`, and an optional `q` search applied on submit (maximum 128 Unicode code points; empty `q` is omitted). The row grid is placed immediately after the selected table. A Back to tables control clears the selected table and row state. Below 1024px, other table names are hidden while a table is selected. An existing table with zero matching rows shows “No rows.” A missing or non-table target shows a not-found alert, never an empty healthy grid. PostgreSQL unavailability shows the API or “PostgreSQL is unavailable” alert, never “No rows.” Changing the selected database clears the selected table and all row state. Row values, `q`, selection, and row payloads stay in memory only and are not written to `localStorage`, `sessionStorage`, or the location URL. With the row page, load `GET /api/v1/postgres/databases/{db}/tables/{schema}/{table}/primary-key` (session cookie, no CSRF, abort on table change). Checkboxes appear only when `primary_key.length === 1`. Hide checkboxes when the array is empty or composite. **Delete selected** is `--danger` (not PostgreSQL identity blue) when a single-column PK exists; hidden while rows loading; disabled while delete is in flight, while a credential ticket is open, or while zero rows are selected. Flag-off still shows the control; HTTP 403 uses **Row delete is turned off.** Dialog `role=dialog`, title **Delete selected rows**, same focus trap as Redis Delete. Copy: type the exact table name and owner password; selected count and `schema.table` via `displayText()`; **Cannot be undone.** Fields: table confirm `autocomplete=off`; owner password `type=password` `autocomplete=current-password`. Confirm Delete disabled until confirmation equals the table and password length > 0. DELETE uses CSRF, `encodeURIComponent` for db/schema/table, and `{ table_confirmation, owner_password, primary_key_values }`. HTTP 200: close, clear password/confirmation/selection, reload the current row page. `reauth_required`: stay, clear password, keep confirmation. 401: session-expired, clear secrets. Search / login / Security overview never DELETE rows, never POST truncate, and never DELETE a database.
-- Creation is a page-header **Create database** action (not the topbar) plus nav `postgres-create` and the gated Overview quick action described above. Hidden while the list is error/503; shown on HTTP 200 including empty list; disabled while submit is in flight or a credential ticket is open. Dialog `role=dialog`, title **Create database**, same focus trap as Redis create. Fields: Database name and Project user. Suggest owner `app_${database}` until the owner field is edited. No password field. Helper: Redgres generates the password and saves it in the encrypted vault. One line: direct 5432 vs pooled 6432; TLS required; PUBLIC CONNECT revoked; 20-connection role limit. POST `/api/v1/postgres/databases` uses CSRF and `{ database, owner }`. HTTP 201 closes the dialog, refreshes the list, and opens the existing PostgreSQL vault-repeatable ticket (not Redis “shown now”). After dismiss, select the new database in memory. 401 clears secrets. 403/409/400 stay on the dialog. 503 is PostgreSQL unavailable. `postgres-create` must not stay “This adapter is not available yet.” Role reuse and a client-supplied password are not this slice. Inspector Duplicate is the PG-010 freeze, not a header/nav action.
-- Duplicate 202 (`15369d0` UI + enqueue + `cmd/redgres` poller): inspector Duplicate **202** polls GET `/api/v1/operations/{id}` every 1s with no credential ticket and no auto-Reveal. Create stays 201 + ticket. HTTP POST is **202 after InsertQueued**. Nav `postgres-create` during that poll is consumed and does not open Create after the poll finishes.
-- Destructive operations live in a distinct danger area and disclose source connection termination/role cleanup.
-- Security overview loads authenticated `GET /api/v1/postgres/security` (session cookie, no CSRF, no query). HTTP 200 shows PUBLIC CONNECT, owner privilege flags, protected labels, connection groups, and **Rotation eligible** Yes/No (last column after Connections; missing field is —). Eligibility is diagnostic only and does not offer rotate. When cluster `saved_credential.status` is `ok`, the page shows fact **Missing vault entries** as `summary.missing_password_count` (including 0) and does not show Saved credential / Not available. When status is `not_available` or missing, it shows **Saved credential** = Not available and does not invent a 0 count. The header does not say credentials are not loaded; it states passwords are not revealed and **Rotation is not available**. Reason strings are never rendered. HTTP 503 uses the same “PostgreSQL is unavailable” copy as Databases and is never an empty healthy overview. HTTP 401 is session-expired and never renders `summary`, `databases`, or `connections`. Protected databases are listed. This page does not rotate, create, duplicate, reveal credentials, DELETE rows, POST truncate, or DELETE a database. Inspector Rotate is the PG-006 freeze. Inspector Duplicate is the PG-010 freeze. Inspector row delete is the PG-008 freeze. Inspector Truncate is the PG-009 freeze. Inspector Drop is the PG-011 freeze.
+## Databases
 
-## Redis workflow
+### List and details
 
-- The ACL users page lists Redis ACL users and inspects one user’s modeled rules without secrets. The title is “ACL users” from navigation. Create ACL user is a page-header action (not the topbar) and is hidden when the list is `not_configured` or `unavailable`.
-- Authenticated `GET /api/v1/redis/users` uses the session cookie, no query string, and no CSRF. Protected users are listed and inspectable. Ledger rows are buttons showing username (Protected badge), Enabled or Disabled, preset, key prefix, and Limited when `rule_fidelity` is `limited`.
-- `state: not_configured` is not an empty healthy list. `state: unavailable` with `unreachable`, `auth_failed`, or `permission_denied` uses copy distinct from “No ACL users.” HTTP 200 `state: ok` with `users: []` is “No ACL users.” Truncation is disclosed.
-- When a change returns `acl_persisted: false`, the page warns that the change is live but a Redis restart will undo it. Overview shows a matching warning while `/redis/status` reports `acl_persistence: memory`.
-- Selecting a row loads `GET /api/v1/redis/users/{username}` with AbortController; a slower first selection is ignored. Below 1024px, sibling ledger rows hide while one user is inspected (Back to users restores the list) and focus moves into the inspector. The inspector shows commands, categories, optional queue kind, and limited-rule copy when Redgres cannot model the rules exactly. For a non-protected user when the list is `ok`, the inspector offers Disable when enabled and Enable when not, plus Rotate, Edit permissions, and Delete next to those actions. Enable/Disable are hidden for protected users, hidden when the list is `not_configured` or `unavailable`, hidden while detail is loading, and disabled while the POST is in flight. They use CSRF and an empty body; they do not open a credential ticket or use danger red. Rotate is a text-button, not danger red, with the same visibility rules, and is disabled while rotate is in flight or a credential ticket is open. Rotate opens a confirm dialog (`role=dialog`, title “Rotate password?”) stating that this issues a new password and the previous credential stops working immediately and cannot be recovered. The actions are Cancel and Rotate now (primary, not danger). Confirmation is not authorization. POST `/api/v1/redis/users/{username}/credentials/rotate` uses CSRF, `encodeURIComponent(username)`, and an empty body with no password. HTTP 200 closes the confirm dialog and opens the existing one-time credential ticket via `parseCredential`; extra secret fields are ignored and nothing is auto-copied. After dismiss, the inspector stays on that user and refreshes the list and detail without keeping the password in inspect state. Rotate 401 is session-expired with no ticket; 404 is not-found; 403 is the protected copy; 503 is Redis unavailable. Edit permissions is a text-button, not danger red, with the same visibility rules, and is disabled while a PATCH is in flight, while enable/rotate/delete is in flight, or while a credential ticket is open. It opens a dialog (`role=dialog`, title “Edit permissions”, same focus trap as create). Username is shown read-only and is not sent in the body. The form prefills key prefix, preset, and queue type from the inspected user. Edit offers Custom in addition to the named presets. If the inspected preset is `custom` (or otherwise not a named preset), the select is Custom rather than Cache read/write. Queue type is shown only for Queue/worker. Choosing Custom (on open, or when the operator switches to Custom) loads `GET /api/v1/redis/commands` with the session cookie and no CSRF. That catalog is a stacked checklist of labeled checkboxes (one command per row, 44px hit area, shared `--line` / `--radius-surface` chrome); the client never invents a fallback list and never uses a free-text ACL box. Catalog 401 or 503 errors stay on the dialog alert and do not mark Key prefix invalid. Prefill is inspect `commands` ∩ catalog; unknown names are dropped (including limited rules). Switching from a named inspect preset to Custom prefills that named command set against the catalog. Catalog 401 or 503 disables Save and shows the same session-expired or Redis-unavailable copy as named PATCH, with no invented checkboxes. The client never GETs `/presets` for this dialog and never sends a password. PATCH `/api/v1/redis/users/{username}` uses CSRF, `encodeURIComponent(username)`, and body `{ key_pattern, preset }` with `queue_kind` only when preset is `queue-worker`, or `{ key_pattern, preset: "custom", commands }` when Custom (no `queue_kind`). HTTP 200 closes the dialog and applies `user` to the inspector and matching ledger row; it does not open a credential ticket. PATCH 401 is session-expired with no ticket; 404 is not-found; 403 is the protected copy; 503 is Redis unavailable. Delete is a danger-button (`--danger`, not Redis identity `--redis`) with the same visibility rules as Rotate (hidden for protected / `not_configured` / `unavailable` / while detail loading) and is disabled while delete/enable/rotate/edit is in flight or a credential ticket is open. Delete opens a dialog (`role=dialog`, title “Delete Redis user”, same focus trap as rotate). Copy: type the exact username and owner password; this removes the ACL user; existing Redis connections for that user are terminated; keys are not deleted; cannot be undone. Fields: username confirm `autocomplete=off`; owner password `type=password` `autocomplete=current-password`. Confirm Delete is disabled until confirmation equals the selected username and password length is greater than 0. Client confirmation is not authorization. DELETE `/api/v1/redis/users/{username}` uses CSRF, `encodeURIComponent(username)`, and body `{ username_confirmation, owner_password }`. HTTP 200 closes the dialog, clears password and confirmation, clears inspector selection, and refreshes the list. 401 is session-expired, clears secrets, and leaves no leftover password. `reauth_required` stays on the dialog, announces the error, clears the password field, and keeps confirmation. 403 protected / 404 / 503 use the same copy families as rotate. State stays in memory only and clears on logout, section change, or inspect of another user. A 404 is a not-found alert, never an empty healthy inspector. Detail `unavailable` uses the same typed Redis copy as the list. Search never deletes.
-- Truncation is disclosed as an alert above the ledger. Painted identifiers use `displayText()` plus bidi isolate. The Redis service rail is wayfinding; healthy and limited states do not use danger red. Login never fetches or POSTs `/api/v1/redis/users`, never PATCHes users, never DELETEs users, and never GETs `/api/v1/redis/commands` or `/api/v1/redis/presets`. List, inspector, and credential-ticket state stay in memory (no `localStorage` / `sessionStorage`) and clear on logout.
-- Create uses username, key prefix, and a permission preset. The prefix is suggested from the username until the prefix field is edited. The preset select defaults to Cache read/write and also offers Read only, Queue/worker, and Custom. Queue type (Lists, Streams, Sorted sets) is shown only for Queue/worker. Choosing Custom loads `GET /api/v1/redis/commands` with the session cookie and no CSRF. That catalog is a stacked checklist of labeled checkboxes (one command per row, 44px hit area, shared `--line` / `--radius-surface` chrome); the client never invents a fallback list, never prefills inspect commands (new user), and never uses a free-text ACL box. Empty selection, catalog loading, or catalog 401/503 disables Create. Catalog 401 or 503 errors stay on the dialog alert and do not mark Key prefix invalid. The catalog fetch aborts when leaving Custom. Named POST body is `{ username, key_pattern, preset }` with CSRF; `queue_kind` is included only when preset is `queue-worker`; named bodies omit `commands`. Custom POST is `{ username, key_pattern, preset: "custom", commands }` with CSRF and no `queue_kind`. The body never includes a password, categories, or enabled. Search remains inspect-only.
-- A successful create refreshes the list and opens a one-time Redis credential ticket. The new user is inspected only after the ticket is dismissed, so the password does not linger in inspect state. The ticket shows username, password, and URL copy only when `credential.urls.primary` is present; it does not auto-copy. Extra secret fields in the response are ignored.
-- Nested **Permission presets** loads authenticated `GET /api/v1/redis/presets` (session cookie, no CSRF, no query) and paints the five named command sets from payload `commands`. Labels match Create ACL user: Cache read/write and Read only as `h2`, then one Queue/worker `h2` with Lists / Streams / Sorted sets as `h3`. Custom is not listed. HTTP 401 uses the ACL users session-expired copy and paints no catalog rows. Missing, non-array, empty, or unknown-only `presets` uses **Permission presets are unavailable.** (not Redis unavailable / not configured / No ACL users). Empty command lists show **No commands.** Commands use `displayText()` plus bidi isolate and `.rule-list`, not `.command-checklist`. There is no primary header action, mutation, audit, or credential ticket. Nil Redis does not hide the page. Login, Create ACL user, and Edit permissions never GET `/presets`. Catalog state stays in memory (no `localStorage` / `sessionStorage`) and clears on leave or logout.
+- The list holds manageable project databases with their project user. System, state and other protected databases do not appear.
+- From 1024px the list and the details stand side by side. Below, the details replace the list and **Back to databases** returns to it.
+- Selecting a database moves focus into its details; closing returns it to the row.
+- Details, connection URLs and tables load separately, and each can fail alone.
+- Choosing another database, leaving the page, sign-out and session expiry clear the ticket, dialogs, rows, row search and row selection.
+- A cut-off list says so: 500 databases, 500 tables.
 
-## Audit history
+### Connection URLs
 
-- The authenticated owner reviews security-relevant audit events newest first, one server page at a time, with no total count and no filtering in this slice.
-- Older, Newer, Newest, and Refresh use opaque server cursors only. The client never constructs, decodes, increments, or sorts cursors, and never sorts events by `id` or `created_at`. Refresh and Newest return to the first page.
-- Correlate incidents using the full `request_id`. Timestamps are the stored UTC strings; they are not converted to local time.
-- Source address is the address Redgres observed on the connection. Behind Cloudflare Tunnel this is the tunnel connector, not the browser’s public address. That disclosure stays visible in the page header; it is not hover-only.
-- Empty actor, target, or source address values show an em dash with an accessible “Not recorded” name. Errors (session expired, unusable cursor, control-plane storage unavailable, or a network failure) take precedence over an empty log. An empty state appears only after HTTP 200 with `events: []`.
-- Actor, action, target, outcome, request ID, source address, and timestamp are sanitized at render time: bidirectional and other format/control characters become U+FFFD, then the visible value is isolated LTR. The stored row is unchanged. Homoglyphs are not detected.
-- Below 768px each event is a labeled label/value list. At 768px and above, a bounded table with a sticky header owns horizontal/vertical scroll so the viewport does not scroll sideways. Audit uses neutral ink, not a PostgreSQL or Redis service rail.
+- **Direct URL** is for migrations and long sessions, **Pooled URL** for web apps with many short requests. Each shows only when the server has an endpoint for it.
+- The password in the URL on screen is masked.
+- **Copy** fetches the real URL and puts it in the clipboard without showing it. The button then says **Copied**.
+- If the browser refuses the clipboard, a credential ticket opens so that the owner can copy there.
+- Copy and **Reveal** need a saved credential.
+
+### Create
+
+- **Create database** asks for **Database name** and **Project user**. The user name is suggested as `app_` plus the database name until the owner edits it.
+- Names are checked while typing. There is no password field: Redgres generates the password and saves it in the vault.
+- Success opens a ticket. Dismissing it opens the new database.
+- Create is closed while a ticket is open, while another change runs, and when the list could not be read.
+
+### Reveal and rotate
+
+- **Reveal** opens a ticket with the saved password. It changes nothing.
+- **Rotate** asks for the database name, then **Rotate now**. The ticket warns that the previous password stops working and that every application must be updated.
+- If PostgreSQL took the new password and the vault did not, the dialog says so and asks to rotate again.
+- **Rotate** and **Duplicate** show only when the project user can log in and is not a superuser.
+
+### Duplicate
+
+- **Duplicate** asks for a **New database name** and a **Project user**. It warns first that open connections to the source are closed, with their number.
+- The copy runs on the server. The page shows "Duplicating database." with the operation ID and follows it.
+- Creating and all password, truncate and drop actions are closed meanwhile.
+- Success opens the new database. No ticket opens; **Reveal** shows the password.
+- Leaving the page or choosing another database stops the display, not the copy.
+
+### Tables and rows
+
+- Opening a table replaces the list of tables. **Back to tables** returns focus to it.
+- Rows come 50 at a time, with the range and the total.
+- **Search rows** finds rows where any column contains the text, up to 128 characters. It runs on **Search**, not while typing.
+- A database null is shown as "Null". "No rows." shows only after a successful answer.
+- Rows can be ticked only if the table has a primary key of exactly one column.
+- **Delete selected** opens **Delete selected rows**, which asks for the table name. Success reloads the page of rows.
+
+### Truncate and drop
+
+- **Truncate** (**Empty every table**) empties every project table and restarts the sequences they own. Tables and structure stay.
+- **Drop** (**Delete this database**) closes open connections and deletes the database. The project user is removed too, unless it owns another database.
+- Drop needs a verified backup from the last 24 hours that was copied off this server. The page says so.
+- The server enforces it, and also wants a passed restore test of that backup. A refusal appears in the dialog with the reason.
+- A drop can fail after the database is already gone. The list is then read again.
+- Truncate, drop and row delete are off until the server configuration turns them on. The buttons still show, and the dialog reports, for example, **Drop is turned off.**
+
+## Security overview
+
+It answers who can reach each database, and which project users can do more than they need. It is read only.
+
+- If the vault did not answer, the count of missing entries reads **Not available**.
+- **Owner privileges** is one column. It names **Log in**, **Superuser**, **Create databases**, **Create roles** and **Replicate**, whichever apply.
+- For a superuser it names only Log in and Superuser, because superuser includes the rest.
+- Protected databases carry a lock, and the badge **Protected** on phones. They are never marked as a risk.
+- A risk mark points at public connect access, or a privileged owner, on a project database.
+- **Rotation eligible** only informs. The action is in the database details.
+- Connections are grouped by database, role, client address, application and state. SQL text is not shown.
+
+## Redis ACL users
+
+### List and details
+
+- The list shows each user's preset, key prefix and states: **Disabled**, **Protected**, **Limited**.
+- Not set up, unreachable, authentication failed and permission denied have their own messages. None of them looks like an empty list.
+- Details show whether the user is enabled, what its key prefix reaches in words, and its commands and categories.
+- **Limited** means that Redgres cannot model the user's rules exactly. Saving new permissions replaces all of them.
+- Protected users can be read, not changed. The page says why.
+- Password hashes and raw ACL rules are never shown.
+
+### Presets and custom permissions
+
+- **Permission presets** lists the named sets and their commands. It is read only.
+- **Custom** offers the commands Redgres has tested, as checkboxes. There is no free-text rule field.
+- If these lists cannot be read, the page says so.
+
+### Create and edit
+
+- **Create ACL user** asks for a user name, a key prefix (suggested from the name) and a permission preset. The queue preset also asks for a queue type.
+- It is closed while a credential ticket is open, so a one-time password cannot be replaced.
+- Success opens a one-time ticket. Dismissing it opens the new user.
+- **Edit permissions** starts from the user's current settings and leaves the password alone. Stored commands outside the tested list are not carried over.
+
+### Enable, disable, rotate, delete
+
+- **Disable** and **Enable** act at once, without a dialog.
+- **Rotate** asks for the typed user name. It opens a one-time ticket, and the old password stops working.
+- **Delete** asks for the user name and the Redgres password. Open connections end; the user's keys stay in Redis.
+
+### Changes that Redis did not save
+
+- Redis without an ACL file forgets changes when it restarts. The change still took effect, so this is a warning and not an error.
+- "Redis has no ACL file, so this change is lost when Redis restarts." shows with the user it belongs to. After a delete it shows above the list.
+
+## Credential tickets
+
+A ticket shows a real password. It opens after a create, a reveal or a rotation.
+
+- The heading says which kind it is. PostgreSQL and pgAdmin passwords are **still saved** and can be revealed again; a Redis password is **shown once**.
+- Each value has its own **Copy**. If the browser blocks it, the ticket asks the owner to select the text and copy it.
+- Nothing is copied, downloaded or sent on its own.
+- The credential lives only in the memory of the open page. It never enters browser storage, the URL, search, the audit or any log, and the response is `no-store`.
+- **I have copied it**, another selection, leaving the page, sign-out and session expiry remove it.
+- The system clipboard is outside Redgres. The ticket says that what is copied stays there.
+
+### Before leaving a one-time password
+
+- While a Redis one-time password is open and not copied, leaving asks: **This password is shown only once. Leave without copying it?**
+- **Stay** has the focus, and Escape means stay. **Leave** goes on and drops the password.
+- It is asked for another page, Back and Forward, another ACL user, **Change password** and **Sign out**. For closing or reloading the tab, the browser asks in its own words.
+- It is not asked once the password, or a URL that contains it, was copied.
+- It is not asked for PostgreSQL and pgAdmin tickets, because those can be revealed again.
+- It is not asked when the session expires. The console closes at once.
+- `/` and Ctrl/Cmd+K do nothing while a one-time password is open.
+
+## Audit
+
+- Newest first, 50 events per page: when, actor, action, target, outcome, source address and request ID.
+- The action is shown in plain words with its stored name.
+- **Newest**, **Newer** and **Older** move between pages. There is no total, and none is guessed.
+- **Refresh** returns to the newest events.
+- **Copy request ID** copies the full ID, which also appears in the server log.
+- An empty value reads "Not recorded". It is never filled in.
+- Stored text is cleaned of control characters before it is painted.
+- Behind Cloudflare Tunnel the source address is the tunnel connector's. The page says so.
 
 ## System
 
-- The System group always includes **System**, **Domain & Network**, and **Expert tools**. Expert tools is its own page (Open + Reveal pgAdmin login and master password) and the same section still appears on System.
-- Authenticated `GET /api/v1/status` on mount and Refresh (no polling, no CSRF, no query). Same strict complete-envelope validation and five independent cards as Overview: Redgres state, PostgreSQL direct, PgBouncer, Redis, and tool links. Accepted states follow the ID-specific API contract and paint Reachable, Unavailable, or **Not configured**; contract-invalid states such as PgBouncer `not_implemented` or tool links `unavailable` reject the whole envelope. Development default for PgBouncer is **Not configured**, not “Not connected”. One valid component failure does not blank the other cards.
-- Does not fetch `GET /api/v1/redis/status`. Redis metrics stay Overview-only. System paints the tool_links **state** card and a responsive **Expert tools** section that always shows both tool cards. Open is enabled when GET `/session` has that tool URL; Reveal is enabled when `expert_tools.pgadmin_login` is true. Cards without a URL show **Waiting for Domain**. Open still POSTs launch (same pop-up gesture as Overview). Reveal is the vault-like “still saved” ticket (email, login password, and master password when the API returns it). Domain & Network never shows these passwords. No raw tool `<a href>`. Below 480px the Open/Reveal actions stack full width; at 768px the two tool cards sit side by side.
-- Expert tools also loads compact `GET /api/v1/audit?limit=8` (session cookie, no CSRF) on mount, after a successful launch/reveal, on System Refresh, and every 8s while the tab is visible. It paints only `tools.launch` / `tools.pgadmin.reveal` rows as When/Action/Target/Outcome. It never paints `request_id`, actor, source address, metadata, passwords, tickets, or launch URLs. Hidden tabs do not poll. Unmount aborts the poll. This is the existing redacted audit API, not journald, WebSocket, or a new log stream.
-- Does not paint host, port, DSN, password, token, SQL, driver text, raw errors, uptime, URLs, or `request_id` as operator copy. GET `/status` has no version field; GET `/session` carries the operator-facing `version` string (default `dev`, ldflags-overridable) which the sidebar footer renders as a compact pill.
-- Refresh on System also updates the aggregate health in the shell.
-- Login never fetches `/status`. Envelope or network failure uses “Component status is unavailable. Try again.” Loading copy is “Loading component status.”
-- State stays in memory only (no `localStorage` / `sessionStorage` / `location.search`). Refresh aborts an in-flight request and refetches. The System header is neutral (no PostgreSQL/Redis page-header rail); PostgreSQL and Redis service rails stay on the matching status cards only.
-- The authenticated shell aggregate-health indicator and the sidebar footer version pill are implemented. The footer version comes from GET `/session` `version` (a build-time string, never a secret); it is absent when the field is missing.
+It answers whether everything is running, and whether the owner could get it back after a loss.
 
-## Documentation
+- The same five services as Overview, with **Refresh**. It shows no addresses, ports or error text.
+- **Backups** shows **Last backup**, **Last restore test** and **Copy on another server**.
+- One warning shows at a time, the most serious one: not set up, failed run, too old, restore test, off-server copy.
+- A backup counts as too old after 36 hours, a restore test after 30 days.
+- Without a copy on another server the page says that losing this server also loses its backups.
+- If the backup state cannot be read, the page says so and the services stay.
+- It is read only. [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md) describes how backups run.
 
-- Authenticated Documentation replaces the placeholder with a curated in-app catalog of four articles: Using search, PostgreSQL databases, Redis ACL users, and Passwords and tickets. Copy describes implemented Redgres behavior only.
-- The header is neutral (no PostgreSQL/Redis page-header rail). Landing lists those titles as 44px ledger buttons. Opening an article shows an `h1` title, operator copy, and **Back to documentation**, which returns to the catalog. Below 1024px the article replaces the landing list the same way Databases inspection hides sibling rows.
-- Sidebar Documentation and Help always open the landing and clear any open article. Article state is in-memory (`focusArticle`); it is not written to `location.hash`, `location.search`, `localStorage`, or `sessionStorage`, and it clears on leave or logout.
-- Search **Documentation** groups the Documentation nav landing hit with `filterDocs` article hits. Empty Documentation stays an empty region. GET `/api/v1/search` is unchanged (PostgreSQL and Redis only). Login never renders the catalog.
-- Residual: links to a single article and command palette.
+## Expert tools
 
-## Credential ticket
+pgAdmin and Redis Insight have their own page.
 
-- Opens only from successful create/rotate/reveal response.
-- Clearly labels PostgreSQL revealable vs Redis one-time semantics. Redis create and rotate use “shown now” one-time copy; Redgres cannot show the password again. PostgreSQL reveal and create use title **This PostgreSQL password is still saved.** and state that Redgres can show this password again from the encrypted vault. PostgreSQL rotate uses that same vault-repeatable ticket plus `form-warning`: **Update every application using this project user. The previous password stops working.** pgAdmin reveal uses title **This pgAdmin password is still saved.**, email/password copy (not username/URL), and states that Redgres can show this login again from the server file.
-- Opening a ticket moves focus to its heading. A copy reports success without repeating the value; when the browser blocks it, the ticket stays open and says to select the value by hand. While a one-time Redis password is shown, closing or reloading the tab asks for confirmation.
-- Separate copy controls for username/password/direct/pooled URL as applicable. Redis create shows URL copy only when `credential.urls.primary` is present.
-- Does not auto-copy, auto-download, include QR codes, or persist. Do not write secrets to `localStorage` or `sessionStorage`.
-- On dismissal, overwrite/clear component state; clear on logout, section change, inspect of another user, or session expiry.
-- Warn that copied data remains in OS clipboard history outside Redgres control.
-
-## Dangerous actions
-
-- Explain exact target and impact in plain language.
-- Require typing exact target and owner password where PRD requires.
-- Confirmation button remains disabled until server-relevant fields are complete.
-- Server revalidates every condition; UI state is not trusted.
-- Long action shows operation ID/progress and supports safe refresh.
+- **Open pgAdmin** and **Open Redis Insight** open the tool in a new tab through a one-time link. The page never shows the link.
+- If a tool has no address yet, the page says to set up Domain & Network first.
+- **Reveal pgAdmin login** opens a ticket with the e-mail address and password. It can be revealed again.
+- If the browser blocks the new tab, the page asks to allow pop-ups.
+- **Recent tool activity** shows launches and reveals from the newest audit events. It refreshes only while the tab is visible.
 
 ## Domain & Network
 
-- After apply, Status reports live Access, Bootstrap, and Tunnel ID. Refresh must not clear last-good status, so Access does not flash back to deny-by-default.
-- The owner chooses API token or OAuth once before apply. API token is pasted once and reused for tunnel, DNS, Access, and Let's Encrypt; the wizard must not ask for OAuth after an API-token apply. OAuth cannot add the domain from the bootstrap URL.
-- The Cloudflare connector belongs on the Ubuntu server where Redgres is installed, not the operator's browser. The installer enables `cloudflared`; apply writes the token and the server starts the connector. Do not install cloudflared on Windows from the Cloudflare dashboard.
-- Cloudflare OAuth returns to Domain & Network with either a connected or a did-not-finish notice. The result comes from `?oauth=connected` or `?oauth=failed`, which is removed from the address at once.
-- When apply returns 409 because hostnames already exist in Cloudflare, nothing has changed yet. A dialog names those endpoints and requires the exact console hostname before **Replace and apply** sends `replace_existing`.
-- Close bootstrap only after an Access allow policy, then opening the console hostname through Access, then **Console is reachable — close bootstrap**.
-- Long Domain mutations show a compact **Recent activity** operation log (state + allow-listed label). Failed TLS issuance may add an allow-listed reason and normalized retry time; an active rate-limit cooldown disables the issue button and names the UTC retry time. TLS issuance returns 202 and continues on the server; its button stays disabled while any operation runs. The UI polls GET `/api/v1/domain` while a mutation is in flight or `activity.in_progress` is true, never cancels a slow answer for the next poll (each has 15 seconds), refreshes after a failed POST, and pauses when the tab is hidden. Tokens, emails, passwords, hostnames, request IDs, and raw errors are never painted. Status facts use denser responsive columns, TLS/close-bootstrap actions may share a row when space permits, and **Disconnect domain** remains a separate labeled danger zone requiring the exact console hostname.
+It is a sequence. The current step is open, finished steps shrink to one line, and later steps wait.
+
+1. **Choose who manages your DNS**: Cloudflare or manual.
+2. **Connect Cloudflare**: store an API token on the server.
+3. **Name the addresses**: zone, server address and five host names suggested from the zone.
+4. **Say who may sign in**: up to eight e-mail addresses.
+5. **Get certificates for db and rs**: issue them, or wait until the shown time if Let's Encrypt limits requests.
+6. **Close the setup address**: type the console's host name to confirm that it works.
+
+With manual DNS, step 2 falls away, and **Add the records and protect the console** replaces steps 4 and 5. If the owner chose OAuth, **Connect Cloudflare OAuth** comes before the certificates.
+
+- Redgres does not test the console address. Closing the setup address rests on the owner's word.
+- Token and secret fields are cleared after sending. A stored token is never shown again.
+- If Cloudflare already has entries for these names, nothing changes until the owner confirms **Replace existing Cloudflare entries** by typing the console's host name.
+- "Cloudflare OAuth is connected." shows only when the server holds the credential, whatever the return address says.
+- Redis over the internet reads **Not available in this version.** A prepared certificate is not called a working endpoint.
+- While an operation runs, its steps show as **Waiting**, **In progress**, **Done** or **Failed**. An unknown step or raw error text is not painted.
+- If a background read of the state fails, the last known state stays.
+- **Disconnect domain** asks for the console's host name. If the server still has cleanup to do, the page says so and it can be repeated.
+
+The server side of each step is in [DOMAIN_AND_NETWORK.md](DOMAIN_AND_NETWORK.md).
+
+## Documentation
+
+- Four short articles: **Using search**, **PostgreSQL databases**, **Redis ACL users**, **Passwords and tickets**.
+- From 1024px the article stands beside the contents. Below, it replaces them and **Back to documentation** returns.
+- Articles are part of the application.
 
 ## Accessibility
 
-- Semantic headings/landmarks, labels and descriptions.
-- Focus moves into dialogs and returns to trigger; destructive confirmation errors are announced.
-- All operations keyboard accessible; no hover-only information.
-- Status includes icon/text, not color alone.
-- Respect `prefers-reduced-motion`; avoid motion on credential/destructive surfaces.
-- Tabular data supports responsive list/card alternatives without losing headers/context.
-- Core workflows work at 320 CSS px, 200% zoom, touch, keyboard, and pointer; only bounded data grids may scroll horizontally.
+- Everything works with a keyboard and has a visible focus ring.
+- State is always a word. Colour and shape only support it.
+- Every field has a label, and its problem is tied to it. Errors are announced.
+- While the drawer, search or a dialog is open, keyboard focus stays inside it.
+- At 200% zoom and on a 320px phone no page scrolls sideways. Wide tables scroll inside their own frame, or become labelled lists.
+- With reduced motion, nothing slides, draws or spins.
+
+The viewports and checks are in [TESTING.md](TESTING.md).

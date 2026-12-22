@@ -15,10 +15,10 @@ This runbook defines operator intent. Exact commands must be generated/validated
 ## Domain wizard bootstrap (OPS-009 Partial)
 
 - First-run console may listen on `:8989` until the operator completes Domain & Network steps ([ADR-012](decisions/ADR-012-ui-bootstrap.md)).
-- **Confirm reachable** is operator attestation only; Redgres does not HTTP-probe the console hostname.
+- **Close the setup address** is operator attestation only; Redgres does not HTTP-probe the console hostname.
 - On confirm, Redgres closes bootstrap gracefully and asks the root helper (`redgres-bootstrap-ufw-remove.path`) to remove every UFW rule for port 8989. If that fails the API returns `bootstrap_ufw_removed: false` and `/var/lib/redgres/bootstrap-ufw-remove.failed` exists: read `journalctl -u redgres-bootstrap-ufw-remove.service`, then run `sudo /usr/libexec/redgres/bootstrap-ufw-remove.sh`.
 - db/rs certificate flow: apply saves deployment state before queueing. The root helper snapshots the DNS token into `/var/lib/redgres-tls`, reuses an exact valid lineage before ACME, enforces host-bound cooldown, validates cert↔key, and transactionally updates only `/etc/redgres/tls-targets`. Reload failure or served-leaf mismatch restores every cert/config copy. `/etc/redgres/tls-lineage` gates renewals; unrelated certificates are ignored. Disconnect waits for root cleanup acknowledgement, deletes the renewal token snapshot, and preserves lineage/cooldown for reconnect. Redis public TLS enablement is not part of this Partial (`rs` is `certificate_prepared`; loopback `6380` stays plaintext).
-- Domain & Network shows a secret-safe **Recent activity** log. Apply/TLS/disconnect also write durable `started` then terminal `success`/`failure` audit events before/after side effects. Server logs: `journalctl -u redgres.service --no-pager` for the app, `journalctl -u redgres-tls-issue.service --no-pager` for the privileged helper, and `/var/log/letsencrypt/letsencrypt.log` for Certbot. Redact before sharing; raw diagnostics are never returned to the browser.
+- Domain & Network shows the steps of the current operation, without secrets. Apply/TLS/disconnect also write durable `started` then terminal `success`/`failure` audit events before/after side effects. Server logs: `journalctl -u redgres.service --no-pager` for the app, `journalctl -u redgres-tls-issue.service --no-pager` for the privileged helper, and `/var/log/letsencrypt/letsencrypt.log` for Certbot. Redact before sharing; raw diagnostics are never returned to the browser.
 
 ## Weekly operator checks
 

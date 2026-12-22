@@ -6,7 +6,7 @@ Status: target and provisional until verified against the live VPS.
 
 - Ubuntu Server 24.04 LTS (production profile). Ubuntu 26.04 LTS uses the same live-installer package names via PGDG; it is not production-supported until [COMPATIBILITY.md](COMPATIBILITY.md) §6.
 - systemd for Redgres, a selected supported PostgreSQL 17/18 release, PgBouncer, cloudflared, timers, and log lifecycle.
-- Docker Engine + Compose plugin for a selected supported Redis 8.2/8.8 release and optional RedisInsight.
+- Docker Engine + Compose plugin for a selected supported Redis 8.2/8.8 release and optional Redis Insight.
 - PostgreSQL and PgBouncer host-native to preserve existing cluster integration and simplify direct backup/recovery.
 - Cloudflare Tunnel + Access for browser consoles.
 - Certbot DNS challenge for raw database TLS certificates.
@@ -74,7 +74,7 @@ Redis data ownership follows the container UID/GID and must be explicitly valida
 | PgBouncer | systemd | local + required external interface on 6432 |
 | Selected Redis 8.2/8.8 plaintext | Docker | loopback/container network 6379 only |
 | Selected Redis 8.2/8.8 TLS | Docker/proxy design | external 6380 |
-| RedisInsight | Docker | `127.0.0.1:5540` |
+| Redis Insight | Docker | `127.0.0.1:5540` |
 | pgAdmin | Apache/container | loopback selected port |
 | cloudflared | systemd | outbound tunnel; no inbound listener required |
 

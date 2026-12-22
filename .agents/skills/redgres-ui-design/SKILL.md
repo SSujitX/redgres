@@ -15,7 +15,7 @@ Read these before planning or editing UI:
 - `docs/UX.md` and the relevant `docs/PRD.md` requirements;
 - `docs/API.md`, `docs/SECURITY.md`, and `docs/DATA_AND_SECRETS.md` for behavior and secret boundaries;
 - `AGENTS.md` Language and `docs/GLOSSARY.md` for exact PostgreSQL/Redis vocabulary;
-- `docs/UI_WORKLOG.md` for what changed last and the open limits.
+- `docs/UI_WORKLOG.md` for how to look at a page with realistic data.
 
 Treat target documentation as requirements, not implementation evidence.
 

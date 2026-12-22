@@ -7,12 +7,12 @@
 | `console.onelifeltd.xyz` | Redgres Console | `127.0.0.1:8790` during migration; selected final loopback port | Tunnel + Access | Primary UI |
 | `database.onelifeltd.xyz` | Legacy FastAPI PostgreSQL console | `127.0.0.1:6969` | Tunnel + Access | Retire after observation |
 | `redis-admin.onelifeltd.xyz` | Legacy Redact ACL console | `127.0.0.1:8787` | Tunnel + Access | Retire after observation |
-| `pgadmin.onelifeltd.xyz` | Optional pgAdmin | loopback tool gate (default `127.0.0.1:5050`) → container | Tunnel + Access | Expert tool; open from Redgres System |
-| `redis-insight.onelifeltd.xyz` | Optional RedisInsight | loopback tool gate (default `127.0.0.1:5540`) → container | Tunnel + Access | Data explorer; open from Redgres System |
+| `pgadmin.onelifeltd.xyz` | Optional pgAdmin | loopback tool gate (default `127.0.0.1:5050`) → container | Tunnel + Access | Expert tool; open from the **Expert tools** page |
+| `redis-insight.onelifeltd.xyz` | Optional Redis Insight | loopback tool gate (default `127.0.0.1:5540`) → container | Tunnel + Access | Data explorer; open from the **Expert tools** page |
 | `db.onelifeltd.xyz` | PostgreSQL direct and pooled client endpoint | public `5432`, `6432` | DNS-only | Permanent raw DB endpoint |
 | `rs.onelifeltd.xyz` | Redis TLS client endpoint | public `6380` | DNS-only | Permanent raw DB endpoint |
 
-`redis-admin` always means ACL user administration. `redis-insight` always means RedisInsight. The Domain wizard defaults RedisInsight to `redis.<zone>` and the raw Redis endpoint to `rs.<zone>`; a different RedisInsight hostname such as `redis-insight.<zone>` can be entered. Never publish the raw Redis endpoint as `redis.<zone>`. If that name already exists for something else, apply reports the conflict before changing anything.
+`redis-admin` always means ACL user administration. `redis-insight` always means Redis Insight. The Domain wizard defaults Redis Insight to `redis.<zone>` and the raw Redis endpoint to `rs.<zone>`; a different Redis Insight hostname such as `redis-insight.<zone>` can be entered. Never publish the raw Redis endpoint as `redis.<zone>`. If that name already exists for something else, apply reports the conflict before changing anything.
 
 ## Traffic rules
 
@@ -24,7 +24,7 @@
 - Keep application authentication even behind Access; Cloudflare is an outer control, not the only login.
 - Trust forwarding headers only from the local tunnel path/configured proxy, never arbitrary internet clients.
 
-**First-run bootstrap ([ADR-012](decisions/ADR-012-ui-bootstrap.md)):** the Redgres console alone gets a temporary `0.0.0.0:8989` listener, source-restricted to the operator's IP. Domain & Network apply leaves bootstrap open under Access deny-by-default; the operator adds an Access allow email, confirms the console hostname is reachable through Tunnel + Access, then Redgres closes the bootstrap listener. Firewall-rule removal and loopback-only steady-state remain installer/ops follow-through. pgAdmin and RedisInsight never get a public listener.
+**First-run bootstrap ([ADR-012](decisions/ADR-012-ui-bootstrap.md)):** the Redgres console alone gets a temporary `0.0.0.0:8989` listener, source-restricted to the operator's IP. Domain & Network apply leaves bootstrap open under Access deny-by-default; the operator adds an Access allow email, confirms in **Close the setup address** that the console hostname is reachable through Tunnel + Access, then Redgres closes the bootstrap listener. Firewall-rule removal and loopback-only steady-state remain installer/ops follow-through. pgAdmin and Redis Insight never get a public listener.
 
 ### PostgreSQL
 
@@ -65,7 +65,7 @@ HTTP UI origin ports must not appear in public firewall allow rules or bind to `
 
 ## Domain & Network wizard (OPS-009 Partial)
 
-Runtime wizard (System → Domain & Network) implements token-first Cloudflare apply or manual DNS instructions:
+The **Domain & Network** page implements token-first Cloudflare apply or manual DNS instructions:
 
 1. **Cloudflare path:** choose API token (paste once) or OAuth (only after the live console hostname). API token apply `{zone, origin_ip, hostnames}` creates the tunnel, proxied CNAME, grey-cloud db/rs **A or AAAA**, and deny-by-default Access apps; durably saves the deployment, then queues Let's Encrypt for db/rs. A preflight reports DNS records and Access apps that Redgres did not create before any change; they are replaced only with `replace_existing`. TLS reuses a valid matching canonical or suffixed Certbot lineage before ACME, persists host-bound cooldowns, transactionally applies PostgreSQL/PgBouncer certificates, and ignores unrelated renewals. `rs` remains `certificate_prepared` until Redis TLS is actually applied. Disconnect is retryable/acknowledged, removes the root renewal credential, and preserves lineage/cooldown. A leftover tunnel named `redgres-{console}` with status `inactive` or `down` and no connections is replaced; a healthy/connected tunnel conflicts. A later TLS issue runs in the background and is followed through GET `/domain`. Access allow emails → operator confirms console reachable → bootstrap closes. The wizard does not ask for OAuth after an API-token apply.
 2. **Manual DNS path:** apply with `dns_provider:manual` returns operator instructions; `POST /manual/confirm-access` attests Access configured manually; `POST /manual/verify` checks public DNS for db/rs; then confirm-reachable closes bootstrap.
@@ -83,6 +83,6 @@ Documentation examples outside the OneLife profile use:
 - `db.example.com:5432/6432`
 - `rs.example.com:6380`
 - `pgadmin.example.com`
-- `redis.example.com` (RedisInsight)
+- `redis.example.com` (Redis Insight)
 
 The application must not hard-code `onelifeltd.xyz`; these values are deployment configuration.
