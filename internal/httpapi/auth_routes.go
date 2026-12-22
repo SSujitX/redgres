@@ -293,11 +293,12 @@ func (s *Server) handleOwnerChangePassword(w http.ResponseWriter, r *http.Reques
 
 func (s *Server) sessionToolLinks() map[string]string {
 	links := map[string]string{}
-	if s.cfg.PgAdminURL != "" {
-		links["pgadmin"] = s.cfg.PgAdminURL
+	cfg := s.liveConfig()
+	if cfg.PgAdminURL != "" {
+		links["pgadmin"] = cfg.PgAdminURL
 	}
-	if s.cfg.RedisInsightURL != "" {
-		links["redisinsight"] = s.cfg.RedisInsightURL
+	if cfg.RedisInsightURL != "" {
+		links["redisinsight"] = cfg.RedisInsightURL
 	}
 	return links
 }
@@ -316,7 +317,7 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, raw string, expires tim
 		Value:    raw,
 		Path:     "/",
 		HttpOnly: true,
-		Secure:   s.cfg.CookieSecure,
+		Secure:   s.liveConfig().CookieSecure,
 		SameSite: http.SameSiteStrictMode,
 		Expires:  expires,
 	})
@@ -328,7 +329,7 @@ func (s *Server) clearSessionCookie(w http.ResponseWriter) {
 		Value:    "",
 		Path:     "/",
 		HttpOnly: true,
-		Secure:   s.cfg.CookieSecure,
+		Secure:   s.liveConfig().CookieSecure,
 		SameSite: http.SameSiteStrictMode,
 		MaxAge:   -1,
 	})

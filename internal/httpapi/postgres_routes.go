@@ -88,7 +88,7 @@ func (s *Server) handlePostgresDatabasesCreate(w http.ResponseWriter, r *http.Re
 		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, msg, fields)
 		return
 	}
-	policy := postgresadmin.NewPolicy(s.cfg)
+	policy := postgresadmin.NewPolicy(s.liveConfig())
 	if policy.DatabaseDenied(body.Database) || policy.OwnerDenied(body.Owner) {
 		s.writeError(w, r, http.StatusForbidden, CodeProtectedResource, "This PostgreSQL name is protected")
 		return
