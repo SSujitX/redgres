@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useId, useRef, useState } from "react";
 import { changePassword, errorMessage } from "../../api/auth";
-import { formatRetryAfter } from "./LoginPage";
+import LockoutText from "./LockoutText";
+import { useLockout } from "./useLockout";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
 
 type ChangePasswordDialogProps = {
@@ -18,12 +19,13 @@ export default function ChangePasswordDialog({ csrf, onClose, onSuccess }: Chang
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
   const [fieldError, setFieldError] = useState("");
-  const [retryAfter, setRetryAfter] = useState<string | null>(null);
+  const lockout = useLockout(() => setError(""));
   const [submitting, setSubmitting] = useState(false);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const titleId = useId();
   const errorId = useId();
   const fieldErrorId = useId();
+  const lockoutId = useId();
 
   useFocusTrap(dialogRef, true);
 
@@ -42,7 +44,6 @@ export default function ChangePasswordDialog({ csrf, onClose, onSuccess }: Chang
     setConfirm("");
     setError("");
     setFieldError("");
-    setRetryAfter(null);
     onClose();
   }
 
@@ -50,7 +51,7 @@ export default function ChangePasswordDialog({ csrf, onClose, onSuccess }: Chang
     event.preventDefault();
     setError("");
     setFieldError("");
-    setRetryAfter(null);
+    lockout.clear();
     if (next !== confirm) {
       setFieldError("New passwords do not match.");
       return;
@@ -72,7 +73,7 @@ export default function ChangePasswordDialog({ csrf, onClose, onSuccess }: Chang
       } else if (result.status === 422) {
         setFieldError("New password is too weak (use at least 15 characters, not equal to the username).");
       } else if (result.status === 429) {
-        setRetryAfter(result.retryAfter);
+        lockout.start(result.retryAfter);
         setError(errorMessage(result.body, "Too many attempts. Try again later."));
       } else {
         setError(errorMessage(result.body, unavailable));
@@ -83,8 +84,6 @@ export default function ChangePasswordDialog({ csrf, onClose, onSuccess }: Chang
       setSubmitting(false);
     }
   }
-
-  const retry = formatRetryAfter(retryAfter);
 
   return (
     <div className="search-backdrop" onClick={close}>
@@ -98,7 +97,7 @@ export default function ChangePasswordDialog({ csrf, onClose, onSuccess }: Chang
         onClick={(event) => event.stopPropagation()}
       >
         <h2 id={titleId}>Change password</h2>
-        <p>You will sign in again with the new password.</p>
+        <p>At least 15 characters. You will sign in again with the new password.</p>
         <form onSubmit={handleSubmit}>
           <div className="field-stack">
             <label htmlFor="change-current-password">Current password</label>
@@ -110,7 +109,7 @@ export default function ChangePasswordDialog({ csrf, onClose, onSuccess }: Chang
               value={current}
               onChange={(event) => setCurrent(event.target.value)}
               required
-              disabled={submitting}
+              readOnly={submitting}
               aria-invalid={error ? true : undefined}
               aria-describedby={error ? errorId : undefined}
             />
@@ -126,7 +125,7 @@ export default function ChangePasswordDialog({ csrf, onClose, onSuccess }: Chang
               onChange={(event) => setNext(event.target.value)}
               required
               minLength={15}
-              disabled={submitting}
+              readOnly={submitting}
               aria-invalid={fieldError ? true : undefined}
               aria-describedby={fieldError ? fieldErrorId : undefined}
             />
@@ -141,7 +140,7 @@ export default function ChangePasswordDialog({ csrf, onClose, onSuccess }: Chang
               value={confirm}
               onChange={(event) => setConfirm(event.target.value)}
               required
-              disabled={submitting}
+              readOnly={submitting}
               aria-invalid={fieldError ? true : undefined}
               aria-describedby={fieldError ? fieldErrorId : undefined}
             />
@@ -156,16 +155,12 @@ export default function ChangePasswordDialog({ csrf, onClose, onSuccess }: Chang
               {error}
             </p>
           ) : null}
-          {retry ? (
-            <p className="form-warning" role="status">
-              {retry.text}
-            </p>
-          ) : null}
+          <LockoutText id={lockoutId} lockout={lockout} />
           <div className="form-actions">
             <button type="button" className="text-button" onClick={close} disabled={submitting}>
               Cancel
             </button>
-            <button type="submit" className="primary-button" disabled={submitting || Boolean(retry?.disable)}>
+            <button type="submit" className="primary-button" disabled={submitting || lockout.locked}>
               Change password
             </button>
           </div>

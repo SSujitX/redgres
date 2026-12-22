@@ -97,10 +97,8 @@ export default function CreateDatabaseForm({
             />
           </div>
           <p id={helperId} className="muted-copy">
-            Redgres generates the password and saves it in the encrypted vault.
-          </p>
-          <p className="muted-copy">
-            Direct 5432 vs pooled 6432; TLS required; PUBLIC CONNECT revoked; 20-connection role limit.
+            Redgres generates the password and saves it in the encrypted vault. Only this user can connect to the
+            database, with up to 20 connections at a time.
           </p>
           {error ? (
             <p id={errorId} className="form-error" role="alert">

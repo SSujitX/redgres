@@ -1,1 +1,673 @@
-/* Postgres pages */
+/* PostgreSQL: databases, their inspector, rows, and the security table */
+
+.db-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+}
+
+.db-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.db-row {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  width: 100%;
+  min-height: 56px;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  text-align: left;
+}
+
+.db-row .identifier:first-child {
+  font-weight: 550;
+}
+
+.db-row .muted-copy {
+  font-size: var(--text-xs);
+}
+
+.db-row-active {
+  background: var(--surface-active);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .db-row:hover:not(.db-row-active) {
+    background: var(--surface-hover);
+  }
+}
+
+.db-list-placeholder {
+  display: grid;
+  gap: 36px;
+  padding: 16px 12px;
+}
+
+.db-list-placeholder .loading-line:nth-child(even) {
+  width: 68%;
+}
+
+.db-list-column > .form-warning {
+  margin-top: var(--space-3);
+}
+
+.db-list-column,
+.db-inspector-column,
+.db-inspector {
+  min-width: 0;
+}
+
+.db-hint {
+  display: none;
+}
+
+.db-back {
+  margin: 0 0 var(--space-4) -14px;
+}
+
+.db-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.db-inspector-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-5);
+}
+
+.db-inspector-title {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.db-inspector-title h2 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.02em;
+}
+
+/* How to connect is what people come for, so it is the one filled block. */
+.db-connect {
+  padding: 6px 18px 14px;
+  border-radius: var(--radius-surface);
+  background: var(--canvas);
+}
+
+.db-connect-row {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1px var(--space-4);
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.db-connect-row dt {
+  grid-row: 1 / span 2;
+  font-weight: 550;
+}
+
+.masked-connection-url {
+  user-select: none;
+}
+
+.db-connect-about {
+  grid-area: 2 / 2;
+  font-size: var(--text-sm);
+}
+
+.db-connect-copy {
+  grid-area: 1 / 3 / span 2;
+}
+
+.db-connect > .muted-copy {
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.db-section > h3 {
+  margin-bottom: var(--space-3);
+}
+
+.db-inspector .fact-list {
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+}
+
+/* Tables: names in columns. An open table replaces the list. */
+.table-name-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
+  gap: 2px;
+  margin: 0 -10px;
+  padding: 0;
+  list-style: none;
+}
+
+.table-name-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 38px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  text-align: left;
+}
+
+.table-name-item .ui-icon {
+  color: var(--faint);
+}
+
+.table-name {
+  min-width: 0;
+}
+
+.table-schema {
+  color: var(--muted);
+}
+
+.table-schema::after {
+  content: ".";
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .table-name-item:hover {
+    background: var(--surface-hover);
+  }
+
+  .table-name-item:hover .ui-icon {
+    color: var(--ink-soft);
+  }
+}
+
+.table-back {
+  margin: 0 0 var(--space-3) -14px;
+}
+
+.table-name-list-inspecting {
+  display: block;
+  margin: 0;
+}
+
+.table-name-list-inspecting > li:not(.table-rows-slot) {
+  display: none;
+}
+
+.rows-region {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.row-search {
+  display: grid;
+  grid-template-columns: minmax(0, 340px) auto 1fr auto;
+  align-items: end;
+  gap: 6px var(--space-2);
+}
+
+.row-search-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.row-search > .text-button,
+.row-delete {
+  min-height: 40px;
+}
+
+.row-delete {
+  grid-column: 4;
+}
+
+.row-search > .muted-copy {
+  grid-column: 1 / -1;
+  font-size: var(--text-sm);
+}
+
+.row-grid-wrap {
+  max-height: min(560px, 70vh);
+}
+
+.row-grid :is(th, td) {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row-grid td.muted-copy {
+  color: var(--faint);
+}
+
+.row-select {
+  width: 44px;
+  padding: 0 !important;
+}
+
+.row-select-label {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 42px;
+  cursor: pointer;
+}
+
+.row-pager {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.row-pager > .muted-copy {
+  flex: 1;
+}
+
+/* Actions that destroy data: last, apart, each with what is lost. */
+.danger-zone {
+  border-top: 1px solid var(--line);
+}
+
+.danger-zone-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-5);
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.danger-zone-row p {
+  color: var(--muted);
+}
+
+.danger-zone-row strong {
+  color: var(--ink);
+  font-weight: 550;
+}
+
+.danger-zone-row .danger-button {
+  min-width: 92px;
+}
+
+.progress-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-5);
+  color: var(--ink-soft);
+}
+
+.spinner {
+  animation: spin 800ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 4s;
+  }
+}
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: 44ch;
+  padding: var(--space-6) 0;
+}
+
+.empty-state h2 {
+  margin-top: var(--space-3);
+}
+
+/* ---------------------------------------------------- Credential ticket */
+
+.credential-ticket h2 {
+  font-size: 1.1875rem;
+}
+
+.credential-ticket > .muted-copy {
+  max-width: 66ch;
+  margin-top: 4px;
+}
+
+.credential-ticket > :where(.form-warning, .form-error) {
+  margin-top: var(--space-4);
+}
+
+.ticket-rows {
+  margin: var(--space-4) 0;
+}
+
+.ticket-rows > div {
+  display: grid;
+  grid-template-columns: 124px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: 56px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+
+.ticket-rows > div:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.ticket-rows dt {
+  color: var(--muted);
+}
+
+.ticket-rows dd {
+  user-select: all;
+}
+
+.copy-button {
+  min-width: 96px;
+}
+
+.copy-button .ui-icon {
+  transition:
+    opacity var(--motion-fast) ease,
+    transform var(--motion-base) var(--ease-out);
+}
+
+@starting-style {
+  .copy-button .ui-icon {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+}
+
+.is-copied {
+  color: var(--success);
+}
+
+.ticket-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+}
+
+.ticket-foot .muted-copy {
+  flex: 1 1 18rem;
+  font-size: var(--text-sm);
+}
+
+/* ----------------------------------------------------------- Breakpoints */
+
+@media (min-width: 1024px) {
+  .db-layout {
+    grid-template-columns: 272px minmax(0, 1fr);
+    gap: var(--space-7);
+  }
+
+  .db-layout-empty {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .db-list-column {
+    position: sticky;
+    top: calc(var(--topbar-height) + 8px);
+    align-self: start;
+    max-height: calc(100dvh - var(--topbar-height) - 32px);
+    margin-left: -12px;
+    overflow-y: auto;
+  }
+
+  .db-layout-empty .db-list-column {
+    margin-left: 0;
+  }
+
+  .db-inspector-column {
+    min-height: 320px;
+    padding-left: var(--space-7);
+    border-left: 1px solid var(--line);
+  }
+
+  .db-layout-empty .db-inspector-column {
+    display: none;
+  }
+
+  .db-hint {
+    display: block;
+    padding-top: var(--space-3);
+  }
+
+  .db-back {
+    display: none;
+  }
+}
+
+@media (max-width: 1023px) {
+  .db-layout-inspecting .db-list-column {
+    display: none;
+  }
+
+  /* One database fills the screen; the page introduction would only push it down. */
+  .databases-page:has(.db-layout-inspecting) .page-header {
+    margin-bottom: var(--space-3);
+  }
+
+  .databases-page:has(.db-layout-inspecting) :is(.page-header p, .page-header .primary-button) {
+    display: none;
+  }
+
+  .db-list {
+    margin: 0 -12px;
+  }
+}
+
+@media (max-width: 599px) {
+  .db-inspector-head .form-actions,
+  .row-pager {
+    width: 100%;
+  }
+
+  .db-inspector-head .form-actions > button {
+    flex: 1;
+    padding: 0 8px;
+  }
+
+  .db-connect {
+    padding: 4px var(--space-4) var(--space-4);
+  }
+
+  .db-connect-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .db-connect-row dt {
+    grid-area: 1 / 1;
+  }
+
+  .masked-connection-url {
+    grid-area: 3 / 1 / auto / -1;
+    margin-top: 6px;
+  }
+
+  .db-connect-about {
+    grid-area: 2 / 1;
+  }
+
+  .db-connect-copy {
+    grid-area: 1 / 2 / span 2;
+  }
+
+  .db-inspector .fact-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .row-search {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .row-delete {
+    grid-area: 3 / 1 / auto / -1;
+  }
+
+  .danger-zone-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .danger-zone-row .danger-button {
+    width: 100%;
+  }
+
+  .credential-ticket {
+    margin-inline: calc(var(--space-1) * -1);
+    padding: var(--space-4);
+  }
+
+  .ticket-rows > div {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px var(--space-3);
+  }
+
+  .ticket-rows dd {
+    grid-row: 2;
+  }
+
+  .ticket-rows .copy-button {
+    grid-area: 1 / 2 / span 2;
+  }
+
+  .ticket-foot .primary-button {
+    width: 100%;
+  }
+}
+
+/* ------------------------------------------------------------- Security */
+
+.stat-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(136px, 1fr));
+  gap: var(--space-4) var(--space-5);
+  margin-bottom: var(--space-7);
+}
+
+.stat-strip dt {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.stat-strip dd {
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+}
+
+.stat-strip .stat-attention dd {
+  color: var(--warning);
+}
+
+.security-section {
+  margin-top: var(--space-7);
+}
+
+.security-section > h2 {
+  margin-bottom: var(--space-3);
+}
+
+.answer-no {
+  color: var(--muted);
+}
+
+/* "Yes" stands out only where it widens access for a project database. */
+.answer-risk {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--warning);
+  font-weight: 600;
+}
+
+.answer-risk::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--warning-mark);
+  transform: rotate(45deg);
+}
+
+.badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-active);
+  color: var(--ink-soft);
+  font-size: var(--text-xs);
+  font-weight: 550;
+}
+
+.data-table .cell-number {
+  text-align: right;
+}
+
+.stack-list {
+  display: none;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stack-list > li {
+  padding: var(--space-4) 0;
+  border-top: 1px solid var(--line);
+}
+
+.stack-list dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-4);
+}
+
+.stack-list dl > .stack-wide {
+  grid-column: 1 / -1;
+}
+
+.stack-list dt {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+@media (max-width: 767px) {
+  .stat-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .security-section .table-wrap {
+    display: none;
+  }
+
+  .stack-list {
+    display: block;
+  }
+}

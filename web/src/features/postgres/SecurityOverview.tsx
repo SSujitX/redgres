@@ -175,8 +175,8 @@ export default function SecurityOverview() {
       <header className="page-header">
         <h1>Security overview</h1>
         <p>
-          All non-template databases, including protected names. Passwords are not revealed. Rotation is
-          not available.
+          Who can reach each database, and which project users can do more than they need. Marked answers are worth a
+          look.
         </p>
       </header>
       {alertCopy ? (
@@ -195,19 +195,17 @@ export default function SecurityOverview() {
 }
 
 function OverviewBody({ data }: { data: OverviewData }) {
+  const open = data.summary.public_connect_count;
+  const missing = data.summary.missing_password_count;
   return (
     <>
-      <dl className="fact-list">
-        <Fact label="Databases" value={metricText(data.summary.database_count)} metric />
-        <Fact label="PUBLIC CONNECT" value={metricText(data.summary.public_connect_count)} metric />
-        <Fact label="Active connections" value={metricText(data.summary.active_connection_count)} metric />
-        <Fact label="Connection groups" value={metricText(data.summary.connection_group_count)} metric />
+      <dl className="stat-strip">
+        <Fact label="Databases" value={metricText(data.summary.database_count)} />
+        <Fact label="PUBLIC CONNECT" value={metricText(open)} attention={typeof open === "number" && open > 0} />
+        <Fact label="Active connections" value={metricText(data.summary.active_connection_count)} />
+        <Fact label="Connection groups" value={metricText(data.summary.connection_group_count)} />
         {data.savedCredentialStatus === "ok" ? (
-          <Fact
-            label="Missing vault entries"
-            value={metricText(data.summary.missing_password_count)}
-            metric
-          />
+          <Fact label="Missing vault entries" value={metricText(missing)} />
         ) : (
           <Fact label="Saved credential" value="Not available" />
         )}
@@ -217,36 +215,53 @@ function OverviewBody({ data }: { data: OverviewData }) {
           {truncatedCopy}
         </p>
       ) : null}
-      <h2>Databases</h2>
-      {data.databases.length === 0 ? (
-        <p className="muted-copy">No databases.</p>
-      ) : (
-        <DatabaseLedger rows={data.databases} />
-      )}
-      <h2>Connection groups</h2>
-      {data.connections.length === 0 ? (
-        <p className="muted-copy">No connection groups.</p>
-      ) : (
-        <ConnectionLedger rows={data.connections} />
-      )}
+      <section className="security-section">
+        <h2>Databases</h2>
+        {data.databases.length === 0 ? (
+          <p className="muted-copy">No databases.</p>
+        ) : (
+          <DatabaseLedger rows={data.databases} />
+        )}
+      </section>
+      <section className="security-section">
+        <h2>Connection groups</h2>
+        {data.connections.length === 0 ? (
+          <p className="muted-copy">No connection groups.</p>
+        ) : (
+          <ConnectionLedger rows={data.connections} />
+        )}
+      </section>
     </>
   );
 }
 
-function Fact({ label, value, metric }: { label: string; value: string; metric?: boolean }) {
+function Fact({ label, value, attention }: { label: string; value: string; attention?: boolean }) {
   return (
-    <div>
+    <div className={attention ? "stat-attention" : undefined}>
       <dt>{label}</dt>
-      <dd className={metric ? "metric" : undefined}>{value}</dd>
+      <dd className="metric">{value}</dd>
     </div>
   );
 }
 
+/** risk: a "Yes" here gives a project more reach than it needs. */
+function Answer({ value, risk }: { value: boolean | undefined; risk?: boolean }) {
+  const text = yesNo(value);
+  if (text === "Yes") {
+    return <span className={risk ? "answer-risk" : undefined}>{text}</span>;
+  }
+  return <span className="answer-no">{text}</span>;
+}
+
+function Guard({ row }: { row: PostgresSecurityDatabase }) {
+  return row.protected ? <span className="badge">Protected</span> : <span className="answer-no">—</span>;
+}
+
 function DatabaseLedger({ rows }: { rows: PostgresSecurityDatabase[] }) {
   return (
-    <div className="audit-results">
-      <div className="audit-grid-wrap">
-        <table className="audit-grid">
+    <>
+      <div className="table-wrap">
+        <table className="data-table table-pinned">
           <caption className="visually-hidden">Database security</caption>
           <thead>
             <tr>
@@ -259,98 +274,148 @@ function DatabaseLedger({ rows }: { rows: PostgresSecurityDatabase[] }) {
               <th scope="col">Create databases</th>
               <th scope="col">Create roles</th>
               <th scope="col">Replication</th>
-              <th scope="col">Connections</th>
+              <th scope="col" className="cell-number">
+                Connections
+              </th>
               <th scope="col">Rotation eligible</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((row, index) => (
-              <tr key={row.name || index}>
-                <td>
-                  <IsolatedId value={row.name ?? ""} />
-                </td>
-                <td>
-                  <IsolatedId value={row.owner ?? ""} />
-                </td>
-                <td>{row.protected ? <span className="ledger-badge">Protected</span> : "—"}</td>
-                <td>{yesNo(row.public_can_connect)}</td>
-                <td>{yesNo(row.owner_is_superuser)}</td>
-                <td>{yesNo(row.owner_can_login)}</td>
-                <td>{yesNo(row.owner_createdb)}</td>
-                <td>{yesNo(row.owner_createrole)}</td>
-                <td>{yesNo(row.owner_replication)}</td>
-                <td className="metric">{metricText(row.active_connections)}</td>
-                <td>{yesNo(row.rotation_eligible)}</td>
-              </tr>
-            ))}
+            {rows.map((row, index) => {
+              const risk = !row.protected;
+              return (
+                <tr key={row.name || index}>
+                  <td>
+                    <IsolatedId value={row.name ?? ""} />
+                  </td>
+                  <td>
+                    <IsolatedId value={row.owner ?? ""} />
+                  </td>
+                  <td>
+                    <Guard row={row} />
+                  </td>
+                  <td>
+                    <Answer value={row.public_can_connect} risk={risk} />
+                  </td>
+                  <td>
+                    <Answer value={row.owner_is_superuser} risk={risk} />
+                  </td>
+                  <td>
+                    <Answer value={row.owner_can_login} />
+                  </td>
+                  <td>
+                    <Answer value={row.owner_createdb} risk={risk} />
+                  </td>
+                  <td>
+                    <Answer value={row.owner_createrole} risk={risk} />
+                  </td>
+                  <td>
+                    <Answer value={row.owner_replication} risk={risk} />
+                  </td>
+                  <td className="metric cell-number">{metricText(row.active_connections)}</td>
+                  <td>
+                    <Answer value={row.rotation_eligible} />
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
-      <ol className="audit-stack" aria-label="Database security">
-        {rows.map((row, index) => (
-          <li key={row.name || index} className="audit-stack-item">
-            <dl>
-              <div>
-                <dt>Database</dt>
-                <dd>
-                  <IsolatedId value={row.name ?? ""} />
-                </dd>
-              </div>
-              <div>
-                <dt>Owner</dt>
-                <dd>
-                  <IsolatedId value={row.owner ?? ""} />
-                </dd>
-              </div>
-              <div>
-                <dt>Protected</dt>
-                <dd>{row.protected ? <span className="ledger-badge">Protected</span> : "—"}</dd>
-              </div>
-              <div>
-                <dt>PUBLIC CONNECT</dt>
-                <dd>{yesNo(row.public_can_connect)}</dd>
-              </div>
-              <div>
-                <dt>Owner is superuser</dt>
-                <dd>{yesNo(row.owner_is_superuser)}</dd>
-              </div>
-              <div>
-                <dt>Owner can log in</dt>
-                <dd>{yesNo(row.owner_can_login)}</dd>
-              </div>
-              <div>
-                <dt>Owner can create databases</dt>
-                <dd>{yesNo(row.owner_createdb)}</dd>
-              </div>
-              <div>
-                <dt>Owner can create roles</dt>
-                <dd>{yesNo(row.owner_createrole)}</dd>
-              </div>
-              <div>
-                <dt>Owner replication</dt>
-                <dd>{yesNo(row.owner_replication)}</dd>
-              </div>
-              <div>
-                <dt>Connections</dt>
-                <dd className="metric">{metricText(row.active_connections)}</dd>
-              </div>
-              <div>
-                <dt>Rotation eligible</dt>
-                <dd>{yesNo(row.rotation_eligible)}</dd>
-              </div>
-            </dl>
-          </li>
-        ))}
+      <ol className="stack-list" aria-label="Database security">
+        {rows.map((row, index) => {
+          const risk = !row.protected;
+          return (
+            <li key={row.name || index}>
+              <dl>
+                <div className="stack-wide">
+                  <dt>Database</dt>
+                  <dd>
+                    <IsolatedId value={row.name ?? ""} />
+                  </dd>
+                </div>
+                <div className="stack-wide">
+                  <dt>Owner</dt>
+                  <dd>
+                    <IsolatedId value={row.owner ?? ""} />
+                  </dd>
+                </div>
+                <div>
+                  <dt>Protected</dt>
+                  <dd>
+                    <Guard row={row} />
+                  </dd>
+                </div>
+                <div>
+                  <dt>PUBLIC CONNECT</dt>
+                  <dd>
+                    <Answer value={row.public_can_connect} risk={risk} />
+                  </dd>
+                </div>
+                <div>
+                  <dt>Owner is superuser</dt>
+                  <dd>
+                    <Answer value={row.owner_is_superuser} risk={risk} />
+                  </dd>
+                </div>
+                <div>
+                  <dt>Owner can log in</dt>
+                  <dd>
+                    <Answer value={row.owner_can_login} />
+                  </dd>
+                </div>
+                <div>
+                  <dt>Owner can create databases</dt>
+                  <dd>
+                    <Answer value={row.owner_createdb} risk={risk} />
+                  </dd>
+                </div>
+                <div>
+                  <dt>Owner can create roles</dt>
+                  <dd>
+                    <Answer value={row.owner_createrole} risk={risk} />
+                  </dd>
+                </div>
+                <div>
+                  <dt>Owner replication</dt>
+                  <dd>
+                    <Answer value={row.owner_replication} risk={risk} />
+                  </dd>
+                </div>
+                <div>
+                  <dt>Connections</dt>
+                  <dd className="metric">{metricText(row.active_connections)}</dd>
+                </div>
+                <div>
+                  <dt>Rotation eligible</dt>
+                  <dd>
+                    <Answer value={row.rotation_eligible} />
+                  </dd>
+                </div>
+              </dl>
+            </li>
+          );
+        })}
       </ol>
-    </div>
+    </>
   );
 }
 
 function ConnectionLedger({ rows }: { rows: PostgresSecurityConnection[] }) {
+  const cells = (row: PostgresSecurityConnection) =>
+    [
+      ["Database", row.database],
+      ["Role", row.user],
+      ["Client", row.client],
+      ["Application", row.application],
+      ["State", row.state],
+    ] as const;
+  const key = (row: PostgresSecurityConnection, index: number) =>
+    `${row.database}-${row.user}-${row.client}-${row.application}-${row.state}-${index}`;
   return (
-    <div className="audit-results">
-      <div className="audit-grid-wrap">
-        <table className="audit-grid">
+    <>
+      <div className="table-wrap">
+        <table className="data-table">
           <caption className="visually-hidden">Connection groups</caption>
           <thead>
             <tr>
@@ -359,70 +424,37 @@ function ConnectionLedger({ rows }: { rows: PostgresSecurityConnection[] }) {
               <th scope="col">Client</th>
               <th scope="col">Application</th>
               <th scope="col">State</th>
-              <th scope="col">Count</th>
+              <th scope="col" className="cell-number">
+                Count
+              </th>
             </tr>
           </thead>
           <tbody>
             {rows.map((row, index) => (
-              <tr key={`${row.database}-${row.user}-${row.client}-${row.application}-${row.state}-${index}`}>
-                <td>
-                  <IsolatedId value={row.database ?? ""} />
-                </td>
-                <td>
-                  <IsolatedId value={row.user ?? ""} />
-                </td>
-                <td>
-                  <IsolatedId value={row.client ?? ""} />
-                </td>
-                <td>
-                  <IsolatedId value={row.application ?? ""} />
-                </td>
-                <td>
-                  <IsolatedId value={row.state ?? ""} />
-                </td>
-                <td className="metric">{metricText(row.count)}</td>
+              <tr key={key(row, index)}>
+                {cells(row).map(([label, value]) => (
+                  <td key={label}>
+                    <IsolatedId value={value ?? ""} />
+                  </td>
+                ))}
+                <td className="metric cell-number">{metricText(row.count)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <ol className="audit-stack" aria-label="Connection groups">
+      <ol className="stack-list" aria-label="Connection groups">
         {rows.map((row, index) => (
-          <li
-            key={`${row.database}-${row.user}-${row.client}-${row.application}-${row.state}-${index}`}
-            className="audit-stack-item"
-          >
+          <li key={key(row, index)}>
             <dl>
-              <div>
-                <dt>Database</dt>
-                <dd>
-                  <IsolatedId value={row.database ?? ""} />
-                </dd>
-              </div>
-              <div>
-                <dt>Role</dt>
-                <dd>
-                  <IsolatedId value={row.user ?? ""} />
-                </dd>
-              </div>
-              <div>
-                <dt>Client</dt>
-                <dd>
-                  <IsolatedId value={row.client ?? ""} />
-                </dd>
-              </div>
-              <div>
-                <dt>Application</dt>
-                <dd>
-                  <IsolatedId value={row.application ?? ""} />
-                </dd>
-              </div>
-              <div>
-                <dt>State</dt>
-                <dd>
-                  <IsolatedId value={row.state ?? ""} />
-                </dd>
-              </div>
+              {cells(row).map(([label, value]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>
+                    <IsolatedId value={value ?? ""} />
+                  </dd>
+                </div>
+              ))}
               <div>
                 <dt>Count</dt>
                 <dd className="metric">{metricText(row.count)}</dd>
@@ -431,6 +463,6 @@ function ConnectionLedger({ rows }: { rows: PostgresSecurityConnection[] }) {
           </li>
         ))}
       </ol>
-    </div>
+    </>
   );
 }

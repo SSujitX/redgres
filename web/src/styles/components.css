@@ -199,6 +199,7 @@ button:disabled {
 }
 
 /* A destructive action that only opens a confirmation stays quiet until then. */
+.danger-button.danger-button-quiet,
 .danger-zone .danger-button {
   border-color: color-mix(in srgb, var(--danger) 34%, transparent);
   background: transparent;
@@ -257,6 +258,7 @@ button:disabled {
     background: var(--danger-hover);
   }
 
+  .danger-button.danger-button-quiet:hover:not(:disabled),
   .danger-zone .danger-button:hover:not(:disabled) {
     border-color: var(--danger);
     background: var(--danger-soft);
@@ -611,6 +613,20 @@ label {
   }
 }
 
+/* Keeps the name in view while a wide table scrolls sideways. */
+.table-pinned :is(th, td):first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--surface);
+  box-shadow: 1px 0 0 var(--line);
+}
+
+.table-pinned th:first-child {
+  z-index: 2;
+  background: var(--canvas);
+}
+
 /* ------------------------------------------------------------- Dialogs */
 
 .search-backdrop {
@@ -668,9 +684,13 @@ label {
 }
 
 .search-dialog .form-actions {
-  flex-direction: row-reverse;
-  justify-content: flex-start;
+  justify-content: flex-end;
   margin-top: var(--space-1);
+}
+
+/* The confirming action is always last, whatever its place in the markup. */
+.search-dialog .form-actions > [type="submit"] {
+  order: 1;
 }
 
 @media (max-width: 599px) {

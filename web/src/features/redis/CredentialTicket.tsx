@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { displayText } from "../../text/displayText";
 import { copyText } from "../../text/copyText";
+import Icon from "../../components/icons";
+import UrlText from "../../components/UrlText";
 
 export type ShownCredential = {
   username: string;
@@ -16,6 +18,8 @@ type CredentialTicketProps = {
   onDismiss: () => void;
   kind?: "redis" | "postgres" | "pgadmin";
   rotateWarning?: boolean;
+  /** Why an action that opened the ticket did not finish, such as a blocked copy. */
+  notice?: string;
 };
 
 export default function CredentialTicket({
@@ -23,10 +27,11 @@ export default function CredentialTicket({
   onDismiss,
   kind = "redis",
   rotateWarning = false,
+  notice = "",
 }: CredentialTicketProps) {
   const titleId = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
-  const [copyNotice, setCopyNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [copyNotice, setCopyNotice] = useState<{ ok: boolean; label: string } | null>(null);
   const oneTime = kind === "redis";
 
   useEffect(() => {
@@ -47,11 +52,7 @@ export default function CredentialTicket({
 
   async function copy(label: string, value: string) {
     const ok = await copyText(value);
-    setCopyNotice(
-      ok
-        ? { ok, text: `${label} copied.` }
-        : { ok, text: `The browser blocked the copy. Select the ${label.toLowerCase()} above and copy it yourself.` },
-    );
+    setCopyNotice({ ok, label });
   }
 
   const postgres = kind === "postgres";
@@ -64,13 +65,35 @@ export default function CredentialTicket({
       ? "This PostgreSQL password is still saved."
       : "This Redis password is shown now.";
   const semantics = pgadmin
-    ? "Redgres can show this login again from the server file. It is not a one-time Redis credential."
+    ? "Redgres can show this login again from the server file."
     : postgres
-      ? "Redgres can show this password again from the encrypted vault. It is not a one-time Redis credential."
+      ? "Redgres can show this password again from the encrypted vault."
       : "This is a one-time Redis credential. Redgres cannot show the password again after you dismiss this ticket.";
 
+  const rows: { label: string; copyName: string; value: string }[] = [
+    { label: identityLabel, copyName: identityCopy, value: credential.username },
+    { label: "Password", copyName: "Copy password", value: credential.password },
+  ];
+  if (pgadmin && credential.masterPassword) {
+    rows.push({ label: "Master password", copyName: "Copy master password", value: credential.masterPassword });
+  }
+  if (postgres) {
+    if (credential.directUrl) {
+      rows.push({ label: "Direct URL", copyName: "Copy Direct URL", value: credential.directUrl });
+    }
+    if (credential.pooledUrl) {
+      rows.push({ label: "Pooled URL", copyName: "Copy Pooled URL", value: credential.pooledUrl });
+    }
+  } else if (credential.url) {
+    rows.push({ label: "URL", copyName: "Copy URL", value: credential.url });
+  }
+
   return (
-    <section className="credential-ticket" role="alertdialog" aria-labelledby={titleId}>
+    <section
+      className={oneTime ? "credential-ticket credential-ticket-once" : "credential-ticket"}
+      role="alertdialog"
+      aria-labelledby={titleId}
+    >
       <h2 id={titleId} ref={titleRef} tabIndex={-1}>
         {title}
       </h2>
@@ -80,72 +103,51 @@ export default function CredentialTicket({
           Update every application using this project user. The previous password stops working.
         </p>
       ) : null}
-      <dl className="fact-list">
-        <div>
-          <dt>{identityLabel}</dt>
-          <dd className="bidi-isolate identifier">{displayText(credential.username)}</dd>
-          <button type="button" className="text-button" onClick={() => void copy(identityLabel, credential.username)}>
-            {identityCopy}
-          </button>
-        </div>
-        <div>
-          <dt>Password</dt>
-          <dd className="bidi-isolate identifier">{displayText(credential.password)}</dd>
-          <button type="button" className="text-button" onClick={() => void copy("Password", credential.password)}>
-            Copy password
-          </button>
-        </div>
-        {pgadmin && credential.masterPassword ? (
-          <div>
-            <dt>Master password</dt>
-            <dd className="bidi-isolate identifier">{displayText(credential.masterPassword)}</dd>
-            <button type="button" className="text-button" onClick={() => void copy("Master password", credential.masterPassword ?? "")}>
-              Copy master password
-            </button>
-          </div>
-        ) : null}
-        {postgres ? (
-          <>
-            {credential.directUrl ? (
-              <div>
-                <dt>Direct URL</dt>
-                <dd className="bidi-isolate identifier">{displayText(credential.directUrl)}</dd>
-                <button type="button" className="text-button" onClick={() => void copy("Direct URL", credential.directUrl ?? "")}>
-                  Copy Direct URL
-                </button>
-              </div>
-            ) : null}
-            {credential.pooledUrl ? (
-              <div>
-                <dt>Pooled URL</dt>
-                <dd className="bidi-isolate identifier">{displayText(credential.pooledUrl)}</dd>
-                <button type="button" className="text-button" onClick={() => void copy("Pooled URL", credential.pooledUrl ?? "")}>
-                  Copy Pooled URL
-                </button>
-              </div>
-            ) : null}
-          </>
-        ) : credential.url ? (
-          <div>
-            <dt>URL</dt>
-            <dd className="bidi-isolate identifier">{displayText(credential.url)}</dd>
-            <button type="button" className="text-button" onClick={() => void copy("URL", credential.url ?? "")}>
-              Copy URL
-            </button>
-          </div>
-        ) : null}
-      </dl>
-      {copyNotice ? (
-        <p className={copyNotice.ok ? "muted-copy" : "form-error"} role={copyNotice.ok ? "status" : "alert"}>
-          {copyNotice.text}
+      {notice ? (
+        <p className="form-error" role="alert">
+          {notice}
         </p>
       ) : null}
-      <p className="form-warning">
-        Copied values remain in the operating system clipboard history outside Redgres control.
-      </p>
-      <button type="button" className="primary-button" onClick={onDismiss}>
-        I have copied it — dismiss
-      </button>
+      <dl className="ticket-rows">
+        {rows.map((row) => {
+          const copied = copyNotice?.ok === true && copyNotice.label === row.label;
+          return (
+            <div key={row.label}>
+              <dt>{row.label}</dt>
+              <dd className="bidi-isolate identifier">
+                {row.label.endsWith("URL") ? <UrlText value={row.value} /> : displayText(row.value)}
+              </dd>
+              <button
+                type="button"
+                className={copied ? "text-button copy-button is-copied" : "text-button copy-button"}
+                aria-label={row.copyName}
+                onClick={() => void copy(row.label, row.value)}
+              >
+                <Icon key={copied ? "check" : "copy"} name={copied ? "check" : "copy"} size={16} />
+                {copied ? "Copied" : "Copy"}
+              </button>
+            </div>
+          );
+        })}
+      </dl>
+      {copyNotice?.ok ? (
+        <p className="visually-hidden" role="status">
+          {copyNotice.label} copied.
+        </p>
+      ) : null}
+      {copyNotice && !copyNotice.ok ? (
+        <p className="form-error" role="alert">
+          The browser blocked the copy. Select the {copyNotice.label.toLowerCase()} above and copy it yourself.
+        </p>
+      ) : null}
+      <div className="ticket-foot">
+        <button type="button" className="primary-button" onClick={onDismiss}>
+          I have copied it — dismiss
+        </button>
+        <p className="muted-copy">
+          Copied values remain in the operating system clipboard history outside Redgres control.
+        </p>
+      </div>
     </section>
   );
 }

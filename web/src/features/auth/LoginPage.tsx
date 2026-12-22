@@ -1,5 +1,7 @@
 import { FormEvent, useEffect, useId, useState } from "react";
 import { errorMessage, login } from "../../api/auth";
+import LockoutText from "./LockoutText";
+import { useLockout } from "./useLockout";
 import BrandLogo from "../../components/BrandLogo";
 import Icon, { EngineMark } from "../../components/icons";
 import ThemeToggle from "../../components/ThemeToggle";
@@ -14,7 +16,7 @@ export default function LoginPage({ onSuccess, notice }: LoginPageProps) {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
-  const [retryAfter, setRetryAfter] = useState<string | null>(null);
+  const lockout = useLockout(() => setError(""));
   const [submitting, setSubmitting] = useState(false);
   const errorId = useId();
   const retryId = useId();
@@ -25,20 +27,10 @@ export default function LoginPage({ onSuccess, notice }: LoginPageProps) {
       setPassword("");
     };
   }, []);
-  // The button is disabled during a lockout, so nothing else could re-enable it.
-  useEffect(() => {
-    const seconds = formatRetryAfter(retryAfter)?.seconds;
-    if (!seconds) {
-      return;
-    }
-    const timer = window.setTimeout(() => setRetryAfter(null), Math.min(seconds * 1000, 2_147_483_647));
-    return () => window.clearTimeout(timer);
-  }, [retryAfter]);
-
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError("");
-    setRetryAfter(null);
+    lockout.clear();
     setSubmitting(true);
     try {
       const result = await login(username, password);
@@ -49,7 +41,7 @@ export default function LoginPage({ onSuccess, notice }: LoginPageProps) {
       }
       setError(errorMessage(result.body, "Invalid username or password."));
       if (result.status === 429) {
-        setRetryAfter(result.retryAfter);
+        lockout.start(result.retryAfter);
       }
     } catch {
       setError("Sign-in is unavailable. Try again.");
@@ -58,8 +50,7 @@ export default function LoginPage({ onSuccess, notice }: LoginPageProps) {
     }
   }
 
-  const retry = formatRetryAfter(retryAfter);
-  const describedBy = [error ? errorId : null, retry ? retryId : null].filter(Boolean).join(" ") || undefined;
+  const describedBy = [error ? errorId : null, lockout.text ? retryId : null].filter(Boolean).join(" ") || undefined;
 
   return (
     <div className="login-page">
@@ -87,11 +78,7 @@ export default function LoginPage({ onSuccess, notice }: LoginPageProps) {
                 {error}
               </p>
             ) : null}
-            {retry ? (
-              <p id={retryId} className="form-warning" role="status">
-                {retry.text}
-              </p>
-            ) : null}
+            <LockoutText id={retryId} lockout={lockout} />
             <div className="login-field">
               <label htmlFor="username">Username</label>
               <input
@@ -133,7 +120,7 @@ export default function LoginPage({ onSuccess, notice }: LoginPageProps) {
                 </button>
               </div>
             </div>
-            <button type="submit" className="primary-button" disabled={submitting || Boolean(retry?.disable)}>
+            <button type="submit" className="primary-button" disabled={submitting || lockout.locked}>
               Log in
             </button>
           </form>
@@ -167,20 +154,4 @@ function LoginArt() {
       </div>
     </aside>
   );
-}
-
-export function formatRetryAfter(value: string | null): { text: string; disable: boolean; seconds?: number } | null {
-  if (!value) {
-    return null;
-  }
-  const trimmed = value.trim();
-  if (/^\d+$/.test(trimmed)) {
-    return { text: `Try again in ${trimmed} seconds.`, disable: true, seconds: Number(trimmed) };
-  }
-  const when = Date.parse(trimmed);
-  if (!Number.isNaN(when)) {
-    const seconds = Math.max(1, Math.ceil((when - Date.now()) / 1000));
-    return { text: `Try again in ${seconds} seconds.`, disable: true, seconds };
-  }
-  return { text: "Try again later.", disable: false };
 }

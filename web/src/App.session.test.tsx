@@ -194,12 +194,19 @@ describe("session", () => {
       fireEvent.click(screen.getByRole("button", { name: "Log in" }));
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(screen.getByText("Try again in 12 seconds.")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Try again in 12 seconds.");
     expect(screen.getByRole("button", { name: "Log in" })).toBeDisabled();
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(12_000);
+      await vi.advanceTimersByTimeAsync(4_000);
     });
-    expect(screen.queryByText("Try again in 12 seconds.")).not.toBeInTheDocument();
+    expect(screen.getByText("Try again in 8 seconds.")).toBeInTheDocument();
+    // Announced once, not every second.
+    expect(screen.getByRole("status")).toHaveTextContent("Try again in 12 seconds.");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8_000);
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("You can try again now.");
+    expect(screen.queryByText("Too many attempts.")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Log in" })).toBeEnabled();
   });
 });
@@ -211,6 +218,20 @@ describe("page addresses", () => {
     render(<App />);
     expect(await screen.findByRole("heading", { name: "System", level: 1 })).toBeInTheDocument();
     expect(window.location.pathname).toBe("/system");
+  });
+
+  it("closes the password dialog when the owner goes back", async () => {
+    stubServer();
+    render(<App />);
+    await screen.findByRole("heading", { name: "Overview" });
+    open("Audit");
+    await screen.findByRole("heading", { name: "Audit", level: 1 });
+    fireEvent.click(screen.getByRole("button", { name: "admin" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Change password" }));
+    fireEvent.change(await screen.findByLabelText("Current password"), { target: { value: "typed-secret" } });
+    act(() => window.history.back());
+    expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("follows the browser's Back and Forward buttons", async () => {

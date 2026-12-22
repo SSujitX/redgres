@@ -79,6 +79,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
       setDrawerOpen(false);
       setSearchOpen(false);
       setOwnerOpen(false);
+      setPasswordOpen(false);
       setSection(pageFromPath(window.location.pathname));
     }
     window.addEventListener("popstate", onPopState);

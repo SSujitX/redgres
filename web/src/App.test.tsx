@@ -2626,7 +2626,6 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Reveal" }));
     const ticket = await screen.findByRole("alertdialog", { name: "This PostgreSQL password is still saved." });
     expect(ticket).toHaveTextContent("Redgres can show this password again from the encrypted vault.");
-    expect(ticket).toHaveTextContent("It is not a one-time Redis credential.");
     expect(ticket).not.toHaveTextContent(/shown now/i);
     expect(ticket).not.toHaveTextContent(/cannot show the password again/i);
     expect(ticket).not.toHaveTextContent(
@@ -3596,7 +3595,6 @@ describe("App session and login", () => {
     expect(screen.queryByRole("dialog", { name: "Duplicate database" })).not.toBeInTheDocument();
     const ticket = screen.getByRole("alertdialog", { name: "This PostgreSQL password is still saved." });
     expect(ticket).toHaveTextContent("Redgres can show this password again from the encrypted vault.");
-    expect(ticket).toHaveTextContent("It is not a one-time Redis credential.");
     expect(ticket).not.toHaveTextContent(/shown now/i);
     expect(ticket).not.toHaveTextContent(/cannot show the password again/i);
     expect(ticket).not.toHaveTextContent(
@@ -4273,9 +4271,7 @@ describe("App session and login", () => {
     expect(within(dialog).queryByLabelText("Password")).not.toBeInTheDocument();
     expect(dialog.querySelector("input[type=password]")).toBeNull();
     expect(dialog).toHaveTextContent("Redgres generates the password and saves it in the encrypted vault.");
-    expect(dialog).toHaveTextContent(
-      "Direct 5432 vs pooled 6432; TLS required; PUBLIC CONNECT revoked; 20-connection role limit.",
-    );
+    expect(dialog).toHaveTextContent("Only this user can connect to the database, with up to 20 connections at a time.");
     expect(fetch.mock.calls.every((call) => !isPostgresDatabasesCreate(String(call[0]), call[1]))).toBe(true);
   });
 
@@ -4336,7 +4332,6 @@ describe("App session and login", () => {
     expect(screen.queryByRole("dialog", { name: "Create database" })).not.toBeInTheDocument();
     const ticket = await screen.findByRole("alertdialog", { name: "This PostgreSQL password is still saved." });
     expect(ticket).toHaveTextContent("Redgres can show this password again from the encrypted vault.");
-    expect(ticket).toHaveTextContent("It is not a one-time Redis credential.");
     expect(ticket).not.toHaveTextContent(/shown now/i);
     expect(ticket).not.toHaveTextContent(
       "Update every application using this project user. The previous password stops working.",
@@ -6765,7 +6760,7 @@ describe("App session and login", () => {
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     goToSecurityOverview();
     expect(await screen.findByRole("heading", { name: "Security overview" })).toBeInTheDocument();
-    expect(screen.getByText(/Rotation is not available/)).toBeInTheDocument();
+    expect(screen.getByText(/Who can reach each database/)).toBeInTheDocument();
 
     const table = screen.getByRole("table", { name: "Database security" });
     const rows = within(table).getAllByRole("row");
