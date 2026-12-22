@@ -44,6 +44,8 @@ A set does **not** contain `/etc/redgres` (configuration, passwords, `secrets/le
 
 A set holds all application data and password hashes unencrypted. Treat every copy as a secret.
 
+The installed Redis has no `aclfile`, so it forgets its ACL users when its container restarts (see ACL persistence in [API.md](API.md)). A backup taken after that holds only the `default` user; take the ACL from an older set, using section 8.4.
+
 PostgreSQL tools have the major version of the running server and run as the `postgres` OS user over the local socket, so no database password is used. Dumps of different databases are taken one after another, so they do not share one point in time. There is no WAL archiving: recovery is to the last backup, not to a chosen moment.
 
 ## 4. The restore test
@@ -156,7 +158,7 @@ If `pg_restore` reports that a role does not exist, the role was deleted too. Re
 
 ```bash
 ROLE=app_shop
-grep -E "^(CREATE|ALTER) ROLE $ROLE( |;)" "$SET/postgres-globals.sql" | sql -q
+grep -E "^((CREATE|ALTER) ROLE $ROLE[ ;]|GRANT ($ROLE TO |[^ ]+ TO $ROLE[ ;]))" "$SET/postgres-globals.sql" | sql -q
 sql -v db="$DB" <<<'DROP DATABASE IF EXISTS :"db";'
 ```
 
@@ -220,7 +222,7 @@ Then the Redis ACL users. The `default` user is skipped, because its password co
   echo 'ACL USERS'; } | docker exec -i redgres-redis redis-cli
 ```
 
-Every answer must be `OK`, followed by the list of users. Remove `$DATA.before-restore` when you are satisfied.
+Every answer must be `OK`, followed by the list of users. If your Redis has an `aclfile`, send `ACL SAVE` the same way. Remove `$DATA.before-restore` when you are satisfied.
 
 ### 8.5 Restore the Redgres control state
 

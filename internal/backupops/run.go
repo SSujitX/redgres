@@ -158,6 +158,9 @@ func (r *runner) produce(ctx context.Context, catalog *catalog, status *backup.S
 	if err := errors.Join(set.writeManifest(nil), set.handOver()); err != nil {
 		return failure(backup.FailureStorage, err)
 	}
+	if testErr != nil && ctx.Err() != nil {
+		return testErr
+	}
 	if testErr != nil {
 		_, pruneErr := catalog.prune(ctx, r.keep, set.id)
 		return errors.Join(testErr, pruneErr)
