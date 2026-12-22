@@ -23,10 +23,9 @@ export function useFocusTrap(
       return;
     }
 
-    const first = focusableIn(root)[0];
-    if (first) {
-      first.focus();
-    }
+    // A menu opens where the reader already is; anything else opens at its first control.
+    const start = root.querySelector<HTMLElement>('[aria-current="page"]') ?? focusableIn(root)[0];
+    start?.focus();
 
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== "Tab" || !root) {

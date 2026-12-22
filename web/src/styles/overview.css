@@ -205,7 +205,7 @@
   flex-basis: 100%;
 }
 
-.status-map-loading {
+.status-map.status-map-loading {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 60px;
@@ -271,6 +271,7 @@
 }
 
 .outcome {
+  text-transform: capitalize;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -395,11 +396,15 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .redis-metrics dd {
+    white-space: normal;
+  }
+
   .status-node > .form-warning {
     margin-left: 0;
   }
 
-  .status-map-loading {
+  .status-map.status-map-loading {
     display: grid;
     padding: 90px 0 30px 60px;
   }
@@ -424,6 +429,7 @@
   }
 
   .recent-audit-item .outcome {
+  text-transform: capitalize;
     grid-area: 1 / 2;
     justify-self: end;
   }

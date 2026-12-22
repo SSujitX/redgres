@@ -321,12 +321,12 @@ describe("health and persistence notices", () => {
         : undefined,
     );
     const { unmount } = render(<App />);
-    expect(await screen.findByText(/ACL users are kept in memory only/)).toBeInTheDocument();
+    expect(await screen.findByText(/users created here are lost when Redis restarts/)).toBeInTheDocument();
     unmount();
     persistence = "file";
     render(<App />);
     expect(await screen.findByText("8.8.2")).toBeInTheDocument();
-    expect(screen.queryByText(/ACL users are kept in memory only/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/users created here are lost when Redis restarts/)).not.toBeInTheDocument();
   });
 
   it.each([
@@ -352,6 +352,6 @@ describe("health and persistence notices", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Disable" }));
     expect(await screen.findByRole("button", { name: "Enable" })).toBeInTheDocument();
-    expect(screen.queryAllByText(/Redis did not save it to disk/)).toHaveLength(warns ? 1 : 0);
+    expect(screen.queryAllByText(/Redis has no ACL file, so this change is lost when Redis restarts/)).toHaveLength(warns ? 1 : 0);
   });
 });

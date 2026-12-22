@@ -2659,7 +2659,7 @@ describe("App session and login", () => {
     expect(within(ticket).getByRole("button", { name: "Copy Direct URL" })).toBeInTheDocument();
     expect(within(ticket).getByRole("button", { name: "Copy Pooled URL" })).toBeInTheDocument();
     expect(within(ticket).queryByRole("button", { name: "Copy URL" })).not.toBeInTheDocument();
-    expect(within(ticket).getByRole("button", { name: "I have copied it — dismiss" })).toBeInTheDocument();
+    expect(within(ticket).getByRole("button", { name: "I have copied it" })).toBeInTheDocument();
     expect(document.body.textContent).not.toContain("should-not-render");
     expect(writeText).not.toHaveBeenCalled();
     expect(localSet).not.toHaveBeenCalled();
@@ -2873,7 +2873,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Reveal" }));
     expect(await screen.findByText("canary-pg-reveal-password-32chars!!")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /dismiss/i }));
+    fireEvent.click(screen.getByRole("button", { name: "I have copied it" }));
     expect(screen.queryByText("canary-pg-reveal-password-32chars!!")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("canary-pg-reveal-password-32chars!!");
     fireEvent.click(screen.getByRole("button", { name: "Reveal" }));
@@ -3636,7 +3636,7 @@ describe("App session and login", () => {
         !isPostgresDatabaseDuplicate(String(call[0]), undefined, call[1]),
     );
     expect(listGets.length).toBeGreaterThan(1);
-    fireEvent.click(within(ticket).getByRole("button", { name: "I have copied it — dismiss" }));
+    fireEvent.click(within(ticket).getByRole("button", { name: "I have copied it" }));
     expect(screen.queryByText("canary-pg-duplicate-password-32chars!!")).not.toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "project_a_copy" })).toBeInTheDocument();
     expect(localSet).not.toHaveBeenCalled();
@@ -4369,7 +4369,7 @@ describe("App session and login", () => {
         String(call[0]).endsWith("/api/v1/postgres/databases") && !isPostgresDatabasesCreate(String(call[0]), call[1]),
     );
     expect(listGets.length).toBeGreaterThan(1);
-    fireEvent.click(within(ticket).getByRole("button", { name: "I have copied it — dismiss" }));
+    fireEvent.click(within(ticket).getByRole("button", { name: "I have copied it" }));
     expect(screen.queryByText("canary-pg-create-password-32chars!!")).not.toBeInTheDocument();
     expect(await screen.findByRole("region", { name: "Database details" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "project_a" })).toBeInTheDocument();
@@ -9805,7 +9805,7 @@ describe("App session and login", () => {
     expect(readOnlyBody).not.toHaveProperty("queue_kind");
     expect(readOnlyBody).not.toHaveProperty("password");
     expect(readOnlyBody).not.toHaveProperty("commands");
-    fireEvent.click(screen.getByRole("button", { name: /dismiss/i }));
+    fireEvent.click(screen.getByRole("button", { name: "I have copied it" }));
     fireEvent.click(await screen.findByRole("button", { name: "Create ACL user" }));
     const second = await screen.findByRole("dialog", { name: "Create ACL user" });
     fireEvent.change(within(second).getByLabelText("Username"), { target: { value: "project_a" } });
@@ -10181,7 +10181,7 @@ describe("App session and login", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
     expect(await screen.findByText("canary-one-time-password-32chars!!")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "ACL user details" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /dismiss/i }));
+    fireEvent.click(screen.getByRole("button", { name: "I have copied it" }));
     expect(screen.queryByText("canary-one-time-password-32chars!!")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("canary-one-time-password-32chars!!");
     expect(await screen.findByRole("region", { name: "ACL user details" })).toBeInTheDocument();
@@ -10720,6 +10720,7 @@ describe("App session and login", () => {
     const blockedDisable = new Promise<void>((resolve) => {
       releaseDisable = resolve;
     });
+    let disableCalls = 0;
     stubFetch(async (url, init) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "acl-toggle-clear".padEnd(64, "0") });
@@ -10734,6 +10735,7 @@ describe("App session and login", () => {
         return redisAclDetailOk();
       }
       if (isRedisUserDisable(url, "project_a", init)) {
+        disableCalls += 1;
         await blockedDisable;
         return jsonResponse(503, { error: { code: "dependency_unavailable", message: "Redis is unavailable." } });
       }
@@ -10745,19 +10747,22 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Disable" }));
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Disable" })).toBeDisabled();
+      // Announced as unavailable, but it keeps focus while the request runs.
+      expect(screen.getByRole("button", { name: "Disable" })).toHaveAttribute("aria-disabled", "true");
     });
+    fireEvent.click(screen.getByRole("button", { name: "Disable" }));
+    expect(disableCalls).toBe(1);
     fireEvent.click(screen.getByRole("button", { name: "Overview" }));
     expect(screen.queryByRole("button", { name: "Disable" })).not.toBeInTheDocument();
     expect(screen.queryByText("Redis is unavailable.")).not.toBeInTheDocument();
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     const again = await screen.findByRole("button", { name: "Disable" });
-    expect(again).toBeEnabled();
+    expect(again).not.toHaveAttribute("aria-disabled");
     expect(screen.queryByText("Redis is unavailable.")).not.toBeInTheDocument();
     fireEvent.click(again);
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Disable" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Disable" })).toHaveAttribute("aria-disabled", "true");
     });
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
@@ -11078,7 +11083,7 @@ describe("App session and login", () => {
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Rotate password?" })).getByRole("button", { name: "Rotate now" }));
     expect(await screen.findByText("canary-rotated-password-32chars!!")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "ACL user details" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /dismiss/i }));
+    fireEvent.click(screen.getByRole("button", { name: "I have copied it" }));
     expect(screen.queryByText("canary-rotated-password-32chars!!")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("canary-rotated-password-32chars!!");
     expect(await screen.findByRole("region", { name: "ACL user details" })).toBeInTheDocument();

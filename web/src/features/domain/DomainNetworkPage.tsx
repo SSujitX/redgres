@@ -1315,7 +1315,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
           <div className="page-header-copy">
             <h1>Domain & Network</h1>
             <p>
-              {configured
+              {configured || status === null
                 ? "The addresses of this server, who may open them, and their certificates."
                 : "Give this console and your databases their own addresses. With Cloudflare you paste one token and Redgres does the rest."}
             </p>

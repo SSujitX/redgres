@@ -116,7 +116,7 @@ describe("ExpertToolsSection", () => {
       expect(writeText).toHaveBeenCalledWith("pgadmin-canary-password-32chars!!");
       expect(writeText).toHaveBeenCalledWith("pgadmin-master-canary-32chars!!!!");
     });
-    fireEvent.click(screen.getByRole("button", { name: "I have copied it — dismiss" }));
+    fireEvent.click(screen.getByRole("button", { name: "I have copied it" }));
     expect(screen.queryByText("pgadmin-canary-password-32chars!!")).not.toBeInTheDocument();
     expect(screen.queryByText("pgadmin-master-canary-32chars!!!!")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("pgadmin-canary-password-32chars!!");

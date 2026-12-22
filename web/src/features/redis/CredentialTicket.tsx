@@ -142,7 +142,7 @@ export default function CredentialTicket({
       ) : null}
       <div className="ticket-foot">
         <button type="button" className="primary-button" onClick={onDismiss}>
-          I have copied it — dismiss
+          I have copied it
         </button>
         <p className="muted-copy">
           Copied values remain in the operating system clipboard history outside Redgres control.

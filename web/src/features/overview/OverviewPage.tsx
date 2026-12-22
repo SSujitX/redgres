@@ -141,9 +141,9 @@ function formatUptime(seconds: number): string {
 }
 
 function formatMemory(used: number, max: number): string {
-  const usedText = formatBytes(used);
-  const maxText = max === 0 ? "Unlimited" : formatBytes(max);
-  return `${usedText} / ${maxText}`;
+  // Break only at the slash, never between a number and its unit.
+  const size = (bytes: number) => formatBytes(bytes).replace(" ", "\u00a0");
+  return `${size(used)} / ${max === 0 ? "Unlimited" : size(max)}`;
 }
 
 function indexById(components: StatusComponent[]): Map<string, StatusComponent> {
@@ -221,7 +221,7 @@ function RedisMetrics({
         </dl>
         {detail.usersInMemoryOnly ? (
           <p className="form-warning">
-            ACL users are kept in memory only. A Redis restart removes them until Redis runs with an ACL file.
+            Redis has no ACL file, so users created here are lost when Redis restarts.
           </p>
         ) : null}
       </>
