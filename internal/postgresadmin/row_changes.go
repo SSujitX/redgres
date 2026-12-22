@@ -24,11 +24,11 @@ func boundChange(ctx context.Context, tx pgx.Tx) error {
 
 // openChangeTable connects for changing one table. Rows of a table an extension
 // owns are its configuration, not project data.
-func (c PoolCatalog) openChangeTable(ctx context.Context, database, schema, table string) (*pgx.Conn, error) {
-	if err := validateTablePath(database, schema, table); err != nil {
+func (c PoolCatalog) openChangeTable(ctx context.Context, login ProjectLogin, schema, table string) (*pgx.Conn, error) {
+	if err := validateTablePath(login.Database, schema, table); err != nil {
 		return nil, err
 	}
-	conn, err := c.connectTarget(ctx, database)
+	conn, err := c.connectProject(ctx, login)
 	if err != nil {
 		return nil, err
 	}
@@ -49,8 +49,8 @@ func (c PoolCatalog) openChangeTable(ctx context.Context, database, schema, tabl
 }
 
 // InsertRow adds one row and returns the names of the columns it set.
-func (c PoolCatalog) InsertRow(ctx context.Context, database, schema, table string, values map[string]*string) ([]string, error) {
-	return c.saveRows(ctx, database, schema, table, []RowChange{{Set: values}}, func(relation string, columns []string, args []any, _ RowRef) (string, []any) {
+func (c PoolCatalog) InsertRow(ctx context.Context, login ProjectLogin, schema, table string, values map[string]*string) ([]string, error) {
+	return c.saveRows(ctx, login, schema, table, []RowChange{{Set: values}}, func(relation string, columns []string, args []any, _ RowRef) (string, []any) {
 		if len(columns) == 0 {
 			return "INSERT INTO " + relation + " DEFAULT VALUES", nil
 		}
@@ -64,8 +64,8 @@ func (c PoolCatalog) InsertRow(ctx context.Context, database, schema, table stri
 
 // UpdateRows saves every change or none and returns the names of the columns
 // that were set.
-func (c PoolCatalog) UpdateRows(ctx context.Context, database, schema, table string, changes []RowChange) ([]string, error) {
-	return c.saveRows(ctx, database, schema, table, changes, func(relation string, columns []string, args []any, ref RowRef) (string, []any) {
+func (c PoolCatalog) UpdateRows(ctx context.Context, login ProjectLogin, schema, table string, changes []RowChange) ([]string, error) {
+	return c.saveRows(ctx, login, schema, table, changes, func(relation string, columns []string, args []any, ref RowRef) (string, []any) {
 		sets := make([]string, len(columns))
 		for i, column := range columns {
 			sets[i] = column + " = $" + strconv.Itoa(i+1)
@@ -78,8 +78,8 @@ func (c PoolCatalog) UpdateRows(ctx context.Context, database, schema, table str
 // saveRows runs one statement per change. A value is a parameter without a cast:
 // PostgreSQL gives it the type of its column and refuses what does not fit. An
 // explicit cast would silently shorten a text to the length of the column.
-func (c PoolCatalog) saveRows(ctx context.Context, database, schema, table string, changes []RowChange, statement func(relation string, columns []string, args []any, ref RowRef) (string, []any), versioned bool) ([]string, error) {
-	conn, err := c.openChangeTable(ctx, database, schema, table)
+func (c PoolCatalog) saveRows(ctx context.Context, login ProjectLogin, schema, table string, changes []RowChange, statement func(relation string, columns []string, args []any, ref RowRef) (string, []any), versioned bool) ([]string, error) {
+	conn, err := c.openChangeTable(ctx, login, schema, table)
 	if err != nil {
 		return nil, err
 	}
@@ -174,8 +174,8 @@ func missedRows(ctx context.Context, tx pgx.Tx, relation string, refs []RowRef, 
 
 // DeleteRowVersions deletes exactly the given rows or none. One statement, so
 // that rows which reference each other can leave together.
-func (c PoolCatalog) DeleteRowVersions(ctx context.Context, database, schema, table string, refs []RowRef) (int64, error) {
-	conn, err := c.openChangeTable(ctx, database, schema, table)
+func (c PoolCatalog) DeleteRowVersions(ctx context.Context, login ProjectLogin, schema, table string, refs []RowRef) (int64, error) {
+	conn, err := c.openChangeTable(ctx, login, schema, table)
 	if err != nil {
 		return 0, err
 	}
@@ -207,13 +207,25 @@ func (c PoolCatalog) DeleteRowVersions(ctx context.Context, database, schema, ta
 	return int64(len(refs)), nil
 }
 
+// inheritedSQL is true for an ordinary table that other tables inherit from.
+// TRUNCATE would empty those too, and nothing on the page names them.
+// The partitions of a partitioned table are part of it.
+const inheritedSQL = `
+SELECT EXISTS (
+	SELECT 1
+	FROM pg_catalog.pg_inherits i
+	JOIN pg_catalog.pg_class c ON c.oid = i.inhparent
+	JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+	WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind = 'r'
+)`
+
 // TruncateTable empties one table.
-func (c PoolCatalog) TruncateTable(ctx context.Context, database, schema, table string) error {
+func (c PoolCatalog) TruncateTable(ctx context.Context, login ProjectLogin, schema, table string) error {
 	sql, err := formatTruncateSQL([]TableItem{{Schema: schema, Name: table}})
 	if err != nil {
 		return err
 	}
-	conn, err := c.openChangeTable(ctx, database, schema, table)
+	conn, err := c.openChangeTable(ctx, login, schema, table)
 	if err != nil {
 		return err
 	}
@@ -222,9 +234,23 @@ func (c PoolCatalog) TruncateTable(ctx context.Context, database, schema, table 
 		if err := boundChange(ctx, tx); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, sql)
-		return err
+		if _, err := tx.Exec(ctx, sql); err != nil {
+			return err
+		}
+		// Now nobody can add a child before the commit.
+		var inherited bool
+		if err := tx.QueryRow(ctx, inheritedSQL, schema, table).Scan(&inherited); err != nil {
+			return err
+		}
+		if inherited {
+			return MutationBlocked{Message: tableInheritedMessage}
+		}
+		return nil
 	})
+	var blocked MutationBlocked
+	if errors.As(err, &blocked) {
+		return blocked
+	}
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
 		switch pgErr.Code {
@@ -232,6 +258,8 @@ func (c PoolCatalog) TruncateTable(ctx context.Context, database, schema, table 
 			return MutationBlocked{Message: tableReferencedMessage}
 		case "55P03", "40P01":
 			return MutationBlocked{Message: tableBusyMessage}
+		case "42501":
+			return MutationBlocked{Message: truncateNotAllowedMessage}
 		case "57014":
 			return MutationBlocked{Message: deleteTooSlowMessage}
 		}

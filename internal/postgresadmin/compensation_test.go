@@ -247,7 +247,7 @@ func TestExpiredPreconditionLeavesDatabaseUntouched(t *testing.T) {
 func TestTruncateSkipsExtensionTables(t *testing.T) {
 	cat := truncateCatalog()
 	cat.Tables["project_a"] = append(cat.Tables["project_a"], TableItem{Schema: "public", Name: "spatial_ref_sys", Extension: true})
-	svc := NewService(cat, NewPolicy(config.Config{}))
+	svc := signedIn(cat, NewPolicy(config.Config{}))
 	got, err := svc.Truncate(context.Background(), "project_a")
 	if err != nil || got.Truncated != 2 || got.TotalTables != 2 {
 		t.Fatalf("got = %+v %v", got, err)
@@ -265,7 +265,7 @@ func TestTruncateSkipsExtensionTables(t *testing.T) {
 
 func TestReadsAreBounded(t *testing.T) {
 	cat := &deadlineCatalog{MemoryCatalog: itemsCatalog()}
-	svc := NewService(cat, NewPolicy(config.Config{}))
+	svc := NewServiceWithVaultKey(cat, NewPolicy(config.Config{}), cat.SaveLogins())
 	if _, err := svc.Rows(context.Background(), "project_a", "public", "items", RowQuery{Limit: 10}); err != nil {
 		t.Fatal(err)
 	}
@@ -279,9 +279,9 @@ type deadlineCatalog struct {
 	left time.Duration
 }
 
-func (c *deadlineCatalog) ListRows(ctx context.Context, database, schema, table string, query RowQuery) (RowPage, error) {
+func (c *deadlineCatalog) ListRows(ctx context.Context, login ProjectLogin, schema, table string, query RowQuery) (RowPage, error) {
 	if deadline, ok := ctx.Deadline(); ok {
 		c.left = time.Until(deadline)
 	}
-	return c.MemoryCatalog.ListRows(ctx, database, schema, table, query)
+	return c.MemoryCatalog.ListRows(ctx, login, schema, table, query)
 }

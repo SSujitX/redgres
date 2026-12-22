@@ -8,72 +8,89 @@ import (
 
 var errInvalidRowRef = errors.New("invalid row reference")
 
-// RowRef is one version of one row: the table (or partition) that holds it, its
-// place there, and the transaction that wrote it. Any change to the row gives it
-// another version, so a stale reference finds nothing.
+// RowRef is one version of one row: the database, the table (or partition) and
+// the file that hold it, its place there, and the transaction that wrote it. Any
+// change to the row gives it another version, so a stale reference finds
+// nothing. The file is part of it because CLUSTER and VACUUM FULL move rows to a
+// new file and leave the writing transaction as it was.
 type RowRef struct {
-	table  uint32
-	block  uint32
-	offset uint16
-	xmin   uint32
+	database uint32
+	table    uint32
+	file     uint32
+	block    uint32
+	offset   uint16
+	xmin     uint32
 }
+
+const currentDatabaseSQL = "(SELECT d.oid FROM pg_catalog.pg_database d WHERE d.datname = pg_catalog.current_database())"
+
+// rowRefExpression prints the reference of a row; a ctid looks like "(0,1)".
+const rowRefExpression = "pg_catalog.concat_ws('.', " + currentDatabaseSQL +
+	", tableoid, pg_catalog.pg_relation_filenode(tableoid), pg_catalog.translate(ctid::pg_catalog.text, ',()', '.'), xmin)"
 
 // String is the opaque text the API hands out. ParseRowRef reads it.
 func (r RowRef) String() string {
 	return strings.Join([]string{
-		strconv.FormatUint(uint64(r.table), 10),
-		strconv.FormatUint(uint64(r.block), 10),
+		oidText(r.database),
+		oidText(r.table),
+		oidText(r.file),
+		oidText(r.block),
 		strconv.FormatUint(uint64(r.offset), 10),
-		strconv.FormatUint(uint64(r.xmin), 10),
+		oidText(r.xmin),
 	}, ".")
+}
+
+func oidText(value uint32) string {
+	return strconv.FormatUint(uint64(value), 10)
 }
 
 // ParseRowRef accepts exactly what String writes.
 func ParseRowRef(raw string) (RowRef, error) {
 	parts := strings.Split(raw, ".")
-	if len(parts) != 4 {
+	if len(parts) != 6 {
 		return RowRef{}, errInvalidRowRef
 	}
-	var values [4]uint64
-	for i, bits := range [4]int{32, 32, 16, 32} {
+	var values [6]uint64
+	for i, bits := range [6]int{32, 32, 32, 32, 16, 32} {
 		value, err := strconv.ParseUint(parts[i], 10, bits)
 		if err != nil {
 			return RowRef{}, errInvalidRowRef
 		}
 		values[i] = value
 	}
-	ref := RowRef{table: uint32(values[0]), block: uint32(values[1]), offset: uint16(values[2]), xmin: uint32(values[3])}
+	ref := RowRef{
+		database: uint32(values[0]), table: uint32(values[1]), file: uint32(values[2]),
+		block: uint32(values[3]), offset: uint16(values[4]), xmin: uint32(values[5]),
+	}
 	if ref.String() != raw {
 		return RowRef{}, errInvalidRowRef
 	}
 	return ref, nil
 }
 
-// scannedRowRef builds a reference from the system columns as PostgreSQL prints
-// them; a ctid looks like "(0,1)".
-func scannedRowRef(tableoid, ctid, xmin string) (RowRef, error) {
-	place, ok := strings.CutPrefix(ctid, "(")
-	place, closed := strings.CutSuffix(place, ")")
-	if !ok || !closed {
-		return RowRef{}, errInvalidRowRef
-	}
-	return ParseRowRef(tableoid + "." + strings.Replace(place, ",", ".", 1) + "." + xmin)
-}
-
 func (r RowRef) ctid() string {
-	return "(" + strconv.FormatUint(uint64(r.block), 10) + "," + strconv.FormatUint(uint64(r.offset), 10) + ")"
+	return "(" + oidText(r.block) + "," + strconv.FormatUint(uint64(r.offset), 10) + ")"
 }
 
 // rowRefCondition matches the given versions. PostgreSQL only looks inside the
-// relation of the statement and its partitions, so the tableoid test cannot
-// reach another table.
+// relation of the statement, its partitions and its children, so the tableoid
+// test cannot reach another table.
 func rowRefCondition(refs []RowRef, args []any) (string, []any) {
+	for _, ref := range refs {
+		if ref.database != refs[0].database {
+			return "false", args
+		}
+	}
+	param := func(value, kind string) string {
+		args = append(args, value)
+		return "$" + strconv.Itoa(len(args)) + "::pg_catalog." + kind
+	}
 	ors := make([]string, len(refs))
 	for i, ref := range refs {
-		n := len(args)
-		ors[i] = "(tableoid = $" + strconv.Itoa(n+1) + "::pg_catalog.oid AND ctid = $" + strconv.Itoa(n+2) +
-			"::pg_catalog.tid AND xmin = $" + strconv.Itoa(n+3) + "::pg_catalog.xid)"
-		args = append(args, strconv.FormatUint(uint64(ref.table), 10), ref.ctid(), strconv.FormatUint(uint64(ref.xmin), 10))
+		ors[i] = "(tableoid = " + param(oidText(ref.table), "oid") +
+			" AND ctid = " + param(ref.ctid(), "tid") +
+			" AND xmin = " + param(oidText(ref.xmin), "xid") +
+			" AND pg_catalog.pg_relation_filenode(tableoid) = " + param(oidText(ref.file), "oid") + ")"
 	}
-	return strings.Join(ors, " OR "), args
+	return currentDatabaseSQL + " = " + param(oidText(refs[0].database), "oid") + " AND (" + strings.Join(ors, " OR ") + ")", args
 }

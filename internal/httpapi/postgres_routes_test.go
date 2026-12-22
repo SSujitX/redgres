@@ -386,9 +386,14 @@ func TestPostgresListCanaryErrorIsRedacted(t *testing.T) {
 	}
 }
 
+// signedInPostgres can sign in as the owner of every database of the catalog.
+func signedInPostgres(cat *postgresadmin.MemoryCatalog, policy postgresadmin.Policy) *postgresadmin.Service {
+	return postgresadmin.NewServiceWithVaultKey(cat, policy, cat.SaveLogins())
+}
+
 func rowService(t *testing.T) *postgresadmin.Service {
 	t.Helper()
-	return postgresadmin.NewService(&postgresadmin.MemoryCatalog{
+	return signedInPostgres(&postgresadmin.MemoryCatalog{
 		Rows: []postgresadmin.CatalogRow{{Name: "project_a", Owner: "project_a_role", AllowConn: true}},
 		TableData: map[string]postgresadmin.MemoryTable{
 			"project_a.public.items": {
@@ -521,7 +526,7 @@ func TestPostgresRowsMissingTableIsNotFound(t *testing.T) {
 }
 
 func TestPostgresRowsCanaryErrorIsRedacted(t *testing.T) {
-	svc := postgresadmin.NewService(&postgresadmin.MemoryCatalog{
+	svc := signedInPostgres(&postgresadmin.MemoryCatalog{
 		Rows:    []postgresadmin.CatalogRow{{Name: "project_a", Owner: "project_a_role", AllowConn: true}},
 		RowsErr: errors.New("postgresql://canary:secret@127.0.0.1/db"),
 	}, postgresadmin.NewPolicy(config.Config{}))

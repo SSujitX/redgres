@@ -1,6 +1,10 @@
 package postgresadmin
 
-import "context"
+import (
+	"context"
+
+	"github.com/SSujitX/redgres/internal/secrets"
+)
 
 type MemoryTable struct {
 	Extension bool
@@ -12,6 +16,8 @@ type MemoryTable struct {
 }
 
 type MemoryCatalog struct {
+	// LastLogin is the role project data was last read or changed as.
+	LastLogin              ProjectLogin
 	Rows                   []CatalogRow
 	Err                    error
 	PingErr                error
@@ -189,7 +195,7 @@ func (m *MemoryCatalog) TableSizes(_ context.Context, database string, _ []Table
 
 // memoryRowRef is the version MemoryCatalog gives the row at index.
 func memoryRowRef(index int) RowRef {
-	return RowRef{table: 16384, offset: uint16(index + 1), xmin: 700}
+	return RowRef{database: 5, table: 16384, file: 16390, offset: uint16(index + 1), xmin: 700}
 }
 
 func (t MemoryTable) details() []ColumnDetail {
@@ -203,6 +209,31 @@ func (t MemoryTable) details() []ColumnDetail {
 	return out
 }
 
+// SaveLogins saves a password for the owner of every database and returns the
+// key of that vault.
+func (m *MemoryCatalog) SaveLogins() string {
+	key := secrets.DeriveVaultKey("memory")
+	if m.Ciphertexts == nil {
+		m.Ciphertexts = map[string]string{}
+	}
+	for _, row := range m.Rows {
+		if _, ok := m.Ciphertexts[row.Owner]; ok || row.Owner == "" {
+			continue
+		}
+		token, err := secrets.Encrypt(key, []byte("password of "+row.Owner))
+		if err != nil {
+			panic(err)
+		}
+		m.Ciphertexts[row.Owner] = token
+	}
+	return key
+}
+
+func (m *MemoryCatalog) signIn(login ProjectLogin) string {
+	m.LastLogin = login
+	return login.Database
+}
+
 func (m *MemoryCatalog) memoryTable(database, schema, table string) (MemoryTable, error) {
 	if err := validateTablePath(database, schema, table); err != nil {
 		return MemoryTable{}, err
@@ -214,7 +245,8 @@ func (m *MemoryCatalog) memoryTable(database, schema, table string) (MemoryTable
 	return data, nil
 }
 
-func (m *MemoryCatalog) ListRows(_ context.Context, database, schema, table string, query RowQuery) (RowPage, error) {
+func (m *MemoryCatalog) ListRows(_ context.Context, login ProjectLogin, schema, table string, query RowQuery) (RowPage, error) {
+	database := m.signIn(login)
 	m.LastRowsKey = memoryTableKey(database, schema, table)
 	m.LastRowQuery = query
 	if m.RowsErr != nil {
@@ -249,7 +281,8 @@ func (m *MemoryCatalog) ListRows(_ context.Context, database, schema, table stri
 	return page, nil
 }
 
-func (m *MemoryCatalog) GetRow(_ context.Context, database, schema, table string, ref RowRef) (RowDetail, error) {
+func (m *MemoryCatalog) GetRow(_ context.Context, login ProjectLogin, schema, table string, ref RowRef) (RowDetail, error) {
+	database := m.signIn(login)
 	if m.RowErr != nil {
 		return RowDetail{}, m.RowErr
 	}
@@ -265,7 +298,8 @@ func (m *MemoryCatalog) GetRow(_ context.Context, database, schema, table string
 	return RowDetail{}, MutationBlocked{Message: rowGoneMessage}
 }
 
-func (m *MemoryCatalog) saveRows(database, schema, table string, changes []RowChange, versioned bool) ([]string, error) {
+func (m *MemoryCatalog) saveRows(login ProjectLogin, schema, table string, changes []RowChange, versioned bool) ([]string, error) {
+	database := m.signIn(login)
 	data, err := m.memoryTable(database, schema, table)
 	if err != nil {
 		return nil, err
@@ -299,15 +333,16 @@ func (t MemoryTable) holds(ref RowRef) bool {
 	return false
 }
 
-func (m *MemoryCatalog) InsertRow(_ context.Context, database, schema, table string, values map[string]*string) ([]string, error) {
-	return m.saveRows(database, schema, table, []RowChange{{Set: values}}, false)
+func (m *MemoryCatalog) InsertRow(_ context.Context, login ProjectLogin, schema, table string, values map[string]*string) ([]string, error) {
+	return m.saveRows(login, schema, table, []RowChange{{Set: values}}, false)
 }
 
-func (m *MemoryCatalog) UpdateRows(_ context.Context, database, schema, table string, changes []RowChange) ([]string, error) {
-	return m.saveRows(database, schema, table, changes, true)
+func (m *MemoryCatalog) UpdateRows(_ context.Context, login ProjectLogin, schema, table string, changes []RowChange) ([]string, error) {
+	return m.saveRows(login, schema, table, changes, true)
 }
 
-func (m *MemoryCatalog) DeleteRowVersions(_ context.Context, database, schema, table string, refs []RowRef) (int64, error) {
+func (m *MemoryCatalog) DeleteRowVersions(_ context.Context, login ProjectLogin, schema, table string, refs []RowRef) (int64, error) {
+	database := m.signIn(login)
 	data, err := m.memoryTable(database, schema, table)
 	if err != nil {
 		return 0, err
@@ -327,7 +362,8 @@ func (m *MemoryCatalog) DeleteRowVersions(_ context.Context, database, schema, t
 	return int64(len(refs)), nil
 }
 
-func (m *MemoryCatalog) TruncateTable(_ context.Context, database, schema, table string) error {
+func (m *MemoryCatalog) TruncateTable(_ context.Context, login ProjectLogin, schema, table string) error {
+	database := m.signIn(login)
 	data, err := m.memoryTable(database, schema, table)
 	if err != nil {
 		return err
@@ -370,7 +406,8 @@ func (m *MemoryCatalog) PrimaryKey(_ context.Context, database, schema, table st
 	return append([]string{}, data.PrimaryKey...), nil
 }
 
-func (m *MemoryCatalog) DeleteRows(_ context.Context, database, schema, table, pkColumn string, values []any) (int64, error) {
+func (m *MemoryCatalog) DeleteRows(_ context.Context, login ProjectLogin, schema, table, pkColumn string, values []any) (int64, error) {
+	database := m.signIn(login)
 	if err := ValidateIdentifier(database); err != nil {
 		return 0, err
 	}
@@ -402,7 +439,8 @@ func (m *MemoryCatalog) DeleteRows(_ context.Context, database, schema, table, p
 	return int64(len(values)), nil
 }
 
-func (m *MemoryCatalog) Truncate(_ context.Context, database string, tables []TableItem) error {
+func (m *MemoryCatalog) Truncate(_ context.Context, login ProjectLogin, tables []TableItem) error {
+	database := m.signIn(login)
 	if err := ValidateIdentifier(database); err != nil {
 		return err
 	}

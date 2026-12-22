@@ -253,12 +253,12 @@ func (s *Service) Tables(ctx context.Context, name string) (TableListResult, err
 func (s *Service) Rows(ctx context.Context, database, schema, table string, query RowQuery) (RowPage, error) {
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
-	name, err := s.manageableTable(ctx, database, schema, table)
+	login, err := s.openProjectTable(ctx, database, schema, table)
 	if err != nil {
 		return RowPage{}, err
 	}
 	query.Limit, query.Offset = clampRowPage(query.Limit, query.Offset)
-	page, err := s.catalog.ListRows(ctx, name, schema, table, query)
+	page, err := s.catalog.ListRows(ctx, login, schema, table, query)
 	if err != nil {
 		return RowPage{}, mapCatalogError(err)
 	}
@@ -279,11 +279,11 @@ func (s *Service) Rows(ctx context.Context, database, schema, table string, quer
 func (s *Service) Row(ctx context.Context, database, schema, table string, ref RowRef) (RowDetail, error) {
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
-	name, err := s.manageableTable(ctx, database, schema, table)
+	login, err := s.openProjectTable(ctx, database, schema, table)
 	if err != nil {
 		return RowDetail{}, err
 	}
-	row, err := s.catalog.GetRow(ctx, name, schema, table, ref)
+	row, err := s.catalog.GetRow(ctx, login, schema, table, ref)
 	if err != nil {
 		return RowDetail{}, mapCatalogError(err)
 	}
@@ -302,59 +302,67 @@ func validateTablePath(database, schema, table string) error {
 	return nil
 }
 
-// manageableTable checks the path and returns the name of a database whose
-// data Redgres may show and change.
-func (s *Service) manageableTable(ctx context.Context, database, schema, table string) (string, error) {
+// manageableTable checks the path and returns a database whose data Redgres
+// may show and change.
+func (s *Service) manageableTable(ctx context.Context, database, schema, table string) (CatalogRow, error) {
 	if err := validateTablePath(database, schema, table); err != nil {
-		return "", err
+		return CatalogRow{}, err
 	}
 	if s == nil || s.catalog == nil {
-		return "", ErrUnavailable
+		return CatalogRow{}, ErrUnavailable
 	}
 	if s.policy.DatabaseDenied(database) {
-		return "", ErrNotFound
+		return CatalogRow{}, ErrNotFound
 	}
 	row, err := s.catalog.Lookup(ctx, database)
 	if err != nil {
-		return "", mapCatalogError(err)
+		return CatalogRow{}, mapCatalogError(err)
 	}
 	if !s.policy.Manageable(row.Name, row.Owner, row.AllowConn, row.IsTemplate) {
-		return "", ErrNotFound
+		return CatalogRow{}, ErrNotFound
 	}
-	return row.Name, nil
+	return row, nil
+}
+
+func (s *Service) openProjectTable(ctx context.Context, database, schema, table string) (ProjectLogin, error) {
+	row, err := s.manageableTable(ctx, database, schema, table)
+	if err != nil {
+		return ProjectLogin{}, err
+	}
+	return s.projectLogin(ctx, row)
 }
 
 // lockTable holds the database for one change and then re-reads it, so that a
 // drop or a rename in between cannot slip through.
-func (s *Service) lockTable(ctx context.Context, by mutation, held resource, database, schema, table string) (string, func(), error) {
+func (s *Service) lockTable(ctx context.Context, by mutation, held resource, database, schema, table string) (ProjectLogin, func(), error) {
 	if err := validateTablePath(database, schema, table); err != nil {
-		return "", nil, err
+		return ProjectLogin{}, nil, err
 	}
 	if s == nil || s.catalog == nil {
-		return "", nil, ErrUnavailable
+		return ProjectLogin{}, nil, ErrUnavailable
 	}
 	if s.policy.DatabaseDenied(database) {
-		return "", nil, ErrNotFound
+		return ProjectLogin{}, nil, ErrNotFound
 	}
 	unlock, err := s.lock(ctx, by, held)
 	if err != nil {
-		return "", nil, err
+		return ProjectLogin{}, nil, err
 	}
-	name, err := s.manageableTable(ctx, database, schema, table)
+	login, err := s.openProjectTable(ctx, database, schema, table)
 	if err != nil {
 		unlock()
-		return "", nil, err
+		return ProjectLogin{}, nil, err
 	}
-	return name, unlock, nil
+	return login, unlock, nil
 }
 
 func (s *Service) InsertRow(ctx context.Context, database, schema, table string, values map[string]*string) ([]string, error) {
-	name, unlock, err := s.lockTable(ctx, mutationRowEdit, sharedDatabaseResource(database), database, schema, table)
+	login, unlock, err := s.lockTable(ctx, mutationRowEdit, sharedDatabaseResource(database), database, schema, table)
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
-	columns, err := s.catalog.InsertRow(ctx, name, schema, table, values)
+	columns, err := s.catalog.InsertRow(ctx, login, schema, table, values)
 	if err != nil {
 		return nil, mapCatalogError(err)
 	}
@@ -362,12 +370,12 @@ func (s *Service) InsertRow(ctx context.Context, database, schema, table string,
 }
 
 func (s *Service) UpdateRows(ctx context.Context, database, schema, table string, changes []RowChange) ([]string, error) {
-	name, unlock, err := s.lockTable(ctx, mutationRowEdit, sharedDatabaseResource(database), database, schema, table)
+	login, unlock, err := s.lockTable(ctx, mutationRowEdit, sharedDatabaseResource(database), database, schema, table)
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
-	columns, err := s.catalog.UpdateRows(ctx, name, schema, table, changes)
+	columns, err := s.catalog.UpdateRows(ctx, login, schema, table, changes)
 	if err != nil {
 		return nil, mapCatalogError(err)
 	}
@@ -375,12 +383,12 @@ func (s *Service) UpdateRows(ctx context.Context, database, schema, table string
 }
 
 func (s *Service) DeleteRowVersions(ctx context.Context, database, schema, table string, refs []RowRef) (int64, error) {
-	name, unlock, err := s.lockTable(ctx, mutationRowDelete, sharedDatabaseResource(database), database, schema, table)
+	login, unlock, err := s.lockTable(ctx, mutationRowDelete, sharedDatabaseResource(database), database, schema, table)
 	if err != nil {
 		return 0, err
 	}
 	defer unlock()
-	deleted, err := s.catalog.DeleteRowVersions(ctx, name, schema, table, refs)
+	deleted, err := s.catalog.DeleteRowVersions(ctx, login, schema, table, refs)
 	if err != nil {
 		return 0, mapCatalogError(err)
 	}
@@ -388,12 +396,12 @@ func (s *Service) DeleteRowVersions(ctx context.Context, database, schema, table
 }
 
 func (s *Service) TruncateTable(ctx context.Context, database, schema, table string) error {
-	name, unlock, err := s.lockTable(ctx, mutationTruncate, databaseResource(database), database, schema, table)
+	login, unlock, err := s.lockTable(ctx, mutationTruncate, databaseResource(database), database, schema, table)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	if err := s.catalog.TruncateTable(ctx, name, schema, table); err != nil {
+	if err := s.catalog.TruncateTable(ctx, login, schema, table); err != nil {
 		return mapCatalogError(err)
 	}
 	return nil
@@ -402,11 +410,11 @@ func (s *Service) TruncateTable(ctx context.Context, database, schema, table str
 func (s *Service) PrimaryKey(ctx context.Context, database, schema, table string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
-	name, err := s.manageableTable(ctx, database, schema, table)
+	row, err := s.manageableTable(ctx, database, schema, table)
 	if err != nil {
 		return nil, err
 	}
-	cols, err := s.catalog.PrimaryKey(ctx, name, schema, table)
+	cols, err := s.catalog.PrimaryKey(ctx, row.Name, schema, table)
 	if err != nil {
 		return nil, mapCatalogError(err)
 	}
@@ -417,19 +425,19 @@ func (s *Service) PrimaryKey(ctx context.Context, database, schema, table string
 }
 
 func (s *Service) DeleteRows(ctx context.Context, database, schema, table string, values []any) (int64, error) {
-	name, unlock, err := s.lockTable(ctx, mutationRowDelete, sharedDatabaseResource(database), database, schema, table)
+	login, unlock, err := s.lockTable(ctx, mutationRowDelete, sharedDatabaseResource(database), database, schema, table)
 	if err != nil {
 		return 0, err
 	}
 	defer unlock()
-	cols, err := s.catalog.PrimaryKey(ctx, name, schema, table)
+	cols, err := s.catalog.PrimaryKey(ctx, login.Database, schema, table)
 	if err != nil {
 		return 0, mapCatalogError(err)
 	}
 	if len(cols) != 1 {
 		return 0, FieldError{Field: "primary_key", Message: missingSingleColumnPKMessage}
 	}
-	deleted, err := s.catalog.DeleteRows(ctx, name, schema, table, cols[0], values)
+	deleted, err := s.catalog.DeleteRows(ctx, login, schema, table, cols[0], values)
 	if err != nil {
 		return 0, mapCatalogError(err)
 	}

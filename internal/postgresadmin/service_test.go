@@ -220,7 +220,7 @@ func TestServiceRowsRequiresManageableDatabase(t *testing.T) {
 			"project_a.public.items": {Columns: []string{"id"}, Rows: []map[string]any{{"id": 1}}},
 		},
 	}
-	svc := NewService(cat, NewPolicy(config.Config{PostgresDatabase: "postgres"}))
+	svc := signedIn(cat, NewPolicy(config.Config{PostgresDatabase: "postgres"}))
 	got, err := svc.Rows(context.Background(), "project_a", "public", "items", RowQuery{Limit: 50})
 	if err != nil {
 		t.Fatal(err)
@@ -250,7 +250,7 @@ func TestServiceRowsClampsLimitAndOffset(t *testing.T) {
 			},
 		},
 	}
-	svc := NewService(cat, NewPolicy(config.Config{}))
+	svc := signedIn(cat, NewPolicy(config.Config{}))
 	got, err := svc.Rows(context.Background(), "project_a", "public", "items", RowQuery{Offset: -3, Limit: 501})
 	if err != nil {
 		t.Fatal(err)
@@ -261,7 +261,7 @@ func TestServiceRowsClampsLimitAndOffset(t *testing.T) {
 }
 
 func TestServiceRowsEmptyExistingTable(t *testing.T) {
-	svc := NewService(&MemoryCatalog{
+	svc := signedIn(&MemoryCatalog{
 		Rows: []CatalogRow{projectRow("project_a", "project_a_role")},
 		TableData: map[string]MemoryTable{
 			"project_a.public.items": {Columns: []string{"id"}},
@@ -277,7 +277,7 @@ func TestServiceRowsEmptyExistingTable(t *testing.T) {
 }
 
 func TestServiceRowsMissingTable(t *testing.T) {
-	svc := NewService(&MemoryCatalog{
+	svc := signedIn(&MemoryCatalog{
 		Rows: []CatalogRow{projectRow("project_a", "project_a_role")},
 	}, NewPolicy(config.Config{}))
 	if _, err := svc.Rows(context.Background(), "project_a", "public", "missing", RowQuery{Limit: 50}); !errors.Is(err, ErrNotFound) {
@@ -289,7 +289,7 @@ func TestServiceRowsMissingTable(t *testing.T) {
 }
 
 func TestServiceRowsMapsCanaryErrors(t *testing.T) {
-	svc := NewService(&MemoryCatalog{
+	svc := signedIn(&MemoryCatalog{
 		Rows:    []CatalogRow{projectRow("project_a", "project_a_role")},
 		RowsErr: errors.New("postgresql://canary:secret@127.0.0.1/db"),
 	}, NewPolicy(config.Config{}))

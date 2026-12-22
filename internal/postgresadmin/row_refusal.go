@@ -70,6 +70,8 @@ func (r refusal) explain(ctx context.Context, err error) error {
 		return MutationBlocked{Message: changeTooSlowMessage}
 	case "40001":
 		return MutationBlocked{Message: rowChangedMessage}
+	case "42501":
+		return MutationBlocked{Message: changeNotAllowedMessage}
 	case "23502":
 		return r.missing(ctx, pgErr)
 	case "23505", "23P01", "23503", "23001", "23514":
@@ -79,9 +81,6 @@ func (r refusal) explain(ctx context.Context, err error) error {
 	case "22":
 		return r.value(ctx)
 	case "23", "44", "54", "P0", "42":
-		if pgErr.Code == "42501" {
-			break
-		}
 		return RowRefusal{Message: refusedMessage}
 	}
 	return ErrUnavailable

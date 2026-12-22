@@ -70,7 +70,7 @@ func TestServiceCatalogStaysOnDirectWhenPooledUnavailable(t *testing.T) {
 		PooledConfigured: true,
 		PingPooledErr:    errors.New("password=canary-secret host=10.0.0.1"),
 	}
-	svc := NewService(cat, NewPolicy(config.Config{
+	svc := signedIn(cat, NewPolicy(config.Config{
 		PostgresDatabase: "postgres",
 		PostgresUser:     "redgres_console",
 	}))

@@ -638,6 +638,11 @@ func (s *Server) writePostgresError(w http.ResponseWriter, r *http.Request, err 
 		s.writeError(w, r, http.StatusConflict, CodeConflict, blocked.Error())
 		return
 	}
+	var login postgresadmin.LoginRefused
+	if errors.As(err, &login) {
+		s.writeError(w, r, http.StatusConflict, CodeConflict, login.Error())
+		return
+	}
 	var roleDropFailed postgresadmin.RoleDropFailed
 	if errors.As(err, &roleDropFailed) {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, postgresDropRoleFailedMessage)

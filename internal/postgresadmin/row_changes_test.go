@@ -11,17 +11,13 @@ import (
 )
 
 func TestRowRefRoundTrip(t *testing.T) {
-	ref, err := scannedRowRef("16412", "(7,3)", "812")
-	if err != nil || ref.String() != "16412.7.3.812" {
-		t.Fatalf("ref = %v %v", ref, err)
-	}
-	again, err := ParseRowRef(ref.String())
-	if err != nil || again != ref {
-		t.Fatalf("again = %v %v", again, err)
+	ref, err := ParseRowRef("5.16412.16420.7.3.812")
+	if err != nil || ref != (RowRef{database: 5, table: 16412, file: 16420, block: 7, offset: 3, xmin: 812}) {
+		t.Fatalf("ref = %+v %v", ref, err)
 	}
 	for _, raw := range []string{
-		"", "1.2.3", "1.2.3.4.5", "01.2.3.4", "+1.2.3.4", "1.2.3.-4", " 1.2.3.4", "1.2.65536.4",
-		"4294967296.2.3.4", "1.2.3.4 OR true", "(1,2)", "a.b.c.d", "1..3.4", "1.2.3.4\n",
+		"", "1.2.3.4", "1.2.3.4.5", "1.2.3.4.5.6.7", "01.2.3.4.5.6", "+1.2.3.4.5.6", "1.2.3.4.5.-6", " 1.2.3.4.5.6",
+		"1.2.3.4.65536.6", "4294967296.2.3.4.5.6", "1.2.3.4.5.6 OR true", "(1,2)", "a.b.c.d.e.f", "1.2..4.5.6", "1.2.3.4.5.6\n",
 	} {
 		if _, err := ParseRowRef(raw); err == nil {
 			t.Errorf("%q was accepted", raw)
@@ -30,13 +26,18 @@ func TestRowRefRoundTrip(t *testing.T) {
 }
 
 func TestRowRefCondition(t *testing.T) {
-	first, _ := ParseRowRef("10.0.1.5")
-	second, _ := ParseRowRef("11.2.3.6")
+	first, _ := ParseRowRef("5.10.20.0.1.7")
+	second, _ := ParseRowRef("5.11.21.2.3.8")
 	where, args := rowRefCondition([]RowRef{first, second}, []any{"x"})
-	want := "(tableoid = $2::pg_catalog.oid AND ctid = $3::pg_catalog.tid AND xmin = $4::pg_catalog.xid) OR " +
-		"(tableoid = $5::pg_catalog.oid AND ctid = $6::pg_catalog.tid AND xmin = $7::pg_catalog.xid)"
-	if where != want || !reflect.DeepEqual(args, []any{"x", "10", "(0,1)", "5", "11", "(2,3)", "6"}) {
+	want := currentDatabaseSQL + " = $10::pg_catalog.oid AND (" +
+		"(tableoid = $2::pg_catalog.oid AND ctid = $3::pg_catalog.tid AND xmin = $4::pg_catalog.xid AND pg_catalog.pg_relation_filenode(tableoid) = $5::pg_catalog.oid) OR " +
+		"(tableoid = $6::pg_catalog.oid AND ctid = $7::pg_catalog.tid AND xmin = $8::pg_catalog.xid AND pg_catalog.pg_relation_filenode(tableoid) = $9::pg_catalog.oid))"
+	if where != want || !reflect.DeepEqual(args, []any{"x", "10", "(0,1)", "7", "20", "11", "(2,3)", "8", "21", "5"}) {
 		t.Fatalf("%s %#v", where, args)
+	}
+	elsewhere, _ := ParseRowRef("6.11.21.2.3.8")
+	if where, args := rowRefCondition([]RowRef{first, elsewhere}, []any{"x"}); where != "false" || len(args) != 1 {
+		t.Fatalf("two databases: %s %#v", where, args)
 	}
 }
 
@@ -80,7 +81,7 @@ func TestServiceRowChangesRespectTheGuards(t *testing.T) {
 	for name, call := range calls {
 		cat := itemsCatalog()
 		cat.TableData["project_a.public.ext"] = MemoryTable{Extension: true, Columns: []string{"name"}}
-		svc := NewService(cat, NewPolicy(config.Config{PostgresDatabase: "postgres"}))
+		svc := signedIn(cat, NewPolicy(config.Config{PostgresDatabase: "postgres"}))
 		if err := call(svc, "project_a", "public", "items"); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -123,7 +124,7 @@ func TestServiceRowChangesRespectTheGuards(t *testing.T) {
 func TestServiceRowChangesMapUnknownErrors(t *testing.T) {
 	cat := itemsCatalog()
 	cat.ChangeErr = errors.New("postgresql://canary:secret@127.0.0.1/db")
-	svc := NewService(cat, NewPolicy(config.Config{}))
+	svc := signedIn(cat, NewPolicy(config.Config{}))
 	if _, err := svc.InsertRow(context.Background(), "project_a", "public", "items", nil); err != ErrUnavailable {
 		t.Fatalf("err = %v", err)
 	}

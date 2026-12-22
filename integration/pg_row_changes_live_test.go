@@ -611,9 +611,9 @@ INSERT INTO person (email, nick, team) VALUES ('a@x', 'ann', 'red'), ('b@x', 'bo
 		"id":      {Name: "id", Type: "integer", HasDefault: true, PrimaryKey: true, Sortable: true},
 		"email":   {Name: "email", Type: "text", Editable: true, Sortable: true},
 		"short":   {Name: "short", Type: "character varying(3)", Nullable: true, Editable: true, Sortable: true},
-		"rank":    {Name: "rank", Type: "public.positive", Nullable: true, Editable: true, Sortable: true},
+		"rank":    {Name: "rank", Type: "positive", Nullable: true, Editable: true, Sortable: true},
 		"tags":    {Name: "tags", Type: "integer[]", Nullable: true, Editable: true, Sortable: true},
-		"label":   {Name: "label", Type: "public.filled", HasDefault: true, Editable: true, Sortable: true},
+		"label":   {Name: "label", Type: "filled", HasDefault: true, Editable: true, Sortable: true},
 		"doubled": {Name: "doubled", Type: "numeric", Nullable: true, HasDefault: true, Sortable: true},
 	} {
 		if details[name] != wantCol {

@@ -38,7 +38,7 @@ func dropCatalog() *postgresadmin.MemoryCatalog {
 }
 
 func dropService(cat *postgresadmin.MemoryCatalog) *postgresadmin.Service {
-	return postgresadmin.NewService(cat, postgresadmin.NewPolicy(config.Config{PostgresDatabase: "postgres"}))
+	return signedInPostgres(cat, postgresadmin.NewPolicy(config.Config{PostgresDatabase: "postgres"}))
 }
 
 func dropServer(t *testing.T, cat *postgresadmin.MemoryCatalog, enabled bool) *Server {

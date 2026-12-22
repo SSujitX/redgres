@@ -13,14 +13,20 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const confirmBaseTableSQL = `
-SELECT 1
-FROM information_schema.tables
-WHERE table_type = 'BASE TABLE'
-  AND table_schema = $1
-  AND table_name = $2
-  AND table_schema NOT IN ('pg_catalog', 'information_schema')
+// oneTableSQL finds an ordinary or partitioned table. It reads the catalog and
+// not information_schema, which hides tables the role has no rights on: those
+// are refused with a reason, not reported as missing.
+const oneTableSQL = `
+FROM pg_catalog.pg_class c
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = $1
+  AND c.relname = $2
+  AND c.relkind IN ('r', 'p')
+  AND c.relpersistence <> 't'
+  AND n.nspname NOT IN ('pg_catalog', 'information_schema')
 `
+
+const confirmBaseTableSQL = "SELECT 1" + oneTableSQL
 
 const (
 	// maxCellCharacters is what a page of rows shows of one value.
@@ -60,6 +66,8 @@ func mapReadError(ctx context.Context, err error) error {
 			return MutationBlocked{Message: tableLockedMessage}
 		case "57014":
 			return ReadTooSlow{}
+		case "42501":
+			return MutationBlocked{Message: readNotAllowedMessage}
 		}
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -69,11 +77,11 @@ func mapReadError(ctx context.Context, err error) error {
 }
 
 // openTable connects for reading one table and loads its columns.
-func (c PoolCatalog) openTable(ctx context.Context, database, schema, table string) (*pgx.Conn, []ColumnDetail, error) {
-	if err := validateTablePath(database, schema, table); err != nil {
+func (c PoolCatalog) openTable(ctx context.Context, login ProjectLogin, schema, table string) (*pgx.Conn, []ColumnDetail, error) {
+	if err := validateTablePath(login.Database, schema, table); err != nil {
 		return nil, nil, err
 	}
-	conn, err := c.connectTarget(ctx, database)
+	conn, err := c.connectProject(ctx, login)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -97,8 +105,8 @@ func (c PoolCatalog) openTable(ctx context.Context, database, schema, table stri
 	return conn, columns, nil
 }
 
-func (c PoolCatalog) ListRows(ctx context.Context, database, schema, table string, query RowQuery) (RowPage, error) {
-	conn, columns, err := c.openTable(ctx, database, schema, table)
+func (c PoolCatalog) ListRows(ctx context.Context, login ProjectLogin, schema, table string, query RowQuery) (RowPage, error) {
+	conn, columns, err := c.openTable(ctx, login, schema, table)
 	if err != nil {
 		return RowPage{}, err
 	}
@@ -142,8 +150,8 @@ func (c PoolCatalog) ListRows(ctx context.Context, database, schema, table strin
 	return page, nil
 }
 
-func (c PoolCatalog) GetRow(ctx context.Context, database, schema, table string, ref RowRef) (RowDetail, error) {
-	conn, columns, err := c.openTable(ctx, database, schema, table)
+func (c PoolCatalog) GetRow(ctx context.Context, login ProjectLogin, schema, table string, ref RowRef) (RowDetail, error) {
+	conn, columns, err := c.openTable(ctx, login, schema, table)
 	if err != nil {
 		return RowDetail{}, err
 	}
@@ -180,7 +188,7 @@ func cellLimit(limit, budget, cells int) int {
 // rowSelectList asks for one character more than the limit, which tells whether
 // a value was cut without loading it.
 func rowSelectList(columns []ColumnDetail, limit int) string {
-	parts := []string{"tableoid::pg_catalog.text", "ctid::pg_catalog.text", "xmin::pg_catalog.text"}
+	parts := []string{rowRefExpression}
 	for _, col := range columns {
 		if col.kind == pgtype.ByteaOID {
 			parts = append(parts, "pg_catalog.encode(pg_catalog.substring("+pgx.Identifier{col.Name}.Sanitize()+", 1, "+strconv.Itoa(limit/2)+"), 'hex')")
@@ -192,7 +200,7 @@ func rowSelectList(columns []ColumnDetail, limit int) string {
 }
 
 func scanRow(data pgx.Rows, columns []ColumnDetail, shorten func(string) (string, bool)) (map[string]any, string, []string, error) {
-	values := make([]*string, len(columns)+3)
+	values := make([]*string, len(columns)+1)
 	targets := make([]any, len(values))
 	for i := range values {
 		targets[i] = &values[i]
@@ -200,17 +208,17 @@ func scanRow(data pgx.Rows, columns []ColumnDetail, shorten func(string) (string
 	if err := data.Scan(targets...); err != nil {
 		return nil, "", nil, err
 	}
-	if values[0] == nil || values[1] == nil || values[2] == nil {
+	if values[0] == nil {
 		return nil, "", nil, ErrUnavailable
 	}
-	ref, err := scannedRowRef(*values[0], *values[1], *values[2])
+	ref, err := ParseRowRef(*values[0])
 	if err != nil {
 		return nil, "", nil, err
 	}
 	row := make(map[string]any, len(columns))
 	cut := []string{}
 	for i, col := range columns {
-		value := values[i+3]
+		value := values[i+1]
 		if value == nil {
 			row[col.Name] = nil
 			continue
@@ -388,12 +396,12 @@ func (c PoolCatalog) PrimaryKey(ctx context.Context, database, schema, table str
 	return out, nil
 }
 
-func (c PoolCatalog) DeleteRows(ctx context.Context, database, schema, table, pkColumn string, values []any) (int64, error) {
+func (c PoolCatalog) DeleteRows(ctx context.Context, login ProjectLogin, schema, table, pkColumn string, values []any) (int64, error) {
 	sql, err := formatDeleteRowsSQL(schema, table, pkColumn, len(values))
 	if err != nil {
 		return 0, err
 	}
-	conn, err := c.openChangeTable(ctx, database, schema, table)
+	conn, err := c.openChangeTable(ctx, login, schema, table)
 	if err != nil {
 		return 0, err
 	}
@@ -413,13 +421,13 @@ func (c PoolCatalog) DeleteRows(ctx context.Context, database, schema, table, pk
 	return deleted, nil
 }
 
-const extensionTableSQL = `
-SELECT ` + extensionMemberSQL + `
-FROM information_schema.tables t
-WHERE table_type = 'BASE TABLE'
-  AND table_schema = $1
-  AND table_name = $2
-`
+const extensionTableSQL = `SELECT EXISTS (
+	SELECT 1
+	FROM pg_catalog.pg_depend d
+	WHERE d.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+	  AND d.objid = c.oid
+	  AND d.deptype = 'e'
+)` + oneTableSQL
 
 func mapDeleteRowsError(err error) error {
 	var blocked MutationBlocked
@@ -437,6 +445,8 @@ func mapDeleteRowsError(err error) error {
 			return MutationBlocked{Message: deleteTooSlowMessage}
 		case "40001":
 			return MutationBlocked{Message: rowsChangedMessage}
+		case "42501":
+			return MutationBlocked{Message: deleteNotAllowedMessage}
 		case "P0001": // raised by a trigger
 			return MutationBlocked{Message: deleteSkippedMessage}
 		case "22P02", "22003", "22007", "22008", "22021", "22023":

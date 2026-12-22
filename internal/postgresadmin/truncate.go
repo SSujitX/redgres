@@ -51,7 +51,11 @@ func (s *Service) Truncate(ctx context.Context, database string) (TruncateResult
 	if _, err := formatTruncateSQL(items); err != nil {
 		return empty, mapCatalogError(err)
 	}
-	if err := s.catalog.Truncate(ctx, row.Name, items); err != nil {
+	login, err := s.projectLogin(ctx, row)
+	if err != nil {
+		return empty, err
+	}
+	if err := s.catalog.Truncate(ctx, login, items); err != nil {
 		return empty, mapCatalogError(err)
 	}
 	n := len(items)
@@ -62,15 +66,15 @@ func (s *Service) Truncate(ctx context.Context, database string) (TruncateResult
 // session queues behind that wait, so it must stay short.
 const truncateLockTimeout = "10s"
 
-func (c PoolCatalog) Truncate(ctx context.Context, database string, tables []TableItem) error {
-	if err := ValidateIdentifier(database); err != nil {
+func (c PoolCatalog) Truncate(ctx context.Context, login ProjectLogin, tables []TableItem) error {
+	if err := ValidateIdentifier(login.Database); err != nil {
 		return err
 	}
 	sql, err := formatTruncateSQL(tables)
 	if err != nil {
 		return err
 	}
-	conn, err := c.connectTarget(ctx, database)
+	conn, err := c.connectProject(ctx, login)
 	if err != nil {
 		return err
 	}
@@ -95,6 +99,8 @@ func mapTruncateError(err error) error {
 			return MutationBlocked{Message: truncateBlockedMessage}
 		case "55P03", "40P01":
 			return MutationBlocked{Message: truncateBusyMessage}
+		case "42501":
+			return MutationBlocked{Message: truncateNotAllowedMessage}
 		}
 	}
 	return ErrUnavailable

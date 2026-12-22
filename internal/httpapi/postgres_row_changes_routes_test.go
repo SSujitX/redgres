@@ -140,7 +140,7 @@ func TestPostgresOneRow(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ref":"`+ref+`"`) || !strings.Contains(rec.Body.String(), `"cut":[]`) {
 		t.Fatalf("row = %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := call(h, http.MethodGet, postgresItemsPath+"/row?ref=16384.0.99.700", cookie, "", ""); rec.Code != http.StatusConflict || errorOf(t, rec).Code != CodeConflict {
+	if rec := call(h, http.MethodGet, postgresItemsPath+"/row?ref=5.16384.16390.0.99.700", cookie, "", ""); rec.Code != http.StatusConflict || errorOf(t, rec).Code != CodeConflict {
 		t.Fatalf("gone row = %d %s", rec.Code, rec.Body.String())
 	}
 	for _, bad := range []string{"", "?ref=1", "?ref=(0,1)"} {
@@ -248,7 +248,7 @@ func TestPostgresRowsUpdate(t *testing.T) {
 		t.Fatalf("audit = %s", got)
 	}
 
-	stale := call(h, http.MethodPatch, postgresItemsPath+"/rows", cookie, csrf, patchJSON(ownerPassword, `[{"ref":"16384.0.1.1","set":{"name":"x"}}]`))
+	stale := call(h, http.MethodPatch, postgresItemsPath+"/rows", cookie, csrf, patchJSON(ownerPassword, `[{"ref":"5.16384.16390.0.1.1","set":{"name":"x"}}]`))
 	if got := errorOf(t, stale); stale.Code != http.StatusConflict || got.Code != CodeConflict || !strings.HasSuffix(got.Message, "Nothing was saved.") {
 		t.Fatalf("stale = %d %+v", stale.Code, got)
 	}
@@ -272,16 +272,16 @@ func TestPostgresRowsUpdateLimits(t *testing.T) {
 	many := func(n int) string {
 		items := make([]string, n)
 		for i := range items {
-			items[i] = fmt.Sprintf(`{"ref":"16384.0.%d.700","set":{"name":"x"}}`, i+1)
+			items[i] = fmt.Sprintf(`{"ref":"5.16384.16390.0.%d.700","set":{"name":"x"}}`, i+1)
 		}
 		return "[" + strings.Join(items, ",") + "]"
 	}
 	for _, changes := range []string{
 		`[]`, `null`, many(101),
-		`[{"ref":"16384.0.1.700","set":{}}]`,
-		`[{"ref":"16384.0.1.700"}]`,
+		`[{"ref":"5.16384.16390.0.1.700","set":{}}]`,
+		`[{"ref":"5.16384.16390.0.1.700"}]`,
 		`[{"ref":"nope","set":{"name":"x"}}]`,
-		`[{"ref":"16384.0.1.700","set":{"name":"x"}},{"ref":"16384.0.1.700","set":{"id":"2"}}]`,
+		`[{"ref":"5.16384.16390.0.1.700","set":{"name":"x"}},{"ref":"5.16384.16390.0.1.700","set":{"id":"2"}}]`,
 	} {
 		rec := call(h, http.MethodPatch, postgresItemsPath+"/rows", cookie, csrf, patchJSON(ownerPassword, changes))
 		if rec.Code != http.StatusBadRequest || errorOf(t, rec).Fields["changes"] != "invalid" {
@@ -324,13 +324,13 @@ func TestPostgresRowsDeleteByRef(t *testing.T) {
 	if got := lastAuditEvent(t, srv); got != want {
 		t.Fatalf("audit = %s", got)
 	}
-	if rec := call(h, http.MethodDelete, postgresItemsPath+"/rows", cookie, csrf, body(`,"refs":["`+refs[0]+`","16384.0.9.700"]`)); rec.Code != http.StatusConflict {
+	if rec := call(h, http.MethodDelete, postgresItemsPath+"/rows", cookie, csrf, body(`,"refs":["`+refs[0]+`","5.16384.16390.0.9.700"]`)); rec.Code != http.StatusConflict {
 		t.Fatalf("one stale row = %d %s", rec.Code, rec.Body.String())
 	}
 	cat.LastDeleteRefs = nil
 	tooMany := make([]string, 501)
 	for i := range tooMany {
-		tooMany[i] = fmt.Sprintf(`"16384.0.%d.700"`, i+1)
+		tooMany[i] = fmt.Sprintf(`"5.16384.16390.0.%d.700"`, i+1)
 	}
 	for rest, field := range map[string]string{
 		``:                              "primary_key_values",

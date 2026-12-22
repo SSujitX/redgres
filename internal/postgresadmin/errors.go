@@ -56,6 +56,16 @@ const tableLockedMessage = "Another session has locked this table. Try again."
 
 const tableReferencedMessage = "Another table references this table. No rows were removed."
 
+const tableInheritedMessage = "Other tables inherit from this table and would be emptied with it. No rows were removed."
+
+const readNotAllowedMessage = "The role of this database may not read this table."
+
+const changeNotAllowedMessage = "The role of this database may not change this table. Nothing was saved."
+
+const deleteNotAllowedMessage = "The role of this database may not delete from this table. No rows were deleted."
+
+const truncateNotAllowedMessage = "The role of this database is not allowed to do this. No rows were removed."
+
 const tableBusyMessage = "The table is in use. No rows were removed. Try again."
 
 const readTooSlowMessage = "This table is too big for that. Search or sort by one column that has an index."

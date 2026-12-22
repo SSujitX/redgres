@@ -30,15 +30,15 @@ type Catalog interface {
 	ListTables(ctx context.Context, database string) ([]TableItem, error)
 	// TableSizes fills in the sizes it can read and leaves the others empty.
 	TableSizes(ctx context.Context, database string, tables []TableItem) error
-	ListRows(ctx context.Context, database, schema, table string, query RowQuery) (RowPage, error)
-	GetRow(ctx context.Context, database, schema, table string, ref RowRef) (RowDetail, error)
-	InsertRow(ctx context.Context, database, schema, table string, values map[string]*string) ([]string, error)
-	UpdateRows(ctx context.Context, database, schema, table string, changes []RowChange) ([]string, error)
-	DeleteRowVersions(ctx context.Context, database, schema, table string, refs []RowRef) (int64, error)
-	TruncateTable(ctx context.Context, database, schema, table string) error
+	ListRows(ctx context.Context, login ProjectLogin, schema, table string, query RowQuery) (RowPage, error)
+	GetRow(ctx context.Context, login ProjectLogin, schema, table string, ref RowRef) (RowDetail, error)
+	InsertRow(ctx context.Context, login ProjectLogin, schema, table string, values map[string]*string) ([]string, error)
+	UpdateRows(ctx context.Context, login ProjectLogin, schema, table string, changes []RowChange) ([]string, error)
+	DeleteRowVersions(ctx context.Context, login ProjectLogin, schema, table string, refs []RowRef) (int64, error)
+	TruncateTable(ctx context.Context, login ProjectLogin, schema, table string) error
 	PrimaryKey(ctx context.Context, database, schema, table string) ([]string, error)
-	DeleteRows(ctx context.Context, database, schema, table, pkColumn string, values []any) (int64, error)
-	Truncate(ctx context.Context, database string, tables []TableItem) error
+	DeleteRows(ctx context.Context, login ProjectLogin, schema, table, pkColumn string, values []any) (int64, error)
+	Truncate(ctx context.Context, login ProjectLogin, tables []TableItem) error
 	ListConnectionGroups(ctx context.Context) ([]ConnectionGroup, error)
 	SavedRoleNames(ctx context.Context, roles []string) (map[string]struct{}, error)
 	SystemIdentifier(ctx context.Context) (string, error)

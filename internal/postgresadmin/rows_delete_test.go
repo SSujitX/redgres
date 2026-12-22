@@ -140,7 +140,7 @@ func TestServiceDeleteRowsProtectedNoDML(t *testing.T) {
 
 func TestServiceDeleteRowsNoPKNoDML(t *testing.T) {
 	cat := itemsCatalog()
-	svc := NewService(cat, NewPolicy(config.Config{}))
+	svc := signedIn(cat, NewPolicy(config.Config{}))
 	_, err := svc.DeleteRows(context.Background(), "project_a", "public", "no_pk", []any{"1"})
 	var field FieldError
 	if !errors.As(err, &field) || field.Field != "primary_key" || field.Message != missingSingleColumnPKMessage {
@@ -153,7 +153,7 @@ func TestServiceDeleteRowsNoPKNoDML(t *testing.T) {
 
 func TestServiceDeleteRowsCompositeNoDML(t *testing.T) {
 	cat := itemsCatalog()
-	svc := NewService(cat, NewPolicy(config.Config{}))
+	svc := signedIn(cat, NewPolicy(config.Config{}))
 	_, err := svc.DeleteRows(context.Background(), "project_a", "public", "composite", []any{"1"})
 	var field FieldError
 	if !errors.As(err, &field) || field.Field != "primary_key" {
@@ -166,7 +166,7 @@ func TestServiceDeleteRowsCompositeNoDML(t *testing.T) {
 
 func TestServiceDeleteRowsSuccess(t *testing.T) {
 	cat := itemsCatalog()
-	svc := NewService(cat, NewPolicy(config.Config{}))
+	svc := signedIn(cat, NewPolicy(config.Config{}))
 	n, err := svc.DeleteRows(context.Background(), "project_a", "public", "items", []any{"1", "2"})
 	if err != nil {
 		t.Fatal(err)
@@ -182,7 +182,7 @@ func TestServiceDeleteRowsSuccess(t *testing.T) {
 func TestServiceDeleteRowsMapsCanaryErrors(t *testing.T) {
 	cat := itemsCatalog()
 	cat.DeleteRowsErr = errors.New("postgresql://canary:secret@127.0.0.1/db")
-	svc := NewService(cat, NewPolicy(config.Config{}))
+	svc := signedIn(cat, NewPolicy(config.Config{}))
 	_, err := svc.DeleteRows(context.Background(), "project_a", "public", "items", []any{"1"})
 	if !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("err = %v", err)

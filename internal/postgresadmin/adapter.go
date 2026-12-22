@@ -375,19 +375,13 @@ const extensionMemberSQL = `EXISTS (
 	  AND c.relname = t.table_name
 )`
 
-// connectTarget opens a short-lived connection to one database. Only connecting
-// is bounded here; the caller's context bounds the statements that follow.
-func (c PoolCatalog) connectTarget(ctx context.Context, database string) (*pgx.Conn, error) {
-	if c.pool == nil {
-		return nil, ErrUnavailable
-	}
+func (c PoolCatalog) targetConfig(database string) *pgx.ConnConfig {
 	connCfg := c.pool.Config().ConnConfig.Copy()
 	params := make(map[string]string, len(connCfg.RuntimeParams)+6)
 	for key, value := range connCfg.RuntimeParams {
 		params[key] = value
 	}
-	params["search_path"] = tableSearchPath
-	// Row keys are rendered as text and sent back, so both directions must agree.
+	// Values are rendered as text and sent back, so both directions must agree.
 	params["datestyle"] = "ISO"
 	params["intervalstyle"] = "postgres"
 	params["bytea_output"] = "hex"
@@ -395,6 +389,19 @@ func (c PoolCatalog) connectTarget(ctx context.Context, database string) (*pgx.C
 	params["client_encoding"] = "UTF8"
 	connCfg.RuntimeParams = params
 	connCfg.Database = database
+	return connCfg
+}
+
+// connectTarget opens a short-lived connection to one database as the
+// administrator. It must only read the system catalogs there: see ProjectLogin.
+// Only connecting is bounded here; the caller's context bounds the statements
+// that follow.
+func (c PoolCatalog) connectTarget(ctx context.Context, database string) (*pgx.Conn, error) {
+	if c.pool == nil {
+		return nil, ErrUnavailable
+	}
+	connCfg := c.targetConfig(database)
+	connCfg.RuntimeParams["search_path"] = tableSearchPath
 	connectCtx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
 	conn, err := pgx.ConnectConfig(connectCtx, connCfg)

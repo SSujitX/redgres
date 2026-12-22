@@ -15,7 +15,7 @@ func lockedFixture(t *testing.T) (*MemoryCatalog, *Service, operations.Store) {
 		Tables:    map[string][]TableItem{"project_a": {{Schema: "public", Name: "items"}}},
 		TableData: map[string]MemoryTable{"project_a.public.items": {Columns: []string{"id"}, PrimaryKey: []string{"id"}}},
 	}
-	svc := duplicateService(t, cat, createVaultKey(t))
+	svc := duplicateService(t, cat, cat.SaveLogins())
 	store := newDuplicateStore(t)
 	svc.UseOperationLocks(store)
 	return cat, svc, store
