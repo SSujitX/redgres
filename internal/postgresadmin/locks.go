@@ -24,6 +24,7 @@ const (
 	mutationCreate mutation = iota
 	mutationRotate
 	mutationRowDelete
+	mutationRowEdit
 	mutationTruncate
 	mutationDrop
 	mutationDuplicate
@@ -45,7 +46,7 @@ func (m mutation) inProgress() error {
 }
 
 // resource is one lockable name. Shared holders exclude only exclusive ones, so
-// two row deletes, or a row delete and a rotation, can run in one database.
+// two row changes, or a row change and a rotation, can run in one database.
 type resource struct {
 	operations.ResourceLock
 	shared bool

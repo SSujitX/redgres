@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"strconv"
 	"time"
-	"unicode/utf8"
 
 	"github.com/SSujitX/redgres/internal/auth"
 	"github.com/SSujitX/redgres/internal/changes"
@@ -366,57 +365,9 @@ func (s *Server) handlePostgresTables(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, r, http.StatusOK, postgresTablesBody{TableListResult: result, RequestID: requestID(r)})
 }
 
-type postgresRowsBody struct {
-	postgresadmin.RowPage
-	RequestID string `json:"request_id"`
-}
-
 type postgresSecurityBody struct {
 	postgresadmin.SecurityOverview
 	RequestID string `json:"request_id"`
-}
-
-func (s *Server) handlePostgresRows(w http.ResponseWriter, r *http.Request) {
-	database, err := decodePathIdentifier(chi.URLParam(r, "db"))
-	if err != nil {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid database name")
-		return
-	}
-	schema, err := decodePathIdentifier(chi.URLParam(r, "schema"))
-	if err != nil {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid schema name")
-		return
-	}
-	table, err := decodePathIdentifier(chi.URLParam(r, "table"))
-	if err != nil {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid table name")
-		return
-	}
-	q := r.URL.Query().Get("q")
-	if utf8.RuneCountInString(q) > postgresadmin.MaxRowQueryRunes {
-		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "Query is too long", map[string]string{"q": "too_long"})
-		return
-	}
-	offset, ok := parseOptionalInt(r.URL.Query().Get("offset"), 0)
-	if !ok {
-		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "Invalid offset", map[string]string{"offset": "invalid"})
-		return
-	}
-	limit, ok := parseOptionalInt(r.URL.Query().Get("limit"), 0)
-	if !ok {
-		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "Invalid limit", map[string]string{"limit": "invalid"})
-		return
-	}
-	if s.postgres == nil {
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
-		return
-	}
-	result, err := s.postgres.Rows(r.Context(), database, schema, table, q, offset, limit)
-	if err != nil {
-		s.writePostgresError(w, r, err)
-		return
-	}
-	s.writeJSON(w, r, http.StatusOK, postgresRowsBody{RowPage: result, RequestID: requestID(r)})
 }
 
 type postgresPrimaryKeyBody struct {
@@ -425,19 +376,8 @@ type postgresPrimaryKeyBody struct {
 }
 
 func (s *Server) handlePostgresPrimaryKey(w http.ResponseWriter, r *http.Request) {
-	database, err := decodePathIdentifier(chi.URLParam(r, "db"))
-	if err != nil {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid database name")
-		return
-	}
-	schema, err := decodePathIdentifier(chi.URLParam(r, "schema"))
-	if err != nil {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid schema name")
-		return
-	}
-	table, err := decodePathIdentifier(chi.URLParam(r, "table"))
-	if err != nil {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid table name")
+	database, schema, table, ok := s.tablePath(w, r)
+	if !ok {
 		return
 	}
 	if s.postgres == nil {
@@ -459,6 +399,7 @@ type postgresRowsDeleteRequest struct {
 	TableConfirmation string        `json:"table_confirmation"`
 	OwnerPassword     string        `json:"owner_password"`
 	PrimaryKeyValues  []rowKeyValue `json:"primary_key_values"`
+	Refs              []string      `json:"refs"`
 }
 
 // rowKeyValue keeps a JSON scalar as its exact text. Decoding numbers to
@@ -494,19 +435,8 @@ func (s *Server) handlePostgresRowsDelete(w http.ResponseWriter, r *http.Request
 		s.writeError(w, r, http.StatusForbidden, CodeForbidden, postgresRowsDeleteOffMessage)
 		return
 	}
-	database, err := decodePathIdentifier(chi.URLParam(r, "db"))
-	if err != nil {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid database name")
-		return
-	}
-	schema, err := decodePathIdentifier(chi.URLParam(r, "schema"))
-	if err != nil {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid schema name")
-		return
-	}
-	table, err := decodePathIdentifier(chi.URLParam(r, "table"))
-	if err != nil {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid table name")
+	database, schema, table, ok := s.tablePath(w, r)
+	if !ok {
 		return
 	}
 	var body postgresRowsDeleteRequest
@@ -518,50 +448,42 @@ func (s *Server) handlePostgresRowsDelete(w http.ResponseWriter, r *http.Request
 		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, postgresRowsDeleteConfirmMessage, map[string]string{"table_confirmation": "invalid"})
 		return
 	}
-	keys, ok := rowDeleteKeys(body.PrimaryKeyValues)
-	if !ok {
-		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, postgresRowsDeletePKValuesMessage, map[string]string{"primary_key_values": "invalid"})
+	if body.Refs != nil && body.PrimaryKeyValues != nil {
+		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, postgresRowsDeleteOneKindMessage, map[string]string{"refs": "invalid"})
 		return
 	}
-	sess := sessionFrom(r)
-	meta := postgresRowsDeleteMeta(database, schema, table)
-	clientIP := requestClientIP(r)
-	if err := auth.Reauthenticate(s.db, sess.Username, body.OwnerPassword, clientIP, time.Now().UTC()); err != nil {
-		switch {
-		case errors.Is(err, auth.ErrRateLimited):
-			w.Header().Set("Retry-After", strconv.Itoa(int(auth.RateLimitRemaining(err).Seconds())+1))
-			_ = s.audit.Record(sess.Username, "postgres.rows.delete", database, "failure", requestID(r), clientIP, meta)
-			s.writeError(w, r, http.StatusTooManyRequests, CodeRateLimited, reauthLimitedMessage)
-			return
-		case errors.Is(err, auth.ErrReauthRequired):
-			_ = s.audit.Record(sess.Username, "postgres.rows.delete", database, "failure", requestID(r), clientIP, meta)
-			s.writeError(w, r, http.StatusForbidden, CodeReauthRequired, "Owner password is incorrect")
-			return
-		default:
-			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
+	var remove func(ctx context.Context) (int64, error)
+	if body.Refs != nil {
+		refs, ok := parseRowRefs(body.Refs, postgresadmin.MaxRowDeleteValues)
+		if !ok {
+			s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, postgresRowsDeleteRefsMessage, map[string]string{"refs": "invalid"})
 			return
 		}
+		remove = func(ctx context.Context) (int64, error) {
+			return s.postgres.DeleteRowVersions(ctx, database, schema, table, refs)
+		}
+	} else {
+		keys, ok := rowDeleteKeys(body.PrimaryKeyValues)
+		if !ok {
+			s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, postgresRowsDeletePKValuesMessage, map[string]string{"primary_key_values": "invalid"})
+			return
+		}
+		remove = func(ctx context.Context) (int64, error) {
+			return s.postgres.DeleteRows(ctx, database, schema, table, keys)
+		}
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), postgresRowsDeleteTimeout)
-	defer cancel()
-	if s.postgres == nil {
-		_ = s.audit.Record(sess.Username, "postgres.rows.delete", database, "failure", requestID(r), requestClientIP(r), meta)
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
+	meta := postgresTableMeta(database, schema, table)
+	if !s.reauthenticate(w, r, body.OwnerPassword, "postgres.rows.delete", database, meta) {
 		return
 	}
-	deleted, err := s.postgres.DeleteRows(ctx, database, schema, table, keys)
-	if err != nil {
-		_ = s.audit.Record(sess.Username, "postgres.rows.delete", database, "failure", requestID(r), requestClientIP(r), meta)
-		s.writePostgresError(w, r, err)
-		return
+	var deleted int64
+	if s.changeTable(w, r, "postgres.rows.delete", database, meta, postgresRowsDeleteTimeout, func(ctx context.Context) (map[string]any, error) {
+		var err error
+		deleted, err = remove(ctx)
+		return map[string]any{"deleted": deleted}, err
+	}) {
+		s.writeJSON(w, r, http.StatusOK, postgresRowsDeleteResponse{Deleted: deleted, RequestID: requestID(r)})
 	}
-	successMeta := postgresRowsDeleteMeta(database, schema, table)
-	successMeta["deleted"] = deleted
-	if err := s.audit.Record(sess.Username, "postgres.rows.delete", database, "success", requestID(r), requestClientIP(r), successMeta); err != nil {
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
-		return
-	}
-	s.writeJSON(w, r, http.StatusOK, postgresRowsDeleteResponse{Deleted: deleted, RequestID: requestID(r)})
 }
 
 type postgresTruncateRequest struct {
@@ -642,10 +564,6 @@ func (s *Server) handlePostgresDatabaseTruncate(w http.ResponseWriter, r *http.R
 		TotalTables: result.TotalTables,
 		RequestID:   requestID(r),
 	})
-}
-
-func postgresRowsDeleteMeta(database, schema, table string) map[string]any {
-	return map[string]any{"database": database, "schema": schema, "table": table}
 }
 
 // rowDeleteKeys returns the keys as text, which PostgreSQL parses with the type
@@ -743,6 +661,16 @@ func (s *Server) writePostgresError(w http.ResponseWriter, r *http.Request, err 
 	var isolation postgresadmin.IsolationChanged
 	if errors.As(err, &isolation) {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, postgresDuplicateIsolationMessage)
+		return
+	}
+	var refused postgresadmin.RowRefusal
+	if errors.As(err, &refused) {
+		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, refused.Message, refused.Fields)
+		return
+	}
+	var tooSlow postgresadmin.ReadTooSlow
+	if errors.As(err, &tooSlow) {
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, tooSlow.Error())
 		return
 	}
 	var field postgresadmin.FieldError

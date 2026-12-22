@@ -87,7 +87,7 @@ func TestServiceCatalogStaysOnDirectWhenPooledUnavailable(t *testing.T) {
 	if _, err := svc.Tables(context.Background(), "project_a"); err != nil {
 		t.Fatalf("tables: %v", err)
 	}
-	if _, err := svc.Rows(context.Background(), "project_a", "public", "items", "", 0, 50); err != nil {
+	if _, err := svc.Rows(context.Background(), "project_a", "public", "items", RowQuery{Limit: 50}); err != nil {
 		t.Fatalf("rows: %v", err)
 	}
 	if _, err := svc.SecurityOverview(context.Background()); err != nil {

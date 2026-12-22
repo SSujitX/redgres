@@ -70,7 +70,13 @@ func (s *Service) List(ctx context.Context) (ListResult, error) {
 			out.Truncated = true
 			break
 		}
-		out.Databases = append(out.Databases, ListItem{Name: row.Name, Owner: row.Owner})
+		out.Databases = append(out.Databases, ListItem{
+			Name:            row.Name,
+			Owner:           row.Owner,
+			Size:            row.SizePretty,
+			SizeBytes:       row.SizeBytes,
+			ConnectionCount: row.ConnectionCount,
+		})
 	}
 	return out, nil
 }
@@ -236,82 +242,171 @@ func (s *Service) Tables(ctx context.Context, name string) (TableListResult, err
 		}
 		out.Tables = append(out.Tables, item)
 	}
+	if len(out.Tables) > 0 {
+		if err := s.catalog.TableSizes(ctx, row.Name, out.Tables); err != nil {
+			return TableListResult{}, mapCatalogError(err)
+		}
+	}
 	return out, nil
 }
 
-func (s *Service) Rows(ctx context.Context, database, schema, table, q string, offset, limit int) (RowPage, error) {
+func (s *Service) Rows(ctx context.Context, database, schema, table string, query RowQuery) (RowPage, error) {
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
-	if err := ValidateIdentifier(database); err != nil {
+	name, err := s.manageableTable(ctx, database, schema, table)
+	if err != nil {
 		return RowPage{}, err
 	}
-	if err := ValidateIdentifier(schema); err != nil {
-		return RowPage{}, err
-	}
-	if err := ValidateIdentifier(table); err != nil {
-		return RowPage{}, err
-	}
-	if catalogSchemaDenied(schema) {
-		return RowPage{}, ErrNotFound
-	}
-	if s == nil || s.catalog == nil {
-		return RowPage{}, ErrUnavailable
-	}
-	if s.policy.DatabaseDenied(database) {
-		return RowPage{}, ErrNotFound
-	}
-	row, err := s.catalog.Lookup(ctx, database)
+	query.Limit, query.Offset = clampRowPage(query.Limit, query.Offset)
+	page, err := s.catalog.ListRows(ctx, name, schema, table, query)
 	if err != nil {
 		return RowPage{}, mapCatalogError(err)
 	}
-	if !s.policy.Manageable(row.Name, row.Owner, row.AllowConn, row.IsTemplate) {
-		return RowPage{}, ErrNotFound
-	}
-	limit, offset = clampRowPage(limit, offset)
-	page, err := s.catalog.ListRows(ctx, row.Name, schema, table, q, offset, limit)
-	if err != nil {
-		return RowPage{}, mapCatalogError(err)
-	}
-	page.Offset = offset
-	page.Limit = limit
+	page.Offset = query.Offset
+	page.Limit = query.Limit
 	if page.Columns == nil {
 		page.Columns = []string{}
 	}
+	if page.ColumnDetails == nil {
+		page.ColumnDetails = []ColumnDetail{}
+	}
 	if page.Rows == nil {
-		page.Rows = []map[string]any{}
+		page.Rows, page.Refs, page.Cut = []map[string]any{}, []string{}, [][]string{}
 	}
 	return page, nil
+}
+
+func (s *Service) Row(ctx context.Context, database, schema, table string, ref RowRef) (RowDetail, error) {
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
+	name, err := s.manageableTable(ctx, database, schema, table)
+	if err != nil {
+		return RowDetail{}, err
+	}
+	row, err := s.catalog.GetRow(ctx, name, schema, table, ref)
+	if err != nil {
+		return RowDetail{}, mapCatalogError(err)
+	}
+	return row, nil
+}
+
+func validateTablePath(database, schema, table string) error {
+	for _, name := range []string{database, schema, table} {
+		if err := ValidateIdentifier(name); err != nil {
+			return err
+		}
+	}
+	if catalogSchemaDenied(schema) {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// manageableTable checks the path and returns the name of a database whose
+// data Redgres may show and change.
+func (s *Service) manageableTable(ctx context.Context, database, schema, table string) (string, error) {
+	if err := validateTablePath(database, schema, table); err != nil {
+		return "", err
+	}
+	if s == nil || s.catalog == nil {
+		return "", ErrUnavailable
+	}
+	if s.policy.DatabaseDenied(database) {
+		return "", ErrNotFound
+	}
+	row, err := s.catalog.Lookup(ctx, database)
+	if err != nil {
+		return "", mapCatalogError(err)
+	}
+	if !s.policy.Manageable(row.Name, row.Owner, row.AllowConn, row.IsTemplate) {
+		return "", ErrNotFound
+	}
+	return row.Name, nil
+}
+
+// lockTable holds the database for one change and then re-reads it, so that a
+// drop or a rename in between cannot slip through.
+func (s *Service) lockTable(ctx context.Context, by mutation, held resource, database, schema, table string) (string, func(), error) {
+	if err := validateTablePath(database, schema, table); err != nil {
+		return "", nil, err
+	}
+	if s == nil || s.catalog == nil {
+		return "", nil, ErrUnavailable
+	}
+	if s.policy.DatabaseDenied(database) {
+		return "", nil, ErrNotFound
+	}
+	unlock, err := s.lock(ctx, by, held)
+	if err != nil {
+		return "", nil, err
+	}
+	name, err := s.manageableTable(ctx, database, schema, table)
+	if err != nil {
+		unlock()
+		return "", nil, err
+	}
+	return name, unlock, nil
+}
+
+func (s *Service) InsertRow(ctx context.Context, database, schema, table string, values map[string]*string) ([]string, error) {
+	name, unlock, err := s.lockTable(ctx, mutationRowEdit, sharedDatabaseResource(database), database, schema, table)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	columns, err := s.catalog.InsertRow(ctx, name, schema, table, values)
+	if err != nil {
+		return nil, mapCatalogError(err)
+	}
+	return columns, nil
+}
+
+func (s *Service) UpdateRows(ctx context.Context, database, schema, table string, changes []RowChange) ([]string, error) {
+	name, unlock, err := s.lockTable(ctx, mutationRowEdit, sharedDatabaseResource(database), database, schema, table)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	columns, err := s.catalog.UpdateRows(ctx, name, schema, table, changes)
+	if err != nil {
+		return nil, mapCatalogError(err)
+	}
+	return columns, nil
+}
+
+func (s *Service) DeleteRowVersions(ctx context.Context, database, schema, table string, refs []RowRef) (int64, error) {
+	name, unlock, err := s.lockTable(ctx, mutationRowDelete, sharedDatabaseResource(database), database, schema, table)
+	if err != nil {
+		return 0, err
+	}
+	defer unlock()
+	deleted, err := s.catalog.DeleteRowVersions(ctx, name, schema, table, refs)
+	if err != nil {
+		return 0, mapCatalogError(err)
+	}
+	return deleted, nil
+}
+
+func (s *Service) TruncateTable(ctx context.Context, database, schema, table string) error {
+	name, unlock, err := s.lockTable(ctx, mutationTruncate, databaseResource(database), database, schema, table)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if err := s.catalog.TruncateTable(ctx, name, schema, table); err != nil {
+		return mapCatalogError(err)
+	}
+	return nil
 }
 
 func (s *Service) PrimaryKey(ctx context.Context, database, schema, table string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
-	if err := ValidateIdentifier(database); err != nil {
-		return nil, err
-	}
-	if err := ValidateIdentifier(schema); err != nil {
-		return nil, err
-	}
-	if err := ValidateIdentifier(table); err != nil {
-		return nil, err
-	}
-	if catalogSchemaDenied(schema) {
-		return nil, ErrNotFound
-	}
-	if s == nil || s.catalog == nil {
-		return nil, ErrUnavailable
-	}
-	if s.policy.DatabaseDenied(database) {
-		return nil, ErrNotFound
-	}
-	row, err := s.catalog.Lookup(ctx, database)
+	name, err := s.manageableTable(ctx, database, schema, table)
 	if err != nil {
-		return nil, mapCatalogError(err)
+		return nil, err
 	}
-	if !s.policy.Manageable(row.Name, row.Owner, row.AllowConn, row.IsTemplate) {
-		return nil, ErrNotFound
-	}
-	cols, err := s.catalog.PrimaryKey(ctx, row.Name, schema, table)
+	cols, err := s.catalog.PrimaryKey(ctx, name, schema, table)
 	if err != nil {
 		return nil, mapCatalogError(err)
 	}
@@ -322,44 +417,19 @@ func (s *Service) PrimaryKey(ctx context.Context, database, schema, table string
 }
 
 func (s *Service) DeleteRows(ctx context.Context, database, schema, table string, values []any) (int64, error) {
-	if err := ValidateIdentifier(database); err != nil {
-		return 0, err
-	}
-	if err := ValidateIdentifier(schema); err != nil {
-		return 0, err
-	}
-	if err := ValidateIdentifier(table); err != nil {
-		return 0, err
-	}
-	if catalogSchemaDenied(schema) {
-		return 0, ErrNotFound
-	}
-	if s == nil || s.catalog == nil {
-		return 0, ErrUnavailable
-	}
-	if s.policy.DatabaseDenied(database) {
-		return 0, ErrNotFound
-	}
-	unlock, err := s.lock(ctx, mutationRowDelete, sharedDatabaseResource(database))
+	name, unlock, err := s.lockTable(ctx, mutationRowDelete, sharedDatabaseResource(database), database, schema, table)
 	if err != nil {
 		return 0, err
 	}
 	defer unlock()
-	row, err := s.catalog.Lookup(ctx, database)
-	if err != nil {
-		return 0, mapCatalogError(err)
-	}
-	if !s.policy.Manageable(row.Name, row.Owner, row.AllowConn, row.IsTemplate) {
-		return 0, ErrNotFound
-	}
-	cols, err := s.catalog.PrimaryKey(ctx, row.Name, schema, table)
+	cols, err := s.catalog.PrimaryKey(ctx, name, schema, table)
 	if err != nil {
 		return 0, mapCatalogError(err)
 	}
 	if len(cols) != 1 {
 		return 0, FieldError{Field: "primary_key", Message: missingSingleColumnPKMessage}
 	}
-	deleted, err := s.catalog.DeleteRows(ctx, row.Name, schema, table, cols[0], values)
+	deleted, err := s.catalog.DeleteRows(ctx, name, schema, table, cols[0], values)
 	if err != nil {
 		return 0, mapCatalogError(err)
 	}
@@ -520,7 +590,8 @@ func catalogSchemaDenied(schema string) bool {
 
 func mapCatalogError(err error) error {
 	var field FieldError
-	if errors.As(err, &field) {
+	var refused RowRefusal
+	if errors.As(err, &field) || errors.As(err, &refused) {
 		return err
 	}
 	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrInvalidIdentifier) || errors.Is(err, ErrUnavailable) || errors.Is(err, ErrNotConfigured) || errors.Is(err, ErrVaultUnavailable) || errors.Is(err, ErrProtected) || errors.Is(err, ErrConflict) || errors.Is(err, ErrOperationInProgress) || errors.Is(err, ErrVaultUnsynced) {

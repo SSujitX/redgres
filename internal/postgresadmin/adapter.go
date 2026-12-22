@@ -382,13 +382,17 @@ func (c PoolCatalog) connectTarget(ctx context.Context, database string) (*pgx.C
 		return nil, ErrUnavailable
 	}
 	connCfg := c.pool.Config().ConnConfig.Copy()
-	params := make(map[string]string, len(connCfg.RuntimeParams)+2)
+	params := make(map[string]string, len(connCfg.RuntimeParams)+6)
 	for key, value := range connCfg.RuntimeParams {
 		params[key] = value
 	}
 	params["search_path"] = tableSearchPath
 	// Row keys are rendered as text and sent back, so both directions must agree.
 	params["datestyle"] = "ISO"
+	params["intervalstyle"] = "postgres"
+	params["bytea_output"] = "hex"
+	params["extra_float_digits"] = "1"
+	params["client_encoding"] = "UTF8"
 	connCfg.RuntimeParams = params
 	connCfg.Database = database
 	connectCtx, cancel := context.WithTimeout(ctx, connectTimeout)
@@ -448,6 +452,66 @@ func (c PoolCatalog) ListTables(ctx context.Context, database string) ([]TableIt
 		return nil, ErrUnavailable
 	}
 	return out, nil
+}
+
+// tableSizesSQL adds up the partitions of a partitioned table, which holds no
+// rows of its own. reltuples is -1 until the first ANALYZE.
+const tableSizesSQL = `
+SELECT want.place, size.estimate, size.bytes
+FROM unnest($1::text[], $2::text[]) WITH ORDINALITY AS want(schema, name, place)
+JOIN pg_catalog.pg_namespace n ON n.nspname = want.schema
+JOIN pg_catalog.pg_class c ON c.relnamespace = n.oid AND c.relname = want.name
+CROSS JOIN LATERAL (
+	SELECT
+		CASE WHEN pg_catalog.bool_and(l.reltuples >= 0) THEN pg_catalog.sum(l.reltuples::pg_catalog.float8)::pg_catalog.int8 END AS estimate,
+		COALESCE(pg_catalog.sum(pg_catalog.pg_total_relation_size(l.oid)), 0)::pg_catalog.int8 AS bytes
+	FROM pg_catalog.pg_class l
+	WHERE (c.relkind <> 'p' AND l.oid = c.oid)
+	   OR (c.relkind = 'p' AND l.oid IN (SELECT t.relid FROM pg_catalog.pg_partition_tree(c.oid) t WHERE t.isleaf))
+) size
+`
+
+func (c PoolCatalog) TableSizes(ctx context.Context, database string, tables []TableItem) error {
+	if err := ValidateIdentifier(database); err != nil {
+		return err
+	}
+	conn, err := c.connectTarget(ctx, database)
+	if err != nil {
+		return err
+	}
+	defer closeConn(conn)
+	// Reading a size waits for a table that a migration holds. The list must
+	// not wait with it, so it shows no sizes then.
+	if _, err := conn.Exec(ctx, "SELECT pg_catalog.set_config('lock_timeout', '1s', false), pg_catalog.set_config('statement_timeout', '5s', false)"); err != nil {
+		return ErrUnavailable
+	}
+	schemas, names := make([]string, len(tables)), make([]string, len(tables))
+	for i, item := range tables {
+		schemas[i], names[i] = item.Schema, item.Name
+	}
+	rows, err := conn.Query(ctx, tableSizesSQL, schemas, names)
+	if err != nil {
+		return mapSizeError(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var place int64
+		var estimate, size *int64
+		if err := rows.Scan(&place, &estimate, &size); err != nil {
+			return ErrUnavailable
+		}
+		tables[place-1].EstimatedRows, tables[place-1].SizeBytes = estimate, size
+	}
+	return mapSizeError(rows.Err())
+}
+
+// mapSizeError forgives sizes that were locked or took too long.
+func mapSizeError(err error) error {
+	var pgErr *pgconn.PgError
+	if err == nil || (errors.As(err, &pgErr) && (pgErr.Code == "55P03" || pgErr.Code == "57014")) {
+		return nil
+	}
+	return ErrUnavailable
 }
 
 func (c PoolCatalog) Lookup(ctx context.Context, name string) (CatalogRow, error) {
