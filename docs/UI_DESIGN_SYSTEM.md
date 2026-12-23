@@ -81,7 +81,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `UrlText` | A URL in the page. It wraps after a separator, not inside a name |
 | `NameText` | A database, role, user or key name that may be long. It wraps after `_`, `.`, `-` or `:`, not inside a word |
 | `.command-line` | A command the owner runs in a terminal, on its own line |
-| `CommandText` | The text of a command that may wrap: each line on its own, the rest of a long line indented, options and paths in one piece |
+| `CommandText` | The text of a command that may wrap: each line on its own, the rest of a long line indented past the start of that line, options and paths in one piece |
 | `CopyCommand` | One command with **Copy** beside it, for a page that waits until the owner has run it |
 | `.command-effect`, `.command-effect-stops` | What a command does to the server, in words: ink for a change, `warning` for an interruption |
 | `CommandLine`, `CopyBlock` | A server command of the documentation: title, what it changes or stops, the command in the full width, and **Copy** and **Put into terminal** below it at the right. `CopyBlock` is the part below the title, for any text to copy whole; with `secret` it copies more than it shows, and its button says so |

@@ -629,6 +629,10 @@
   }
 
   /* The field above says it. */
+  .connect-head {
+    min-height: 0;
+  }
+
   .connect-head > h3 {
     display: none;
   }
