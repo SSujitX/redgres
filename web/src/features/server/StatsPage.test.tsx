@@ -150,11 +150,19 @@ it("stays a page on a server that hides everything", async () => {
   stats = { ...hiddenStats, disks: null, services: null, processes: null };
   history = { ...emptyHistory, points: null };
   await open();
-  expect(screen.getByText("It does not let Redgres measure how busy it is.")).toBeInTheDocument();
+  expect(screen.getByText("This server does not let Redgres measure how busy it is. This happens in some containers.")).toBeInTheDocument();
   expect(screen.queryByRole("slider")).toBeNull();
+  expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
+});
+
+it("says for each part what a server hides while it shows the rest", async () => {
+  stats = { ...hiddenStats, disks: calmStats.disks };
+  history = emptyHistory;
+  await open();
   expect(screen.getByText("This server does not let Redgres tell its services apart.")).toBeInTheDocument();
   expect(screen.getByText("This server does not let Redgres see its processes.")).toBeInTheDocument();
   expect(screen.getByText("It does not say what it is.")).toBeInTheDocument();
+  expect(screen.getByText("41.3\u00a0GB free")).toBeInTheDocument();
 });
 
 it("orders the processes by processor or by memory", async () => {

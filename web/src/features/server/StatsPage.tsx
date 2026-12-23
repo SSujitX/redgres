@@ -33,6 +33,8 @@ export default function StatsPage({ onNavigate, onSelectArticle }: StatsPageProp
   const strained = new Set<Measure>(problems.flatMap(({ id }) => (id === "cpu" || id === "memory" ? [id] : [])));
   const lost = live === "retrying";
   const nothing = stats !== null && !stats.cpu && !stats.memory && !stats.network && !stats.disk_activity;
+  // One sentence says it. A page of empty sections would only repeat it.
+  const blind = nothing && !stats.system && stats.disks.length + stats.services.length + stats.processes.length === 0;
 
   return (
     <article className="stats-page">
@@ -45,7 +47,7 @@ export default function StatsPage({ onNavigate, onSelectArticle }: StatsPageProp
               {lost ? "The server does not answer. This page keeps asking." : stats ? "" : "Loading the stats of this server."}
             </p>
           </div>
-          <LiveButton live={live} disabled={stats === null} onFollow={(following) => reader.follow(following)} />
+          {blind ? null : <LiveButton live={live} disabled={stats === null} onFollow={(following) => reader.follow(following)} />}
         </div>
         {problems.length > 0 ? (
           <div className="stats-problems" role="status">
@@ -60,16 +62,20 @@ export default function StatsPage({ onNavigate, onSelectArticle }: StatsPageProp
       {nothing ? null : (
         <Timeline stats={stats} points={points} everyMs={everyMs} complete={complete} strained={strained} stale={lost} />
       )}
-      <div className="stats-columns" data-stale={lost || undefined}>
-        <ServiceUse stats={stats} />
-        <div className="stats-aside">
-          <Disks stats={stats} onCleanUp={() => onNavigate("updates")} />
-          <ThisServer stats={stats} />
-        </div>
-      </div>
-      <div data-stale={lost || undefined}>
-        <Processes stats={stats} />
-      </div>
+      {blind ? null : (
+        <>
+          <div className="stats-columns" data-stale={lost || undefined}>
+            <ServiceUse stats={stats} />
+            <div className="stats-aside">
+              <Disks stats={stats} onCleanUp={() => onNavigate("updates")} />
+              <ThisServer stats={stats} />
+            </div>
+          </div>
+          <div data-stale={lost || undefined}>
+            <Processes stats={stats} />
+          </div>
+        </>
+      )}
     </article>
   );
 }
@@ -103,7 +109,7 @@ function summary({ at, system }: Stats, problems: Problem[], nothing: boolean): 
   const runs = system?.started_at ? Date.parse(at) - Date.parse(system.started_at) : NaN;
   const first = Number.isNaN(runs) ? "" : `${name} has been running for ${duration(runs)}.`;
   if (nothing) {
-    return `${first} It does not let Redgres measure how busy it is.`.trim();
+    return `${first} ${first ? "It" : "This server"} does not let Redgres measure how busy it is. This happens in some containers.`.trim();
   }
   return `${first}${problems.length === 0 ? " Nothing is running out." : ""}`.trim();
 }
