@@ -17,12 +17,15 @@ const closed = {
   available: true,
   open: false,
   applying: false,
+  asked: "",
   failed: "",
   address: "",
   suggested_address: "203.0.113.7",
   sources: [] as string[],
   direct_port: "5432",
   pooled_port: "6432",
+  // The longest form of the page: the sentence about it needs room too.
+  firewall: "none",
   certificate: "self_signed",
   your_address: "198.51.100.4",
 };
