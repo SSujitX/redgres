@@ -29,7 +29,7 @@ All notable changes to Redgres will be documented here. The project intends to f
 - Updates and clean-up: the console shows which updates of the system wait, which of them restart the databases, and what can go to make room. It installs exactly what you saw, restarts a service or the server, and updates Redgres. Each action asks for your password; updates that restart the databases are a separate choice.
 - **Free up space** on Live stats gives back memory and room on the disk in one step, shows the size of each part before, and what was freed after. No program is stopped. If nothing can be freed, it says why.
 - The whole menu is in view from 640px of window height on. The health of the server moved from its lower end to the top bar, and the version to the owner menu.
-- The full installation also runs on Ubuntu 22.04 and on Debian 12 and 13.
+- The full installation also runs on Ubuntu 22.04, Debian 12 and 13, and AlmaLinux 9 and 10.
 - API keys: scripts can use the same API as the console, with the rights you choose for each key and an end date. A key only reads unless you allow more, and can never open the terminal, make keys or turn on data changes. The audit log names the key behind every change, and says when one key is used from many addresses. The API describes itself at `/api/v1/openapi.json`.
 - An MCP server at `/mcp`: Claude, Cursor, Codex and other AI assistants can work with the server through 47 tools, as far as their key allows. The API and MCP page has the settings for each client.
 - Complete documentation inside the console: 33 articles and 177 server commands, each with what it does and whether it changes or interrupts something. A command can be copied or put into the terminal.
