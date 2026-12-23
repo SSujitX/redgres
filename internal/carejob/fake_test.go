@@ -1,0 +1,350 @@
+package carejob
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"path"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/SSujitX/redgres/internal/servercare"
+)
+
+// fakeSystem is a server in memory. What a program does is up to program.
+type fakeSystem struct {
+	files   map[string]string
+	modes   map[string]fs.FileMode
+	full    bool // nothing can be written
+	request string
+	refused error
+	stuck   error // why the request cannot be removed
+	boot    Boot
+	free    int64
+	busy    int // how often the lock of the package manager is taken; -1 is always
+	old     []string
+	latest  string
+	online  bool
+	program func(ctx context.Context, out io.Writer, line string) error
+
+	ran   []string
+	steps []string
+}
+
+func newFakeSystem() *fakeSystem {
+	return &fakeSystem{
+		files: map[string]string{
+			"/run/systemd/system":       "",
+			docker:                      "",
+			clusterRecord:               "postgres_cluster=18/main\n",
+			currentDir + "/VERSION":     "1.4.0\n",
+			upgradeScript:               "#!/bin/bash\n",
+			pinnedImages:                "redis:8.2.9@sha256:" + strings.Repeat("a", 64),
+			crashes + "/_usr_bin.crash": "12345",
+			crashes + "/vmcore":         "kernel",
+		},
+		modes:  map[string]fs.FileMode{},
+		boot:   Boot{ID: "kernel-1", Since: time.Now().Add(-time.Hour), Mark: "kernel-1/1"},
+		free:   10 << 30,
+		latest: `{"tag_name":"v1.5.0"}`,
+		online: true,
+	}
+}
+
+func (f *fakeSystem) Lock(context.Context) (func(), error) { return func() {}, nil }
+func (f *fakeSystem) Boot() (Boot, error)                  { return f.boot, nil }
+
+func (f *fakeSystem) Request() ([]byte, error) {
+	if f.refused != nil {
+		return nil, f.refused
+	}
+	if f.request == "" {
+		return nil, fs.ErrNotExist
+	}
+	return []byte(f.request), nil
+}
+
+func (f *fakeSystem) DropRequest() error {
+	if f.stuck != nil {
+		return f.stuck
+	}
+	f.request, f.refused = "", nil
+	return nil
+}
+
+func (f *fakeSystem) Read(name string) ([]byte, error) {
+	body, ok := f.files[name]
+	if !ok {
+		return nil, fs.ErrNotExist
+	}
+	return []byte(body), nil
+}
+
+func (f *fakeSystem) Write(name string, body []byte, mode fs.FileMode) error {
+	if f.full {
+		return errors.New("no space left on device")
+	}
+	f.files[name], f.modes[name] = string(body), mode
+	if name == servercare.RunFile {
+		var run servercare.Run
+		if err := json.Unmarshal(body, &run); err != nil {
+			return err
+		}
+		f.steps = append(f.steps, cmp.Or(run.Step, "-"))
+	}
+	return nil
+}
+
+func (f *fakeSystem) Remove(name string) error { delete(f.files, name); return nil }
+
+func (f *fakeSystem) Exists(name string) bool { _, ok := f.files[name]; return ok }
+
+type memory struct{ body []byte }
+
+func (m *memory) WriteAt(p []byte, at int64) (int, error) {
+	m.body = append(m.body[:at], p...)
+	return len(p), nil
+}
+func (m *memory) Truncate(size int64) error { m.body = m.body[:size]; return nil }
+func (m *memory) Close() error              { return nil }
+
+type keptMemory struct {
+	memory
+	sys *fakeSystem
+}
+
+func (m *keptMemory) Close() error { m.sys.files[servercare.OutputFile] = string(m.body); return nil }
+
+func (f *fakeSystem) Output() (OutputFile, error) { return &keptMemory{sys: f}, nil }
+
+func (f *fakeSystem) Files(dir string) ([]File, error) {
+	var list []File
+	for name, body := range f.files {
+		if path.Dir(name) == dir {
+			list = append(list, File{Name: path.Base(name), Bytes: int64(len(body))})
+		}
+	}
+	slices.SortFunc(list, func(a, b File) int { return cmp.Compare(a.Name, b.Name) })
+	return list, nil
+}
+
+func (f *fakeSystem) Delete(dir string, file File) error {
+	if int64(len(f.files[dir+"/"+file.Name])) != file.Bytes {
+		return errors.New("another file now")
+	}
+	delete(f.files, dir+"/"+file.Name)
+	return nil
+}
+
+func (f *fakeSystem) Free(string) (uint64, int64, error) { return 1, f.free, nil }
+
+func (f *fakeSystem) TryLock(string) (func(), error) {
+	if f.busy != 0 {
+		f.busy--
+		return nil, nil
+	}
+	return func() {}, nil
+}
+
+func (f *fakeSystem) Run(ctx context.Context, out io.Writer, _ []string, program string, args ...string) error {
+	line := path.Base(program) + " " + strings.Join(args, " ")
+	f.ran = append(f.ran, line)
+	if f.program == nil {
+		return nil
+	}
+	return f.program(ctx, out, line)
+}
+
+func (f *fakeSystem) Kernel() string { return "6.8.0-51-generic" }
+
+func (f *fakeSystem) Outdated(cgroup string) bool { return slices.Contains(f.old, cgroup) }
+
+func (f *fakeSystem) Get(context.Context, string) ([]byte, error) {
+	if !f.online {
+		return nil, errors.New("no route to host")
+	}
+	return []byte(f.latest), nil
+}
+
+func (f *fakeSystem) did(part string) bool {
+	return slices.ContainsFunc(f.ran, func(line string) bool { return strings.Contains(line, part) })
+}
+
+// fakePackages is a package manager that does what its fields say.
+type fakePackages struct {
+	refresh, download, install, removal, idle error
+
+	offered   []servercare.Package
+	next      []servercare.Package // what a refresh brings
+	unused    []unused
+	downloads []File
+	extra     []servercare.Package // what every installation brings along
+	fits      error
+	done      int // how many of the installed ones count; -1 is all
+	installed [][]servercare.Package
+	removed   []string
+	onInstall func()
+}
+
+func (p *fakePackages) Refresh(context.Context) error {
+	if p.refresh == nil && p.next != nil {
+		p.offered = p.next
+	}
+	return p.refresh
+}
+func (p *fakePackages) Updates(context.Context) (updates, error) {
+	return updates{Packages: slices.Clone(p.offered), HeldBack: []string{"held"}}, nil
+}
+func (p *fakePackages) Unused(context.Context) ([]unused, error) { return slices.Clone(p.unused), nil }
+func (p *fakePackages) Automatic(context.Context) bool           { return true }
+func (p *fakePackages) Resolve(_ context.Context, want []servercare.Package) ([]servercare.Package, error) {
+	all := append(slices.Clone(want), p.extra...)
+	for i := range all {
+		all[i].Restarts = nil // a simulation does not say it
+	}
+	return all, nil
+}
+func (p *fakePackages) Fits(context.Context, []servercare.Package) error { return p.fits }
+func (p *fakePackages) Download(context.Context, []servercare.Package) error {
+	return p.download
+}
+func (p *fakePackages) Install(_ context.Context, want []servercare.Package) error {
+	p.installed = append(p.installed, want)
+	if p.onInstall != nil {
+		p.onInstall()
+	}
+	if p.install == nil {
+		p.offered = slices.DeleteFunc(slices.Clone(p.offered), func(q servercare.Package) bool {
+			return slices.ContainsFunc(want, func(w servercare.Package) bool { return w.Name == q.Name })
+		})
+	}
+	return p.install
+}
+func (p *fakePackages) Done(_ context.Context, want []servercare.Package) (int, error) {
+	if p.done >= 0 {
+		return p.done, nil
+	}
+	return len(want), nil
+}
+func (p *fakePackages) Tidy() {}
+func (p *fakePackages) Remove(_ context.Context, list []unused) error {
+	if p.removal != nil {
+		return p.removal
+	}
+	for _, u := range list {
+		p.removed = append(p.removed, u.Name)
+	}
+	p.unused = nil
+	return nil
+}
+func (p *fakePackages) Downloads() ([]File, error) { return slices.Clone(p.downloads), nil }
+func (p *fakePackages) RemoveDownloads(_ context.Context, files []File) (n int, bytes int64, err error) {
+	for _, f := range files {
+		p.removed, n, bytes = append(p.removed, f.Name), n+1, bytes+f.Bytes
+	}
+	p.downloads = nil
+	return n, bytes, nil
+}
+func (p *fakePackages) Idle(context.Context) error { return p.idle }
+
+// server is a job on a fake server where every service runs.
+type server struct {
+	*Job
+	sys  *fakeSystem
+	pkgs *fakePackages
+	down []string // units and containers that do not run
+	gone []string // units that are not here
+	t    *testing.T
+	n    int
+}
+
+var (
+	libc     = servercare.Package{Name: "libc6", From: "2.39-1", To: "2.39-2", Security: true}
+	nano     = servercare.Package{Name: "nano", From: "7.1", To: "7.2"}
+	postgres = servercare.Package{Name: "postgresql-18", From: "18.6", To: "18.7", Restarts: []servercare.Service{servercare.ServicePostgreSQL}}
+)
+
+func newServer(t *testing.T) *server {
+	s := &server{sys: newFakeSystem(), t: t}
+	s.pkgs = &fakePackages{
+		done:      -1,
+		offered:   []servercare.Package{libc, nano, postgres},
+		unused:    []unused{{Name: "linux-image-6.8.0-40-generic", Version: "6.8.0-40.40", Bytes: 1000}},
+		downloads: []File{{Name: "nano_7.1_amd64.deb", Bytes: 50}},
+	}
+	s.sys.program = s.answerProgram
+	s.Job = New(s.sys, slog.New(slog.DiscardHandler))
+	s.packages = s.pkgs
+	s.poll, s.comeBack, s.goDown = time.Microsecond, 5*time.Millisecond, time.Millisecond
+	return s
+}
+
+const oldRedis = "redis:7.4.1"
+
+func (s *server) answerProgram(_ context.Context, out io.Writer, line string) error {
+	last := line[strings.LastIndexByte(line, ' ')+1:]
+	switch {
+	case strings.HasPrefix(line, "systemctl show"):
+		load, active := "loaded", "active"
+		if slices.Contains(s.gone, last) {
+			load, active = "not-found", "inactive"
+		}
+		if slices.Contains(s.down, last) {
+			active = "failed"
+		}
+		fmt.Fprintf(out, "LoadState=%s\nActiveState=%s\nControlGroup=/system.slice/%s\n", load, active, last)
+	case strings.HasPrefix(line, "docker container inspect") && last == redisContainer:
+		if slices.Contains(s.gone, last) {
+			return errors.New("exit status 1")
+		}
+		fmt.Fprintln(out, !slices.Contains(s.down, last), "false")
+	case strings.HasPrefix(line, "docker image ls"):
+		fmt.Fprintln(out, strings.Repeat("x", 64))
+	case strings.HasPrefix(line, "docker image inspect"):
+		fmt.Fprintf(out, `{"Id":"sha256:%s","RepoTags":[%q],"RepoDigests":[],"Size":700}`+"\n", strings.Repeat("7", 64), oldRedis)
+	}
+	return nil
+}
+
+// do lets the console ask and returns what it reads afterwards.
+func (s *server) do(req servercare.Request) servercare.Run {
+	s.t.Helper()
+	s.ask(req)
+	if err := s.Run(s.t.Context()); err != nil {
+		s.t.Fatal(err)
+	}
+	return s.lastRun()
+}
+
+func (s *server) ask(req servercare.Request) string {
+	s.n++
+	if req.ID == "" {
+		req.ID = fmt.Sprintf("%032x", s.n)
+	}
+	if req.At.IsZero() {
+		req.At = time.Now().UTC()
+	}
+	body, err := json.Marshal(req)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.sys.request, s.sys.steps, s.sys.ran = string(body), nil, nil
+	return req.ID
+}
+
+// looked is a server that was looked at, with the plan of that.
+func looked(t *testing.T) (*server, string) {
+	t.Helper()
+	s := newServer(t)
+	if run := s.do(servercare.Request{Action: servercare.Check}); run.Failed != "" || run.EndedAt == nil {
+		t.Fatalf("the first look: %+v", run)
+	}
+	return s, s.lastState().Plan
+}
