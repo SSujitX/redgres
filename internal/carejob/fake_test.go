@@ -43,6 +43,7 @@ func newFakeSystem() *fakeSystem {
 		files: map[string]string{
 			"/run/systemd/system":       "",
 			docker:                      "",
+			tunnelToken:                 "",
 			clusterRecord:               "postgres_cluster=18/main\n",
 			currentDir + "/VERSION":     "1.4.0\n",
 			upgradeScript:               "#!/bin/bash\n",
