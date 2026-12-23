@@ -133,9 +133,15 @@ redgres_migrate_tls_result_path() {
 
 redgres_ensure_secrets_dir() {
   local dir="${REDGRES_SECRETS_DIR:-/var/lib/redgres/secrets}"
+  # The web process owns the folder above and could put a link here: without this,
+  # root would give it the folder the link points at.
+  if [[ -L "${dir}" ]]; then
+    printf '%s\n' "${dir} is a link, and Redgres does not make one. Nothing was changed there." >&2
+    return 1
+  fi
   mkdir -p "${dir}"
   if command -v getent >/dev/null 2>&1 && getent passwd redgres >/dev/null 2>&1; then
-    chown redgres:redgres "${dir}" 2>/dev/null || true
+    chown -h redgres:redgres "${dir}" 2>/dev/null || true
   fi
   chmod 700 "${dir}"
 }
@@ -268,34 +274,47 @@ redgres_bootstrap_public_url() {
   fi
 }
 
+# ARGS: DATABASE QUERY. Prints the first value the query finds in the control state.
+# The web process controls that file and its folder, so root does not open it: the
+# account redgres does, without the environment of root and, in a session of its
+# own, with no way to type into the terminal. What it prints is not to be trusted.
+redgres_state_value() {
+  local as=()
+  [[ -x /usr/bin/python3 ]] || return 1
+  if [[ "${EUID}" -eq 0 ]] && /usr/bin/id -u redgres >/dev/null 2>&1; then
+    as=(/usr/bin/setpriv --reuid=redgres --regid=redgres --clear-groups)
+  fi
+  (cd / && /usr/bin/setsid -w "${as[@]}" /usr/bin/env -i /usr/bin/python3 -I - "$1" "$2") 2>/dev/null <<'PY'
+import sqlite3, sys
+
+row = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True).execute(sys.argv[2]).fetchone()
+print(row[0] if row else "")
+PY
+}
+
 redgres_load_console_url() {
-  local sqlite env_file="/etc/redgres/redgres.env" db_path
+  local sqlite env_file="/etc/redgres/redgres.env" url
   sqlite="$(redgres_summary_env_value REDGRES_SQLITE_PATH "${env_file}")"
   [[ -n "${sqlite}" ]] || sqlite="/var/lib/redgres/redgres.db"
   [[ -f "${sqlite}" ]] || return 0
-  command -v python3 >/dev/null || return 0
-  db_path="${sqlite}"
-  printf '%s' "$(python3 - "${db_path}" <<'PY'
-import json, sqlite3, sys
+  url="$(redgres_state_value "${sqlite}" 'SELECT payload FROM domain_deployment WHERE id = 1' |
+    /usr/bin/python3 -I -c '
+import json, sys
 
-db = sys.argv[1]
 try:
-    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-    row = con.execute("SELECT payload FROM domain_deployment WHERE id = 1").fetchone()
-    if not row:
-        raise SystemExit(0)
-    d = json.loads(row[0])
+    d = json.load(sys.stdin)
+    zone = (d.get("zone_name") or "").strip()
+    console = (d.get("console_hostname") or d.get("hostname") or "").strip()
 except Exception:
     raise SystemExit(0)
-
-zone = (d.get("zone_name") or "").strip()
-console = (d.get("console_hostname") or d.get("hostname") or "").strip()
 if not console and zone:
     console = f"console.{zone}"
 if console:
     print(f"https://{console}")
-PY
-)"
+' 2>/dev/null)" || return 0
+  if [[ "${url}" =~ ^https://[A-Za-z0-9.-]+$ ]]; then
+    printf '%s' "${url}"
+  fi
 }
 
 # ARGS: OPT_ROOT OWNER(1 yes, 0 no, -1 unknown)
@@ -310,33 +329,14 @@ redgres_summary_terminal() {
 }
 
 redgres_owner_configured() {
-  local sqlite env_file="/etc/redgres/redgres.env" db_path count
+  local sqlite env_file="/etc/redgres/redgres.env" count
   sqlite="$(redgres_summary_env_value REDGRES_SQLITE_PATH "${env_file}")"
   [[ -n "${sqlite}" ]] || sqlite="/var/lib/redgres/redgres.db"
   [[ -f "${sqlite}" ]] || return 1
-  if command -v python3 >/dev/null; then
-    db_path="${sqlite}"
-    count="$(python3 - "${db_path}" <<'PY'
-import sqlite3, sys
-
-db = sys.argv[1]
-try:
-    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-    row = con.execute("SELECT COUNT(*) FROM owners").fetchone()
-    print(row[0] if row else 0)
-except Exception:
-    print(0)
-PY
-)"
-    [[ "${count:-0}" -gt 0 ]]
-    return $?
-  fi
-  if command -v sqlite3 >/dev/null; then
-    count="$(sqlite3 "file:${sqlite}?mode=ro" "SELECT COUNT(*) FROM owners;" 2>/dev/null || echo 0)"
-    [[ "${count:-0}" -gt 0 ]]
-    return $?
-  fi
-  return 2
+  [[ -x /usr/bin/python3 ]] || return 2
+  count="$(redgres_state_value "${sqlite}" 'SELECT COUNT(*) FROM owners')" || return 1
+  # Compared as text: bash would run a command that stands in a number.
+  [[ "${count}" =~ ^[1-9][0-9]*$ ]]
 }
 
 redgres_fw_note() {
@@ -638,11 +638,11 @@ redgres_restore_pgadmin_master_ownership() {
   local master='/var/lib/redgres/secrets/pgadmin.master'
   local hook='/var/lib/redgres/secrets/pgadmin-master-hook'
   if [[ -f "${master}" && ! -L "${master}" ]]; then
-    chown 5050:redgres "${master}"
+    chown -h 5050:redgres "${master}"
     chmod 640 "${master}"
   fi
   if [[ -f "${hook}" && ! -L "${hook}" ]]; then
-    chown 5050:redgres "${hook}"
+    chown -h 5050:redgres "${hook}"
     chmod 750 "${hook}"
   fi
 }
@@ -651,8 +651,9 @@ redgres_chown_app_state() {
   local db='/var/lib/redgres/redgres.db'
   chown redgres:redgres /var/lib/redgres 2>/dev/null || true
   if [[ -e "${db}" ]]; then
-    chown redgres:redgres "${db}" 2>/dev/null || true
-    chown redgres:redgres "${db}-wal" "${db}-shm" 2>/dev/null || true
+    # Not through a link: the web process can put one here.
+    chown -h redgres:redgres "${db}" 2>/dev/null || true
+    chown -h redgres:redgres "${db}-wal" "${db}-shm" 2>/dev/null || true
   fi
   if [[ -d /var/lib/redgres/secrets ]]; then
     chown -R redgres:redgres /var/lib/redgres/secrets

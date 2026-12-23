@@ -416,6 +416,28 @@ t 'an existing owner is kept on resume' '
   export REDGRES_SQLITE_FILE="${W}/redgres.db"
   python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(\"create table owners(id)\"); c.execute(\"insert into owners values(1)\"); c.commit()" "${W}/redgres.db"
   redgres_owner_bootstrap /bin/false >"${W}/out"; [[ "${REDGRES_OWNER_KEPT}" -eq 1 ]]; grep -q -- "--generate --replace" "${W}/out"'
+t 'what the state database answers never becomes a command' '
+  python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(\"create table owners(id)\"); c.commit()" "${W}/redgres.db"
+  fails redgres_owner_exists "${W}/redgres.db"; fails redgres_owner_exists "${W}/none.db"
+  redgres_state_value() { printf "%s\n" "x[\$(touch ${W}/ran)]"; }
+  fails redgres_owner_exists "${W}/redgres.db"
+  source "${REPO}/scripts/install-summary.sh"
+  redgres_state_value() { printf "%s\n" "x[\$(touch ${W}/ran)]"; }
+  redgres_summary_env_value() { echo "${W}/redgres.db"; }
+  fails redgres_owner_configured; [[ ! -e "${W}/ran" ]]
+  redgres_state_value() { printf "%s\n" "{\"zone_name\":\"example.test\"}"; }
+  [[ "$(redgres_load_console_url)" == https://console.example.test ]]
+  redgres_state_value() { printf "%s\n" "{\"zone_name\":\"example.test\\u001b[2J\"}"; }
+  [[ -z "$(redgres_load_console_url)" ]]
+  redgres_state_value() { return 1; }
+  [[ -z "$(redgres_load_console_url)" ]]; fails redgres_owner_configured'
+t 'a link in place of the secrets folder is refused, in every installer' '
+  mkdir "${W}/victim"; chmod 755 "${W}/victim"; ln -s "${W}/victim" "${W}/var/secrets"
+  fails redgres_ensure_secrets_dir; said "is a link"
+  source "${REPO}/scripts/install-summary.sh"
+  fails redgres_ensure_secrets_dir; said "is a link"
+  [[ "$(stat -c %a "${W}/victim")" == 755 ]]
+  rm "${W}/var/secrets"; redgres_ensure_secrets_dir; [[ "$(stat -c %a "${W}/var/secrets")" == 700 ]]'
 
 # --- the daily backup follows the installed version ---
 t 'the daily backup is set up only next to PostgreSQL and the Redgres Redis' '

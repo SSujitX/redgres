@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -119,6 +120,15 @@ func TestCreateOwnerAsRootWinsTheRaceForTheDatabase(t *testing.T) {
 	}
 	stop()
 	untouched(t, victim, before)
+}
+
+func TestBackupByHandDoesNotOpenTheStateAsRoot(t *testing.T) {
+	path, uid, _ := serviceState(t)
+	err := captureSQLite([]string{"-sqlite-path", path, "-staging-root", t.TempDir()})
+	if err == nil || !strings.Contains(err.Error(), "run this as that user") {
+		t.Fatalf("err = %v", err)
+	}
+	nothingOfRoot(t, path, uid)
 }
 
 func TestCreateOwnerAsRootInAFolderOfRoot(t *testing.T) {
