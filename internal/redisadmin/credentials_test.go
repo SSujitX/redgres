@@ -1,7 +1,6 @@
 package redisadmin
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -22,30 +21,11 @@ func TestGeneratePasswordEntropy(t *testing.T) {
 	}
 }
 
-func TestProjectConnectionURLNeverCopiesAdmin(t *testing.T) {
-	got, err := ProjectConnectionURL("redis.example.com", "6380", "project_a", "p@ss:word/x")
-	if err != nil {
-		t.Fatal(err)
+func TestProjectConnectionURL(t *testing.T) {
+	if got := ProjectConnectionURL(true, "redis.example.com:6380", "project_a", "p@ss:word/x"); got != "rediss://project_a:p%40ss%3Aword%2Fx@redis.example.com:6380/0" {
+		t.Fatalf("with TLS: %s", got)
 	}
-	if !strings.HasPrefix(got, "rediss://project_a:") {
-		t.Fatalf("got %s", got)
-	}
-	if !strings.HasSuffix(got, "@redis.example.com:6380/0") {
-		t.Fatalf("must use public host:port and db 0, got %s", got)
-	}
-	if strings.Contains(got, "p@ss:word/x") {
-		t.Fatal("password must be percent-encoded")
-	}
-	if strings.Contains(got, "admin") || strings.Contains(got, "canary-secret") || strings.Contains(got, "10.0.0.1") {
-		t.Fatal("must not leak administrator credential or host")
-	}
-}
-
-func TestProjectConnectionURLRequiresHostAndPort(t *testing.T) {
-	if _, err := ProjectConnectionURL("", "6380", "project_a", "secret"); err == nil {
-		t.Fatal("expected missing host to fail")
-	}
-	if _, err := ProjectConnectionURL("redis.example.com", "", "project_a", "secret"); err == nil {
-		t.Fatal("expected missing port to fail")
+	if got := ProjectConnectionURL(false, "127.0.0.1:6380", "project_a", "secret"); got != "redis://project_a:secret@127.0.0.1:6380/0" {
+		t.Fatalf("without TLS: %s", got)
 	}
 }

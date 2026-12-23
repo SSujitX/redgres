@@ -122,20 +122,7 @@ func (s *Server) handlePostgresDatabasesCreate(w http.ResponseWriter, r *http.Re
 		Username: created.Owner,
 		Password: created.Password,
 		OneTime:  false,
-	}
-	var urls postgresRevealURLs
-	if s.cfg.PostgresPublicHost != "" && s.cfg.PostgresDirectPort != "" {
-		if u, urlErr := postgresadmin.ProjectConnectionURL(s.cfg.PostgresPublicHost, s.cfg.PostgresDirectPort, created.Owner, created.Password, created.Database); urlErr == nil {
-			urls.Direct = u
-		}
-	}
-	if s.cfg.PostgresPublicHost != "" && s.cfg.PostgresPooledPort != "" {
-		if u, urlErr := postgresadmin.ProjectConnectionURL(s.cfg.PostgresPublicHost, s.cfg.PostgresPooledPort, created.Owner, created.Password, created.Database); urlErr == nil {
-			urls.Pooled = u
-		}
-	}
-	if urls.Direct != "" || urls.Pooled != "" {
-		cred.URLs = &urls
+		URLs:     s.postgresPlace(r.Context()).urls(created.Owner, created.Password, created.Database),
 	}
 	if err := s.audit.Record(actor, "postgres.database.create", created.Database, "success", requestID(r), requestClientIP(r), map[string]any{"database": created.Database, "owner": created.Owner}); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
@@ -170,6 +157,7 @@ type postgresConnectionBody struct {
 	postgresadmin.Connection
 	MaskedDirectURL string `json:"masked_direct_url,omitempty"`
 	MaskedPooledURL string `json:"masked_pooled_url,omitempty"`
+	Reach           reach  `json:"reach,omitempty"`
 	RequestID       string `json:"request_id"`
 }
 
@@ -190,15 +178,11 @@ func (s *Server) handlePostgresConnection(w http.ResponseWriter, r *http.Request
 	}
 	body := postgresConnectionBody{Connection: conn, RequestID: requestID(r)}
 	if conn.SavedCredential.Status == "present" {
-		if s.cfg.PostgresPublicHost != "" && s.cfg.PostgresDirectPort != "" {
-			if u, urlErr := postgresadmin.MaskedProjectConnectionURL(s.cfg.PostgresPublicHost, s.cfg.PostgresDirectPort, conn.Owner, conn.Database); urlErr == nil {
-				body.MaskedDirectURL = u
-			}
-		}
-		if s.cfg.PostgresPublicHost != "" && s.cfg.PostgresPooledPort != "" {
-			if u, urlErr := postgresadmin.MaskedProjectConnectionURL(s.cfg.PostgresPublicHost, s.cfg.PostgresPooledPort, conn.Owner, conn.Database); urlErr == nil {
-				body.MaskedPooledURL = u
-			}
+		place := s.postgresPlace(r.Context())
+		body.Reach = place.reach
+		body.MaskedDirectURL, _ = postgresadmin.MaskedProjectConnectionURL(place.host, place.direct, conn.Owner, conn.Database)
+		if place.pooled != "" {
+			body.MaskedPooledURL, _ = postgresadmin.MaskedProjectConnectionURL(place.host, place.pooled, conn.Owner, conn.Database)
 		}
 	}
 	s.writeJSON(w, r, http.StatusOK, body)
@@ -212,6 +196,7 @@ type postgresRevealResource struct {
 type postgresRevealURLs struct {
 	Direct string `json:"direct,omitempty"`
 	Pooled string `json:"pooled,omitempty"`
+	Reach  reach  `json:"reach" jsonschema:"server when the addresses work for programs on this server only, network when other computers can use them"`
 }
 
 type postgresRevealCredential struct {
@@ -246,20 +231,7 @@ func (s *Server) handlePostgresConnectionReveal(w http.ResponseWriter, r *http.R
 		Username: revealed.Owner,
 		Password: revealed.Password,
 		OneTime:  false,
-	}
-	var urls postgresRevealURLs
-	if s.cfg.PostgresPublicHost != "" && s.cfg.PostgresDirectPort != "" {
-		if u, urlErr := postgresadmin.ProjectConnectionURL(s.cfg.PostgresPublicHost, s.cfg.PostgresDirectPort, revealed.Owner, revealed.Password, revealed.Database); urlErr == nil {
-			urls.Direct = u
-		}
-	}
-	if s.cfg.PostgresPublicHost != "" && s.cfg.PostgresPooledPort != "" {
-		if u, urlErr := postgresadmin.ProjectConnectionURL(s.cfg.PostgresPublicHost, s.cfg.PostgresPooledPort, revealed.Owner, revealed.Password, revealed.Database); urlErr == nil {
-			urls.Pooled = u
-		}
-	}
-	if urls.Direct != "" || urls.Pooled != "" {
-		cred.URLs = &urls
+		URLs:     s.postgresPlace(r.Context()).urls(revealed.Owner, revealed.Password, revealed.Database),
 	}
 	actor := actorFrom(r)
 	meta := map[string]any{"database": revealed.Database, "owner": revealed.Owner}
@@ -315,20 +287,7 @@ func (s *Server) handlePostgresCredentialsRotate(w http.ResponseWriter, r *http.
 		Username: rotated.Owner,
 		Password: rotated.Password,
 		OneTime:  false,
-	}
-	var urls postgresRevealURLs
-	if s.cfg.PostgresPublicHost != "" && s.cfg.PostgresDirectPort != "" {
-		if u, urlErr := postgresadmin.ProjectConnectionURL(s.cfg.PostgresPublicHost, s.cfg.PostgresDirectPort, rotated.Owner, rotated.Password, rotated.Database); urlErr == nil {
-			urls.Direct = u
-		}
-	}
-	if s.cfg.PostgresPublicHost != "" && s.cfg.PostgresPooledPort != "" {
-		if u, urlErr := postgresadmin.ProjectConnectionURL(s.cfg.PostgresPublicHost, s.cfg.PostgresPooledPort, rotated.Owner, rotated.Password, rotated.Database); urlErr == nil {
-			urls.Pooled = u
-		}
-	}
-	if urls.Direct != "" || urls.Pooled != "" {
-		cred.URLs = &urls
+		URLs:     s.postgresPlace(r.Context()).urls(rotated.Owner, rotated.Password, rotated.Database),
 	}
 	if err := s.audit.Record(actor, "postgres.credential.rotate", rotated.Database, "success", requestID(r), requestClientIP(r), map[string]any{"database": rotated.Database, "owner": rotated.Owner}); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")

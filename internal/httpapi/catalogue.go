@@ -70,7 +70,9 @@ const (
 	consoleSession  = "It belongs to the signed-in browser."
 	consoleKeys     = "A key that could make keys could give itself more rights and a longer life."
 	consoleSwitches = "The switches are the owner's second lock. A key works within them and cannot turn them."
-	consoleTerminal = "The terminal is a root shell. It opens only for the owner, with its own password."
+	consoleAccess   = "It opens a port of this server to others. Only the owner decides that."
+	consoleStorage  = "A key that could shorten the logs and the audit log could hide what it did."
+	consoleTerminal = "The terminal is a root shell. It opens only for the owner, who types the owner password for it."
 	consoleDomain   = "The domain and its access rules are the door to this console. A mistake there locks the owner out."
 	consoleTools    = "It opens pgAdmin or Redis Insight in the owner's browser. They have no limits of their own."
 
@@ -90,6 +92,8 @@ func (s *Server) endpoints() []endpoint {
 			summary: "Last backup, restore test and copy on another machine", answer: answers[backupBody]()},
 		{method: "GET", path: "/api/v1/settings/changes", handler: s.handleChangeSwitches, keys: true, tool: "redgres_change_switches", effect: effectRead, capabilities: []string{"platform.read"},
 			summary: "Which kinds of data changes are allowed", detail: "Only the owner can turn a switch on, in the console under System.", answer: answers[changeSwitchesBody]()},
+		{method: "GET", path: "/api/v1/storage", handler: s.handleStorage, keys: true, tool: "redgres_storage", effect: effectRead, capabilities: []string{"platform.read"},
+			summary: "Free disk space, and the limits of the logs and the audit log", detail: "logs.used is null when the logs could not be measured. Only the owner can change the limits, in the console under System.", answer: answers[storageBody]()},
 		{method: "GET", path: "/api/v1/operations/{id}", handler: s.handleGetOperation, keys: true, tool: "redgres_operation", effect: effectRead, capabilities: []string{"platform.read"},
 			summary: "State of a task that runs in the background", detail: "Duplicating a database answers at once with the id of such a task. Ask again every few seconds until status is succeeded, failed or indeterminate.", answer: answers[operationGetBody]()},
 		{method: "GET", path: "/api/v1/search", handler: s.handleSearch, keys: true, tool: "redgres_search", effect: effectRead, capabilities: []string{"platform.read", "postgres.read", "redis.read"},
@@ -122,7 +126,7 @@ func (s *Server) endpoints() []endpoint {
 		{method: "GET", path: "/api/v1/postgres/databases", handler: s.handlePostgresDatabases, keys: true, tool: "redgres_list_databases", effect: effectRead, capabilities: []string{"postgres.read"},
 			summary: "List the project databases", answer: answers[postgresListBody]()},
 		{method: "POST", path: "/api/v1/postgres/databases", handler: s.handlePostgresDatabasesCreate, keys: true, tool: "redgres_create_database", effect: effectAdd, secret: true, long: true, capabilities: []string{"postgres.provision"},
-			summary: "Create a database with its own role", detail: "The answer holds the password of the role and, when a domain is connected, the connection addresses.", body: answers[postgresCreateRequest](), answer: answers[postgresRevealResponse](), created: http.StatusCreated},
+			summary: "Create a database with its own role", detail: "The answer holds the password of the role and the connection addresses.", body: answers[postgresCreateRequest](), answer: answers[postgresRevealResponse](), created: http.StatusCreated},
 		{method: "GET", path: "/api/v1/postgres/databases/{db}", handler: s.handlePostgresDatabase, keys: true, tool: "redgres_get_database", effect: effectRead, capabilities: []string{"postgres.read"},
 			summary: "Size, owner and security of one database", answer: answers[postgresDetailsBody]()},
 		{method: "DELETE", path: "/api/v1/postgres/databases/{db}", handler: s.handlePostgresDatabaseDrop, keys: true, tool: "redgres_drop_database", effect: effectDestroy, long: true, change: changes.Drop, capabilities: []string{"postgres.destructive"},
@@ -164,6 +168,8 @@ func (s *Server) endpoints() []endpoint {
 			summary: "Delete all rows of a table", detail: "The table stays. It cannot be undone.", body: answers[postgresTableTruncateRequest](), answer: answers[okResponse]()},
 		{method: "GET", path: "/api/v1/postgres/security", handler: s.handlePostgresSecurity, keys: true, tool: "redgres_postgres_security", effect: effectRead, capabilities: []string{"postgres.read"},
 			summary: "Open databases, missing passwords and current connections", answer: answers[postgresSecurityBody]()},
+		{method: "GET", path: "/api/v1/postgres/access", handler: s.handlePostgresAccess, keys: true, tool: "redgres_postgres_access", effect: effectRead, capabilities: []string{"postgres.read"},
+			summary: "Whether other computers may connect to PostgreSQL, and which", detail: "Only the owner can change it, in the console under PostgreSQL, Security overview.", answer: answers[postgresAccessBody]()},
 
 		{method: "GET", path: "/api/v1/redis/status", handler: s.handleRedisStatus, keys: true, tool: "redgres_redis_status", effect: effectRead, capabilities: []string{"redis.read"},
 			summary: "Version, memory and number of keys of Redis", answer: answers[redisStatusBody]()},
@@ -228,6 +234,12 @@ func (s *Server) endpoints() []endpoint {
 			summary: "Delete an API key"},
 		{method: "PUT", path: "/api/v1/settings/changes/{name}", handler: s.handleChangeSwitchSet, console: consoleSwitches, effect: effectChange, capabilities: []string{"platform.settings"},
 			summary: "Allow a kind of data change or stop it"},
+		{method: "PUT", path: "/api/v1/postgres/access", handler: s.handlePostgresAccessSet, console: consoleAccess, effect: effectChange, capabilities: []string{"platform.network"},
+			summary: "Open PostgreSQL to other computers or close it"},
+		{method: "PUT", path: "/api/v1/storage/logs", handler: s.handleStorageLogsSet, console: consoleStorage, effect: effectChange, capabilities: []string{"platform.settings"},
+			summary: "Set how much space the logs of the server may take"},
+		{method: "PUT", path: "/api/v1/storage/audit", handler: s.handleStorageAuditSet, console: consoleStorage, effect: effectChange, capabilities: []string{"platform.settings"},
+			summary: "Set how long the audit log is kept"},
 		{method: "GET", path: "/api/v1/terminal", handler: s.handleTerminal, console: consoleTerminal, effect: effectRead, capabilities: []string{"platform.terminal"},
 			summary: "Whether a terminal can be opened"},
 		{method: "POST", path: "/api/v1/terminal/open", handler: s.handleTerminalOpen, console: consoleTerminal, effect: effectChange, long: true, capabilities: []string{"platform.terminal"},

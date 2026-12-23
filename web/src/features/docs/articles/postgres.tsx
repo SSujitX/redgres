@@ -119,8 +119,8 @@ export function PostgresRows() {
       <H2>Limits</H2>
       <ul>
         <li>100 changed rows in one save, and 500 deleted rows at a time.</li>
-        <li>A value over 256 KiB can be neither shown whole nor changed.</li>
-        <li>All changes of one save together may be 64 KiB.</li>
+        <li>A value over 256 KB can be neither shown whole nor changed.</li>
+        <li>All changes of one save together may be 64 KB.</li>
         <li>Views are not listed. Only real tables are.</li>
       </ul>
       <p>

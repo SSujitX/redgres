@@ -237,6 +237,8 @@ release tarball + SHA256SUMS, applies it through update, and prints a boxed fini
 --generate --password-fifo runs only when /dev/tty can be opened and the downloaded
 binary advertises -password-fifo; otherwise --generate prints the password to the TTY.
 The password is shown once in the finish box on a TTY, not in the install log.
+An interactive install asks whether to turn on the terminal of the console (default no).
+With --non-interactive it stays off; the finish box names the command for it.
 --release-tarball PATH installs a local release instead of the latest GitHub one. The
 archive and its adjacent SHA256SUMS must be root-owned files under directories only
 root can write (for example /root/release), as must this checkout itself.
@@ -752,11 +754,20 @@ redgres_interactive_selections() {
   else
     [[ -z "${expect_redis_series}" ]] && expect_redis_series="$(redgres_ask "Expected Redis series (8.2|8.8; blank to detect)" "")"
   fi
+  # Only an install that makes the owner knows the password the terminal needs.
+  if [[ "${mode}" == "fresh-postgres" && "${redis_mode}" == "fresh" && "${dry_run:-0}" -ne 1 ]]; then
+    terminal_choice="$(redgres_ask "Terminal: a root shell in the console, behind your Redgres password (yes|no)" "no")"
+  fi
 }
 
 if [[ "${non_interactive}" -ne 1 ]]; then
   redgres_interactive_selections
 fi
+
+case "${terminal_choice:=no}" in
+  yes|no) ;;
+  *) redgres_die "unsupported answer for the terminal: ${terminal_choice} (yes or no)" ;;
+esac
 
 case "${mode}" in
   existing-postgres|fresh-postgres) ;;

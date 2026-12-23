@@ -1,0 +1,10 @@
+[Unit]
+Description=Apply a new limit for the logs of this server
+Documentation=https://github.com/SSujitX/redgres
+
+[Path]
+PathChanged=/var/lib/redgres/log-limit
+Unit=redgres-logs-tidy.service
+
+[Install]
+WantedBy=multi-user.target

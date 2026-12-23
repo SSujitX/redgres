@@ -661,32 +661,6 @@ func TestPostgresConnectionPresentEmitsBothURLs(t *testing.T) {
 	}
 }
 
-func TestPostgresConnectionPresentOmitsURLsWhenPublicHostUnset(t *testing.T) {
-	srv := testServerWithPostgres(t, connectionInventory([]string{"project_a_role"}, nil))
-	srv.cfg.PostgresDirectPort = "5432"
-	srv.cfg.PostgresPooledPort = "6432"
-	seedOwner(t, srv)
-	h := srv.Handler()
-	cookie, csrf := login(t, h)
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, authed(http.MethodGet, postgresConnectionPath, cookie, csrf, ""))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d %s", rec.Code, rec.Body.String())
-	}
-	body := decodeConnectionBody(t, rec)
-	cred, _ := body["saved_credential"].(map[string]any)
-	if cred["status"] != "present" {
-		t.Fatalf("saved_credential = %#v", body["saved_credential"])
-	}
-	if _, ok := body["masked_direct_url"]; ok {
-		t.Fatalf("direct must be omitted: %#v", body)
-	}
-	if _, ok := body["masked_pooled_url"]; ok {
-		t.Fatalf("pooled must be omitted: %#v", body)
-	}
-	assertForbiddenConnectionKeys(t, body)
-}
-
 func TestPostgresConnectionPresentOmitsPooledWhenPortUnset(t *testing.T) {
 	srv := testServerWithPostgres(t, connectionInventory([]string{"project_a_role"}, nil))
 	srv.cfg.PostgresPublicHost = "db.example.com"
@@ -705,27 +679,6 @@ func TestPostgresConnectionPresentOmitsPooledWhenPortUnset(t *testing.T) {
 	}
 	if _, ok := body["masked_pooled_url"]; ok {
 		t.Fatalf("pooled must be omitted: %#v", body)
-	}
-}
-
-func TestPostgresConnectionPresentOmitsDirectWhenPortUnset(t *testing.T) {
-	srv := testServerWithPostgres(t, connectionInventory([]string{"project_a_role"}, nil))
-	srv.cfg.PostgresPublicHost = "db.example.com"
-	srv.cfg.PostgresPooledPort = "6432"
-	seedOwner(t, srv)
-	h := srv.Handler()
-	cookie, csrf := login(t, h)
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, authed(http.MethodGet, postgresConnectionPath, cookie, csrf, ""))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d %s", rec.Code, rec.Body.String())
-	}
-	body := decodeConnectionBody(t, rec)
-	if body["masked_pooled_url"] != "postgresql://project_a_role:********@db.example.com:6432/project_a?sslmode=require" {
-		t.Fatalf("pooled = %#v", body["masked_pooled_url"])
-	}
-	if _, ok := body["masked_direct_url"]; ok {
-		t.Fatalf("direct must be omitted: %#v", body)
 	}
 }
 

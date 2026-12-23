@@ -518,6 +518,175 @@ t 'the root helpers of the console follow the installed version' '
   redgres_sync_helper_units "${W}/new" | grep -q "over SSH: systemctl stop redgres-terminal.service; systemctl start redgres-terminal.socket"
   [[ -e "${W}/old-helper" && -e "${W}/units/redgres-terminal.socket" ]]
   ! grep -q "^stop" "${W}/calls"'
+t 'the log limit follows the installed version, and what the owner disabled stays off' '
+  export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_DOMAIN_UNIT_SRC="${W}/src"
+  mkdir -p "${W}/units" "${W}/src" "${W}/on"
+  for unit in service timer path; do : >"${W}/src/redgres-logs-tidy.${unit}"; done
+  systemctl() {
+    printf "%s\n" "$*" >>"${W}/calls"
+    case "$1" in
+      is-enabled) [[ -e "${W}/on/$3" ]] ;;
+      enable) : >"${W}/on/$2" ;;
+      start) [[ ! -e "${W}/broken" || "$2" != *.path ]] ;;
+      disable) rm -f "${W}/on/$3" ;;
+    esac
+  }
+  printf "#!/bin/sh\necho usage: redgres [serve, logs tidy] >&2; exit 2\n" >"${W}/new"
+  printf "#!/bin/sh\necho usage: redgres [serve] >&2; exit 2\n" >"${W}/old"; chmod +x "${W}/new" "${W}/old"
+  redgres_sync_helper_units "${W}/old"
+  [[ -z "$(ls "${W}/units")" && ! -e "${W}/calls" ]]
+  # One unit that does not start: said, not fatal, and tried again next time.
+  : >"${W}/broken"
+  redgres_sync_helper_units "${W}/new" | grep -q "limit for the server logs: NOT set up"
+  [[ ! -e "${W}/units/redgres-logs-tidy.path" && -e "${W}/on/redgres-logs-tidy.timer" ]]
+  rm "${W}/broken"
+  redgres_sync_helper_units "${W}/new" >/dev/null
+  [[ "$(ls "${W}/units" | wc -l)" -eq 3 && "$(ls "${W}/on" | wc -l)" -eq 2 ]]
+  grep -qx "start --no-block redgres-logs-tidy.service" "${W}/calls"
+  rm "${W}/on/redgres-logs-tidy.timer"; : >"${W}/calls"
+  redgres_sync_helper_units "${W}/new" | grep -q "redgres-logs-tidy.timer left OFF"
+  [[ ! -e "${W}/on/redgres-logs-tidy.timer" && -e "${W}/on/redgres-logs-tidy.path" ]]
+  ! grep -q "^start.*tidy.service" "${W}/calls"
+  redgres_sync_helper_units "${W}/old" | grep -q "limit for the server logs: OFF"
+  [[ -z "$(ls "${W}/units")" && -z "$(ls "${W}/on")" ]]
+  redgres_sync_helper_units "${W}/new" | grep -q "limit for the server logs: on"
+  # A release without the unit files must not end the run either.
+  rm "${W}/src/redgres-logs-tidy.path"
+  redgres_sync_helper_units "${W}/new" | grep -q "NOT set up"'
+t 'uninstall stops and removes every unit that the installer brings' '
+  for file in "${REPO}"/deploy/systemd/*.{service,socket,timer,path}; do
+    unit="${file##*/}"
+    [[ "$(grep -Ec "^ *(rm -f )?/etc/systemd/system/${unit}( |$)" "${REPO}/uninstall.sh")" -eq 2 ]] || [[ "${unit}" == redgres.service ]] || { echo "not removed: ${unit}"; exit 1; }
+    [[ "${unit}" == *@* ]] || grep -Eq "stop_systemd_unit ${unit}$" "${REPO}/uninstall.sh" || { echo "not stopped: ${unit}"; exit 1; }
+  done'
+
+# --- containers do not fill the disk ---
+old_redis_compose='
+  redgres_redis_compose_yaml image@sha256:aa | grep -Ev "^    logging:|^      driver:|^      options:|^        max-" >"${W}/etc/redis-compose.yml"
+  if grep -q max-size "${W}/etc/redis-compose.yml"; then exit 1; fi
+  printf "aclfile /data/users.acl\n" >"${W}/etc/redis.conf"
+  redgres_docker() {
+    echo "$*" >>"${W}/log"
+    case "$1" in
+      compose) [[ ! -e "${W}/refuse" ]] ;;
+      inspect) cat "${W}/driver" ;;
+    esac
+  }
+  echo "json-file " >"${W}/driver"
+'
+t 'all three containers get a log limit and a named driver' '
+  yaml="$(redgres_redis_compose_yaml image; redgres_expert_tools_compose_yaml)"
+  [[ "$(grep -c "^    container_name: " <<<"${yaml}")" -eq 3 ]]
+  [[ "$(grep -A4 "^    logging:$" <<<"${yaml}" | grep -v "^--" | sort | uniq -c | sed "s/^ *//")" == "$(redgres_compose_log_limit | sort | sed "s/^/3 /")" ]]'
+t 'an update adds the log limit to an older Redis compose file and names the restart' "${old_redis_compose}"'
+  sed -i "s/restart: unless-stopped/restart: always/" "${W}/etc/redis-compose.yml"
+  chmod 640 "${W}/etc/redis-compose.yml"; cp "${W}/etc/redis-compose.yml" "${W}/before"
+  redgres_redis_log_limit >"${W}/out"
+  [[ "$(diff "${W}/before" "${W}/etc/redis-compose.yml" | grep "^[<>]")" == "$(redgres_compose_log_limit | sed "s/^/> /")" ]]
+  [[ "$(stat -c %a "${W}/etc/redis-compose.yml")" == 640 && "$(ls "${W}/etc" | wc -l)" -eq 2 ]]
+  grep -Fqx "  sudo docker compose -f ${W}/etc/redis-compose.yml up -d redis" "${W}/out"
+  if grep -Eq "up|restart" "${W}/log"; then exit 1; fi
+  echo "json-file <no value>" >"${W}/driver"; redgres_redis_log_limit | grep -q "up -d redis"
+  echo "local <no value>" >"${W}/driver"; [[ -z "$(redgres_redis_log_limit)" ]]
+  # The next update changes nothing, and is silent once the container has the limit.
+  cp "${W}/etc/redis-compose.yml" "${W}/before"; echo "json-file 10m" >"${W}/driver"
+  [[ -z "$(redgres_redis_log_limit)" ]]; cmp "${W}/before" "${W}/etc/redis-compose.yml"'
+t 'a host whose Redis users are in memory is not told to make the container again' "${old_redis_compose}"'
+  printf "requirepass x\n" >"${W}/etc/redis.conf"
+  redgres_redis_log_limit >"${W}/out"
+  grep -q "redis-acl-persist above" "${W}/out"
+  if grep -q "up -d" "${W}/out"; then exit 1; fi'
+t 'a Redis compose file that Docker or Redgres does not understand is left alone' "${old_redis_compose}"'
+  cp "${W}/etc/redis-compose.yml" "${W}/before"; : >"${W}/refuse"
+  redgres_redis_log_limit | grep -q "was not changed"
+  cmp "${W}/before" "${W}/etc/redis-compose.yml"; rm "${W}/refuse"
+  sed -i "s/redgres-redis/my-redis/" "${W}/etc/redis-compose.yml"; cp "${W}/etc/redis-compose.yml" "${W}/before"
+  redgres_redis_log_limit | grep -Fqx "        max-size: \"10m\""
+  cmp "${W}/before" "${W}/etc/redis-compose.yml"
+  mv "${W}/before" "${W}/real"; ln -sf "${W}/real" "${W}/etc/redis-compose.yml"
+  redgres_redis_log_limit >/dev/null; [[ -L "${W}/etc/redis-compose.yml" ]]
+  rm "${W}/etc/redis-compose.yml"; [[ -z "$(redgres_redis_log_limit)" ]]
+  printf "services:\n  redis:\n    container_name: redgres-redis\n    logging:\n      driver: json-file\n" >"${W}/etc/redis-compose.yml"
+  cp "${W}/etc/redis-compose.yml" "${W}/before"
+  [[ -z "$(redgres_redis_log_limit)" ]]; cmp "${W}/before" "${W}/etc/redis-compose.yml"'
+t 'only an image that the compose file no longer names is removed, and never by force' '
+  redgres_docker() {
+    echo "$*" >>"${W}/log"
+    case "$*" in "image inspect"*gone*) return 1 ;; "image inspect"*) echo "id-${!#}" ;; "image rm id-used"*) return 1 ;; esac
+  }
+  before="$(printf "%s\n" same:1@sha256:aa old:1@sha256:bb used:1@sha256:cc gone:1@sha256:dd)"
+  [[ "$(redgres_remove_replaced_images "${before}" same:1@sha256:aa)" == "removed the replaced image old:1" ]]
+  [[ "$(grep "image rm" "${W}/log")" == "image rm id-old:1@sha256:bb
+image rm id-used:1@sha256:cc" ]]
+  : >"${W}/log"; redgres_remove_replaced_images "" same:1; [[ ! -s "${W}/log" ]]'
+
+# --- old releases and downloads ---
+releases='
+  REDGRES_OPT_ROOT="${W}/opt"; rel="${W}/opt/releases"
+  release() { # NAME AGE_IN_HOURS [snapshot]
+    mkdir -p "${rel}/$1"; echo "$1" >"${rel}/$1/redgres"; echo "$1" >"${rel}/$1/VERSION"
+    [[ -z "${3:-}" ]] || mkdir "${rel}/$1/.rollback-runtime"
+    touch -d "-$2 hours" "${rel}/$1"
+  }
+  left() { ls -A "${rel}" | tr "\n" " "; }
+'
+t 'an update keeps the running release and the two before it' "${releases}"'
+  release 1.0.0 50 s; release 1.1.0 40 s; release 1.2.0 30 s; release 1.3.0 20 s; release 1.4.0 10
+  ln -s "${rel}/1.4.0" "${W}/opt/current"
+  redgres_prune_releases "${rel}/1.3.0" >"${W}/out"
+  [[ "$(left)" == "1.2.0 1.3.0 1.4.0 " ]]
+  grep -q "removed 1.1.0 1.0.0;" "${W}/out"
+  [[ -z "$(redgres_prune_releases "${rel}/1.3.0")" ]]'
+t 'the release that was just left stays, however old it is, and a failed one goes first' "${releases}"'
+  release 1.0.0 90; release 1.1.0 40 s; release 1.2.0 30 s; release 1.3.0 2; release 1.4.0 1
+  ln -s "${rel}/1.4.0" "${W}/opt/current"
+  redgres_prune_releases "${rel}/1.0.0" >/dev/null
+  [[ "$(left)" == "1.0.0 1.2.0 1.4.0 " ]]'
+t 'cleaning up touches only releases, and follows no symlink' "${releases}"'
+  release 1.0.0 50 s; release 1.1.0 40 s; release 1.2.0 30 s; release 1.3.0 20
+  mkdir -p "${W}/outside" "${rel}/notes"; echo x >"${W}/outside/redgres"; echo x >"${W}/outside/VERSION"; echo x >"${rel}/notes/keep"
+  ln -s "${W}/outside" "${rel}/0.9.0"; ln -s "${W}/outside" "${rel}/1.0.0/link"
+  touch -d "-50 hours" "${rel}/1.0.0"
+  # Longest ago of all, but this run comes from its installer.
+  release 0.8.0 99 s; script_dir="${rel}/0.8.0/installer"
+  ln -s "${rel}/1.3.0" "${W}/opt/current"
+  redgres_prune_releases "${rel}/1.2.0" >/dev/null
+  [[ "$(left)" == "0.8.0 0.9.0 1.1.0 1.2.0 1.3.0 notes " && -e "${W}/outside/redgres" && -e "${rel}/notes/keep" ]]'
+t 'without a clear running release nothing is removed' "${releases}"'
+  release 1.0.0 50 s; release 1.1.0 40 s; release 1.2.0 30 s; release 1.3.0 20
+  fails redgres_prune_releases ""
+  mkdir "${W}/elsewhere"; ln -s "${W}/elsewhere" "${W}/opt/current"
+  fails redgres_prune_releases ""
+  [[ "$(left)" == "1.0.0 1.1.0 1.2.0 1.3.0 " ]]'
+t 'the date of a release says when it was last left' "${releases}"'
+  release 1.0.0 50 s
+  redgres_snapshot_rollback_runtime "${rel}/1.0.0"
+  [[ -z "$(find "${rel}/1.0.0" -maxdepth 0 -mmin +5)" ]]'
+t 'a host without the TLS helper can go back to a former release' "${releases}"'
+  export REDGRES_RUNTIME_ROOT_PREFIX="${W}/root"; env="${W}/root/etc/redgres/redgres.env"
+  mkdir -p "${env%/*}"; echo "REDGRES_ENVIRONMENT=production" >"${env}"
+  release 1.0.0 50; snapshot="${rel}/1.0.0/.rollback-runtime"
+  redgres_snapshot_rollback_runtime "${rel}/1.0.0"
+  [[ ! -e "${snapshot}/env" && -e "${snapshot}/env.absent" ]]
+  echo "REDGRES_TLS_ISSUE_RESULT_FILE=/new" >>"${env}"
+  redgres_restore_rollback_runtime "${rel}/1.0.0"
+  [[ "$(cat "${env}")" == "REDGRES_ENVIRONMENT=production" ]]
+  # A snapshot of an earlier installer.
+  : >"${snapshot}/env"
+  redgres_restore_rollback_runtime "${rel}/1.0.0"
+  [[ "$(cat "${env}")" == "REDGRES_ENVIRONMENT=production" ]]
+  echo "REDGRES_TLS_ISSUE_RESULT_FILE=/old" >"${snapshot}/env"
+  fails redgres_restore_rollback_runtime "${rel}/1.0.0"'
+t 'only downloads that were left behind are removed' '
+  redgres_release_download_root() { printf "%s" "${W}/dl"; }
+  redgres_prune_release_downloads
+  mkdir -p "${W}/dl"/{aB3dE6,public.x1Y2z3,public.fresh1,my-own-archives}; echo x >"${W}/dl/aB3dE6/file"
+  touch -d "-2 days" "${W}/dl"/{aB3dE6,public.x1Y2z3,my-own-archives}
+  redgres_prune_release_downloads
+  [[ "$(ls "${W}/dl" | tr "\n" " ")" == "my-own-archives public.fresh1 " ]]
+  mkdir "${W}/real"; mkdir "${W}/real/aB3dE6"; touch -d "-2 days" "${W}/real/aB3dE6"
+  rm -r "${W}/dl"; ln -s "${W}/real" "${W}/dl"
+  redgres_prune_release_downloads; [[ -d "${W}/real/aB3dE6" ]]'
 t 'the report says how to turn the terminal on, and never that it is on by itself' '
   export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_TERMINAL_DIR="${W}/terminal"
   mkdir -p "${W}/units" "${W}/terminal"
@@ -525,7 +694,38 @@ t 'the report says how to turn the terminal on, and never that it is on by itsel
   : >"${W}/units/redgres-terminal.socket"
   [[ "$(redgres_finish_terminal_line)" == "off."*"redgres terminal on" ]]
   : >"${W}/terminal/password.json"
-  [[ "$(redgres_finish_terminal_line)" == "on "* ]]'
+  [[ "$(redgres_finish_terminal_line)" == "on."*"your Redgres password" ]]'
+t 'the terminal goes on only when chosen, and its password only through a pipe' '
+  redgres_opt_current_link() { printf "%s/current" "${W}"; }
+  mkdir -p "${W}/current"
+  printf "%s\n" "#!/bin/bash" "printf \"%s\n\" \"\$*\" >>${W}/args; env >>${W}/env; cat >>${W}/stdin; [[ ! -e ${W}/broken ]]" >"${W}/current/redgres"
+  chmod +x "${W}/current/redgres"
+  REDGRES_FINISH_OWNER_PASSWORD=terminal-canary
+  redgres_finish_turn_terminal_on >"${W}/out"
+  terminal_choice=no redgres_finish_turn_terminal_on >>"${W}/out"
+  [[ ! -e "${W}/args" && ! -s "${W}/out" ]]
+  terminal_choice=yes
+  redgres_finish_turn_terminal_on >>"${W}/out" 2>&1
+  [[ "$(cat "${W}/args")" == "terminal on --password-stdin" && "$(cat "${W}/stdin")" == terminal-canary && ! -s "${W}/out" ]]
+  : >"${W}/broken"
+  redgres_finish_turn_terminal_on >>"${W}/out" 2>&1
+  grep -q "could not be turned on" "${W}/out"
+  # A kept owner has a password that nobody here knows.
+  rm "${W}/args"; REDGRES_FINISH_OWNER_PASSWORD=""
+  redgres_finish_turn_terminal_on >>"${W}/out" 2>&1
+  [[ ! -e "${W}/args" ]] && grep -q "was not turned on" "${W}/out"
+  ! grep -q terminal-canary "${W}/out" "${W}/env"'
+t 'the summary of every public script says whether the terminal is on, and what is missing' '
+  export REDGRES_TERMINAL_DIR="${W}/terminal"; mkdir -p "${W}/terminal"
+  for script in install.sh install-dev.sh upgrade.sh scripts/install-summary.sh; do
+    rm -f "${W}/terminal/password.json"
+    eval "$(sed -n "/^redgres_summary_terminal() {/,/^}/p" "${REPO}/${script}")"
+    [[ "$(redgres_summary_terminal /opt/redgres 1)" == "off. To use it in the console: sudo /opt/redgres/current/redgres terminal on" ]]
+    [[ "$(redgres_summary_terminal /opt/redgres 0)" == *"create the owner first"*"redgres terminal on" ]]
+    : >"${W}/terminal/password.json"
+    [[ "$(redgres_summary_terminal /opt/redgres 1)" == "on."*"your Redgres password."* ]]
+    unset -f redgres_summary_terminal
+  done'
 t 'both units of the terminal say what the helper relies on' '
   units="${REPO}/deploy/systemd"
   grep -qx "ListenStream=/run/redgres-terminal.sock" "${units}/redgres-terminal.socket"

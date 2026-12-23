@@ -298,6 +298,17 @@ PY
 )"
 }
 
+# ARGS: OPT_ROOT OWNER(1 yes, 0 no, -1 unknown)
+redgres_summary_terminal() {
+  if [[ -e "${REDGRES_TERMINAL_DIR:-/var/lib/redgres-terminal}/password.json" ]]; then
+    printf '%s' 'on. It opens with your Redgres password.'
+  elif [[ "$2" -eq 0 ]]; then
+    printf 'off. To use it in the console, create the owner first, then: sudo %s/current/redgres terminal on' "$1"
+  else
+    printf 'off. To use it in the console: sudo %s/current/redgres terminal on' "$1"
+  fi
+}
+
 redgres_owner_configured() {
   local sqlite env_file="/etc/redgres/redgres.env" db_path count
   sqlite="$(redgres_summary_env_value REDGRES_SQLITE_PATH "${env_file}")"
@@ -1265,8 +1276,8 @@ redgres_print_install_summary() {
     printf '  \033[2mThen\033[0m       sign in at bootstrap URL → configure PostgreSQL/Redis in Settings%s.\n' "${domain_step}"
   fi
   printf '\n'
-  if [[ -f /etc/systemd/system/redgres-terminal.socket && ! -e /var/lib/redgres-terminal/password.json ]]; then
-    printf '  \033[1mTerminal\033[0m   off. To use it in the console: sudo %s/current/redgres terminal on\n\n' "${opt}"
+  if [[ -f /etc/systemd/system/redgres-terminal.socket ]]; then
+    printf '  \033[1mTerminal\033[0m   %s\n\n' "$(redgres_summary_terminal "${opt}" "${owner_ok}")"
   fi
   printf '  \033[2mLoopback:\033[0m http://%s  (tunnel origin — not public)\n' "${listen}"
   case "${channel}" in

@@ -161,6 +161,9 @@ export function FirstSteps() {
           .
         </li>
         <li>
+          Change your password once more, now that your domain encrypts what you type.
+        </li>
+        <li>
           Turn on the terminal if you want to work on the server without SSH: <DocLink to="terminal" />.
         </li>
       </ul>
@@ -306,8 +309,8 @@ export function YourAccount() {
   return (
     <>
       <Lead>
-        Redgres has one owner, with the user name <code>admin</code>. Its password opens the console and confirms
-        everything that cannot be undone.
+        Redgres has one owner, with the user name <code>admin</code>. Its password opens the console, confirms everything
+        that cannot be undone, and opens the terminal if you turned that on.
       </Lead>
       <H2>Sign in</H2>
       <p>
@@ -327,7 +330,10 @@ export function YourAccount() {
           Enter the present password and a new one. It needs at least 15 characters and must not be your user name. A
           sentence of several words is easy to remember and strong.
         </li>
-        <li>Sign in again. The change ends every session and every API key.</li>
+        <li>
+          Sign in again. The change ends every session and every API key. The terminal, if it is on, asks for the new
+          password too.
+        </li>
       </ol>
       <H2>If you forgot the password</H2>
       <p>
@@ -336,7 +342,7 @@ export function YourAccount() {
       </p>
       <Cmd id="owner-reset" />
       <Cmd id="owner-set" />
-      <p>Your databases, users and settings stay as they are.</p>
+      <p>Your databases, users and settings stay as they are. The terminal, if it is on, gets the new password too.</p>
       <H2>If sign-in is locked</H2>
       <p>
         Five wrong attempts within 15 minutes lock the sign-in for up to 15 minutes. Wait until the countdown ends. The
@@ -344,13 +350,13 @@ export function YourAccount() {
       </p>
       <H2>The passwords you may meet</H2>
       <Terms>
-        <Term name="Redgres password">Opens the console and confirms changes. You set it here.</Term>
+        <Term name="Redgres password">
+          Opens the console, confirms changes, and opens the <DocLink to="terminal" /> if you turned that on. You set it
+          here.
+        </Term>
         <Term name="API key">
           Lets a script or an assistant in, with the rights you chose. You make it under <Ui>API and MCP</Ui>. See{" "}
           <DocLink to="api-keys" />.
-        </Term>
-        <Term name="Terminal password">
-          Opens the terminal in the console. You set it on the server. See <DocLink to="terminal" />.
         </Term>
         <Term name="Password of a project user">
           For one database, used by an application. See <DocLink to="credentials" />.

@@ -183,7 +183,7 @@ export function Troubleshooting() {
       <Case see="The disk is full">
         <ol>
           <li>Find out what takes the space.</li>
-          <li>Delete old journal entries. That is always safe.</li>
+          <li>Shorten the logs. That is always safe.</li>
           <li>
             Keep fewer backups: set <code>REDGRES_BACKUP_KEEP</code> to a smaller number. The next backup deletes the
             old ones.
@@ -191,10 +191,14 @@ export function Troubleshooting() {
           <li>Get a bigger disk if the databases themselves have grown.</li>
         </ol>
         <p>
-          Never delete files below <code>/var/lib/postgresql</code> by hand. That destroys the databases.
+          Never delete files below <code>/var/lib/postgresql</code> by hand. That destroys the databases.{" "}
+          <DocLink to="disk-space" at="If the disk is full">
+            If the disk is full
+          </DocLink>{" "}
+          has every step.
         </p>
         <Cmd id="health-disk-large" />
-        <Cmd id="logs-vacuum" />
+        <Cmd id="logs-tidy" />
       </Case>
       <H2>Tools and terminal</H2>
       <Case see="“Set up Domain & Network first” under Expert tools">

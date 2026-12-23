@@ -2,6 +2,7 @@
 # The two root helpers behind Terminal and Logs in the console (ADR-016). systemd
 # listens on their sockets and starts them on demand, so nothing runs while nobody
 # uses them. The terminal stays off until `redgres terminal on` sets its password.
+# Also the root job that keeps the logs of this server within their limit.
 # Needs common.sh and app_install.sh to be sourced first.
 set -euo pipefail
 
@@ -12,7 +13,57 @@ redgres_sync_helper_units() {
   usage="$("${binary}" help 2>&1 || true)"
   redgres_sync_helper "${usage}" 'terminal on' redgres-terminal.socket redgres-terminal.service || failed=1
   redgres_sync_helper "${usage}" 'logs serve' redgres-logs.socket 'redgres-logs@.service' || failed=1
+  # Said here, because the callers only speak of Terminal and Logs.
+  redgres_sync_log_tidy_units "${usage}" ||
+    redgres_log 'limit for the server logs: NOT set up, so they can still grow. Run upgrade.sh with --repair to try again'
   return "${failed}"
+}
+
+# ARGS: USAGE. The timer runs the job every hour, the path unit when the owner
+# chooses another limit. Each one stays off when the owner disabled it.
+redgres_sync_log_tidy_units() {
+  local usage="$1" src dest_sys unit new=1 failed=0 off=''
+  src="$(redgres_domain_unit_src)"
+  dest_sys="$(redgres_systemd_unit_dir)"
+  if [[ "${usage}" != *'logs tidy'* ]]; then
+    [[ -f "${dest_sys}/redgres-logs-tidy.service" ]] || return 0
+    if command -v systemctl >/dev/null 2>&1; then
+      systemctl disable --now redgres-logs-tidy.timer >/dev/null 2>&1 || true
+      systemctl disable --now redgres-logs-tidy.path >/dev/null 2>&1 || true
+    fi
+    /usr/bin/rm -f "${dest_sys:?}"/redgres-logs-tidy.{timer,path,service}
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    redgres_log 'limit for the server logs: OFF, because this version does not have it. Updating brings it back'
+    return 0
+  fi
+  [[ ! -f "${dest_sys}/redgres-logs-tidy.timer" ]] || new=0
+  for unit in redgres-logs-tidy.timer redgres-logs-tidy.path; do
+    if [[ -f "${dest_sys}/${unit}" ]] && ! systemctl is-enabled --quiet "${unit}" 2>/dev/null; then
+      off+=" ${unit}"
+    fi
+  done
+  for unit in redgres-logs-tidy.service redgres-logs-tidy.timer redgres-logs-tidy.path; do
+    redgres_install_file "${src}/${unit}" "${dest_sys}/${unit}" 0644 || return 1
+  done
+  command -v systemctl >/dev/null 2>&1 || return 0
+  systemctl daemon-reload || return 1
+  for unit in redgres-logs-tidy.timer redgres-logs-tidy.path; do
+    if [[ " ${off} " == *" ${unit} "* ]]; then
+      redgres_log "limit for the server logs: ${unit} left OFF, because it was disabled on this host. Turn it on: systemctl enable --now ${unit}"
+    elif ! redgres_enable_start "${unit}"; then
+      # Without this file the next run tries again instead of taking it for an
+      # owner's choice.
+      /usr/bin/rm -f "${dest_sys:?}/${unit}"
+      failed=1
+    fi
+  done
+  [[ "${failed}" -eq 0 ]] || return 1
+  # In the background: the first run on an old server can have much to do. When it
+  # does not start, the timer does it.
+  if [[ "${off}" != *.timer* ]]; then
+    systemctl start --no-block redgres-logs-tidy.service >/dev/null 2>&1 || true
+    [[ "${new}" -eq 0 ]] || redgres_log 'limit for the server logs: on (redgres-logs-tidy.timer). Older entries go when the logs need more space than the console allows under System'
+  fi
 }
 
 # ARGS: USAGE COMMAND SOCKET SERVICE. A version without the command cannot answer

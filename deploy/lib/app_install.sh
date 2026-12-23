@@ -763,6 +763,15 @@ redgres_prepare_release_download_dir() {
   printf '%s' "${workdir}"
 }
 
+# A download that was killed, or lost its power, stays behind. No run takes a day.
+redgres_prune_release_downloads() {
+  local root
+  root="$(redgres_release_download_root)"
+  [[ -d "${root}" && ! -L "${root}" ]] || return 0
+  /usr/bin/find "${root}" -mindepth 1 -maxdepth 1 -type d \( -name '??????' -o -name 'public.??????' \) \
+    -mmin +1440 -exec /usr/bin/rm -rf -- {} +
+}
+
 redgres_download_latest_release() {
   local api='https://api.github.com/repos/SSujitX/redgres'
   local json urls tarball_url sums_url asset workdir
@@ -1014,11 +1023,26 @@ redgres_print_finish_box() {
   printf '+%s+\n' "${rule}"
 }
 
+# Turns the terminal on with the owner password that was made in this run, when
+# the owner chose so. The password goes through a pipe from a builtin: never into
+# an argument, the environment, a file or the log.
+redgres_finish_turn_terminal_on() {
+  local bin
+  [[ "${terminal_choice:-no}" == yes ]] || return 0
+  if [[ -z "${REDGRES_FINISH_OWNER_PASSWORD}" ]]; then
+    redgres_log 'The terminal was not turned on: only a password that was made in this run is known here'
+    return 0
+  fi
+  bin="$(redgres_opt_current_link)/redgres"
+  printf '%s\n' "${REDGRES_FINISH_OWNER_PASSWORD}" | "${bin}" terminal on --password-stdin >/dev/null ||
+    redgres_log 'The terminal could not be turned on. The reason stands above; everything else is installed'
+}
+
 redgres_finish_terminal_line() {
   if [[ ! -f "$(redgres_systemd_unit_dir)/redgres-terminal.socket" ]]; then
     printf '%s' 'not set up; run the update with --repair'
   elif redgres_terminal_password_set; then
-    printf '%s' 'on (its password was set earlier)'
+    printf '%s' 'on. It opens with your Redgres password'
   else
     printf '%s' 'off. To use it: sudo /opt/redgres/current/redgres terminal on'
   fi
@@ -1081,6 +1105,7 @@ redgres_finish_box_rows() {
 
 redgres_finish_report() {
   local origin login_line pg_login_line pg_master_line pg_login_secret pg_master_secret email
+  redgres_finish_turn_terminal_on
   # What the application was told, not a second guess that can differ.
   origin="$(sed -n 's/^REDGRES_BASE_URL=\(http:.*:8989\)$/\1/p' "${REDGRES_ENV_FILE:-/etc/redgres/redgres.env}" 2>/dev/null | tail -n1 || true)"
   [[ -n "${origin}" ]] || origin="$(redgres_bootstrap_base_url)"

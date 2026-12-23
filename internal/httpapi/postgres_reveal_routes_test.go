@@ -273,30 +273,6 @@ func TestPostgresRevealSuccessReturnsPasswordAndURLs(t *testing.T) {
 	}
 }
 
-func TestPostgresRevealOmitsURLsWhenPublicHostUnset(t *testing.T) {
-	fx := loadPython49(t)
-	srv := testServerWithPostgres(t, revealInventory(t, revealMemory(t, fx), fx))
-	seedOwner(t, srv)
-	h := srv.Handler()
-	cookie, csrf := login(t, h)
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, authed(http.MethodPost, postgresRevealPath, cookie, csrf, ``))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d %s", rec.Code, rec.Body.String())
-	}
-	var body map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
-	cred, _ := body["credential"].(map[string]any)
-	if cred["password"] != fx.ASCII.Plaintext {
-		t.Fatal("password must still be returned")
-	}
-	if _, ok := cred["urls"]; ok {
-		t.Fatalf("urls must be omitted: %#v", cred)
-	}
-}
-
 func TestPostgresRevealAuditFailClosed(t *testing.T) {
 	fx := loadPython49(t)
 	srv := testServerWithPostgres(t, revealInventory(t, revealMemory(t, fx), fx))

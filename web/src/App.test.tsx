@@ -1081,6 +1081,13 @@ function unknownApi(url: string) {
   if (url === "/api/v1/backup") {
     return jsonResponse(200, { configured: false });
   }
+  if (url === "/api/v1/storage") {
+    return jsonResponse(200, {
+      disk: null,
+      logs: { limit_mb: 1024, choices_mb: [512, 1024], used: null },
+      audit: { keep_days: 365, choices_days: [90, 365], max_events: 100000, events: 0, oldest_at: null },
+    });
+  }
   if (isConnectionUrl(url)) {
     return postgresConnectionAbsent();
   }
@@ -1274,6 +1281,48 @@ describe("App session and login", () => {
     expect(screen.getByLabelText("Current password")).toHaveValue("");
   });
 
+  it.each([
+    ["unchanged", "the terminal still asks for the old one"],
+    ["unknown", "the terminal did not answer"],
+    ["changed", ""],
+    ["off", ""],
+  ])("says at the sign-in what a new password did to the terminal: %s", async (terminal, words) => {
+    stubFetch((url) => {
+      if (url.includes("/api/v1/session")) {
+        return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "c".repeat(64) });
+      }
+      if (url.includes("/api/v1/auth/password")) {
+        return jsonResponse(200, { ok: true, terminal });
+      }
+      if (url.includes("/api/v1/auth/login")) {
+        return jsonResponse(401, { error: { code: "unauthorized", message: "Invalid username or password" } });
+      }
+      return unknownApi(url);
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "admin" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Change password" }));
+    fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "owner-secret-15" } });
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "owner-secret-16" } });
+    fireEvent.change(screen.getByLabelText("Confirm new password"), { target: { value: "owner-secret-16" } });
+    fireEvent.click(screen.getByRole("button", { name: "Change password" }));
+    const username = await screen.findByLabelText("Username");
+    const command = "sudo /opt/redgres/current/redgres terminal on";
+    if (words === "") {
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.queryByText(command)).toBeNull();
+      return;
+    }
+    expect(screen.getByRole("alert")).toHaveTextContent(words);
+    expect(screen.getByText(command)).toBeInTheDocument();
+    // A mistyped password must not take the command away.
+    fireEvent.change(username, { target: { value: "admin" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("Invalid username or password.")).toBeInTheDocument();
+    expect(screen.getByText(command)).toBeInTheDocument();
+  });
+
   it("logs out with the CSRF header and returns to login", async () => {
     const fetch = stubFetch((url, init) => {
       if (url.includes("/api/v1/session")) {
@@ -1382,8 +1431,8 @@ describe("App session and login", () => {
     fireEvent.click(search);
     fireEvent.change(screen.getByLabelText("Search pages, databases, and ACL users"), { target: { value: "audit" } });
     const searchDialog = screen.getByRole("dialog", { name: "Search" });
-    // The page and the article about it.
-    expect(within(searchDialog).getByRole("status")).toHaveTextContent("2 matching pages.");
+    // The page, the article about it, and the one about how long it is kept.
+    expect(within(searchDialog).getByRole("status")).toHaveTextContent("3 matching pages.");
     fireEvent.click(screen.getByRole("button", { name: "Close search" }));
     await waitFor(() => {
       expect(search).toHaveFocus();
@@ -8203,7 +8252,7 @@ describe("App session and login", () => {
     expect(within(redis).getByText("Clients")).toBeInTheDocument();
     expect(within(redis).getByText("4")).toHaveClass("metric");
     expect(within(redis).getByText("Used / max memory")).toBeInTheDocument();
-    expect(within(redis).getByText("1.0 MiB / Unlimited")).toHaveClass("metric");
+    expect(within(redis).getByText("1.0 MB / Unlimited")).toHaveClass("metric");
     expect(within(redis).getByText("Ops/s")).toBeInTheDocument();
     expect(within(redis).getByText("12")).toHaveClass("metric");
     expect(within(redis).getByText("DB size")).toBeInTheDocument();
@@ -8424,7 +8473,7 @@ describe("App session and login", () => {
     expect(within(postgres).queryByText("Ops/s")).not.toBeInTheDocument();
     expect(within(postgres).queryByText("8.2.1")).not.toBeInTheDocument();
     expect(within(redis).getByText("8.2.1")).toBeInTheDocument();
-    expect(within(redis).getByText("1.0 MiB / Unlimited")).toBeInTheDocument();
+    expect(within(redis).getByText("1.0 MB / Unlimited")).toBeInTheDocument();
     expect(redis).toHaveClass("status-card-redis");
     expect(postgres).not.toHaveClass("status-card-redis");
   });

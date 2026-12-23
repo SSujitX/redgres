@@ -5,6 +5,7 @@ import ServiceLead from "../../components/ServiceRow";
 import { indexById, presentation, SERVICES, StateText } from "../../components/serviceStatus";
 import BackupPanel from "./BackupPanel";
 import ChangeSwitches from "./ChangeSwitches";
+import StoragePanel from "./StoragePanel";
 
 const sessionExpired = "Your session has expired. Sign in again to continue.";
 const statusUnavailable = "Component status is unavailable. Try again.";
@@ -16,9 +17,11 @@ function isAbortError(err: unknown): boolean {
 export default function SystemPage({
   csrf = "",
   onStatus,
+  onSelectArticle,
 }: {
   csrf?: string;
   onStatus?: (components: StatusComponent[] | null, error: string) => void;
+  onSelectArticle?: (id: string, place?: string) => void;
 }) {
   const [components, setComponents] = useState<StatusComponent[] | null>(null);
   const [error, setError] = useState("");
@@ -129,6 +132,7 @@ export default function SystemPage({
         </ul>
       )}
       <BackupPanel refreshNonce={refreshNonce} />
+      <StoragePanel csrf={csrf} refreshNonce={refreshNonce} onSelectArticle={onSelectArticle} />
       <ChangeSwitches key={refreshNonce} csrf={csrf} />
     </article>
   );

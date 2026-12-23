@@ -277,6 +277,14 @@ export const serverCommands: readonly ServerCommand[] = [
     note: "Deletes journal files older than 14 days. They cannot be brought back.",
   },
   {
+    id: "logs-tidy",
+    group: "logs",
+    title: "Shorten the logs to their limit now",
+    text: "systemctl start redgres-logs-tidy.service",
+    effect: "changes",
+    note: "Deletes the oldest logs over the limit chosen under System. It runs every hour by itself.",
+  },
+  {
     id: "logs-debug-on",
     group: "logs",
     title: "Make the console log more",
@@ -960,7 +968,7 @@ export const serverCommands: readonly ServerCommand[] = [
     title: "Get a new Redgres password",
     text: "/opt/redgres/current/redgres create-owner --generate --replace --username admin --sqlite-path /var/lib/redgres/redgres.db",
     effect: "changes",
-    note: "Prints a new password once and ends every session of the console. Write it down before you close the window.",
+    note: "Prints a new password once and ends every session of the console. The terminal, if it is on, gets it too. Write it down before you close the window.",
   },
   {
     id: "owner-set",
@@ -968,7 +976,7 @@ export const serverCommands: readonly ServerCommand[] = [
     title: "Set a Redgres password of your own",
     text: "/opt/redgres/current/redgres create-owner --replace --username admin --sqlite-path /var/lib/redgres/redgres.db",
     effect: "changes",
-    note: "Asks twice for the new password, at least 15 characters, and ends every session of the console.",
+    note: "Asks twice for the new password, at least 15 characters, and ends every session of the console. The terminal, if it is on, gets it too.",
   },
   {
     id: "ssh-sign-ins",
@@ -989,7 +997,7 @@ export const serverCommands: readonly ServerCommand[] = [
     title: "Change the password of root",
     text: "passwd",
     effect: "changes",
-    note: "Changes the Linux password of this server. The Redgres password and the terminal password stay.",
+    note: "Changes the Linux password of this server. The Redgres password stays.",
   },
 
   /* ---------------------------------------------------------- Terminal */
@@ -1002,10 +1010,10 @@ export const serverCommands: readonly ServerCommand[] = [
   {
     id: "terminal-on",
     group: "terminal",
-    title: "Turn the terminal on, or change its password",
+    title: "Turn the terminal on, or give it your present password",
     text: "/opt/redgres/current/redgres terminal on",
     effect: "changes",
-    note: "Asks for a terminal password. Press Enter alone to get a generated one. Whoever knows it and can sign in to the console has root on this server.",
+    note: "Asks for your Redgres password. From then on it opens a root shell in the console, so whoever knows it and can reach the console has the whole server.",
     overSsh: true,
   },
   {
@@ -1014,7 +1022,7 @@ export const serverCommands: readonly ServerCommand[] = [
     title: "Turn the terminal off",
     text: "/opt/redgres/current/redgres terminal off",
     effect: "stops",
-    note: "Ends the open shell and removes the terminal password. In the terminal of the console it ends the window you type in.",
+    note: "Ends the open shell. Your Redgres password then opens the console only. In the terminal of the console it ends the window you type in.",
   },
   {
     id: "terminal-units",
@@ -1124,6 +1132,14 @@ export const serverCommands: readonly ServerCommand[] = [
     text: "apt-get upgrade",
     effect: "stops",
     note: "Can restart PostgreSQL, PgBouncer and Docker, so applications lose their connections for a moment. It lists the packages and asks first. Make a backup before.",
+  },
+  {
+    id: "health-packages-clean",
+    group: "health",
+    title: "Delete downloaded packages",
+    text: "apt-get clean",
+    effect: "changes",
+    note: "Deletes the installation files of packages. What is installed stays, and Ubuntu downloads a file again if it needs it.",
   },
   {
     id: "health-restart-needed",

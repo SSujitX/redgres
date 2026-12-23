@@ -99,6 +99,7 @@ type redisCreateResource struct {
 
 type redisCreateURLs struct {
 	Primary string `json:"primary"`
+	Reach   reach  `json:"reach" jsonschema:"server when the address works for programs on this server only, network when other computers can use it"`
 }
 
 type redisCreateCredential struct {
@@ -223,16 +224,8 @@ func (s *Server) handleRedisUsersCreate(w http.ResponseWriter, r *http.Request) 
 	cred := redisCreateCredential{
 		Username: created.User.Username,
 		Password: created.Password,
+		URLs:     s.redisURLs(created.User.Username, created.Password),
 		OneTime:  true,
-	}
-	if s.cfg.RedisPublicHost != "" && s.cfg.RedisPublicPort != "" {
-		primary, urlErr := redisadmin.ProjectConnectionURL(s.cfg.RedisPublicHost, s.cfg.RedisPublicPort, created.User.Username, created.Password)
-		if urlErr != nil {
-			_ = s.audit.Record(actor, "redis.user.create", created.User.Username, "failure", requestID(r), requestClientIP(r), meta)
-			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisUnavailableMessage)
-			return
-		}
-		cred.URLs = &redisCreateURLs{Primary: primary}
 	}
 	if err := s.audit.Record(actor, "redis.user.create", created.User.Username, "success", requestID(r), requestClientIP(r), meta); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
@@ -316,16 +309,8 @@ func (s *Server) handleRedisUserRotate(w http.ResponseWriter, r *http.Request) {
 	cred := redisCreateCredential{
 		Username: rotated.User.Username,
 		Password: rotated.Password,
+		URLs:     s.redisURLs(rotated.User.Username, rotated.Password),
 		OneTime:  true,
-	}
-	if s.cfg.RedisPublicHost != "" && s.cfg.RedisPublicPort != "" {
-		primary, urlErr := redisadmin.ProjectConnectionURL(s.cfg.RedisPublicHost, s.cfg.RedisPublicPort, rotated.User.Username, rotated.Password)
-		if urlErr != nil {
-			_ = s.audit.Record(actor, "redis.user.rotate", rotated.User.Username, "failure", requestID(r), requestClientIP(r), meta)
-			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisUnavailableMessage)
-			return
-		}
-		cred.URLs = &redisCreateURLs{Primary: primary}
 	}
 	meta["persisted"] = rotated.Persisted
 	if err := s.audit.Record(actor, "redis.user.rotate", rotated.User.Username, "success", requestID(r), requestClientIP(r), meta); err != nil {

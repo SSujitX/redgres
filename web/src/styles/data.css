@@ -393,14 +393,13 @@
 
 .sheet-search > select {
   flex: 0 1 9.5rem;
+  --select-inset: var(--space-2);
   min-width: 0;
-  padding: 0 6px;
   border: 1px solid var(--line-strong);
   border-radius: 0 var(--radius-control) var(--radius-control) 0;
-  background: var(--surface);
+  background-color: var(--surface);
   color: var(--ink-soft);
   font-size: var(--text-sm);
-  text-overflow: ellipsis;
 }
 
 .sheet-search > :is(input, select):focus-visible {
@@ -428,11 +427,11 @@
 }
 
 .sheet-pager select {
+  --select-inset: 6px;
   min-height: 28px;
-  padding: 0 2px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
-  background: var(--surface);
+  background-color: var(--surface);
   color: var(--ink);
 }
 
@@ -792,10 +791,13 @@
 .cell-editor > :is(input, select) {
   flex: 1;
   min-width: 0;
-  padding: 0 var(--space-3);
   border: 0;
-  background: none;
+  background-color: transparent;
   font-size: var(--text-mono);
+}
+
+.cell-editor > input {
+  padding: 0 var(--space-3);
 }
 
 .cell-editor > :is(input, select):focus-visible {

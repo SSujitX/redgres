@@ -64,6 +64,55 @@ The settings are `REDGRES_BACKUP_*` in `/etc/redgres/redgres.env` ([CONFIGURATIO
 | `retention_failed` | The set is good, old sets could not be removed. Watch disk space. |
 | `cancelled`, `timed_out`, `interrupted` | The run was stopped, reached its limit, or ended with the host. Run again. |
 
+## Disk space
+
+| What | Where | Kept | Change it |
+|---|---|---|---|
+| Logs of the server | systemd journal, `/var/log/syslog`, `auth.log`, `kern.log` | with the next row together 1 GB | console, **System**: 256 MB to 5 GB |
+| Logs of PostgreSQL and PgBouncer | `/var/log/postgresql` | a quarter of that limit | same setting |
+| Logs of the containers | Docker, `docker logs redgres-redis` | 30 MB for each container | not adjustable |
+| Audit log | `/var/lib/redgres/redgres.db` | 365 days, at most 100,000 events | console, **System**: 30 to 365 days |
+| Backups | `/var/lib/redgres/backups` | the newest `REDGRES_BACKUP_KEEP` sets | `/etc/redgres/redgres.env` |
+| Releases | `/opt/redgres/releases` | the running one and two before it | not adjustable |
+
+`redgres-logs-tidy.timer` shortens the logs every hour, oldest entries first, and a new limit works at once. Between two runs they can be larger.
+
+```bash
+systemctl list-timers redgres-logs-tidy.timer                # next run
+systemctl start redgres-logs-tidy.service                    # run now
+journalctl -u redgres-logs-tidy.service -n 20 --no-pager     # what it did
+systemctl disable --now redgres-logs-tidy.timer redgres-logs-tidy.path   # turn it off; updates respect that
+```
+
+An update from a version without the limit for containers does not restart Redis. It prints the command that does, and repeats that at each update until it was run.
+
+### The disk is full
+
+PostgreSQL stops when it cannot write, and Redis refuses writes when it cannot save. Find what takes the space, as root:
+
+```bash
+df -h                                                        # which disk
+du -xh --max-depth=3 /var /opt 2>/dev/null | sort -h | tail -n 15
+journalctl --disk-usage
+docker system df
+```
+
+Then free some of it:
+
+```bash
+systemctl start redgres-logs-tidy.service                    # logs down to the limit
+journalctl --vacuum-size=100M                                # the journal further, once
+apt-get clean                                                # downloaded packages
+```
+
+If the backups are the largest part, make sure that they are also off this server, then lower `REDGRES_BACKUP_KEEP`; the next backup removes the older sets ([BACKUP_RECOVERY.md](BACKUP_RECOVERY.md)). If it is a database, delete data there or enlarge the disk. Never delete files in `/var/lib/postgresql`, also not in `pg_wal`, nor in `/var/lib/redgres/redis`: that destroys the database. Afterwards check the services:
+
+```bash
+systemctl restart redgres
+pg_lsclusters
+docker ps --filter name=redgres-
+```
+
 ## Release/update procedure
 
 1. Read release notes and schema compatibility.
@@ -74,7 +123,7 @@ The settings are `REDGRES_BACKUP_*` in `/etc/redgres/redgres.env` ([CONFIGURATIO
 6. Run integration smoke tests.
 7. Switch `current`/route according to migration state.
 8. Monitor logs/audit/latency/errors through observation window.
-9. Retain prior compatible release.
+9. Nothing to clean up: the update keeps the running release and the two before it.
 
 PostgreSQL/PgBouncer/extension packages are not part of an ordinary Redgres application update. Apply those only through a separately approved plan from [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md), with exact package and extension release notes, database backups, preload/config diff, capacity review, maintenance window and restore evidence.
 
@@ -126,7 +175,11 @@ Reset only through local root/CLI workflow, revoke all sessions, review login/au
 
 ### Terminal of the console
 
-`redgres terminal off` on the server ends the open shell and removes the password. When the helper does not answer, it stops the service `redgres-terminal`, and if that fails too it says so instead of reporting success; `redgres terminal on` sets a new one. The same applies when the password may be known to someone else, or when the owner password or a session was exposed: a session alone opens no shell, but the terminal password was typed into the same console. Then read `journalctl -u redgres-terminal`: openings, refusals and ends stand there with the client address, where the web process cannot change them. To take the terminal off the server for good, also run `systemctl disable --now redgres-terminal.socket`; updates respect that.
+`redgres terminal off` on the server ends the open shell and turns the terminal off. When the helper does not answer, it stops the service `redgres-terminal`, and if that fails too it says so instead of reporting success; `redgres terminal on` asks for the owner password and turns it on again.
+
+The terminal opens with the owner password. If someone else may know it, or a session was exposed, first run `terminal off`, then set a new owner password with `redgres create-owner --replace`, and only then turn the terminal on again. Then read `journalctl -u redgres-terminal`: openings, refusals and ends stand there with the client address, where the web process cannot change them.
+
+If the terminal refuses the new owner password after a change or after a restore of the control state, it still has the older one: run `sudo /opt/redgres/current/redgres terminal on` and type the present password. To take the terminal off the server for good, also run `systemctl disable --now redgres-terminal.socket`; updates respect that.
 
 ### API key
 
