@@ -13,8 +13,8 @@ export const serviceNames: Record<string, { name: string; mark: ServiceMark }> =
   redis: { name: "Redis", mark: "redis" },
   redgres: { name: "Redgres", mark: "redgres" },
   tunnel: { name: "Tunnel", mark: "cloud" },
-  pgadmin: { name: "pgAdmin", mark: "tools" },
-  redis_insight: { name: "Redis Insight", mark: "tools" },
+  pgadmin: { name: "pgAdmin", mark: "table" },
+  redis_insight: { name: "Redis Insight", mark: "insight" },
   other: { name: "Everything else", mark: "rest" },
 };
 

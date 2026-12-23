@@ -1155,15 +1155,15 @@ export const serverCommands: readonly ServerCommand[] = [
     note: "“System clock synchronized: yes” is right.",
   },
   {
-    id: "health-ubuntu",
+    id: "health-system",
     group: "health",
-    title: "Which Ubuntu is this?",
+    title: "Which system is this?",
     text: "cat /etc/os-release",
   },
   {
     id: "health-updates-look",
     group: "health",
-    title: "Ask Ubuntu for new updates",
+    title: "Look for new updates",
     text: "apt-get update",
     effect: "changes",
     note: "Refreshes the list of packages. It installs nothing.",
@@ -1177,7 +1177,7 @@ export const serverCommands: readonly ServerCommand[] = [
   {
     id: "health-updates-install",
     group: "health",
-    title: "Install the updates of Ubuntu",
+    title: "Install the updates of the system",
     text: "apt-get upgrade",
     effect: "stops",
     note: "Can restart PostgreSQL, PgBouncer and Docker, so applications lose their connections for a moment. It lists the packages and asks first. Make a backup before.",
@@ -1196,7 +1196,7 @@ export const serverCommands: readonly ServerCommand[] = [
     title: "Delete downloaded packages",
     text: "apt-get clean",
     effect: "changes",
-    note: "Deletes the installation files of packages. What is installed stays, and Ubuntu downloads a file again if it needs it.",
+    note: "Deletes the installation files of packages. What is installed stays, and the system downloads a file again if it needs it.",
   },
   {
     id: "health-packages-repair",
@@ -1247,7 +1247,7 @@ export const serverCommands: readonly ServerCommand[] = [
   {
     id: "health-restart-needed",
     group: "health",
-    title: "Does Ubuntu want a restart?",
+    title: "Does the server need a restart?",
     text: "cat /var/run/reboot-required 2>/dev/null || echo 'No restart needed'",
   },
   {

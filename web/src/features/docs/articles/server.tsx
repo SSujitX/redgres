@@ -871,7 +871,7 @@ export function FirewallPorts() {
     <>
       <Lead>
         Redgres needs no open port of its own once a domain is connected. Only SSH has to be reachable from outside, and
-        PostgreSQL if you open it to other computers. This article shows how to check that, and how to use the firewall of Ubuntu, called UFW.
+        PostgreSQL if you open it to other computers. This article shows how to check that, and how to use the firewall UFW.
       </Lead>
       <H2>Which port is for whom</H2>
       <div className="doc-table-wrap">

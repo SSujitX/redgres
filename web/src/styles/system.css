@@ -164,24 +164,6 @@
   width: min(80%, 340px);
 }
 
-.expert-tools > .form-warning {
-  margin-bottom: var(--space-5);
-}
-
-.tool-blocked {
-  margin-top: 4px;
-  color: var(--warning);
-  font-size: var(--text-sm);
-}
-
-.tool-activity {
-  margin-top: var(--space-8);
-}
-
-.tool-activity > h2 {
-  margin-bottom: var(--space-3);
-}
-
 @media (max-width: 767px) {
   .storage-disk {
     grid-template-columns: minmax(0, 1fr);
@@ -206,23 +188,5 @@
   .backup-facts > div + div {
     border-top: 1px solid var(--line);
     border-left: 0;
-  }
-
-  .expert-tools > .service-row {
-    flex-wrap: wrap;
-    row-gap: var(--space-3);
-    padding: 14px 0;
-  }
-
-  .expert-tools > .service-row .service-lead {
-    flex-basis: 100%;
-  }
-
-  .expert-tools > .service-row .form-actions {
-    width: 100%;
-  }
-
-  .expert-tools > .service-row .form-actions > button {
-    flex: 1 1 auto;
   }
 }
