@@ -143,6 +143,37 @@ func TestRemove(t *testing.T) {
 	}
 }
 
+func TestDiscardedRequest(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "x.request")
+	if err := os.MkdirAll(filepath.Join(path, "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := Host{}.Discard(path)
+	if _, gone := os.Lstat(path); err != nil || !errors.Is(gone, fs.ErrNotExist) {
+		t.Errorf("full directory: %v, %v", err, gone)
+	}
+	if _, err := os.Lstat(filepath.Join(kept, "x")); err != nil {
+		t.Error(err)
+	}
+	if err := os.Symlink(path, path); err != nil {
+		t.Fatal(err)
+	}
+	if kept, err := (Host{}).Discard(path); kept != "" || err != nil {
+		t.Errorf("link to itself: %q, %v", kept, err)
+	}
+	if _, err := (Host{}).Discard(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("nothing there: %v", err)
+	}
+}
+
+// A program of postgres in the session of root could type into the terminal of root.
+func TestRunHasItsOwnSession(t *testing.T) {
+	out, err := Host{}.Run(context.Background(), "", "/bin/sh", "-c", "ps -o sid= -p $$; echo $$")
+	if f := strings.Fields(out); err != nil || len(f) != 2 || f[0] != f[1] {
+		t.Errorf("session and process %q, %v", f, err)
+	}
+}
+
 func TestRunReportsWhatAProgramSaid(t *testing.T) {
 	out, err := Host{}.Run(context.Background(), "", "/bin/sh", "-c", "echo $HOME; exit 0")
 	if err != nil || out != "/nonexistent\n" {
@@ -179,6 +210,39 @@ func TestReadSockets(t *testing.T) {
 	}
 	if got := readSockets(table); !slices.Equal(got, want) {
 		t.Errorf("got %v\nwant %v", got, want)
+	}
+}
+
+func TestSocketsThatCannotBeSeen(t *testing.T) {
+	const table = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid\n   0: 0100007F:1538 00000000:0000 0A 0:0 00:0 0 112\n"
+	for name, tc := range map[string]struct {
+		files map[string]string
+		found int // or -1 for an error
+	}{
+		"both":                {map[string]string{"tcp": table, "tcp6": table}, 2},
+		"without IPv6":        {map[string]string{"tcp": table}, 1},
+		"nothing":             {nil, -1},
+		"only IPv6":           {map[string]string{"tcp6": table}, -1},
+		"an empty file above": {map[string]string{"tcp": "", "tcp6": table}, -1},
+		"the same for IPv6":   {map[string]string{"tcp": table, "tcp6": ""}, -1},
+	} {
+		dir := t.TempDir()
+		for file, body := range tc.files {
+			if err := os.WriteFile(filepath.Join(dir, file), []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if found, err := socketsIn(dir); (err != nil) != (tc.found < 0) || err == nil && len(found) != tc.found {
+			t.Errorf("%s: %v, %v", name, found, err)
+		}
+	}
+	// A directory hides the table, too, and root can read everything else.
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "tcp"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if found, err := socketsIn(dir); err == nil {
+		t.Errorf("a directory: %v", found)
 	}
 }
 

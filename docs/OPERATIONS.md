@@ -288,7 +288,7 @@ The console shows one of these reasons:
 
 A computer that is listed and still cannot connect is most often stopped by the firewall of the hosting provider.
 
-Superusers and other powerful roles are refused by name, and PgBouncer knows the addresses of the server by number. `redgres-access.timer` renews both lists every hour, and so does every start of the server. After creating such a role with another tool, or after the server got another address, run `systemctl start redgres-access` to do it at once. A run that finds nothing new changes nothing and writes nothing to the log.
+Superusers and other powerful roles are refused by name, and PgBouncer knows the addresses of the server by number. `redgres-access.timer` renews both lists every hour, and so does every start of the server. After creating such a role with another tool, or after the server got another address, run `systemctl start redgres-access` to do it at once. A run that finds nothing new changes nothing and writes nothing to the log. With more than about 10,000 such roles the file would get too large; the journal then says that the lists were not renewed. Closing still works.
 
 To turn all of it off: `systemctl disable --now redgres-access.timer redgres-access.path redgres-access.service`. Updates respect that. It closes nothing.
 

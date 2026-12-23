@@ -1346,6 +1346,22 @@ t 'both units of the terminal say what the helper relies on' '
   grep -qx "KillMode=process" "${units}/redgres-terminal.service"
   # With it, removing the socket in a rollback would end the shell the rollback runs in.
   ! grep -q "^Requires=" "${units}/redgres-terminal.service"'
+# systemd follows links in the paths of a unit, as root. The account redgres can put
+# one in place of anything directly in /var/lib/redgres: that stops the unit, or hides
+# or shows it something else. These are the few that have to stand there.
+t 'no unit names a path that the console can replace' '
+  allowed="cloudflared-redgres.path PathChanged=/var/lib/redgres/secrets/cloudflared-tunnel-token
+cloudflared-redgres.service ConditionPathExists=/var/lib/redgres/secrets/cloudflared-tunnel-token
+cloudflared-redgres.service LoadCredential=TUNNEL_TOKEN:/var/lib/redgres/secrets/cloudflared-tunnel-token
+redgres-access.path PathChanged=/var/lib/redgres/postgres-access.request
+redgres-bootstrap-ufw-remove.path PathExists=/var/lib/redgres/bootstrap-ufw-remove.requested
+redgres-care.path PathExists=/var/lib/redgres/server-care.request
+redgres-logs-tidy.path PathChanged=/var/lib/redgres/log-limit
+redgres-tls-issue.path PathChanged=/var/lib/redgres/tls-issue.request
+redgres-tls-issue.path PathExists=/var/lib/redgres/tls-issue.request"
+  cd "${REPO}/deploy/systemd"
+  found="$(grep -HE "^[A-Za-z]+=.*(/var/lib/redgres/|%S/|[= ]redgres/)" -- *.service *.path *.socket *.timer | tr -d "\r" | sed "s/:/ /" | LC_ALL=C sort)"
+  [[ "${found}" == "${allowed}" ]] || { diff <(echo "${allowed}") <(echo "${found}"); false; }'
 t 'an update sets the backup folder before the restart and the timer after the health check' '
   body="$(declare -f redgres_update_apply)"
   env_at="${body%%redgres_ensure_backup_env \|\|*}"; restart_at="${body%%systemctl restart redgres.service*}"

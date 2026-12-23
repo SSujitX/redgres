@@ -83,11 +83,10 @@ func (j *Job) Apply(ctx context.Context) error {
 		req, refused := j.request()
 		last := j.lastResult()
 		if req.ID == "" && refused != nil {
-			// The path unit does not start again while a link that leads nowhere is there.
+			// The path unit does not start again while a link that leads nowhere is there,
+			// and the console cannot put its request where a directory is.
 			j.Log.Warn("removing what is no request", "error", refused)
-			if err := j.System.Remove(pgaccess.RequestFile); err != nil {
-				j.Log.Warn("it is still there", "error", err)
-			}
+			j.discardRequest()
 		}
 		if req.ID == "" || req.ID == last.ID {
 			if answered {
@@ -121,10 +120,8 @@ func (j *Job) Close(ctx context.Context, id string) error {
 		return err
 	}
 	defer unlock()
-	if err := j.System.Remove(pgaccess.RequestFile); err != nil {
-		// The console owns the directory. It must not keep the owner from closing.
-		j.Log.Warn("the last request of the console is still there", "error", err)
-	}
+	// The console owns the directory. It must not keep the owner from closing.
+	j.discardRequest()
 	if err := j.answer(ctx, pgaccess.Request{ID: id}, nil, j.lastResult()); err != nil {
 		return err
 	}
@@ -135,6 +132,15 @@ func (j *Job) Close(ctx context.Context, id string) error {
 		return errors.New("closed, but not everything went well: " + last.Failed)
 	}
 	return nil
+}
+
+func (j *Job) discardRequest() {
+	switch kept, err := j.System.Discard(pgaccess.RequestFile); {
+	case err != nil && !errors.Is(err, fs.ErrNotExist):
+		j.Log.Warn("what stands in place of a request is still there", "error", err)
+	case kept != "":
+		j.Log.Warn("a directory stood in place of a request; delete it by hand", "kept", kept)
+	}
 }
 
 // request returns the zero Request when there is none that can be answered. An
@@ -387,7 +393,11 @@ func (j *Job) reachable(c *cluster) bool {
 		}
 	}
 	for port, account := range accounts {
-		if at, err := j.System.Listening(account, port); err == nil && slices.ContainsFunc(at, outside) {
+		at, err := j.System.Listening(account, port)
+		if err != nil {
+			j.Log.Warn("cannot see who listens, so this counts as open", "port", port, "error", err)
+		}
+		if err != nil || slices.ContainsFunc(at, outside) {
 			return true
 		}
 	}

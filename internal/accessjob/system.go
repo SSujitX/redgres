@@ -22,6 +22,9 @@ type System interface {
 	Write(path string, body []byte, like string) error
 	// Remove is no error when the file is gone already.
 	Remove(path string) error
+	// Discard takes away whatever another account put at path. What it cannot
+	// remove in one step gets a new name, which it returns.
+	Discard(path string) (kept string, err error)
 
 	Result() (pgaccess.Result, error)
 	Publish(pgaccess.Result) error

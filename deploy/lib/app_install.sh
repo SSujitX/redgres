@@ -802,8 +802,9 @@ redgres_install_domain_runtime() {
       /usr/bin/timeout 60 systemctl restart cloudflared-redgres.service >/dev/null 2>&1 ||
         redgres_log 'cloudflared: the connector is not connected yet; see: journalctl -u cloudflared-redgres.service'
     fi
-    # ConditionPathExists skips this when the token is not written yet.
-    systemctl start cloudflared-redgres.service >/dev/null 2>&1 || true
+    # ConditionPathExists skips this when the token is not written yet. Without a limit
+    # it would wait for ever for a token that is a pipe.
+    /usr/bin/timeout 60 systemctl start cloudflared-redgres.service >/dev/null 2>&1 || true
     redgres_start_trigger cloudflared-redgres.path || true
     redgres_start_trigger redgres-tls-issue.path || true
     redgres_enable_start "$(redgres_certbot_timer)" || true

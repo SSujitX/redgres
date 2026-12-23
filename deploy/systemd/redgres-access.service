@@ -51,7 +51,9 @@ ProtectHome=true
 TemporaryFileSystem=/etc/redgres:ro
 BindReadOnlyPaths=-/etc/redgres/tls-targets
 InaccessiblePaths=-/etc/pgbouncer/userlist.txt -/etc/shadow -/etc/gshadow -/etc/ssl/private -/etc/pki/tls/private -/etc/letsencrypt -/etc/ssh -/etc/cloudflared
-InaccessiblePaths=-/var/lib/redgres/secrets -/var/lib/redgres/backups -/var/lib/postgresql -/var/lib/pgsql -/var/lib/docker -/var/backups -/boot
+# Nothing below /var/lib/redgres: systemd follows links there, and the console can
+# put one that keeps this unit from starting.
+InaccessiblePaths=-/var/lib/postgresql -/var/lib/pgsql -/var/lib/docker -/var/backups -/boot
 PrivateTmp=true
 PrivateDevices=true
 PrivateIPC=true

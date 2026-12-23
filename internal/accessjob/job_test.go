@@ -3,6 +3,7 @@ package accessjob
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"maps"
 	"net/netip"
@@ -689,10 +690,34 @@ func TestRemovesWhatIsNoRequest(t *testing.T) {
 	}
 
 	f.unreadable = map[string]error{pgaccess.RequestFile: errors.New("a directory with files in it")}
+	f.kept = pgaccess.RequestFile + ".aside-abc"
+	f.mustApply()
+	if len(f.unreadable) != 0 || !strings.Contains(f.log.String(), "kept="+f.kept) {
+		t.Errorf("the owner cannot find it: %s", f.log.String())
+	}
+
+	f.unreadable = map[string]error{pgaccess.RequestFile: errors.New("a directory with files in it")}
 	f.refuse = "remove " + pgaccess.RequestFile
 	f.mustApply()
 	if f.result.ID != id {
 		t.Errorf("result %+v", f.result)
+	}
+}
+
+// A job that cannot see who listens must not say that nobody does.
+func TestBlind(t *testing.T) {
+	for name, managed := range map[string]bool{"cluster of Redgres": true, "another cluster": false} {
+		f := newFake(t)
+		f.ask(true, home)
+		f.mustApply()
+		if !managed {
+			delete(f.files, targetsFile)
+		}
+		f.blind = true
+		f.mustApply()
+		if !f.result.Open {
+			t.Errorf("%s: result %+v", name, f.result)
+		}
 	}
 }
 
@@ -901,17 +926,47 @@ func TestAgainStartsTheJobOnlyForARequestThatWaits(t *testing.T) {
 	}
 }
 
-func TestRoleThatCannotBeRefused(t *testing.T) {
-	for _, role := range []string{"a\nhost all all all trust", "/^x", "a\x00b\x7f"} {
+// Whoever may create roles could otherwise end the renewal with one of them.
+func TestEveryRoleCanBeRefused(t *testing.T) {
+	for role, postgres := range map[string]string{
+		"/x":                         `/^\u002fx$`,
+		"/.*":                        `/^\u002f\u002e\u002a$`,
+		"a\nhost all all all trust ": `/^a\u000ahost\u0020all\u0020all\u0020all\u0020trust\u0020$`,
+		"caf\xe9 1":                  `/^caf\u00e9\u00201$`, // as an old encoding writes it
+		`a "b", #\`:                  `"a ""b"", #\"`,
+	} {
 		f := newFake(t)
-		f.roles = append(f.roles, role)
+		f.roles, f.others = append(f.roles, role), []string{"shop", "all", "odd\nname"}
 		f.ask(true, home)
 		f.mustApply()
-		f.wantOpen(false)
-		if f.result.Failed != pgaccess.ReasonPostgres {
-			t.Errorf("%q: %+v", role, f.result)
+		f.wantOpen(true)
+		if line := "\nhost all " + postgres + " all reject\n"; !strings.Contains(f.postgres.hba, line) || strings.Count(f.postgres.hba, " reject\n") != len(f.roles)+len(ownDatabases) {
+			t.Errorf("%q: PostgreSQL has %s", role, f.postgres.hba)
+		}
+		// Where PgBouncer cannot hold the name, it lets in the others by name.
+		listed, all := strings.Contains(f.bouncer.hba, `hostssl all "all","shop" `+home+" "), strings.Contains(f.bouncer.hba, "hostssl all all")
+		if byName := strings.Contains(f.bouncer.hba, "host all "+quoted(role)+" all reject\n"); listed == all || byName != all {
+			t.Errorf("%q: PgBouncer has %s", role, f.bouncer.hba)
 		}
 	}
+}
+
+// A file that the job cannot read again would keep it from closing.
+func TestTooManyRoles(t *testing.T) {
+	f := newFake(t)
+	f.ask(true, home)
+	f.mustApply()
+	before := f.config()
+	for i := range maxConfigBytes / 40 {
+		f.roles = append(f.roles, fmt.Sprintf("another_role_with_a_long_name_%d", i))
+	}
+	f.mustApply()
+	if !maps.Equal(f.config(), before) || !strings.Contains(f.log.String(), "were not renewed") {
+		t.Errorf("result %+v, log %s", f.result, f.log.String())
+	}
+	f.ask(false)
+	f.mustApply()
+	f.wantClosed()
 }
 
 func TestWithoutPgBouncer(t *testing.T) {
