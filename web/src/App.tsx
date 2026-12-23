@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   errorMessage,
   fetchSession,
@@ -11,8 +11,10 @@ import {
 import { subscribeCsrf, subscribeSessionExpired } from "./api/client";
 import AppShell, { type OAuthResult } from "./components/shell/AppShell";
 import LoginPage from "./features/auth/LoginPage";
+import { useSignOutEverywhere } from "./hooks/useSignOutEverywhere";
 
 const sessionExpired = "Your session has expired. Sign in again to continue.";
+const signedOutElsewhere = "You signed out in another tab.";
 
 type View =
   | { kind: "loading" }
@@ -81,23 +83,45 @@ export default function App() {
     }
   }, [oauthResult]);
 
+  const leaveShell = useCallback((notice: string) => {
+    setOAuthResult(null);
+    setView((current) => (current.kind === "shell" ? { kind: "login", notice } : current));
+  }, []);
+  const tellOtherTabs = useSignOutEverywhere(useCallback(() => leaveShell(signedOutElsewhere), [leaveShell]));
+
   useEffect(() => {
     const stopCsrf = subscribeCsrf((csrf) => {
       setView((current) => (current.kind === "shell" ? { ...current, csrf } : current));
     });
     // Leaving the shell unmounts every page, which clears tickets and other
     // sensitive state before the sign-in form appears.
-    const stopExpired = subscribeSessionExpired(() => {
-      setOAuthResult(null);
-      setView((current) => (current.kind === "shell" ? { kind: "login", notice: sessionExpired } : current));
-    });
+    const stopExpired = subscribeSessionExpired(() => leaveShell(sessionExpired));
     return () => {
       stopCsrf();
       stopExpired();
     };
-  }, []);
+  }, [leaveShell]);
+
+  // The session can end on another computer while this tab is out of sight and asks for nothing.
+  const inShell = view.kind === "shell";
+  useEffect(() => {
+    if (!inShell) {
+      return;
+    }
+    function check() {
+      if (document.visibilityState === "visible") {
+        fetchSession().then(
+          ({ status }) => status === 401 && leaveShell(sessionExpired),
+          () => {},
+        );
+      }
+    }
+    document.addEventListener("visibilitychange", check);
+    return () => document.removeEventListener("visibilitychange", check);
+  }, [inShell, leaveShell]);
 
   function showSignedOut() {
+    tellOtherTabs();
     setOAuthResult(null);
     window.history.replaceState(window.history.state, "", "/");
     setView({ kind: "login" });

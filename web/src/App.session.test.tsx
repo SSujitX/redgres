@@ -122,6 +122,52 @@ describe("session", () => {
     expect(document.body.textContent).not.toContain("canary-one-time-password");
   });
 
+  it("leaves the page when the owner signs out in another tab, and tells the others in turn", async () => {
+    const channels = new Set<FakeChannel>();
+    class FakeChannel {
+      onmessage: (() => void) | null = null;
+      constructor(readonly name: string) {
+        channels.add(this);
+      }
+      postMessage() {
+        channels.forEach((other) => other !== this && other.name === this.name && other.onmessage?.());
+      }
+      close() {
+        channels.delete(this);
+      }
+    }
+    vi.stubGlobal("BroadcastChannel", FakeChannel);
+    stubServer((url) => (url === "/api/v1/auth/logout" ? json(200, { ok: true }) : undefined));
+    render(<App />);
+    await screen.findByRole("navigation", { name: "Primary" });
+    const name = [...channels][0]!.name;
+    act(() => new FakeChannel(name).postMessage());
+    expect(await screen.findByText("You signed out in another tab.")).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Primary" })).not.toBeInTheDocument();
+    cleanup();
+
+    const heard = vi.fn();
+    new FakeChannel(name).onmessage = heard;
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "admin" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Sign out" }));
+    await screen.findByRole("heading", { name: "Sign in" });
+    expect(heard).toHaveBeenCalledOnce();
+    expect(screen.queryByText("You signed out in another tab.")).not.toBeInTheDocument();
+  });
+
+  it("asks for the session when the tab is seen again, and leaves when it ended", async () => {
+    let gone = false;
+    stubServer((url) => (gone && url === "/api/v1/session" ? unauthorized() : undefined));
+    render(<App />);
+    await screen.findByRole("navigation", { name: "Primary" });
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(screen.getByRole("navigation", { name: "Primary" })).toBeInTheDocument();
+    gone = true;
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(await screen.findByText(expired)).toBeInTheDocument();
+  });
+
   it("does not report a wrong password as an expired session", async () => {
     stubServer((url) => {
       if (url === "/api/v1/session") {
