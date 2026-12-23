@@ -553,6 +553,12 @@ start redgres-access.service" ]]
   [[ "${out}" == *"removed, because this version does not have it"* && "${out}" == *"stays OPEN"* ]]
   [[ -z "$(ls "${W}/units")" ]]
   grep -qx "disable --now redgres-access.path redgres-access.service" "${W}/calls"'
+t 'no request of the console gets lost between two runs of the access job' '
+  units="${REPO}/deploy/systemd"
+  grep -qx "OnSuccess=redgres-access-again.service" "${units}/redgres-access.service"
+  # Without it systemd refuses the sixth start within ten seconds.
+  grep -qx "StartLimitIntervalSec=0" "${units}/redgres-access.service"
+  grep -qx "StartLimitIntervalSec=0" "${units}/redgres-access-again.service"'
 t 'a repeated install leaves an open PostgreSQL open, and a closed one closed' '
   export REDGRES_PGBOUNCER_INI="${W}/pgbouncer.ini" REDGRES_PGBOUNCER_USERLIST="${W}/userlist.txt" REDGRES_POSTGRES_PASSFILE="${W}/pass" REDGRES_PGBOUNCER_SKIP_HOST=1
   echo secret >"${W}/pass"

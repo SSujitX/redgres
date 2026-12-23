@@ -1,6 +1,8 @@
 [Unit]
 Description=Look for a request that came while redgres-access was busy
 Documentation=https://github.com/SSujitX/redgres
+# It runs after every run of redgres-access, however many there are.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
