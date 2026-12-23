@@ -195,7 +195,8 @@ test.describe("access from other computers", () => {
         const [entry, bar] = [await field.boundingBox(), await actions.boundingBox()];
         return entry!.y + entry!.height - bar!.y;
       };
-      await page.keyboard.type("198.51.100.4");
+      // In a low window the dialog opens at its top, with its first field.
+      await dialog.getByLabel("Addresses, one per line").fill("198.51.100.4");
       await page.keyboard.press("Tab");
       await page.keyboard.press("Tab");
       await expect(field).toBeFocused();
