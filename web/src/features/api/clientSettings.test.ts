@@ -55,6 +55,10 @@ describe("the settings of the clients", () => {
     expect(claudeCode("windows", "ssh", base).split("\n")[0]).toMatch(/ `$/);
     expect(environment("unix", "ssh", key)).toBe(`export REDGRES_API_KEY="${key}"`);
     expect(environment("windows", "ssh", key)).toBe(`[Environment]::SetEnvironmentVariable("REDGRES_API_KEY", "${key}", "User")`);
+    // Windows PowerShell 5.1 would send {name:a b} from an argument.
+    const post = curl("windows", "ssh", base, { method: "POST", path: "/x", body: { name: "a b" } }).split("\n");
+    expect(post[0]).toBe(`'{"name":"a b"}' | curl.exe -sS -X POST \``);
+    expect(post.at(-1)).toBe(`  -d "@-"`);
     expect(curl("windows", "ssh", base, { method: "GET", path: "/x" })).toMatch(/^curl\.exe .*\n.*\n.*\$env:REDGRES_API_KEY"$/);
   });
 

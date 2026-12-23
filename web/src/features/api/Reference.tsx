@@ -18,7 +18,7 @@ import { countOf } from "../../text/formatCount";
 import { permissions } from "../data/useChangeSwitches";
 import { CopyBlock } from "../docs/CommandLine";
 import ApiFrame from "./ApiFrame";
-import { curl } from "./clientSettings";
+import { curl, thisSystem } from "./clientSettings";
 import { readOpenApi, type Field, type Operation } from "./openapi";
 import { rightsText } from "./rights";
 
@@ -311,8 +311,10 @@ function OperationDetails({ operation, base }: { operation: Operation; base: str
       ) : null}
       {consoleOnly ? null : (
         <>
-          <p className="operation-example">Example for a shell on macOS or Linux</p>
-          <CopyBlock name={`Example: ${operation.summary}`} text={curl("unix", base.startsWith("https:") ? "domain" : "ssh", base, operation.call)} />
+          <p className="operation-example">
+            {thisSystem() === "windows" ? "Example for PowerShell" : "Example for a shell on macOS or Linux"}
+          </p>
+          <CopyBlock name={`Example: ${operation.summary}`} text={curl(thisSystem(), base.startsWith("https:") ? "domain" : "ssh", base, operation.call)} />
         </>
       )}
     </>

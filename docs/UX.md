@@ -409,7 +409,7 @@ Lets a script or an AI assistant work with the server. The rules behind it are i
 - On an address without encryption no key can be made. The page says why, shows the SSH command and links to **Domain & Network**. Deleting works there too.
 - Deleting asks once and without a password, because whoever finds a key in the wrong hands must be fast.
 - **Connect** has two choices, the way (**Through the domain**, **Through SSH**) and the client, and answers with a short numbered list. Secrets go into environment variables where the client reads them; only Claude Desktop keeps the key in its own file. Through the domain the first step is the service token of Cloudflare Access. Without a domain that way says what is missing.
-- **Reference** is made from `/api/v1/openapi.json`, so it cannot disagree with the server. A row has the method, what the call does, its path and the right it needs; opened, it has the details, the switch that must be on, the MCP tool, the fields and an example. Search looks for every word in all of that. Calls that no key may use stand last, below the reason. The arrow keys, Home and End move between the rows.
+- **Reference** is made from `/api/v1/openapi.json`, so it cannot disagree with the server. A row has the method, what the call does, its path and the right it needs; opened, it has the details, the switch that must be on, the MCP tool, the fields and an example for the shell of this computer (PowerShell on Windows). Search looks for every word in all of that. Calls that no key may use stand last, below the reason. The arrow keys, Home and End move between the rows.
 
 The settings were compared with these pages on 23 December 2026. Compare again before changing one:
 
