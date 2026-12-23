@@ -508,7 +508,8 @@ redgres_uninstall_clear_dir_except() {
   for name in "$@"; do
     keep+=(! -name "${name}")
   done
-  find "${dir}" -mindepth 1 -maxdepth 1 "${keep[@]}" -exec rm -rf -- {} +
+  # -execdir: the web process could exchange the folder for a link in between.
+  find "${dir}" -mindepth 1 -maxdepth 1 "${keep[@]}" -execdir rm -rf -- {} +
 }
 
 # --app-only keeps the databases, so --purge-config/--purge-state must also keep
@@ -521,7 +522,7 @@ redgres_uninstall_purge_config_dir() {
     return
   fi
   redgres_uninstall_clear_dir_except "${dir}" postgres.pass redis.pass redis.conf redis-compose.yml \
-    expert-tools-compose.yml tls-targets tls-lineage secrets
+    expert-tools-compose.yml pgadmin tls-targets tls-lineage secrets
   redgres_uninstall_clear_dir_except "${dir}/secrets" legacy-vault-secret legacy-vault-secret.managed
 }
 
@@ -721,7 +722,7 @@ Usage: uninstall.sh [-y|--force] [--keep-remote] [--purge-all-databases]
 Default (no --app-only): full purge of what Redgres created — application, config,
 SQLite state, Cloudflare DNS/tunnel/Access (via stored API token + domain inventory,
 or reconstructible local Redgres evidence when SQLite is missing), certbot db/rs
-certificates, tunnel units, bootstrap firewall rule, Redgres Docker workloads, the
+certificates, tunnel units, its firewall rules, Redgres Docker workloads, the
 PostgreSQL cluster and PgBouncer Redgres installed, and git checkouts that look like
 this repository (/root/redgres, ~/redgres, or the tree that contains this script).
 The clusters and databases to be deleted are listed before the question.
@@ -757,9 +758,16 @@ if [[ "${APP_ONLY}" -eq 1 && "${PURGE_ALL_DATABASES}" -eq 1 ]]; then
   exit 1
 fi
 
+# Whether PostgreSQL or PgBouncer lets other computers in, as the console set it.
+redgres_uninstall_database_open() {
+  grep -qsFx "listen_addresses = '*'" /etc/postgresql/*/*/conf.d/redgres-listen.conf ||
+    grep -qsE '^auth_hba_file = .*/redgres-hba\.conf$' /etc/pgbouncer/pgbouncer.ini
+}
+
 UNINSTALL_LOCAL_PATHS=(
   "${OPT_ROOT}" "${ETC_ROOT}" "${VAR_ROOT}" "${BACKUP_ROOT}" "${LIBEXEC_ROOT}" "${STATE_ROOT}"
-  /var/lib/redgres-tls /var/lib/redgres-release /var/lib/redgres-terminal /var/log/redgres /etc/ssl/redgres
+  /var/lib/redgres-tls /var/lib/redgres-release /var/lib/redgres-terminal /var/lib/redgres-care /var/log/redgres /etc/ssl/redgres
+  /var/lib/redgres-access
   /etc/letsencrypt/renewal-hooks/deploy/redgres-copy-certs.sh
   /usr/local/bin/redgres "${UNIT_PATH}"
   /etc/systemd/system/redgres-bootstrap-ufw-remove.service
@@ -769,6 +777,9 @@ UNINSTALL_LOCAL_PATHS=(
   /etc/systemd/system/cloudflared-redgres-restart.service
   /etc/systemd/system/redgres-tls-issue.service
   /etc/systemd/system/redgres-tls-issue.path
+  /etc/systemd/system/redgres-access.path
+  /etc/systemd/system/redgres-access.service
+  /etc/systemd/system/redgres-access-again.service
   /etc/systemd/system/redgres-backup.service
   /etc/systemd/system/redgres-backup.timer
   /etc/systemd/system/redgres-terminal.socket
@@ -778,6 +789,9 @@ UNINSTALL_LOCAL_PATHS=(
   /etc/systemd/system/redgres-logs-tidy.service
   /etc/systemd/system/redgres-logs-tidy.timer
   /etc/systemd/system/redgres-logs-tidy.path
+  /etc/systemd/system/redgres-care.service
+  /etc/systemd/system/redgres-care.timer
+  /etc/systemd/system/redgres-care.path
   /etc/systemd/journald@redgres.conf
 )
 printf '%b\n' ""
@@ -793,6 +807,9 @@ count_lines() { [[ -z "${1:-}" ]] && { echo 0; return; }; grep -c . <<<"${1}" ||
 if [[ "${APP_ONLY}" -eq 1 ]]; then
   printf '%b\n' "${YELLOW}${BOLD}This removes the Redgres application binary and systemd unit.${NC}"
   printf '%b\n' "${DIM}Databases, config, state, secrets, and the Cloudflare Tunnel are kept.${NC}"
+  if redgres_uninstall_database_open; then
+    printf '%b\n' "${YELLOW}Other computers can connect to PostgreSQL, and it stays that way. To close it, answer no here and run first: ${OPT_ROOT}/current/redgres access close${NC}"
+  fi
 else
   printf '%b\n' ""
   printf '%b\n' "${RED}${BOLD}  WARNING: This permanently deletes ALL Redgres data on this host.${NC}"
@@ -811,7 +828,7 @@ else
   printf '%b\n' "${DIM}  There is no undo. This script does not create or verify backups.${NC}"
   printf '%b\n' ""
   printf '%b\n' "${DIM}  Also removes: Cloudflare DNS/tunnel/Access (API), certbot db/rs certs, tunnel units,${NC}"
-  printf '%b\n' "${DIM}  bootstrap :8989 firewall rule, Redgres Docker workloads,${NC}"
+  printf '%b\n' "${DIM}  firewall rules for bootstrap :8989 and PostgreSQL, Redgres Docker workloads,${NC}"
   printf '%b\n' "${DIM}  and git clones of this repo at /root/redgres or ~/redgres.${NC}"
   printf '%b\n' "${DIM}  Docker Engine stays installed. Use --keep-remote to skip Cloudflare/certbot.${NC}"
   printf '%b\n' ""
@@ -879,7 +896,7 @@ write_domain_snapshot() {
   sqlite="${VAR_ROOT}/redgres.db"
   python3 - "${sqlite}" "${DOMAIN_SNAPSHOT}" "${VAR_ROOT}" "${ETC_ROOT}" \
     "/var/lib/redgres-tls/issue.result" "/etc/redgres/tls-lineage" <<'PY' || true
-import base64, json, os, re, sqlite3, stat, sys
+import base64, json, os, pwd, re, stat, subprocess, sys
 from urllib.parse import urlparse
 
 sqlite, out_path, var_root, etc_root, issue_result, tls_lineage = sys.argv[1:7]
@@ -1024,13 +1041,36 @@ def collect_hosts():
                 hosts.add(host)
     return hosts
 
+def domain_state():
+    """The saved domain as text, or None. Raises when it cannot be read.
+
+    The web process controls this database and its folder, so root does not open it:
+    the account redgres does, with nothing of root around it.
+    """
+    query = (
+        "import sqlite3, sys\n"
+        "row = sqlite3.connect(f'file:{sys.argv[1]}?mode=ro', uri=True)"
+        ".execute('SELECT payload FROM domain_deployment WHERE id = 1').fetchone()\n"
+        "sys.stdout.write('found ' + row[0] if row else 'none')"
+    )
+    account = {}
+    if os.geteuid() == 0:
+        try:
+            entry = pwd.getpwnam("redgres")
+            account = {"user": entry.pw_uid, "group": entry.pw_gid, "extra_groups": []}
+        except KeyError:
+            pass
+    out = subprocess.run(
+        ["/usr/bin/python3", "-I", "-c", query, sqlite], check=True, timeout=30, cwd="/", env={},
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        start_new_session=True, **account,
+    ).stdout.decode("utf-8")
+    return out[len("found "):] if out.startswith("found ") else None
+
 dep = None
 if os.path.isfile(sqlite):
     try:
-        con = sqlite3.connect(f"file:{sqlite}?mode=ro", uri=True)
-        row = con.execute("SELECT payload FROM domain_deployment WHERE id = 1").fetchone()
-        if row:
-            dep = json.loads(row[0])
+        dep = json.loads(domain_state() or "null")
     except Exception:
         dep = None
 
@@ -1178,7 +1218,7 @@ remote_cloudflare_disconnect() {
   }
   cf_out="$(python3 - "${sqlite}" "${VAR_ROOT}" "${ETC_ROOT}" \
     "/var/lib/redgres-tls/issue.result" "/etc/redgres/tls-lineage" <<'PY' 2>&1 || true
-import base64, json, os, re, sqlite3, stat, sys, urllib.error, urllib.parse, urllib.request
+import base64, json, os, pwd, re, stat, subprocess, sys, urllib.error, urllib.parse, urllib.request
 from urllib.parse import urlparse
 
 sqlite, var_root, etc_root, issue_result, tls_lineage = sys.argv[1:6]
@@ -1428,18 +1468,43 @@ def ui_hosts(hosts):
         out.append(host)
     return out
 
+def domain_state():
+    """The saved domain as text, or None. Raises when it cannot be read.
+
+    The web process controls this database and its folder, so root does not open it:
+    the account redgres does, with nothing of root around it.
+    """
+    query = (
+        "import sqlite3, sys\n"
+        "row = sqlite3.connect(f'file:{sys.argv[1]}?mode=ro', uri=True)"
+        ".execute('SELECT payload FROM domain_deployment WHERE id = 1').fetchone()\n"
+        "sys.stdout.write('found ' + row[0] if row else 'none')"
+    )
+    account = {}
+    if os.geteuid() == 0:
+        try:
+            entry = pwd.getpwnam("redgres")
+            account = {"user": entry.pw_uid, "group": entry.pw_gid, "extra_groups": []}
+        except KeyError:
+            pass
+    out = subprocess.run(
+        ["/usr/bin/python3", "-I", "-c", query, sqlite], check=True, timeout=30, cwd="/", env={},
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        start_new_session=True, **account,
+    ).stdout.decode("utf-8")
+    return out[len("found "):] if out.startswith("found ") else None
+
 def load_sqlite_dep():
     if not os.path.isfile(sqlite):
         return None, "missing"
     try:
-        con = sqlite3.connect(f"file:{sqlite}?mode=ro", uri=True)
-        row = con.execute("SELECT payload FROM domain_deployment WHERE id = 1").fetchone()
+        payload = domain_state()
     except Exception:
         return None, "unreadable"
-    if not row:
+    if payload is None:
         return None, "empty"
     try:
-        dep = json.loads(row[0])
+        dep = json.loads(payload)
     except (TypeError, json.JSONDecodeError):
         return None, "unreadable"
     if not isinstance(dep, dict):
@@ -1849,6 +1914,21 @@ remove_owned_bootstrap_firewall_rules() {
   return 1
 }
 
+# The rules that let other computers reach PostgreSQL. UFW stores the comment
+# redgres-database in hex, and shows no rules at all while it is off.
+remove_database_firewall_rules() {
+  local file rule rules=() ports from
+  command -v ufw >/dev/null 2>&1 || return 0
+  for file in /etc/ufw/user.rules /etc/ufw/user6.rules; do
+    [[ -f "${file}" ]] || continue
+    mapfile -t rules < <(awk '$1 == "###" && $2 == "tuple" && $4 == "allow" && $5 == "tcp" && $NF == "comment=726564677265732d6461746162617365" { print $6, $9 }' "${file}")
+    for rule in "${rules[@]}"; do
+      read -r ports from <<<"${rule}"
+      ufw delete allow from "${from}" to any port "${ports}" proto tcp >/dev/null 2>&1 || return 1
+    done
+  done
+}
+
 # After clusters are dropped and packages purged, remove dirs dpkg leaves behind.
 # Never wipe /var/lib/postgresql while postgresql-* is still installed — that
 # breaks a later fresh pg_createcluster (initdb Permission denied on 18/main).
@@ -1906,6 +1986,9 @@ purge_pgbouncer() {
   elif command -v yum >/dev/null 2>&1; then
     yum remove -y pgbouncer 2>/dev/null || true
   fi
+  # The packages leave what they did not bring, and then the directory as well.
+  rm -f /etc/pgbouncer/redgres-hba.conf 2>/dev/null || true
+  rmdir /etc/pgbouncer 2>/dev/null || true
 }
 
 redgres_quiesce_domain_tls() {
@@ -1935,6 +2018,10 @@ case "${already_removed_rc}" in
   10)
     if ! remove_owned_bootstrap_firewall_rules; then
       printf '%s\n' 'Error: tagged Redgres bootstrap firewall rules could not be removed.' >&2
+      exit 1
+    fi
+    if [[ "${APP_ONLY}" -eq 0 ]] && ! remove_database_firewall_rules; then
+      printf '%s\n' 'Error: the firewall rules for PostgreSQL could not be removed.' >&2
       exit 1
     fi
     redgres_uninstall_enter_safe_cwd || true
@@ -1986,6 +2073,10 @@ if command -v systemctl >/dev/null 2>&1; then
   # The backup needs the binary, and must not run while the databases go away.
   stop_systemd_unit redgres-backup.timer
   stop_systemd_unit redgres-backup.service
+  # Stopped in the middle of a change, it needs the binary to take the change back.
+  stop_systemd_unit redgres-access.path
+  stop_systemd_unit redgres-access-again.service
+  stop_systemd_unit redgres-access.service
   # The sockets first: a call would start their helper again.
   stop_systemd_unit redgres-terminal.socket
   stop_systemd_unit redgres-terminal.service
@@ -1993,6 +2084,10 @@ if command -v systemctl >/dev/null 2>&1; then
   stop_systemd_unit redgres-logs-tidy.timer
   stop_systemd_unit redgres-logs-tidy.path
   stop_systemd_unit redgres-logs-tidy.service
+  # This waits for packages that are being installed right now.
+  stop_systemd_unit redgres-care.timer
+  stop_systemd_unit redgres-care.path
+  stop_systemd_unit redgres-care.service
   stop_systemd_unit redgres.service
   # Only redgres.service wrote to this journal.
   systemctl stop systemd-journald@redgres.socket systemd-journald-varlink@redgres.socket systemd-journald@redgres.service 2>/dev/null || true
@@ -2018,6 +2113,9 @@ if remove_bootstrap_firewall; then
 else
   printf '%b\n' "${YELLOW}failed${NC}"
   printf '%b\n' "         ${YELLOW}a firewall rule for port 8989 remains; see: ufw status numbered${NC}" >&2
+fi
+if [[ "${APP_ONLY}" -eq 0 ]] && ! remove_database_firewall_rules; then
+  printf '%b\n' "         ${YELLOW}a firewall rule for PostgreSQL remains; see: ufw status numbered${NC}" >&2
 fi
 
 # ── 3. Docker workloads ──────────────────────────────────────────────────────
@@ -2096,6 +2194,9 @@ step "  ${CYAN}[6/8]${NC} Removing systemd units and helpers... "
 rm -f "${UNIT_PATH}" \
   /etc/systemd/system/redgres-bootstrap-ufw-remove.service \
   /etc/systemd/system/redgres-bootstrap-ufw-remove.path \
+  /etc/systemd/system/redgres-access.path \
+  /etc/systemd/system/redgres-access.service \
+  /etc/systemd/system/redgres-access-again.service \
   /etc/systemd/system/redgres-backup.service \
   /etc/systemd/system/redgres-backup.timer \
   /etc/systemd/system/redgres-terminal.socket \
@@ -2105,6 +2206,9 @@ rm -f "${UNIT_PATH}" \
   /etc/systemd/system/redgres-logs-tidy.service \
   /etc/systemd/system/redgres-logs-tidy.timer \
   /etc/systemd/system/redgres-logs-tidy.path \
+  /etc/systemd/system/redgres-care.service \
+  /etc/systemd/system/redgres-care.timer \
+  /etc/systemd/system/redgres-care.path \
   /etc/systemd/journald@redgres.conf \
   "${LIBEXEC_ROOT}/bootstrap-ufw-remove.sh" \
   2>/dev/null || true
@@ -2128,6 +2232,10 @@ step "  ${CYAN}[7/8]${NC} Removing Redgres files... "
 redgres_uninstall_enter_safe_cwd || true
 rm -rf "${OPT_ROOT}" 2>/dev/null || true
 rm -f /usr/local/bin/redgres 2>/dev/null || true
+# What the job for updates found and did last. It means nothing without the job.
+rm -rf /var/lib/redgres-care "${VAR_ROOT}/server-care.request" 2>/dev/null || true
+# Also with kept state: a later install must not apply an old request again.
+rm -rf /var/lib/redgres-access "${VAR_ROOT}/postgres-access.request" 2>/dev/null || true
 
 if [[ "${APP_ONLY}" -eq 0 ]]; then
   rm -rf "${ETC_ROOT}" "${VAR_ROOT}" /var/lib/redgres-tls /var/lib/redgres-release /var/lib/redgres-terminal 2>/dev/null || true
@@ -2244,6 +2352,10 @@ else
   printf '%b\n' "  ${DIM}PostgreSQL and Redis were not removed (--app-only).${NC}"
   if [[ "${REMOVE_DOMAIN_RUNTIME}" -eq 0 && -f /etc/systemd/system/cloudflared-redgres.service ]]; then
     printf '%b\n' "  ${DIM}The Cloudflare Tunnel connector was left running. Stop it with: systemctl disable --now cloudflared-redgres.service${NC}"
+  fi
+  if redgres_uninstall_database_open; then
+    printf '%b\n' "  ${YELLOW}Other computers can still connect to PostgreSQL${NC} (5432 and 6432, firewall rules with the comment redgres-database)."
+    printf '%b\n' "  ${DIM}Close it by hand: docs/OPERATIONS.md, \"PostgreSQL for other computers\"${NC}"
   fi
   printf '%b\n' "  ${DIM}Reinstall the application with the same data: curl -fsSL .../install.sh | sudo bash${NC}"
 fi

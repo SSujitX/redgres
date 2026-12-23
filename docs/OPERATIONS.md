@@ -68,11 +68,11 @@ The settings are `REDGRES_BACKUP_*` in `/etc/redgres/redgres.env` ([CONFIGURATIO
 
 | What | Where | Kept | Change it |
 |---|---|---|---|
-| Logs of the server | systemd journal, `/var/log/syslog`, `auth.log`, `kern.log` | with the next two rows together 1 GB | console, **System**: 256 MB to 5 GB |
+| Logs of the server | systemd journal, `/var/log/syslog`, `auth.log`, `kern.log` | with the next two rows together 1 GB | console, **Settings**: 256 MB to 5 GB |
 | Log of Redgres itself | its own journal, `journalctl --namespace=+redgres -u redgres` | 32 MB of that limit | not adjustable |
 | Logs of PostgreSQL and PgBouncer | `/var/log/postgresql` | a quarter of that limit | same setting |
 | Logs of the containers | Docker, `docker logs redgres-redis` | 30 MB for each container | not adjustable |
-| Audit log | `/var/lib/redgres/redgres.db` | 365 days, at most 100,000 events | console, **System**: 30 to 365 days |
+| Audit log | `/var/lib/redgres/redgres.db` | 365 days, at most 100,000 events | console, **Settings**: 30 to 365 days |
 | Backups | `/var/lib/redgres/backups` | the newest `REDGRES_BACKUP_KEEP` sets | `/etc/redgres/redgres.env` |
 | Releases | `/opt/redgres/releases` | the running one and two before it | not adjustable |
 
@@ -128,6 +128,34 @@ docker ps --filter name=redgres-
 
 PostgreSQL/PgBouncer/extension packages are not part of an ordinary Redgres application update. Apply those only through a separately approved plan from [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md), with exact package and extension release notes, database backups, preload/config diff, capacity review, maintenance window and restore evidence.
 
+## Updates and restarts of the server
+
+The page **Updates** of the console installs the updates of the system, removes what nothing needs any more, restarts one service or the whole server, and installs a new release of Redgres. The root job `redgres-care` does the work ([ADR-020](decisions/ADR-020-live-stats-and-server-care.md)). It looks once a day, and it changes nothing that nobody asked for.
+
+- **An update installs exactly the versions of the list.** When the package servers offer something else by then, nothing is changed and the page shows the new list. Changed settings files are kept as they are.
+- **What restarts PostgreSQL, PgBouncer or Redis is a choice of its own.** Those packages come last, so the databases are down for their installation only. Not offered here: a new major version of PostgreSQL, packages that are held (`apt-mark hold`), updates that would remove other packages, and updates that the system still rolls out in steps.
+- **No service is restarted because of a library.** The page names the services that still run the old version, and whether the server itself needs a restart.
+- **A restart of the server is refused in the first ten minutes after its start**, while packages are being installed, and while Redgres is being updated.
+
+```bash
+systemctl list-timers redgres-care.timer                     # next look
+journalctl -u redgres-care.service -n 30 --no-pager          # what it did
+cat /var/lib/redgres-care/run.log                            # what apt, docker or upgrade.sh said during the last action
+cat /var/lib/redgres-care/state.json                         # what the last look found
+systemctl disable --now redgres-care.path redgres-care.timer redgres-care.service   # turn it off; updates respect that
+```
+
+When an action failed:
+
+| The page says | Look at |
+|---|---|
+| Another program installs packages | `unattended-upgrades` is usually done after some minutes: `ps -ef \| grep -E 'apt\|dpkg'` |
+| The package servers do not answer | `apt-get update`; a dead address in `/etc/apt/sources.list.d/` that is not of the system or of PostgreSQL does not stop an update |
+| Installing failed | the end of `run.log`; then `dpkg --audit`. An installation that was cut short appears in the list again, and the next update finishes it |
+| A service did not come back | `systemctl --failed`, then `journalctl -u UNIT -n 50` |
+
+On a system without `apt` the page can look, restart and upgrade Redgres, but it neither installs updates nor cleans up.
+
 ## PostgreSQL capability change
 
 1. Run the read-only `postgres-plan` command and confirm cluster/system identity did not change.
@@ -154,7 +182,7 @@ It verifies every user before and after, and puts the old configuration and user
 ## Application rollback
 
 1. Confirm failure is application/configuration related, not data corruption or external dependency failure.
-2. Verify in the release notes that the prior release supports the current SQLite schema; the rollback command does not check it.
+2. Verify in the release notes that the prior release supports the current SQLite schema; the rollback command does not check it. Use the installer of the newest release you have, not that of the older one: only the newest knows how `/var/lib/redgres` has to look for each release. With an older one the older release does not start, and the newer one is put back.
 3. Switch `current` to exact prior release, restore compatible config if required, restart.
 4. Verify login, PostgreSQL read-only status, Redis read-only status, and audit.
 5. Do not reverse credentials, PostgreSQL/Redis state, or schema automatically.
@@ -201,6 +229,47 @@ Project: rotate user, update consumers, verify old password rejected and prefix/
 ### Cloudflare tokens
 
 Revoke/rotate in Cloudflare, update only the matching secret file/service, verify tunnel or Certbot independently, inspect account audit logs. Tunnel and DNS tokens are separate blast radii.
+
+## PostgreSQL for other computers
+
+The owner opens and closes it in the console, PostgreSQL → Security overview. The root job `redgres-access` does the work and restarts PostgreSQL and PgBouncer when it opens or closes; a change of the addresses alone restarts nothing and ends the connections of those that are no longer listed. That takes up to a minute when one of them has connected and not logged in yet. What it did stands in `journalctl -u redgres-access`, what is in force in `/var/lib/redgres-access/postgres.result`.
+
+**Close it over SSH**, also when the console does not answer:
+
+```bash
+sudo /opt/redgres/current/redgres access close
+```
+
+It closes the firewall rules, PostgreSQL and PgBouncer, and prints `Closed` only after both answer on `127.0.0.1` and on no other address.
+
+**Close it by hand**, when the application is not installed any more or an older release runs. As root, with `18` as the version of PostgreSQL:
+
+```bash
+echo "listen_addresses = '127.0.0.1'" >/etc/postgresql/18/main/conf.d/redgres-listen.conf
+sed -i -e 's/^listen_addr = .*/listen_addr = 127.0.0.1/' -e 's/^auth_type = .*/auth_type = scram-sha-256/' -e '/^auth_hba_file = /d' /etc/pgbouncer/pgbouncer.ini
+systemctl restart postgresql@18-main pgbouncer
+sed -i '/^# BEGIN redgres-access/,/^# END redgres-access/d' /etc/postgresql/18/main/pg_hba.conf
+rm -f /etc/pgbouncer/redgres-hba.conf
+systemctl reload postgresql@18-main
+ss -Hlnt | grep -E ':(5432|6432) '    # only 127.0.0.1
+ufw status numbered                   # delete the rules with the comment redgres-database
+```
+
+Then run `systemctl start redgres-access` if the job is installed, so that the console shows it.
+
+**When it fails**, everything is as it was before. The console shows one of these reasons:
+
+| Reason | Look at |
+|---|---|
+| `not_managed` | Somebody changed one of the settings in [DEPLOYMENT.md](DEPLOYMENT.md#3-services-and-bindings), or Redgres did not install this PostgreSQL. The journal of `redgres-access` names the setting. |
+| `postgres_failed` | `journalctl -u postgresql@18-main` and `/var/log/postgresql`. Often another program already uses port 5432 on one address, or `pg_hba.conf` has a line that PostgreSQL does not accept (`SELECT * FROM pg_hba_file_rules WHERE error IS NOT NULL`). |
+| `pgbouncer_failed` | `journalctl -u pgbouncer` and `/var/log/postgresql/pgbouncer.log` |
+| `firewall_failed` | `ufw status`. After closing, PostgreSQL is closed all the same; only a rule stayed behind. |
+| `internal` | `journalctl -u redgres-access`, for example a full disk |
+
+A computer that is listed and still cannot connect is most often stopped by the firewall of the hosting provider.
+
+Superusers and other powerful roles are refused by name, and PgBouncer knows the addresses of the server by number. After creating such a role with another tool, or after the server got another address, run `systemctl start redgres-access`; it renews both lists. It also runs at every start of the server.
 
 ## Database destructive action
 

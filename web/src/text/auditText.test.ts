@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { auditActionName, formatDay, formatUtc, keyOfActor } from "./auditText";
+import { auditActionName, auditOutcomeName, formatDay, formatUtc, keyOfActor } from "./auditText";
 
 describe("formatUtc", () => {
   it("shortens a stored timestamp without changing the time", () => {
@@ -31,6 +31,7 @@ const recorded = [
   "redis.keys.delete",
   "settings.change",
   "settings.storage",
+  "postgres.access",
   "postgres.database.create",
   "postgres.credential.reveal",
   "postgres.credential.rotate",
@@ -41,6 +42,11 @@ const recorded = [
   "postgres.table.truncate",
   "postgres.database.truncate",
   "postgres.database.drop",
+  "server.update",
+  "server.clean",
+  "server.restart",
+  "server.reboot",
+  "server.upgrade",
   "domain.token.set",
   "domain.apply",
   "domain.access.allow",
@@ -56,6 +62,8 @@ const recorded = [
   "apikey.use",
   "apikey.many_addresses",
   "apikey.refused",
+  "terminal.open",
+  "terminal.end",
   "terminal.password",
   "tools.launch",
   "tools.pgadmin.reveal",
@@ -70,6 +78,11 @@ describe("auditActionName", () => {
     expect(auditActionName("future.action")).toBeNull();
     expect(auditActionName("constructor")).toBeNull();
   });
+});
+
+it("auditOutcomeName reads like words", () => {
+  expect(auditOutcomeName("no_answer")).toBe("no answer");
+  expect(auditOutcomeName("success")).toBe("success");
 });
 
 describe("keyOfActor", () => {

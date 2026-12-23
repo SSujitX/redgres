@@ -108,9 +108,9 @@ async function expectNothingSticksOut(page: Page, inside: Locator) {
   expect(outside).toEqual([]);
 }
 
-async function openSecurity(page: Page) {
-  await page.goto("/postgres/security");
-  const section = page.getByRole("region", { name: "Access from other computers" });
+async function openSettings(page: Page) {
+  await page.goto("/settings");
+  const section = page.getByRole("group", { name: "Access from other computers" });
   await expect(section.getByRole("status")).toBeVisible();
   return section;
 }
@@ -129,7 +129,7 @@ test.describe("access from other computers", () => {
     test(`fits ${viewport.width}x${viewport.height}, closed, asking and open`, async ({ shellPage: page }) => {
       await page.setViewportSize(viewport);
       await mockAccess(page, [closed]);
-      const section = await openSecurity(page);
+      const section = await openSettings(page);
       await expectNothingSticksOut(page, section);
       await section.getByRole("button", { name: "Open access" }).click();
       const dialog = page.getByRole("dialog");
@@ -138,14 +138,14 @@ test.describe("access from other computers", () => {
       await expect(dialog.getByRole("button", { name: /^Open access/ })).toBeInViewport({ ratio: 1 });
       await dialog.getByRole("button", { name: "Cancel" }).click();
       await mockAccess(page, [open]);
-      await expectNothingSticksOut(page, await openSecurity(page));
+      await expectNothingSticksOut(page, await openSettings(page));
     });
   }
 
   test("is opened with the keyboard alone, and survives a reload while it is applied", async ({ shellPage: page }) => {
     const applying = { ...closed, applying: true };
     const sent = await mockAccess(page, [closed, applying, applying, open]);
-    const section = await openSecurity(page);
+    const section = await openSettings(page);
     await section.getByRole("button", { name: "Open access" }).press("Enter");
     const dialog = page.getByRole("dialog", { name: "Open access from other computers" });
     await expect(dialog.getByLabel("Addresses, one per line")).toBeFocused();
@@ -161,13 +161,13 @@ test.describe("access from other computers", () => {
     await page.keyboard.press("Enter");
     await expect(dialog).toBeHidden();
     await expect(section.getByRole("status")).toContainText("Applying the change");
-    await expect(section).toBeFocused();
+    await expect(section.getByRole("button", { name: "Open access" })).toBeFocused();
     expect(sent).toEqual([
       { open: true, address: "203.0.113.7", sources: ["198.51.100.4"], owner_password: "owner-password" },
     ]);
     await page.reload();
     await expect(section.getByRole("status")).toContainText("Applying the change");
-    await expect(section.getByRole("status")).toContainText("Open Project users can connect", { timeout: 10_000 });
+    await expect(section.getByRole("status")).toContainText("Open to 2 addresses and 1 network", { timeout: 10_000 });
     const stored = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
     expect(stored).not.toContain("owner-password");
   });
@@ -175,10 +175,10 @@ test.describe("access from other computers", () => {
   test("tells its states apart without colors, and stands still without motion", async ({ shellPage: page }) => {
     await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
     await mockAccess(page, [{ ...open, sources: ["0.0.0.0/0", "::/0"] }]);
-    const section = await openSecurity(page);
+    const section = await openSettings(page);
     await expect(section.getByRole("status")).toContainText("Open to every address");
     await mockAccess(page, [{ ...closed, applying: true }]);
-    await openSecurity(page);
+    await openSettings(page);
     expect(await section.locator(".spinner").evaluate((icon) => getComputedStyle(icon).animationName)).toBe("none");
   });
 });
@@ -199,22 +199,31 @@ test.describe("connection URLs", () => {
       expect(edges).toHaveLength(4);
       expect(new Set(edges.map(String)).size).toBe(1);
       await expect(ticket).not.toContainText("on this server only");
+      await ticket.getByRole("button", { name: "Done" }).click();
+      await expect(ticket).toHaveCount(0);
       await expectNothingSticksOut(page, page.getByRole("region", { name: "Database details" }));
     });
   }
 
-  test("lead from this server only to the section that opens it, and leave no password behind", async ({ shellPage: page }) => {
+  test("lead from this server only to the setting that opens it, and leave no password behind", async ({ shellPage: page }) => {
     await mockDatabase(page, "server");
     const ticket = await reveal(page);
     await expect(ticket).toContainText(password);
-    await ticket.getByRole("button", { name: "open access from other computers" }).click();
-    await expect(page.getByRole("region", { name: "Access from other computers" })).toBeVisible();
+    await ticket.getByRole("button", { name: "open access" }).click();
+    await expect(page).toHaveURL(/\/settings$/);
+    await expect(page.getByRole("heading", { name: "PostgreSQL" })).toBeFocused();
+    await expect(page.getByRole("group", { name: "Access from other computers" })).toBeInViewport();
     expect(await page.content()).not.toContain(password);
   });
 
-  test("are found by other words for it", async ({ shellPage: page }) => {
-    await page.keyboard.press("Control+k");
-    await page.getByRole("combobox").fill("remote");
-    await expect(page.getByRole("option", { name: /Security overview/ })).toBeVisible();
+  test("tell the security overview, which leads to the same setting", async ({ shellPage: page }) => {
+    await mockAccess(page, [open]);
+    await page.goto("/postgres/security");
+    const line = page.getByText(/^Access from other computers:/);
+    await expect(line).toContainText("Open to 2 addresses and 1 network");
+    await page.getByRole("button", { name: "Change in Settings" }).press("Enter");
+    await expect(page.getByRole("heading", { name: "PostgreSQL" })).toBeFocused();
+    await page.goBack();
+    await expect(line).toBeVisible();
   });
 });

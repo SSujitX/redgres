@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { terminalSession } from "./features/terminal/session";
 
 type Handler = (url: string, init?: RequestInit) => Response | Promise<Response> | undefined;
 
@@ -106,6 +107,8 @@ function stubServer(handler: Handler = () => undefined) {
 }
 
 const page = (name: string) => screen.findByRole("heading", { name, level: 1 });
+/** By the title in the browser tab: the group and the name from the menu. */
+const titled = (name: string) => waitFor(() => expect(document.title).toBe(`${name} \u2014 Redgres`));
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 
 function open(name: string) {
@@ -151,11 +154,11 @@ describe("leaving a one-time password", () => {
     await waitFor(() => expect(document.body.textContent).not.toContain(secret));
   };
   const exits: [string, () => void | Promise<void>, () => Promise<unknown>][] = [
-    ["a sidebar page", () => open("System"), () => page("System")],
+    ["a sidebar page", () => open("Health and backups"), () => titled("Server · Health and backups")],
     ["a page of the other engine", () => open("Databases"), () => page("Databases")],
     ["the brand link", () => fireEvent.click(screen.getByRole("link", { name: "Redgres home" })), () => page("Overview")],
     ["Help", () => fireEvent.click(button("Help")), () => page("Documentation")],
-    ["the health mark", () => fireEvent.click(button(/^Aggregate health/)), () => page("System")],
+    ["the health mark", () => fireEvent.click(button(/^Aggregate health/)), () => titled("Server · Health and backups")],
     ["Back", () => act(() => window.history.back()), () => page("Audit")],
     ["a page found by search", () => searchHit("overview", /^Overview/), () => page("Overview")],
     ["an article found by search", () => searchHit("tickets", /^Passwords and tickets/), () => page("Passwords and tickets")],
@@ -254,8 +257,8 @@ describe("leaving a one-time password", () => {
     await page("Overview");
     open("ACL users");
     await page("ACL users");
-    open("System");
-    await page("System");
+    open("Health and backups");
+    await titled("Server · Health and backups");
     act(() => window.history.back());
     fireEvent.click(await screen.findByRole("button", { name: "Create ACL user" }));
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "mailer" } });
@@ -263,7 +266,7 @@ describe("leaving a one-time password", () => {
     await screen.findByText(secret);
     act(() => window.history.forward());
     fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
-    await page("System");
+    await titled("Server · Health and backups");
     expect(window.location.pathname).toBe("/system");
   });
 
@@ -273,8 +276,8 @@ describe("leaving a one-time password", () => {
     await openTicket();
     fireEvent.click(button(copy));
     await screen.findByText(/copied\.$/);
-    open("System");
-    await page("System");
+    open("Health and backups");
+    await titled("Server · Health and backups");
     await gone();
   });
 
@@ -284,7 +287,7 @@ describe("leaving a one-time password", () => {
     await openTicket();
     fireEvent.click(button("Copy username"));
     await screen.findByText(/copied\.$/);
-    open("System");
+    open("Health and backups");
     expect(await screen.findByText(question)).toBeInTheDocument();
   });
 
@@ -293,8 +296,8 @@ describe("leaving a one-time password", () => {
     await openTicket();
     fireEvent.click(button("I have copied it"));
     await gone();
-    open("System");
-    await page("System");
+    open("Health and backups");
+    await titled("Server · Health and backups");
   });
 
   it("ignores the search shortcut while the ticket is open", async () => {
@@ -331,7 +334,7 @@ describe("leaving a one-time password", () => {
     const buttons = within(dialog).getAllByRole("button");
     fireEvent.click(buttons.find((item) => /rotate/i.test(item.textContent ?? "")) ?? buttons[0]);
     await screen.findByText(secret);
-    open("System");
+    open("Health and backups");
     await screen.findByText(question);
     live = false;
     fireEvent.click(within(details).getByRole("button", { name: "Disable" }));
@@ -431,7 +434,7 @@ describe("focus between pages", () => {
 });
 
 describe("refresh", () => {
-  it.each(["Overview", "System"])("keeps the last answer on %s until the new one arrives", async (name) => {
+  it.each(["Overview", "Health and backups"])("keeps the last answer on %s until the new one arrives", async (name) => {
     let answer: (response: Response) => void = () => {};
     let hold = false;
     stubServer((url) =>
@@ -480,51 +483,125 @@ describe("menu drawer", () => {
   });
 });
 
-describe("engines in the menu", () => {
-  const engine = (name: string) => within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name });
-  const unfolded = (name: string) => engine(name).getAttribute("aria-expanded") === "true";
+describe("trees in the menu", () => {
+  const names = ["PostgreSQL", "Redis", "Server"] as const;
+  const tree = (name: string) => within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name });
+  const pagesOf = (name: string) =>
+    within(document.getElementById(tree(name).getAttribute("aria-controls") ?? "")!)
+      .getAllByRole("link")
+      .map((link) => link.textContent);
+  const unfolded = () => names.filter((name) => tree(name).getAttribute("aria-expanded") === "true");
 
   it("show their pages until they are folded, each on its own", async () => {
     stubServer();
     render(<App />);
     await page("Overview");
-    expect([unfolded("PostgreSQL"), unfolded("Redis")]).toEqual([true, true]);
-    const pages = document.getElementById(engine("Redis").getAttribute("aria-controls") ?? "");
-    expect(within(pages!).getAllByRole("link").map((link) => link.textContent)).toEqual(["Keys", "ACL users", "Permission presets"]);
-    fireEvent.click(engine("Redis"));
-    expect([unfolded("PostgreSQL"), unfolded("Redis")]).toEqual([true, false]);
-    fireEvent.click(engine("Redis"));
-    expect(unfolded("Redis")).toBe(true);
+    expect(unfolded()).toEqual(names);
+    expect(names.map(pagesOf)).toEqual([
+      ["Databases", "Security overview", "pgAdmin"],
+      ["Keys", "ACL users", "Permission presets", "Redis Insight"],
+      ["Live stats", "Health and backups", "Updates and clean-up", "Logs", "Audit", "Terminal", "Domain & Network"],
+    ]);
+    fireEvent.click(tree("Redis"));
+    expect(unfolded()).toEqual(["PostgreSQL", "Server"]);
+    fireEvent.click(tree("Server"));
+    expect(unfolded()).toEqual(["PostgreSQL"]);
+    fireEvent.click(tree("Redis"));
+    expect(unfolded()).toEqual(["PostgreSQL", "Redis"]);
     expect(await page("Overview")).toBeInTheDocument();
   });
 
-  it("stand for the open page while they are folded around it", async () => {
+  it("leave the pages that stand alone outside", async () => {
     stubServer();
     render(<App />);
     await page("Overview");
-    open("Permission presets");
-    await page("Permission presets");
-    expect(engine("Redis")).not.toHaveAttribute("aria-current");
-    fireEvent.click(engine("Redis"));
-    expect(engine("Redis")).toHaveAttribute("aria-current", "true");
-    expect(engine("PostgreSQL")).not.toHaveAttribute("aria-current");
+    for (const name of ["Overview", "API and MCP", "Settings", "Documentation"]) {
+      const link = within(screen.getByRole("navigation", { name: "Primary" })).getByRole("link", { name });
+      expect(link.closest(".nav-tree")).toBeNull();
+    }
   });
 
-  it("unfold when one of their pages opens, from Search as well as with Back, and leave the other alone", async () => {
+  it.each([
+    ["Redis", "Permission presets"],
+    ["Server", "Audit"],
+  ])("stand for the open page while they are folded around it: %s", async (name, inside) => {
     stubServer();
     render(<App />);
     await page("Overview");
-    fireEvent.click(engine("PostgreSQL"));
-    fireEvent.click(engine("Redis"));
+    open(inside);
+    await page(inside);
+    expect(tree(name)).not.toHaveAttribute("aria-current");
+    fireEvent.click(tree(name));
+    for (const each of names) {
+      if (each === name) {
+        expect(tree(each)).toHaveAttribute("aria-current", "true");
+      } else {
+        expect(tree(each)).not.toHaveAttribute("aria-current");
+      }
+    }
+  });
+
+  it("unfold when one of their pages opens, from Search as well as with Back, and leave the others alone", async () => {
+    stubServer();
+    render(<App />);
+    await page("Overview");
+    names.forEach((name) => fireEvent.click(tree(name)));
     await searchHit("presets", /Permission presets/);
     await page("Permission presets");
-    expect([unfolded("PostgreSQL"), unfolded("Redis")]).toEqual([false, true]);
-    open("Audit");
+    expect(unfolded()).toEqual(["Redis"]);
+    await searchHit("audit", /^Audit/);
     await page("Audit");
-    fireEvent.click(engine("Redis"));
+    expect(unfolded()).toEqual(["Redis", "Server"]);
+    fireEvent.click(tree("Redis"));
     act(() => window.history.back());
     await page("Permission presets");
-    expect([unfolded("PostgreSQL"), unfolded("Redis")]).toEqual([false, true]);
+    expect(unfolded()).toEqual(["Redis", "Server"]);
+  });
+
+  it("are open again after a reload, because nothing about them is stored", async () => {
+    stubServer();
+    const stored = vi.spyOn(Storage.prototype, "setItem");
+    const view = render(<App />);
+    await page("Overview");
+    names.forEach((name) => fireEvent.click(tree(name)));
+    expect(unfolded()).toEqual([]);
+    expect(stored).not.toHaveBeenCalled();
+    stored.mockRestore();
+    view.unmount();
+    render(<App />);
+    await page("Overview");
+    expect(unfolded()).toEqual(names);
+  });
+
+  it("say on the name of the server that a shell is open while its page is folded away", async () => {
+    stubServer();
+    const shell = vi.spyOn(terminalSession, "snapshot").mockReturnValue({ ...terminalSession.snapshot(), phase: "open" });
+    render(<App />);
+    await page("Overview");
+    expect(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("link", { name: /^Terminal/ })).toHaveAccessibleName(
+      "Terminal, a shell is open",
+    );
+    expect(tree("Server")).toHaveAccessibleName("Server");
+    fireEvent.click(tree("Server"));
+    expect(tree("Server, a shell is open")).toHaveAttribute("aria-expanded", "false");
+    shell.mockRestore();
+  });
+});
+
+describe("the title in the browser tab", () => {
+  it.each([
+    ["/postgres/pgadmin", "PostgreSQL · pgAdmin", "pgAdmin"],
+    ["/redis/insight", "Redis · Redis Insight", "Redis Insight"],
+    ["/stats", "Server · Live stats", "Live stats"],
+    ["/system", "Server · Health and backups", "Health and backups"],
+    ["/updates", "Server · Updates and clean-up", "Updates and clean-up"],
+    ["/settings", "Settings", "Settings"],
+  ])("follows the menu: %s", async (path, title, name) => {
+    window.history.replaceState(null, "", path);
+    stubServer();
+    render(<App />);
+    await titled(title);
+    expect(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("link", { name })).toHaveAttribute("aria-current", "page");
   });
 });
 

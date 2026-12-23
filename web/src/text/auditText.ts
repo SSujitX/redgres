@@ -44,6 +44,7 @@ const actions: Record<string, string> = {
   "postgres.table.truncate": "Empty a table",
   "postgres.credential.reveal": "Reveal password",
   "postgres.credential.rotate": "Rotate password",
+  "postgres.access": "Change who may connect",
   "redis.user.create": "Create Redis user",
   "redis.user.update": "Edit permissions",
   "redis.user.enable": "Enable Redis user",
@@ -55,6 +56,11 @@ const actions: Record<string, string> = {
   "redis.keys.delete": "Delete Redis keys",
   "settings.change": "Change what the console may do",
   "settings.storage": "Change how much is kept",
+  "server.update": "Install system updates",
+  "server.clean": "Clean up the server",
+  "server.restart": "Restart a service",
+  "server.reboot": "Restart the server",
+  "server.upgrade": "Upgrade Redgres",
   "domain.token.set": "Store Cloudflare token",
   "domain.apply": "Apply domain",
   "domain.access.allow": "Allow access",
@@ -76,6 +82,11 @@ const actions: Record<string, string> = {
   "terminal.password": "Give the terminal the new password",
   "tools.pgadmin.reveal": "Reveal pgAdmin login",
 };
+
+/** The outcome without the underscore: "no answer", "rate limited". */
+export function auditOutcomeName(outcome: string): string {
+  return outcome.replaceAll("_", " ");
+}
 
 /** Plain words for a known audit action, or null for one this version does not know. */
 export function auditActionName(action: string): string | null {

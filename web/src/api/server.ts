@@ -1,0 +1,205 @@
+import { apiRequest, errorMessage, type ApiErrorBody } from "./client";
+
+export { errorMessage };
+
+export type ServiceId = "postgresql" | "pgbouncer" | "redis" | "redgres" | "tunnel" | "pgadmin" | "redis_insight" | "other";
+
+/** Null stands for what this server does not let Redgres measure. It is never shown as 0. */
+export type Measured = number | null;
+
+export type Stats = {
+  at: string;
+  system: {
+    hostname: string | null;
+    os: string | null;
+    kernel: string | null;
+    arch: string;
+    cpu_model: string | null;
+    started_at: string | null;
+    timezone: string | null;
+  } | null;
+  cpu: { percent: Measured; cores: Measured; load: number[]; waiting_percent: Measured; stolen_percent: Measured } | null;
+  memory: { total_bytes: number; used_bytes: number; available_bytes: number; swap_total_bytes: number; swap_used_bytes: number } | null;
+  disks: { mount: string; type: string; total_bytes: number; used_bytes: number; free_bytes: number; files_percent: Measured }[];
+  disk_activity: { read_bytes_per_second: Measured; written_bytes_per_second: Measured } | null;
+  network: { received_bytes_per_second: Measured; sent_bytes_per_second: Measured; received_bytes: Measured; sent_bytes: Measured } | null;
+  services: { id: string; running: boolean; cpu_percent: Measured; memory_bytes: Measured; processes: Measured }[];
+  processes: { pid: number; name: string; account: string; cpu_percent: Measured; memory_bytes: Measured; service: string }[];
+};
+
+/** One moment of the last hour. The last four are bytes per second. */
+export type HistoryPoint = {
+  at: string;
+  cpu_percent: Measured;
+  memory_percent: Measured;
+  received: Measured;
+  sent: Measured;
+  read: Measured;
+  written: Measured;
+};
+
+function number(value: unknown): Measured {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function isTime(value: unknown): value is string {
+  return typeof value === "string" && !Number.isNaN(Date.parse(value));
+}
+
+/** The answer in its full shape, or null when it is none. */
+function parseStats(body: Partial<Stats>): Stats | null {
+  if (!isTime(body.at)) {
+    return null;
+  }
+  const { cpu, memory, system } = body;
+  return {
+    at: body.at,
+    // The server always names its architecture. That alone says nothing.
+    system: system && (system.os || system.kernel || system.started_at) ? system : null,
+    cpu: cpu
+      ? {
+          percent: number(cpu.percent),
+          cores: number(cpu.cores),
+          load: Array.isArray(cpu.load) ? cpu.load : [],
+          waiting_percent: number(cpu.waiting_percent),
+          stolen_percent: number(cpu.stolen_percent),
+        }
+      : null,
+    memory: memory && number(memory.total_bytes) ? memory : null,
+    disks: (body.disks ?? []).filter((disk) => number(disk.total_bytes)),
+    disk_activity: body.disk_activity ?? null,
+    network: body.network ?? null,
+    services: body.services ?? [],
+    processes: body.processes ?? [],
+  };
+}
+
+/** A page that stays open asks with `live`. Such a question does not keep the session alive. */
+export async function fetchStats(live: boolean, signal?: AbortSignal): Promise<Stats | null> {
+  const result = await apiRequest<Partial<Stats>>(`/api/v1/server/stats${live ? "?live=1" : ""}`, { signal });
+  return result.status === 200 ? parseStats(result.body) : null;
+}
+
+export async function fetchStatsHistory(signal?: AbortSignal): Promise<{ every: number; points: HistoryPoint[] } | null> {
+  const { status, body } = await apiRequest<{ every_seconds?: number; points?: HistoryPoint[] }>("/api/v1/server/stats/history", {
+    signal,
+  });
+  if (status !== 200 || !Array.isArray(body.points)) {
+    return null;
+  }
+  return { every: number(body.every_seconds) || 10, points: body.points.filter((point) => isTime(point.at)) };
+}
+
+/* ------------------------------------------------- Updates and clean-up */
+
+export type CareAction = "check" | "update" | "clean" | "restart" | "reboot" | "upgrade";
+export type CareScope = "security" | "all";
+export type CarePart = "downloads" | "packages" | "images" | "crashes";
+export type CareService = "postgresql" | "pgbouncer" | "redis" | "tunnel" | "redgres";
+
+export type CarePackage = {
+  name: string;
+  /** Empty for a package that comes along with another. */
+  from: string;
+  to: string;
+  security: boolean;
+  restarts?: CareService[] | null;
+};
+
+/** What the last look at the server found. `failed` says why the look after it did not end. */
+export type CareState = {
+  at: string;
+  failed?: string;
+  plan: string;
+  packages: CarePackage[];
+  package_count: number;
+  security_count: number;
+  held_back: string[];
+  automatic: boolean;
+  reboot_needed: boolean;
+  reboot_for: string[];
+  restart_needed: CareService[];
+  services: CareService[];
+  clean: { part: CarePart; bytes: number; count: number; items: string[] }[];
+  release: { installed: string; latest?: string; newer: boolean; failed?: string };
+};
+
+export type CareRun = {
+  id: string;
+  action: CareAction;
+  running: boolean;
+  /** Asked for and not begun yet. */
+  waiting: boolean;
+  step: string;
+  failed: string;
+  started_at: string | null;
+  ended_at: string | null;
+  scope?: string;
+  databases?: boolean;
+  parts?: CarePart[] | null;
+  service?: string;
+  version?: string;
+  updated?: number;
+  removed?: number;
+  freed?: number;
+};
+
+export type Care = {
+  available: boolean;
+  /** Null until a look has come to its end once. */
+  state: CareState | null;
+  /** Why the newest look did not come to its end, or empty. */
+  lookFailed: string;
+  run: CareRun | null;
+};
+
+/** Go writes an empty list as null, and no time as the year 1: then no look has ended yet, and nothing is known. */
+function parseState(state: CareState | null | undefined): CareState | null {
+  return state && Date.parse(state.at) > 0
+    ? {
+        ...state,
+        packages: state.packages ?? [],
+        held_back: state.held_back ?? [],
+        reboot_for: state.reboot_for ?? [],
+        restart_needed: state.restart_needed ?? [],
+        services: state.services ?? [],
+        clean: (state.clean ?? []).map((part) => ({ ...part, items: part.items ?? [] })),
+        release: state.release ?? { installed: "", newer: false },
+      }
+    : null;
+}
+
+export type CareAnswer = { care: Care } | { care: null; error: string };
+
+const careUnavailable = "Redgres could not find out what is waiting on this server.";
+
+export async function fetchCare(live: boolean, signal?: AbortSignal): Promise<CareAnswer> {
+  const { status, body } = await apiRequest<Partial<Care> & ApiErrorBody>(`/api/v1/server/care${live ? "?live=1" : ""}`, { signal });
+  if (status !== 200 || typeof body.available !== "boolean") {
+    return { care: null, error: errorMessage(body, careUnavailable) };
+  }
+  return {
+    care: { available: body.available, state: parseState(body.state), lookFailed: body.state?.failed ?? "", run: body.run ?? null },
+  };
+}
+
+export async function fetchCareOutput(live: boolean, signal?: AbortSignal) {
+  return apiRequest<{ text?: string; cut?: boolean } & ApiErrorBody>(`/api/v1/server/care/output${live ? "?live=1" : ""}`, { signal });
+}
+
+/** What each action takes beside the password. A look takes neither. */
+export type CareRequest =
+  | { action: "check" }
+  | { action: "update"; plan: string; scope: CareScope; databases: boolean }
+  | { action: "clean"; plan: string; parts: CarePart[] }
+  | { action: "restart"; service: CareService }
+  | { action: "reboot" }
+  | { action: "upgrade"; version: string };
+
+export async function startCare({ action, ...what }: CareRequest, ownerPassword: string, csrf: string) {
+  return apiRequest<{ id?: string } & ApiErrorBody>(`/api/v1/server/care/${action}`, {
+    method: "POST",
+    csrf,
+    body: action === "check" ? undefined : JSON.stringify({ ...what, owner_password: ownerPassword }),
+  });
+}

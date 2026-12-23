@@ -32,7 +32,13 @@
 
 /* The log scrolls in its own frame, so its header and the paging stay in view. */
 .audit-page .audit-grid-wrap {
-  max-height: max(400px, calc(100dvh - 17.5rem));
+  max-height: max(400px, calc(100dvh - 19.5rem));
+}
+
+.audit-note {
+  margin-top: var(--space-3);
+  color: var(--muted);
+  font-size: var(--text-xs);
 }
 
 .audit-page .audit-grid td {

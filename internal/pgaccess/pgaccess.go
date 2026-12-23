@@ -5,8 +5,10 @@
 package pgaccess
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/netip"
@@ -46,6 +48,7 @@ var (
 	ErrNoSources      = errors.New("no address is let in")
 	ErrInvalidSource  = errors.New("an address is not an IP address or a network")
 	ErrTooManySources = errors.New("too many addresses")
+	ErrUnreadable     = errors.New("the file does not hold what it should")
 )
 
 var requestID = regexp.MustCompile(`^[0-9a-f]{32}$`)
@@ -89,10 +92,11 @@ func (r Request) Normalize() (Request, error) {
 	return Request{ID: r.ID, Open: true, Host: host, Sources: sources}, nil
 }
 
-// NormalizeSources turns addresses and networks into sorted networks without
-// doubles. 203.0.113.7 becomes 203.0.113.7/32 and 10.0.0.9/8 becomes 10.0.0.0/8.
+// NormalizeSources turns addresses and networks into networks without doubles.
+// 203.0.113.7 becomes 203.0.113.7/32 and 10.0.0.9/8 becomes 10.0.0.0/8. The ones
+// that let in the most come first, so that a list cut short still names them.
 func NormalizeSources(in []string) ([]string, error) {
-	out := make([]string, 0, len(in))
+	out := make([]netip.Prefix, 0, len(in))
 	for _, raw := range in {
 		raw = strings.TrimSpace(raw)
 		if raw == "" {
@@ -102,9 +106,11 @@ func NormalizeSources(in []string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, prefix.String())
+		out = append(out, prefix)
 	}
-	slices.Sort(out)
+	slices.SortFunc(out, func(a, b netip.Prefix) int {
+		return cmp.Or(cmp.Compare(rank(a), rank(b)), a.Addr().Compare(b.Addr()))
+	})
 	out = slices.Compact(out)
 	switch {
 	case len(out) == 0:
@@ -112,7 +118,35 @@ func NormalizeSources(in []string) ([]string, error) {
 	case len(out) > MaxSources:
 		return nil, ErrTooManySources
 	}
-	return out, nil
+	sources := make([]string, len(out))
+	for i, prefix := range out {
+		sources[i] = prefix.String()
+	}
+	return sources, nil
+}
+
+// rank puts short prefixes before long ones and single addresses last.
+func rank(prefix netip.Prefix) int {
+	if prefix.IsSingleIP() {
+		return 128
+	}
+	return prefix.Bits()
+}
+
+// EveryAddress says whether the list lets in everybody, or so much that it comes
+// to the same: 0.0.0.0/1 with 128.0.0.0/1 is every address without saying so. The
+// console has the same limits (web/src/features/postgres/addresses.ts).
+func EveryAddress(sources []string) bool {
+	return slices.ContainsFunc(sources, func(source string) bool {
+		prefix, err := netip.ParsePrefix(source)
+		if err != nil {
+			return false
+		}
+		if prefix.Addr().Is4() {
+			return prefix.Bits() < 8
+		}
+		return prefix.Bits() < 16
+	})
 }
 
 func parseSource(raw string) (netip.Prefix, error) {
@@ -131,18 +165,30 @@ func parseSource(raw string) (netip.Prefix, error) {
 	return prefix.Masked(), nil
 }
 
-var hostLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+var (
+	hostLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	broadcast = netip.AddrFrom4([4]byte{255, 255, 255, 255})
+)
 
 // NormalizeHost accepts a host name or an IP address that other computers can
-// use. Loopback and the unspecified address are none.
+// use. Names and addresses that mean this server or its own cable are none.
 func NormalizeHost(host string) (string, error) {
 	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
-	if addr, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
+	bare := host
+	if inner, ok := strings.CutPrefix(host, "["); ok {
+		if inner, ok = strings.CutSuffix(inner, "]"); ok {
+			bare = inner
+		}
+	}
+	if addr, err := netip.ParseAddr(bare); err == nil {
 		addr = addr.Unmap()
-		if addr.Zone() != "" || addr.IsLoopback() || addr.IsUnspecified() || addr.IsMulticast() {
+		if addr.Zone() != "" || addr.IsLoopback() || addr.IsUnspecified() || addr.IsMulticast() || addr.IsLinkLocalUnicast() || addr == broadcast {
 			return "", ErrInvalidHost
 		}
 		return addr.String(), nil
+	}
+	if host == "localhost.localdomain" || strings.HasSuffix(host, ".localhost") {
+		return "", ErrInvalidHost
 	}
 	labels := strings.Split(host, ".")
 	if len(host) > 253 || len(labels) < 2 || net.ParseIP(host) != nil {
@@ -181,18 +227,26 @@ func WriteResult(path string, res Result) error {
 func ReadRequest(path string) (Request, time.Time, error) {
 	var req Request
 	at, err := readJSON(path, &req)
-	return req, at, err
+	if err != nil {
+		return Request{}, time.Time{}, err
+	}
+	return req, at, nil
 }
 
 // ReadResult returns the zero Result, which says closed, when no job ran yet.
 func ReadResult(path string) (Result, error) {
 	var res Result
-	_, err := readJSON(path, &res)
-	return res, err
+	if _, err := readJSON(path, &res); err != nil {
+		return Result{}, err
+	}
+	return res, nil
 }
 
+// readJSON is safe for root although the console owns the directory of the
+// request: it follows no link, does not wait on a pipe, and no error repeats what
+// the file holds.
 func readJSON(path string, value any) (time.Time, error) {
-	f, err := os.Open(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|openSafely, 0)
 	if errors.Is(err, os.ErrNotExist) {
 		return time.Time{}, nil
 	}
@@ -204,7 +258,17 @@ func readJSON(path string, value any) (time.Time, error) {
 	if err != nil {
 		return time.Time{}, err
 	}
-	return info.ModTime(), json.NewDecoder(io.LimitReader(f, maxFileBytes)).Decode(value)
+	if !info.Mode().IsRegular() {
+		return time.Time{}, fmt.Errorf("%s: %w", path, ErrUnreadable)
+	}
+	body, err := io.ReadAll(io.LimitReader(f, maxFileBytes+1))
+	if err != nil {
+		return time.Time{}, err
+	}
+	if len(body) > maxFileBytes || json.Unmarshal(body, value) != nil {
+		return time.Time{}, fmt.Errorf("%s: %w", path, ErrUnreadable)
+	}
+	return info.ModTime(), nil
 }
 
 func writeJSON(path string, value any, mode os.FileMode) error {

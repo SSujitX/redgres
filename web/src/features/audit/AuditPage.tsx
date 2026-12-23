@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { errorMessage, fetchAuditEvents, type AuditEvent } from "../../api/audit";
 import { ActionText, ActorText, OutcomeText, RecordedText, WhenStamp } from "../../components/AuditText";
 import Icon from "../../components/icons";
+import type { SettingsPart } from "../../nav";
 import { copyText } from "../../text/copyText";
 import { displayText } from "../../text/displayText";
 
@@ -14,7 +15,7 @@ const badCursorRecovery = "This audit page could not be loaded. Return to the ne
 const storageUnavailable = "Control-plane storage is unavailable.";
 const auditUnavailable = "Audit history is unavailable. Try again.";
 
-export default function AuditPage() {
+export default function AuditPage({ onOpenSettings = () => {} }: { onOpenSettings?: (part: SettingsPart) => void }) {
   const [events, setEvents] = useState<AuditEvent[] | null>(null);
   const [error, setError] = useState("");
   const [badCursor, setBadCursor] = useState(false);
@@ -241,6 +242,12 @@ export default function AuditPage() {
           <AuditResults events={events} gridRef={gridRef} />
         )}
       </div>
+      <p className="audit-note">
+        The oldest entries are deleted after a while.{" "}
+        <button type="button" className="doc-link" onClick={() => onOpenSettings("records")}>
+          Change how long they stay
+        </button>
+      </p>
     </article>
   );
 }

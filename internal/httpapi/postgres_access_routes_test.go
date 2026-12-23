@@ -3,6 +3,8 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -38,6 +40,21 @@ func jobSays(t *testing.T, srv *Server, result pgaccess.Result) {
 	if err := pgaccess.WriteResult(srv.accessResultFile, result); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// auditAccess runs the loop that records how requests ended, as "redgres serve"
+// does. Stopping it is what a restart does.
+func auditAccess(t *testing.T, srv *Server) (stop func()) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		srv.KeepAccessAudited(ctx)
+	}()
+	stop = func() { cancel(); <-ended }
+	t.Cleanup(stop)
+	return stop
 }
 
 func readAccess(t *testing.T, h http.Handler, cookie string) postgresAccess {
@@ -93,6 +110,7 @@ func waitForAudit(t *testing.T, srv *Server, want ...string) {
 
 func TestPostgresAccessOpensAndCloses(t *testing.T) {
 	srv := accessServer(t)
+	auditAccess(t, srv)
 	h := srv.Handler()
 	cookie, csrf := login(t, h)
 
@@ -128,7 +146,8 @@ func TestPostgresAccessOpensAndCloses(t *testing.T) {
 		t.Fatalf("open: %+v", got)
 	}
 	const meta = `{"address":"203.0.113.7","sources":"10.0.0.0/8 198.51.100.4/32"}`
-	waitForAudit(t, srv, "open failure "+meta, "open started "+meta, "open success "+meta)
+	const opened = "open to 10.0.0.0/8 and 1 more "
+	waitForAudit(t, srv, opened+"failure "+meta, opened+"started "+meta, opened+"success "+meta)
 
 	if got := accessIn(t, putAccess(h, cookie, csrf, `{"open":false}`), http.StatusAccepted); !got.Applying || !got.Open {
 		t.Fatalf("asked to close: %+v", got)
@@ -138,7 +157,7 @@ func TestPostgresAccessOpensAndCloses(t *testing.T) {
 	if got := readAccess(t, h, cookie); got.Applying || !got.Open || got.Failed != pgaccess.ReasonPostgres {
 		t.Fatalf("closing failed: %+v", got)
 	}
-	waitForAudit(t, srv, "open failure "+meta, "open started "+meta, "open success "+meta, "closed started {}", "closed failure {}")
+	waitForAudit(t, srv, opened+"failure "+meta, opened+"started "+meta, opened+"success "+meta, "closed started {}", "closed failure {}")
 }
 
 func TestPostgresAccessRefusals(t *testing.T) {
@@ -192,16 +211,155 @@ func TestPostgresAccessRefusals(t *testing.T) {
 func TestPostgresAccessSaysWhenTheJobDoesNotAnswer(t *testing.T) {
 	srv := accessServer(t)
 	srv.accessTimes.answer = 20 * time.Millisecond
+	auditAccess(t, srv)
 	h := srv.Handler()
 	cookie, csrf := login(t, h)
 	accessIn(t, putAccess(h, cookie, csrf, `{"open":false}`), http.StatusAccepted)
-	waitForAudit(t, srv, "closed started {}", "closed failure {}")
+	waitForAudit(t, srv, "closed started {}", "closed no_answer {}")
 	if got := readAccess(t, h, cookie); got.Applying || got.Failed != accessNoAnswer {
 		t.Fatalf("%+v", got)
 	}
 	// The next attempt must not be locked out by the one before.
 	accessIn(t, putAccess(h, cookie, csrf, `{"open":false}`), http.StatusAccepted)
-	waitForAudit(t, srv, "closed started {}", "closed failure {}", "closed started {}", "closed failure {}")
+	waitForAudit(t, srv, "closed started {}", "closed no_answer {}", "closed started {}", "closed no_answer {}")
+}
+
+const everyoneBody = `{"open":true,"address":"203.0.113.7","sources":["0.0.0.0/0"],"owner_password":"` + ownerPassword + `"}`
+
+func TestTheAuditLogTellsHowAccessReallyEnded(t *testing.T) {
+	srv := accessServer(t)
+	srv.accessTimes.answer = 20 * time.Millisecond
+	h := srv.Handler()
+	cookie, csrf := login(t, h)
+	ask := func(body string) pgaccess.Request {
+		t.Helper()
+		accessIn(t, putAccess(h, cookie, csrf, body), http.StatusAccepted)
+		asked, _, err := pgaccess.ReadRequest(srv.accessRequestFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return asked
+	}
+	answer := func(asked pgaccess.Request) {
+		t.Helper()
+		jobSays(t, srv, pgaccess.Result{ID: asked.ID, Open: asked.Open, Host: asked.Host, Sources: asked.Sources})
+	}
+	const meta = ` {"address":"203.0.113.7","sources":"0.0.0.0/0"}`
+	const opened = "open to every address "
+	var want []string
+	expect := func(more ...string) {
+		t.Helper()
+		want = append(want, more...)
+		waitForAudit(t, srv, want...)
+	}
+
+	stop := auditAccess(t, srv)
+	late := ask(everyoneBody)
+	expect(opened+"started"+meta, opened+"no_answer"+meta)
+	answer(late)
+	expect(opened + "success" + meta)
+
+	// Redgres is not there while the job answers.
+	stop()
+	asked := ask(`{"open":false}`)
+	answer(asked)
+	expect("closed started {}")
+	stop = auditAccess(t, srv)
+	expect("closed success {}")
+	stop()
+	stop = auditAccess(t, srv)
+	expect()
+	stop()
+
+	// The next request comes before anything looked at the answer to this one.
+	answer(ask(everyoneBody))
+	expect(opened + "started" + meta)
+	ask(`{"open":false}`)
+	expect(opened+"success"+meta, "closed started {}")
+
+	// Root closes on the server itself, which takes the request away.
+	if err := os.Remove(srv.accessRequestFile); err != nil {
+		t.Fatal(err)
+	}
+	jobSays(t, srv, pgaccess.Result{ID: strings.Repeat("c", 32)})
+	auditAccess(t, srv)
+	expect("closed no_answer {}")
+	time.Sleep(20 * srv.accessTimes.poll)
+	expect()
+}
+
+// The loop can miss the whole waiting time, when the server stood still.
+func TestAMissedWaitingTimeStillEndsInTheAuditLog(t *testing.T) {
+	srv := accessServer(t)
+	srv.accessTimes = accessTimes{answer: time.Millisecond, poll: 100 * time.Millisecond}
+	auditAccess(t, srv)
+	h := srv.Handler()
+	cookie, csrf := login(t, h)
+	accessIn(t, putAccess(h, cookie, csrf, `{"open":false}`), http.StatusAccepted)
+	waitForAudit(t, srv, "closed started {}", "closed no_answer {}")
+}
+
+func TestClosingIsAlwaysPossible(t *testing.T) {
+	srv := accessServer(t)
+	h := srv.Handler()
+	cookie, csrf := login(t, h)
+	for name, spoil := range map[string]func() error{
+		"an empty request":   func() error { return os.WriteFile(srv.accessRequestFile, nil, 0o600) },
+		"a broken request":   func() error { return os.WriteFile(srv.accessRequestFile, []byte(`{"id":`), 0o600) },
+		"a request too long": func() error { return os.WriteFile(srv.accessRequestFile, make([]byte, 1<<20), 0o600) },
+		"a request from the future": func() error {
+			later := time.Now().Add(24 * time.Hour)
+			return errors.Join(pgaccess.WriteRequest(srv.accessRequestFile, pgaccess.Request{ID: strings.Repeat("b", 32)}), os.Chtimes(srv.accessRequestFile, later, later))
+		},
+	} {
+		jobSays(t, srv, pgaccess.Result{ID: strings.Repeat("a", 32), Open: true, Host: "203.0.113.7", Sources: []string{"0.0.0.0/0"}})
+		if err := spoil(); err != nil {
+			t.Fatal(err)
+		}
+		if got := readAccess(t, h, cookie); !got.Open || got.Applying {
+			t.Errorf("%s: %+v", name, got)
+		}
+		if rec := putAccess(h, cookie, csrf, `{"open":false}`); rec.Code != http.StatusAccepted {
+			t.Errorf("%s: closing: %d %s", name, rec.Code, rec.Body)
+		}
+		if asked, _, err := pgaccess.ReadRequest(srv.accessRequestFile); err != nil || asked.ID == "" || asked.Open {
+			t.Errorf("%s: the job gets %+v, %v", name, asked, err)
+		}
+	}
+}
+
+func TestAccessTargetNamesWhatMattersFirst(t *testing.T) {
+	var six []string
+	for i := range 6 {
+		six = append(six, fmt.Sprintf("2001:db8:1111:2222:3333:4444:5555:%d666", i+1))
+	}
+	for want, sources := range map[string][]string{
+		"open to 203.0.113.7":           {"203.0.113.7"},
+		"open to 2001:db8::1":           {"2001:db8::1"},
+		"open to 10.0.0.0/8 and 2 more": {"203.0.113.7", "10.0.0.0/8", "198.51.100.4"},
+		"open to every address":         append(six, "::/0"),
+		"open to every address ":        {"203.0.113.7", "0.0.0.0/1", "128.0.0.0/1"},
+	} {
+		asked, err := pgaccess.Request{ID: strings.Repeat("a", 32), Open: true, Host: "203.0.113.7", Sources: sources}.Normalize()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := accessTarget(asked); got != strings.TrimSpace(want) {
+			t.Errorf("%v: %q, want %q", sources, got, want)
+		}
+		listed := auditSources(asked.Sources)
+		if !strings.HasPrefix(listed, asked.Sources[0]) || strings.Contains(listed, "more") {
+			t.Errorf("%v: %q", sources, listed)
+		}
+	}
+	// The longest list there can be still fits, and says how much it leaves out.
+	var many []string
+	for i := range pgaccess.MaxSources {
+		many = append(many, fmt.Sprintf("2001:db8:1111:2222:3333:4444:5555:%x/128", 0x6000+i))
+	}
+	if got := auditSources(many); len(got) > 1024 || !strings.HasSuffix(got, " more") {
+		t.Errorf("%d %q", len(got), got)
+	}
 }
 
 func TestConnectionURLsNameWhatAnswers(t *testing.T) {

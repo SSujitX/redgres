@@ -4,8 +4,8 @@ export function WhatRedgresDoes() {
   return (
     <>
       <Lead>
-        Redgres looks after one PostgreSQL server and one Redis on one Ubuntu machine. You use it in the browser, and
-        your applications go on talking to PostgreSQL and Redis directly.
+        Redgres looks after one PostgreSQL server and one Redis on one server with Ubuntu or Debian. You use it in the
+        browser, and your applications go on talking to PostgreSQL and Redis directly.
       </Lead>
       <H2>The parts of the server</H2>
       <Terms>
@@ -338,7 +338,8 @@ export function YourAccount() {
       <H2>If you forgot the password</H2>
       <p>
         Nobody can show it to you, but root on the server can set a new one. Connect with SSH and run one of these
-        commands. If you did not sign in as root, type <code>sudo -i</code> first.
+        commands. If you did not sign in as root, type <code>sudo -i</code> first, or <code>su -</code> on a Debian without
+        it.
       </p>
       <Cmd id="owner-reset" />
       <Cmd id="owner-set" />

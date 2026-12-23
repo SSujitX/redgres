@@ -20,7 +20,7 @@ export default function UrlReachNote({ engine, count, reach, onElsewhere }: UrlR
         ? "These URLs work for programs on this server only. To use them elsewhere, "
         : "This URL works for programs on this server only. To use it elsewhere, "}
       <button type="button" className="doc-link" onClick={onElsewhere}>
-        {engine === "postgres" ? "open access from other computers" : "connect through an SSH tunnel"}
+        {engine === "postgres" ? "open access" : "use an SSH tunnel"}
       </button>
       .
     </p>

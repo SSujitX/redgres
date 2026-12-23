@@ -8,7 +8,7 @@ describe("UrlText", () => {
   it.each([
     [
       "postgresql://shop_app:YOUR_PASSWORD@127.0.0.1:5432/shop?sslmode=require",
-      ["postgresql://", "shop_", "app:", "YOUR_", "PASSWORD@", "127.", "0.", "0.", "1:", "5432/", "shop?", "sslmode=require"],
+      ["postgresql://", "shop_", "app:", "YOUR_", "PASSWORD@", "127.0.0.1:", "5432/", "shop?", "sslmode=require"],
     ],
     ["redis://a@[2001:db8::1]:6380", ["redis://", "a@", "[2001:", "db8:", ":", "1]:", "6380"]],
     ["a/", ["a/"]],
