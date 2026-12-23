@@ -115,7 +115,7 @@ func TestOpenServerPagesDoNotKeepTheSession(t *testing.T) {
 		}
 		return at
 	}
-	for _, path := range []string{statsPath, statsPath + "/history", carePath, carePath + "/output"} {
+	for _, path := range []string{statsPath, statsPath + "/history", carePath, carePath + "/output", "/api/v1/status"} {
 		before := idle()
 		time.Sleep(20 * time.Millisecond)
 		if rec := get(path + "?live=1"); rec.Code != http.StatusOK || idle() != before {

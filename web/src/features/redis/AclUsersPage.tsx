@@ -174,6 +174,8 @@ type AclUsersPageProps = {
   csrf: string;
   focusUsername?: string | null;
   focusNonce?: number;
+  /** Which user is open now, for the way back. */
+  onOpened?: (username: string | null) => void;
   /** Opens the Keys page at the group a user may use. */
   onShowKeys?: (prefix: string) => void;
   onSelectArticle?: (id: string, place?: string) => void;
@@ -183,6 +185,7 @@ export default function AclUsersPage({
   csrf,
   focusUsername = null,
   focusNonce = 0,
+  onOpened,
   onShowKeys,
   onSelectArticle = () => {},
 }: AclUsersPageProps) {
@@ -324,6 +327,7 @@ export default function AclUsersPage({
     const controller = new AbortController();
     selectionAbort.current = controller;
     setSelected(username);
+    onOpened?.(username);
     setDetail(null);
     setDetailError("");
     setActionError("");
@@ -363,6 +367,7 @@ export default function AclUsersPage({
     editAbort.current?.abort();
     deleteAbort.current?.abort();
     setSelected(null);
+    onOpened?.(null);
     setDetail(null);
     setDetailError("");
     setActionError("");

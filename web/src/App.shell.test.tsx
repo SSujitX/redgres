@@ -465,7 +465,24 @@ describe("refresh", () => {
     fireEvent.click(button("Refresh"));
     expect(await screen.findByText("Storage is gone.")).toBeInTheDocument();
     expect(screen.queryByLabelText("PgBouncer: Reachable")).not.toBeInTheDocument();
-    expect(screen.getAllByLabelText("Aggregate health: Health unavailable").length).toBeGreaterThan(0);
+    expect(screen.getAllByLabelText("Aggregate health: No answer").length).toBeGreaterThan(0);
+  });
+});
+
+describe("the menu of the owner", () => {
+  it("holds actions only, and the version stands below it", async () => {
+    stubServer((url) =>
+      url === "/api/v1/session"
+        ? json(200, { owner: { username: "admin" }, csrf_token: "c".repeat(64), version: "1.2.3", request_id: requestId })
+        : undefined,
+    );
+    render(<App />);
+    await page("Overview");
+    fireEvent.click(button("admin"));
+    const menu = screen.getByRole("menu", { name: "admin" });
+    expect([...menu.children].map((child) => child.getAttribute("role"))).toEqual(["menuitem", "menuitem"]);
+    expect(screen.getByText("Redgres 1.2.3")).toBeVisible();
+    expect(menu).toHaveAccessibleDescription("Redgres 1.2.3");
   });
 });
 
