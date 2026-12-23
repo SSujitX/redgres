@@ -1016,6 +1016,10 @@
     margin-left: 0;
   }
 
+  .care-head:has(small) + .care-state {
+    margin-top: var(--space-2);
+  }
+
   .care-scope {
     width: 100%;
   }
