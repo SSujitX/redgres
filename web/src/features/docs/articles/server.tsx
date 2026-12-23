@@ -670,7 +670,8 @@ export function Updates() {
       <H2>Update the system</H2>
       <p>
         Security updates matter most. Install them soon after they appear. They are marked in the list, and{" "}
-        <Ui>Security only</Ui> leaves out the rest.
+        <Ui>Security only</Ui> leaves out the rest. PostgreSQL, PgBouncer, Docker and cloudflared do not say which of their
+        updates are for security, so those are never marked. Install them soon as well.
       </p>
       <p>
         Updates of PostgreSQL, PgBouncer and Docker restart what they update. They stand apart and are not chosen, so that a
@@ -686,7 +687,7 @@ export function Updates() {
       <Terms>
         <Term name="Downloaded packages">Installation files that are not needed any more. Often the largest part.</Term>
         <Term name="Unused packages">Old kernels and what came along with a program that is gone. The kernel that runs stays.</Term>
-        <Term name="Old images">Earlier versions of Redis, pgAdmin and Redis Insight. Images of your own programs stay.</Term>
+        <Term name="Old images">Earlier versions of Redis, pgAdmin and Redis Insight. An image of these three that you loaded yourself counts too, if no container uses it. All others stay.</Term>
         <Term name="Crash reports">What the system wrote down about programs that crashed.</Term>
       </Terms>
       <p>
@@ -1112,9 +1113,10 @@ export function DiskSpace() {
       <H2>How the server logs are shortened</H2>
       <p>
         A job looks at them every hour, and right after you change the limit. Half of the limit is for the journal of the
-        system, a quarter for PostgreSQL and PgBouncer, and a quarter for the files <code>syslog</code>,{" "}
-        <code>auth.log</code> and <code>kern.log</code>. Debian writes these three only if <code>rsyslog</code> is installed. When one of the three is over its share, its oldest lines go, also
-        while the others have room.
+        system, 32 MB of it for what Redgres itself writes, a quarter for PostgreSQL and PgBouncer, and a quarter for the
+        files <code>syslog</code>, <code>auth.log</code> and <code>kern.log</code>. Debian writes these three only if{" "}
+        <code>rsyslog</code> is installed. When one of the three is over its share, its oldest lines go, also while the
+        others have room.
       </p>
       <p>
         Between two runs the logs can grow past the limit. If they do that every day, find out who writes so much:{" "}

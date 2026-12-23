@@ -23,6 +23,9 @@ const (
 	redisContainer = "redgres-redis"
 	// tunnelToken is there once a domain is set up. The unit is there before.
 	tunnelToken = "/var/lib/redgres/secrets/cloudflared-tunnel-token"
+	// releaseLock is held by an update or rollback of Redgres, see
+	// redgres_lock_releases in deploy/lib/release.sh. Missing until the first one.
+	releaseLock = "/run/redgres-release/lock"
 
 	restartTime = 5 * time.Minute
 	// Whoever takes over the console could otherwise keep the owner out by
@@ -254,9 +257,10 @@ func (j *Job) reboot(ctx context.Context, boot Boot) error {
 			return err
 		}
 	}
-	// An update of Redgres by hand holds this lock.
-	if err := j.sys.Run(ctx, j.out, aptEnv, "/usr/bin/flock", "--nonblock", "/opt/redgres", "/bin/true"); err != nil {
-		return fail(servercare.FailedBusy, errors.New("Redgres is being updated"))
+	if j.sys.Exists(releaseLock) {
+		if err := j.sys.Run(ctx, j.out, aptEnv, "/usr/bin/flock", "--nonblock", releaseLock, "/bin/true"); err != nil {
+			return fail(servercare.FailedBusy, errors.New("Redgres is being updated"))
+		}
 	}
 	j.step(servercare.StepRestarting)
 	if err := j.sys.Run(ctx, j.out, aptEnv, systemctl, "reboot"); err != nil {

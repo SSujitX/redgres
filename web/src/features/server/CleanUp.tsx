@@ -106,7 +106,11 @@ export function PartRow({ item, chosen, busy, onToggle }: { item: Unused; chosen
           </ul>
         ) : null}
       </div>
-      <span className="care-size">{nothing ? "Nothing" : plainSize(item.bytes)}</span>
+      <span className="care-size">
+        {/* Some of the files are in use, and those copies stay. */}
+        {item.part === "memory" ? <small>up to </small> : null}
+        {nothing ? "Nothing" : plainSize(item.bytes)}
+      </span>
     </li>
   );
 }

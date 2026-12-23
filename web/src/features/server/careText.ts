@@ -205,6 +205,9 @@ export function runFailure({ action, failed, service }: CareRun): { text: string
         next: "output",
       };
     case "too_soon":
+      if (action === "clean") {
+        return { text: "The memory was freed less than ten minutes ago, so nothing was removed. Leave it out, or wait a little.", next: null };
+      }
       return { text: "The server started less than ten minutes ago, so it was not restarted again. Wait a little.", next: null };
     case "interrupted":
       return {

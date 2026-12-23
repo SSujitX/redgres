@@ -20,7 +20,7 @@ Primary Cloudflare references:
 
 Without `cloudflared` running with that token, the public hostname will not reach Redgres.
 
-## Exact server setup (Ubuntu)
+## Exact server setup (Ubuntu and Debian)
 
 Run as root on the Redgres host. Paths below match production defaults; if you change `REDGRES_TUNNEL_TOKEN_FILE`, edit the unit `LoadCredential=` and path unit paths to match.
 
@@ -46,7 +46,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8790/api/v1/healthz
 
 ### 2. Install cloudflared (official apt repo)
 
-`deploy/install.sh` live install and update do this. Official source is the **`any` suite** on [pkg.cloudflare.com](https://pkg.cloudflare.com/) (covers Ubuntu 24.04 and 26.04). The installer pins the apt Candidate version (same as other host packages).
+`deploy/install.sh` live install and update do this. Official source is the **`any` suite** on [pkg.cloudflare.com](https://pkg.cloudflare.com/) (the same for every supported Ubuntu and Debian). The installer pins the apt Candidate version (same as other host packages).
 
 ```bash
 mkdir -p --mode=0755 /usr/share/keyrings
