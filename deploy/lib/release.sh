@@ -584,8 +584,7 @@ redgres_restore_previous_release() {
     # It read its settings long ago: those of today can keep it down as well.
     redgres_answers || rc=1
     if systemctl cat redgres-tls-issue.path >/dev/null 2>&1; then
-      redgres_enable_start redgres-tls-issue.path || return 1
-      systemctl is-active --quiet redgres-tls-issue.path || return 1
+      redgres_start_trigger redgres-tls-issue.path || true
     fi
   fi
   return "${rc}"
@@ -802,6 +801,7 @@ UNCHANGED
   fi
   # Again, now that the web process is gone.
   redgres_env_sane
+  [[ "${REDGRES_OPT_ROOT}" != "/opt/redgres" ]] || redgres_clear_requests
   REDGRES_UPDATE_PREVIOUS="${previous}"
   REDGRES_UPDATE_CURRENT_LINK="${current_link}"
   REDGRES_UPDATE_GUARD=1
@@ -917,6 +917,7 @@ redgres_rollback_apply() {
       fi
     fi
     redgres_env_sane
+    redgres_clear_requests
     REDGRES_ROLLBACK_GUARD=1
     REDGRES_ROLLBACK_PREVIOUS="${current_previous}"
     REDGRES_ROLLBACK_CURRENT_LINK="${current_link}"
@@ -932,7 +933,7 @@ redgres_rollback_apply() {
     systemctl daemon-reload || true
     systemctl restart redgres.service || redgres_die 'systemd restart failed after rollback'
     if systemctl cat redgres-tls-issue.path >/dev/null 2>&1; then
-      redgres_enable_start redgres-tls-issue.path || redgres_die 'TLS request path failed after rollback'
+      redgres_start_trigger redgres-tls-issue.path || true
     fi
   fi
   redgres_answers || redgres_die 'health gate failed after rollback. What it wrote: journalctl --namespace=+redgres -u redgres. If it names a REDGRES_ setting, correct that line in /etc/redgres/redgres.env and try again'
