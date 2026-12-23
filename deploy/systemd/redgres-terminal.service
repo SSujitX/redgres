@@ -11,8 +11,8 @@ StartLimitIntervalSec=0
 Type=simple
 # This is the login shell of root, so there is no sandbox here: it would only
 # make the shell differ from SSH. What limits it is in the helper: it serves
-# redgres.service alone, asks for a password that only root can set, and is off
-# until `redgres terminal on` was run on the server.
+# redgres.service alone, checks the password against a hash of its own that only
+# root can read, and is off until root turned it on with `redgres terminal on`.
 ExecStart=/opt/redgres/current/redgres terminal serve
 StateDirectory=redgres-terminal
 StateDirectoryMode=0700
