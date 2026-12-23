@@ -51,6 +51,8 @@ var allowedMetadataKeys = map[string]map[string]struct{}{
 	"domain.manual.apply":         keySet("instruction_count"),
 	"domain.manual.access":        keySet("confirmed"),
 	"settings.change":             keySet("allowed"),
+	"terminal.open":               keySet("resumed"),
+	"terminal.end":                keySet(),
 	"tools.launch":                keySet("tool"),
 	"tools.pgadmin.reveal":        keySet("tool"),
 }

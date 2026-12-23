@@ -338,19 +338,20 @@ PUT takes `{"allowed":true,"owner_password":"…"}`. The password is needed only
 
 **POST open** takes `{"password":"…","cols":120,"rows":32}` and answers `{"terminal":{"key":"…","resumed":false,"user":"root","host":"db1","started_at":"…"},"request_id":"…"}`. `resumed` says that a running shell was taken over; the page that showed it is disconnected. The key is a secret: 256 random bits, never stored by the browser, good for one page. It opens the stream within 60 seconds, and again for two minutes after a lost connection. Errors: wrong password `403` `reauth_required`; locked `429` `rate_limited` with `Retry-After`; `off` `409` `conflict`; `insecure` `403` `forbidden`; `missing` `503` `dependency_unavailable`. Audit event `terminal.open`, also for every refusal, with `resumed`.
 
-**The stream** is a WebSocket with the subprotocol `redgres.terminal.v1`. The address carries no secret. Text messages are JSON, binary messages are the bytes of the shell. One message holds at most 64 KiB.
+**The stream** is a WebSocket with the subprotocol `redgres.terminal.v1`. The address carries no secret. Text messages are JSON, binary messages are the bytes of the shell. A message to the server holds at most 16 KiB, one to the page at most 64 KiB. Eight streams can be open at the same time; one more gets `429`. The Origin has to be the address of the console itself, `403` otherwise.
 
 | Direction | Message | Meaning |
 |---|---|---|
 | to server | `{"type":"attach","key":"…","cols":120,"rows":32,"after":0}` | First message, within 10 seconds. `after` is the number of bytes this page has already received, 0 for a fresh one |
-| to server | binary | What was typed or pasted, at most 16 KiB a message |
+| to server | binary | What was typed or pasted |
 | to server | `{"type":"resize","cols":120,"rows":32}` | 2 to 500 columns, 1 to 300 rows |
 | to server | `{"type":"ack","offset":123456}` | How far the page has drawn. The server stops 512 KiB ahead of it |
 | to page | `{"type":"ready","offset":0,"replay":4096,"reset":false,"started_at":"…","ends_at":"…"}` | The next `replay` bytes are earlier output. The page must not answer terminal queries in them. `offset` is the position of the first byte sent; `reset` says that bytes between `after` and `offset` are gone and the page must clear its screen |
 | to page | binary | Output. Each byte moves the position by one |
+| to page | `{"type":"skip","offset":5000000}` | Output was left out, because the page drew slower than the shell printed for more than five seconds. The position moves to `offset`. The page confirms it with an `ack` like output |
 | to page | `{"type":"closed","reason":"exit","code":0}` | Last message |
 
-Reasons: `exit` (the shell ended, with its `code`), `ended` (the owner ended it), `limit` (24 hours), `locked` (30 minutes without typing; the shell goes on), `replaced` (opened on another page; the shell goes on), `signed_out` (the console session is over; the shell goes on), `denied` (the key is not good any more). A stream that closes without this message was lost: attach again with the same key and `after`. The server sends a ping every 20 seconds.
+Reasons: `exit` (the shell ended, with its `code`), `ended` (the owner ended it, or the helper was stopped on the server), `limit` (24 hours), `locked` (30 minutes without typing; the shell goes on), `replaced` (opened on another page; the shell goes on), `signed_out` (the console session is over; the shell goes on), `denied` (the key is not good any more). A stream that closes without this message was lost: attach again with the same key and `after`. The server sends a ping every 20 seconds.
 
 **POST end** takes no body and answers `{"request_id":"…"}`, also when no shell runs. It hangs up the shell and what runs in its foreground. Audit event `terminal.end`.
 

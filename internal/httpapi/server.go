@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/audit"
@@ -65,6 +66,8 @@ type Server struct {
 	domainMutationActive bool
 	domainTimeouts       domainTimeouts
 	oauth                oauthFlows
+	terminalStreams      atomic.Int32
+	terminalTimes        terminalTimes
 }
 
 // bootstrapCloser is the optional first-run public listener (OPS-008).
@@ -91,7 +94,7 @@ func New(cfg config.Config, db *sql.DB, assets fs.FS, logger *slog.Logger, postg
 	if db != nil {
 		ops = operations.NewStore(db)
 	}
-	s := &Server{cfg: cfg, db: db, assets: assets, log: logger, audit: audit.Store{DB: db}, operations: ops, postgres: postgres, redis: redis, console: toolgate.NewOrigin(""), domainTimeouts: defaultDomainTimeouts}
+	s := &Server{cfg: cfg, db: db, assets: assets, log: logger, audit: audit.Store{DB: db}, operations: ops, postgres: postgres, redis: redis, console: toolgate.NewOrigin(""), domainTimeouts: defaultDomainTimeouts, terminalTimes: defaultTerminalTimes}
 	s.tools = toolgate.NewMemory(func(console string) bool {
 		live, err := auth.SessionActive(db, []byte(console), time.Now())
 		return err == nil && live
@@ -152,6 +155,10 @@ func (s *Server) Handler() http.Handler {
 	r.With(s.requireSession, s.requireCapability("platform.read")).Get("/api/v1/settings/changes", s.handleChangeSwitches)
 	r.With(s.requireSession, s.requireCapability("platform.settings"), s.requireMutation).Put("/api/v1/settings/changes/{name}", s.handleChangeSwitchSet)
 	r.With(s.requireSession, s.requireCapability("platform.read")).Get("/api/v1/search", s.handleSearch)
+	r.With(s.requireSession, s.requireCapability("platform.terminal")).Get("/api/v1/terminal", s.handleTerminal)
+	r.With(s.longRequest, s.requireSession, s.requireCapability("platform.terminal"), s.requireMutation).Post("/api/v1/terminal/open", s.handleTerminalOpen)
+	r.With(s.requireSession, s.requireCapability("platform.terminal")).Get("/api/v1/terminal/stream", s.handleTerminalStream)
+	r.With(s.longRequest, s.requireSession, s.requireCapability("platform.terminal"), s.requireMutation).Post("/api/v1/terminal/end", s.handleTerminalEnd)
 	r.With(s.requireSession, s.requireCapability("platform.read")).Get("/api/v1/operations/{id}", s.handleGetOperation)
 	r.With(s.requireSession, s.requireCapability("platform.network")).Get("/api/v1/domain", s.handleDomainGet)
 	r.With(s.longRequest, s.requireSession, s.requireCapability("platform.network"), s.requireMutation, s.serializeDomainMutation).Post("/api/v1/domain/token", s.handleDomainTokenSet)

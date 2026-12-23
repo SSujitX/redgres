@@ -30,6 +30,7 @@ const (
 	DefaultAbsoluteSessionTTL = 24 * time.Hour
 	DefaultLogLevel           = "info"
 	DefaultBackupKeep         = 7
+	DefaultTerminalSocket     = "/run/redgres-terminal.sock"
 	ProductionStateDirectory  = "/var/lib/redgres"
 	DefaultEnvFile            = "/etc/redgres/redgres.env"
 	ProductionCertbotDNSFile  = "/var/lib/redgres/secrets/certbot-dns.ini"
@@ -113,6 +114,7 @@ type Config struct {
 	BackupKeep           int
 	BackupRestoreTest    bool
 	BackupOffHostCommand string
+	TerminalSocket       string
 }
 
 func Load(args []string) (Config, error) {
@@ -220,6 +222,9 @@ func Load(args []string) (Config, error) {
 		return Config{}, err
 	}
 	if err := cfg.loadBackupCatalog(); err != nil {
+		return Config{}, err
+	}
+	if err := cfg.loadHelperSockets(); err != nil {
 		return Config{}, err
 	}
 	if err := cfg.loadBackupRun(); err != nil {
@@ -611,6 +616,15 @@ func (c *Config) loadBackupCatalog() error {
 		}
 	}
 	c.BackupCatalogDir = raw
+	return nil
+}
+
+// loadHelperSockets reads where the root helpers of ADR-016 listen.
+func (c *Config) loadHelperSockets() error {
+	c.TerminalSocket = envOr("REDGRES_TERMINAL_SOCKET", DefaultTerminalSocket)
+	if !pathpkg.IsAbs(c.TerminalSocket) || pathpkg.Clean(c.TerminalSocket) != c.TerminalSocket || strings.ContainsRune(c.TerminalSocket, 0) {
+		return errors.New("REDGRES_TERMINAL_SOCKET: must be a clean absolute path")
+	}
 	return nil
 }
 
