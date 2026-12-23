@@ -65,7 +65,7 @@ Matrix jobs must report detected full versions and immutable container digests. 
 
 ### Deployment tests
 
-- Fresh Ubuntu VM install, second-run idempotency, update, rollback.
+- Fresh install, second-run idempotency, update, and rollback on every system of [COMPATIBILITY.md](COMPATIBILITY.md#operating-systems) ([the rehearsal](#rehearsal-of-a-system)).
 - Existing-PostgreSQL clone install with invariant checks.
 - Existing/fresh PgBouncer modes and PostgreSQL extension preserve/apply plans on disposable hosts.
 - Firewall/listener checks from local and external probes.
@@ -73,6 +73,19 @@ Matrix jobs must report detected full versions and immutable container digests. 
 - Cert renewal hook rehearsal with staging ACME where possible.
 - Full backup and isolated restore.
 - The root helpers of Terminal and Logs on a systemd host: caller check, password and lockout, one shell, an update and a rollback typed inside the terminal, refusal of the uninstaller, every log source, secrets blanked. Their Linux tests need root and skip without it; run them as root in a throwaway container.
+
+#### Rehearsal of a system
+
+The installer accepts a system only after this cycle passed on a host with systemd ([ADR-021](decisions/ADR-021-systems-redgres-runs-on.md)). Every release repeats it on every system.
+
+1. Fresh install with PostgreSQL 18, Redis 8.2, and PgBouncer.
+2. A second install refuses because Redgres is there; an update to the same version changes nothing. Files, rights, units, and the cluster identifier stay the same.
+3. Update to a newer release.
+4. Update to a release whose program does not start: the version before comes back by itself and is healthy.
+5. Rollback to the first version, and update again.
+6. A backup with its restore test, and the hourly shortening of the logs.
+7. The API of the console against the running services: databases, roles, rows, keys, users, backups, logs, terminal, access from other computers, updates and clean-up. Data from before the first step is still there.
+8. Uninstall: no unit, file, account, or package of Redgres is left. Then a second fresh install.
 - Every read-only server command of the in-app documentation runs on an installed host.
 - API keys and MCP on an installed host: every tool once over HTTP and once over MCP, each answer compared with its description in `/api/v1/openapi.json`, every console-only route refused, no key or password in the audit log or the journal, and one real assistant connected.
 - The page API and MCP against a real server, with nothing mocked: `REDGRES_SERVER_URL=http://127.0.0.1:8790 REDGRES_SERVER_PASSWORD=… npx playwright test e2e/api-server.spec.ts`. It makes a key in the page, uses it over HTTP and `/mcp`, sees its use, deletes it and is refused, and compares the reference with every call the server describes. Without the two variables it is skipped. Use a test server: signing in ends the session of its owner.
