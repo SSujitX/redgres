@@ -1,0 +1,12 @@
+[Unit]
+Description=Hourly look at the space the logs of this server take
+Documentation=https://github.com/SSujitX/redgres
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=10min
+Persistent=true
+Unit=redgres-logs-tidy.service
+
+[Install]
+WantedBy=timers.target

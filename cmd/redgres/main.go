@@ -59,7 +59,7 @@ func main() {
 	}
 	if len(args) > 0 && (args[0] == "serve" || args[0] == "help" || args[0] == "-h" || args[0] == "--help") {
 		if args[0] != "serve" {
-			os.Stderr.WriteString("usage: redgres [serve | create-owner | backup run | backup status | terminal on | terminal off | terminal status | logs serve | version] [flags]\n")
+			os.Stderr.WriteString("usage: redgres [serve | create-owner | backup run | backup status | terminal on | terminal off | terminal status | logs serve | logs tidy | version] [flags]\n")
 			os.Exit(2)
 		}
 		args = args[1:]

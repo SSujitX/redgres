@@ -12,12 +12,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/SSujitX/redgres/internal/logtidy"
 )
 
 const (
 	blockSize = 64 << 10
 	// headSize is how much of the start of a file identifies it.
-	headSize = 256
+	headSize = logtidy.HeadSize
 	// maxPending is how far back the record is looked for that gives others
 	// their time and level.
 	maxPending = 200
@@ -41,6 +43,8 @@ type part struct {
 	end    int64 // of the last record that is shown
 	head   []byte
 	blocks map[int64][]byte
+	// origin is set when the file holds only the end of the log it was copied from.
+	origin *logtidy.Origin
 }
 
 func openPart(path string) (*part, error) {
@@ -67,9 +71,31 @@ func openPart(path string) (*part, error) {
 	return p, nil
 }
 
-func (p *part) hash(offset int64) string {
-	sum := sha256.Sum256(p.head[:min(offset, int64(len(p.head)))])
+func (p *part) hash(offset int64) string { return hashHead(p.head, offset) }
+
+func hashHead(head []byte, offset int64) string {
+	sum := sha256.Sum256(head[:min(offset, int64(len(head)))])
 	return hex.EncodeToString(sum[:8])
+}
+
+// locate returns where in the file a position leads, if it belongs to it or to
+// the log it was copied from.
+func (p *part) locate(offset int64, hash string) (int64, bool) {
+	if min(offset, headSize) <= int64(len(p.head)) && p.hash(offset) == hash {
+		return min(offset, p.size), true
+	}
+	if o := p.origin; o != nil && offset > o.Cut && hashHead(o.Head, offset) == hash {
+		return min(offset-o.Cut, p.size), true
+	}
+	return 0, false
+}
+
+// copyOf reports that the file is a copy of a log that was not emptied yet.
+func (p *part) copyOf(log *part) bool {
+	if o := p.origin; o != nil {
+		return bytes.HasPrefix(log.head, o.Head) && log.size >= o.Cut+p.size
+	}
+	return len(p.head) > 0 && log.size >= p.size && bytes.HasPrefix(log.head, p.head)
 }
 
 // same reports that the path still leads to the file as it was opened, though
@@ -123,6 +149,9 @@ func openLogOnce(ctx context.Context, path string, form format, now time.Time) (
 		return nil, err
 	}
 	if older != nil {
+		if origin, ok := logtidy.ReadOrigin(older.file); ok {
+			older.origin = &origin
+		}
 		l.parts = append(l.parts, older)
 	}
 	if current != nil {
@@ -135,7 +164,7 @@ func openLogOnce(ctx context.Context, path string, form format, now time.Time) (
 	if len(l.parts) == 0 {
 		return nil, fs.ErrNotExist
 	}
-	if len(l.parts) == 2 && len(older.head) > 0 && current.size >= older.size && bytes.HasPrefix(current.head, older.head) {
+	if len(l.parts) == 2 && older.copyOf(current) {
 		// Rotation has copied the file and not truncated it yet.
 		_ = older.file.Close()
 		l.parts = l.parts[1:]
@@ -207,10 +236,10 @@ func parseFilePosition(position string) (offset int64, hash string, ok bool) {
 func (l *fileLog) find(offset int64, hash string) (place, bool, error) {
 	for i := len(l.parts) - 1; i >= 0; i-- {
 		p := l.parts[i]
-		if min(offset, headSize) > int64(len(p.head)) || p.hash(offset) != hash {
+		at, ok := p.locate(offset, hash)
+		if !ok {
 			continue
 		}
-		at := min(offset, p.size)
 		if at == p.size && (i < len(l.parts)-1 || p.end == p.size) {
 			return place{i, at}, true, nil
 		}

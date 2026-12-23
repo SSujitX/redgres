@@ -154,3 +154,38 @@ func TestSourcesOfAServer(t *testing.T) {
 		}
 	}
 }
+
+func TestUsageOfAServer(t *testing.T) {
+	t.Parallel()
+	h := testHelper(later)
+	h.root = t.TempDir()
+	usage := func() (system, database float64) {
+		t.Helper()
+		got, ok := ask(t, h, `{"op":"usage"}`+"\n")["usage"].(map[string]any)
+		if !ok {
+			t.Fatal("no usage")
+		}
+		return got["system_bytes"].(float64), got["database_bytes"].(float64)
+	}
+	if system, database := usage(); system != 0 || database != 0 {
+		t.Fatalf("an empty server: %v %v", system, database)
+	}
+	const block = 64 << 10
+	for _, path := range []string{"var/log/syslog", "var/log/auth.log.2.gz", "var/log/journal/0123/system.journal", "var/log/journal/0123/system@1-2-3.journal", "run/log/journal/0123/user-1000@1.journal~",
+		"var/log/dpkg.log", "var/log/journal/0123/notes", "var/log/journal/stray.journal"} {
+		path = filepath.Join(h.root, path)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, bytes.Repeat([]byte("x"), block), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if system, database := usage(); system != 5*block || database != 0 {
+		t.Fatalf("without PostgreSQL: %v %v", system, database)
+	}
+	path := filepath.Join(h.root, "var/log/postgresql")
+	if err := errors.Join(os.Mkdir(path, 0o700), os.WriteFile(filepath.Join(path, "pgbouncer.log.1"), bytes.Repeat([]byte("x"), block), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	if system, database := usage(); system != 5*block || database != block {
+		t.Fatalf("with PostgreSQL: %v %v", system, database)
+	}
+}
