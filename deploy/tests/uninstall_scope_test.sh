@@ -39,7 +39,15 @@ case "${me}" in
     mv "${R}/clusters.next" "${R}/clusters"
     rm -rf "${R}/var/lib/postgresql/$1/$2" "${R}/etc/postgresql/$1/$2"
     ;;
-  runuser) printf 'orders\npostgres\n' ;;
+  setsid) exec "${@:2}" ;;
+  setpriv)
+    while [[ "$1" == --* ]]; do shift; done
+    [[ " $* " != *' psql '* ]] || { printf 'orders\npostgres\n'; exit 0; }
+    # A folder of root is closed to the account.
+    for word in "$@"; do [[ "${word}" != */ || ! -e "${word}.root-only" ]] || exit 1; done
+    exec "$@"
+    ;;
+  pgrep) [[ "$*" != *postgres* || ! -e "${R}/running" ]] || cat "${R}/running" ;;
   dpkg-query)
     case "$*" in
       *'${Package}'*) awk '{ print $1 "\tinstall ok installed" }' "${R}/packages" ;;
@@ -54,7 +62,12 @@ case "${me}" in
     ;;
   rpm)
     case "$*" in
-      -qa*) cat "${R}/packages" ;;
+      -qa*)
+        while IFS= read -r pkg; do
+          # shellcheck disable=SC2053 # names with a star, as rpm takes them
+          for word in "${@:4}"; do [[ "${pkg}" != ${word} ]] || { echo "${pkg}"; break; }; done
+        done <"${R}/packages"
+        ;;
       *) grep -Fxq -- "${!#}" "${R}/packages" || exit 1 ;;
     esac
     ;;
@@ -64,7 +77,15 @@ case "${me}" in
     fi
     ;;
   docker) [[ "$1 $2" != 'ps -a' ]] || cat "${R}/containers" ;;
-  systemctl) [[ "$1" != is-active ]] || exit 3 ;;
+  systemctl)
+    unit="${!#}"
+    case "$1" in
+      show) cat "${R}/show/${unit}" 2>/dev/null ;;
+      disable) rm -f "${R}/enabled/${unit}" "${R}/active/${unit}" ;;
+      is-enabled) [[ -e "${R}/enabled/${unit}" ]] || exit 1 ;;
+      is-active) [[ -e "${R}/active/${unit}" ]] || exit 3 ;;
+    esac
+    ;;
   id | getent) [[ -e "${R}/user" ]] || exit 2 ;;
   userdel) rm -f "${R}/user" ;;
   ufw) echo 'Status: inactive' ;;
@@ -77,7 +98,7 @@ esac
 exit 0
 FAKE
 chmod +x "${fake}/fake"
-for name in pg_lsclusters pg_dropcluster pg_ctlcluster runuser dpkg-query dpkg apt-get docker systemctl id getent userdel groupdel ufw firewall-cmd firewall-offline-cmd ss curl certbot; do
+for name in pg_lsclusters pg_dropcluster pg_ctlcluster setsid setpriv pgrep dpkg-query dpkg apt-get docker systemctl id getent userdel groupdel ufw firewall-cmd firewall-offline-cmd ss curl certbot; do
   ln -s fake "${fake}/${name}"
 done
 ln -s fake "${fake}/rpm"
@@ -159,7 +180,7 @@ prepare() {
     -e "s#0:600#$(id -u):600#g" \
     -e 's#\[\[ "${EUID}" -eq 0 \]\]#true#' -e 's#"${EUID}" -ne 0#1 -ne 1#' \
     -e "s#/usr/bin/certbot#${fake}/certbot#g" \
-    -e "s#\([\"' ]\|^\|}\)/\(opt\|etc\|var\|root\)/#\1${R}/\2/#g" \
+    -e "s#\([\"' ]\|^\|}\)/\(opt\|etc\|var\|root\)/#\1${R}/\2/#g" -e "s#\"/proc/\\\${pid}/#\"${R}/proc/\\\${pid}/#g" \
     -e "s#\([\"' ]\|=\)/usr/\(libexec/redgres\|local/bin/redgres\)#\1${R}/usr/\2#g" \
     "${repo}/uninstall.sh" >"${R}/uninstall.sh"
   [[ -z "${alma:-}" ]] || sed -i '/^redgres_uninstall_is_rhel() {/,/^}/s/^  .*/  true/' "${R}/uninstall.sh"
@@ -478,6 +499,114 @@ check 'AlmaLinux: the cluster of somebody else keeps its data' kept /var/lib/pgs
 check 'AlmaLinux: and the packages stay with it' not_called '^dnf .*remove.*postgresql'
 check 'AlmaLinux: the cluster of Redgres is gone' gone /var/lib/pgsql/18/data/PG_VERSION /etc/postgresql/18
 check 'AlmaLinux: its unit was turned off first' called '^systemctl disable --now postgresql-18.service'
+
+# A server whose data is somewhere else. ARGS: UNIT, what systemd shows of it
+alma_unit() {
+  mkdir -p "${R}"/{show,enabled,active}
+  echo 'ExecStart=/usr/bin/postgres' >"${R}/etc/systemd/system/$1"
+  printf '%s\n' "${@:2}" >"${R}/show/$1"
+}
+alma_data() { # DIRECTORY VERSION
+  mkdir -p "${R}$1"
+  echo "$2" >"${R}$1/PG_VERSION"
+}
+alma_host() { # NAME
+  new_host "$1"
+  full_stack_files 18
+  manifest postgres_cluster=18/main postgres_packages=installed pgbouncer=1
+  alma_cluster 18
+  alma_files
+}
+# The usual way, a drop-in; the command; a file; a server that is off and one that runs.
+for how in environment command file off no-disk running; do
+  alma_host "alma-elsewhere-${how}"
+  printf 'postgresql17%s\n' '' -server >>"${R}/packages"
+  where='/srv/pg 17'
+  [[ "${how}" == environment ]] || where=/srv/pg17
+  alma_data "${where}" 17
+  shown='ExecStart={ path=/usr/pgsql-17/bin/postgres ; argv[]=/usr/pgsql-17/bin/postgres -D ${PGDATA} ; ignore_errors=no ; }'
+  case "${how}" in
+    environment) alma_unit postgresql-17.service "${shown}" "Environment=PGDATA=/var/lib/pgsql/17/data/ LANG=C \"PGDATA=${R}${where}/\"" ;;
+    command) alma_unit shop-db.service "${shown/\$\{PGDATA\}/${R}${where}}" "Environment=PGDATA=/var/lib/pgsql/17/data" ;;
+    file)
+      echo "PGDATA='${R}${where}'" >"${R}/etc/pg17.env"
+      alma_unit postgresql@shop.service "${shown}" "EnvironmentFiles=${R}/etc/pg17.env (ignore_errors=no)" ;;
+    off | no-disk) alma_unit postgresql-17.service "${shown}" "Environment=PGDATA=${R}${where}" ;;
+    running) mkdir -p "${R}/proc/77/ns"; ln -s "$(readlink /proc/self/ns/pid)" "${R}/proc/77/ns/pid"; ln -s "${R}${where}" "${R}/proc/77/cwd"; echo 77 >"${R}/running" ;;
+  esac
+  [[ "${how}" == @(off|running) ]] || : >"${R}/enabled/$(ls "${R}/show")"
+  [[ "${how}" != no-disk ]] || rm "${R}${where}/PG_VERSION"
+  uninstall -y
+  check "AlmaLinux: a PostgreSQL with its data elsewhere counts as one that stays (${how})" printed "kept (not created by Redgres): ${R}${where}"
+  check "AlmaLinux: so all packages stay, and that of Redgres is gone (${how})" test "$(grep -c '^dnf .*remove.*postgresql' "${R}/calls") $(ls "${R}/var/lib/pgsql/18/data" | wc -l)" = '0 0'
+  check "AlmaLinux: and its unit was not stopped (${how})" not_called '^systemctl .*(disable|stop).*(17|shop)'
+done
+
+alma_host alma-container
+mkdir -p "${R}/proc/77/ns"
+ln -s 'pid:[1]' "${R}/proc/77/ns/pid"
+ln -s /var/lib/postgresql/data "${R}/proc/77/cwd"
+echo 77 >"${R}/running"
+alma_unit backup.service 'ExecStart={ path=/usr/bin/pg_dump ; argv[]=/usr/bin/pg_dump -Upostgres ; }'
+uninstall -y
+check 'AlmaLinux: a PostgreSQL in a container holds nothing back' called '^dnf .*remove.*postgresql18-server'
+
+alma_host alma-strange-name
+mkdir -p "${R}/proc/77/ns"
+ln -s "$(readlink /proc/self/ns/pid)" "${R}/proc/77/ns/pid"
+ln -s $'/tmp/\e]0;x' "${R}/proc/77/cwd"
+echo 77 >"${R}/running"
+uninstall -y
+check 'AlmaLinux: the name of a folder writes no commands to the terminal' printed 'kept (not created by Redgres): /tmp/?]0;x'
+
+alma_host alma-own
+alma_data /var/lib/pgsql/data 13
+echo postgresql-server >>"${R}/packages"
+uninstall -y
+check 'AlmaLinux: the PostgreSQL of AlmaLinux keeps its data' kept /var/lib/pgsql/data/PG_VERSION
+check 'AlmaLinux: and every package' not_called '^dnf .*remove.*postgresql'
+
+alma_host alma-other-packages
+printf 'postgresql%s\n' -server 17 17-server >>"${R}/packages"
+uninstall -y
+check 'AlmaLinux: only the packages of the version of Redgres go' test "$(grep postgresql "${R}/packages" | tr '\n' ' ')" = 'postgresql-server postgresql17 postgresql17-server '
+check 'AlmaLinux: the home that the others need stays' kept /var/lib/pgsql
+check 'AlmaLinux: the folder of the removed version and its repository do not' gone /var/lib/pgsql/18 /etc/postgresql /etc/yum.repos.d/redgres-postgresql.repo
+
+alma_host alma-moved
+alma_unit postgresql-18.service "Environment=PGDATA=${R}/srv/pg18"
+alma_data /srv/pg18 18
+mkdir -p "${R}/etc/pki/tls/private"
+touch "${R}/etc/pki/tls/private/ssl-cert-snakeoil."{key,pem}
+uninstall -y
+check 'AlmaLinux: a cluster whose unit points elsewhere is left alone, with settings and certificate' kept /etc/pki/tls/private/ssl-cert-snakeoil.key /srv/pg18/PG_VERSION /etc/postgresql/18/main/postgresql.conf /var/lib/pgsql/18/data/PG_VERSION
+check 'AlmaLinux: and says why' printed 'kept (its unit uses another data folder): 18/main'
+check 'AlmaLinux: and its unit' not_called '^systemctl .*(disable|stop).*postgresql-18'
+
+alma_host alma-link
+mkdir -p "${R}/srv/of-root"
+touch "${R}/srv/of-root/"{.root-only,keep}
+rm -r "${R}/var/lib/pgsql/18/data"
+ln -s "${R}/srv/of-root" "${R}/var/lib/pgsql/18/data"
+uninstall -y
+check 'AlmaLinux: a link in place of the data does not lead root elsewhere' kept /srv/of-root/keep
+check 'AlmaLinux: postgres deletes its data itself' called '^setpriv --reuid=postgres --regid=postgres --clear-groups env -i PATH=/usr/bin:/bin find .*/18/data/ '
+
+alma_host alma-ports
+printf '%s\n' 4711 /var/lib/pgsql/18/data 1790000000 5433 /run/postgresql >"${R}/var/lib/pgsql/18/data/postmaster.pid"
+uninstall -y
+check 'AlmaLinux: the names of the databases come from the cluster that goes' called '^setpriv .* psql .* -p 5433 '
+check 'AlmaLinux: and are listed' printed 'databases: orders, postgres'
+
+alma_host alma-everything
+alma_unit shop-db.service "Environment=PGDATA=${R}/srv/pg17"
+: >"${R}/enabled/shop-db.service"
+alma_data /srv/pg17 17
+echo postgresql17-server >>"${R}/packages"
+uninstall -y --purge-all-databases
+check 'AlmaLinux: --purge-all-databases also finds the data elsewhere' gone /srv/pg17/PG_VERSION
+check 'AlmaLinux: after it turned off its unit' called '^systemctl disable --now shop-db.service'
+check 'AlmaLinux: and removes the packages of every version' called '^dnf .*remove.*postgresql17-server'
 
 new_host alma-app-only
 alma_cluster 18

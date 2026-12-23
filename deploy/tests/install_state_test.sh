@@ -424,6 +424,13 @@ t 'the empty data folder of the package is no cluster, a used one is' "${alma}"'
   echo 18 >"${W}/pg/var/lib/pgsql/18/data/PG_VERSION"; fails redgres_refuse_foreign_postgres; said "18/main"
   rm -r "${W}/pg/var/lib/pgsql/18"; mkdir "${W}/pg/var/lib/pgsql/data"; echo 16 >"${W}/pg/var/lib/pgsql/data/PG_VERSION"
   fails redgres_refuse_foreign_postgres; said "16/data"'
+t 'a cluster whose data a unit or a drop-in put elsewhere is one, too' "${alma}"'
+  redgres_journal_begin
+  mkdir -p "${W}/pg/usr/lib/systemd/system" "${W}/pg/etc/systemd/system/postgresql-18.service.d"
+  printf "Environment=PGDATA=/var/lib/pgsql/%s\n" 18/data/ data >"${W}/pg/usr/lib/systemd/system/postgresql-18.service"
+  echo "# PGDATA=/srv/old" >"${W}/pg/etc/systemd/system/postgresql-18.service.d/data.conf"; redgres_refuse_foreign_postgres
+  echo "Environment=\"PGDATA=/data/pg18/\"" >>"${W}/pg/etc/systemd/system/postgresql-18.service.d/data.conf"
+  fails redgres_refuse_foreign_postgres; said "cluster /data/pg18,"'
 t 'a cluster of AlmaLinux gets the layout of Debian, once' "${alma}"'
   data="${W}/pg/var/lib/pgsql/18/data" dir="${W}/pg/etc/postgresql/18/main"; mkdir -p "${data}" "${W}/pg/etc/logrotate.d"
   echo "max_connections = 100" >"${data}/postgresql.conf"; echo "local all all peer" >"${data}/pg_hba.conf"; echo "# none" >"${data}/pg_ident.conf"

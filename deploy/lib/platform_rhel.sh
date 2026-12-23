@@ -160,6 +160,13 @@ redgres_rhel_lsclusters() {
     ! /usr/bin/systemctl is-active --quiet "${unit}" 2>/dev/null || status=online
     printf '%s %s 5432 %s\n' "${version:-unknown}" "${name}" "${status}"
   done
+  # A unit or a drop-in can put the data anywhere. Such a cluster is named by its folder.
+  while IFS= read -r path; do
+    printf '%s %s 5432 unknown\n' "${path%/*}" "${path##*/}"
+  done < <(/usr/bin/grep -RhsE -D skip '^[^#;]*PGDATA=' "${root}/etc/systemd/system" "${root}/run/systemd/system" \
+    "${root}/usr/local/lib/systemd/system" "${root}/usr/lib/systemd/system" |
+    /usr/bin/sed -nE "s#.*PGDATA=[\"']?(/[^\"' ]*[^\"' /]).*#\1#p" |
+    /usr/bin/grep -Ev '^/var/lib/pgsql/([0-9.]+/)?data$' | LC_ALL=C /usr/bin/sort -u)
 }
 
 # Where Debian has its settings. Everything that differs between two clusters is there,
