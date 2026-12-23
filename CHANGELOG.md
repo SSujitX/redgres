@@ -51,6 +51,7 @@ All notable changes to Redgres will be documented here. The project intends to f
 - Someone who had taken over the web process could also stop every update and rollback with a link in the place of one of its request files. Both remove it now, and a trigger that does not start no longer ends them.
 - Someone who had taken over the web process could plant a link in its folder and, at the next update, installation or `create-owner` on the server, be given a file or folder of root, and with it the server. Root no longer opens the state of the web process or follows links at these places. The same is closed for the files of pgAdmin, for the folders of the containers, and for the user `postgres` when a certificate is installed or renewed.
 - Someone who had taken over the web process could keep the job that opens and closes PostgreSQL from running, or make it say "closed" while PostgreSQL was open, with a link, a folder or a role with a strange name. None of it works any more. A pipe in place of the tunnel token no longer stops an update.
+- Uninstalling follows no link that the accounts `postgres` or `redgres` left in their folders, and no longer runs a compose file from the folder of the web process. With one, somebody who had taken over that process could have had containers and volumes of another project removed.
 
 ### Fixed
 
