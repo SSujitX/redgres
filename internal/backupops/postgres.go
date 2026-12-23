@@ -96,10 +96,18 @@ WHERE c.relkind IN ('r', 'p') AND n.nspname <> 'information_schema' AND n.nspnam
   AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')
 ORDER BY n.nspname COLLATE "C", c.relname COLLATE "C" \gexec`
 
+// sessionOptions win over the settings of a database. Its owner can choose those,
+// and could otherwise make the session of the superuser end, wait, name tables
+// differently or give up its rights, and with it stop the backup of every
+// database.
+const sessionOptions = "-c role=none -c local_preload_libraries= -c quote_all_identifiers=off" +
+	" -c default_transaction_read_only=off -c statement_timeout=0 -c lock_timeout=0 -c transaction_timeout=0" +
+	" -c idle_session_timeout=0 -c idle_in_transaction_session_timeout=0"
+
 // sessionSQL also refuses views and foreign tables: a role could swap one in for
 // a table being counted and so run its function as the superuser.
 const sessionSQL = `SET restrict_nonsystem_relation_kind = 'view, foreign-table'; SET client_encoding = 'UTF8'; SET search_path = pg_catalog;
-SET statement_timeout = 0; SET lock_timeout = '5min'; SET idle_in_transaction_session_timeout = 0;`
+SET lock_timeout = '5min';`
 
 func (p *postgresSource) prepare(ctx context.Context) (space, error) {
 	for _, major := range []string{"18", "17"} {
@@ -235,9 +243,15 @@ func (p *postgresSource) dump(ctx context.Context, set *backupSet, index int, da
 		return fmt.Errorf("count rows: %w", err)
 	}
 	p.rowCounts = append(p.rowCounts, counts)
+	// The owner of a database can also choose the encoding of a dump, and with it
+	// one that cannot hold the data.
+	encoding, err := session.query("SELECT current_setting('server_encoding');")
+	if err != nil {
+		return err
+	}
 	artifact, err := set.add(ctx, backup.ArtifactKindPostgresDatabase, database, fmt.Sprintf("postgres-%04d.dump", index+1), func(file *os.File) error {
 		return p.tool("pg_dump", nil, file, "--format=custom", "--no-password", "--lock-wait-timeout=5min",
-			"--snapshot="+strings.TrimSpace(snapshot), "--dbname="+p.conninfo(postgresSocketDir, database)).run(ctx)
+			"--encoding="+strings.TrimSpace(encoding), "--snapshot="+strings.TrimSpace(snapshot), "--dbname="+p.conninfo(postgresSocketDir, database)).run(ctx)
 	})
 	if err != nil {
 		return err
@@ -448,8 +462,8 @@ func (p *postgresSource) conninfo(host, database string) string {
 		port, user = "5432", p.cluster.Bootstrap
 	}
 	quote := strings.NewReplacer(`\`, `\\`, `'`, `\'`)
-	return fmt.Sprintf("host='%s' port='%s' user='%s' dbname='%s'",
-		quote.Replace(host), quote.Replace(port), quote.Replace(user), quote.Replace(database))
+	return fmt.Sprintf("host='%s' port='%s' user='%s' dbname='%s' options='%s'",
+		quote.Replace(host), quote.Replace(port), quote.Replace(user), quote.Replace(database), sessionOptions)
 }
 
 func (p *postgresSource) query(ctx context.Context, host, database, sql string) (string, error) {

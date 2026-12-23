@@ -28,7 +28,7 @@ func TestAdaptGlobals(t *testing.T) {
 func TestConninfoQuotesDatabaseNames(t *testing.T) {
 	p := &postgresSource{port: "5432"}
 	got := p.conninfo(postgresSocketDir, `x' host='evil\`)
-	if want := `host='/var/run/postgresql' port='5432' user='postgres' dbname='x\' host=\'evil\\'`; got != want {
+	if want := `host='/var/run/postgresql' port='5432' user='postgres' dbname='x\' host=\'evil\\' options='` + sessionOptions + `'`; got != want {
 		t.Fatalf("conninfo = %s", got)
 	}
 }

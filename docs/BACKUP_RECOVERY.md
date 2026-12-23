@@ -71,6 +71,8 @@ Restoring a database runs functions that its owner stored in it, for example in 
 
 The Redis copy gets no host directory, network or capabilities either.
 
+The owner of a database can also give it defaults (`ALTER DATABASE … SET`) that end a session, make it read only, take the rights of the superuser away or choose an encoding that cannot hold the data. Every connection of a backup and of its restore test overrides the defaults that could stop it.
+
 What such code can still do:
 
 - Read the other databases, the role password hashes and the vault rows (still encrypted) that are restored into the same throwaway cluster. It has no way to send them anywhere.
@@ -144,6 +146,8 @@ BACKUPS=/var/lib/redgres/backups
 ID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["backup_set_id"])' "$BACKUPS/current.json")
 SET=$BACKUPS/sets/$ID
 PG=/usr/lib/postgresql/18/bin
+# The defaults that a project gave its database must not stop the restore.
+export PGOPTIONS='-c role=none -c local_preload_libraries= -c default_transaction_read_only=off -c statement_timeout=0 -c lock_timeout=0 -c transaction_timeout=0 -c idle_session_timeout=0 -c idle_in_transaction_session_timeout=0'
 
 # Every line must end in OK.
 (cd "$SET" && python3 -c 'import json
