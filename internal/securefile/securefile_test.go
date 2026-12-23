@@ -2,6 +2,7 @@ package securefile
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -195,6 +196,55 @@ func TestOpenDirWalksOnlyRealDirectories(t *testing.T) {
 		if dir, err := OpenDir(path); err == nil {
 			_ = dir.Close()
 			t.Errorf("%s was opened through a symlink", path)
+		}
+	}
+}
+
+func TestDiscard(t *testing.T) {
+	dir := t.TempDir()
+	path, outside := filepath.Join(dir, "x.request"), filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(outside, []byte("stays"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, plant := range map[string]func() error{
+		"file":              func() error { return os.WriteFile(path, nil, 0o600) },
+		"empty directory":   func() error { return os.Mkdir(path, 0o700) },
+		"link to itself":    func() error { return os.Symlink(path, path) },
+		"link to a file":    func() error { return os.Symlink(outside, path) },
+		"link to elsewhere": func() error { return os.Symlink(filepath.Dir(outside), path) },
+	} {
+		if err := plant(); err != nil {
+			t.Logf("%s: %v", name, err) // Windows needs a right for links
+			continue
+		}
+		if kept, err := Discard(path); kept != "" || err != nil {
+			t.Errorf("%s: %q, %v", name, kept, err)
+		}
+		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s: still there, %v", name, err)
+		}
+	}
+	if body, err := os.ReadFile(outside); err != nil || string(body) != "stays" {
+		t.Errorf("a link was followed: %q, %v", body, err)
+	}
+	if kept, err := Discard(path); kept != "" || !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("nothing there: %q, %v", kept, err)
+	}
+
+	// Twice, because the second one must not meet the first.
+	for range 2 {
+		if err := os.MkdirAll(filepath.Join(path, "a", "b"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		kept, err := Discard(path)
+		if err != nil || filepath.Dir(kept) != dir {
+			t.Fatalf("full directory: %q, %v", kept, err)
+		}
+		if _, err := os.Lstat(filepath.Join(kept, "a", "b")); err != nil {
+			t.Error(err)
+		}
+		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("still there, %v", err)
 		}
 	}
 }
