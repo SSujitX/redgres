@@ -30,9 +30,11 @@ type parsed struct {
 var (
 	postgresFormat  = format{continues: func(line []byte) bool { return len(line) > 0 && line[0] == '\t' }, parse: parsePostgres}
 	pgbouncerFormat = format{parse: parsePgBouncer}
-	packagesFormat  = format{parse: parsePackages}
-	redisFormat     = format{parse: parseRedis}
-	toolFormat      = format{parse: parseTool}
+	dpkgFormat      = format{parse: parseDpkg}
+	// What a script of a package printed can take several lines.
+	dnfFormat   = format{continues: func(line []byte) bool { return len(line) > 0 && line[0] != '2' }, parse: parseDnf}
+	redisFormat = format{parse: parseRedis}
+	toolFormat  = format{parse: parseTool}
 )
 
 // clean makes text from a log harmless to show: valid UTF-8, no terminal
@@ -184,11 +186,7 @@ func parsePgBouncer(text string) parsed {
 	return p
 }
 
-// parsePackages reads the lines of dpkg and those of dnf.
-func parsePackages(text string) parsed {
-	if head := dnfHead.FindStringSubmatch(text); head != nil {
-		return parseDnf(head)
-	}
+func parseDpkg(text string) parsed {
 	head := dpkgHead.FindStringSubmatch(text)
 	if head == nil {
 		return parsed{level: levelInfo, origin: "dpkg", text: text}
@@ -196,15 +194,19 @@ func parsePackages(text string) parsed {
 	return parsed{time: localTime(head[1], ""), level: levelInfo, origin: "dpkg", text: head[2]}
 }
 
-func parseDnf(head []string) parsed {
-	p := parsed{level: levelInfo, origin: "dnf", text: head[3]}
+func parseDnf(text string) parsed {
+	head := dnfHead.FindStringSubmatch(text)
+	if head == nil {
+		return parsed{level: levelInfo, origin: "dnf", text: text}
+	}
+	p := parsed{level: levelInfo, origin: "dnf", text: strings.TrimRight(head[3], "\n")}
 	p.time, _ = time.Parse("2006-01-02T15:04:05-0700", head[1])
 	switch head[2] {
 	case "CRITICAL", "ERROR":
 		p.level = levelError
 	case "WARNING":
 		p.level = levelWarning
-	case "INFO": // what changed is SUBDEBUG, and this is only the start of a run
+	case "INFO": // every start of dnf, also when it changes nothing
 		if strings.HasPrefix(p.text, "--- logging initialized") {
 			p.level = levelDebug
 		}
