@@ -56,6 +56,9 @@ All notable changes to Redgres will be documented here. The project intends to f
 ### Fixed
 
 - Redis: every ACL change is saved to disk, and rules left by hand-written selectors are cleared. The console warns when Redis cannot save them.
+- The application-only installer no longer reports success with a console that cannot start. Without PostgreSQL and Redis in the settings it says what is missing, how to start Redgres then, and ends with an error code.
+- An update or rollback that a power failure cut off no longer leaves the server stuck: run the same command again, and it first brings back the release that ran before.
+- A rollback also starts the triggers for the tunnel and the setup port again.
 - PostgreSQL: duplicating a database keeps sequence ownership; a clone interrupted by a restart is never reported as finished without proof; other changes to the same database wait for it; large integer keys are exact; extension tables are not truncated.
 - pgAdmin could not reach PostgreSQL or PgBouncer, because its container had a network of its own and the databases listen on the server only. The next update corrects it.
 - Backup: one database that cannot be dumped or restored no longer stops the backup of the others. The run still counts as failed and names the database, and its last good dump is kept. The console and `redgres backup status` show which databases have no good backup, and why.

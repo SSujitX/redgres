@@ -577,6 +577,21 @@ t 'the app-only summary does not promise a working domain' "${summary_stubs}"'
   mkdir "${W}/units"; : >"${W}/units/redgres-tls-issue.path"
   out="$(redgres_print_install_summary 1.0.0 upgrade)"
   [[ "${out}" != *"will not reach this server"* && "${out}" == *"Domain & Network for hostnames"* ]]'
+t 'an app without its databases is no finished installation' '
+  source "${REPO}/scripts/install-summary.sh"; env="${W}/etc/redgres.env"; echo "REDGRES_POSTGRES_HOST=" >"${env}"
+  [[ "$(redgres_missing_connections "${env}")" == "REDGRES_POSTGRES_HOST REDGRES_POSTGRES_DATABASE REDGRES_POSTGRES_USER REDGRES_POSTGRES_PASSWORD_FILE REDGRES_REDIS_ADMIN_URL_FILE" ]]
+  out="$(redgres_print_missing_connections 1.0.0 "${env}")"
+  for word in "does NOT run yet" "deploy/install.sh" REDGRES_POSTGRES_HOST= REDGRES_REDIS_ADMIN_URL_FILE= "systemctl enable --now redgres" "create-owner"; do
+    [[ "${out}" == *"${word}"* ]] || { echo "not said: ${word}"; exit 1; }
+  done
+  printf "%s\n" REDGRES_POSTGRES_HOST=a REDGRES_POSTGRES_DATABASE=b REDGRES_POSTGRES_USER=c REDGRES_POSTGRES_PASSWORD_FILE=/d REDGRES_REDIS_ADMIN_URL_FILE=/e >"${env}"
+  [[ -z "$(redgres_missing_connections "${env}")" ]]
+  # Both installers end with an error then, and when Redgres does not answer.
+  for f in install.sh install-dev.sh; do
+    main="$(sed "1,/^# REDGRES_INSTALL_SUMMARY_END/d" "${REPO}/${f}")"
+    grep -A3 "redgres_print_missing_connections" <<<"${main}" | grep -q "exit 1" || { echo "${f}"; exit 1; }
+    grep -A1 "redgres_wait_for_healthz" <<<"${main}" | grep -q "die" || { echo "${f} health"; exit 1; }
+  done'
 t 'the finish box says when the port closes and how to get back in' '
   export TZ=UTC
   redgres_service_started_at() { echo "Tue 2026-12-22 16:02:10 UTC"; }
@@ -1265,6 +1280,42 @@ t 'an update and a rollback look at the watched files while the web process is s
   for f in redgres_update_apply redgres_rollback_apply; do
     body="$(declare -f "${f}")"; stop="${body%%systemctl stop redgres.service*}"; clear="${body%%redgres_clear_requests*}"; start="${body%%systemctl restart redgres.service*}"
     [[ "${#stop}" -lt "${#clear}" && "${#clear}" -lt "${#start}" && "${#start}" -lt "${#body}" ]] || { echo "${f}"; exit 1; }
+  done'
+t 'a way back starts every trigger again, as an update does' "${releases}"'
+  redgres_restore_rollback_runtime() { :; }; redgres_write_unit_file() { :; }; redgres_release_state_folder() { :; }; redgres_answers() { :; }
+  systemctl() { echo "$*" >>"${W}/calls"; [[ "$*" != "is-enabled"*redgres-care.path && "$*" != "cat redgres-access.path" ]]; }
+  mkdir "${W}/old"; REDGRES_OPT_ROOT=/opt/redgres; redgres_restore_previous_release "${W}/old" "${W}/current"
+  for unit in cloudflared-redgres redgres-tls-issue redgres-bootstrap-ufw-remove redgres-logs-tidy; do
+    grep -qx "start ${unit}.path" "${W}/calls" || { echo "not started: ${unit}.path"; exit 1; }
+  done
+  # Not here, or turned off by the owner.
+  if grep -E "start redgres-(care|access).path" "${W}/calls"; then exit 1; fi
+  body="$(declare -f redgres_rollback_apply)"; restart="${body%%systemctl restart redgres.service*}"; start="${body%%redgres_start_triggers*}"
+  [[ "${#restart}" -lt "${#start}" && "${#start}" -lt "${#body}" ]]'
+t 'the next command leads out of an update that was cut off' "${releases}"'
+  release 1.0.0 2 s; release 1.1.0 1; cur="${W}/opt/current"; mark="${W}/opt/.unfinished"; REDGRES_UNIT_PATH="${W}/unit"
+  works() { [[ "$(cat "${cur}/redgres" 2>/dev/null)" == "${GOOD}" ]]; }; redgres_probe_healthz() { works; }
+  # The new release does not start, or there is no link at all.
+  for state in switched "no link"; do
+    ln -sfn "${rel}/1.1.0" "${cur}"; redgres_note_unfinished "${rel}/1.0.0"; [[ "$(stat -c %a "${mark}")" == 600 ]]
+    [[ "${state}" == switched ]] || rm "${cur}"
+    GOOD=1.0.0; redgres_recover_unfinished >"${W}/out"
+    [[ "$(readlink "${cur}")" == "${rel}/1.0.0" && ! -e "${mark}" ]] || { echo "${state}"; exit 1; }
+    grep -q "cut off" "${W}/out"
+  done
+  # In a repair the release itself was moved away.
+  mv "${rel}/1.0.0" "${rel}/1.0.0.before-repair.abc"; mkdir "${rel}/1.0.0"
+  redgres_note_unfinished "${rel}/1.0.0" "${rel}/1.0.0.before-repair.abc" "${rel}/1.0.0"; redgres_recover_unfinished >/dev/null
+  works; [[ "$(left)" == "1.0.0 1.1.0 " ]]
+  # The new one runs: it is only finished.
+  ln -sfn "${rel}/1.1.0" "${cur}"; redgres_note_unfinished "${rel}/1.0.0"; GOOD=1.1.0; redgres_recover_unfinished >"${W}/out"
+  [[ "$(readlink "${cur}")" == "${rel}/1.1.0" && "${REDGRES_UNFINISHED}" == 1 ]]
+  # It was cut off before anything changed.
+  redgres_note_unfinished "${rel}/1.1.0"; redgres_recover_unfinished >"${W}/out"; [[ "${REDGRES_UNFINISHED}" == 0 && ! -e "${mark}" ]]
+  redgres_recover_unfinished >"${W}/out"; [[ ! -s "${W}/out" ]]
+  for f in redgres_update_apply redgres_rollback_apply; do
+    body="$(declare -f "${f}")"; recover="${body%%redgres_recover_unfinished*}"; note="${body%%redgres_note_unfinished*}"; switch="${body%%/usr/bin/ln -sfn*}"; done_at="${body%redgres_forget_unfinished*}"
+    [[ "${#recover}" -lt "${#note}" && "${#note}" -lt "${#switch}" && "${#switch}" -lt "${#done_at}" && "${#done_at}" -lt "${#body}" ]] || { echo "${f}"; exit 1; }
   done'
 t 'without settings that started, those of the installer are tried' "${env_stubs}"'
   export REDGRES_ENV_FILE="${W}/etc/redgres.env"; env="${REDGRES_ENV_FILE}"; REDGRES_OPT_ROOT="${W}/opt"; mkdir "${W}/opt"
