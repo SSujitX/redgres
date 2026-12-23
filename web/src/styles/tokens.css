@@ -45,6 +45,28 @@
   --overlay-strength: 28%;
   --overlay: color-mix(in srgb, var(--overlay-ink) var(--overlay-strength), transparent);
 
+  /* The terminal. 0 to 15 are the colors programs ask for by number. */
+  --terminal-ground: #fafbfc;
+  --terminal-selection: #2f6fed33;
+  --terminal-slider: #17202a26;
+  --terminal-slider-hover: #17202a4d;
+  --terminal-0: #17202a;
+  --terminal-1: #b3261e;
+  --terminal-2: #13754c;
+  --terminal-3: #865400;
+  --terminal-4: #1f5fbf;
+  --terminal-5: #8a3b9c;
+  --terminal-6: #0f6e7c;
+  --terminal-7: #d0d7de;
+  --terminal-8: #5a6673;
+  --terminal-9: #c92e22;
+  --terminal-10: #187a51;
+  --terminal-11: #8f5a00;
+  --terminal-12: #2a63d6;
+  --terminal-13: #9c45a9;
+  --terminal-14: #137585;
+  --terminal-15: #ffffff;
+
   --font-display: "Red Hat Display", "Segoe UI", system-ui, sans-serif;
   --font-ui: "Red Hat Text", "Segoe UI", system-ui, sans-serif;
   --font-mono: "Red Hat Mono", ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
@@ -135,6 +157,27 @@
   --overlay-ink: rgb(0 0 0);
   --overlay-strength: 55%;
   --overlay: color-mix(in srgb, var(--overlay-ink) var(--overlay-strength), transparent);
+
+  --terminal-ground: #101317;
+  --terminal-selection: #6d9bff40;
+  --terminal-slider: #edf0f326;
+  --terminal-slider-hover: #edf0f34d;
+  --terminal-0: #2a313a;
+  --terminal-1: #f28178;
+  --terminal-2: #66cf9e;
+  --terminal-3: #ecb552;
+  --terminal-4: #82b7df;
+  --terminal-5: #c9a0e8;
+  --terminal-6: #6fcbd6;
+  --terminal-7: #c5ccd4;
+  --terminal-8: #7d8894;
+  --terminal-9: #ff9d94;
+  --terminal-10: #8be0b6;
+  --terminal-11: #f7cb7c;
+  --terminal-12: #a8cfee;
+  --terminal-13: #dcbcf4;
+  --terminal-14: #97dfe8;
+  --terminal-15: #ffffff;
 
   --shadow-control: none;
   --shadow-float: 0 0 0 1px rgb(255 255 255 / 8%), 0 4px 10px rgb(0 0 0 / 30%), 0 18px 44px rgb(0 0 0 / 50%);

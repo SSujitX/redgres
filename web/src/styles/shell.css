@@ -191,6 +191,16 @@
   }
 }
 
+/* A shell is open and stays open while another page is shown. */
+.nav-item-open {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--success-mark);
+}
+
 /* "Create database" is an action, so it sits on the Databases row instead of
    posing as one more page and pushing the others down. */
 .nav-item-action {
@@ -767,6 +777,17 @@
   .nav-item:is(:hover, :focus-visible) .nav-item-label {
     opacity: 1;
     transform: none;
+  }
+
+  .nav-item-open {
+    position: absolute;
+    top: 9px;
+    right: 9px;
+    box-shadow: 0 0 0 2px var(--canvas);
+  }
+
+  .nav-item-active .nav-item-open {
+    box-shadow: 0 0 0 2px var(--surface);
   }
 
   .sidebar-footer {

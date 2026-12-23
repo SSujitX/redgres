@@ -17,6 +17,7 @@ import BrandLogo from "../BrandLogo";
 import { confirmLeave, leaveNeedsAnswer, oneTimeTicketOpen } from "../leaveGuard";
 import NavigationSearch from "../search/NavigationSearch";
 import { indexLengths } from "../../features/data/indexLengths";
+import { terminalSession, useTerminal } from "../../features/terminal/session";
 import OverviewPage from "../../features/overview/OverviewPage";
 import DatabasesPage from "../../features/postgres/DatabasesPage";
 import { SectionPage } from "../../features/pages/Placeholders";
@@ -106,7 +107,14 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
 
   useFocusTrap(drawerRef, drawerOpen, menuButtonRef);
 
-  useEffect(() => () => indexLengths.clear(), []);
+  // What the pages keep between visits goes with the session.
+  useEffect(
+    () => () => {
+      indexLengths.clear();
+      terminalSession.forget();
+    },
+    [],
+  );
 
   useEffect(() => {
     const article = focusArticle ? lookupDoc(focusArticle) : undefined;
@@ -118,8 +126,11 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
       return;
     }
     shownSection.current = section;
-    // A chosen database, user or article takes focus itself, and so does Create.
+    // A chosen database, user or article takes focus itself, and so do Create and the terminal.
     if (focusDatabase || focusUsername || focusArticle || postgresCreateIntent) {
+      return;
+    }
+    if (section === "terminal" && mainRef.current?.contains(document.activeElement)) {
       return;
     }
     const heading = mainRef.current?.querySelector("h1");
@@ -370,6 +381,14 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
     });
   }
 
+  /** Puts a command of the documentation at the prompt of the terminal, without running it. */
+  function tryCommand(text: string) {
+    leave(() => {
+      terminalSession.put(text);
+      openSection("terminal", "terminal");
+    });
+  }
+
   function selectArticle(id: string, place?: string) {
     const article = lookupDoc(id);
     if (!article) {
@@ -578,6 +597,8 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                 focusPlace={focusPlace}
                 focusNonce={focusNonce}
                 onSelectArticle={selectArticle}
+                onNavigate={go}
+                onTryCommand={tryCommand}
                 onBackToDocs={() => {
                   // The list is the step before this one, so going back does not add another.
                   if (openedFromList.current === historyIndex.current) {
@@ -721,6 +742,8 @@ function PrimaryNav({
   section: SectionId;
   onSelect: (id: SectionId) => void;
 }) {
+  const shellPhase = useTerminal().phase;
+  const shellOpen = shellPhase === "open" || shellPhase === "connecting" || shellPhase === "lost";
   return (
     <nav className="app-nav" aria-label="Primary">
       {NAV_GROUPS.map((group) => {
@@ -740,6 +763,11 @@ function PrimaryNav({
                 <>
                   <Icon name={entry.icon} solid={current} />
                   <span className="nav-item-label">{entry.label}</span>
+                  {entry.id === "terminal" && shellOpen ? (
+                    <span className="nav-item-open" title="A shell is open">
+                      <span className="visually-hidden">, a shell is open</span>
+                    </span>
+                  ) : null}
                 </>
               );
               if (entry.id === "postgres-create") {

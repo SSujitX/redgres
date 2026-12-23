@@ -12,6 +12,8 @@
 @import "./audit.css";
 @import "./system.css";
 @import "./domain.css";
+@import "./logs.css";
+@import "./terminal.css";
 @import "./docs.css";
 
 /* Destructive actions always use the danger color, never an engine color. */

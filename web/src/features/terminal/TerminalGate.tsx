@@ -1,0 +1,301 @@
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { errorMessage, type RunningShell, type TerminalInfo } from "../../api/terminal";
+import CopyButton from "../../components/CopyButton";
+import Icon from "../../components/icons";
+import { copyText } from "../../text/copyText";
+import { displayText } from "../../text/displayText";
+import LockoutText from "../auth/LockoutText";
+import { useLockout } from "../auth/useLockout";
+import { terminalSession, type Reason, type TerminalState } from "./session";
+import { clock } from "./time";
+
+const turnOn = "sudo /opt/redgres/current/redgres terminal on";
+const startHelper = "sudo systemctl enable --now redgres-terminal.socket";
+
+type TerminalGateProps = {
+  csrf: string;
+  info: TerminalInfo | null;
+  error: string;
+  loading: boolean;
+  shell: TerminalState;
+  onReload: () => void;
+  onOpenDomain: () => void;
+};
+
+/** What stands in the frame of the terminal until a shell does. */
+export default function TerminalGate({ csrf, info, error, loading, shell, onReload, onOpenDomain }: TerminalGateProps) {
+  const ready = info?.state === "ready";
+  const name = ready ? `${displayText(info.user ?? "root")}@${displayText(info.host ?? "")}` : "";
+  return (
+    <section className="terminal-frame terminal-frame-closed" aria-label="Terminal" aria-busy={loading}>
+      <div className="terminal-bar">
+        <p className="terminal-name identifier">{name || "root@…"}</p>
+        <p className="terminal-state not-connected">
+          <span>{info?.state === "off" ? "Off" : "Not connected"}</span>
+        </p>
+      </div>
+      <div className="terminal-gate">
+        {info === null ? (
+          error ? (
+            <>
+              <p className="form-warning" role="alert">
+                {error}
+              </p>
+              <CheckAgain loading={loading} onReload={onReload} />
+            </>
+          ) : (
+            <div className="terminal-gate-loading" role="status">
+              <span className="visually-hidden">Checking the terminal.</span>
+              <span className="loading-line" />
+              <span className="loading-line" />
+            </div>
+          )
+        ) : info.state === "ready" ? (
+          <PasswordForm csrf={csrf} info={info} name={name} shell={shell} onReload={onReload} />
+        ) : info.state === "off" ? (
+          <>
+            <h2>The terminal is off</h2>
+            <p>
+              Turn it on once, on the server. The command asks for a password that only the terminal uses, so that a way
+              into this console is not yet a way to root.
+            </p>
+            <Command text={turnOn} label="Copy the command that turns the terminal on" />
+            <CheckAgain loading={loading} onReload={onReload} />
+          </>
+        ) : info.state === "insecure" ? (
+          <>
+            <h2>This connection is not encrypted</h2>
+            <p>
+              A password typed here could be read on its way to the server. Connect a domain, and the console gets an
+              HTTPS address. Or open a tunnel from your own computer:
+            </p>
+            <Command
+              text={`ssh -L 8790:127.0.0.1:8790 root@${window.location.hostname.replace(/^\[|\]$/g, "")}`}
+              label="Copy the command that opens the tunnel"
+            />
+            <p>
+              Keep that window open and go to <span className="identifier">http://127.0.0.1:8790</span>
+            </p>
+            <div className="form-actions">
+              <button type="button" className="text-button" onClick={onOpenDomain}>
+                Open Domain &amp; Network
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <h2>The terminal does not answer</h2>
+            <p>A small service on the server starts the shell. It is not running, or this release came without it. This starts it:</p>
+            <Command text={startHelper} label="Copy the command that starts the service" />
+            <CheckAgain loading={loading} onReload={onReload} />
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function CheckAgain({ loading, onReload }: { loading: boolean; onReload: () => void }) {
+  return (
+    <div className="form-actions">
+      <button
+        type="button"
+        className="text-button"
+        aria-disabled={loading || undefined}
+        onClick={() => {
+          if (!loading) {
+            onReload();
+          }
+        }}
+      >
+        <Icon name="refresh" size={16} />
+        Check again
+      </button>
+    </div>
+  );
+}
+
+function Command({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) {
+      return;
+    }
+    const timer = window.setTimeout(() => setCopied(false), 2500);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+  return (
+    <div className="terminal-gate-command">
+      <code className="command-line">{text}</code>
+      <CopyButton label={label} copied={copied} onClick={() => void copyText(text).then(setCopied)} />
+      <span className="visually-hidden" role="status">
+        {copied ? "Copied" : ""}
+      </span>
+    </div>
+  );
+}
+
+const reasons: Partial<Record<Reason, string>> = {
+  locked: "Locked, after 30 minutes without typing or because its password was changed.",
+  replaced: "The terminal was opened on another page.",
+  signed_out: "The console session ended.",
+  denied: "This page may not go on without the password.",
+  lost: "The connection was lost for more than two minutes.",
+};
+
+function sentence(info: TerminalInfo, name: string): ReactNode {
+  const running: RunningShell | null = info.session ?? null;
+  const root = (
+    <>
+      Every command runs as root on <span className="identifier">{displayText(info.host ?? "") || name}</span>.
+    </>
+  );
+  if (!running) {
+    return root;
+  }
+  const since = clock(running.started_at);
+  return (
+    <>
+      {running.busy
+        ? `The shell from ${since} is still running a command.`
+        : `The shell from ${since} is still open.`}{" "}
+      {running.attached ? "Another page shows it now and will be disconnected. " : ""}
+      {root}
+    </>
+  );
+}
+
+function PasswordForm({
+  csrf,
+  info,
+  name,
+  shell,
+  onReload,
+}: {
+  csrf: string;
+  info: TerminalInfo;
+  name: string;
+  shell: TerminalState;
+  onReload: () => void;
+}) {
+  const [password, setPassword] = useState("");
+  const [shown, setShown] = useState(false);
+  const [error, setError] = useState("");
+  const [connecting, setConnecting] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  const alive = useRef(true);
+  const lockout = useLockout(() => setError(""));
+  const id = useId();
+  const reason = shell.reason ? reasons[shell.reason] : undefined;
+
+  useEffect(() => {
+    alive.current = true;
+    field.current?.focus({ preventScroll: true });
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  // The server counts on after a reload of the page.
+  useEffect(() => {
+    if (info.wait_seconds) {
+      lockout.start(String(info.wait_seconds));
+      setError("Too many wrong passwords.");
+    }
+  }, [info]);
+
+  async function connect(event: FormEvent) {
+    event.preventDefault();
+    if (connecting || lockout.locked) {
+      return;
+    }
+    if (password === "") {
+      field.current?.focus();
+      return;
+    }
+    setConnecting(true);
+    setError("");
+    lockout.clear();
+    try {
+      const result = await terminalSession.open(password, csrf);
+      if (!alive.current || (result.status === 200 && result.body.terminal)) {
+        return;
+      }
+      setPassword("");
+      setError(errorMessage(result.body, "The terminal could not be opened. Try again."));
+      if (result.status === 429) {
+        lockout.start(result.retryAfter);
+      } else if (result.status !== 403) {
+        // It was turned off, or its service is gone. The page then says so.
+        onReload();
+      }
+    } catch (err) {
+      if (alive.current && !(err instanceof DOMException && err.name === "AbortError")) {
+        setError("The terminal could not be opened. Reload the page and try again.");
+      }
+    } finally {
+      if (alive.current) {
+        setConnecting(false);
+        field.current?.focus();
+      }
+    }
+  }
+
+  return (
+    <form className="terminal-form" onSubmit={(event) => void connect(event)}>
+      {reason ? <h2>{reason}</h2> : null}
+      <p id={`${id}-about`}>{sentence(info, name)}</p>
+      {shell.waiting ? (
+        <p className="terminal-form-waiting">
+          After that, this stands at the prompt: <code>{shell.waiting.text}</code>
+        </p>
+      ) : null}
+      {error ? (
+        <p id={`${id}-error`} className="form-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <LockoutText id={`${id}-wait`} lockout={lockout} />
+      <div className="field-stack">
+        <label htmlFor={id}>Terminal password</label>
+        {/* Tells a password manager that this is not the password of the console. */}
+        <input type="text" name="username" autoComplete="username" value={`terminal ${name}`} readOnly hidden />
+        <div className="terminal-form-row">
+          <div className="password-row">
+            <input
+              ref={field}
+              id={id}
+              name="terminal_password"
+              type={shown ? "text" : "password"}
+              autoComplete="current-password"
+              autoCapitalize="none"
+              spellCheck={false}
+              value={password}
+              readOnly={connecting}
+              aria-invalid={error !== "" && !lockout.locked ? true : undefined}
+              aria-describedby={error ? `${id}-error` : `${id}-about`}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={shown ? "Hide password" : "Show password"}
+              title={shown ? "Hide password" : "Show password"}
+              onClick={() => setShown(!shown)}
+            >
+              <Icon name={shown ? "eye-off" : "eye"} />
+            </button>
+          </div>
+          <button
+            type="submit"
+            className="primary-button"
+            disabled={lockout.locked}
+            aria-disabled={connecting || undefined}
+          >
+            {connecting ? "Connecting" : info.session ? "Go on with it" : "Connect"}
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+}

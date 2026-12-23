@@ -14,6 +14,8 @@ const PAGE_PATHS: Record<PageId, string> = {
   audit: "/audit",
   system: "/system",
   domain: "/domain",
+  logs: "/logs",
+  terminal: "/terminal",
   tools: "/tools",
   docs: "/docs",
 };

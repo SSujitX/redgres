@@ -47,6 +47,8 @@ const actions: Record<string, string> = {
   "domain.oauth.client": "Store OAuth client",
   "domain.oauth.connect": "Connect Cloudflare",
   "tools.launch": "Open tool",
+  "terminal.open": "Open the terminal",
+  "terminal.end": "End the shell",
   "tools.pgadmin.reveal": "Reveal pgAdmin login",
 };
 

@@ -1,16 +1,19 @@
 import type { ExpertToolsStatus, ToolLinks } from "../../api/auth";
 import type { StatusComponent } from "../../api/status";
 import type { OAuthResult } from "../../components/shell/AppShell";
+import type { SectionId } from "../../nav";
 import type { PageId } from "../../route";
 import AuditPage from "../audit/AuditPage";
 import DocsPage from "../docs/DocsPage";
 import DomainNetworkPage from "../domain/DomainNetworkPage";
+import LogsPage from "../logs/LogsPage";
 import SecurityOverview from "../postgres/SecurityOverview";
 import AclUsersPage from "../redis/AclUsersPage";
 import KeysPage from "../redis/KeysPage";
 import PresetsPage from "../redis/PresetsPage";
 import ExpertToolsPage from "../system/ExpertToolsPage";
 import SystemPage from "../system/SystemPage";
+import TerminalPage from "../terminal/TerminalPage";
 
 type PageProps = {
   section: Exclude<PageId, "overview" | "postgres">;
@@ -29,6 +32,8 @@ type PageProps = {
   focusNonce?: number;
   onSelectArticle?: (id: string, place?: string) => void;
   onBackToDocs?: () => void;
+  onNavigate?: (id: SectionId) => void;
+  onTryCommand?: (text: string) => void;
 };
 
 export function SectionPage({
@@ -46,6 +51,8 @@ export function SectionPage({
   focusNonce = 0,
   onSelectArticle = () => {},
   onBackToDocs = () => {},
+  onNavigate = () => {},
+  onTryCommand,
 }: PageProps) {
   if (section === "postgres-security") {
     return <SecurityOverview />;
@@ -75,6 +82,14 @@ export function SectionPage({
     return <DomainNetworkPage csrf={csrf} oauthResult={oauthResult} />;
   }
 
+  if (section === "logs") {
+    return <LogsPage />;
+  }
+
+  if (section === "terminal") {
+    return <TerminalPage csrf={csrf} onOpenDomain={() => onNavigate("domain")} />;
+  }
+
   if (section === "tools") {
     return <ExpertToolsPage csrf={csrf} toolLinks={toolLinks} expertTools={expertTools} />;
   }
@@ -87,6 +102,7 @@ export function SectionPage({
         focusNonce={focusNonce}
         onSelectArticle={onSelectArticle}
         onBack={onBackToDocs}
+        onTryCommand={onTryCommand}
       />
     );
   }

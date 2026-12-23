@@ -28,6 +28,8 @@ export type SectionId =
   | "audit"
   | "system"
   | "domain"
+  | "logs"
+  | "terminal"
   | "tools"
   | "docs";
 
@@ -44,6 +46,8 @@ export type NavIconId =
   | "audit"
   | "system"
   | "globe"
+  | "logs"
+  | "terminal"
   | "tools"
   | "docs";
 
@@ -67,6 +71,8 @@ export const navEntries: NavEntry[] = [
   { id: "audit", label: "Audit", group: "Audit", service: null, icon: "audit", nested: false },
   { id: "system", label: "System", group: "System", service: null, icon: "system", nested: false },
   { id: "domain", label: "Domain & Network", group: "System", service: null, icon: "globe", nested: false },
+  { id: "logs", label: "Logs", group: "System", service: null, icon: "logs", nested: false },
+  { id: "terminal", label: "Terminal", group: "System", service: null, icon: "terminal", nested: false },
   { id: "tools", label: "Expert tools", group: "System", service: null, icon: "tools", nested: false },
   { id: "docs", label: "Documentation", group: "Documentation", service: null, icon: "docs", nested: false },
 ];
