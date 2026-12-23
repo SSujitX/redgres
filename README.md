@@ -223,13 +223,13 @@ First-run console is the printed `:8989` URL. The app origin stays loopback `127
 
 ## Terminal in the console
 
-A root shell in the browser, behind a password of its own. It is off until you set that password on the server:
+A root shell in the browser. It opens with your Redgres password and is off until you turn it on. The interactive installer asks; later, run this on the server:
 
 ```bash
 sudo /opt/redgres/current/redgres terminal on
 ```
 
-It works over HTTPS or an SSH port forward. `terminal off` removes the password and ends the open shell.
+It works over HTTPS or an SSH port forward. `terminal off` turns it off and ends the open shell. When you change your Redgres password, the terminal follows. Whoever knows that password and can reach the console has root on the server while the terminal is on.
 
 ## API and AI assistants
 
@@ -285,7 +285,7 @@ Password prints once at install. Reset on a real TTY (prints the new password to
 sudo /opt/redgres/current/redgres create-owner --generate --replace --username admin --sqlite-path /var/lib/redgres/redgres.db
 ```
 
-`--replace` revokes existing owner sessions. There is no HTTP bootstrap route.
+`--replace` revokes existing owner sessions. A terminal that is on asks for the new password too. There is no HTTP bootstrap route.
 
 ## PostgreSQL not up
 

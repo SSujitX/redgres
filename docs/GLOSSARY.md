@@ -19,7 +19,7 @@
 - **One-time credential** — secret returned on create/rotate and not persistently recoverable from Redgres (Redis).
 - **Revealable credential** — PostgreSQL project secret intentionally encrypted in the vault and returned only by explicit reveal. pgAdmin login from the server password file uses the same UI pattern.
 - **Expert tool** — optional pgAdmin or Redis Insight instance. Opened from the **Expert tools** page via a one-time launch ticket; not a standalone Redgres session.
-- **Terminal** — a root shell on this server, shown in the console. It has its own **terminal password**, set on the server with `redgres terminal on`; not the owner password and not a Linux account password.
+- **Terminal** — a root shell on this server, shown in the console. It opens with the **owner password**, not with a Linux account password, after root turned it on with `redgres terminal on`.
 - **Root helper** — a process started by systemd as root for one job the web process may not do: `redgres-terminal` runs the shell, `redgres-logs` reads the logs, `redgres-logs-tidy` shortens them.
 - **Log source** — one log the console can show, from the fixed list in [API.md](API.md).
 - **API key** — a secret that lets a script or an AI assistant use the API instead of the owner's session, with chosen capabilities and an end ([ADR-017](decisions/ADR-017-api-keys-and-mcp.md)). Not the Cloudflare API token, and not a Redis key.
