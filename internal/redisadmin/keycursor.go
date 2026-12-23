@@ -10,10 +10,12 @@ import (
 
 // Cursors hold positions and hashes, never a key name or a field.
 const (
-	keyCursorVersion   = 1
-	entryCursorVersion = 2
-	maxShownNames      = 1024
-	maxCursorLen       = 16 << 10
+	keyCursorVersion    = 1
+	entryCursorVersion  = 2
+	sortedCursorVersion = 3
+	maxShownNames       = 1024
+	maxMarkNames        = 50
+	maxCursorLen        = 16 << 10
 )
 
 var cursorEncoding = base64.RawURLEncoding.Strict()
@@ -29,10 +31,12 @@ func nameHash(parts ...string) uint64 {
 	return binary.BigEndian.Uint64(sum.Sum(nil))
 }
 
+// keyCursor is a scan cursor, or the end of a page in the order of the names.
 type keyCursor struct {
-	scan uint64
-	skip []uint64 // names of the step at scan that an earlier page showed
-	open bool
+	scan   uint64
+	skip   []uint64 // names of the step at scan, or of the end of the sorted page, that were shown
+	sorted bool
+	open   bool
 }
 
 func (c *keyCursor) shown(name string) bool {
@@ -50,13 +54,39 @@ func (c *keyCursor) advance(next uint64) {
 	*c = keyCursor{scan: next, open: next != 0}
 }
 
+// after returns where the next sorted page starts: behind the last name of the
+// page before that still exists. When none does, it starts again. That can show
+// a name twice, but never leaves one out.
+func (c *keyCursor) after(names []string) int {
+	if len(c.skip) == 0 {
+		return 0
+	}
+	for i := len(names); i > 0; i-- {
+		if c.shown(names[i-1]) {
+			return i
+		}
+	}
+	return 0
+}
+
+// mark ends a sorted page.
+func (c *keyCursor) mark(page []string) {
+	*c = keyCursor{sorted: true}
+	c.show(page[max(len(page)-maxMarkNames, 0):])
+}
+
 func (c *keyCursor) encode(filter KeyFilter) string {
 	if !c.open {
 		return ""
 	}
 	raw := []byte{keyCursorVersion}
+	if c.sorted {
+		raw[0] = sortedCursorVersion
+	}
 	raw = binary.BigEndian.AppendUint64(raw, filter.hash())
-	raw = binary.BigEndian.AppendUint64(raw, c.scan)
+	if !c.sorted {
+		raw = binary.BigEndian.AppendUint64(raw, c.scan)
+	}
 	for _, hash := range c.skip {
 		raw = binary.BigEndian.AppendUint64(raw, hash)
 	}
@@ -84,12 +114,15 @@ func decodeKeyCursor(text string, filter KeyFilter) (keyCursor, error) {
 	if text == "" {
 		return keyCursor{open: true}, nil
 	}
+	out := keyCursor{open: true}
 	raw, err := decodeCursor(text, keyCursorVersion, filter.hash())
-	if err != nil {
+	if err == nil {
+		out.scan, raw = binary.BigEndian.Uint64(raw), raw[8:]
+	} else if raw, err = decodeCursor(text, sortedCursorVersion, filter.hash()); err == nil {
+		out.sorted = true
+	} else {
 		return keyCursor{}, err
 	}
-	out := keyCursor{scan: binary.BigEndian.Uint64(raw), open: true}
-	raw = raw[8:]
 	if len(raw)%8 != 0 || len(raw)/8 > maxShownNames || (out.scan == 0 && len(raw) == 0) {
 		return keyCursor{}, ErrInvalidCursor
 	}

@@ -34,9 +34,12 @@ const (
 	MaxKeyFilter   = 1024
 	MaxKeyTTL      = 100 * 365 * 24 * 60 * 60 // seconds
 
-	maxScannedKeys  = 20_000
-	keyScanBudget   = 2 * time.Second
-	scanStep        = 1000
+	maxScannedKeys = 20_000
+	keyScanBudget  = 2 * time.Second
+	scanStep       = 1000
+	// A Redis with few keys can have a much larger key table after a deletion.
+	maxSortedSteps  = 4 * maxScannedKeys / scanStep
+	maxSortedBytes  = 4 << 20
 	maxKeyGroups    = 200
 	maxPreviewRunes = 120
 	maxStringBytes  = 256 << 10
@@ -289,10 +292,8 @@ func (s *Service) KeyGroups(ctx context.Context, prefix string) (KeyGroups, erro
 	return out, nil
 }
 
-// ListKeys returns one page. SCAN may answer with more names than were asked
-// for, so a step that does not fit is asked again in a smaller size. A page only
-// ends inside a step when the smallest step is still too large; the cursor then
-// carries the names of that step that were already shown.
+// ListKeys returns one page: in the order of the names while the database has at
+// most maxScannedKeys keys, else in the order in which Redis finds them.
 func (s *Service) ListKeys(ctx context.Context, filter KeyFilter, cursor string, limit int) (KeyPage, error) {
 	if !filter.valid() || limit < 1 || limit > MaxKeyPage {
 		return KeyPage{}, ErrInvalidKeyFilter
@@ -304,6 +305,79 @@ func (s *Service) ListKeys(ctx context.Context, filter KeyFilter, cursor string,
 	if s == nil || s.client == nil {
 		return KeyPage{}, ErrNotConfigured
 	}
+	if cursor == "" {
+		// Without an answer the scan below tells what is wrong.
+		size, err := s.client.DBSize(ctx)
+		pos.sorted = err == nil && size <= maxScannedKeys
+	}
+	if pos.sorted {
+		names, whole, err := s.sortedNames(ctx, filter)
+		if err == nil && whole {
+			return s.sortedPage(ctx, names, pos, filter, limit)
+		}
+		if err != nil && cursor != "" {
+			return KeyPage{}, err
+		}
+		if cursor != "" {
+			return KeyPage{}, ErrInvalidCursor
+		}
+		pos.sorted = false
+	}
+	return s.scannedPage(ctx, pos, filter, limit)
+}
+
+// sortedNames reads all names that match. It answers false when that is too much
+// for one request.
+func (s *Service) sortedNames(ctx context.Context, filter KeyFilter) ([]string, bool, error) {
+	start := time.Now()
+	var names []string
+	size := 0
+	var cursor uint64
+	for range maxSortedSteps {
+		found, next, err := s.client.ScanKeys(ctx, cursor, filter.pattern(), filter.Type, scanStep)
+		if err != nil {
+			return nil, false, classifyScanError(err)
+		}
+		for _, name := range found {
+			if filter.matches(name) {
+				names = append(names, name)
+				size += len(name)
+			}
+		}
+		if size > maxSortedBytes {
+			return nil, false, nil
+		}
+		if next == 0 {
+			slices.Sort(names)
+			return slices.Compact(names), true, nil
+		}
+		cursor = next
+		if time.Since(start) >= keyScanBudget {
+			break
+		}
+	}
+	return nil, false, nil
+}
+
+func (s *Service) sortedPage(ctx context.Context, names []string, pos keyCursor, filter KeyFilter, limit int) (KeyPage, error) {
+	from := pos.after(names)
+	page := names[from:min(from+limit, len(names))]
+	next := keyCursor{}
+	if from+len(page) < len(names) {
+		next.mark(page)
+	}
+	keys, err := s.describe(ctx, page)
+	if err != nil {
+		return KeyPage{}, err
+	}
+	return KeyPage{Keys: keys, Cursor: next.encode(filter)}, nil
+}
+
+// scannedPage follows SCAN, which may answer with more names than were asked
+// for, so a step that does not fit is asked again in a smaller size. A page only
+// ends inside a step when the smallest step is still too large; the cursor then
+// carries the names of that step that were already shown.
+func (s *Service) scannedPage(ctx context.Context, pos keyCursor, filter KeyFilter, limit int) (KeyPage, error) {
 	largest := int64(scanStep)
 	unfiltered := filter == KeyFilter{}
 	if unfiltered {

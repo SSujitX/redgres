@@ -2,6 +2,7 @@ package redisadmin
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"maps"
@@ -25,7 +26,15 @@ func keyService(keys map[string]*MemoryKey) (*Service, *MemoryClient) {
 	return NewService(mem), mem
 }
 
+// allKeys reads every page and returns the names in order.
 func allKeys(t *testing.T, svc *Service, filter KeyFilter, limit int) []string {
+	t.Helper()
+	names := pagedKeys(t, svc, filter, limit)
+	slices.Sort(names)
+	return names
+}
+
+func pagedKeys(t *testing.T, svc *Service, filter KeyFilter, limit int) []string {
 	t.Helper()
 	names, cursor := []string{}, ""
 	for page := 0; ; page++ {
@@ -46,7 +55,6 @@ func allKeys(t *testing.T, svc *Service, filter KeyFilter, limit int) []string {
 			break
 		}
 	}
-	slices.Sort(names)
 	return names
 }
 
@@ -61,11 +69,120 @@ func TestKeyPagesLoseNothingWhenAStepReturnsMoreThanAPage(t *testing.T) {
 			for _, filter := range []KeyFilter{{}, {Prefix: "app:"}} {
 				svc, mem := keyService(stringKeys(names...))
 				mem.Bucket = bucket
+				if got := pagedKeys(t, svc, filter, limit); !slices.Equal(got, names) {
+					t.Fatalf("sorted, bucket %d, limit %d, filter %+v: %d keys, want %d in order", bucket, limit, filter, len(got), len(names))
+				}
+				mem.Size = maxScannedKeys + 1
 				if got := allKeys(t, svc, filter, limit); !slices.Equal(got, names) {
 					t.Fatalf("bucket %d, limit %d, filter %+v: %d keys, want %d", bucket, limit, filter, len(got), len(names))
 				}
 			}
 		}
+	}
+}
+
+// What is deleted between two pages must not hide what is left.
+func TestSortedKeyPagesSurviveDeletedKeys(t *testing.T) {
+	const total = 40
+	names := make([]string, 0, total)
+	for i := range total {
+		names = append(names, fmt.Sprintf("k%02d", i))
+	}
+	for name, gone := range map[string][]string{
+		"the last one shown": names[19:20],
+		"the end of a page":  names[12:20],
+		"a whole page":       names[10:20],
+		"the page before":    names[0:10],
+		"everything shown":   names[0:20],
+		"the next page":      names[20:30],
+	} {
+		svc, mem := keyService(stringKeys(names...))
+		ctx := context.Background()
+		first, err := svc.ListKeys(ctx, KeyFilter{}, "", 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		second, err := svc.ListKeys(ctx, KeyFilter{}, first.Cursor, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(first.Keys) != 10 || first.Keys[0].Name != "k00" || len(second.Keys) != 10 || second.Keys[9].Name != "k19" {
+			t.Fatalf("%s: pages %+v %+v", name, first.Keys, second.Keys)
+		}
+		for _, key := range gone {
+			delete(mem.Keys, key)
+		}
+		seen := map[string]bool{}
+		for cursor := second.Cursor; cursor != ""; {
+			page, err := svc.ListKeys(ctx, KeyFilter{}, cursor, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range page.Keys {
+				seen[key.Name] = true
+			}
+			cursor = page.Cursor
+		}
+		for _, key := range names[20:] {
+			if !seen[key] && !slices.Contains(gone, key) {
+				t.Errorf("%s: %s is missing", name, key)
+			}
+		}
+	}
+}
+
+// Names that cannot be sorted in one request are still all listed.
+func TestSortedKeyPagesGiveWayWhenThereIsTooMuch(t *testing.T) {
+	names := make([]string, 0, 9)
+	for i := range 9 {
+		names = append(names, strings.Repeat(string(rune('a'+i)), maxSortedBytes/8))
+	}
+	svc, mem := keyService(stringKeys(names...))
+	if got := allKeys(t, svc, KeyFilter{}, 2); !slices.Equal(got, names) {
+		t.Fatalf("long names: %d of %d", len(got), len(names))
+	}
+	page, err := svc.ListKeys(context.Background(), KeyFilter{}, "", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pos, err := decodeKeyCursor(page.Cursor, KeyFilter{}); err != nil || pos.sorted {
+		t.Fatalf("more than %d bytes of names were sorted (%v)", maxSortedBytes, err)
+	}
+
+	svc, mem = keyService(stringKeys("a", "b", "c"))
+	first, err := svc.ListKeys(context.Background(), KeyFilter{}, "", 1)
+	if err != nil || first.Cursor == "" {
+		t.Fatalf("%+v %v", first, err)
+	}
+	for i := range (maxSortedSteps + 1) * scanStep {
+		mem.Keys[fmt.Sprintf("new:%d", i)] = &MemoryKey{Type: TypeString}
+	}
+	if _, err := svc.ListKeys(context.Background(), KeyFilter{}, first.Cursor, 1); !errors.Is(err, ErrInvalidCursor) {
+		t.Fatalf("a database that grew too large: %v", err)
+	}
+}
+
+type repeatingClient struct{ *MemoryClient }
+
+func (c repeatingClient) ScanKeys(ctx context.Context, cursor uint64, pattern, keyType string, count int64) ([]string, uint64, error) {
+	names, next, err := c.MemoryClient.ScanKeys(ctx, cursor, pattern, keyType, count)
+	return append(names, names...), next, err
+}
+
+// SCAN may name a key twice.
+func TestSortedKeyPagesShowAKeyOnce(t *testing.T) {
+	_, mem := keyService(stringKeys("a", "b", "c", "d", "e"))
+	got := pagedKeys(t, NewService(repeatingClient{mem}), KeyFilter{}, 2)
+	if !slices.Equal(got, []string{"a", "b", "c", "d", "e"}) {
+		t.Fatalf("keys = %q", got)
+	}
+}
+
+func TestKeyPagesDoNotNeedTheSize(t *testing.T) {
+	svc, mem := keyService(stringKeys("a", "b", "c"))
+	mem.DBSizeErr = errors.New("NOPERM this user has no permissions to run the 'dbsize' command")
+	if got := allKeys(t, svc, KeyFilter{}, 1); len(got) != 3 {
+		t.Fatalf("keys = %q", got)
 	}
 }
 
@@ -115,26 +232,34 @@ func TestKeyCursorIsStrict(t *testing.T) {
 		names = append(names, fmt.Sprintf("k%d", i))
 	}
 	svc, mem := keyService(stringKeys(names...))
+	sorted, err := svc.ListKeys(context.Background(), KeyFilter{}, "", 10)
+	if err != nil || sorted.Cursor == "" {
+		t.Fatalf("first sorted page: %+v %v", sorted, err)
+	}
+	mem.Size = maxScannedKeys + 1
 	page, err := svc.ListKeys(context.Background(), KeyFilter{}, "", 10)
 	if err != nil || page.Cursor == "" {
 		t.Fatalf("first page: %+v %v", page, err)
 	}
-	if strings.Contains(page.Cursor, "=") {
-		t.Fatalf("cursor is padded: %q", page.Cursor)
+	if strings.Contains(page.Cursor+sorted.Cursor, "=") || page.Cursor == sorted.Cursor {
+		t.Fatalf("cursors: %q %q", page.Cursor, sorted.Cursor)
 	}
 	before := mem.Scans
 	for name, tc := range map[string]struct {
 		cursor string
 		filter KeyFilter
 	}{
-		"other filter": {page.Cursor, KeyFilter{Query: "k1"}},
-		"not base64":   {"!!", KeyFilter{}},
-		"short":        {page.Cursor[:8], KeyFilter{}},
-		"line break":   {page.Cursor + "\n", KeyFilter{}},
-		"a number":     {"17", KeyFilter{}},
-		"too long":     {strings.Repeat("A", maxCursorLen+1), KeyFilter{}},
-		"start":        {(&keyCursor{open: true}).encode(KeyFilter{}), KeyFilter{}},
-		"value cursor": {(&entryCursor{scan: 1, open: true}).encode("k1", TypeHash), KeyFilter{}},
+		"other filter":         {page.Cursor, KeyFilter{Query: "k1"}},
+		"sorted, other filter": {sorted.Cursor, KeyFilter{Query: "k1"}},
+		"sorted, no name":      {(&keyCursor{sorted: true, open: true}).encode(KeyFilter{}), KeyFilter{}},
+		"sorted, cut":          {cursorEncoding.EncodeToString(append(binary.BigEndian.AppendUint64([]byte{sortedCursorVersion}, KeyFilter{}.hash()), make([]byte, 12)...)), KeyFilter{}},
+		"not base64":           {"!!", KeyFilter{}},
+		"short":                {page.Cursor[:8], KeyFilter{}},
+		"line break":           {page.Cursor + "\n", KeyFilter{}},
+		"a number":             {"17", KeyFilter{}},
+		"too long":             {strings.Repeat("A", maxCursorLen+1), KeyFilter{}},
+		"start":                {(&keyCursor{open: true}).encode(KeyFilter{}), KeyFilter{}},
+		"value cursor":         {(&entryCursor{scan: 1, open: true}).encode("k1", TypeHash), KeyFilter{}},
 	} {
 		if _, err := svc.ListKeys(context.Background(), tc.filter, tc.cursor, 10); !errors.Is(err, ErrInvalidCursor) {
 			t.Errorf("%s: %v", name, err)

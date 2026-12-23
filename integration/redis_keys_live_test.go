@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -181,6 +182,16 @@ func (k *liveKeys) conflict(name string, changes ...map[string]any) {
 func (k *liveKeys) pages(query url.Values, limit int) map[string]int {
 	k.t.Helper()
 	seen := map[string]int{}
+	for _, id := range k.listed(query, limit) {
+		seen[id]++
+	}
+	return seen
+}
+
+// listed returns the IDs of all pages in the order in which they came.
+func (k *liveKeys) listed(query url.Values, limit int) []string {
+	k.t.Helper()
+	var ids []string
 	query.Set("limit", fmt.Sprint(limit))
 	query.Set("cursor", "")
 	for page := 0; ; page++ {
@@ -192,10 +203,10 @@ func (k *liveKeys) pages(query url.Values, limit int) map[string]int {
 			k.t.Fatalf("page %d: %d, %d keys %+v", page, status, len(out.Keys), out.Error)
 		}
 		for _, key := range out.Keys {
-			seen[key.ID]++
+			ids = append(ids, key.ID)
 		}
 		if out.Cursor == "" {
-			return seen
+			return ids
 		}
 		query.Set("cursor", out.Cursor)
 	}
@@ -343,11 +354,11 @@ func TestLiveRedisKeysPagingGroupsAndDelete(t *testing.T) {
 	k := openLiveKeys(t, "kp:")
 	ctx, rdb := context.Background(), k.rdb
 	const total = 5000
-	ids := make([]string, 0, total)
+	ids, names := make([]string, 0, total), make([]string, 0, total)
 	pipe := rdb.Pipeline()
 	for i := range total {
 		name := fmt.Sprintf("kp:%s:%d:%d", []string{"cart", "session"}[i%2], i%50, i)
-		ids = append(ids, liveKeyID(name))
+		ids, names = append(ids, liveKeyID(name)), append(names, name)
 		pipe.Set(ctx, name, i, 0)
 	}
 	_, err := pipe.Exec(ctx)
@@ -368,6 +379,15 @@ func TestLiveRedisKeysPagingGroupsAndDelete(t *testing.T) {
 	}
 	if seen := k.pages(url.Values{"prefix": {"kp:cart:0:"}}, 7); len(seen) != 100 {
 		t.Fatalf("limit 7 found %d of 100", len(seen))
+	}
+
+	// In a small database the pages follow the names, and show each one once.
+	want := slices.Clone(names)
+	slices.Sort(want)
+	for i, id := range k.listed(url.Values{"prefix": {"kp:"}}, 200) {
+		if i >= total || id != liveKeyID(want[i]) {
+			t.Fatalf("key %d is out of order", i)
+		}
 	}
 
 	_, groups := k.call(http.MethodGet, "/groups?prefix=kp:", "")
@@ -401,7 +421,11 @@ func TestLiveRedisKeysOnePerPage(t *testing.T) {
 	const total = 600
 	pipe := k.rdb.Pipeline()
 	for i := range total {
-		pipe.Set(ctx, fmt.Sprintf("k1:%d", i), "", 0)
+		pipe.Set(ctx, fmt.Sprintf("k1:one:%d", i), "", 0)
+	}
+	// Enough others that Redgres does not read and sort all names.
+	for i := range 20_000 {
+		pipe.Set(ctx, fmt.Sprintf("k1:other:%d", i), "", 0)
 	}
 	_, err := pipe.Exec(ctx)
 	must(t, err)
@@ -410,7 +434,7 @@ func TestLiveRedisKeysOnePerPage(t *testing.T) {
 		if page > 10*total {
 			t.Fatal("paging does not end")
 		}
-		got, err := svc.ListKeys(ctx, redisadmin.KeyFilter{}, cursor, 1)
+		got, err := svc.ListKeys(ctx, redisadmin.KeyFilter{Prefix: "k1:one:"}, cursor, 1)
 		must(t, err)
 		if len(got.Keys) > 1 {
 			t.Fatalf("page of %d keys", len(got.Keys))
@@ -423,8 +447,8 @@ func TestLiveRedisKeysOnePerPage(t *testing.T) {
 		}
 	}
 	for i := range total {
-		if !seen[fmt.Sprintf("k1:%d", i)] {
-			t.Fatalf("k1:%d is missing", i)
+		if !seen[fmt.Sprintf("k1:one:%d", i)] {
+			t.Fatalf("k1:one:%d is missing", i)
 		}
 	}
 	if inside == 0 {
@@ -447,6 +471,9 @@ func TestLiveRedisKeysLargeScanIsBounded(t *testing.T) {
 	_, groups := k.call(http.MethodGet, "/groups?prefix=kl:", "")
 	if groups.Complete || groups.Scanned != 20_000 || len(groups.Groups) != 200 || groups.DBSize < 30_000 {
 		t.Fatalf("complete %v scanned %d groups %d size %d", groups.Complete, groups.Scanned, len(groups.Groups), groups.DBSize)
+	}
+	if found := k.pages(url.Values{"prefix": {"kl:1"}}, 200); len(found) != 11_111 {
+		t.Fatalf("found %d of 11111 keys", len(found))
 	}
 	_, page := k.call(http.MethodGet, "?q=nothing-has-this", "")
 	if len(page.Keys) != 0 || page.Cursor == "" {
@@ -699,6 +726,7 @@ func TestLiveRedisKeysRestrictedAdmin(t *testing.T) {
 		edit, expiry, del int
 	}{
 		"read only":       {[]string{"~*", "+@read", "+info", "+@connection", "+@transaction", "+memory|usage"}, 200, 200, 403, 403, 403},
+		"no size":         {[]string{"~*", "+@all", "-dbsize"}, 403, 200, 200, 200, 200},
 		"no scan":         {[]string{"~*", "+@all", "-scan"}, 403, 200, 200, 200, 200},
 		"no value":        {[]string{"~*", "+@all", "-hscan", "-hset"}, 200, 403, 403, 200, 200},
 		"no transactions": {[]string{"~*", "+@all", "-multi"}, 200, 200, 403, 403, 403},
@@ -717,6 +745,10 @@ func TestLiveRedisKeysRestrictedAdmin(t *testing.T) {
 			}
 			status, out := limited.call(http.MethodGet, "/groups", "")
 			check("groups", tc.groups, status, out)
+			if name == "no size" {
+				status, out = limited.call(http.MethodGet, "?prefix=ka:", "")
+				check("list", http.StatusOK, status, out)
+			}
 			status, out = limited.call(http.MethodGet, "/value?id="+liveKeyID("ka:h"), "")
 			check("read", tc.read, status, out)
 			status, out = limited.edit("ka:h", set("a", "2", "1"))
