@@ -171,6 +171,17 @@ redgres_uninstall_other_postgres_packages() {
   [[ -n "$(rpm -qa --qf '%{NAME}\n' 'postgresql*' 2>/dev/null | grep -Ev "^postgresql${UNINSTALL_POSTGRES_MAJOR:-0}(-|\$)")" ]]
 }
 
+# AlmaLinux: true when something the owner installed needs the client library that came with
+# PostgreSQL. dnf would remove it too. Debian has that library in a package of its own.
+redgres_uninstall_libpq_needed() {
+  local needs user ours='postgresql'
+  [[ -z "${UNINSTALL_POSTGRES_MAJOR}" ]] || ours="postgresql${UNINSTALL_POSTGRES_MAJOR}(-|\$)"
+  [[ "${UNINSTALL_PURGE_PGBOUNCER}" -eq 0 ]] || ours+='|pgbouncer$'
+  needs="$("${REDGRES_UNINSTALL_DNF:-dnf}" -C -q repoquery --installed --recursive --whatrequires "postgresql${UNINSTALL_POSTGRES_MAJOR}*-libs" --qf '%{name}' 2>/dev/null)" || return 0
+  user="$("${REDGRES_UNINSTALL_DNF:-dnf}" -C -q repoquery --userinstalled --qf '%{name}' 2>/dev/null)" || return 0
+  [[ -n "$(grep -Fx -f <(printf '%s\n' "${needs}") <<<"${user}" | grep -Ev "^(${ours}|\$)")" ]]
+}
+
 redgres_uninstall_remove_postgres_leftovers() {
   local root="${1:-}" dir
   while IFS= read -r dir || [[ -n "${dir}" ]]; do
@@ -351,6 +362,7 @@ redgres_uninstall_plan() {
   UNINSTALL_KEEP_CLUSTERS=()
   UNINSTALL_PURGE_POSTGRES=0
   UNINSTALL_POSTGRES_MAJOR=''
+  UNINSTALL_KEEP_LIBPQ=0
   UNINSTALL_PURGE_PGBOUNCER=0
   UNINSTALL_PURGE_NATIVE_REDIS=0
   UNINSTALL_PURGE_CLOUDFLARED=0
@@ -379,6 +391,9 @@ redgres_uninstall_plan() {
       [[ -n "${owned}" ]] || UNINSTALL_PURGE_POSTGRES=0
     fi
     redgres_uninstall_pgbouncer_is_ours "${root}" && UNINSTALL_PURGE_PGBOUNCER=1
+  fi
+  if [[ "${UNINSTALL_PURGE_POSTGRES}" -eq 1 ]] && redgres_uninstall_is_rhel && redgres_uninstall_libpq_needed; then
+    UNINSTALL_KEEP_LIBPQ=1
   fi
   if [[ -f "${root}/etc/systemd/system/cloudflared-redgres.service" ]] &&
     [[ "$(redgres_uninstall_record_value "${manifest}" cloudflared_package)" != 'preexisting' ]] &&
@@ -439,7 +454,9 @@ redgres_uninstall_print_plan() {
     [[ "${cluster}" == "${UNINSTALL_OWNED_CLUSTER}" ]] && why='its unit uses another data folder' || why='not created by Redgres'
     printf '  PostgreSQL cluster kept (%s): %s\n' "${why}" "${cluster}"
   done
-  if [[ "${UNINSTALL_PURGE_POSTGRES}" -eq 1 ]]; then
+  if [[ "${UNINSTALL_KEEP_LIBPQ}" -eq 1 ]]; then
+    printf '%s\n' '  PostgreSQL packages: removed, except the client library, which another program needs'
+  elif [[ "${UNINSTALL_PURGE_POSTGRES}" -eq 1 ]]; then
     printf '%s\n' '  PostgreSQL packages: removed'
   else
     printf '%s\n' '  PostgreSQL packages: kept'
@@ -649,7 +666,8 @@ redgres_uninstall_repair_dpkg() {
 redgres_uninstall_list_installed_target_packages() {
   local installed dpkg_rc=0
   if redgres_uninstall_is_rhel; then
-    rpm -qa --qf '%{NAME}\n' "postgresql${UNINSTALL_POSTGRES_MAJOR:-}*" redis pgbouncer cloudflared 2>/dev/null | LC_ALL=C sort -u
+    rpm -qa --qf '%{NAME}\n' "postgresql${UNINSTALL_POSTGRES_MAJOR:-}*" redis pgbouncer cloudflared 2>/dev/null |
+      awk -v keep="${UNINSTALL_KEEP_LIBPQ:-0}" '!(keep && /^postgresql.*-libs$/)' | LC_ALL=C sort -u
     return 0
   fi
   command -v dpkg-query >/dev/null 2>&1 || return 0
@@ -2200,7 +2218,9 @@ purge_postgresql() {
   fi
   redgres_uninstall_remove_postgres_leftovers
   # On AlmaLinux the installer made these itself.
-  rm -f /etc/yum.repos.d/redgres-postgresql.repo /etc/pki/rpm-gpg/redgres-pgdg.asc /etc/logrotate.d/redgres-postgresql
+  rm -f /etc/logrotate.d/redgres-postgresql
+  # The library that stays gets its updates from there.
+  [[ "${UNINSTALL_KEEP_LIBPQ}" -eq 1 ]] || rm -f /etc/yum.repos.d/redgres-postgresql.repo /etc/pki/rpm-gpg/redgres-pgdg.asc
 }
 
 purge_redis_native() {

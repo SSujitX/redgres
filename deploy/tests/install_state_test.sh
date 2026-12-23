@@ -1051,6 +1051,7 @@ t 'all three containers get a log limit and a named driver' '
   [[ "$(grep -c "^    container_name: " <<<"${yaml}")" -eq 3 ]]
   [[ "$(grep -A4 "^    logging:$" <<<"${yaml}" | grep -v "^--" | sort | uniq -c | sed "s/^ *//")" == "$(redgres_compose_log_limit | sort | sed "s/^/3 /")" ]]'
 t 'an update adds the log limit to an older Redis compose file and names the restart' "${old_redis_compose}"'
+  redgres_sudo() { printf "sudo "; }
   sed -i "s/restart: unless-stopped/restart: always/" "${W}/etc/redis-compose.yml"
   chmod 640 "${W}/etc/redis-compose.yml"; cp "${W}/etc/redis-compose.yml" "${W}/before"
   redgres_redis_log_limit >"${W}/out"

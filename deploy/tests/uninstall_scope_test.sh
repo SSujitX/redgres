@@ -23,6 +23,7 @@ kept() { local p; for p in "$@"; do [[ -e "${R}${p}" ]] || return 1; done; }
 called() { grep -Eq -- "$1" "${R}/calls"; }
 not_called() { ! grep -Eq -- "$1" "${R}/calls"; }
 printed() { grep -Fq -- "$1" "${R}/out"; }
+not_printed() { ! printed "$1"; }
 
 fake="${work}/bin"
 mkdir -p "${fake}"
@@ -72,6 +73,8 @@ case "${me}" in
     esac
     ;;
   dnf)
+    [[ "$*" != *--whatrequires* ]] || cat "${R}/needs-libpq" 2>/dev/null
+    [[ "$*" != *--userinstalled* ]] || cat "${R}/user-installed" 2>/dev/null
     if [[ " $* " == *' remove '* ]]; then
       for word in "$@"; do grep -Fxv -- "${word}" "${R}/packages" >"${R}/packages.next"; mv "${R}/packages.next" "${R}/packages"; done
     fi
@@ -583,6 +586,29 @@ uninstall -y
 check 'AlmaLinux: only the packages of the version of Redgres go' test "$(grep postgresql "${R}/packages" | tr '\n' ' ')" = 'postgresql-server postgresql17 postgresql17-server '
 check 'AlmaLinux: the home that the others need stays' kept /var/lib/pgsql
 check 'AlmaLinux: the folder of the removed version and its repository do not' gone /var/lib/pgsql/18 /etc/postgresql /etc/yum.repos.d/redgres-postgresql.repo
+
+# psycopg2 came with PgBouncer; php is a program of the owner.
+for who in ours theirs; do
+  alma_host "alma-library-${who}"
+  printf '%s\n' python3-psycopg2 pgbouncer postgresql18-server >"${R}/needs-libpq"
+  printf '%s\n' bash pgbouncer postgresql18-server >"${R}/user-installed"
+  [[ "${who}" == ours ]] || echo php-pgsql | tee -a "${R}/needs-libpq" >>"${R}/user-installed"
+  uninstall -y
+  check "AlmaLinux: PostgreSQL goes, whoever needs its library (${who})" called '^dnf .*remove postgresql18 .*postgresql18-server'
+  if [[ "${who}" == ours ]]; then
+    check 'AlmaLinux: the library goes, too, when only PgBouncer of Redgres needs it' called '^dnf .*remove .*postgresql18-libs'
+  else
+    check 'AlmaLinux: the library stays for a program of the owner, with its repository' kept /etc/yum.repos.d/redgres-postgresql.repo /etc/pki/rpm-gpg/redgres-pgdg.asc
+    check 'AlmaLinux: and dnf is not asked to remove it' not_called '^dnf .*remove .*postgresql18-libs'
+    check 'AlmaLinux: the list says so' printed 'except the client library, which another program needs'
+    check 'AlmaLinux: and nothing is reported as left over' not_printed 'still installed'
+  fi
+done
+alma_host alma-library-pgbouncer
+sed -i '/pgbouncer/d' "${R}/var/lib/redgres-install/manifest"
+echo pgbouncer | tee "${R}/needs-libpq" >"${R}/user-installed"
+uninstall -y
+check 'AlmaLinux: a PgBouncer that is not of Redgres keeps its library as well' not_called '^dnf .*remove .*(postgresql18-libs|pgbouncer)'
 
 alma_host alma-moved
 alma_unit postgresql-18.service "Environment=PGDATA=${R}/srv/pg18"
