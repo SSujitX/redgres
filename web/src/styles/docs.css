@@ -335,6 +335,12 @@
   font-variant-numeric: tabular-nums;
 }
 
+@media (max-width: 1539px) {
+  .doc-filter + .doc-toc {
+    margin-top: var(--space-6);
+  }
+}
+
 /* --------------------------------------------------------------- Tables */
 
 .doc-table-wrap {
