@@ -2225,7 +2225,13 @@ expert_pin_err="$(
   printf '%s\n' "$(redgres_pgadmin_image_pin)" | /usr/bin/grep -q 'dpage/pgadmin4:9.17@sha256:2f4ce946ddf8360680d7eff4eaba1d91859eb6b4003e6623bad5c63a322c2f4d' || exit 1
   printf '%s\n' "$(redgres_redisinsight_image_pin)" | /usr/bin/grep -q 'redis/redisinsight:3.8.0@sha256:b5e19ee240abef6edb435871b90ff8a210995422e8e018ab61c0339d318a1f84' || exit 1
   yaml="$(redgres_expert_tools_compose_yaml)" || exit 1
-  /usr/bin/grep -q '127.0.0.1:5052:80' <<<"${yaml}" || exit 1
+  # pgAdmin reaches PostgreSQL on the loopback address of the server, and is reached there only.
+  pgadmin_yaml="$(/usr/bin/sed -n '/^  pgadmin:/,/^  redisinsight:/p' <<<"${yaml}")" || exit 1
+  /usr/bin/grep -Fxq '    network_mode: host' <<<"${pgadmin_yaml}" || exit 1
+  /usr/bin/grep -Fxq '      PGADMIN_LISTEN_ADDRESS: "127.0.0.1"' <<<"${pgadmin_yaml}" || exit 1
+  /usr/bin/grep -Fxq '      PGADMIN_LISTEN_PORT: "5052"' <<<"${pgadmin_yaml}" || exit 1
+  /usr/bin/grep -Fxq '      PGADMIN_DISABLE_POSTFIX: "True"' <<<"${pgadmin_yaml}" || exit 1
+  ! /usr/bin/grep -q 'ports:' <<<"${pgadmin_yaml}" || exit 1
   /usr/bin/grep -q '127.0.0.1:5542:5540' <<<"${yaml}" || exit 1
   /usr/bin/grep -q "PGADMIN_CONFIG_AUTHENTICATION_SOURCES" <<<"${yaml}" || exit 1
   /usr/bin/grep -q "PGADMIN_CONFIG_MASTER_PASSWORD_HOOK" <<<"${yaml}" || exit 1

@@ -162,6 +162,8 @@ Production SQLite state is confined to a verified real `/var/lib/redgres` direct
 
 Redis container runs without publishing plaintext 6379 publicly, uses a pinned image digest/version, a read-only root filesystem where compatible, dropped capabilities, resource limits, restart policy, and explicit persistent mounts. PostgreSQL/PgBouncer remain dedicated host services with least-readable TLS keys.
 
+The pgAdmin container shares the network of the host, because the databases listen on loopback only and stay there. It therefore reaches every loopback service of the server, like any local program; those services ask for a password themselves, except Redis Insight on `127.0.0.1:5542`. pgAdmin listens on `127.0.0.1:5052` and trusts `X-Forwarded-User` there, so any local account can open it; it is not reachable from other containers. It keeps its own user, holds no Docker socket, and sees no file of the host except its data directory and its master-password hook.
+
 ## 9. Secret scanning and tests
 
 CI must scan repository history/diff for secrets and run canary tests that place recognizable fake credentials in adapter errors and verify absence from:

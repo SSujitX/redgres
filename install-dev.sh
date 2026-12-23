@@ -910,8 +910,10 @@ services:
       PGADMIN_CONFIG_WEBSERVER_AUTO_CREATE_USER: "True"
       PGADMIN_CONFIG_WEBSERVER_REMOTE_USER: "'X-Forwarded-User'"
       PGADMIN_CONFIG_MASTER_PASSWORD_HOOK: "'/pgadmin4/redgres-master-hook'"
-    ports:
-      - "127.0.0.1:5052:80"
+      PGADMIN_LISTEN_ADDRESS: "127.0.0.1"
+      PGADMIN_LISTEN_PORT: "5052"
+      PGADMIN_DISABLE_POSTFIX: "True"
+    network_mode: host
     volumes:
       - /var/lib/redgres/pgadmin:/var/lib/pgadmin
       - /var/lib/redgres/secrets/pgadmin.master:/run/redgres/pgadmin.master:ro

@@ -870,11 +870,21 @@ export function ExpertTools() {
         The link works once and for one minute, so a bookmark does not help. Always go through the console.
       </p>
       <H2>Connect pgAdmin to a database</H2>
-      <p>
-        pgAdmin runs in a container, where <code>127.0.0.1</code> means the container itself. PostgreSQL listens only on
-        the server, so pgAdmin cannot reach it in this version unless you change the settings of PostgreSQL. For your own
-        SQL, psql on the server always works:
-      </p>
+      <p>pgAdmin starts empty. You tell it once where the database is, and it keeps that.</p>
+      <ol>
+        <li>
+          In pgAdmin choose <Ui>Add New Server</Ui> and give it any name.
+        </li>
+        <li>
+          Under <Ui>Connection</Ui> enter the host <code>127.0.0.1</code> and the port <code>5432</code>. pgAdmin stands
+          on the same server, so this is right although you see it in your browser.
+        </li>
+        <li>
+          Enter the name of your database as <Ui>Maintenance database</Ui>, and its user and password from the page{" "}
+          <Ui>Databases</Ui>. pgAdmin can then do in that database what your application can do, and nothing elsewhere.
+        </li>
+      </ol>
+      <p>For your own SQL, psql on the server works without pgAdmin:</p>
       <Cmd id="postgres-shell" />
       <p>
         <code>\c DATABASE</code> goes to a database, <code>\dt</code> lists its tables, <code>\q</code> leaves. pgAdmin on
