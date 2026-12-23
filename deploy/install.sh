@@ -143,6 +143,7 @@ source_files=(
   "${script_dir}/lib/pins.sh"
   "${script_dir}/lib/state.sh"
   "${script_dir}/lib/redis_acl.sh"
+  "${script_dir}/lib/platform.sh"
   "${script_dir}/lib/mutate.sh"
   "${script_dir}/lib/app_install.sh"
   "${script_dir}/lib/backup_units.sh"
@@ -229,9 +230,9 @@ plan and prints a skip matrix (result=partial); it never resolves packages,
 reads live cluster state, merges preload, restarts PostgreSQL, or runs DDL.
 It does not install packages, pull images, write systemd, open a firewall, or
 change DNS/Cloudflare on --dry-run. Live install without --dry-run (fresh-postgres
-+ fresh Redis) uses Ubuntu 24.04 (noble) and 26.04 (resolute): PGDG named packages
-resolved then installed as pkg=version, digest-pinned Redis images, then pg_isready
-and redis PING. It then writes /etc/redgres/redgres.env, downloads the latest GitHub
++ fresh Redis) works on Ubuntu 22.04, 24.04 and 26.04 and on Debian 12 and 13, amd64:
+PGDG named packages resolved then installed as pkg=version, digest-pinned Redis
+images, then pg_isready and redis PING. It then writes /etc/redgres/redgres.env, downloads the latest GitHub
 release tarball + SHA256SUMS, applies it through update, and prints a boxed finish report
 (bootstrap URL, versions, loopback listeners, UFW, owner login). Owner create-owner
 --generate --password-fifo runs only when /dev/tty can be opened and the downloaded

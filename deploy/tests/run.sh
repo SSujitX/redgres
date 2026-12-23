@@ -1682,6 +1682,8 @@ s2_lib_src() {
   # shellcheck disable=SC1091
   source "${deploy_dir}/lib/redis_acl.sh"
   # shellcheck disable=SC1091
+  source "${deploy_dir}/lib/platform.sh"
+  # shellcheck disable=SC1091
   source "${deploy_dir}/lib/mutate.sh"
   source "${deploy_dir}/lib/app_install.sh"
 }
@@ -2067,33 +2069,62 @@ fi
 os_gate_rc=0
 os_gate_err="$(
   s2_lib_src
-  redgres_assert_pgdg_ubuntu ubuntu 24.04 noble
-  redgres_assert_pgdg_ubuntu ubuntu 26.04 resolute
+  for system in 'ubuntu 22.04 jammy' 'ubuntu 24.04 noble' 'ubuntu 26.04 resolute' 'debian 12 bookworm' 'debian 13 trixie'; do
+    [[ "$(redgres_system_family ${system})" == debian ]] || { echo "refused: ${system}"; exit 1; }
+  done
   pin82="$(redgres_redis_image_pin 8.2)"
   pin88="$(redgres_redis_image_pin 8.8)"
   [[ "${pin82}" == 'redis:8.2.9@sha256:7d1e4ce8b9395088377ab382d1f6cfdbd13b3690795198a0399ab8d683064d6d' ]]
   [[ "${pin88}" == 'redis:8.8.2@sha256:c514823c0ec1a40764df434efc2dc4ab5ec669c71c1cb00e4f7b1a694cee9fc3' ]]
 ) 2>&1" || os_gate_rc=$?
 if [[ "${os_gate_rc}" -eq 0 ]]; then
-  pass 'PGDG OS gate accepts noble/resolute and Redis digest pins'
+  pass 'the system check accepts every rehearsed system, and Redis digest pins'
 else
-  fail "PGDG OS gate / Redis pins (rc=${os_gate_rc})"
+  fail "system check / Redis pins (rc=${os_gate_rc})"
   printf '%s\n' "${os_gate_err}" >&2
 fi
 
 expect_os_rejected() {
-  local desc="$1" os_id="$2" os_version_id="$3" os_codename="$4"
-  local rc=0
-  ( s2_lib_src; redgres_assert_pgdg_ubuntu "${os_id}" "${os_version_id}" "${os_codename}" ) >/dev/null 2>&1 || rc=$?
-  if [[ "${rc}" -eq 1 ]]; then
-    pass "${desc}"
+  local name="$1" rc=0 out
+  shift
+  out="$( ( s2_lib_src; redgres_system_family "$@" "${name}" ) 2>&1)" || rc=$?
+  if [[ "${rc}" -eq 1 && "${out}" == *"(${name})"*'Ubuntu 22.04, 24.04 or 26.04, or Debian 12 or 13'*'Nothing was changed'* ]]; then
+    pass "the system check refuses ${name}"
   else
-    fail "${desc} (rc=${rc})"
+    fail "the system check refuses ${name} (rc=${rc}): ${out}"
   fi
 }
-expect_os_rejected 'PGDG OS gate rejects oracular (24.10)' ubuntu 24.10 oracular
-expect_os_rejected 'PGDG OS gate rejects jammy (22.04)' ubuntu 22.04 jammy
-expect_os_rejected 'PGDG OS gate rejects debian' debian 13 trixie
+expect_os_rejected 'Ubuntu 23.10' ubuntu 23.10 mantic
+expect_os_rejected 'Ubuntu 25.10' ubuntu 25.10 questing
+expect_os_rejected 'Ubuntu 20.04.6 LTS' ubuntu 20.04 focal
+expect_os_rejected 'Debian GNU/Linux 11 (bullseye)' debian 11 bullseye
+expect_os_rejected 'Debian GNU/Linux forky/sid' debian '' forky
+expect_os_rejected 'Linux Mint 22' linuxmint 22 wilma
+expect_os_rejected 'Rocky Linux 9.4 (Blue Onyx)' rocky 9.4 ''
+expect_os_rejected 'Red Hat Enterprise Linux 9.4 (Plow)' rhel 9.4 ''
+expect_os_rejected 'AlmaLinux 9.4 (Seafoam Ocelot)' almalinux 9.4 ''
+expect_os_rejected 'Fedora Linux 43 (Server Edition)' fedora 43 ''
+expect_os_rejected 'a system that claims another version' debian 12 trixie
+
+os_read_rc=0
+os_read_err="$(
+  s2_lib_src
+  osr="${tmpdir}/os-release-read"
+  redgres_resolve_os_release() { printf '%s' "${osr}"; }
+  redgres_validate_trusted_path() { :; }
+  printf '%s\n' 'PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"' 'VERSION_ID="12"' 'VERSION_CODENAME=bookworm' 'ID=debian' >"${osr}"
+  redgres_read_os
+  [[ "${REDGRES_OS_FAMILY} ${REDGRES_OS_ID} ${REDGRES_OS_VERSION_ID} ${REDGRES_OS_CODENAME}" == 'debian debian 12 bookworm' ]] || exit 1
+  printf '%s\n' 'PRETTY_NAME="Rocky Linux 9.4 (Blue Onyx)"' 'VERSION_ID="9.4"' 'ID="rocky"' 'ID_LIKE="rhel centos fedora"' >"${osr}"
+  # Codename and version of the read before must not stand in for missing ones.
+  if ( unset ID VERSION_ID VERSION_CODENAME PRETTY_NAME; redgres_read_os ) 2>&1; then exit 1; fi
+) 2>&1" || os_read_rc=$?
+if [[ "${os_read_rc}" -eq 0 && "${os_read_err}" == *'(Rocky Linux 9.4 (Blue Onyx))'* ]]; then
+  pass 'os-release decides which system this is, and the refusal names it'
+else
+  fail "reading os-release (rc=${os_read_rc})"
+  printf '%s\n' "${os_read_err}" >&2
+fi
 
 apt_parse_rc=0
 apt_parse_err="$(
