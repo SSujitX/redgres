@@ -70,6 +70,7 @@ const (
 	consoleSession  = "It belongs to the signed-in browser."
 	consoleKeys     = "A key that could make keys could give itself more rights and a longer life."
 	consoleSwitches = "The switches are the owner's second lock. A key works within them and cannot turn them."
+	consoleAccess   = "It opens a port of this server to others. Only the owner decides that."
 	consoleTerminal = "The terminal is a root shell. It opens only for the owner, with its own password."
 	consoleDomain   = "The domain and its access rules are the door to this console. A mistake there locks the owner out."
 	consoleTools    = "It opens pgAdmin or Redis Insight in the owner's browser. They have no limits of their own."
@@ -122,7 +123,7 @@ func (s *Server) endpoints() []endpoint {
 		{method: "GET", path: "/api/v1/postgres/databases", handler: s.handlePostgresDatabases, keys: true, tool: "redgres_list_databases", effect: effectRead, capabilities: []string{"postgres.read"},
 			summary: "List the project databases", answer: answers[postgresListBody]()},
 		{method: "POST", path: "/api/v1/postgres/databases", handler: s.handlePostgresDatabasesCreate, keys: true, tool: "redgres_create_database", effect: effectAdd, secret: true, long: true, capabilities: []string{"postgres.provision"},
-			summary: "Create a database with its own role", detail: "The answer holds the password of the role and, when a domain is connected, the connection addresses.", body: answers[postgresCreateRequest](), answer: answers[postgresRevealResponse](), created: http.StatusCreated},
+			summary: "Create a database with its own role", detail: "The answer holds the password of the role and the connection addresses.", body: answers[postgresCreateRequest](), answer: answers[postgresRevealResponse](), created: http.StatusCreated},
 		{method: "GET", path: "/api/v1/postgres/databases/{db}", handler: s.handlePostgresDatabase, keys: true, tool: "redgres_get_database", effect: effectRead, capabilities: []string{"postgres.read"},
 			summary: "Size, owner and security of one database", answer: answers[postgresDetailsBody]()},
 		{method: "DELETE", path: "/api/v1/postgres/databases/{db}", handler: s.handlePostgresDatabaseDrop, keys: true, tool: "redgres_drop_database", effect: effectDestroy, long: true, change: changes.Drop, capabilities: []string{"postgres.destructive"},
@@ -164,6 +165,8 @@ func (s *Server) endpoints() []endpoint {
 			summary: "Delete all rows of a table", detail: "The table stays. It cannot be undone.", body: answers[postgresTableTruncateRequest](), answer: answers[okResponse]()},
 		{method: "GET", path: "/api/v1/postgres/security", handler: s.handlePostgresSecurity, keys: true, tool: "redgres_postgres_security", effect: effectRead, capabilities: []string{"postgres.read"},
 			summary: "Open databases, missing passwords and current connections", answer: answers[postgresSecurityBody]()},
+		{method: "GET", path: "/api/v1/postgres/access", handler: s.handlePostgresAccess, keys: true, tool: "redgres_postgres_access", effect: effectRead, capabilities: []string{"postgres.read"},
+			summary: "Whether other computers may connect to PostgreSQL, and which", detail: "Only the owner can change it, in the console under PostgreSQL, Security overview.", answer: answers[postgresAccessBody]()},
 
 		{method: "GET", path: "/api/v1/redis/status", handler: s.handleRedisStatus, keys: true, tool: "redgres_redis_status", effect: effectRead, capabilities: []string{"redis.read"},
 			summary: "Version, memory and number of keys of Redis", answer: answers[redisStatusBody]()},
@@ -228,6 +231,8 @@ func (s *Server) endpoints() []endpoint {
 			summary: "Delete an API key"},
 		{method: "PUT", path: "/api/v1/settings/changes/{name}", handler: s.handleChangeSwitchSet, console: consoleSwitches, effect: effectChange, capabilities: []string{"platform.settings"},
 			summary: "Allow a kind of data change or stop it"},
+		{method: "PUT", path: "/api/v1/postgres/access", handler: s.handlePostgresAccessSet, console: consoleAccess, effect: effectChange, capabilities: []string{"platform.network"},
+			summary: "Open PostgreSQL to other computers or close it"},
 		{method: "GET", path: "/api/v1/terminal", handler: s.handleTerminal, console: consoleTerminal, effect: effectRead, capabilities: []string{"platform.terminal"},
 			summary: "Whether a terminal can be opened"},
 		{method: "POST", path: "/api/v1/terminal/open", handler: s.handleTerminalOpen, console: consoleTerminal, effect: effectChange, long: true, capabilities: []string{"platform.terminal"},

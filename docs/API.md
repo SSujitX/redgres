@@ -652,6 +652,8 @@ Missing/invalid token or tunnel-token file config → `400` `validation_error`. 
 | POST | `/api/v1/postgres/databases/{db}/tables/{schema}/{table}/truncate` | Empty one table; typed table confirmation + owner reauth (PG-014 Partial; `postgres.destructive` + CSRF + switch `postgres_truncate`; ADR-015) |
 | POST | `/api/v1/postgres/databases/{db}/truncate` | Truncate all listed BASE TABLEs; typed database confirmation + owner reauth (PG-009 Partial freeze; `postgres.destructive` + CSRF + `REDGRES_FEATURE_POSTGRES_TRUNCATE`) |
 | GET | `/api/v1/postgres/security` | Cluster security overview (implemented; vault existence query) |
+| GET | `/api/v1/postgres/access` | Whether other computers may connect to PostgreSQL, and which (`postgres.read`) |
+| PUT | `/api/v1/postgres/access` | Open it to chosen addresses or close it (`platform.network`, owner password, console only) |
 
 Database/role names in URL segments are decoded then validated. Transport validation never replaces PostgreSQL identifier quoting.
 
@@ -875,6 +877,42 @@ PG-011 stays Partial. AUTH-006 stays Partial: Redis `DELETE /api/v1/redis/users/
 
 Dialog and result in the interface: [UX.md, Truncate and drop](UX.md#truncate-and-drop).
 
+**PostgreSQL access from other computers ([ADR-019](decisions/ADR-019-database-access-from-other-computers.md)).** `GET /api/v1/postgres/access` needs `postgres.read`:
+
+```json
+{
+  "access": {
+    "available": true, "open": false, "applying": false, "failed": "",
+    "address": "", "suggested_address": "203.0.113.7", "sources": [],
+    "direct_port": "5432", "pooled_port": "6432",
+    "certificate": "self_signed", "your_address": "198.51.100.4"
+  },
+  "request_id": "..."
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `available` | Redgres installed this cluster and its root job is there. When false, the owner opens it by hand |
+| `applying` | The job owes an answer to the last request. `open`, `address` and `sources` say what is in force until then |
+| `failed` | Why the last request was not carried out: `not_managed`, `invalid_request`, `postgres_failed`, `pgbouncer_failed`, `firewall_failed`, `internal`, or `no_answer` when the job said nothing for two minutes |
+| `address` | What the URLs name while it is open: the host name of the database with a certificate, otherwise the address the owner confirmed |
+| `suggested_address` | What to offer the owner: that host name, the address given for the domain, or the address of the first setup. Can be empty |
+| `certificate` | `trusted` once PostgreSQL shows the certificate of the domain, otherwise `self_signed` |
+| `your_address` | Where this request came from. Empty for the server itself |
+
+`PUT /api/v1/postgres/access` takes `{"open": true, "address": "203.0.113.7", "sources": ["198.51.100.4", "10.0.0.0/8"], "owner_password": "..."}` or `{"open": false}`. `sources` are 1 to 32 IP addresses or networks; every address is `0.0.0.0/0` and `::/0`. Opening, and changing who may connect, needs the owner password; closing does not. It answers `202` with `access.applying` true, because PostgreSQL and PgBouncer restart. Ask the GET again until `applying` is false. No API key can call it.
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `validation_error` | `open` missing; `address` not a host name or an IP address that others can use; `sources` empty, too many or not addresses. `fields` names the field |
+| 403 | `reauth_required` | The owner password is wrong |
+| 409 | `conflict` | `available` is false |
+| 409 | `operation_in_progress` | The change before is still being made |
+| 503 | `dependency_unavailable` | The state cannot be read or the request not be written. Nothing was changed |
+
+Audit: `postgres.access`, target `open` or `closed`, metadata `address` and `sources`; `started` with the request, then `success` or `failure` when the job answered.
+
 **GET `/api/v1/postgres/security`** requires a session cookie and the `postgres.read` capability, and does not require CSRF. There are no query parameters. The path is exact. Other methods are `405` `method_not_allowed`. Missing session is `401` `unauthorized` with no `summary`, `databases`, `connections`, `saved_credential`, or `truncated` keys. Nil adapter or catalog/query failure is `503` `dependency_unavailable` (same operator copy as other PostgreSQL GETs) and is never a `200` with empty arrays. Responses are `Cache-Control: no-store`. This GET is not a mutation and does not write an audit event. Responses never include passwords, URLs, hashes, role OIDs, raw `datacl`, SQL, `err.Error()`, `connection_limit`, `size`, `size_bytes`, `has_saved_password`, `can_rotate`, or URL templates. `summary.missing_password_count` is present only when the vault existence query succeeded (see below).
 
 This cluster view is a documented delta from `GET /api/v1/postgres/databases`: it lists **all** databases except the templates of the server, including `postgres` and `database_console_vault`, so PUBLIC CONNECT on protected targets is visible. Templates of a superuser and protected templates are omitted; one that a project owner marked as a template is listed. `protected` is `true` when the row is not `policy.Manageable` (same policy as list/details, including configured deny-lists and the admin database/role). List/details still omit those names (`404`).
@@ -912,15 +950,19 @@ Capability and manageability match details: invalid identifier is `400` `validat
 
 Always on **200:** `database`, `owner`, `saved_credential` `{status, reason}`, `request_id`.
 
-Emit `masked_direct_url` only when **all** of: `saved_credential.status` is `present`, `REDGRES_POSTGRES_PUBLIC_HOST` is set, `REDGRES_POSTGRES_DIRECT_PORT` is set.
+With `saved_credential.status` `present` the answer also has `masked_direct_url`, `masked_pooled_url` (only with PgBouncer) and `reach`; otherwise these keys are **omitted**. The mask token `********` appears only inside a URL. Project URLs hardcode `sslmode=require` and do not copy `REDGRES_POSTGRES_SSLMODE`. No `sslrootcert` query parameter.
 
-Emit `masked_pooled_url` only when **all** of: `present`, `REDGRES_POSTGRES_PUBLIC_HOST` is set, `REDGRES_POSTGRES_POOLED_PORT` is set.
+<a id="connection-addresses"></a>**What a URL names** ([ADR-019](decisions/ADR-019-database-access-from-other-computers.md)), the first that applies:
 
-Otherwise **omit the key** (not `null`, not `""`). Missing and `not_available` never receive fake URLs. The mask token `********` appears only inside an emitted URL, never as a standalone field. URLs never copy `REDGRES_POSTGRES_HOST` or admin `REDGRES_POSTGRES_PORT`. Project URLs hardcode `sslmode=require` and do not copy admin `REDGRES_POSTGRES_SSLMODE`. No `sslrootcert` query parameter.
+1. `REDGRES_POSTGRES_PUBLIC_HOST` with `REDGRES_POSTGRES_DIRECT_PORT` (or, without it, `REDGRES_POSTGRES_PORT`) and `REDGRES_POSTGRES_POOLED_PORT`.
+2. While PostgreSQL is open to other computers: the host name of the database once its certificate is in place, otherwise the address that the owner confirmed.
+3. `REDGRES_POSTGRES_HOST` and `REDGRES_POSTGRES_PORT`, where Redgres itself reaches PostgreSQL. On an installed server that is `127.0.0.1`.
 
-URL shape: `postgresql://{enc_owner}:********@{JoinHostPort(public_host,port)}/{enc_database}?sslmode=require`. Percent-encode **owner** and **database** so the only unescaped bytes are RFC 3986 unreserved (`ALPHA / DIGIT / "-" / "." / "_" / "~"`). Space → `%20` (not `+`). Do not use `url.QueryEscape`. Do not use `url.PathEscape` (it leaves `:` unescaped; sibling `quote(..., safe="")` encodes `app/user:name` as `app%2Fuser%3Aname`). Host uses `net.JoinHostPort` (IPv6 brackets). The password slot is the literal eight asterisks. The builder takes no password argument on this GET path.
+`reach` is `server` when the host is a loopback address, so that the URL works for programs on this server only, and `network` otherwise. The administrator's user and password are never part of a URL.
 
-**200 present, both public ports set:**
+URL shape: `postgresql://{enc_owner}:********@{JoinHostPort(host,port)}/{enc_database}?sslmode=require`. Percent-encode **owner** and **database** so the only unescaped bytes are RFC 3986 unreserved (`ALPHA / DIGIT / "-" / "." / "_" / "~"`). Space → `%20` (not `+`). Do not use `url.QueryEscape`. Do not use `url.PathEscape` (it leaves `:` unescaped; sibling `quote(..., safe="")` encodes `app/user:name` as `app%2Fuser%3Aname`). Host uses `net.JoinHostPort` (IPv6 brackets). The password slot is the literal eight asterisks. The builder takes no password argument on this GET path.
+
+**200 present:**
 
 ```json
 {
@@ -929,13 +971,12 @@ URL shape: `postgresql://{enc_owner}:********@{JoinHostPort(public_host,port)}/{
   "saved_credential": { "status": "present", "reason": "" },
   "masked_direct_url": "postgresql://project_a_role:********@db.example.com:5432/project_a?sslmode=require",
   "masked_pooled_url": "postgresql://project_a_role:********@db.example.com:6432/project_a?sslmode=require",
+  "reach": "network",
   "request_id": "<opaque>"
 }
 ```
 
-**200 present, public host unset:** omit both URL keys; still `saved_credential: present`.
-
-**200 missing / not_available:** omit both URL keys; `saved_credential` as on details.
+**200 missing / not_available:** no URL and no `reach`; `saved_credential` as on details.
 
 PG-004 and PG-005 stay Partial. GET `/connection` still does not decrypt. Gate 4, live PostgreSQL 17/18, and viewport evidence remain outstanding. Do not mark Complete.
 
@@ -954,7 +995,7 @@ How the URLs are shown and copied: [UX.md, Connection URLs](UX.md#connection-url
 
 **SQL (new Catalog method, not `SavedRoleNames`):** `SELECT encrypted_password FROM public.project_credentials WHERE role_name = $1` after `connectTarget` to `database_console_vault`. No `updated_at`. No `ensure_vault`. Decrypt with existing `secrets.Decrypt` (no TTL, no new Go module, no Encrypt API). GET `/connection`, details, and security still use existence-only `SavedRoleNames` and must not select ciphertext.
 
-**URLs:** reuse `encodeRFC3986Unreserved` (sibling `quote(..., safe="")`). Hardcode `sslmode=require`. Public host/ports only; never copy admin `REDGRES_POSTGRES_HOST` / `REDGRES_POSTGRES_PORT`. `urls.direct` only if `REDGRES_POSTGRES_PUBLIC_HOST` and `REDGRES_POSTGRES_DIRECT_PORT` are set; `urls.pooled` only if public host + `REDGRES_POSTGRES_POOLED_PORT`. Omit the key (not `null`). Do not emit Redis `urls.primary`. Password is still returned when both URL keys are omitted.
+**URLs:** percent-encoded like the masked ones, with `sslmode=require`; what they name is under [connection addresses](#connection-addresses). No Redis `urls.primary`.
 
 Sibling deltas (do not copy): FastAPI has no CSRF — Redgres still requires AUTH-004. Sibling maps decrypt `InvalidToken` to `404` — Redgres uses `503`. Sibling may `ensure_vault` — Redgres must not. Sibling `{direct_url, pooled_url, has_saved_password}` envelope is **not** used.
 
@@ -969,14 +1010,15 @@ Success `200`:
     "one_time": false,
     "urls": {
       "direct": "postgresql://project_a_role:<enc>@db.example.com:5432/project_a?sslmode=require",
-      "pooled": "postgresql://project_a_role:<enc>@db.example.com:6432/project_a?sslmode=require"
+      "pooled": "postgresql://project_a_role:<enc>@db.example.com:6432/project_a?sslmode=require",
+      "reach": "network"
     }
   },
   "request_id": "<32 lowercase hex>"
 }
 ```
 
-Always on 200: `resource`, `credential.username` (= owner), `credential.password`, `credential.one_time` JSON `false`, `request_id`. Omit `urls` entirely when neither direct nor pooled can be built; omit one URL key when only one public port is set.
+Always on 200: `resource`, `credential.username` (= owner), `credential.password`, `credential.one_time` JSON `false`, `request_id`. `urls` holds `direct`, `pooled` (only with PgBouncer) and `reach`.
 
 PG-005 stays Partial. Gate 4 copied production ciphertext, live PostgreSQL 17/18, COMPATIBILITY.md §6, Playwright viewports, and production startup vault-secret probe remain outstanding. POST create is a separate PG-003 freeze. POST rotate is a separate PG-006 freeze. Do not mark Complete.
 
@@ -1041,14 +1083,15 @@ Success **200** (not 201; same envelope as create/reveal; `one_time` JSON **fals
     "one_time": false,
     "urls": {
       "direct": "postgresql://app_project_a:<enc>@db.example.com:5432/project_a?sslmode=require",
-      "pooled": "postgresql://app_project_a:<enc>@db.example.com:6432/project_a?sslmode=require"
+      "pooled": "postgresql://app_project_a:<enc>@db.example.com:6432/project_a?sslmode=require",
+      "reach": "network"
     }
   },
   "request_id": "<32 lowercase hex>"
 }
 ```
 
-Always on 200: `resource`, `credential.username` (= owner), `credential.password`, `credential.one_time` JSON `false`, `request_id`. Reuse `ProjectConnectionURL` / `encodeRFC3986Unreserved`; public host/ports; `sslmode=require`. Omit `urls` keys like reveal. No sibling `warning` field (the warning is UI). No Redis `urls.primary`.
+Always on 200: `resource`, `credential.username` (= owner), `credential.password`, `credential.one_time` JSON `false`, `request_id`. `urls` as on reveal. No sibling `warning` field (the warning is UI). No Redis `urls.primary`.
 
 PG-006 stays Partial. Live PostgreSQL 17/18, COMPATIBILITY.md §6, Playwright, Gate 4, Python Gate 2 if not executed, `POST /api/v1/auth/reauth`, `ensure_vault`, dual-secret ADR, and production vault-secret probe remain outstanding. Do not mark Complete.
 
@@ -1206,14 +1249,15 @@ Success **201** (same envelope as reveal; `one_time` JSON **false** because the 
     "one_time": false,
     "urls": {
       "direct": "postgresql://app_project_a:<enc>@db.example.com:5432/project_a?sslmode=require",
-      "pooled": "postgresql://app_project_a:<enc>@db.example.com:6432/project_a?sslmode=require"
+      "pooled": "postgresql://app_project_a:<enc>@db.example.com:6432/project_a?sslmode=require",
+      "reach": "network"
     }
   },
   "request_id": "<32 lowercase hex>"
 }
 ```
 
-Always on 201: `resource`, `credential.username` (= owner), `credential.password`, `credential.one_time` JSON `false`, `request_id`. Reuse `ProjectConnectionURL` / `encodeRFC3986Unreserved`; public host/ports; `sslmode=require`. Omit `urls` keys like reveal. No Redis `urls.primary`. No extra `database` object (UI refreshes GET list).
+Always on 201: `resource`, `credential.username` (= owner), `credential.password`, `credential.one_time` JSON `false`, `request_id`. `urls` as on reveal. No Redis `urls.primary`. No extra `database` object (UI refreshes GET list).
 
 PG-003 stays Partial. Live PostgreSQL 17/18, COMPATIBILITY.md §6, Playwright, Gate 4, Python Gate 2 if not executed, role-reuse (`create_role: false`), and production vault-secret probe remain outstanding. POST rotate is a separate PG-006 freeze. Do not mark Complete.
 
@@ -1479,7 +1523,7 @@ Success `201` when `SETUSER` succeeded:
 }
 ```
 
-`credential.urls` is omitted unless both `REDGRES_REDIS_PUBLIC_HOST` and `REDGRES_REDIS_PUBLIC_PORT` are set. Then `urls.primary` is `rediss://` + URL-encoded userinfo + `host:port` + `/0`. The URL never copies administrator userinfo or host. There is no silent port default. Responses are `Cache-Control: no-store`. Errors never include `err.Error()`, passwords, URLs, or hashes. Create `user` is a summary: `commands` are omitted. `user.queue_kind` is present only when `preset` is `queue-worker`.
+`credential.urls` holds `primary` and `reach`. With `REDGRES_REDIS_PUBLIC_HOST` and `REDGRES_REDIS_PUBLIC_PORT` it is `rediss://` + URL-encoded userinfo + `host:port` + `/0`. Without them it names the scheme, host and port of the administrator URL, where Redgres itself reaches Redis, and never its user or password. `reach` is `server` for a loopback host and `network` otherwise. Responses are `Cache-Control: no-store`. Errors never include `err.Error()`, passwords, URLs, or hashes. Create `user` is a summary: `commands` are omitted. `user.queue_kind` is present only when `preset` is `queue-worker`.
 
 | Status | Code | When |
 |---|---|---|
@@ -1552,7 +1596,7 @@ Success `200` when SETUSER and the success audit both succeed:
 }
 ```
 
-`user` is inspect detail (same fields as GET detail / enable). There is no `state` key. `credential.urls` is omitted unless both `REDGRES_REDIS_PUBLIC_HOST` and `REDGRES_REDIS_PUBLIC_PORT` are set. Then `urls.primary` is `rediss://` + URL-encoded userinfo + `host:port` + `/0`. The URL never copies administrator userinfo or host. There is no silent port default. Errors never include `err.Error()`, Redis `ERR` text, `>password`, passwords, URLs, or hashes. There is no `reason` key.
+`user` is inspect detail (same fields as GET detail / enable). There is no `state` key. `credential.urls` holds `primary` and `reach`. With `REDGRES_REDIS_PUBLIC_HOST` and `REDGRES_REDIS_PUBLIC_PORT` it is `rediss://` + URL-encoded userinfo + `host:port` + `/0`. Without them it names the scheme, host and port of the administrator URL, where Redgres itself reaches Redis, and never its user or password. `reach` is `server` for a loopback host and `network` otherwise. Errors never include `err.Error()`, Redis `ERR` text, `>password`, passwords, URLs, or hashes. There is no `reason` key.
 
 | Status | Code | When |
 |---|---|---|
@@ -1666,7 +1710,7 @@ Credential-bearing response shape:
   "credential": {
     "username": "project_a",
     "password": "shown-only-in-this-response",
-    "urls": { "primary": "rediss://..." },
+    "urls": { "primary": "redis://project_a:...@127.0.0.1:6380/0", "reach": "server" },
     "one_time": true
   },
   "request_id": "..."

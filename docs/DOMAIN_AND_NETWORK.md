@@ -12,7 +12,7 @@
 | `db.onelifeltd.xyz` | PostgreSQL direct and pooled client endpoint | public `5432`, `6432` | DNS-only | Permanent raw DB endpoint |
 | `rs.onelifeltd.xyz` | Redis TLS client endpoint | public `6380` | DNS-only | Permanent raw DB endpoint |
 
-The public database ports are the target, not what this release does: the live installer binds PostgreSQL, PgBouncer and Redis to `127.0.0.1`, and connecting a domain does not change that. The wizard creates the `db` and `rs` records and puts the `db` certificate into PostgreSQL and PgBouncer; until the ports are opened by a later release, applications on other machines use an SSH tunnel.
+The installer binds PostgreSQL, PgBouncer and Redis to `127.0.0.1`, and connecting a domain does not change that. The wizard creates the `db` and `rs` records and puts the `db` certificate into PostgreSQL and PgBouncer. The owner opens `5432` and `6432` to chosen addresses in the console, **PostgreSQL → Security overview** ([ADR-019](decisions/ADR-019-database-access-from-other-computers.md)). Redis stays inside the server in this release; applications on other machines reach it through an SSH tunnel.
 
 `redis-admin` always means ACL user administration. `redis-insight` always means Redis Insight. The Domain wizard defaults Redis Insight to `redis.<zone>` and the raw Redis endpoint to `rs.<zone>`; a different Redis Insight hostname such as `redis-insight.<zone>` can be entered. Never publish the raw Redis endpoint as `redis.<zone>`. If that name already exists for something else, apply reports the conflict before changing anything.
 
@@ -46,7 +46,7 @@ The public database ports are the target, not what this release does: the live i
 
 ## Public inbound ports
 
-Target public listeners. This release opens only `22/tcp`, and `8989/tcp` during the first run:
+Target public listeners. A fresh server has only `22/tcp`, and `8989/tcp` during the first run. `5432` and `6432` follow when the owner opens them; `6380` is not opened by this release:
 
 - `22/tcp` — SSH, source-restricted where possible; key authentication; no password/root login according to host policy.
 - `5432/tcp` — PostgreSQL direct TLS/SCRAM.

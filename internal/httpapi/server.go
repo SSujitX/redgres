@@ -20,6 +20,7 @@ import (
 	"github.com/SSujitX/redgres/internal/config"
 	"github.com/SSujitX/redgres/internal/hostlogs"
 	"github.com/SSujitX/redgres/internal/operations"
+	"github.com/SSujitX/redgres/internal/pgaccess"
 	"github.com/SSujitX/redgres/internal/postgresadmin"
 	"github.com/SSujitX/redgres/internal/redisadmin"
 	"github.com/SSujitX/redgres/internal/toolgate"
@@ -73,6 +74,10 @@ type Server struct {
 	logs                 logsReader
 	logsSlots            chan struct{}
 	logsFailure          logsFailure
+	accessMu             sync.Mutex
+	accessRequestFile    string
+	accessResultFile     string
+	accessTimes          accessTimes
 	openAPI              object
 	keyUse               keyLimiter
 	keyFailures          countWindow
@@ -106,6 +111,7 @@ func New(cfg config.Config, db *sql.DB, assets fs.FS, logger *slog.Logger, postg
 	}
 	s := &Server{cfg: cfg, db: db, assets: assets, log: logger, audit: audit.Store{DB: db}, operations: ops, postgres: postgres, redis: redis, console: toolgate.NewOrigin(""), domainTimeouts: defaultDomainTimeouts, terminalTimes: defaultTerminalTimes}
 	s.logs, s.logsSlots = hostlogs.Client{Socket: cfg.LogsSocket}, make(chan struct{}, maxLogsReads)
+	s.accessRequestFile, s.accessResultFile, s.accessTimes = pgaccess.RequestFile, pgaccess.ResultFile, defaultAccessTimes
 	s.tools = toolgate.NewMemory(func(console string) bool {
 		live, err := auth.SessionActive(db, []byte(console), time.Now())
 		return err == nil && live

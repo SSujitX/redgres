@@ -30,6 +30,7 @@ var allowedMetadataKeys = map[string]map[string]struct{}{
 	"redis.keys.update":           keySet("type", "set", "removed"),
 	"redis.keys.expire":           keySet("type"),
 	"redis.keys.delete":           keySet("requested", "deleted"),
+	"postgres.access":             keySet("address", "sources"),
 	"postgres.database.create":    keySet("database", "owner"),
 	"postgres.credential.reveal":  keySet("database", "owner"),
 	"postgres.credential.rotate":  keySet("database", "owner"),

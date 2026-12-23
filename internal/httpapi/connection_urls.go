@@ -1,0 +1,109 @@
+package httpapi
+
+import (
+	"context"
+	"log/slog"
+	"net"
+	"net/netip"
+	"strings"
+
+	"github.com/SSujitX/redgres/internal/config"
+	"github.com/SSujitX/redgres/internal/pgaccess"
+	"github.com/SSujitX/redgres/internal/postgresadmin"
+	"github.com/SSujitX/redgres/internal/redisadmin"
+)
+
+// reach says from where a connection URL works.
+type reach string
+
+const (
+	reachServer  reach = "server"  // from programs on this server only
+	reachNetwork reach = "network" // from other computers too
+)
+
+func reachOf(host string) reach {
+	addr, err := netip.ParseAddr(strings.Trim(host, "[]"))
+	if strings.EqualFold(host, "localhost") || err == nil && addr.Unmap().IsLoopback() {
+		return reachServer
+	}
+	return reachNetwork
+}
+
+// postgresPlace is where programs find PostgreSQL. pooled is empty without
+// PgBouncer.
+type postgresPlace struct {
+	host, direct, pooled string
+	reach                reach
+}
+
+// postgresPlace names an address that answers: the one from redgres.env, the one
+// that is open to other computers, or the one Redgres uses itself.
+func (s *Server) postgresPlace(ctx context.Context) postgresPlace {
+	cfg := s.liveConfig()
+	place := postgresPlace{host: cfg.PostgresHost, direct: cfg.PostgresPort, pooled: cfg.PostgresPooledPort}
+	if cfg.PostgresPublicHost != "" {
+		place.host, place.reach = cfg.PostgresPublicHost, reachNetwork
+		if cfg.PostgresDirectPort != "" {
+			place.direct = cfg.PostgresDirectPort
+		}
+		return place
+	}
+	if state, err := pgaccess.ReadResult(s.accessResultFile); err != nil {
+		s.log.Error("postgres access state", slog.String("error", err.Error()))
+	} else if state.Open {
+		place.host, place.reach = s.openAddress(ctx, state), reachNetwork
+		return place
+	}
+	if place.host == "" || strings.HasPrefix(place.host, "/") { // a socket directory is no address for a program
+		place.host = "127.0.0.1"
+	}
+	place.reach = reachOf(place.host)
+	return place
+}
+
+// openAddress is the host name of the database once PostgreSQL shows the
+// certificate for it, otherwise the address that the owner confirmed.
+func (s *Server) openAddress(ctx context.Context, state pgaccess.Result) string {
+	if name := s.databaseHostname(ctx); name != "" {
+		return name
+	}
+	return state.Host
+}
+
+func (s *Server) databaseHostname(ctx context.Context) string {
+	dep, err := domainStore{s.db}.Get(ctx)
+	if err != nil || dep.DisconnectPending || dep.DBHostname == "" || s.domainTLSMap(dep)["db"] != "issued" {
+		return ""
+	}
+	return dep.DBHostname
+}
+
+func (p postgresPlace) urls(owner, password, database string) *postgresRevealURLs {
+	direct, err := postgresadmin.ProjectConnectionURL(p.host, p.direct, owner, password, database)
+	if err != nil {
+		return nil
+	}
+	urls := &postgresRevealURLs{Direct: direct, Reach: p.reach}
+	if p.pooled != "" {
+		urls.Pooled, _ = postgresadmin.ProjectConnectionURL(p.host, p.pooled, owner, password, database)
+	}
+	return urls
+}
+
+func (s *Server) redisURLs(username, password string) *redisCreateURLs {
+	cfg := s.liveConfig()
+	place := config.RedisPlace{TLS: true, Host: cfg.RedisPublicHost, Port: cfg.RedisPublicPort}
+	reach := reachNetwork
+	if place.Host == "" || place.Port == "" {
+		var err error
+		if place, err = cfg.RedisPlace(); err != nil {
+			s.log.Error("redis address", slog.String("error", err.Error()))
+			return nil
+		}
+		reach = reachOf(place.Host)
+	}
+	return &redisCreateURLs{
+		Primary: redisadmin.ProjectConnectionURL(place.TLS, net.JoinHostPort(place.Host, place.Port), username, password),
+		Reach:   reach,
+	}
+}

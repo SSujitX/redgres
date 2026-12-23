@@ -103,6 +103,29 @@ func (c Config) RedisAdminURL() (string, error) {
 	return raw, nil
 }
 
+// RedisPlace is where Redis answers, without the credentials of the
+// administrator URL.
+type RedisPlace struct {
+	TLS        bool
+	Host, Port string
+}
+
+func (c Config) RedisPlace() (RedisPlace, error) {
+	raw, err := c.RedisAdminURL()
+	if err != nil {
+		return RedisPlace{}, err
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return RedisPlace{}, errors.New("REDGRES_REDIS_ADMIN_URL_FILE: invalid value")
+	}
+	place := RedisPlace{TLS: strings.EqualFold(parsed.Scheme, "rediss"), Host: parsed.Hostname(), Port: parsed.Port()}
+	if place.Port == "" {
+		place.Port = "6379"
+	}
+	return place, nil
+}
+
 func looksLikeRedisURL(value string) bool {
 	lower := strings.ToLower(strings.TrimSpace(value))
 	return strings.HasPrefix(lower, "redis://") || strings.HasPrefix(lower, "rediss://")

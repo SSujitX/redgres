@@ -176,21 +176,35 @@ func WriteResult(path string, res Result) error {
 	return writeJSON(path, res, 0o644)
 }
 
+// ReadRequest returns the last request of the console and when it was made. The
+// zero Request says that there was none.
+func ReadRequest(path string) (Request, time.Time, error) {
+	var req Request
+	at, err := readJSON(path, &req)
+	return req, at, err
+}
+
 // ReadResult returns the zero Result, which says closed, when no job ran yet.
 func ReadResult(path string) (Result, error) {
 	var res Result
+	_, err := readJSON(path, &res)
+	return res, err
+}
+
+func readJSON(path string, value any) (time.Time, error) {
 	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return Result{}, nil
+		return time.Time{}, nil
 	}
 	if err != nil {
-		return Result{}, err
+		return time.Time{}, err
 	}
 	defer f.Close()
-	if err := json.NewDecoder(io.LimitReader(f, maxFileBytes)).Decode(&res); err != nil {
-		return Result{}, err
+	info, err := f.Stat()
+	if err != nil {
+		return time.Time{}, err
 	}
-	return res, nil
+	return info.ModTime(), json.NewDecoder(io.LimitReader(f, maxFileBytes)).Decode(value)
 }
 
 func writeJSON(path string, value any, mode os.FileMode) error {
