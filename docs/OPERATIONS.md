@@ -150,7 +150,7 @@ Revoke/rotate in Cloudflare, update only the matching secret file/service, verif
 
 ## PostgreSQL for other computers
 
-The owner opens and closes it in the console, PostgreSQL → Security overview. The root job `redgres-access` does the work and restarts PostgreSQL and PgBouncer when it opens or closes; a change of the addresses alone restarts nothing and ends the connections of those that are no longer listed. What it did stands in `journalctl -u redgres-access`, what is in force in `/var/lib/redgres-access/postgres.result`.
+The owner opens and closes it in the console, PostgreSQL → Security overview. The root job `redgres-access` does the work and restarts PostgreSQL and PgBouncer when it opens or closes; a change of the addresses alone restarts nothing and ends the connections of those that are no longer listed. That takes up to a minute when one of them has connected and not logged in yet. What it did stands in `journalctl -u redgres-access`, what is in force in `/var/lib/redgres-access/postgres.result`.
 
 **Close it over SSH**, also when the console does not answer:
 
