@@ -49,6 +49,7 @@ All notable changes to Redgres will be documented here. The project intends to f
 - Text that code in a project database sends along with an error counts toward the size limit in every field.
 - Someone who had taken over the web process could write lines into `redgres.env` that made every later update and rollback fail, or that sent control characters to root's terminal. Neither works any more: an update goes on with the last settings that worked, and says so.
 - Someone who had taken over the web process could plant a link in its folder and, at the next update, installation or `create-owner` on the server, be given a file or folder of root, and with it the server. Root no longer opens the state of the web process or follows links at these places. The same is closed for the files of pgAdmin, for the folders of the containers, and for the user `postgres` when a certificate is installed or renewed.
+- Someone who had taken over the web process could keep the job that opens and closes PostgreSQL from running, or make it say "closed" while PostgreSQL was open, with a link, a folder or a role with a strange name. None of it works any more. A pipe in place of the tunnel token no longer stops an update.
 
 ### Fixed
 
