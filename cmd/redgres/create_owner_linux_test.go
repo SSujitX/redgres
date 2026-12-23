@@ -258,3 +258,54 @@ func exchange(t *testing.T, path, victim string) func() {
 	}()
 	return func() { close(stop); <-done }
 }
+
+func TestTheServiceUsesAFolderOfRoot(t *testing.T) {
+	path, _, gid := serviceState(t)
+	dir := filepath.Dir(path)
+	if err := os.Chown(dir, 0, gid); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o770|os.ModeSticky); err != nil {
+		t.Fatal(err)
+	}
+	if err := setOwner(t, "-sqlite-path", path, "-replace"); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(dir)
+	if err != nil || info.Mode().Perm() != 0o770 || info.Mode()&os.ModeSticky == 0 {
+		t.Fatalf("the folder became %v, %v", info.Mode(), err)
+	}
+	if err := os.Chmod(dir, 0o777|os.ModeSticky); err != nil {
+		t.Fatal(err)
+	}
+	if err := setOwner(t, "-sqlite-path", path, "-replace"); err == nil || !strings.Contains(err.Error(), "closed to others") {
+		t.Fatalf("a folder open to everyone: %v", err)
+	}
+}
+
+func TestAStateOfRootNamesTheRepair(t *testing.T) {
+	path, uid, gid := serviceState(t)
+	if err := os.Chown(path, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	err := setOwner(t, "-sqlite-path", path, "-replace")
+	if err == nil || !strings.Contains(err.Error(), "chown -h redgres:redgres '"+path+"'*") {
+		t.Fatalf("err = %v", err)
+	}
+	if err := os.Chown(path, uid, gid); err != nil {
+		t.Fatal(err)
+	}
+	if err := setOwner(t, "-sqlite-path", path, "-replace"); err != nil {
+		t.Fatalf("after the repair: %v", err)
+	}
+}
+
+func TestServeIsRefusedToRootWhereTheServiceWrites(t *testing.T) {
+	path, _, _ := serviceState(t)
+	if err := refuseServeAsRoot(path); err == nil || !strings.Contains(err.Error(), "systemctl start redgres") {
+		t.Fatalf("err = %v", err)
+	}
+	if err := refuseServeAsRoot(filepath.Join(t.TempDir(), "own", "redgres.db")); err != nil {
+		t.Fatalf("a folder of root only: %v", err)
+	}
+}

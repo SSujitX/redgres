@@ -508,7 +508,8 @@ redgres_uninstall_clear_dir_except() {
   for name in "$@"; do
     keep+=(! -name "${name}")
   done
-  find "${dir}" -mindepth 1 -maxdepth 1 "${keep[@]}" -exec rm -rf -- {} +
+  # -execdir: the web process could exchange the folder for a link in between.
+  find "${dir}" -mindepth 1 -maxdepth 1 "${keep[@]}" -execdir rm -rf -- {} +
 }
 
 # --app-only keeps the databases, so --purge-config/--purge-state must also keep
@@ -521,7 +522,7 @@ redgres_uninstall_purge_config_dir() {
     return
   fi
   redgres_uninstall_clear_dir_except "${dir}" postgres.pass redis.pass redis.conf redis-compose.yml \
-    expert-tools-compose.yml tls-targets tls-lineage secrets
+    expert-tools-compose.yml pgadmin tls-targets tls-lineage secrets
   redgres_uninstall_clear_dir_except "${dir}/secrets" legacy-vault-secret legacy-vault-secret.managed
 }
 

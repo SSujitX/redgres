@@ -439,6 +439,69 @@ t 'a link in place of the secrets folder is refused, in every installer' '
   [[ "$(stat -c %a "${W}/victim")" == 755 ]]
   rm "${W}/var/secrets"; redgres_ensure_secrets_dir; [[ "$(stat -c %a "${W}/var/secrets")" == 700 ]]'
 
+t 'a file is written whole, and never through a link, in every script' '
+  for part in common.sh ../systemd/issue-tls.sh ../systemd/redgres-copy-certs.sh ../../scripts/install-summary.sh; do
+    sed -n "/^# REDGRES_FOREIGN_FOLDER_BEGIN/,/^# REDGRES_FOREIGN_FOLDER_END/p" "${REPO}/deploy/lib/${part}" >"${W}/${part##*/}.part"
+    cmp "${W}/common.sh.part" "${W}/${part##*/}.part"
+  done
+  [[ "$(wc -l <"${W}/common.sh.part")" -gt 50 ]]
+  mkdir "${W}/victim"; echo keep >"${W}/victim/f"; ln -s "${W}/victim/f" "${W}/var/x"
+  echo new | redgres_write_file "${W}/var/x" 640 "$(id -un)"
+  [[ "$(cat "${W}/victim/f") $(cat "${W}/var/x") $(stat -c %a "${W}/var/x")" == "keep new 640" && ! -L "${W}/var/x" ]]
+  mkdir "${W}/var/d"
+  into() { echo new | redgres_write_file "$1" 600 "$(id -un)"; }
+  fails into "${W}/var/d"; said "was not written"; [[ -z "$(ls "${W}/var/d")" ]]
+  fails into "${W}/none/x"; said "folder is missing"
+  chmod 777 "${W}/var/d"; fails into "${W}/var/d/x"
+  [[ "$(ls "${W}/var")" == $'"'d\nredis\nx'"' ]]'
+t 'reading a planted link or pipe neither follows nor waits' '
+  echo secret >"${W}/etc/s"; ln -s "${W}/etc/s" "${W}/var/l"; mkfifo "${W}/var/p"
+  fails redgres_read_file "${W}/var/l"; SECONDS=0; [[ -z "$(redgres_read_file "${W}/var/p")" && "${SECONDS}" -lt 5 ]]
+  [[ "$(redgres_read_file "${W}/etc/s")" == secret ]]
+  printf "a\033[2Jb\n" >"${W}/var/t"; fails redgres_read_oneline_secret "${W}/var/t"'
+t 'root works in a foreign folder as its owner, and in its own as root' '
+  [[ "${EUID}" -eq 0 ]] || { [[ "$(redgres_folder_account "${W}/var")" == "$(id -un)" ]]; exit 0; }
+  id nobody >/dev/null; group="$(id -gn nobody)"
+  [[ "$(redgres_folder_account "${W}/var")" == root ]]
+  chown "root:${group}" "${W}/var"; chmod 1770 "${W}/var"; mkdir "${W}/var/own"; chown nobody "${W}/var/own"
+  [[ "$(redgres_folder_account "${W}/var/")" == "${group}" ]]
+  [[ "$(redgres_folder_account "${W}/var/redis/data")" == root ]]
+  [[ "$(redgres_folder_account "${W}/var/own")" == nobody ]]
+  chmod 770 "${W}/var"; [[ "$(redgres_folder_account "${W}/var/redis/data")" == "${group}" ]]
+  ln -s "${W}/var/own" "${W}/etc/link"; [[ "$(redgres_folder_account "${W}/etc/link")" != root ]]
+  [[ "$(redgres_run_as nobody /usr/bin/id -un </dev/null)" == nobody ]]
+  SECRET=canary; export SECRET; ! redgres_run_as nobody /usr/bin/env </dev/null | grep canary
+  fails redgres_run_as no-such-account /usr/bin/id'
+t 'what root and Docker read for pgAdmin never comes from the web process' '
+  redgres_write_pgadmin_files
+  dir="${W}/etc/pgadmin"; copies="${W}/var/secrets"
+  pass="$(cat "${dir}/pgadmin.pass")"; master="$(cat "${dir}/pgadmin.master")"
+  [[ "${#pass}" -eq 32 && "${#master}" -eq 32 && "$(cat "${copies}/pgadmin.pass") $(cat "${copies}/pgadmin.master")" == "${pass} ${master}" ]]
+  [[ "$(stat -c %a "${dir}") $(stat -c %a "${dir}/pgadmin-compose.env")" == "700 600" ]]
+  echo "x; touch /tmp/ran" >"${copies}/pgadmin.pass"; ln -sf "${W}/victim" "${copies}/pgadmin.master"
+  redgres_write_pgadmin_files
+  [[ "$(cat "${dir}/pgadmin-compose.env")" == "PGADMIN_DEFAULT_EMAIL=admin@redgres.com"$'"'\n'"'"PGADMIN_DEFAULT_PASSWORD=${pass}" ]]
+  [[ "$(cat "${copies}/pgadmin.pass") $(cat "${copies}/pgadmin.master")" == "${pass} ${master}" && ! -e "${W}/victim" ]]
+  ! redgres_expert_tools_compose_yaml | grep /var/lib/redgres/secrets'
+t 'an older server keeps its pgAdmin passwords, unless they are not from the installer' '
+  mkdir "${W}/var/secrets"; old=AAAABBBBCCCCDDDDEEEEFFFFGGGG+/12
+  echo "${old}" >"${W}/var/secrets/pgadmin.master"; printf "%s\n" "\${HOME}\$(id)" >"${W}/var/secrets/pgadmin.pass"
+  redgres_write_pgadmin_files >"${W}/out"
+  [[ "$(cat "${W}/etc/pgadmin/pgadmin.master")" == "${old}" ]]
+  ! grep -q HOME "${W}/etc/pgadmin/pgadmin-compose.env"; grep -q "pgadmin.pass does not hold" "${W}/out"'
+t 'the web process cannot exchange the folders of the containers' '
+  new="sqlite directory of root must be closed to others"
+  echo "${new}" >"${W}/new"; echo old >"${W}/old"
+  redgres_set_state_folder "${W}/new"; [[ "$(stat -c %a "${W}/var")" == 1770 ]]
+  redgres_set_state_folder "${W}/old"; [[ "$(stat -c %a "${W}/var")" == 750 ]]
+  redgres_set_state_folder "${W}/none"; [[ "$(stat -c %a "${W}/var")" == 750 ]]
+  grep -rqF "${new}" "${REPO}/internal/database/database.go"
+  rm -r "${W}/var/redis"; redgres_set_state_folder "${W}/new"; [[ "$(stat -c %a "${W}/var")" == 750 ]]
+  ln -s /etc "${W}/var/redis"; redgres_set_state_folder "${W}/new" 2>"${W}/err"; grep -q "not the folder the installer made" "${W}/err"
+  source "${REPO}/scripts/install-summary.sh"
+  redgres_set_state_folder "${W}/old"; [[ "$(stat -c %a "${W}/var")" == 750 ]]
+  redgres_set_state_folder "${W}/new" 2>/dev/null; [[ "$(stat -c %a "${W}/var")" == 1770 ]]'
+
 # --- the daily backup follows the installed version ---
 t 'the daily backup is set up only next to PostgreSQL and the Redgres Redis' '
   export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_REDIS_COMPOSE_FILE="${W}/etc/redis-compose.yml" REDGRES_POSTGRES_BIN_ROOT="${W}/pg"

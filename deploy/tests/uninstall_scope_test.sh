@@ -111,6 +111,8 @@ full_stack_files() {
   mkdir -p "${R}/var/lib/redgres/redis/data" "${R}/var/lib/redgres/pgadmin"
   echo aof >"${R}/var/lib/redgres/redis/data/users.acl"
   echo p >"${R}/var/lib/redgres/secrets/pgadmin.master"
+  mkdir -p "${R}/etc/redgres/pgadmin"
+  echo p >"${R}/etc/redgres/pgadmin/pgadmin.master"
 }
 manifest() {
   mkdir -p "${R}/var/lib/redgres-install"
@@ -327,7 +329,7 @@ cluster 18 main 5432
 uninstall -y --app-only --purge-config --purge-state
 check 'app-only purge deletes app config, state, and secrets' gone /etc/redgres/redgres.env /var/lib/redgres/redgres.db /var/lib/redgres/secrets/cloudflare-api-token
 check 'and the terminal password' gone /var/lib/redgres-terminal
-check 'app-only purge keeps what the kept databases need' kept /etc/redgres/redis.conf /etc/redgres/postgres.pass /etc/redgres/secrets/legacy-vault-secret /var/lib/redgres/redis/data/users.acl /var/lib/redgres/secrets/pgadmin.master
+check 'app-only purge keeps what the kept databases need' kept /etc/redgres/redis.conf /etc/redgres/postgres.pass /etc/redgres/pgadmin/pgadmin.master /etc/redgres/secrets/legacy-vault-secret /var/lib/redgres/redis/data/users.acl /var/lib/redgres/secrets/pgadmin.master
 
 new_host from-the-web-terminal
 printf '0::/system.slice/redgres-terminal.service\n' >"${R}/cgroup"
