@@ -19,7 +19,6 @@ export default function SystemPage({
   onOpenSettings,
   onSelectArticle,
 }: {
-  csrf?: string;
   onStatus?: (components: StatusComponent[] | null, error: string) => void;
   /** Where the owner says how much of the disk the records may take. */
   onOpenSettings?: (part: SettingsPart) => void;

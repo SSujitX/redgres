@@ -8,7 +8,8 @@ const sizes = [
   { width: 1600, height: 1000 },
 ];
 
-const section = (page: Page) => page.getByRole("region", { name: "Disk space" });
+const disk = (page: Page) => page.getByRole("region", { name: "Disk space" });
+const records = (page: Page) => page.getByRole("region", { name: "Logs and records" });
 const logs = (page: Page) => page.getByRole("combobox", { name: "Server logs" });
 const audit = (page: Page) => page.getByRole("combobox", { name: "Audit log" });
 
@@ -40,21 +41,23 @@ test.describe("disk space", () => {
         await page.setViewportSize(size);
         await page.goto("/system");
         await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+        await expect(disk(page).getByRole("alert")).toBeVisible();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth), `${size.width}`).toBeLessThanOrEqual(size.width);
+        const ends = await disk(page).evaluate((element) =>
+          [".storage-disk", ".storage-bar"].map((selector) => element.querySelector(selector)?.getBoundingClientRect().right),
+        );
+        expect(ends[0]).toBe(ends[1]);
+
+        await page.goto("/settings");
         await expect(logs(page)).toHaveValue("1024");
         expect(await page.evaluate(() => document.documentElement.scrollWidth), `${size.width}`).toBeLessThanOrEqual(size.width);
-        const boxes = await section(page)
-          .locator(".storage-bar, select")
+        const boxes = await records(page)
+          .locator("select")
           .evaluateAll((items) => items.map((item) => item.getBoundingClientRect()).map(({ left, right }) => [left, right]));
-        expect(boxes).toHaveLength(3);
+        expect(boxes).toHaveLength(2);
         expect(boxes[1], `${size.width}`).toEqual(boxes[0]);
-        expect(boxes[2], `${size.width}`).toEqual(boxes[0]);
-        const edges = await section(page).evaluate((element) => {
-          const right = (selector: string) => element.querySelector(selector)?.getBoundingClientRect().right;
-          return [right(".storage-rows"), right("select")];
-        });
-        expect(edges[0]).toBe(edges[1]);
         // No choice is wider than its field.
-        const cut = await section(page)
+        const cut = await records(page)
           .locator("select")
           .evaluateAll((items) => items.filter((item) => item.scrollWidth > item.clientWidth).length);
         expect(cut).toBe(0);
@@ -64,7 +67,7 @@ test.describe("disk space", () => {
 
   test("is changed with the keyboard: more at once, less after the password", async ({ shellPage: page }) => {
     const puts = await mockStorage(page);
-    await page.goto("/system");
+    await page.goto("/settings");
     await logs(page).focus();
     await logs(page).selectOption("2048");
     await expect.poll(() => puts).toEqual([{ limit_mb: 2048 }]);
@@ -99,16 +102,24 @@ test.describe("disk space", () => {
   test("leads from a full disk to what helps", async ({ shellPage: page }) => {
     await mockStorage(page, { disk: { ...STORAGE_BODY.disk, free_bytes: 0 } });
     await page.goto("/system");
-    await section(page).getByRole("button", { name: "What to do" }).click();
+    await disk(page).getByRole("button", { name: "What to do" }).click();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("What is kept, and for how long");
     await expect(page.getByRole("heading", { level: 2, name: "If the disk is full" })).toBeInViewport();
+  });
+
+  test("leads to the limit of the logs", async ({ shellPage: page }) => {
+    await mockStorage(page);
+    await page.goto("/system");
+    await disk(page).getByRole("button", { name: "Change the limit" }).click();
+    await expect(page.getByRole("heading", { name: "Logs and records" })).toBeFocused();
+    await expect(logs(page)).toBeInViewport();
   });
 
   test.describe("on a phone", () => {
     test.use({ hasTouch: true, viewport: { width: 360, height: 800 } });
 
     test("has choices that are large enough to press", async ({ shellPage: page }) => {
-      await page.goto("/system");
+      await page.goto("/settings");
       for (const select of [logs(page), audit(page)]) {
         expect((await select.boundingBox())?.height).toBeGreaterThanOrEqual(44);
       }

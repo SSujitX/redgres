@@ -524,7 +524,7 @@ describe("the reference", () => {
     fireEvent.click(row);
     expect(row).toHaveAttribute("aria-expanded", "true");
     const details = within(document.getElementById(row.getAttribute("aria-controls")!)!);
-    expect(details.getByText("Delete rows, under System, must be on")).toBeInTheDocument();
+    expect(details.getByText("Delete rows, in Settings, must be on")).toBeInTheDocument();
     expect(details.getByText("redgres_delete_rows")).toBeInTheDocument();
     expect(details.getByText("Name of the database")).toBeInTheDocument();
     fireEvent.click(details.getByRole("button", { name: /^Copy: Example/ }));
