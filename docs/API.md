@@ -313,6 +313,91 @@ GET answers `{"switches":[{"name":"postgres_row_edit","allowed":false,"set_by":"
 
 PUT takes `{"allowed":true,"owner_password":"…"}`. The password is needed only to allow. Wrong password `403` `reauth_required`; too many attempts `429`; fixed by the server `409` `conflict`; unknown name `404`. Success answers `{"switch":{…},"request_id":"…"}` and writes the audit event `settings.change` in the same transaction.
 
+### Terminal ([ADR-016](decisions/ADR-016-terminal-and-logs.md))
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/v1/terminal` | Whether a terminal can be opened (`platform.terminal`) |
+| POST | `/api/v1/terminal/open` | Check the terminal password, start or take over the shell (`platform.terminal` + CSRF) |
+| GET | `/api/v1/terminal/stream` | WebSocket to the shell (`platform.terminal`, exact Origin) |
+| POST | `/api/v1/terminal/end` | End the shell (`platform.terminal` + CSRF) |
+
+**GET** answers:
+
+```json
+{
+  "terminal": {
+    "state": "ready", "user": "root", "host": "db1", "wait_seconds": 0,
+    "session": { "started_at": "2026-12-23T10:00:00Z", "attached": false, "busy": true }
+  },
+  "request_id": "…"
+}
+```
+
+`state` is `ready`; `off` (no terminal password is set on the server); `insecure` (this console was not opened over HTTPS or from the server itself); or `missing` (the helper is not installed or does not answer). `user`, `host`, `wait_seconds` and `session` are present only with `ready`. `wait_seconds` is above zero while wrong passwords lock the terminal. `session` is `null` when no shell runs; `attached` says that a page shows it, `busy` that a command is running in it.
+
+**POST open** takes `{"password":"…","cols":120,"rows":32}` and answers `{"terminal":{"key":"…","resumed":false,"user":"root","host":"db1","started_at":"…"},"request_id":"…"}`. `resumed` says that a running shell was taken over; the page that showed it is disconnected. The key is a secret: 256 random bits, never stored by the browser, good for one page. It opens the stream within 60 seconds, and again for two minutes after a lost connection. Errors: wrong password `403` `reauth_required`; locked `429` `rate_limited` with `Retry-After`; `off` `409` `conflict`; `insecure` `403` `forbidden`; `missing` `503` `dependency_unavailable`. Audit event `terminal.open`, also for every refusal, with `resumed`.
+
+**The stream** is a WebSocket with the subprotocol `redgres.terminal.v1`. The address carries no secret. Text messages are JSON, binary messages are the bytes of the shell. One message holds at most 64 KiB.
+
+| Direction | Message | Meaning |
+|---|---|---|
+| to server | `{"type":"attach","key":"…","cols":120,"rows":32,"after":0}` | First message, within 10 seconds. `after` is the number of bytes this page has already received, 0 for a fresh one |
+| to server | binary | What was typed or pasted, at most 16 KiB a message |
+| to server | `{"type":"resize","cols":120,"rows":32}` | 2 to 500 columns, 1 to 300 rows |
+| to server | `{"type":"ack","offset":123456}` | How far the page has drawn. The server stops 512 KiB ahead of it |
+| to page | `{"type":"ready","offset":0,"replay":4096,"reset":false,"started_at":"…","ends_at":"…"}` | The next `replay` bytes are earlier output. The page must not answer terminal queries in them. `offset` is the position of the first byte sent; `reset` says that bytes between `after` and `offset` are gone and the page must clear its screen |
+| to page | binary | Output. Each byte moves the position by one |
+| to page | `{"type":"closed","reason":"exit","code":0}` | Last message |
+
+Reasons: `exit` (the shell ended, with its `code`), `ended` (the owner ended it), `limit` (24 hours), `locked` (30 minutes without typing; the shell goes on), `replaced` (opened on another page; the shell goes on), `signed_out` (the console session is over; the shell goes on), `denied` (the key is not good any more). A stream that closes without this message was lost: attach again with the same key and `after`. The server sends a ping every 20 seconds.
+
+**POST end** takes no body and answers `{"request_id":"…"}`, also when no shell runs. It hangs up the shell and what runs in its foreground. Audit event `terminal.end`.
+
+### Logs ([ADR-016](decisions/ADR-016-terminal-and-logs.md))
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/v1/logs` | The sources (`platform.logs`) |
+| GET | `/api/v1/logs/{source}` | One page of a log, oldest line first (`platform.logs`) |
+
+**GET sources** answers `{"sources":[{"id":"postgres","available":true,"origin":"/var/log/postgresql/postgresql-18-main.log"}],"request_id":"…"}`, always all of them, in this order:
+
+| `id` | What it holds | From |
+|---|---|---|
+| `redgres` | The console and its API | unit `redgres.service` |
+| `backup` | Daily backups and restore tests | unit `redgres-backup.service` |
+| `terminal` | Openings of the terminal | unit `redgres-terminal.service` |
+| `tunnel` | Cloudflare Tunnel | unit `cloudflared-redgres.service` |
+| `certificates` | Issue and renewal of certificates | units `redgres-tls-issue.service`, `certbot.service` |
+| `postgres` | The PostgreSQL server | file of the cluster |
+| `pgbouncer` | The connection pooler | file `/var/log/postgresql/pgbouncer.log` |
+| `redis` | The Redis server | container `redgres-redis` |
+| `pgadmin`, `redisinsight` | The expert tools | their containers |
+| `system` | Everything in the journal | journal |
+| `kernel` | Kernel messages | journal |
+| `sign-ins` | SSH sign-ins, `sudo`, sessions | journal |
+| `firewall` | Connections the firewall blocked | journal |
+| `packages` | Installed, updated and removed packages | file `/var/log/dpkg.log` |
+| `docker` | The container engine | unit `docker.service` |
+
+`available` is false when the service or file does not exist on this server.
+
+**GET one source** takes `limit` (1 to 500, 200 unless given), `level` (`error`, `warning`, `info`, `debug`: this one and worse), `q` (at most 200 characters, plain text, any case), `since` (`15m`, `1h`, `24h`, `7d`), and either `before` or `after`, a position from an earlier answer.
+
+```json
+{
+  "entries": [
+    { "id": "…", "time": "2026-12-23T10:00:00.123456Z", "level": "error", "origin": "app@storefront", "text": "duplicate key value …", "cut": false }
+  ],
+  "older": "…", "newest": "…", "partial": false, "request_id": "…"
+}
+```
+
+`older` continues backwards as `before` and is empty at the start of the log. `newest` continues forwards as `after`: the page asks again every two seconds while it is live. It moves on even when nothing matched. `partial` says that Redgres stopped looking (50,000 lines, 32 MiB or 8 seconds) before it had `limit` matches; `older` goes on from there. A line longer than 8 KiB is `cut`. A record of several lines is one entry. Positions are opaque and hold no text of the log.
+
+Unknown source `404`; bad parameter `400`; helper missing or not answering `503` `dependency_unavailable`; a position whose file is gone starts at the oldest line that is left. Known secret shapes are replaced by `[hidden]`. Reading is not audited.
+
 ## Static asset delivery
 
 The Go binary serves the embedded Vite build for non-API `GET` requests:
@@ -1508,6 +1593,7 @@ redis.user.create, redis.user.update, redis.user.enable, redis.user.disable
 redis.user.rotate, redis.user.delete
 redis.keys.update, redis.keys.expire, redis.keys.delete
 platform.backup.request, platform.verify.request
+terminal.open, terminal.end
 ```
 
 Audit metadata may include names, preset, prefix, counts, operation ID, and safe failure category. It must not include passwords, full URLs, ciphertext, session/CSRF values, token files, raw database errors, SQL text containing values, or Authorization/Cookie headers.

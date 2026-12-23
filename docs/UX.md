@@ -17,6 +17,8 @@ The user is the owner of one server. The main tasks: see whether everything is r
 | | **Audit** | `/audit` |
 | **System** | **System** | `/system` |
 | | **Domain & Network** | `/domain` |
+| | **Logs** | `/logs` |
+| | **Terminal** | `/terminal` |
 | | **Expert tools** | `/tools` |
 | | **Documentation** | `/docs` |
 
@@ -359,12 +361,42 @@ With manual DNS, step 2 falls away, and **Add the records and protect the consol
 
 The server side of each step is in [DOMAIN_AND_NETWORK.md](DOMAIN_AND_NETWORK.md).
 
+## Terminal
+
+A root shell on this server. The rules behind it are in [ADR-016](decisions/ADR-016-terminal-and-logs.md); the messages in [API.md](API.md).
+
+- **Off**: the page says what the terminal is and shows the one command that turns it on, with **Copy** and **Check again**. The console cannot turn it on by itself.
+- **Not encrypted**: the console was opened over plain HTTP. The page says to connect a domain first and links to Domain & Network, or to use the SSH port forward, whose command it shows.
+- **Ready**: one password field, **Terminal password**, and **Connect**. Above it one sentence says what follows: every command runs as root on the named server. If a shell is still running, the sentence says since when, and the button reads **Go on with it**. After too many wrong passwords the button waits with a countdown, as on the sign-in page.
+- **Open**: the terminal takes the whole workspace. One line above it holds the name `root@host`, the state, **Commands**, the text size and **End**. The theme follows the console, light or dark.
+- **Commands** opens a list beside the terminal, below it on a phone: every command of the documentation, grouped and filtered by typing. Choosing one puts it at the prompt and does not run it. Placeholders such as `NAME` are selected in words, not filled in.
+- The connection survives a change of page: Terminal can be left and opened again without the password. Its entry in the navigation then carries a mark. A reload or a new tab asks again.
+- **Connection lost**: the screen stays, a line says that Redgres is trying again. After two minutes it asks for the password.
+- **Locked** after 30 minutes without typing: the screen is covered, the shell goes on, the password opens it.
+- **Ended**: the last output stays readable, a line says why it ended, and **New shell** starts over.
+- **End** asks only when a command is running. Sign-out disconnects; a command that is running goes on, and the page says so when it is opened again.
+- Pasting several lines asks first when the program in the terminal would run them at once.
+- On a phone a row of keys stands above the keyboard: Esc, Tab, Ctrl, the arrows, and a pipe.
+
+## Logs
+
+- The sources stand in a list, grouped as Redgres, PostgreSQL, Redis, Tools and Server, each with its own log. A source that does not exist on this server is listed last and says **Not on this server**. On a phone the list is a field to choose from.
+- A log opens at its newest lines and is **live**: new lines appear every two seconds. Scrolling up holds the view still and counts what arrived; **Newest** goes back down. Live stops while the tab is hidden.
+- Each line has its time, a word and mark for warnings and errors, where it came from, and its text in the fixed-width face. A long line is cut to one row until it is opened. A day line stands between two days. Times are in the time zone of the reader; the full UTC time is in the title.
+- Filters: **All**, **Warnings**, **Errors**; a time (15 minutes, 1 hour, 24 hours, 7 days, everything); a text. Matching text is marked. The filter in use is said in the empty state: "No errors in the last hour."
+- Scrolling to the top loads older lines. When a search stopped early, the page says how far it looked and offers **Look further back**.
+- **Copy** takes the lines on the page, **Save** writes them to a file.
+- Hidden secrets read `[hidden]`. The page says once, under the list, that a log can still hold project data.
+
 ## Documentation
 
-- Five short articles: **Using search**, **PostgreSQL databases**, **Redis keys**, **Redis ACL users**, **Passwords and tickets**.
+- The contents are grouped: **Start**, **PostgreSQL**, **Redis**, **Server**, **Help**. An article is complete: what the thing is, what to do step by step, what can go wrong.
+- A server command stands on its own line with **Copy** and **Put into terminal**, which opens the terminal with the command at the prompt, not run. Commands that stop something or change data say so before the command.
+- **All commands** lists every command on one page with a filter.
+- Articles name buttons and pages exactly as the console does, and commands exactly as the installed release does.
 - From 1024px the article stands beside the contents. Below, it replaces them and **Back to documentation** returns.
 - An article is a step in the browser history: Back returns to the list, on the article it came from, and a reload keeps the article open.
-- Articles are part of the application.
+- Articles are part of the application, and Search finds them by title, subject and heading.
 
 ## Accessibility
 

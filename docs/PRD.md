@@ -49,6 +49,9 @@ Requirement IDs are stable. Implementation and test evidence belongs in [TRACEAB
 | PLAT-002 | Every mutation writes an audit event. | Actor, action, target, outcome, request ID, client IP, redacted metadata, and time are recorded; no secret detector finds credential material. |
 | PLAT-003 | Operators can inspect paginated audit history. | Cursor pagination is stable and failure events are visible without raw internal errors. |
 | PLAT-004 | Operators can search and navigate globally. | Authenticated bounded search groups PostgreSQL databases, Redis ACL users, navigation, and documentation with explicit service/type context; it works by keyboard and mobile sheet, excludes credentials/protected data, and never executes destructive actions directly. |
+| PLAT-005 | The owner can run commands on the server without SSH. | Off until root sets a terminal password on the server; that password is asked for at every connect and checked by a root helper the web process cannot influence; HTTPS or loopback only; one shell, limited in time; a lost connection is resumed without losing work; opening and ending are audited, never what is typed or printed. |
+| PLAT-006 | The owner can read every log of the server. | Redgres, PostgreSQL, PgBouncer, Redis, tunnel, certificates, backups, expert tools and the system each have their own view with level, time and text filters and a live mode; sources come from a fixed list; pages are bounded; known secret shapes are blanked. |
+| PLAT-007 | The console documents itself. | Every page, task and server command is explained in the console, can be searched, copied, and inserted into the terminal without running; commands match the installed release. |
 
 ### PostgreSQL
 

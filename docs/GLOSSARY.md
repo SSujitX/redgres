@@ -19,6 +19,9 @@
 - **One-time credential** — secret returned on create/rotate and not persistently recoverable from Redgres (Redis).
 - **Revealable credential** — PostgreSQL project secret intentionally encrypted in the vault and returned only by explicit reveal. pgAdmin login from the server password file uses the same UI pattern.
 - **Expert tool** — optional pgAdmin or Redis Insight instance. Opened from the **Expert tools** page via a one-time launch ticket; not a standalone Redgres session.
+- **Terminal** — a root shell on this server, shown in the console. It has its own **terminal password**, set on the server with `redgres terminal on`; not the owner password and not a Linux account password.
+- **Root helper** — a process started by systemd as root for one job the web process may not do: `redgres-terminal` runs the shell, `redgres-logs` reads the logs.
+- **Log source** — one log the console can show, from the fixed list in [API.md](API.md).
 - **Tool gate** — loopback reverse proxy in `redgres serve` that consumes a launch ticket and then proxies the expert-tool container.
 - **RPO** — maximum accepted data loss measured in time.
 - **RTO** — target time to restore service.

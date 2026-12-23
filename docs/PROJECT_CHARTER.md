@@ -30,13 +30,14 @@ Tagline: **One secure control plane for PostgreSQL and Redis.**
 - PostgreSQL project database/role lifecycle and safe reading and changing of rows.
 - Redis ACL user lifecycle with key-prefix and command isolation, and reading and changing keys and values.
 - Audit event viewer, system health, and links to protected expert tools.
+- A terminal on this server behind its own password, the logs of its services, and complete documentation in the console ([ADR-016](decisions/ADR-016-terminal-and-logs.md)).
 - One-server deployment automation and runbooks.
 
 ## Explicit non-goals
 
 - Multi-tenant public SaaS or untrusted customer self-service.
 - High-availability cluster orchestration, failover, sharding, or Kubernetes.
-- Arbitrary SQL execution or arbitrary Redis command execution.
+- An SQL editor or a Redis command line in the pages for PostgreSQL and Redis. Typed commands belong to the terminal, which is off until root turns it on.
 - Arbitrary browser-based PostgreSQL package/extension management. The installer may safely adopt/install the approved capabilities in [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md).
 - Replacing pgAdmin’s advanced administration features.
 - Billing, quotas, organizations, teams, or full RBAC in the first migration release.
