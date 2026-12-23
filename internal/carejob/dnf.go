@@ -406,7 +406,11 @@ func (d *dnf) question(ctx context.Context, answer any, verb string, args ...str
 	body := bytes.TrimSpace(text.Bytes())
 	dec := json.NewDecoder(bytes.NewReader(body[bytes.LastIndexByte(body, '\n')+1:]))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(answer); err != nil {
+	err = dec.Decode(answer)
+	if _, more := dec.Token(); err == nil && !errors.Is(more, io.EOF) {
+		err = errors.New("something follows it")
+	}
+	if err != nil {
 		return fail(servercare.FailedPackages, fmt.Errorf("the answer of dnf cannot be read: %w", err))
 	}
 	return nil

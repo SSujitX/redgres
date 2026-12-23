@@ -17,14 +17,14 @@ The console shows whether PostgreSQL and Redis answer, but not how the server un
 6. **A clean-up only takes what can be fetched again or what nobody reads:** downloaded packages, packages that nothing needs (old kernels, never the running one), old images of the three programs above, crash reports. It never touches databases, their packages, backups, logs ([ADR-018](ADR-018-space-for-logs-and-records.md) limits those), settings, or images and containers of others.
 7. **The owner password for every action** except looking, a clear sentence about what goes down, and an audit event for the request and for the end. API keys and MCP can read the stats and what the last look found; no key can start an action.
 8. **Upgrading Redgres runs the `upgrade.sh` that came with the installed, checksummed release**: the same transaction as on the command line, with snapshot, health check and return to the old release when it fails.
-9. **A look runs once a day** and when the owner asks. The lists of Ubuntu and the name of the newest release at GitHub are the only things it fetches. Nothing is installed without the owner.
+9. **A look runs once a day** and when the owner asks. The lists of the package servers and the name of the newest release at GitHub are the only things it fetches. Nothing is installed without the owner.
 
 ## Consequences
 
 - Installing packages runs their scripts as root, so this job cannot be locked in like the other root jobs. Its rule is a short list of actions and no free text.
 - Whoever takes over the web process can ask for these actions without the password: install genuine updates, clean up, restart services or the server, install a genuine release of Redgres. They get no command, no package of their own choice and no older version. The job refuses a second restart of the server within ten minutes, so that it stays reachable over SSH.
 - A request that is older than two minutes is ignored, so nothing happens again after a restart.
-- `unattended-upgrades` of Ubuntu stays as it is. The console shows whether it is on.
+- `unattended-upgrades` of Ubuntu and Debian and `dnf-automatic` of AlmaLinux stay as they are. The console shows whether they are on.
 
 ## Alternatives
 

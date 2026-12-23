@@ -3,7 +3,9 @@ Description=Updates, clean-up and restarts that the Redgres console asks for
 Documentation=https://github.com/SSujitX/redgres
 # At the start of the server it looks at these. Package scripts of a run that is
 # under way still find them while the server goes down.
-After=network-online.target docker.service postgresql.service
+# PostgreSQL is postgresql.service on Ubuntu and Debian, and one per version on
+# AlmaLinux.
+After=network-online.target docker.service postgresql.service postgresql-17.service postgresql-18.service
 # The console could put something into its directory that ends the path unit. The
 # timer brings it back.
 Wants=redgres-care.path
@@ -29,7 +31,7 @@ LogLevelMax=notice
 # After a kill it comes back and says that the action was cut off.
 Restart=on-abnormal
 RestartSec=5s
-# Only the job is told to stop. dpkg gets the time to finish: cut off in the
+# Only the job is told to stop. dpkg or rpm gets the time to finish: cut off in the
 # middle, it leaves packages that do not work.
 KillMode=mixed
 TimeoutStopSec=15min

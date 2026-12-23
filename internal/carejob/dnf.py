@@ -249,6 +249,10 @@ def run(base):
             raise Stop("%s failed" % item.pkg)
 
 
+def resolve(base, *wanted):
+    return want(base, pairs(wanted))
+
+
 def download(base, *wanted):
     want(base, pairs(wanted))
     base.download_packages(list(base.transaction.install_set), Downloads())
