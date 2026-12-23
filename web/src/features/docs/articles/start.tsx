@@ -49,12 +49,12 @@ export function WhatRedgresDoes() {
             <tr>
               <th scope="row">5432</th>
               <td>PostgreSQL, called direct</td>
-              <td>This server only</td>
+              <td>This server, and the computers you let in</td>
             </tr>
             <tr>
               <th scope="row">6432</th>
               <td>PgBouncer, called pooled</td>
-              <td>This server only</td>
+              <td>This server, and the computers you let in</td>
             </tr>
             <tr>
               <th scope="row">6380</th>
@@ -75,8 +75,9 @@ export function WhatRedgresDoes() {
         </table>
       </div>
       <p>
-        “This server only” holds for this version even after you connect a domain. An application on another machine
-        needs an SSH tunnel. <DocLink to="postgres-connect" /> explains it.
+        At first nobody is let in, also not after you connect a domain. You open PostgreSQL to other computers in the
+        console: <DocLink to="postgres-connect" /> explains it. Redis stays on this server, and an application elsewhere
+        reaches it through an SSH tunnel.
       </p>
       <H2>What Redgres does not do</H2>
       <ul>
@@ -217,8 +218,12 @@ export function ConnectDomain() {
         </Term>
       </Terms>
       <p>
-        The names db and rs exist, but they do not open the ports of the databases. PostgreSQL, PgBouncer and Redis still
-        answer only on this server. See <DocLink to="firewall-ports" />.
+        The names db and rs exist, but they do not open the ports of the databases. PostgreSQL answers other computers
+        once you say so under{" "}
+        <DocLink to="postgres-connect" at="Open access to other computers">
+          Open access to other computers
+        </DocLink>
+        , and the connection URLs then name db. Redis answers on this server only.
       </p>
       <H2>With DNS elsewhere</H2>
       <p>

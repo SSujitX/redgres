@@ -649,7 +649,8 @@ export function FilesSettings() {
           Your command that copies a backup away. See <DocLink to="backups" />.
         </Term>
         <Term name={<><code>REDGRES_POSTGRES_PUBLIC_HOST</code>, <code>REDGRES_POSTGRES_DIRECT_PORT</code></>}>
-          Host and port in the URLs on the Databases page.
+          Host and port in the connection URLs, in place of what Redgres would show. Set them only for a PostgreSQL that
+          Redgres did not install. They open no port.
         </Term>
         <Term name={<><code>REDGRES_POSTGRES_PROTECTED_DATABASES</code>, <code>REDGRES_POSTGRES_PROTECTED_ROLES</code></>}>
           More names Redgres must never change, separated by commas.
@@ -696,8 +697,8 @@ export function FirewallPorts() {
   return (
     <>
       <Lead>
-        Redgres needs no open port of its own once a domain is connected. Only SSH has to be reachable from outside. This
-        article shows how to check that, and how to use the firewall of Ubuntu, called UFW.
+        Redgres needs no open port of its own once a domain is connected. Only SSH has to be reachable from outside, and
+        PostgreSQL if you open it to other computers. This article shows how to check that, and how to use the firewall of Ubuntu, called UFW.
       </Lead>
       <H2>Which port is for whom</H2>
       <div className="doc-table-wrap">
@@ -728,12 +729,12 @@ export function FirewallPorts() {
             <tr>
               <th scope="row">5432</th>
               <td>PostgreSQL</td>
-              <td>This server</td>
+              <td>This server, and the computers you let in</td>
             </tr>
             <tr>
               <th scope="row">6432</th>
               <td>PgBouncer</td>
-              <td>This server</td>
+              <td>This server, and the computers you let in</td>
             </tr>
             <tr>
               <th scope="row">6380</th>
@@ -759,8 +760,9 @@ export function FirewallPorts() {
       <H2>Check what is open</H2>
       <Cmd id="ports-redgres" />
       <p>
-        Every line should show <code>127.0.0.1</code>, except 8989 during the setup. If a database port shows{" "}
-        <code>0.0.0.0</code> or <code>*</code>, somebody changed its settings.
+        Every line should show <code>127.0.0.1</code>, except 8989 during the setup, and 5432 and 6432 while access from
+        other computers is open. If they show <code>0.0.0.0</code> or <code>*</code> while <Ui>Security overview</Ui> says
+        closed, somebody changed the settings by hand.
       </p>
       <Cmd id="ports-list" />
       <Cmd id="firewall-status" />
@@ -780,12 +782,12 @@ export function FirewallPorts() {
       <Cmd id="firewall-numbered" />
       <Cmd id="firewall-delete" />
       <p>
-        Do not open 5432, 6432 or 6380. A rule alone does nothing for them, because the services listen on this server
-        only. Applications elsewhere use an SSH tunnel:{" "}
-        <DocLink to="postgres-connect" at="From another machine">
-          From another machine
+        Do not add rules for 5432 and 6432 yourself. Redgres makes them when you open access, and removes them when you
+        close it:{" "}
+        <DocLink to="postgres-connect" at="Open access to other computers">
+          Open access to other computers
         </DocLink>
-        .
+        . Never open 6380: Redis does not encrypt.
       </p>
       <H2>If you locked yourself out</H2>
       <p>
@@ -907,9 +909,13 @@ export function ExpertTools() {
       <Cmd id="postgres-shell" />
       <p>
         <code>\c DATABASE</code> goes to a database, <code>\dt</code> lists its tables, <code>\q</code> leaves. pgAdmin on
-        your own computer works too, through the SSH tunnel in{" "}
-        <DocLink to="postgres-connect" at="From another machine">
-          From another machine
+        your own computer works too, once you{" "}
+        <DocLink to="postgres-connect" at="Open access to other computers">
+          open access
+        </DocLink>{" "}
+        to it, or{" "}
+        <DocLink to="postgres-connect" at="Through an SSH tunnel">
+          through an SSH tunnel
         </DocLink>
         .
       </p>

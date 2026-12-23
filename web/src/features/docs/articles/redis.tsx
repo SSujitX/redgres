@@ -137,7 +137,7 @@ export function RedisConnect() {
     <>
       <Lead>
         Redis answers on this server only, on port 6380. An application needs a Redis ACL user with its password, and has
-        to begin its keys with the prefix of that user.
+        to begin its keys with the prefix of that user. The ticket of a new user shows the whole URL, once.
       </Lead>
       <H2>What is reachable from where</H2>
       <Terms>
