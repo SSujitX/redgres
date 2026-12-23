@@ -57,6 +57,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 - Radius: 6px for a part inside a control, 8px controls, 12px surfaces, 16px dialogs.
 - Only things that float (menus, dialogs, tooltips) have a shadow.
 - Controls are 36px high for a mouse, and 44px for touch and on every screen under 768px (`--control`). Text fields in a form are 40px, those in a toolbar (search, filter) 36px, and the page-size menu 28px. All of them grow to 44px in the same cases.
+- Every text field and list has letters of 16px (`--text-md`) for touch and under 768px, the sign-in included; with smaller ones iOS zooms into the page. One rule in `components.css` says so for all of them. Do not set a size of its own on a field for these cases.
 - Page content is at most 1720px wide (`--content-width`) and centred in the space beside the sidebar. The top bar uses the same two edges (`--edge-space`). The measure is the same on every page, so nothing moves sideways between them; text keeps its own shorter measure.
 - Icons: Phosphor, regular weight, solid for the current page (`Icon`). PostgreSQL and Redis use their own marks (`EngineMark`), and the server has one of the same weight for the menu (`TreeMark`). No two pages of the menu share an icon. An icon button without visible text needs an accessible name and a `title`; the rail shows its own label instead.
 
@@ -81,7 +82,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `UrlText` | A URL in the page. It wraps after a separator, not inside a name |
 | `NameText` | A database, role, user or key name that may be long. It wraps after `_`, `.`, `-` or `:`, not inside a word |
 | `.command-line` | A command the owner runs in a terminal, on its own line |
-| `CommandText` | The text of a command that may wrap: each line on its own, the rest of a long line indented past the start of that line, options and paths in one piece |
+| `CommandText` | The text of a command that may wrap: each line on its own, the rest of a long line indented past the start of that line, options and paths in one piece. A web address that is longer than the line breaks after a `/` |
 | `CopyCommand` | One command with **Copy** beside it, for a page that waits until the owner has run it |
 | `.command-effect`, `.command-effect-stops` | What a command does to the server, in words: ink for a change, `warning` for an interruption |
 | `CommandLine`, `CopyBlock` | A server command of the documentation: title, what it changes or stops, the command in the full width, and **Copy** and **Put into terminal** below it at the right. `CopyBlock` is the part below the title, for any text to copy whole; with `secret` it copies more than it shows, and its button says so |
@@ -92,7 +93,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `UrlReachNote` | The sentence below connection URLs that work on this server only, with the way to change that |
 | `SettingRow` in `.setting-rows` | One setting: name and explanation on the left, what changes it at the right edge. With `wide` the control gets a line of its own under 768px. `.settings-part` puts the heading of a part beside its rows from 1280px |
 | `.switch` | A `button` with `role="switch"`. It says what is in force, never what a press would do |
-| `LoadProblem` | A part of a page that could not be loaded, with **Try again**. The focus goes to the heading of the part |
+| `LoadProblem` | A page or a part of it that could not be loaded, with **Try again**. The text says what is missing and leaves the button to say what to do. The focus goes to the heading of the part, or of the page. Where several parts can fail together, the page shows one for all of them, and each part says in one muted line what is missing |
 | `AccessMark` | Whether other computers may connect, in the same words in Settings and Security overview |
 | `.access-facts` | Three facts side by side between hairlines, like those of Backups, for one state of the server. They stand below each other on phones |
 | `.terminal-frame`, `.terminal-bar` | The one frame of the terminal page. It holds the question for the password, the shell and every state between, so nothing jumps when the state changes |
@@ -135,7 +136,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 - The rail has 44px squares from 1016px of height on. Below that its rows are 34px, 30px under 927px and 28px under 843px. Under 704px, or under 1016px for touch, it scrolls, and its labels are for screen readers only.
 - **Drawer** under 768px, opened from the top bar, 300px wide and at most 86% of the screen. It traps focus, closes on selection and Escape, and restores focus.
 - **Top bar**, 60px (56px on phones), white; a rule appears only when content scrolls under it. Search at the left edge of the page content; health, help, theme and the owner menu at its right edge. The page names itself in its title, not in the bar. On phones search becomes an icon, and Help leaves: Documentation is in the drawer.
-- Health in the top bar comes from the shell-owned status request and opens Health and backups. Below 1024px it is the mark alone. No shell surface shows hostnames, URLs or DSNs.
+- Health in the top bar opens Health and backups. Only `HealthReader` asks for it; a page that learns something about the services tells the shell and does not ask itself. Below 1024px it is the mark alone. No shell surface shows hostnames, URLs or DSNs.
 - Page actions belong in the page header, never in the top bar.
 
 ### Search
@@ -195,15 +196,23 @@ One title, at most one sentence that helps the owner, at most one primary action
 
 - 540px wide, 780px where values are read or compared, and pinned near the top, so it does not move when its content grows. Under 600px it is a sheet at the bottom edge.
 - The actions stay in view at the bottom while the body scrolls. A dialog that compares values scrolls only its list (`.dialog-scroll`, at least 80px), so its title, the password and the actions stay; only in a window under 360px high does the whole dialog scroll. A hairline above the actions appears only while content is hidden; a browser without scroll-driven animation always shows it.
-- An error stands in the row of the actions, where the reader is looking after pressing the button. The buttons stay on one line beside it, on a phone below it, and the field with focus stays in view above them.
+- An error stands in the row of the actions, where the reader is looking after pressing the button. Where the row is too narrow it goes above the buttons, and Cancel and the main button stay together (`.form-buttons`).
+- `Dialog` measures the bar of the actions (`--actions-height`) and keeps the field with the focus above it, whatever stands in the bar. No dialog needs a number of its own.
 - Escape and Cancel close it; a click on the backdrop does not. If something typed would be lost, a small dialog above it asks first, also when the page is left. A dialog with fields of several lines is `multiline`: its button shows Ctrl Enter, or ⌘ Enter on a Mac.
 
 ### Forms and checklists
 
-- A `select` shows the arrow of Redgres (`--select-mark`), at the distance from the edge that its text has on the left (`--select-inset`). The list it opens is that of the browser. Set `background-color` on it, not `background`, which would remove the arrow.
+- A `select` shows the arrow of Redgres (`--select-mark`), at the distance from the edge that its text has on the left (`--select-inset`). The list it opens is that of the browser. Set `background-color` on it, not `background`, which would remove the arrow. It answers the pointer like a field, with a darker border.
 - Labels above fields, hints below, 6px and 10px apart. An example belongs in the hint, not in a placeholder. A rule that can be checked in the page is said before sending. In a `NameField` it stands below the field from the start and turns into the problem, so nothing moves. Dialog actions: confirm on the right, Cancel left of it; on phones both share the width.
 - Command allow-lists use `.command-checklist`: labeled checkboxes in columns.
+- A button that is disabled or waiting does not answer the pointer.
 - While a request runs the button keeps its place and width, and focus stays where it was: use `aria-disabled`/`readOnly`, or restore focus when the request ends.
+
+### High contrast
+
+- With `forced-colors: active` the system removes grounds and shadows and paints text, borders and icons by itself. What only a ground or a shadow shows is drawn again in `forced-colors.css`, the last stylesheet: marks, switches, segments, the open entry of a list, the storage bar, messages, the focus ring of fields, and an edge around dialogs, menus and the drawer.
+- Use system colors there (`CanvasText`, `Highlight`, `ButtonText`), and `forced-color-adjust: none` only on the mark itself. States that differ by color alone need a shape: the health mark is a dot, an open diamond and a full diamond.
+- A new mark or control that is made of a ground gets its line there. The menu and the charts have theirs in their own files.
 
 ### Status and metrics
 

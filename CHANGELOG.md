@@ -67,6 +67,10 @@ All notable changes to Redgres will be documented here. The project intends to f
 - Uninstall keeps a cloudflared package it did not bring, runs the local script instead of a download, no longer calls `apt-get autoremove`, and checks reliably whether a cluster was really deleted.
 - Servers installed before 1.1.6 get the record of their PostgreSQL cluster with the next update. Without it, renewed certificates did not reach PostgreSQL.
 - A rollback was always refused on a server without the TLS helper. It works there now.
+- The health mark follows the server while the console is open, and says **No answer** instead of staying green when the server does not answer.
+- Back opens the database, Redis user or key again that was open. Their names stay out of the history of the browser.
+- In dialogs, an error no longer hides the field to correct. Phones no longer zoom into the page when a field is touched. Marks, switches and choices are visible in the high contrast colors of the system.
+- Settings says once that something could not be loaded, with one button to try again.
 - The console no longer says Degraded because PgBouncer or Redis was never set up, and Security overview no longer counts PostgreSQL's own database as something to fix.
 - The audit log is bounded to one year and 100,000 rows.
 

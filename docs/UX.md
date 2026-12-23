@@ -30,7 +30,9 @@ The user is the owner of one server. The main tasks: see whether everything is r
 A dash marks a page that stands alone in the menu.
 
 - Reload, bookmarks, Back and Forward work. An unknown path shows Overview.
+- Back and Forward also open again what was open on that page: the database, the ACL user, or the Redis key with its search. Pressing the page in the menu shows its list.
 - The path names the page and nothing else. A chosen database, table, key, ACL user, article, search text or credential never enters the URL.
+- What Back opens again is kept in the memory of the page only, because the browser writes its history to the disk. No name of a database, user or key stands in the history or in browser storage, and a reload forgets them.
 - Sign-out and a password change return the path to `/`.
 
 ## Shell
@@ -49,14 +51,17 @@ A dash marks a page that stands alone in the menu.
 
 ### Health mark
 
-- The words are **Healthy**, **Degraded**, **Health unavailable** and **Checking health**.
+- The words are **Healthy**, **Degraded**, **No answer** and **Checking health**.
+- It is never green when nobody knows. Without an answer of the server the word is **No answer**, on every page.
 - Healthy means that Redgres state, PostgreSQL direct, PgBouncer and Redis each report reachable or are not set up. Tool links do not count.
 - It stands in the top bar on every page and opens Health and backups. The word stands beside the mark from 1024px on; below that it shows on hover and focus.
-- The state is read when the console opens and whenever Overview or Health and backups reads it. It is not polled.
+- One part of the shell reads the state, and every page shows that same answer. It reads when the console opens, when Overview or Health and backups asks, when Live stats sees a service stop or come back, when the server falls silent or answers again, after every run on Updates and clean-up, and when the window comes back into view after a minute or more.
+- Between these it asks by itself, only in a window that is in view: every 5 minutes while all is well, because on most pages nothing else would notice a stop, and every 15 seconds while it is not, because a service that starts needs seconds.
+- What it asks by itself does not count as use of the session, and it waits while something typed or a password shown once would be lost.
 
 ### Owner menu
 
-- It contains **Change password** and **Sign out**, and below them the version of Redgres.
+- It contains **Change password** and **Sign out**. The version of Redgres stands below the menu and is not an item of it; a screen reader hears it as the description of the menu.
 - Down opens it at the first item, Up at the last.
 - Arrow keys move and wrap; Home and End jump.
 - Escape closes it and returns focus to its button. Tab closes it and moves on. A click outside closes it too.
@@ -123,6 +128,7 @@ A dash marks a page that stands alone in the menu.
 
 - Escape and **Cancel** close a dialog and return focus to the control that opened it. A click beside it does not close it.
 - Errors stay inside the dialog, beside its buttons, and what was typed stays with them.
+- The field with the focus is always whole above the buttons, also after an error has made their bar higher. A field gets the focus on opening only if it is in view while the dialog stands at its top; otherwise the first control gets it.
 - Closing a dialog in which something was typed about stored data asks **Close without keeping it?**, with **Keep editing** and **Discard**. Back and every other way off the page ask **Leave without keeping it?** first.
 - Enter sends a dialog from a field of one line, Ctrl/Cmd+Enter from a field of several. A dialog with such fields shows the keys in its button, and says when a new value ends with an empty line.
 - While a request runs, the dialog cannot be closed or sent twice.
@@ -344,7 +350,7 @@ It answers whether everything is running, whether the owner could get it back af
 - When single databases have no good backup, that warning lists each by name, with the reason and the time of its last good backup.
 - A backup counts as too old after 36 hours, a restore test after 30 days.
 - Without a copy on another server the page says that losing this server also loses its backups.
-- If the backup state cannot be read, the page says so and the services stay.
+- If the backup state cannot be read, the page says so with **Try again**, and the services stay.
 - Backups are read only here. [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md) describes how they run.
 - **Disk space** shows how much of the disk is free, and what the server logs may take of it, with a way to that limit in **Settings**.
 - Under 10% of free space a warning says that a full disk stops PostgreSQL, and **What to do** opens the documentation there. If the size of the disk cannot be read, the page says so. If reading again fails, the last answer stays below the message.
@@ -481,7 +487,7 @@ Who may connect, what this console may change, and how much it keeps, on one pag
 - Four parts with one heading each: **PostgreSQL**, **Redis**, **Logs and records**, **Your password**. A setting is a row: its name and what it means on the left, what changes it at the right edge. From 1280px the heading of a part stands beside its rows.
 - What lets more in or deletes something asks for the Redgres password. The way back does not.
 - Security overview and the connection URLs lead to PostgreSQL, Logs, Audit and **Disk space** to Logs and records. The page then opens at that part: its heading stands below the top bar and has the focus, and what loads above it does not push it away. It jumps there and does not glide. From the menu the page opens at its top.
-- Each part loads on its own. One that cannot says so in its place, with **Try again**, and the others stay usable.
+- Each part loads on its own, and what has loaded is usable. If something could not be loaded, one message at the top says so with one **Try again** for all of it, and each part names what is missing, for example "The switches are not loaded."
 
 ### What this console may change
 
@@ -532,6 +538,8 @@ Who may connect, what this console may change, and how much it keeps, on one pag
 
 - Everything works with a keyboard and has a visible focus ring.
 - State is always a word. Colour and shape only support it.
+- In the high contrast colours of the system, marks, switches, choices, the open entry of a list and the edges of what floats stay visible, and the three states of the health mark differ by shape.
+- Every field has letters of 16px on phones and for touch, so that no browser zooms into the page.
 - Every field has a label, and its problem is tied to it. Errors are announced.
 - While the drawer, search or a dialog is open, keyboard focus stays inside it.
 - At 200% zoom and on a 320px phone no page scrolls sideways. Wide tables scroll inside their own frame, or become labelled lists.

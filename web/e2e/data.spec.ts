@@ -635,6 +635,24 @@ test("settings and removal lie above the rows, which take the wheel", async ({ s
 test.describe("with a finger", () => {
   test.use({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true });
 
+  test("the lists beside a search show their words", async ({ shellPage: page }) => {
+    await stubData(page);
+    /** The room of the list for its words, less their width. */
+    const spare = (list: Locator) =>
+      list.evaluate((node: HTMLSelectElement) => {
+        const style = getComputedStyle(node);
+        const pen = document.createElement("canvas").getContext("2d")!;
+        pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        const sides = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 2 * parseFloat(style.borderLeftWidth);
+        return node.getBoundingClientRect().width - sides - pen.measureText(node.selectedOptions[0].text).width;
+      });
+    const sheet = await openRows(page);
+    expect(await spare(sheet.getByLabel("Search in"))).toBeGreaterThanOrEqual(0);
+    await page.goto("/redis/keys");
+    await expect(page.getByRole("button", { name: "storefront:config" })).toBeVisible();
+    expect(await spare(page.locator(".sheet-search > select"))).toBeGreaterThanOrEqual(0);
+  });
+
   test("everything in the data pages is large enough to hit", async ({ shellPage: page }) => {
     await stubData(page);
     /** The names of controls that take less than 44px of the screen, with the room added around them. */
