@@ -718,7 +718,9 @@ export function Updates() {
       <Terms>
         <Term name="Something had changed">Look at the new list and start again. Nothing was installed.</Term>
         <Term name="Another program installs packages">
-          Often the system itself, which installs security updates in the morning. Try again some minutes later.
+          <On system="debian">Often the system itself, which installs security updates in the morning. </On>
+          <On system="rhel">Somebody runs dnf in a terminal, or the system does it by itself. </On>
+          Try again some minutes later.
         </Term>
         <Term name="The package manager reported an error">
           Choose <Ui>Show the output</Ui>. The last lines name the package. If an earlier installation was cut off, this
@@ -1144,7 +1146,7 @@ export function DiskSpace() {
         <On system="rhel">
           <code>messages</code>, <code>secure</code>, <code>cron</code> and <code>maillog</code>
         </On>
-        . The system writes these files only if <code>rsyslog</code> is installed. When one of the three shares is used up,
+        . The system writes these files only if <code>rsyslog</code> is installed. When one of the three is over its share,
         its oldest lines go, also while the others have room.
       </p>
       <p>

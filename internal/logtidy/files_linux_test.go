@@ -194,7 +194,7 @@ func TestArchivesWithADay(t *testing.T) {
 	s.put("../messages", live, 0)
 	s.put("../messages-20261220", part, 0)
 	s.put("../messages-20261213", part, 0)
-	s.put("../messages-20261206.gz", part, 0)
+	s.put("../messages-20261206.gz", append(part, part...), 0)
 	s.put("../secure-20261129", part, 200*time.Hour)
 	s.put("../syslog", live, 0) // not a log of this system
 	for _, name := range []string{"../messages-20261220", "../messages-20261213", "../messages-20261206.gz"} {
