@@ -255,7 +255,8 @@ var (
 	sqlRoleBare = regexp.MustCompile(`(?i)(\b(?:alter|create)` + sqlSpace + `+(?:role|user|group)\b[^;]*?\bpassword` + sqlSpace + `+)([^\s'"$;\[][^\s;]*)`)
 	// A comment where the password should follow. Nobody writes one, so all that
 	// comes after it is hidden.
-	sqlComment = regexp.MustCompile(`(?i)(?:\b(?:password|identified(?:\s+by)?)\s*(/\*|--[^\n]*\n)|\b(?:alter|create)\s*(/\*|--[^\n]*\n)(?s:.*?)\bpassword\b)`)
+	sqlComment    = regexp.MustCompile(`(?i)(?:\b(?:password|identified(?:\s+by)?)\s*(/\*|--[^\n]*\n)|\b(?:alter|create)\s*(/\*|--[^\n]*\n)(?s:.*?)\bpassword\b)`)
+	unfinishedURL = regexp.MustCompile(`://[^\s"<>]*\z`)
 )
 
 func hideSQLPassword(text string, until time.Time) string {
@@ -288,7 +289,12 @@ func cutAtSQLComment(text string) string {
 	if at == nil {
 		return text
 	}
-	return text[:max(at[2], at[4])] + hidden
+	kept := text[:max(at[2], at[4])]
+	// The password of an address can hold these signs. Without the @ after it no rule would know it.
+	if address := unfinishedURL.FindStringIndex(kept); address != nil {
+		kept = kept[:address[0]+len("://")]
+	}
+	return kept + hidden
 }
 
 var insert = regexp.MustCompile(`(?i)\binsert\s*(?:into\s[^();]*)?\(([^)]*)\)\s*(?:values\b\s*)?`)
