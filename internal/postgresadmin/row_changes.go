@@ -213,7 +213,7 @@ func (c PoolCatalog) TruncateTable(ctx context.Context, login ProjectLogin, sche
 		return err
 	}
 	defer conn.close()
-	err = conn.change(ctx, changeLockTimeout, func(tx pgx.Tx) error {
+	return mapTruncateTableError(conn.change(ctx, changeLockTimeout, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, sql); err != nil {
 			return err
 		}
@@ -226,7 +226,16 @@ func (c PoolCatalog) TruncateTable(ctx context.Context, login ProjectLogin, sche
 			return MutationBlocked{Message: tableInheritedMessage}
 		}
 		return nil
-	})
+	}))
+}
+
+func mapTruncateTableError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, errOutcomeUnknown) {
+		return OutcomeUnknown{Message: truncateUnknownMessage}
+	}
 	var blocked MutationBlocked
 	if errors.As(err, &blocked) {
 		return blocked
@@ -246,8 +255,5 @@ func (c PoolCatalog) TruncateTable(ctx context.Context, login ProjectLogin, sche
 			return MutationBlocked{Message: truncateReadOnlyMessage}
 		}
 	}
-	if err != nil {
-		return ErrUnavailable
-	}
-	return nil
+	return ErrUnavailable
 }

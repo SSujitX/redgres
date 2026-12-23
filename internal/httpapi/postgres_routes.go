@@ -673,6 +673,11 @@ func (s *Server) writePostgresError(w http.ResponseWriter, r *http.Request, err 
 		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, refused.Message, refused.Fields)
 		return
 	}
+	var unknown postgresadmin.OutcomeUnknown
+	if errors.As(err, &unknown) {
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeOutcomeUnknown, unknown.Error())
+		return
+	}
 	var tooSlow postgresadmin.ReadTooSlow
 	if errors.As(err, &tooSlow) {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, tooSlow.Error())

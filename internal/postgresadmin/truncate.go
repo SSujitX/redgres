@@ -85,6 +85,9 @@ func mapTruncateError(err error) error {
 	if err == nil {
 		return nil
 	}
+	if errors.Is(err, errOutcomeUnknown) {
+		return OutcomeUnknown{Message: truncateUnknownMessage}
+	}
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
 		switch pgErr.Code {

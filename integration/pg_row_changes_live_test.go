@@ -731,6 +731,7 @@ func TestLiveTableEstimates(t *testing.T) {
 	pg.dropLater(t, []string{name}, []string{owner})
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
+	var version int
 	created, err := pg.svc.Create(ctx, name, owner)
 	if err != nil {
 		t.Fatal(err)
@@ -762,6 +763,49 @@ CREATE TABLE g_forgotten (id int); INSERT INTO g_forgotten VALUES (1)`)
 	}
 	if want := "a_empty=0 b_counted=6 c_estimated=3 d_parts=5 e_part=5 f_part=0 g_forgotten=none"; strings.Join(got, " ") != want {
 		t.Fatalf("estimates = %v, want %s", got, want)
+	}
+
+	// Statistics can hold any number: since PostgreSQL 18 the owner may write them.
+	for reltuples, want := range map[string]int64{"1e30": 9007199254740991, "Infinity": 6, "NaN": 6, "-5": 6} {
+		mustExec(t, super, "UPDATE pg_class SET reltuples = '"+reltuples+"' WHERE relname IN ('b_counted', 'e_part')")
+		tables, err := pg.svc.Tables(ctx, name)
+		if err != nil {
+			t.Fatalf("%s: %v", reltuples, err)
+		}
+		for _, item := range tables.Tables {
+			if item.Name == "b_counted" && (item.EstimatedRows == nil || *item.EstimatedRows != want) {
+				t.Errorf("%s: estimate = %v, want %d", reltuples, item.EstimatedRows, want)
+			}
+		}
+		page, err := pg.svc.Rows(ctx, name, "public", "b_counted", postgresadmin.RowQuery{Limit: 10})
+		if err != nil || page.Total < 6 || len(page.Rows) != 6 {
+			t.Errorf("%s: rows = %d of %d, %v", reltuples, len(page.Rows), page.Total, err)
+		}
+	}
+	if pg.super.QueryRow(ctx, "SELECT current_setting('server_version_num')::int").Scan(&version) == nil && version >= 180000 {
+		mustExec(t, conn, "SELECT pg_restore_relation_stats('schemaname', 'public', 'relname', 'b_counted', 'reltuples', 1e30::real)")
+		if _, err := pg.svc.Tables(ctx, name); err != nil {
+			t.Errorf("statistics written by the owner: %v", err)
+		}
+	}
+}
+
+// The key of such a table cannot be sent as a value, but a row can still be
+// deleted by its version.
+func TestLiveCompositeTypeKey(t *testing.T) {
+	l := openLiveTables(t, "compkey")
+	mustExec(t, l.app, `
+CREATE TYPE place AS (x int, y int);
+CREATE TABLE placed (at place PRIMARY KEY, v text); INSERT INTO placed VALUES (ROW(1, 2), 'a'), (ROW(3, 4), 'b')`)
+	rec := l.call(t, http.MethodDelete, "placed", "/rows", `{"table_confirmation":"placed","owner_password":"`+liveOwnerPassword+`","primary_key_values":["(1,2)"]}`)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "composite type") {
+		t.Fatalf("delete by key = %d %s", rec.Code, rec.Body.String())
+	}
+	ref := l.page(t, "placed", "").Refs[0]
+	want(t, "update by version", l.patch(t, "placed", liveChange{ref, map[string]*string{"v": str("c")}}), http.StatusOK)
+	want(t, "delete by version", l.remove(t, "placed", l.page(t, "placed", "").Refs[0]), http.StatusOK)
+	if got := l.one(t, "SELECT count(*)::text FROM placed"); got != "1" {
+		t.Fatalf("rows left = %s", got)
 	}
 }
 

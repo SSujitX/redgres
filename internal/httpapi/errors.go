@@ -18,6 +18,7 @@ const (
 	CodeMethodNotAllowed      = "method_not_allowed"
 	CodeReauthRequired        = "reauth_required"
 	CodeDependencyUnavailable = "dependency_unavailable"
+	CodeOutcomeUnknown        = "outcome_unknown"
 	CodeOperationInProgress   = "operation_in_progress"
 	CodeInternal              = "internal"
 )
