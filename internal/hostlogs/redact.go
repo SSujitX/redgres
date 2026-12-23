@@ -384,11 +384,16 @@ func looksLikeKeyLine(line string) bool {
 	return upper && lower && digit
 }
 
+// hideEndOfKey is for a key whose beginning was cut away.
+var hideEndOfKey = replace(`(?:[A-Za-z0-9+/=]+\n)*-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----`, hidden)
+
 // Redact makes the output of a program harmless to show, with the rules of the
-// logs. Every line stands alone, so a quote that nobody closed hides one line.
+// logs. Private keys go as a whole; everything else is looked at line by line, so
+// that a quote that nobody closed hides one line and not the rest.
 func Redact(output string) string {
 	until := time.Now().Add(maxHiding)
-	lines := strings.Split(clean(output), "\n")
+	output = hideEndOfKey(rules[0].hide(clean(output), until), until)
+	lines := strings.Split(output, "\n")
 	for i, line := range lines {
 		lines[i] = hideSecretsUntil(line, until)
 	}

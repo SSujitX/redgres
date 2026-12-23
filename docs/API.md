@@ -352,6 +352,97 @@ PUT logs takes `{"limit_mb":512,"owner_password":"…"}` and answers `{"limit_mb
 
 Errors: a value that is not in the list `400` `validation_error` with `fields.limit_mb` or `fields.keep_days` `invalid`; wrong or missing password `403` `reauth_required`; too many attempts `429`; an API key `403` `console_only`, whatever its capabilities. `503` `dependency_unavailable` means that nothing was changed, also when the limit could not be handed to the job that shortens the logs. Audit event `settings.storage` with the target `logs` or `audit` and `from` and `to`, in the same transaction as the change; a refused password and a limit that could not be handed over are recorded as `failure`.
 
+### Live stats and server care ([ADR-020](decisions/ADR-020-live-stats-and-server-care.md))
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/v1/server/stats` | How busy the server is right now (`platform.read`) |
+| GET | `/api/v1/server/stats/history` | The last hour, one point every ten seconds (`platform.read`, no MCP tool) |
+| GET | `/api/v1/server/care` | Updates, what can be cleaned up, and the last action (`platform.read`) |
+| GET | `/api/v1/server/care/output` | The end of what the last action printed (`platform.settings`, console only) |
+| POST | `/api/v1/server/care/check` | Look again (`platform.settings` + CSRF, console only) |
+| POST | `/api/v1/server/care/update` | Install the updates of Ubuntu (the same, and the owner password) |
+| POST | `/api/v1/server/care/clean` | Remove what nothing needs any more (as update) |
+| POST | `/api/v1/server/care/restart` | Restart one service (as update) |
+| POST | `/api/v1/server/care/reboot` | Restart the server (as update) |
+| POST | `/api/v1/server/care/upgrade` | Install the newest release of Redgres (as update) |
+
+A page that stays open adds `?live=1` to a GET. Such a request does not count as use of the session, so an open page is signed out like an idle one.
+
+**GET stats** answers:
+
+```json
+{
+  "at": "2026-12-24T10:00:00.123Z",
+  "system": { "hostname": "db-1", "os": "Ubuntu 24.04.3 LTS", "kernel": "6.8.0-51-generic", "arch": "x86_64", "cpu_model": "AMD EPYC 7543P", "started_at": "2026-12-01T08:00:00Z", "timezone": "Etc/UTC" },
+  "cpu": { "percent": 12.5, "cores": 4, "load": [0.42, 0.31, 0.2], "waiting_percent": 0.3, "stolen_percent": 0 },
+  "memory": { "total_bytes": 8322039808, "used_bytes": 3221225472, "available_bytes": 5100814336, "swap_total_bytes": 0, "swap_used_bytes": 0 },
+  "disks": [ { "mount": "/", "type": "ext4", "total_bytes": 84280717312, "used_bytes": 32741109760, "free_bytes": 51539607552, "files_percent": 4.1 } ],
+  "disk_activity": { "read_bytes_per_second": 0, "written_bytes_per_second": 40960 },
+  "network": { "received_bytes_per_second": 1200, "sent_bytes_per_second": 5400, "received_bytes": 734003200, "sent_bytes": 1073741824 },
+  "services": [ { "id": "postgresql", "running": true, "cpu_percent": 3.1, "memory_bytes": 268435456, "processes": 14 } ],
+  "processes": [ { "pid": 812, "name": "postgres", "account": "postgres", "cpu_percent": 3.1, "memory_bytes": 12582912, "service": "postgresql" } ],
+  "request_id": "…"
+}
+```
+
+What cannot be measured is `null`, never 0: a whole part, or one number in it. `system` is always there, and each of its fields but `arch` can be `null`. `disks`, `services` and `processes` are `[]` when there is nothing to tell. Rates and percentages are averages since the measurement before, one to ten seconds; they are `null` in the first second after Redgres started. All who ask within one second get the same measurement.
+
+- `cpu.percent` is the work of all cores together, up to 100. `waiting_percent` (idle, but something waits for a disk) and `stolen_percent` (the machine below gave the time to another server) are not part of it.
+- `memory.used_bytes` is total minus available, so memory that the kernel only uses as a cache is not used.
+- `disks` are the file systems on disks of this server, each once. Network file systems are left out, because asking them can hang; so is a separate `/home`, which `redgres.service` cannot see. `free_bytes` is what ordinary programs may still use, so used and free can be less than the total. `files_percent` is how much of the possible number of files exists.
+- `network` and `disk_activity` count real interfaces and whole disks, so that traffic to a container and a partition do not count twice.
+- `services` holds, in this order, those that this server has: `postgresql`, `pgbouncer`, `redis`, `redgres`, `tunnel`, `pgadmin`, `redis_insight`, and last `other` for everything else, the kernel too. `cpu_percent` is of the whole server. `memory_bytes` leaves out the cache of files, which the kernel can drop at any time, and counts shared memory once, so the buffers of PostgreSQL are in it.
+- `processes` are the 20 busiest and the 20 largest, each once. `memory_bytes` is what only this process holds, which is less than RES in `top`. The command line is never read. `name` is what the process calls itself. `account` is a number for an account that only a container knows.
+
+**GET history** answers `{"every_seconds":10,"points":[{"at":"…","cpu_percent":12.5,"memory_percent":38.7,"received":1200,"sent":5400,"read":0,"written":40960}],"request_id":"…"}`, oldest first and at most one hour. It is only in memory and begins again with every start of Redgres. The last four are bytes per second or `null`. A moment that was not measured has no point.
+
+Stats answers `503` `dependency_unavailable` when the server cannot be measured, at the latest after 3 seconds.
+
+**GET care** answers:
+
+```json
+{
+  "available": true,
+  "state": {
+    "at": "2026-12-24T03:12:00Z", "plan": "0123456789abcdef0123456789abcdef",
+    "packages": [ { "name": "libssl3t64", "from": "3.0.13-0ubuntu3.5", "to": "3.0.13-0ubuntu3.6", "security": true } ],
+    "package_count": 1, "security_count": 1, "held_back": [], "automatic": true,
+    "reboot_needed": false, "reboot_for": [], "restart_needed": [], "services": ["postgresql", "pgbouncer", "redis", "tunnel", "redgres"],
+    "clean": [ { "part": "downloads", "bytes": 73400320, "count": 12, "items": ["…"] } ],
+    "release": { "installed": "1.0.0", "latest": "1.1.0", "newer": true }
+  },
+  "run": {
+    "id": "…", "action": "update", "running": true, "waiting": false, "step": "installing", "failed": "",
+    "started_at": "2026-12-24T10:00:01Z", "ended_at": null,
+    "scope": "all", "databases": false, "parts": null, "service": "", "version": "",
+    "updated": 0, "removed": 0, "freed": 0
+  },
+  "request_id": "…"
+}
+```
+
+`available` is false when `redgres-care.path` is not installed; `state` and `run` are then `null`. `state` is what the last look found, and `null` before the first one. `state.failed` says why the newest look did not end; the rest is then from the look before. A package that takes services down while it is installed names them in `restarts`. The lists hold at most 500 packages and 100 names per part; the counts are complete. The parts are `downloads`, `packages`, `images` and `crashes`.
+
+`run` is the last action or the one under way, also a look that the daily timer began. `waiting` means asked for and not begun. `step` is `waiting`, `looking`, `downloading`, `installing`, `removing`, `restarting` or `checking` while it runs. `failed` is empty when it worked, else `invalid_request`, `packages_busy`, `changed`, `offline`, `no_space`, `packages_failed`, `service_failed`, `upgrade_failed`, `too_soon`, `interrupted`, `not_supported`, `internal`, or `not_started` when the job did not begin within 30 seconds; the request is then withdrawn. A run that a restart of the server cut off is `interrupted`, except a `reboot`, which then worked.
+
+**GET output** answers `{"text":"…","cut":false,"request_id":"…"}`: at most the last 64 KB, without control characters and with secrets hidden as in Logs. `cut` is true when there was more. The text is empty for an action that did not begin.
+
+The six POSTs take only the fields below and answer `202` `{"id":"…","request_id":"…"}` when the request is handed to the job. `GET care` tells how it goes on, also after the action restarted Redgres itself.
+
+| Action | Body |
+|---|---|
+| `check` | none |
+| `update` | `{"plan":"…","scope":"security","databases":false,"owner_password":"…"}`; `scope` is `security` or `all`, `databases` adds what restarts PostgreSQL, PgBouncer or Redis |
+| `clean` | `{"plan":"…","parts":["downloads","packages"],"owner_password":"…"}` |
+| `restart` | `{"service":"pgbouncer","owner_password":"…"}`; `postgresql`, `pgbouncer`, `redis`, `tunnel` or `redgres` |
+| `reboot` | `{"owner_password":"…"}` |
+| `upgrade` | `{"version":"1.1.0","owner_password":"…"}` |
+
+Errors, in this order: `400` `validation_error` with `fields.plan`, `scope`, `parts`, `service` or `version` `invalid`; `503` `dependency_unavailable` when the job is not installed; `409` `operation_in_progress` while an action waits or runs; `409` `conflict` when `plan` or `version` is not the one in `state` any more; `403` `reauth_required` and `429` for the password; `503` when the request could not be handed over, and then nothing happens. An API key gets `403` `console_only`, whatever its capabilities.
+
+Audit: `server.update` (target: the scope), `server.clean` (the parts), `server.restart` (the service), `server.reboot` (`server`) and `server.upgrade` (the version). `started` is recorded before the request is handed over, and exactly one `success` or `failure` when it ended, with the same request ID and address. Metadata: `databases` and `updated`, or `removed` and `freed`, and `failed`. A look is not recorded.
+
 ### Terminal ([ADR-016](decisions/ADR-016-terminal-and-logs.md))
 
 | Method | Path | Purpose |
@@ -1765,6 +1856,7 @@ redis.user.rotate, redis.user.delete
 redis.keys.update, redis.keys.expire, redis.keys.delete
 platform.backup.request, platform.verify.request
 terminal.open, terminal.end, terminal.password
+server.update, server.clean, server.restart, server.reboot, server.upgrade
 ```
 
 Audit metadata may include names, preset, prefix, counts, operation ID, and safe failure category. It must not include passwords, full URLs, ciphertext, session/CSRF values, token files, raw database errors, SQL text containing values, or Authorization/Cookie headers.

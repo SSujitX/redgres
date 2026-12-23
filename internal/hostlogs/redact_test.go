@@ -213,6 +213,16 @@ func TestRedactOutput(t *testing.T) {
 	if len(lines) != 5 || lines[0] != "Setting up postgresql-17 (17.7-1) ..." || lines[3] != "Fetched 12 kB" || lines[4] != "" {
 		t.Fatalf("%q", lines)
 	}
+	const body = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj\nabc=\n-----END PRIVATE KEY-----"
+	for in, want := range map[string]string{
+		"a\n-----BEGIN PRIVATE KEY-----\n" + body + "\nb": "a\n" + hidden + "\nb",
+		body + "\nb": hidden + "\nb",
+		"a\n-----BEGIN PRIVATE KEY-----\nabc=\nb": "a\n" + hidden,
+	} {
+		if got := Redact(in); got != want {
+			t.Errorf("%q becomes %q, want %q", in, got, want)
+		}
+	}
 	if Redact("") != "" {
 		t.Fatal("nothing became something")
 	}
