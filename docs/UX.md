@@ -17,6 +17,8 @@ The user is the owner of one server. The main tasks: see whether everything is r
 | | **Audit** | `/audit` |
 | **System** | **System** | `/system` |
 | | **Domain & Network** | `/domain` |
+| | **Live stats** | `/stats` |
+| | **Updates and clean-up** | `/updates` |
 | | **Logs** | `/logs` |
 | | **Terminal** | `/terminal` |
 | | **API and MCP** | `/api-keys`, its reference `/api-keys/reference` |
@@ -156,7 +158,8 @@ It answers one question: is everything on this server reachable?
 - If Redis has no ACL file, the page warns that users created here are lost when Redis restarts.
 - **Recent audit** lists the eight newest events. Its failure leaves the rest of the page alone.
 - **Quick create** offers **Create database** only while PostgreSQL direct is reachable. Until that is known its place stays empty.
-- **Refresh** reads the services, the Redis figures and the recent audit again.
+- **This server** is one line below the services: processor, memory, the fullest disk, how many updates wait, and the way to **Live stats**. Its place is there from the start. What cannot be read is left out without a message, because the page behind the link says why.
+- **Refresh** reads the services, the Redis figures, the server and the recent audit again.
 
 ## Databases
 
@@ -356,6 +359,34 @@ It answers whether everything is running, whether the owner could get it back af
 - The logs are checked every hour and can pass the limit in between, so the page does not promise a hard limit.
 - Under 10% of free space a warning says that a full disk stops PostgreSQL, and **What to do** opens the documentation there. A disk whose size cannot be told is left out; if the size of the logs cannot be read, the page says so and the choice still works. If reading again fails, the last answer stays below the message.
 - **Changes to your data** holds the six permissions of [Changing stored data](#changing-stored-data) as switches. Turning one on asks for the Redgres password; turning one off does not. A switch that the server configuration sets says so and cannot be moved.
+
+## Live stats
+
+It answers three questions: is this server fine, what uses it, and is something running out. Path `/stats`, [ADR-020](decisions/ADR-020-live-stats-and-server-care.md).
+
+- The sentence below the title says how long the server has been running and whether something runs out. A service that does not run, a disk with less than 10% free, memory at 90% for a minute and a processor at 90% for five minutes each get one warning with the way to what helps. The warnings hold no number that moves, and a short peak makes none.
+- **The last hour** is four charts with one time: processor, memory, network, disk activity. Pointing at any of them shows the same moment in all four, and the numbers beside them are then those of that moment. A finger holds the moment until **Back to now**. The row of times is a slider for the keyboard: arrows move by one point, Page Up and Page Down by five minutes, Home and End to the ends, Escape back to now.
+- Processor and memory always reach to 100%. The rates end at a round number that fits the hour, never below 100 KB/s, so a quiet hour looks quiet. What was received and read stands above its line, what was sent and written below. A time without measurements is a gap, not a line.
+- **What uses the server** lists the services with their share of the whole processor and their memory. **Everything else** is the system and other programs, so that nothing is hidden.
+- **Disk** says what is free, and offers **Clean up** when little is. **This server** says what it is.
+- **Busiest processes** shows ten, by processor or by memory: the name and the account, never the command line. Processes that look equal keep their places, and nothing changes places while the pointer is on the list.
+- The numbers are new every two seconds. **Live** pauses them, and they rest while the tab is hidden. These questions do not count as use of the session. When the server does not answer, the page says since when, steps back and goes on by itself.
+- What cannot be measured says **Not measured**, never 0. A server that hides everything still gets a page that says so.
+- A screen reader hears a warning, a lost connection and the moment it chose, not every new number.
+
+## Updates and clean-up
+
+It answers whether everything is up to date, what would happen, and what is happening. Path `/updates`, [ADR-020](decisions/ADR-020-live-stats-and-server-care.md).
+
+- The sentence below the title says how many updates wait, how many of them are for security, whether the server needs a restart, and how long ago Redgres looked. **Look again** needs no password.
+- **Redgres**: what is installed, the newest release, what is new, **Upgrade to** that version.
+- **System updates**: each package with the version it has and the one it gets; the part that differs stands out. **All updates** or **Security only**. The list is exactly what would be installed. What restarts PostgreSQL, PgBouncer or Redis stands apart below a box that is not checked and names what goes down. The page takes the name of the system from the server.
+- **Clean-up**: four parts with their size and what they are. A part with nothing in it cannot be chosen.
+- **Restart**: one service, or the server, each with what is away meanwhile. One that still runs the version from before an update says so.
+- Every action asks in a dialog that says in one or two sentences what happens and what goes down, takes the Redgres password, and has a button named after the action.
+- While an action runs, its step and its time stand at the top, the output on demand, and the other actions wait. If the console goes away with the action, the page says that this is expected, keeps asking and shows the result when it is back. After five minutes it says where else to look. After an upgrade of Redgres it loads itself again.
+- A result is news for ten minutes and then one quiet line at the end of the page. A failure says what that means for the server and what to do next. When the last look failed, the page says why and keeps showing what the look before it found.
+- Where the helper is missing, the page has the command that adds it. On a system whose packages Redgres does not know, one sentence says so, and restarts and the upgrade of Redgres still work.
 
 ## Expert tools
 
