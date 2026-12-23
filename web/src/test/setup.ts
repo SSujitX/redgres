@@ -21,6 +21,9 @@ configure({
     }),
 });
 
+// jsdom has no page to scroll, and would write a line about it for every call.
+window.scrollTo = () => {};
+
 // Pages write their path to the URL, which jsdom keeps between tests.
 afterEach(() => {
   window.history.replaceState(null, "", "/");

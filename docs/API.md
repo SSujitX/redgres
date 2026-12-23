@@ -100,7 +100,7 @@ GET `/session` still returns configured public hostnames so the UI can show Open
 
 **GET `/api/v1/status`** requires a session cookie and the `platform.read` capability, and does not require CSRF. The capability set is currently a static single-owner grant (the same list `GET /api/v1/session` returns), so the capability check cannot deny this route today; the session check is what enforces access.
 
-The handler always returns `200` when it runs, even if every component is down. Partial failure is represented per component; it is not a `503`. `503` `dependency_unavailable` happens only when `requireSession` cannot read SQLite (the same control-plane storage failure as other authenticated routes). Missing session is `401` `unauthorized` with no `components` key. `POST`, `PUT`, `PATCH`, and `DELETE` are `405` `method_not_allowed`. The response is `Cache-Control: no-store`. There are no query parameters; the path is exactly `/api/v1/status`.
+The handler always returns `200` when it runs, even if every component is down. Partial failure is represented per component; it is not a `503`. `503` `dependency_unavailable` happens only when `requireSession` cannot read SQLite (the same control-plane storage failure as other authenticated routes). Missing session is `401` `unauthorized` with no `components` key. `POST`, `PUT`, `PATCH`, and `DELETE` are `405` `method_not_allowed`. The response is `Cache-Control: no-store`. The only query parameter is `live=1`: the console adds it when it asks by itself, and such a request does not count as use of the session. The path is exactly `/api/v1/status`.
 
 Success `200`:
 
@@ -1007,9 +1007,9 @@ Dialog and result in the interface: [UX.md, Truncate and drop](UX.md#truncate-an
 ```json
 {
   "access": {
-    "available": true, "open": false, "applying": false, "failed": "",
+    "available": true, "open": false, "applying": false, "asked": "", "failed": "",
     "address": "", "suggested_address": "203.0.113.7", "sources": [],
-    "direct_port": "5432", "pooled_port": "6432",
+    "direct_port": "5432", "pooled_port": "6432", "firewall": "on",
     "certificate": "self_signed", "your_address": "198.51.100.4"
   },
   "request_id": "..."
@@ -1018,11 +1018,14 @@ Dialog and result in the interface: [UX.md, Truncate and drop](UX.md#truncate-an
 
 | Field | Meaning |
 |---|---|
-| `available` | Redgres installed this cluster and its root job is there. When false, the owner opens it by hand |
+| `available` | Redgres installed this cluster and its root job is there. When false, the owner opens and closes it by hand |
+| `open` | Whether something listens for other computers, on either port. True until both are closed, also after a closing that failed halfway, and for a cluster that Redgres does not manage |
 | `applying` | The job owes an answer to the last request. `open`, `address` and `sources` say what is in force until then |
-| `failed` | Why the last request was not carried out: `not_managed`, `invalid_request`, `postgres_failed`, `pgbouncer_failed`, `firewall_failed`, `internal`, or `no_answer` when the job said nothing for four minutes |
+| `asked` | What the last request wanted, `open` or `close`, also while it is applied. Empty when there was none |
+| `failed` | Why the last request was not carried out: `not_managed`, `invalid_request`, `too_late`, `postgres_failed`, `pgbouncer_failed`, `firewall_failed`, `internal`, or `no_answer` when the job said nothing for four minutes. After `asked` `open` the state from before is back. After `close` nothing opens again; `open` says whether it is closed all the same |
 | `address` | What the URLs name while it is open: the host name of the database with a certificate, otherwise the address the owner confirmed |
 | `suggested_address` | What to offer the owner: that host name, the address given for the domain, or the address of the first setup. Can be empty |
+| `firewall` | Whether the firewall of the server (UFW, on AlmaLinux firewalld) backs the list of addresses: `on`, `off`, or `none` when it is not installed. Without it other addresses reach the ports and are turned away by PostgreSQL and PgBouncer alone. Empty when it did not answer |
 | `certificate` | `trusted` once PostgreSQL shows the certificate of the domain, otherwise `self_signed` |
 | `your_address` | Where this request came from. Empty for the server itself |
 

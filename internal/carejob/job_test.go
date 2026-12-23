@@ -212,6 +212,93 @@ func TestRequestsThatAreNotAnswered(t *testing.T) {
 	}
 }
 
+// Whoever has taken over the console can put a folder in the place of the request,
+// and the console could never write one again. The journal says where the folder
+// went, also right after another refusal, but not every time.
+func TestFolderInPlaceOfTheRequest(t *testing.T) {
+	s, _ := looked(t)
+	journal := &strings.Builder{}
+	s.log = slog.New(slog.NewTextHandler(journal, nil))
+	s.sys.request = "nonsense"
+	if err := s.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		s.sys.refused, s.sys.folder = errors.New("the request is not a regular file"), true
+		if err := s.Run(t.Context()); err != nil || s.sys.folder || s.stuck {
+			t.Fatalf("%v, still there: %v", err, s.sys.folder)
+		}
+	}
+	if text := journal.String(); strings.Count(text, servercare.RequestFile+".aside-x") != 1 || strings.Count(text, "\n") != 2 {
+		t.Error(text)
+	}
+	if run := s.do(servercare.Request{Action: servercare.Check}); run.Failed != "" {
+		t.Errorf("%+v", run)
+	}
+}
+
+// The console withdraws a request at the moment when the job has read it, and
+// writes down that nothing was done.
+func TestWithdrawnRequest(t *testing.T) {
+	s, _ := looked(t)
+	before := s.sys.files[servercare.RunFile]
+	s.sys.withdrawn = true
+	s.ask(servercare.Request{Action: servercare.Reboot})
+	if err := s.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if s.sys.did("reboot") || s.sys.files[servercare.RunFile] != before {
+		t.Errorf("%q", s.sys.ran)
+	}
+}
+
+// Whoever has taken over the console can write a request all the time, but no text
+// of their own into the journal of the system, and not many lines.
+func TestRefusedRequestsLeaveTheJournalAlone(t *testing.T) {
+	s, _ := looked(t)
+	journal := &strings.Builder{}
+	s.log = slog.New(slog.NewTextHandler(journal, nil))
+	for range 2 {
+		journal.Reset()
+		for _, body := range []string{
+			`{"` + strings.Repeat("noise", 600) + `":1}`,
+			`{"action":"noise`,
+			`{"id":"` + strings.Repeat("d", 32) + `","at":"` + time.Now().UTC().Format(time.RFC3339) + `","action":"restart","service":"noise"}`,
+		} {
+			for range 5 {
+				s.sys.request = body
+				if err := s.Run(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if text := journal.String(); strings.Count(text, "\n") != 1 || strings.Contains(text, "noise") || !strings.Contains(text, errUnreadable.Error()) {
+			t.Errorf("%d bytes: %.500s", len(text), text)
+		}
+		s.sys.boot.Since = s.sys.boot.Since.Add(-refusalPause)
+	}
+}
+
+// systemd starts the job again for as long as the request is there.
+func TestPauseWhenTheRequestCannotBeRemoved(t *testing.T) {
+	s, _ := looked(t)
+	run := func() time.Duration {
+		start := time.Now()
+		_ = s.Run(t.Context())
+		return time.Since(start)
+	}
+	s.pause = 30 * time.Millisecond
+	s.sys.refused, s.sys.stuck = errors.New("a directory"), errors.New("not empty")
+	if took := run(); took < s.pause {
+		t.Errorf("only %s", took)
+	}
+	s.pause = time.Hour
+	s.stuck, s.sys.refused, s.sys.stuck = false, nil, nil // another start
+	if took := run(); took > time.Minute {
+		t.Errorf("%s", took)
+	}
+}
+
 func TestInvalidRequestGetsAnAnswer(t *testing.T) {
 	s, _ := looked(t)
 	id := s.ask(servercare.Request{Action: servercare.Restart, Service: "sshd; reboot", Version: "x"})

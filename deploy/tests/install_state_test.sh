@@ -20,13 +20,13 @@ t() {
   out="$(REPO="${repo}" W="${work}/case" bash -c '
     set -euo pipefail
     script_dir="${REPO}/deploy"
-    for lib in common pins state redis_acl platform mutate app_install backup_units helper_units release; do
+    for lib in common pins state redis_acl platform platform_rhel mutate app_install backup_units helper_units release; do
       [[ ! -f "${REPO}/deploy/lib/${lib}.sh" ]] || source "${REPO}/deploy/lib/${lib}.sh"
     done
     export REDGRES_INSTALL_STATE_DIR="${W}/state" REDGRES_ETC_DIR="${W}/etc" REDGRES_VAR_DIR="${W}/var" REDGRES_PG_ROOT="${W}/pg"
     export REDGRES_ENV_FILE="${W}/etc/redgres.env" REDGRES_SECRETS_DIR="${W}/var/secrets"
     mkdir -p "${W}/etc" "${W}/var/redis/data" "${W}/pg"
-    mode=fresh-postgres postgres_version=18 redis_mode=fresh redis_version=8.2 pgbouncer_mode=fresh
+    REDGRES_OS_FAMILY=debian mode=fresh-postgres postgres_version=18 redis_mode=fresh redis_version=8.2 pgbouncer_mode=fresh
     fails() { local rc=0; ( set -e; "$@" ) >"${W}/fails.out" 2>&1 || rc=$?; [[ "${rc}" -ne 0 ]]; }
     # Not "COMMAND | grep -q": grep leaves at the first match, and what comes after it ends COMMAND.
     prints() { local want="$1" text; shift; text="$("$@")"; grep -q -- "${want}" <<<"${text}"; }
@@ -291,6 +291,9 @@ t 'docker.io that was here before Redgres is kept and recorded as such' "${docke
   ( redgres_live_install ) >/dev/null
   [[ "$(redgres_manifest_get docker_engine)" == preexisting ]]
   if grep "docker-compose-v2" "${W}/log"; then exit 1; fi'
+t 'a slow list of packages does not end the installation' "${docker_host}"'
+  engine; redgres_postgres_packages() { echo postgresql-18; sleep 0.3; echo postgresql-client-18; }
+  ( redgres_live_install ) >"${W}/out"; grep -qx "install postgresql-18" "${W}/log"'
 t 'Debian 13 gets the client and the Compose plugin of its own' "${docker_host}"'
   REDGRES_OS_ID=debian REDGRES_OS_VERSION_ID=13 REDGRES_OS_CODENAME=trixie
   ( redgres_live_install ) >/dev/null
@@ -349,7 +352,7 @@ t 'printed commands leave sudo out where there is none' '
   [[ "$(redgres_live_resume_command)" == "REDGRES_BOOTSTRAP_ALLOW_FROM=198.51.100.20 ${script_dir}/install.sh"* ]]'
 t 'the version records tolerate missing Docker packages' "${docker_host}"'
   PKGS=" docker-ce "; engine; redgres_docker_preflight
-  eval "$(declare -f redgres_record_resolved_packages | sed "s#/usr/bin/dpkg-query#fake_query#")"
+  eval "$(declare -f redgres_package_version | sed "s#/usr/bin/dpkg-query#fake_query#")"
   fake_query() { [[ "${!#}" != docker* ]] || return 1; echo 1.0; }
   pgbouncer_mode=disabled; out="$(redgres_record_resolved_packages)"
   [[ "${out}" == *"postgresql-18=1.0"* && "${out}" == *"docker.io=not installed"* ]]
@@ -362,6 +365,113 @@ t 'the install records whether cloudflared was here first' "${docker_host}"'
   [[ "$(redgres_manifest_get cloudflared_package)" == installed ]]
   rm -r "${W}/state"; ( redgres_live_install ) >/dev/null
   [[ "$(redgres_manifest_get cloudflared_package)" == preexisting ]]'
+
+# --- AlmaLinux ---
+# INSTALLED holds the packages; dnf and rpm are functions that keep it.
+alma='
+  REDGRES_OS_FAMILY=rhel REDGRES_OS_ID=almalinux REDGRES_OS_VERSION_ID=9.9 REDGRES_OS_CODENAME=el9
+  export REDGRES_YUM_DIR="${W}/yum" REDGRES_RPM_KEY_DIR="${W}/keys"; mkdir "${W}/yum"
+  INSTALLED=" "; : >"${W}/log"
+  redgres_package_installed() { [[ "${INSTALLED}" == *" $1 "* ]]; }
+  redgres_rpm_version() { redgres_package_installed "$1" && printf 1.0; }
+  redgres_dnf() { echo "dnf $*" >>"${W}/log"; [[ "$1" != install ]] || INSTALLED+="$2 "; }
+'
+t 'a Docker engine that labels its containers for SELinux is refused before the first change' "${docker_host}${alma}"'
+  redgres_package_installed() { [[ "$1" == docker-ce ]]; }
+  redgres_docker_service_exists() { :; }
+  redgres_docker() { [[ "$*" != *SecurityOptions* ]] || echo "${OPTIONS}"; }
+  OPTIONS="[name=seccomp,profile=builtin name=selinux name=cgroupns]"; fails redgres_docker_preflight; said "SELinux labels"
+  OPTIONS="[name=seccomp,profile=builtin name=cgroupns]"; redgres_docker_preflight
+  [[ "${REDGRES_DOCKER_ENGINE}" == preexisting ]]'
+t 'AlmaLinux gets the packages of the PostgreSQL project and of Docker' "${docker_host}${alma}"'
+  redgres_package_installed() { [[ "${PKGS}" == *" $1 "* ]]; }
+  redgres_dnf_install() { echo "install $1" >>"${W}/log"; PKGS+="$1 "; }
+  redgres_dnf_candidate() { [[ "$1" == python3 ]]; }
+  redgres_rhel_base_packages() { :; }; redgres_rhel_enable_pgdg() { echo pgdg >>"${W}/log"; }; redgres_rhel_enable_docker() { echo docker >>"${W}/log"; }
+  ( redgres_live_install ) >"${W}/out"
+  [[ "$(grep -v "^dnf" "${W}/log" | tr "\n" ";")" == "install python3;pgdg;install postgresql18;install postgresql18-server;docker;install docker-ce;install docker-ce-cli;install containerd.io;docker;install docker-compose-plugin;install pgbouncer;" ]]
+  [[ "$(redgres_manifest_get postgres_packages)" == installed && "$(redgres_manifest_get docker_engine)" == installed ]]
+  if grep apt "${W}/log"; then exit 1; fi'
+t 'a repository of AlmaLinux is written only with the right key, and packages are checked' "${alma}"'
+  redgres_install_signing_key() { echo "key $2 $3" >>"${W}/log"; [[ ! -e "${W}/wrong-key" ]]; }
+  redgres_rhel_enable_pgdg; redgres_rhel_enable_docker
+  grep -qx "key D4BF08AE67A0B4C7A1DBCCD240BCA2B408B40D20 ${W}/keys/redgres-pgdg.asc" "${W}/log"
+  grep -qx "key 060A61C51B558A7F742B77AAC52FEB6B621E9F35 ${W}/keys/redgres-docker.asc" "${W}/log"
+  grep -qx "dnf -q module disable postgresql" "${W}/log"
+  for file in redgres-postgresql docker-ce; do
+    [[ "$(grep -c "^\[" "${W}/yum/${file}.repo")" == "$(grep -c "^gpgcheck=1$" "${W}/yum/${file}.repo")" ]]
+    if grep "^baseurl=" "${W}/yum/${file}.repo" | grep -v "=https://"; then exit 1; fi
+  done
+  grep -Fq "yum/18/redhat/rhel-\$releasever-\$basearch" "${W}/yum/redgres-postgresql.repo"
+  rm -r "${W}/yum"; mkdir "${W}/yum"; : >"${W}/log"; : >"${W}/wrong-key"; REDGRES_OS_VERSION_ID=10.3
+  fails redgres_rhel_enable_pgdg; fails redgres_rhel_enable_docker
+  [[ -z "$(ls -A "${W}/yum")" ]]
+  rm "${W}/wrong-key"; redgres_rhel_enable_pgdg
+  if grep module "${W}/log"; then exit 1; fi'
+t 'dnf removes nothing on its own, and its failure reaches the installer' '
+  REDGRES_OS_FAMILY=rhel
+  printf "#!/bin/sh\numask >%s/umask\nprintf \"%%s\\\\n\" \"\$@\" >%s/args\n[ ! -e %s/broken ] || { echo Error: broken; exit 1; }\n" "${W}" "${W}" "${W}" >"${W}/dnf"; chmod +x "${W}/dnf"
+  export REDGRES_DNF="${W}/dnf"; umask 077
+  redgres_package_refresh; grep -qx makecache "${W}/args"; grep -qx -- "--setopt=clean_requirements_on_remove=False" "${W}/args"
+  [[ "$(cat "${W}/umask")" == 0022 && "$(umask)" == 0077 ]]
+  : >"${W}/broken"; fails redgres_package_refresh; said "Error: broken"
+  redgres_package_installed() { return 1; }; fails redgres_package_install x; fails redgres_package_install "x y"; said "invalid package name"'
+t 'the empty data folder of the package is no cluster, a used one is' "${alma}"'
+  systemctl() { return 3; }
+  redgres_journal_begin
+  mkdir -p "${W}/pg/var/lib/pgsql/18/data"; redgres_refuse_foreign_postgres
+  : >"${W}/pg/var/lib/pgsql/18/data/x"; fails redgres_refuse_foreign_postgres; said "already exists"
+  echo 18 >"${W}/pg/var/lib/pgsql/18/data/PG_VERSION"; fails redgres_refuse_foreign_postgres; said "18/main"
+  rm -r "${W}/pg/var/lib/pgsql/18"; mkdir "${W}/pg/var/lib/pgsql/data"; echo 16 >"${W}/pg/var/lib/pgsql/data/PG_VERSION"
+  fails redgres_refuse_foreign_postgres; said "16/data"'
+t 'a cluster of AlmaLinux gets the layout of Debian, once' "${alma}"'
+  data="${W}/pg/var/lib/pgsql/18/data" dir="${W}/pg/etc/postgresql/18/main"; mkdir -p "${data}" "${W}/pg/etc/logrotate.d"
+  echo "max_connections = 100" >"${data}/postgresql.conf"; echo "local all all peer" >"${data}/pg_hba.conf"; echo "# none" >"${data}/pg_ident.conf"
+  eval "$(declare -f redgres_rhel_lay_out_cluster | sed -E "s#-o (postgres|root) -g postgres##")"
+  redgres_run_as() { shift; "$@"; }
+  redgres_rhel_lay_out_cluster 18
+  grep -qx "max_connections = 100" "${data}/postgresql.conf"; grep -qx "local all all peer" "${dir}/pg_hba.conf"; [[ -d "${dir}/conf.d" ]]
+  [[ "$(tail -n 4 "${data}/postgresql.conf" | tr "\n" ";")" == "include '"'/etc/postgresql/18/main/postgresql.conf'"';hba_file = '"'/etc/postgresql/18/main/pg_hba.conf'"';ident_file = '"'/etc/postgresql/18/main/pg_ident.conf'"';include_dir '"'/etc/postgresql/18/main/conf.d'"';" ]]
+  grep -qx "log_filename = '"'postgresql-18-main.log'"'" "${dir}/postgresql.conf"; grep -qx "log_rotation_age = 0" "${dir}/postgresql.conf"
+  echo "# of the owner" >>"${dir}/pg_hba.conf"; echo "# of the owner" >>"${dir}/postgresql.conf"; cp "${data}/postgresql.conf" "${W}/before"
+  redgres_rhel_lay_out_cluster 18
+  cmp "${data}/postgresql.conf" "${W}/before"; grep -qx "# of the owner" "${dir}/pg_hba.conf"; grep -qx "# of the owner" "${dir}/postgresql.conf"'
+t 'PgBouncer of AlmaLinux runs as its own account, and the manifest says so' "${alma}"'
+  redgres_write_tls_targets 18 fresh; grep -qx "pgbouncer_user=pgbouncer" "${W}/etc/tls-targets"; grep -qx "postgres_cluster=18/main" "${W}/etc/tls-targets"
+  redgres_pgbouncer_ini | grep -qx "client_tls_key_file = /etc/pki/tls/private/ssl-cert-snakeoil.key"
+  redgres_pgbouncer_ini | grep -qx "unix_socket_dir = /var/run/pgbouncer"
+  REDGRES_OS_FAMILY=debian; redgres_write_tls_targets 18 fresh; grep -qx "pgbouncer_user=postgres" "${W}/etc/tls-targets"
+  redgres_pgbouncer_ini | grep -qx "client_tls_key_file = /etc/ssl/private/ssl-cert-snakeoil.key"'
+# Both copies of the firewall functions.
+for lib in deploy/lib/app_install.sh scripts/install-summary.sh; do
+  t "firewalld opens port 8989 for one address, saved and at once (${lib})" '
+    source "${REPO}/'"${lib}"'"
+    redgres_firewall_name() { printf firewalld; }
+    firewall-cmd() {
+      echo "$*" >>"${W}/log"
+      case "$*" in
+        --state) [[ ! -e "${W}/stopped" ]] ;;
+        --get-zone-of-interface=eth1) echo office ;;
+        --get-zone-of-interface=*) return 2 ;;
+        --get-default-zone) echo public ;;
+        *) [[ ! -e "${W}/refuses" ]] ;;
+      esac
+    }
+    firewall-offline-cmd() { echo "offline $*" >>"${W}/log"; }
+    ip() { echo "203.0.113.7 via 10.0.0.1 dev ${DEVICE} src 10.0.0.2 uid 0"; }
+    REDGRES_BOOTSTRAP_SOURCE_RESOLVED=1 REDGRES_BOOTSTRAP_ALLOW_FROM=203.0.113.7
+    rule="--add-rich-rule=rule priority=\"8989\" family=\"ipv4\" source address=\"203.0.113.7\" port port=\"8989\" protocol=\"tcp\" accept"
+    DEVICE=eth1; [[ "$(redgres_ufw_restrict_bootstrap)" == *"203.0.113.7 only (zone office)"* ]]
+    grep -Fqx -- "--permanent --zone=office ${rule}" "${W}/log"; grep -Fqx -- "--zone=office ${rule}" "${W}/log"
+    DEVICE=eth0; [[ "$(redgres_ufw_restrict_bootstrap)" == *"(zone public)"* ]]
+    if grep -e "--reload" -e "add-port" "${W}/log"; then exit 1; fi
+    [[ "$(redgres_ufw_state)" == on && "$(redgres_bootstrap_exposure 1.2.3.4 on 0)" == "8989/tcp from 1.2.3.4 only (firewalld)" ]]
+    : >"${W}/refuses"; fails redgres_ufw_restrict_bootstrap; said "failed to add"
+    : >"${W}/stopped"; [[ "$(redgres_ufw_restrict_bootstrap)" == *"not running, so it limits nothing"* && "$(redgres_ufw_state)" == off ]]
+    grep -Fqx -- "offline ${rule}" "${W}/log"
+    : >"${W}/log"; REDGRES_BOOTSTRAP_ALLOW_FROM=; [[ "$(redgres_ufw_restrict_bootstrap)" == *"no 8989 rule added"* && ! -s "${W}/log" ]]
+    [[ "$(redgres_firewalld_bootstrap_rule 2001:db8::7)" == *"family=\"ipv6\" source address=\"2001:db8::7\" "* ]]'
+done
 
 # --- tunnel connector ---
 t 'an update gives a running connector the unprivileged unit, once' '
@@ -472,12 +582,14 @@ t 'the finish box says when the port closes and how to get back in' '
   export REDGRES_ACCESS_RESULT="${W}/result"; echo "{\"open\":true}" >"${W}/result"
   [[ "$(redgres_finish_box_rows http://203.0.113.9:8989 a b c)" == *"Public DB      open, as set in the console"* ]]'
 t 'the exposure text matches what really limits port 8989' '
+  redgres_firewall_name() { printf "%s" "${FIREWALL}"; }; FIREWALL=UFW
   [[ "$(redgres_bootstrap_exposure "" off 1)" == *"OPEN to every source until the domain is confirmed"* ]]
   [[ "$(redgres_bootstrap_exposure "" "not installed" 0)" == *"OPEN to every source until the domain is confirmed"* ]]
   [[ "$(redgres_bootstrap_exposure "" on 1)" == *"UFW is on and decides"* ]]
   [[ "$(redgres_bootstrap_exposure 1.2.3.4 off 1)" == "8989/tcp from 1.2.3.4 only (checked by Redgres; UFW off)" ]]
   [[ "$(redgres_bootstrap_exposure 1.2.3.4 on 0)" == "8989/tcp from 1.2.3.4 only (UFW)" ]]
-  [[ "$(redgres_bootstrap_exposure 1.2.3.4 off 0)" == *"OPEN to every source"* ]]'
+  [[ "$(redgres_bootstrap_exposure 1.2.3.4 off 0)" == *"OPEN to every source"* ]]
+  FIREWALL=firewalld; [[ "$(redgres_bootstrap_exposure 1.2.3.4 on 0)" == "8989/tcp from 1.2.3.4 only (firewalld)" ]]'
 t 'the report does not claim a source check an older release lacks' '
   redgres_opt_current_link() { echo "${W}/current"; }; mkdir "${W}/current"
   redgres_ufw_state() { echo off; }
@@ -678,13 +790,13 @@ t 'the root helpers of the console follow the installed version' '
   ! grep -q "^stop" "${W}/calls"'
 t 'the job that opens PostgreSQL runs once after every install, and follows the version' '
   export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_DOMAIN_UNIT_SRC="${REPO}/deploy/systemd" REDGRES_ACCESS_RESULT="${W}/result"
-  mkdir -p "${W}/units"; : >"${W}/calls"
+  mkdir -p "${W}/units" "${W}/on"; : >"${W}/calls"
   systemctl() {
     printf "%s\n" "$*" >>"${W}/calls"
     case "$1" in
-      is-enabled) [[ -e "${W}/on" ]] ;;
-      enable) : >"${W}/on" ;;
-      disable) rm -f "${W}/on" ;;
+      is-enabled) [[ -e "${W}/on/$3" ]] ;;
+      enable) : >"${W}/on/$2" ;;
+      disable) rm -f "${W}/on"/* ;;
       start) [[ ! -e "${W}/broken" ]] ;;
     esac
   }
@@ -692,28 +804,46 @@ t 'the job that opens PostgreSQL runs once after every install, and follows the 
   [[ -z "$(ls "${W}/units")" && ! -s "${W}/calls" ]]
   redgres_sync_access_units "usage: redgres [serve | access apply]"
   cmp "${W}/units/redgres-access.service" "${REPO}/deploy/systemd/redgres-access.service"
-  [[ -f "${W}/units/redgres-access.path" && -f "${W}/units/redgres-access-again.service" ]]
-  [[ "$(tail -n 4 "${W}/calls")" == "enable redgres-access.path
-start redgres-access.path
+  [[ "$(ls "${W}/units" | wc -l)" -eq 4 ]]
+  # A link in place of a request keeps the path unit from starting until the service ran.
+  [[ "$(tail -n 6 "${W}/calls")" == "enable redgres-access.timer
+start redgres-access.timer
 enable redgres-access.service
-start redgres-access.service" ]]
+start redgres-access.service
+enable redgres-access.path
+start redgres-access.path" ]]
   : >"${W}/broken"
   fails redgres_sync_access_units "usage: redgres [serve | access apply]"
   said "journalctl -u redgres-access"
-  rm "${W}/broken" "${W}/on"; : >"${W}/calls"
-  prints "left OFF" redgres_sync_access_units "usage: redgres [serve | access apply]"
+  # Not taken for a choice of the owner by the next run.
+  [[ "$(ls "${W}/on" | wc -l)" -eq 3 ]]
+  # An update brings the timer to a server that had only the path unit.
+  rm "${W}/broken" "${W}/on/redgres-access.timer" "${W}/units/redgres-access.timer"
+  redgres_sync_access_units "usage: redgres [serve | access apply]"
+  [[ -e "${W}/on/redgres-access.timer" ]]
+  rm "${W}/on/redgres-access.timer"
+  prints "redgres-access.timer left OFF" redgres_sync_access_units "usage: redgres [serve | access apply]"
+  [[ ! -e "${W}/on/redgres-access.timer" ]]
+  rm "${W}/on"/*; : >"${W}/calls"
+  prints "redgres-access: left OFF" redgres_sync_access_units "usage: redgres [serve | access apply]"
   ! grep -Eq "^(enable|start)" "${W}/calls"
   printf "{\"id\":\"\",\"open\":true}\n" >"${W}/result"
   out="$(redgres_sync_access_units "usage: redgres [serve]")"
   [[ "${out}" == *"removed, because this version does not have it"* && "${out}" == *"stays OPEN"* ]]
   [[ -z "$(ls "${W}/units")" ]]
-  grep -qx "disable --now redgres-access.path redgres-access.service" "${W}/calls"'
+  grep -qx "disable --now redgres-access.timer redgres-access.path redgres-access.service" "${W}/calls"'
 t 'no request of the console gets lost between two runs of the access job' '
   units="${REPO}/deploy/systemd"
   grep -qx "OnSuccess=redgres-access-again.service" "${units}/redgres-access.service"
   # Without it systemd refuses the sixth start within ten seconds.
   grep -qx "StartLimitIntervalSec=0" "${units}/redgres-access.service"
   grep -qx "StartLimitIntervalSec=0" "${units}/redgres-access-again.service"'
+t 'the access job looks every hour, and brings its trigger back' '
+  units="${REPO}/deploy/systemd"
+  grep -qx "Unit=redgres-access.service" "${units}/redgres-access.timer"
+  grep -qx "Wants=redgres-access.path" "${units}/redgres-access-again.service"
+  # Whatever keeps the path unit from starting would otherwise start the job without end.
+  ! grep -q "^OnFailure=" "${units}"/redgres-access*'
 t 'a repeated install leaves an open PostgreSQL open, and a closed one closed' '
   export REDGRES_PGBOUNCER_INI="${W}/pgbouncer.ini" REDGRES_PGBOUNCER_USERLIST="${W}/userlist.txt" REDGRES_POSTGRES_PASSFILE="${W}/pass" REDGRES_PGBOUNCER_SKIP_HOST=1
   echo secret >"${W}/pass"
@@ -1013,6 +1143,149 @@ t 'a host without the TLS helper can go back to a former release' "${releases}"'
   [[ "$(cat "${env}")" == "REDGRES_ENVIRONMENT=production" ]]
   echo "REDGRES_TLS_ISSUE_RESULT_FILE=/old" >"${snapshot}/env"
   fails redgres_restore_rollback_runtime "${rel}/1.0.0"'
+t 'nothing in redgres.env that the web process can write stops an update or a rollback' "${releases}"'
+  export REDGRES_RUNTIME_ROOT_PREFIX="${W}/root"; env="${W}/root/etc/redgres/redgres.env"
+  export REDGRES_ENV_FILE="${env}" REDGRES_UNIT_PATH="${W}/unit" REDGRES_SYSTEMD_UNIT_DIR="${W}/units"
+  mkdir -p "${env%/*}" "${W}/units"; : >"${W}/units/redgres-tls-issue.path"
+  echo "ExecStart=/usr/bin/env REDGRES_LEGACY_VAULT_SECRET_FILE= /opt/redgres/current/redgres serve" >"${W}/unit"
+  result=REDGRES_TLS_ISSUE_RESULT_FILE; keep="KEEP=/var/lib/x"
+  poison() {
+    case "$1" in
+      doubled) printf "%s=/bad\n%s\n%s=/good\n" "${result}" "${keep}" "${result}" ;;
+      vault) printf "%s\n%s=/good\nREDGRES_LEGACY_VAULT_SECRET_FILE=/a\nREDGRES_LEGACY_VAULT_SECRET_FILE=/b\n" "${keep}" "${result}" ;;
+      binary) printf "%s\n\xff\xfe\x80\n\0\0\n%s=/good" "${keep}" "${result}" ;;
+      endless) printf "%s\nX=%s\n%s=%s\n" "${keep}" "$(head -c 300000 /dev/zero | tr "\0" a)" "${result}" "$(head -c 200000 /dev/zero | tr "\0" b)" ;;
+      huge) printf "%s\n%s=/good\n" "${keep}" "${result}"; head -c 3000000 /dev/zero ;;
+      missing) echo "${keep}" ;;
+      empty) : ;;
+    esac
+  }
+  n=0
+  for kind in doubled vault binary endless huge missing empty; do
+    n=$((n + 1)); release "1.0.${n}" 9; dir="${rel}/1.0.${n}"
+    poison "${kind}" >"${env}"
+    ( set -e; redgres_env_sane; redgres_adopt_legacy_vault_secret "${env}" "${W}/canonical" "${W}/adopt"
+      redgres_snapshot_rollback_runtime "${dir}"; redgres_ensure_domain_secret_env "${env}" || true
+      redgres_restore_rollback_runtime "${dir}" ) || { echo "stopped by: ${kind}"; exit 1; }
+    [[ "${kind}" == empty ]] || grep -aqx "${keep}" "${env}" || { echo "lost: ${kind}"; exit 1; }
+    case "${kind}" in doubled|vault|binary|huge) [[ "$(grep -a "^${result}=" "${env}")" == "${result}=/good" ]] || { echo "value: ${kind}"; exit 1; } ;; esac
+    grep -aqx "REDGRES_CLOUDFLARE_TOKEN_FILE=.*" "${env}" || { echo "not on a line of its own: ${kind}"; exit 1; }
+    [[ "$(stat -c %s "${env}")" -lt 270000 && "$(tr -d "\0" <"${env}" | wc -c)" -eq "$(stat -c %s "${env}")" ]]
+    ! grep -a "inary file" "${env}"
+  done
+  # A server from before the unit set it: there the line is in use.
+  echo "ExecStart=/opt/redgres/current/redgres serve" >"${W}/unit"; poison vault >"${env}"
+  fails redgres_adopt_legacy_vault_secret "${env}" "${W}/canonical" "${W}/adopt"'
+t 'settings that do not start give way to the last ones that did' "${releases}"'
+  export REDGRES_ENV_FILE="${W}/etc/redgres.env"; env="${REDGRES_ENV_FILE}"
+  mkdir -p "${REDGRES_OPT_ROOT}"
+  systemctl() { echo "$*" >>"${W}/calls"; }
+  redgres_probe_healthz() { grep -qx "REDGRES_POSTGRES_HOST=127.0.0.1" "${env}"; }
+  printf "REDGRES_POSTGRES_HOST=127.0.0.1\nREDGRES_BASE_URL=http://203.0.113.9:8989\n" >"${env}"
+  redgres_probe_or_former_settings; [[ ! -e "${W}/calls" ]]; redgres_keep_settings
+  [[ "$(stat -c %a "${W}/opt/.last-settings")" == 600 ]]
+  printf "REDGRES_POSTGRES_HOST=192.0.2.1\nREDGRES_BASE_URL=https://db.example.test\n" >"${env}"; cp "${env}" "${W}/bad"
+  redgres_probe_or_former_settings >"${W}/out"
+  grep -qx "REDGRES_POSTGRES_HOST=127.0.0.1" "${env}"; cmp "${env}.refused" "${W}/bad"
+  grep -q "redgres.env.refused" "${W}/out"; grep -qx "restart redgres.service" "${W}/calls"
+  # What was closed stays closed, also when the older file had it open.
+  [[ "$(grep "^REDGRES_BASE_URL=" "${env}")" == "REDGRES_BASE_URL=https://db.example.test" ]]
+  grep -qx "REDGRES_BOOTSTRAP_ADDRESS=" "${env}"; grep -qx "REDGRES_COOKIE_SECURE=true" "${env}"
+  # Not the fault of the settings: everything as it was.
+  redgres_probe_healthz() { return 1; }; rm "${env}.refused"; cp "${W}/bad" "${env}"
+  redgres_installer_settings() { echo x >>"${W}/installer"; }
+  fails redgres_probe_or_former_settings; cmp "${env}" "${W}/bad"; [[ ! -e "${env}.refused" && ! -e "${W}/installer" ]]
+  # The gate of an update and of a rollback is this one, and it keeps what worked.
+  redgres_probe_or_former_settings() { echo former; }; redgres_keep_settings() { echo kept; }
+  [[ "$(REDGRES_OPT_ROOT=/opt/redgres; redgres_answers | tr "\n" " ")" == "former kept " ]]'
+t 'the former release that comes back answers too, whatever the settings are' "${releases}"'
+  redgres_restore_rollback_runtime() { :; }; redgres_write_unit_file() { :; }; redgres_release_state_folder() { :; }
+  redgres_enable_start() { echo "start $1" >>"${W}/calls"; }; systemctl() { echo "$*" >>"${W}/calls"; }
+  redgres_answers() { echo asked >>"${W}/calls"; }
+  mkdir -p "${W}/old"; REDGRES_OPT_ROOT=/opt/redgres
+  redgres_restore_previous_release "${W}/old" "${W}/current"
+  [[ "$(grep -n "^restart redgres.service$" "${W}/calls" | cut -d: -f1)" -lt "$(grep -n "^asked$" "${W}/calls" | cut -d: -f1)" ]]
+  # When it does not, that is said, and the rest is still put back.
+  redgres_answers() { return 1; }; : >"${W}/calls"
+  fails redgres_restore_previous_release "${W}/old" "${W}/current"; grep -qx "start redgres-tls-issue.path" "${W}/calls"'
+t 'a trigger that does not start ends neither an update nor the way back' "${releases}"'
+  redgres_restore_rollback_runtime() { :; }; redgres_write_unit_file() { :; }; redgres_release_state_folder() { :; }; redgres_answers() { :; }
+  systemctl() { echo "$*" >>"${W}/calls"; [[ "$*" != "start "*.path && "$*" != "is-active "* && "$*" != "enable cloudflared"* ]]; }
+  export REDGRES_DOMAIN_UNIT_SRC="${REPO}/deploy/systemd" REDGRES_LIBEXEC_DIR="${W}/libexec" REDGRES_SYSTEMD_UNIT_DIR="${W}/units" \
+    REDGRES_CERTBOT_DEPLOY_HOOK_DIR="${W}/hooks" REDGRES_SKIP_DOMAIN_PACKAGES=1
+  mkdir -p "${W}/units" "${W}/old"
+  redgres_install_domain_runtime >"${W}/out"
+  # Named, with the file to look at.
+  grep "cloudflared-redgres.path did not start" "${W}/out" | grep -q "/var/lib/redgres/secrets/cloudflared-tunnel-token"
+  grep "redgres-tls-issue.path did not start" "${W}/out" | grep -q "/var/lib/redgres/tls-issue.request"
+  grep -q "cloudflared-redgres.service" "${W}/out"
+  redgres_install_bootstrap_ufw_helper >"${W}/out"; grep -q "redgres-bootstrap-ufw-remove.path did not start" "${W}/out"
+  REDGRES_OPT_ROOT=/opt/redgres; redgres_restore_previous_release "${W}/old" "${W}/current" >"${W}/out"
+  grep -q "redgres-tls-issue.path did not start" "${W}/out"
+  ! grep -nE "redgres_(enable_start|start_trigger) [^|]*\|\| (return|redgres_die)" "${REPO}"/deploy/lib/*.sh'
+t 'what the web process put in the place of a watched file is removed, never followed' '
+  export REDGRES_VAR_DIR="${W}/var"; v="${REDGRES_VAR_DIR}"; mkdir -p "${v}/secrets" "${W}/far"; echo mine >"${W}/far/file"
+  ln -s "${v}/tls-issue.request" "${v}/tls-issue.request"; ln -s "${W}/far/file" "${v}/postgres-access.request"
+  mkdir -p "${v}/server-care.request/full"; mkdir "${v}/bootstrap-ufw-remove.requested"; mkfifo "${v}/log-limit"
+  ln -s cloudflared-tunnel-token "${v}/secrets/cloudflared-tunnel-token"; echo s >"${v}/secrets/certbot-dns.ini"
+  # Root does it as the account that owns the folder.
+  if [[ "${EUID}" -eq 0 ]] && id redgres >/dev/null 2>&1; then
+    chown -hR redgres:redgres "${v}"; eval "$(declare -f redgres_run_as | sed "1s/redgres_run_as/real_run_as/")"
+    redgres_run_as() { echo "$1" >>"${W}/accounts"; real_run_as "$@"; }
+  fi
+  redgres_clear_requests >"${W}/out"
+  for f in tls-issue.request postgres-access.request server-care.request bootstrap-ufw-remove.requested log-limit secrets/cloudflared-tunnel-token; do
+    [[ ! -e "${v}/${f}" && ! -L "${v}/${f}" ]] || { echo "still there: ${f}"; exit 1; }
+    grep -q "${f}" "${W}/out" || { echo "not said: ${f}"; exit 1; }
+  done
+  [[ "$(cat "${W}/far/file")" == mine && "$(cat "${v}/secrets/certbot-dns.ini")" == s ]]
+  [[ -d "$(echo "${v}"/server-care.request.not-a-file.*)/full" ]]
+  [[ ! -e "${W}/accounts" || "$(sort -u "${W}/accounts")" == redgres ]]
+  # Regular files are requests and secrets: they stay, and nothing is said.
+  for f in tls-issue.request secrets/cloudflared-tunnel-token; do echo keep >"${v}/${f}"; done
+  redgres_clear_requests >"${W}/out"; [[ ! -s "${W}/out" && "$(cat "${v}/tls-issue.request" "${v}/secrets/cloudflared-tunnel-token")" == "$(printf "keep\nkeep")" ]]
+  # A link in the place of the whole folder.
+  mv "${v}/secrets" "${W}/far/secrets"; ln -s "${W}/far/secrets" "${v}/secrets"
+  redgres_clear_requests >"${W}/out"; [[ ! -L "${v}/secrets" && "$(cat "${W}/far/secrets/cloudflared-tunnel-token")" == keep ]]'
+t 'an update and a rollback look at the watched files while the web process is stopped' '
+  for f in redgres_update_apply redgres_rollback_apply; do
+    body="$(declare -f "${f}")"; stop="${body%%systemctl stop redgres.service*}"; clear="${body%%redgres_clear_requests*}"; start="${body%%systemctl restart redgres.service*}"
+    [[ "${#stop}" -lt "${#clear}" && "${#clear}" -lt "${#start}" && "${#start}" -lt "${#body}" ]] || { echo "${f}"; exit 1; }
+  done'
+t 'without settings that started, those of the installer are tried' "${env_stubs}"'
+  export REDGRES_ENV_FILE="${W}/etc/redgres.env"; env="${REDGRES_ENV_FILE}"; REDGRES_OPT_ROOT="${W}/opt"; mkdir "${W}/opt"
+  systemctl() { :; }; redgres_probe_healthz() { grep -qx "REDGRES_POSTGRES_HOST=127.0.0.1" "${env}"; }
+  unset postgres_version redis_version
+  echo garbage >"${env}"; fails redgres_probe_or_former_settings; [[ "$(cat "${env}")" == garbage ]]
+  echo x >"${W}/etc/postgres.pass"; echo x >"${W}/etc/redis.url"
+  REDGRES_BOOTSTRAP_SOURCE_RESOLVED=1 REDGRES_BOOTSTRAP_ALLOW_FROM="" redgres_probe_or_former_settings >/dev/null
+  grep -qx "REDGRES_REDIS_ADMIN_URL_FILE=/etc/redgres/redis.url" "${env}"; [[ "$(cat "${env}.refused")" == garbage ]]
+  # Nobody is known who may reach port 8989, so nobody may.
+  [[ "$(grep "^REDGRES_BOOTSTRAP_ALLOW_FROM=" "${env}")" == "REDGRES_BOOTSTRAP_ALLOW_FROM=127.0.0.1" ]]'
+t 'the expert tools do not stop the update of a server that runs' '
+  redgres_ensure_expert_tools() { redgres_die "pgAdmin data path is not trusted"; }
+  redgres_update_expert_tools "${W}/opt/releases/1.0.0" >"${W}/out" 2>&1
+  grep -q "not fully applied" "${W}/out"; fails redgres_update_expert_tools ""'
+t 'what the web process wrote reaches the terminal of root without control characters' '
+  esc="$(printf "a\033]52;c;eA==\007b\r\n  One more step\177 \302\233[2J\342\200\256x \233y")"
+  clean="$(redgres_plain "${esc} Zoë 数据")"
+  [[ "${clean}" == "a]52;c;eA==b  One more step [2Jx y Zoë 数据" ]] || { printf "%s\n" "${clean}" | od -c | head -20; exit 1; }
+  long="$(redgres_plain "$(head -c 100000 /dev/zero | tr "\0" z)")"; [[ "${#long}" -le 300 ]]
+  export REDGRES_ENV_FILE="${W}/etc/redgres.env"; env="${REDGRES_ENV_FILE}"
+  printf "REDGRES_ADDRESS=old\nREDGRES_ADDRESS= \"127.0.0.1:8790%s\" \nREDGRES_BASE_URL=http://x%s:8989\nREDGRES_BOOTSTRAP_TTL=9%s\nREDGRES_BOOTSTRAP_ALLOW_FROM=1%s\n\0" "${esc//$'"'\n'"'/}" "${esc//$'"'\n'"'/}" "${esc//$'"'\n'"'/}" "${esc//$'"'\n'"'/}" >"${env}"
+  controls() { LC_ALL=C grep -aP "[\x00-\x08\x0b-\x1f\x7f]|\xc2[\x80-\x9f]|\xe2\x80[\xaa-\xae]" "$1"; }
+  controls "${env}" >/dev/null
+  redgres_app_checks_bootstrap_source() { return 0; }; redgres_service_started_at() { :; }
+  redgres_installed_app_version() { echo 1; }; redgres_ufw_on_off() { echo on; }
+  redgres_finish_report >"${W}/out" 2>&1; grep -q "First console" "${W}/out"; fails controls "${W}/out"
+  for script in install.sh install-dev.sh upgrade.sh scripts/install-summary.sh; do
+    ( eval "$(sed -n "/^# REDGRES_FOREIGN_FOLDER_BEGIN/,/^# REDGRES_FOREIGN_FOLDER_END/p; /^redgres_summary_env_value() {/,/^}/p" "${REPO}/${script}")"
+      redgres_summary_env_value REDGRES_ADDRESS "${env}" ) >"${W}/value"
+    fails controls "${W}/value"; [[ "$(cat "${W}/value")" == "127.0.0.1:8790a]52"* ]] || { echo "${script}: $(cat -v "${W}/value")"; exit 1; }
+  done
+  # The copy that the console shows is in the hands of the web process.
+  printf "p\302\233w\n" >"${W}/var/t"; fails redgres_read_oneline_secret "${W}/var/t"
+  printf "Pä+/9\n" >"${W}/var/t"; [[ "$(redgres_read_oneline_secret "${W}/var/t")" == "Pä+/9" ]]'
 t 'only downloads that were left behind are removed' '
   redgres_release_download_root() { printf "%s" "${W}/dl"; }
   redgres_prune_release_downloads
@@ -1073,10 +1346,26 @@ t 'both units of the terminal say what the helper relies on' '
   grep -qx "KillMode=process" "${units}/redgres-terminal.service"
   # With it, removing the socket in a rollback would end the shell the rollback runs in.
   ! grep -q "^Requires=" "${units}/redgres-terminal.service"'
+# systemd follows links in the paths of a unit, as root. The account redgres can put
+# one in place of anything directly in /var/lib/redgres: that stops the unit, or hides
+# or shows it something else. These are the few that have to stand there.
+t 'no unit names a path that the console can replace' '
+  allowed="cloudflared-redgres.path PathChanged=/var/lib/redgres/secrets/cloudflared-tunnel-token
+cloudflared-redgres.service ConditionPathExists=/var/lib/redgres/secrets/cloudflared-tunnel-token
+cloudflared-redgres.service LoadCredential=TUNNEL_TOKEN:/var/lib/redgres/secrets/cloudflared-tunnel-token
+redgres-access.path PathChanged=/var/lib/redgres/postgres-access.request
+redgres-bootstrap-ufw-remove.path PathExists=/var/lib/redgres/bootstrap-ufw-remove.requested
+redgres-care.path PathExists=/var/lib/redgres/server-care.request
+redgres-logs-tidy.path PathChanged=/var/lib/redgres/log-limit
+redgres-tls-issue.path PathChanged=/var/lib/redgres/tls-issue.request
+redgres-tls-issue.path PathExists=/var/lib/redgres/tls-issue.request"
+  cd "${REPO}/deploy/systemd"
+  found="$(grep -HE "^[A-Za-z]+=.*(/var/lib/redgres/|%S/|[= ]redgres/)" -- *.service *.path *.socket *.timer | tr -d "\r" | sed "s/:/ /" | LC_ALL=C sort)"
+  [[ "${found}" == "${allowed}" ]] || { diff <(echo "${allowed}") <(echo "${found}"); false; }'
 t 'an update sets the backup folder before the restart and the timer after the health check' '
   body="$(declare -f redgres_update_apply)"
   env_at="${body%%redgres_ensure_backup_env \|\|*}"; restart_at="${body%%systemctl restart redgres.service*}"
-  health_at="${body%%if ! redgres_probe_healthz;*}"; timer_at="${body%%redgres_sync_backup_units \"*}"
+  health_at="${body%%if ! redgres_answers;*}"; timer_at="${body%%redgres_sync_backup_units \"*}"
   [[ "${#env_at}" -lt "${#restart_at}" && "${#health_at}" -lt "${#timer_at}" && "${#timer_at}" -lt "${#body}" ]]'
 
 printf 'install_state_failures=%s\n' "${failures}"

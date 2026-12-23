@@ -188,6 +188,7 @@ export const docArticles: readonly DocArticle[] = [
       "Open access to other computers",
       "Through an SSH tunnel",
       "Open it by hand",
+      "Close it by hand",
       "Examples",
       "If it does not connect",
     ],

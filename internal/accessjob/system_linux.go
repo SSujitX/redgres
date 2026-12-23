@@ -150,6 +150,20 @@ func (Host) Remove(path string) error {
 	return syncDir(dir)
 }
 
+func (Host) Discard(path string) (string, error) {
+	kept, err := securefile.Discard(path)
+	if err != nil {
+		return "", err
+	}
+	// After a power cut the request must not be back.
+	dir, err := securefile.OpenDir(filepath.Dir(path))
+	if err != nil {
+		return kept, err
+	}
+	defer dir.Close()
+	return kept, syncDir(dir)
+}
+
 func syncDir(root *os.Root) error {
 	dir, err := root.Open(".")
 	if err != nil {
@@ -168,8 +182,9 @@ func (Host) Run(ctx context.Context, account, program string, args ...string) (s
 	cmd := exec.CommandContext(ctx, program, args...)
 	cmd.Dir = "/"
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C.UTF-8", "HOME=/nonexistent"}
-	// Its own group, so that a signal in the terminal reaches only the job.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	// Its own session: a signal in the terminal reaches only the job, and a program of
+	// another account cannot type into the terminal of root.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if account != "" {
 		uid, gid, err := lookup(account)
 		if err != nil {
@@ -202,9 +217,12 @@ func lookup(account string) (uid, gid uint32, err error) {
 }
 
 func (Host) Listening(account string, port int) ([]netip.Addr, error) {
-	uid, _, err := lookup(account)
-	if err != nil {
-		return nil, err
+	var uid uint32
+	if account != "" {
+		var err error
+		if uid, _, err = lookup(account); err != nil {
+			return nil, err
+		}
 	}
 	all, err := sockets()
 	if err != nil {
@@ -212,7 +230,7 @@ func (Host) Listening(account string, port int) ([]netip.Addr, error) {
 	}
 	var found []netip.Addr
 	for _, one := range all {
-		if one.state == tcpListen && one.uid == uid && int(one.local.Port()) == port {
+		if one.state == tcpListen && (account == "" || one.uid == uid) && int(one.local.Port()) == port {
 			found = append(found, one.local.Addr())
 		}
 	}
@@ -247,15 +265,22 @@ type socket struct {
 	uid           uint32
 }
 
-func sockets() ([]socket, error) {
+func sockets() ([]socket, error) { return socketsIn("/proc/self/net") }
+
+// socketsIn fails when it cannot see everything. No sockets would mean that the
+// server is closed.
+func socketsIn(dir string) ([]socket, error) {
 	var found []socket
-	for _, table := range []string{"/proc/self/net/tcp", "/proc/self/net/tcp6"} {
-		body, err := os.ReadFile(table)
-		if errors.Is(err, fs.ErrNotExist) {
+	for _, name := range []string{"tcp", "tcp6"} {
+		body, err := os.ReadFile(filepath.Join(dir, name))
+		if name == "tcp6" && errors.Is(err, fs.ErrNotExist) {
 			continue // a server without IPv6
 		}
 		if err != nil {
 			return nil, err
+		}
+		if !strings.HasPrefix(strings.TrimSpace(string(body)), "sl ") {
+			return nil, fmt.Errorf("%s/%s is not the table of the kernel", dir, name)
 		}
 		found = append(found, readSockets(string(body))...)
 	}

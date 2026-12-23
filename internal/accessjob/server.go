@@ -167,17 +167,17 @@ func (j *Job) opened(ctx context.Context, c *cluster, host string, sources []str
 	if err := j.checkSettings(ctx, c); err != nil {
 		return state{}, err
 	}
-	roles, err := j.refusedRoles(ctx, c)
+	refused, others, err := j.roles(ctx, c)
 	if err != nil {
 		return state{}, fail(pgaccess.ReasonPostgres, err)
 	}
-	want := state{Postgres: true, HBA: postgresBlock(host, sources, roles), Bouncer: c.bouncer}
+	want := state{Postgres: true, HBA: postgresBlock(host, sources, refused), Bouncer: c.bouncer}
 	if c.bouncer {
 		own, err := j.System.Addresses()
 		if err != nil {
 			return state{}, err
 		}
-		want.BouncerHBA = bouncerRules(sources, roles, own)
+		want.BouncerHBA = bouncerRules(sources, refused, others, own)
 	}
 	want.Rules, err = j.firewall().wanted(ctx, c.ports(), sources)
 	return want, fail(pgaccess.ReasonFirewall, err)
@@ -197,25 +197,30 @@ func (j *Job) checkSettings(ctx context.Context, c *cluster) error {
 	return nil
 }
 
-// refusedRoles are the roles that may do more than use a project database.
-func (j *Job) refusedRoles(ctx context.Context, c *cluster) ([]string, error) {
-	found, err := j.psql(ctx, c, `SELECT r.rolname FROM pg_catalog.pg_roles r
-		WHERE r.rolname !~ '^pg_' AND (r.rolsuper OR r.rolcreaterole OR r.rolreplication OR EXISTS (
+// roles returns those that may do more than use a project database, and the others.
+func (j *Job) roles(ctx context.Context, c *cluster) (refused, others []string, err error) {
+	found, err := j.psql(ctx, c, `SELECT (r.rolsuper OR r.rolcreaterole OR r.rolreplication OR EXISTS (
 			SELECT FROM pg_catalog.pg_roles p
 			WHERE (p.rolsuper OR p.rolname IN ('redgres_admin', 'pg_execute_server_program', 'pg_read_server_files', 'pg_write_server_files'))
-			AND pg_catalog.pg_has_role(r.oid, p.oid, 'MEMBER')))`)
+			AND pg_catalog.pg_has_role(r.oid, p.oid, 'MEMBER'))) || r.rolname::text
+		FROM pg_catalog.pg_roles r WHERE r.rolname !~ '^pg_'`)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	roles := append(slices.Clone(ownRoles), found...)
-	slices.Sort(roles)
-	roles = slices.Compact(roles)
-	for _, role := range roles {
-		if err := checkRole(role); err != nil {
-			return nil, err
+	refused = slices.Clone(ownRoles)
+	for _, row := range found {
+		// PostgreSQL writes true and false in full when it joins them to a text.
+		if name, ok := strings.CutPrefix(row, "true"); ok {
+			refused = append(refused, name)
+		} else if name, ok := strings.CutPrefix(row, "false"); ok {
+			others = append(others, name)
+		} else {
+			return nil, nil, errors.New("PostgreSQL lists its roles in another way")
 		}
 	}
-	return roles, nil
+	slices.Sort(refused)
+	slices.Sort(others)
+	return slices.Compact(refused), others, nil
 }
 
 // put brings the server into a state, from any other one. Rules that refuse are
@@ -289,11 +294,9 @@ func (j *Job) putBouncer(ctx context.Context, c *cluster, want state) error {
 			return err
 		}
 	}
-	ini, err := j.System.Read(bouncerINI, maxConfigBytes)
-	if err != nil {
-		return err
-	}
-	if err := j.write(bouncerINI, setBouncer(string(ini), want.Bouncer), ""); err != nil {
+	// The rules stay until it no longer listens outside. Before that, the scripts that
+	// bring a new certificate can make it read this file.
+	if err := j.writeBouncer(want.Bouncer, want.Bouncer); err != nil {
 		return err
 	}
 	if j.listensAs(c.bouncerAccount, pooledPort, want.Bouncer) == nil {
@@ -309,14 +312,32 @@ func (j *Job) putBouncer(ctx context.Context, c *cluster, want state) error {
 	if want.Bouncer {
 		return j.checkBouncer(ctx, c)
 	}
+	if err := j.writeBouncer(false, true); err != nil {
+		return err
+	}
+	if _, err := j.bouncerAdmin(ctx, c, "RELOAD"); err != nil {
+		return err
+	}
 	if want.BouncerHBA == "" {
 		return j.System.Remove(bouncerHBA)
 	}
 	return j.write(bouncerHBA, want.BouncerHBA, bouncerINI)
 }
 
+func (j *Job) writeBouncer(open, rules bool) error {
+	ini, err := j.System.Read(bouncerINI, maxConfigBytes)
+	if err != nil {
+		return err
+	}
+	return j.write(bouncerINI, setBouncer(string(ini), open, rules), "")
+}
+
 // write leaves a file alone that says the same already.
 func (j *Job) write(path, text, like string) error {
+	// Closing reads these files first. The number of roles is not up to this job.
+	if len(text) > maxConfigBytes {
+		return fmt.Errorf("%s would get larger than %d bytes", path, maxConfigBytes)
+	}
 	now, err := j.System.Read(path, maxConfigBytes)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -405,9 +426,9 @@ func (j *Job) ready(ctx context.Context, c *cluster, account string, port int, o
 }
 
 func (j *Job) listening(c *cluster, s state) error {
-	err := j.listensAs(postgresAccount, directPort, s.Postgres)
+	err := fail(pgaccess.ReasonPostgres, j.listensAs(postgresAccount, directPort, s.Postgres))
 	if c.bouncer {
-		err = errors.Join(err, j.listensAs(c.bouncerAccount, pooledPort, s.Bouncer))
+		err = errors.Join(err, fail(pgaccess.ReasonPgBouncer, j.listensAs(c.bouncerAccount, pooledPort, s.Bouncer)))
 	}
 	return err
 }

@@ -129,12 +129,14 @@ const POSTGRES_ACCESS_BODY = {
     available: true,
     open: false,
     applying: false,
+    asked: "",
     failed: "",
     address: "",
     suggested_address: "203.0.113.7",
     sources: [],
     direct_port: "5432",
     pooled_port: "6432",
+    firewall: "on",
     certificate: "self_signed",
     your_address: "198.51.100.4",
   },
@@ -224,7 +226,7 @@ async function interceptShellAPIs(page: Page) {
   );
 
   // Platform status
-  await page.route("**/api/v1/status", (route) =>
+  await page.route(/\/api\/v1\/status(\?.*)?$/, (route) =>
     jsonRoute(route, "GET", STATUS_BODY),
   );
 

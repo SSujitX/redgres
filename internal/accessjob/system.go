@@ -22,6 +22,9 @@ type System interface {
 	Write(path string, body []byte, like string) error
 	// Remove is no error when the file is gone already.
 	Remove(path string) error
+	// Discard takes away whatever another account put at path. What it cannot
+	// remove in one step gets a new name, which it returns.
+	Discard(path string) (kept string, err error)
 
 	Result() (pgaccess.Result, error)
 	Publish(pgaccess.Result) error
@@ -29,7 +32,8 @@ type System interface {
 	// Run starts a program as an account of this server, or as root when account
 	// is empty, and returns what it printed.
 	Run(ctx context.Context, account, program string, args ...string) (string, error)
-	// Listening returns the addresses on which programs of the account listen.
+	// Listening returns the addresses on which programs of the account listen, or
+	// all programs when account is empty.
 	Listening(account string, port int) ([]netip.Addr, error)
 	// Connected returns the other ends of the connections to a port of this server.
 	Connected(port int) ([]netip.AddrPort, error)

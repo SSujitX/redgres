@@ -20,6 +20,7 @@ const (
 	aptGet    = "/usr/bin/apt-get"
 	aptCache  = "/usr/bin/apt-cache"
 	aptConfig = "/usr/bin/apt-config"
+	aptMark   = "/usr/bin/apt-mark"
 	dpkg      = "/usr/bin/dpkg"
 	dpkgQuery = "/usr/bin/dpkg-query"
 
@@ -132,7 +133,7 @@ func restarts(name string) []servercare.Service {
 func (a *apt) Refresh(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, refreshTime)
 	defer cancel()
-	text, err := a.do(ctx, listsLock, "update")
+	text, err := a.do(ctx, listsLock, nil, "update")
 	// apt goes on without the servers that do not answer and calls that a success.
 	var dead []string
 	answered := false
@@ -394,13 +395,12 @@ func (a *apt) Automatic(ctx context.Context) bool {
 	return every != "" && every != "0" && value["APT::Periodic::Enable"] != "0" && a.sys.Exists("/usr/bin/unattended-upgrade")
 }
 
-// targets names packages in their exact versions. New ones are left out: named,
-// apt would take them for a wish of the owner and never call them unused. They
-// come along because the others need them.
+// targets names packages in their exact versions, the new ones too: apt would
+// otherwise choose their version itself. What was cut short needs no name.
 func targets(want []servercare.Package) []string {
 	var names []string
 	for _, p := range want {
-		if p.From != "" && p.From != p.To {
+		if p.From != p.To {
 			names = append(names, p.Name+"="+p.To)
 		}
 	}
@@ -494,7 +494,7 @@ func (a *apt) Download(ctx context.Context, want []servercare.Package) error {
 	if err != nil {
 		return err
 	}
-	_, err = a.do(ctx, dpkgLock, append([]string{"-y", "--download-only", "--no-remove", "install"}, targets(want)...)...)
+	_, err = a.do(ctx, dpkgLock, nil, append([]string{"-y", "--download-only", "--no-remove", "install"}, targets(want)...)...)
 	after, listErr := a.Downloads()
 	for _, file := range after {
 		if !slices.Contains(before, file) {
@@ -511,8 +511,35 @@ func (a *apt) Install(ctx context.Context, want []servercare.Package) error {
 	// From here on dpkg must come to its end, also when the server goes down.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), installTime)
 	defer cancel()
-	_, err := a.do(ctx, dpkgLock, append([]string{"-y", "--no-download", "--no-remove", "install"}, targets(want)...)...)
+	_, err := a.do(ctx, dpkgLock, func() error {
+		now, err := a.Resolve(ctx, want)
+		if err != nil {
+			return failure{servercare.FailedChanged, err}
+		}
+		if !slices.EqualFunc(now, want, same) {
+			return fail(servercare.FailedChanged, errors.New("apt would install something else by now"))
+		}
+		return nil
+	}, append([]string{"-y", "--no-download", "--no-remove", "install"}, targets(want)...)...)
+	a.markAutomatic(ctx, want)
 	return err
+}
+
+// markAutomatic tells apt that nobody wished for the packages that came along. It
+// would never call them unused, because Install names them.
+func (a *apt) markAutomatic(ctx context.Context, want []servercare.Package) {
+	args := []string{"auto"}
+	for _, p := range want {
+		if p.From == "" {
+			args = append(args, p.Name)
+		}
+	}
+	if len(args) == 1 {
+		return
+	}
+	if _, err := a.ask(ctx, aptMark, args...); err != nil {
+		fmt.Fprintln(a.out, "The new packages are not marked as installed automatically. A clean-up will not offer them.")
+	}
 }
 
 func (a *apt) Tidy() {
@@ -633,26 +660,35 @@ func (a *apt) writeMarks(keeps func(unused) bool) error {
 	return a.sys.Write(marksFile, []byte(marks.String()), 0o644)
 }
 
+// Remove uses dpkg, which refuses when something needs one of these packages. apt
+// would take that along.
 func (a *apt) Remove(ctx context.Context, list []unused) error {
-	args := []string{"remove"}
-	for _, p := range list {
-		args = append(args, p.Name)
-	}
-	text, err := a.simulate(ctx, append([]string{"-s"}, args...)...)
+	unlock, err := a.hold(ctx, dpkgLock)
 	if err != nil {
 		return err
 	}
-	changed, removed, err := parse(text)
-	if err != nil {
-		return err
-	}
-	if len(changed) > 0 || !slices.EqualFunc(list, removed, func(a, b unused) bool { return a.Name == b.Name && a.Version == b.Version }) {
-		return fail(servercare.FailedPackages, errors.New("apt would do more than remove these packages"))
-	}
+	defer unlock()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), installTime)
 	defer cancel()
-	_, err = a.do(ctx, dpkgLock, append([]string{"-y"}, args...)...)
-	return err
+	// Whoever had the lock may have installed something that needs them.
+	now, err := a.Unused(ctx)
+	if err != nil {
+		return err
+	}
+	args := []string{"--remove"}
+	for _, p := range list {
+		if !slices.ContainsFunc(now, func(q unused) bool { return q.Name == p.Name && q.Version == p.Version }) {
+			return fail(servercare.FailedChanged, fmt.Errorf("%s is needed by now, or another version", p.Name))
+		}
+		args = append(args, p.Name)
+	}
+	fmt.Fprintf(a.out, "$ dpkg %s\n", strings.Join(args, " "))
+	text := &said{}
+	env := append(slices.Clone(aptEnv), "DPKG_FRONTEND_LOCKED=1") // by this job
+	if err := a.sys.Run(ctx, io.MultiWriter(a.out, text), env, dpkg, args...); err != nil {
+		return whyApt(err, text.String())
+	}
+	return nil
 }
 
 func (a *apt) Downloads() ([]File, error) {
@@ -679,33 +715,47 @@ func (a *apt) Idle(ctx context.Context) error { return a.idle(ctx, dpkgLock) }
 
 // idle waits until nobody holds the lock. It cannot keep it: apt takes it itself.
 func (a *apt) idle(ctx context.Context, lock string) error {
+	unlock, err := a.hold(ctx, lock)
+	if err == nil {
+		unlock()
+	}
+	return err
+}
+
+// hold waits until nobody else holds the lock, and keeps it.
+func (a *apt) hold(ctx context.Context, lock string) (unlock func(), err error) {
 	for start := time.Now(); ; {
 		unlock, err := a.sys.TryLock(lock)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if unlock != nil {
-			unlock()
 			a.step("")
-			return nil
+			return unlock, nil
 		}
 		if time.Since(start) >= a.patience {
-			return fail(servercare.FailedBusy, errors.New("another program installs packages"))
+			return nil, fail(servercare.FailedBusy, errors.New("another program installs packages"))
 		}
 		a.step(servercare.StepWaiting)
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return nil, ctx.Err()
 		case <-time.After(a.poll):
 		}
 	}
 }
 
-// do runs apt-get where the owner can read along.
-func (a *apt) do(ctx context.Context, lock string, args ...string) (string, error) {
+// do runs apt-get where the owner can read along. Every wait can change what apt
+// would do, so check has the last word before each try.
+func (a *apt) do(ctx context.Context, lock string, check func() error, args ...string) (string, error) {
 	for start := time.Now(); ; {
 		if err := a.idle(ctx, lock); err != nil {
 			return "", err
+		}
+		if check != nil {
+			if err := check(); err != nil {
+				return "", err
+			}
 		}
 		fmt.Fprintf(a.out, "$ apt-get %s\n", strings.Join(args, " "))
 		text := &said{}

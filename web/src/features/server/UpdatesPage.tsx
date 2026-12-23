@@ -1,23 +1,28 @@
 import { useEffect, useRef, useState } from "react";
 import { errorMessage, fetchStats, startCare } from "../../api/server";
-import CopyCommand from "../../components/CopyCommand";
 import Icon from "../../components/icons";
-import type { SectionId } from "../../nav";
+import { showPart, useShownPart } from "../../components/useShownPart";
+import type { SectionId, UpdatesPart } from "../../nav";
 import { formatMinute } from "../../text/auditText";
 import { displayText } from "../../text/displayText";
-import { headingPlace } from "../docs/places";
 import CareDialog, { type CareQuestion } from "./CareDialog";
 import { isBusy, lookFailure, updatesSentence } from "./careText";
 import CleanUp from "./CleanUp";
+import MissingHelper from "./MissingHelper";
 import RedgresRelease from "./RedgresRelease";
 import Restarts from "./Restarts";
 import RunPanel from "./RunPanel";
 import SystemUpdates from "./SystemUpdates";
 import { useCare } from "./useCare";
-import { duration } from "./words";
+import { sinceThen } from "./words";
 
 type UpdatesPageProps = {
   csrf: string;
+  /** The part to show first, when another page led here. */
+  part?: UpdatesPart | null;
+  focusNonce?: number;
+  /** A run has ended, and with it a service may have stopped or come back. */
+  onServicesChanged?: () => void;
   onNavigate: (id: SectionId) => void;
   onSelectArticle: (id: string, place?: string) => void;
 };
@@ -25,12 +30,12 @@ type UpdatesPageProps = {
 /** What each section gets to ask for something. The button that was pressed gets the focus back. */
 export type Ask = (question: CareQuestion, opener: HTMLElement) => void;
 
-const repair = "curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/upgrade.sh | sudo bash -s -- --repair";
 const notLooked = "The server did not take the request. Try again.";
 
 /** What waits on this server, what each action would do, and what happens now. */
-export default function UpdatesPage({ csrf, onNavigate, onSelectArticle }: UpdatesPageProps) {
+export default function UpdatesPage({ csrf, part = null, focusNonce = 0, onServicesChanged, onNavigate, onSelectArticle }: UpdatesPageProps) {
   const { care, error, silentSince, news, look, accept } = useCare((run) => {
+    onServicesChanged?.();
     if (run.action === "upgrade" && !run.failed) {
       // This page still belongs to the version from before.
       window.location.reload();
@@ -42,6 +47,8 @@ export default function UpdatesPage({ csrf, onNavigate, onSelectArticle }: Updat
   const opener = useRef<HTMLElement | null>(null);
   const pageRef = useRef<HTMLElement>(null);
   const os = useSystemName();
+  useShownPart(pageRef, part && partId(part), focusNonce, care === null ? 0 : 1);
+  const showCleanUp = () => showPart(document.getElementById(partId("clean")));
 
   const state = care?.state ?? null;
   const run = care?.run ?? null;
@@ -133,7 +140,7 @@ export default function UpdatesPage({ csrf, onNavigate, onSelectArticle }: Updat
           <CareSkeleton />
         )
       ) : !care.available ? (
-        <NotHere onSelectArticle={onSelectArticle} />
+        <MissingHelper onSelectArticle={onSelectArticle} />
       ) : (
         <>
           {shownRun && (news || isBusy(shownRun)) ? (
@@ -144,7 +151,8 @@ export default function UpdatesPage({ csrf, onNavigate, onSelectArticle }: Updat
               news
               rebootNeeded={state?.reboot_needed ?? false}
               onNavigate={onNavigate}
-              onCleanUp={() => document.getElementById("care-clean")?.scrollIntoView({ block: "start" })}
+              onSelectArticle={onSelectArticle}
+              onCleanUp={showCleanUp}
             />
           ) : null}
           {state ? <RedgresRelease release={state.release} busy={busy} onAsk={ask} /> : null}
@@ -158,7 +166,8 @@ export default function UpdatesPage({ csrf, onNavigate, onSelectArticle }: Updat
               news={false}
               rebootNeeded={false}
               onNavigate={onNavigate}
-              onCleanUp={() => {}}
+              onSelectArticle={onSelectArticle}
+              onCleanUp={showCleanUp}
             />
           ) : null}
         </>
@@ -184,14 +193,14 @@ export default function UpdatesPage({ csrf, onNavigate, onSelectArticle }: Updat
   );
 }
 
+/** The id of the heading of a part. */
+function partId(part: UpdatesPart): string {
+  return `care-${part}`;
+}
+
 /** "Looked 3 hours ago", with the exact time in the tooltip. */
 function Looked({ at }: { at: string }) {
-  const ago = Date.now() - Date.parse(at);
-  return (
-    <span title={`${formatMinute(at)} UTC`}>
-      Looked {ago < 60_000 ? "just now" : `${duration(ago)} ago`}.
-    </span>
-  );
+  return <span title={`${formatMinute(at)} UTC`}>Looked {sinceThen(at)}.</span>;
 }
 
 /** What the system calls itself. The page works without it. */
@@ -209,25 +218,6 @@ function useSystemName(): string {
     return () => controller.abort();
   }, []);
   return name;
-}
-
-function NotHere({ onSelectArticle }: Pick<UpdatesPageProps, "onSelectArticle">) {
-  return (
-    <div className="care-missing">
-      <p>
-        The helper installs updates, cleans up and restarts services. Installing the same version of Redgres again adds it.
-        Your data and settings stay.
-      </p>
-      <CopyCommand text={repair} label="Copy the command that adds the helper" />
-      <p className="muted-copy">
-        Everything on this page also works{" "}
-        <button type="button" className="doc-link" onClick={() => onSelectArticle("updates", headingPlace("The same with commands"))}>
-          with commands on the server
-        </button>
-        .
-      </p>
-    </div>
-  );
 }
 
 function CareSkeleton() {

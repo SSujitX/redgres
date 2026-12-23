@@ -1,7 +1,7 @@
 import type { ExpertToolsStatus, ToolLinks } from "../../api/auth";
-import type { StatusComponent } from "../../api/status";
 import type { OAuthResult } from "../../components/shell/AppShell";
-import type { SectionId, SettingsPart } from "../../nav";
+import type { HealthView } from "../../components/shell/HealthReader";
+import type { PagePart, SectionId, SettingsPart, UpdatesPart } from "../../nav";
 import type { PageId } from "../../route";
 import ApiPage from "../api/ApiPage";
 import AuditPage from "../audit/AuditPage";
@@ -11,6 +11,7 @@ import LogsPage from "../logs/LogsPage";
 import SecurityOverview from "../postgres/SecurityOverview";
 import AclUsersPage from "../redis/AclUsersPage";
 import KeysPage from "../redis/KeysPage";
+import { allKeys, type KeysPlace } from "../redis/keysPlace";
 import PresetsPage from "../redis/PresetsPage";
 import StatsPage from "../server/StatsPage";
 import UpdatesPage from "../server/UpdatesPage";
@@ -26,10 +27,16 @@ type PageProps = {
   toolLinks?: ToolLinks;
   expertTools?: ExpertToolsStatus;
   oauthResult?: OAuthResult | null;
-  onStatus?: (components: StatusComponent[] | null, error: string) => void;
+  health: HealthView;
+  /** The owner asks for the health of the server. */
+  onReadHealth: () => void;
+  /** A page saw a service stop or come back, or did something to one. */
+  onServicesChanged: () => void;
   focusUsername?: string | null;
-  /** The group of Redis keys to start with. */
-  focusKeys?: string;
+  onOpenedUser?: (username: string | null) => void;
+  /** What to start with in the Redis keys. */
+  focusKeys?: KeysPlace;
+  onOpenedKeys?: (place: KeysPlace) => void;
   onShowKeys?: (prefix: string) => void;
   focusArticle?: string | null;
   /** The heading or command to show in the article. */
@@ -38,8 +45,10 @@ type PageProps = {
   onSelectArticle?: (id: string, place?: string) => void;
   onBackToDocs?: () => void;
   onNavigate?: (id: SectionId) => void;
-  settingsPart?: SettingsPart | null;
+  /** The part of a page to show first, when another page led there. */
+  shownPart?: PagePart | null;
   onOpenSettings?: (part: SettingsPart) => void;
+  onOpenUpdates?: (part: UpdatesPart) => void;
   onChangePassword?: () => void;
   onTryCommand?: (text: string) => void;
 };
@@ -51,9 +60,13 @@ export function SectionPage({
   toolLinks = {},
   expertTools = {},
   oauthResult = null,
-  onStatus,
+  health,
+  onReadHealth,
+  onServicesChanged,
   focusUsername = null,
-  focusKeys = "",
+  onOpenedUser,
+  focusKeys = allKeys,
+  onOpenedKeys,
   onShowKeys,
   focusArticle = null,
   focusPlace = null,
@@ -61,8 +74,9 @@ export function SectionPage({
   onSelectArticle = () => {},
   onBackToDocs = () => {},
   onNavigate = () => {},
-  settingsPart = null,
+  shownPart = null,
   onOpenSettings = () => {},
+  onOpenUpdates = () => {},
   onChangePassword = () => {},
   onTryCommand,
 }: PageProps) {
@@ -75,7 +89,7 @@ export function SectionPage({
   }
 
   if (section === "redis-keys") {
-    return <KeysPage csrf={csrf} start={focusKeys} />;
+    return <KeysPage csrf={csrf} start={focusKeys} onOpened={onOpenedKeys} />;
   }
 
   if (section === "redis") {
@@ -84,6 +98,7 @@ export function SectionPage({
         csrf={csrf}
         focusUsername={focusUsername}
         focusNonce={focusNonce}
+        onOpened={onOpenedUser}
         onShowKeys={onShowKeys}
         onSelectArticle={onSelectArticle}
       />
@@ -95,15 +110,32 @@ export function SectionPage({
   }
 
   if (section === "system") {
-    return <SystemPage onStatus={onStatus} onOpenSettings={onOpenSettings} onSelectArticle={onSelectArticle} />;
+    return <SystemPage health={health} onRead={onReadHealth} onOpenSettings={onOpenSettings} onSelectArticle={onSelectArticle} />;
   }
 
   if (section === "stats") {
-    return <StatsPage csrf={csrf} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />;
+    return (
+      <StatsPage
+        csrf={csrf}
+        onServicesChanged={onServicesChanged}
+        onNavigate={onNavigate}
+        onOpenUpdates={onOpenUpdates}
+        onSelectArticle={onSelectArticle}
+      />
+    );
   }
 
   if (section === "updates") {
-    return <UpdatesPage csrf={csrf} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />;
+    return (
+      <UpdatesPage
+        csrf={csrf}
+        part={shownPart?.page === "updates" ? shownPart.part : null}
+        focusNonce={focusNonce}
+        onServicesChanged={onServicesChanged}
+        onNavigate={onNavigate}
+        onSelectArticle={onSelectArticle}
+      />
+    );
   }
 
   if (section === "domain") {
@@ -139,7 +171,7 @@ export function SectionPage({
     return (
       <SettingsPage
         csrf={csrf}
-        part={settingsPart}
+        part={shownPart?.page === "settings" ? shownPart.part : null}
         focusNonce={focusNonce}
         onNavigate={onNavigate}
         onSelectArticle={onSelectArticle}

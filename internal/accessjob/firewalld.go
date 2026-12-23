@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/SSujitX/redgres/internal/pgaccess"
 )
 
 const (
@@ -31,18 +33,33 @@ var (
 	stoppedLists = [][]string{{firewallOfflineCmd}}
 )
 
-// lists returns how to reach the lists. It asks systemd, because firewall-cmd of
-// AlmaLinux 10 waits ten seconds for a firewalld that is off.
+// lists returns how to reach the lists.
 func (f firewalld) lists(ctx context.Context) (lists [][]string, live bool, err error) {
-	state, err := f.System.Run(ctx, "", systemctl, "show", "--property=ActiveState", "--value", "firewalld.service")
+	state, err := f.state(ctx)
 	if err != nil {
 		return nil, false, err
 	}
-	switch strings.TrimSpace(state) {
-	case "active", "reloading":
+	if state == pgaccess.FirewallOn {
 		return liveLists, true, nil
 	}
 	return stoppedLists, false, nil
+}
+
+// state asks systemd, because firewall-cmd of AlmaLinux 10 waits ten seconds for a
+// firewalld that is off.
+func (f firewalld) state(ctx context.Context) (string, error) {
+	out, err := f.System.Run(ctx, "", systemctl, "show", "--property=LoadState,ActiveState", "firewalld.service")
+	if err != nil {
+		return "", err
+	}
+	unit := strings.Fields(out)
+	switch {
+	case slices.Contains(unit, "ActiveState=active"), slices.Contains(unit, "ActiveState=reloading"):
+		return pgaccess.FirewallOn, nil
+	case slices.Contains(unit, "LoadState=not-found"):
+		return pgaccess.FirewallNone, nil
+	}
+	return pgaccess.FirewallOff, nil
 }
 
 func (f firewalld) run(ctx context.Context, list []string, args ...string) (string, error) {
@@ -176,9 +193,6 @@ func (f firewalld) wanted(ctx context.Context, ports []string, sources []string)
 				want = append(want, rule{Ports: port, Source: source, Zone: z.name})
 			}
 		}
-	}
-	if len(want) == 0 {
-		f.Log.Info("firewalld lets everything in, so it needs no rule")
 	}
 	return want, nil
 }

@@ -10,6 +10,8 @@ import (
 // firewall is the one of the system. This job never turns it on, and touches only
 // the rules it made itself.
 type firewall interface {
+	// state is one of the Firewall constants of pgaccess.
+	state(ctx context.Context) (string, error)
 	// rules returns those of this job.
 	rules(ctx context.Context) ([]rule, error)
 	// wanted returns the rules that let the sources reach the ports. There are none

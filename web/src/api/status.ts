@@ -11,8 +11,9 @@ export type StatusPayload = {
   request_id: string;
 };
 
-export async function fetchStatus(init: RequestInit = {}) {
-  return apiRequest<StatusPayload & ApiErrorBody>("/api/v1/status", init);
+/** With `live` nobody has asked, but the console itself. Such a question does not keep the session alive. */
+export async function fetchStatus(live: boolean, init: RequestInit = {}) {
+  return apiRequest<StatusPayload & ApiErrorBody>(`/api/v1/status${live ? "?live=1" : ""}`, init);
 }
 
 const componentIDs = ["redgres_state", "postgres_direct", "pgbouncer", "redis", "tool_links"] as const;

@@ -247,6 +247,11 @@
   background: var(--surface);
 }
 
+/* The button to clear it is there only with a text. */
+.log-search > input:placeholder-shown {
+  padding-right: var(--space-2);
+}
+
 .log-search > input::-webkit-search-cancel-button {
   display: none;
 }

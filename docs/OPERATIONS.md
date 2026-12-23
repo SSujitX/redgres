@@ -126,6 +126,10 @@ docker ps --filter name=redgres-
 8. Monitor logs/audit/latency/errors through observation window.
 9. Nothing to clean up: the update keeps the running release and the two before it.
 
+An update or rollback does not fail because of a line in `/etc/redgres/redgres.env`. Of a setting that stands there twice, the last counts. Zero bytes, lines above 8 KB and everything after 256 KB are removed before the other steps, and the installer says so. If Redgres then does not answer, the installer tries the settings it ran with after the last update (`/opt/redgres/.last-settings`), or, on a full installation without that copy, those of the installer. An active domain stays. What did not work is in `/etc/redgres/redgres.env.refused`: compare the two files, add what you miss, restart `redgres`, and delete it. If nothing helps, the settings are left as they were and the former release comes back.
+
+It does not fail either because a trigger or a timer does not start: one line in the output names the unit and the file it watches. While Redgres is stopped, a link or a folder in the place of a request file in `/var/lib/redgres` is removed; a folder with something in it stays beside it as `NAME.not-a-file.*`. Look at it, then delete it. Only Redgres itself has to run at the end.
+
 PostgreSQL/PgBouncer/extension packages are not part of an ordinary Redgres application update. Apply those only through a separately approved plan from [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md), with exact package and extension release notes, database backups, preload/config diff, capacity review, maintenance window and restore evidence.
 
 ## Updates and restarts of the server
@@ -133,8 +137,8 @@ PostgreSQL/PgBouncer/extension packages are not part of an ordinary Redgres appl
 The page **Updates and clean-up** of the console installs the updates of the system, removes what nothing needs any more, restarts one service or the whole server, and installs a new release of Redgres. The root job `redgres-care` does the work ([ADR-020](decisions/ADR-020-live-stats-and-server-care.md)). It looks once a day, and it changes nothing that nobody asked for.
 
 - **An update installs exactly the versions of the list.** When the package servers offer something else by then, nothing is changed and the page shows the new list. Changed settings files are kept as they are.
-- **What restarts PostgreSQL, PgBouncer or Redis is a choice of its own.** Those packages come last, so the databases are down for their installation only. Not offered here: a new major version of PostgreSQL, packages that are held (`apt-mark hold`, on AlmaLinux `dnf versionlock`), updates that would remove other packages, and updates that the system still rolls out in steps.
-- **Free up** on **Live stats** does the same clean-up and can also give back the memory that holds copies of files. Nothing is lost by that, but databases read from the disk until the copies are back, so do not make a habit of it. Memory that programs use is not freed this way.
+- **What restarts PostgreSQL, PgBouncer or Redis is a choice of its own.** Those packages come last, so the databases are down for their installation only. When the packages do not restart their service themselves (`/usr/sbin/policy-rc.d`), the job does. Not offered here: a new major version of PostgreSQL, packages that are held (`apt-mark hold`, on AlmaLinux `dnf versionlock`), updates that would remove other packages, and updates that the system still rolls out in steps.
+- **Free up space** on **Live stats** does the same clean-up and can also give back the memory that holds copies of files. Nothing is lost by that, but databases read from the disk until the copies are back, so do not make a habit of it; a second time within ten minutes is refused. Memory that programs use is not freed this way.
 - **No service is restarted because of a library.** The page names the services that still run the old version, and whether the server itself needs a restart.
 - **A restart of the server is refused in the first ten minutes after its start**, while packages are being installed, and while Redgres is being updated.
 
@@ -267,7 +271,11 @@ done
 
 Then run `systemctl start redgres-access` if the job is installed, so that the console shows it.
 
-**When it fails**, everything is as it was before. The console shows one of these reasons:
+**When opening fails**, everything is as it was before. **When closing fails**, nothing opens again: what could be closed is closed, and the console says what still lets others in. Close it again, there or with the command above. What a failed closing left behind without letting anybody in, such as a rule of the firewall, the next hourly run removes.
+
+With a **full disk** neither the settings nor the answer can be written: a service can stay open, and the console may show an older state. Make room first ([Disk space](#disk-space)), then close it again.
+
+The console shows one of these reasons:
 
 | Reason | Look at |
 |---|---|
@@ -275,11 +283,14 @@ Then run `systemctl start redgres-access` if the job is installed, so that the c
 | `postgres_failed` | `journalctl -u postgresql@18-main` (AlmaLinux: `postgresql-18`) and `/var/log/postgresql`. Often another program already uses port 5432 on one address, or `pg_hba.conf` has a line that PostgreSQL does not accept (`SELECT * FROM pg_hba_file_rules WHERE error IS NOT NULL`). |
 | `pgbouncer_failed` | `journalctl -u pgbouncer` and `/var/log/postgresql/pgbouncer.log` |
 | `firewall_failed` | `ufw status`, on AlmaLinux `firewall-cmd --state` and `journalctl -u firewalld`. After closing, PostgreSQL is closed all the same; only a rule stayed behind. |
+| `too_late` | The job saw the request to open only after four minutes and did nothing. `systemctl status redgres-access.path` shows whether the trigger runs; `systemctl start redgres-access` starts it again. |
 | `internal` | `journalctl -u redgres-access`, for example a full disk |
 
 A computer that is listed and still cannot connect is most often stopped by the firewall of the hosting provider.
 
-Superusers and other powerful roles are refused by name, and PgBouncer knows the addresses of the server by number. After creating such a role with another tool, or after the server got another address, run `systemctl start redgres-access`; it renews both lists. It also runs at every start of the server.
+Superusers and other powerful roles are refused by name, and PgBouncer knows the addresses of the server by number. `redgres-access.timer` renews both lists every hour, and so does every start of the server. After creating such a role with another tool, or after the server got another address, run `systemctl start redgres-access` to do it at once. A run that finds nothing new changes nothing and writes nothing to the log. With more than about 10,000 such roles the file would get too large; the journal then says that the lists were not renewed. Closing still works.
+
+To turn all of it off: `systemctl disable --now redgres-access.timer redgres-access.path redgres-access.service`. Updates respect that. It closes nothing.
 
 Before you open it:
 

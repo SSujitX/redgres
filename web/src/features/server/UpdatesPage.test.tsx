@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { careRun, calmStats, foreignState, quietState, running, serverNow, unseenState, waitingPackages, waitingState } from "../../../e2e/server-data";
+import type { UpdatesPart } from "../../nav";
 import UpdatesPage from "./UpdatesPage";
 
 type Sent = { action: string; body: Record<string, unknown> | null; csrf: string | null };
@@ -51,8 +52,8 @@ afterEach(() => {
 });
 
 const settle = (time = 0) => act(() => vi.advanceTimersByTimeAsync(time));
-async function open() {
-  const view = render(<UpdatesPage csrf="csrf" onNavigate={onNavigate} onSelectArticle={onSelectArticle} />);
+async function open(part: UpdatesPart | null = null) {
+  const view = render(<UpdatesPage csrf="csrf" part={part} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />);
   await settle();
   await settle();
   return view;
@@ -86,39 +87,81 @@ it("installs only what the list shows, and what restarts a database only when it
   expect(listed("Updates that restart PostgreSQL and Redis")).toHaveLength(3);
   expect(within(updates).getByRole("button", { name: "Install 11 updates" })).toBeInTheDocument();
 
-  expect(screen.getByText(/do not say which of their updates are for security/)).toBeInTheDocument();
+  // What "Security only" leaves out stands right below the choice, before any list, and again in the window.
+  const caveat = screen.getByText(
+    "PostgreSQL and Docker do not say which of their updates are for security, so “Security only” leaves those out. Install them soon as well.",
+  );
+  expect(caveat.previousElementSibling).toContainElement(screen.getByRole("radio", { name: "Security only" }));
   fireEvent.click(screen.getByRole("radio", { name: "Security only" }));
-  expect(listed("Updates")).toHaveLength(6);
-  expect(listed("Updates that restart PostgreSQL")).toHaveLength(1);
-  press("Install 6 updates");
-  expect(screen.getByRole("dialog", { name: "Install 6 updates?" })).toHaveTextContent("No database goes down");
+  expect(listed("Updates")).toHaveLength(7);
+  expect(within(updates).queryByRole("checkbox")).toBeNull();
+  press("Install 7 updates");
+  expect(screen.getByRole("dialog", { name: "Install 7 updates?" })).toHaveTextContent("No database goes down");
+  expect(screen.getByRole("dialog")).toHaveTextContent("PostgreSQL and Docker are not part of it.");
   press("Cancel");
 
+  fireEvent.click(screen.getByRole("radio", { name: "All updates" }));
   fireEvent.click(within(updates).getByRole("checkbox"));
-  press("Install 7 updates");
-  expect(screen.getByRole("dialog")).toHaveTextContent("All databases are away for some seconds, also through PgBouncer.");
-  await agree("Install 7 updates");
+  press("Install 14 updates");
+  expect(screen.getByRole("dialog")).toHaveTextContent("PostgreSQL and Redis are away for up to a minute.");
+  expect(screen.getByRole("dialog")).not.toHaveTextContent("not part of it");
+  await agree("Install 14 updates");
   expect(sent).toEqual([
-    { action: "update", csrf: "csrf", body: { plan: waitingState.plan, scope: "security", databases: true, owner_password: "owner pw" } },
+    { action: "update", csrf: "csrf", body: { plan: waitingState.plan, scope: "all", databases: true, owner_password: "owner pw" } },
   ]);
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(section("What the server does now")).toHaveTextContent("Installing updates");
 });
 
-it("shows a long list in part, and all of it when asked", async () => {
+it("says of one database that goes down what that means", async () => {
+  care.state = { ...waitingState, packages: waitingPackages.filter(({ name }) => name === "postgresql-18"), package_count: 1, security_count: 0 };
+  await open();
+  expect(screen.getAllByRole("status")[0]).toHaveTextContent("1 update is waiting. The server needs a restart.");
+  expect(screen.getByText("PostgreSQL does not say which of its updates are for security. Install them soon as well.")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("checkbox", { name: /the one that restarts PostgreSQL/ }));
+  press("Install 1 update");
+  expect(screen.getByRole("dialog")).toHaveTextContent("All databases are away for some seconds, also through PgBouncer.");
+});
+
+it("shows a long list in part, all of it when asked, and folds it again", async () => {
   await open();
   const list = () => within(screen.getByRole("list", { name: "Updates" })).getAllByRole("listitem");
   expect(list()).toHaveLength(8);
+  screen.getByRole("button", { name: "Show 3 more" }).focus();
   press("Show 3 more");
   expect(list()).toHaveLength(11);
-  expect(screen.getByRole("list", { name: "Updates" })).toHaveFocus();
+  const fold = screen.getByRole("button", { name: "Show fewer" });
+  expect(fold).toHaveFocus();
+  expect(fold).toHaveAttribute("aria-expanded", "true");
+  press("Show fewer");
+  expect(list()).toHaveLength(8);
+  expect(screen.getByRole("button", { name: "Show 3 more" })).toHaveFocus();
+});
+
+it("goes back to a list that was folded from far below, and never scrolls for a new list", async () => {
+  const scrolled = vi.fn();
+  Element.prototype.scrollIntoView = scrolled;
+  const place = vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, -900, 600, 400));
+  await open();
+  care.state = { ...waitingState, plan: "3".repeat(32) };
+  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  await settle();
+  press("Show 3 more");
+  expect(scrolled).not.toHaveBeenCalled();
+  press("Show fewer");
+  expect(scrolled.mock.contexts).toEqual([screen.getByRole("list", { name: "Updates" })]);
+  place.mockRestore();
+  // @ts-expect-error jsdom has none
+  delete Element.prototype.scrollIntoView;
 });
 
 it("does not promise a number when the list was cut", async () => {
   care.state = { ...waitingState, package_count: 812 };
   await open();
   expect(screen.getByRole("button", { name: "Install the updates" })).toBeInTheDocument();
-  expect(screen.getByText(`The list shows the first ${waitingPackages.length} of 812 updates.`)).toBeInTheDocument();
+  // Said before the list, not after the last of 500 rows.
+  const cut = screen.getByText(`The list shows the first ${waitingPackages.length} of 812 updates.`);
+  expect(cut.compareDocumentPosition(screen.getByRole("list", { name: "Updates" }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 });
 
 it("cleans up what is there and chosen, and nothing that is empty", async () => {
@@ -228,6 +271,34 @@ it("leads on from a failure", async () => {
   expect(section("Last action")).not.toHaveTextContent("took");
 });
 
+it("leads to the clean-up from a full disk, also when that is long ago", async () => {
+  for (const ended_at of [careRun({}).ended_at, "2026-12-20T10:02:00Z"]) {
+    care.run = careRun({ failed: "no_space", started_at: "2026-12-20T10:00:00Z", ended_at });
+    const { unmount } = await open();
+    const heading = within(section("Clean-up")).getByRole("heading");
+    const scrolled = vi.fn();
+    heading.scrollIntoView = scrolled;
+    press("Go to clean-up");
+    expect(heading).toHaveFocus();
+    expect(scrolled).toHaveBeenCalledWith({ block: "start" });
+    unmount();
+  }
+});
+
+it("opens at the part that another page led to, once the server has answered", async () => {
+  const scrolled = vi.fn();
+  Element.prototype.scrollIntoView = scrolled;
+  render(<UpdatesPage csrf="csrf" part="restart" onNavigate={onNavigate} onSelectArticle={onSelectArticle} />);
+  // Until then the focus is at the top of the page, not lost.
+  expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+  await settle();
+  await settle();
+  expect(within(section("Restart")).getByRole("heading", { level: 2 })).toHaveFocus();
+  expect(scrolled.mock.contexts).toContain(within(section("Restart")).getByRole("heading", { level: 2 }));
+  // @ts-expect-error jsdom has none
+  delete Element.prototype.scrollIntoView;
+});
+
 it("keeps an old result small, at the end of the page", async () => {
   care.run = careRun({ started_at: "2026-12-20T10:00:00Z", ended_at: "2026-12-20T10:02:00Z", updated: 3 });
   await open();
@@ -295,7 +366,7 @@ it("still upgrades Redgres and restarts on a system whose packages it does not k
 it("says how to add the helper where it is missing, and offers nothing that cannot work", async () => {
   care = { available: false, state: null, run: null };
   await open();
-  expect(screen.getByText(/upgrade\.sh/)).toHaveTextContent("--repair");
+  expect(screen.getByText(/upgrade\.sh/).closest("code")).toHaveTextContent("--repair");
   expect(screen.queryByRole("button", { name: /Restart|Install|Look/ })).toBeNull();
   press("with commands on the server");
   expect(onSelectArticle).toHaveBeenCalledWith("updates", "doc-the-same-with-commands");

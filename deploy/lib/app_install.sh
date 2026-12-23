@@ -37,9 +37,9 @@ redgres_tls_helper_installed() {
 redgres_drop_tls_helper_env() {
   local env_file="$1" tmp
   ! redgres_tls_helper_installed || return 1
-  redgres_tls_helper_env_lines | grep -Fxqf - "${env_file}" || return 1
+  redgres_tls_helper_env_lines | grep -aFxqf - "${env_file}" || return 1
   tmp="$(/usr/bin/mktemp "${env_file}.XXXXXX")" || return 1
-  redgres_tls_helper_env_lines | grep -Fxvf - "${env_file}" >"${tmp}" || true
+  redgres_tls_helper_env_lines | grep -aFxvf - "${env_file}" >"${tmp}" || true
   /usr/bin/chmod --reference="${env_file}" "${tmp}" 2>/dev/null || /usr/bin/chmod 600 "${tmp}"
   /usr/bin/chown --reference="${env_file}" "${tmp}" 2>/dev/null || true
   /usr/bin/mv -fT "${tmp}" "${env_file}"
@@ -50,14 +50,14 @@ redgres_env_ensure_lines() {
   local env_file="$1"
   local line key added=0
   [[ -f "${env_file}" ]] || return 1
-  if [[ -s "${env_file}" && -n "$(tail -c 1 "${env_file}")" ]]; then
+  if [[ -s "${env_file}" && "$(tail -c 1 "${env_file}" | wc -l)" -eq 0 ]]; then
     printf '\n' >>"${env_file}"
   fi
   while IFS= read -r line || [[ -n "${line}" ]]; do
     [[ -n "${line}" ]] || continue
     key="${line%%=*}"
     [[ -n "${key}" && "${key}" != "${line}" ]] || continue
-    if grep -qE "^${key}=" "${env_file}"; then
+    if grep -aqE "^${key}=" "${env_file}"; then
       continue
     fi
     printf '%s\n' "${line}" >>"${env_file}"
@@ -68,7 +68,7 @@ redgres_env_ensure_lines() {
 
 redgres_migrate_tls_result_path() {
   local env_file="$1" tmp
-  grep -q '^REDGRES_TLS_ISSUE_RESULT_FILE=/var/lib/redgres/tls-issue.result$' "${env_file}" || return 1
+  grep -aq '^REDGRES_TLS_ISSUE_RESULT_FILE=/var/lib/redgres/tls-issue.result$' "${env_file}" || return 1
   tmp="$(/usr/bin/mktemp "${env_file}.XXXXXX")" || return 1
   /usr/bin/awk '{
     if ($0 == "REDGRES_TLS_ISSUE_RESULT_FILE=/var/lib/redgres/tls-issue.result") {
@@ -104,7 +104,7 @@ redgres_ensure_secrets_dir() {
 
 redgres_ensure_domain_secret_env() {
   local env_file="${1:-/etc/redgres/redgres.env}" changed=0
-  redgres_ensure_secrets_dir
+  redgres_ensure_secrets_dir || true
   [[ -f "${env_file}" ]] || return 1
   redgres_migrate_tls_result_path "${env_file}" && changed=1
   redgres_drop_tls_helper_env "${env_file}" && changed=1
@@ -141,7 +141,7 @@ EOF
 
 redgres_ensure_expert_tool_env() {
   local env_file="${1:-/etc/redgres/redgres.env}"
-  redgres_ensure_secrets_dir
+  redgres_ensure_secrets_dir || true
   [[ -f "${env_file}" ]] || return 1
   if redgres_expert_tool_env_defaults | redgres_env_ensure_lines "${env_file}"; then
     return 0
@@ -166,7 +166,7 @@ EOF
 redgres_write_default_env() {
   local env_file="${REDGRES_ENV_FILE:-/etc/redgres/redgres.env}" base tmp added=0
   /usr/bin/getent group redgres >/dev/null || redgres_die 'redgres group is missing'
-  redgres_ensure_secrets_dir
+  redgres_ensure_secrets_dir || true
   if [[ -f "${env_file}" ]]; then
     # An app-only install wrote this file without the database settings.
     if redgres_full_stack_env_lines | redgres_env_ensure_lines "${env_file}"; then
@@ -435,28 +435,46 @@ redgres_app_checks_bootstrap_source() {
   [[ -f "${bin}" ]] && grep -aq 'REDGRES_BOOTSTRAP_ALLOW_FROM' "${bin}"
 }
 
-# What really limits port 8989 right now. ARGS: ALLOWED_IP UFW(on|off|not installed) APP_CHECKS(0|1)
+# The firewall of this host, for messages.
+redgres_firewall_name() {
+  if ! command -v ufw >/dev/null 2>&1 && command -v dnf >/dev/null 2>&1; then
+    printf 'firewalld'
+  else
+    printf 'UFW'
+  fi
+}
+
+# What really limits port 8989 right now. ARGS: ALLOWED_IP FIREWALL(on|off|not installed) APP_CHECKS(0|1)
 redgres_bootstrap_exposure() {
-  local from="$1" ufw_state="$2" app_checks="$3"
+  local from="$1" state="$2" app_checks="$3" firewall
+  firewall="$(redgres_firewall_name)"
   if [[ -z "${from}" ]]; then
-    if [[ "${ufw_state}" == "on" ]]; then
-      printf '%s' 'no allowed IP is set in Redgres; UFW is on and decides who can reach port 8989'
+    if [[ "${state}" == "on" ]]; then
+      printf 'no allowed IP is set in Redgres; %s is on and decides who can reach port 8989' "${firewall}"
     else
-      printf 'port 8989 is OPEN to every source until the domain is confirmed (no allowed IP is set, UFW %s)' "${ufw_state}"
+      printf 'port 8989 is OPEN to every source until the domain is confirmed (no allowed IP is set, %s %s)' "${firewall}" "${state}"
     fi
     return 0
   fi
   if [[ "${app_checks}" == "1" ]]; then
-    printf '8989/tcp from %s only (checked by Redgres; UFW %s)' "${from}" "${ufw_state}"
-  elif [[ "${ufw_state}" == "on" ]]; then
-    printf '8989/tcp from %s only (UFW)' "${from}"
+    printf '8989/tcp from %s only (checked by Redgres; %s %s)' "${from}" "${firewall}" "${state}"
+  elif [[ "${state}" == "on" ]]; then
+    printf '8989/tcp from %s only (%s)' "${from}" "${firewall}"
   else
-    printf 'port 8989 is OPEN to every source until the domain is confirmed (UFW %s, and Redgres is not checking for %s)' "${ufw_state}" "${from}"
+    printf 'port 8989 is OPEN to every source until the domain is confirmed (%s %s, and Redgres is not checking for %s)' "${firewall}" "${state}" "${from}"
   fi
 }
 
 redgres_ufw_state() {
-  if ! command -v ufw >/dev/null 2>&1; then
+  if [[ "$(redgres_firewall_name)" == firewalld ]]; then
+    if ! command -v firewall-cmd >/dev/null 2>&1; then
+      printf '%s' 'not installed'
+    elif firewall-cmd --state >/dev/null 2>&1; then
+      printf '%s' 'on'
+    else
+      printf '%s' 'off'
+    fi
+  elif ! command -v ufw >/dev/null 2>&1; then
     printf '%s' 'not installed'
   elif grep -q '^Status: active' <<<"$(ufw status 2>/dev/null)"; then
     printf '%s' 'on'
@@ -539,7 +557,7 @@ redgres_chown_app_state() {
     /usr/bin/chown -h redgres:redgres "${db}" 2>/dev/null || true
     /usr/bin/chown -h redgres:redgres "${db}-wal" "${db}-shm" 2>/dev/null || true
   fi
-  redgres_ensure_secrets_dir
+  redgres_ensure_secrets_dir || true
   # What root left there. Never what belongs to a container.
   /usr/bin/find "${REDGRES_SECRETS_DIR:-/var/lib/redgres/secrets}" -mindepth 1 -maxdepth 1 ! -user redgres ! -user 5050 -execdir /usr/bin/chown -h redgres:redgres '{}' + 2>/dev/null || true
   if [[ -f /etc/redgres/redgres.env ]]; then
@@ -557,14 +575,57 @@ redgres_install_bootstrap_ufw_helper() {
   redgres_install_file "${src}/redgres-bootstrap-ufw-remove.path" "${units}/redgres-bootstrap-ufw-remove.path" 0644 || return 1
   if command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload || true
-    redgres_enable_start redgres-bootstrap-ufw-remove.path || return 1
+    redgres_start_trigger redgres-bootstrap-ufw-remove.path || true
   fi
+}
+
+# The number marks the rule as ours: firewalld has no comments. ARGS: IP
+redgres_firewalld_bootstrap_rule() {
+  local family=ipv4
+  [[ "$1" != *:* ]] || family=ipv6
+  printf 'rule priority="8989" family="%s" source address="%s" port port="8989" protocol="tcp" accept' "${family}" "$1"
+}
+
+# In the zone that the connection of this address comes in by. ARGS: IP
+redgres_firewalld_restrict_bootstrap() {
+  local from="$1" rule device zone=''
+  if ! command -v firewall-cmd >/dev/null 2>&1; then
+    redgres_fw_note 'firewalld: not installed; no firewall rule limits port 8989'
+    return 0
+  fi
+  if [[ -z "${from}" ]]; then
+    redgres_fw_note 'firewalld: operator source IP unknown; no 8989 rule added'
+    return 0
+  fi
+  rule="$(redgres_firewalld_bootstrap_rule "${from}")"
+  if ! firewall-cmd --state >/dev/null 2>&1; then
+    if firewall-offline-cmd --add-rich-rule="${rule}" >/dev/null 2>&1; then
+      redgres_fw_note "firewalld: not running, so it limits nothing; saved an allow rule for ${from} to 8989 for when it is"
+      return 0
+    fi
+  else
+    device="$(ip -o route get "${from}" 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p')"
+    [[ -z "${device}" ]] || zone="$(firewall-cmd --get-zone-of-interface="${device}" 2>/dev/null)" || zone=''
+    [[ -n "${zone}" ]] || zone="$(firewall-cmd --get-default-zone 2>/dev/null)" || zone=''
+    # No --reload: it would drop what others set only for now.
+    if [[ -n "${zone}" ]] && firewall-cmd --permanent --zone="${zone}" --add-rich-rule="${rule}" >/dev/null 2>&1 &&
+      firewall-cmd --zone="${zone}" --add-rich-rule="${rule}" >/dev/null 2>&1; then
+      redgres_fw_note "firewalld: allow 8989/tcp from ${from} only (zone ${zone})"
+      return 0
+    fi
+  fi
+  redgres_fw_note 'firewalld: failed to add source-restricted 8989 rule'
+  return 1
 }
 
 redgres_ufw_restrict_bootstrap() {
   local from
   redgres_remember_bootstrap_source
   from="${REDGRES_BOOTSTRAP_ALLOW_FROM}"
+  if [[ "$(redgres_firewall_name)" == firewalld ]]; then
+    redgres_firewalld_restrict_bootstrap "${from}"
+    return
+  fi
   if ! command -v ufw >/dev/null 2>&1; then
     redgres_fw_note 'ufw: not installed; no firewall rule limits port 8989'
     return 0
@@ -671,11 +732,16 @@ redgres_install_tls_issue_helper() {
 # 2025, so a value copied from the download would add no trust and would break
 # new installs at the next rollover. It is downloaded again on every run for the
 # same reason, and only replaces the saved key when complete.
-redgres_enable_cloudflared_apt() {
+redgres_enable_cloudflared_repository() {
   local keyring='/usr/share/keyrings/cloudflare-main.gpg' list='/etc/apt/sources.list.d/cloudflared.list' tmp
-  /usr/bin/mkdir -p /usr/share/keyrings
+  local url='https://pkg.cloudflare.com/cloudflare-main.gpg'
+  if redgres_is_rhel; then
+    keyring="$(redgres_rhel_key cloudflare.asc)"
+    url='https://pkg.cloudflare.com/cloudflare-ascii-pubkey.gpg'
+  fi
+  /usr/bin/mkdir -p "${keyring%/*}"
   tmp="$(/usr/bin/mktemp "${keyring}.XXXXXX")" || return 1
-  if /usr/bin/curl -fsSL --proto '=https' --retry 3 --max-time 30 -o "${tmp}" https://pkg.cloudflare.com/cloudflare-main.gpg && [[ -s "${tmp}" ]]; then
+  if /usr/bin/curl -fsSL --proto '=https' --retry 3 --max-time 30 -o "${tmp}" "${url}" && [[ -s "${tmp}" ]]; then
     /usr/bin/chmod 644 "${tmp}"
     /usr/bin/mv -fT "${tmp}" "${keyring}"
   else
@@ -683,20 +749,24 @@ redgres_enable_cloudflared_apt() {
     [[ -s "${keyring}" ]] || return 1
     redgres_log 'cloudflared: key download failed; using the key already on this host'
   fi
+  if redgres_is_rhel; then
+    redgres_rhel_enable_cloudflared "${keyring}"
+    return
+  fi
   redgres_cloudflared_apt_source_line >"${list}"
   /usr/bin/chmod 644 "${list}"
 }
 
 redgres_install_domain_packages() {
-  redgres_enable_cloudflared_apt || return 1
-  if declare -F redgres_apt_get >/dev/null 2>&1; then
-    redgres_apt_get update || return 1
-  else
-    DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get update || return 1
+  redgres_enable_cloudflared_repository || return 1
+  redgres_package_refresh || return 1
+  redgres_package_install cloudflared || return 1
+  # Where AlmaLinux finds certbot. Its own repositories do not have it.
+  if redgres_is_rhel; then
+    redgres_package_install epel-release || return 1
   fi
-  redgres_apt_install cloudflared || return 1
-  redgres_apt_install certbot || return 1
-  redgres_apt_install python3-certbot-dns-cloudflare || return 1
+  redgres_package_install certbot || return 1
+  redgres_package_install python3-certbot-dns-cloudflare || return 1
 }
 
 redgres_install_domain_runtime() {
@@ -706,8 +776,8 @@ redgres_install_domain_runtime() {
   fi
   redgres_install_cloudflared_units || return 1
   redgres_install_tls_issue_helper || return 1
-  if [[ "${EUID}" -eq 0 && "${REDGRES_OPT_ROOT:-/opt/redgres}" == "/opt/redgres" && -x /usr/bin/apt-get && "${REDGRES_SKIP_DOMAIN_PACKAGES:-}" != "1" ]]; then
-    if declare -F redgres_apt_install >/dev/null 2>&1; then
+  if [[ "${EUID}" -eq 0 && "${REDGRES_OPT_ROOT:-/opt/redgres}" == "/opt/redgres" && "${REDGRES_SKIP_DOMAIN_PACKAGES:-}" != "1" ]]; then
+    if declare -F redgres_package_install >/dev/null 2>&1 && [[ -x /usr/bin/apt-get || -x /usr/bin/dnf ]]; then
       if ! redgres_install_domain_packages; then
         if [[ "${REDGRES_DOMAIN_PACKAGES_OPTIONAL:-}" == "1" ]]; then
           redgres_log 'domain runtime: package refresh not applied; installed helper files remain version-matched'
@@ -724,18 +794,20 @@ redgres_install_domain_runtime() {
     if systemctl is-active --quiet cloudflared.service; then
       redgres_log 'another Cloudflare tunnel (cloudflared.service) runs on this host; it was left alone'
     fi
-    systemctl enable cloudflared-redgres.service >/dev/null 2>&1 || return 1
+    systemctl enable cloudflared-redgres.service >/dev/null 2>&1 ||
+      redgres_log 'cloudflared-redgres.service could not be enabled, so the tunnel does not start with the server; see: systemctl status cloudflared-redgres.service'
     # Bounded, because the unit is only "started" once Cloudflare answers.
     if [[ "${REDGRES_TUNNEL_UNIT_CHANGED:-0}" -eq 1 ]] && systemctl is-active --quiet cloudflared-redgres.service; then
       redgres_log 'cloudflared: restarting the Redgres tunnel connector with its new unit'
       /usr/bin/timeout 60 systemctl restart cloudflared-redgres.service >/dev/null 2>&1 ||
         redgres_log 'cloudflared: the connector is not connected yet; see: journalctl -u cloudflared-redgres.service'
     fi
-    # ConditionPathExists skips this when the token is not written yet.
-    systemctl start cloudflared-redgres.service >/dev/null 2>&1 || true
-    redgres_enable_start cloudflared-redgres.path || return 1
-    redgres_enable_start redgres-tls-issue.path || return 1
-    redgres_enable_start certbot.timer || true
+    # ConditionPathExists skips this when the token is not written yet. Without a limit
+    # it would wait for ever for a token that is a pipe.
+    /usr/bin/timeout 60 systemctl start cloudflared-redgres.service >/dev/null 2>&1 || true
+    redgres_start_trigger cloudflared-redgres.path || true
+    redgres_start_trigger redgres-tls-issue.path || true
+    redgres_enable_start "$(redgres_certbot_timer)" || true
   fi
 }
 
@@ -864,7 +936,7 @@ redgres_state_value() {
   local account
   [[ -x /usr/bin/python3 ]] || return 1
   account="$(redgres_folder_account "${1%/*}")" || return 1
-  redgres_run_as "${account}" /usr/bin/python3 -I - "$1" "$2" 2>/dev/null <<'PY'
+  redgres_run_as "${account}" /usr/bin/timeout 20 /usr/bin/python3 -I - "$1" "$2" 2>/dev/null <<'PY'
 import sqlite3, sys
 
 row = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True).execute(sys.argv[2]).fetchone()
@@ -927,8 +999,8 @@ redgres_owner_bootstrap() {
 
 redgres_pkg_version() {
   local pkg="$1"
-  if [[ -x /usr/bin/dpkg-query ]]; then
-    /usr/bin/dpkg-query -W -f '${Version}' "${pkg}" 2>/dev/null || printf '%s' 'not-installed'
+  if [[ -x /usr/bin/dpkg-query || -x /usr/bin/rpm ]]; then
+    redgres_package_version "${pkg}" 2>/dev/null || printf '%s' 'not-installed'
   else
     printf '%s' 'not-on-this-host'
   fi
@@ -992,7 +1064,7 @@ redgres_ufw_bootstrap_note() {
     from="$(redgres_bootstrap_allow_from 2>/dev/null || true)"
   fi
   # The app obeys its env file, which can predate this run.
-  configured="$(sed -n 's/^REDGRES_BOOTSTRAP_ALLOW_FROM=//p' "${REDGRES_ENV_FILE:-/etc/redgres/redgres.env}" 2>/dev/null | tail -n1 || true)"
+  configured="$(redgres_env_value REDGRES_BOOTSTRAP_ALLOW_FROM)"
   if [[ -n "${configured}" ]] && redgres_app_checks_bootstrap_source "$(redgres_finish_app_binary)"; then
     from="${configured}"
     checks=1
@@ -1017,7 +1089,7 @@ redgres_read_oneline_secret() {
   [[ -f "${passfile}" && ! -L "${passfile}" ]] || return 1
   value="$(redgres_read_file "${passfile}" | /usr/bin/tr -d '\n\r')" || return 1
   # It goes to the terminal of root.
-  [[ -n "${value}" && "${value}" != *[[:cntrl:]]* ]] || return 1
+  [[ -n "${value}" && "${value}" == "$(redgres_plain "${value}")" ]] || return 1
   printf '%s' "${value}"
 }
 
@@ -1105,7 +1177,7 @@ redgres_finish_box_rows() {
   local origin="$1" login_line="$2" pg_login_line="$3" pg_master_line="$4"
   local app_ver pg_ver docker_ver pgb_ver pgb_line ufw_line ufw_boot os_line closes ttl server
   app_ver="$(redgres_installed_app_version)"
-  pg_ver="$(redgres_pkg_version "postgresql-${postgres_version:-unknown}")"
+  pg_ver="$(redgres_pkg_version "$(redgres_postgres_packages "${postgres_version:-unknown}" | /usr/bin/head -n1)")"
   docker_ver="$(redgres_pkg_version "$(redgres_docker_packages | /usr/bin/head -n1)")"
   if [[ "${REDGRES_DOCKER_ENGINE:-}" == 'preexisting' ]]; then
     docker_ver="$(redgres_docker version --format '{{.Server.Version}}' 2>/dev/null || printf '%s' 'version unknown')  (already on this host; Redgres does not manage it)"
@@ -1123,7 +1195,7 @@ redgres_finish_box_rows() {
   else
     pgb_line="${pgbouncer_mode:-skipped}"
   fi
-  ttl="$(sed -n 's/^REDGRES_BOOTSTRAP_TTL=//p' "${REDGRES_ENV_FILE:-/etc/redgres/redgres.env}" 2>/dev/null | tail -n1 || true)"
+  ttl="$(redgres_env_value REDGRES_BOOTSTRAP_TTL)"
   closes="$(redgres_bootstrap_closes "${ttl}" "$(redgres_service_started_at)")"
   server="${origin#http://}"
   server="${server%:*}"
@@ -1143,10 +1215,10 @@ redgres_finish_box_rows() {
     "PgBouncer      ${pgb_line}" \
     "Docker         ${docker_ver}" \
     "Redgres        ${app_ver}" \
-    "UFW            ${ufw_line}" \
+    "$(printf '%-14s' "$(redgres_firewall_name)") ${ufw_line}" \
     "First console  ${ufw_boot}" \
     "Change that IP REDGRES_BOOTSTRAP_ALLOW_FROM in /etc/redgres/redgres.env," \
-    "               then: systemctl restart redgres (and allow it in UFW if on)" \
+    "               then: systemctl restart redgres (and allow it in $(redgres_firewall_name) if on)" \
     "Closes for good ${closes}," \
     "               or as soon as the domain is confirmed. It does not reopen." \
     "Way back in    ssh -L 8790:127.0.0.1:8790 root@${server}" \
@@ -1160,8 +1232,8 @@ redgres_finish_report() {
   local origin login_line pg_login_line pg_master_line pg_login_secret pg_master_secret email
   redgres_finish_turn_terminal_on
   # What the application was told, not a second guess that can differ.
-  origin="$(sed -n 's/^REDGRES_BASE_URL=\(http:.*:8989\)$/\1/p' "${REDGRES_ENV_FILE:-/etc/redgres/redgres.env}" 2>/dev/null | tail -n1 || true)"
-  [[ -n "${origin}" ]] || origin="$(redgres_bootstrap_base_url)"
+  origin="$(redgres_env_value REDGRES_BASE_URL)"
+  [[ "${origin}" == http:*:8989 ]] || origin="$(redgres_bootstrap_base_url)"
   if redgres_finish_show_owner_password; then
     login_line="admin / ${REDGRES_FINISH_OWNER_PASSWORD}"
   elif [[ -n "${REDGRES_FINISH_OWNER_PASSWORD}" ]]; then

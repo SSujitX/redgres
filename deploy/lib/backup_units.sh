@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Daily backup units (OPS-004 Partial). Full-stack hosts only: PostgreSQL and the
 # redgres-redis container must run here. Never touches existing backup sets.
-# Needs common.sh, mutate.sh and app_install.sh to be sourced first.
+# Needs common.sh, platform.sh, mutate.sh and app_install.sh to be sourced first.
 set -euo pipefail
 
 redgres_backup_env_defaults() {
@@ -10,7 +10,7 @@ redgres_backup_env_defaults() {
 
 redgres_backup_host_supported() {
   [[ -f "${REDGRES_REDIS_COMPOSE_FILE:-/etc/redgres/redis-compose.yml}" ]] || return 1
-  [[ -d "${REDGRES_POSTGRES_BIN_ROOT:-/usr/lib/postgresql}" ]]
+  redgres_postgres_programs_present
 }
 
 # The restore test runs code stored in the databases as this account, so it owns
@@ -80,7 +80,7 @@ redgres_install_backup_units() {
     redgres_log 'daily backup: left OFF, because redgres-backup.timer was disabled on this host. Turn it on: systemctl enable --now redgres-backup.timer'
     return 0
   fi
-  if ! redgres_enable_start redgres-backup.timer; then
+  if ! redgres_start_trigger redgres-backup.timer; then
     /usr/bin/rm -f "${dest_sys}/redgres-backup.timer"
     return 1
   fi

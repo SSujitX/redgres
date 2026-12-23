@@ -1,4 +1,4 @@
-/** A part of a page that could not be loaded. The rest of the page stays as it is. */
+/** What could not be loaded: a part of a page, or a page. The button says what to do, so the text does not. */
 export default function LoadProblem({ text, onRetry }: { text: string; onRetry: () => void }) {
   return (
     <div className="load-problem">
@@ -10,7 +10,7 @@ export default function LoadProblem({ text, onRetry }: { text: string; onRetry: 
         className="text-button"
         onClick={(event) => {
           // The button goes away with the message.
-          event.currentTarget.closest("section")?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
+          event.currentTarget.closest("section, article")?.querySelector<HTMLElement>("h1, h2")?.focus({ preventScroll: true });
           onRetry();
         }}
       >

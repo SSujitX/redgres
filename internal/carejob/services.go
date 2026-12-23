@@ -41,7 +41,7 @@ func (j *Job) unit(service servercare.Service) string {
 	case servercare.ServicePostgreSQL:
 		body, err := j.sys.Read(clusterRecord)
 		if m := clusterLine.FindSubmatch(body); err == nil && m != nil {
-			return fmt.Sprintf("postgresql@%s-%s.service", m[1], m[2])
+			return j.sys.Family().PostgresUnit(string(m[1]), string(m[2]))
 		}
 	case servercare.ServicePgBouncer:
 		return "pgbouncer.service"
@@ -147,6 +147,33 @@ func (j *Job) outdated(ctx context.Context, here []servercare.Service) []serverc
 		}
 	}
 	return found
+}
+
+// renew restarts the services that an update was to restart and that still run the
+// old program. The packages do it themselves, unless the server has a policy-rc.d
+// or Docker was told not to. An old Docker does not even answer its new client.
+func (j *Job) renew(ctx context.Context, updated []servercare.Package, running []servercare.Service) error {
+	var failed error
+	for _, service := range running {
+		if !slices.ContainsFunc(updated, func(p servercare.Package) bool { return slices.Contains(p.Restarts, service) }) {
+			continue
+		}
+		units := []string{j.unit(service)}
+		if service == servercare.ServiceRedis {
+			units = []string{"containerd.service", "docker.service"}
+		}
+		units = slices.DeleteFunc(units, func(unit string) bool {
+			group := j.properties(ctx, unit)["ControlGroup"]
+			return group == "" || !j.sys.Outdated(group)
+		})
+		if len(units) == 0 {
+			continue
+		}
+		fmt.Fprintf(j.out, "$ systemctl restart %s\n", strings.Join(units, " "))
+		err := j.sys.Run(ctx, j.out, aptEnv, systemctl, append([]string{"restart"}, units...)...)
+		failed = errors.Join(failed, fail(servercare.FailedService, err))
+	}
+	return failed
 }
 
 // wait returns when all of these run, and still do a moment later: a program that

@@ -1146,11 +1146,6 @@ html:has(.change-bar.has-changes) {
 /* --------------------------------------------------------- Breakpoints */
 
 @media (pointer: coarse), (max-width: 767px) {
-  .sheet-search > input,
-  .data-index-filter {
-    font-size: var(--text-md);
-  }
-
   .sheet-pager select {
     min-height: 44px;
   }
@@ -1185,10 +1180,6 @@ html:has(.change-bar.has-changes) {
     content: "";
     position: absolute;
     inset: -13px -8px;
-  }
-
-  .cell-editor > :is(input, select) {
-    font-size: var(--text-md);
   }
 }
 
@@ -1249,7 +1240,7 @@ html:has(.change-bar.has-changes) {
   }
 
   .sheet-search > select {
-    flex-basis: 7.5rem;
+    flex-basis: 8.5rem;
   }
 
   /* The range beside it says what the number is. */

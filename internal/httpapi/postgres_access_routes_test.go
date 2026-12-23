@@ -116,7 +116,7 @@ func TestPostgresAccessOpensAndCloses(t *testing.T) {
 
 	start := readAccess(t, h, cookie)
 	if !start.Available || start.Open || start.Applying || start.Failed != "" || start.Address != "" || start.SuggestedAddress != "" ||
-		start.Sources == nil || start.DirectPort != "5432" || start.PooledPort != "6432" || start.Certificate != certificateSelfSigned {
+		start.Asked != "" || start.Sources == nil || start.DirectPort != "5432" || start.PooledPort != "6432" || start.Certificate != certificateSelfSigned {
 		t.Fatalf("start: %+v", start)
 	}
 
@@ -127,34 +127,37 @@ func TestPostgresAccessOpensAndCloses(t *testing.T) {
 	if _, err := os.Stat(srv.accessRequestFile); !os.IsNotExist(err) {
 		t.Fatalf("a request was written without the owner password: %v", err)
 	}
-	if got := accessIn(t, putAccess(h, cookie, csrf, open+ownerPassword+`"}`), http.StatusAccepted); !got.Applying || got.Open {
+	if got := accessIn(t, putAccess(h, cookie, csrf, open+ownerPassword+`"}`), http.StatusAccepted); !got.Applying || got.Open || got.Asked != askedOpen {
 		t.Fatalf("asked to open: %+v", got)
 	}
-	asked, _, err := pgaccess.ReadRequest(srv.accessRequestFile)
+	asked, err := pgaccess.ReadRequest(srv.accessRequestFile)
 	if err != nil || !asked.Open || asked.Host != "203.0.113.7" || !slices.Equal(asked.Sources, []string{"10.0.0.0/8", "198.51.100.4/32"}) {
 		t.Fatalf("request = %+v, %v", asked, err)
 	}
-	if got := readAccess(t, h, cookie); !got.Applying || got.Open {
+	if got := readAccess(t, h, cookie); !got.Applying || got.Open || got.Asked != askedOpen {
 		t.Fatalf("while the job runs: %+v", got)
 	}
 	if rec := putAccess(h, cookie, csrf, `{"open":false}`); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), CodeOperationInProgress) {
 		t.Fatalf("a second change: %d %s", rec.Code, rec.Body.String())
 	}
 
-	jobSays(t, srv, pgaccess.Result{ID: asked.ID, Open: true, Host: asked.Host, Sources: asked.Sources})
-	if got := readAccess(t, h, cookie); got.Applying || !got.Open || got.Address != "203.0.113.7" || !slices.Equal(got.Sources, asked.Sources) {
+	jobSays(t, srv, pgaccess.Result{ID: asked.ID, Open: true, Host: asked.Host, Sources: asked.Sources, Firewall: pgaccess.FirewallOff})
+	if got := readAccess(t, h, cookie); got.Applying || !got.Open || got.Address != "203.0.113.7" || !slices.Equal(got.Sources, asked.Sources) || got.Asked != askedOpen || got.Firewall != "off" {
 		t.Fatalf("open: %+v", got)
 	}
 	const meta = `{"address":"203.0.113.7","sources":"10.0.0.0/8 198.51.100.4/32"}`
 	const opened = "open to 10.0.0.0/8 and 1 more "
 	waitForAudit(t, srv, opened+"failure "+meta, opened+"started "+meta, opened+"success "+meta)
 
-	if got := accessIn(t, putAccess(h, cookie, csrf, `{"open":false}`), http.StatusAccepted); !got.Applying || !got.Open {
+	if got := accessIn(t, putAccess(h, cookie, csrf, `{"open":false}`), http.StatusAccepted); !got.Applying || !got.Open || got.Asked != askedClose {
 		t.Fatalf("asked to close: %+v", got)
 	}
-	asked, _, _ = pgaccess.ReadRequest(srv.accessRequestFile)
-	jobSays(t, srv, pgaccess.Result{ID: asked.ID, Open: true, Host: "203.0.113.7", Sources: []string{"10.0.0.0/8"}, Failed: pgaccess.ReasonPostgres})
-	if got := readAccess(t, h, cookie); got.Applying || !got.Open || got.Failed != pgaccess.ReasonPostgres {
+	if got := readAccess(t, h, cookie); !got.Applying || got.Asked != askedClose {
+		t.Fatalf("while the job closes: %+v", got)
+	}
+	asked, _ = pgaccess.ReadRequest(srv.accessRequestFile)
+	jobSays(t, srv, pgaccess.Result{ID: asked.ID, Open: true, Host: "203.0.113.7", Sources: []string{"10.0.0.0/8"}, Failed: pgaccess.ReasonPostgres, Closing: true})
+	if got := readAccess(t, h, cookie); got.Applying || !got.Open || got.Failed != pgaccess.ReasonPostgres || got.Asked != askedClose {
 		t.Fatalf("closing failed: %+v", got)
 	}
 	waitForAudit(t, srv, opened+"failure "+meta, opened+"started "+meta, opened+"success "+meta, "closed started {}", "closed failure {}")
@@ -216,7 +219,7 @@ func TestPostgresAccessSaysWhenTheJobDoesNotAnswer(t *testing.T) {
 	cookie, csrf := login(t, h)
 	accessIn(t, putAccess(h, cookie, csrf, `{"open":false}`), http.StatusAccepted)
 	waitForAudit(t, srv, "closed started {}", "closed no_answer {}")
-	if got := readAccess(t, h, cookie); got.Applying || got.Failed != accessNoAnswer {
+	if got := readAccess(t, h, cookie); got.Applying || got.Failed != accessNoAnswer || got.Asked != askedClose {
 		t.Fatalf("%+v", got)
 	}
 	// The next attempt must not be locked out by the one before.
@@ -234,7 +237,7 @@ func TestTheAuditLogTellsHowAccessReallyEnded(t *testing.T) {
 	ask := func(body string) pgaccess.Request {
 		t.Helper()
 		accessIn(t, putAccess(h, cookie, csrf, body), http.StatusAccepted)
-		asked, _, err := pgaccess.ReadRequest(srv.accessRequestFile)
+		asked, err := pgaccess.ReadRequest(srv.accessRequestFile)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -308,8 +311,8 @@ func TestClosingIsAlwaysPossible(t *testing.T) {
 		"a broken request":   func() error { return os.WriteFile(srv.accessRequestFile, []byte(`{"id":`), 0o600) },
 		"a request too long": func() error { return os.WriteFile(srv.accessRequestFile, make([]byte, 1<<20), 0o600) },
 		"a request from the future": func() error {
-			later := time.Now().Add(24 * time.Hour)
-			return errors.Join(pgaccess.WriteRequest(srv.accessRequestFile, pgaccess.Request{ID: strings.Repeat("b", 32)}), os.Chtimes(srv.accessRequestFile, later, later))
+			body, err := json.Marshal(pgaccess.Request{ID: strings.Repeat("b", 32), At: time.Now().Add(24 * time.Hour)})
+			return errors.Join(err, os.WriteFile(srv.accessRequestFile, body, 0o600))
 		},
 	} {
 		jobSays(t, srv, pgaccess.Result{ID: strings.Repeat("a", 32), Open: true, Host: "203.0.113.7", Sources: []string{"0.0.0.0/0"}})
@@ -322,7 +325,7 @@ func TestClosingIsAlwaysPossible(t *testing.T) {
 		if rec := putAccess(h, cookie, csrf, `{"open":false}`); rec.Code != http.StatusAccepted {
 			t.Errorf("%s: closing: %d %s", name, rec.Code, rec.Body)
 		}
-		if asked, _, err := pgaccess.ReadRequest(srv.accessRequestFile); err != nil || asked.ID == "" || asked.Open {
+		if asked, err := pgaccess.ReadRequest(srv.accessRequestFile); err != nil || asked.ID == "" || asked.Open {
 			t.Errorf("%s: the job gets %+v, %v", name, asked, err)
 		}
 	}

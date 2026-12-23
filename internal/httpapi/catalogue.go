@@ -89,7 +89,7 @@ func (s *Server) endpoints() []endpoint {
 		{method: "GET", path: "/api/v1/openapi.json", handler: s.handleOpenAPI, keys: true, effect: effectRead, capabilities: []string{"platform.read"},
 			summary: "This description of the API"},
 
-		{method: "GET", path: "/api/v1/status", handler: s.handleStatus, keys: true, tool: "redgres_status", effect: effectRead, capabilities: []string{"platform.read"},
+		{method: "GET", path: "/api/v1/status", handler: s.handleStatus, keys: true, tool: "redgres_status", effect: effectRead, capabilities: []string{"platform.read"}, isUse: notLive,
 			summary: "Health of PostgreSQL, PgBouncer, Redis and Redgres", answer: answers[statusBody]()},
 		{method: "GET", path: "/api/v1/backup", handler: s.handleBackup, keys: true, tool: "redgres_backup_status", effect: effectRead, capabilities: []string{"platform.read"},
 			summary: "Last backup, restore test and copy on another machine", answer: answers[backupBody]()},

@@ -253,6 +253,118 @@ redgres_probe_healthz() {
   return 1
 }
 
+redgres_settings_file() {
+  printf '%s' "${REDGRES_ENV_FILE:-${REDGRES_RUNTIME_ROOT_PREFIX:-}/etc/redgres/redgres.env}"
+}
+
+# ARGS: FILE. Stdin becomes the settings, with the owner and mode of the installer.
+redgres_put_settings() {
+  local file="$1" tmp
+  tmp="$(/usr/bin/mktemp "${file}.XXXXXX")" || return 1
+  if /usr/bin/cat >"${tmp}" && /usr/bin/chmod 660 "${tmp}"; then
+    /usr/bin/chown root:redgres "${tmp}" 2>/dev/null || true
+    /usr/bin/mv -fT -- "${tmp}" "${file}" && return 0
+  fi
+  /usr/bin/rm -f -- "${tmp}"
+  return 1
+}
+
+# The web process can write to redgres.env, and nothing it writes may keep root from
+# an update. What no setting looks like goes, before any other step reads the file:
+# zero bytes, lines above 8 KB, everything after 256 KB. The service could not start
+# with it either.
+redgres_env_sane() {
+  local file size
+  file="$(redgres_settings_file)"
+  [[ -f "${file}" && ! -L "${file}" ]] || return 0
+  size="$(/usr/bin/stat -c %s -- "${file}")" || return 0
+  if [[ "${size}" -le 262144 && "$(/usr/bin/tr -d '\000' <"${file}" | /usr/bin/wc -c)" -eq "${size}" ]] &&
+    LC_ALL=C /usr/bin/awk 'length($0) > 8192 { bad = 1 } END { exit bad }' "${file}"; then
+    return 0
+  fi
+  /usr/bin/head -c 262144 -- "${file}" | /usr/bin/tr -d '\000' | LC_ALL=C /usr/bin/awk 'length($0) <= 8192' | redgres_put_settings "${file}" || {
+    redgres_log "${file} holds more than settings, and that part could not be removed"
+    return 0
+  }
+  redgres_log "${file} held more than settings: zero bytes, or a line or a size no setting has. That part was removed"
+}
+
+# The settings this version runs with, for the next update. Only root can change them here.
+redgres_keep_settings() {
+  local file
+  file="$(redgres_settings_file)"
+  [[ ! -f "${file}" ]] || /usr/bin/install -m 0600 -- "${file}" "${REDGRES_OPT_ROOT}/.last-settings" || true
+}
+
+# What the installer itself writes on a full server. Its secrets are files of root.
+redgres_installer_settings() (
+  [[ -s "${REDGRES_ETC_DIR:-/etc/redgres}/postgres.pass" && -s "${REDGRES_ETC_DIR:-/etc/redgres}/redis.url" ]] || exit 1
+  declare -F redgres_write_default_env >/dev/null 2>&1 || exit 1
+  dir="$(/usr/bin/mktemp -d "${REDGRES_OPT_ROOT}/.settings.XXXXXX")" || exit 1
+  trap '/usr/bin/rm -rf -- "${dir}"' EXIT
+  # Without the two versions the service takes any that it supports.
+  postgres_version='' redis_version='' REDGRES_ENV_FILE="${dir}/env"
+  redgres_write_default_env >/dev/null
+  # Empty would let everybody reach port 8989.
+  /usr/bin/sed 's/^REDGRES_BOOTSTRAP_ALLOW_FROM=$/&127.0.0.1/' "${dir}/env"
+)
+
+# A setting can look right and still keep the service down: a wrong port, another
+# server. Then the last settings that worked are tried; those of the installer only
+# when there are none, because after them it is the version that does not work.
+# Succeeds when the service answers.
+redgres_probe_or_former_settings() {
+  local file url from
+  redgres_probe_healthz && return 0
+  file="$(redgres_settings_file)"
+  [[ -f "${file}" && ! -L "${file}" ]] || return 1
+  url="$(redgres_env_value REDGRES_BASE_URL "${file}")"
+  /usr/bin/cp --preserve=mode,ownership,timestamps -- "${file}" "${file}.refused" || return 1
+  for from in last installer; do
+    if [[ "${from}" == last ]]; then
+      [[ -f "${REDGRES_OPT_ROOT}/.last-settings" ]] || continue
+      ! /usr/bin/cmp -s "${REDGRES_OPT_ROOT}/.last-settings" "${file}.refused" || continue
+      redgres_put_settings "${file}" <"${REDGRES_OPT_ROOT}/.last-settings" || continue
+    else
+      [[ ! -f "${REDGRES_OPT_ROOT}/.last-settings" ]] || break
+      redgres_installer_settings | redgres_put_settings "${file}" || continue
+    fi
+    if [[ "${url}" =~ ^https://[A-Za-z0-9.-]+$ ]]; then
+      # The domain works since then, and port 8989 is closed for good.
+      { LC_ALL=C /usr/bin/grep -avE '^REDGRES_(BASE_URL|BOOTSTRAP_ADDRESS|COOKIE_SECURE)=' "${file}"
+        printf '%s\n' "REDGRES_BASE_URL=${url}" 'REDGRES_BOOTSTRAP_ADDRESS=' 'REDGRES_COOKIE_SECURE=true'; } | redgres_put_settings "${file}" || continue
+    fi
+    if declare -F redgres_ensure_domain_secret_env >/dev/null 2>&1; then
+      redgres_ensure_domain_secret_env "${file}" || true
+    fi
+    systemctl restart redgres.service >/dev/null 2>&1 || true
+    if redgres_probe_healthz; then
+      redgres_log "settings: Redgres did not start with ${file}, so it runs with the settings of the ${from/last/last update}. The former file is ${file}.refused: compare the two, and add what you miss"
+      return 0
+    fi
+  done
+  /usr/bin/mv -fT -- "${file}.refused" "${file}"
+  return 1
+}
+
+redgres_answers() {
+  if [[ "${REDGRES_OPT_ROOT}" != "/opt/redgres" ]]; then
+    redgres_probe_healthz
+    return
+  fi
+  redgres_probe_or_former_settings && redgres_keep_settings
+}
+
+# ARGS: PREVIOUS_RELEASE. The web process can stand in the way of their folders, which
+# must not keep a running server from an update.
+redgres_update_expert_tools() {
+  if [[ "${REDGRES_EXPERT_TOOLS_OPTIONAL:-}" == "1" || -n "$1" ]]; then
+    ( redgres_ensure_expert_tools ) || redgres_log 'expert tools: compose not fully applied'
+  else
+    redgres_ensure_expert_tools || redgres_die 'expert tools compose failed'
+  fi
+}
+
 redgres_snapshot_rollback_runtime() {
   local release_dir="$1" snapshot tmp name path
   [[ -n "${release_dir}" && -d "${release_dir}" ]] || return 0
@@ -265,11 +377,8 @@ redgres_snapshot_rollback_runtime() {
   while IFS='|' read -r name path; do
     path="${REDGRES_RUNTIME_ROOT_PREFIX:-}${path}"
     if [[ "${name}" == "env" && -f "${path}" && ! -L "${path}" ]]; then
-      if [[ "$(grep -c '^REDGRES_TLS_ISSUE_RESULT_FILE=' "${path}" || true)" -gt 1 ]]; then
-        rm -rf -- "${tmp}"
-        return 1
-      fi
-      if grep '^REDGRES_TLS_ISSUE_RESULT_FILE=' "${path}" >"${tmp}/${name}"; then
+      # The last line is the one that counts for the service.
+      if /usr/bin/grep -a '^REDGRES_TLS_ISSUE_RESULT_FILE=' "${path}" | /usr/bin/tail -n1 >"${tmp}/${name}"; then
         /usr/bin/chmod 0600 "${tmp}/${name}"
       else
         /usr/bin/rm -f -- "${tmp}/${name}"
@@ -337,7 +446,7 @@ EOF
       if [[ -f "${path}" ]]; then
         /usr/bin/mkdir -p "${path%/*}"
         tmp="$(/usr/bin/mktemp "${path}.rollback-stage.XXXXXX")" || { rm -rf -- "${txn}"; return 1; }
-        if ! /usr/bin/awk -v replacement="$([[ -f "${source}" ]] && /usr/bin/head -n1 "${source}" || true)" '
+        if ! /usr/bin/awk -v replacement="$([[ -f "${source}" ]] && /usr/bin/head -n1 "${source}" | /usr/bin/head -c 8192 || true)" '
           BEGIN { written = 0 }
           /^REDGRES_TLS_ISSUE_RESULT_FILE=/ {
             if (!written && replacement != "") print replacement
@@ -461,7 +570,7 @@ redgres_release_state_folder() {
 }
 
 redgres_restore_previous_release() {
-  local previous="$1" current_link="$2"
+  local previous="$1" current_link="$2" rc=0
   [[ -n "${previous}" && -d "${previous}" ]] || return 1
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]]; then
     redgres_restore_rollback_runtime "${previous}" || return 1
@@ -472,11 +581,13 @@ redgres_restore_previous_release() {
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload || true
     systemctl restart redgres.service || return 1
+    # It read its settings long ago: those of today can keep it down as well.
+    redgres_answers || rc=1
     if systemctl cat redgres-tls-issue.path >/dev/null 2>&1; then
-      redgres_enable_start redgres-tls-issue.path || return 1
-      systemctl is-active --quiet redgres-tls-issue.path || return 1
+      redgres_start_trigger redgres-tls-issue.path || true
     fi
   fi
+  return "${rc}"
 }
 
 # After a successful update the running release and two before it stay: the one
@@ -586,6 +697,7 @@ redgres_update_apply() {
 
   redgres_lock_releases
   redgres_update_verify_checksum "${release_path}"
+  redgres_env_sane
 
   releases_dir="$(redgres_opt_releases_dir)"
   current_link="$(redgres_opt_current_link)"
@@ -643,7 +755,7 @@ UNCHANGED
       "${REDGRES_VAULT_ADOPTION_ENV_FILE:-/etc/redgres/redgres.env}" \
       "${REDGRES_VAULT_ADOPTION_CANONICAL_DIR:-/etc/redgres/secrets}" \
       "${REDGRES_VAULT_ADOPTION_MANIFEST:-/etc/redgres/secrets/legacy-vault-secret.adopt}" ||
-      redgres_die 'legacy vault migration requires root authorization: stage the exact existing bytes as root:root 0600 under trusted ancestors, point legacy-vault-secret.adopt at that copy, and retry (docs/CONFIGURATION.md)'
+      redgres_die 'legacy vault migration requires root authorization: stage the exact existing bytes as root:root 0600 under trusted ancestors, point legacy-vault-secret.adopt at that copy, and retry (docs/CONFIGURATION.md). If this server never had one, delete the line REDGRES_LEGACY_VAULT_SECRET_FILE from /etc/redgres/redgres.env instead'
   fi
   redgres_chmod_opt_layout "${releases_dir}"
   /usr/bin/rm -rf -- "${releases_dir}"/.incoming.*
@@ -687,6 +799,9 @@ UNCHANGED
       redgres_die 'could not quiesce application and TLS helper before update'
     fi
   fi
+  # Again, now that the web process is gone.
+  redgres_env_sane
+  [[ "${REDGRES_OPT_ROOT}" != "/opt/redgres" ]] || redgres_clear_requests
   REDGRES_UPDATE_PREVIOUS="${previous}"
   REDGRES_UPDATE_CURRENT_LINK="${current_link}"
   REDGRES_UPDATE_GUARD=1
@@ -709,10 +824,8 @@ UNCHANGED
     if command -v docker >/dev/null 2>&1; then
       if [[ "${REDGRES_EXPERT_TOOLS_IF_MANAGED:-}" == "1" && ! -f /etc/redgres/expert-tools-compose.yml ]]; then
         redgres_log 'expert tools: not managed on this host; skipped'
-      elif [[ "${REDGRES_EXPERT_TOOLS_OPTIONAL:-}" == "1" ]]; then
-        redgres_ensure_expert_tools || redgres_log 'expert tools: compose not fully applied'
       else
-        redgres_ensure_expert_tools || redgres_die 'expert tools compose failed'
+        redgres_update_expert_tools "${previous}"
       fi
     fi
   fi
@@ -735,8 +848,8 @@ UNCHANGED
     }
   fi
 
-  if ! redgres_probe_healthz; then
-    redgres_die 'health gate failed; previous binary, config, and TLS helper restored if available. What it wrote: journalctl --namespace=+redgres -u redgres'
+  if ! redgres_answers; then
+    redgres_die 'health gate failed; previous binary, config, and TLS helper restored if available. What it wrote: journalctl --namespace=+redgres -u redgres. If it names a REDGRES_ setting, correct that line in /etc/redgres/redgres.env and try again'
   fi
   REDGRES_UPDATE_GUARD=0
   if [[ -n "${REDGRES_UPDATE_REPAIR_BACKUP}" ]]; then
@@ -784,6 +897,7 @@ redgres_rollback_apply() {
 
   redgres_rollback_version_ok "${version}" || redgres_die '--to must be a path-safe version token'
   redgres_lock_releases
+  redgres_env_sane
   dest="$(redgres_opt_releases_dir)/${version}"
   [[ -d "${dest}" && -x "${dest}/redgres" ]] || redgres_die 'rollback target release is missing'
   current_link="$(redgres_opt_current_link)"
@@ -802,6 +916,8 @@ redgres_rollback_apply() {
         redgres_die 'could not quiesce application and TLS helper before rollback'
       fi
     fi
+    redgres_env_sane
+    redgres_clear_requests
     REDGRES_ROLLBACK_GUARD=1
     REDGRES_ROLLBACK_PREVIOUS="${current_previous}"
     REDGRES_ROLLBACK_CURRENT_LINK="${current_link}"
@@ -817,10 +933,10 @@ redgres_rollback_apply() {
     systemctl daemon-reload || true
     systemctl restart redgres.service || redgres_die 'systemd restart failed after rollback'
     if systemctl cat redgres-tls-issue.path >/dev/null 2>&1; then
-      redgres_enable_start redgres-tls-issue.path || redgres_die 'TLS request path failed after rollback'
+      redgres_start_trigger redgres-tls-issue.path || true
     fi
   fi
-  redgres_probe_healthz || redgres_die 'health gate failed after rollback. What it wrote: journalctl --namespace=+redgres -u redgres'
+  redgres_answers || redgres_die 'health gate failed after rollback. What it wrote: journalctl --namespace=+redgres -u redgres. If it names a REDGRES_ setting, correct that line in /etc/redgres/redgres.env and try again'
   REDGRES_ROLLBACK_GUARD=0
   trap - EXIT
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_sync_backup_units >/dev/null 2>&1; then

@@ -79,7 +79,7 @@ redgres_sync_log_tidy_units() {
   for unit in redgres-logs-tidy.timer redgres-logs-tidy.path; do
     if [[ " ${off} " == *" ${unit} "* ]]; then
       redgres_log "limit for the server logs: ${unit} left OFF, because it was disabled on this host. Turn it on: systemctl enable --now ${unit}"
-    elif ! redgres_enable_start "${unit}"; then
+    elif ! redgres_start_trigger "${unit}"; then
       # Without this file the next run tries again instead of taking it for an
       # owner's choice.
       /usr/bin/rm -f "${dest_sys:?}/${unit}"
@@ -133,7 +133,7 @@ redgres_sync_care_units() {
       redgres_log "updates and restarts in the console: ${unit} left OFF, because it was disabled on this host. Turn it on: systemctl enable --now ${unit}"
     elif [[ "${unit}" == *.service ]]; then
       systemctl enable "${unit}" >/dev/null 2>&1 || failed=1
-    elif ! redgres_enable_start "${unit}"; then
+    elif ! redgres_start_trigger "${unit}"; then
       failed=1
     fi
     if [[ "${failed}" -ne 0 ]]; then
@@ -192,7 +192,7 @@ redgres_sync_helper() {
     redgres_log "${socket%.socket}: renewed. A shell that was still open in it is closed"
     systemctl stop "${service}" >/dev/null 2>&1 || true
   fi
-  if ! redgres_enable_start "${socket}"; then
+  if ! redgres_start_trigger "${socket}"; then
     # Without this file the next run tries again instead of taking it for an
     # owner's choice.
     /usr/bin/rm -f "${dest_sys:?}/${socket}"
@@ -212,15 +212,15 @@ redgres_terminal_password_set() {
 # runs once here, because the console waits for a first result before it offers
 # that. Without a new request the job opens nothing and closes nothing.
 redgres_sync_access_units() {
-  local usage="$1" src dest_sys unit off=0
+  local usage="$1" src dest_sys unit off='' failed=0
   src="$(redgres_domain_unit_src)"
   dest_sys="$(redgres_systemd_unit_dir)"
   if [[ "${usage}" != *'access apply'* ]]; then
     [[ -f "${dest_sys}/redgres-access.service" ]] || return 0
     if command -v systemctl >/dev/null 2>&1; then
-      systemctl disable --now redgres-access.path redgres-access.service >/dev/null 2>&1 || true
+      systemctl disable --now redgres-access.timer redgres-access.path redgres-access.service >/dev/null 2>&1 || true
     fi
-    /usr/bin/rm -f "${dest_sys:?}/redgres-access.path" "${dest_sys:?}/redgres-access.service" "${dest_sys:?}/redgres-access-again.service"
+    /usr/bin/rm -f "${dest_sys:?}"/redgres-access{.timer,.path,.service,-again.service}
     systemctl daemon-reload >/dev/null 2>&1 || true
     redgres_log 'redgres-access: removed, because this version does not have it. Updating brings it back'
     if redgres_database_open; then
@@ -229,20 +229,30 @@ redgres_sync_access_units() {
     return 0
   fi
   # Installed but disabled means that the owner turned it off.
-  if [[ -f "${dest_sys}/redgres-access.path" ]] && ! systemctl is-enabled --quiet redgres-access.path 2>/dev/null; then
-    off=1
-  fi
-  for unit in redgres-access-again.service redgres-access.service redgres-access.path; do
+  for unit in redgres-access.path redgres-access.timer; do
+    if [[ -f "${dest_sys}/${unit}" ]] && ! systemctl is-enabled --quiet "${unit}" 2>/dev/null; then
+      off+=" ${unit}"
+    fi
+  done
+  for unit in redgres-access-again.service redgres-access.service redgres-access.timer redgres-access.path; do
     redgres_install_file "${src}/${unit}" "${dest_sys}/${unit}" 0644 || return 1
   done
   command -v systemctl >/dev/null 2>&1 || return 0
   systemctl daemon-reload || return 1
-  if [[ "${off}" -eq 1 ]]; then
-    redgres_log 'redgres-access: left OFF, because redgres-access.path was disabled on this host. Turn it on: systemctl enable --now redgres-access.path redgres-access.service'
+  if [[ "${off}" == *redgres-access.path* ]]; then
+    redgres_log 'redgres-access: left OFF, because redgres-access.path was disabled on this host. Turn it on: systemctl enable --now redgres-access.path redgres-access.timer redgres-access.service'
     return 0
   fi
-  if ! redgres_enable_start redgres-access.path || ! redgres_enable_start redgres-access.service; then
+  # The path unit comes last: the service removes what can keep it from starting.
+  for unit in redgres-access.timer redgres-access.service redgres-access.path; do
+    if [[ "${off}" == *"${unit}"* ]]; then
+      redgres_log "redgres-access: ${unit} left OFF, because it was disabled on this host. Turn it on: systemctl enable --now ${unit}"
+    elif ! redgres_start_trigger "${unit}"; then
+      failed=1
+    fi
+  done
+  if [[ "${failed}" -ne 0 ]]; then
     redgres_log 'redgres-access: did not run; see: journalctl -u redgres-access'
-    return 1
   fi
+  return "${failed}"
 }

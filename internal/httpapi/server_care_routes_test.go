@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -242,7 +243,8 @@ func TestServerCareUpdate(t *testing.T) {
 		t.Fatalf("audit = %q", got)
 	}
 	f.accepted(f.ask("restart", `"service":"redis"`))
-	if f.log.Len() > 0 {
+	// Windows also refuses to read a file while say replaces it.
+	if f.log.Len() > 0 && runtime.GOOS != "windows" {
 		t.Fatalf("log: %s", f.log.String())
 	}
 }
@@ -490,6 +492,65 @@ func TestServerCareNotStarted(t *testing.T) {
 	f.accepted(f.ask("restart", `"service":"tunnel"`))
 }
 
+// Whoever removes the request decides, so there is one answer and not two.
+func TestServerCareTakenAtTheLastMoment(t *testing.T) {
+	const started, failed = "admin server.reboot [server] started {}", `admin server.reboot [server] failure {"failed":"not_started"}`
+	late := func(f *careFixture) (asked servercare.Request, at time.Time) {
+		asked = f.accepted(f.ask("reboot", ""))
+		if err := os.Remove(f.srv.care.request); err != nil {
+			t.Fatal(err)
+		}
+		return asked, asked.At.Add(f.srv.careTimes.start + time.Second)
+	}
+	settle := func(f *careFixture, now time.Time, open bool, events ...string) {
+		t.Helper()
+		_, got, err := f.srv.settleCare(now)
+		if err != nil || got != open || !slices.Equal(f.audited(), events) {
+			t.Fatalf("open %v, %v, audit %q", got, err, f.audited())
+		}
+	}
+	done := func(asked servercare.Request) servercare.Run {
+		return servercare.Run{Request: asked, StartedAt: asked.At, EndedAt: &asked.At, BootID: thisBoot}
+	}
+
+	// The job has the request, and its record comes a moment later.
+	f := newCareFixture(t)
+	asked, now := late(f)
+	f.jobRuns.Store(true)
+	settle(f, now, true, started)
+	if ask, _ := loadCareAsked(f.srv.db); ask != nil {
+		if run, _ := f.srv.careNow(ask, now); !run.Waiting {
+			t.Fatalf("%+v", run)
+		}
+	}
+	f.say(f.srv.care.run, done(asked))
+	settle(f, now, false, started, "admin server.reboot [server] success {}")
+
+	// It was quicker than the console, from the beginning to the end.
+	f = newCareFixture(t)
+	asked, now = late(f)
+	looks := 0
+	f.srv.care.job = func() (bool, bool) {
+		if looks++; looks == 2 {
+			f.say(f.srv.care.run, done(asked))
+		}
+		return false, true
+	}
+	settle(f, now, false, started, "admin server.reboot [server] success {}")
+
+	// It ended without a record, so it did nothing.
+	f = newCareFixture(t)
+	_, now = late(f)
+	settle(f, now, false, started, failed)
+
+	// Nobody can tell whether it runs. After the life of a request it cannot begin.
+	f = newCareFixture(t)
+	asked, now = late(f)
+	f.srv.care.job = func() (bool, bool) { return false, false }
+	settle(f, now, true, started)
+	settle(f, asked.At.Add(servercare.RequestLife+f.srv.careTimes.start), false, started, failed)
+}
+
 func TestServerCareRequestThatCannotBeWritten(t *testing.T) {
 	f := newCareFixture(t)
 	f.srv.care.request = filepath.Join(t.TempDir(), "gone", "request")
@@ -556,6 +617,7 @@ func TestServerCareNow(t *testing.T) {
 		return a
 	}
 	const m, h = time.Minute, time.Hour
+	f.write(f.srv.care.request, "nobody took it")
 	for name, tc := range map[string]struct {
 		ask                *careAsked
 		run                *servercare.Run
@@ -586,6 +648,11 @@ func TestServerCareNow(t *testing.T) {
 		"a restart, then a look that ended":  {closed("reboot", 5*m), run("timer", "check", thisBoot, m, at(0), ""), false, true, 4 * m, "asked offline", "timer ended"},
 		"closed, the job wrote nothing":      {closed("update", h), nil, false, true, 24 * h, "asked offline", "asked offline"},
 		"closed, an older run is still here": {closed("update", h), run("before", "clean", thisBoot, 2*h, at(2*h), ""), false, true, 24 * h, "asked offline", "asked offline"},
+		"the clock was put back":             {asked("update", -h), nil, false, true, 24 * h, "asked not_started", "asked not_started"},
+		"put back, and another job runs":     {asked("update", -h), run("timer", "check", thisBoot, m, nil, ""), true, true, 24 * h, "asked not_started", "timer running"},
+		"put back after a kill":              {asked("update", -h), run("asked", "update", thisBoot, -h, nil, ""), false, true, 24 * h, "asked interrupted", "asked interrupted"},
+		"put back, seen by nobody":           {asked("update", -h), run("asked", "update", thisBoot, -h, nil, ""), false, false, 24 * h, "asked interrupted", "asked interrupted"},
+		"put back, and it still runs":        {asked("update", -h), run("asked", "update", thisBoot, -h, nil, ""), true, true, 24 * h, "asked running", "asked running"},
 		"closed, but it began after all":     {closed("update", h), run("asked", "update", thisBoot, m, nil, ""), true, true, 24 * h, "asked running", "asked running"},
 	} {
 		t.Run(name, func(t *testing.T) {

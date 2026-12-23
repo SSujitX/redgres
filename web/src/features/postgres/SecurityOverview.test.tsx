@@ -175,4 +175,14 @@ describe("SecurityOverview", () => {
     expect(onSelectArticle).toHaveBeenCalledExactlyOnceWith("postgres-connect", "doc-open-it-by-hand");
     expect(screen.queryByRole("button", { name: "Change in Settings" })).not.toBeInTheDocument();
   });
+
+  it("does not hide that such a PostgreSQL is open", async () => {
+    access({ available: false, open: true });
+    const onSelectArticle = vi.fn();
+    render(<SecurityOverview onSelectArticle={onSelectArticle} />);
+    const button = await screen.findByRole("button", { name: "How to close it by hand" });
+    expect(button.closest("p")).toHaveTextContent("Access from other computers: open, not managed by Redgres.");
+    fireEvent.click(button);
+    expect(onSelectArticle).toHaveBeenCalledExactlyOnceWith("postgres-connect", "doc-close-it-by-hand");
+  });
 });

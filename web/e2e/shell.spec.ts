@@ -7,6 +7,7 @@
  */
 import type { Locator, Page } from "@playwright/test";
 import { CSRF_CANARY, test, expect } from "./e2e-fixtures";
+import { calmHistory, calmStats } from "./server-data";
 
 // ---------------------------------------------------------------------------
 // Documented review viewports (UI_DESIGN_SYSTEM.md §8)
@@ -43,6 +44,24 @@ test.describe("authenticated shell viewports", () => {
       expect(overflow).toBeLessThanOrEqual(0);
     });
   }
+
+  test("nothing crosses the edge while the window gets narrower", async ({ shellPage: page }) => {
+    // The words beside the health mark become a tooltip. Without an answer they are the longest.
+    await page.route("**/api/v1/status**", () => {});
+    await page.reload();
+    await expect(page.locator(".aggregate-health-copy")).toHaveText("Checking health");
+    await page.addStyleTag({ content: ".aggregate-health-copy { transition-duration: 20s !important; }" });
+    for (const width of [640, 1280, 360, 1280, 1000]) {
+      await page.setViewportSize({ width, height: 720 });
+      await page.waitForTimeout(100);
+      const outside = await page.evaluate(() =>
+        document.documentElement.scrollWidth > window.innerWidth
+          ? [...document.querySelectorAll("body *")].filter((node) => node.getBoundingClientRect().right > window.innerWidth).map((node) => node.className)
+          : [],
+      );
+      expect(outside, `${width}px`).toEqual([]);
+    }
+  });
 
   test("shell fits a 640x400 CSS viewport proxy without horizontal overflow", async ({ shellPage }) => {
     await shellPage.setViewportSize({ width: 640, height: 400 });
@@ -217,6 +236,51 @@ test.describe("responsive navigation", () => {
     await expect(shellPage.getByRole("button", { name: "Search" })).toBeVisible();
     await expect(shellPage.getByRole("button", { name: "owner" })).toBeVisible();
   });
+});
+
+test("the mark follows what Live stats sees, and is not green when the server is silent", async ({ shellPage: page }) => {
+  const server = { redis: true, away: false };
+  await page.route("**/api/v1/server/stats**", (route) =>
+    server.away
+      ? route.abort("connectionrefused")
+      : route.fulfill({
+          json: { ...calmStats, services: calmStats.services.map((service) => (service.id === "redis" ? { ...service, running: server.redis } : service)) },
+        }),
+  );
+  await page.route("**/api/v1/server/stats/history", (route) => (server.away ? route.abort("connectionrefused") : route.fulfill({ json: calmHistory })));
+  const asked: string[] = [];
+  await page.route(/\/api\/v1\/status(\?.*)?$/, (route) => {
+    asked.push(new URL(route.request().url()).search);
+    return server.away
+      ? route.abort("connectionrefused")
+      : route.fulfill({
+          json: {
+            components: [
+              { id: "redgres_state", state: "ok" },
+              { id: "postgres_direct", state: "ok" },
+              { id: "pgbouncer", state: "ok" },
+              server.redis ? { id: "redis", state: "ok" } : { id: "redis", state: "unavailable", reason: "unreachable" },
+              { id: "tool_links", state: "ok" },
+            ],
+            request_id: "a".repeat(32),
+          },
+        });
+  });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/stats");
+  const mark = page.locator(".topbar-health");
+  await expect(mark).toHaveText("Healthy");
+  server.redis = false;
+  await expect(page.getByText("Redis is not running.")).toBeVisible();
+  await expect(mark).toHaveText("Degraded");
+  server.redis = true;
+  await expect(mark).toHaveText("Healthy");
+  server.away = true;
+  await expect(mark).toHaveText("No answer");
+  server.away = false;
+  await expect(mark).toHaveText("Healthy", { timeout: 8_000 });
+  // Four changes, four questions, and none of them counts as use of the session.
+  expect(asked.filter((search) => search === "?live=1").length).toBeLessThanOrEqual(7);
 });
 
 // ---------------------------------------------------------------------------

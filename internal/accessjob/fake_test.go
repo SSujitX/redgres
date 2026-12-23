@@ -1,6 +1,7 @@
 package accessjob
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -70,7 +71,8 @@ type fakeServer struct {
 	ufwActive  bool
 	firewalld  string            // "running", "not running" or "" without it
 	zones      map[string]string // of firewalld: what it prints about a zone before the rules
-	roles      []string
+	roles      []string          // may do more than use a project database
+	others     []string
 	settings   string // answers checkSettings
 	own        []netip.Addr
 	clients    map[string]string // connections to PgBouncer: ID and address
@@ -79,14 +81,22 @@ type fakeServer struct {
 	login      time.Duration     // how long the job tries
 
 	ran            []string // every change, in order
+	asked          []string // every program that ran, also those that change nothing
+	log            bytes.Buffer
+	unreadable     map[string]error // what reading a path gives
+	kept           string           // the new name of a full directory in place of a request
+	blind          bool             // the kernel does not say who listens
 	step           int
 	breakAt, cutAt int
 	broken         string // the step that breakAt chose
 	refuse         string // a command that contains this fails
+	stays          bool   // a service that does not restart goes on as it was
 	portTaken      bool   // another program has the port on one IPv4 address
 	after          func(change string)
 
-	may map[string]bool // sources that may be let in at this moment
+	may     map[string]bool // sources that may be let in at this moment
+	closing bool            // the last request was to close
+	wasOpen [4]bool
 }
 
 func newFake(t *testing.T) *fakeServer { return newFakeOn(t, hostsystem.Debian) }
@@ -129,7 +139,7 @@ func newFakeOn(t *testing.T, family hostsystem.Family) *fakeServer {
 }
 
 func (f *fakeServer) job() *Job {
-	job := New(f, f.family, slog.New(slog.DiscardHandler))
+	job := New(f, f.family, slog.New(slog.NewTextHandler(&f.log, nil)))
 	job.poll, job.patience, job.login = time.Microsecond, 200*time.Microsecond, f.login
 	return job
 }
@@ -167,14 +177,28 @@ func (f *fakeServer) reloadBouncer() {
 
 func (f *fakeServer) ask(open bool, sources ...string) string {
 	f.t.Helper()
-	req := pgaccess.Request{ID: fmt.Sprintf("%032x", len(f.ran)+f.step+1), Open: open, Host: "db.example.com", Sources: sources}
+	req := pgaccess.Request{ID: fmt.Sprintf("%032x", len(f.ran)+f.step+1), Open: open, Host: "db.example.com", Sources: sources, At: time.Now()}
 	req, err := req.Normalize()
 	if err != nil {
 		f.t.Fatal(err)
 	}
+	f.write(req)
+	f.closing, f.wasOpen = !open, f.openNow()
+	return req.ID
+}
+
+func (f *fakeServer) write(req pgaccess.Request) {
 	body, _ := json.Marshal(req)
 	f.files[pgaccess.RequestFile] = string(body)
-	return req.ID
+}
+
+// openNow says what lets other computers in: the running services, and their
+// files after the next start.
+func (f *fakeServer) openNow() [4]bool {
+	return [4]bool{
+		f.postgres.up && f.postgres.open, f.bouncer.up && f.bouncer.open,
+		f.files[listenPath] == listenOpen, strings.Contains(f.files[bouncerINI], "listen_addr = *\n"),
+	}
 }
 
 // change counts every step that changes the server, and fails or ends the job at
@@ -204,9 +228,20 @@ func (f *fakeServer) change(what string, do func() error) error {
 
 // guard holds at every moment, both for the running services and for a server
 // that starts again from its files: who listens outside refuses the powerful
-// roles first, and lets in nobody who was not asked for.
+// roles first, and lets in nobody who was not asked for. Closing opens nothing
+// again.
 func (f *fakeServer) guard(what string) {
 	f.t.Helper()
+	now := f.openNow()
+	for i := range now {
+		if f.closing && now[i] && !f.wasOpen[i] {
+			f.t.Fatalf("after %q: closing opened something again: %v", what, now)
+		}
+	}
+	f.wasOpen = now
+	if f.closing && (strings.Contains(what, "ufw allow") || strings.Contains(what, "--add-rich-rule")) {
+		f.t.Fatalf("closing opened the firewall: %q", what)
+	}
 	check := func(name string, open bool, rules string) {
 		if !open {
 			return
@@ -231,6 +266,9 @@ func (f *fakeServer) guard(what string) {
 func (f *fakeServer) Lock(context.Context) (func(), error) { return func() {}, nil }
 
 func (f *fakeServer) Read(path string, limit int64) ([]byte, error) {
+	if err := f.unreadable[path]; err != nil {
+		return nil, err
+	}
 	body, ok := f.files[path]
 	if !ok {
 		return nil, &fs.PathError{Op: "open", Path: path, Err: fs.ErrNotExist}
@@ -246,10 +284,17 @@ func (f *fakeServer) Write(path string, body []byte, _ string) error {
 }
 
 func (f *fakeServer) Remove(path string) error {
-	if _, ok := f.files[path]; !ok {
+	if _, ok := f.files[path]; !ok && f.unreadable[path] == nil {
 		return nil
 	}
-	return f.change("remove "+path, func() error { delete(f.files, path); return nil })
+	return f.change("remove "+path, func() error { delete(f.files, path); delete(f.unreadable, path); return nil })
+}
+
+func (f *fakeServer) Discard(path string) (string, error) {
+	if _, ok := f.files[path]; !ok && f.unreadable[path] == nil {
+		return "", fs.ErrNotExist
+	}
+	return f.kept, f.Remove(path)
 }
 
 func (f *fakeServer) Result() (pgaccess.Result, error) { return f.result, nil }
@@ -260,13 +305,19 @@ func (f *fakeServer) Publish(res pgaccess.Result) error {
 
 func (f *fakeServer) Addresses() ([]netip.Addr, error) { return f.own, nil }
 
-func (f *fakeServer) Listening(_ string, port int) ([]netip.Addr, error) {
-	service := f.postgres
+func (f *fakeServer) Listening(account string, port int) ([]netip.Addr, error) {
+	if f.blind {
+		return nil, errors.New("no table of sockets")
+	}
+	service, owner := f.postgres, "postgres"
 	if port == pooledPort {
 		service = f.bouncer
+		if f.family == hostsystem.RHEL {
+			owner = "pgbouncer"
+		}
 	}
 	switch {
-	case !service.up:
+	case !service.up || account != "" && account != owner:
 		return nil, nil
 	case service.open && f.portTaken:
 		return []netip.Addr{netip.IPv6Unspecified()}, nil
@@ -295,9 +346,12 @@ func (f *fakeServer) Run(ctx context.Context, account, program string, args ...s
 	}
 	last := args[len(args)-1]
 	line := program[strings.LastIndex(program, "/")+1:] + " " + strings.Join(args, " ")
+	f.asked = append(f.asked, line)
 	switch {
 	case program == firewallCmd || program == firewallOfflineCmd:
 		return f.runFirewalld(program, args)
+	case f.unreadable[program] != nil:
+		return "", f.unreadable[program]
 	case program == ufwProgram && last == "status":
 		if f.ufwActive {
 			return "Status: active\n", nil
@@ -306,10 +360,11 @@ func (f *fakeServer) Run(ctx context.Context, account, program string, args ...s
 	case program == ufwProgram:
 		return "", f.change(line, func() error { return f.runUFW(args) })
 	case program == systemctl && args[0] == "show":
-		if f.firewalld == "running" {
-			return "active\n", nil
-		}
-		return "inactive\n", nil
+		return map[string]string{
+			"running":     "LoadState=loaded\nActiveState=active\n",
+			"not running": "LoadState=loaded\nActiveState=inactive\n",
+			"":            "LoadState=not-found\nActiveState=inactive\n",
+		}[f.firewalld], nil
 	case program == systemctl && args[0] == "reset-failed":
 		return "", nil
 	case program == systemctl && args[0] == "start":
@@ -319,7 +374,7 @@ func (f *fakeServer) Run(ctx context.Context, account, program string, args ...s
 		if last == bouncerUnit {
 			service, start = &f.bouncer.up, f.startBouncer
 		}
-		*service = false
+		*service = f.stays
 		return "", f.change(line, func() error { start(); return nil })
 	case strings.HasSuffix(program, "/pg_isready"):
 		if slices.Contains(args, "6432") && !f.bouncer.up || slices.Contains(args, "5432") && !f.postgres.up {
@@ -345,7 +400,14 @@ func (f *fakeServer) runPSQL(query string) (string, error) {
 	case strings.Contains(query, "current_setting"):
 		return f.settings + "\x00", nil
 	case strings.Contains(query, "rolsuper"):
-		return strings.Join(f.roles, "\x00") + "\x00", nil
+		var out strings.Builder
+		for _, role := range f.roles {
+			out.WriteString("true" + role + "\x00")
+		}
+		for _, role := range f.others {
+			out.WriteString("false" + role + "\x00")
+		}
+		return out.String(), nil
 	case strings.Contains(query, "pg_hba_file_rules"):
 		return "0|0\x00", nil
 	case strings.Contains(query, "pg_conf_load_time"):
@@ -521,5 +583,20 @@ func (f *fakeServer) wantOpen(open bool) {
 	f.t.Helper()
 	if !f.postgres.up || !f.bouncer.up || f.postgres.open != open || f.bouncer.open != open {
 		f.t.Fatalf("want open %t, got PostgreSQL %+v, PgBouncer %+v", open, f.postgres, f.bouncer)
+	}
+}
+
+// wantClosed wants the server as the installer left it, and a result that says so.
+func (f *fakeServer) wantClosed() {
+	f.t.Helper()
+	f.wantOpen(false)
+	if fresh := newFakeOn(f.t, f.family).config(); !maps.Equal(f.config(), fresh) {
+		f.t.Fatalf("not as the installer left it: %q", f.config())
+	}
+	if f.postgres.hba != freshHBA || f.bouncer.hba != "" {
+		f.t.Fatal("a service still uses the rules of the opening")
+	}
+	if f.result.Open || f.result.Sources != nil || f.result.At.IsZero() {
+		f.t.Fatalf("result %+v", f.result)
 	}
 }

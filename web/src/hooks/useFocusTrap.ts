@@ -30,6 +30,12 @@ export function returnFocus(target: HTMLElement | null | undefined) {
   }
 }
 
+/** Whether a control shows while the dialog still stands at its top. The bar with the actions covers the end of it. */
+function inFirstView(root: HTMLElement, control: HTMLElement): boolean {
+  const covered = parseFloat(getComputedStyle(root).scrollPaddingBottom) || 0;
+  return control.getBoundingClientRect().bottom <= root.getBoundingClientRect().bottom - covered;
+}
+
 /** What holds focus, in the order it was opened. Only the last one answers. */
 const holders: HTMLElement[] = [];
 
@@ -64,9 +70,10 @@ export function useFocusTrap(
     const region = regionOf(restoreFocusRef?.current ?? before);
     holders.push(root);
 
-    // A menu opens where the reader already is; anything else at its first control,
-    // or at the one it is there for. The top of the dialog stays in view.
-    const chosen = root.querySelector<HTMLElement>("[data-autofocus]");
+    // A menu opens where the reader already is; anything else at its first control, or at the one it is
+    // there for. The top of the dialog stays in view, so in a low window that one waits for its turn.
+    const wanted = root.querySelector<HTMLElement>("[data-autofocus]");
+    const chosen = wanted && inFirstView(root, wanted) ? wanted : null;
     const start = chosen ?? root.querySelector<HTMLElement>("[aria-current]") ?? focusableIn(root)[0] ?? root;
     start.focus({ preventScroll: start === chosen });
 

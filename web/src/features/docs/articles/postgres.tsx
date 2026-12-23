@@ -304,6 +304,19 @@ SHOW hba_file;`}
         console opens access.
       </p>
       <Cmd id="files-public-host" />
+      <H2>Close it by hand</H2>
+      <p>
+        Let PostgreSQL listen on this server only, and take the lines for other computers out of <code>pg_hba.conf</code>.
+      </p>
+      <Example title="In psql">ALTER SYSTEM SET listen_addresses = 'localhost';</Example>
+      <p>
+        For PgBouncer, write <code>listen_addr = 127.0.0.1</code> in <code>/etc/pgbouncer/pgbouncer.ini</code>. Then restart
+        both, and look: ports 5432 and 6432 may only stand behind <code>127.0.0.1</code> or <code>[::1]</code>.
+      </p>
+      <Cmd id="postgres-restart" />
+      <Cmd id="pgbouncer-restart" />
+      <Cmd id="ports-redgres" />
+      <p>Remove the rules for both ports from the firewall as well.</p>
       <H2>Examples</H2>
       <p>
         Replace DATABASE and PROJECT_USER, and on another computer <code>127.0.0.1</code> with the address of the server.

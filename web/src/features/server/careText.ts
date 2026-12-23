@@ -75,6 +75,19 @@ export function chosenPackages(packages: CarePackage[], scope: "security" | "all
   return packages.filter((item) => (scope === "all" || item.security) && (databases || !restartsSomething(item)));
 }
 
+/** Their package servers, unlike those of the system, have no list of security updates. */
+const unmarked: [RegExp, string][] = [
+  [/^(postgresql|libpq)/, "PostgreSQL"],
+  [/^pgbouncer/, "PgBouncer"],
+  [/^(docker|containerd)/, "Docker"],
+  [/^cloudflared/, "cloudflared"],
+];
+
+/** Whose updates are waiting without anybody saying whether they are for security. */
+export function unmarkedNames(packages: CarePackage[]): string[] {
+  return unmarked.filter(([own]) => packages.some((item) => !item.security && own.test(item.name))).map(([, name]) => name);
+}
+
 /** The services that go down with these packages, in the order of the console. */
 export function restartedBy(packages: CarePackage[]): CareService[] {
   const order = Object.keys(downWith) as CareService[];
@@ -88,16 +101,20 @@ export function namesOf(services: readonly string[]): string {
 
 /* ------------------------------------------------------- The page in words */
 
-export function updatesSentence({ package_count, security_count }: CareState): string {
+export function updatesSentence({ package_count, security_count, packages }: CareState): string {
   if (package_count === 0) {
     return "Everything is up to date.";
   }
-  const many = package_count === 1 ? "1 update is waiting" : `${countOf(package_count, "update")} are waiting`;
+  const unknown = unmarkedNames(packages ?? []).length > 0;
+  if (package_count === 1) {
+    return security_count === 1 ? "1 security update is waiting." : `1 update is waiting.${unknown ? "" : " It is not about security."}`;
+  }
+  const many = `${countOf(package_count, "update")} are waiting`;
   if (security_count === 0) {
-    return `${many}, ${package_count === 1 ? "not" : "none of them"} for security.`;
+    return unknown ? `${many}. None of them is marked as a security update.` : `${many}, none of them for security.`;
   }
   if (security_count === package_count) {
-    return `${many}, ${package_count === 1 ? "for" : "all for"} security.`;
+    return `${many}, all for security.`;
   }
   return `${many}, ${security_count} of them for security.`;
 }
@@ -161,11 +178,22 @@ export function runResult(run: CareRun, rebootNeeded: boolean): string {
   }
 }
 
+/** What the result leaves open, or empty. */
+export function runNote(run: CareRun): string {
+  return run.action === "clean" && run.freed_memory
+    ? "The memory chart does not count these copies of files, so it looks the same as before."
+    : "";
+}
+
+export const startHelper = "sudo systemctl enable --now redgres-care.path redgres-care.timer redgres-care.service";
+
 /** Where a failure leads the owner next. */
-export type NextStep = "logs" | "output" | "helper" | "clean" | null;
+export type NextStep = "logs" | "output" | "helper" | "clean" | "disk" | null;
+/** The page that tells it. Live stats has no lists, but the window of Free up space. */
+export type RunPlace = "updates" | "stats";
 
 /** What went wrong, what that means for the server, and what to do. */
-export function runFailure({ action, failed, service }: CareRun): { text: string; next: NextStep } {
+export function runFailure({ action, failed, service, freed }: CareRun, place: RunPlace = "updates"): { text: string; next: NextStep } {
   const what = { update: "installed", upgrade: "installed", clean: "removed", check: "changed", restart: "restarted", reboot: "restarted" }[
     action
   ];
@@ -178,8 +206,14 @@ export function runFailure({ action, failed, service }: CareRun): { text: string
         next: null,
       };
     case "changed":
+      if (place === "stats") {
+        return {
+          text: `Something had changed on the server since the last look, so nothing was ${what}. Choose again from what is there now.`,
+          next: "clean",
+        };
+      }
       return {
-        text: `Something had changed on the server since you looked, so nothing was ${what}. The list below is new. Look at it and start again.`,
+        text: `Something had changed on the server since you looked, so nothing was ${what}. The list on this page is new. Look at it and start again.`,
         next: null,
       };
     case "offline":
@@ -188,6 +222,15 @@ export function runFailure({ action, failed, service }: CareRun): { text: string
         next: null,
       };
     case "no_space":
+      if (action === "clean") {
+        // Files go first, because removing packages needs some room itself.
+        return freed
+          ? {
+              text: `The disk was too full to remove the packages. ${plainSize(freed)} of files are gone, so there is more room for a second try.`,
+              next: "clean",
+            }
+          : { text: "The disk is too full even for a clean-up, so nothing was removed. Delete something large first.", next: "disk" };
+      }
       return { text: `The disk has too little room, so nothing was ${what}. Clean up first, then try again.`, next: "clean" };
     case "packages_failed":
       return {

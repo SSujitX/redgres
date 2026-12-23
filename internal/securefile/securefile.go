@@ -1,6 +1,7 @@
 package securefile
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -409,6 +410,29 @@ func OpenDir(path string) (*os.Root, error) {
 		dir = next
 	}
 	return dir, nil
+}
+
+// Discard takes away whatever stands at path, such as a link or a pipe that an
+// account with fewer rights put in place of a file. It follows no link. A directory
+// with something in it is only renamed, because that account decides how much there
+// is to delete; kept is the new path. The name cannot be guessed, so nothing can be
+// in its way. When nothing stands at path, the error is fs.ErrNotExist.
+func Discard(path string) (kept string, err error) {
+	dir, err := OpenDir(filepath.Dir(path))
+	if err != nil {
+		return "", err
+	}
+	defer dir.Close()
+	name := filepath.Base(path)
+	err = dir.Remove(name)
+	if info, statErr := dir.Lstat(name); err == nil || statErr != nil || !info.IsDir() {
+		return "", err
+	}
+	aside := name + ".aside-" + strings.ToLower(rand.Text()[:12])
+	if err := dir.Rename(name, aside); err != nil {
+		return "", err
+	}
+	return filepath.Join(filepath.Dir(path), aside), nil
 }
 
 // OpenDirIn pins the real directory name directly below root.

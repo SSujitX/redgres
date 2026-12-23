@@ -1,6 +1,6 @@
 import type { SettingsPart } from "../../nav";
-import { headingPlace } from "../docs/places";
 import AccessMark from "./AccessMark";
+import ByHand from "./ByHand";
 import type { ServerAccess } from "./useServerAccess";
 
 type AccessLineProps = {
@@ -27,20 +27,15 @@ export default function AccessLine({ access, onOpenSettings, onSelectArticle }: 
   return (
     <p className="access-line">
       <span role="status">
-        Access from other computers: {state.available ? <AccessMark state={state} /> : "not managed by Redgres."}
+        Access from other computers:{" "}
+        {state.available ? <AccessMark state={state} /> : `${state.open ? "open, " : ""}not managed by Redgres.`}
       </span>{" "}
       {state.available ? (
         <button type="button" className="doc-link" onClick={() => onOpenSettings("postgres")}>
           Change in Settings
         </button>
       ) : (
-        <button
-          type="button"
-          className="doc-link"
-          onClick={() => onSelectArticle("postgres-connect", headingPlace("Open it by hand"))}
-        >
-          How to open it by hand
-        </button>
+        <ByHand open={state.open} onSelectArticle={onSelectArticle} />
       )}
     </p>
   );

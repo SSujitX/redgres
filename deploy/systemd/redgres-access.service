@@ -16,8 +16,12 @@ UMask=0077
 # made writable below. firewalld does not need them.
 ExecStartPre=+/usr/bin/touch /run/ufw.lock /run/xtables.lock
 ExecStart=/opt/redgres/current/redgres access apply
+# What the command prints is a notice. What systemd says about every start and
+# end is less than that and stays out: the timer starts this every hour.
+SyslogLevel=notice
+LogLevelMax=notice
 TimeoutStartSec=15min
-# Stopped in the middle, the command first takes the change back.
+# Stopped in the middle, the command first takes an opening back.
 TimeoutStopSec=200s
 KillMode=mixed
 # Killed in the middle, it cannot. The next run does.
@@ -40,12 +44,16 @@ CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_KILL CAP_SETGID CAP_SETUID 
 NoNewPrivileges=true
 ProtectSystem=strict
 ReadWritePaths=-/etc/postgresql -/etc/pgbouncer -/etc/ufw -/etc/firewalld -/run/ufw.lock -/run/xtables.lock
+# To remove what stands in place of a request and is none.
+ReadWritePaths=-/var/lib/redgres
 ProtectHome=true
 # It needs no secret and no data.
 TemporaryFileSystem=/etc/redgres:ro
 BindReadOnlyPaths=-/etc/redgres/tls-targets
 InaccessiblePaths=-/etc/pgbouncer/userlist.txt -/etc/shadow -/etc/gshadow -/etc/ssl/private -/etc/pki/tls/private -/etc/letsencrypt -/etc/ssh -/etc/cloudflared
-InaccessiblePaths=-/var/lib/redgres/secrets -/var/lib/redgres/backups -/var/lib/postgresql -/var/lib/pgsql -/var/lib/docker -/var/backups -/boot
+# Nothing below /var/lib/redgres: systemd follows links there, and the console can
+# put one that keeps this unit from starting.
+InaccessiblePaths=-/var/lib/postgresql -/var/lib/pgsql -/var/lib/docker -/var/backups -/boot
 PrivateTmp=true
 PrivateDevices=true
 PrivateIPC=true
