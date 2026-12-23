@@ -48,6 +48,25 @@ func (c Client) Read(ctx context.Context, q Query) (Page, error) {
 	return *a.Page, nil
 }
 
+// Usage says how much space the logs take.
+type Usage struct {
+	// SystemBytes is the journal and the files rsyslog keeps beside it.
+	SystemBytes int64 `json:"system_bytes"`
+	// DatabaseBytes is what PostgreSQL and PgBouncer wrote.
+	DatabaseBytes int64 `json:"database_bytes"`
+}
+
+func (c Client) Usage(ctx context.Context) (Usage, error) {
+	a, err := c.ask(ctx, request{Op: opUsage})
+	if err != nil {
+		return Usage{}, err
+	}
+	if a.Usage == nil {
+		return Usage{}, errors.New("logs helper: answer without the usage")
+	}
+	return *a.Usage, nil
+}
+
 func (c Client) ask(ctx context.Context, q request) (answer, error) {
 	ctx, cancel := context.WithTimeout(ctx, answerTime)
 	defer cancel()

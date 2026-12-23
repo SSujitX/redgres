@@ -23,6 +23,7 @@ const (
 
 	opSources = "sources"
 	opRead    = "read"
+	opUsage   = "usage"
 
 	failUnknownSource = "unknown_source"
 	failBadPosition   = "bad_position"
@@ -40,6 +41,7 @@ type answer struct {
 	// Detail says why a request failed, for the journal of the web process.
 	Detail  string   `json:"detail,omitempty"`
 	Sources []Source `json:"sources,omitempty"`
+	Usage   *Usage   `json:"usage,omitempty"`
 	*Page
 }
 
