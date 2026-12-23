@@ -400,7 +400,7 @@ func TestServerCareShowsWhatTheJobWrote(t *testing.T) {
 	f.write(f.srv.care.run, `{"id":"`+carePlan+`","at":"2026-12-24T09:59:00Z","action":"clean","parts":["images"],"started_at":"2026-12-24T09:59:01Z","ended_at":"2026-12-24T09:59:30+00:00","failed":"no_space","boot_id":"`+thisBoot+`","removed":2,"freed":5}`)
 	want := `{"available":true,"state":{"at":"2026-12-24T10:00:00Z","plan":"` + carePlan + `","packages":[],"package_count":0,"security_count":0,"held_back":[],"automatic":false,"reboot_needed":false,"reboot_for":[],"restart_needed":[],"services":[],` +
 		`"clean":[{"part":"images","bytes":7,"count":1,"items":[]}],"release":{"installed":"1.0.0","newer":false}},` +
-		`"run":{"id":"` + carePlan + `","action":"clean","running":false,"waiting":false,"step":"","failed":"no_space","started_at":"2026-12-24T09:59:01Z","ended_at":"2026-12-24T09:59:30Z","scope":"","databases":false,"parts":["images"],"service":"","version":"","updated":0,"removed":2,"freed":5,"freed_memory":0},"request_id":"`
+		`"run":{"id":"` + carePlan + `","action":"clean","running":false,"waiting":false,"step":"","failed":"no_space","started_at":"2026-12-24T09:59:01Z","ended_at":"2026-12-24T09:59:30Z","scope":"","databases":false,"parts":["images"],"service":"","version":"","updated":0,"removed":2,"freed":5,"freed_memory":0,"left_out":null},"request_id":"`
 	if rec := f.call(http.MethodGet, carePath, ""); rec.Code != http.StatusOK || !strings.HasPrefix(rec.Body.String(), want) {
 		t.Fatalf("%d %s\nwant %s", rec.Code, rec.Body, want)
 	}
@@ -419,6 +419,42 @@ func TestServerCareShowsWhatTheJobWrote(t *testing.T) {
 		t.Fatalf("%d lines: %s", n, f.log.String())
 	}
 	f.accepted(f.call(http.MethodPost, carePath+"/check", ""))
+}
+
+// The browser gets seconds, because its clock can be wrong. A wait that is over, or
+// longer than any, is none.
+func TestServerCareSaysHowLongTheMemoryWaits(t *testing.T) {
+	f := newCareFixture(t)
+	for name, c := range map[string]struct {
+		left     time.Duration
+		from, to int
+	}{
+		"waits":              {7 * time.Minute, 415, 420},
+		"almost over":        {4100 * time.Millisecond, 1, 5},
+		"over":               {-time.Second, 0, 0},
+		"the clock was back": {time.Hour, 0, 0},
+	} {
+		after := time.Now().Add(c.left)
+		f.say(f.srv.care.state, servercare.State{At: time.Now(), Plan: carePlan, Clean: []servercare.Unused{{Part: servercare.PartMemory, Bytes: 1, Count: 1, After: &after}}})
+		rec := f.call(http.MethodGet, carePath, "")
+		var body serverCareBody
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body.State == nil {
+			t.Fatalf("%s: %d %s", name, rec.Code, rec.Body)
+		}
+		got := body.State.Clean[0].WaitSeconds
+		if got < c.from || got > c.to || strings.Contains(rec.Body.String(), `"after"`) || got == 0 && strings.Contains(rec.Body.String(), "wait_seconds") {
+			t.Errorf("%s: %s", name, rec.Body)
+		}
+	}
+	// A state from before there was this field.
+	f.write(f.srv.care.state, `{"at":"2026-12-24T10:00:00Z","plan":"`+carePlan+`","clean":[{"part":"memory","bytes":7,"count":1,"items":[]}]}`)
+	if rec := f.call(http.MethodGet, carePath, ""); !strings.Contains(rec.Body.String(), `"clean":[{"part":"memory","bytes":4242,"count":1,"items":[]}]`) {
+		t.Error(rec.Body)
+	}
+	f.write(f.srv.care.run, `{"id":"`+carePlan+`","at":"2026-12-24T09:59:00Z","action":"clean","parts":["images","memory"],"started_at":"2026-12-24T09:59:01Z","ended_at":"2026-12-24T09:59:30Z","boot_id":"`+thisBoot+`","removed":2,"left_out":["memory"]}`)
+	if rec := f.call(http.MethodGet, carePath, ""); !strings.Contains(rec.Body.String(), `"left_out":["memory"]`) {
+		t.Error(rec.Body)
+	}
 }
 
 func TestServerCareOutput(t *testing.T) {
