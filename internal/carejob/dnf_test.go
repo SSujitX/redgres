@@ -344,6 +344,14 @@ func TestDnfScriptHasEveryVerb(t *testing.T) {
 			t.Errorf("dnf.py has no %s", verb)
 		}
 	}
+	// Each of these is a promise: an update removes nothing, takes nothing from
+	// another maker and leaves old kernels to the clean-up; a removal takes only what
+	// was named.
+	for _, line := range []string{"conf.obsoletes = False", "conf.allow_vendor_change = False", "conf.installonly_limit = 0", "conf.clean_requirements_on_remove = False", "conf.exit_on_lock = True"} {
+		if !strings.Contains(dnfScript, "    "+line) {
+			t.Errorf("dnf.py lost %q", line)
+		}
+	}
 	if slices.Contains(strings.Split(dnfScript, "\n"), "\r") || len(dnfScript) > 100<<10 {
 		t.Error("too long for one argument of a program")
 	}

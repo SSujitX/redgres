@@ -105,6 +105,9 @@ def start(repos=True, fresh=False):
     conf.timeout, conf.retries = 20, 2
     conf.best = False  # one update that cannot be installed does not hold up the others
     conf.obsoletes = False
+    # AlmaLinux 10 has a postgresql18-server of its own, with other paths and another
+    # service, and a version that counts as newer than the one of PostgreSQL.
+    conf.allow_vendor_change = False
     conf.install_weak_deps = False
     conf.installonly_limit = 0  # an update leaves the old kernels to the clean-up
     conf.clean_requirements_on_remove = False
@@ -222,8 +225,10 @@ def updates(base, *services):
             found.append({"name": label(base, pair[-1]), "from": pair[-1].evr, "to": pair[-1].evr, "security": secure(pair[0], pair[-1]),
                           "restarts": [s.partition("=")[0] for s in services if re.fullmatch(s.partition("=")[2], pair[-1].name)]})
             names.add(found[-1]["name"])
-    every = base.sack.query(flags=hawkey.IGNORE_REGULAR_EXCLUDES).upgrades()
-    return {"packages": sorted(found, key=lambda r: r["name"]), "held": sorted({label(base, p) for p in every} - names)}
+    query = base.sack.query(flags=hawkey.IGNORE_REGULAR_EXCLUDES)
+    makers = {(label(base, p), p.vendor) for p in query.installed()}
+    held = {label(base, p) for p in query.upgrades() if (label(base, p), p.vendor) in makers}
+    return {"packages": sorted(found, key=lambda r: r["name"]), "held": sorted(held - names)}
 
 
 def want(base, wanted):
