@@ -63,6 +63,16 @@
   opacity: 0.45;
 }
 
+.setting-missing {
+  padding: 14px 0;
+  font-size: var(--text-sm);
+}
+
+/* What is missing on the whole page is said before its first part. */
+.settings-page > .load-problem {
+  padding-block: 0 var(--space-6);
+}
+
 .settings-note {
   margin-top: var(--space-3);
   font-size: var(--text-sm);
@@ -161,9 +171,5 @@
 
   .setting-row-wide > :is(select, .loading-line) {
     width: 100%;
-  }
-
-  .setting-row > select {
-    font-size: var(--text-md);
   }
 }

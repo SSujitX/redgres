@@ -112,18 +112,34 @@ func TestWriteFollowsNoLink(t *testing.T) {
 	}
 }
 
+// Whatever somebody puts in place of a file goes, and what a link names stays.
 func TestRemove(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "file")
-	if err := os.WriteFile(path, nil, 0o600); err != nil {
+	dir := t.TempDir()
+	path, kept := filepath.Join(dir, "file"), filepath.Join(dir, "kept")
+	if err := os.WriteFile(kept, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for range 2 {
-		if err := (Host{}).Remove(path); err != nil {
+	for name, put := range map[string]func() error{
+		"file":      func() error { return os.WriteFile(path, nil, 0o600) },
+		"loop":      func() error { return os.Symlink("file", path) },
+		"link":      func() error { return os.Symlink(kept, path) },
+		"pipe":      func() error { return syscall.Mkfifo(path, 0o600) },
+		"directory": func() error { return os.Mkdir(path, 0o700) },
+	} {
+		if err := put(); err != nil {
 			t.Fatal(err)
 		}
+		for range 2 {
+			if err := (Host{}).Remove(path); err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s: got %v", name, err)
+		}
 	}
-	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("got %v", err)
+	if _, err := os.Lstat(kept); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -185,6 +201,12 @@ func TestSocketsOfThisComputer(t *testing.T) {
 	at, err := Host{}.Listening(account.Username, port)
 	if want := []netip.Addr{netip.MustParseAddr("127.0.0.1")}; err != nil || !slices.Equal(at, want) {
 		t.Errorf("listening on %v, %v", at, err)
+	}
+	if all, err := (Host{}).Listening("", port); err != nil || !slices.Equal(all, at) {
+		t.Errorf("all programs listen on %v, %v", all, err)
+	}
+	if none, err := (Host{}).Listening("daemon", port); err != nil || none != nil {
+		t.Errorf("another account listens on %v, %v", none, err)
 	}
 	connected, err := Host{}.Connected(port)
 	if want := []netip.AddrPort{client.LocalAddr().(*net.TCPAddr).AddrPort()}; err != nil || !slices.Equal(connected, want) {

@@ -67,7 +67,7 @@ describe("disk space", () => {
     const server = stubServer();
     server.answer = () => new Response("", { status: 503 });
     const view = render(<StoragePanel />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("These sizes could not be loaded. Try again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/^The sizes on the disk could not be loaded\.$/);
     server.answer = () => Response.json(full);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(screen.getByRole("heading", { name: "Disk space" })).toHaveFocus();

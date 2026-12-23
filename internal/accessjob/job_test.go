@@ -3,6 +3,7 @@ package accessjob
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"maps"
 	"net/netip"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/hostsystem"
 	"github.com/SSujitX/redgres/internal/pgaccess"
 )
 
@@ -186,49 +188,62 @@ func TestFailedChangeKeepsNoNewConnection(t *testing.T) {
 }
 
 // Every step of every change fails once. The server must be back in the state
-// from before, and the console must hear about it.
+// from before, or as far closed as it could be, and the console must hear about it.
 func TestEveryStepCanFail(t *testing.T) {
-	eachStep(t, func(t *testing.T, f *fakeServer, before map[string]string, id string, n int) {
-		wasOpen := f.postgres.open
-		f.breakAt = n
-		_, err := f.apply()
-		f.breakAt = 0
-		if err != nil {
-			// The result or the end of the change could not be written.
-			f.mustApply()
-			if f.result.ID != id {
-				t.Fatalf("no answer after the next run: %+v", f.result)
-			}
-			return
-		}
+	for _, stays := range []bool{false, true} {
+		eachStep(t, func(t *testing.T, f *fakeServer, before map[string]string, id string, n int) {
+			f.stays = stays
+			failsAt(t, f, before, id, n)
+		})
+	}
+}
+
+func failsAt(t *testing.T, f *fakeServer, before map[string]string, id string, n int) {
+	wasOpen := f.postgres.open
+	f.breakAt = n
+	_, err := f.apply()
+	f.breakAt = 0
+	if err != nil {
+		// The result or the end of the change could not be written.
+		f.mustApply()
 		if f.result.ID != id {
-			t.Fatalf("result %+v", f.result)
+			t.Fatalf("no answer after the next run: %+v", f.result)
 		}
-		if f.result.Failed == "" {
-			// Ending a connection is tried again.
-			if f.broken != "KILL_CLIENT 1" || len(f.clients) != 0 {
-				t.Fatalf("the failure was not reported: %q", f.ran)
-			}
-			return
+		return
+	}
+	if f.result.ID != id {
+		t.Fatalf("result %+v", f.result)
+	}
+	if f.closing {
+		now := f.openNow()
+		if f.result.Open != slices.Contains(now[:], true) || f.result.Open != (f.result.Sources != nil) {
+			t.Fatalf("result %+v, open %v", f.result, f.openNow())
 		}
-		closing := f.files[pgaccess.RequestFile] != "" && strings.Contains(f.files[pgaccess.RequestFile], `"open":false`)
-		if closing && !f.postgres.open && !f.bouncer.open {
-			if f.result.Open {
-				t.Errorf("closed, but the result says %+v", f.result)
-			}
-			return
+		if f.result.Failed == "" && f.broken != "write "+undoFile {
+			t.Fatalf("%q was not reported", f.broken)
 		}
-		f.wantOpen(wasOpen)
-		if f.result.Open != wasOpen {
-			t.Errorf("result %+v", f.result)
+		f.ask(false)
+		f.mustApply()
+		f.wantClosed()
+		return
+	}
+	if f.result.Failed == "" {
+		// Ending a connection is tried again.
+		if f.broken != "KILL_CLIENT 1" || len(f.clients) != 0 {
+			t.Fatalf("the failure was not reported: %q", f.ran)
 		}
-		if after := f.config(); !maps.Equal(after, before) {
-			t.Errorf("files differ after %q", f.ran)
-		}
-		if f.postgres.hba != f.files[hbaPath] || f.bouncer.hba != f.files[bouncerHBA] {
-			t.Error("a service still uses the rules of the change")
-		}
-	})
+		return
+	}
+	f.wantOpen(wasOpen)
+	if f.result.Open != wasOpen {
+		t.Errorf("result %+v", f.result)
+	}
+	if after := f.config(); !maps.Equal(after, before) {
+		t.Errorf("files differ after %q", f.ran)
+	}
+	if f.postgres.hba != f.files[hbaPath] || f.bouncer.hba != f.files[bouncerHBA] {
+		t.Error("a service still uses the rules of the change")
+	}
 }
 
 // The job ends without a warning at every step, once with a restart of the
@@ -260,7 +275,8 @@ func TestEveryStepCanBeCutShort(t *testing.T) {
 	}
 }
 
-// Without the request nobody can say how the change should have ended.
+// Without the request nobody can say how an opening should have ended. Closed is
+// always a good end.
 func TestCutShortAndTheRequestIsGone(t *testing.T) {
 	eachStep(t, func(t *testing.T, f *fakeServer, before map[string]string, id string, n int) {
 		wasOpen := f.postgres.open
@@ -270,8 +286,13 @@ func TestCutShortAndTheRequestIsGone(t *testing.T) {
 		if f.result.ID == id {
 			return // it was done already
 		}
+		started := f.files[undoFile] != ""
 		delete(f.files, pgaccess.RequestFile)
 		f.mustApply()
+		if f.closing && started {
+			f.wantClosed()
+			return
+		}
 		f.wantOpen(wasOpen)
 		if after := f.config(); !maps.Equal(after, before) {
 			t.Errorf("files differ after %q", f.ran)
@@ -287,12 +308,15 @@ func TestCutShortAndThenFails(t *testing.T) {
 		f.cutAt = n
 		_, _ = f.apply()
 		f.cutAt = 0
-		if f.result.ID == id || strings.Contains(f.files[pgaccess.RequestFile], `"open":false`) {
+		if f.result.ID == id || f.closing {
 			return
 		}
 		f.refuse = "ufw allow from " + office
+		if f.family == hostsystem.RHEL {
+			f.refuse = permanentRules + " --add-rich-rule public " + richText(rule{Ports: "6432", Source: office})
+		}
 		f.mustApply()
-		if slices.Contains(f.ran, "ufw allow from "+office+" to any port 5432,6432 proto tcp comment redgres-database") {
+		if slices.ContainsFunc(f.ran, func(what string) bool { return strings.Contains(what, f.refuse) }) {
 			return // it was done before the cut
 		}
 		if f.result.Failed != pgaccess.ReasonFirewall {
@@ -324,25 +348,27 @@ func eachStep(t *testing.T, check func(t *testing.T, f *fakeServer, before map[s
 			return f.ask(false)
 		},
 	}
-	for name, prepare := range changes {
-		t.Run(name, func(t *testing.T) {
-			f := newFake(t)
-			prepare(f)
-			f.step = 0
-			f.mustApply()
-			steps := f.step
-			if steps < 8 {
-				t.Fatalf("only %d steps", steps)
-			}
-			for n := 1; n <= steps; n++ {
-				f := newFake(t)
-				f.may = map[string]bool{home: true, office: true, six: true}
-				id := prepare(f)
-				before := f.config()
+	for _, family := range []hostsystem.Family{hostsystem.Debian, hostsystem.RHEL} {
+		for name, prepare := range changes {
+			t.Run(string(family)+" "+name, func(t *testing.T) {
+				f := newFakeOn(t, family)
+				prepare(f)
 				f.step = 0
-				check(t, f, before, id, n)
-			}
-		})
+				f.mustApply()
+				steps := f.step
+				if steps < 8 {
+					t.Fatalf("only %d steps", steps)
+				}
+				for n := 1; n <= steps; n++ {
+					f := newFakeOn(t, family)
+					f.may = map[string]bool{home: true, office: true, six: true}
+					id := prepare(f)
+					before := f.config()
+					f.step = 0
+					check(t, f, before, id, n)
+				}
+			})
+		}
 	}
 }
 
@@ -356,6 +382,184 @@ func TestPortOfAnotherProgram(t *testing.T) {
 	if f.result.Open || f.result.Failed != pgaccess.ReasonPostgres || !maps.Equal(f.config(), before) {
 		t.Errorf("result %+v", f.result)
 	}
+}
+
+// closings runs a check on an open server of each family that the owner closes.
+func closings(t *testing.T, check func(t *testing.T, f *fakeServer)) {
+	t.Helper()
+	for _, family := range []hostsystem.Family{hostsystem.Debian, hostsystem.RHEL} {
+		t.Run(string(family), func(t *testing.T) {
+			f := newFakeOn(t, family)
+			f.ask(true, home)
+			f.mustApply()
+			check(t, f)
+		})
+	}
+}
+
+// PgBouncer goes on listening to other computers. The rest is closed, the result
+// says so, and the rules of PgBouncer hold also after somebody makes it read its
+// files again, as the scripts do that bring a new certificate.
+func TestCloseWithPgBouncerThatDoesNotRestart(t *testing.T) {
+	closings(t, func(t *testing.T, f *fakeServer) {
+		f.refuse, f.stays = "restart pgbouncer", true
+		id := f.ask(false)
+		f.mustApply()
+		if f.openNow() != [4]bool{false, true, false, false} {
+			t.Errorf("open: %v", f.openNow())
+		}
+		if strings.Contains(f.files[userRules]+f.files[liveRules]+f.files[permanentRules], "203.0.113.7") && f.family == hostsystem.Debian {
+			t.Error("the rule of the firewall is still there")
+		}
+		if got := f.result; got.ID != id || !got.Open || !got.Closing || got.Failed != pgaccess.ReasonPgBouncer || got.Host != "db.example.com" || !slices.Equal(got.Sources, []string{home}) {
+			t.Errorf("result %+v", got)
+		}
+		f.reloadBouncer()
+		f.guard("a new certificate")
+
+		// Later runs do not try again: that would interrupt the programs of the owner.
+		f.refuse = ""
+		done, result := len(f.ran), f.result
+		f.mustApply()
+		if len(f.ran) != done || f.result.At != result.At {
+			t.Errorf("ran %q", f.ran[done:])
+		}
+		f.ask(false)
+		f.mustApply()
+		f.wantClosed()
+	})
+}
+
+// The server started again after such a closing. What was left behind goes without
+// another restart.
+func TestLaterRunFinishesAClosing(t *testing.T) {
+	for _, refuse := range []string{"restart pgbouncer", "restart postgresql", "ufw delete", "--remove-rich-rule", "reload pgbouncer", "reload postgres"} {
+		closings(t, func(t *testing.T, f *fakeServer) {
+			f.refuse, f.stays = refuse, true
+			f.ask(false)
+			f.mustApply()
+			f.refuse = ""
+			if f.result.Failed == "" {
+				t.Skip("not a step on this system")
+			}
+			f.boot()
+			f.guard("start of the server")
+			done := len(f.ran)
+			f.mustApply()
+			f.wantClosed()
+			if slices.ContainsFunc(f.ran[done:], func(what string) bool { return strings.Contains(what, "restart") }) {
+				t.Errorf("ran %q", f.ran[done:])
+			}
+		})
+	}
+}
+
+// Nothing can be written, so nothing closes. The rest is tried all the same, and
+// nothing opens.
+func TestCloseWithAFullDisk(t *testing.T) {
+	closings(t, func(t *testing.T, f *fakeServer) {
+		f.refuse = "write "
+		f.ask(false)
+		f.mustApply()
+		if !f.result.Open || f.result.Failed != pgaccess.ReasonPostgres || f.files[userRules] != newFakeOn(t, f.family).files[userRules] {
+			t.Errorf("result %+v, rules %s", f.result, f.files[userRules])
+		}
+		// Later runs still renew the lists, but open nothing.
+		f.refuse, f.roles = "", append(f.roles, "newboss")
+		f.mustApply()
+		if !f.result.Open || !strings.Contains(f.postgres.hba, "newboss") {
+			t.Errorf("result %+v, rules %s", f.result, f.postgres.hba)
+		}
+		// Only the record of the change finds no room.
+		f.refuse = "write " + undoFile
+		f.ask(false)
+		f.mustApply()
+		f.wantClosed()
+	})
+}
+
+// The record of an opening that was cut short must not open the server after the
+// owner closed it, also when that is cut short as well and leaves no record.
+func TestCloseForgetsAnOpeningThatWasCutShort(t *testing.T) {
+	closings(t, func(t *testing.T, f *fakeServer) {
+		cutAfter := func(change string) {
+			f.after = func(what string) {
+				if strings.Contains(what, change) {
+					panic(cut{})
+				}
+			}
+			if wasCut, _ := f.apply(); !wasCut {
+				t.Fatal("not cut")
+			}
+			f.after = nil
+		}
+		f.ask(true, office)
+		cutAfter("reload postgres")
+		f.ask(false)
+		f.refuse = "write " + undoFile
+		cutAfter("restart postgresql")
+		f.refuse = ""
+		delete(f.files, pgaccess.RequestFile)
+		f.mustApply()
+		if f.postgres.open {
+			t.Error("open again")
+		}
+	})
+}
+
+// A rule that stayed in the firewall lets in nobody. What listens does.
+func TestResultNamesWhatStillListens(t *testing.T) {
+	closings(t, func(t *testing.T, f *fakeServer) {
+		f.ask(false)
+		f.step, f.breakAt = 0, 2
+		f.refuse, f.stays = "restart pgbouncer", true
+		f.mustApply()
+		if !strings.Contains(f.broken, "delete") && !strings.Contains(f.broken, "--remove") {
+			t.Fatalf("broke %q", f.broken)
+		}
+		if f.result.Failed != pgaccess.ReasonPgBouncer {
+			t.Errorf("result %+v", f.result)
+		}
+	})
+}
+
+// The record of a change that was done stayed behind. The state from before the next
+// change is the one that this change made.
+func TestRecordOfAChangeThatWasDone(t *testing.T) {
+	f := newFake(t)
+	f.refuse = "remove " + undoFile
+	f.ask(true, home)
+	if _, err := f.apply(); err == nil || !f.result.Open {
+		t.Fatalf("result %+v, %v", f.result, err)
+	}
+	f.refuse = "reload pgbouncer"
+	f.ask(true, office)
+	f.apply()
+	f.wantOpen(true)
+	if !slices.Equal(f.result.Sources, []string{home}) || f.result.Failed != pgaccess.ReasonPgBouncer {
+		t.Errorf("result %+v", f.result)
+	}
+}
+
+// A closing that is stopped, as by a server that shuts down, leaves files that say
+// closed. The next run does the rest.
+func TestStoppedClosingGoesOn(t *testing.T) {
+	closings(t, func(t *testing.T, f *fakeServer) {
+		id := f.ask(false)
+		ctx, stop := context.WithCancel(context.Background())
+		f.after = func(string) { stop() }
+		if err := f.job().Apply(ctx); !errors.Is(err, context.Canceled) {
+			t.Fatalf("got %v", err)
+		}
+		f.after = nil
+		f.boot()
+		f.wantOpen(false)
+		f.mustApply()
+		f.wantClosed()
+		if f.result.ID != id {
+			t.Errorf("result %+v", f.result)
+		}
+	})
 }
 
 func TestStoppedJobTakesTheChangeBack(t *testing.T) {
@@ -417,6 +621,115 @@ func TestHostileRequests(t *testing.T) {
 			}
 			if f.result.ID != want.ID || f.result.Failed != want.Failed || f.result.Open || f.result.At.IsZero() {
 				t.Errorf("result %+v", f.result)
+			}
+		})
+	}
+}
+
+// The console has long told the owner that nobody answered.
+func TestOpeningRequestWaitsNotForEver(t *testing.T) {
+	for name, at := range map[string]time.Time{
+		"old":                   time.Now().Add(-pgaccess.RequestLife - time.Second),
+		"after the clock moved": time.Now().Add(time.Hour),
+		"without a time":        {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t)
+			req := pgaccess.Request{ID: strings.Repeat("a", 32), Open: true, Host: "db.example.com", Sources: []string{home}, At: at}
+			f.write(req)
+			f.mustApply()
+			f.wantClosed()
+			if f.result.ID != req.ID || f.result.Failed != pgaccess.ReasonTooLate || f.result.Closing {
+				t.Errorf("result %+v", f.result)
+			}
+
+			// Cut short before that time was over.
+			f.ask(true, home)
+			f.after = func(what string) {
+				if strings.Contains(what, "restart pgbouncer") {
+					panic(cut{})
+				}
+			}
+			f.apply()
+			f.after = nil
+			req.ID = strings.Repeat("b", 32)
+			f.write(req)
+			f.mustApply()
+			if f.wantClosed(); f.result.Failed != pgaccess.ReasonTooLate {
+				t.Errorf("result %+v", f.result)
+			}
+
+			f.ask(true, home)
+			f.mustApply()
+			f.write(pgaccess.Request{ID: strings.Repeat("c", 32), At: at})
+			f.mustApply()
+			if f.wantClosed(); f.result.Failed != "" {
+				t.Errorf("result %+v", f.result)
+			}
+		})
+	}
+}
+
+// Something in place of the request ends the path unit, and that can only start
+// again when it is gone.
+func TestRemovesWhatIsNoRequest(t *testing.T) {
+	f := newFake(t)
+	f.ask(true, home)
+	f.mustApply()
+	delete(f.files, pgaccess.RequestFile)
+	f.unreadable = map[string]error{pgaccess.RequestFile: errors.New("too many levels of symbolic links")}
+	id, before := f.result.ID, f.config()
+	f.mustApply()
+	if len(f.unreadable) != 0 {
+		t.Error("it is still there")
+	}
+	f.wantOpen(true)
+	if f.result.ID != id || f.result.Failed != "" || !maps.Equal(f.config(), before) {
+		t.Errorf("result %+v", f.result)
+	}
+
+	f.unreadable = map[string]error{pgaccess.RequestFile: errors.New("a directory with files in it")}
+	f.refuse = "remove " + pgaccess.RequestFile
+	f.mustApply()
+	if f.result.ID != id {
+		t.Errorf("result %+v", f.result)
+	}
+}
+
+// The timer starts the job every hour.
+func TestHourlyRunIsQuiet(t *testing.T) {
+	for name, tc := range map[string]struct {
+		family  hostsystem.Family
+		prepare func(f *fakeServer)
+		asks    int // how many programs it runs, at most
+	}{
+		"closed, UFW":            {hostsystem.Debian, func(*fakeServer) {}, 1},
+		"closed, firewalld":      {hostsystem.RHEL, func(*fakeServer) {}, 1},
+		"not managed":            {hostsystem.Debian, func(f *fakeServer) { delete(f.files, targetsFile) }, 1},
+		"open, UFW":              {hostsystem.Debian, func(f *fakeServer) { f.ask(true, home, six) }, 5},
+		"open, firewalld":        {hostsystem.RHEL, func(f *fakeServer) { f.ask(true, home, six) }, 10},
+		"open, UFW without IPv6": {hostsystem.Debian, func(f *fakeServer) { f.files["/etc/default/ufw"] = "IPV6=no\n"; f.ask(true, six) }, 5},
+		"open, firewalld that lets everything in": {hostsystem.RHEL, func(f *fakeServer) {
+			f.zones = map[string]string{"public (default, active)": "  target: ACCEPT\n  interfaces: eth0\n  sources: \n"}
+			f.ask(true, home)
+		}, 10},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFakeOn(t, tc.family)
+			tc.prepare(f)
+			f.mustApply()
+			f.log.Reset()
+			f.asked = nil
+			done, result := len(f.ran), f.result
+			f.mustApply()
+			if len(f.ran) != done || f.result.At != result.At {
+				t.Errorf("ran %q", f.ran[done:])
+			}
+			if len(f.asked) > tc.asks {
+				t.Errorf("asked %d times: %q", len(f.asked), f.asked)
+			}
+			if f.log.Len() != 0 {
+				t.Errorf("logged %s", f.log.String())
 			}
 		})
 	}
@@ -616,8 +929,42 @@ func TestWithoutPgBouncer(t *testing.T) {
 	}
 }
 
+// The settings are not the ones of Redgres any more. What listens still counts.
+func TestOpenWithoutAClusterOfRedgres(t *testing.T) {
+	for _, pooled := range []bool{false, true} {
+		closings(t, func(t *testing.T, f *fakeServer) {
+			if pooled {
+				f.files[listenPath] = listenClosed
+				f.startPostgres()
+			} else {
+				f.files[bouncerINI] = freshINI
+				f.startBouncer()
+			}
+			f.files[targetsFile] = "postgres_cluster=17/other\npgbouncer=1\npgbouncer_user=postgres\n"
+			f.mustApply()
+			if !f.result.Open || f.result.Failed != pgaccess.ReasonNotManaged || f.result.Sources != nil {
+				t.Errorf("result %+v", f.result)
+			}
+			f.postgres.open, f.bouncer.open = false, false
+			f.mustApply()
+			if f.result.Open {
+				t.Errorf("closed by hand: %+v", f.result)
+			}
+		})
+	}
+}
+
 func TestClose(t *testing.T) {
 	f := newFake(t)
+	f.ask(true, home)
+	f.mustApply()
+	f.unreadable = map[string]error{pgaccess.RequestFile: errors.New("a directory with files in it")}
+	f.refuse = "remove " + pgaccess.RequestFile
+	if err := f.job().Close(context.Background(), strings.Repeat("d", 32)); err != nil {
+		t.Fatal(err)
+	}
+	f.wantOpen(false)
+	f.refuse, f.unreadable = "", nil
 	f.ask(true, home)
 	f.mustApply()
 	f.ask(true, home, office) // not applied yet
@@ -634,6 +981,61 @@ func TestClose(t *testing.T) {
 	if err := f.job().Close(context.Background(), strings.Repeat("e", 32)); err == nil {
 		t.Error("closing a cluster of the owner did not fail")
 	}
+}
+
+func TestResultNamesTheFirewall(t *testing.T) {
+	for name, tc := range map[string]struct {
+		family hostsystem.Family
+		turn   func(f *fakeServer)
+		want   string
+	}{
+		"UFW":              {hostsystem.Debian, func(*fakeServer) {}, pgaccess.FirewallOn},
+		"UFW is off":       {hostsystem.Debian, func(f *fakeServer) { f.ufwActive = false }, pgaccess.FirewallOff},
+		"no UFW":           {hostsystem.Debian, func(f *fakeServer) { f.unreadable = map[string]error{ufwProgram: fs.ErrNotExist} }, pgaccess.FirewallNone},
+		"firewalld":        {hostsystem.RHEL, func(*fakeServer) {}, pgaccess.FirewallOn},
+		"firewalld is off": {hostsystem.RHEL, func(f *fakeServer) { f.firewalld = "not running" }, pgaccess.FirewallOff},
+		"no firewalld":     {hostsystem.RHEL, func(f *fakeServer) { f.firewalld = "" }, pgaccess.FirewallNone},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFakeOn(t, tc.family)
+			tc.turn(f)
+			f.mustApply() // before the owner opens it
+			if f.result.Firewall != tc.want {
+				t.Errorf("closed: %+v", f.result)
+			}
+			f.ask(true, home)
+			f.mustApply()
+			if !f.result.Open || f.result.Firewall != tc.want {
+				t.Errorf("open: %+v", f.result)
+			}
+		})
+	}
+}
+
+// The owner turns the firewall off for a while. The rules wait for it.
+func TestLaterRunWithTheFirewallOff(t *testing.T) {
+	closings(t, func(t *testing.T, f *fakeServer) {
+		before := f.config()
+		delete(before, liveRules)
+		f.ufwActive, f.firewalld = false, "not running"
+		f.roles = append(f.roles, "newboss")
+		f.mustApply()
+		after := f.config()
+		delete(after, liveRules)
+		for _, path := range []string{hbaPath, bouncerHBA} {
+			if !strings.Contains(after[path], "newboss") {
+				t.Errorf("%s was not renewed", path)
+			}
+			delete(after, path)
+			delete(before, path)
+		}
+		if !maps.Equal(after, before) {
+			t.Errorf("rules: %q", after)
+		}
+		if f.result.Firewall != pgaccess.FirewallOff {
+			t.Errorf("result %+v", f.result)
+		}
+	})
 }
 
 func TestFirewall(t *testing.T) {
@@ -688,7 +1090,7 @@ func TestFirewall(t *testing.T) {
 		f.ask(false)
 		f.mustApply()
 		f.wantOpen(false)
-		if f.result.Open || f.result.Failed != pgaccess.ReasonFirewall {
+		if f.result.Open || f.result.Failed != pgaccess.ReasonFirewall || !f.result.Closing {
 			t.Errorf("result %+v", f.result)
 		}
 	})

@@ -5,6 +5,8 @@ import (
 	"io"
 	"io/fs"
 	"time"
+
+	"github.com/SSujitX/redgres/internal/hostsystem"
 )
 
 // System is all that the job reads and changes on the server, apart from what the
@@ -17,6 +19,7 @@ type System interface {
 	// Request reads what the console asked for. It refuses anything but a small
 	// regular file of the console, and never waits.
 	Request() ([]byte, error)
+	// DropRequest removes it. It returns fs.ErrNotExist when somebody else did.
 	DropRequest() error
 
 	// Read refuses a file that others than root can write.
@@ -29,8 +32,10 @@ type System interface {
 	// it, other accounts may not.
 	Output() (OutputFile, error)
 
-	// Files lists the regular files that stand in a directory itself.
+	// Files lists the regular files that stand in a directory itself, Folders the
+	// directories.
 	Files(dir string) ([]File, error)
+	Folders(dir string) ([]string, error)
 	// Delete removes a file only when it is still the one that was listed.
 	Delete(dir string, file File) error
 	// Free says how much ordinary programs may still write, and on which device.
@@ -51,6 +56,7 @@ type System interface {
 	// Run starts a program and writes what it says to out. When ctx ends, the
 	// program and its children are asked to stop, and killed after a while.
 	Run(ctx context.Context, out io.Writer, env []string, program string, args ...string) error
+	Family() hostsystem.Family
 	// Kernel is the release of the running kernel, such as 6.8.0-51-generic.
 	Kernel() string
 	// Outdated reports whether a process of this control group runs from files that

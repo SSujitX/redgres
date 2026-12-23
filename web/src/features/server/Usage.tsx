@@ -152,24 +152,30 @@ export function Disks({ stats }: { stats: Stats | null }) {
 
 /** What this server is. The numbers of the load stand here, because only some owners read them. */
 export function ThisServer({ stats }: { stats: Stats | null }) {
-  const { system, cpu, memory } = stats ?? {};
+  const { system, cpu, memory, network } = stats ?? {};
   const waits = [
     cpu?.waiting_percent != null && `${fineShare(cpu.waiting_percent)} for the disk`,
     // Only on a virtual server that has to share, so 0 is not worth a word.
     Boolean(cpu?.stolen_percent) && `${fineShare(cpu?.stolen_percent ?? 0)} for its host`,
   ];
-  const facts: [string, string | false | undefined | null][] = [
-    ["System", system?.os],
-    ["Kernel", system?.kernel && [system.kernel, system.arch].filter(Boolean).join(", ")],
-    ["Processor", system?.cpu_model],
+  const traffic = [
+    network?.received_bytes != null && `${plainSize(network.received_bytes)} received`,
+    network?.sent_bytes != null && `${plainSize(network.sent_bytes)} sent`,
+  ];
+  // The third says that it is long and needs the whole width.
+  const facts: [string, string | false | undefined | null, true?][] = [
+    ["System", system?.os, true],
+    ["Kernel", system?.kernel && [system.kernel, system.arch].filter(Boolean).join(", "), true],
+    ["Processor", system?.cpu_model, true],
     ["Running since", system?.started_at && formatDay(system.started_at)],
     ["Time zone", system?.timezone],
     // Of the last 1, 5 and 15 minutes. The documentation explains it.
     ["Load", cpu?.load.length === 3 && cpu.load.map((load) => load.toFixed(2)).join(", ")],
     ["Swap", memory && (memory.swap_total_bytes > 0 ? sizeOf(memory.swap_used_bytes, memory.swap_total_bytes) : "None")],
-    ["Processor waits", waits.filter(Boolean).join(", ")],
+    ["Processor waits", waits.filter(Boolean).join(", "), true],
+    ["Traffic since the start", traffic.filter(Boolean).join(", "), true],
   ];
-  const known = facts.filter((fact): fact is [string, string] => typeof fact[1] === "string" && fact[1] !== "");
+  const known = facts.flatMap(([name, value, long]) => (value ? [{ name, value, long }] : []));
   return (
     <section className="this-server">
       <h2>This server</h2>
@@ -179,8 +185,8 @@ export function ThisServer({ stats }: { stats: Stats | null }) {
         <p className="muted-copy">It does not say what it is.</p>
       ) : (
         <dl>
-          {known.map(([name, value]) => (
-            <div key={name}>
+          {known.map(({ name, value, long }) => (
+            <div key={name} className={long ? "this-server-long" : undefined}>
               <dt>{name}</dt>
               <dd>{displayText(value)}</dd>
             </div>

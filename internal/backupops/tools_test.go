@@ -43,6 +43,21 @@ func TestClusterRecordDecidesThePort(t *testing.T) {
 			t.Errorf("port of %s = %q, want %q", name, got, want)
 		}
 	}
+	pid := filepath.Join(t.TempDir(), "postmaster.pid")
+	for text, want := range map[string]string{
+		"4711\n/var/lib/pgsql/18/data\n1798024442\n5433\n/run/postgresql\n127.0.0.1\n 1 2\nready   \n": "5433",
+		"4711\n/var/lib/pgsql/18/data\n": "",
+	} {
+		if err := os.WriteFile(pid, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := serverPort(pid); err != nil || got != want {
+			t.Errorf("port in %q = %q, %v", text, got, err)
+		}
+	}
+	if got, err := serverPort(pid + ".gone"); err != nil || got != "" {
+		t.Errorf("a stopped server has port %q, %v", got, err)
+	}
 	path := filepath.Join(t.TempDir(), "tls-targets")
 	if _, err := recordedCluster(path); err == nil {
 		t.Fatal("a missing record was accepted")

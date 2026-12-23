@@ -112,7 +112,7 @@ describe("how much is kept", () => {
     const server = stubServer();
     server.read = () => new Response("", { status: 503 });
     render(<Limits />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("These sizes could not be loaded. Try again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/^The sizes on the disk could not be loaded\.$/);
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
     server.read = () => undefined;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -126,7 +126,7 @@ describe("how much is kept", () => {
     render(<Limits />);
     server.read = () => new Response("", { status: 500 });
     choose(await logs(), 5120);
-    expect(await screen.findByRole("alert")).toHaveTextContent("These sizes could not be loaded. Try again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/^The sizes on the disk could not be loaded\.$/);
     expect(await logs()).toHaveValue("5120");
   });
 });

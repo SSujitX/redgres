@@ -1,7 +1,9 @@
 import {
   createContext,
+  useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -64,6 +66,48 @@ function fadeOut(element: HTMLElement | null, done: () => void) {
   fade.finished.then(done, done);
 }
 
+/**
+ * The bar with the actions lies over the end of what scrolls. An error makes it higher, and so does a
+ * narrow window: whatever its height is, what has the focus stays above it.
+ */
+function useClearOfActions(
+  dialogRef: RefObject<HTMLElement | null>,
+  actionsRef: RefObject<HTMLElement | null>,
+  /** Changes with every answer to what was sent. */
+  attempt: string,
+) {
+  const showFocused = useCallback(() => {
+    const dialog = dialogRef.current;
+    const focused = document.activeElement;
+    if (dialog?.contains(focused) && focused !== dialog && !actionsRef.current?.contains(focused)) {
+      focused?.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [dialogRef, actionsRef]);
+
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    const actions = actionsRef.current;
+    if (!dialog || !actions) {
+      return;
+    }
+    const measure = () => dialog.style.setProperty("--actions-height", `${actions.offsetHeight}px`);
+    measure();
+    if (typeof ResizeObserver === "undefined") {
+      return;
+    }
+    const observer = new ResizeObserver(() => {
+      measure();
+      showFocused();
+    });
+    observer.observe(actions);
+    observer.observe(dialog);
+    return () => observer.disconnect();
+  }, [dialogRef, actionsRef, showFocused]);
+
+  // The answer sends the focus to the field to fix, and the owner may have scrolled that away.
+  useEffect(showFocused, [attempt, showFocused]);
+}
+
 const sendKeys = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ Enter" : "Ctrl Enter";
 
 /** What went wrong, for the field that is to blame. */
@@ -97,10 +141,13 @@ export default function Dialog({
 }: DialogProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
+  const actionsRef = useRef<HTMLDivElement | null>(null);
   const leaving = useRef(false);
   const [asking, setAsking] = useState(false);
   const titleId = useId();
   const messageId = errorId ?? `${titleId}-error`;
+  // Before the focus is set, which goes by it.
+  useClearOfActions(dialogRef, actionsRef, `${submitting} ${error}`);
   useFocusTrap(dialogRef, true, returnFocusRef);
   const exit = useUnsavedGuard(unsaved, onCancel);
 
@@ -174,7 +221,7 @@ export default function Dialog({
         {intro ? <p>{intro}</p> : null}
         <form onSubmit={handleSubmit} onKeyDown={onFormKeyDown}>
           <DialogError value={{ id: messageId, text: error }}>{children}</DialogError>
-          <div className="form-actions">
+          <div ref={actionsRef} className="form-actions">
             {error === "" ? null : (
               <p id={messageId} className="form-error" role="alert">
                 {error}
@@ -186,30 +233,32 @@ export default function Dialog({
                 ) : null}
               </p>
             )}
-            <button
-              type="button"
-              className="text-button"
-              aria-disabled={submitting || undefined}
-              onClick={cancel}
-            >
-              {cancelLabel}
-            </button>
-            {confirmLabel ? (
+            <div className="form-buttons">
               <button
-                type="submit"
-                className={danger ? "danger-button" : "primary-button"}
-                disabled={incomplete}
+                type="button"
+                className="text-button"
                 aria-disabled={submitting || undefined}
-                aria-keyshortcuts={multiline ? "Control+Enter Meta+Enter" : undefined}
+                onClick={cancel}
               >
-                {confirmLabel}
-                {multiline ? (
-                  <span className="send-keys" aria-hidden="true">
-                    {sendKeys}
-                  </span>
-                ) : null}
+                {cancelLabel}
               </button>
-            ) : null}
+              {confirmLabel ? (
+                <button
+                  type="submit"
+                  className={danger ? "danger-button" : "primary-button"}
+                  disabled={incomplete}
+                  aria-disabled={submitting || undefined}
+                  aria-keyshortcuts={multiline ? "Control+Enter Meta+Enter" : undefined}
+                >
+                  {confirmLabel}
+                  {multiline ? (
+                    <span className="send-keys" aria-hidden="true">
+                      {sendKeys}
+                    </span>
+                  ) : null}
+                </button>
+              ) : null}
+            </div>
           </div>
         </form>
       </div>

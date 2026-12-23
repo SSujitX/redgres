@@ -129,15 +129,10 @@ describe("the switches for changing data", () => {
     );
   });
 
-  it("are not shown as off when nobody knows, and can be asked for again", async () => {
+  it("are not shown as off when nobody knows", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 503 })));
     render(<Switches />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("The switches could not be loaded. Try again.");
+    expect(await screen.findByText("The switches are not loaded.")).toBeInTheDocument();
     expect(screen.queryByRole("switch")).not.toBeInTheDocument();
-    stubApi(() => Response.json({}), [{ name: "postgres_drop", allowed: true }]);
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(screen.getByRole("heading", { name: "PostgreSQL" })).toHaveFocus();
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(await toggle("Delete databases")).toBeChecked();
   });
 });

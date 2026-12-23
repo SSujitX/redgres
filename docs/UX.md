@@ -30,7 +30,9 @@ The user is the owner of one server. The main tasks: see whether everything is r
 A dash marks a page that stands alone in the menu.
 
 - Reload, bookmarks, Back and Forward work. An unknown path shows Overview.
+- Back and Forward also open again what was open on that page: the database, the ACL user, or the Redis key with its search. Pressing the page in the menu shows its list.
 - The path names the page and nothing else. A chosen database, table, key, ACL user, article, search text or credential never enters the URL.
+- What Back opens again is kept in the memory of the page only, because the browser writes its history to the disk. No name of a database, user or key stands in the history or in browser storage, and a reload forgets them.
 - Sign-out and a password change return the path to `/`.
 
 ## Shell
@@ -49,14 +51,17 @@ A dash marks a page that stands alone in the menu.
 
 ### Health mark
 
-- The words are **Healthy**, **Degraded**, **Health unavailable** and **Checking health**.
+- The words are **Healthy**, **Degraded**, **No answer** and **Checking health**.
+- It is never green when nobody knows. Without an answer of the server the word is **No answer**, on every page.
 - Healthy means that Redgres state, PostgreSQL direct, PgBouncer and Redis each report reachable or are not set up. Tool links do not count.
 - It stands in the top bar on every page and opens Health and backups. The word stands beside the mark from 1024px on; below that it shows on hover and focus.
-- The state is read when the console opens and whenever Overview or Health and backups reads it. It is not polled.
+- One part of the shell reads the state, and every page shows that same answer. It reads when the console opens, when Overview or Health and backups asks, when Live stats sees a service stop or come back, when the server falls silent or answers again, after every run on Updates and clean-up, and when the window comes back into view after a minute or more.
+- Between these it asks by itself, only in a window that is in view: every 5 minutes while all is well, because on most pages nothing else would notice a stop, and every 15 seconds while it is not, because a service that starts needs seconds.
+- What it asks by itself does not count as use of the session, and it waits while something typed or a password shown once would be lost.
 
 ### Owner menu
 
-- It contains **Change password** and **Sign out**, and below them the version of Redgres.
+- It contains **Change password** and **Sign out**. The version of Redgres stands below the menu and is not an item of it; a screen reader hears it as the description of the menu.
 - Down opens it at the first item, Up at the last.
 - Arrow keys move and wrap; Home and End jump.
 - Escape closes it and returns focus to its button. Tab closes it and moves on. A click outside closes it too.
@@ -123,6 +128,7 @@ A dash marks a page that stands alone in the menu.
 
 - Escape and **Cancel** close a dialog and return focus to the control that opened it. A click beside it does not close it.
 - Errors stay inside the dialog, beside its buttons, and what was typed stays with them.
+- The field with the focus is always whole above the buttons, also after an error has made their bar higher. A field gets the focus on opening only if it is in view while the dialog stands at its top; otherwise the first control gets it.
 - Closing a dialog in which something was typed about stored data asks **Close without keeping it?**, with **Keep editing** and **Discard**. Back and every other way off the page ask **Leave without keeping it?** first.
 - Enter sends a dialog from a field of one line, Ctrl/Cmd+Enter from a field of several. A dialog with such fields shows the keys in its button, and says when a new value ends with an empty line.
 - While a request runs, the dialog cannot be closed or sent twice.
@@ -344,7 +350,7 @@ It answers whether everything is running, whether the owner could get it back af
 - When single databases have no good backup, that warning lists each by name, with the reason and the time of its last good backup.
 - A backup counts as too old after 36 hours, a restore test after 30 days.
 - Without a copy on another server the page says that losing this server also loses its backups.
-- If the backup state cannot be read, the page says so and the services stay.
+- If the backup state cannot be read, the page says so with **Try again**, and the services stay.
 - Backups are read only here. [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md) describes how they run.
 - **Disk space** shows how much of the disk is free, and what the server logs may take of it, with a way to that limit in **Settings**.
 - Under 10% of free space a warning says that a full disk stops PostgreSQL, and **What to do** opens the documentation there. If the size of the disk cannot be read, the page says so. If reading again fails, the last answer stays below the message.
@@ -353,12 +359,13 @@ It answers whether everything is running, whether the owner could get it back af
 
 It answers three questions: is this server fine, what uses it, and is something running out. Path `/stats`, [ADR-020](decisions/ADR-020-live-stats-and-server-care.md).
 
-- The sentence below the title says how long the server has been running and whether something runs out. A service that does not run, a disk with less than 10% free, memory at 90% for a minute and a processor at 90% for five minutes each get one warning with the way to what helps. The warnings hold no number that moves, and a short peak makes none.
+- The sentence below the title says how long the server has been running and whether something runs out. A service that does not run, a disk with less than 10% free, memory at 90% for a minute and a processor at 90% for five minutes each get one warning with the way to what helps: **Restart it** goes straight to **Restart** on the page Updates and clean-up, **Make room** opens the window of **Free up space**. A clean-up makes room only where the system keeps its files, so a warning about another disk leads to the documentation instead. The warnings hold no number that moves, and a short peak makes none.
 - **The last hour** is four charts with one time: processor, memory, network, disk activity. Pointing at any of them shows the same moment in all four, and the numbers beside them are then those of that moment. A finger holds the moment until **Back to now**. The row of times is a slider for the keyboard: arrows move by one point, Page Up and Page Down by five minutes, Home and End to the ends, Escape back to now.
 - Processor and memory always reach to 100%. The rates end at a round number that fits the hour, never below 100 KB/s, so a quiet hour looks quiet. What was received and read stands above its line, what was sent and written below. A time without measurements is a gap, not a line.
 - **What uses the server** lists the services with their share of the whole processor and their memory. **Everything else** is the system and other programs, so that nothing is hidden.
-- **Disk** says what is free. **This server** says what it is.
-- **Free up** gives back memory and room on the disk in one step. Its window lists the memory that only holds copies of files and each part of the clean-up that is not empty, with the size of now and what it is; all of it is chosen, and each can be left out. It says that no program is stopped, takes the Redgres password, and the page then shows how it goes on and how much was freed. Where nothing can be freed or the helper is missing, the button leads to **Updates and clean-up**, which says why. **Make room** in the warning about a full disk opens the same window.
+- **Disk** says what is free. **This server** says what it is, and how much it received and sent since it started.
+- **Free up space** gives back memory and room on the disk in one step. Its window lists the memory that only holds copies of files and each part of the clean-up that is not empty, with its size and what it is; all of it is chosen, and each can be left out. The memory is measured now, the parts on the disk are from the last look, and the window says how long ago that was. It says that no program is stopped, takes the Redgres password, and the page then shows how it goes on and how much was freed, and that the memory chart does not count what was given back. **Make room** opens the same window without the memory, which makes no room on the disk.
+- The window always opens. Where nothing can be freed it says why instead: the server does not answer, the helper is missing (with the command that adds it), nobody has looked yet (with **Look now**), something else is being done, or there is nothing. It follows the server, so the list appears in it as soon as there is one. If the server has changed before the owner confirms, the new sizes stand in place with the old ones below them, and the password is asked for again.
 - **Busiest processes** shows ten, by processor or by memory: the name and the account, never the command line. Processes that look equal keep their places, and nothing changes places while the pointer is on the list.
 - The numbers are new every two seconds. **Live** pauses them, and they rest while the tab is hidden. These questions do not count as use of the session. When the server does not answer, the page says since when, steps back and goes on by itself.
 - What cannot be measured says **Not measured**, never 0. A server that hides everything still gets a page that says so.
@@ -370,7 +377,8 @@ It answers whether everything is up to date, what would happen, and what is happ
 
 - The sentence below the title says how many updates wait, how many of them are for security, whether the server needs a restart, and how long ago Redgres looked. **Look again** needs no password.
 - **Redgres**: what is installed, the newest release, what is new, **Upgrade to** that version.
-- **System updates**: each package with the version it has and the one it gets; the part that differs stands out. **All updates** or **Security only**. The list is exactly what would be installed. What restarts PostgreSQL, PgBouncer or Redis stands apart below a box that is not checked and names what goes down. The page takes the name of the system from the server.
+- **System updates**: each package with the version it has and the one it gets; the part that differs stands out. **All updates** or **Security only**. PostgreSQL, PgBouncer, Docker and cloudflared do not say which of their updates are for security; when such updates wait, that stands right below the choice, and the window of **Security only** names what it leaves out. The list is exactly what would be installed. A long list opens in part; **Show fewer** then stays in view and leads back to its start. What restarts PostgreSQL, PgBouncer or Redis stands apart below a box that is not checked and names what goes down. The page takes the name of the system from the server.
+- **Clean-up** (`care-clean`) and **Restart** (`care-restart`) can be opened from elsewhere: their heading comes to stand below the top bar and gets the focus, as the parts of Settings do.
 - **Clean-up**: the four parts on the disk with their size and what they are. A part with nothing in it cannot be chosen. The memory is only on **Live stats**.
 - **Restart**: one service, or the server, each with what is away meanwhile. One that still runs the version from before an update says so.
 - Every action asks in a dialog that says in one or two sentences what happens and what goes down, takes the Redgres password, and has a button named after the action.
@@ -479,7 +487,7 @@ Who may connect, what this console may change, and how much it keeps, on one pag
 - Four parts with one heading each: **PostgreSQL**, **Redis**, **Logs and records**, **Your password**. A setting is a row: its name and what it means on the left, what changes it at the right edge. From 1280px the heading of a part stands beside its rows.
 - What lets more in or deletes something asks for the Redgres password. The way back does not.
 - Security overview and the connection URLs lead to PostgreSQL, Logs, Audit and **Disk space** to Logs and records. The page then opens at that part: its heading stands below the top bar and has the focus, and what loads above it does not push it away. It jumps there and does not glide. From the menu the page opens at its top.
-- Each part loads on its own. One that cannot says so in its place, with **Try again**, and the others stay usable.
+- Each part loads on its own, and what has loaded is usable. If something could not be loaded, one message at the top says so with one **Try again** for all of it, and each part names what is missing, for example "The switches are not loaded."
 
 ### What this console may change
 
@@ -489,16 +497,17 @@ Who may connect, what this console may change, and how much it keeps, on one pag
 ### Access from other computers
 
 - The first row of PostgreSQL says what is in force, in the words of Security overview, and what that means.
-- Open, it shows who may connect, the address and ports, and what the certificate is worth. A self-signed one encrypts but proves nothing, and the text leads to **Domain & Network**. One line says that a firewall of the hosting provider has to let the ports pass as well, because Redgres cannot see it. More than seven addresses are cut to six until the owner asks for the rest.
+- Open, it shows who may connect, the address and ports, and what the certificate is worth. A self-signed one encrypts but proves nothing, and the text leads to **Domain & Network**. One line says that a firewall of the hosting provider has to let the ports pass as well, because Redgres cannot see it. Where the server itself has no active firewall, one sentence says that PostgreSQL alone turns other addresses away; it stands in the dialog as well, below the list, and not where every address may connect. More than seven addresses are cut to six until the owner asks for the rest.
 - **Open access** and **Change** ask for the address of this server, for who may connect, and for the Redgres password. With a domain the address is decided and the field cannot be changed.
 - "Only these addresses" is always the preselected choice, also when every address may connect now. "Every address" says that only the passwords then keep strangers out. Typing `0.0.0.0/0`, or a network shorter than `/8` (IPv6: `/16`), into the list is refused and points at that choice.
 - One press adds the address the browser comes from, and one the network of the containers on this server. A browser that came over IPv6 gets a hint, because a program can come over IPv4.
 - A field is judged after it was left or sent, not while it is typed. A refusal of the server stands at the field it is about.
+- Closing the dialog after addresses were typed asks **Close without keeping it?**, as rows and keys do.
 - Before the owner confirms, the dialog says that PostgreSQL and PgBouncer restart and every open connection breaks for some seconds.
 - **Close access** asks once and takes no password, because it only makes the server safer.
-- While the change is made, the row says so and asks the server every two seconds, also after the page is loaded again. No answer and 503 are expected then and are not shown as an error; after ten seconds the text says that the server does not answer yet.
-- A change that failed is reported below what is in force, with the reason and what to do. The next attempt starts from what was entered, without the password.
-- A PostgreSQL that Redgres did not install has no button. The row says why and opens the documentation at **Open it by hand**.
+- While the change is made, the row says so, with what happens to connections when it opens, changes or closes, and asks the server every two seconds, also after the page is loaded again. No answer and 503 are expected then and are not shown as an error; after ten seconds the text says that the server does not answer yet.
+- A change that failed is reported below what is in force, with the reason and what to do. The next attempt starts from what was entered, without the password. After a closing that failed the text never says that all is as before: it names what still lets others in and asks to close it again, or says that it is closed all the same.
+- A PostgreSQL that Redgres did not install has no button. The row says why and opens the documentation at **Open it by hand**, or at **Close it by hand** when something listens for other computers.
 - The password is dropped from the page with every answer.
 
 ### Logs and records
@@ -523,12 +532,14 @@ Who may connect, what this console may change, and how much it keeps, on one pag
 - Articles name buttons, pages and logs exactly as the console does, and commands exactly as the installed release does.
 - From 1280px the article stands beside the contents, which stay in view and scroll on their own. Below, it replaces them and **Back to documentation** returns.
 - An article is a step in the browser history: Back returns to the list, on the article it came from, and a reload keeps the article open.
-- Articles and commands are part of the application. The commands are data (`web/src/features/docs/commands.ts`), so that the articles, **All commands** and the terminal show the same.
+- Articles and commands are part of the application. The commands are data (`web/src/features/docs/commands.ts`), so that the articles, **All commands** and the terminal show the same. They are written for Ubuntu and Debian; `commandsRhel.ts` replaces what AlmaLinux needs differently. The console knows the system of the server (`system` in `GET /api/v1/session`) and shows only its commands, without a switch. A sentence that is true on one kind of system only stands in `<On system="…">`; everywhere else the text says “the system”.
 
 ## Accessibility
 
 - Everything works with a keyboard and has a visible focus ring.
 - State is always a word. Colour and shape only support it.
+- In the high contrast colours of the system, marks, switches, choices, the open entry of a list and the edges of what floats stay visible, and the three states of the health mark differ by shape.
+- Every field has letters of 16px on phones and for touch, so that no browser zooms into the page.
 - Every field has a label, and its problem is tied to it. Errors are announced.
 - While the drawer, search or a dialog is open, keyboard focus stays inside it.
 - At 200% zoom and on a 320px phone no page scrolls sideways. Wide tables scroll inside their own frame, or become labelled lists.

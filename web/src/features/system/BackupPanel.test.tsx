@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import BackupPanel from "./BackupPanel";
 
@@ -121,12 +121,23 @@ describe("BackupPanel", () => {
 
   it.each([
     [200, { configured: false }, "Backups are not set up on this server."],
-    [503, { error: { code: "dependency_unavailable", message: "x" } }, "Backup status is unavailable. Try again."],
-    [200, {}, "Backup status is unavailable. Try again."],
+    [503, { error: { code: "dependency_unavailable", message: "x" } }, "Backup status is unavailable."],
+    [200, {}, "Backup status is unavailable."],
   ])("explains status %s with body %o", async (status, body, copy) => {
     serve(status, body);
     render(<BackupPanel />);
     expect(await screen.findByText(new RegExp(copy.replace(/\./g, "\\.")))).toBeInTheDocument();
     expect(screen.queryByText("Last backup")).not.toBeInTheDocument();
+  });
+
+  it("asks again when the button is pressed, and the heading has the focus", async () => {
+    serve(503, { error: { code: "dependency_unavailable", message: "x" } });
+    render(<BackupPanel />);
+    const again = await screen.findByRole("button", { name: "Try again" });
+    serve(200, { configured: true, last_backup: { completed_at: hoursAgo(1) } });
+    fireEvent.click(again);
+    expect(screen.getByRole("heading", { name: "Backups" })).toHaveFocus();
+    expect(await screen.findByText("Not run yet")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

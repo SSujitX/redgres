@@ -5,6 +5,7 @@ import {
   calmHistory,
   calmStats,
   careRun,
+  changedState,
   emptyHistory,
   foreignState,
   freshHistory,
@@ -39,6 +40,10 @@ const policy = /contentSecurityPolicy = "([^"]+)"/.exec(
   readFileSync(new URL("../../internal/httpapi/middleware.go", import.meta.url), "utf8"),
 )?.[1];
 
+/** How far the item begins below the bar at the top. */
+const clearOfBar = (item: Locator) =>
+  item.evaluate((node) => node.getBoundingClientRect().top - (document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0));
+
 /** The page counts as hidden, as behind another tab. */
 async function hide(page: Page, hidden: boolean) {
   await page.evaluate((value) => {
@@ -54,7 +59,7 @@ test.describe("live stats", () => {
       await page.setViewportSize(size);
       await page.goto("/stats");
       const live = page.getByRole("button", { name: /^Live\. / });
-      const opener = page.getByRole("button", { name: "Free up" });
+      const opener = page.getByRole("button", { name: "Free up space" });
       const label = `${size.width}x${size.height}`;
       // Two buttons of one height on one line, with room between them.
       const [a, b] = await Promise.all([opener.boundingBox(), live.boundingBox()]);
@@ -64,7 +69,7 @@ test.describe("live stats", () => {
       const dialog = page.getByRole("dialog", { name: "Free up memory and disk?" });
       expect(same(await edges(dialog.locator(".care-part")))).toBe(1);
       await dialog.getByLabel("Your Redgres password").fill(password);
-      const confirm = dialog.getByRole("button", { name: "Free up" });
+      const confirm = dialog.getByRole("button", { name: "Free up", exact: true });
       await confirm.scrollIntoViewIfNeeded();
       await expect(confirm, label).toBeInViewport({ ratio: 1 });
       expect(await pageWidth(page), label).toBeLessThanOrEqual(size.width);
@@ -72,7 +77,7 @@ test.describe("live stats", () => {
       await expect(dialog).toHaveCount(0);
       await expect(opener).toBeFocused();
     }
-    await page.getByRole("button", { name: "Free up" }).click();
+    await page.getByRole("button", { name: "Free up space" }).click();
     await page.getByLabel("Your Redgres password").fill(password);
     await page.keyboard.press("Enter");
     await expect(page.locator(".care-run-on")).toContainText("Cleaning up");
@@ -81,6 +86,51 @@ test.describe("live stats", () => {
     ]);
     care.care.run = careRun({ action: "clean", freed: 412 * 1024 ** 2, freed_memory: 2 * 1024 ** 3 });
     await expect(page.locator(".care-run-done")).toContainText("412 MB on the disk and 2 GB of memory freed.");
+    await expect(page.locator(".care-run-done")).toContainText("The memory chart does not count these copies of files");
+  });
+
+  test("shows the new sizes in the window when the server has changed, at every size", async ({ shellPage: page }) => {
+    for (const size of sizes) {
+      const label = `${size.width}x${size.height}`;
+      const care = await mockCare(page, waitingState);
+      await page.setViewportSize(size);
+      await page.goto("/stats");
+      await page.getByRole("button", { name: "Free up space" }).click();
+      const dialog = page.getByRole("dialog", { name: "Free up memory and disk?" });
+      await dialog.getByLabel("Your Redgres password").fill(password);
+      care.refuse = { status: 409, json: { error: { code: "conflict", message: "Changed" } } };
+      care.care.state = changedState;
+      await page.keyboard.press("Enter");
+      await expect(dialog.getByRole("alert")).toHaveText("Something changed on the server. Look at the sizes again and confirm once more.");
+      await expect(dialog.locator(".care-part").filter({ hasText: "Downloaded packages" })).toContainText("Nothing was 412 MB");
+      await expect(dialog.locator(".care-part").filter({ hasText: "Unused packages" })).toContainText("was 1.3 GB");
+      // The sizes still end on one line, and nothing is wider than the window.
+      expect(new Set((await edges(dialog.locator(".care-size"))).map(([, right]) => right)).size, label).toBe(1);
+      expect(await dialog.evaluate((box) => box.scrollWidth - box.clientWidth), label).toBeLessThanOrEqual(0);
+      await expect(dialog.getByLabel("Your Redgres password"), label).toBeFocused();
+      care.refuse = null;
+      await page.keyboard.type(password);
+      await page.keyboard.press("Enter");
+      await expect(dialog, label).toHaveCount(0);
+      expect(care.sent.at(-1)?.body, label).toEqual({ plan: changedState.plan, parts: ["memory", "packages", "crashes"], owner_password: password });
+    }
+  });
+
+  test("leads to the restart below the bar, with the focus on it, and back", async ({ shellPage: page }) => {
+    await mockStats(page, smallStats, smallHistory);
+    await mockCare(page);
+    for (const size of sizes) {
+      const label = `${size.width}x${size.height}`;
+      await page.setViewportSize(size);
+      await page.goto("/stats");
+      await page.getByRole("button", { name: "Restart it" }).click();
+      const heading = page.getByRole("heading", { level: 2, name: "Restart", exact: true });
+      await expect(heading, label).toBeFocused();
+      await expect(heading, label).toBeInViewport({ ratio: 1 });
+      await expect.poll(() => clearOfBar(heading), label).toBeGreaterThanOrEqual(0);
+      await page.goBack();
+      await expect(page.getByRole("heading", { level: 1, name: "Live stats" }), label).toBeVisible();
+    }
   });
 
   for (const theme of ["light", "dark"] as const) {
@@ -156,7 +206,7 @@ test.describe("live stats", () => {
     await expect(page.locator(".service-use tbody tr")).toHaveCount(8);
     const cells = page.locator(".service-use td, .processes thead th, .track-reading, .log-live");
     const before = await edges(cells);
-    await mockStats(page, {
+    const later = await mockStats(page, {
       ...calmStats,
       cpu: { ...calmStats.cpu, percent: 100 },
       network: { ...calmStats.network, received_bytes_per_second: 812 * 1024 ** 2 },
@@ -164,8 +214,14 @@ test.describe("live stats", () => {
     });
     await expect(page.locator(".track-value").first()).toHaveText("100%");
     expect(await edges(cells)).toEqual(before);
-    expect(asked[0]).toBe("/api/v1/server/stats");
-    expect(asked.slice(2).every((url) => url.endsWith("?live=1"))).toBe(true);
+    // The first question is the owner's, and so is that for the last hour. The line on Overview,
+    // where every test begins, may still have asked before them.
+    const hour = asked.indexOf("/api/v1/server/stats/history");
+    expect(asked[hour - 1]).toBe("/api/v1/server/stats");
+    // From then on the page asks by itself, which keeps no session alive.
+    const byItself = [...asked.slice(hour + 1), ...later];
+    expect(byItself.length).toBeGreaterThan(0);
+    expect(new Set(byItself)).toEqual(new Set(["/api/v1/server/stats?live=1"]));
 
     await page.getByRole("button", { name: /^Live/ }).click();
     const paused = await mockStats(page);
@@ -200,7 +256,9 @@ test.describe("live stats", () => {
     await page.goto("/stats");
     await expect(page.locator(".stats-problems p")).toHaveCount(4);
     await page.locator(".stats-problems").getByRole("button", { name: "Make room" }).first().click();
-    await expect(page.getByRole("dialog", { name: "Free up memory and disk?" }).getByRole("checkbox").first()).toBeVisible();
+    const dialog = page.getByRole("dialog", { name: "Free up memory and disk?" });
+    await expect(dialog.getByRole("checkbox", { name: "Memory" })).not.toBeChecked();
+    await expect(dialog.getByRole("checkbox", { name: "Unused packages" })).toBeChecked();
     await expect(page).toHaveURL(/\/stats$/);
   });
 
@@ -245,6 +303,12 @@ test.describe("live stats", () => {
       await expect(page.locator(".track-moment")).toHaveCount(0);
       // Every process keeps all it has to say.
       await expect(page.locator(".processes tbody tr").first()).toContainText("postgrespostgresPostgreSQL812773.9%212");
+      // What is not measured ends where the numbers end.
+      await mockStats(page, { ...calmStats, network: null }, freshHistory);
+      await expect(page.locator(".track-reading > .muted-copy")).toHaveText("Not measured");
+      const [[, word]] = await edges(page.locator(".track-reading > .muted-copy"));
+      const [[, number]] = await edges(page.locator(".track-detail").first());
+      expect(word).toBe(number);
       for (const button of [page.getByRole("button", { name: /^Live/ }), page.locator(".processes label").first()]) {
         expect((await button.boundingBox())?.height).toBeGreaterThanOrEqual(38);
       }
@@ -341,6 +405,61 @@ test.describe("updates and clean-up", () => {
       password,
     );
     expect(kept).toBe(false);
+  });
+
+  test("go to the clean-up from an update that found the disk full, new or old", async ({ shellPage: page }) => {
+    for (const ended_at of [new Date().toISOString(), "2026-01-02T10:00:00Z"]) {
+      await mockCare(page, waitingState, careRun({ failed: "no_space", ended_at }));
+      for (const size of sizes) {
+        const label = `${size.width}x${size.height} ${ended_at}`;
+        await page.setViewportSize(size);
+        await page.goto("/updates");
+        await page.getByRole("button", { name: "Go to clean-up" }).click();
+        const heading = page.getByRole("heading", { level: 2, name: "Clean-up" });
+        await expect(heading, label).toBeFocused();
+        await expect(heading, label).toBeInViewport({ ratio: 1 });
+        expect(await clearOfBar(heading), label).toBeGreaterThanOrEqual(0);
+      }
+    }
+  });
+
+  test("fold 500 updates again from wherever the reader is", async ({ shellPage: page }) => {
+    const packages = Array.from({ length: 500 }, (_, index) => ({ name: `package-${index}`, from: "1.0-1", to: "1.0-2", security: index % 3 === 0 }));
+    await mockCare(page, { ...waitingState, packages, package_count: 812, security_count: 270 });
+    for (const size of [sizes[0], sizes[1], sizes[3]]) {
+      const label = `${size.width}x${size.height}`;
+      await page.setViewportSize(size);
+      await page.goto("/updates");
+      const cut = page.getByText("The list shows the first 500 of 812 updates.");
+      expect((await cut.boundingBox())!.y, label).toBeLessThan((await page.getByRole("list", { name: "Updates" }).boundingBox())!.y);
+      await page.getByRole("button", { name: "Show 492 more" }).click();
+      const fold = page.getByRole("button", { name: "Show fewer" });
+      await expect(fold, label).toBeInViewport({ ratio: 1 });
+      await page.getByText("package-250", { exact: true }).scrollIntoViewIfNeeded();
+      await expect(fold, label).toBeInViewport({ ratio: 1 });
+      await fold.click();
+      await expect(page.getByRole("button", { name: "Show 492 more" }), label).toBeFocused();
+      await expect(page.getByText("package-0", { exact: true }), label).toBeInViewport({ ratio: 1 });
+      expect(await clearOfBar(page.getByText("package-0", { exact: true })), label).toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  test("begin the versions of both lists on one line, and say beside the choice what it leaves out", async ({ shellPage: page }) => {
+    await mockCare(page);
+    for (const size of sizes) {
+      await page.setViewportSize(size);
+      await page.goto("/updates");
+      const [choice, caveat, list] = await Promise.all([
+        page.locator(".care-scope").boundingBox(),
+        page.getByText(/so “Security only” leaves those out/).boundingBox(),
+        page.getByRole("list", { name: "Updates", exact: true }).boundingBox(),
+      ]);
+      expect(caveat!.y - choice!.y - choice!.height, `${size.width}`).toBeLessThanOrEqual(24);
+      expect(caveat!.y, `${size.width}`).toBeLessThan(list!.y);
+      if (size.width >= 1180) {
+        expect(new Set((await edges(page.locator(".care-version"))).map(([left]) => left)).size, `${size.width}`).toBe(1);
+      }
+    }
   });
 
   test("wait while the server restarts, and come back by themselves", async ({ shellPage: page }) => {

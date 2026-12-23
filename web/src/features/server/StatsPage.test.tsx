@@ -5,6 +5,7 @@ import {
   calmStats,
   careRun,
   emptyHistory,
+  foreignState,
   freshHistory,
   hiddenStats,
   quietState,
@@ -12,6 +13,7 @@ import {
   serverNow,
   smallHistory,
   smallStats,
+  unseenState,
   waitingState,
 } from "../../../e2e/server-data";
 import StatsPage from "./StatsPage";
@@ -21,7 +23,9 @@ let history: object;
 let care: object;
 let sent: { url: string; body: unknown }[];
 let away: boolean;
+let refuse: (() => Response) | null;
 const onNavigate = vi.fn();
+const onOpenUpdates = vi.fn();
 const onSelectArticle = vi.fn();
 
 beforeEach(() => {
@@ -31,15 +35,19 @@ beforeEach(() => {
   care = { available: true, state: waitingState, run: null };
   sent = [];
   away = false;
+  refuse = null;
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     if (away) {
       throw new TypeError("Failed to fetch");
     }
     const url = String(input);
     if (init?.method === "POST") {
-      const body = JSON.parse(String(init.body));
+      const body = init.body ? JSON.parse(String(init.body)) : null;
       sent.push({ url, body });
-      care = { ...care, run: running({ action: "clean", parts: body.parts, step: "removing" }) };
+      if (refuse) {
+        return refuse();
+      }
+      care = { ...care, run: running({ action: url.split("/").pop(), parts: body?.parts, step: "removing" }) };
       return Response.json({ id: "7".repeat(32) }, { status: 202 });
     }
     if (url.includes("/server/care")) {
@@ -54,9 +62,10 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+const page = () => <StatsPage csrf="csrf" onNavigate={onNavigate} onOpenUpdates={onOpenUpdates} onSelectArticle={onSelectArticle} />;
 const settle = (time = 0) => act(() => vi.advanceTimersByTimeAsync(time));
 async function open() {
-  const view = render(<StatsPage csrf="csrf" onNavigate={onNavigate} onSelectArticle={onSelectArticle} />);
+  const view = render(page());
   await settle();
   return view;
 }
@@ -129,7 +138,7 @@ it("says since when there is no answer, and comes back by itself", async () => {
 
 it("has a place for everything before the first answer, and says when there is none", async () => {
   away = true;
-  render(<StatsPage csrf="csrf" onNavigate={onNavigate} onSelectArticle={onSelectArticle} />);
+  render(page());
   expect(screen.getByRole("status")).toHaveTextContent("Loading the stats of this server.");
   expect(screen.getByRole("heading", { name: "Processor" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /^Live/ })).toBeDisabled();
@@ -150,17 +159,107 @@ it("names what runs out on a small server, and leads to what helps", async () =>
   ]);
   expect(screen.queryByText(/Nothing is running out/)).toBeNull();
   expect(row(/^Redis/)).toHaveTextContent("Not running");
-  fireEvent.click(screen.getByRole("button", { name: "Make room" }));
-  expect(screen.getByRole("dialog", { name: "Free up memory and disk?" })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  fireEvent.click(screen.getByRole("button", { name: "Restart it" }));
+  expect(onOpenUpdates).toHaveBeenCalledWith("restart");
   fireEvent.click(screen.getAllByRole("button", { name: "What to do" })[0]);
   expect(onSelectArticle).toHaveBeenCalledWith("server-health", "doc-memory");
   expect(screen.getByRole("heading", { name: "/mnt/volume_fra1_customer_backups" })).toBeInTheDocument();
 });
 
+const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+
+it("leaves the memory alone when a full disk needs room", async () => {
+  stats = smallStats;
+  await open();
+  press("Make room");
+  await settle();
+  const dialog = screen.getByRole("dialog", { name: "Free up memory and disk?" });
+  expect(within(dialog).getByRole("checkbox", { name: "Memory" })).not.toBeChecked();
+  expect(within(dialog).getByRole("checkbox", { name: "Downloaded packages" })).toBeChecked();
+  expect(dialog).toHaveTextContent("Memory is left out, because it makes no room on the disk.");
+  press("Cancel");
+  // The same window from the top of the page has all of it.
+  press("Free up space");
+  await settle();
+  expect(screen.getByRole("checkbox", { name: "Memory" })).toBeChecked();
+  expect(screen.getByRole("dialog")).not.toHaveTextContent("left out, because");
+});
+
+it("leads from a full disk that a clean-up cannot help to what does", async () => {
+  stats = { ...calmStats, disks: [{ ...calmStats.disks[0], mount: "/mnt/data", free_bytes: 0 }] };
+  await open();
+  expect(screen.getByText(/of the disk at \/mnt\/data is free/)).toHaveTextContent("What to do");
+  press("What to do");
+  expect(onSelectArticle).toHaveBeenCalledWith("disk-space", "doc-if-the-disk-is-full");
+});
+
+it("shows what is there now when the server has changed, and asks once more", async () => {
+  await open();
+  press("Free up space");
+  await settle();
+  const dialog = screen.getByRole("dialog");
+  expect(dialog).toHaveTextContent("Looked at the disk 3 hours ago.");
+  const password = () => within(dialog).getByLabelText<HTMLInputElement>("Your Redgres password");
+  const confirm = within(dialog).getByRole("button", { name: "Free up" });
+  fireEvent.click(within(dialog).getByRole("checkbox", { name: "Memory" }));
+  fireEvent.change(password(), { target: { value: "owner pw" } });
+  refuse = () => Response.json({ error: { code: "conflict", message: "Not what the server needs any more." } }, { status: 409 });
+  care = {
+    ...care,
+    state: {
+      ...waitingState,
+      at: new Date().toISOString(),
+      plan: "9".repeat(32),
+      clean: waitingState.clean.map((part) =>
+        part.part === "downloads" ? { ...part, bytes: 0, count: 0, items: null } : part.part === "packages" ? { ...part, bytes: 2.1 * 1024 ** 3 } : part.part === "crashes" ? { ...part, bytes: 5 * 1024 ** 2, count: 2, items: ["a.crash", "b.crash"] } : part,
+      ),
+    },
+  };
+  fireEvent.click(confirm);
+  await settle();
+  await settle();
+  expect(within(dialog).getByRole("alert")).toHaveTextContent("Something changed on the server. Look at the sizes again and confirm once more.");
+  const rowOf = (name: string) => within(dialog).getByRole("checkbox", { name }).closest("li");
+  expect(rowOf("Downloaded packages")).toHaveTextContent(/Nothing.*was 412 MB$/);
+  expect(within(dialog).getByRole("checkbox", { name: "Downloaded packages" })).not.toBeChecked();
+  expect(rowOf("Unused packages")).toHaveTextContent(/2\.1 GB.*was 1\.3 GB$/);
+  expect(rowOf("Crash reports")).toHaveTextContent(/5 MB.*new$/);
+  expect(rowOf("Memory")).not.toHaveTextContent("was");
+  // What was left out stays out, and the password is needed again.
+  expect(within(dialog).getByRole("checkbox", { name: "Memory" })).not.toBeChecked();
+  expect(password()).toHaveFocus();
+  expect(confirm).toBeDisabled();
+  expect(dialog).toHaveTextContent("Looked at the disk just now.");
+
+  refuse = null;
+  fireEvent.change(password(), { target: { value: "owner pw" } });
+  fireEvent.click(confirm);
+  await settle();
+  expect(sent.at(-1)).toEqual({
+    url: "/api/v1/server/care/clean",
+    body: { plan: "9".repeat(32), parts: ["packages", "crashes"], owner_password: "owner pw" },
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("says after a run that found something else what is true on this page", async () => {
+  care = { ...care, run: careRun({ action: "clean", failed: "changed" }) };
+  await open();
+  const result = screen.getByRole("region", { name: "Last action" });
+  expect(result).toHaveTextContent("Choose again from what is there now.");
+  fireEvent.click(within(result).getByRole("button", { name: "Free up space" }));
+  expect(screen.getByRole("dialog", { name: "Free up memory and disk?" })).toBeInTheDocument();
+});
+
+it("shows how much went over the network since the server started", async () => {
+  await open();
+  const fact = screen.getByText("Traffic since the start");
+  expect(fact.nextElementSibling).toHaveTextContent("412 GB received, 988 GB sent");
+});
+
 it("gives back what was chosen, follows it to its end and says how much it was", async () => {
   await open();
-  const opener = screen.getByRole("button", { name: "Free up" });
+  const opener = screen.getByRole("button", { name: "Free up space" });
   fireEvent.click(opener);
   await settle();
   const dialog = screen.getByRole("dialog", { name: "Free up memory and disk?" });
@@ -182,15 +281,16 @@ it("gives back what was chosen, follows it to its end and says how much it was",
   ]);
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.getByText("Cleaning up")).toBeInTheDocument();
-  // Meanwhile nothing else can begin.
-  expect(opener).toHaveAttribute("aria-disabled", "true");
+  // Meanwhile nothing else can begin, and the window says so.
   fireEvent.click(opener);
-  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("dialog")).toHaveTextContent("The server is at work already: cleaning up. Wait until that is done.");
+  expect(within(screen.getByRole("dialog")).queryByLabelText(/password/)).toBeNull();
+  press("Close");
 
   care = { ...care, run: careRun({ action: "clean", freed: 412 * 1024 ** 2, freed_memory: 2 * 1024 ** 3 }) };
   await settle(2_500);
   expect(screen.getByText("412 MB on the disk and 2 GB of memory freed.")).toBeInTheDocument();
-  expect(opener).not.toHaveAttribute("aria-disabled");
+  expect(screen.getByText("The memory chart does not count these copies of files, so it looks the same as before.")).toBeInTheDocument();
 });
 
 it("shows what else the server does, but not the result of it", async () => {
@@ -204,15 +304,60 @@ it("shows what else the server does, but not the result of it", async () => {
 });
 
 it.each([
-  ["the helper is missing", { available: false, state: null, run: null }],
-  ["nobody has looked yet", { available: true, state: null, run: null }],
-  ["there is nothing", { available: true, state: quietState, run: null }],
-])("leads to the page that says why when %s", async (_, answer) => {
+  ["the helper is missing", { available: false, state: null, run: null }, "The helper on the server is missing.", null],
+  ["nobody has looked yet", { available: true, state: null, run: null }, "Nobody has looked at this server yet.", "Look now"],
+  ["the first look failed", { available: true, state: unseenState, run: null }, "The last look got no answer from the package servers.", "Look now"],
+  ["there is nothing", { available: true, state: quietState, run: null }, "There is nothing to free right now. Looked at the disk just now.", "Look again"],
+  ["the system is foreign", { available: true, state: foreignState, run: null }, "Redgres cannot clean up this system.", null],
+  ["something else is done", { available: true, state: waitingState, run: running({ action: "update" }) }, "The server is at work already: installing updates.", null],
+])("says in the window why nothing can be freed when %s", async (_, answer, why, action) => {
   care = answer;
   await open();
-  fireEvent.click(screen.getByRole("button", { name: "Free up" }));
+  press("Free up space");
+  await settle();
+  const dialog = screen.getByRole("dialog", { name: "Free up memory and disk" });
+  expect(dialog).toHaveTextContent(why);
+  expect(within(dialog).queryByLabelText(/password/)).toBeNull();
+  expect(within(dialog).queryByRole("checkbox")).toBeNull();
+  expect(action ? within(dialog).getByRole("button", { name: action }) : within(dialog).queryByRole("button", { name: /^Look/ })).toEqual(
+    action ? expect.anything() : null,
+  );
+  expect(onNavigate).not.toHaveBeenCalled();
+  press("Close");
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(onNavigate).toHaveBeenCalledWith("updates");
+});
+
+it("has the command for a missing helper in the window", async () => {
+  care = { available: false, state: null, run: null };
+  await open();
+  press("Free up space");
+  expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Copy the command that adds the helper" })).toBeInTheDocument();
+});
+
+it("looks at the server from the window, and then shows in it what can go", async () => {
+  care = { available: true, state: null, run: null };
+  await open();
+  press("Free up space");
+  await settle();
+  press("Look now");
+  await settle();
+  expect(sent).toEqual([{ url: "/api/v1/server/care/check", body: null }]);
+  expect(screen.getByRole("dialog")).toHaveTextContent("Looking at the server. This can take a minute.");
+  care = { available: true, state: waitingState, run: careRun({ action: "check" }) };
+  await settle(2_500);
+  expect(within(screen.getByRole("dialog", { name: "Free up memory and disk?" })).getAllByRole("checkbox")).toHaveLength(3);
+});
+
+it("can be asked while the server is silent, and shows the list once it answers", async () => {
+  away = true;
+  await open();
+  expect(screen.getByRole("button", { name: "Free up space" })).toBeEnabled();
+  press("Free up space");
+  await settle();
+  expect(screen.getByRole("dialog")).toHaveTextContent("The server does not answer. This page keeps asking.");
+  away = false;
+  await settle(2_500);
+  expect(within(screen.getByRole("dialog")).getAllByRole("checkbox")).toHaveLength(3);
 });
 
 it("says that something is not measured instead of 0", async () => {

@@ -138,6 +138,8 @@ type DatabasesPageProps = {
   focusNonce?: number;
   openCreate?: boolean;
   onCreateIntentConsumed?: () => void;
+  /** Which database is open now, for the way back. */
+  onOpened?: (name: string | null) => void;
   onNavigate?: (id: SectionId) => void;
   onOpenSettings?: (part: SettingsPart) => void;
 };
@@ -148,6 +150,7 @@ export default function DatabasesPage({
   focusNonce = 0,
   openCreate = false,
   onCreateIntentConsumed,
+  onOpened,
   onOpenSettings = () => {},
 }: DatabasesPageProps) {
   const [items, setItems] = useState<DatabaseListItem[] | null>(null);
@@ -330,6 +333,7 @@ export default function DatabasesPage({
     duplicateAbort.current?.abort();
     truncateAbort.current?.abort();
     setSelected(null);
+    onOpened?.(null);
     setDetails(null);
     setDetailsError("");
     setLoadingDetails(false);
@@ -350,6 +354,7 @@ export default function DatabasesPage({
     const controller = new AbortController();
     selectionAbort.current = controller;
     setSelected(name);
+    onOpened?.(name);
     setDetails(null);
     setDetailsError("");
     setLoadingDetails(true);

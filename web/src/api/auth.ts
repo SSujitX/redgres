@@ -15,6 +15,8 @@ export type SessionPayload = {
   tool_links?: ToolLinks;
   expert_tools?: ExpertToolsStatus;
   version?: string;
+  /** The family of the system on the server. */
+  system?: string;
 };
 
 export type LoginSuccess = {

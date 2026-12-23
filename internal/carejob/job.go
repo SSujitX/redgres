@@ -15,6 +15,7 @@ import (
 	"runtime/debug"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/hostsystem"
 	"github.com/SSujitX/redgres/internal/servercare"
 )
 
@@ -26,6 +27,12 @@ const (
 	// The timer comes once a day, at a time that varies.
 	lookEvery = 20 * time.Hour
 	lookTime  = 15 * time.Minute
+	// timesFile holds when something was done that must not be done all the time.
+	timesFile = servercare.Dir + "/times.json"
+	// Whoever takes over the console could otherwise fill the journal of the system
+	// until older entries go.
+	refusalPause = time.Minute
+
 	// clockStep is how far the clock may have been set back since the console wrote
 	// a request.
 	clockStep = 5 * time.Second
@@ -36,6 +43,8 @@ type Job struct {
 	log      *slog.Logger
 	packages packages // nil on a system whose package manager the job does not know
 
+	boot   Boot
+	stuck  bool // the request cannot be removed
 	out    *output
 	run    servercare.Run // the action under way; without a number while the job looks by itself
 	before string         // the step to go back to after StepWaiting
@@ -43,13 +52,18 @@ type Job struct {
 	poll     time.Duration
 	comeBack time.Duration // how long a service may need to answer again
 	goDown   time.Duration // how long the server may need to go down
+	pause    time.Duration // before systemd may start the job again for the same request
 }
 
 func New(sys System, log *slog.Logger) *Job {
-	j := &Job{sys: sys, log: log, out: &output{}, poll: time.Second, goDown: 5 * time.Minute}
+	j := &Job{sys: sys, log: log, out: &output{}, poll: time.Second, goDown: 5 * time.Minute, pause: time.Minute}
 	// PostgreSQL that was not shut down cleanly reads its log first.
 	j.comeBack = 2 * time.Minute
-	if sys.Exists(aptGet) {
+	// By the system and not by the program: there is an apt for AlmaLinux too.
+	switch rhel := sys.Family() == hostsystem.RHEL; {
+	case rhel && sys.Exists(dnfProgram) && sys.Exists(dnfPython):
+		j.packages = &dnf{sys: sys, out: j.out, step: j.step, patience: 5 * time.Minute, poll: 2 * time.Second}
+	case !rhel && sys.Exists(aptGet):
 		j.packages = &apt{sys: sys, out: j.out, step: j.step, patience: 5 * time.Minute, poll: 2 * time.Second}
 	}
 	return j
@@ -84,10 +98,21 @@ func reasonOf(err error) string {
 	return servercare.FailedInternal
 }
 
-// Run answers what the console asked for. It looks for another request
-// afterwards, because systemd does not notice one that is written while the job
-// runs. Without a request it looks at the server when the last look is old.
+// Run answers what the console asked for, until there is no other request. Without
+// one it looks at the server when the last look is old.
 func (j *Job) Run(ctx context.Context) error {
+	err := j.serve(ctx)
+	if err != nil || j.stuck {
+		// The path unit starts the job again for as long as the request is there.
+		select {
+		case <-ctx.Done():
+		case <-time.After(j.pause):
+		}
+	}
+	return err
+}
+
+func (j *Job) serve(ctx context.Context) error {
 	unlock, err := j.sys.Lock(ctx)
 	if err != nil {
 		return err
@@ -97,12 +122,18 @@ func (j *Job) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	j.boot = boot
 	last := j.lastRun()
 	if last.EndedAt == nil && !last.StartedAt.IsZero() {
 		j.settle(&last, boot)
 	}
 	for looked := false; ctx.Err() == nil; {
 		if req, err, ok := j.request(last.ID); ok {
+			// Whoever removes the request decides. When it is gone, the console has given
+			// up on it and said so.
+			if !j.drop() {
+				continue
+			}
 			if last, ok = j.answer(ctx, boot, req, err); !ok {
 				return nil // the server goes down
 			}
@@ -157,6 +188,10 @@ func (j *Job) request(answered string) (servercare.Request, error, bool) {
 				err = errors.New("something follows the request")
 			}
 		}
+		if err != nil {
+			// The reason of the decoder would repeat what is in the request.
+			err = errUnreadable
+		}
 	}
 	now := time.Now()
 	switch {
@@ -181,29 +216,82 @@ func (j *Job) request(answered string) (servercare.Request, error, bool) {
 		}
 		return req, nil, true
 	}
-	j.log.Warn("the request is not answered", "reason", err)
-	if err := j.sys.DropRequest(); err != nil {
-		j.log.Warn("it could not be removed", "error", err)
-	}
+	j.refuse(err)
+	j.drop()
 	return servercare.Request{}, nil, false
+}
+
+var errUnreadable = errors.New("the request cannot be read")
+
+// drop removes the request. It is false when there is none any more.
+func (j *Job) drop() bool {
+	err := j.sys.DropRequest()
+	if errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	if j.stuck = err != nil; j.stuck {
+		j.log.Error("the request could not be removed", "error", err)
+	}
+	return true
+}
+
+// refuse tells the journal why a request is not answered, but not every time.
+func (j *Job) refuse(reason error) {
+	if ago, known := j.ago(requestRefused); known && ago < refusalPause {
+		return
+	}
+	if err := j.note(requestRefused); err != nil {
+		reason = errors.Join(reason, err)
+	}
+	j.log.Warn("the request is not answered", "reason", reason)
+}
+
+// times counts from the start of the server, so that setting the clock changes
+// nothing.
+type times struct {
+	Boot string                   `json:"boot"`
+	Last map[string]time.Duration `json:"last"`
+}
+
+const (
+	memoryFreed    = "memory_freed"
+	requestRefused = "request_refused"
+)
+
+// ago says how long ago something was noted. It is not known when that was before
+// the server started.
+func (j *Job) ago(what string) (time.Duration, bool) {
+	var t times
+	j.read(timesFile, &t)
+	last, known := t.Last[what]
+	return time.Since(j.boot.Since) - last, known && t.Boot == j.boot.Mark
+}
+
+func (j *Job) note(what string) error {
+	var t times
+	j.read(timesFile, &t)
+	if t.Boot != j.boot.Mark || t.Last == nil {
+		t = times{Boot: j.boot.Mark, Last: map[string]time.Duration{}}
+	}
+	t.Last[what] = time.Since(j.boot.Since)
+	return j.write(timesFile, t)
 }
 
 // answer does one action. It is false when the server is about to restart.
 func (j *Job) answer(ctx context.Context, boot Boot, req servercare.Request, invalid error) (servercare.Run, bool) {
 	j.run = servercare.Run{Request: req, StartedAt: time.Now().UTC(), BootID: boot.ID}
 	defer func() { j.run = servercare.Run{} }()
-	// The record comes first. When the server goes down in the next moment, it is
-	// what keeps the request from being answered twice.
+	// The record comes before the action. When the server goes down in the next moment
+	// and the request is back, it is what keeps it from being answered twice.
 	err := j.publish()
 	if err != nil {
 		j.log.Error("the run could not be recorded", "error", err)
 	}
-	if e := j.sys.DropRequest(); e != nil {
-		err = errors.Join(err, e)
-	}
-	// On a full disk nothing can be recorded, and a clean-up is the way out. It may
-	// be done twice.
-	if err == nil || req.Action == servercare.Clean && invalid == nil {
+	switch {
+	case j.stuck:
+		err = errors.New("the request could not be removed")
+	// On a full disk nothing can be recorded, and a clean-up is the way out.
+	case err == nil, req.Action == servercare.Clean && invalid == nil:
 		if err = invalid; err == nil {
 			err = j.do(ctx, boot)
 		}
@@ -213,7 +301,9 @@ func (j *Job) answer(ctx context.Context, boot Boot, req servercare.Request, inv
 	}
 	end := time.Now().UTC()
 	j.run.EndedAt, j.run.Step, j.run.Failed = &end, "", reasonOf(err)
-	if err != nil {
+	if invalid != nil {
+		j.refuse(err)
+	} else if err != nil {
 		j.log.Error("the action failed", "action", req.Action, "error", err)
 	} else {
 		j.log.Info("done", "action", req.Action, "updated", j.run.Updated, "removed", j.run.Removed)

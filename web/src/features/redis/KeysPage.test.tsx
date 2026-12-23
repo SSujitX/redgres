@@ -102,7 +102,7 @@ function changes(method = "PATCH") {
 }
 
 async function openPage(start = "") {
-  render(<KeysPage csrf="csrf-token" start={start} />);
+  render(<KeysPage csrf="csrf-token" start={{ level: start, leaf: null, openKey: null }} />);
   const list = await screen.findByRole("region", { name: "Keys" });
   await waitFor(() => expect(list).toHaveAttribute("aria-busy", "false"));
   return list;

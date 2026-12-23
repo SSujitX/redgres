@@ -3,13 +3,13 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { lookupDoc, navEntries, treeOf, type SectionId, type SettingsPart, type TreeId } from "../../nav";
+import { lookupDoc, navEntries, treeOf, type PagePart, type SectionId, type SettingsPart, type TreeId } from "../../nav";
 import { pageFromPath, pagePath, type PageId } from "../../route";
 import { openBeside, useFocusTrap } from "../../hooks/useFocusTrap";
 import type { ExpertToolsStatus, TerminalAfterChange, ToolLinks } from "../../api/auth";
-import { errorMessage, fetchStatus, isStatusPayload, type StatusComponent } from "../../api/status";
 import Icon from "../icons";
 import BrandLogo from "../BrandLogo";
 import { confirmLeave, leaveNeedsAnswer, oneTimeTicketOpen } from "../leaveGuard";
@@ -19,9 +19,11 @@ import { terminalSession } from "../../features/terminal/session";
 import OverviewPage from "../../features/overview/OverviewPage";
 import DatabasesPage from "../../features/postgres/DatabasesPage";
 import { SectionPage } from "../../features/pages/Placeholders";
+import { allKeys, type KeysPlace } from "../../features/redis/keysPlace";
 import ChangePasswordDialog from "../../features/auth/ChangePasswordDialog";
 import { displayText } from "../../text/displayText";
 import ThemeToggle from "../ThemeToggle";
+import { HealthReader, type HealthState } from "./HealthReader";
 import PageLink from "./PageLink";
 import PrimaryNav from "./PrimaryNav";
 
@@ -40,11 +42,6 @@ type AppShellProps = {
 };
 
 const emptyExpertTools: ExpertToolsStatus = {};
-const sessionExpired = "Your session has expired. Sign in again to continue.";
-const statusUnavailable = "Component status is unavailable. Try again.";
-const HEALTH_COMPONENT_IDS: StatusComponent["id"][] = ["redgres_state", "postgres_direct", "pgbouncer", "redis"];
-
-type AggregateHealthState = "loading" | "healthy" | "degraded" | "unavailable";
 
 /** Each history entry knows its place, so a Back that is stopped can be undone exactly. */
 function entryIndex(state: unknown): number | null {
@@ -57,6 +54,9 @@ function entryArticle(state: unknown): string | null {
   const article = (state as { article?: unknown } | null)?.article;
   return typeof article === "string" ? (lookupDoc(article)?.id ?? null) : null;
 }
+
+/** What is open on a page that shows a list. */
+type Opened = { database?: string; username?: string; keys?: KeysPlace };
 
 /** Pages that show a list and what was opened from it. Their own entry leads back to the list. */
 const listPages: SectionId[] = ["postgres", "redis", "redis-keys"];
@@ -80,14 +80,13 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
     section === "docs" ? entryArticle(window.history.state) : null,
   );
   const [focusPlace, setFocusPlace] = useState<string | null>(null);
-  const [focusKeys, setFocusKeys] = useState("");
-  const [settingsPart, setSettingsPart] = useState<SettingsPart | null>(null);
+  const [focusKeys, setFocusKeys] = useState<KeysPlace>(allKeys);
+  const [shownPart, setShownPart] = useState<PagePart | null>(null);
   const [visit, setVisit] = useState(0);
   const [focusNonce, setFocusNonce] = useState(0);
   const [postgresCreateIntent, setPostgresCreateIntent] = useState(false);
-  const [statusComponents, setStatusComponents] = useState<StatusComponent[] | null>(null);
-  const [statusError, setStatusError] = useState("");
-  const [statusLoading, setStatusLoading] = useState(true);
+  const [healthReader] = useState(() => new HealthReader());
+  const health = useSyncExternalStore(healthReader.subscribe, healthReader.snapshot);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const searchButtonRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
@@ -99,9 +98,13 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
   const mainRef = useRef<HTMLElement>(null);
   const shownSection = useRef(section);
   const historyIndex = useRef(0);
+  /**
+   * What was open at each place of the history, so that Back returns to it. Names of projects stay in this map and go
+   * with the page: the browser writes the entries of the history to its disk, and those hold the number of the place only.
+   */
+  const opened = useRef(new Map<number, Opened>());
   /** Set while a stopped Back or Forward is being undone; `then` runs once it is. */
   const undoing = useRef<{ then: (() => void) | null } | null>(null);
-  const statusAbortRef = useRef<AbortController | null>(null);
 
   useFocusTrap(drawerRef, drawerOpen, menuButtonRef);
 
@@ -124,8 +127,8 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
       return;
     }
     shownSection.current = section;
-    // A chosen database, user, article or part of Settings takes focus itself, and so do Create and the terminal.
-    if (focusDatabase || focusUsername || focusArticle || settingsPart || postgresCreateIntent) {
+    // A chosen database, user, article or part of a page takes focus itself, and so do Create and the terminal.
+    if (focusDatabase || focusUsername || focusArticle || shownPart || postgresCreateIntent) {
       return;
     }
     if (section === "terminal" && mainRef.current?.contains(document.activeElement)) {
@@ -178,12 +181,15 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
       if (to === null) {
         window.history.replaceState({ index: historyIndex.current }, "");
       }
+      const before = opened.current.get(historyIndex.current);
       setPostgresCreateIntent(false);
-      setFocusDatabase(null);
-      setFocusUsername(null);
+      setFocusDatabase(before?.database ?? null);
+      setFocusUsername(before?.username ?? null);
+      setFocusKeys(before?.keys ?? allKeys);
+      setFocusNonce((n) => n + 1);
       setFocusArticle(entryArticle(event.state));
       setFocusPlace(null);
-      setSettingsPart(null);
+      setShownPart(null);
       setOAuthNotice(null);
       closeOverlays();
       setPasswordOpen(null);
@@ -194,52 +200,9 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
   }, []);
 
   useEffect(() => {
-    statusAbortRef.current?.abort();
-    const controller = new AbortController();
-    statusAbortRef.current = controller;
-    void loadStatus(controller);
-    return () => controller.abort();
-  }, []);
-
-  async function loadStatus(controller: AbortController) {
-    // The last answer stays on the page until the new one arrives.
-    setStatusLoading(true);
-    setStatusError("");
-    try {
-      const result = await fetchStatus({ signal: controller.signal });
-      if (controller.signal.aborted) {
-        return;
-      }
-      if (result.status === 200 && isStatusPayload(result.body)) {
-        setStatusComponents(result.body.components);
-        return;
-      }
-      if (result.status === 401) {
-        setStatusComponents(null);
-        setStatusError(sessionExpired);
-        return;
-      }
-      setStatusComponents(null);
-      setStatusError(errorMessage(result.body, statusUnavailable));
-    } catch (err) {
-      if (controller.signal.aborted || isAbortError(err)) {
-        return;
-      }
-      setStatusComponents(null);
-      setStatusError(statusUnavailable);
-    } finally {
-      if (!controller.signal.aborted) {
-        setStatusLoading(false);
-      }
-    }
-  }
-
-  function refreshStatus() {
-    statusAbortRef.current?.abort();
-    const controller = new AbortController();
-    statusAbortRef.current = controller;
-    void loadStatus(controller);
-  }
+    healthReader.start();
+    return () => healthReader.stop();
+  }, [healthReader]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -287,21 +250,25 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
     return () => document.removeEventListener("mousedown", onPointer);
   }, [ownerOpen]);
 
-  function acceptStatus(components: StatusComponent[] | null, error: string) {
-    statusAbortRef.current?.abort();
-    setStatusComponents(components);
-    setStatusError(error);
-    setStatusLoading(false);
-  }
-
   function closeOverlays() {
     setDrawerOpen(false);
     setSearchOpen(false);
     setOwnerOpen(false);
   }
 
+  /** The page says what it shows, and with nothing that it shows its list. */
+  function keepOpened(now: Opened) {
+    opened.current.set(historyIndex.current, now);
+  }
+
   function pushEntry(page: PageId, article: string | null = null) {
     historyIndex.current += 1;
+    // What was ahead is gone.
+    for (const place of opened.current.keys()) {
+      if (place >= historyIndex.current) {
+        opened.current.delete(place);
+      }
+    }
     window.history.pushState({ index: historyIndex.current, article }, "", pagePath(page));
   }
 
@@ -346,6 +313,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
       leave(() => {
         setFocusDatabase(null);
         setFocusUsername(null);
+        keepOpened({});
         setVisit((n) => n + 1);
         openSection(id, nextSection);
       });
@@ -365,18 +333,22 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
     if (nextSection !== "redis") {
       setFocusUsername(null);
     }
-    setFocusKeys("");
-    setSettingsPart(null);
+    setFocusKeys(allKeys);
+    setShownPart(null);
     showPage(nextSection);
   }
 
-  /** Opens Settings at one of its parts. */
-  function openSettings(part: SettingsPart) {
+  /** Opens a page at one of its parts. */
+  function openPart(target: PagePart) {
     leave(() => {
-      openSection("settings", "settings");
-      setSettingsPart(part);
+      openSection(target.page, target.page);
+      setShownPart(target);
       setFocusNonce((n) => n + 1);
     });
+  }
+
+  function openSettings(part: SettingsPart) {
+    openPart({ page: "settings", part });
   }
 
   function selectDatabase(name: string) {
@@ -398,7 +370,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
   function showKeys(prefix: string) {
     leave(() => {
       openSection("redis-keys", "redis-keys");
-      setFocusKeys(prefix);
+      setFocusKeys({ ...allKeys, level: prefix });
     });
   }
 
@@ -463,8 +435,6 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
     setSearchOpen(true);
   }
 
-  const aggregateHealth = aggregateHealthState(statusComponents, statusError, statusLoading);
-
   const nav = <PrimaryNav section={section} folded={folded} onFold={fold} onSelect={go} />;
 
   return (
@@ -515,7 +485,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
             </button>
             <div className="topbar-end">
               <button type="button" className="topbar-health" onClick={() => go("system")}>
-                <AggregateHealth state={aggregateHealth} />
+                <AggregateHealth state={health.state} />
               </button>
               <button
                 type="button"
@@ -551,30 +521,41 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                   <Icon name="chevron-down" size={14} />
                 </button>
                 {/* Stays in the page, so that it can fade out. */}
-                <div className="owner-dropdown" hidden={!ownerOpen} role="menu" aria-label={username} onKeyDown={onOwnerMenuKeyDown}>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    tabIndex={-1}
-                    onClick={() => {
-                      setOwnerOpen(false);
-                      leave(() => setPasswordOpen("menu"));
-                    }}
+                <div className="owner-dropdown" hidden={!ownerOpen}>
+                  <div
+                    role="menu"
+                    aria-label={username}
+                    aria-describedby={version ? "owner-version" : undefined}
+                    onKeyDown={onOwnerMenuKeyDown}
                   >
-                    <Icon name="password" />
-                    Change password
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    tabIndex={-1}
-                    disabled={loggingOut}
-                    onClick={() => leave(onLogout)}
-                  >
-                    <Icon name="sign-out" />
-                    Sign out
-                  </button>
-                  {version ? <p className="owner-version">Redgres {displayText(version)}</p> : null}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      tabIndex={-1}
+                      onClick={() => {
+                        setOwnerOpen(false);
+                        leave(() => setPasswordOpen("menu"));
+                      }}
+                    >
+                      <Icon name="password" />
+                      Change password
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      tabIndex={-1}
+                      disabled={loggingOut}
+                      onClick={() => leave(onLogout)}
+                    >
+                      <Icon name="sign-out" />
+                      Sign out
+                    </button>
+                  </div>
+                  {version ? (
+                    <p id="owner-version" className="owner-version">
+                      Redgres {displayText(version)}
+                    </p>
+                  ) : null}
                 </div>
               </div>
             </div>
@@ -585,10 +566,10 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                 csrf={csrf}
                 toolLinks={toolLinks}
                 onNavigate={go}
-                statusComponents={statusComponents}
-                statusError={statusError}
-                statusLoading={statusLoading}
-                onRefreshStatus={refreshStatus}
+                statusComponents={health.components}
+                statusError={health.error}
+                statusLoading={health.loading}
+                onRefreshStatus={healthReader.refresh}
               />
             ) : section === "postgres" ? (
               <DatabasesPage
@@ -598,6 +579,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                 focusNonce={focusNonce}
                 openCreate={postgresCreateIntent}
                 onCreateIntentConsumed={() => setPostgresCreateIntent(false)}
+                onOpened={(name) => keepOpened(name ? { database: name } : {})}
                 onNavigate={go}
                 onOpenSettings={openSettings}
               />
@@ -610,17 +592,22 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                 toolLinks={toolLinks}
                 expertTools={expertTools}
                 oauthResult={oauthNotice}
-                onStatus={acceptStatus}
+                health={health}
+                onReadHealth={healthReader.refresh}
+                onServicesChanged={healthReader.look}
                 focusUsername={focusUsername}
+                onOpenedUser={(name) => keepOpened(name ? { username: name } : {})}
                 focusKeys={focusKeys}
+                onOpenedKeys={(keys) => keepOpened({ keys })}
                 onShowKeys={showKeys}
                 focusArticle={focusArticle}
                 focusPlace={focusPlace}
                 focusNonce={focusNonce}
                 onSelectArticle={selectArticle}
                 onNavigate={go}
-                settingsPart={settingsPart}
+                shownPart={shownPart}
                 onOpenSettings={openSettings}
+                onOpenUpdates={(part) => openPart({ page: "updates", part })}
                 onChangePassword={() => setPasswordOpen("page")}
                 onTryCommand={tryCommand}
                 onBackToDocs={() => {
@@ -680,36 +667,15 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
   );
 }
 
-function isAbortError(err: unknown): boolean {
-  return err instanceof DOMException && err.name === "AbortError";
-}
+const healthWords: Record<HealthState, string> = {
+  loading: "Checking health",
+  healthy: "Healthy",
+  degraded: "Degraded",
+  unavailable: "No answer",
+};
 
-function aggregateHealthState(
-  components: StatusComponent[] | null,
-  error: string,
-  loading: boolean,
-): AggregateHealthState {
-  if (loading && components === null && error === "") {
-    return "loading";
-  }
-  if (error !== "" || components === null || components.length === 0) {
-    return "unavailable";
-  }
-  const byId = new Map(components.map((component) => [component.id, component]));
-  // A service nobody set up is not a fault, as on the overview.
-  const fine = ["ok", "not_configured", "not_implemented"];
-  return HEALTH_COMPONENT_IDS.every((id) => fine.includes(byId.get(id)?.state ?? "")) ? "healthy" : "degraded";
-}
-
-function AggregateHealth({ state }: { state: AggregateHealthState }) {
-  const copy =
-    state === "healthy"
-      ? "Healthy"
-      : state === "degraded"
-        ? "Degraded"
-        : state === "unavailable"
-          ? "Health unavailable"
-          : "Checking health";
+function AggregateHealth({ state }: { state: HealthState }) {
+  const copy = healthWords[state];
   return (
     <span
       className={`aggregate-health aggregate-health-${state}`}

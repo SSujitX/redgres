@@ -298,6 +298,61 @@ test("the column names stay while the rows scroll", async ({ shellPage: page }) 
   await expect(head).toBeInViewport();
 });
 
+test("Back returns to what was open, and its name stays out of the history", async ({ shellPage: page }) => {
+  await stubData(page);
+  await page.route("**/api/v1/redis/users", (route) =>
+    route.fulfill({ json: { state: "ok", users: [{ username: "mailer", enabled: true, key_pattern: "mail:*", preset: "read-only" }], truncated: false } }),
+  );
+  await page.route("**/api/v1/redis/users/mailer", (route) =>
+    route.fulfill({
+      json: { state: "ok", user: { username: "mailer", enabled: true, key_pattern: "mail:*", preset: "read-only", commands: ["get"], categories: [] } },
+    }),
+  );
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const menu = (name: string) => page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name, exact: true }).click();
+  const kept = () => page.evaluate(() => JSON.stringify([history.state, location.href, document.title, { ...localStorage }, { ...sessionStorage }]));
+
+  await menu("Databases");
+  await page.locator(".browse-row", { hasText: "shop" }).click();
+  await expect(page.getByRole("button", { name: /^customers/ })).toBeVisible();
+  expect(await kept()).not.toContain("shop");
+  await menu("ACL users");
+  await page.locator(".browse-row", { hasText: "mailer" }).click();
+  await expect(page.getByRole("button", { name: "Edit permissions" })).toBeVisible();
+  await menu("Keys");
+  const view = await openConfig(page);
+  await expect(view.locator("td", { hasText: "value of currency" })).toBeVisible();
+  await menu("Settings");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Settings");
+
+  await page.goBack();
+  await expect(view.locator("td", { hasText: "value of currency" })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("button", { name: "Edit permissions" })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("button", { name: /^customers/ })).toBeVisible();
+  expect(await kept()).not.toContain("shop");
+  await page.goForward();
+  await expect(page.getByRole("button", { name: "Edit permissions" })).toBeVisible();
+  expect(await kept()).not.toContain("mailer");
+
+  // The list is where the owner left it for, so Back does not open the database again.
+  await page.goBack();
+  await menu("Databases");
+  await expect(page.locator(".browse-row[aria-current]")).toHaveCount(0);
+  await menu("Audit");
+  await page.goBack();
+  await expect(page.locator(".browse-row", { hasText: "shop" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^customers/ })).toHaveCount(0);
+
+  // After a reload nothing is known, and the list is there.
+  await page.locator(".browse-row", { hasText: "shop" }).click();
+  await expect(page.getByRole("button", { name: /^customers/ })).toBeVisible();
+  await page.reload();
+  await expect(page.locator(".browse-row", { hasText: "shop" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^customers/ })).toHaveCount(0);
+});
+
 test("unsaved changes are asked about before the page goes away", async ({ shellPage: page }) => {
   await stubData(page);
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -579,6 +634,24 @@ test("settings and removal lie above the rows, which take the wheel", async ({ s
 
 test.describe("with a finger", () => {
   test.use({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true });
+
+  test("the lists beside a search show their words", async ({ shellPage: page }) => {
+    await stubData(page);
+    /** The room of the list for its words, less their width. */
+    const spare = (list: Locator) =>
+      list.evaluate((node: HTMLSelectElement) => {
+        const style = getComputedStyle(node);
+        const pen = document.createElement("canvas").getContext("2d")!;
+        pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        const sides = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 2 * parseFloat(style.borderLeftWidth);
+        return node.getBoundingClientRect().width - sides - pen.measureText(node.selectedOptions[0].text).width;
+      });
+    const sheet = await openRows(page);
+    expect(await spare(sheet.getByLabel("Search in"))).toBeGreaterThanOrEqual(0);
+    await page.goto("/redis/keys");
+    await expect(page.getByRole("button", { name: "storefront:config" })).toBeVisible();
+    expect(await spare(page.locator(".sheet-search > select"))).toBeGreaterThanOrEqual(0);
+  });
 
   test("everything in the data pages is large enough to hit", async ({ shellPage: page }) => {
     await stubData(page);

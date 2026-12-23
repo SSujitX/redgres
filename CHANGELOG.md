@@ -13,6 +13,7 @@ All notable changes to Redgres will be documented here. The project intends to f
 - The terminal of the console is off after an update. To use it, run `sudo /opt/redgres/current/redgres terminal on` once on the server and type your Redgres password. It works over HTTPS or an SSH port forward, never on port 8989.
 - The logs of the server are now kept below 1 GB together: the journal, PostgreSQL, PgBouncer, and the copies `rsyslog` makes. The oldest go first. If you need more, choose it in Settings right after the update; the first run follows within an hour.
 - Updating restarts the Cloudflare Tunnel connector once, because it no longer runs as root.
+- API keys that may read the platform, also those you made before, now see the live stats, with the names and accounts of the busiest processes, and which updates of the system wait. If you gave such a key to somebody else, decide whether that is fine.
 - TLS issuance answers `202` and continues in the background; read the result from `GET /api/v1/domain`.
 
 ### Added
@@ -23,10 +24,10 @@ All notable changes to Redgres will be documented here. The project intends to f
 - Redgres writes to a journal of its own, so its lines cannot push out those of the system: `journalctl --namespace=+redgres -u redgres`.
 - Logs and records can no longer fill the disk. Health and backups shows how much of the disk is free, and in Settings you choose how much space the logs may have and how long the audit log is kept. Updates keep the running version and the two before it, and remove older ones.
 - Every password of a database or Redis user now comes with its connection URLs, direct and pooled. They name an address that really answers, and say whether it answers other computers or programs on the server only.
-- PostgreSQL can be opened to other computers in the console, under Settings: for the addresses you enter, with your password, encrypted. The URLs then name your domain or the IP address of the server. It is closed until you open it, and one click closes it again. A change that fails, or is cut off by a power failure, is taken back.
+- PostgreSQL can be opened to other computers in the console, under Settings: for the addresses you enter, with your password, encrypted. The URLs then name your domain or the IP address of the server. It is closed until you open it, and one click closes it again. An opening that fails, or is cut off by a power failure, is taken back; closing never opens anything again. Settings says when no firewall of the server backs the list of addresses.
 - Live stats: processor, memory, disks, network, the services of Redgres and the busiest processes, now and over the last hour. API keys can read them.
 - Updates and clean-up: the console shows which updates of the system wait, which of them restart the databases, and what can go to make room. It installs exactly what you saw, restarts a service or the server, and updates Redgres. Each action asks for your password; updates that restart the databases are a separate choice.
-- **Free up** on Live stats gives back memory and room on the disk in one step, shows the size of each part before, and what was freed after. No program is stopped.
+- **Free up space** on Live stats gives back memory and room on the disk in one step, shows the size of each part before, and what was freed after. No program is stopped. If nothing can be freed, it says why.
 - The whole menu is in view from 640px of window height on. The health of the server moved from its lower end to the top bar, and the version to the owner menu.
 - The full installation also runs on Ubuntu 22.04 and on Debian 12 and 13.
 - API keys: scripts can use the same API as the console, with the rights you choose for each key and an end date. A key only reads unless you allow more, and can never open the terminal, make keys or turn on data changes. The audit log names the key behind every change, and says when one key is used from many addresses. The API describes itself at `/api/v1/openapi.json`.
@@ -66,6 +67,10 @@ All notable changes to Redgres will be documented here. The project intends to f
 - Uninstall keeps a cloudflared package it did not bring, runs the local script instead of a download, no longer calls `apt-get autoremove`, and checks reliably whether a cluster was really deleted.
 - Servers installed before 1.1.6 get the record of their PostgreSQL cluster with the next update. Without it, renewed certificates did not reach PostgreSQL.
 - A rollback was always refused on a server without the TLS helper. It works there now.
+- The health mark follows the server while the console is open, and says **No answer** instead of staying green when the server does not answer.
+- Back opens the database, Redis user or key again that was open. Their names stay out of the history of the browser.
+- In dialogs, an error no longer hides the field to correct. Phones no longer zoom into the page when a field is touched. Marks, switches and choices are visible in the high contrast colors of the system.
+- Settings says once that something could not be loaded, with one button to try again.
 - The console no longer says Degraded because PgBouncer or Redis was never set up, and Security overview no longer counts PostgreSQL's own database as something to fix.
 - The audit log is bounded to one year and 100,000 rows.
 

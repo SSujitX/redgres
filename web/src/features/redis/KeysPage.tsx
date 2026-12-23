@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { errorMessage } from "../../api/client";
-import { fetchKeyGroups, type KeyGroups, type KeyItem } from "../../api/redisKeys";
+import { fetchKeyGroups, type KeyGroups } from "../../api/redisKeys";
 import Icon, { EngineMark } from "../../components/icons";
 import { confirmLeave } from "../../components/leaveGuard";
 import { displayText } from "../../text/displayText";
 import { countOf, formatCount } from "../../text/formatCount";
 import IndexList from "../data/IndexList";
 import { useChangeSwitches } from "../data/useChangeSwitches";
+import { allKeys, type KeysPlace } from "./keysPlace";
 import KeyList, { redisUnavailable, sessionExpired } from "./KeyList";
 import KeyView from "./KeyView";
 
@@ -20,14 +21,23 @@ function steps(prefix: string): Array<{ prefix: string; label: string }> {
  * What the apps store in Redis. Names are grouped at their colons: the groups are
  * the index on top, and the keys of the chosen group stand below it.
  */
-export default function KeysPage({ csrf, start = "" }: { csrf: string; start?: string }) {
+export default function KeysPage({
+  csrf,
+  start = allKeys,
+  onOpened,
+}: {
+  csrf: string;
+  start?: KeysPlace;
+  /** What is open now, for the way back. */
+  onOpened?: (place: KeysPlace) => void;
+}) {
   /** The group whose inner groups the index shows. */
-  const [level, setLevel] = useState(start);
+  const [level, setLevel] = useState(start.level);
   /** A group without inner groups: the index stays, with this one chosen in it. */
-  const [leaf, setLeaf] = useState<string | null>(null);
+  const [leaf, setLeaf] = useState(start.leaf);
   const [groups, setGroups] = useState<KeyGroups | null>(null);
   const [error, setError] = useState("");
-  const [openKey, setOpenKey] = useState<KeyItem | null>(null);
+  const [openKey, setOpenKey] = useState(start.openKey);
   const [version, setVersion] = useState(0);
   const permissions = useChangeSwitches(csrf);
   const abortRef = useRef<AbortController | null>(null);
@@ -76,6 +86,9 @@ export default function KeysPage({ csrf, start = "" }: { csrf: string; start?: s
     void loadGroups(level);
     return () => abortRef.current?.abort();
   }, [level]);
+
+  // What was seen of the value is not part of the place.
+  useEffect(() => onOpened?.({ level, leaf, openKey: openKey && { ...openKey, preview: null } }), [level, leaf, openKey]);
 
   // The group that was chosen gives way to the ones in it, so focus goes to those.
   useEffect(() => {

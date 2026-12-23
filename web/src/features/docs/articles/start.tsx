@@ -1,11 +1,11 @@
-import { Cmd, DocLink, Example, H2, Lead, Term, Terms, Ui } from "../articleParts";
+import { Cmd, DocLink, Example, H2, Lead, On, Term, Terms, Ui } from "../articleParts";
 
 export function WhatRedgresDoes() {
   return (
     <>
       <Lead>
-        Redgres looks after one PostgreSQL server and one Redis on one server with Ubuntu or Debian. You use it in the
-        browser, and your applications go on talking to PostgreSQL and Redis directly.
+        Redgres looks after one PostgreSQL server and one Redis on one Linux server. You use it in the browser, and your
+        applications go on talking to PostgreSQL and Redis directly.
       </Lead>
       <H2>The parts of the server</H2>
       <Terms>
@@ -324,7 +324,8 @@ export function YourAccount() {
       <H2>Change the password</H2>
       <ol>
         <li>
-          Open the menu with your name at the top right and choose <Ui>Change password</Ui>.
+          Open the menu with your name at the top right and choose <Ui>Change password</Ui>. The same button is on the
+          page <Ui>Settings</Ui>, under <Ui>Your password</Ui>.
         </li>
         <li>
           Enter the present password and a new one. It needs at least 15 characters and must not be your user name. A
@@ -338,8 +339,11 @@ export function YourAccount() {
       <H2>If you forgot the password</H2>
       <p>
         Nobody can show it to you, but root on the server can set a new one. Connect with SSH and run one of these
-        commands. If you did not sign in as root, type <code>sudo -i</code> first, or <code>su -</code> on a Debian without
-        it.
+        commands. If you did not sign in as root, type <code>sudo -i</code> first
+        <On system="debian">
+          , or <code>su -</code> on a Debian without it
+        </On>
+        .
       </p>
       <Cmd id="owner-reset" />
       <Cmd id="owner-set" />

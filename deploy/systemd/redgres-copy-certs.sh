@@ -227,6 +227,16 @@ redgres_tls_txn_restore() {
   done
 }
 
+# Debian has a program for its clusters; on AlmaLinux each version has its unit. A host
+# without either has nothing to reload. ARGS: MAJOR CLUSTER
+redgres_tls_reload_postgres() {
+  if command -v pg_ctlcluster >/dev/null 2>&1; then
+    pg_ctlcluster "$1" "$2" reload >/dev/null 2>&1
+  elif command -v systemctl >/dev/null 2>&1 && systemctl cat "postgresql-$1.service" >/dev/null 2>&1; then
+    systemctl reload "postgresql-$1.service" >/dev/null 2>&1
+  fi
+}
+
 redgres_tls_txn_exit() {
   local rc=$? version cluster
   if [[ "${TLS_TXN_COMMITTED}" -ne 1 && -n "${TLS_TXN_DIR}" ]]; then
@@ -234,10 +244,10 @@ redgres_tls_txn_exit() {
     if [[ "${TLS_PGBOUNCER}" == "1" ]] && command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet pgbouncer; then
       systemctl reload pgbouncer >/dev/null 2>&1 || true
     fi
-    if [[ -n "${TLS_POSTGRES_CLUSTER}" ]] && command -v pg_ctlcluster >/dev/null 2>&1; then
+    if [[ -n "${TLS_POSTGRES_CLUSTER}" ]]; then
       version="${TLS_POSTGRES_CLUSTER%%/*}"
       cluster="${TLS_POSTGRES_CLUSTER#*/}"
-      pg_ctlcluster "${version}" "${cluster}" reload >/dev/null 2>&1 || true
+      redgres_tls_reload_postgres "${version}" "${cluster}" || true
     fi
   fi
   [[ -z "${TLS_TXN_DIR}" ]] || rm -rf -- "${TLS_TXN_DIR}"
@@ -337,11 +347,7 @@ if [[ -n "${TLS_POSTGRES_CLUSTER}" ]]; then
   redgres_tls_txn_backup "${snippet}"
   printf '%s\n' "ssl = on" "ssl_cert_file = '${pg_chain}'" "ssl_key_file = '${pg_key}'" |
     redgres_tls_replace "$((${#TLS_TXN_DESTS[@]} - 1))"
-  if command -v pg_ctlcluster >/dev/null 2>&1; then
-    if ! pg_ctlcluster "${version}" "${cluster}" reload >/dev/null 2>&1; then
-      exit 1
-    fi
-  fi
+  redgres_tls_reload_postgres "${version}" "${cluster}" || exit 1
   redgres_tls_verify_served_pair 5432
 fi
 TLS_TXN_COMMITTED=1

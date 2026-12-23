@@ -398,11 +398,6 @@
   .doc-toc button {
     min-height: 44px;
   }
-
-  .doc-filter input {
-    /* Smaller text makes iOS zoom the page on focus. */
-    font-size: var(--text-md);
-  }
 }
 
 /* Beside the contents a command would have too little room here, and break inside its paths. */

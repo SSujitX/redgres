@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/hostsystem"
 	"github.com/SSujitX/redgres/internal/servercare"
 )
 
@@ -26,15 +27,20 @@ type fakeSystem struct {
 	request string
 	refused error
 	stuck   error // why the request cannot be removed
-	boot    Boot
-	free    int64
-	cache   int64
-	dropped int
-	busy    int // how often the lock of the package manager is taken; -1 is always
-	old     []string
-	latest  string
-	online  bool
-	program func(ctx context.Context, out io.Writer, line string) error
+	// withdrawn: the console removes the request right after the job has read it
+	withdrawn bool
+	boot      Boot
+	free      int64
+	cache     int64
+	dropped   int
+	busy      int // how often the lock of the package manager is taken; -1 is always
+	held      int // how many locks of it the job has
+	old       []string
+	latest    string
+	online    bool
+	family    hostsystem.Family
+	kernel    string
+	program   func(ctx context.Context, out io.Writer, line string) error
 
 	ran   []string
 	steps []string
@@ -78,6 +84,10 @@ func (f *fakeSystem) Request() ([]byte, error) {
 func (f *fakeSystem) DropRequest() error {
 	if f.stuck != nil {
 		return f.stuck
+	}
+	if f.request == "" && f.refused == nil || f.withdrawn {
+		f.request = ""
+		return fs.ErrNotExist
 	}
 	f.request, f.refused = "", nil
 	return nil
@@ -139,6 +149,18 @@ func (f *fakeSystem) Files(dir string) ([]File, error) {
 	return list, nil
 }
 
+func (f *fakeSystem) Folders(dir string) ([]string, error) {
+	var list []string
+	for name := range f.files {
+		if rest, ok := strings.CutPrefix(name, dir+"/"); ok && strings.Contains(rest, "/") {
+			first, _, _ := strings.Cut(rest, "/")
+			list = append(list, first)
+		}
+	}
+	slices.Sort(list)
+	return slices.Compact(list), nil
+}
+
 func (f *fakeSystem) Delete(dir string, file File) error {
 	if int64(len(f.files[dir+"/"+file.Name])) != file.Bytes {
 		return errors.New("another file now")
@@ -157,7 +179,8 @@ func (f *fakeSystem) TryLock(string) (func(), error) {
 		f.busy--
 		return nil, nil
 	}
-	return func() {}, nil
+	f.held++
+	return func() { f.held-- }, nil
 }
 
 func (f *fakeSystem) Run(ctx context.Context, out io.Writer, _ []string, program string, args ...string) error {
@@ -169,7 +192,8 @@ func (f *fakeSystem) Run(ctx context.Context, out io.Writer, _ []string, program
 	return f.program(ctx, out, line)
 }
 
-func (f *fakeSystem) Kernel() string { return "6.8.0-51-generic" }
+func (f *fakeSystem) Kernel() string            { return cmp.Or(f.kernel, "6.8.0-51-generic") }
+func (f *fakeSystem) Family() hostsystem.Family { return cmp.Or(f.family, hostsystem.Debian) }
 
 func (f *fakeSystem) Outdated(cgroup string) bool { return slices.Contains(f.old, cgroup) }
 
@@ -186,6 +210,8 @@ func (f *fakeSystem) did(part string) bool {
 
 // fakePackages is a package manager that does what its fields say.
 type fakePackages struct {
+	sys System
+
 	refresh, download, install, removal, idle error
 
 	offered   []servercare.Package
@@ -198,6 +224,8 @@ type fakePackages struct {
 	installed [][]servercare.Package
 	removed   []string
 	onInstall func()
+	// onDownload is what happens while the job fetches packages or waits to.
+	onDownload func()
 }
 
 func (p *fakePackages) Refresh(context.Context) error {
@@ -211,6 +239,9 @@ func (p *fakePackages) Updates(context.Context) (updates, error) {
 }
 func (p *fakePackages) Unused(context.Context) ([]unused, error) { return slices.Clone(p.unused), nil }
 func (p *fakePackages) Automatic(context.Context) bool           { return true }
+func (p *fakePackages) Reboot(ctx context.Context) (bool, []string) {
+	return (&apt{sys: p.sys}).Reboot(ctx)
+}
 func (p *fakePackages) Resolve(_ context.Context, want []servercare.Package) ([]servercare.Package, error) {
 	all := append(slices.Clone(want), p.extra...)
 	for i := range all {
@@ -220,6 +251,9 @@ func (p *fakePackages) Resolve(_ context.Context, want []servercare.Package) ([]
 }
 func (p *fakePackages) Fits(context.Context, []servercare.Package) error { return p.fits }
 func (p *fakePackages) Download(context.Context, []servercare.Package) error {
+	if p.onDownload != nil {
+		p.onDownload()
+	}
 	return p.download
 }
 func (p *fakePackages) Install(_ context.Context, want []servercare.Package) error {
@@ -281,6 +315,7 @@ var (
 func newServer(t *testing.T) *server {
 	s := &server{sys: newFakeSystem(), t: t}
 	s.pkgs = &fakePackages{
+		sys:       s.sys,
 		done:      -1,
 		offered:   []servercare.Package{libc, nano, postgres},
 		unused:    []unused{{Name: "linux-image-6.8.0-40-generic", Version: "6.8.0-40.40", Bytes: 1000}},
@@ -289,7 +324,7 @@ func newServer(t *testing.T) *server {
 	s.sys.program = s.answerProgram
 	s.Job = New(s.sys, slog.New(slog.DiscardHandler))
 	s.packages = s.pkgs
-	s.poll, s.comeBack, s.goDown = time.Microsecond, 5*time.Millisecond, time.Millisecond
+	s.poll, s.comeBack, s.goDown, s.pause = time.Microsecond, 5*time.Millisecond, time.Millisecond, time.Millisecond
 	return s
 }
 

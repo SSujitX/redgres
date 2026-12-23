@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { TerminalInfo } from "../../api/terminal";
-import { serverCommands } from "../docs/commands";
+import { wholeCommand } from "../../test/command";
+import { commandsFor } from "../docs/commands";
 import CommandPanel from "./CommandPanel";
 import TerminalPage from "./TerminalPage";
 import { terminalSession } from "./session";
@@ -46,7 +47,7 @@ it.each<[TerminalInfo["state"], string, string]>([
   info = { state };
   show();
   expect(await screen.findByRole("heading", { name: heading })).toBeInTheDocument();
-  expect(screen.getByText(command)).toBeInTheDocument();
+  expect(screen.getByText(wholeCommand(command))).toBeInTheDocument();
   expect(screen.queryByLabelText("Your Redgres password")).toBeNull();
 });
 
@@ -77,12 +78,12 @@ it("gives the command when the terminal still has an older password", async () =
   fireEvent.change(field, { target: { value: "the right one" } });
   fireEvent.click(screen.getByRole("button", { name: "Connect" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("the terminal still has an older one");
-  expect(screen.getByText("sudo /opt/redgres/current/redgres terminal on")).toBeInTheDocument();
+  expect(screen.getByText(wholeCommand("sudo /opt/redgres/current/redgres terminal on"))).toBeInTheDocument();
   openAnswer = () => Response.json({ error: { code: "reauth_required", message: "This is not your Redgres password" } }, { status: 403 });
   fireEvent.change(field, { target: { value: "wrong one" } });
   fireEvent.click(screen.getByRole("button", { name: "Connect" }));
   await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("This is not your Redgres password"));
-  expect(screen.queryByText("sudo /opt/redgres/current/redgres terminal on")).toBeNull();
+  expect(screen.queryByText(wholeCommand("sudo /opt/redgres/current/redgres terminal on"))).toBeNull();
 });
 
 it("lets nobody try again before the wait is over", async () => {
@@ -133,6 +134,7 @@ it("tells about a shell that is still there", async () => {
 it("lists the commands that work in the terminal, and none that needs SSH", () => {
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
   render(<CommandPanel disabled={false} onClose={vi.fn()} onChoose={vi.fn()} />);
+  const serverCommands = commandsFor("debian");
   const here = serverCommands.filter((command) => !command.overSsh);
   expect(here.length).toBeLessThan(serverCommands.length);
   expect(screen.getAllByRole("listitem")).toHaveLength(here.length);

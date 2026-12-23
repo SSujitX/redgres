@@ -30,6 +30,7 @@ const (
 
 var units = []struct{ service, pattern string }{
 	{PostgreSQL, "system-postgresql.slice/postgresql@*.service"},
+	{PostgreSQL, "postgresql-[0-9]*.service"}, // AlmaLinux
 	{PgBouncer, "pgbouncer.service"},
 	{Redis, "redis-server.service"}, // a Redis that was here before Redgres
 	{Redis, "redis.service"},
