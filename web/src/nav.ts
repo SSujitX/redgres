@@ -26,7 +26,9 @@ export type SectionId =
   | "redis"
   | "redis-presets"
   | "audit"
+  | "stats"
   | "system"
+  | "updates"
   | "domain"
   | "logs"
   | "terminal"
@@ -48,7 +50,9 @@ export type NavIconId =
   | "users"
   | "sliders"
   | "audit"
+  | "stats"
   | "system"
+  | "updates"
   | "globe"
   | "logs"
   | "terminal"
@@ -78,7 +82,9 @@ export const navEntries: NavEntry[] = [
   { id: "redis", label: "ACL users", group: "Redis", service: "redis", icon: "users", nested: false, also: "passwords, permissions" },
   { id: "redis-presets", label: "Permission presets", group: "Redis", service: "redis", icon: "sliders", nested: false },
   { id: "redis-insight", label: "Redis Insight", group: "Redis", service: "redis", icon: "tools", nested: false, also: "expert tools, live commands" },
-  { id: "system", label: "Health and backups", group: "Server", service: null, icon: "system", nested: false, also: "system, disk space, version, updates" },
+  { id: "stats", label: "Live stats", group: "Server", service: null, icon: "stats", nested: false, also: "cpu, processor, memory, ram, disk space, network, load, processes, uptime, system information, monitor" },
+  { id: "system", label: "Health and backups", group: "Server", service: null, icon: "system", nested: false, also: "system, restore" },
+  { id: "updates", label: "Updates and clean-up", group: "Server", service: null, icon: "updates", nested: false, also: "upgrade, version, packages, ubuntu, apt, purge, remove unused, free space, restart, reboot" },
   { id: "logs", label: "Logs", group: "Server", service: null, icon: "logs", nested: false, also: "errors" },
   { id: "audit", label: "Audit", group: "Server", service: null, icon: "audit", nested: false, also: "history, records" },
   { id: "terminal", label: "Terminal", group: "Server", service: null, icon: "terminal", nested: false, also: "shell, ssh, console, commands" },
