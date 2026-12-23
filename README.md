@@ -30,6 +30,8 @@ Raw package install — not a hosted DBaaS, not an ORM.</p>
 
 Redgres is a self-hosted Go and React administration console for **one PostgreSQL cluster** and **one Redis instance** on a server you control. A raw installation uses Ubuntu packages (`postgresql-17` or `postgresql-18`), Docker Redis, optional PgBouncer, and the Redgres systemd unit — then you connect with `psql`, Prisma, Drizzle, or any PostgreSQL driver.
 
+In the console you create databases, roles and Redis users, read and change rows and keys, see the daily backups, read every log of the server, and open a terminal on it. Changing stored data is off until you turn it on, and every change asks for your password.
+
 **Site:** [redgres.com](https://redgres.com/) · [Raw install](https://redgres.com/install/) · [vs Supabase / Neon / Prisma](https://redgres.com/compare/)
 
 **Looking for sponsorship:** [redgres.com/sponsor](https://redgres.com/sponsor/)
@@ -219,9 +221,19 @@ ss -lntp | grep -E '8790|8989|5432|6380|6432'
 
 First-run console is the printed `:8989` URL. The app origin stays loopback `127.0.0.1:8790`. After Domain & Network confirm-reachable, or 30 minutes after the service starts, `:8989` closes for good; then use `ssh -L 8790:127.0.0.1:8790 root@SERVER` and `http://127.0.0.1:8790`.
 
+## Terminal in the console
+
+A root shell in the browser, behind a password of its own. It is off until you set that password on the server:
+
+```bash
+sudo /opt/redgres/current/redgres terminal on
+```
+
+It works over HTTPS or an SSH port forward. `terminal off` removes the password and ends the open shell.
+
 ## Logs
 
-`journald` is the log. There is no required `/var/log/redgres` file.
+The console shows every log of this server under **Logs**. On the server, `journald` is the log. There is no required `/var/log/redgres` file.
 
 ```bash
 journalctl -u redgres.service -n 200 --no-pager

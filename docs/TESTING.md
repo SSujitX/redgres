@@ -72,6 +72,8 @@ Matrix jobs must report detected full versions and immutable container digests. 
 - Cloudflare route configuration tested in a non-production zone/profile where automation is allowed.
 - Cert renewal hook rehearsal with staging ACME where possible.
 - Full backup and isolated restore.
+- The root helpers of Terminal and Logs on a systemd host: caller check, password and lockout, one shell, an update and a rollback typed inside the terminal, refusal of the uninstaller, every log source, secrets blanked. Their Linux tests need root and skip without it; run them as root in a throwaway container.
+- Every read-only server command of the in-app documentation runs on an installed host.
 
 ## Required commands (target)
 
