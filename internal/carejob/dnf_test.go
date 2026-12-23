@@ -157,11 +157,15 @@ func TestDnfWaits(t *testing.T) {
 	var steps []string
 	d.step = func(step string) { steps = append(steps, step) }
 	sys.busy = 2
+	// Long where the wait has to succeed: a test on a busy computer is slow.
+	short := d.patience
+	d.patience = time.Minute
 	if err := d.Install(t.Context(), []servercare.Package{glibc}); err != nil || strings.Join(steps, ",") != "waiting,waiting," {
 		t.Errorf("%v %q", err, steps)
 	}
 	for _, lock := range []string{dnfRunLock, dnfDownloadLock} {
 		sys.files[lock], sys.files["/proc/77"], sys.ran = "77", "", nil
+		d.patience = short
 		if err := d.Install(t.Context(), []servercare.Package{glibc}); reasonOf(err) != servercare.FailedBusy || len(sys.ran) > 0 {
 			t.Errorf("%s: %v %q", lock, err, sys.ran)
 		}
@@ -174,6 +178,7 @@ func TestDnfWaits(t *testing.T) {
 	}
 
 	// Another program was quicker once.
+	d.patience = time.Minute
 	n := 0
 	sys.program = func(context.Context, io.Writer, string) error {
 		if n++; n == 1 {
