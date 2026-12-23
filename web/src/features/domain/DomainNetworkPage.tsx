@@ -1349,8 +1349,8 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
       ) : null}
       {firewallWarning ? (
         <p className="form-warning" role="alert">
-          The setup address is closed, but its firewall rule could not be removed. On the server, find its number
-          with <code>ufw status numbered</code>, then remove it with <code>ufw delete</code> and that number.
+          The setup address is closed, but its firewall rule could not be removed. Remove it on the server with{" "}
+          <code>/usr/libexec/redgres/bootstrap-ufw-remove.sh</code>.
         </p>
       ) : null}
       {tokenCopyLeft ? (

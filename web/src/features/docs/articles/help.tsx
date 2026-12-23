@@ -1,7 +1,8 @@
 import { useContext, useDeferredValue, useState } from "react";
+import { useServerSystem } from "../../../serverSystem";
 import CommandLine from "../CommandLine";
 import { commandGroups, filterCommands } from "../commands";
-import { Case, Cmd, DocLink, DocsContext, Example, H2, Headings, Lead, Term, Terms, Ui } from "../articleParts";
+import { Case, Cmd, DatabaseFiles, DocLink, DocsContext, Example, H2, Headings, Lead, On, Term, Terms, Ui } from "../articleParts";
 
 export function Troubleshooting() {
   return (
@@ -191,7 +192,7 @@ export function Troubleshooting() {
           <li>Get a bigger disk if the databases themselves have grown.</li>
         </ol>
         <p>
-          Never delete files below <code>/var/lib/postgresql</code> by hand. That destroys the databases.{" "}
+          Never delete files below <DatabaseFiles /> by hand. That destroys the databases.{" "}
           <DocLink to="disk-space" at="If the disk is full">
             If the disk is full
           </DocLink>{" "}
@@ -230,7 +231,7 @@ export function AllCommands() {
   const { onTry } = useContext(DocsContext);
   const [filter, setFilter] = useState("");
   const wanted = useDeferredValue(filter);
-  const found = filterCommands(wanted);
+  const found = filterCommands(wanted, useServerSystem());
   const groups = commandGroups
     .map((group) => ({ ...group, commands: found.filter((command) => command.group === group.id) }))
     .filter((group) => group.commands.length > 0);
@@ -239,7 +240,11 @@ export function AllCommands() {
     <>
       <p className="doc-lead">
         Every server command of this documentation. They are typed as root: if you came in over SSH as another user, type{" "}
-        <code>sudo -i</code> once, or <code>su -</code> on a Debian without it. In the terminal of this console you are root already.
+        <code>sudo -i</code> once
+        <On system="debian">
+          , or <code>su -</code> on a Debian without it
+        </On>
+        . In the terminal of this console you are root already.
       </p>
       <p>
         Words in capitals, such as <code>DATABASE</code>, stand for something of yours. A command that changes or

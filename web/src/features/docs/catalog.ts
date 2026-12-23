@@ -372,7 +372,7 @@ export const docArticles: readonly DocArticle[] = [
     group: "server",
     title: "Updates and clean-up",
     summary: "Update Redgres and the system, make room, go back, or remove Redgres.",
-    keywords: ["update", "upgrade", "version", "uninstall", "ubuntu", "debian", "apt", "clean", "purge", "restart", "reboot", "security", "kernel"],
+    keywords: ["update", "upgrade", "version", "uninstall", "ubuntu", "debian", "almalinux", "apt", "dnf", "clean", "purge", "restart", "reboot", "security", "kernel"],
     headings: [
       "What is waiting",
       "Update Redgres",
@@ -405,8 +405,8 @@ export const docArticles: readonly DocArticle[] = [
     id: "firewall-ports",
     group: "server",
     title: "Firewall and ports",
-    summary: "Which ports are open, for whom, and how to use UFW.",
-    keywords: ["firewall", "ufw", "ports", "5432", "6432", "6380", "8790", "8989"],
+    summary: "Which ports are open, for whom, and how to use the firewall.",
+    keywords: ["firewall", "ufw", "firewalld", "ports", "5432", "6432", "6380", "8790", "8989"],
     headings: [
       "Which port is for whom",
       "Check what is open",

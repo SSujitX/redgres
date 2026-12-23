@@ -235,8 +235,8 @@ export function PostgresConnect() {
         <li>Copy the URL of the database again. It now names the address of the server.</li>
       </ol>
       <p>
-        From other computers only project users can sign in, only to their own databases, and only encrypted. If UFW is on,
-        Redgres adds its rules there. A firewall of your hosting company is out of its reach: let ports 5432 and 6432
+        From other computers only project users can sign in, only to their own databases, and only encrypted. If the firewall of
+        this server is on, Redgres adds its rules there. A firewall of your hosting company is out of its reach: let ports 5432 and 6432
         through in its control panel as well.
       </p>
       <Terms>
