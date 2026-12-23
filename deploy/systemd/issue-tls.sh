@@ -489,9 +489,7 @@ redgres_tls_copy_certs_inner() {
   redgres_tls_txn_backup "${snippet}" || return 1
   printf '%s\n' "ssl = on" "ssl_cert_file = '${pg_chain}'" "ssl_key_file = '${pg_key}'" |
     redgres_tls_replace "$((${#TLS_TXN_DESTS[@]} - 1))" || return 1
-  if command -v pg_ctlcluster >/dev/null 2>&1 && ! pg_ctlcluster "${version}" "${cluster}" reload >/dev/null 2>&1; then
-    return 1
-  fi
+  redgres_tls_reload_postgres "${version}" "${cluster}" || return 1
   redgres_tls_verify_served_pair 5432 "${dest_chain}" || return 1
 }
 
@@ -501,6 +499,16 @@ redgres_tls_lock() {
   /usr/bin/mkdir -p -m 0700 /run/redgres-access || return 1
   exec 9>/run/redgres-access/lock || return 1
   /usr/bin/flock -w 1200 9
+}
+
+# Debian has a program for its clusters; on AlmaLinux each version has its unit. A host
+# without either has nothing to reload. ARGS: MAJOR CLUSTER
+redgres_tls_reload_postgres() {
+  if command -v pg_ctlcluster >/dev/null 2>&1; then
+    pg_ctlcluster "$1" "$2" reload >/dev/null 2>&1
+  elif command -v systemctl >/dev/null 2>&1 && systemctl cat "postgresql-$1.service" >/dev/null 2>&1; then
+    systemctl reload "postgresql-$1.service" >/dev/null 2>&1
+  fi
 }
 
 redgres_tls_copy_certs() {
@@ -513,10 +521,10 @@ redgres_tls_copy_certs() {
     if [[ "${TLS_PGBOUNCER}" == "1" ]] && command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet pgbouncer; then
       systemctl reload pgbouncer >/dev/null 2>&1 || true
     fi
-    if [[ -n "${TLS_POSTGRES_CLUSTER}" ]] && command -v pg_ctlcluster >/dev/null 2>&1; then
+    if [[ -n "${TLS_POSTGRES_CLUSTER}" ]]; then
       version="${TLS_POSTGRES_CLUSTER%%/*}"
       cluster="${TLS_POSTGRES_CLUSTER#*/}"
-      pg_ctlcluster "${version}" "${cluster}" reload >/dev/null 2>&1 || true
+      redgres_tls_reload_postgres "${version}" "${cluster}" || true
     fi
     redgres_tls_txn_finish
     exec 9>&-

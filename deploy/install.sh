@@ -144,6 +144,7 @@ source_files=(
   "${script_dir}/lib/state.sh"
   "${script_dir}/lib/redis_acl.sh"
   "${script_dir}/lib/platform.sh"
+  "${script_dir}/lib/platform_rhel.sh"
   "${script_dir}/lib/mutate.sh"
   "${script_dir}/lib/app_install.sh"
   "${script_dir}/lib/backup_units.sh"

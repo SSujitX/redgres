@@ -17,13 +17,13 @@ t() {
   out="$(REPO="${repo}" W="${work}/case" bash -c '
     set -euo pipefail
     script_dir="${REPO}/deploy"
-    for lib in common pins state redis_acl platform mutate app_install backup_units helper_units release; do
+    for lib in common pins state redis_acl platform platform_rhel mutate app_install backup_units helper_units release; do
       [[ ! -f "${REPO}/deploy/lib/${lib}.sh" ]] || source "${REPO}/deploy/lib/${lib}.sh"
     done
     export REDGRES_INSTALL_STATE_DIR="${W}/state" REDGRES_ETC_DIR="${W}/etc" REDGRES_VAR_DIR="${W}/var" REDGRES_PG_ROOT="${W}/pg"
     export REDGRES_ENV_FILE="${W}/etc/redgres.env" REDGRES_SECRETS_DIR="${W}/var/secrets"
     mkdir -p "${W}/etc" "${W}/var/redis/data" "${W}/pg"
-    mode=fresh-postgres postgres_version=18 redis_mode=fresh redis_version=8.2 pgbouncer_mode=fresh
+    REDGRES_OS_FAMILY=debian mode=fresh-postgres postgres_version=18 redis_mode=fresh redis_version=8.2 pgbouncer_mode=fresh
     fails() { local rc=0; ( set -e; "$@" ) >"${W}/fails.out" 2>&1 || rc=$?; [[ "${rc}" -ne 0 ]]; }
     said() { grep -Fq -- "$1" "${W}/fails.out" || { cat "${W}/fails.out"; return 1; }; }
     '"${body}" 2>&1)" || rc=$?

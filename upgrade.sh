@@ -661,28 +661,46 @@ redgres_service_started_at() {
   systemctl show redgres.service -p ActiveEnterTimestamp --value 2>/dev/null || true
 }
 
-# What really limits port 8989 right now. ARGS: ALLOWED_IP UFW(on|off|not installed) APP_CHECKS(0|1)
+# The firewall of this host, for messages.
+redgres_firewall_name() {
+  if ! command -v ufw >/dev/null 2>&1 && command -v dnf >/dev/null 2>&1; then
+    printf 'firewalld'
+  else
+    printf 'UFW'
+  fi
+}
+
+# What really limits port 8989 right now. ARGS: ALLOWED_IP FIREWALL(on|off|not installed) APP_CHECKS(0|1)
 redgres_bootstrap_exposure() {
-  local from="$1" ufw_state="$2" app_checks="$3"
+  local from="$1" state="$2" app_checks="$3" firewall
+  firewall="$(redgres_firewall_name)"
   if [[ -z "${from}" ]]; then
-    if [[ "${ufw_state}" == "on" ]]; then
-      printf '%s' 'no allowed IP is set in Redgres; UFW is on and decides who can reach port 8989'
+    if [[ "${state}" == "on" ]]; then
+      printf 'no allowed IP is set in Redgres; %s is on and decides who can reach port 8989' "${firewall}"
     else
-      printf 'port 8989 is OPEN to every source until the domain is confirmed (no allowed IP is set, UFW %s)' "${ufw_state}"
+      printf 'port 8989 is OPEN to every source until the domain is confirmed (no allowed IP is set, %s %s)' "${firewall}" "${state}"
     fi
     return 0
   fi
   if [[ "${app_checks}" == "1" ]]; then
-    printf '8989/tcp from %s only (checked by Redgres; UFW %s)' "${from}" "${ufw_state}"
-  elif [[ "${ufw_state}" == "on" ]]; then
-    printf '8989/tcp from %s only (UFW)' "${from}"
+    printf '8989/tcp from %s only (checked by Redgres; %s %s)' "${from}" "${firewall}" "${state}"
+  elif [[ "${state}" == "on" ]]; then
+    printf '8989/tcp from %s only (%s)' "${from}" "${firewall}"
   else
-    printf 'port 8989 is OPEN to every source until the domain is confirmed (UFW %s, and Redgres is not checking for %s)' "${ufw_state}" "${from}"
+    printf 'port 8989 is OPEN to every source until the domain is confirmed (%s %s, and Redgres is not checking for %s)' "${firewall}" "${state}" "${from}"
   fi
 }
 
 redgres_ufw_state() {
-  if ! command -v ufw >/dev/null 2>&1; then
+  if [[ "$(redgres_firewall_name)" == firewalld ]]; then
+    if ! command -v firewall-cmd >/dev/null 2>&1; then
+      printf '%s' 'not installed'
+    elif firewall-cmd --state >/dev/null 2>&1; then
+      printf '%s' 'on'
+    else
+      printf '%s' 'off'
+    fi
+  elif ! command -v ufw >/dev/null 2>&1; then
     printf '%s' 'not installed'
   elif grep -q '^Status: active' <<<"$(ufw status 2>/dev/null)"; then
     printf '%s' 'on'
@@ -976,8 +994,8 @@ redgres_write_app_unit() {
 redgres_bootstrap_ufw_helper_body() {
   cat <<'REDGRES_BOOTSTRAP_UFW_HELPER'
 #!/bin/bash
-# Removes every UFW rule for the first-run console port 8989, then proves none
-# remain. Root only: redgres-bootstrap-ufw-remove.path starts it when the app
+# Removes every UFW or firewalld rule for the first-run console port 8989, then proves
+# none remain. Root only: redgres-bootstrap-ufw-remove.path starts it when the app
 # writes the request file. Rules for other ports are never touched.
 set -euo pipefail
 umask 077
@@ -1065,6 +1083,36 @@ if command -v ufw >/dev/null 2>&1; then
   done
 fi
 
+# Every open port and rich rule for 8989 as "ZONE<tab>OPTION<tab>VALUE".
+firewalld_rules() {
+  awk '
+    /^[^ \t]/ { zone = $1 }
+    $1 == "ports:" { for (i = 2; i <= NF; i++) if ($i ~ /^8989\//) print zone "\t--remove-port\t" $i }
+    $1 == "rule" && / port port="8989" protocol=/ { sub(/^[ \t]+/, ""); print zone "\t--remove-rich-rule\t" $0 }'
+}
+
+# ARGS: COMMAND [OPTION]
+close_in_firewalld() {
+  local all rules zone option value
+  all="$("$@" --list-all-zones 2>/dev/null)" || fail 'firewalld did not list its zones'
+  rules="$(firewalld_rules <<<"${all}")"
+  [[ -n "${rules}" ]] || return 0
+  while IFS=$'\t' read -r zone option value; do
+    "$@" --zone="${zone}" "${option}=${value}" >/dev/null 2>&1 || fail 'firewalld refused to delete a port 8989 rule'
+  done <<<"${rules}"
+  all="$("$@" --list-all-zones 2>/dev/null)" || fail 'firewalld did not list its zones'
+  [[ -z "$(firewalld_rules <<<"${all}")" ]] || fail 'port 8989 rules remain in firewalld'
+}
+
+if command -v firewall-cmd >/dev/null 2>&1; then
+  if firewall-cmd --state >/dev/null 2>&1; then
+    close_in_firewalld firewall-cmd
+    close_in_firewalld firewall-cmd --permanent
+  else
+    close_in_firewalld firewall-offline-cmd
+  fi
+fi
+
 rm -rf -- "${request}" "${failed}"
 REDGRES_BOOTSTRAP_UFW_HELPER
 }
@@ -1101,10 +1149,53 @@ EOF
   fi
 }
 
+# The number marks the rule as ours: firewalld has no comments. ARGS: IP
+redgres_firewalld_bootstrap_rule() {
+  local family=ipv4
+  [[ "$1" != *:* ]] || family=ipv6
+  printf 'rule priority="8989" family="%s" source address="%s" port port="8989" protocol="tcp" accept' "${family}" "$1"
+}
+
+# In the zone that the connection of this address comes in by. ARGS: IP
+redgres_firewalld_restrict_bootstrap() {
+  local from="$1" rule device zone=''
+  if ! command -v firewall-cmd >/dev/null 2>&1; then
+    redgres_fw_note 'firewalld: not installed; no firewall rule limits port 8989'
+    return 0
+  fi
+  if [[ -z "${from}" ]]; then
+    redgres_fw_note 'firewalld: operator source IP unknown; no 8989 rule added'
+    return 0
+  fi
+  rule="$(redgres_firewalld_bootstrap_rule "${from}")"
+  if ! firewall-cmd --state >/dev/null 2>&1; then
+    if firewall-offline-cmd --add-rich-rule="${rule}" >/dev/null 2>&1; then
+      redgres_fw_note "firewalld: not running, so it limits nothing; saved an allow rule for ${from} to 8989 for when it is"
+      return 0
+    fi
+  else
+    device="$(ip -o route get "${from}" 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p')"
+    [[ -z "${device}" ]] || zone="$(firewall-cmd --get-zone-of-interface="${device}" 2>/dev/null)" || zone=''
+    [[ -n "${zone}" ]] || zone="$(firewall-cmd --get-default-zone 2>/dev/null)" || zone=''
+    # No --reload: it would drop what others set only for now.
+    if [[ -n "${zone}" ]] && firewall-cmd --permanent --zone="${zone}" --add-rich-rule="${rule}" >/dev/null 2>&1 &&
+      firewall-cmd --zone="${zone}" --add-rich-rule="${rule}" >/dev/null 2>&1; then
+      redgres_fw_note "firewalld: allow 8989/tcp from ${from} only (zone ${zone})"
+      return 0
+    fi
+  fi
+  redgres_fw_note 'firewalld: failed to add source-restricted 8989 rule'
+  return 1
+}
+
 redgres_ufw_restrict_bootstrap() {
   local from
   redgres_remember_bootstrap_source
   from="${REDGRES_BOOTSTRAP_ALLOW_FROM}"
+  if [[ "$(redgres_firewall_name)" == firewalld ]]; then
+    redgres_firewalld_restrict_bootstrap "${from}"
+    return
+  fi
   if ! command -v ufw >/dev/null 2>&1; then
     redgres_fw_note 'ufw: not installed; no firewall rule limits port 8989'
     return 0
@@ -1215,7 +1306,7 @@ redgres_print_install_summary() {
 
   if [[ "${channel}" == "stable" ]]; then
     printf '  \033[2mScope:\033[0m control-plane binary only — PostgreSQL, Redis, PgBouncer, and Docker are \033[1mnot\033[0m installed by this script.\n'
-    printf '  \033[2mFull stack:\033[0m on a fresh Ubuntu or Debian server, \033[1mgit clone\033[0m as root and run \033[1m./deploy/install.sh\033[0m to also install PostgreSQL and Redis (add --dry-run to preview).\n'
+    printf '  \033[2mFull stack:\033[0m on a fresh Ubuntu, Debian or AlmaLinux server, \033[1mgit clone\033[0m as root and run \033[1m./deploy/install.sh\033[0m to also install PostgreSQL and Redis (add --dry-run to preview).\n'
     printf '\n'
   elif [[ "${channel}" == "upgrade" ]]; then
     printf '  \033[2mScope:\033[0m application binary upgraded — config and SQLite preserved; PostgreSQL/Redis data only if installed separately.\n'
@@ -1268,7 +1359,7 @@ redgres_print_install_summary() {
     fi
     printf '  \033[0;33mWay back in\033[0m ssh -L 8790:127.0.0.1:8790 root@%s  then open http://127.0.0.1:8790 on your own computer\n' "${pub:-SERVER}"
     printf '  \033[0;33mAccess\033[0m     %s\n' "$(redgres_bootstrap_exposure "${allow_from}" "$(redgres_ufw_state)" "${app_checks}")"
-    printf '             Change the IP: REDGRES_BOOTSTRAP_ALLOW_FROM in %s, then systemctl restart redgres (and allow it in UFW if on).\n' "${env_file}"
+    printf '             Change the IP: REDGRES_BOOTSTRAP_ALLOW_FROM in %s, then systemctl restart redgres (and allow it in %s if on).\n' "${env_file}" "$(redgres_firewall_name)"
   fi
 
   if redgres_tls_helper_installed; then

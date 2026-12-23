@@ -10,10 +10,8 @@ redgres_require_root() {
 
 redgres_require_amd64() {
   local arch
-  local dpkg_bin='/usr/bin/dpkg'
-  [[ -x "${dpkg_bin}" && -f "${dpkg_bin}" && ! -L "${dpkg_bin}" ]] || redgres_die 'dpkg is unavailable'
-  arch="$("${dpkg_bin}" --print-architecture)"
-  [[ "${arch}" == "amd64" ]] || redgres_die "unsupported architecture ${arch}"
+  arch="$(redgres_os_architecture)" || redgres_die 'the architecture of this system is unknown'
+  [[ "${arch}" == "amd64" || "${arch}" == "x86_64" ]] || redgres_die "unsupported architecture ${arch}"
   REDGRES_OS_ARCH="${arch}"
 }
 
@@ -82,8 +80,8 @@ default_pool_size = 20
 ignore_startup_parameters = extra_float_digits
 server_tls_sslmode = require
 client_tls_sslmode = require
-client_tls_cert_file = /etc/ssl/certs/ssl-cert-snakeoil.pem
-client_tls_key_file = /etc/ssl/private/ssl-cert-snakeoil.key
+client_tls_cert_file = $(redgres_snakeoil_cert)
+client_tls_key_file = $(redgres_snakeoil_key)
 EOF
 }
 
@@ -131,7 +129,7 @@ EOSQL
 
 redgres_pgbouncer_health() {
   local i=0
-  while ! /usr/bin/pg_isready -h 127.0.0.1 -p 6432 >/dev/null 2>&1; do
+  while ! redgres_pg_isready -h 127.0.0.1 -p 6432 >/dev/null 2>&1; do
     i=$((i + 1))
     (( i < 30 )) || redgres_die 'pgbouncer did not become ready on 127.0.0.1:6432'
     /usr/bin/sleep 1
@@ -139,7 +137,7 @@ redgres_pgbouncer_health() {
 }
 
 redgres_configure_fresh_pgbouncer() {
-  local ini userlist passfile pass owner=root open=0
+  local ini userlist passfile pass account owner=root open=0
   [[ "${pgbouncer_mode}" == "fresh" ]] || return 0
   ini="${REDGRES_PGBOUNCER_INI:-/etc/pgbouncer/pgbouncer.ini}"
   userlist="${REDGRES_PGBOUNCER_USERLIST:-/etc/pgbouncer/userlist.txt}"
@@ -155,12 +153,14 @@ redgres_configure_fresh_pgbouncer() {
   if redgres_file_has_line "${ini}" 'auth_hba_file = /etc/pgbouncer/redgres-hba.conf'; then
     open=1
   fi
-  if /usr/bin/getent passwd postgres >/dev/null; then
-    owner=postgres:postgres
+  account="$(redgres_pgbouncer_account)"
+  if /usr/bin/getent passwd "${account}" >/dev/null; then
+    owner="${account}:${account}"
   fi
   redgres_pgbouncer_ini "${userlist}" "${open}" | redgres_write_file "${ini}" 644 "${owner}"
   redgres_pgbouncer_userlist_line redgres_admin "${pass}" | redgres_write_file "${userlist}" 600 "${owner}"
   if [[ "${REDGRES_PGBOUNCER_SKIP_HOST:-}" != "1" ]]; then
+    redgres_prepare_pgbouncer_log || redgres_die 'the log of PgBouncer could not be made'
     /usr/sbin/usermod -aG ssl-cert postgres
     if /usr/bin/getent passwd pgbouncer >/dev/null; then
       /usr/sbin/usermod -aG ssl-cert pgbouncer
@@ -174,6 +174,10 @@ redgres_configure_fresh_pgbouncer() {
 }
 
 redgres_pg_lsclusters() {
+  if redgres_is_rhel; then
+    redgres_rhel_lsclusters
+    return
+  fi
   [[ -x /usr/bin/pg_lsclusters ]] || return 0
   /usr/bin/pg_lsclusters -h
 }
@@ -195,7 +199,7 @@ redgres_postgres_clusters() {
 # A cluster is ours only when this host's journal says this installer started
 # creating it. Any other cluster stops the install before the first change.
 redgres_refuse_foreign_postgres() {
-  local own="${postgres_version}/main" created='' cluster datadir="${REDGRES_PG_ROOT:-}/var/lib/postgresql/${postgres_version}/main"
+  local own="${postgres_version}/main" created='' cluster
   if [[ "${REDGRES_INSTALL_RESUME:-0}" -eq 1 ]]; then
     created="$(redgres_journal_get cluster_state || true)"
   fi
@@ -204,13 +208,9 @@ redgres_refuse_foreign_postgres() {
     [[ "${cluster}" == "${own}" && -n "${created}" ]] ||
       redgres_die "refusing fresh-postgres: this host already has PostgreSQL cluster ${cluster}, which this installer did not create"
   done < <(redgres_postgres_clusters)
-  if [[ -e "${datadir}" && -z "${created}" ]]; then
-    redgres_die "refusing fresh-postgres: ${datadir} already exists"
+  if [[ -z "${created}" ]] && redgres_postgres_datadir_used "${postgres_version}"; then
+    redgres_die "refusing fresh-postgres: $(redgres_postgres_datadir "${postgres_version}") already exists"
   fi
-}
-
-redgres_package_installed() {
-  [[ "$(/usr/bin/dpkg-query -W -f '${Status}' "$1" 2>/dev/null || true)" == *'install ok installed'* ]]
 }
 
 redgres_refuse_foreign_pgbouncer() {
@@ -225,11 +225,12 @@ redgres_refuse_foreign_pgbouncer() {
 
 # Uninstall purges the PostgreSQL packages only when this installer brought them.
 redgres_record_postgres_packages() {
-  local origin='installed'
+  local origin='installed' pkg
   if redgres_manifest_get postgres_packages >/dev/null; then
     return 0
   fi
-  if redgres_package_installed "postgresql-${postgres_version}" || redgres_package_installed postgresql-common; then
+  pkg="$(redgres_postgres_packages "${postgres_version}" | /usr/bin/head -n1)"
+  if redgres_package_installed "${pkg}" || redgres_package_installed postgresql-common; then
     origin='preexisting'
   fi
   redgres_manifest_set postgres_packages "${origin}"
@@ -262,7 +263,7 @@ redgres_docker_service_exists() {
   /usr/bin/systemctl cat docker.service >/dev/null 2>&1
 }
 
-# Installing one engine makes apt remove another and stops every container on the
+# Installing one engine makes the package manager remove another and stops every container on the
 # host. Decides before the first change which engine is used.
 # Sets REDGRES_DOCKER_ENGINE: installed (by this installer) or preexisting.
 redgres_docker_preflight() {
@@ -310,7 +311,7 @@ redgres_install_docker_packages() {
   if [[ "${REDGRES_DOCKER_ENGINE}" == 'installed' || "${engine}" == docker.io* ]]; then
     redgres_enable_docker_repository || return 1
     for pkg in ${engine}; do
-      redgres_apt_install "${pkg}" || return 1
+      redgres_package_install "${pkg}" || return 1
     done
   fi
   compose="$(redgres_docker_compose_package)"
@@ -320,14 +321,22 @@ redgres_install_docker_packages() {
     return 0
   fi
   redgres_enable_docker_repository || return 1
-  redgres_apt_install "${compose}"
+  redgres_package_install "${compose}"
 }
 
 redgres_pg_createcluster() {
+  if redgres_is_rhel; then
+    redgres_rhel_createcluster "${postgres_version}"
+    return
+  fi
   redgres_run_quiet 'PostgreSQL cluster' /usr/bin/pg_createcluster --start "${postgres_version}" main
 }
 
 redgres_pg_startcluster() {
+  if redgres_is_rhel; then
+    redgres_rhel_startcluster "${postgres_version}"
+    return
+  fi
   redgres_run_quiet 'PostgreSQL start' /usr/bin/pg_ctlcluster "${postgres_version}" main start
 }
 
@@ -340,12 +349,12 @@ redgres_ensure_postgres_cluster() {
   if [[ -n "${row}" ]]; then
     [[ -n "${state}" ]] || redgres_die "refusing fresh-postgres: a PostgreSQL ${own} cluster already exists"
     if [[ "${row}" != online* ]]; then
-      redgres_pg_startcluster || redgres_die "the PostgreSQL ${own} cluster from the interrupted install does not start. It holds no Redgres data yet; if you agree, remove it with: pg_dropcluster --stop ${postgres_version} main"
+      redgres_pg_startcluster || redgres_die "the PostgreSQL ${own} cluster from the interrupted install does not start. It holds no Redgres data yet; if you agree, remove it with: $(redgres_postgres_drop_command "${postgres_version}")"
     fi
     redgres_log "PostgreSQL ${own} cluster from the earlier run reused"
   else
-    if [[ -e "${REDGRES_PG_ROOT:-}/var/lib/postgresql/${postgres_version}/main" ]]; then
-      redgres_die "/var/lib/postgresql/${postgres_version}/main exists without a cluster configuration; look at it and move it away before resuming"
+    if redgres_postgres_datadir_used "${postgres_version}"; then
+      redgres_die "$(redgres_postgres_datadir "${postgres_version}") exists without a cluster configuration; look at it and move it away before resuming"
     fi
     redgres_journal_set cluster_state creating
     redgres_manifest_set postgres_cluster "${own}"
@@ -481,7 +490,7 @@ redgres_redis_health_report() {
 
 redgres_postgres_health() {
   local i=0
-  while ! /usr/bin/pg_isready -q -h 127.0.0.1 -p 5432; do
+  while ! redgres_pg_isready -q -h 127.0.0.1 -p 5432; do
     i=$((i + 1))
     (( i < 30 )) || redgres_die 'postgres did not become ready'
     /usr/bin/sleep 1
@@ -756,7 +765,7 @@ redgres_generic_hostname() {
   current="$(/usr/bin/hostname -s 2>/dev/null || /usr/bin/hostname 2>/dev/null || true)"
   current="$(printf '%s' "${current}" | /usr/bin/tr '[:upper:]' '[:lower:]')"
   case "${current}" in
-    ''|test|ubuntu|localhost|debian|vultr|droplet) return 0 ;;
+    ''|test|ubuntu|localhost|debian|almalinux|vultr|droplet) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -1010,16 +1019,16 @@ redgres_low_memory_postgres() {
 
 redgres_record_resolved_packages() {
   local pkg
-  for pkg in "postgresql-${postgres_version}" "postgresql-client-${postgres_version}" $(redgres_docker_packages) "$(redgres_docker_compose_package)"; do
+  for pkg in $(redgres_postgres_packages "${postgres_version}") $(redgres_docker_packages) "$(redgres_docker_compose_package)"; do
     # An engine that was here before Redgres has other package names.
     if [[ "${pkg}" == docker* || "${pkg}" == containerd* ]] && ! redgres_package_installed "${pkg}"; then
       redgres_log "resolved ${pkg}=not installed (using the Docker already on this host)"
       continue
     fi
-    redgres_log "resolved ${pkg}=$(/usr/bin/dpkg-query -W -f '${Version}' "${pkg}")"
+    redgres_log "resolved ${pkg}=$(redgres_package_version "${pkg}")"
   done
   if [[ "${pgbouncer_mode}" == "fresh" ]]; then
-    redgres_log "resolved pgbouncer=$(/usr/bin/dpkg-query -W -f '${Version}' pgbouncer)"
+    redgres_log "resolved pgbouncer=$(redgres_package_version pgbouncer)"
   fi
 }
 
@@ -1051,17 +1060,18 @@ redgres_file_has_line() { # FILE LINE
 }
 
 redgres_enable_postgres_loopback_ssl() {
-  local confdir="/etc/postgresql/${postgres_version}/main/conf.d"
-  if [[ ! -f /etc/ssl/certs/ssl-cert-snakeoil.pem || ! -f /etc/ssl/private/ssl-cert-snakeoil.key ]]; then
-    redgres_apt_install ssl-cert || redgres_die 'apt-get failed'
-    /usr/sbin/make-ssl-cert generate-default-snakeoil --force-overwrite >/dev/null
+  local confdir="/etc/postgresql/${postgres_version}/main/conf.d" cert key
+  cert="$(redgres_snakeoil_cert)"
+  key="$(redgres_snakeoil_key)"
+  if [[ ! -f "${cert}" || ! -f "${key}" ]]; then
+    redgres_make_snakeoil || redgres_die 'the first certificate for the databases could not be made'
   fi
   /usr/sbin/usermod -aG ssl-cert postgres
   redgres_ensure_postgres_confdir "${confdir}"
   redgres_write_postgres_listen "${confdir}/redgres-listen.conf"
-  printf '%s\n' "ssl = on" "ssl_cert_file = '/etc/ssl/certs/ssl-cert-snakeoil.pem'" "ssl_key_file = '/etc/ssl/private/ssl-cert-snakeoil.key'" |
+  printf '%s\n' "ssl = on" "ssl_cert_file = '${cert}'" "ssl_key_file = '${key}'" |
     redgres_write_file "${confdir}/redgres-ssl.conf" 644 postgres:postgres
-  redgres_run_quiet 'postgres restart' /usr/bin/pg_ctlcluster "${postgres_version}" main restart || redgres_die 'postgres restart failed'
+  redgres_run_quiet 'postgres restart' redgres_postgres_ctl "${postgres_version}" restart || redgres_die 'postgres restart failed'
   redgres_log 'postgres loopback TLS enabled (snakeoil; sslmode=require)'
 }
 
@@ -1069,7 +1079,7 @@ redgres_write_tls_targets() { # POSTGRES_MAJOR PGBOUNCER_MODE
   local targets="${REDGRES_ETC_DIR:-/etc/redgres}/tls-targets" tmp pgbouncer=0
   [[ "$2" == "fresh" ]] && pgbouncer=1
   tmp="$(/usr/bin/mktemp "${targets}.XXXXXX")" || redgres_die 'TLS target manifest could not be created'
-  printf '%s\n' "postgres_cluster=$1/main" "pgbouncer=${pgbouncer}" 'pgbouncer_user=postgres' >"${tmp}"
+  printf '%s\n' "postgres_cluster=$1/main" "pgbouncer=${pgbouncer}" "pgbouncer_user=$(redgres_pgbouncer_account)" >"${tmp}"
   [[ "${EUID}" -ne 0 ]] || /usr/bin/chown root:root "${tmp}"
   /usr/bin/chmod 600 "${tmp}"
   /usr/bin/mv -fT "${tmp}" "${targets}"
@@ -1418,7 +1428,7 @@ redgres_live_install_traps() {
 }
 
 redgres_live_install() {
-  local pg_pkg release_path
+  local pkg release_path tool
   [[ "${mode}" == "fresh-postgres" ]] || redgres_not_implemented 'live existing-postgres is not implemented'
   [[ "${redis_mode}" == "fresh" ]] || redgres_not_implemented 'live existing redis is not implemented'
   case "${pgbouncer_mode}" in
@@ -1439,7 +1449,7 @@ redgres_live_install() {
   redgres_docker_preflight
   redgres_live_preflight_ports
 
-  pg_pkg="postgresql-${postgres_version}"
+  tool="$(redgres_package_tool) failed"
   if redgres_color_ok; then
     printf '\n  \033[0;36m\033[1mRedgres install\033[0m\n'
     printf '  \033[2m%s %s (%s)  postgres=%s  redis=%s  pgbouncer=%s\033[0m\n' \
@@ -1469,26 +1479,24 @@ redgres_live_install() {
   redgres_section 2 8 'Packages'
   redgres_journal_stage packages
   if [[ "${REDGRES_INSTALL_RESUME}" -eq 1 ]]; then
-    redgres_dpkg_finish_interrupted || redgres_die 'dpkg --configure -a failed'
+    redgres_package_finish_interrupted || redgres_die 'dpkg --configure -a failed'
   fi
-  redgres_apt_get update || redgres_die 'apt-get update failed'
+  redgres_package_refresh || redgres_die "$(redgres_package_tool) could not read the package lists"
   redgres_record_postgres_packages
   redgres_record_cloudflared_package
-  redgres_apt_candidate python3 >/dev/null || redgres_die 'python3 package is unavailable'
-  redgres_apt_install python3 || redgres_die 'apt-get failed'
+  redgres_package_candidate python3 >/dev/null || redgres_die 'python3 package is unavailable'
+  redgres_package_install python3 || redgres_die "${tool}"
   [[ -x /usr/bin/python3 ]] || redgres_die 'python3 runtime is unavailable'
-  redgres_apt_install ca-certificates || redgres_die 'apt-get failed'
-  redgres_apt_install curl || redgres_die 'apt-get failed'
-  redgres_apt_install postgresql-common || redgres_die 'apt-get failed'
-  redgres_disable_auto_cluster
-  redgres_enable_pgdg
-  redgres_apt_get update || redgres_die 'apt-get update failed'
-  redgres_apt_install "postgresql-client-${postgres_version}" || redgres_die 'apt-get failed'
-  redgres_apt_install "${pg_pkg}" || redgres_die 'apt-get failed'
-  redgres_install_docker_packages || redgres_die 'apt-get failed'
+  redgres_install_base_packages || redgres_die "${tool}"
+  redgres_enable_postgres_repository || redgres_die 'the repository of the PostgreSQL project could not be set up'
+  redgres_package_refresh || redgres_die "$(redgres_package_tool) could not read the package lists"
+  for pkg in $(redgres_postgres_packages "${postgres_version}" | /usr/bin/tac); do
+    redgres_package_install "${pkg}" || redgres_die "${tool}"
+  done
+  redgres_install_docker_packages || redgres_die "${tool}"
   if [[ "${pgbouncer_mode}" == "fresh" ]]; then
     redgres_manifest_set pgbouncer 1
-    redgres_apt_install pgbouncer || redgres_die 'apt-get failed'
+    redgres_package_install pgbouncer || redgres_die "${tool}"
   fi
   redgres_ensure_identity
 
@@ -1555,7 +1563,7 @@ redgres_live_install() {
   if redgres_database_open; then
     redgres_log 'PostgreSQL is open to other computers, as the console set it before this run'
   else
-    redgres_log 'listeners bound to 127.0.0.1 only; UFW public DB ports not opened'
+    redgres_log "listeners bound to 127.0.0.1 only; $(redgres_firewall_name) public DB ports not opened"
   fi
   REDGRES_LOG_PREFIX=''
   redgres_finish_report
