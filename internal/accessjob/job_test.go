@@ -275,6 +275,18 @@ func eachStep(t *testing.T, check func(t *testing.T, f *fakeServer, before map[s
 	}
 }
 
+func TestPortOfAnotherProgram(t *testing.T) {
+	f := newFake(t)
+	before := f.config()
+	f.portTaken = true
+	f.ask(true, home)
+	f.mustApply()
+	f.wantOpen(false)
+	if f.result.Open || f.result.Failed != pgaccess.ReasonPostgres || !maps.Equal(f.config(), before) {
+		t.Errorf("result %+v", f.result)
+	}
+}
+
 func TestStoppedJobTakesTheChangeBack(t *testing.T) {
 	f := newFake(t)
 	before := f.config()

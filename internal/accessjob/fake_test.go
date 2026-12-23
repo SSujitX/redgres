@@ -71,6 +71,7 @@ type fakeServer struct {
 	step           int
 	breakAt, cutAt int
 	refuse         string // a command that contains this fails
+	portTaken      bool   // another program has the port on one IPv4 address
 	after          func(change string)
 
 	may map[string]bool // sources that may be let in at this moment
@@ -232,6 +233,8 @@ func (f *fakeServer) Listening(_ string, port int) ([]netip.Addr, error) {
 	switch {
 	case !service.up:
 		return nil, nil
+	case service.open && f.portTaken:
+		return []netip.Addr{netip.IPv6Unspecified()}, nil
 	case service.open:
 		return []netip.Addr{netip.IPv4Unspecified(), netip.IPv6Unspecified()}, nil
 	}

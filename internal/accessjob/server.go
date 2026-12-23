@@ -359,7 +359,7 @@ func (j *Job) reloadPostgres(ctx context.Context, c *cluster) error {
 	if _, err := j.psql(ctx, c, "SELECT pg_catalog.pg_reload_conf()"); err != nil {
 		return err
 	}
-	return j.wait(ctx, func() error {
+	return j.wait(ctx, j.patience, func() error {
 		now, err := j.psql(ctx, c, read)
 		if err == nil && slices.Equal(now, before) {
 			err = errors.New("PostgreSQL did not read its files again")
@@ -378,12 +378,13 @@ func (j *Job) restart(ctx context.Context, unit string) error {
 	return err
 }
 
-// ready waits until the service answers on loopback and listens where it should.
+// ready waits until the service listens where it should and answers on loopback.
 func (j *Job) ready(ctx context.Context, c *cluster, account string, port int, open bool) error {
-	return j.wait(ctx, func() error {
-		if err := j.listensAs(account, port, open); err != nil {
-			return err
-		}
+	// systemd waits for the start, so an address that is missing now stays missing.
+	if err := j.wait(ctx, j.patience/10, func() error { return j.listensAs(account, port, open) }); err != nil {
+		return err
+	}
+	return j.wait(ctx, j.patience, func() error {
 		_, err := j.System.Run(ctx, account, c.bin()+"pg_isready", "-q", "-h", "127.0.0.1", "-p", strconv.Itoa(port), "-t", "5")
 		return err
 	})
@@ -402,14 +403,16 @@ func (j *Job) listensAs(account string, port int, open bool) error {
 	if err != nil {
 		return err
 	}
-	if len(at) == 0 || open != slices.ContainsFunc(at, netip.Addr.IsUnspecified) || !open && slices.ContainsFunc(at, outside) {
-		return fmt.Errorf("port %d listens on %v", port, at)
+	// Both services go on with IPv6 alone when another program has the port on one
+	// IPv4 address.
+	if open && slices.Contains(at, netip.IPv4Unspecified()) || !open && len(at) > 0 && !slices.ContainsFunc(at, outside) {
+		return nil
 	}
-	return nil
+	return fmt.Errorf("port %d listens on %v; another program may use it", port, at)
 }
 
-func (j *Job) wait(ctx context.Context, check func() error) error {
-	deadline := time.Now().Add(j.patience)
+func (j *Job) wait(ctx context.Context, limit time.Duration, check func() error) error {
+	deadline := time.Now().Add(limit)
 	for {
 		err := check()
 		if err == nil || time.Now().After(deadline) {
