@@ -23,7 +23,7 @@ func TestParseFormats(t *testing.T) {
 		{pgbouncerFormat, `2026-12-22 17:31:19.631 UTC [4476] LOG listening on 127.0.0.1:6432`, "info", "", `listening on 127.0.0.1:6432`},
 		{pgbouncerFormat, `2026-12-22 17:31:19.723 UTC [4476] LOG C-0x5cab49d20020: db_a/u_a@127.0.0.1:57948 closing because: client close request (age=0s)`, "info", "u_a@db_a", `C-0x5cab49d20020: db_a/u_a@127.0.0.1:57948 closing because: client close request (age=0s)`},
 		{pgbouncerFormat, `2026-12-22 17:31:19.723 UTC [4476] WARNING C-0x5cab49d20020: (nodb)/(nouser)@127.0.0.1:57948 pooler error: SSL required`, "warning", "", `C-0x5cab49d20020: (nodb)/(nouser)@127.0.0.1:57948 pooler error: SSL required`},
-		{dpkgFormat, `2026-12-22 16:01:01 status installed libc-bin:amd64 2.39-0ubuntu8.13`, "info", "dpkg", `status installed libc-bin:amd64 2.39-0ubuntu8.13`},
+		{packagesFormat, `2026-12-22 16:01:01 status installed libc-bin:amd64 2.39-0ubuntu8.13`, "info", "dpkg", `status installed libc-bin:amd64 2.39-0ubuntu8.13`},
 		{redisFormat, `1:M 23 Dec 2026 10:48:22.812 * Ready to accept connections tcp`, "info", "redis", `Ready to accept connections tcp`},
 		{redisFormat, `11:C 23 Dec 2026 10:53:23.082 * DB saved on disk`, "info", "child", `DB saved on disk`},
 		{redisFormat, `1:M 23 Dec 2026 10:48:22.812 # WARNING Memory overcommit must be enabled!`, "warning", "redis", `WARNING Memory overcommit must be enabled!`},

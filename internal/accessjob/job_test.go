@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/hostsystem"
 	"github.com/SSujitX/redgres/internal/pgaccess"
 )
 
@@ -291,8 +292,11 @@ func TestCutShortAndThenFails(t *testing.T) {
 			return
 		}
 		f.refuse = "ufw allow from " + office
+		if f.family == hostsystem.RHEL {
+			f.refuse = permanentRules + " --add-rich-rule public " + richText(rule{Ports: "6432", Source: office})
+		}
 		f.mustApply()
-		if slices.Contains(f.ran, "ufw allow from "+office+" to any port 5432,6432 proto tcp comment redgres-database") {
+		if slices.ContainsFunc(f.ran, func(what string) bool { return strings.Contains(what, f.refuse) }) {
 			return // it was done before the cut
 		}
 		if f.result.Failed != pgaccess.ReasonFirewall {
@@ -324,25 +328,27 @@ func eachStep(t *testing.T, check func(t *testing.T, f *fakeServer, before map[s
 			return f.ask(false)
 		},
 	}
-	for name, prepare := range changes {
-		t.Run(name, func(t *testing.T) {
-			f := newFake(t)
-			prepare(f)
-			f.step = 0
-			f.mustApply()
-			steps := f.step
-			if steps < 8 {
-				t.Fatalf("only %d steps", steps)
-			}
-			for n := 1; n <= steps; n++ {
-				f := newFake(t)
-				f.may = map[string]bool{home: true, office: true, six: true}
-				id := prepare(f)
-				before := f.config()
+	for _, family := range []hostsystem.Family{hostsystem.Debian, hostsystem.RHEL} {
+		for name, prepare := range changes {
+			t.Run(string(family)+" "+name, func(t *testing.T) {
+				f := newFakeOn(t, family)
+				prepare(f)
 				f.step = 0
-				check(t, f, before, id, n)
-			}
-		})
+				f.mustApply()
+				steps := f.step
+				if steps < 8 {
+					t.Fatalf("only %d steps", steps)
+				}
+				for n := 1; n <= steps; n++ {
+					f := newFakeOn(t, family)
+					f.may = map[string]bool{home: true, office: true, six: true}
+					id := prepare(f)
+					before := f.config()
+					f.step = 0
+					check(t, f, before, id, n)
+				}
+			})
+		}
 	}
 }
 

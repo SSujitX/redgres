@@ -1,7 +1,7 @@
 [Unit]
 Description=Back up PostgreSQL, Redis and Redgres state
 Documentation=https://github.com/SSujitX/redgres
-After=network-online.target postgresql.service docker.service
+After=network-online.target postgresql.service postgresql-17.service postgresql-18.service docker.service
 Wants=network-online.target
 ConditionPathExists=/etc/redgres/redgres.env
 

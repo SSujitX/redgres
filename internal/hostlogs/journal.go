@@ -52,7 +52,7 @@ func (h *Helper) journal(ctx context.Context, src *source, cursor string, forwar
 	if src.ownJournal {
 		args = append(args, "--namespace=+"+logtidy.Namespace)
 	}
-	for _, unit := range src.units {
+	for _, unit := range h.units(src) {
 		args = append(args, "--unit="+unit)
 	}
 	cmd, err := h.start(ctx, false, journalctl, append(args, src.match...)...)

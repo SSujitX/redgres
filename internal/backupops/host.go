@@ -16,6 +16,7 @@ import (
 
 	"github.com/SSujitX/redgres/internal/backup"
 	"github.com/SSujitX/redgres/internal/config"
+	"github.com/SSujitX/redgres/internal/hostsystem"
 )
 
 const (
@@ -60,7 +61,7 @@ func Run(ctx context.Context, cfg config.Config, version string, out io.Writer) 
 		return r.run(ctx)
 	}
 	r.sources = []source{
-		&postgresSource{as: postgres, restoreAs: restoreAccount, box: sandbox{executable: executable}, port: cfg.PostgresPort, adminDB: cfg.PostgresDatabase},
+		&postgresSource{as: postgres, restoreAs: restoreAccount, box: sandbox{executable: executable}, port: cfg.PostgresPort, family: hostsystem.Read(""), adminDB: cfg.PostgresDatabase},
 		&redisSource{cfg: cfg},
 		&sqliteSource{as: app, executable: executable, database: cfg.SQLitePath},
 	}

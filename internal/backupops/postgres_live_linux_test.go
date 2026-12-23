@@ -16,6 +16,7 @@ import (
 
 	"github.com/SSujitX/redgres/internal/backup"
 	"github.com/SSujitX/redgres/internal/config"
+	"github.com/SSujitX/redgres/internal/hostsystem"
 	"github.com/SSujitX/redgres/internal/postgresadmin"
 )
 
@@ -37,7 +38,7 @@ func liveBackup(t *testing.T) (*runner, func(database, statements string), *byte
 	out := &bytes.Buffer{}
 	r := testRunner(t, nil)
 	r.out, r.free, r.scratchRoot = out, diskFree, scratchRoot
-	r.sources = []source{&postgresSource{as: postgres, restoreAs: restoreAccount, box: sandbox{executable: executable}, port: "5432", adminDB: "postgres"}}
+	r.sources = []source{&postgresSource{as: postgres, restoreAs: restoreAccount, box: sandbox{executable: executable}, port: "5432", family: hostsystem.Read(""), adminDB: "postgres"}}
 	return r, func(database, statements string) {
 		t.Helper()
 		if out, err := psqlAs(postgres, database, statements).CombinedOutput(); err != nil {

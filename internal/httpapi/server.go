@@ -20,6 +20,7 @@ import (
 	"github.com/SSujitX/redgres/internal/config"
 	"github.com/SSujitX/redgres/internal/hostlogs"
 	"github.com/SSujitX/redgres/internal/hoststats"
+	"github.com/SSujitX/redgres/internal/hostsystem"
 	"github.com/SSujitX/redgres/internal/hostterm"
 	"github.com/SSujitX/redgres/internal/operations"
 	"github.com/SSujitX/redgres/internal/pgaccess"
@@ -82,6 +83,7 @@ type Server struct {
 	accessRequestFile    string
 	accessResultFile     string
 	accessTimes          accessTimes
+	system               hostsystem.Family // of this server; the console shows its commands
 	stats                statsSource
 	statsFailure         logsFailure
 	care                 careHost
@@ -125,6 +127,7 @@ func New(cfg config.Config, db *sql.DB, assets fs.FS, logger *slog.Logger, postg
 	s := &Server{cfg: cfg, db: db, assets: assets, log: logger, audit: audit.Store{DB: db}, operations: ops, postgres: postgres, redis: redis, console: toolgate.NewOrigin(""), domainTimeouts: defaultDomainTimeouts, terminalTimes: defaultTerminalTimes, terminalDir: hostterm.DefaultDir}
 	s.logs, s.logsSlots = hostlogs.Client{Socket: cfg.LogsSocket}, make(chan struct{}, maxLogsReads)
 	s.accessRequestFile, s.accessResultFile, s.accessTimes = pgaccess.RequestFile, pgaccess.ResultFile, defaultAccessTimes
+	s.system = hostsystem.Read("")
 	s.stats, s.care, s.careTimes, s.careWake = hoststats.New(), defaultCareHost(), defaultCareTimes, make(chan struct{}, 1)
 	s.careFailures = map[string]*logsFailure{"state": {}, "run": {}, "output": {}, "request": {}}
 	s.pruneNow = make(chan struct{}, 1)

@@ -30,7 +30,7 @@ type parsed struct {
 var (
 	postgresFormat  = format{continues: func(line []byte) bool { return len(line) > 0 && line[0] == '\t' }, parse: parsePostgres}
 	pgbouncerFormat = format{parse: parsePgBouncer}
-	dpkgFormat      = format{parse: parseDpkg}
+	packagesFormat  = format{parse: parsePackages}
 	redisFormat     = format{parse: parseRedis}
 	toolFormat      = format{parse: parseTool}
 )
@@ -130,6 +130,7 @@ var (
 	pgbouncerPeer = regexp.MustCompile(`^[CS]-0x[0-9a-f]+: ([^\n]{0,130}?)/([^\n]{0,130}?)@`)
 
 	dpkgHead = regexp.MustCompile(`(?s)^` + stamp + ` (.*)$`)
+	dnfHead  = regexp.MustCompile(`(?s)^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d{4}) ([A-Z]{1,12}) (.*)$`)
 
 	redisHead   = regexp.MustCompile(`(?s)^\d+:([XCSM]) \d{1,2} [A-Z][a-z]{2} \d{4} \d\d:\d\d:\d\d\.\d{3} ([.\-*#]) (.*)$`)
 	redisModule = regexp.MustCompile(`(?s)^<([A-Za-z0-9_.-]{1,40})> (.*)$`)
@@ -183,12 +184,32 @@ func parsePgBouncer(text string) parsed {
 	return p
 }
 
-func parseDpkg(text string) parsed {
+// parsePackages reads the lines of dpkg and those of dnf.
+func parsePackages(text string) parsed {
+	if head := dnfHead.FindStringSubmatch(text); head != nil {
+		return parseDnf(head)
+	}
 	head := dpkgHead.FindStringSubmatch(text)
 	if head == nil {
 		return parsed{level: levelInfo, origin: "dpkg", text: text}
 	}
 	return parsed{time: localTime(head[1], ""), level: levelInfo, origin: "dpkg", text: head[2]}
+}
+
+func parseDnf(head []string) parsed {
+	p := parsed{level: levelInfo, origin: "dnf", text: head[3]}
+	p.time, _ = time.Parse("2006-01-02T15:04:05-0700", head[1])
+	switch head[2] {
+	case "CRITICAL", "ERROR":
+		p.level = levelError
+	case "WARNING":
+		p.level = levelWarning
+	case "INFO": // what changed is SUBDEBUG, and this is only the start of a run
+		if strings.HasPrefix(p.text, "--- logging initialized") {
+			p.level = levelDebug
+		}
+	}
+	return p
 }
 
 func parseRedis(text string) parsed {

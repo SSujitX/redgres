@@ -10,10 +10,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/backupops"
+	"github.com/SSujitX/redgres/internal/hostsystem"
 	"github.com/SSujitX/redgres/internal/logtidy"
 	"github.com/SSujitX/redgres/internal/roothelper"
 )
@@ -49,13 +51,14 @@ type answer struct {
 // Helper is the side that runs as root.
 type Helper struct {
 	root    string // "" outside tests
+	family  hostsystem.Family
 	start   func(ctx context.Context, merged bool, path string, args ...string) (command, error)
 	cluster func() (string, error)
 	now     func() time.Time
 }
 
 func NewHelper() *Helper {
-	return &Helper{start: startCommand, cluster: backupops.RecordedCluster, now: time.Now}
+	return &Helper{family: hostsystem.Read(""), start: startCommand, cluster: backupops.RecordedCluster, now: time.Now}
 }
 
 // Handle answers one request on a connection whose caller was checked.
@@ -181,14 +184,21 @@ func (h *Helper) sources(ctx context.Context) []Source {
 		case fromContainer:
 			s.Origin, s.Available = src.container, containers[src.container]
 		default:
-			s.Origin, s.Available = "journal", journal && (src.needs == "" || h.exists(src.needs))
-			if len(src.units) > 0 {
-				s.Origin, s.Available = strings.Join(src.units, ", "), journal && h.anyUnit(src.units)
+			s.Origin, s.Available = "journal", journal && (len(src.needs) == 0 || slices.ContainsFunc(src.needs, h.exists))
+			if units := h.units(&src); len(units) > 0 {
+				s.Origin, s.Available = strings.Join(units, ", "), journal && h.anyUnit(units)
 			}
 		}
 		list = append(list, s)
 	}
 	return list
+}
+
+func (h *Helper) units(src *source) []string {
+	if h.family == hostsystem.RHEL && src.rhel != nil {
+		return src.rhel
+	}
+	return src.units
 }
 
 func (h *Helper) exists(path string) bool {
@@ -245,6 +255,13 @@ func (h *Helper) postgresLog() string {
 		return ""
 	}
 	return h.root + "/var/log/postgresql/postgresql-" + parts[1] + "-" + parts[2] + ".log"
+}
+
+func (h *Helper) packagesLog() string {
+	if h.family == hostsystem.RHEL {
+		return h.root + "/var/log/dnf.rpm.log"
+	}
+	return h.root + "/var/log/dpkg.log"
 }
 
 // logsElsewhere reports that PostgreSQL said here, after its last start, that it
