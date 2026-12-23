@@ -1,0 +1,221 @@
+package carejob
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/SSujitX/redgres/internal/servercare"
+)
+
+const (
+	systemctl = "/usr/bin/systemctl"
+	docker    = "/usr/bin/docker"
+
+	// clusterRecord names the PostgreSQL cluster of this install. The installer
+	// writes it and only root can change it.
+	clusterRecord  = "/etc/redgres/tls-targets"
+	redisContainer = "redgres-redis"
+
+	restartTime = 5 * time.Minute
+	// Whoever takes over the console could otherwise keep the owner out by
+	// restarting the server again and again.
+	quietAfterStart = 10 * time.Minute
+)
+
+var clusterLine = regexp.MustCompile(`(?m)^postgres_cluster=([0-9]{1,3})/([A-Za-z0-9_.]{1,60})$`)
+
+// unit is the systemd unit of a service, or empty when this server has none.
+func (j *Job) unit(service servercare.Service) string {
+	switch service {
+	case servercare.ServicePostgreSQL:
+		body, err := j.sys.Read(clusterRecord)
+		if m := clusterLine.FindSubmatch(body); err == nil && m != nil {
+			return fmt.Sprintf("postgresql@%s-%s.service", m[1], m[2])
+		}
+	case servercare.ServicePgBouncer:
+		return "pgbouncer.service"
+	case servercare.ServiceTunnel:
+		return "cloudflared-redgres.service"
+	case servercare.ServiceRedgres:
+		return "redgres.service"
+	}
+	return ""
+}
+
+func (j *Job) systemd() bool { return j.sys.Exists("/run/systemd/system") }
+
+// ask runs a program that only answers.
+func (j *Job) ask(ctx context.Context, program string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, questionTime)
+	defer cancel()
+	text := &said{}
+	err := j.sys.Run(ctx, text, aptEnv, program, args...)
+	if err == nil && text.cut {
+		err = errors.New("said too much")
+	}
+	if err != nil {
+		return "", fmt.Errorf("%s: %w: %.300s", program, err, clean(strings.ReplaceAll(text.String(), "\n", " ")))
+	}
+	return text.String(), nil
+}
+
+// properties reads what systemd knows about a unit.
+func (j *Job) properties(ctx context.Context, unit string) map[string]string {
+	all := map[string]string{}
+	if unit == "" || !j.systemd() {
+		return all
+	}
+	text, err := j.ask(ctx, systemctl, "show", "--property=LoadState,ActiveState,ControlGroup", unit)
+	if err != nil {
+		return all
+	}
+	for line := range strings.Lines(text) {
+		key, value, _ := strings.Cut(strings.TrimSpace(line), "=")
+		all[key] = value
+	}
+	return all
+}
+
+func (j *Job) dockerRuns(ctx context.Context) bool {
+	// Asked without this, a stopped engine would start.
+	return j.sys.Exists(docker) && j.properties(ctx, "docker.service")["ActiveState"] == "active"
+}
+
+func (j *Job) redis(ctx context.Context) (here, running bool) {
+	if !j.dockerRuns(ctx) {
+		return false, false
+	}
+	text, err := j.ask(ctx, docker, "container", "inspect", "--format", "{{.State.Running}} {{.State.Restarting}}", redisContainer)
+	return err == nil, strings.TrimSpace(text) == "true false"
+}
+
+// services lists what this server has.
+func (j *Job) services(ctx context.Context) []servercare.Service {
+	found := []servercare.Service{}
+	for _, service := range servercare.Services {
+		here := false
+		if service == servercare.ServiceRedis {
+			here, _ = j.redis(ctx)
+		} else {
+			here = j.properties(ctx, j.unit(service))["LoadState"] == "loaded"
+		}
+		if here {
+			found = append(found, service)
+		}
+	}
+	return found
+}
+
+func (j *Job) running(ctx context.Context, service servercare.Service) bool {
+	if service == servercare.ServiceRedis {
+		_, running := j.redis(ctx)
+		return running
+	}
+	return j.properties(ctx, j.unit(service))["ActiveState"] == "active"
+}
+
+func (j *Job) runningServices(ctx context.Context) []servercare.Service {
+	var list []servercare.Service
+	for _, service := range servercare.Services {
+		if j.running(ctx, service) {
+			list = append(list, service)
+		}
+	}
+	return list
+}
+
+// outdated are the services that still run what an update has replaced.
+func (j *Job) outdated(ctx context.Context, here []servercare.Service) []servercare.Service {
+	found := []servercare.Service{}
+	for _, service := range here {
+		if group := j.properties(ctx, j.unit(service))["ControlGroup"]; group != "" && j.sys.Outdated(group) {
+			found = append(found, service)
+		}
+	}
+	return found
+}
+
+// wait returns when all of these run, and still do a moment later: a program that
+// fails soon after its start is up at the first look.
+func (j *Job) wait(ctx context.Context, list []servercare.Service) error {
+	var down []string
+	for start, good := time.Now(), 0; good < 2; {
+		down = down[:0]
+		for _, service := range list {
+			if !j.running(ctx, service) {
+				down = append(down, string(service))
+			}
+		}
+		good++
+		if len(down) > 0 {
+			good = 0
+			if time.Since(start) > j.comeBack {
+				return fail(servercare.FailedService, fmt.Errorf("not running: %s", strings.Join(down, ", ")))
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(2 * j.poll):
+		}
+	}
+	return nil
+}
+
+func (j *Job) restart(ctx context.Context, boot Boot) error {
+	service := j.run.Service
+	if !j.systemd() {
+		return fail(servercare.FailedUnsupported, errors.New("this server does not run systemd"))
+	}
+	if !slices.Contains(j.services(ctx), service) {
+		return fail(servercare.FailedUnsupported, fmt.Errorf("there is no %s here", service))
+	}
+	j.step(servercare.StepRestarting)
+	program, args := systemctl, []string{"restart", j.unit(service)}
+	if service == servercare.ServiceRedis {
+		// Redis writes its data when it stops. Docker would kill it after ten seconds.
+		program, args = docker, []string{"container", "restart", "-t", "120", redisContainer}
+	}
+	critical, cancel := context.WithTimeout(context.WithoutCancel(ctx), restartTime)
+	defer cancel()
+	fmt.Fprintf(j.out, "$ %s %s\n", path.Base(program), strings.Join(args, " "))
+	err := j.sys.Run(critical, j.out, aptEnv, program, args...)
+	j.step(servercare.StepChecking)
+	down := j.wait(critical, []servercare.Service{service})
+	j.lookAgain(critical, boot)
+	return errors.Join(fail(servercare.FailedService, err), down)
+}
+
+// errRestarting leaves the run open: that the server started again is what ends
+// it.
+var errRestarting = errors.New("the server restarts")
+
+func (j *Job) reboot(ctx context.Context, boot Boot) error {
+	if !j.systemd() {
+		return fail(servercare.FailedUnsupported, errors.New("this server does not run systemd"))
+	}
+	if up := time.Since(boot.Since); up < quietAfterStart {
+		return fail(servercare.FailedTooSoon, fmt.Errorf("the server started %s ago", up.Round(time.Second)))
+	}
+	if j.packages != nil {
+		if err := j.packages.Idle(ctx); err != nil {
+			return err
+		}
+	}
+	j.step(servercare.StepRestarting)
+	if err := j.sys.Run(ctx, j.out, aptEnv, systemctl, "reboot"); err != nil {
+		return err
+	}
+	select {
+	case <-ctx.Done():
+		return errRestarting
+	case <-time.After(j.goDown):
+		return errors.New("the server did not go down")
+	}
+}

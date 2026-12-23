@@ -1,0 +1,359 @@
+// Package carejob is the root side of looking after this server (ADR-020). It
+// reads which of six actions the console asks for, checks the request again, does
+// that action and writes what it found and what it did.
+package carejob
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"runtime/debug"
+	"time"
+
+	"github.com/SSujitX/redgres/internal/servercare"
+)
+
+const (
+	// detailsFile holds what only the job needs: the plan in full, to tell whether
+	// it is still the same.
+	detailsFile = servercare.Dir + "/plan.json"
+
+	// The timer comes once a day, at a time that varies.
+	lookEvery = 20 * time.Hour
+	lookTime  = 15 * time.Minute
+	// clockStep is how far the clock may have been set back since the console wrote
+	// a request.
+	clockStep = 5 * time.Second
+)
+
+type Job struct {
+	sys      System
+	log      *slog.Logger
+	packages packages // nil on a system whose package manager the job does not know
+
+	out    *output
+	run    servercare.Run // the action under way; without a number while the job looks by itself
+	before string         // the step to go back to after StepWaiting
+
+	poll     time.Duration
+	comeBack time.Duration // how long a service may need to answer again
+	goDown   time.Duration // how long the server may need to go down
+}
+
+func New(sys System, log *slog.Logger) *Job {
+	j := &Job{sys: sys, log: log, out: &output{}, poll: time.Second, goDown: 5 * time.Minute}
+	// PostgreSQL that was not shut down cleanly reads its log first.
+	j.comeBack = 2 * time.Minute
+	if sys.Exists(aptGet) {
+		j.packages = &apt{sys: sys, out: j.out, step: j.step, patience: 5 * time.Minute, poll: 2 * time.Second}
+	}
+	return j
+}
+
+// failure is an error with the reason that the console shows.
+type failure struct {
+	reason string
+	err    error
+}
+
+func (f failure) Error() string { return f.reason + ": " + f.err.Error() }
+func (f failure) Unwrap() error { return f.err }
+
+func fail(reason string, err error) error {
+	if err == nil || errors.As(err, new(failure)) {
+		return err
+	}
+	return failure{reason, err}
+}
+
+func reasonOf(err error) string {
+	var f failure
+	switch {
+	case err == nil:
+		return ""
+	case errors.As(err, &f):
+		return f.reason
+	case errors.Is(err, context.Canceled):
+		return servercare.FailedInterrupted
+	}
+	return servercare.FailedInternal
+}
+
+// Run answers what the console asked for. It looks for another request
+// afterwards, because systemd does not notice one that is written while the job
+// runs. Without a request it looks at the server when the last look is old.
+func (j *Job) Run(ctx context.Context) error {
+	unlock, err := j.sys.Lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	boot, err := j.sys.Boot()
+	if err != nil {
+		return err
+	}
+	last := j.lastRun()
+	if last.EndedAt == nil && !last.StartedAt.IsZero() {
+		j.settle(&last, boot)
+	}
+	for looked := false; ctx.Err() == nil; {
+		if req, err, ok := j.request(last.ID); ok {
+			if last, ok = j.answer(ctx, boot, req, err); !ok {
+				return nil // the server goes down
+			}
+			continue
+		}
+		switch state := j.lastState(); {
+		case !looked && time.Since(state.At).Abs() > lookEvery:
+			looked = j.lookUnasked(ctx, boot, last.ID, true)
+		case !looked && j.details().Boot != boot.Mark:
+			looked = j.lookUnasked(ctx, boot, last.ID, false)
+		default:
+			return nil
+		}
+	}
+	return nil
+}
+
+// settle ends the record of a run that did not do it itself.
+func (j *Job) settle(run *servercare.Run, boot Boot) {
+	end := time.Now().UTC()
+	run.Failed = servercare.FailedInterrupted
+	// In a container the kernel stays the same.
+	if run.Action == servercare.Reboot && (run.BootID != boot.ID || boot.Since.After(run.StartedAt)) {
+		run.Failed = ""
+		if boot.Since.After(run.StartedAt) {
+			end = boot.Since.UTC()
+		}
+	}
+	run.EndedAt, run.Step = &end, ""
+	j.log.Info("a run without an end", "action", run.Action, "failed", run.Failed)
+	if err := j.write(servercare.RunFile, *run); err != nil {
+		j.log.Error("the end of the last run was not written", "error", err)
+	}
+	// Nobody knows what it had done.
+	j.forget()
+}
+
+// request returns what the console asks for. It is false when there is nothing to
+// answer: no request, an old one, one that was answered, or one that nobody can
+// be told about. An error comes with the number of an impossible request.
+func (j *Job) request(answered string) (servercare.Request, error, bool) {
+	body, err := j.sys.Request()
+	if errors.Is(err, fs.ErrNotExist) {
+		return servercare.Request{}, nil, false
+	}
+	var req servercare.Request
+	if err == nil {
+		dec := json.NewDecoder(bytes.NewReader(body))
+		dec.DisallowUnknownFields()
+		if err = dec.Decode(&req); err == nil {
+			if _, more := dec.Token(); !errors.Is(more, io.EOF) {
+				err = errors.New("something follows the request")
+			}
+		}
+	}
+	now := time.Now()
+	switch {
+	case err != nil:
+	case req.ID != "" && req.ID == answered:
+		err = errors.New("the request was answered already")
+	case now.Sub(req.At) > servercare.RequestLife:
+		err = errors.New("the request is too old")
+	case req.At.After(now.Add(clockStep)):
+		err = errors.New("the request is from the future")
+	default:
+		if invalid := req.Validate(); invalid != nil {
+			// Whoever waits for an answer gets one, but nothing of the rest is
+			// written where the console reads.
+			known := servercare.Request{ID: req.ID, At: req.At, Action: servercare.Check}
+			if known.Validate() == nil {
+				known.Action = ""
+				return known, fail(servercare.FailedInvalid, invalid), true
+			}
+			err = invalid
+			break
+		}
+		return req, nil, true
+	}
+	j.log.Warn("the request is not answered", "reason", err)
+	if err := j.sys.DropRequest(); err != nil {
+		j.log.Warn("it could not be removed", "error", err)
+	}
+	return servercare.Request{}, nil, false
+}
+
+// answer does one action. It is false when the server is about to restart.
+func (j *Job) answer(ctx context.Context, boot Boot, req servercare.Request, invalid error) (servercare.Run, bool) {
+	j.run = servercare.Run{Request: req, StartedAt: time.Now().UTC(), BootID: boot.ID}
+	defer func() { j.run = servercare.Run{} }()
+	// The record comes first. When the server goes down in the next moment, it is
+	// what keeps the request from being answered twice.
+	err := j.publish()
+	if err != nil {
+		j.log.Error("the run could not be recorded", "error", err)
+	}
+	if e := j.sys.DropRequest(); e != nil {
+		err = errors.Join(err, e)
+	}
+	// On a full disk nothing can be recorded, and a clean-up is the way out. It may
+	// be done twice.
+	if err == nil || req.Action == servercare.Clean && invalid == nil {
+		if err = invalid; err == nil {
+			err = j.do(ctx, boot)
+		}
+	}
+	if errors.Is(err, errRestarting) {
+		return j.run, false
+	}
+	end := time.Now().UTC()
+	j.run.EndedAt, j.run.Step, j.run.Failed = &end, "", reasonOf(err)
+	if err != nil {
+		j.log.Error("the action failed", "action", req.Action, "error", err)
+	} else {
+		j.log.Info("done", "action", req.Action, "updated", j.run.Updated, "removed", j.run.Removed)
+	}
+	if err := j.publish(); err != nil {
+		j.log.Error("the result could not be written", "error", err)
+	}
+	return j.run, true
+}
+
+func (j *Job) do(ctx context.Context, boot Boot) (err error) {
+	if file, e := j.sys.Output(); e == nil {
+		j.out.file, j.out.at, j.out.kept = file, 0, nil
+		defer j.out.Close()
+	} else {
+		j.log.Warn("the output cannot be kept", "error", e)
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			j.log.Error("panic", "value", r, "stack", string(debug.Stack()))
+			err = fail(servercare.FailedInternal, errors.New("the job itself failed"))
+		}
+		if err != nil && !errors.Is(err, errRestarting) {
+			fmt.Fprintln(j.out, "Stopped:", err)
+		}
+	}()
+	switch j.run.Action {
+	case servercare.Check:
+		ctx, cancel := context.WithTimeout(ctx, lookTime)
+		defer cancel()
+		return j.look(ctx, boot, true)
+	case servercare.Update:
+		return j.update(ctx, boot)
+	case servercare.Clean:
+		return j.clean(ctx, boot)
+	case servercare.Restart:
+		return j.restart(ctx, boot)
+	case servercare.Reboot:
+		return j.reboot(ctx, boot)
+	case servercare.Upgrade:
+		return j.upgrade(ctx, boot)
+	}
+	return fail(servercare.FailedInvalid, servercare.ErrInvalid)
+}
+
+// lookUnasked looks at the server without anybody waiting for it, so it gives way
+// to a request. It is false when it did.
+func (j *Job) lookUnasked(ctx context.Context, boot Boot, answered string, refresh bool) bool {
+	ctx, cancel := context.WithTimeout(ctx, lookTime)
+	defer cancel()
+	asked := make(chan bool, 1)
+	go func() {
+		tick := time.NewTicker(j.poll)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				asked <- false
+				return
+			case <-tick.C:
+				if _, _, ok := j.request(answered); ok {
+					cancel()
+					asked <- true
+					return
+				}
+			}
+		}
+	}()
+	err := j.look(ctx, boot, refresh)
+	cancel()
+	if <-asked {
+		return false
+	}
+	if err != nil {
+		j.log.Warn("the look at the server did not end", "error", err)
+	}
+	return true
+}
+
+// step says what the action does right now. An empty step takes back
+// StepWaiting.
+func (j *Job) step(step string) {
+	if j.run.ID == "" {
+		return
+	}
+	if step == "" {
+		if j.run.Step != servercare.StepWaiting {
+			return
+		}
+		step = j.before
+	} else if step == servercare.StepWaiting && j.run.Step != step {
+		j.before = j.run.Step
+	}
+	if step == j.run.Step {
+		return
+	}
+	j.run.Step = step
+	if err := j.publish(); err != nil {
+		j.log.Warn("the step could not be written", "error", err)
+	}
+}
+
+func (j *Job) publish() error { return j.write(servercare.RunFile, j.run) }
+
+func (j *Job) write(path string, value any) error {
+	body, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return j.sys.Write(path, append(body, '\n'), 0o644)
+}
+
+func (j *Job) read(path string, value any) {
+	body, err := j.sys.Read(path)
+	if err == nil {
+		err = json.Unmarshal(body, value)
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		j.log.Warn("cannot be read", "file", path, "error", err)
+	}
+}
+
+func (j *Job) lastRun() (run servercare.Run) {
+	j.read(servercare.RunFile, &run)
+	return run
+}
+
+func (j *Job) lastState() (state servercare.State) {
+	j.read(servercare.StateFile, &state)
+	return state
+}
+
+func (j *Job) details() (d details) {
+	j.read(detailsFile, &d)
+	return d
+}
+
+// forget makes every plan invalid until the next look.
+func (j *Job) forget() {
+	if err := j.sys.Remove(detailsFile); err != nil {
+		j.log.Warn("the plan could not be removed", "error", err)
+	}
+}

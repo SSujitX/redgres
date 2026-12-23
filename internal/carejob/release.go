@@ -1,0 +1,104 @@
+package carejob
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"regexp"
+	"strings"
+
+	"github.com/SSujitX/redgres/internal/servercare"
+)
+
+const (
+	latestRelease = "https://api.github.com/repos/SSujitX/redgres/releases/latest"
+	currentDir    = "/opt/redgres/current"
+	upgradeScript = currentDir + "/installer/upgrade.sh"
+	// The update replaces the release that the script came with.
+	scriptCopy = servercare.Dir + "/upgrade.sh"
+)
+
+var plainVersion = regexp.MustCompile(`^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$`)
+
+// newest asks GitHub, as upgrade.sh does. The version that is installed here is
+// not part of the question.
+func (j *Job) newest(ctx context.Context) servercare.Release {
+	version, err := j.latest(ctx)
+	if err != nil {
+		j.log.Warn("the newest release is not known", "error", err)
+		return servercare.Release{Failed: servercare.FailedOffline}
+	}
+	return servercare.Release{Latest: version}
+}
+
+func (j *Job) latest(ctx context.Context) (string, error) {
+	body, err := j.sys.Get(ctx, latestRelease)
+	if err != nil {
+		return "", fail(servercare.FailedOffline, err)
+	}
+	var release struct {
+		Tag string `json:"tag_name"`
+	}
+	if err := json.Unmarshal(body, &release); err != nil {
+		return "", fail(servercare.FailedOffline, err)
+	}
+	version := strings.TrimPrefix(release.Tag, "v")
+	if !plainVersion.MatchString(version) {
+		return "", fail(servercare.FailedOffline, errors.New("GitHub named no version"))
+	}
+	return version, nil
+}
+
+func (j *Job) installedRelease() string {
+	body, err := j.sys.Read(currentDir + "/VERSION")
+	version := strings.TrimSpace(string(body))
+	if _, ok := numbers(version); err != nil || !ok {
+		return ""
+	}
+	return version
+}
+
+func (j *Job) upgrade(ctx context.Context, boot Boot) error {
+	j.step(servercare.StepLooking)
+	want := j.run.Version
+	latest, err := j.latest(ctx)
+	if err != nil {
+		return err
+	}
+	if latest != want || !newer(want, j.installedRelease()) {
+		state := j.lastState()
+		state.Release = servercare.Release{Latest: latest}
+		if err := j.write(servercare.StateFile, filled(state)); err != nil {
+			return err
+		}
+		return errors.Join(fail(servercare.FailedChanged, fmt.Errorf("the newest release is %s", latest)), j.look(ctx, boot, false))
+	}
+	script, err := j.sys.Read(upgradeScript)
+	if errors.Is(err, fs.ErrNotExist) {
+		return fail(servercare.FailedUnsupported, errors.New("the installed release came without its upgrade script"))
+	}
+	if err != nil {
+		return err
+	}
+	if err := j.sys.Write(scriptCopy, script, 0o700); err != nil {
+		return err
+	}
+	defer j.sys.Remove(scriptCopy)
+	j.forget()
+	j.step(servercare.StepInstalling)
+	// It ends this server's console, and must come to its end also when the server
+	// goes down: it takes back what does not work.
+	critical, cancel := context.WithTimeout(context.WithoutCancel(ctx), installTime)
+	defer cancel()
+	err = j.sys.Run(critical, j.out, aptEnv, "/bin/bash", "-p", scriptCopy, "--expect", want)
+	if got := j.installedRelease(); err == nil && got != want {
+		err = fmt.Errorf("version %s is installed", got)
+	}
+	j.step(servercare.StepChecking)
+	down := j.wait(critical, []servercare.Service{servercare.ServiceRedgres})
+	j.lookAgain(critical, boot)
+	// upgrade_failed says that the old release runs.
+	return errors.Join(down, fail(servercare.FailedUpgrade, err))
+}
