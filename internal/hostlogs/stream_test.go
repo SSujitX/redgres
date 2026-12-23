@@ -284,6 +284,54 @@ func TestJournalPagingLosesAndRepeatsNothing(t *testing.T) {
 	}
 }
 
+// What redgres.service writes is in a journal of its own. Another process writes
+// it, so an entry can appear before one that a page would already have passed.
+func TestTwoJournalsInOneView(t *testing.T) {
+	t.Parallel()
+	base := time.Now()
+	now := base
+	var lines []logLine
+	oldest, namespace := 1, ""
+	h := testHelper(func() time.Time { return now })
+	answer := journalOutput(t, &lines, &oldest)
+	h.start = func(ctx context.Context, merged bool, path string, args ...string) (command, error) {
+		namespace = flagValue(args, "--namespace")
+		return answer(ctx, merged, path, args...)
+	}
+	texts := func(source, after string) (string, string) {
+		page, err := h.read(context.Background(), Query{Source: source, Limit: 50, After: after})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, e := range page.Entries {
+			out = append(out, e.Text)
+		}
+		return strings.Join(out, " "), page.Newest
+	}
+	at := func(ago time.Duration, text string) logLine { return logLine{base.Add(-ago), text} }
+	for _, source := range []string{"redgres", "system"} {
+		now = base
+		lines = []logLine{at(time.Second, "a"), at(time.Millisecond, "c")}
+		got, newest := texts(source, "")
+		if again, place := texts(source, newest); got != "a" || again != "" || place != newest || namespace != "+redgres" {
+			t.Fatalf("%s: first %q, then %q, namespace %q", source, got, again, namespace)
+		}
+		lines = []logLine{lines[0], at(2*time.Millisecond, "b"), lines[1]}
+		now = base.Add(time.Second)
+		if more, _ := texts(source, newest); more != "b c" {
+			t.Fatalf("%s: later %q", source, more)
+		}
+	}
+	// The web process must not be able to write into the list of sign-ins.
+	now = base
+	for _, source := range []string{"backup", "terminal", "tunnel", "certificates", "kernel", "sign-ins", "docker"} {
+		if got, _ := texts(source, ""); got != "a b c" || namespace != "" {
+			t.Errorf("%s: %q, namespace %q", source, got, namespace)
+		}
+	}
+}
+
 func TestSearchCannotGuessSecrets(t *testing.T) {
 	t.Parallel()
 	lines := []logLine{{logStart, `[UFW BLOCK] password=hunter2secret from here`}}

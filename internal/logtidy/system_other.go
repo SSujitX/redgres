@@ -20,6 +20,10 @@ func links(fs.FileInfo) uint64 { return 1 }
 
 func allocated(info fs.FileInfo) int64 { return info.Size() }
 
+func changed(info fs.FileInfo) time.Time { return info.ModTime() }
+
+func tryLock(*os.File) (bool, error) { return false, errNotLinux }
+
 func dress(*os.File, fs.FileInfo, time.Time) error { return errNotLinux }
 
 func release(*os.File, int64, int64) error { return errNotLinux }

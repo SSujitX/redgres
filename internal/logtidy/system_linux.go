@@ -1,6 +1,7 @@
 package logtidy
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"syscall"
@@ -25,6 +26,23 @@ func allocated(info fs.FileInfo) int64 {
 		return s.Blocks * 512
 	}
 	return info.Size()
+}
+
+// changed is when a file was last written, renamed or given to somebody.
+func changed(info fs.FileInfo) time.Time {
+	if s, ok := info.Sys().(*syscall.Stat_t); ok {
+		return time.Unix(s.Ctim.Unix())
+	}
+	return time.Time{}
+}
+
+// tryLock takes a lock that lasts until the file is closed, if nobody has it.
+func tryLock(f *os.File) (bool, error) {
+	err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+	if errors.Is(err, unix.EWOULDBLOCK) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // dress gives a new file the time, mode, owner and group of another. The owner

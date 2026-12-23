@@ -310,6 +310,109 @@ func TestOwnerAndModeOfTheLog(t *testing.T) {
 	}
 }
 
+func (s *server) rotationState() *os.File {
+	s.t.Helper()
+	path := filepath.Join(s.root, rotationState)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		s.t.Fatal(err)
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.t.Cleanup(func() { _ = f.Close() })
+	return f
+}
+
+func TestLogsWaitForLogrotate(t *testing.T) {
+	s := newServer(t)
+	logrotate := s.rotationState()
+	if free, err := tryLock(logrotate); !free || err != nil {
+		t.Fatal(free, err)
+	}
+	s.put("pg.log", []byte("small\n"), 0)
+	if err := s.tidy(); err != nil || s.out.Len() > 0 {
+		t.Fatalf("nothing to do: %v %s", err, &s.out)
+	}
+	big := lines("p", 3*testShare)
+	s.put("pg.log", big, 0)
+	s.put("pg.log.1", big, time.Hour)
+	if err := s.tidy(); err != nil || s.out.String() != "left the database logs alone, because logrotate is at work. The next run looks again\n" {
+		t.Fatalf("while logrotate runs: %v %s", err, &s.out)
+	}
+	if !bytes.Equal(s.read("pg.log"), big) || !bytes.Equal(s.read("pg.log.1"), big) || len(s.names()) != 2 {
+		t.Fatalf("changed: %q", s.names())
+	}
+	_ = logrotate.Close()
+	if err := s.tidy(); err != nil || len(s.read("pg.log")) != 0 {
+		t.Fatalf("after logrotate: %v %s", err, &s.out)
+	}
+}
+
+func TestLogrotateWaitsForTheJob(t *testing.T) {
+	s := newServer(t)
+	unlock, free, err := lockRotation(s.root)
+	if !free || err != nil {
+		t.Fatalf("without logrotate: %v %v", free, err)
+	}
+	unlock()
+	logrotate := s.rotationState()
+	if unlock, free, err = lockRotation(s.root); !free || err != nil {
+		t.Fatal(free, err)
+	}
+	if got, err := tryLock(logrotate); got || err != nil {
+		t.Fatalf("both have the lock: %v", err)
+	}
+	unlock()
+	if got, err := tryLock(logrotate); !got || err != nil {
+		t.Fatalf("the lock stays: %v", err)
+	}
+}
+
+// Without the lock too: the first run of logrotate has no file to hold it on.
+func TestArchiveThatIsStillWritten(t *testing.T) {
+	s := newServer(t)
+	s.put("pg.log.1", []byte("the first half\n"), 0)
+	dir, err := databaseLogs.open(s.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	l, err := databaseLogs.list(context.Background(), dir)
+	if err != nil || len(l.archives) != 1 {
+		t.Fatal(l, err)
+	}
+	whole := []byte("the first half\nand the second\n")
+	s.put("pg.log.1", whole, 0)
+	if err := shift(context.Background(), dir, l, "pg.log", testLimit); !errors.Is(err, errRotated) {
+		t.Fatalf("shift: %v", err)
+	}
+	if got := s.names(); !slices.Equal(got, []string{"pg.log.1"}) || !bytes.Equal(s.read("pg.log.1"), whole) {
+		t.Fatalf("left %q", got)
+	}
+}
+
+func TestLogWhoseArchivesWereJustMoved(t *testing.T) {
+	s := newServer(t)
+	big := lines("p", 3*testShare)
+	s.put("pg.log", big, 0)
+	s.put("pg.log.2", []byte("older\n"), 48*time.Hour)
+	if err := s.tidy(); !errors.Is(err, errRotated) || !bytes.Equal(s.read("pg.log"), big) || len(s.names()) != 2 {
+		t.Fatalf("%v, left %q", err, s.names())
+	}
+	info, err := os.Stat(s.path("pg.log.2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for age, want := range map[time.Duration]bool{0: true, 59 * time.Minute: true, 61 * time.Minute: false, -time.Hour: false} {
+		at := info.Sys().(*syscall.Stat_t)
+		at.Ctim = syscall.NsecToTimespec(time.Now().Add(-age - time.Millisecond).UnixNano())
+		if got := justMoved(file{info: info}); got != want {
+			t.Errorf("moved %s ago: %v", age, got)
+		}
+	}
+}
+
 // A program goes on writing while its log is shortened again and again. What is
 // left is whole and in order, and next to nothing falls between the last look at
 // the log and its truncation.
