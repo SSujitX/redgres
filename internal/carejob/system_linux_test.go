@@ -36,7 +36,7 @@ func TestReadRequestOnHostileFiles(t *testing.T) {
 			t.Fatal(name, err)
 		}
 		done := make(chan error, 1)
-		go func() { _, err := readRequest(path); done <- err }()
+		go func() { _, err := readRequest(path, os.Geteuid()); done <- err }()
 		select {
 		case err := <-done:
 			if (err == nil) != c.ok {
@@ -47,7 +47,7 @@ func TestReadRequestOnHostileFiles(t *testing.T) {
 		}
 	}
 	_ = os.RemoveAll(path)
-	if _, err := readRequest(path); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := readRequest(path, os.Geteuid()); !errors.Is(err, fs.ErrNotExist) {
 		t.Error(err)
 	}
 
@@ -57,14 +57,17 @@ func TestReadRequestOnHostileFiles(t *testing.T) {
 	if err := errors.Join(write("request", "{}"), os.Chown(path, 4711, 4711)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readRequest(path); err == nil {
+	if _, err := readRequest(path, 0); err == nil {
 		t.Error("a file of a third account was read")
 	}
-	if err := os.Chown(dir, 4711, 4711); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := readRequest(path); err != nil {
-		t.Errorf("the console's own file: %v", err)
+	// The installer gives the directory to root, and the file stays the console's.
+	for _, owner := range []int{0, 4711} {
+		if err := os.Chown(dir, owner, 4711); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readRequest(path, 4711); err != nil {
+			t.Errorf("the console's own file in a directory of %d: %v", owner, err)
+		}
 	}
 }
 
@@ -202,6 +205,43 @@ func TestRunGivesNothingAway(t *testing.T) {
 	}
 	if err := (Host{}).Run(t.Context(), &out, nil, "/bin/false"); err == nil {
 		t.Error("a failure was lost")
+	}
+}
+
+// Where the kernel can be asked, it is: nothing is lost by that.
+func TestDropFileCache(t *testing.T) {
+	host := Host{}
+	if _, err := os.Stat(dropCaches); err != nil {
+		t.Skip("this kernel cannot do it")
+	}
+	if host.FileCache() < 0 {
+		if err := host.DropFileCache(); err == nil {
+			t.Error("the kernel took what the job calls impossible")
+		}
+		return
+	}
+	name := filepath.Join(t.TempDir(), "file")
+	body := bytes.Repeat([]byte("redgres\n"), 4<<20)
+	file, err := os.Create(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if _, err := file.Write(body); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	before := host.FileCache()
+	if err := host.DropFileCache(); err != nil {
+		t.Fatal(err)
+	}
+	if after := host.FileCache(); after >= before {
+		t.Errorf("%d before, %d after", before, after)
+	}
+	if got, err := os.ReadFile(name); err != nil || !bytes.Equal(got, body) {
+		t.Errorf("the file is another one now: %v", err)
 	}
 }
 

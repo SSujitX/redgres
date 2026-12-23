@@ -13,7 +13,8 @@ export function Terminal() {
       <H2>Turn it on</H2>
       <p>
         This works only on the server, so that nobody who breaks into the console can do it. Connect with SSH once, run
-        this and type your Redgres password. If you did not sign in as root, type <code>sudo -i</code> first.
+        this and type your Redgres password. If you did not sign in as root, type <code>sudo -i</code> first, or{" "}
+        <code>su -</code> on a Debian without it.
       </p>
       <Cmd id="terminal-on" />
       <p>
@@ -209,6 +210,113 @@ export function Logs() {
   );
 }
 
+export function LiveStats() {
+  return (
+    <>
+      <Lead>
+        <Ui>Live stats</Ui> shows how busy this server is, what uses it, and what is about to run out. The numbers are new
+        every two seconds.
+      </Lead>
+      <H2>The last hour</H2>
+      <p>
+        Four charts stand under each other and share one time. Point at any of them: the line runs through all four, and
+        the numbers on the right are then those of that moment. So you see whether the processor was busy because the disk
+        was, or because somebody loaded a lot of data.
+      </p>
+      <Terms>
+        <Term name="Processor">How much of all cores together is in use.</Term>
+        <Term name="Memory">What programs need. What Linux only borrows for files does not count, because it gives it back.</Term>
+        <Term name="Network">What this server received stands above the line, what it sent below.</Term>
+        <Term name="Disk activity">What was read stands above the line, what was written below.</Term>
+      </Terms>
+      <p>
+        With the keyboard, go to the row of times with <kbd>Tab</kbd>. The arrow keys move the moment,{" "}
+        <kbd>Page Up</kbd> and <kbd>Page Down</kbd> move it by five minutes, and <kbd>Esc</kbd> goes back to now. All times
+        are in UTC, like those of the logs and the audit log. So you can look up in <DocLink to="logs" /> what happened at a
+        peak.
+      </p>
+      <p>
+        A peak is no fault. A processor that is busy for a long time, or a memory that fills up more every day, is one. The
+        page says so at the top when it happens.
+      </p>
+      <H2>What uses the server</H2>
+      <p>
+        Every service of Redgres has a row of its own, with its share of the whole processor and its memory.{" "}
+        <Ui>Everything else</Ui> is the system and every program that does not belong to Redgres. If that is the largest
+        row, look at <Ui>Busiest processes</Ui> below. It names each program and the account it runs as.
+      </p>
+      <p>
+        If PostgreSQL is busy, one slow query is often the reason. This shows what it is doing:
+      </p>
+      <Cmd id="postgres-running" />
+      <H2>Memory</H2>
+      <p>
+        Up to about 90% is normal for a server that is well used. When nothing is left, Linux ends a program, and often
+        that is PostgreSQL. More memory from your hosting company helps for good. Swap helps with short peaks only.
+      </p>
+      <p>
+        Linux also uses memory that is left over: it keeps copies of files there, because reading them again is faster. The
+        chart does not count these copies, because every program gets their place as soon as it needs it.{" "}
+        <Ui>Free up</Ui> gives it back at once.
+      </p>
+      <p>
+        PostgreSQL shares a part of its memory between its processes. The row counts that part once, the list of processes
+        counts it for each of them, so the two do not add up.
+      </p>
+      <H2>Free up memory and disk</H2>
+      <ol>
+        <li>
+          Choose <Ui>Free up</Ui> at the top of the page. The window shows the memory that holds copies of files, and what
+          nothing needs on the disk, each with its size.
+        </li>
+        <li>Remove the check from what should stay, and enter your Redgres password.</li>
+        <li>
+          Choose <Ui>Free up</Ui>. The page shows how it goes on, and then how much was freed.
+        </li>
+      </ol>
+      <p>
+        No program is stopped, and databases, backups, logs and settings are not touched. After you freed memory, databases
+        read from the disk and are slower for a while, until Linux has its copies again. So do this when you need it, not
+        every day. If programs themselves fill the memory, it does not help: the list above shows which one it is.{" "}
+        <DocLink to="updates" /> explains each part on the disk.
+      </p>
+      <H2>Load and waiting</H2>
+      <p>
+        <Ui>Load</Ui> is three numbers: how much work wanted to run in the last 1, 5 and 15 minutes. As long as they stay
+        below the number of cores, nothing has to wait.
+      </p>
+      <Terms>
+        <Term name="Waits for the disk">
+          Above about 20% for a long time, the disk is too slow for the work. Often a missing index makes PostgreSQL read
+          far too much.
+        </Term>
+        <Term name="Waits for its host">
+          Your server shares a machine with others, and they take processor time from it. You cannot change that here. Above
+          about 10% for days, ask your hosting company.
+        </Term>
+      </Terms>
+      <H2>If a number is missing</H2>
+      <p>
+        <Ui>Not measured</Ui> means that the system does not tell Redgres. This happens in containers and on some small
+        virtual servers, and it is no fault. The last hour is kept in memory only, so after a restart of the console the
+        charts begin anew.
+      </p>
+      <p>
+        Redgres reads the names of programs, never what was typed behind them, because some programs get passwords that way.
+      </p>
+      <H2>The same with commands</H2>
+      <Cmd id="health-watch" />
+      <Cmd id="health-memory" />
+      <Cmd id="health-load" />
+      <Cmd id="health-processors" />
+      <Cmd id="health-waiting" />
+      <Cmd id="health-network" />
+      <Cmd id="health-disk" />
+      <Cmd id="health-containers" />
+    </>
+  );
+}
+
 export function Services() {
   return (
     <>
@@ -218,9 +326,13 @@ export function Services() {
       </Lead>
       <H2>See everything at once</H2>
       <p>
-        <Ui>System</Ui> shows the services with a word for each. <Ui>Reachable</Ui> is good. <Ui>Unavailable</Ui> means
+        <Ui>Health and backups</Ui> shows the services with a word for each. <Ui>Reachable</Ui> is good. <Ui>Unavailable</Ui> means
         that Redgres got no answer. <Ui>Not set up</Ui> means that it was never installed, which is no fault. On the
         server, these two commands show the same.
+      </p>
+      <p>
+        To restart one, go to <Ui>Updates and clean-up</Ui>, <Ui>Restart</Ui>. The commands below do the same, and help when
+        the console is not there.
       </p>
       <Cmd id="services-list" />
       <Cmd id="services-containers" />
@@ -322,7 +434,7 @@ export function Backups() {
       </p>
       <H2>See whether it worked</H2>
       <p>
-        <Ui>System</Ui> shows <Ui>Last backup</Ui>, <Ui>Last restore test</Ui> and <Ui>Copy on another server</Ui>. A
+        <Ui>Health and backups</Ui> shows <Ui>Last backup</Ui>, <Ui>Last restore test</Ui> and <Ui>Copy on another server</Ui>. A
         warning appears when a run failed, when there is no backup from the last 36 hours, and when no restore test has
         passed for 30 days.
       </p>
@@ -525,9 +637,15 @@ export function Updates() {
   return (
     <>
       <Lead>
-        Redgres updates itself with one command. Ubuntu, PostgreSQL, PgBouncer and Docker are updated separately, with the
-        tools of Ubuntu. Make a backup before both.
+        The page <Ui>Updates and clean-up</Ui> shows what is waiting on this server, installs it, makes room and restarts
+        things. Nothing happens before you say so, and each action asks for your Redgres password.
       </Lead>
+      <H2>What is waiting</H2>
+      <p>
+        Redgres looks once a day. <Ui>Look again</Ui> asks at once. The list shows each package with the version it has and
+        the one it would get. Exactly these versions are installed. If something changed since you looked, nothing is
+        installed and you see the new list.
+      </p>
       <H2>Update Redgres</H2>
       <ol>
         <li>
@@ -537,31 +655,95 @@ export function Updates() {
           </a>
           .
         </li>
-        <li>Make a backup.</li>
-        <li>Run the update. It also works in the terminal of the console.</li>
-        <li>Load the page again and look at the version, at the bottom left.</li>
+        <li>
+          Make a backup. <DocLink to="backups" /> shows how.
+        </li>
+        <li>
+          Choose <Ui>Upgrade to</Ui> with the new version. The console is away for about a minute, and the page comes back by
+          itself.
+        </li>
       </ol>
+      <p>
+        Databases, users, passwords and settings stay. PostgreSQL and Redis go on. If the new version does not start, the
+        one from before comes back by itself.
+      </p>
+      <H2>Update the system</H2>
+      <p>
+        Security updates matter most. Install them soon after they appear. They are marked in the list, and{" "}
+        <Ui>Security only</Ui> leaves out the rest.
+      </p>
+      <p>
+        Updates of PostgreSQL, PgBouncer and Docker restart what they update. They stand apart and are not chosen, so that a
+        database never goes down by surprise. Choose them in a quiet hour, after a backup. PostgreSQL stays within its
+        version: it never goes from 17 to 18.
+      </p>
+      <p>
+        <Ui>Held back</Ui> means that the system does not install a package now, for example because somebody fixed its
+        version. Redgres leaves it alone. Redis, pgAdmin and Redis Insight are not in the list, because they change with
+        Redgres. Do not change their images yourself: Redgres is tested with the ones it installed.
+      </p>
+      <H2>Clean up</H2>
+      <Terms>
+        <Term name="Downloaded packages">Installation files that are not needed any more. Often the largest part.</Term>
+        <Term name="Unused packages">Old kernels and what came along with a program that is gone. The kernel that runs stays.</Term>
+        <Term name="Old images">Earlier versions of Redis, pgAdmin and Redis Insight. Images of your own programs stay.</Term>
+        <Term name="Crash reports">What the system wrote down about programs that crashed.</Term>
+      </Terms>
+      <p>
+        Databases, backups, logs and settings are never touched. <DocLink to="disk-space" /> shows how to limit logs and
+        backups.
+      </p>
+      <H2>Restart a service or the server</H2>
+      <p>
+        A service that still runs the version from before an update says so. So does the server when a new kernel waits.
+        Restarting the server takes everything away for a minute or two. The page waits and shows the result. It refuses a
+        second restart within ten minutes, so that you can always get in.
+      </p>
+      <H2>If something does not work</H2>
+      <Terms>
+        <Term name="Something had changed">Look at the new list and start again. Nothing was installed.</Term>
+        <Term name="Another program installs packages">
+          Often the system itself, which installs security updates in the morning. Try again some minutes later.
+        </Term>
+        <Term name="The package manager reported an error">
+          Choose <Ui>Show the output</Ui>. The last lines name the package. If an earlier installation was cut off, this
+          finishes it:
+        </Term>
+      </Terms>
+      <Cmd id="health-packages-repair" />
+      <Terms>
+        <Term name="The helper is missing or does not begin">
+          A small program on the server does the work. Look whether it is there, and start it. If it is missing, install the
+          same version of Redgres again.
+        </Term>
+      </Terms>
+      <Cmd id="care-status" />
+      <Cmd id="care-start" />
+      <Cmd id="update-repair" />
+      <Cmd id="care-last" />
+      <Cmd id="care-output" />
+      <H2>The same with commands</H2>
+      <p>
+        These work in the terminal and over SSH, also when the console is away. They do not hold back what restarts a
+        database.
+      </p>
       <Cmd id="redgres-version" />
       <Cmd id="backup-run" />
       <Cmd id="update-redgres" />
-      <p>
-        Databases, users, passwords and settings stay. If the update fails, it puts the version before back by itself.
-        Read what it printed, remove the cause and run it again.
-      </p>
-      <Cmd id="update-repair" />
-      <H2>Update Ubuntu, PostgreSQL and Docker</H2>
-      <p>
-        Security updates matter most here. Choose a quiet hour: PostgreSQL and the containers can restart. The update
-        stays within your PostgreSQL version. It never goes from 17 to 18.
-      </p>
       <Cmd id="health-updates-look" />
       <Cmd id="health-updates-list" />
+      <Cmd id="health-updates-security" />
       <Cmd id="health-updates-install" />
+      <Cmd id="health-packages-clean" />
+      <Cmd id="health-packages-unused" />
+      <Cmd id="health-images-list" />
+      <Cmd id="health-image-delete" />
+      <Cmd id="health-crashes" />
+      <Cmd id="health-crashes-delete" />
       <Cmd id="health-restart-needed" />
       <Cmd id="health-reboot" />
       <p>
-        Do not change the image of Redis in <code>/etc/redgres/redis-compose.yml</code> yourself. Redgres is tested with
-        the one it installed.
+        <DocLink to="services" /> has the commands that restart one service.
       </p>
       <H2>Go back to an earlier version</H2>
       <p>
@@ -712,7 +894,8 @@ export function FirewallPorts() {
     <>
       <Lead>
         Redgres needs no open port of its own once a domain is connected. Only SSH has to be reachable from outside, and
-        PostgreSQL if you open it to other computers. This article shows how to check that, and how to use the firewall of Ubuntu, called UFW.
+        PostgreSQL if you open it to other computers. This article shows how to check that, and how to use the firewall UFW.
+        Ubuntu has it. On Debian you install it first, with <code>apt-get install ufw</code>.
       </Lead>
       <H2>Which port is for whom</H2>
       <div className="doc-table-wrap">
@@ -775,8 +958,8 @@ export function FirewallPorts() {
       <Cmd id="ports-redgres" />
       <p>
         Every line should show <code>127.0.0.1</code>, except 8989 during the setup, and 5432 and 6432 while access from
-        other computers is open. If they show <code>0.0.0.0</code> or <code>*</code> while <Ui>Security overview</Ui> says
-        closed, somebody changed the settings by hand.
+        other computers is open. If they show <code>0.0.0.0</code> or <code>*</code> while <Ui>Settings</Ui> says closed,
+        somebody changed the settings by hand.
       </p>
       <Cmd id="ports-list" />
       <Cmd id="firewall-status" />
@@ -825,13 +1008,18 @@ export function ServerHealth() {
         Five minutes a month keep a server healthy. Look at the disk, the memory, the updates and the backups. All
         commands here only read, unless they say otherwise.
       </Lead>
+      <p>
+        <Ui>Live stats</Ui> shows most of this without a command, and says at the top when something runs out.{" "}
+        <DocLink to="live-stats" /> explains the numbers.
+      </p>
       <H2>Disk</H2>
       <Cmd id="health-disk" />
       <Cmd id="health-disk-large" />
       <Cmd id="postgres-databases-list" />
       <p>
         PostgreSQL stops when the disk is full, and a restore test needs room too. Act early: lower the limit of the logs
-        under <Ui>System</Ui>, keep fewer backups, or get a bigger disk. <DocLink to="disk-space" /> shows each step.
+        in <Ui>Settings</Ui>, remove what nothing needs under <Ui>Updates and clean-up</Ui>, keep fewer backups, or get a
+        bigger disk. <DocLink to="disk-space" /> shows each step.
       </p>
       <Cmd id="logs-size" />
       <Cmd id="backup-size" />
@@ -853,21 +1041,20 @@ export function ServerHealth() {
       </p>
       <Cmd id="postgres-running" />
       <H2>Updates</H2>
-      <Cmd id="health-updates-look" />
+      <p>
+        <Ui>Updates and clean-up</Ui> shows what is waiting, and installs it. <DocLink to="updates" /> explains each choice.
+      </p>
       <Cmd id="health-updates-list" />
       <Cmd id="health-restart-needed" />
-      <p>
-        <DocLink to="updates" /> shows how to install them.
-      </p>
       <H2>Clock</H2>
       <p>
-        A wrong clock breaks certificates, the sign-in and the order of backups. Ubuntu sets it by itself.
+        A wrong clock breaks certificates, the sign-in and the order of backups. The system sets it by itself.
       </p>
       <Cmd id="health-time" />
       <H2>Once a month</H2>
       <ol>
         <li>
-          Look at <Ui>System</Ui>: all services, last backup, last restore test, copy on another server.
+          Look at <Ui>Health and backups</Ui>: all services, last backup, last restore test, copy on another server.
         </li>
         <li>Look at the disk and install the updates.</li>
         <li>
@@ -910,7 +1097,7 @@ export function DiskSpace() {
       <H2>Change a limit</H2>
       <Terms>
         <Term name="Server logs and audit log">
-          Go to <Ui>System</Ui>, <Ui>Disk space</Ui>, and choose. More is saved at once. Less deletes the oldest records
+          Go to <Ui>Settings</Ui>, <Ui>Logs and records</Ui>, and choose. More is saved at once. Less deletes the oldest records
           for good, so it asks for your Redgres password.
         </Term>
         <Term name="Backups">
@@ -926,7 +1113,7 @@ export function DiskSpace() {
       <p>
         A job looks at them every hour, and right after you change the limit. Half of the limit is for the journal of the
         system, a quarter for PostgreSQL and PgBouncer, and a quarter for the files <code>syslog</code>,{" "}
-        <code>auth.log</code> and <code>kern.log</code>. When one of the three is over its share, its oldest lines go, also
+        <code>auth.log</code> and <code>kern.log</code>. Debian writes these three only if <code>rsyslog</code> is installed. When one of the three is over its share, its oldest lines go, also
         while the others have room.
       </p>
       <p>
@@ -939,7 +1126,10 @@ export function DiskSpace() {
       </p>
       <ol>
         <li>Look how full the disk is, and what takes the space.</li>
-        <li>Delete the packages Ubuntu keeps, and shorten the logs. Both are safe.</li>
+        <li>
+          Clean up under <Ui>Updates and clean-up</Ui>, and shorten the logs. Both are safe. If the console does not answer
+          any more, the commands below do it.
+        </li>
         <li>
           If the backups are the largest part, keep fewer of them, and copy them to another server:{" "}
           <DocLink to="backups" at="Copy the backups off this server">
@@ -957,6 +1147,7 @@ export function DiskSpace() {
       <Cmd id="health-disk" />
       <Cmd id="health-disk-large" />
       <Cmd id="health-packages-clean" />
+      <Cmd id="health-packages-unused" />
       <Cmd id="logs-tidy" />
       <Cmd id="postgres-start" />
     </>
@@ -973,10 +1164,11 @@ export function ExpertTools() {
       <H2>Open a tool</H2>
       <ol>
         <li>
-          Connect a domain first. Without one the page says <Ui>Set up Domain &amp; Network first</Ui>.
+          Connect a domain first. Without one the page of the tool says that it has no address yet.
         </li>
         <li>
-          Go to <Ui>Expert tools</Ui> and choose <Ui>Open pgAdmin</Ui> or <Ui>Open Redis Insight</Ui>. A new tab opens.
+          Go to <Ui>pgAdmin</Ui>, below PostgreSQL, or to <Ui>Redis Insight</Ui>, below Redis, and choose{" "}
+          <Ui>Open pgAdmin</Ui> or <Ui>Open Redis Insight</Ui>. A new tab opens.
         </li>
         <li>If Cloudflare asks for your e-mail address, sign in as you do for the console.</li>
       </ol>
@@ -1020,8 +1212,8 @@ export function ExpertTools() {
       </p>
       <H2>The login of pgAdmin</H2>
       <p>
-        You need it rarely, because the console signs you in. <Ui>Reveal pgAdmin login</Ui> shows the e-mail address, the
-        password and the master password. The master password protects what you save in pgAdmin.
+        You need it rarely, because the console signs you in. <Ui>Reveal login</Ui> on the page <Ui>pgAdmin</Ui> shows the
+        e-mail address, the password and the master password. The master password protects what you save in pgAdmin.
       </p>
       <H2>If a tool does not open</H2>
       <Terms>
@@ -1029,7 +1221,7 @@ export function ExpertTools() {
           The browser blocked the new tab. Allow pop-ups for this site, then try again.
         </Term>
         <Term name="“Open this tool from the Redgres console.”">
-          The sign-in of the tool is over, or you used its address directly. Open it from <Ui>Expert tools</Ui>.
+          The sign-in of the tool is over, or you used its address directly. Open it from its page in the console.
         </Term>
         <Term name="An error page of Cloudflare">Look at the tunnel and at the container.</Term>
       </Terms>

@@ -192,9 +192,9 @@ func TestLowerLimitsNeedTheOwnerPassword(t *testing.T) {
 		}
 	}
 	want := []string{
-		`admin logs failure {"from":1024,"to":512}`, `admin logs failure {"from":1024,"to":512}`, `admin logs success {"from":1024,"to":512}`,
-		`admin logs success {"from":512,"to":512}`, `admin logs success {"from":512,"to":5120}`,
-		`admin audit failure {"from":365,"to":90}`, `admin audit success {"from":365,"to":90}`, `admin audit success {"from":90,"to":180}`,
+		`admin logs, 1024 to 512 MB failure {"from":1024,"to":512}`, `admin logs, 1024 to 512 MB failure {"from":1024,"to":512}`, `admin logs, 1024 to 512 MB success {"from":1024,"to":512}`,
+		`admin logs, 512 to 512 MB success {"from":512,"to":512}`, `admin logs, 512 to 5120 MB success {"from":512,"to":5120}`,
+		`admin audit log, 365 to 90 days failure {"from":365,"to":90}`, `admin audit log, 365 to 90 days success {"from":365,"to":90}`, `admin audit log, 90 to 180 days success {"from":90,"to":180}`,
 	}
 	if got := f.audited(); !slices.Equal(got, want) {
 		t.Fatalf("audit = %q", got)
@@ -274,7 +274,7 @@ func TestLimitThatCannotBeWrittenIsNotStored(t *testing.T) {
 	if got, raw := f.get(); got.Logs.LimitMB != 1024 {
 		t.Fatalf("the console shows a limit the job does not have: %s", raw)
 	}
-	if got := f.audited(); !slices.Equal(got, []string{`admin logs failure {"from":1024,"to":2048}`}) {
+	if got := f.audited(); !slices.Equal(got, []string{`admin logs, 1024 to 2048 MB failure {"from":1024,"to":2048}`}) {
 		t.Fatalf("audit = %q", got)
 	}
 	if !strings.Contains(f.log.String(), "log limit not written") {

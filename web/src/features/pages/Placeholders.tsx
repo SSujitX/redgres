@@ -71,7 +71,7 @@ export function SectionPage({
   }
 
   if (section === "audit") {
-    return <AuditPage />;
+    return <AuditPage onOpenSettings={onOpenSettings} />;
   }
 
   if (section === "redis-keys") {
@@ -95,11 +95,11 @@ export function SectionPage({
   }
 
   if (section === "system") {
-    return <SystemPage csrf={csrf} onStatus={onStatus} onSelectArticle={onSelectArticle} />;
+    return <SystemPage onStatus={onStatus} onOpenSettings={onOpenSettings} onSelectArticle={onSelectArticle} />;
   }
 
   if (section === "stats") {
-    return <StatsPage onNavigate={onNavigate} onSelectArticle={onSelectArticle} />;
+    return <StatsPage csrf={csrf} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />;
   }
 
   if (section === "updates") {
@@ -111,7 +111,7 @@ export function SectionPage({
   }
 
   if (section === "logs") {
-    return <LogsPage />;
+    return <LogsPage onOpenSettings={onOpenSettings} />;
   }
 
   if (section === "terminal") {
@@ -129,6 +129,8 @@ export function SectionPage({
         csrf={csrf}
         toolLinks={toolLinks}
         expertTools={expertTools}
+        onNavigate={onNavigate}
+        onSelectArticle={onSelectArticle}
       />
     );
   }

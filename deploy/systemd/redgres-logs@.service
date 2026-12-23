@@ -39,6 +39,11 @@ ProtectHome=true
 # That right would also open every secret on this server, so those are not there.
 TemporaryFileSystem=/etc/redgres:ro /var/lib:ro
 BindReadOnlyPaths=-/etc/redgres/tls-targets
+# Behind the sockets in /run are systemd, D-Bus and others, which do for root
+# whatever it asks. Docker does too, but only its socket gives the logs of the
+# containers, so that one stays.
+TemporaryFileSystem=/run:ro
+BindReadOnlyPaths=-/run/docker.sock -/run/log/journal -/run/systemd/system
 InaccessiblePaths=-/etc/shadow -/etc/gshadow -/etc/ssl/private -/etc/letsencrypt -/etc/ssh -/etc/cloudflared -/var/backups -/boot
 PrivateTmp=true
 PrivateDevices=true

@@ -50,7 +50,8 @@ func (c Client) Read(ctx context.Context, q Query) (Page, error) {
 
 // Usage says how much space the logs take.
 type Usage struct {
-	// SystemBytes is the journal and the files rsyslog keeps beside it.
+	// SystemBytes is the journal of the system, that of redgres.service and the
+	// files rsyslog keeps beside them.
 	SystemBytes int64 `json:"system_bytes"`
 	// DatabaseBytes is what PostgreSQL and PgBouncer wrote.
 	DatabaseBytes int64 `json:"database_bytes"`

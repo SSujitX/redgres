@@ -10,6 +10,7 @@ import (
 	"github.com/SSujitX/redgres/internal/changes"
 	"github.com/SSujitX/redgres/internal/hostlogs"
 	"github.com/SSujitX/redgres/internal/redisadmin"
+	"github.com/SSujitX/redgres/internal/servercare"
 )
 
 // effect is what a call does to the server.
@@ -71,6 +72,8 @@ const (
 	consoleKeys     = "A key that could make keys could give itself more rights and a longer life."
 	consoleSwitches = "The switches are the owner's second lock. A key works within them and cannot turn them."
 	consoleAccess   = "It opens a port of this server to others. Only the owner decides that."
+	consoleCare     = "It installs, removes or restarts something on this server. Only the owner decides that."
+	consoleOutput   = "It is what programs printed that ran as root. Only the owner reads it."
 	consoleStorage  = "A key that could shorten the logs and the audit log could hide what it did."
 	consoleTerminal = "The terminal is a root shell. It opens only for the owner, who types the owner password for it."
 	consoleDomain   = "The domain and its access rules are the door to this console. A mistake there locks the owner out."
@@ -91,9 +94,15 @@ func (s *Server) endpoints() []endpoint {
 		{method: "GET", path: "/api/v1/backup", handler: s.handleBackup, keys: true, tool: "redgres_backup_status", effect: effectRead, capabilities: []string{"platform.read"},
 			summary: "Last backup, restore test and copy on another machine", answer: answers[backupBody]()},
 		{method: "GET", path: "/api/v1/settings/changes", handler: s.handleChangeSwitches, keys: true, tool: "redgres_change_switches", effect: effectRead, capabilities: []string{"platform.read"},
-			summary: "Which kinds of data changes are allowed", detail: "Only the owner can turn a switch on, in the console under System.", answer: answers[changeSwitchesBody]()},
+			summary: "Which kinds of data changes are allowed", detail: "Only the owner can turn a switch on, in the console under Settings.", answer: answers[changeSwitchesBody]()},
 		{method: "GET", path: "/api/v1/storage", handler: s.handleStorage, keys: true, tool: "redgres_storage", effect: effectRead, capabilities: []string{"platform.read"},
-			summary: "Free disk space, and the limits of the logs and the audit log", detail: "logs.used is null when the logs could not be measured. Only the owner can change the limits, in the console under System.", answer: answers[storageBody]()},
+			summary: "Free disk space, and the limits of the logs and the audit log", detail: "logs.used is null when the logs could not be measured. Only the owner can change the limits, in the console under Settings.", answer: answers[storageBody]()},
+		{method: "GET", path: "/api/v1/server/stats", handler: s.handleServerStats, keys: true, tool: "redgres_server_stats", effect: effectRead, capabilities: []string{"platform.read"}, stored: true, isUse: notLive,
+			summary: "Processor, memory, disks, network, services and the busiest processes of the server", detail: "Rates and percentages are averages of the last seconds. What could not be measured is null.", answer: answers[serverStatsBody]()},
+		{method: "GET", path: "/api/v1/server/stats/history", handler: s.handleServerHistory, keys: true, effect: effectRead, capabilities: []string{"platform.read"}, isUse: notLive,
+			summary: "The last hour of the server, one point every ten seconds", detail: "A missing point means that nothing was measured then.", answer: answers[serverHistoryBody]()},
+		{method: "GET", path: "/api/v1/server/care", handler: s.handleServerCare, keys: true, tool: "redgres_server_care", effect: effectRead, capabilities: []string{"platform.read"}, stored: true, isUse: notLive,
+			summary: "Updates, what can be cleaned up, and the last action on the server", detail: "state is what the last look found, and state.at says when that was. Only the owner can start an action, in the console under Server.", answer: answers[serverCareBody]()},
 		{method: "GET", path: "/api/v1/operations/{id}", handler: s.handleGetOperation, keys: true, tool: "redgres_operation", effect: effectRead, capabilities: []string{"platform.read"},
 			summary: "State of a task that runs in the background", detail: "Duplicating a database answers at once with the id of such a task. Ask again every few seconds until status is succeeded, failed or indeterminate.", answer: answers[operationGetBody]()},
 		{method: "GET", path: "/api/v1/search", handler: s.handleSearch, keys: true, tool: "redgres_search", effect: effectRead, capabilities: []string{"platform.read", "postgres.read", "redis.read"},
@@ -169,7 +178,7 @@ func (s *Server) endpoints() []endpoint {
 		{method: "GET", path: "/api/v1/postgres/security", handler: s.handlePostgresSecurity, keys: true, tool: "redgres_postgres_security", effect: effectRead, capabilities: []string{"postgres.read"},
 			summary: "Open databases, missing passwords and current connections", answer: answers[postgresSecurityBody]()},
 		{method: "GET", path: "/api/v1/postgres/access", handler: s.handlePostgresAccess, keys: true, tool: "redgres_postgres_access", effect: effectRead, capabilities: []string{"postgres.read"},
-			summary: "Whether other computers may connect to PostgreSQL, and which", detail: "Only the owner can change it, in the console under PostgreSQL, Security overview.", answer: answers[postgresAccessBody]()},
+			summary: "Whether other computers may connect to PostgreSQL, and which", detail: "Only the owner can change it, in the console under Settings.", answer: answers[postgresAccessBody]()},
 
 		{method: "GET", path: "/api/v1/redis/status", handler: s.handleRedisStatus, keys: true, tool: "redgres_redis_status", effect: effectRead, capabilities: []string{"redis.read"},
 			summary: "Version, memory and number of keys of Redis", answer: answers[redisStatusBody]()},
@@ -240,6 +249,8 @@ func (s *Server) endpoints() []endpoint {
 			summary: "Set how much space the logs of the server may take"},
 		{method: "PUT", path: "/api/v1/storage/audit", handler: s.handleStorageAuditSet, console: consoleStorage, effect: effectChange, capabilities: []string{"platform.settings"},
 			summary: "Set how long the audit log is kept"},
+		{method: "GET", path: "/api/v1/server/care/output", handler: s.handleServerCareOutput, console: consoleOutput, effect: effectRead, capabilities: []string{"platform.settings"}, isUse: notLive,
+			summary: "The end of what the last action on the server printed"},
 		{method: "GET", path: "/api/v1/terminal", handler: s.handleTerminal, console: consoleTerminal, effect: effectRead, capabilities: []string{"platform.terminal"},
 			summary: "Whether a terminal can be opened"},
 		{method: "POST", path: "/api/v1/terminal/open", handler: s.handleTerminalOpen, console: consoleTerminal, effect: effectChange, long: true, capabilities: []string{"platform.terminal"},
@@ -256,6 +267,21 @@ func (s *Server) endpoints() []endpoint {
 			summary: "State of the domain"},
 		{method: "GET", path: "/api/v1/domain/oauth/callback", handler: s.handleDomainOAuthCallback, public: true, console: consoleDomain, effect: effectChange, long: true,
 			summary: "Return from the Cloudflare sign-in"},
+	}
+	for _, care := range []struct {
+		action  servercare.Action
+		effect  effect
+		summary string
+	}{
+		{servercare.Check, effectChange, "Look for updates and for what can be cleaned up"},
+		{servercare.Update, effectChange, "Install the updates of the system"},
+		{servercare.Clean, effectDestroy, "Remove what nothing on the server needs any more"},
+		{servercare.Restart, effectChange, "Restart one service"},
+		{servercare.Reboot, effectChange, "Restart the server"},
+		{servercare.Upgrade, effectChange, "Install the newest release of Redgres"},
+	} {
+		list = append(list, endpoint{method: "POST", path: "/api/v1/server/care/" + string(care.action), handler: s.handleServerCareAction(care.action), summary: care.summary,
+			console: consoleCare, effect: care.effect, capabilities: []string{"platform.settings"}})
 	}
 	for _, change := range []struct {
 		method, path, summary string

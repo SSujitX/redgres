@@ -77,6 +77,26 @@ func (g group) list(ctx context.Context, dir *os.Root) (listing, error) {
 	return l, err
 }
 
+func (f file) tooBig(share int64) bool { return f.info.Size() > share && f.bytes > share }
+
+// space is what the files take. Of a log it counts only the share it will keep.
+func (l listing) space(share int64) (sum int64) {
+	for _, f := range l.logs {
+		sum += min(f.bytes, share)
+	}
+	for _, f := range l.archives {
+		sum += f.bytes
+	}
+	return sum
+}
+
+// fits reports whether there is nothing to do.
+func (l listing) fits(budget, share int64) bool {
+	return l.space(share) <= budget &&
+		!slices.ContainsFunc(l.logs, func(f file) bool { return f.tooBig(share) }) &&
+		!slices.ContainsFunc(l.archives, func(f file) bool { return f.number == 0 })
+}
+
 func (t *tidier) files(ctx context.Context, g group, budget int64) error {
 	dir, err := g.open(t.root)
 	if err != nil {
@@ -85,13 +105,26 @@ func (t *tidier) files(ctx context.Context, g group, budget int64) error {
 	defer dir.Close()
 	share := budget / 8
 	l, err := g.list(ctx, dir)
+	if err != nil || l.fits(budget, share) {
+		return err
+	}
+	unlock, free, err := lockRotation(t.root)
 	if err != nil {
+		return err
+	}
+	if !free {
+		fmt.Fprintf(t.out, "left the %s alone, because logrotate is at work. The next run looks again\n", g.label)
+		return nil
+	}
+	defer unlock()
+	// It may have ended between the first look and the lock.
+	if l, err = g.list(ctx, dir); err != nil {
 		return err
 	}
 	// Before anything is copied, so that there is space for it.
 	failed := t.prune(ctx, dir, &l, budget, share)
 	for _, log := range l.logs {
-		if log.info.Size() <= share || log.bytes <= share {
+		if !log.tooBig(share) {
 			continue
 		}
 		if err := t.shorten(ctx, dir, l, log, share, budget); err != nil {
@@ -105,15 +138,9 @@ func (t *tidier) files(ctx context.Context, g group, budget int64) error {
 }
 
 // prune removes what a killed run left, and then archives, the oldest first,
-// until the budget holds. Of a log it counts only the share it will keep.
+// until the budget holds.
 func (t *tidier) prune(ctx context.Context, dir *os.Root, l *listing, budget, share int64) error {
-	sum := int64(0)
-	for _, f := range l.logs {
-		sum += min(f.bytes, share)
-	}
-	for _, f := range l.archives {
-		sum += f.bytes
-	}
+	sum := l.space(share)
 	slices.SortFunc(l.archives, func(a, b file) int {
 		return cmp.Or(a.info.ModTime().Compare(b.info.ModTime()), b.number-a.number, cmp.Compare(a.name, b.name))
 	})
@@ -372,6 +399,11 @@ func shift(ctx context.Context, dir *os.Root, l listing, log string, budget int6
 	for number := 1; len(archives[number]) > 0; number = next(number) {
 		chain = append(chain, number)
 	}
+	// logrotate moves the archives first and comes to the log itself in a moment.
+	// Only for a while, because somebody may have deleted the first archive.
+	if len(chain) == 0 && slices.ContainsFunc(archives[next(1)], justMoved) {
+		return errRotated
+	}
 	for _, number := range slices.Backward(chain) {
 		to := next(number)
 		for _, f := range archives[number] {
@@ -391,7 +423,7 @@ func shift(ctx context.Context, dir *os.Root, l listing, log string, budget int6
 				if err == nil {
 					continue
 				}
-				if ctx.Err() != nil {
+				if ctx.Err() != nil || errors.Is(err, errRotated) {
 					return err
 				}
 				// Most likely the disk is full. It stays as it is.
@@ -402,6 +434,11 @@ func shift(ctx context.Context, dir *os.Root, l listing, log string, budget int6
 		}
 	}
 	return nil
+}
+
+func justMoved(f file) bool {
+	age := time.Since(changed(f.info))
+	return age >= 0 && age < time.Hour
 }
 
 func compress(ctx context.Context, dir *os.Root, f file, to string) (err error) {
@@ -428,6 +465,10 @@ func compress(ctx context.Context, dir *os.Root, f file, to string) (err error) 
 	}
 	if err := c.place(to, f.info, f.info.ModTime()); err != nil {
 		return err
+	}
+	// logrotate may still be writing it. Then the end is missing in the copy.
+	if now, err := from.Stat(); err != nil || now.Size() != f.info.Size() || !now.ModTime().Equal(f.info.ModTime()) {
+		return errRotated
 	}
 	if !stands(dir, f.name, f.info) {
 		return errRotated

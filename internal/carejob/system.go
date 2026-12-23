@@ -36,6 +36,14 @@ type System interface {
 	// Free says how much ordinary programs may still write, and on which device.
 	Free(path string) (device uint64, bytes int64, err error)
 
+	// FileCache says how much memory holds copies of files, or -1 where the kernel
+	// cannot be asked to give it back.
+	FileCache() int64
+	// DropFileCache gives it back. What still has to be written to the disk and what
+	// programs hold stays, so nothing is lost and no program notices more than reads
+	// that take longer for a while.
+	DropFileCache() error
+
 	// TryLock takes the lock of a package manager. It returns nil when another
 	// program holds it.
 	TryLock(path string) (unlock func(), err error)

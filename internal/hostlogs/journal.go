@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/SSujitX/redgres/internal/logtidy"
 )
 
 const journalctl = "/usr/bin/journalctl"
@@ -24,12 +26,15 @@ const maxJournalLine = 8 << 20
 const ownUnit = "redgres-logs@"
 
 type journalStream struct {
-	src    *source
-	cmd    command
-	lines  *bufio.Reader
-	skip   string // the entry the position names, which was already shown
-	read   int
-	closed bool
+	src     *source
+	cmd     command
+	lines   *bufio.Reader
+	skip    string // the entry the position names, which was already shown
+	found   bool   // that entry has come
+	forward bool
+	now     func() time.Time
+	read    int
+	closed  bool
 }
 
 func (h *Helper) journal(ctx context.Context, src *source, cursor string, forward bool) (stream, error) {
@@ -44,6 +49,9 @@ func (h *Helper) journal(ctx context.Context, src *source, cursor string, forwar
 		// one the cursor names is gone.
 		args = append(args, "--cursor="+cursor)
 	}
+	if src.ownJournal {
+		args = append(args, "--namespace=+"+logtidy.Namespace)
+	}
 	for _, unit := range src.units {
 		args = append(args, "--unit="+unit)
 	}
@@ -51,7 +59,7 @@ func (h *Helper) journal(ctx context.Context, src *source, cursor string, forwar
 	if err != nil {
 		return nil, err
 	}
-	return &journalStream{src: src, cmd: cmd, lines: bufio.NewReaderSize(cmd, 64<<10), skip: cursor}, nil
+	return &journalStream{src: src, cmd: cmd, lines: bufio.NewReaderSize(cmd, 64<<10), skip: cursor, forward: forward, now: h.now}, nil
 }
 
 func (s *journalStream) next(ctx context.Context) (record, error) {
@@ -75,7 +83,17 @@ func (s *journalStream) next(ctx context.Context) (record, error) {
 			return record{}, io.EOF
 		}
 		r, cursor, ok := parseJournal(line)
-		if !ok || (s.skip != "" && cursor == s.skip) {
+		if !ok || (s.skip != "" && (cursor == s.skip || !s.found && sameMoment(cursor, s.skip))) {
+			s.found = s.found || cursor == s.skip
+			continue
+		}
+		// Every journal has a process of its own that writes it. One can still
+		// write an entry that belongs before one of the other, and a page that is
+		// past that one would never show it.
+		if age := s.now().Sub(r.time); s.src.ownJournal && age > -time.Second && age < settle {
+			if s.forward {
+				return record{}, io.EOF
+			}
 			continue
 		}
 		if s.src.only != nil && !s.src.only(r.text) {
@@ -83,6 +101,14 @@ func (s *journalStream) next(ctx context.Context) (record, error) {
 		}
 		return r, nil
 	}
+}
+
+// sameMoment reports that two journals have these entries in the same
+// microsecond. journalctl looks for the place in the other journal by time
+// alone, so what comes before the entry itself was shown with it.
+func sameMoment(a, b string) bool {
+	x, y := strings.Split(a, ";"), strings.Split(b, ";")
+	return len(x) == len(cursorFields) && len(y) == len(cursorFields) && x[0] != y[0] && x[2] == y[2] && x[3] == y[3]
 }
 
 func (s *journalStream) close() {

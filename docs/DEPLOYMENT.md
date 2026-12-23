@@ -38,7 +38,7 @@ PostgreSQL may be safely adopted when already installed or provisioned fresh on 
     └── sets/<id>/
 ```
 
-`journald` is primary logging. `/var/log/redgres` is optional only for tools that require files. What is kept and for how long is in [OPERATIONS.md](OPERATIONS.md#disk-space).
+`journald` is primary logging. `redgres.service` has a journal of its own, read with `journalctl --namespace=+redgres -u redgres`. `/var/log/redgres` is optional only for tools that require files. What is kept and for how long is in [OPERATIONS.md](OPERATIONS.md#disk-space).
 
 Recommended permissions, adjusted for the selected systemd credential mechanism:
 
@@ -54,12 +54,17 @@ Recommended permissions, adjusted for the selected systemd credential mechanism:
 | `/etc/postgresql/*/main/redgres-*.pem` | `postgres:postgres` `0644`/`0600` | Files PostgreSQL reload can re-read |
 | `redgres.env` | `root:redgres 0660` | Mutable non-secret application settings only; never a trust source for privileged credential selection |
 | secret source files | `root:root 0600` | Inject via systemd credentials; group-readable `0640` is not accepted by the production reader |
-| `/var/lib/redgres` | `redgres:redgres 0750` | SQLite/application state |
+| `/etc/redgres/pgadmin` | `root:root 0700` | What root and Docker read for pgAdmin: its two passwords, the hook that prints the master password, the environment file for Docker Compose |
+| `/var/lib/redgres` | `root:redgres 1770` next to containers, `redgres:redgres 0700` without | SQLite/application state. The sticky bit keeps the web process from exchanging the folders of the containers |
 | `/var/lib/redgres/log-limit` | `redgres:redgres 0600` | Limit for the server logs in MB, written by Redgres. The root job accepts only the values of the console |
+| `/etc/systemd/journald@redgres.conf` | `root:root 0644` | Limit of 32 MB for the journal of `redgres.service`; every update writes it again |
 | `/var/lib/redgres/backups` | `redgres:redgres 0700` | Backup sets; files `0600` |
 | `/var/lib/redgres-terminal` | `root:root 0700` | The terminal helper's own hash of the owner password; exists once the terminal was turned on |
 | `/var/lib/redgres-care` | `root:root 0755` | What the job for updates found and did (`state.json`, `run.json`, readable by everybody) and what the programs said (`run.log`, `root:redgres 0640`). The console asks through `/var/lib/redgres/server-care.request` |
 | `/run/redgres-terminal.sock`, `/run/redgres-logs.sock` | `root:redgres 0660` | Made by systemd; the only way from Redgres to its two root helpers |
+| `/var/lib/redgres/postgres-access.request` | `redgres:redgres 0600` | Who may reach PostgreSQL, as the console asks for it; the root job checks it again |
+| `/var/lib/redgres-access` | `root:root 0755` | `postgres.result`: what is in force, readable for the console, no secret. `postgres.undo` exists only while a change is made and holds the state from before |
+| `/run/redgres-access/lock` | `root:root 0600` | Held by whoever changes the settings of PostgreSQL and PgBouncer: the access job and both certificate scripts |
 
 Redis data ownership follows the container UID/GID and must be explicitly validated; do not recursively chown it to `redgres`.
 
@@ -71,6 +76,7 @@ Redis data ownership follows the container UID/GID and must be explicitly valida
 | Terminal and Logs helpers | systemd, started on demand as root | Unix sockets in `/run`, no network port |
 | Limit for the server logs (`redgres-logs-tidy`) | systemd timer and path unit, as root | none |
 | Updates, clean-up and restarts from the console (`redgres-care`) | systemd path unit, timer and start of the server, as root | none; asks the package servers and `api.github.com` |
+| Access job (`redgres-access`) | systemd, root, started by a request of the console and once at every start of the server | none |
 | Legacy database app | existing systemd/container | `127.0.0.1:6969` |
 | Legacy Redact | existing systemd | `127.0.0.1:8787` |
 | Selected PostgreSQL 17/18 | systemd | local + required external interface on 5432 |
@@ -81,7 +87,20 @@ Redis data ownership follows the container UID/GID and must be explicitly valida
 | pgAdmin | Apache/container | loopback selected port |
 | cloudflared | systemd | outbound tunnel; no inbound listener required |
 
-This is the target. The live installer of this release binds PostgreSQL to `127.0.0.1:5432`, PgBouncer to `127.0.0.1:6432` and Redis without TLS to `127.0.0.1:6380`. It opens no database port, also not after a domain is connected; applications on other machines use an SSH tunnel.
+This is the target. The live installer of this release binds PostgreSQL to `127.0.0.1:5432`, PgBouncer to `127.0.0.1:6432` and Redis without TLS to `127.0.0.1:6380`. It opens no database port, also not after a domain is connected.
+
+The owner opens PostgreSQL and PgBouncer in the console, for the addresses that may connect ([ADR-019](decisions/ADR-019-database-access-from-other-computers.md)). Both then listen on every address of the server, and these files decide who gets in:
+
+| File | While open | Closed |
+|---|---|---|
+| `/etc/postgresql/<version>/main/conf.d/redgres-listen.conf` | `listen_addresses = '*'` | `listen_addresses = '127.0.0.1'` |
+| `/etc/postgresql/<version>/main/pg_hba.conf` | a block between `# BEGIN redgres-access` and `# END redgres-access`, after the lines that were there | no block |
+| `/etc/pgbouncer/pgbouncer.ini` | `listen_addr = *`, `auth_type = hba`, `auth_hba_file = /etc/pgbouncer/redgres-hba.conf` | `listen_addr = 127.0.0.1`, `auth_type = scram-sha-256` |
+| `/etc/pgbouncer/redgres-hba.conf` | the same rules for PgBouncer | no file |
+
+From other computers only TLS with SCRAM is accepted, only for the listed addresses, and never for a superuser, a role that can create roles or replicate, `redgres_admin`, `postgres`, the databases `postgres`, `template1` and `database_console_vault`, replication, or the console of PgBouncer. The server reaches both through its own addresses as well. Containers on the server have addresses of their own and count as other computers: let in their network, for example `172.17.0.0/16`.
+
+The job changes only what the installer wrote. When one of these settings was changed by hand, or `ALTER SYSTEM` sets `listen_addresses`, it touches nothing and says that it does not manage this server. Lines of the owner in `pg_hba.conf` stay as they are. They can let others in as soon as PostgreSQL listens outside; the job writes a warning to its journal when there are such lines.
 
 Ports are discovered and checked before installation. The installer fails on unexplained conflicts.
 
@@ -121,6 +140,8 @@ Rollback flips the symlink to a prior binary after restoring that release's runt
 Default deny inbound. Permit only expected listeners. Where application egress addresses are stable, create narrow source rules for 5432/6432/6380. SSH is source-limited when feasible. UI ports are neither published nor allowed.
 
 Verification checks both firewall policy and actual socket bindings; a firewall rule alone does not prove a service is private.
+
+Where UFW is active, opening PostgreSQL adds one rule per address for 5432 and 6432, with the comment `redgres-database`. Closing removes exactly those. A rule of the owner that says the same is left alone, and UFW is never turned on. If UFW is turned on later, run `systemctl start redgres-access` to add the rules. A rule of the owner that denies and stands earlier wins. The firewall of a hosting provider is outside of what Redgres sees.
 
 ## 8. Host resource guidance
 

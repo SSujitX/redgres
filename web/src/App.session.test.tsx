@@ -286,7 +286,7 @@ describe("page addresses", () => {
     window.history.replaceState(null, "", "/system");
     stubServer();
     render(<App />);
-    expect(await screen.findByRole("heading", { name: "System", level: 1 })).toBeInTheDocument();
+    await waitFor(() => expect(document.title).toBe("Server · Health and backups \u2014 Redgres"));
     expect(window.location.pathname).toBe("/system");
   });
 
@@ -355,13 +355,13 @@ describe("page addresses", () => {
 });
 
 describe("health and persistence notices", () => {
-  it("updates the header when System is refreshed", async () => {
+  it("updates the header when Health and backups is refreshed", async () => {
     let postgres = "ok";
     stubServer((url) => (url === "/api/v1/status" ? json(200, statusBody(postgres)) : undefined));
     render(<App />);
     await screen.findByRole("heading", { name: "Overview" });
-    open("System");
-    await screen.findByRole("heading", { name: "System", level: 1 });
+    open("Health and backups");
+    await waitFor(() => expect(document.title).toBe("Server · Health and backups \u2014 Redgres"));
     await waitFor(() => expect(screen.getAllByLabelText("Aggregate health: Healthy").length).toBeGreaterThan(0));
     postgres = "unavailable";
     fireEvent.click(await screen.findByRole("button", { name: "Refresh" }));

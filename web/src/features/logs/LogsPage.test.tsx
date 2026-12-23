@@ -170,3 +170,10 @@ it("says how to start the service that reads the logs, and tries again", async (
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Try again" })));
   expect(fetch).toHaveBeenCalledTimes(2);
 });
+
+it("leads to how much space the logs may take", async () => {
+  const onOpenSettings = vi.fn();
+  render(<LogsPage onOpenSettings={onOpenSettings} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Change the limit" }));
+  expect(onOpenSettings).toHaveBeenCalledExactlyOnceWith("records");
+});

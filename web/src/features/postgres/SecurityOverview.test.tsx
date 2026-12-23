@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import SecurityOverview from "./SecurityOverview";
 
@@ -138,5 +138,41 @@ describe("SecurityOverview", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(10_000));
     expect(screen.getByRole("alert")).toHaveTextContent("PostgreSQL is unavailable.");
+  });
+
+  const access = (state: Record<string, unknown>) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input) === "/api/v1/postgres/access"
+          ? Response.json({ access: { available: true, applying: false, failed: "", direct_port: "5432", ...state } })
+          : Response.json({ summary: {}, databases: [], connections: [] }),
+      ),
+    );
+  };
+
+  it.each([
+    [{ open: false, sources: [] }, "Closed"],
+    [{ open: true, sources: ["198.51.100.4/32", "198.51.100.5/32", "2001:db8::1/128"] }, "Open to 3 addresses"],
+    [{ open: true, sources: ["198.51.100.4/32", "10.0.0.0/8"] }, "Open to 1 address and 1 network"],
+    [{ open: true, sources: ["0.0.0.0/0", "::/0"] }, "Open to every address"],
+  ])("says in one line whether other computers may connect, and leads to the setting: %j", async (state, text) => {
+    access(state);
+    const onOpenSettings = vi.fn();
+    render(<SecurityOverview onOpenSettings={onOpenSettings} />);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.getByText(text).closest("p")).toHaveTextContent(`Access from other computers: ${text} Change in Settings`);
+    expect(screen.queryByRole("button", { name: /Open access|Close access/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Change in Settings" }));
+    expect(onOpenSettings).toHaveBeenCalledExactlyOnceWith("postgres");
+  });
+
+  it("leads to the documentation where there is no such setting", async () => {
+    access({ available: false, open: false });
+    const onSelectArticle = vi.fn();
+    render(<SecurityOverview onSelectArticle={onSelectArticle} />);
+    fireEvent.click(await screen.findByRole("button", { name: "How to open it by hand" }));
+    expect(onSelectArticle).toHaveBeenCalledExactlyOnceWith("postgres-connect", "doc-open-it-by-hand");
+    expect(screen.queryByRole("button", { name: "Change in Settings" })).not.toBeInTheDocument();
   });
 });

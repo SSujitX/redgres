@@ -1,9 +1,12 @@
 /* -------------------------------------------------------------- Layout */
 
+/* The ground of the sidebar and its line belong to the page, so that they reach its end however long it is. */
 .shell-content {
+  --side: var(--sidebar-width);
   display: flex;
   align-items: stretch;
   min-height: 100dvh;
+  background: linear-gradient(to right, var(--canvas) calc(var(--side) - 1px), var(--line) 0 var(--side), transparent 0);
 }
 
 .app-main {
@@ -53,11 +56,9 @@
   display: flex;
   flex: none;
   flex-direction: column;
-  width: var(--sidebar-width);
+  width: var(--side);
   height: 100dvh;
-  padding: 0 var(--space-3) var(--space-3);
-  border-right: 1px solid var(--line);
-  background: var(--canvas);
+  padding: 0 calc(var(--space-3) + 1px) 0 var(--space-3);
 }
 
 .brand {
@@ -116,7 +117,7 @@
   gap: 2px;
 }
 
-/* The two engines stand apart from each other and from the pages about the server itself. */
+/* The trees stand apart from each other and from the pages that stand alone. */
 .nav-tree,
 .nav-tree + .nav-group {
   margin-top: var(--nav-gap);
@@ -146,7 +147,11 @@
   text-decoration: none;
 }
 
-/* The marks of the engines keep their own colour. */
+.engine-mark-server {
+  color: var(--ink-soft);
+}
+
+/* The marks of the trees keep their own colour. */
 .nav-item .ui-icon:where(:not(.engine-mark)) {
   color: var(--muted);
 }
@@ -174,7 +179,7 @@
   color: var(--redis);
 }
 
-/* The system leaves no surface to see the open page by, and the name of an engine is always bold. */
+/* The system leaves no surface to see the open page by, and the name of a tree is always bold. */
 @media (forced-colors: active) {
   .nav-item-active {
     border: 1px solid;
@@ -198,13 +203,42 @@
   }
 }
 
-/* A window too low for rows of 34px: the pages stay in view as long as they can. What does not fit fades out at the
-   lower edge. */
-@media (max-height: 734px) and (pointer: fine) {
+/* All 21 rows stay in view as long as they can: in the sidebar down to a window of 640px, which is a small laptop.
+   Even numbers, so that the icons stand on whole pixels. What does not fit then fades out at the lower edge. */
+@media (min-width: 1024px) and (max-height: 877px) and (pointer: fine),
+  (max-width: 1023px) and (max-height: 926px) and (pointer: fine) {
+  .app-sidebar .app-nav {
+    --nav-row: 30px;
+    --nav-action: 26px;
+  }
+}
+
+@media (min-width: 1024px) and (max-height: 793px) and (pointer: fine),
+  (max-width: 1023px) and (max-height: 842px) and (pointer: fine) {
+  .app-sidebar .app-nav {
+    --nav-gap: 10px;
+    --nav-row: 28px;
+    --nav-action: 24px;
+  }
+}
+
+@media (min-width: 1024px) and (max-height: 743px) and (pointer: fine),
+  (max-width: 1023px) and (max-height: 792px) and (pointer: fine) {
   .app-sidebar .app-nav {
     --nav-gap: 6px;
-    --nav-row: 29px;
-    --nav-action: 27px;
+  }
+}
+
+@media (min-width: 1024px) and (max-height: 727px) and (pointer: fine) {
+  .app-sidebar .app-nav {
+    --nav-row: 26px;
+  }
+}
+
+@media (min-width: 1024px) and (max-height: 685px) and (pointer: fine) {
+  .app-sidebar .app-nav {
+    --nav-gap: 4px;
+    --nav-row: 24px;
   }
 }
 
@@ -214,7 +248,7 @@
   }
 }
 
-/* An engine and its pages, which hang on a line from its mark. */
+/* An engine, or the server, and its pages, which hang on a line from its mark. */
 .nav-tree-name {
   z-index: 1;
   color: var(--ink);
@@ -263,7 +297,7 @@
   gap: 2px;
   min-height: 0;
   margin-block: calc(var(--ring) * -1);
-  /* The icons of the pages begin where the name of the engine does. */
+  /* The icons of the pages begin where the name above them does. */
   padding: var(--ring) 0 var(--ring) 28px;
   overflow-y: clip;
 }
@@ -307,9 +341,18 @@
   width: 8px;
   height: 8px;
   flex: none;
-  margin-left: auto;
+  /* On the axis of the chevrons. */
+  margin: 0 3px 0 auto;
   border-radius: 50%;
   background: var(--success-mark);
+}
+
+.nav-tree-name > .nav-item-open {
+  margin-right: 0;
+}
+
+.nav-tree-name > .nav-item-open + .ui-icon {
+  margin-left: 0;
 }
 
 /* "Create database" is an action, so it sits on the Databases row instead of
@@ -333,24 +376,6 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-
-.sidebar-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  flex: none;
-  min-height: 37px;
-  padding: var(--space-3) 10px 0;
-  border-top: 1px solid var(--line);
-  font-size: var(--text-sm);
-}
-
-.sidebar-footer-version {
-  color: var(--muted);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
 }
 
 .aggregate-health {
@@ -438,36 +463,48 @@
   background: none;
 }
 
-/* The mark is enough beside a full topbar; its word appears like the names in the rail. */
-.topbar-health .aggregate-health-copy {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 50%;
-  z-index: 5;
-  padding: 5px 10px;
-  border-radius: 7px;
-  background: var(--ink);
-  color: var(--surface);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  opacity: 0;
-  pointer-events: none;
-  transform: translate(-50%, -3px);
-  transition:
-    opacity var(--motion-fast) ease,
-    transform var(--motion-fast) var(--ease-out);
+/* Its word, where there is room for it. */
+@media (min-width: 1024px) {
+  .topbar-health {
+    width: auto;
+    padding: 0 10px;
+  }
 }
 
-.topbar-health:focus-visible .aggregate-health-copy {
-  opacity: 1;
-  transform: translate(-50%, 0);
+/* The mark is enough beside a full topbar; its word appears like the names in the rail. */
+@media (max-width: 1023px) {
+  .topbar-health .aggregate-health-copy {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 50%;
+    z-index: 5;
+    padding: 5px 10px;
+    border-radius: 7px;
+    background: var(--ink);
+    color: var(--surface);
+    font-size: var(--text-sm);
+    font-weight: 500;
+    opacity: 0;
+    pointer-events: none;
+    transform: translate(-50%, -3px);
+    transition:
+      opacity var(--motion-fast) ease,
+      transform var(--motion-fast) var(--ease-out);
+  }
+
+  .topbar-health:focus-visible .aggregate-health-copy {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {
   .topbar-health:hover {
     background: var(--surface-active);
   }
+}
 
+@media (hover: hover) and (pointer: fine) and (max-width: 1023px) {
   .topbar-health:hover .aggregate-health-copy {
     opacity: 1;
     transform: translate(-50%, 0);
@@ -607,6 +644,15 @@
 
 .owner-dropdown .ui-icon {
   color: var(--muted);
+}
+
+.owner-version {
+  margin-top: 5px;
+  padding: 8px 10px 5px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
 }
 
 .owner-dropdown button:focus-visible {
@@ -807,7 +853,6 @@
 /* --------------------------------------------------------- Breakpoints */
 
 @media (min-width: 1024px) {
-  .topbar-health,
   .drawer-toggle {
     display: none;
   }
@@ -818,9 +863,13 @@
     display: none;
   }
 
+  .shell-content {
+    --side: var(--rail-width);
+  }
+
   .app-sidebar {
-    width: var(--rail-width);
     align-items: center;
+    padding-bottom: var(--space-3);
   }
 
   .brand {
@@ -843,13 +892,12 @@
   }
 
   .app-sidebar .app-nav {
-    --nav-row: 44px;
     overflow: visible;
     mask: none;
     animation: none;
   }
 
-  /* No room for names and lines: every page has its icon here, below the mark of its engine. */
+  /* No room for names and lines: every page has its icon here, below the mark of its tree. */
   .nav-tree-name,
   .nav-tree-pages a::before,
   .nav-tree-pages a:not(:last-child)::after {
@@ -925,21 +973,18 @@
   .nav-item-active .nav-item-open {
     box-shadow: 0 0 0 2px var(--surface);
   }
-
-  .sidebar-footer {
-    display: none;
-  }
 }
 
-@media (min-width: 768px) and (max-width: 1023px) and (max-height: 799px) and (pointer: fine) {
+/* The icons are squares where the window is high enough for that, and as low as the rows of the sidebar elsewhere. */
+@media (min-width: 768px) and (max-width: 1023px) and (min-height: 1016px) {
   .app-sidebar .app-nav {
-    --nav-row: 33px;
+    --nav-row: 44px;
   }
 }
 
 /* Too low for the whole rail: it scrolls. The names beside the icons are given up for that, the pages are not. */
-@media (min-width: 768px) and (max-width: 1023px) and (max-height: 639px),
-  (min-width: 768px) and (max-width: 1023px) and (max-height: 799px) and (pointer: coarse) {
+@media (min-width: 768px) and (max-width: 1023px) and (max-height: 703px),
+  (min-width: 768px) and (max-width: 1023px) and (max-height: 1015px) and (pointer: coarse) {
   .app-sidebar .app-nav {
     overflow: hidden auto;
     scrollbar-width: none;
@@ -961,6 +1006,10 @@
 }
 
 @media (max-width: 767px) {
+  .shell-content {
+    background: none;
+  }
+
   .app-sidebar,
   .help-button {
     display: none;

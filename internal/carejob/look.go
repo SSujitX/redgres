@@ -38,6 +38,9 @@ type leftovers struct {
 	downloads, crashes []File
 	packages           []unused
 	images             []image
+	// cache is what the kernel would give back, or -1 where it cannot be asked to,
+	// as in many containers.
+	cache int64
 }
 
 // digest gives a plan its number. Everything in it was read from this server and
@@ -138,6 +141,7 @@ func (j *Job) leftovers(ctx context.Context) (l leftovers, err error) {
 		return l, err
 	}
 	l.crashes = slices.DeleteFunc(files, func(f File) bool { return !crashName.MatchString(f.Name) })
+	l.cache = j.sys.FileCache()
 	// An engine that does not answer is no reason to hide the updates.
 	if l.images, err = j.oldImages(ctx); err != nil {
 		j.log.Warn("old images are not known", "error", err)
@@ -173,6 +177,11 @@ func (l leftovers) describe(part servercare.Part) (servercare.Unused, any) {
 			add(i.Name, i.Bytes)
 		}
 		return entry, l.images
+	case servercare.PartMemory:
+		if l.cache >= 0 {
+			entry.Count, entry.Bytes = 1, l.cache
+		}
+		return entry, nil // it changes all the time, and that is fine
 	default:
 		for _, f := range l.crashes {
 			add(f.Name, f.Bytes)
@@ -205,7 +214,7 @@ func filled(s servercare.State) servercare.State {
 	s.Services = append([]servercare.Service{}, s.Services...)
 	if s.Clean == nil {
 		for _, part := range servercare.Parts {
-			entry, _ := leftovers{}.describe(part)
+			entry, _ := leftovers{cache: -1}.describe(part)
 			s.Clean = append(s.Clean, entry)
 		}
 	}

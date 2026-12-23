@@ -454,6 +454,12 @@ redgres_stage_release_dir() {
   /usr/bin/mv -T -- "${incoming}" "${dest}"
 }
 
+# Before every start of another release: see redgres_set_state_folder.
+redgres_release_state_folder() {
+  [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_set_state_folder >/dev/null 2>&1 || return 0
+  redgres_set_state_folder "$1"
+}
+
 redgres_restore_previous_release() {
   local previous="$1" current_link="$2"
   [[ -n "${previous}" && -d "${previous}" ]] || return 1
@@ -462,6 +468,7 @@ redgres_restore_previous_release() {
   fi
   /usr/bin/ln -sfn "${previous}" "${current_link}"
   redgres_write_unit_file "${current_link}/redgres"
+  redgres_release_state_folder "${current_link}/redgres"
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload || true
     systemctl restart redgres.service || return 1
@@ -674,6 +681,7 @@ UNCHANGED
 
   /usr/bin/ln -sfn "${dest}" "${current_link}"
   redgres_write_unit_file "${current_link}/redgres"
+  redgres_release_state_folder "${current_link}/redgres"
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_ensure_domain_secret_env >/dev/null 2>&1; then
     if [[ -f /etc/redgres/redgres.env ]]; then
       redgres_ensure_domain_secret_env /etc/redgres/redgres.env || true
@@ -724,7 +732,7 @@ UNCHANGED
     redgres_sync_backup_units "${REDGRES_OPT_ROOT}/current/redgres" ||
       redgres_log 'daily backup: NOT set up. The application itself is updated; run the same command with --repair to try again'
     redgres_sync_helper_units "${REDGRES_OPT_ROOT}/current/redgres" ||
-      redgres_log 'Terminal and Logs of the console: NOT set up. The application itself is updated; run the same command with --repair to try again'
+      redgres_log 'Terminal, Logs, Updates and database access of the console: NOT set up. The application itself is updated; run the same command with --repair to try again'
   fi
   # A subshell, because the update is done: nothing in here may end the run.
   ( redgres_prune_releases "${previous}" ) ||
@@ -786,6 +794,7 @@ redgres_rollback_apply() {
   fi
   /usr/bin/ln -sfn "${dest}" "${current_link}"
   redgres_write_unit_file "${current_link}/redgres"
+  redgres_release_state_folder "${current_link}/redgres"
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload || true
     systemctl restart redgres.service || redgres_die 'systemd restart failed after rollback'
@@ -798,7 +807,7 @@ redgres_rollback_apply() {
   trap - EXIT
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_sync_backup_units >/dev/null 2>&1; then
     redgres_sync_backup_units "${dest}/redgres" || redgres_log 'daily backup: NOT set up'
-    redgres_sync_helper_units "${dest}/redgres" || redgres_log 'Terminal and Logs of the console: NOT set up'
+    redgres_sync_helper_units "${dest}/redgres" || redgres_log 'Terminal, Logs, Updates and database access of the console: NOT set up'
   fi
   cat <<'EOF'
 Rollback applied:

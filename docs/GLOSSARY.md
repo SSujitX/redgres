@@ -18,9 +18,14 @@
 - **DNS-only** — Cloudflare DNS record that resolves directly to the server; traffic is not HTTP-proxied by Cloudflare.
 - **One-time credential** — secret returned on create/rotate and not persistently recoverable from Redgres (Redis).
 - **Revealable credential** — PostgreSQL project secret intentionally encrypted in the vault and returned only by explicit reveal. pgAdmin login from the server password file uses the same UI pattern.
-- **Expert tool** — optional pgAdmin or Redis Insight instance. Opened from the **Expert tools** page via a one-time launch ticket; not a standalone Redgres session.
+- **Expert tool** — optional pgAdmin or Redis Insight instance. Opened from its own page in the console, **pgAdmin** or **Redis Insight**, via a one-time launch ticket; not a standalone Redgres session.
 - **Terminal** — a root shell on this server, shown in the console. It opens with the **owner password**, not with a Linux account password, after root turned it on with `redgres terminal on`.
-- **Root helper** — a process started by systemd as root for one job the web process may not do: `redgres-terminal` runs the shell, `redgres-logs` reads the logs, `redgres-logs-tidy` shortens them, `redgres-access` opens PostgreSQL to other computers and closes it again.
+- **Root helper** — a process started by systemd as root for one job the web process may not do: `redgres-terminal` runs the shell, `redgres-logs` reads the logs, `redgres-logs-tidy` shortens them, `redgres-access` opens PostgreSQL to other computers and closes it again, `redgres-care` looks after the server.
+- **Live stats** — how busy this server is, measured by Redgres itself and kept for one hour in memory ([ADR-020](decisions/ADR-020-live-stats-and-server-care.md)). Not the figures of Redis on Overview.
+- **System updates** — updates of the packages of the operating system, PostgreSQL, PgBouncer and Docker included. An **upgrade** is always the one of Redgres itself.
+- **Look** — finding out what could be updated or removed. It changes nothing on the server but its lists of packages.
+- **Plan** — the exact versions and files that the last look found. An update or a clean-up names it; if the server has changed since, nothing happens.
+- **Clean-up** — removing what can be fetched again or what nobody reads: downloaded packages, unused packages, old images, crash reports. On Live stats it is **Free up**, which can also give back the memory that holds copies of files. Never databases, backups, logs or settings.
 - **Log source** — one log the console can show, from the fixed list in [API.md](API.md).
 - **API key** — a secret that lets a script or an AI assistant use the API instead of the owner's session, with chosen capabilities and an end ([ADR-017](decisions/ADR-017-api-keys-and-mcp.md)). Not the Cloudflare API token, and not a Redis key.
 - **MCP** — Model Context Protocol, the way AI assistants call tools. Redgres offers its API as tools at `/mcp`.

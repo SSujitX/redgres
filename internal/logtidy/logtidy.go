@@ -36,13 +36,22 @@ var (
 	databaseLogs = group{label: "database logs", sub: "postgresql", names: regexp.MustCompile(`^([!-~]+\.log)` + afterLog)}
 )
 
+// Namespace is the journal that only redgres.service writes to. A web process
+// under foreign control cannot push out the lines of others with it.
+const Namespace = "redgres"
+
+// ownJournal is what deploy/systemd/journald@redgres.conf allows that journal.
+// It is set aside whether it is used or not: what the web process writes must not
+// decide how much of the journal of the system stays.
+const ownJournal = 32 << 20
+
 type tidier struct {
 	root       string
 	out        io.Writer
 	journalctl func(ctx context.Context, args ...string) error
 }
 
-// Run brings the logs under limit, in bytes: half of it for the journal, a
+// Run brings the logs under limit, in bytes: half of it for the journals, a
 // quarter for PostgreSQL and PgBouncer, a quarter for the files of rsyslog. It
 // writes one line to out for everything it removed or shortened. A part that
 // fails does not stop the others. root is "" outside tests.
@@ -55,7 +64,7 @@ func (t *tidier) run(ctx context.Context, limit int64) error {
 	// The database logs come last: postgres can fill that directory with names
 	// until the time is up.
 	return errors.Join(
-		named("journal", t.journal(ctx, limit/2)),
+		named("journal", t.journal(ctx, max(limit/2-ownJournal, 0))),
 		named(systemLogs.label, t.files(ctx, systemLogs, limit/4)),
 		named(databaseLogs.label, t.files(ctx, databaseLogs, limit/4)),
 	)

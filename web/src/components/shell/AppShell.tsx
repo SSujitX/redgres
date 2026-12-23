@@ -5,7 +5,7 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { lookupDoc, navEntries, serviceOf, type SectionId, type ServiceId, type SettingsPart } from "../../nav";
+import { lookupDoc, navEntries, treeOf, type SectionId, type SettingsPart, type TreeId } from "../../nav";
 import { pageFromPath, pagePath, type PageId } from "../../route";
 import { openBeside, useFocusTrap } from "../../hooks/useFocusTrap";
 import type { ExpertToolsStatus, TerminalAfterChange, ToolLinks } from "../../api/auth";
@@ -65,13 +65,14 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
   const [section, setSection] = useState<PageId>(() =>
     oauthResult ? "domain" : pageFromPath(window.location.pathname),
   );
-  /** The engines whose pages are folded away in the menu. A page that opens unfolds its own. */
-  const [folded, setFolded] = useState<ServiceId[]>([]);
+  /** The trees of the menu whose pages are folded away. A page that opens unfolds its own. */
+  const [folded, setFolded] = useState<TreeId[]>([]);
   const [oauthNotice, setOAuthNotice] = useState(oauthResult);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerUsed, setDrawerUsed] = useState(false);
   const [ownerOpen, setOwnerOpen] = useState(false);
-  const [passwordOpen, setPasswordOpen] = useState(false);
+  /** Where it was opened, because the focus goes back there. */
+  const [passwordOpen, setPasswordOpen] = useState<"menu" | "page" | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [focusDatabase, setFocusDatabase] = useState<string | null>(null);
   const [focusUsername, setFocusUsername] = useState<string | null>(null);
@@ -123,8 +124,8 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
       return;
     }
     shownSection.current = section;
-    // A chosen database, user or article takes focus itself, and so do Create and the terminal.
-    if (focusDatabase || focusUsername || focusArticle || postgresCreateIntent) {
+    // A chosen database, user, article or part of Settings takes focus itself, and so do Create and the terminal.
+    if (focusDatabase || focusUsername || focusArticle || settingsPart || postgresCreateIntent) {
       return;
     }
     if (section === "terminal" && mainRef.current?.contains(document.activeElement)) {
@@ -182,9 +183,10 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
       setFocusUsername(null);
       setFocusArticle(entryArticle(event.state));
       setFocusPlace(null);
+      setSettingsPart(null);
       setOAuthNotice(null);
       closeOverlays();
-      setPasswordOpen(false);
+      setPasswordOpen(null);
       enter(pageFromPath(window.location.pathname));
     }
     window.addEventListener("popstate", onPopState);
@@ -303,16 +305,16 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
     window.history.pushState({ index: historyIndex.current, article }, "", pagePath(page));
   }
 
-  function fold(service: ServiceId | null, away: boolean) {
+  function fold(tree: TreeId | null, away: boolean) {
     setFolded((now) => {
-      const others = now.filter((one) => one !== service);
-      return service && away ? [...others, service] : others;
+      const others = now.filter((one) => one !== tree);
+      return tree && away ? [...others, tree] : others;
     });
   }
 
   function enter(page: PageId) {
     setSection(page);
-    fold(serviceOf(page), false);
+    fold(treeOf(page), false);
   }
 
   function showPage(page: PageId, article: string | null = null) {
@@ -486,10 +488,6 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
             </PageLink>
           </div>
           {nav}
-          <div className="sidebar-footer">
-            <AggregateHealth state={aggregateHealth} />
-            {version ? <span className="sidebar-footer-version">{displayText(version)}</span> : null}
-          </div>
         </aside>
 
         <div className="app-main">
@@ -560,7 +558,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                     tabIndex={-1}
                     onClick={() => {
                       setOwnerOpen(false);
-                      leave(() => setPasswordOpen(true));
+                      leave(() => setPasswordOpen("menu"));
                     }}
                   >
                     <Icon name="password" />
@@ -576,6 +574,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                     <Icon name="sign-out" />
                     Sign out
                   </button>
+                  {version ? <p className="owner-version">Redgres {displayText(version)}</p> : null}
                 </div>
               </div>
             </div>
@@ -604,7 +603,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
               />
             ) : (
               <SectionPage
-              username={username}
+                username={username}
                 key={`${section} ${visit}`}
                 section={section}
                 csrf={csrf}
@@ -622,7 +621,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                 onNavigate={go}
                 settingsPart={settingsPart}
                 onOpenSettings={openSettings}
-                onChangePassword={() => setPasswordOpen(true)}
+                onChangePassword={() => setPasswordOpen("page")}
                 onTryCommand={tryCommand}
                 onBackToDocs={() => {
                   // The list is the step before this one, so going back does not add another.
@@ -672,8 +671,8 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
       {passwordOpen ? (
         <ChangePasswordDialog
           csrf={csrf}
-          returnFocusRef={ownerMenuRef}
-          onClose={() => setPasswordOpen(false)}
+          returnFocusRef={passwordOpen === "menu" ? ownerMenuRef : undefined}
+          onClose={() => setPasswordOpen(null)}
           onSuccess={onPasswordChanged}
         />
       ) : null}

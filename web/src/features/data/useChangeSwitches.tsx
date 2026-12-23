@@ -6,7 +6,7 @@ import { wrongOwnerPassword } from "../../components/DestructiveDialog";
 import PasswordField from "../../components/PasswordField";
 
 type Permission = {
-  /** What it is called under System, and what that means. */
+  /** What it is called in Settings, and what that means. */
   label: string;
   about: string;
   title: string;
@@ -64,6 +64,7 @@ export type PermissionState = "on" | "off" | "server-off" | "unknown";
 export function useChangeSwitches(csrf: string) {
   const [switches, setSwitches] = useState<ChangeSwitch[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [asking, setAsking] = useState<{ kind: ChangeKind; proceed: () => void } | null>(null);
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -86,7 +87,12 @@ export function useChangeSwitches(csrf: string) {
       () => setFailed(!controller.signal.aborted),
     );
     return () => controller.abort();
-  }, []);
+  }, [attempt]);
+
+  function retry() {
+    setFailed(false);
+    setAttempt((count) => count + 1);
+  }
 
   function state(kind: ChangeKind): PermissionState {
     const found = switches?.find((item) => item.name === kind);
@@ -164,7 +170,7 @@ export function useChangeSwitches(csrf: string) {
   const dialog = asking ? (
     <Dialog
       title={permissions[asking.kind].title}
-      intro={`${permissions[asking.kind].intro} You can turn this off again under System.`}
+      intro={`${permissions[asking.kind].intro} You can turn this off again in Settings.`}
       confirmLabel="Allow"
       incomplete={password === ""}
       submitting={submitting}
@@ -177,7 +183,7 @@ export function useChangeSwitches(csrf: string) {
     </Dialog>
   ) : null;
 
-  return { switches, failed, state, withPermission, turnOff, dialog };
+  return { switches, failed, retry, state, withPermission, turnOff, dialog };
 }
 
 export type ChangePermissions = ReturnType<typeof useChangeSwitches>;

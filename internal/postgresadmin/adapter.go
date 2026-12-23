@@ -325,6 +325,12 @@ func (c PoolCatalog) PingPooled(ctx context.Context) error {
 	if c.pooled == nil {
 		return ErrNotConfigured
 	}
+	if _, err := c.pooled.Exec(ctx, pooledShowVersionSQL); err == nil {
+		return nil
+	}
+	// A restart of PgBouncer leaves dead connections behind, and this pool does not
+	// check one before it lends it out.
+	c.pooled.Reset()
 	if _, err := c.pooled.Exec(ctx, pooledShowVersionSQL); err != nil {
 		return ErrUnavailable
 	}

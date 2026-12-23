@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/hoststats"
 	"github.com/SSujitX/redgres/internal/servercare"
 )
 
@@ -95,10 +96,20 @@ func startOf(stat, uptime string) (ticks int64, up time.Duration, err error) {
 	return ticks, up, errors.Join(err1, err2)
 }
 
-func (Host) Request() ([]byte, error) { return readRequest(servercare.RequestFile) }
+func (Host) Request() ([]byte, error) {
+	console := 0 // without its account only root can ask
+	if account, err := user.Lookup("redgres"); err == nil {
+		if uid, err := strconv.Atoi(account.Uid); err == nil {
+			console = uid
+		}
+	}
+	return readRequest(servercare.RequestFile, console)
+}
 
 // readRequest reads a file in a directory where another account can put anything.
-func readRequest(path string) ([]byte, error) {
+// The directory itself may belong to root, so it does not tell which account that
+// is.
+func readRequest(path string, console int) ([]byte, error) {
 	// A link could point at any file of root. A pipe would hold the job.
 	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
@@ -109,16 +120,11 @@ func readRequest(path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir, err := os.Stat(filepath.Dir(path))
-	if err != nil {
-		return nil, err
-	}
-	stat, ok1 := info.Sys().(*syscall.Stat_t)
-	parent, ok2 := dir.Sys().(*syscall.Stat_t)
+	stat, ok := info.Sys().(*syscall.Stat_t)
 	switch {
 	case !info.Mode().IsRegular():
 		return nil, errors.New("the request is not a regular file")
-	case !ok1 || !ok2 || stat.Uid != parent.Uid && stat.Uid != 0:
+	case !ok || int(stat.Uid) != console && stat.Uid != 0:
 		return nil, errors.New("the request belongs to another account")
 	case stat.Nlink != 1:
 		return nil, errors.New("the request has another name too")
@@ -259,6 +265,19 @@ func (Host) Free(path string) (uint64, int64, error) {
 	}
 	return uint64(stat.Dev), int64(disk.Bavail) * int64(disk.Bsize), nil
 }
+
+const dropCaches = "/proc/sys/vm/drop_caches"
+
+func (Host) FileCache() int64 {
+	if syscall.Access(dropCaches, 2) != nil { // W_OK; containers have it read-only
+		return -1
+	}
+	return hoststats.FileCache()
+}
+
+// DropFileCache writes 1: only the copies of files, and none that differs from the
+// disk. Nothing is written back first, because that could keep the disk busy.
+func (Host) DropFileCache() error { return os.WriteFile(dropCaches, []byte("1"), 0) }
 
 // TryLock takes the kind of lock that dpkg and apt use. It belongs to the whole
 // process and ends when the file is closed.

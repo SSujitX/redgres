@@ -81,7 +81,7 @@ export function consequences(capabilities: readonly string[], switches: readonly
   const out: string[] = [];
   if (services.some(({ id }) => can(`${id}.provision`) || can(`${id}.credentials`))) {
     out.push(
-      "It receives passwords in plain text. With one it reads, changes and deletes that data directly: the other ticks and the switches in System do not stop that.",
+      "It receives passwords in plain text. With one it reads, changes and deletes that data directly: the other ticks and the switches in Settings do not stop that.",
     );
   }
   const changing = services.filter(({ id }) => can(`${id}.destructive`));
@@ -89,7 +89,7 @@ export function consequences(capabilities: readonly string[], switches: readonly
     const kinds = changing.flatMap(({ id }) => switchesOf[id]);
     const on = switches?.filter((item) => item.allowed && kinds.includes(item.name)).map((item) => permissions[item.name].label);
     out.push(
-      `It can change and delete data without your password, as far as the switches in System allow. ${
+      `It can change and delete data without your password, as far as the switches in Settings allow. ${
         on === undefined
           ? "Which of them are on is not known."
           : on.length === 0

@@ -3,8 +3,8 @@ import { errorMessage, fetchStatus, isStatusPayload, type StatusComponent } from
 import Icon from "../../components/icons";
 import ServiceLead from "../../components/ServiceRow";
 import { indexById, presentation, SERVICES, StateText } from "../../components/serviceStatus";
+import type { SettingsPart } from "../../nav";
 import BackupPanel from "./BackupPanel";
-import ChangeSwitches from "./ChangeSwitches";
 import StoragePanel from "./StoragePanel";
 
 const sessionExpired = "Your session has expired. Sign in again to continue.";
@@ -15,12 +15,13 @@ function isAbortError(err: unknown): boolean {
 }
 
 export default function SystemPage({
-  csrf = "",
   onStatus,
+  onOpenSettings,
   onSelectArticle,
 }: {
-  csrf?: string;
   onStatus?: (components: StatusComponent[] | null, error: string) => void;
+  /** Where the owner says how much of the disk the records may take. */
+  onOpenSettings?: (part: SettingsPart) => void;
   onSelectArticle?: (id: string, place?: string) => void;
 }) {
   const [components, setComponents] = useState<StatusComponent[] | null>(null);
@@ -92,8 +93,8 @@ export default function SystemPage({
       <header className="page-header">
         <div className="page-header-row">
           <div className="page-header-copy">
-            <h1>System</h1>
-            <p>Is everything running, and could you get it back after a loss?</p>
+            <h1>Health and backups</h1>
+            <p>Is everything running, could you get it back after a loss, and is there space on the disk?</p>
           </div>
           <button type="button" className="text-button" onClick={refresh}>
             <Icon name="refresh" size={16} />
@@ -132,8 +133,7 @@ export default function SystemPage({
         </ul>
       )}
       <BackupPanel refreshNonce={refreshNonce} />
-      <StoragePanel csrf={csrf} refreshNonce={refreshNonce} onSelectArticle={onSelectArticle} />
-      <ChangeSwitches key={refreshNonce} csrf={csrf} />
+      <StoragePanel refreshNonce={refreshNonce} onOpenSettings={onOpenSettings} onSelectArticle={onSelectArticle} />
     </article>
   );
 }

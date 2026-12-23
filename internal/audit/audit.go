@@ -53,6 +53,11 @@ var allowedMetadataKeys = map[string]map[string]struct{}{
 	"domain.manual.access":        keySet("confirmed"),
 	"settings.change":             keySet("allowed"),
 	"settings.storage":            keySet("from", "to"),
+	"server.update":               keySet("databases", "updated", "failed"),
+	"server.clean":                keySet("removed", "freed", "freed_memory", "failed"),
+	"server.restart":              keySet("failed"),
+	"server.reboot":               keySet("failed"),
+	"server.upgrade":              keySet("failed"),
 	"terminal.open":               keySet("resumed"),
 	"terminal.end":                keySet(),
 	"terminal.password":           keySet(),
@@ -87,6 +92,32 @@ func (s Store) Record(actor, action, target, outcome, requestID, clientIP string
 
 func RecordTx(tx *sql.Tx, actor, action, target, outcome, requestID, clientIP string, metadata map[string]any) error {
 	return record(tx, actor, action, target, outcome, requestID, clientIP, metadata)
+}
+
+// NoAnswer is the outcome of work that a job of root does and that nobody knows the
+// end of. "success" or "failure" can still follow.
+const NoAnswer = "no_answer"
+
+const recordAgain = `INSERT INTO audit_events (actor, action, target, outcome, request_id, client_ip, metadata, created_at)
+	SELECT actor, action, target, ?, request_id, client_ip, metadata, ? FROM audit_events AS begun WHERE outcome = 'started' AND `
+
+// End records how work ended that was recorded as "started" under this request ID,
+// with the same actor, target and metadata. It can be called again and again: work
+// has one end. Without a start nothing is recorded.
+func (s Store) End(action, requestID, outcome string) error {
+	_, err := s.DB.Exec(recordAgain+`request_id = ? AND action = ? AND NOT EXISTS (SELECT 1 FROM audit_events
+		WHERE request_id = begun.request_id AND action = begun.action AND outcome NOT IN ('started', ?)) LIMIT 1`,
+		outcome, time.Now().UTC().Format(time.RFC3339Nano), requestID, action, NoAnswer)
+	return err
+}
+
+// EndUnanswered records NoAnswer once for all work of this action that has no end,
+// except the request that still waits for one.
+func (s Store) EndUnanswered(action, waiting string) error {
+	_, err := s.DB.Exec(recordAgain+`action = ? AND request_id <> ? AND NOT EXISTS (SELECT 1 FROM audit_events
+		WHERE request_id = begun.request_id AND action = begun.action AND outcome <> 'started')`,
+		NoAnswer, time.Now().UTC().Format(time.RFC3339Nano), action, waiting)
+	return err
 }
 
 type executor interface {

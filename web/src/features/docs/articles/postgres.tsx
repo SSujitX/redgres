@@ -61,7 +61,7 @@ export function PostgresDatabases() {
       <H2>What can go wrong</H2>
       <Terms>
         <Term name="This server does not allow it.">
-          The switch for this kind of change is off. Turn it on under <Ui>System</Ui>, in <Ui>Changes to your data</Ui>.
+          The switch for this kind of change is off. Turn it on in <Ui>Settings</Ui>, under <Ui>PostgreSQL</Ui>.
         </Term>
         <Term name="The saved password no longer works">
           Somebody changed the password outside Redgres. Rotate it to save a new one, then update your application.
@@ -92,9 +92,8 @@ export function PostgresRows() {
       <H2>Allow changes first</H2>
       <p>
         Changing and deleting starts turned off. The first time you try, Redgres asks for your Redgres password to turn
-        it on. The switches stand under <Ui>System</Ui>, in <Ui>Changes to your data</Ui>: <Ui>Change rows</Ui>,{" "}
-        <Ui>Delete rows</Ui>, <Ui>Empty tables</Ui> and <Ui>Delete databases</Ui>, and two more for Redis. Turn off what
-        you rarely need.
+        it on. The switches stand in <Ui>Settings</Ui>, under <Ui>PostgreSQL</Ui>: <Ui>Change rows</Ui>,{" "}
+        <Ui>Delete rows</Ui>, <Ui>Empty tables</Ui> and <Ui>Delete databases</Ui>. Turn off what you rarely need.
       </p>
       <H2>Change a value</H2>
       <ol>
@@ -219,7 +218,7 @@ export function PostgresConnect() {
       <H2>Open access to other computers</H2>
       <ol>
         <li>
-          Go to <Ui>Security overview</Ui>, below PostgreSQL, and choose <Ui>Open access</Ui>.
+          Go to <Ui>Settings</Ui> and choose <Ui>Open access</Ui>, under <Ui>PostgreSQL</Ui>.
         </li>
         <li>
           Check the <Ui>Address of this server</Ui>. It is what the connection URLs will name. With a domain it is already
@@ -448,7 +447,7 @@ echo $pdo->query('SELECT now()')->fetchColumn();`}
         </Term>
         <Term name="No pg_hba.conf entry for host">
           PostgreSQL answers, but does not know your address, or the program does not encrypt. The message names the
-          address you come from. Add it under <Ui>Security overview</Ui>, and use <code>sslmode=require</code>.
+          address you come from. Add it in <Ui>Settings</Ui>, and use <code>sslmode=require</code>.
         </Term>
         <Term name="Password authentication failed">
           Wrong user or password. Use <Ui>Reveal</Ui> and compare. A rotated password has to be changed everywhere.
@@ -495,7 +494,7 @@ export function Credentials() {
           The database was not made with Redgres, or its password was never saved here. Rotate makes a new one and saves
           it.
         </Term>
-        <Term name="Not available">Redgres cannot read the vault just now. Look at System.</Term>
+        <Term name="Not available">Redgres cannot read the vault just now. Look at Health and backups.</Term>
       </Terms>
       <H2>Redis passwords</H2>
       <p>
@@ -547,15 +546,18 @@ export function PostgresSecurity() {
     <>
       <Lead>
         The page <Ui>Security overview</Ui> shows who can reach which database and with what rights. Look at it once a
-        month, and after you worked with pgAdmin or psql. Its first part also opens and closes PostgreSQL to other
-        computers.
+        month, and after you worked with pgAdmin or psql. It only shows, and changes nothing.
       </Lead>
       <H2>Access from other computers</H2>
+      <p>
+        The first line says who gets as far as the password. <Ui>Change in Settings</Ui> leads to where you open and close
+        access.
+      </p>
       <Terms>
         <Term name="Closed">PostgreSQL answers programs on this server only. A new installation starts like this.</Term>
-        <Term name="Open">
-          Project users can connect from the addresses in the list. Take out the ones you no longer need with{" "}
-          <Ui>Change</Ui>.
+        <Term name="Open to 3 addresses">
+          Project users can connect from there. Settings shows which addresses those are. Take out the ones you no longer
+          need.
         </Term>
         <Term name="Open to every address">
           Anyone on the internet can try to sign in. Name single addresses instead as soon as you can.
@@ -565,7 +567,7 @@ export function PostgresSecurity() {
         <DocLink to="postgres-connect" at="Open access to other computers">
           Open access to other computers
         </DocLink>{" "}
-        goes through every step. The rest of the page only shows and changes nothing.
+        goes through every step.
       </p>
       <H2>The numbers at the top</H2>
       <Terms>

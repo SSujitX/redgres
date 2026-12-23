@@ -1,30 +1,65 @@
 import { describe, expect, it } from "vitest";
-import { filterDocs, filterNav, lookupDoc, visibleNavEntries } from "./nav";
+import { filterDocs, filterNav, lookupDoc, navEntries, treeOf, visibleNavEntries, type SectionId, type TreeId } from "./nav";
+
+const pages = (section: SectionId) =>
+  visibleNavEntries(section)
+    .filter((entry) => !entry.nested)
+    .map((entry) => entry.id);
 
 describe("visibleNavEntries", () => {
+  it("lists the pages in the order of the menu, each group in one piece", () => {
+    const groups: [string, string[]][] = [];
+    for (const entry of navEntries.filter((item) => !item.nested)) {
+      if (groups.at(-1)?.[0] !== entry.group) {
+        groups.push([entry.group, []]);
+      }
+      groups.at(-1)?.[1].push(entry.label);
+    }
+    expect(groups).toEqual([
+      ["Overview", ["Overview"]],
+      ["PostgreSQL", ["Databases", "Security overview", "pgAdmin"]],
+      ["Redis", ["Keys", "ACL users", "Permission presets", "Redis Insight"]],
+      ["Server", ["Live stats", "Health and backups", "Updates and clean-up", "Logs", "Audit", "Terminal", "Domain & Network"]],
+      ["API and MCP", ["API and MCP"]],
+      ["Settings", ["Settings"]],
+      ["Documentation", ["Documentation"]],
+    ]);
+  });
+
+  it("gives every page an icon of its own", () => {
+    const icons = navEntries.filter((entry) => !entry.nested).map((entry) => entry.icon);
+    expect(new Set(icons).size).toBe(icons.length);
+  });
+
   it("shows the same pages everywhere, so nothing moves while navigating", () => {
-    const pages = (section: Parameters<typeof visibleNavEntries>[0]) =>
-      visibleNavEntries(section)
-        .filter((entry) => !entry.nested)
-        .map((entry) => entry.id);
-    expect(pages("overview")).toEqual(expect.arrayContaining(["postgres", "postgres-security", "redis", "redis-presets"]));
-    expect(pages("postgres")).toEqual(pages("overview"));
-    expect(pages("redis")).toEqual(pages("overview"));
+    for (const { id } of navEntries) {
+      expect(pages(id)).toEqual(pages("overview"));
+    }
   });
 
   it("offers the create action only on PostgreSQL pages", () => {
-    const ids = (section: Parameters<typeof visibleNavEntries>[0]) => visibleNavEntries(section).map((entry) => entry.id);
+    const ids = (section: SectionId) => visibleNavEntries(section).map((entry) => entry.id);
     expect(ids("overview")).not.toContain("postgres-create");
     expect(ids("redis")).not.toContain("postgres-create");
     expect(ids("postgres")).toContain("postgres-create");
     expect(ids("postgres-security")).toContain("postgres-create");
+    expect(ids("pgadmin")).toContain("postgres-create");
   });
+});
 
-  it("keeps Domain & Network and Expert tools visible in the System group", () => {
-    const ids = visibleNavEntries("overview").map((entry) => entry.id);
-    expect(ids).toContain("system");
-    expect(ids).toContain("domain");
-    expect(ids).toContain("tools");
+describe("treeOf", () => {
+  it.each<[SectionId, TreeId | null]>([
+    ["postgres-create", "postgres"],
+    ["pgadmin", "postgres"],
+    ["redis-insight", "redis"],
+    ["system", "server"],
+    ["domain", "server"],
+    ["overview", null],
+    ["api-reference", null],
+    ["settings", null],
+    ["docs", null],
+  ])("hangs %s on %s", (section, tree) => {
+    expect(treeOf(section)).toBe(tree);
   });
 });
 
@@ -35,18 +70,27 @@ describe("filterNav", () => {
     ["new key", ["api-keys"]],
     ["token", ["api-keys"]],
     ["backup", ["system"]],
-    ["pgadmin", ["tools"]],
+    ["system", ["stats", "system"]],
+    ["pgadmin", ["pgadmin"]],
+    ["insight", ["redis-insight"]],
+    ["expert tools", ["pgadmin", "redis-insight"]],
     ["ssh", ["terminal"]],
-    ["remote", ["postgres-security"]],
-    ["ip", ["postgres-security"]],
-    ["firewall", ["postgres-security"]],
+    ["remote", ["settings"]],
+    ["ip", ["settings"]],
+    ["firewall", ["settings"]],
+    ["switches", ["settings"]],
+    ["change password", ["settings"]],
     ["url", ["postgres"]],
   ])("finds a page by another word for it: %s", (query, ids) => {
     expect(filterNav(query).map((entry) => entry.id)).toEqual(ids);
   });
 
+  it("finds all pages of a group by its name", () => {
+    expect(filterNav("server").map((entry) => entry.id)).toEqual(["stats", "system", "updates", "logs", "audit", "terminal", "domain"]);
+  });
+
   it("finds where to let another computer connect", () => {
-    expect(filterNav("connect").map((entry) => entry.id)).toContain("postgres-security");
+    expect(filterNav("other computers").map((entry) => entry.id)).toEqual(["settings"]);
     expect(filterDocs("remote").map((hit) => hit.id)).toContain("postgres-connect");
     expect(filterDocs("firewall").map((hit) => hit.id)).toEqual(expect.arrayContaining(["postgres-connect", "firewall-ports"]));
   });

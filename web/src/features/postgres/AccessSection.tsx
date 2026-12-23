@@ -1,11 +1,12 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import type { PostgresAccess } from "../../api/postgresAccess";
-import Icon from "../../components/icons";
 import NameText from "../../components/NameText";
 import type { SectionId } from "../../nav";
 import { displayText } from "../../text/displayText";
 import { headingPlace } from "../docs/places";
+import SettingRow from "../settings/SettingRow";
 import AccessDialog, { type AccessDraft } from "./AccessDialog";
+import AccessMark from "./AccessMark";
 import { containerNetwork, isEveryAddress, shortSource } from "./addresses";
 import CloseAccessDialog from "./CloseAccessDialog";
 import type { ServerAccess } from "./useServerAccess";
@@ -23,76 +24,84 @@ type AccessSectionProps = {
 /** Whether other computers may connect to PostgreSQL, and the way to change it. */
 export default function AccessSection({ csrf, access, onNavigate, onSelectArticle }: AccessSectionProps) {
   const { state, silent } = access;
-  const titleId = useId();
+  const id = useId();
   const openerRef = useRef<HTMLElement | null>(null);
+  const openRef = useRef<HTMLButtonElement | null>(null);
   const [dialog, setDialog] = useState<"open" | "close" | null>(null);
   /** What was asked for last, without the password. After a failure the form starts from it. */
   const [sent, setSent] = useState<AccessDraft | null>(null);
-  const settled = state !== null && state.available && !state.applying;
 
   function ask(which: "open" | "close", opener: HTMLElement) {
-    openerRef.current = opener;
-    setDialog(which);
+    if (!state?.applying) {
+      openerRef.current = opener;
+      setDialog(which);
+    }
   }
 
+  const about =
+    state === null ? (
+      silent ? null : (
+        <>
+          <span className="visually-hidden">Loading who may connect.</span>
+          <span className="loading-line" aria-hidden="true" />
+        </>
+      )
+    ) : state.available ? (
+      <span role="status">
+        <AccessMark state={state} /> <StateMeaning state={state} silent={silent} />
+      </span>
+    ) : (
+      <>
+        {state.failed === "not_managed"
+          ? "The network settings of this PostgreSQL are not the ones Redgres wrote, so it leaves them alone."
+          : "Redgres does not manage the network settings of this PostgreSQL, so it cannot open or close it."}{" "}
+        <button
+          type="button"
+          className="doc-link"
+          onClick={() => onSelectArticle("postgres-connect", headingPlace("Open it by hand"))}
+        >
+          How to open it by hand
+        </button>
+      </>
+    );
+
   return (
-    <section className="access" aria-labelledby={titleId} tabIndex={-1}>
-      <div className="access-head">
-        <h2 id={titleId}>Access from other computers</h2>
-        {settled ? (
+    <div className="access" role="group" aria-labelledby={`${id}-name`}>
+      <SettingRow id={id} name="Access from other computers" about={about} wide>
+        {state?.available ? (
+          // They stay while a change is made, so that nothing jumps and the focus has its place.
           <div className="form-actions">
+            <button
+              ref={openRef}
+              type="button"
+              className="text-button"
+              aria-disabled={state.applying || undefined}
+              onClick={(event) => ask("open", event.currentTarget)}
+            >
+              {state.open ? "Change" : "Open access"}
+            </button>
             {state.open ? (
-              <>
-                <button type="button" className="text-button" onClick={(event) => ask("open", event.currentTarget)}>
-                  Change
-                </button>
-                <button type="button" className="text-button" onClick={(event) => ask("close", event.currentTarget)}>
-                  Close access
-                </button>
-              </>
-            ) : (
-              <button type="button" className="text-button" onClick={(event) => ask("open", event.currentTarget)}>
-                Open access
+              <button
+                type="button"
+                className="text-button"
+                aria-disabled={state.applying || undefined}
+                onClick={(event) => ask("close", event.currentTarget)}
+              >
+                Close access
               </button>
-            )}
+            ) : null}
           </div>
         ) : null}
-      </div>
+      </SettingRow>
+      {state === null && silent ? (
+        <p className="form-warning" role="alert">
+          Redgres could not find out whether other computers may connect. This page keeps asking.
+        </p>
+      ) : null}
       {state?.available && !state.applying && state.failed ? (
         <Failure reason={state.failed} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />
       ) : null}
-      {state === null ? (
-        silent ? (
-          <p className="form-warning" role="alert">
-            Redgres could not find out whether other computers may connect. This page keeps asking.
-          </p>
-        ) : (
-          <>
-            <p className="visually-hidden">Loading who may connect.</p>
-            <span className="loading-line access-loading" aria-hidden="true" />
-          </>
-        )
-      ) : state.available ? (
-        <>
-          <p className="access-state" role="status">
-            <StateSentence state={state} silent={silent} />
-          </p>
-          {state.open ? <Facts state={state} onNavigate={onNavigate} /> : null}
-        </>
-      ) : (
-        <p className="access-state">
-          {state.failed === "not_managed"
-            ? "The network settings of this PostgreSQL are not the ones Redgres wrote, so it leaves them alone."
-            : "Redgres does not manage the network settings of this PostgreSQL, so it cannot open or close it."}{" "}
-          <button
-            type="button"
-            className="doc-link"
-            onClick={() => onSelectArticle("postgres-connect", headingPlace("Open it by hand"))}
-          >
-            How to open it by hand
-          </button>
-        </p>
-      )}
+      {state?.available && state.open ? <Facts state={state} onNavigate={onNavigate} /> : null}
       {dialog === "open" && state ? (
         <AccessDialog
           csrf={csrf}
@@ -114,50 +123,33 @@ export default function AccessSection({ csrf, access, onNavigate, onSelectArticl
           returnFocusRef={openerRef}
           onSent={(next) => {
             setSent(null);
+            // The button that asked is gone once access is closed.
+            openerRef.current = openRef.current;
             setDialog(null);
             access.accept(next);
           }}
           onCancel={() => setDialog(null)}
         />
       ) : null}
-    </section>
+    </div>
   );
 }
 
-function StateSentence({ state, silent }: { state: PostgresAccess; silent: boolean }) {
+function StateMeaning({ state, silent }: { state: PostgresAccess; silent: boolean }) {
   if (state.applying) {
-    return (
-      <>
-        <span className="access-applying">
-          <Icon name="spinner" size={16} className="spinner" />
-          Applying the change
-        </span>{" "}
-        {silent
-          ? "The server does not answer yet. This page keeps asking."
-          : "PostgreSQL restarts, and open connections break for some seconds."}
-      </>
-    );
+    if (silent) {
+      return "The server does not answer yet. This page keeps asking.";
+    }
+    return state.open
+      ? "Connections from computers that may no longer connect end. This can take a minute."
+      : "PostgreSQL restarts, and open connections break for some seconds.";
   }
   if (!state.open) {
-    return (
-      <>
-        <span className="not-connected">Closed</span> PostgreSQL answers programs on this server only.
-      </>
-    );
+    return "PostgreSQL answers programs on this server only.";
   }
-  if (isEveryAddress(state.sources)) {
-    return (
-      <>
-        <span className="answer-risk">Open to every address</span> Anyone on the internet can try to sign in as a project
-        user.
-      </>
-    );
-  }
-  return (
-    <>
-      <span className="status-ok">Open</span> Project users can connect from the addresses below, always encrypted.
-    </>
-  );
+  return isEveryAddress(state.sources)
+    ? "Anyone on the internet can try to sign in as a project user."
+    : "Project users can connect from there, always encrypted.";
 }
 
 function Facts({ state, onNavigate }: { state: PostgresAccess; onNavigate: (id: SectionId) => void }) {
@@ -247,7 +239,7 @@ function Sources({ sources, yours }: { sources: string[]; yours: string }) {
   );
 }
 
-/** What happened to the last request, and what to do. What is in force stands below it. */
+/** What happened to the last request, and what to do. What is in force stands above it. */
 function Failure({
   reason,
   onNavigate,
@@ -285,8 +277,12 @@ function Failure({
     ),
     no_answer: (
       <>
-        The server did not answer the last request, so it was probably not carried out. What stands below is what was in
-        force last. {logs("Everything")}
+        The server did not answer the last request, so it was probably not carried out. What stands here was in force
+        before it. Look at the log <b>Everything</b> under{" "}
+        <button type="button" className="doc-link" onClick={() => onNavigate("logs")}>
+          Logs
+        </button>
+        , then try again.
       </>
     ),
   };

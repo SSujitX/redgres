@@ -1,0 +1,48 @@
+[Unit]
+Description=Look for a request that came while redgres-access was busy
+Documentation=https://github.com/SSujitX/redgres
+# It runs after every run of redgres-access, however many there are.
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+# Runs as root. Do not write User=root, for the reason in redgres-backup.service.
+UMask=0077
+# Reads the request and the last answer, and starts redgres-access.service when
+# they do not belong together.
+ExecStart=/opt/redgres/current/redgres access again
+TimeoutStartSec=30s
+# It says nothing about itself, only what goes wrong.
+LogLevelMax=notice
+
+TasksMax=32
+MemoryMax=128M
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+TemporaryFileSystem=/etc/redgres:ro
+InaccessiblePaths=-/etc/shadow -/etc/gshadow -/etc/ssl/private -/etc/letsencrypt -/etc/ssh -/etc/cloudflared
+InaccessiblePaths=-/var/lib/redgres/secrets -/var/lib/redgres/backups -/var/lib/postgresql -/var/lib/docker -/var/backups -/boot
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+PrivateIPC=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectProc=invisible
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM

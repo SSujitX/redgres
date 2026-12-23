@@ -60,7 +60,7 @@ function Page() {
 async function show(access: PostgresAccess, puts: Answer[] = []) {
   const api = stubApi([answer(access)], puts);
   render(<Page />);
-  await screen.findByText(/^(Closed|Open|Open to every address|Applying the change)$/);
+  await screen.findByText(/^(Closed|Open to .+|Applying the change)$/);
   return api;
 }
 
@@ -99,7 +99,7 @@ afterEach(() => {
 describe("closed", () => {
   it("says so and offers one action", async () => {
     await show(closed);
-    const section = screen.getByRole("region", { name: "Access from other computers" });
+    const section = screen.getByRole("group", { name: "Access from other computers" });
     expect(section).toHaveTextContent("Closed PostgreSQL answers programs on this server only.");
     expect(within(section).getAllByRole("button").map((button) => button.textContent)).toEqual(["Open access"]);
   });
@@ -115,7 +115,7 @@ describe("closed", () => {
     expect(list()).toHaveValue("198.51.100.4");
     expect(list()).toHaveFocus();
     expect(inside.queryByRole("button", { name: /^Your address/ })).not.toBeInTheDocument();
-    press(/^Containers on this server 172\.16\.0\.0\/12$/, dialog);
+    press(/^Containers here 172\.16\.0\.0\/12$/, dialog);
     expect(list()).toHaveValue("198.51.100.4\n172.16.0.0/12");
     expect(inside.getByRole("button", { name: /^Open access/ })).toBeDisabled();
     type(password, "owner-password");
@@ -123,7 +123,6 @@ describe("closed", () => {
 
     expect(await screen.findByText("Applying the change")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Open access" })).not.toBeInTheDocument();
     expect(sent).toEqual([
       {
         open: true,
@@ -134,8 +133,12 @@ describe("closed", () => {
     ]);
     const request = fetch.mock.calls.find(([, init]) => init?.method === "PUT")![1]!;
     expect(new Headers(request.headers).get("X-CSRF-Token")).toBe("token");
-    // The button that opened the dialog is gone, so the focus stays at the section.
-    await waitFor(() => expect(screen.getByRole("region")).toHaveFocus());
+    // The button stays where it is, and does nothing until the change is made.
+    const again = screen.getByRole("button", { name: "Open access" });
+    await waitFor(() => expect(again).toHaveFocus());
+    expect(again).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(again);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("never chooses every address by itself, and says what it means", async () => {
@@ -239,7 +242,7 @@ describe("a request that is refused", () => {
 
   it.each([
     [409, "operation_in_progress", "Another change is running."],
-    [409, "not_available", "Redgres did not install this PostgreSQL."],
+    [409, "conflict", "Redgres did not install this PostgreSQL."],
     [503, "dependency_unavailable", "The server is busy."],
   ])("shows what the server says: %s %s", async (status, code, message) => {
     const { inside, password } = await refused([refusal(status, code, message)]);
@@ -277,7 +280,7 @@ describe("while the change is being made", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await pass(2_000);
     expect(screen.getByRole("status")).toBe(status);
-    expect(status).toHaveTextContent("Open Project users can connect");
+    expect(status).toHaveTextContent("Open to 1 address and 1 network Project users can connect from there, always encrypted.");
     await pass(20_000);
     expect(fetch).toHaveBeenCalledTimes(4);
   });
@@ -311,6 +314,13 @@ describe("while the change is being made", () => {
   });
 });
 
+it("does not speak of a restart while only the list changes", async () => {
+  await show({ ...open, applying: true });
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Applying the change Connections from computers that may no longer connect end. This can take a minute.",
+  );
+});
+
 describe("open", () => {
   function facts() {
     const list = document.querySelector(".access-facts")!;
@@ -328,7 +338,7 @@ describe("open", () => {
     ]);
     expect(shown["Address of this server"]).toHaveTextContent("203.0.113.7Port 5432 direct, 6432 pooled");
     expect(shown["Certificate"]).toHaveTextContent("Self-signed");
-    expect(screen.getByRole("region")).toHaveTextContent(
+    expect(screen.getByRole("group", { name: "Access from other computers" })).toHaveTextContent(
       "The firewall of your hosting provider has to let ports 5432 and 6432 pass as well.",
     );
     press("Connect a domain");
@@ -340,7 +350,7 @@ describe("open", () => {
     expect(facts()["Address of this server"]).toHaveTextContent(/^db\.example\.comPort 5432$/);
     expect(facts()["Certificate"]).toHaveTextContent("Trusted");
     expect(screen.queryByRole("button", { name: "Connect a domain" })).not.toBeInTheDocument();
-    expect(screen.getByRole("region")).toHaveTextContent("has to let port 5432 pass as well.");
+    expect(screen.getByRole("group", { name: "Access from other computers" })).toHaveTextContent("has to let port 5432 pass as well.");
   });
 
   it("does not hide what every address means", async () => {
@@ -367,6 +377,8 @@ describe("open", () => {
   it("changes from what is in force", async () => {
     const { sent } = await show(open, [answer({ ...open, applying: true }, 202)]);
     press("Change");
+    expect(screen.getByRole("dialog")).toHaveTextContent("Connections from computers that are no longer on the list end.");
+    expect(screen.getByRole("dialog")).not.toHaveTextContent("restart");
     const { address, list, password, send } = form();
     expect(address).toHaveValue("203.0.113.7");
     expect(list()).toHaveValue("198.51.100.4\n172.16.0.0/12");
@@ -390,6 +402,8 @@ describe("open", () => {
     press("Close access", dialog);
     await screen.findByText("Applying the change");
     expect(sent).toEqual([{ open: false }, { open: false }]);
+    // "Close access" will be gone, so the focus goes to the button that stays.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Change" })).toHaveFocus());
   });
 
   it("changes nothing when the dialog is cancelled, and the button has the focus again", async () => {
@@ -413,7 +427,7 @@ describe("a change that failed", () => {
     ["internal", "The change did not work on the server, so everything is as it was."],
     ["no_answer", "The server did not answer the last request"],
     ["something_new", "The change did not work on the server"],
-  ])("%s: says what happened, above what is in force", async (failed, text) => {
+  ])("%s: says what happened, beside what is in force", async (failed, text) => {
     await show({ ...closed, failed });
     expect(screen.getByRole("alert")).toHaveTextContent(text);
     expect(screen.getByRole("status")).toHaveTextContent("Closed");

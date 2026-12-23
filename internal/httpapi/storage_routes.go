@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"path/filepath"
@@ -19,7 +20,7 @@ const (
 	// storageUsageWait is how long the answer waits for the logs helper.
 	storageUsageWait = 5 * time.Second
 	// auditPruneEvery is short because one API key can cause thousands of events in
-	// an hour. A run with nothing to delete takes milliseconds.
+	// an hour. A run with nothing to delete only counts the events.
 	auditPruneEvery = time.Hour
 )
 
@@ -95,7 +96,7 @@ func (s *Server) handleStorageLogsSet(w http.ResponseWriter, r *http.Request) {
 		s.writeDecodeError(w, r, err)
 		return
 	}
-	s.setRetention(w, r, retention.LogLimitMB, "logs", "limit_mb", body.LimitMB, body.OwnerPassword)
+	s.setRetention(w, r, retention.LogLimitMB, "logs, %d to %d MB", "limit_mb", body.LimitMB, body.OwnerPassword)
 }
 
 func (s *Server) handleStorageAuditSet(w http.ResponseWriter, r *http.Request) {
@@ -107,12 +108,13 @@ func (s *Server) handleStorageAuditSet(w http.ResponseWriter, r *http.Request) {
 		s.writeDecodeError(w, r, err)
 		return
 	}
-	s.setRetention(w, r, retention.AuditKeepDays, "audit", "keep_days", body.KeepDays, body.OwnerPassword)
+	s.setRetention(w, r, retention.AuditKeepDays, "audit log, %d to %d days", "keep_days", body.KeepDays, body.OwnerPassword)
 }
 
 // setRetention asks for the owner password to keep less, because that deletes
-// records. Keeping more needs none.
-func (s *Server) setRetention(w http.ResponseWriter, r *http.Request, setting retention.Setting, target, field string, to int, password string) {
+// records. Keeping more needs none. targetFormat takes the old and the new value:
+// the Audit page shows the target and not the metadata.
+func (s *Server) setRetention(w http.ResponseWriter, r *http.Request, setting retention.Setting, targetFormat, field string, to int, password string) {
 	if !setting.Allows(to) {
 		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "Choose one of the listed values", map[string]string{field: "invalid"})
 		return
@@ -127,7 +129,7 @@ func (s *Server) setRetention(w http.ResponseWriter, r *http.Request, setting re
 		return
 	}
 	from := settings[setting]
-	meta := map[string]any{"from": from, "to": to}
+	target, meta := fmt.Sprintf(targetFormat, from, to), map[string]any{"from": from, "to": to}
 	if to < from && !s.reauthenticate(w, r, password, "settings.storage", target, meta) {
 		return
 	}

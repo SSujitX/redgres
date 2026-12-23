@@ -75,7 +75,7 @@ export default function AccessDialog({ csrf, state, draft, returnFocusRef, onSen
   const listShown = judged.list ? problems.list : "";
   const offers = [
     { label: "Your address", source: state.your_address },
-    { label: "Containers on this server", source: containerNetwork },
+    { label: "Containers here", source: containerNetwork },
   ].filter((offer) => offer.source !== "" && !sources.includes(offer.source));
   const otherFamily = isIpv6(state.your_address) && !isIpv6(address.trim());
 
@@ -254,7 +254,11 @@ export default function AccessDialog({ csrf, state, draft, returnFocusRef, onSen
           </div>
         )}
       </fieldset>
-      <RestartNote pooled={state.pooled_port !== ""} />
+      {state.open ? (
+        <p className="field-hint">Connections from computers that are no longer on the list end.</p>
+      ) : (
+        <RestartNote pooled={state.pooled_port !== ""} />
+      )}
       <PasswordField value={password} submitting={submitting} onChange={setPassword} />
     </Dialog>
   );

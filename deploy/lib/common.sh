@@ -68,6 +68,89 @@ redgres_enable_start() {
   systemctl enable "$1" >/dev/null 2>&1 && systemctl start "$1" >/dev/null 2>&1
 }
 
+# REDGRES_FOREIGN_FOLDER_BEGIN
+# For folders that another account can write to: the web process, postgres. It can
+# exchange a file or folder for a link at any moment, also between a check and the
+# use, so root opens nothing there. The account itself does, and a link it planted
+# leads only where it could go anyway. The source is deploy/lib/common.sh; after a
+# change run ./scripts/sync-install-summary-embed.sh
+
+# ARGS: FOLDER. Prints the first account on the way to it that can exchange what
+# follows, and root when only root can.
+redgres_folder_account() {
+  local at='' rest="${1#/}/" kind owner group
+  [[ "$1" == /* ]] || return 1
+  while :; do
+    read -r kind owner group < <(/usr/bin/stat -c '%A %U %G' -- "${at:-/}" 2>/dev/null) || return 1
+    if [[ "${owner}" != root ]]; then
+      printf '%s' "${owner}"
+      return 0
+    fi
+    if [[ "${kind}" == l* ]]; then
+      redgres_folder_account "$(/usr/bin/readlink -f -- "${at}")/${rest%/}"
+      return
+    fi
+    [[ "${kind}" == d* ]] || return 1
+    while [[ "${rest}" == /* ]]; do rest="${rest#/}"; done
+    # In a sticky folder nobody else can exchange a folder of root.
+    if [[ "${kind}" != *[tT] || -z "${rest}" ]]; then
+      [[ "${kind}" != d???????w? ]] || return 1
+      if [[ "${kind}" == d????w* && "${group}" != root ]]; then
+        printf '%s' "${group}"
+        return 0
+      fi
+    fi
+    [[ -n "${rest}" ]] || break
+    at+="/${rest%%/*}"
+    rest="${rest#*/}"
+  done
+  printf 'root'
+}
+
+# ARGS: ACCOUNT COMMAND [ARG...]. No environment of root and, in a session of its
+# own, no way to type into the terminal. Give it an input: other programs of that
+# account can read from the terminal through it.
+redgres_run_as() {
+  local account="$1" group
+  shift
+  if [[ "${EUID}" -ne 0 || "${account}" == root ]]; then
+    "$@"
+    return
+  fi
+  group="$(/usr/bin/id -g -- "${account}" 2>/dev/null)" || return 1
+  (cd / && exec /usr/bin/setsid -w /usr/bin/setpriv --reuid="${account}" --regid="${group}" --clear-groups \
+    /usr/bin/env -i PATH=/usr/bin:/bin "$@")
+}
+
+# ARGS: FILE. Prints a regular file. Does not wait for the other end of a pipe.
+redgres_read_file() {
+  local account
+  account="$(redgres_folder_account "${1%/*}")" || return 1
+  redgres_run_as "${account}" /usr/bin/dd "if=$1" iflag=nofollow,nonblock status=none </dev/null 2>/dev/null
+}
+
+# ARGS: FILE MODE OWNER[:GROUP]. Stdin becomes FILE, whole or not at all. The owner
+# counts where only root can write; elsewhere the file belongs to who can.
+redgres_write_file() {
+  local file="$1" mode="$2" owner="$3" account
+  if ! account="$(redgres_folder_account "${file%/*}")"; then
+    printf '%s\n' "${file} was not written: its folder is missing, or anyone can write to it." >&2
+    return 1
+  fi
+  [[ "${EUID}" -eq 0 && "${account}" == root ]] || owner=''
+  # shellcheck disable=SC2016
+  redgres_run_as "${account}" /bin/bash -c '
+    umask 077
+    next="$(/usr/bin/mktemp "$1.XXXXXX")" || exit 1
+    /usr/bin/cat >"${next}" && { [[ -z "$3" ]] || /usr/bin/chown "$3" "${next}"; } &&
+      /usr/bin/chmod "$2" "${next}" && /usr/bin/mv -fT -- "${next}" "$1" && exit 0
+    /usr/bin/rm -f -- "${next}"
+    exit 1' redgres-write "${file}" "${mode}" "${owner}" 2>/dev/null && return 0
+  printf '%s\n' "${file} was not written. Its folder is in the hands of ${account}: look there for a folder or a link that does not belong." >&2
+  return 1
+}
+# REDGRES_FOREIGN_FOLDER_END
+
 redgres_die() {
   printf '%s\n' "$*" >&2
   exit 1
