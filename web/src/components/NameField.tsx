@@ -5,6 +5,8 @@ type NameFieldProps = {
   name: string;
   value: string;
   onChange: (value: string) => void;
+  /** The rule for the name. A problem takes its place, so nothing below moves. */
+  hint?: string;
   /** Why this name cannot be used, shown while it is typed. */
   problem?: string;
   /** A failed request about this field. */
@@ -21,6 +23,7 @@ export default function NameField({
   name,
   value,
   onChange,
+  hint = "",
   problem = "",
   invalid = false,
   describedBy,
@@ -29,7 +32,7 @@ export default function NameField({
   inputRef,
 }: NameFieldProps) {
   const id = useId();
-  const described = [describedBy, problem ? `${id}-problem` : undefined].filter(Boolean).join(" ");
+  const described = [describedBy, problem ? `${id}-problem` : hint ? `${id}-hint` : undefined].filter(Boolean).join(" ");
   return (
     <>
       <label htmlFor={id}>{label}</label>
@@ -51,6 +54,10 @@ export default function NameField({
       {problem ? (
         <p id={`${id}-problem`} className="field-problem" role="alert">
           {problem}
+        </p>
+      ) : hint ? (
+        <p id={`${id}-hint`} className="field-hint">
+          {hint}
         </p>
       ) : null}
     </>

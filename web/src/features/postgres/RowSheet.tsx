@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   deletePostgresRows,
   errorMessage,
@@ -15,6 +15,7 @@ import { displayText } from "../../text/displayText";
 import { countOf, formatCount } from "../../text/formatCount";
 import ChangeBar from "../data/ChangeBar";
 import DataGrid, { type GridColumn, type GridRow } from "../data/DataGrid";
+import { editHint } from "../data/editHint";
 import ReviewDialog from "../data/ReviewDialog";
 import UnsavedQuestion from "../data/UnsavedQuestion";
 import type { ChangePermissions } from "../data/useChangeSwitches";
@@ -365,7 +366,7 @@ export default function RowSheet({
             <button
               type="button"
               className="danger-button danger-button-quiet"
-              disabled={busy || page === null || total === 0 || permissions.state("postgres_truncate") === "server-off"}
+              disabled={busy || page === null || (total === 0 && !searching) || permissions.state("postgres_truncate") === "server-off"}
               onClick={(event) => {
                 const opener = event.currentTarget;
                 permissions.withPermission("postgres_truncate", opener, () => open({ kind: "empty" }, opener));
@@ -495,7 +496,15 @@ export default function RowSheet({
       {error ? (
         <p className="form-warning sheet-message" role="alert">
           {error}{" "}
-          <button type="button" className="link-button" onClick={() => void load(query)}>
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => {
+              // The button goes away, so focus goes to where the rows will be.
+              regionRef.current?.focus({ preventScroll: true });
+              void load(query);
+            }}
+          >
             Try again
           </button>
         </p>
@@ -528,7 +537,7 @@ export default function RowSheet({
           changes={changeCount}
           about={`in ${countOf(drafts.size, "row")}`}
           permission={editState}
-          hint={rows.length > 0 ? "Double-click a cell to change it, or select it and type." : ""}
+          hint={rows.length > 0 ? editHint("cell") : ""}
           note={note}
           reviewRef={reviewRef}
           onAllow={(opener) => permissions.withPermission("postgres_row_edit", opener, () => {})}
@@ -609,7 +618,15 @@ export default function RowSheet({
           intro={
             <>
               From <span className="identifier">{tableLabel}</span>:{" "}
-              <span className="identifier">{chosenRows.slice(0, 5).map((row) => displayText(row.label)).join("; ")}</span>
+              {chosenRows.slice(0, 5).map((row, index, named) => (
+                <Fragment key={row.id}>
+                  <span className="whole-name">
+                    <span className="identifier">{displayText(row.label)}</span>
+                    {index < named.length - 1 ? ";" : ""}
+                  </span>
+                  {index < named.length - 1 ? " " : ""}
+                </Fragment>
+              ))}
               {chosenRows.length > 5 ? ` and ${countOf(chosenRows.length - 5, "more", "more")}` : ""}. {cannotBeUndone}
             </>
           }

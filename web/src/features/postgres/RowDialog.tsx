@@ -93,6 +93,7 @@ export function OpenRowDialog({
       cancelLabel={editable ? "Cancel" : "Close"}
       confirmLabel={editable && columns ? "Review changes" : undefined}
       wide
+      multiline
       incomplete={changed.length === 0 && !drafts?.size}
       submitting={false}
       loading={columns === null && error === ""}
@@ -199,6 +200,7 @@ export function AddRowDialog({
       }
       confirmLabel="Add row"
       wide
+      multiline
       incomplete={missing}
       submitting={submitting}
       error={error}

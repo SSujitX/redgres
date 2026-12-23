@@ -42,6 +42,7 @@ export default function ItemStrip({
     if (at >= 0 && next !== undefined) {
       event.preventDefault();
       items[next]?.focus();
+      items[next]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     }
   }
 
@@ -51,7 +52,13 @@ export default function ItemStrip({
         <Icon name="arrow-left" size={16} />
         {back}
       </button>
-      <div ref={namesRef} className="strip-names" onKeyDown={onKeyDown}>
+      <div
+        ref={namesRef}
+        className="strip-names"
+        role={names.length > 1 ? "toolbar" : undefined}
+        aria-label={names.length > 1 ? label : undefined}
+        onKeyDown={onKeyDown}
+      >
         {names.length > 1
           ? names.map((name) => (
               <button

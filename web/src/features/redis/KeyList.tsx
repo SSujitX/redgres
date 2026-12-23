@@ -251,7 +251,14 @@ export default function KeyList({
       {error ? (
         <p className="form-warning sheet-message" role="alert">
           {error}{" "}
-          <button type="button" className="link-button" onClick={() => void load({ q: search, type }, false)}>
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => {
+              regionRef.current?.focus({ preventScroll: true });
+              void load({ q: search, type }, false);
+            }}
+          >
             Try again
           </button>
         </p>
@@ -288,7 +295,7 @@ export default function KeyList({
         </p>
       )}
       {keys !== null && !error ? (
-        <div className="change-bar key-foot">
+        <div className={note || keys.length > 0 || cursor !== "" ? "change-bar" : "change-bar is-empty"}>
           <p role="status">{note || (keys.length > 0 ? `${countOf(keys.length, "key")} shown` : "")}</p>
           {cursor !== "" ? (
             <button

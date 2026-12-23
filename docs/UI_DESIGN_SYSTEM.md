@@ -166,13 +166,13 @@ One title, at most one sentence that helps the owner, at most one primary action
 ### Dialogs
 
 - 540px wide, 780px where values are read or compared, and pinned near the top, so it does not move when its content grows. Under 600px it is a sheet at the bottom edge.
-- The actions stay in view at the bottom while the body scrolls. A dialog that compares values scrolls only its list (`.dialog-scroll`), so its title, the password and the actions stay. A hairline above the actions appears only while content is hidden; a browser without scroll-driven animation always shows it.
+- The actions stay in view at the bottom while the body scrolls. A dialog that compares values scrolls only its list (`.dialog-scroll`, at least 80px), so its title, the password and the actions stay; only in a window under 360px high does the whole dialog scroll. A hairline above the actions appears only while content is hidden; a browser without scroll-driven animation always shows it.
 - An error stands in the row of the actions, where the reader is looking after pressing the button.
-- Escape and Cancel close it; a click on the backdrop does not. If something typed would be lost, a small dialog above it asks first.
+- Escape and Cancel close it; a click on the backdrop does not. If something typed would be lost, a small dialog above it asks first, also when the page is left. A dialog with fields of several lines is `multiline`: its button shows Ctrl Enter, or ⌘ Enter on a Mac.
 
 ### Forms and checklists
 
-- Labels above fields, hints below, 6px and 10px apart. An example belongs in the hint, not in a placeholder. A rule that can be checked in the page is said before sending. Dialog actions: confirm on the right, Cancel left of it; on phones both share the width.
+- Labels above fields, hints below, 6px and 10px apart. An example belongs in the hint, not in a placeholder. A rule that can be checked in the page is said before sending. In a `NameField` it stands below the field from the start and turns into the problem, so nothing moves. Dialog actions: confirm on the right, Cancel left of it; on phones both share the width.
 - Command allow-lists use `.command-checklist`: labeled checkboxes in columns.
 - While a request runs the button keeps its place and width, and focus stays where it was: use `aria-disabled`/`readOnly`, or restore focus when the request ends.
 

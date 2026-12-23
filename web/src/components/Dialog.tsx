@@ -11,6 +11,7 @@ import {
   type RefObject,
 } from "react";
 import { ownsKeys, useFocusTrap } from "../hooks/useFocusTrap";
+import { useUnsavedGuard } from "./leaveGuard";
 
 type DialogProps = {
   title: string;
@@ -24,6 +25,8 @@ type DialogProps = {
    * the class `dialog-scroll` then scrolls alone, and everything else stays in view.
    */
   wide?: boolean;
+  /** Has a field in which Enter starts a new line. The button then shows the keys that send. */
+  multiline?: boolean;
   danger?: boolean;
   /** What is entered so far cannot be sent. */
   incomplete?: boolean;
@@ -33,7 +36,7 @@ type DialogProps = {
   /** What went wrong with the last attempt. It stands beside the actions. */
   error?: string;
   errorId?: string;
-  /** What closing would lose, as a sentence. Closing then asks first. */
+  /** What closing would lose, as a sentence. Closing and leaving the page then ask first. */
   unsaved?: string;
   returnFocusRef?: RefObject<HTMLElement | null>;
   onCancel: () => void;
@@ -57,6 +60,8 @@ function fadeOut(element: HTMLElement | null, done: () => void) {
   fade.finished.then(done, done);
 }
 
+const sendKeys = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ Enter" : "Ctrl Enter";
+
 /** What went wrong, for the field that is to blame. */
 export const DialogError = createContext({ id: "", text: "" });
 
@@ -72,6 +77,7 @@ export default function Dialog({
   confirmLabel,
   cancelLabel = "Cancel",
   wide = false,
+  multiline = false,
   danger = false,
   incomplete = false,
   submitting,
@@ -90,6 +96,7 @@ export default function Dialog({
   const titleId = useId();
   const messageId = errorId ?? `${titleId}-error`;
   useFocusTrap(dialogRef, true, returnFocusRef);
+  const exit = useUnsavedGuard(unsaved !== "", onCancel);
 
   function close() {
     if (!leaving.current) {
@@ -177,23 +184,32 @@ export default function Dialog({
                 className={danger ? "danger-button" : "primary-button"}
                 disabled={incomplete}
                 aria-disabled={submitting || undefined}
+                aria-keyshortcuts={multiline ? "Control+Enter Meta+Enter" : undefined}
               >
                 {confirmLabel}
+                {multiline ? (
+                  <span className="send-keys" aria-hidden="true">
+                    {sendKeys}
+                  </span>
+                ) : null}
               </button>
             ) : null}
           </div>
         </form>
       </div>
-      {asking ? (
+      {asking || exit.question ? (
         <Dialog
-          title="Close without keeping it?"
+          title={exit.question ? "Leave without keeping it?" : "Close without keeping it?"}
           intro={unsaved}
           cancelLabel="Keep editing"
           confirmLabel="Discard"
           danger
           submitting={false}
-          onCancel={() => setAsking(false)}
-          onConfirm={close}
+          onCancel={() => {
+            setAsking(false);
+            exit.stay();
+          }}
+          onConfirm={exit.question ? exit.leave : close}
         />
       ) : null}
     </div>

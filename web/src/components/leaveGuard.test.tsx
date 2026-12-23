@@ -47,7 +47,7 @@ describe("two things to lose", () => {
     expect(proceed).not.toHaveBeenCalled();
   }
 
-  it("ask one after the other before the way out goes on", () => {
+  it("ask one after the other before the way out goes on, what lies on top first", () => {
     const proceed = vi.fn();
     const first = vi.fn();
     const second = vi.fn();
@@ -61,14 +61,14 @@ describe("two things to lose", () => {
       </>,
     );
     askToLeave(proceed);
-    fireEvent.click(screen.getByRole("button", { name: "Stay with rows" }));
-    expect(first).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Stay with keys" }));
+    expect(second).not.toHaveBeenCalled();
     askToLeave(proceed);
-    fireEvent.click(screen.getByRole("button", { name: "Leave rows" }));
-    expect(first).toHaveBeenCalledOnce();
-    expect(proceed).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Leave keys" }));
     expect(second).toHaveBeenCalledOnce();
+    expect(proceed).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Leave rows" }));
+    expect(first).toHaveBeenCalledOnce();
     expect(proceed).toHaveBeenCalledOnce();
     view.unmount();
     expect(leaveNeedsAnswer()).toBe(false);

@@ -400,6 +400,10 @@ describe("changing rows", () => {
     fireEvent.keyDown(within(add).getByLabelText(/^email/), { key: "Escape" });
     fireEvent.click(within(screen.getByRole("dialog", { name: "Close without keeping it?" })).getByRole("button", { name: "Keep editing" }));
     expect(within(add).getByLabelText(/^email/)).toHaveValue("new@example.com");
+    // Enter was meant to send, perhaps.
+    expect(add).not.toHaveTextContent("Ends with an empty line");
+    fireEvent.change(within(add).getByLabelText(/^email/), { target: { value: "new@example.com\n" } });
+    expect(within(add).getByLabelText(/^email/)).toHaveAccessibleDescription("Ends with an empty line, which is saved too.");
     // Nothing entered, nothing to ask.
     fireEvent.click(within(add).getByRole("button", { name: "Clear" }));
     fireEvent.click(within(add).getByRole("button", { name: "Cancel" }));
@@ -413,8 +417,10 @@ describe("changing rows", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^customers/ }));
     const again = await screen.findByRole("button", { name: "Try again" });
     down = false;
+    again.focus();
     fireEvent.click(again);
     expect(await screen.findByText("ada@example.com")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Rows for public.customers" })).toHaveFocus();
   });
 
   it("opens a row for its long values and leads from there to the review", async () => {

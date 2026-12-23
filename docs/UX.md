@@ -46,7 +46,7 @@ The user is the owner of one server. The main tasks: see whether everything is r
 - It contains **Change password** and **Sign out**.
 - Down opens it at the first item, Up at the last.
 - Arrow keys move and wrap; Home and End jump.
-- Escape and Tab close it and return focus to its button. A click outside closes it too.
+- Escape closes it and returns focus to its button. Tab closes it and moves on. A click outside closes it too.
 
 ### Skip link and page focus
 
@@ -55,7 +55,7 @@ The user is the owner of one server. The main tasks: see whether everything is r
 
 ## Search
 
-- Open it with **Search**, `/`, or Ctrl/Cmd+K. The keys do nothing while the owner types in a field.
+- Open it with **Search**, `/`, or Ctrl/Cmd+K. The keys do nothing while the owner types in a field or a dialog is open.
 - It finds pages, documentation articles, project databases and Redis ACL users. Protected ACL users are left out. Rows and Redis keys are searched on their own pages.
 - It only opens things. It never runs an action or shows a credential.
 - Pages and articles are matched in the browser. The server is asked shortly after typing stops, and an older request is cancelled.
@@ -108,8 +108,8 @@ The user is the owner of one server. The main tasks: see whether everything is r
 
 - Escape and **Cancel** close a dialog and return focus to the control that opened it. A click beside it does not close it.
 - Errors stay inside the dialog, beside its buttons, and what was typed stays with them.
-- Closing a dialog in which something was typed about stored data asks **Close without keeping it?**, with **Keep editing** and **Discard**.
-- Enter sends a dialog from a field of one line, Ctrl/Cmd+Enter from a field of several.
+- Closing a dialog in which something was typed about stored data asks **Close without keeping it?**, with **Keep editing** and **Discard**. Back and every other way off the page ask **Leave without keeping it?** first.
+- Enter sends a dialog from a field of one line, Ctrl/Cmd+Enter from a field of several. A dialog with such fields shows the keys in its button, and says when a new value ends with an empty line.
 - While a request runs, the dialog cannot be closed or sent twice.
 - Truncating, dropping, deleting rows and deleting an ACL user ask for the exact name **and** the owner's Redgres password. Deleting Redis keys lists them and asks for the password.
 - A wrong Redgres password clears only that field and puts the focus there. Closing, success, another selection and the end of the session clear both.
@@ -131,6 +131,7 @@ Rows and Redis values share one way of working. ADR-015 has the reasons, [API.md
 - A double click, a second click, Enter, or simply typing on a chosen cell edits it in place. Enter, Tab and a click elsewhere keep the text, Escape drops it.
 - What was typed is marked and waits. A bar below the data counts it: "3 changes in 2 rows. Nothing is saved yet.", with **Discard** and **Review and save**. Discarding more than one change asks first.
 - The review shows every old value next to its new one, says that Redgres keeps no copy of the old ones, and asks for the Redgres password.
+- The bar stays at the bottom of the window and never covers the cell in focus.
 - Everything in one review is saved, or nothing is. If a value was refused, the reason stands beside it.
 - If somebody else changed the same row or value since it was loaded, nothing is saved. The dialog says so, and **Discard** then loads what is stored now.
 - Leaving with changes that are not saved asks **Leave without saving?**, with **Stay** and **Discard and leave**. The browser asks in its own words when the tab is closed or reloaded.
@@ -203,7 +204,7 @@ It answers one question: is everything on this server reachable?
 - **Open row**, at the start of a row, shows every column with its whole value and a field for each. A value over 256 KiB shows its start only and cannot be changed.
 - **Add row** offers every column that can be filled. An empty field says what the column then gets: its default, NULL, or that it needs a value.
 - Ticked rows bring **Delete … rows**. The dialog names the rows and asks for the table name and the Redgres password.
-- **Empty table** removes every row of this one table and says how many, also when a search shows fewer.
+- **Empty table** removes every row of this one table, also when a search shows fewer or none, and says so.
 - Columns that PostgreSQL fills itself can be read, not changed.
 - Rows are read and changed as the database's own project user, never as the administrator. If its saved password no longer works, the page says so and asks to rotate it.
 
@@ -232,13 +233,13 @@ It answers who can reach each database, and which project users can do more than
 
 It answers what the applications store in Redis, and lets the owner correct it.
 
-- Names are grouped at their colons. **Groups** is the same index as the tables of a database: `storefront:` with its number of keys, then `storefront:session:` inside it. A path above it leads back to **All keys**.
+- Names are grouped at their colons. **Groups** is the same index as the tables of a database: `storefront:` with its number of keys, then `storefront:session:` inside it. A path above it leads back to **All keys**. Its steps are links on the way up, each its own Tab stop.
 - In a large Redis the groups are counted from a part of the keys. The page says of how many.
 - The keys of the chosen group stand below: name, type, what they hold, memory, expiry and the start of the value. They are in the order of their names; with more than 20,000 keys in Redis, in the order in which Redis finds them.
 - **Search keys** finds keys whose name contains the text, within the chosen group. It can be limited to one type. A search through many keys can come back short; **Load more** or **Keep searching** goes on.
 - Opening a key shows its value in the place of the list: a text, or a grid of its fields, items, members or entries. The path above leads back to its group.
 - Texts, fields, list items and scores can be changed. Fields and members can be added and removed; stream entries can only be removed.
-- **Change expiry** sets a time or **Never expires**. It says what applies now, and asks for the Redgres password.
+- **Change expiry** sets a time or **Never expires**. It starts from what applies now, and asks for the Redgres password.
 - **Delete key**, or **Delete … keys** for ticked ones, names every key, says that it cannot be undone, and asks for the Redgres password.
 - A value that is not plain text, or that is too long to load whole, can be read and not changed. The page says which it is.
 - Values of a type Redgres does not know are not shown. The page points at Redis Insight.

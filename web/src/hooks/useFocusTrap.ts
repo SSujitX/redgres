@@ -38,6 +38,11 @@ export function ownsKeys(root: HTMLElement): boolean {
   return holders[holders.length - 1] === root;
 }
 
+/** True while something other than `root` is open. */
+export function openBeside(root: HTMLElement | null): boolean {
+  return holders.some((holder) => holder !== root);
+}
+
 /**
  * Keeps focus inside what is open, and gives it back afterwards: to
  * `restoreFocusRef`, or without one to what had it before.

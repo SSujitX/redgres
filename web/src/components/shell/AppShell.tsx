@@ -9,7 +9,7 @@ import {
 } from "react";
 import { lookupDoc, navEntries, visibleNavEntries, type SectionId } from "../../nav";
 import { pageFromPath, pagePath, type PageId } from "../../route";
-import { useFocusTrap } from "../../hooks/useFocusTrap";
+import { openBeside, useFocusTrap } from "../../hooks/useFocusTrap";
 import type { ExpertToolsStatus, ToolLinks } from "../../api/auth";
 import { errorMessage, fetchStatus, isStatusPayload, type StatusComponent } from "../../api/status";
 import Icon, { EngineMark } from "../icons";
@@ -246,7 +246,8 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
       }
       if (event.key === "/" || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k")) {
         event.preventDefault();
-        if (oneTimeTicketOpen()) {
+        // An open dialog would go away with what was typed in it.
+        if (oneTimeTicketOpen() || openBeside(drawerRef.current)) {
           return;
         }
         setDrawerOpen(false);

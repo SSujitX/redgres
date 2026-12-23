@@ -246,6 +246,18 @@ describe("finding keys", () => {
     expect(screen.queryByText("Redis holds no keys yet.")).not.toBeInTheDocument();
   });
 
+  it("keeps focus with the list when a failed one is asked for again", async () => {
+    let down = true;
+    stubApi((call) => (down && call.url.pathname === base ? problem(503, "x", "Redis is unavailable.") : undefined));
+    render(<KeysPage csrf="c" />);
+    const again = await screen.findByRole("button", { name: "Try again" });
+    down = false;
+    again.focus();
+    fireEvent.click(again);
+    expect(await screen.findByRole("button", { name: "shop:config" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Keys" })).toHaveFocus();
+  });
+
   it("reads an open key again when the page is refreshed", async () => {
     const view = await openKey("shop:config");
     const values = () => calls.filter((call) => call.method === "GET" && call.url.pathname === `${base}/value`).length;
@@ -465,6 +477,8 @@ describe("expiry and deleting", () => {
     const view = await openKey("shop:motd");
     fireEvent.click(within(view).getByRole("button", { name: "Change expiry" }));
     const dialog = screen.getByRole("dialog", { name: "Change the expiry" });
+    expect(within(dialog).getByLabelText("Amount")).toHaveValue("90");
+    expect(within(dialog).getByLabelText("Unit")).toHaveValue("seconds");
     fireEvent.click(within(dialog).getByRole("radio", { name: "Never expires" }));
     fireEvent.change(within(dialog).getByLabelText("Your Redgres password"), { target: { value: "owner-pass" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Change expiry" }));

@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import Dialog from "../../components/Dialog";
 import NameField from "../../components/NameField";
-import { identifierProblem, isValidIdentifier, suggestedOwner } from "./identifier";
+import { identifierProblem, identifierRule, isValidIdentifier, suggestedOwner } from "./identifier";
 
 export type NewDatabaseState = {
   error: string;
@@ -59,6 +59,7 @@ export default function NewDatabaseDialog({
         <NameField
           label={databaseLabel}
           name="database"
+          hint={identifierRule}
           value={database}
           onChange={(value) => {
             setDatabase(value);

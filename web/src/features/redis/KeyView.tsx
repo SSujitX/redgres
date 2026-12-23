@@ -19,6 +19,7 @@ import { countOf } from "../../text/formatCount";
 import { formatTtl } from "../../text/formatTtl";
 import ChangeBar from "../data/ChangeBar";
 import DataGrid, { type GridColumn, type GridRow } from "../data/DataGrid";
+import { editHint } from "../data/editHint";
 import ReviewDialog, { type ReviewItem } from "../data/ReviewDialog";
 import UnsavedQuestion from "../data/UnsavedQuestion";
 import ValueField from "../data/ValueField";
@@ -494,7 +495,7 @@ export default function KeyView({
             shape?.edits
               ? rows.length === 0
                 ? ""
-                : "Double-click a value to change it, or select it and type."
+                : editHint("value")
               : shape?.removes
                 ? `Select ${shape.one === "entry" ? "entries" : `${shape.one}s`} to remove them.`
                 : ""
@@ -663,6 +664,7 @@ function AddEntryDialog({
       intro="It joins the changes that wait for your review."
       confirmLabel="Add"
       wide
+      multiline
       incomplete={!name || problem !== "" || badScore || (score && !value)}
       submitting={false}
       unsaved={name || value ? `The new ${shape.one} would be lost.` : ""}
@@ -714,6 +716,7 @@ function EntryDialog({
       cancelLabel={editable && whole ? "Cancel" : "Close"}
       confirmLabel={editable && whole ? "Keep change" : undefined}
       wide
+      multiline
       incomplete={value === draft}
       submitting={false}
       unsaved={(value ?? entry.value) === (draft ?? entry.value) ? "" : "What you changed here would be lost."}
@@ -773,8 +776,13 @@ function ExpiryDialog({
   onConfirm: (seconds: number | null) => void;
 }) {
   const [never, setNever] = useState(ttl === null);
-  const [amount, setAmount] = useState("1");
-  const [unit, setUnit] = useState("hours");
+  // Starts from what is set now, in the words of the sentence above it.
+  const [start] = useState(() => {
+    const now = units.filter((item) => (ttl ?? 0) >= item.seconds * 2000).pop() ?? units[0];
+    return ttl === null ? { amount: "1", unit: "hours" } : { amount: String(Math.max(1, Math.floor(ttl / 1000 / now.seconds))), unit: now.id };
+  });
+  const [amount, setAmount] = useState(start.amount);
+  const [unit, setUnit] = useState(start.unit);
   const seconds = Math.round(Number(amount) * (units.find((item) => item.id === unit)?.seconds ?? 1));
   const valid = /^\d+$/.test(amount.trim()) && seconds > 0 && seconds <= 10 * 365 * 86_400;
 

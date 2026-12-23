@@ -147,7 +147,7 @@ export default function KeysPage({ csrf, start = "" }: { csrf: string; start?: s
         <div className="page-header-row">
           <div className="page-header-copy">
             <h1>Keys</h1>
-            <p>What your apps store in Redis, grouped by the start of the name.</p>
+            {openKey ? null : <p>What your apps store in Redis, grouped by the start of the name.</p>}
           </div>
           <button type="button" className="text-button" onClick={refresh}>
             <Icon name="refresh" size={16} />

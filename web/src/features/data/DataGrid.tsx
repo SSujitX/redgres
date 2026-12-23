@@ -271,8 +271,13 @@ export default function DataGrid({
       activate(row, column, node);
       return;
     }
-    // Space scrolls, and the other keys that write one character start an edit with it.
-    if (row > 0 && column >= lead && onEdit && event.key.length === 1 && event.key !== " " && !jump && !event.altKey) {
+    // Space would scroll the page away from the cell.
+    if (event.key === " " && !(node instanceof HTMLButtonElement || node instanceof HTMLInputElement)) {
+      event.preventDefault();
+      return;
+    }
+    // The other keys that write one character start an edit with it.
+    if (row > 0 && column >= lead && onEdit && event.key.length === 1 && !jump && !event.altKey) {
       event.preventDefault();
       activate(row, column, node, event.key);
     }

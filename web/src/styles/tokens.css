@@ -53,6 +53,8 @@
   --text-sm: 0.8125rem;
   --text-base: 0.90625rem;
   --text-md: 1rem;
+  /* Monospaced letters are taller: this makes them as high as the text around them. */
+  --text-mono: 0.9286em;
   --text-lg: 1.125rem;
   --text-title: 1.25rem;
   --text-xl: 1.625rem;

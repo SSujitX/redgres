@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import ItemStrip from "./ItemStrip";
 
@@ -25,11 +25,15 @@ it("is one Tab stop, and the arrow keys move between the names", () => {
   render(
     <ItemStrip label="Databases" back="All databases" names={["crm", "shop", "wiki"]} selected="shop" onBack={() => {}} onSelect={() => {}} />,
   );
-  const name = (text: string) => screen.getByRole("button", { name: text });
+  const strip = within(screen.getByRole("toolbar", { name: "Databases" }));
+  const name = (text: string) => strip.getByRole("button", { name: text });
+  const shown = vi.fn();
+  name("wiki").scrollIntoView = shown;
   expect(["crm", "shop", "wiki"].map((text) => name(text).tabIndex)).toEqual([-1, 0, -1]);
   name("shop").focus();
   fireEvent.keyDown(name("shop"), { key: "ArrowRight" });
   expect(name("wiki")).toHaveFocus();
+  expect(shown).toHaveBeenCalledOnce();
   fireEvent.keyDown(name("wiki"), { key: "ArrowRight" });
   expect(name("wiki")).toHaveFocus();
   fireEvent.keyDown(name("wiki"), { key: "Home" });

@@ -89,7 +89,9 @@ export default function IndexList({
       {items === null ? (
         <div className="data-index-list data-index-loading" aria-hidden="true">
           {Array.from({ length: Math.max(1, indexLengths.get(place) ?? 4) }, (_, index) => (
-            <span key={index} className="loading-line" />
+            <div key={index} className="data-index-item">
+              <span className="loading-line" />
+            </div>
           ))}
         </div>
       ) : shown.length > 0 ? (

@@ -314,6 +314,31 @@ test("unsaved changes are asked about before the page goes away", async ({ shell
   await expect(page).toHaveURL(/\/redis\/keys$/);
 });
 
+test("what was typed in a dialog survives Back and the search key", async ({ shellPage: page }) => {
+  await stubData(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/audit");
+  await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Databases" }).click();
+  await page.locator(".browse-row").first().click();
+  await page.getByRole("button", { name: /^customers/ }).click();
+  await page.getByRole("button", { name: "Add row" }).click();
+  const add = page.getByRole("dialog", { name: "Add a row" });
+  await add.getByLabel(/^email/).fill("typed@example.com");
+  await add.getByRole("button", { name: "Cancel" }).focus();
+  await page.keyboard.press("/");
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await page.goBack();
+  const question = page.getByRole("dialog", { name: "Leave without keeping it?" });
+  await question.getByRole("button", { name: "Keep editing" }).click();
+  await expect(question).toHaveCount(0);
+  await expect(add.getByLabel(/^email/)).toHaveValue("typed@example.com");
+  await expect(page).toHaveURL(/\/postgres$/);
+  await page.goBack();
+  await question.getByRole("button", { name: "Discard" }).click();
+  await expect(page).toHaveURL(/\/audit$/);
+});
+
 test("stored values never reach the address or browser storage", async ({ shellPage: page }) => {
   await stubData(page);
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -342,7 +367,35 @@ async function changeEmails(page: Page, sheet: Locator, count: number) {
 }
 
 for (const { width, height } of [
+  { width: 640, height: 400 },
+  { width: 360, height: 640 },
+]) {
+  test(`the bar with the changes never covers the cell in focus at ${width}x${height}`, async ({ shellPage: page }) => {
+    await stubData(page);
+    await page.setViewportSize({ width, height });
+    const sheet = await openRows(page);
+    const covered = () =>
+      page.evaluate(() => {
+        const at = document.activeElement!.getBoundingClientRect();
+        const top = document.elementFromPoint(at.left + 8, at.top + at.height / 2);
+        return !document.activeElement!.contains(top);
+      });
+    await sheet.locator('[data-cell="1:3"]').click();
+    await page.keyboard.type("new@example.com");
+    await page.keyboard.press("Enter");
+    await expect(sheet.getByText("1 change in 1 row")).toBeVisible();
+    for (const key of ["", ...Array<string>(8).fill("ArrowDown"), ...Array<string>(8).fill("ArrowUp")]) {
+      if (key) {
+        await page.keyboard.press(key);
+      }
+      await expect.poll(covered).toBe(false);
+    }
+  });
+}
+
+for (const { width, height } of [
   { width: 360, height: 800 },
+  { width: 640, height: 400 },
   { width: 1280, height: 800 },
 ]) {
   test(`a long review keeps its title, password and refusal in view at ${width}x${height}`, async ({ shellPage: page }) => {

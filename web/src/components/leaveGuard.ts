@@ -34,7 +34,8 @@ export function leaveNeedsAnswer(): boolean {
 
 /** Runs `proceed` now, or after the owner agrees to lose what is open. */
 export function confirmLeave(proceed: Proceed): void {
-  const ask = guards.find((guard) => guard.ask !== null)?.ask;
+  // What was opened last lies on top, and so does its question.
+  const ask = guards.filter((guard) => guard.ask !== null).pop()?.ask;
   if (ask) {
     ask(proceed);
     return;

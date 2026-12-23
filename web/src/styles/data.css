@@ -12,6 +12,12 @@
   margin-bottom: 0;
 }
 
+/* Moves to the next line as a whole, and breaks only when it is longer than one. */
+.whole-name {
+  display: inline-block;
+  max-width: 100%;
+}
+
 .link-button {
   padding: 0;
   border: 0;
@@ -77,6 +83,7 @@
   --edge-start: 0px;
   --edge-end: 0px;
 
+  scroll-padding-inline: 36px;
   display: flex;
   flex: 1;
   min-width: 0;
@@ -239,16 +246,15 @@
   color: var(--muted);
 }
 
-.data-index-loading .loading-line {
-  display: block;
-  width: 60%;
-  margin: 0 10px;
-  translate: 0 11px;
-  height: 10px;
+/* The places of the names that are on their way. */
+.data-index-loading > .data-index-item {
+  align-items: center;
+  pointer-events: none;
 }
 
-.data-index-loading .loading-line:not(:last-child) {
-  margin-bottom: 22px;
+.data-index-loading .loading-line {
+  width: 60%;
+  height: 10px;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -363,8 +369,10 @@
   max-width: 34rem;
 }
 
+/* Above the field, which comes forward with its focus. */
 .sheet-search > .ui-icon {
   position: absolute;
+  z-index: 2;
   top: calc((var(--control) - 16px) / 2);
   left: 12px;
   color: var(--muted);
@@ -457,6 +465,9 @@
 
 /* As high as the rows that are on their way. */
 .sheet-loading {
+  display: grid;
+  grid-auto-rows: 37px;
+  align-items: center;
   max-height: var(--sheet-room);
   margin-bottom: 45px;
   padding: 51px 18px 0;
@@ -465,10 +476,8 @@
 }
 
 .sheet-loading .loading-line {
-  display: block;
   width: 72%;
   height: 11px;
-  margin: 13px 0;
 }
 
 .sheet-loading .loading-line:nth-child(3n + 1) {
@@ -660,8 +669,15 @@
   min-width: 44px;
   padding: 0;
   overflow: visible;
-  /* On screens scaled to 150% the cells below would show through the seam. */
-  box-shadow: -1px 0 0 var(--row);
+}
+
+/* On screens scaled to 150% the cells below would show through the seam. */
+.sheet .row-grid .grid-lead::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 -1px;
+  width: 1px;
+  background: var(--row);
 }
 
 .sheet .row-grid th.grid-lead {
@@ -777,7 +793,7 @@
   padding: 0 var(--space-3);
   border: 0;
   background: none;
-  font-size: 0.9286em;
+  font-size: var(--text-mono);
 }
 
 .cell-editor > :is(input, select):focus-visible {
@@ -812,8 +828,13 @@ ol.strip-names {
 
 /* What it holds stands below the name, whether that is short or long. */
 .key-title {
+  flex: 1 1 24rem;
   flex-direction: column;
   gap: 2px;
+}
+
+.key-title h2 {
+  font-size: var(--text-title);
 }
 
 /* The parts of a key name read as the name they come from. */
@@ -844,7 +865,7 @@ ol.strip-names {
   padding: 0;
 }
 
-@media (min-height: 560px) {
+@media (min-height: 360px) {
   .key-text.dialog-scroll {
     padding-inline: var(--space-5);
   }
@@ -939,6 +960,11 @@ ol.strip-names {
   font-size: var(--text-base);
 }
 
+/* What takes focus stays clear of the bar. */
+html:has(.change-bar.has-changes) {
+  scroll-padding-bottom: 72px;
+}
+
 /* Stays for what a screen reader has to hear next. */
 .change-bar.is-empty {
   min-height: 0;
@@ -1027,7 +1053,7 @@ ol.strip-names {
 
 .value-text {
   font-family: var(--font-mono);
-  font-size: 0.9286em;
+  font-size: var(--text-mono);
   font-variant-ligatures: none;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
@@ -1106,7 +1132,7 @@ ol.strip-names {
   background: var(--warning-soft);
 }
 
-@media (hover: hover) and (pointer: fine) {
+@media (hover: hover) and (pointer: fine) and (min-width: 768px) {
   /* Offered to whoever is at this value, not twenty times down the page. */
   .value-field:not(:hover, :focus-within, .is-changed) .value-field-acts {
     opacity: 0;
@@ -1127,6 +1153,15 @@ ol.strip-names {
 
   .sheet .row-grid td {
     height: 45px;
+  }
+
+  .sheet-loading {
+    grid-auto-rows: 45px;
+  }
+
+  .sheet-switch > select {
+    inset-block: -5px;
+    height: calc(100% + 10px);
   }
 
   .grid-check,
@@ -1228,6 +1263,10 @@ ol.strip-names {
 
   .change-bar.has-changes > button {
     flex: 1 1 auto;
+  }
+
+  html:has(.change-bar.has-changes) {
+    scroll-padding-bottom: 112px;
   }
 }
 

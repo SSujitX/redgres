@@ -112,7 +112,7 @@ a {
 code,
 .identifier {
   font-family: var(--font-mono);
-  font-size: 0.9286em;
+  font-size: var(--text-mono);
   font-variant-ligatures: none;
 }
 
@@ -936,6 +936,20 @@ label {
   }
 }
 
+/* The keys that send, for whoever has both hands on the keyboard. */
+.send-keys {
+  margin-left: 2px;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  opacity: 0.72;
+}
+
+@media (hover: none) {
+  .send-keys {
+    display: none;
+  }
+}
+
 /* What went wrong stands beside the actions: always in view, and nothing moves for it. */
 .search-dialog .form-actions > .form-error {
   flex: 1 1 14rem;
@@ -952,16 +966,12 @@ label {
   left: 0;
 }
 
-/* With the height for it, only the long part of a wide dialog scrolls. */
+/* Only the long part of a wide dialog scrolls, unless there is no height left for it. */
 .dialog-wide {
   width: min(780px, 100%);
 }
 
-@media (min-height: 560px) {
-  .dialog-wide {
-    overflow: hidden;
-  }
-
+@media (min-height: 360px) {
   .dialog-wide > form {
     min-height: 0;
   }
@@ -972,7 +982,7 @@ label {
   }
 
   .dialog-scroll {
-    min-height: 0;
+    min-height: 80px;
     margin-inline: calc(var(--space-5) * -1);
     padding-inline: var(--space-5);
     overflow-y: auto;
@@ -991,6 +1001,13 @@ label {
       animation: more-around linear both;
       animation-timeline: scroll(self);
     }
+  }
+}
+
+@media (max-height: 479px) {
+  .dialog-wide,
+  .dialog-wide > form {
+    gap: 10px;
   }
 }
 

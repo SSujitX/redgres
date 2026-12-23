@@ -48,7 +48,7 @@ function at(row: number, column: number) {
 }
 
 function press(key: string, more: object = {}) {
-  fireEvent.keyDown(document.activeElement as HTMLElement, { key, ...more });
+  return fireEvent.keyDown(document.activeElement as HTMLElement, { key, ...more });
 }
 
 function editor() {
@@ -128,7 +128,8 @@ describe("changing a cell", () => {
   it("starts with what is typed on the cell, in place of the old value", () => {
     render(<Grid />);
     at(1, 3).focus();
-    press(" ");
+    // Space would scroll the page away from the cell.
+    expect(press(" ")).toBe(false);
     press("a", { ctrlKey: true });
     press("ArrowDown", { shiftKey: true });
     at(1, 3).focus();

@@ -128,6 +128,9 @@ describe("the name fields", () => {
     const dialog = screen.getByRole("dialog");
     const database = within(dialog).getByLabelText("Database name");
     const owner = within(dialog).getByLabelText("Project user");
+    // The rule stands there from the start, so nothing moves when it is broken.
+    expect(database).toHaveAccessibleDescription(expect.stringContaining(rule));
+    expect(database).not.toHaveAttribute("aria-invalid", "true");
     fireEvent.change(database, { target: { value: "my-shop" } });
     expect(database).toHaveAccessibleDescription(expect.stringContaining(rule));
     expect(database).toHaveAttribute("aria-invalid", "true");

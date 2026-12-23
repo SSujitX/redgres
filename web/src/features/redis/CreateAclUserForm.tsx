@@ -21,10 +21,12 @@ type CreateAclUserFormProps = {
 const minUsernameLength = 3;
 const maxUsernameLength = 48;
 
+const usernameRule = "Use lowercase letters, numbers, hyphens and underscores. Start with a letter or number.";
+
 /** Why Redgres refuses a username like this. Too short is only wrong once it is sent. */
 function usernameProblem(username: string, sent: boolean): string {
   if (username !== "" && !/^[a-z0-9][a-z0-9_-]*$/.test(username)) {
-    return "Use lowercase letters, numbers, hyphens and underscores. Start with a letter or number.";
+    return usernameRule;
   }
   if (username.length > maxUsernameLength || (sent && username.length < minUsernameLength)) {
     return `Use ${minUsernameLength} to ${maxUsernameLength} characters.`;
@@ -98,6 +100,7 @@ export default function CreateAclUserForm({
         <NameField
           label="Username"
           name="username"
+          hint={usernameRule}
           value={username}
           onChange={handleUsername}
           problem={usernameProblem(username, sent)}

@@ -1,4 +1,4 @@
-import { useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import Dialog from "../../components/Dialog";
 import { countOf } from "../../text/formatCount";
 import type { PermissionState } from "./useChangeSwitches";
@@ -30,7 +30,16 @@ export default function ChangeBar({
 }) {
   const [asking, setAsking] = useState(false);
   const discardRef = useRef<HTMLButtonElement | null>(null);
-  if (changes > 0) {
+  const waiting = changes > 0;
+
+  // The bar comes to rest over the page, and on a small screen over the cell just changed.
+  useEffect(() => {
+    if (waiting) {
+      document.activeElement?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    }
+  }, [waiting]);
+
+  if (waiting) {
     return (
       <div className="change-bar has-changes" role="group" aria-label="Changes that are not saved">
         <p role="status">

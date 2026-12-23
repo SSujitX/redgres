@@ -39,7 +39,10 @@ export default function ValueField({
   const shown = value === undefined ? stored : value;
   const text = shown ?? "";
   const changed = value !== undefined;
-  const about = [problem ? `${id}-problem` : "", hint ? `${id}-hint` : ""].filter(Boolean).join(" ") || undefined;
+  // Enter was meant to send, more often than not.
+  const lastBreak = changed && text.endsWith("\n") && !(stored ?? "").endsWith("\n");
+  const note = hint || (lastBreak ? "Ends with an empty line, which is saved too." : "");
+  const about = [problem ? `${id}-problem` : "", note ? `${id}-hint` : ""].filter(Boolean).join(" ") || undefined;
   const lines = text.split("\n").length;
   // Decided once: another kind of field would lose the cursor while someone types.
   const [tall] = useState(() => isLongType(type) || /^(text|character varying)$/.test(type) || lines > 1 || text.length > 60);
@@ -115,9 +118,9 @@ export default function ValueField({
           onChange={(event) => onChange(event.target.value)}
         />
       )}
-      {hint ? (
+      {note ? (
         <p id={`${id}-hint`} className="field-hint">
-          {hint}
+          {note}
         </p>
       ) : null}
       {problem ? (

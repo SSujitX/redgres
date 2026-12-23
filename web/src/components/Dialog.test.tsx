@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useRef, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import Dialog from "./Dialog";
+import { confirmLeave } from "./leaveGuard";
 import PasswordField from "./PasswordField";
 
 /** A page with one button that opens a dialog. */
@@ -99,6 +100,29 @@ describe("Dialog", () => {
     expect(onCancel).toHaveBeenCalledOnce();
   });
 
+  it("asks before the page is left, too", () => {
+    const onCancel = vi.fn();
+    const proceed = vi.fn();
+    const dialog = (unsaved: string) => (
+      <Dialog title="New row" unsaved={unsaved} submitting={false} onCancel={onCancel}>
+        <textarea aria-label="Name" />
+      </Dialog>
+    );
+    const { rerender } = render(dialog(""));
+    confirmLeave(proceed);
+    expect(proceed).toHaveBeenCalledOnce();
+    rerender(dialog("The new row would be lost."));
+    act(() => confirmLeave(proceed));
+    expect(screen.getByRole("dialog", { name: "Leave without keeping it?" })).toHaveTextContent("The new row would be lost.");
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(proceed).toHaveBeenCalledOnce();
+    expect(onCancel).not.toHaveBeenCalled();
+    act(() => confirmLeave(proceed));
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(onCancel).toHaveBeenCalledOnce();
+    expect(proceed).toHaveBeenCalledTimes(2);
+  });
+
   it("says what went wrong beside the actions, and the password field says it too", () => {
     const { rerender } = render(
       <Dialog title="Save" confirmLabel="Save" error="" submitting={false} onCancel={() => {}}>
@@ -120,10 +144,13 @@ describe("Dialog", () => {
   it("sends from a field with several lines only with Ctrl or Cmd", () => {
     const onConfirm = vi.fn();
     render(
-      <Dialog title="Edit" confirmLabel="Save" submitting={false} onCancel={() => {}} onConfirm={onConfirm}>
+      <Dialog title="Edit" confirmLabel="Save" multiline submitting={false} onCancel={() => {}} onConfirm={onConfirm}>
         <textarea aria-label="Notes" />
       </Dialog>,
     );
+    // The button shows the keys, and its name stays what it does.
+    expect(screen.getByRole("button", { name: "Save" })).toHaveTextContent("Ctrl Enter");
+    expect(screen.getByRole("button", { name: "Save" })).toHaveAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
     fireEvent.keyDown(screen.getByLabelText("Notes"), { key: "Enter" });
     expect(onConfirm).not.toHaveBeenCalled();
     fireEvent.keyDown(screen.getByLabelText("Notes"), { key: "Enter", ctrlKey: true });
