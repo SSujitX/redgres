@@ -9,7 +9,7 @@ import {
 import { IsolatedText } from "../../components/AuditText";
 import Icon from "../../components/icons";
 import NameText from "../../components/NameText";
-import type { SectionId } from "../../nav";
+import type { SectionId, SettingsPart } from "../../nav";
 import { displayText } from "../../text/displayText";
 import AccessSection from "./AccessSection";
 import { useServerAccess } from "./useServerAccess";
@@ -138,6 +138,8 @@ function metricText(value: number | undefined): string {
 type SecurityOverviewProps = {
   csrf?: string;
   onNavigate?: (id: SectionId) => void;
+  /** Where the owner opens PostgreSQL to other computers. */
+  onOpenSettings?: (part: SettingsPart) => void;
   onSelectArticle?: (id: string, place?: string) => void;
 };
 

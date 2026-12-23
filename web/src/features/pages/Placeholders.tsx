@@ -1,7 +1,7 @@
 import type { ExpertToolsStatus, ToolLinks } from "../../api/auth";
 import type { StatusComponent } from "../../api/status";
 import type { OAuthResult } from "../../components/shell/AppShell";
-import type { SectionId } from "../../nav";
+import type { SectionId, SettingsPart } from "../../nav";
 import type { PageId } from "../../route";
 import ApiPage from "../api/ApiPage";
 import AuditPage from "../audit/AuditPage";
@@ -12,6 +12,7 @@ import SecurityOverview from "../postgres/SecurityOverview";
 import AclUsersPage from "../redis/AclUsersPage";
 import KeysPage from "../redis/KeysPage";
 import PresetsPage from "../redis/PresetsPage";
+import SettingsPage from "../settings/SettingsPage";
 import ExpertToolsPage from "../system/ExpertToolsPage";
 import SystemPage from "../system/SystemPage";
 import TerminalPage from "../terminal/TerminalPage";
@@ -35,6 +36,9 @@ type PageProps = {
   onSelectArticle?: (id: string, place?: string) => void;
   onBackToDocs?: () => void;
   onNavigate?: (id: SectionId) => void;
+  settingsPart?: SettingsPart | null;
+  onOpenSettings?: (part: SettingsPart) => void;
+  onChangePassword?: () => void;
   onTryCommand?: (text: string) => void;
 };
 
@@ -55,10 +59,13 @@ export function SectionPage({
   onSelectArticle = () => {},
   onBackToDocs = () => {},
   onNavigate = () => {},
+  settingsPart = null,
+  onOpenSettings = () => {},
+  onChangePassword = () => {},
   onTryCommand,
 }: PageProps) {
   if (section === "postgres-security") {
-    return <SecurityOverview csrf={csrf} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />;
+    return <SecurityOverview csrf={csrf} onNavigate={onNavigate} onOpenSettings={onOpenSettings} onSelectArticle={onSelectArticle} />;
   }
 
   if (section === "audit") {
@@ -105,8 +112,28 @@ export function SectionPage({
     return <ApiPage csrf={csrf} view={section} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />;
   }
 
-  if (section === "tools") {
-    return <ExpertToolsPage csrf={csrf} toolLinks={toolLinks} expertTools={expertTools} />;
+  if (section === "pgadmin" || section === "redis-insight") {
+    return (
+      <ExpertToolsPage
+        tool={section === "pgadmin" ? "pgadmin" : "redisinsight"}
+        csrf={csrf}
+        toolLinks={toolLinks}
+        expertTools={expertTools}
+      />
+    );
+  }
+
+  if (section === "settings") {
+    return (
+      <SettingsPage
+        csrf={csrf}
+        part={settingsPart}
+        focusNonce={focusNonce}
+        onNavigate={onNavigate}
+        onSelectArticle={onSelectArticle}
+        onChangePassword={onChangePassword}
+      />
+    );
   }
 
   if (section === "docs") {
