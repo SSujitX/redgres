@@ -483,7 +483,7 @@ func (h *Helper) readFile(ctx context.Context, path string, form format, q Query
 	for try := 0; ; try++ {
 		page, err := h.readFileOnce(ctx, path, form, q)
 		if errors.Is(err, fs.ErrNotExist) {
-			return Page{Entries: []Entry{}}, nil
+			return emptyPage(q), nil
 		}
 		if !errors.Is(err, errChanged) || try == 5 {
 			return page, err

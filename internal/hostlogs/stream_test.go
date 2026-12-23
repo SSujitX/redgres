@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"math/rand"
 	"slices"
 	"strconv"
@@ -179,6 +180,17 @@ func TestContainerFailures(t *testing.T) {
 	page, err := h.read(context.Background(), Query{Source: "redis", Limit: 5})
 	if err != nil || page.Entries == nil || len(page.Entries) != 0 {
 		t.Fatalf("no container: %+v %v", page, err)
+	}
+	// An update recreates the container; a page that follows it keeps its place.
+	const place = "c5.1"
+	if page, err = h.read(context.Background(), Query{Source: "redis", Limit: 5, After: place}); err != nil || page.Newest != place {
+		t.Fatalf("no container for a moment: %+v %v", page, err)
+	}
+	h.start = func(context.Context, bool, string, ...string) (command, error) {
+		return nil, fmt.Errorf("start docker: %w", fs.ErrNotExist)
+	}
+	if page, err = h.read(context.Background(), Query{Source: "redis", Limit: 5}); err != nil || len(page.Entries) != 0 {
+		t.Fatalf("no docker program: %+v %v", page, err)
 	}
 	say("Cannot connect to the Docker daemon at unix:///var/run/docker.sock.\n")
 	if _, err := h.read(context.Background(), Query{Source: "redis", Limit: 5}); err == nil || !strings.Contains(err.Error(), "Cannot connect") {

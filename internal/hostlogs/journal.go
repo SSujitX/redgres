@@ -161,6 +161,9 @@ func parseJournal(line []byte) (record, string, bool) {
 	if r.origin == "" {
 		r.origin = clean(journalText(e.Command))
 	}
+	if r.origin == "" && transport == "kernel" {
+		r.origin = transport
+	}
 	// Redgres is started through env, which then stands as the name.
 	if short != "" && (r.origin == "" || r.origin == "env") {
 		r.origin = clean(short)

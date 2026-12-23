@@ -460,8 +460,11 @@ func TestFilePositionsThatAreGoneOrForged(t *testing.T) {
 			t.Errorf("%s: %v", bad, err)
 		}
 	}
-	if page, err := h.readFile(context.Background(), l.path+"x", postgresFormat, Query{Limit: 1}); err != nil || len(page.Entries) != 0 {
+	if page, err := h.readFile(context.Background(), l.path+"x", postgresFormat, Query{Limit: 1}); err != nil || len(page.Entries) != 0 || page.Newest != "" {
 		t.Errorf("no file: %+v %v", page, err)
+	}
+	if page, err := h.readFile(context.Background(), l.path+"x", postgresFormat, Query{Limit: 1, After: mark}); err != nil || page.Newest != mark {
+		t.Errorf("no file for a moment: %+v %v", page, err)
 	}
 	l.file(os.O_TRUNC, "")
 	if page := read(Query{}); len(page.Entries) != 0 || page.Newest != "" || page.Older != "" {

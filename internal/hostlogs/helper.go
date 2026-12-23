@@ -113,7 +113,7 @@ func (h *Helper) read(ctx context.Context, q Query) (Page, error) {
 	case fromFile:
 		path := src.file(h)
 		if path == "" {
-			return Page{Entries: []Entry{}}, nil
+			return emptyPage(q), nil
 		}
 		return h.readFile(ctx, path, src.format, q)
 	case fromContainer:
@@ -126,7 +126,7 @@ func (h *Helper) read(ctx context.Context, q Query) (Page, error) {
 		}
 		s, err = h.container(ctx, src, at, forward)
 		if errors.Is(err, errNoContainer) {
-			return Page{Entries: []Entry{}}, nil
+			return emptyPage(q), nil
 		}
 	default:
 		cursor := ""
@@ -143,6 +143,13 @@ func (h *Helper) read(ctx context.Context, q Query) (Page, error) {
 	}
 	defer s.close()
 	return collect(ctx, s, q, h.now(), forward, start)
+}
+
+// emptyPage is the answer for a log that is not there. It keeps the place of a
+// page that follows it: an update takes a container away for a moment, and
+// rotation a file.
+func emptyPage(q Query) Page {
+	return Page{Entries: []Entry{}, Newest: q.After}
 }
 
 var unitDirs = []string{"/etc/systemd/system", "/run/systemd/system", "/usr/local/lib/systemd/system", "/usr/lib/systemd/system", "/lib/systemd/system"}

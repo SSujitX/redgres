@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"sort"
 	"strconv"
@@ -54,6 +55,9 @@ func dockerTime(nanos int64) string {
 // and the last ones otherwise; all is false when that left something out.
 func (h *Helper) containerLines(ctx context.Context, name string, forward bool, args ...string) (kept []containerLine, all bool, err error) {
 	cmd, err := h.start(ctx, true, docker, append(append([]string{"logs", "--timestamps"}, args...), name)...)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, false, errNoContainer // no Docker, no containers
+	}
 	if err != nil {
 		return nil, false, err
 	}
