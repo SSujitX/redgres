@@ -172,7 +172,7 @@ describe("the connection rows", () => {
     render(<DatabasesPage csrf="c" onNavigate={onNavigate} />);
     fireEvent.click(await screen.findByRole("button", { name: /^shop/ }));
     expect(await screen.findByText(/^These URLs work for programs on this server only\./)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "open access from other computers" }));
+    fireEvent.click(screen.getByRole("button", { name: "open access" }));
     expect(onNavigate).toHaveBeenCalledWith("postgres-security");
   });
 

@@ -161,7 +161,7 @@ test.describe("access from other computers", () => {
     await page.keyboard.press("Enter");
     await expect(dialog).toBeHidden();
     await expect(section.getByRole("status")).toContainText("Applying the change");
-    await expect(section).toBeFocused();
+    await expect(section.getByRole("button", { name: "Open access" })).toBeFocused();
     expect(sent).toEqual([
       { open: true, address: "203.0.113.7", sources: ["198.51.100.4"], owner_password: "owner-password" },
     ]);
@@ -207,7 +207,7 @@ test.describe("connection URLs", () => {
     await mockDatabase(page, "server");
     const ticket = await reveal(page);
     await expect(ticket).toContainText(password);
-    await ticket.getByRole("button", { name: "open access from other computers" }).click();
+    await ticket.getByRole("button", { name: "open access" }).click();
     await expect(page.getByRole("region", { name: "Access from other computers" })).toBeVisible();
     expect(await page.content()).not.toContain(password);
   });

@@ -115,7 +115,7 @@ describe("closed", () => {
     expect(list()).toHaveValue("198.51.100.4");
     expect(list()).toHaveFocus();
     expect(inside.queryByRole("button", { name: /^Your address/ })).not.toBeInTheDocument();
-    press(/^Containers on this server 172\.16\.0\.0\/12$/, dialog);
+    press(/^Containers here 172\.16\.0\.0\/12$/, dialog);
     expect(list()).toHaveValue("198.51.100.4\n172.16.0.0/12");
     expect(inside.getByRole("button", { name: /^Open access/ })).toBeDisabled();
     type(password, "owner-password");
@@ -123,7 +123,6 @@ describe("closed", () => {
 
     expect(await screen.findByText("Applying the change")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Open access" })).not.toBeInTheDocument();
     expect(sent).toEqual([
       {
         open: true,
@@ -134,8 +133,12 @@ describe("closed", () => {
     ]);
     const request = fetch.mock.calls.find(([, init]) => init?.method === "PUT")![1]!;
     expect(new Headers(request.headers).get("X-CSRF-Token")).toBe("token");
-    // The button that opened the dialog is gone, so the focus stays at the section.
-    await waitFor(() => expect(screen.getByRole("region")).toHaveFocus());
+    // The button stays where it is, and does nothing until the change is made.
+    const again = screen.getByRole("button", { name: "Open access" });
+    await waitFor(() => expect(again).toHaveFocus());
+    expect(again).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(again);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("never chooses every address by itself, and says what it means", async () => {
@@ -390,6 +393,8 @@ describe("open", () => {
     press("Close access", dialog);
     await screen.findByText("Applying the change");
     expect(sent).toEqual([{ open: false }, { open: false }]);
+    // "Close access" will be gone, so the focus goes to the button that stays.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Change" })).toHaveFocus());
   });
 
   it("changes nothing when the dialog is cancelled, and the button has the focus again", async () => {
@@ -413,7 +418,7 @@ describe("a change that failed", () => {
     ["internal", "The change did not work on the server, so everything is as it was."],
     ["no_answer", "The server did not answer the last request"],
     ["something_new", "The change did not work on the server"],
-  ])("%s: says what happened, above what is in force", async (failed, text) => {
+  ])("%s: says what happened, beside what is in force", async (failed, text) => {
     await show({ ...closed, failed });
     expect(screen.getByRole("alert")).toHaveTextContent(text);
     expect(screen.getByRole("status")).toHaveTextContent("Closed");

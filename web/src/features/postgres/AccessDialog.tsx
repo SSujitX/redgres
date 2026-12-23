@@ -75,7 +75,7 @@ export default function AccessDialog({ csrf, state, draft, returnFocusRef, onSen
   const listShown = judged.list ? problems.list : "";
   const offers = [
     { label: "Your address", source: state.your_address },
-    { label: "Containers on this server", source: containerNetwork },
+    { label: "Containers here", source: containerNetwork },
   ].filter((offer) => offer.source !== "" && !sources.includes(offer.source));
   const otherFamily = isIpv6(state.your_address) && !isIpv6(address.trim());
 

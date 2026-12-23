@@ -239,7 +239,7 @@ It answers who can reach each database, and which project users can do more than
 - Before the owner confirms, the dialog says that PostgreSQL and PgBouncer restart and every open connection breaks for some seconds.
 - **Close access** asks once and takes no password, because it only makes the server safer.
 - While the change is made, the section says so and asks the server every two seconds, also after the page is loaded again. No answer and 503 are expected then and are not shown as an error; after ten seconds the text says that the server does not answer yet. The rest of the page waits for PostgreSQL for the same reason.
-- A change that failed is reported above what is in force, with the reason and what to do. The next attempt starts from what was entered, without the password.
+- A change that failed is reported below what is in force, with the reason and what to do. The next attempt starts from what was entered, without the password.
 - A PostgreSQL that Redgres did not install has no switch. The section says why and opens the documentation at **Open it by hand**.
 - The password is dropped from the page with every answer.
 

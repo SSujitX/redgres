@@ -25,74 +25,81 @@ export default function AccessSection({ csrf, access, onNavigate, onSelectArticl
   const { state, silent } = access;
   const titleId = useId();
   const openerRef = useRef<HTMLElement | null>(null);
+  const openRef = useRef<HTMLButtonElement | null>(null);
   const [dialog, setDialog] = useState<"open" | "close" | null>(null);
   /** What was asked for last, without the password. After a failure the form starts from it. */
   const [sent, setSent] = useState<AccessDraft | null>(null);
-  const settled = state !== null && state.available && !state.applying;
 
   function ask(which: "open" | "close", opener: HTMLElement) {
-    openerRef.current = opener;
-    setDialog(which);
+    if (!state?.applying) {
+      openerRef.current = opener;
+      setDialog(which);
+    }
   }
 
   return (
     <section className="access" aria-labelledby={titleId} tabIndex={-1}>
       <div className="access-head">
         <h2 id={titleId}>Access from other computers</h2>
-        {settled ? (
-          <div className="form-actions">
-            {state.open ? (
-              <>
-                <button type="button" className="text-button" onClick={(event) => ask("open", event.currentTarget)}>
-                  Change
-                </button>
-                <button type="button" className="text-button" onClick={(event) => ask("close", event.currentTarget)}>
+        {state === null ? (
+          silent ? null : (
+            <div className="access-state">
+              <p className="visually-hidden">Loading who may connect.</p>
+              <span className="loading-line" aria-hidden="true" />
+            </div>
+          )
+        ) : state.available ? (
+          <>
+            <p className="access-state" role="status">
+              <StateSentence state={state} silent={silent} />
+            </p>
+            {/* They stay while a change is made, so that nothing jumps and the focus has its place. */}
+            <div className="form-actions">
+              <button
+                ref={openRef}
+                type="button"
+                className="text-button"
+                aria-disabled={state.applying || undefined}
+                onClick={(event) => ask("open", event.currentTarget)}
+              >
+                {state.open ? "Change" : "Open access"}
+              </button>
+              {state.open ? (
+                <button
+                  type="button"
+                  className="text-button"
+                  aria-disabled={state.applying || undefined}
+                  onClick={(event) => ask("close", event.currentTarget)}
+                >
                   Close access
                 </button>
-              </>
-            ) : (
-              <button type="button" className="text-button" onClick={(event) => ask("open", event.currentTarget)}>
-                Open access
-              </button>
-            )}
-          </div>
-        ) : null}
+              ) : null}
+            </div>
+          </>
+        ) : (
+          <p className="access-state">
+            {state.failed === "not_managed"
+              ? "The network settings of this PostgreSQL are not the ones Redgres wrote, so it leaves them alone."
+              : "Redgres does not manage the network settings of this PostgreSQL, so it cannot open or close it."}{" "}
+            <button
+              type="button"
+              className="doc-link"
+              onClick={() => onSelectArticle("postgres-connect", headingPlace("Open it by hand"))}
+            >
+              How to open it by hand
+            </button>
+          </p>
+        )}
       </div>
+      {state === null && silent ? (
+        <p className="form-warning" role="alert">
+          Redgres could not find out whether other computers may connect. This page keeps asking.
+        </p>
+      ) : null}
       {state?.available && !state.applying && state.failed ? (
         <Failure reason={state.failed} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />
       ) : null}
-      {state === null ? (
-        silent ? (
-          <p className="form-warning" role="alert">
-            Redgres could not find out whether other computers may connect. This page keeps asking.
-          </p>
-        ) : (
-          <>
-            <p className="visually-hidden">Loading who may connect.</p>
-            <span className="loading-line access-loading" aria-hidden="true" />
-          </>
-        )
-      ) : state.available ? (
-        <>
-          <p className="access-state" role="status">
-            <StateSentence state={state} silent={silent} />
-          </p>
-          {state.open ? <Facts state={state} onNavigate={onNavigate} /> : null}
-        </>
-      ) : (
-        <p className="access-state">
-          {state.failed === "not_managed"
-            ? "The network settings of this PostgreSQL are not the ones Redgres wrote, so it leaves them alone."
-            : "Redgres does not manage the network settings of this PostgreSQL, so it cannot open or close it."}{" "}
-          <button
-            type="button"
-            className="doc-link"
-            onClick={() => onSelectArticle("postgres-connect", headingPlace("Open it by hand"))}
-          >
-            How to open it by hand
-          </button>
-        </p>
-      )}
+      {state?.available && state.open ? <Facts state={state} onNavigate={onNavigate} /> : null}
       {dialog === "open" && state ? (
         <AccessDialog
           csrf={csrf}
@@ -114,6 +121,8 @@ export default function AccessSection({ csrf, access, onNavigate, onSelectArticl
           returnFocusRef={openerRef}
           onSent={(next) => {
             setSent(null);
+            // The button that asked is gone once access is closed.
+            openerRef.current = openRef.current;
             setDialog(null);
             access.accept(next);
           }}
@@ -247,7 +256,7 @@ function Sources({ sources, yours }: { sources: string[]; yours: string }) {
   );
 }
 
-/** What happened to the last request, and what to do. What is in force stands below it. */
+/** What happened to the last request, and what to do. What is in force stands above it. */
 function Failure({
   reason,
   onNavigate,
@@ -285,8 +294,12 @@ function Failure({
     ),
     no_answer: (
       <>
-        The server did not answer the last request, so it was probably not carried out. What stands below is what was in
-        force last. {logs("Everything")}
+        The server did not answer the last request, so it was probably not carried out. What stands here was in force
+        before it. Look at the log <b>Everything</b> under{" "}
+        <button type="button" className="doc-link" onClick={() => onNavigate("logs")}>
+          Logs
+        </button>
+        , then try again.
       </>
     ),
   };
