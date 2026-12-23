@@ -9,7 +9,8 @@ ListenStream=/run/redgres-terminal.sock
 SocketUser=root
 SocketGroup=redgres
 SocketMode=0660
-# Turning the socket off also cuts off a helper that still runs.
+# No dead file stays behind. A shell that is open goes on without the socket:
+# `redgres terminal off` ends it.
 RemoveOnStop=true
 
 [Install]

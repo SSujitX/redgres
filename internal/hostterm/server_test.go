@@ -342,6 +342,32 @@ func TestLockSendsThePageAway(t *testing.T) {
 	}
 }
 
+// The web process can hold every connection, so that no command from the server
+// gets through. The password file still rules.
+func TestPasswordFileRulesWithoutACall(t *testing.T) {
+	t.Parallel()
+	h := startHelper(t, func(s *Server) { s.limits.tick = 10 * time.Millisecond })
+	opened := h.mustOpen(t)
+	stream := h.mustAttach(t, opened.Key, 0)
+	if err := h.Passwords.Set("another long terminal password", time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if event, err := stream.Next(); err != nil || event.Closed == nil || event.Closed.Reason != ReasonLocked {
+		t.Fatalf("after a new password: event = %+v, %v", event, err)
+	}
+	if h.last().hungUp {
+		t.Fatal("a new password ended the shell")
+	}
+	if err := h.Passwords.Remove(); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the end of the shell", func() bool {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return h.session == nil
+	})
+}
+
 func TestSignedOutPageCannotComeBack(t *testing.T) {
 	t.Parallel()
 	h := startHelper(t, nil)

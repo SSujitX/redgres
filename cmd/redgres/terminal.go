@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"syscall"
@@ -28,7 +29,9 @@ type terminalCommand struct {
 	client    hostterm.Client
 	caller    hostterm.Caller
 	readPair  func() (string, string, error)
-	out       io.Writer
+	// stop stops the service of the helper. It reports whether it ran.
+	stop func(context.Context) (bool, error)
+	out  io.Writer
 }
 
 func runTerminal(args []string) error {
@@ -49,6 +52,7 @@ func runTerminal(args []string) error {
 		client:    hostterm.Client{Path: envDefault("REDGRES_TERMINAL_SOCKET", config.DefaultTerminalSocket)},
 		caller:    hostterm.Caller{Actor: "root", Client: "this server"},
 		readPair:  defaultReadPasswordPair,
+		stop:      stopTerminalService,
 		out:       os.Stdout,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -98,7 +102,14 @@ func (c terminalCommand) off(ctx context.Context) error {
 		return err
 	}
 	ended, err := c.client.End(ctx, c.caller)
-	if err != nil && !errors.Is(err, roothelper.ErrUnavailable) {
+	if errors.Is(err, roothelper.ErrUnavailable) {
+		// Nothing answers. That is no helper at all, or one whose socket is off or
+		// whose connections are all taken, and that one can still hold a shell.
+		if ended, err = c.stop(ctx); err != nil {
+			return fmt.Errorf("the password is removed, but the helper could not be stopped. Do it with: systemctl stop %s: %w", terminalService, err)
+		}
+	}
+	if err != nil {
 		return err
 	}
 	if ended {
@@ -106,6 +117,20 @@ func (c terminalCommand) off(ctx context.Context) error {
 	}
 	fmt.Fprintln(c.out, "The terminal is off.")
 	return nil
+}
+
+const terminalService = "redgres-terminal.service"
+
+func stopTerminalService(ctx context.Context) (bool, error) {
+	var exit *exec.ExitError
+	err := exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", terminalService).Run()
+	if errors.As(err, &exit) || errors.Is(err, exec.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, exec.CommandContext(ctx, "systemctl", "stop", terminalService).Run()
 }
 
 func (c terminalCommand) status(ctx context.Context) error {
