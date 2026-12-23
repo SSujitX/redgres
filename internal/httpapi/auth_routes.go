@@ -249,6 +249,7 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		"tool_links":   s.sessionToolLinks(),
 		"expert_tools": s.sessionExpertTools(),
 		"version":      buildinfo.Version,
+		"system":       s.system,
 		"request_id":   requestID(r),
 	})
 }

@@ -76,9 +76,12 @@ Generic failure is `401` `unauthorized` with message `Invalid username or passwo
   ],
   "tool_links": {},
   "version": "dev",
+  "system": "debian",
   "request_id": "…"
 }
 ```
+
+`system` is the family of the system on the server: `"debian"` (Ubuntu and Debian) or `"rhel"` (AlmaLinux). The documentation in the console shows the commands of that system.
 
 `version` is the Redgres release string; `"dev"` means an untagged local build, and release pipelines set it at build time via `-ldflags "-X github.com/SSujitX/redgres/internal/buildinfo.Version=…"`. It is operator-facing metadata only (not a capability, not a secret), so the shell footer can display it.
 
