@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { indexLengths } from "./features/data/indexLengths";
 import globalsCss from "./styles/globals.css?raw";
+import { wholeCommand } from "./test/command";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -1315,17 +1316,17 @@ describe("App session and login", () => {
     const command = "sudo /opt/redgres/current/redgres terminal on";
     if (words === "") {
       expect(screen.queryByRole("alert")).toBeNull();
-      expect(screen.queryByText(command)).toBeNull();
+      expect(screen.queryByText(wholeCommand(command))).toBeNull();
       return;
     }
     expect(screen.getByRole("alert")).toHaveTextContent(words);
-    expect(screen.getByText(command)).toBeInTheDocument();
+    expect(screen.getByText(wholeCommand(command))).toBeInTheDocument();
     // A mistyped password must not take the command away.
     fireEvent.change(username, { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByText("Invalid username or password.")).toBeInTheDocument();
-    expect(screen.getByText(command)).toBeInTheDocument();
+    expect(screen.getByText(wholeCommand(command))).toBeInTheDocument();
   });
 
   it("logs out with the CSRF header and returns to login", async () => {
