@@ -246,7 +246,7 @@ it("says after a run that found something else what is true on this page", async
   care = { ...care, run: careRun({ action: "clean", failed: "changed" }) };
   await open();
   const result = screen.getByRole("region", { name: "Last action" });
-  expect(result).toHaveTextContent("The window shows what is there now.");
+  expect(result).toHaveTextContent("Choose again from what is there now.");
   fireEvent.click(within(result).getByRole("button", { name: "Free up space" }));
   expect(screen.getByRole("dialog", { name: "Free up memory and disk?" })).toBeInTheDocument();
 });

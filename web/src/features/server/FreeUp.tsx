@@ -154,7 +154,7 @@ function whyNothing(
     return say(lookFailed ? lookFailure(lookFailed) : "Nobody has looked at this server yet. Redgres does it once a day.", "Look now");
   }
   return say(
-    `${forDisk ? "There is nothing to remove from the disk." : "There is nothing to free right now."} Looked at the disk ${sinceThen(state.at)}.`,
+    `There is nothing to ${forDisk ? "remove from the disk. Looked" : "free right now. Looked at the disk"} ${sinceThen(state.at)}.`,
     "Look again",
     forDisk ? (
       <p>

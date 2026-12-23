@@ -208,7 +208,7 @@ export function runFailure({ action, failed, service, freed }: CareRun, place: R
     case "changed":
       if (place === "stats") {
         return {
-          text: `Something had changed on the server since the last look, so nothing was ${what}. The window shows what is there now.`,
+          text: `Something had changed on the server since the last look, so nothing was ${what}. Choose again from what is there now.`,
           next: "clean",
         };
       }

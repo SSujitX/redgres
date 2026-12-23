@@ -136,7 +136,7 @@ it("has its own words and a next step for every reason, whatever the action was"
   });
   expect(runFailure(run({ action: "clean", failed: "changed" })).text).toContain("The list on this page is new.");
   expect(runFailure(run({ action: "clean", failed: "changed" }), "stats")).toEqual({
-    text: "Something had changed on the server since the last look, so nothing was removed. The window shows what is there now.",
+    text: "Something had changed on the server since the last look, so nothing was removed. Choose again from what is there now.",
     next: "clean",
   });
   expect(runFailure(run({ action: "clean", failed: "too_soon" })).text).toMatch(/^The memory was freed less than ten minutes ago/);
