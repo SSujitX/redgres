@@ -28,11 +28,10 @@ const (
 )
 
 // accessTimes bounds how long the root job may take before the console says that
-// it did not answer. It waits up to a minute for logins that began before the
-// change, beside the restarts.
+// it did not answer.
 type accessTimes struct{ answer, poll time.Duration }
 
-var defaultAccessTimes = accessTimes{answer: 4 * time.Minute, poll: time.Second}
+var defaultAccessTimes = accessTimes{answer: pgaccess.RequestLife, poll: time.Second}
 
 type postgresAccess struct {
 	Available        bool     `json:"available"`
@@ -82,27 +81,19 @@ func (s *Server) postgresAccessState(r *http.Request) (postgresAccess, error) {
 	if s.databaseHostname(r.Context()) != "" {
 		state.Certificate = certificateTrusted
 	}
-	asked, at, err := pgaccess.ReadRequest(s.accessRequestFile)
+	asked, err := pgaccess.ReadRequest(s.accessRequestFile)
 	if err != nil {
 		// The job ignores it too, and it must not stand in the way of closing.
 		s.log.Warn("postgres access request", slog.String("error", err.Error()), slog.String("request_id", requestID(r)))
 	}
 	if asked.ID != "" && asked.ID != result.ID {
-		state.Applying = s.accessWaits(at)
+		state.Applying = asked.Waits(s.accessTimes.answer)
 		state.Failed = ""
 		if !state.Applying {
 			state.Failed = accessNoAnswer
 		}
 	}
 	return state, nil
-}
-
-// accessWaits says whether the job still has time to answer a request from then. A
-// time in the future comes from a clock that was put back and counts as over; the
-// second is for a file system whose clock is not quite the one of this program.
-func (s *Server) accessWaits(at time.Time) bool {
-	age := time.Since(at)
-	return age > -time.Second && age < s.accessTimes.answer
 }
 
 // suggestedAddress is what other computers most likely call this server.
@@ -280,8 +271,8 @@ func (s *Server) accessEnds() (ends accessEnds, ok bool) {
 	if result.Failed != "" {
 		ends.outcome = "failure"
 	}
-	if asked, at, err := pgaccess.ReadRequest(s.accessRequestFile); err == nil {
-		ends.asked, ends.waits = asked.ID, asked.ID != result.ID && s.accessWaits(at)
+	if asked, err := pgaccess.ReadRequest(s.accessRequestFile); err == nil {
+		ends.asked, ends.waits = asked.ID, asked.ID != result.ID && asked.Waits(s.accessTimes.answer)
 	}
 	return ends, true
 }

@@ -31,7 +31,7 @@ func TestReadingTakesOnlyARegularFile(t *testing.T) {
 		answered := make(chan struct{})
 		go func() {
 			defer close(answered)
-			req, _, err := ReadRequest(path)
+			req, err := ReadRequest(path)
 			if err == nil || req.ID != "" || strings.Contains(err.Error(), "SECRET") {
 				t.Errorf("%s as a request: %+v, %v", name, req, err)
 			}
@@ -45,7 +45,7 @@ func TestReadingTakesOnlyARegularFile(t *testing.T) {
 			t.Fatalf("%s: still waiting", name)
 		}
 	}
-	if _, _, err := ReadRequest("/dev/zero"); !errors.Is(err, ErrUnreadable) {
+	if _, err := ReadRequest("/dev/zero"); !errors.Is(err, ErrUnreadable) {
 		t.Errorf("a device: %v", err)
 	}
 }

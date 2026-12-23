@@ -130,7 +130,7 @@ func TestPostgresAccessOpensAndCloses(t *testing.T) {
 	if got := accessIn(t, putAccess(h, cookie, csrf, open+ownerPassword+`"}`), http.StatusAccepted); !got.Applying || got.Open {
 		t.Fatalf("asked to open: %+v", got)
 	}
-	asked, _, err := pgaccess.ReadRequest(srv.accessRequestFile)
+	asked, err := pgaccess.ReadRequest(srv.accessRequestFile)
 	if err != nil || !asked.Open || asked.Host != "203.0.113.7" || !slices.Equal(asked.Sources, []string{"10.0.0.0/8", "198.51.100.4/32"}) {
 		t.Fatalf("request = %+v, %v", asked, err)
 	}
@@ -152,7 +152,7 @@ func TestPostgresAccessOpensAndCloses(t *testing.T) {
 	if got := accessIn(t, putAccess(h, cookie, csrf, `{"open":false}`), http.StatusAccepted); !got.Applying || !got.Open {
 		t.Fatalf("asked to close: %+v", got)
 	}
-	asked, _, _ = pgaccess.ReadRequest(srv.accessRequestFile)
+	asked, _ = pgaccess.ReadRequest(srv.accessRequestFile)
 	jobSays(t, srv, pgaccess.Result{ID: asked.ID, Open: true, Host: "203.0.113.7", Sources: []string{"10.0.0.0/8"}, Failed: pgaccess.ReasonPostgres})
 	if got := readAccess(t, h, cookie); got.Applying || !got.Open || got.Failed != pgaccess.ReasonPostgres {
 		t.Fatalf("closing failed: %+v", got)
@@ -234,7 +234,7 @@ func TestTheAuditLogTellsHowAccessReallyEnded(t *testing.T) {
 	ask := func(body string) pgaccess.Request {
 		t.Helper()
 		accessIn(t, putAccess(h, cookie, csrf, body), http.StatusAccepted)
-		asked, _, err := pgaccess.ReadRequest(srv.accessRequestFile)
+		asked, err := pgaccess.ReadRequest(srv.accessRequestFile)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -308,8 +308,8 @@ func TestClosingIsAlwaysPossible(t *testing.T) {
 		"a broken request":   func() error { return os.WriteFile(srv.accessRequestFile, []byte(`{"id":`), 0o600) },
 		"a request too long": func() error { return os.WriteFile(srv.accessRequestFile, make([]byte, 1<<20), 0o600) },
 		"a request from the future": func() error {
-			later := time.Now().Add(24 * time.Hour)
-			return errors.Join(pgaccess.WriteRequest(srv.accessRequestFile, pgaccess.Request{ID: strings.Repeat("b", 32)}), os.Chtimes(srv.accessRequestFile, later, later))
+			body, err := json.Marshal(pgaccess.Request{ID: strings.Repeat("b", 32), At: time.Now().Add(24 * time.Hour)})
+			return errors.Join(err, os.WriteFile(srv.accessRequestFile, body, 0o600))
 		},
 	} {
 		jobSays(t, srv, pgaccess.Result{ID: strings.Repeat("a", 32), Open: true, Host: "203.0.113.7", Sources: []string{"0.0.0.0/0"}})
@@ -322,7 +322,7 @@ func TestClosingIsAlwaysPossible(t *testing.T) {
 		if rec := putAccess(h, cookie, csrf, `{"open":false}`); rec.Code != http.StatusAccepted {
 			t.Errorf("%s: closing: %d %s", name, rec.Code, rec.Body)
 		}
-		if asked, _, err := pgaccess.ReadRequest(srv.accessRequestFile); err != nil || asked.ID == "" || asked.Open {
+		if asked, err := pgaccess.ReadRequest(srv.accessRequestFile); err != nil || asked.ID == "" || asked.Open {
 			t.Errorf("%s: the job gets %+v, %v", name, asked, err)
 		}
 	}

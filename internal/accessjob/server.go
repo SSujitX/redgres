@@ -289,11 +289,9 @@ func (j *Job) putBouncer(ctx context.Context, c *cluster, want state) error {
 			return err
 		}
 	}
-	ini, err := j.System.Read(bouncerINI, maxConfigBytes)
-	if err != nil {
-		return err
-	}
-	if err := j.write(bouncerINI, setBouncer(string(ini), want.Bouncer), ""); err != nil {
+	// The rules stay until it no longer listens outside. Before that, the scripts that
+	// bring a new certificate can make it read this file.
+	if err := j.writeBouncer(want.Bouncer, want.Bouncer); err != nil {
 		return err
 	}
 	if j.listensAs(c.bouncerAccount, pooledPort, want.Bouncer) == nil {
@@ -309,10 +307,24 @@ func (j *Job) putBouncer(ctx context.Context, c *cluster, want state) error {
 	if want.Bouncer {
 		return j.checkBouncer(ctx, c)
 	}
+	if err := j.writeBouncer(false, true); err != nil {
+		return err
+	}
+	if _, err := j.bouncerAdmin(ctx, c, "RELOAD"); err != nil {
+		return err
+	}
 	if want.BouncerHBA == "" {
 		return j.System.Remove(bouncerHBA)
 	}
 	return j.write(bouncerHBA, want.BouncerHBA, bouncerINI)
+}
+
+func (j *Job) writeBouncer(open, rules bool) error {
+	ini, err := j.System.Read(bouncerINI, maxConfigBytes)
+	if err != nil {
+		return err
+	}
+	return j.write(bouncerINI, setBouncer(string(ini), open, rules), "")
 }
 
 // write leaves a file alone that says the same already.
@@ -405,9 +417,9 @@ func (j *Job) ready(ctx context.Context, c *cluster, account string, port int, o
 }
 
 func (j *Job) listening(c *cluster, s state) error {
-	err := j.listensAs(postgresAccount, directPort, s.Postgres)
+	err := fail(pgaccess.ReasonPostgres, j.listensAs(postgresAccount, directPort, s.Postgres))
 	if c.bouncer {
-		err = errors.Join(err, j.listensAs(c.bouncerAccount, pooledPort, s.Bouncer))
+		err = errors.Join(err, fail(pgaccess.ReasonPgBouncer, j.listensAs(c.bouncerAccount, pooledPort, s.Bouncer)))
 	}
 	return err
 }

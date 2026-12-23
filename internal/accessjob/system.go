@@ -29,7 +29,8 @@ type System interface {
 	// Run starts a program as an account of this server, or as root when account
 	// is empty, and returns what it printed.
 	Run(ctx context.Context, account, program string, args ...string) (string, error)
-	// Listening returns the addresses on which programs of the account listen.
+	// Listening returns the addresses on which programs of the account listen, or
+	// all programs when account is empty.
 	Listening(account string, port int) ([]netip.Addr, error)
 	// Connected returns the other ends of the connections to a port of this server.
 	Connected(port int) ([]netip.AddrPort, error)

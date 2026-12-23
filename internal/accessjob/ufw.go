@@ -8,6 +8,8 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+
+	"github.com/SSujitX/redgres/internal/pgaccess"
 )
 
 const (
@@ -73,6 +75,19 @@ func readRule(line, any string) (found rule, own, ok bool) {
 	return rule{Ports: f[2], Source: source}, own, true
 }
 
+func (u ufw) state(ctx context.Context) (string, error) {
+	status, err := u.System.Run(ctx, "", ufwProgram, "status")
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return pgaccess.FirewallNone, nil
+	case err != nil:
+		return "", err
+	case strings.Contains(status, "Status: active"):
+		return pgaccess.FirewallOn, nil
+	}
+	return pgaccess.FirewallOff, nil
+}
+
 // wanted leaves out a rule that the owner made already: UFW would put the comment
 // of this job on it, and closing would then remove it.
 func (u ufw) wanted(ctx context.Context, ports []string, sources []string) ([]rule, error) {
@@ -80,15 +95,8 @@ func (u ufw) wanted(ctx context.Context, ports []string, sources []string) ([]ru
 	if err != nil {
 		return nil, err
 	}
-	status, err := u.System.Run(ctx, "", ufwProgram, "status")
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
+	if state, err := u.state(ctx); err != nil || state != pgaccess.FirewallOn {
 		return nil, err
-	}
-	if !strings.Contains(status, "Status: active") {
-		return nil, nil
 	}
 	settings, err := u.System.Read("/etc/default/ufw", maxConfigBytes)
 	if err != nil {
@@ -102,11 +110,10 @@ func (u ufw) wanted(ctx context.Context, ports []string, sources []string) ([]ru
 	}
 	var want []rule
 	for _, source := range sources {
-		found := rule{Ports: strings.Join(ports, ","), Source: source}
-		switch {
-		case !ipv6 && strings.Contains(source, ":"):
-			u.Log.Warn("UFW leaves IPv6 alone on this server, so it needs no rule", "source", source)
-		case !slices.Contains(others, found):
+		if !ipv6 && strings.Contains(source, ":") {
+			continue // UFW leaves IPv6 alone
+		}
+		if found := (rule{Ports: strings.Join(ports, ","), Source: source}); !slices.Contains(others, found) {
 			want = append(want, found)
 		}
 	}
