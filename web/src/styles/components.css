@@ -148,6 +148,11 @@ code {
   overflow-wrap: anywhere;
 }
 
+/* The spaces before a line: the edge of the line shows them. */
+.command-text > span > i {
+  font-size: 0;
+}
+
 /* An option or a path moves to the next line whole. It breaks only when it is longer than the line. */
 .command-text > span > span {
   display: inline-block;

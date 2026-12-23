@@ -101,7 +101,7 @@ export default function ChangePasswordDialog({
   return (
     <Dialog
       title="Change password"
-      intro="You will sign in again with the new password."
+      intro="You will sign in again with the new password. All API keys stop working too."
       confirmLabel="Change password"
       incomplete={lockout.locked || current === "" || tooShort || confirm !== next}
       submitting={submitting}

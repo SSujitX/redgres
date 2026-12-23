@@ -4,11 +4,13 @@ import Icon from "./icons";
 type CopyButtonProps = Omit<ComponentProps<"button">, "children" | "className" | "type" | "aria-label"> & {
   /** What it copies, such as "Copy password". */
   label: string;
+  /** What stands on it. */
+  action?: string;
   copied: boolean;
 };
 
 /** Says "Copied" in the same place and size once the value is in the clipboard. */
-export default function CopyButton({ label, copied, ...button }: CopyButtonProps) {
+export default function CopyButton({ label, action = "Copy", copied, ...button }: CopyButtonProps) {
   return (
     <button
       {...button}
@@ -17,7 +19,7 @@ export default function CopyButton({ label, copied, ...button }: CopyButtonProps
       aria-label={label}
     >
       <Icon key={copied ? "check" : "copy"} name={copied ? "check" : "copy"} size={16} />
-      {copied ? "Copied" : "Copy"}
+      {copied ? "Copied" : action}
     </button>
   );
 }

@@ -3,6 +3,7 @@ import type { StatusComponent } from "../../api/status";
 import type { OAuthResult } from "../../components/shell/AppShell";
 import type { SectionId } from "../../nav";
 import type { PageId } from "../../route";
+import ApiPage from "../api/ApiPage";
 import AuditPage from "../audit/AuditPage";
 import DocsPage from "../docs/DocsPage";
 import DomainNetworkPage from "../domain/DomainNetworkPage";
@@ -88,6 +89,10 @@ export function SectionPage({
 
   if (section === "terminal") {
     return <TerminalPage csrf={csrf} onOpenDomain={() => onNavigate("domain")} />;
+  }
+
+  if (section === "api-keys" || section === "api-reference") {
+    return <ApiPage csrf={csrf} view={section} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />;
   }
 
   if (section === "tools") {

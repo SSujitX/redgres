@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { auditActionName, formatUtc } from "./auditText";
+import { auditActionName, formatDay, formatUtc, keyOfActor } from "./auditText";
 
 describe("formatUtc", () => {
   it("shortens a stored timestamp without changing the time", () => {
@@ -50,6 +50,10 @@ const recorded = [
   "domain.tls.issue",
   "domain.manual.apply",
   "domain.manual.access",
+  "apikey.create",
+  "apikey.delete",
+  "apikey.use",
+  "apikey.refused",
   "tools.launch",
   "tools.pgadmin.reveal",
 ];
@@ -63,4 +67,16 @@ describe("auditActionName", () => {
     expect(auditActionName("future.action")).toBeNull();
     expect(auditActionName("constructor")).toBeNull();
   });
+});
+
+describe("keyOfActor", () => {
+  it("names the API key, and never takes a typed user name for one", () => {
+    expect(keyOfActor("key claude laptop", "postgres.rows.delete")).toBe("claude laptop");
+    expect(keyOfActor("admin", "postgres.rows.delete")).toBeNull();
+    expect(keyOfActor("key claude laptop", "owner.login")).toBeNull();
+  });
+});
+
+it("formatDay leaves out the time", () => {
+  expect(formatDay("2026-12-02T05:09:07.391236716Z")).toBe("2 Dec 2026");
 });

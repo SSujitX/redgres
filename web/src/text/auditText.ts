@@ -11,6 +11,19 @@ export function formatUtc(value: string): string {
   return match && month ? `${Number(match[3])} ${month} ${match[1]}, ${match[4]}` : value;
 }
 
+/** Only the day: "22 Dec 2026". */
+export function formatDay(value: string): string {
+  return formatUtc(value).split(",")[0];
+}
+
+/**
+ * The name of the API key that did it, or null when it was a person. No key can sign in,
+ * so there "key NAME" is only what somebody typed as a user name.
+ */
+export function keyOfActor(actor: string, action: string): string | null {
+  return actor.startsWith("key ") && !action.startsWith("owner.") ? actor.slice(4) : null;
+}
+
 const actions: Record<string, string> = {
   "owner.login": "Sign in",
   "owner.logout": "Sign out",
@@ -46,6 +59,10 @@ const actions: Record<string, string> = {
   "domain.manual.access": "Confirm manual access",
   "domain.oauth.client": "Store OAuth client",
   "domain.oauth.connect": "Connect Cloudflare",
+  "apikey.create": "Make an API key",
+  "apikey.delete": "Delete an API key",
+  "apikey.use": "Use an API key",
+  "apikey.refused": "Refuse an API key",
   "tools.launch": "Open tool",
   "terminal.open": "Open the terminal",
   "terminal.end": "End the shell",

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { errorMessage, fetchAuditEvents, type AuditEvent } from "../../api/audit";
-import { ActionText, OutcomeText, RecordedText, WhenStamp } from "../../components/AuditText";
+import { ActionText, ActorText, OutcomeText, RecordedText, WhenStamp } from "../../components/AuditText";
 import Icon from "../../components/icons";
 import { copyText } from "../../text/copyText";
 import { displayText } from "../../text/displayText";
@@ -162,8 +162,8 @@ export default function AuditPage() {
       <header className="page-header">
         <h1>Audit</h1>
         <p>
-          Sign-ins and changes made through this console, newest first. Behind Cloudflare Tunnel, the source address is
-          the tunnel connector, not the browser&apos;s public address.
+          Sign-ins, and changes made through this console or with an API key, newest first. The source address is that of
+          the browser or the program. Through SSH it is 127.0.0.1.
         </p>
       </header>
       <div ref={resultsRef} className="audit-results" aria-busy={loading} tabIndex={-1}>
@@ -287,7 +287,7 @@ function AuditResults({ events, gridRef }: { events: AuditEvent[]; gridRef: RefO
                   <WhenStamp value={event.created_at ?? ""} />
                 </td>
                 <td className="audit-name">
-                  <RecordedText value={event.actor ?? ""} identifier />
+                  <ActorText value={event.actor ?? ""} action={event.action ?? ""} />
                 </td>
                 <td>
                   <ActionText value={event.action ?? ""} />
@@ -340,7 +340,7 @@ function AuditResults({ events, gridRef }: { events: AuditEvent[]; gridRef: RefO
               <div>
                 <dt>Actor</dt>
                 <dd>
-                  <RecordedText value={event.actor ?? ""} identifier />
+                  <ActorText value={event.actor ?? ""} action={event.action ?? ""} />
                 </dd>
               </div>
               <div>

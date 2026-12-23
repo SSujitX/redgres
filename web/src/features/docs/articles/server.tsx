@@ -480,6 +480,10 @@ export function Restore() {
         damaged. It does not touch PostgreSQL or Redis. Run <Ui>Choose the newest set</Ui> first.
       </p>
       <Cmd id="restore-console" />
+      <p>
+        API keys that you deleted after this backup work again, unless you changed your Redgres password since. Open{" "}
+        <Ui>API and MCP</Ui> and delete them once more.
+      </p>
       <H2>Restore everything on a new server</H2>
       <p>
         If the whole server is lost, you need three things from elsewhere: a copy of a set, the vault key, and the guide.
@@ -953,7 +957,10 @@ export function Audit() {
       <Terms>
         <Term name="When">In UTC, not in your time zone.</Term>
         <Term name="Who and from where">
-          With a domain, every request comes through the tunnel, so the address is that of the tunnel and not yours.
+          The address of the browser or the program. Through SSH it is <code>127.0.0.1</code>.
+        </Term>
+        <Term name="Who, when it was no person">
+          <Ui>API key</Ui> and a name: a script or an assistant did it with that key. See <DocLink to="api-keys" />.
         </Term>
         <Term name="What and on what">The action in plain words, and the database, user or key it concerned.</Term>
         <Term name="Outcome">Whether it worked, failed or was refused.</Term>
@@ -964,6 +971,7 @@ export function Audit() {
       <H2>What it does not hold</H2>
       <ul>
         <li>Passwords, values of rows, and values of Redis keys.</li>
+        <li>What an API key only read. Its first use from each address is listed.</li>
         <li>What you type in the terminal. Only that it was opened and ended.</li>
         <li>What somebody does with psql, pgAdmin, Redis Insight or in an application.</li>
       </ul>
@@ -975,7 +983,7 @@ export function Audit() {
       <Cmd id="logs-redgres" />
       <H2>If you see something you did not do</H2>
       <ol>
-        <li>Change your Redgres password. That ends every other session.</li>
+        <li>Change your Redgres password. That ends every other session and every API key.</li>
         <li>
           Look at who may sign in, under <Ui>Domain &amp; Network</Ui>.
         </li>

@@ -1,4 +1,4 @@
-import { auditActionName, formatUtc } from "../text/auditText";
+import { auditActionName, formatUtc, keyOfActor } from "../text/auditText";
 import { displayText } from "../text/displayText";
 import NameText from "./NameText";
 
@@ -32,6 +32,18 @@ export function WhenStamp({ value }: { value: string }) {
     <time className="bidi-isolate when" dateTime={raw} title={raw}>
       {formatUtc(raw)} UTC
     </time>
+  );
+}
+
+/** The owner by name, or the API key, which the server records as `key NAME`. */
+export function ActorText({ value, action }: { value: string; action: string }) {
+  const key = keyOfActor(value, action);
+  return key === null ? (
+    <RecordedText value={value} identifier />
+  ) : (
+    <span className="actor-key">
+      API key <IsolatedText value={key} />
+    </span>
   );
 }
 

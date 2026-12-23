@@ -1,0 +1,176 @@
+import type { Page } from "@playwright/test";
+import { test, expect } from "./e2e-fixtures";
+
+const secret = "rgk_Ab3dE009QwErTyUiOpAsDfGhJkLzXcVbNm123456789";
+const inDays = (days: number) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+
+const sizes = [
+  { width: 360, height: 800 },
+  { width: 640, height: 400 },
+  { width: 768, height: 1024 },
+  { width: 1280, height: 640 },
+  { width: 1600, height: 1000 },
+];
+
+function key(name: string, days: number) {
+  return {
+    id: name.replaceAll(" ", "-"),
+    name,
+    prefix: secret.slice(0, 12),
+    capabilities: ["platform.read", "postgres.read", "postgres.credentials", "redis.destructive", "platform.logs"],
+    created_at: inDays(-20),
+    expires_at: inDays(days),
+    last_used_at: inDays(-1),
+    last_used_from: "2001:db8:85a3:8d3:1319:8a2e:370:7348",
+    expired: days < 0,
+  };
+}
+
+async function mockKeys(page: Page) {
+  const keys = [key("Backup.check-script_for the reporting job of the shop in Oslo", 6), key("old", -4)];
+  await page.route("**/api/v1/settings/changes", (route) => route.fulfill({ json: { switches: [] } }));
+  await page.route("**/api/v1/api-keys", (route) => {
+    if (route.request().method() === "POST") {
+      const made = key((route.request().postDataJSON() as { name: string }).name, 90);
+      keys.unshift(made);
+      return route.fulfill({ status: 201, json: { key: made, secret } });
+    }
+    return route.fulfill({
+      json: { keys, limit: 50, endpoint: { https: "https://redgres.example.com", loopback: "http://127.0.0.1:8790" }, secure: true },
+    });
+  });
+  await page.route("**/api/v1/api-keys/*", (route) => {
+    keys.splice(0, 1);
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.route("**/api/v1/openapi.json", (route) =>
+    route.fulfill({
+      json: {
+        servers: [{ url: "https://redgres.example.com" }],
+        paths: Object.fromEntries(
+          Array.from({ length: 70 }, (_, index) => [
+            `/api/v1/postgres/databases/{db}/tables/{schema}/{table}/part-${index}`,
+            {
+              get: {
+                summary: `Call number ${index}`,
+                tags: ["PostgreSQL"],
+                parameters: [{ name: "db", in: "path", required: true, schema: { type: "string", description: "Name of the database" } }],
+                "x-redgres": { capabilities: ["postgres.credentials"], tool: `redgres_call_${index}` },
+              },
+            },
+          ]),
+        ),
+      },
+    }),
+  );
+}
+
+const pageWidth = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth);
+
+test.describe("API and MCP", () => {
+  test("a key is made, copied and deleted with the keyboard alone", async ({ shellPage: page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await mockKeys(page);
+    await page.goto("/api-keys");
+    await page.getByRole("button", { name: "New key" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByLabel("Name", { exact: true })).toBeFocused();
+    await page.keyboard.type("claude laptop");
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("checkbox", { name: "Read, PostgreSQL" })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Space");
+    await expect(page.getByRole("checkbox", { name: "Create, PostgreSQL" })).toBeChecked();
+    await expect(page.getByText("It also receives passwords in plain text.")).toBeVisible();
+    for (let step = 0; step < 8; step++) {
+      await page.keyboard.press("Tab");
+    }
+    await expect(page.getByRole("radio", { name: "90 days" })).toBeFocused();
+    await page.keyboard.press("ArrowLeft");
+    await expect(page.getByRole("radio", { name: "30 days" })).toBeChecked();
+    await page.keyboard.press("Tab");
+    await expect(page.getByLabel("Your Redgres password")).toBeFocused();
+    await page.keyboard.type("the owner password");
+    await page.keyboard.press("Enter");
+
+    await expect(page.getByRole("heading", { name: "This key is shown once. Copy it now." })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(secret);
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    expect(await page.content()).not.toContain(secret);
+
+    await page.getByRole("button", { name: "Delete claude laptop" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog", { name: "Delete this key?" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "Delete claude laptop" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Delete", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { name: "claude laptop" })).toHaveCount(0);
+  });
+
+  test("Back asks before the key is lost", async ({ shellPage: page }) => {
+    await mockKeys(page);
+    await page.goto("/");
+    await page.goto("/api-keys");
+    await page.getByRole("button", { name: "New key" }).click();
+    await page.getByLabel("Name", { exact: true }).fill("claude laptop");
+    await page.getByLabel("Your Redgres password").fill("x");
+    await page.getByRole("button", { name: "Make the key" }).click();
+    await page.getByRole("link", { name: "Reference" }).click();
+    await page.getByRole("button", { name: "Stay" }).click();
+    await expect(page.getByText(secret)).toBeVisible();
+    await expect(page).toHaveURL(/\/api-keys$/);
+    await page.getByRole("link", { name: "Reference" }).click();
+    await page.getByRole("button", { name: "Leave", exact: true }).click();
+    await expect(page).toHaveURL(/\/api-keys\/reference$/);
+    await page.goBack();
+    await expect(page.getByRole("heading", { name: "Keys", exact: true })).toBeVisible();
+    expect(await page.content()).not.toContain(secret);
+  });
+
+  for (const size of sizes) {
+    test(`fits ${size.width} by ${size.height}`, async ({ shellPage: page }) => {
+      await page.setViewportSize(size);
+      await mockKeys(page);
+      await page.goto("/api-keys");
+      await expect(page.getByText("Ends soon, in 6 days")).toBeVisible();
+      expect(await pageWidth(page)).toBeLessThanOrEqual(size.width);
+
+      await page.getByRole("button", { name: "New key" }).click();
+      const make = page.getByRole("button", { name: "Make the key" });
+      await expect(make).toBeInViewport({ ratio: 1 });
+      await page.getByLabel("Name", { exact: true }).fill("claude laptop");
+      await page.getByLabel("Your Redgres password").fill("x");
+      await expect(page.getByLabel("Your Redgres password")).toBeInViewport({ ratio: 0.95 });
+      await make.click();
+      await expect(page.getByRole("heading", { name: "This key is shown once. Copy it now." })).toBeInViewport();
+      expect(await pageWidth(page)).toBeLessThanOrEqual(size.width);
+      await page.getByRole("button", { name: "I have copied it" }).click();
+
+      await page.goto("/api-keys/reference");
+      await page.getByRole("button", { name: /Call number 0/ }).click();
+      await expect(page.getByText("redgres_call_0")).toBeVisible();
+      expect(await pageWidth(page)).toBeLessThanOrEqual(size.width);
+      const search = page.getByRole("searchbox", { name: "Search the reference" });
+      await search.fill("number 69");
+      await expect(page.getByText("1 call", { exact: true })).toBeVisible();
+    });
+  }
+
+  test("every page of the menu is reachable in a low window", async ({ shellPage: page }) => {
+    await page.setViewportSize({ width: 1280, height: 640 });
+    await mockKeys(page);
+    await page.goto("/api-keys");
+    const entries = page.getByRole("navigation", { name: "Primary" }).getByRole("link");
+    await expect(entries.filter({ hasText: "API and MCP" })).toHaveAttribute("aria-current", "page");
+    for (const entry of await entries.all()) {
+      await expect(entry).toBeInViewport({ ratio: 1 });
+    }
+  });
+});

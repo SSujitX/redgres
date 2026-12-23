@@ -1,5 +1,6 @@
 import type { AuditEvent } from "../api/audit";
-import { ActionText, OutcomeText, RecordedText, WhenStamp } from "./AuditText";
+import { keyOfActor } from "../text/auditText";
+import { ActionText, ActorText, OutcomeText, RecordedText, WhenStamp } from "./AuditText";
 
 /** The short audit list. While it refreshes, the rows stay and step back. */
 export default function RecentAudit({ events, busy = false }: { events: AuditEvent[]; busy?: boolean }) {
@@ -10,12 +11,24 @@ export default function RecentAudit({ events, busy = false }: { events: AuditEve
           <ActionText value={event.action ?? ""} />
           <span className="recent-audit-target">
             <RecordedText value={event.target ?? ""} identifier />
+            <ByKey event={event} />
           </span>
           <OutcomeText value={event.outcome ?? ""} />
           <WhenStamp value={event.created_at ?? ""} />
         </li>
       ))}
     </ol>
+  );
+}
+
+/** The owner did the rest, so only a key is named. An event about the key itself has its name already. */
+function ByKey({ event }: { event: AuditEvent }) {
+  const key = keyOfActor(event.actor ?? "", event.action ?? "");
+  return key === null || key === event.target ? null : (
+    <>
+      {" by "}
+      <ActorText value={event.actor ?? ""} action={event.action ?? ""} />
+    </>
   );
 }
 

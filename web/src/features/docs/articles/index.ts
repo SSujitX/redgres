@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import type { DocArticleId } from "../catalog";
+import { ApiAssistants, ApiKeys, ApiScripts } from "./api";
 import {
   AllCommands,
   Troubleshooting,
@@ -64,6 +65,9 @@ export const articleBodies: Record<DocArticleId, ComponentType> = {
   "firewall-ports": FirewallPorts,
   "server-health": ServerHealth,
   "expert-tools": ExpertTools,
+  "api-keys": ApiKeys,
+  "api-assistants": ApiAssistants,
+  "api-scripts": ApiScripts,
   audit: Audit,
   troubleshooting: Troubleshooting,
   commands: AllCommands,

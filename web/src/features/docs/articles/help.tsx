@@ -275,9 +275,16 @@ export function Words() {
         <Term name="ACL user">
           A login of Redis with its own password, keys and commands. ACL stands for access control list.
         </Term>
+        <Term name="API key">
+          A secret that lets a script or an AI assistant use this console, with the rights you chose and an end. It is not
+          the Cloudflare token, and not a Redis key.
+        </Term>
         <Term name="Audit">The list of what was done in this console, when and from where.</Term>
         <Term name="Backup set">
           One complete backup: all databases, Redis, and the state of the console, with checksums.
+        </Term>
+        <Term name="Capability">
+          One right of an API key, such as <code>postgres.read</code>.
         </Term>
         <Term name="Certificate">Proves that a server is who it says, and makes encryption possible.</Term>
         <Term name="Cloudflare Access">The sign-in by Cloudflare that stands in front of the console.</Term>
@@ -298,6 +305,9 @@ export function Words() {
         <Term name="Loopback">
           The address 127.0.0.1. It means this machine, and nobody else can reach it.
         </Term>
+        <Term name="MCP">
+          Model Context Protocol, the way AI assistants use the tools of other programs. Redgres offers its API as such tools.
+        </Term>
         <Term name="Off-host copy">A copy of the backup on another server.</Term>
         <Term name="Owner">You: the one person who signs in to this console.</Term>
         <Term name="PgBouncer">A program that shares a few PostgreSQL connections among many clients.</Term>
@@ -314,6 +324,9 @@ export function Words() {
         <Term name="Root">The administrator of Linux, who may do everything on this server.</Term>
         <Term name="Rotate">Replace a password with a new one.</Term>
         <Term name="Service">A program that runs all the time. systemctl starts and stops it.</Term>
+        <Term name="Service token">
+          A pair of values from Cloudflare that lets a program through Cloudflare Access.
+        </Term>
         <Term name="Shell">The program that takes your commands, runs them and prints the answers.</Term>
         <Term name="SSH">The encrypted way to work on a server from another computer.</Term>
         <Term name="Ticket">The window that shows a password after you created, revealed or rotated it.</Term>
