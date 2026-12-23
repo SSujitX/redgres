@@ -148,7 +148,18 @@ function goTo(root: HTMLElement | null, place: string): boolean {
   }
   target.focus({ preventScroll: true });
   target.scrollIntoView?.({ block: "start" });
+  if (target.matches(".doc-command")) {
+    markFound(root, target);
+  }
   return true;
+}
+
+/** One of the last commands cannot scroll to the top, so what was found is marked until the next press. */
+function markFound(root: HTMLElement | null, target: HTMLElement) {
+  const clear = () => root?.querySelector("[data-found]")?.removeAttribute("data-found");
+  clear();
+  target.setAttribute("data-found", "");
+  document.addEventListener("pointerdown", clear, { once: true, capture: true });
 }
 
 /** Beside an article the contents scroll on their own. The page itself must not move. */

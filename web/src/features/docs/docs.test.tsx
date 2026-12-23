@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CommandLine from "./CommandLine";
 import DocsPage from "./DocsPage";
+import { logNames } from "../logs/sources";
 import { docArticleIds, docArticles, docGroups, lookupDoc } from "./catalog";
 import { commandGroups, filterCommands, lookupCommand, serverCommands, type ServerCommand } from "./commands";
 import { commandPlace, headingPlace } from "./places";
@@ -169,6 +170,14 @@ describe("the articles", () => {
     }
   });
 
+  it("name every log as the page Logs does, in the order of its list", () => {
+    const page = show("logs");
+    const terms = [...page.text().querySelectorAll("dt")].map((term) => term.textContent);
+    expect(terms).toEqual([...logNames.values()]);
+    expect(terms).toContain("Database server");
+    expect(page.text()).toHaveTextContent("Choose the log, for example Database server.");
+  });
+
   it("lead to the one before and the one after", () => {
     const page = show(docArticles[1]!.id);
     const more = within(screen.getByRole("navigation", { name: "More articles" }));
@@ -248,6 +257,15 @@ describe("All commands", () => {
     page.go("commands", commandPlace("redis-restart"), 2);
     await waitFor(() => expect(document.getElementById(commandPlace("redis-restart"))).toHaveFocus());
   });
+
+  it("marks the command a search found until the next press", () => {
+    show("commands", commandPlace("redis-restart"));
+    const found = document.getElementById(commandPlace("redis-restart"));
+    expect(found).toHaveAttribute("data-found");
+    expect(document.querySelectorAll("[data-found]")).toHaveLength(1);
+    fireEvent.pointerDown(document.body);
+    expect(found).not.toHaveAttribute("data-found");
+  });
 });
 
 describe("CommandLine", () => {
@@ -282,7 +300,7 @@ describe("CommandLine", () => {
     rerender(<CommandLine command={command("logs-debug-on")} />);
     expect(screen.getByText("Makes a change.")).toBeInTheDocument();
     rerender(<CommandLine command={command("redis-ping")} />);
-    expect(container.querySelector(".doc-effect")).toBeNull();
+    expect(container.querySelector(".command-effect")).toBeNull();
   });
 
   it("offers the terminal only when there is one, and does not run anything", () => {
@@ -292,6 +310,15 @@ describe("CommandLine", () => {
     rerender(<CommandLine command={command("redis-restart")} onTry={onTry} />);
     fireEvent.click(screen.getByRole("button", { name: "Put into terminal: Restart Redis" }));
     expect(onTry).toHaveBeenCalledExactlyOnceWith(command("redis-restart").text);
+  });
+
+  it("offers only Copy for what has to be typed over SSH", () => {
+    for (const id of ["terminal-on", "remove-app", "remove-everything", "remove-keep-remote"]) {
+      render(<CommandLine command={command(id)} onTry={vi.fn()} />);
+      expect(screen.getByRole("button", { name: /^Copy/ })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^Put into terminal/ })).toBeNull();
+      cleanup();
+    }
   });
 
   it("gets the terminal through the page, but program code does not", () => {

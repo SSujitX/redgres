@@ -189,8 +189,9 @@ export function PostgresConnect() {
         encrypts, but a program that checks the name will refuse it. The examples below work with it.
       </p>
       <p>
-        With a domain, PostgreSQL and PgBouncer get a real certificate for the name <code>db.example.com</code>. A client
-        that connects under this name can use <code>sslmode=verify-full</code>.
+        With a domain, both get a real certificate for the name <code>db.example.com</code>. They still answer on this
+        server only. A program here, or one that comes through an SSH tunnel, can use <code>sslmode=verify-full</code>{" "}
+        once the hosts file of its own machine sends that name to <code>127.0.0.1</code>.
       </p>
       <H2>Show the URLs in the console</H2>
       <p>

@@ -290,7 +290,11 @@ export function Words() {
         <Term name="Expert tools">pgAdmin for PostgreSQL and Redis Insight for Redis.</Term>
         <Term name="Eviction">Redis removes a key because its memory is full.</Term>
         <Term name="Expiry">The time after which Redis removes a key by itself.</Term>
+        <Term name="Helper">
+          A small service that runs as root and does one thing for the console: open the shell, or read the logs.
+        </Term>
         <Term name="Journal">The log of Linux. Most services write to it, and journalctl reads it.</Term>
+        <Term name="Log">What a program writes down while it works, line by line, with the time.</Term>
         <Term name="Loopback">
           The address 127.0.0.1. It means this machine, and nobody else can reach it.
         </Term>
@@ -301,12 +305,16 @@ export function Words() {
         <Term name="Prefix">The beginning of a Redis key. It says which keys an ACL user can reach.</Term>
         <Term name="Preset">A ready-made set of Redis commands for one purpose.</Term>
         <Term name="Project database">A database for one of your applications, with a user of its own.</Term>
+        <Term name="Prompt">
+          The line ending in <code>#</code> where the shell waits for a command.
+        </Term>
         <Term name="Protected">Belongs to PostgreSQL, Redis or Redgres and cannot be changed here.</Term>
         <Term name="Restore test">Redgres restores a new backup into a throwaway copy to prove that it works.</Term>
         <Term name="Role">The word of PostgreSQL for a user.</Term>
         <Term name="Root">The administrator of Linux, who may do everything on this server.</Term>
         <Term name="Rotate">Replace a password with a new one.</Term>
         <Term name="Service">A program that runs all the time. systemctl starts and stops it.</Term>
+        <Term name="Shell">The program that takes your commands, runs them and prints the answers.</Term>
         <Term name="SSH">The encrypted way to work on a server from another computer.</Term>
         <Term name="Ticket">The window that shows a password after you created, revealed or rotated it.</Term>
         <Term name="TLS">The encryption of connections. PostgreSQL calls it SSL.</Term>
