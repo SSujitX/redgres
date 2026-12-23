@@ -124,8 +124,11 @@ func TestChildrenEndWithTheirReader(t *testing.T) {
 		if _, err := io.ReadFull(c, line); err != nil {
 			t.Fatal(err)
 		}
-		if n := running(t, mark); n < 2 {
-			t.Fatalf("%s: %d children", name, n)
+		// The shell says ready before it starts them.
+		for wait := time.Now(); running(t, mark) < 2; time.Sleep(5 * time.Millisecond) {
+			if time.Since(wait) > 3*time.Second {
+				t.Fatalf("%s: %d children", name, running(t, mark))
+			}
 		}
 		end(c, cancel, nil)
 		start := time.Now()
