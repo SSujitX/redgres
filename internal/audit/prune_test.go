@@ -2,6 +2,7 @@ package audit
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 )
@@ -24,17 +25,23 @@ func auditActions(t *testing.T, store Store) []string {
 	return out
 }
 
-func TestPruneDropsEventsPastRetentionAge(t *testing.T) {
+func TestPruneDropsEventsOlderThanTheChosenDays(t *testing.T) {
 	store := listTestStore(t)
 	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
-	insertAt(t, store, "too.old", now.Add(-RetentionAge-48*time.Hour).Format(time.RFC3339Nano), nil, nil, nil)
-	insertAt(t, store, "inside", now.Add(-RetentionAge+time.Hour).Format(time.RFC3339Nano), nil, nil, nil)
-	insertAt(t, store, "recent", now.Format(time.RFC3339Nano), nil, nil, nil)
-	removed, err := store.Prune(context.Background(), now)
-	if err != nil || removed != 1 {
-		t.Fatalf("removed = %d err = %v", removed, err)
+	for name, age := range map[string]int{"400": 400, "364": 364, "100": 100, "89": 89, "31": 31, "29": 29, "0": 0} {
+		insertAt(t, store, name, now.AddDate(0, 0, -age).Format(time.RFC3339Nano), nil, nil, nil)
 	}
-	if got := auditActions(t, store); len(got) != 2 || got[0] != "inside:success" || got[1] != "recent:success" {
+	for _, tc := range []struct {
+		days    int
+		removed int64
+	}{{365, 1}, {365, 0}, {90, 2}, {180, 0}, {30, 2}} {
+		if removed, err := store.Prune(context.Background(), now, tc.days); err != nil || removed != tc.removed {
+			t.Fatalf("%d days: removed = %d err = %v", tc.days, removed, err)
+		}
+	}
+	got := auditActions(t, store)
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"0:success", "29:success"}) {
 		t.Fatalf("left = %v", got)
 	}
 }
@@ -49,7 +56,7 @@ func TestPruneRejectedLoginsCannotPushOutHistory(t *testing.T) {
 		}
 	}
 	insertAt(t, store, "owner.login", now.Format(time.RFC3339Nano), nil, nil, nil)
-	if _, err := store.prune(context.Background(), now, 10, 3); err != nil {
+	if _, err := store.prune(context.Background(), now, 365, 10, 3); err != nil {
 		t.Fatal(err)
 	}
 	got := auditActions(t, store)
@@ -61,7 +68,7 @@ func TestPruneRejectedLoginsCannotPushOutHistory(t *testing.T) {
 func TestPruneKeepsNewestRows(t *testing.T) {
 	store := listTestStore(t)
 	ids := seedEvents(t, store, 8)
-	removed, err := store.prune(context.Background(), time.Now(), 5, 5)
+	removed, err := store.prune(context.Background(), time.Now(), 365, 5, 5)
 	if err != nil || removed != 3 {
 		t.Fatalf("removed = %d err = %v", removed, err)
 	}
@@ -72,7 +79,24 @@ func TestPruneKeepsNewestRows(t *testing.T) {
 	if oldest != ids[3] {
 		t.Fatalf("oldest = %d want %d", oldest, ids[3])
 	}
-	if removed, err := store.prune(context.Background(), time.Now(), 5, 5); err != nil || removed != 0 {
+	if removed, err := store.prune(context.Background(), time.Now(), 365, 5, 5); err != nil || removed != 0 {
 		t.Fatalf("second prune removed = %d err = %v", removed, err)
+	}
+}
+
+func TestPruneDeletesMoreThanOneBatch(t *testing.T) {
+	store := listTestStore(t)
+	const old = 2*pruneBatch + 1
+	if _, err := store.DB.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+INSERT INTO audit_events (action, outcome, request_id, created_at) SELECT 'old', 'success', '', '2025-01-01T00:00:00Z' FROM n`, old); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	insertAt(t, store, "new", now.Format(time.RFC3339Nano), nil, nil, nil)
+	if removed, err := store.Prune(context.Background(), now, 30); err != nil || removed != old {
+		t.Fatalf("removed = %d err = %v", removed, err)
+	}
+	if got := auditActions(t, store); len(got) != 1 || got[0] != "new:success" {
+		t.Fatalf("left = %v", got)
 	}
 }

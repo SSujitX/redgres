@@ -351,3 +351,16 @@ func TestListHonorsContextCancellation(t *testing.T) {
 		t.Fatal("expected a cancellation error")
 	}
 }
+
+func TestExtent(t *testing.T) {
+	store := listTestStore(t)
+	if events, oldest, err := store.Extent(context.Background()); err != nil || events != 0 || oldest != nil {
+		t.Fatalf("empty: %d %v %v", events, oldest, err)
+	}
+	insertAt(t, store, "new", "2026-06-01T10:00:00.5Z", nil, nil, nil)
+	insertAt(t, store, "old", "2026-05-01T10:00:00Z", nil, nil, nil)
+	insertAt(t, store, "new", "2026-06-02T10:00:00Z", nil, nil, nil)
+	if events, oldest, err := store.Extent(context.Background()); err != nil || events != 3 || oldest == nil || *oldest != "2026-05-01T10:00:00Z" {
+		t.Fatalf("%d %v %v", events, oldest, err)
+	}
+}

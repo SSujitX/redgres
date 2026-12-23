@@ -246,6 +246,7 @@ var keyRoutes = map[string]string{
 	"GET /api/v1/status":           "platform.read",
 	"GET /api/v1/backup":           "platform.read",
 	"GET /api/v1/settings/changes": "platform.read",
+	"GET /api/v1/storage":          "platform.read",
 	"GET /api/v1/operations/{id}":  "platform.read",
 	"GET /api/v1/search":           "platform.read postgres.read redis.read",
 	"GET /api/v1/logs":             "platform.logs",
