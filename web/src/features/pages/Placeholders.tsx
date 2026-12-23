@@ -24,8 +24,10 @@ type PageProps = {
   focusKeys?: string;
   onShowKeys?: (prefix: string) => void;
   focusArticle?: string | null;
+  /** The heading or command to show in the article. */
+  focusPlace?: string | null;
   focusNonce?: number;
-  onSelectArticle?: (id: string) => void;
+  onSelectArticle?: (id: string, place?: string) => void;
   onBackToDocs?: () => void;
 };
 
@@ -40,6 +42,7 @@ export function SectionPage({
   focusKeys = "",
   onShowKeys,
   focusArticle = null,
+  focusPlace = null,
   focusNonce = 0,
   onSelectArticle = () => {},
   onBackToDocs = () => {},
@@ -80,6 +83,7 @@ export function SectionPage({
     return (
       <DocsPage
         focusArticle={focusArticle}
+        focusPlace={focusPlace}
         focusNonce={focusNonce}
         onSelectArticle={onSelectArticle}
         onBack={onBackToDocs}

@@ -1,0 +1,354 @@
+import { Cmd, DocLink, Example, H2, Lead, Term, Terms, Ui } from "../articleParts";
+
+export function WhatRedgresDoes() {
+  return (
+    <>
+      <Lead>
+        Redgres looks after one PostgreSQL server and one Redis on one Ubuntu machine. You use it in the browser, and
+        your applications go on talking to PostgreSQL and Redis directly.
+      </Lead>
+      <H2>The parts of the server</H2>
+      <Terms>
+        <Term name="Redgres">
+          This console. It shows and changes databases, users, rows and keys. If it stops, your applications notice
+          nothing.
+        </Term>
+        <Term name="PostgreSQL">Holds your project databases. Each database has its own user and password.</Term>
+        <Term name="PgBouncer">
+          Stands in front of PostgreSQL and shares a few connections among many short requests. This is called pooling.
+        </Term>
+        <Term name="Redis">Fast storage for caches, sessions and queues. It runs in a Docker container.</Term>
+        <Term name="pgAdmin and Redis Insight">
+          Two larger tools for work that goes beyond this console. They run in containers too.
+        </Term>
+        <Term name="Cloudflare Tunnel">
+          Brings the console, pgAdmin and Redis Insight to your domain. It opens a connection from the server to
+          Cloudflare, so no port has to be open for them.
+        </Term>
+      </Terms>
+      <H2>How they are connected</H2>
+      <p>
+        You open the console on your domain. Cloudflare asks who you are, the tunnel passes the request to Redgres, and
+        Redgres asks for your Redgres password. Redgres then talks to PostgreSQL and Redis on the same machine.
+      </p>
+      <p>
+        An application does not go through Redgres. It connects to PostgreSQL, PgBouncer or Redis with the user and
+        password you made for it here.
+      </p>
+      <H2>The ports</H2>
+      <div className="doc-table-wrap">
+        <table className="doc-table">
+          <thead>
+            <tr>
+              <th scope="col">Port</th>
+              <th scope="col">What answers</th>
+              <th scope="col">From where</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">5432</th>
+              <td>PostgreSQL, called direct</td>
+              <td>This server only</td>
+            </tr>
+            <tr>
+              <th scope="row">6432</th>
+              <td>PgBouncer, called pooled</td>
+              <td>This server only</td>
+            </tr>
+            <tr>
+              <th scope="row">6380</th>
+              <td>Redis</td>
+              <td>This server only</td>
+            </tr>
+            <tr>
+              <th scope="row">8790</th>
+              <td>The console</td>
+              <td>This server only. The tunnel and SSH lead to it</td>
+            </tr>
+            <tr>
+              <th scope="row">8989</th>
+              <td>The console during the first setup</td>
+              <td>The address you installed from, for 30 minutes at most</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        “This server only” holds for this version even after you connect a domain. An application on another machine
+        needs an SSH tunnel. <DocLink to="postgres-connect" /> explains it.
+      </p>
+      <H2>What Redgres does not do</H2>
+      <ul>
+        <li>It does not run SQL you type. Use pgAdmin or psql for that.</li>
+        <li>It does not manage more than one server, or more than one owner.</li>
+        <li>
+          It does not send its backups to another machine by itself. You decide where they go. See{" "}
+          <DocLink to="backups" />.
+        </li>
+      </ul>
+      <p>
+        If you installed only the application, without databases, then PostgreSQL, PgBouncer and Redis show as{" "}
+        <Ui>Not set up</Ui>.
+      </p>
+    </>
+  );
+}
+
+export function FirstSteps() {
+  return (
+    <>
+      <Lead>
+        The installation ends with an address, a user name and a password. Do these steps in this order; they take
+        about half an hour.
+      </Lead>
+      <H2>Sign in for the first time</H2>
+      <ol>
+        <li>
+          Open the address the installer printed. It looks like <code>http://ADDRESS:8989</code>.
+        </li>
+        <li>
+          Sign in as <code>admin</code> with the password the installer printed. It was shown once.
+        </li>
+        <li>
+          Choose your own password: open the menu with your name at the top right, then <Ui>Change password</Ui>.
+        </li>
+      </ol>
+      <p>
+        The address works only from the internet connection you installed from, and it closes for good 30 minutes after
+        the start. It is not encrypted, so use it for the setup and nothing else.
+      </p>
+      <H2>If the address does not open</H2>
+      <p>
+        The 30 minutes may be over, or your internet address has changed. Go in through SSH instead. This way always
+        works, also later.
+      </p>
+      <Example title="On your own computer">ssh -L 8790:127.0.0.1:8790 root@SERVER</Example>
+      <p>
+        SERVER is the address of your server. Leave the window open and go to <code>http://127.0.0.1:8790</code> in
+        Chrome, Edge or Firefox. Safari does not keep you signed in on this address.
+      </p>
+      <H2>Check that everything runs</H2>
+      <p>
+        <Ui>Overview</Ui> shows Redgres in the middle and a line to each service. An unbroken line is good. If a service
+        says <Ui>Unavailable</Ui>, read <DocLink to="services" />.
+      </p>
+      <H2>Connect your domain</H2>
+      <p>
+        With a domain the console is encrypted, stays reachable, and lets in only the people you name. Follow{" "}
+        <DocLink to="connect-domain" />.
+      </p>
+      <H2>Create the first database</H2>
+      <p>
+        Open <Ui>Databases</Ui> and choose <Ui>Create database</Ui>. The ticket shows the password. Then read{" "}
+        <DocLink to="postgres-connect" />.
+      </p>
+      <H2>Think of the day something breaks</H2>
+      <ul>
+        <li>
+          Backups run every night by themselves, but they stay on this server. Set up a copy elsewhere:{" "}
+          <DocLink to="backups" at="Copy the backups off this server">
+            Copy the backups off this server
+          </DocLink>
+          .
+        </li>
+        <li>
+          Pack the settings and the vault key once, and keep them in a safe place. No backup holds them:{" "}
+          <DocLink to="files-settings" at="Keep the keys somewhere safe">
+            Keep the keys somewhere safe
+          </DocLink>
+          .
+        </li>
+        <li>
+          Turn on the terminal if you want to work on the server without SSH: <DocLink to="terminal" />.
+        </li>
+      </ul>
+    </>
+  );
+}
+
+export function ConnectDomain() {
+  return (
+    <>
+      <Lead>
+        A domain gives the console an encrypted address that stays, and a sign-in by Cloudflare in front of it. The page{" "}
+        <Ui>Domain &amp; Network</Ui> leads you through the steps.
+      </Lead>
+      <H2>What you need</H2>
+      <ul>
+        <li>A domain. The easy way needs its DNS at Cloudflare; a free Cloudflare account is enough.</li>
+        <li>The full installation. An installation of the application alone has no tunnel and no certificates.</li>
+      </ul>
+      <H2>With Cloudflare</H2>
+      <ol>
+        <li>
+          Open <Ui>Domain &amp; Network</Ui> and choose <Ui>Cloudflare</Ui>.
+        </li>
+        <li>
+          Create an API token at Cloudflare with these rights: Account, Cloudflare Tunnel, Edit. Account, Access: Apps
+          and Policies, Edit. Zone, Zone, Read. Zone, DNS, Edit. Paste it and choose <Ui>Store token</Ui>.
+        </li>
+        <li>
+          Name the addresses. Enter your domain as the zone and check the address of this server. Redgres suggests five
+          names, listed below. Choose <Ui>Apply domain</Ui>.
+        </li>
+        <li>
+          Say who may sign in. Enter up to 8 e-mail addresses and choose <Ui>Allow these people</Ui>. Until then
+          Cloudflare lets in nobody.
+        </li>
+        <li>
+          Choose <Ui>Issue TLS certificates</Ui>. It can take some minutes.
+        </li>
+        <li>
+          Open the new address of the console in another tab and sign in there. Only when that works, go back, choose{" "}
+          <Ui>Close the setup address</Ui>, and type the name of the console.
+        </li>
+      </ol>
+      <H2>The five names</H2>
+      <Terms>
+        <Term name={<code>console.example.com</code>}>This console, through the tunnel.</Term>
+        <Term name={<code>pgadmin.example.com</code>}>pgAdmin, through the tunnel.</Term>
+        <Term name={<code>redis.example.com</code>}>Redis Insight, through the tunnel. This is not Redis itself.</Term>
+        <Term name={<code>db.example.com</code>}>
+          Points straight to this server, for PostgreSQL. Its certificate is put into PostgreSQL and PgBouncer.
+        </Term>
+        <Term name={<code>rs.example.com</code>}>
+          Points straight to this server and is kept for Redis. In this version Redis does not use it yet.
+        </Term>
+      </Terms>
+      <p>
+        The names db and rs exist, but they do not open the ports of the databases. PostgreSQL, PgBouncer and Redis still
+        answer only on this server. See <DocLink to="firewall-ports" />.
+      </p>
+      <H2>With DNS elsewhere</H2>
+      <p>
+        Choose <Ui>Manual DNS</Ui>. Redgres then shows the records to add and does not touch any account. Add them where
+        your domain is managed, choose <Ui>Verify public DNS</Ui>, put your own protected way in front of the console,
+        and confirm with <Ui>Access configured manually</Ui>.
+      </p>
+      <H2>Check it</H2>
+      <Cmd id="tunnel-status" />
+      <Cmd id="domain-console-answer" />
+      <Cmd id="certificate-postgres" />
+      <H2>What can go wrong</H2>
+      <Terms>
+        <Term name="Replace existing Cloudflare entries">
+          One of the names is in use already. Redgres lists them and changes nothing until you choose{" "}
+          <Ui>Replace and apply</Ui>. What it replaces is gone, so look first what it was.
+        </Term>
+        <Term name="Let's Encrypt temporarily rate-limited the certificate">
+          Too many certificates were asked for these names. Wait until the time the button shows. Trying again earlier
+          does not help.
+        </Term>
+        <Term name="The DNS challenge did not become ready">
+          The DNS record was not visible in time. Wait some minutes and choose the button again.
+        </Term>
+        <Term name="Cloudflare rejected the DNS credentials">
+          The token is wrong, deleted or lacks a right. Make a new one with the four rights above and store it.
+        </Term>
+        <Term name="The certificate service did not complete the request">
+          Read the log of the certificates for the reason.
+        </Term>
+      </Terms>
+      <Cmd id="logs-certificates" />
+      <H2>Leave the domain</H2>
+      <p>
+        <Ui>Disconnect domain</Ui> deletes the tunnel, the DNS records and the sign-in rules Redgres made. The console is
+        then reachable only through SSH, as in{" "}
+        <DocLink to="first-steps" at="If the address does not open">
+          If the address does not open
+        </DocLink>
+        .
+      </p>
+    </>
+  );
+}
+
+export function UsingSearch() {
+  return (
+    <>
+      <Lead>
+        Search finds pages, project databases, Redis ACL users, these articles and server commands. It only opens things:
+        it never drops, truncates, deletes, reveals or rotates anything, and it never shows a password.
+      </Lead>
+      <H2>Open search</H2>
+      <p>
+        Press <kbd>/</kbd> or <kbd>Ctrl</kbd> <kbd>K</kbd> (<kbd>⌘</kbd> <kbd>K</kbd> on a Mac) when you are not typing
+        in a field, or use Search in the top bar. Move through the results with the arrow keys and open one with{" "}
+        <kbd>Enter</kbd>. <kbd>Esc</kbd> closes it.
+      </p>
+      <H2>What it searches</H2>
+      <Terms>
+        <Term name="PostgreSQL databases">The project databases you can manage, asked from the server.</Term>
+        <Term name="Redis ACL users">Users that are not protected, asked from the server.</Term>
+        <Term name="Navigation">The pages of this console.</Term>
+        <Term name="Documentation">
+          Articles by title, subject and heading, and commands by title or text. A command opens on the page{" "}
+          <DocLink to="commands" />.
+        </Term>
+      </Terms>
+      <p>To find a row or a Redis key, use the search field above the rows or the keys.</p>
+      <H2>If something is missing</H2>
+      <p>
+        When PostgreSQL or Redis does not answer, its group says <Ui>Unavailable</Ui> and the others still work.{" "}
+        <Ui>Results truncated</Ui> means that there are more hits: type more letters. Do not paste passwords into Search.
+      </p>
+    </>
+  );
+}
+
+export function YourAccount() {
+  return (
+    <>
+      <Lead>
+        Redgres has one owner, with the user name <code>admin</code>. Its password opens the console and confirms
+        everything that cannot be undone.
+      </Lead>
+      <H2>Sign in</H2>
+      <p>
+        On your domain Cloudflare asks first for your e-mail address, then Redgres asks for user name and password. A
+        session ends after 12 hours without use, and after 24 hours in any case.
+      </p>
+      <p>
+        There is one session at a time. If you sign in on a second computer, the first one is signed out. If you are
+        signed out and did not sign in elsewhere, change your password and read <DocLink to="audit" />.
+      </p>
+      <H2>Change the password</H2>
+      <ol>
+        <li>
+          Open the menu with your name at the top right and choose <Ui>Change password</Ui>.
+        </li>
+        <li>
+          Enter the present password and a new one. It needs at least 15 characters and must not be your user name. A
+          sentence of several words is easy to remember and strong.
+        </li>
+        <li>Sign in again. The change ends every session.</li>
+      </ol>
+      <H2>If you forgot the password</H2>
+      <p>
+        Nobody can show it to you, but root on the server can set a new one. Connect with SSH and run one of these
+        commands. If you did not sign in as root, type <code>sudo -i</code> first.
+      </p>
+      <Cmd id="owner-reset" />
+      <Cmd id="owner-set" />
+      <p>Your databases, users and settings stay as they are.</p>
+      <H2>If sign-in is locked</H2>
+      <p>
+        Five wrong attempts within 15 minutes lock the sign-in for up to 15 minutes. Wait until the countdown ends. The
+        commands above work at any time.
+      </p>
+      <H2>The passwords you may meet</H2>
+      <Terms>
+        <Term name="Redgres password">Opens the console and confirms changes. You set it here.</Term>
+        <Term name="Terminal password">
+          Opens the terminal in the console. You set it on the server. See <DocLink to="terminal" />.
+        </Term>
+        <Term name="Password of a project user">
+          For one database, used by an application. See <DocLink to="credentials" />.
+        </Term>
+        <Term name="Password of a Redis ACL user">For one application in Redis. It is shown once.</Term>
+        <Term name="Linux password or SSH key">Opens the server itself. Redgres does not know it.</Term>
+      </Terms>
+    </>
+  );
+}

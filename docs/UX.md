@@ -394,7 +394,7 @@ A root shell on this server. The rules behind it are in [ADR-016](decisions/ADR-
 - The contents are grouped: **Start**, **PostgreSQL**, **Redis**, **Server**, **Help**. An article is complete: what the thing is, what to do step by step, what can go wrong.
 - A server command stands below its title with **Copy** and **Put into terminal**, which opens the terminal with the command at the prompt, not run. One that alters the server says **Makes a change.** before the command, one that stops a service or ends connections **Causes an interruption.** All others only read. A long command wraps, and the rest of the line stands a little to the right. What is copied is the command itself.
 - Program code and commands for another computer have **Copy** only.
-- **All commands** lists every command on one page, by subject, with the field **Filter commands**. The contents have no filter: five groups are quick to read, and Search finds the rest.
+- **All commands** lists every command on one page, by subject, with the field **Filter commands** at the top. While something is typed there, the list of subjects is hidden. The contents have no filter: five groups are quick to read, and Search finds the rest.
 - An article with four headings or more lists them under **In this article**, from 1540px beside the text. **Previous** and **Next** at the end follow the order of the contents.
 - Articles name buttons and pages exactly as the console does, and commands exactly as the installed release does.
 - From 1024px the article stands beside the contents, which stay in view and scroll on their own. Below, it replaces them and **Back to documentation** returns.

@@ -1,11 +1,21 @@
 import { docArticles, lookupDoc, type DocArticle } from "./features/docs/catalog";
+import { serverCommands } from "./features/docs/commands";
+import { commandPlace, headingPlace } from "./features/docs/places";
 
 export type { DocArticle };
 
 export type DocSearchHit = {
+  /** The article to open. */
   id: string;
   title: string;
+  /** A heading or a command in the article. */
+  place?: string;
+  /** What the title belongs to: the documentation, an article, or the list of commands. */
+  within: string;
 };
+
+/** At most this many of each kind, so that pages and databases stay in sight. */
+const docHitLimits = { articles: 8, headings: 5, commands: 6 };
 
 export type SectionId =
   | "overview"
@@ -90,18 +100,43 @@ export function filterNav(query: string): NavEntry[] {
 }
 
 export function filterDocs(query: string): DocSearchHit[] {
-  const q = query.trim().toLowerCase();
-  if (q.length < 1) {
+  const words = query.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) {
     return [];
   }
-  return docArticles
-    .filter((article) => {
-      if (article.title.toLowerCase().includes(q)) {
-        return true;
-      }
-      return article.keywords.some((keyword) => keyword.toLowerCase().includes(q));
-    })
-    .map((article) => ({ id: article.id, title: article.title }));
+  const starts = words.map((word) => new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRegExp(word)}`, "iu"));
+  /** Every word begins a word of the text, so that "app" does not find "happens". */
+  const matches = (...texts: string[]) => {
+    const text = texts.join("\n");
+    return starts.every((start) => start.test(text));
+  };
+  /** Commands tell capitals apart, and PROJECT_USER in one is not the project somebody looks for. */
+  const isTyped = (text: string) => words.every((word) => text.includes(word));
+  const byTitle = docArticles.filter((article) => matches(article.title));
+  const byKeyword = docArticles.filter((article) => !byTitle.includes(article) && matches(article.title, ...article.keywords));
+  const headings = docArticles
+    // The page of all commands has the names of the groups, which its commands stand for.
+    .filter((article) => article.id !== "commands")
+    .flatMap((article) =>
+      article.headings
+        .filter((heading) => matches(heading))
+        .map((heading) => ({ id: article.id, title: heading, place: headingPlace(heading), within: article.title })),
+    );
+  const commandTitles = serverCommands.filter((command) => matches(command.title));
+  const commandTexts = serverCommands.filter((command) => !commandTitles.includes(command) && isTyped(command.text));
+  return [
+    ...[...byTitle, ...byKeyword]
+      .slice(0, docHitLimits.articles)
+      .map((article) => ({ id: article.id, title: article.title, within: "Documentation" })),
+    ...headings.slice(0, docHitLimits.headings),
+    ...[...commandTitles, ...commandTexts]
+      .slice(0, docHitLimits.commands)
+      .map((command) => ({ id: "commands", title: command.title, place: commandPlace(command.id), within: "Command" })),
+  ];
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
 }
 
 export { lookupDoc };

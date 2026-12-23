@@ -1380,7 +1380,8 @@ describe("App session and login", () => {
     fireEvent.click(search);
     fireEvent.change(screen.getByLabelText("Search pages, databases, and ACL users"), { target: { value: "audit" } });
     const searchDialog = screen.getByRole("dialog", { name: "Search" });
-    expect(within(searchDialog).getByRole("status")).toHaveTextContent("1 matching page.");
+    // The page and the article about it.
+    expect(within(searchDialog).getByRole("status")).toHaveTextContent("2 matching pages.");
     fireEvent.click(screen.getByRole("button", { name: "Close search" }));
     await waitFor(() => {
       expect(search).toHaveFocus();

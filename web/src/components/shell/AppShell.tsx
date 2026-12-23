@@ -81,6 +81,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
   const [focusArticle, setFocusArticle] = useState<string | null>(() =>
     section === "docs" ? entryArticle(window.history.state) : null,
   );
+  const [focusPlace, setFocusPlace] = useState<string | null>(null);
   const [focusKeys, setFocusKeys] = useState("");
   const [visit, setVisit] = useState(0);
   const [focusNonce, setFocusNonce] = useState(0);
@@ -172,6 +173,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
       setFocusDatabase(null);
       setFocusUsername(null);
       setFocusArticle(entryArticle(event.state));
+      setFocusPlace(null);
       setOAuthNotice(null);
       closeOverlays();
       setPasswordOpen(false);
@@ -333,6 +335,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
   function openSection(id: SectionId, nextSection: PageId) {
     setPostgresCreateIntent(id === "postgres-create");
     setFocusArticle(null);
+    setFocusPlace(null);
     setOAuthNotice(null);
     if (nextSection !== "postgres") {
       setFocusDatabase(null);
@@ -367,7 +370,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
     });
   }
 
-  function selectArticle(id: string) {
+  function selectArticle(id: string, place?: string) {
     const article = lookupDoc(id);
     if (!article) {
       go("docs");
@@ -378,6 +381,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
       setFocusDatabase(null);
       setFocusUsername(null);
       setFocusArticle(article.id);
+      setFocusPlace(place ?? null);
       setFocusNonce((n) => n + 1);
       showPage("docs", article.id);
       openedFromList.current = fromList ? historyIndex.current : null;
@@ -571,6 +575,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                 focusKeys={focusKeys}
                 onShowKeys={showKeys}
                 focusArticle={focusArticle}
+                focusPlace={focusPlace}
                 focusNonce={focusNonce}
                 onSelectArticle={selectArticle}
                 onBackToDocs={() => {
