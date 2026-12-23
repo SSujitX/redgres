@@ -11,7 +11,7 @@ Browser of the owner
 Cloudflare edge ── Tunnel ──► 127.0.0.1:8790 redgres serve (account redgres)
                                  ├── SQLite control state   /var/lib/redgres/redgres.db
                                  ├── PostgreSQL             127.0.0.1:5432, PgBouncer 6432 observed
-                                 ├── Redis                  127.0.0.1:6379
+                                 ├── Redis                  127.0.0.1:6380
                                  └── root jobs and helpers  Unix sockets and request files
 
 Programs of the projects ── TLS, only from allowed addresses ──► PostgreSQL 5432, PgBouncer 6432
