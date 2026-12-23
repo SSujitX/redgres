@@ -117,7 +117,7 @@ Requirement IDs are stable. Implementation and test evidence belongs in [TRACEAB
 | NFR-005 | Browser support | Current and previous major Chromium, Firefox, and Safari. |
 | NFR-006 | Observability | Structured logs to journald, request IDs, redaction, service health, bounded retention of logs and audit (PLAT-010). |
 | NFR-007 | Supply chain | Direct application/build dependencies start from the latest stable security-supported compatible releases, are exactly pinned in reproducible manifests/lockfiles, receive reviewed automated update proposals, and pass complete tests, SBOM/license checks, vulnerability scanning, and rollback/migration review before release. Floating `latest`, prereleases, and unreviewed automatic major upgrades are forbidden. |
-| NFR-008 | Portability | Linux amd64/arm64 application builds; primary supported deployment is Ubuntu 24.04 LTS on one server. |
+| NFR-008 | Portability | Linux amd64/arm64 application builds; supported deployment is one server with Ubuntu, Debian or AlmaLinux in the versions of [ADR-021](decisions/ADR-021-systems-redgres-runs-on.md), each after its rehearsal; Ubuntu 24.04 LTS is the first. |
 | NFR-009 | Maintainability | Modular monolith with dependency boundaries; no package may reach PostgreSQL/Redis except its adapter. |
 | NFR-010 | Data durability | SQLite WAL mode plus consistent backups; PostgreSQL/Redis durability follows documented service configuration and tested recovery objectives. |
 | NFR-011 | Service compatibility | Every claimed PostgreSQL/Redis combination has reproducible integration, install/adoption, backup, and restore evidence tied to exact artifacts. |
