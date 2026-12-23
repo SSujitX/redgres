@@ -25,6 +25,12 @@ describe("the addresses that may connect", () => {
     expect(sourcesProblem([source])).toContain("choose “Every address” above");
   });
 
+  it.each(["0.0.0.0/1", "8.0.0.0/7", "2000::/3", "2a00::/15"])("do not come close to every address by typing %s", (source) => {
+    expect(sourcesProblem(["10.0.0.1", source])).toBe(
+      `${source} is so large that it comes close to every address. If you want that, choose “Every address” above.`,
+    );
+  });
+
   it("are at least one and at most 32", () => {
     const many = Array.from({ length: 33 }, (_, index) => `10.0.0.${index}`);
     expect(sourcesProblem([])).toBe("Enter at least one address.");
@@ -37,7 +43,8 @@ describe("the addresses that may connect", () => {
     expect(shortSource("2001:db8::1/128")).toBe("2001:db8::1");
     expect(shortSource("2001:db8::/32")).toBe("2001:db8::/32");
     expect(isEveryAddress(["0.0.0.0/0", "::/0"])).toBe(true);
-    expect(isEveryAddress(["10.0.0.0/8"])).toBe(false);
+    expect(isEveryAddress(["203.0.113.7/32", "128.0.0.0/1"])).toBe(true);
+    expect(isEveryAddress(["10.0.0.0/8", "2001::/16", "203.0.113.7"])).toBe(false);
   });
 });
 
