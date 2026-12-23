@@ -123,7 +123,7 @@ export default function ChangePasswordDialog({
           onChange={(event) => setCurrent(event.target.value)}
           required
           readOnly={submitting}
-          aria-invalid={error ? true : undefined}
+          aria-invalid={error && !lockout.locked ? true : undefined}
           aria-describedby={error ? errorId : undefined}
         />
       </div>

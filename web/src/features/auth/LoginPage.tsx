@@ -94,7 +94,7 @@ export default function LoginPage({ onSuccess, notice }: LoginPageProps) {
                 value={username}
                 onChange={(event) => setUsername(event.target.value)}
                 required
-                aria-invalid={error ? true : undefined}
+                aria-invalid={error && !lockout.locked ? true : undefined}
                 aria-describedby={describedBy}
               />
             </div>
@@ -110,7 +110,7 @@ export default function LoginPage({ onSuccess, notice }: LoginPageProps) {
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
                   required
-                  aria-invalid={error ? true : undefined}
+                  aria-invalid={error && !lockout.locked ? true : undefined}
                   aria-describedby={describedBy}
                 />
                 <button
