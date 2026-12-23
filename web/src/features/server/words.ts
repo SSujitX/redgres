@@ -109,6 +109,12 @@ export function duration(ms: number): string {
   return seconds < 172_800 ? counted(Math.floor(seconds / 3600), "hour") : counted(Math.floor(seconds / 86_400), "day");
 }
 
+/** "just now" or "3 hours ago". */
+export function sinceThen(at: string): string {
+  const ago = Date.now() - Date.parse(at);
+  return ago < 60_000 ? "just now" : `${duration(ago)} ago`;
+}
+
 /** "1:24" for a time that runs. */
 export function stopwatch(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));
@@ -126,7 +132,7 @@ export type Problem = {
   id: string;
   text: string;
   /** Where to go for it. */
-  way: "clean" | "restart" | "memory" | "processor";
+  way: "clean" | "restart" | "memory" | "processor" | "disk";
 };
 
 export type Disk = Stats["disks"][number];
@@ -138,6 +144,14 @@ export function freeShare(disk: Disk): number {
 /** The disk of the system has no name that would help. */
 export function diskName(disk: Disk): string {
   return disk.mount === "/" ? "Disk" : displayText(disk.mount);
+}
+
+/** The disks on which a clean-up makes room: packages, old kernels, images and crash reports are there. */
+const cleanable = new Set(["/", "/boot", "/usr", "/var", "/var/cache", "/var/lib", "/var/lib/docker"]);
+
+/** The databases of the server are below this folder, or on the disk that has it. */
+function holdsDatabases(mount: string): boolean {
+  return "/var/lib/postgresql/".startsWith(mount === "/" ? mount : `${mount}/`) || mount.startsWith("/var/lib/postgresql/");
 }
 
 /**
@@ -152,18 +166,21 @@ export function problemsOf(stats: Stats, points: Point[]): Problem[] {
   }
   for (const disk of stats.disks) {
     const which = disk.mount === "/" ? "the disk" : `the disk at ${displayText(disk.mount)}`;
+    const way = cleanable.has(disk.mount) ? "clean" : "disk";
     const free = freeShare(disk);
     if (free < lowDisk) {
       problems.push({
         id: `disk ${disk.mount}`,
-        text: `${free < 0.01 ? "Less than 1%" : `Only ${Math.floor(free * 100)}%`} of ${which} is free. PostgreSQL stops when its disk is full.`,
-        way: "clean",
+        text: `${free < 0.01 ? "Less than 1%" : `Only ${Math.floor(free * 100)}%`} of ${which} is free. ${
+          holdsDatabases(disk.mount) ? "PostgreSQL stops when its disk is full." : "What writes there fails when it is full."
+        }`,
+        way,
       });
     } else if ((disk.files_percent ?? 0) > busy) {
       problems.push({
         id: `files ${disk.mount}`,
         text: `Almost no more files fit on ${which}, although it has space left. New files are refused at the limit.`,
-        way: "clean",
+        way,
       });
     }
   }

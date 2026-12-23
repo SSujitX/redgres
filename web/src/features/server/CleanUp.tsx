@@ -24,7 +24,9 @@ export default function CleanUp({ state, busy, onAsk }: { state: CareState; busy
   return (
     <section className="care-section" aria-labelledby="care-clean">
       <div className="care-head">
-        <h2 id="care-clean">Clean-up</h2>
+        <h2 id="care-clean" tabIndex={-1}>
+          Clean-up
+        </h2>
         {empty ? null : (
           <button
             type="button"
@@ -70,7 +72,16 @@ function sentence(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-export function PartRow({ item, chosen, busy, onToggle }: { item: Unused; chosen: boolean; busy: boolean; onToggle: (take: boolean) => void }) {
+type PartRowProps = {
+  item: Unused;
+  /** What it was before the server changed, or empty. */
+  was?: string;
+  chosen: boolean;
+  busy: boolean;
+  onToggle: (take: boolean) => void;
+};
+
+export function PartRow({ item, was = "", chosen, busy, onToggle }: PartRowProps) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const { name, about, one, many } = parts[item.part];
@@ -110,6 +121,7 @@ export function PartRow({ item, chosen, busy, onToggle }: { item: Unused; chosen
         {/* Some of the files are in use, and those copies stay. */}
         {item.part === "memory" ? <small>up to </small> : null}
         {nothing ? "Nothing" : plainSize(item.bytes)}
+        {was ? <small className="care-was"> {was}</small> : null}
       </span>
     </li>
   );

@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { errorMessage, startCare, type CareRequest } from "../../api/server";
 import Dialog from "../../components/Dialog";
 import { wrongOwnerPassword } from "../../components/DestructiveDialog";
@@ -11,7 +11,8 @@ export type CareQuestion = {
   title: string;
   intro: ReactNode;
   confirm: string;
-  request: CareRequest;
+  /** Null when there is nothing to ask for. The window then only says why. A look takes no password. */
+  request: CareRequest | null;
   children?: ReactNode;
   /** What was chosen so far cannot be sent. */
   incomplete?: boolean;
@@ -20,6 +21,8 @@ export type CareQuestion = {
 type CareDialogProps = {
   csrf: string;
   question: CareQuestion;
+  /** The question shows what the server says now, so after a change it can be answered again in place. */
+  follows?: boolean;
   returnFocusRef: RefObject<HTMLElement | null>;
   onStarted: (id: string, request: CareRequest) => void;
   /** The server does something else already, or knows more than this page. */
@@ -29,22 +32,39 @@ type CareDialogProps = {
 
 const notStarted = "The server did not take the request. Nothing was changed. Try again.";
 
-export default function CareDialog({ csrf, question, returnFocusRef, onStarted, onOutdated, onCancel }: CareDialogProps) {
+export default function CareDialog({ csrf, question, follows = false, returnFocusRef, onStarted, onOutdated, onCancel }: CareDialogProps) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   /** Sending the same again cannot work. */
   const [outdated, setOutdated] = useState(false);
   const lockout = useLockout(() => setError(""));
+  const { request } = question;
+  const insideRef = useRef<HTMLParagraphElement>(null);
+  const asksPassword = request !== null && request.action !== "check";
+
+  // What went wrong belongs to the question that was asked.
+  useEffect(() => {
+    setError("");
+    setPassword("");
+    // The field or button that had the focus may be gone with it.
+    if (document.activeElement === document.body) {
+      insideRef.current?.closest<HTMLElement>('[role="dialog"]')?.focus();
+    }
+  }, [request?.action]);
 
   async function send() {
+    if (!request) {
+      return;
+    }
     setSubmitting(true);
     setError("");
     lockout.clear();
     try {
-      const result = await startCare(question.request, password, csrf);
+      const result = await startCare(request, password, csrf);
       if (result.status === 202 && typeof result.body.id === "string") {
-        onStarted(result.body.id, question.request);
+        onStarted(result.body.id, request);
+        setSubmitting(false);
         return;
       }
       const code = result.body.error?.code;
@@ -55,12 +75,16 @@ export default function CareDialog({ csrf, question, returnFocusRef, onStarted, 
         lockout.start(result.retryAfter);
         setError(errorMessage(result.body, "Too many wrong passwords. Try again later."));
       } else if (code === "operation_in_progress") {
-        setOutdated(true);
-        setError("The server is at work already. Close this and wait until it is done.");
+        setOutdated(!follows);
+        setError(follows ? "The server is at work already." : "The server is at work already. Close this and wait until it is done.");
         onOutdated();
       } else if (code === "conflict") {
-        setOutdated(true);
-        setError("Something changed since you opened this page. Close this and look at the new list.");
+        setOutdated(!follows);
+        setError(
+          follows
+            ? "Something changed on the server. Look at the sizes again and confirm once more."
+            : "Something changed since you opened this page. Close this and look at the new list.",
+        );
         onOutdated();
       } else {
         setError(errorMessage(result.body, notStarted));
@@ -76,8 +100,9 @@ export default function CareDialog({ csrf, question, returnFocusRef, onStarted, 
     <Dialog
       title={question.title}
       intro={question.intro}
-      confirmLabel={question.confirm}
-      incomplete={lockout.locked || outdated || password === "" || question.incomplete}
+      confirmLabel={request ? question.confirm : undefined}
+      cancelLabel={asksPassword ? "Cancel" : "Close"}
+      incomplete={outdated || question.incomplete || (asksPassword && (lockout.locked || password === ""))}
       submitting={submitting}
       error={lockout.locked ? lockoutMessage(error) : error}
       errorWait={lockout.locked ? lockout.text : ""}
@@ -86,8 +111,8 @@ export default function CareDialog({ csrf, question, returnFocusRef, onStarted, 
       onConfirm={() => void send()}
     >
       {question.children}
-      <PasswordField first value={password} submitting={submitting} onChange={setPassword} />
-      <p className="visually-hidden" role="status">
+      {asksPassword ? <PasswordField first value={password} submitting={submitting} onChange={setPassword} /> : null}
+      <p ref={insideRef} className="visually-hidden" role="status">
         {lockout.announcement}
       </p>
     </Dialog>

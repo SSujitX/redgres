@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Stats } from "../../api/server";
-import type { SectionId } from "../../nav";
+import type { SectionId, UpdatesPart } from "../../nav";
 import { displayText } from "../../text/displayText";
 import { headingPlace } from "../docs/places";
 import { isBusy } from "./careText";
-import FreeUp, { freeable } from "./FreeUp";
+import FreeUp from "./FreeUp";
 import Processes from "./Processes";
 import RunPanel from "./RunPanel";
 import type { Measure } from "./series";
@@ -17,11 +17,12 @@ import { clock, duration, problemsOf, type Problem } from "./words";
 type StatsPageProps = {
   csrf: string;
   onNavigate: (id: SectionId) => void;
+  onOpenUpdates: (part: UpdatesPart) => void;
   onSelectArticle: (id: string, place?: string) => void;
 };
 
 /** How this server is doing: the last hour, what uses it now, and what is running out. */
-export default function StatsPage({ csrf, onNavigate, onSelectArticle }: StatsPageProps) {
+export default function StatsPage({ csrf, onNavigate, onOpenUpdates, onSelectArticle }: StatsPageProps) {
   const [reader] = useState(() => new StatsReader());
   const { stats, points, everyMs, complete, live } = useSyncExternalStore(reader.subscribe, reader.snapshot);
 
@@ -34,25 +35,18 @@ export default function StatsPage({ csrf, onNavigate, onSelectArticle }: StatsPa
     };
   }, [reader]);
 
-  const { care, silentSince, news, look, accept } = useCare(() => {});
-  const [freeing, setFreeing] = useState(false);
+  const server = useCare(() => {});
+  const { care, silentSince, news, look } = server;
+  /** The window of Free up space, and whether a full disk led to it. */
+  const [freeing, setFreeing] = useState<"all" | "disk" | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   const run = care?.run ?? null;
   const busy = isBusy(run);
-  const canFree = freeable(care?.state ?? null).length > 0;
 
-  function freeUp(from: HTMLElement) {
-    if (busy) {
-      return;
-    }
-    // The other page says why there is nothing to choose from: no helper, no look yet, or nothing left.
-    if (!canFree) {
-      onNavigate("updates");
-      return;
-    }
+  function freeUp(from: HTMLElement, what: "all" | "disk" = "all") {
     opener.current = from;
-    setFreeing(true);
-    look(); // for the sizes of now
+    setFreeing(what);
+    look(); // for the memory of now
   }
 
   const problems = stats ? problemsOf(stats, points) : [];
@@ -74,14 +68,8 @@ export default function StatsPage({ csrf, onNavigate, onSelectArticle }: StatsPa
             </p>
           </div>
           <div className="page-actions">
-            <button
-              type="button"
-              className="text-button"
-              disabled={care === null}
-              aria-disabled={busy || undefined}
-              onClick={(event) => freeUp(event.currentTarget)}
-            >
-              Free up
+            <button type="button" className="text-button" onClick={(event) => freeUp(event.currentTarget)}>
+              Free up space
             </button>
             {blind ? null : <LiveButton live={live} disabled={stats === null} onFollow={(following) => reader.follow(following)} />}
           </div>
@@ -90,7 +78,7 @@ export default function StatsPage({ csrf, onNavigate, onSelectArticle }: StatsPa
           <div className="stats-problems" role="status">
             {problems.map((problem) => (
               <p key={problem.id} className="form-warning">
-                {problem.text} <Way problem={problem} onFreeUp={freeUp} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />
+                {problem.text} <Way problem={problem} onMakeRoom={(from) => freeUp(from, "disk")} onOpenUpdates={onOpenUpdates} onSelectArticle={onSelectArticle} />
               </p>
             ))}
           </div>
@@ -103,8 +91,10 @@ export default function StatsPage({ csrf, onNavigate, onSelectArticle }: StatsPa
           silentSince={silentSince}
           news
           rebootNeeded={care?.state?.reboot_needed ?? false}
+          place="stats"
           onNavigate={onNavigate}
-          onCleanUp={() => onNavigate("updates")}
+          onSelectArticle={onSelectArticle}
+          onCleanUp={freeUp}
         />
       ) : null}
       {nothing ? null : (
@@ -124,18 +114,18 @@ export default function StatsPage({ csrf, onNavigate, onSelectArticle }: StatsPa
           </div>
         </>
       )}
-      {freeing && care?.state ? (
+      {freeing ? (
         <FreeUp
           csrf={csrf}
-          state={care.state}
+          server={server}
+          forDisk={freeing === "disk"}
           returnFocusRef={opener}
-          onStarted={(id, request) => {
-            setFreeing(false);
-            accept(id, request);
+          onStarted={() => {
+            setFreeing(null);
             window.scrollTo({ top: 0 });
           }}
-          onOutdated={look}
-          onCancel={() => setFreeing(false)}
+          onSelectArticle={onSelectArticle}
+          onCancel={() => setFreeing(null)}
         />
       ) : null}
     </article>
@@ -176,12 +166,13 @@ function summary({ at, system }: Stats, problems: Problem[], nothing: boolean): 
   return `${first}${problems.length === 0 ? " Nothing is running out." : ""}`.trim();
 }
 
-type WayProps = Omit<StatsPageProps, "csrf"> & { problem: Problem; onFreeUp: (from: HTMLElement) => void };
+type WayProps = Pick<StatsPageProps, "onOpenUpdates" | "onSelectArticle"> & { problem: Problem; onMakeRoom: (from: HTMLElement) => void };
 
-function Way({ problem, onFreeUp, onNavigate, onSelectArticle }: WayProps) {
+function Way({ problem, onMakeRoom, onOpenUpdates, onSelectArticle }: WayProps) {
   const ways: Record<Problem["way"], [string, (from: HTMLElement) => void]> = {
-    clean: ["Make room", onFreeUp],
-    restart: ["Restart it", () => onNavigate("updates")],
+    clean: ["Make room", onMakeRoom],
+    disk: ["What to do", () => onSelectArticle("disk-space", headingPlace("If the disk is full"))],
+    restart: ["Restart it", () => onOpenUpdates("restart")],
     memory: ["What to do", () => onSelectArticle("server-health", headingPlace("Memory"))],
     processor: ["What to do", () => onSelectArticle("server-health", headingPlace("Processor"))],
   };

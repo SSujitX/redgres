@@ -5,11 +5,13 @@ import {
   lookFailure,
   restartedBy,
   runFailure,
+  runNote,
   runResult,
   runStep,
   runTitle,
   sameStart,
   takesConsoleAway,
+  unmarkedNames,
   updatesSentence,
 } from "./careText";
 
@@ -51,10 +53,21 @@ it("leaves out what was not chosen, and names what would go down in the order of
 it("counts the updates in one sentence", () => {
   const say = (package_count: number, security_count: number) => updatesSentence({ package_count, security_count } as CareState);
   expect(say(0, 0)).toBe("Everything is up to date.");
-  expect(say(1, 1)).toBe("1 update is waiting, for security.");
-  expect(say(1, 0)).toBe("1 update is waiting, not for security.");
+  expect(say(1, 1)).toBe("1 security update is waiting.");
+  expect(say(1, 0)).toBe("1 update is waiting. It is not about security.");
+  expect(say(3, 0)).toBe("3 updates are waiting, none of them for security.");
   expect(say(14, 7)).toBe("14 updates are waiting, 7 of them for security.");
   expect(say(4, 4)).toBe("4 updates are waiting, all for security.");
+});
+
+it("does not call an update harmless when nobody says what it is for", () => {
+  const say = (...names: string[]) =>
+    updatesSentence({ package_count: names.length, security_count: 0, packages: names.map((name) => (pack(name, false))) } as unknown as CareState);
+  expect(say("postgresql-18")).toBe("1 update is waiting.");
+  expect(say("tzdata", "docker-ce")).toBe("2 updates are waiting. None of them is marked as a security update.");
+  const names = (...all: string[]) => unmarkedNames(all.map((name) => (pack(name, false))));
+  expect(names("cloudflared", "containerd.io", "docker-ce", "libpq5", "postgresql-18", "tzdata")).toEqual(["PostgreSQL", "Docker", "cloudflared"]);
+  expect(unmarkedNames([pack("postgresql-18", true)])).toEqual([]);
 });
 
 it("knows when silence is what everybody expects", () => {
@@ -96,6 +109,11 @@ const reasons = [
   "not_started",
 ];
 
+it("says why the chart stays the same after memory was freed", () => {
+  expect(runNote(run({ action: "clean", freed_memory: 1024 }))).toBe("The memory chart does not count these copies of files, so it looks the same as before.");
+  expect(runNote(run({ action: "clean", freed: 1024 }))).toBe("");
+});
+
 it("has its own words and a next step for every reason, whatever the action was", () => {
   const actions: CareAction[] = ["check", "update", "clean", "restart", "reboot", "upgrade"];
   for (const action of actions) {
@@ -107,6 +125,20 @@ it("has its own words and a next step for every reason, whatever the action was"
     }
   }
   expect(runFailure(run({ failed: "no_space" })).next).toBe("clean");
+  // A clean-up cannot be told to clean up first.
+  expect(runFailure(run({ action: "clean", failed: "no_space" }))).toEqual({
+    text: "The disk is too full even for a clean-up, so nothing was removed. Delete something large first.",
+    next: "disk",
+  });
+  expect(runFailure(run({ action: "clean", failed: "no_space", freed: 412 * 1024 ** 2 }))).toEqual({
+    text: "The disk was too full to remove the packages. 412\u00a0MB of files are gone, so there is more room for a second try.",
+    next: "clean",
+  });
+  expect(runFailure(run({ action: "clean", failed: "changed" })).text).toContain("The list on this page is new.");
+  expect(runFailure(run({ action: "clean", failed: "changed" }), "stats")).toEqual({
+    text: "Something had changed on the server since the last look, so nothing was removed. The window shows what is there now.",
+    next: "clean",
+  });
   expect(runFailure(run({ action: "clean", failed: "too_soon" })).text).toMatch(/^The memory was freed less than ten minutes ago/);
   expect(runFailure(run({ failed: "not_started" })).next).toBe("helper");
   expect(runFailure(run({ action: "restart", service: "postgresql", failed: "service_failed" }))).toEqual({

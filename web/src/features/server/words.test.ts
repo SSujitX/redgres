@@ -81,7 +81,7 @@ it("says nothing about a server that is fine or hides what it does", () => {
 it("names what is not running and what runs out", () => {
   const found = problemsOf(
     stats({
-      disks: [disk(4), disk(0.4, { mount: "/data" }), disk(50, { mount: "/mail", files_percent: 97 })],
+      disks: [disk(4), disk(7, { mount: "/boot" }), disk(0.4, { mount: "/data" }), disk(50, { mount: "/mail", files_percent: 97 })],
       services: [service("postgresql", true), service("pgbouncer", false), service("redis", false)],
     }),
     points(300, 97, 93),
@@ -89,12 +89,13 @@ it("names what is not running and what runs out", () => {
   expect(found.map(({ text }) => text)).toEqual([
     "PgBouncer and Redis are not running.",
     "Only 4% of the disk is free. PostgreSQL stops when its disk is full.",
-    "Less than 1% of the disk at /data is free. PostgreSQL stops when its disk is full.",
+    "Only 7% of the disk at /boot is free. What writes there fails when it is full.",
+    "Less than 1% of the disk at /data is free. What writes there fails when it is full.",
     "Almost no more files fit on the disk at /mail, although it has space left. New files are refused at the limit.",
     "The memory is almost used up. When it is, Linux ends a program, and often that is PostgreSQL.",
     "The processor has been busy for five minutes without a break.",
   ]);
-  expect(found.map(({ way }) => way)).toEqual(["restart", "clean", "clean", "clean", "memory", "processor"]);
+  expect(found.map(({ way }) => way)).toEqual(["restart", "clean", "clean", "disk", "disk", "memory", "processor"]);
 });
 
 it("does not cry over a peak", () => {

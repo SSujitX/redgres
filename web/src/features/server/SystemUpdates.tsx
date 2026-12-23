@@ -1,13 +1,10 @@
-import { useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { CarePackage, CareScope, CareState } from "../../api/server";
 import { displayText } from "../../text/displayText";
 import { countOf } from "../../text/formatCount";
-import { chosenPackages, downWith, namesOf, restartedBy, restartsSomething, sameStart } from "./careText";
+import { chosenPackages, downWith, namesOf, restartedBy, restartsSomething, sameStart, unmarkedNames } from "./careText";
 import type { Ask } from "./UpdatesPage";
-import { someOf } from "./words";
-
-/** Their package servers, unlike those of the system, have no list of security updates. */
-const unmarked = /^(postgresql|libpq|pgbouncer|docker|containerd|cloudflared)/;
+import { listOf, someOf } from "./words";
 
 /** So many packages show before the rest is asked for. */
 const shownPackages = 8;
@@ -28,6 +25,8 @@ export default function SystemUpdates({ state, os, busy, onAsk }: SystemUpdatesP
   const downNow = databases ? down : [];
   // Beyond what the list holds nobody can count here.
   const cut = package_count > packages.length;
+  const canChoose = security > 0 && security < packages.length;
+  const unmarked = unmarkedNames(packages);
   const name = cut ? "Install the updates" : `Install ${countOf(chosen.length, "update")}`;
 
   return (
@@ -45,7 +44,7 @@ export default function SystemUpdates({ state, os, busy, onAsk }: SystemUpdatesP
               onAsk(
                 {
                   title: `${name}?`,
-                  intro: installIntro(chosen, downNow),
+                  intro: installIntro(chosen, downNow, scope === "security" ? unmarked : []),
                   confirm: name,
                   request: { action: "update", plan: state.plan, scope, databases },
                 },
@@ -64,7 +63,7 @@ export default function SystemUpdates({ state, os, busy, onAsk }: SystemUpdatesP
         <p className="care-state">Every package is up to date.</p>
       ) : (
         <>
-          {security > 0 && security < packages.length ? (
+          {canChoose ? (
             <fieldset className="segmented care-scope">
               <legend className="visually-hidden">Which updates</legend>
               {(["all", "security"] as const).map((value) => (
@@ -80,6 +79,17 @@ export default function SystemUpdates({ state, os, busy, onAsk }: SystemUpdatesP
                 </label>
               ))}
             </fieldset>
+          ) : null}
+          {unmarked.length > 0 ? (
+            <p className="care-note">
+              {listOf(unmarked)} {unmarked.length === 1 ? "does not say which of its" : "do not say which of their"} updates are for
+              security{canChoose ? ", so “Security only” leaves those out" : ""}. Install them soon as well.
+            </p>
+          ) : null}
+          {cut ? (
+            <p className="care-note">
+              The list shows the first {packages.length} of {package_count} updates.
+            </p>
           ) : null}
           {ordinary.length > 0 ? <Packages key={scope} packages={ordinary} label="Updates" /> : null}
           {restarting.length > 0 ? (
@@ -102,13 +112,6 @@ export default function SystemUpdates({ state, os, busy, onAsk }: SystemUpdatesP
               <Packages key={scope} packages={restarting} label={`Updates that restart ${namesOf(down)}`} waiting={!databases} />
             </div>
           ) : null}
-          {packages.some((item) => !item.security && unmarked.test(item.name)) ? (
-            <p className="care-note">
-              PostgreSQL, PgBouncer, Docker and cloudflared do not say which of their updates are for security, so those are
-              not marked. Install them soon as well.
-            </p>
-          ) : null}
-          {cut ? <p className="care-note">The list shows the first {packages.length} of {package_count} updates.</p> : null}
         </>
       )}
       {state.failed === "not_supported" ? null : (
@@ -123,10 +126,12 @@ export default function SystemUpdates({ state, os, busy, onAsk }: SystemUpdatesP
   );
 }
 
-function installIntro(chosen: CarePackage[], down: ReturnType<typeof restartedBy>): string {
+/** `leftOut` are those whose updates wait too, and who do not say whether they are for security. */
+function installIntro(chosen: CarePackage[], down: ReturnType<typeof restartedBy>, leftOut: string[]): string {
   const what = chosen.some((item) => item.from === "") ? "Exactly the versions on this page are installed, with what they need." : "Exactly the versions on this page are installed.";
+  const without = leftOut.length === 0 ? "" : ` ${listOf(leftOut)} ${leftOut.length === 1 ? "is" : "are"} not part of it.`;
   if (down.length === 0) {
-    return `${what} No database goes down, and applications notice nothing.`;
+    return `${what}${without} No database goes down, and applications notice nothing.`;
   }
   return `${what} ${down.length === 1 ? downWith[down[0]] : `${namesOf(down)} are away for up to a minute. Open connections break, and applications have to connect again.`}`;
 }
@@ -136,14 +141,26 @@ function Packages({ packages, label, waiting = false }: { packages: CarePackage[
   const [all, setAll] = useState(false);
   const headId = useId();
   const listRef = useRef<HTMLUListElement>(null);
+  const folded = useRef(false);
   // One more row takes no more room than the button.
-  const shown = all || packages.length <= shownPackages + 1 ? packages : packages.slice(0, shownPackages);
+  const long = packages.length > shownPackages + 1;
+  const shown = all || !long ? packages : packages.slice(0, shownPackages);
+
+  // Folded from far below, the list would be gone from view, and its button with it.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (folded.current && list && list.getBoundingClientRect().top < 0) {
+      list.scrollIntoView?.({ block: "start" });
+    }
+    folded.current = false;
+  }, [all]);
+
   return (
-    <>
+    <div className="care-list">
       <span id={headId} className="visually-hidden">
         {label}
       </span>
-      <ul ref={listRef} className={waiting ? "care-packages care-packages-waiting" : "care-packages"} aria-labelledby={headId} tabIndex={-1}>
+      <ul ref={listRef} className={waiting ? "care-packages care-packages-waiting" : "care-packages"} aria-labelledby={headId}>
         {shown.map((item) => (
           <li key={item.name}>
             <span className="identifier">{displayText(item.name)}</span>
@@ -152,20 +169,22 @@ function Packages({ packages, label, waiting = false }: { packages: CarePackage[
           </li>
         ))}
       </ul>
-      {shown.length < packages.length ? (
-        <button
-          type="button"
-          className="link-button care-more"
-          onClick={() => {
-            setAll(true);
-            // The button is gone afterwards.
-            listRef.current?.focus({ preventScroll: true });
-          }}
-        >
-          Show {packages.length - shown.length} more
-        </button>
+      {long ? (
+        <p className={all ? "care-more care-more-open" : "care-more"}>
+          <button
+            type="button"
+            className="link-button"
+            aria-expanded={all}
+            onClick={() => {
+              folded.current = all;
+              setAll(!all);
+            }}
+          >
+            {all ? "Show fewer" : `Show ${packages.length - shown.length} more`}
+          </button>
+        </p>
       ) : null}
-    </>
+    </div>
   );
 }
 

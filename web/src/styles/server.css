@@ -447,7 +447,7 @@
 
 /* Beside the services the long ones have the whole width. */
 @media (min-width: 1180px) {
-  .this-server dl > :is(:nth-child(-n + 3), :last-child) {
+  .this-server-long {
     grid-column: 1 / -1;
   }
 }
@@ -575,6 +575,12 @@
     margin-left: var(--space-2);
   }
 
+  /* One word in the place of two numbers ends where they would. */
+  .track-reading > .muted-copy {
+    grid-column: 2 / -1;
+    justify-self: end;
+  }
+
   /* Between the charts stand their numbers, so each has a piece of the line. */
   .track .track-moment {
     top: 0;
@@ -691,6 +697,14 @@
   letter-spacing: 0;
 }
 
+.care-head > h2 {
+  scroll-margin-top: calc(var(--topbar-height) + var(--space-5));
+}
+
+.care-packages {
+  scroll-margin-top: calc(var(--topbar-height) + var(--space-5));
+}
+
 .care-head > button {
   flex: none;
   font-variant-numeric: tabular-nums;
@@ -737,10 +751,6 @@
   list-style: none;
 }
 
-.care-packages:focus {
-  outline: none;
-}
-
 .care-packages > li {
   display: grid;
   grid-template-columns: minmax(0, 300px) minmax(0, 1fr) auto;
@@ -783,6 +793,16 @@
   margin-top: var(--space-3);
 }
 
+/* As long as a long list is in view, so is the way to fold it. */
+.care-more-open {
+  position: sticky;
+  bottom: 0;
+  margin-top: -1px;
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
 .care-databases {
   margin-top: var(--space-5);
 }
@@ -806,8 +826,15 @@
   font-weight: 400;
 }
 
-.care-databases > :is(.care-packages, .care-more) {
+.care-databases > .care-list {
   margin-left: 28px;
+}
+
+/* The versions of both lists begin on one line, although this one is further in. */
+@media (min-width: 1180px) {
+  .care-databases .care-packages > li {
+    grid-template-columns: minmax(0, 272px) minmax(0, 1fr) auto;
+  }
 }
 
 .care-rows {
@@ -850,6 +877,14 @@
 .care-size {
   font-variant-numeric: tabular-nums;
   font-weight: 600;
+}
+
+.care-size {
+  text-align: right;
+}
+
+.care-was {
+  display: block;
 }
 
 .care-size small {
