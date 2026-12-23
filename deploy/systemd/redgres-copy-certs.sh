@@ -173,6 +173,12 @@ redgres_tls_install_pair() {
 }
 
 redgres_tls_pair_matches
+# redgres access apply changes the same files and holds this lock meanwhile.
+if [[ "${TARGETS_FILE}" == "/etc/redgres/tls-targets" ]]; then
+  /usr/bin/mkdir -p -m 0700 /run/redgres-access
+  exec 9>/run/redgres-access/lock
+  /usr/bin/flock -w 1200 9
+fi
 TLS_TXN_DIR="$(/usr/bin/mktemp -d "${CERT_DIR}/.renew-copy.XXXXXX")"
 trap redgres_tls_txn_exit EXIT
 

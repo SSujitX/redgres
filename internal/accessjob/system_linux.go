@@ -122,7 +122,8 @@ func (Host) Write(path string, body []byte, like string) error {
 		if !ok {
 			err = errors.New("the owner of the file is unknown")
 		} else {
-			err = errors.Join(file.Chown(int(stat.Uid), int(stat.Gid)), file.Chmod(from.Mode().Perm()))
+			// The other way round, chmod would act on a file of somebody else.
+			err = errors.Join(file.Chmod(from.Mode().Perm()), file.Chown(int(stat.Uid), int(stat.Gid)))
 		}
 	}
 	if err := errors.Join(err, file.Sync(), file.Close()); err != nil {

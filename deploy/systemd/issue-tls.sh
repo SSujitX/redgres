@@ -428,8 +428,17 @@ redgres_tls_copy_certs_inner() {
   redgres_tls_verify_served_pair 5432 "${dest_chain}" || return 1
 }
 
+# redgres access apply changes the same files and holds this lock meanwhile.
+redgres_tls_lock() {
+  [[ "${TARGETS_FILE}" == "/etc/redgres/tls-targets" ]] || return 0
+  /usr/bin/mkdir -p -m 0700 /run/redgres-access || return 1
+  exec 9>/run/redgres-access/lock || return 1
+  /usr/bin/flock -w 1200 9
+}
+
 redgres_tls_copy_certs() {
   local live="$1" rc=0 version cluster
+  redgres_tls_lock || return 1
   redgres_tls_txn_begin || return 1
   redgres_tls_copy_certs_inner "${live}" || rc=$?
   if [[ "${rc}" -ne 0 ]]; then
@@ -443,9 +452,11 @@ redgres_tls_copy_certs() {
       pg_ctlcluster "${version}" "${cluster}" reload >/dev/null 2>&1 || true
     fi
     redgres_tls_txn_finish
+    exec 9>&-
     return "${rc}"
   fi
   redgres_tls_txn_finish
+  exec 9>&-
 }
 
 MATCHED_LIVE=""

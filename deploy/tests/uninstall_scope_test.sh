@@ -82,9 +82,12 @@ new_host() {
     echo secret >"${R}/var/lib/redgres/secrets/${name}"
   done
   echo db >"${R}/var/lib/redgres/redgres.db"
-  for name in redgres.service cloudflared-redgres.service cloudflared-redgres.path redgres-tls-issue.path redgres-bootstrap-ufw-remove.path redgres-backup.service redgres-backup.timer redgres-terminal.socket redgres-terminal.service redgres-logs.socket redgres-logs@.service; do
+  for name in redgres.service cloudflared-redgres.service cloudflared-redgres.path redgres-tls-issue.path redgres-bootstrap-ufw-remove.path redgres-backup.service redgres-backup.timer redgres-terminal.socket redgres-terminal.service redgres-logs.socket redgres-logs@.service redgres-access.path redgres-access.service; do
     : >"${R}/etc/systemd/system/${name}"
   done
+  mkdir -p "${R}/var/lib/redgres-access"
+  echo '{"open":false}' >"${R}/var/lib/redgres-access/postgres.result"
+  : >"${R}/var/lib/redgres/postgres-access.request"
   mkdir -p "${R}/var/lib/redgres-terminal"
   echo hash >"${R}/var/lib/redgres-terminal/password.json"
   : >"${R}/usr/libexec/redgres/cloudflared-run.sh"
@@ -109,6 +112,16 @@ full_stack_files() {
   mkdir -p "${R}/var/lib/redgres/redis/data" "${R}/var/lib/redgres/pgadmin"
   echo aof >"${R}/var/lib/redgres/redis/data/users.acl"
   echo p >"${R}/var/lib/redgres/secrets/pgadmin.master"
+}
+# As the console left it: PostgreSQL is open, next to a rule of the owner.
+open_database() {
+  mkdir -p "${R}/etc/postgresql/18/main/conf.d" "${R}/etc/pgbouncer" "${R}/etc/ufw"
+  echo "listen_addresses = '*'" >"${R}/etc/postgresql/18/main/conf.d/redgres-listen.conf"
+  printf '%s\n' '### tuple ### allow tcp 22 0.0.0.0/0 any 0.0.0.0/0 in' \
+    '### tuple ### allow tcp 5432 0.0.0.0/0 any 192.0.2.8 in comment=6d696e65' \
+    '### tuple ### allow tcp 5432,6432 0.0.0.0/0 any 203.0.113.7 in comment=726564677265732d6461746162617365' \
+    '### tuple ### allow tcp 5432,6432 0.0.0.0/0 any 192.0.2.0/24 in comment=726564677265732d6461746162617365' >"${R}/etc/ufw/user.rules"
+  echo '### tuple ### allow tcp 5432,6432 ::/0 any 2001:db8::/48 in comment=726564677265732d6461746162617365' >"${R}/etc/ufw/user6.rules"
 }
 manifest() {
   mkdir -p "${R}/var/lib/redgres-install"
@@ -315,6 +328,30 @@ check '--app-only keeps the terminal password like the other secrets' kept /var/
 check 'and its restore-test account' called '^userdel redgres-restore$'
 check 'and stops it before anything else' test "$(grep -E '^systemctl (stop|disable)' "${R}/calls" | head -1 | grep -c redgres-backup)" -eq 1
 check '--app-only touches no database, package, or container' not_called '^(pg_dropcluster|apt-get|docker (rm|stop|compose))'
+
+new_host app-only-open
+full_stack_files 18
+cluster 18 main 5432
+open_database
+uninstall -y --app-only
+check '--app-only leaves an open PostgreSQL open' grep -q "'\*'" "${R}/etc/postgresql/18/main/conf.d/redgres-listen.conf"
+check 'and its firewall rules' not_called '^ufw delete'
+check 'and says so, before and after' test "$(grep -c 'Other computers can' "${R}/out")" -eq 2
+check 'and says how to close it first' printed '/opt/redgres/current/redgres access close'
+check 'a later install finds no old request and no old answer' gone /var/lib/redgres/postgres-access.request /var/lib/redgres-access
+check 'the job behind it is gone' gone /etc/systemd/system/redgres-access.path /etc/systemd/system/redgres-access.service
+check 'and was stopped, its trigger first' test "$(grep -E '^systemctl stop redgres-access' "${R}/calls" | head -1)" = 'systemctl stop redgres-access.path'
+
+new_host full-open
+full_stack_files 18
+cluster 18 main 5432
+open_database
+uninstall -y
+check 'a full uninstall removes the firewall rules for PostgreSQL' test "$(grep '^ufw delete' "${R}/calls")" = 'ufw delete allow from 203.0.113.7 to any port 5432,6432 proto tcp
+ufw delete allow from 192.0.2.0/24 to any port 5432,6432 proto tcp
+ufw delete allow from 2001:db8::/48 to any port 5432,6432 proto tcp'
+check 'and says nothing about an open PostgreSQL' test "$(grep -c 'Other computers can' "${R}/out")" -eq 0
+check 'and removes its answer' gone /var/lib/redgres-access
 
 new_host app-only-purge
 full_stack_files 18

@@ -398,7 +398,10 @@ t 'the finish box says when the port closes and how to get back in' '
   echo "REDGRES_BOOTSTRAP_TTL=45m" >"${W}/etc/redgres.env"
   out="$(redgres_finish_box_rows http://203.0.113.9:8989 a b c)"
   [[ "${out}" == *"at 16:47 UTC, 45 minutes after the service started"* ]]
-  [[ "${out}" == *"ssh -L 8790:127.0.0.1:8790 root@203.0.113.9 "* && "${out}" == *"http://127.0.0.1:8790 "* ]]'
+  [[ "${out}" == *"ssh -L 8790:127.0.0.1:8790 root@203.0.113.9 "* && "${out}" == *"http://127.0.0.1:8790 "* ]]
+  [[ "${out}" == *"Public DB      ports not opened"* ]]
+  export REDGRES_ACCESS_RESULT="${W}/result"; echo "{\"open\":true}" >"${W}/result"
+  [[ "$(redgres_finish_box_rows http://203.0.113.9:8989 a b c)" == *"Public DB      open, as set in the console"* ]]'
 t 'the exposure text matches what really limits port 8989' '
   [[ "$(redgres_bootstrap_exposure "" off 1)" == *"OPEN to every source until the domain is confirmed"* ]]
   [[ "$(redgres_bootstrap_exposure "" "not installed" 0)" == *"OPEN to every source until the domain is confirmed"* ]]
@@ -518,6 +521,61 @@ t 'the root helpers of the console follow the installed version' '
   redgres_sync_helper_units "${W}/new" | grep -q "over SSH: systemctl stop redgres-terminal.service; systemctl start redgres-terminal.socket"
   [[ -e "${W}/old-helper" && -e "${W}/units/redgres-terminal.socket" ]]
   ! grep -q "^stop" "${W}/calls"'
+t 'the job that opens PostgreSQL runs once after every install, and follows the version' '
+  export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_DOMAIN_UNIT_SRC="${REPO}/deploy/systemd" REDGRES_ACCESS_RESULT="${W}/result"
+  mkdir -p "${W}/units"; : >"${W}/calls"
+  systemctl() {
+    printf "%s\n" "$*" >>"${W}/calls"
+    case "$1" in
+      is-enabled) [[ -e "${W}/on" ]] ;;
+      enable) : >"${W}/on" ;;
+      disable) rm -f "${W}/on" ;;
+      start) [[ ! -e "${W}/broken" ]] ;;
+    esac
+  }
+  redgres_sync_access_units "usage: redgres [serve]"
+  [[ -z "$(ls "${W}/units")" && ! -s "${W}/calls" ]]
+  redgres_sync_access_units "usage: redgres [serve | access apply]"
+  cmp "${W}/units/redgres-access.service" "${REPO}/deploy/systemd/redgres-access.service"
+  [[ -f "${W}/units/redgres-access.path" ]]
+  [[ "$(tail -n 4 "${W}/calls")" == "enable redgres-access.path
+start redgres-access.path
+enable redgres-access.service
+start redgres-access.service" ]]
+  : >"${W}/broken"
+  fails redgres_sync_access_units "usage: redgres [serve | access apply]"
+  said "journalctl -u redgres-access"
+  rm "${W}/broken" "${W}/on"; : >"${W}/calls"
+  redgres_sync_access_units "usage: redgres [serve | access apply]" | grep -q "left OFF"
+  ! grep -Eq "^(enable|start)" "${W}/calls"
+  printf "{\"id\":\"\",\"open\":true}\n" >"${W}/result"
+  out="$(redgres_sync_access_units "usage: redgres [serve]")"
+  [[ "${out}" == *"removed, because this version does not have it"* && "${out}" == *"stays OPEN"* ]]
+  [[ -z "$(ls "${W}/units")" ]]
+  grep -qx "disable --now redgres-access.path redgres-access.service" "${W}/calls"'
+t 'a repeated install leaves an open PostgreSQL open, and a closed one closed' '
+  export REDGRES_PGBOUNCER_INI="${W}/pgbouncer.ini" REDGRES_PGBOUNCER_USERLIST="${W}/userlist.txt" REDGRES_POSTGRES_PASSFILE="${W}/pass" REDGRES_PGBOUNCER_SKIP_HOST=1
+  echo secret >"${W}/pass"
+  run() { redgres_write_postgres_listen "${W}/listen.conf"; redgres_configure_fresh_pgbouncer >/dev/null; }
+  run
+  [[ "$(cat "${W}/listen.conf")" == "listen_addresses = '"'127.0.0.1'"'" ]]
+  grep -qx "listen_addr = 127.0.0.1" "${W}/pgbouncer.ini"; grep -qx "auth_type = scram-sha-256" "${W}/pgbouncer.ini"
+  cp "${W}/pgbouncer.ini" "${W}/closed.ini"
+  run; cmp "${W}/pgbouncer.ini" "${W}/closed.ini"
+  # As internal/accessjob writes it.
+  echo "listen_addresses = '"'*'"'" >"${W}/listen.conf"
+  sed -i -e "s|^listen_addr = .*|listen_addr = *|" -e "s|^auth_type = .*|auth_type = hba\nauth_hba_file = /etc/pgbouncer/redgres-hba.conf|" "${W}/pgbouncer.ini"
+  cp "${W}/pgbouncer.ini" "${W}/open.ini"
+  run
+  [[ "$(cat "${W}/listen.conf")" == "listen_addresses = '"'*'"'" ]]
+  cmp "${W}/pgbouncer.ini" "${W}/open.ini"'
+t 'the certificate scripts and the access job share one lock' '
+  lock="$(sed -n "s/^const lockFile = \"\(.*\)\"$/\1/p" "${REPO}/internal/accessjob/system_linux.go")"
+  [[ -n "${lock}" ]]
+  for script in issue-tls.sh redgres-copy-certs.sh; do
+    grep -Fq "exec 9>${lock}" "${REPO}/deploy/systemd/${script}"
+    grep -Eq "flock -w [0-9]+ 9$" "${REPO}/deploy/systemd/${script}"
+  done'
 t 'the report says how to turn the terminal on, and never that it is on by itself' '
   export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_TERMINAL_DIR="${W}/terminal"
   mkdir -p "${W}/units" "${W}/terminal"

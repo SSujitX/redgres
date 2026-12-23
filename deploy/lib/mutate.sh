@@ -96,8 +96,14 @@ redgres_live_preflight_ports() {
   fi
 }
 
-redgres_pgbouncer_ini() {
+redgres_pgbouncer_ini() { # USERLIST [OPEN]
   local userlist="${1:-${REDGRES_PGBOUNCER_USERLIST:-/etc/pgbouncer/userlist.txt}}"
+  local listen='127.0.0.1' auth='scram-sha-256'
+  # Exactly the lines of internal/accessjob, which manages no others.
+  if [[ "${2:-0}" -eq 1 ]]; then
+    listen='*'
+    auth=$'hba\nauth_hba_file = /etc/pgbouncer/redgres-hba.conf'
+  fi
   cat <<EOF
 [databases]
 * = host=127.0.0.1 port=5432
@@ -106,9 +112,9 @@ redgres_pgbouncer_ini() {
 logfile = /var/log/postgresql/pgbouncer.log
 pidfile = /var/run/postgresql/pgbouncer.pid
 unix_socket_dir = /var/run/postgresql
-listen_addr = 127.0.0.1
+listen_addr = ${listen}
 listen_port = 6432
-auth_type = scram-sha-256
+auth_type = ${auth}
 auth_file = ${userlist}
 auth_user = redgres_admin
 auth_dbname = postgres
@@ -177,7 +183,7 @@ redgres_pgbouncer_health() {
 }
 
 redgres_configure_fresh_pgbouncer() {
-  local ini userlist passfile pass
+  local ini userlist passfile pass open=0
   [[ "${pgbouncer_mode}" == "fresh" ]] || return 0
   ini="${REDGRES_PGBOUNCER_INI:-/etc/pgbouncer/pgbouncer.ini}"
   userlist="${REDGRES_PGBOUNCER_USERLIST:-/etc/pgbouncer/userlist.txt}"
@@ -190,7 +196,9 @@ redgres_configure_fresh_pgbouncer() {
   fi
   /usr/bin/mkdir -p "$(/usr/bin/dirname "${ini}")" "$(/usr/bin/dirname "${userlist}")"
   umask 077
-  redgres_pgbouncer_ini "${userlist}" >"${ini}"
+  # Open like PostgreSQL, for the reason at redgres_write_postgres_listen.
+  grep -qsFx 'auth_hba_file = /etc/pgbouncer/redgres-hba.conf' "${ini}" && open=1
+  redgres_pgbouncer_ini "${userlist}" "${open}" >"${ini}"
   /usr/bin/chmod 644 "${ini}"
   redgres_pgbouncer_userlist_line redgres_admin "${pass}" >"${userlist}"
   /usr/bin/chmod 600 "${userlist}"
@@ -207,7 +215,7 @@ redgres_configure_fresh_pgbouncer() {
     redgres_pgbouncer_health
   fi
   redgres_pgbouncer_listen=1
-  redgres_log 'pgbouncer listening on 127.0.0.1:6432 (password not logged)'
+  redgres_log 'pgbouncer ready on 127.0.0.1:6432 (password not logged)'
 }
 
 redgres_pg_lsclusters() {
@@ -984,6 +992,12 @@ redgres_write_redis_admin_url() {
   /usr/bin/chmod 600 "${urlfile}"
 }
 
+# Opened in the console before this run, it stays open: closing it means the rules
+# in pg_hba.conf, PgBouncer and UFW as well, and those are the console's.
+redgres_write_postgres_listen() { # FILE
+  grep -qsFx "listen_addresses = '*'" "$1" || printf '%s\n' "listen_addresses = '127.0.0.1'" >"$1"
+}
+
 redgres_enable_postgres_loopback_ssl() {
   local confdir="/etc/postgresql/${postgres_version}/main/conf.d"
   if [[ ! -f /etc/ssl/certs/ssl-cert-snakeoil.pem || ! -f /etc/ssl/private/ssl-cert-snakeoil.key ]]; then
@@ -992,7 +1006,7 @@ redgres_enable_postgres_loopback_ssl() {
   fi
   /usr/sbin/usermod -aG ssl-cert postgres
   /usr/bin/mkdir -p "${confdir}"
-  printf '%s\n' "listen_addresses = '127.0.0.1'" >"${confdir}/redgres-listen.conf"
+  redgres_write_postgres_listen "${confdir}/redgres-listen.conf"
   printf '%s\n' "ssl = on" "ssl_cert_file = '/etc/ssl/certs/ssl-cert-snakeoil.pem'" "ssl_key_file = '/etc/ssl/private/ssl-cert-snakeoil.key'" >"${confdir}/redgres-ssl.conf"
   /usr/bin/chmod 644 "${confdir}/redgres-listen.conf" "${confdir}/redgres-ssl.conf"
   redgres_run_quiet 'postgres restart' /usr/bin/pg_ctlcluster "${postgres_version}" main restart || redgres_die 'postgres restart failed'
@@ -1485,7 +1499,11 @@ redgres_live_install() {
   redgres_chown_app_state
   redgres_journal_set state complete
   redgres_log "live install result=installed mode=${mode} postgres=${postgres_version} redis=${redis_version} pgbouncer=${pgbouncer_mode} os=${REDGRES_OS_CODENAME}"
-  redgres_log 'listeners bound to 127.0.0.1 only; UFW public DB ports not opened'
+  if redgres_database_open; then
+    redgres_log 'PostgreSQL is open to other computers, as the console set it before this run'
+  else
+    redgres_log 'listeners bound to 127.0.0.1 only; UFW public DB ports not opened'
+  fi
   REDGRES_LOG_PREFIX=''
   redgres_finish_report
 }
