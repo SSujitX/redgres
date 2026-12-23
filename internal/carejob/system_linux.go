@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/hoststats"
 	"github.com/SSujitX/redgres/internal/servercare"
 )
 
@@ -264,6 +265,19 @@ func (Host) Free(path string) (uint64, int64, error) {
 	}
 	return uint64(stat.Dev), int64(disk.Bavail) * int64(disk.Bsize), nil
 }
+
+const dropCaches = "/proc/sys/vm/drop_caches"
+
+func (Host) FileCache() int64 {
+	if syscall.Access(dropCaches, 2) != nil { // W_OK; containers have it read-only
+		return -1
+	}
+	return hoststats.FileCache()
+}
+
+// DropFileCache writes 1: only the copies of files, and none that differs from the
+// disk. Nothing is written back first, because that could keep the disk busy.
+func (Host) DropFileCache() error { return os.WriteFile(dropCaches, []byte("1"), 0) }
 
 // TryLock takes the kind of lock that dpkg and apt use. It belongs to the whole
 // process and ends when the file is closed.

@@ -54,7 +54,7 @@ var allowedMetadataKeys = map[string]map[string]struct{}{
 	"settings.change":             keySet("allowed"),
 	"settings.storage":            keySet("from", "to"),
 	"server.update":               keySet("databases", "updated", "failed"),
-	"server.clean":                keySet("removed", "freed", "failed"),
+	"server.clean":                keySet("removed", "freed", "freed_memory", "failed"),
 	"server.restart":              keySet("failed"),
 	"server.reboot":               keySet("failed"),
 	"server.upgrade":              keySet("failed"),

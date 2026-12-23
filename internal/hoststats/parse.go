@@ -109,7 +109,8 @@ func parseLoad(data []byte) []float64 {
 	return load
 }
 
-func parseMemory(data []byte) *Memory {
+// memoryValues reads /proc/meminfo, in bytes.
+func memoryValues(data []byte) map[string]int64 {
 	values := map[string]int64{}
 	for line := range lines(data) {
 		key, rest, _ := strings.Cut(line, ":")
@@ -119,6 +120,23 @@ func parseMemory(data []byte) *Memory {
 			}
 		}
 	}
+	return values
+}
+
+// parseFileCache is how much memory holds copies of files that are the same on the
+// disk, or -1. What programs share, such as the buffers of PostgreSQL, is not in it.
+func parseFileCache(data []byte) int64 {
+	values := memoryValues(data)
+	active, ok1 := values["Active(file)"]
+	inactive, ok2 := values["Inactive(file)"]
+	if !ok1 || !ok2 {
+		return -1
+	}
+	return max(0, active+inactive-values["Dirty"]-values["Writeback"])
+}
+
+func parseMemory(data []byte) *Memory {
+	values := memoryValues(data)
 	total, available := values["MemTotal"], values["MemAvailable"]
 	if _, known := values["MemAvailable"]; !known || total <= 0 {
 		return nil
