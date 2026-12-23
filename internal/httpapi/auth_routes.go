@@ -298,7 +298,8 @@ func (s *Server) handleOwnerChangePassword(w http.ResponseWriter, r *http.Reques
 	// Success: the audit was recorded in the same transaction as the hash update
 	// and session deletion, so clear the cookie only after that commit succeeded.
 	s.clearSessionCookie(w)
-	s.writeJSON(w, r, http.StatusOK, map[string]any{"ok": true, "request_id": reqID})
+	terminal := s.changeTerminalPassword(r, body.CurrentPassword, body.NewPassword)
+	s.writeJSON(w, r, http.StatusOK, map[string]any{"ok": true, "terminal": terminal, "request_id": reqID})
 }
 
 func (s *Server) sessionToolLinks() map[string]string {

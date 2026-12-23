@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/SSujitX/redgres/internal/auth"
 	"github.com/SSujitX/redgres/internal/roothelper"
 )
 
@@ -182,6 +183,8 @@ func (h *Server) handle(conn *net.UnixConn) {
 		_ = roothelper.WriteLine(conn, answer{})
 	case opEnd:
 		_ = roothelper.WriteLine(conn, answer{Ended: h.end(req)})
+	case opChange:
+		_ = roothelper.WriteLine(conn, h.changePassword(req))
 	case opAttach:
 		h.attach(conn, r, req)
 	default:
@@ -253,6 +256,28 @@ func (h *Server) openShell(req request) answer {
 		Key: key, Resumed: resumed, User: accountName, Host: hostName(),
 		StartedAt: s.started, EndsAt: s.started.Add(h.limits.total),
 	}
+}
+
+// changePassword follows a change of the owner password in the console. The web
+// process has to show that it knows the current one. With that it could open the
+// terminal anyway, so a process under foreign control gains nothing here.
+func (h *Server) changePassword(req request) answer {
+	if auth.ValidatePassword(req.NewPassword, "") != nil {
+		return answer{Refused: refusedRequest}
+	}
+	h.verifying.Lock()
+	err := h.Passwords.Change(req.Password, req.NewPassword, h.now())
+	h.verifying.Unlock()
+	if err != nil {
+		reply := h.refusal(err)
+		if reply.Refused != refusedOff {
+			h.note(slog.LevelWarn, "terminal password change refused", req, slog.String("reason", reply.Refused))
+		}
+		return reply
+	}
+	h.note(slog.LevelInfo, "terminal password changed", req)
+	h.lock(req)
+	return answer{}
 }
 
 // shell returns the running shell, or starts one.

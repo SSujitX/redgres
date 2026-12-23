@@ -124,3 +124,47 @@ func TestDamagedPasswordFileFailsClosed(t *testing.T) {
 		t.Fatal("a damaged counter lets everybody in")
 	}
 }
+
+func TestChangeNeedsTheCurrentPassword(t *testing.T) {
+	t.Parallel()
+	const next = "the next long password"
+	p := newPasswords(t)
+	now := time.Now()
+	before, _ := p.On()
+	for range freeAttempts - 1 {
+		if err := p.Change("wrong password", next, now); !errors.Is(err, ErrPassword) {
+			t.Fatal(err)
+		}
+	}
+	// The opening and the change share one count.
+	var wrong PasswordError
+	if err := p.Check("wrong password", now); !errors.As(err, &wrong) || wrong.Wait != firstWait {
+		t.Fatalf("err = %v, wait %v", err, wrong.Wait)
+	}
+	var locked LockedError
+	if err := p.Change(goodPassword, next, now); !errors.As(err, &locked) {
+		t.Fatalf("while it is locked: %v", err)
+	}
+	if set, err := p.On(); err != nil || !set.Equal(before) {
+		t.Fatalf("a refused change wrote something: %v, %v", set, err)
+	}
+	now = now.Add(firstWait)
+	if err := p.Change(goodPassword, next, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Check(goodPassword, now); !errors.Is(err, ErrPassword) {
+		t.Fatalf("the old password: %v", err)
+	}
+	if err := p.Check(next, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Remove(); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Change(next, goodPassword, now); !errors.Is(err, ErrOff) {
+		t.Fatalf("while it is off: %v", err)
+	}
+	if _, err := p.On(); !errors.Is(err, ErrOff) {
+		t.Fatal("a change turned the terminal on")
+	}
+}

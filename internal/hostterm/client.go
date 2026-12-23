@@ -88,6 +88,15 @@ func (c Client) Lock(ctx context.Context, caller Caller) error {
 	return err
 }
 
+// ChangePassword gives the terminal a new password. The helper checks the current
+// one itself. ErrOff means that there was nothing to change.
+func (c Client) ChangePassword(ctx context.Context, caller Caller, current, next string) error {
+	_, err := c.call(ctx, request{
+		Op: opChange, Password: current, NewPassword: next, Actor: caller.Actor, Client: caller.Client,
+	})
+	return err
+}
+
 func (c Client) call(ctx context.Context, req request) (answer, error) {
 	conn, _, reply, err := c.send(ctx, req)
 	if err != nil {

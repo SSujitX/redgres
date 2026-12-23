@@ -1,5 +1,5 @@
 // Package hostterm is the terminal of ADR-016. The helper side runs as root,
-// checks the terminal password and owns the shell. The client side runs in the
+// checks the password and owns the shell. The client side runs in the
 // web process and only carries bytes. The two talk over a Unix socket: one line
 // of JSON each way, and after an attach a stream of frames.
 package hostterm
@@ -17,13 +17,16 @@ const (
 	opAttach = "attach"
 	opEnd    = "end"
 	opLock   = "lock"
+	opChange = "password"
 )
 
 // request is every call of the web process. Fields a call does not use stay empty.
 type request struct {
 	Op       string `json:"op"`
 	Password string `json:"password,omitempty"`
-	Key      string `json:"key,omitempty"`
+	// NewPassword replaces Password.
+	NewPassword string `json:"new_password,omitempty"`
+	Key         string `json:"key,omitempty"`
 	// Owner is the hash of the console session. A key works for that session only.
 	Owner string `json:"owner,omitempty"`
 	Cols  int    `json:"cols,omitempty"`
