@@ -27,6 +27,7 @@ type fakeSystem struct {
 	request string
 	refused error
 	stuck   error // why the request cannot be removed
+	folder  bool  // a folder with something in it stands in its place
 	// withdrawn: the console removes the request right after the job has read it
 	withdrawn bool
 	boot      Boot
@@ -81,16 +82,20 @@ func (f *fakeSystem) Request() ([]byte, error) {
 	return []byte(f.request), nil
 }
 
-func (f *fakeSystem) DropRequest() error {
+func (f *fakeSystem) DropRequest() (string, error) {
 	if f.stuck != nil {
-		return f.stuck
+		return "", f.stuck
+	}
+	if f.folder {
+		f.folder, f.refused = false, nil
+		return servercare.RequestFile + ".aside-x", nil
 	}
 	if f.request == "" && f.refused == nil || f.withdrawn {
 		f.request = ""
-		return fs.ErrNotExist
+		return "", fs.ErrNotExist
 	}
 	f.request, f.refused = "", nil
-	return nil
+	return "", nil
 }
 
 func (f *fakeSystem) Read(name string) ([]byte, error) {

@@ -225,9 +225,12 @@ var errUnreadable = errors.New("the request cannot be read")
 
 // drop removes the request. It is false when there is none any more.
 func (j *Job) drop() bool {
-	err := j.sys.DropRequest()
+	kept, err := j.sys.DropRequest()
 	if errors.Is(err, fs.ErrNotExist) {
 		return false
+	}
+	if kept != "" {
+		j.warn(requestMoved, "a folder stood in the place of the request, and it is out of the way now", "path", kept)
 	}
 	if j.stuck = err != nil; j.stuck {
 		j.log.Error("the request could not be removed", "error", err)
@@ -235,15 +238,20 @@ func (j *Job) drop() bool {
 	return true
 }
 
-// refuse tells the journal why a request is not answered, but not every time.
 func (j *Job) refuse(reason error) {
-	if ago, known := j.ago(requestRefused); known && ago < refusalPause {
+	j.warn(requestRefused, "the request is not answered", "reason", reason)
+}
+
+// warn tells the journal about something that the account of the console can cause
+// all the time, but not every time.
+func (j *Job) warn(what, message string, details ...any) {
+	if ago, known := j.ago(what); known && ago < refusalPause {
 		return
 	}
-	if err := j.note(requestRefused); err != nil {
-		reason = errors.Join(reason, err)
+	if err := j.note(what); err != nil {
+		details = append(details, "error", err)
 	}
-	j.log.Warn("the request is not answered", "reason", reason)
+	j.log.Warn(message, details...)
 }
 
 // times counts from the start of the server, so that setting the clock changes
@@ -256,6 +264,7 @@ type times struct {
 const (
 	memoryFreed    = "memory_freed"
 	requestRefused = "request_refused"
+	requestMoved   = "request_moved"
 )
 
 // ago says how long ago something was noted. It is not known when that was before
