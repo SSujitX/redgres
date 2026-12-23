@@ -48,7 +48,7 @@ export default function RedgresRelease({ release, busy, onAsk }: { release: Care
             {latest} is out, {installed} is installed. <News>What is new</News>
           </>
         ) : latest ? (
-          <>{installed} is the newest version.</>
+          <>{installed} is installed, the newest version.</>
         ) : (
           <>
             {installed ? `${installed} is installed. ` : ""}The newest version is unknown, because GitHub did not answer.

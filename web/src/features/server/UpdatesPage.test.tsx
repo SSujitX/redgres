@@ -157,7 +157,7 @@ it("follows an action to its end, with the output, and offers nothing else meanw
   await open();
   const now = section("What the server does now");
   expect(now).toHaveTextContent("Installing updates1:24");
-  expect(within(now).getByRole("status")).toHaveTextContent("Downloading.");
+  expect(within(now).getByRole("status")).toHaveTextContent("Loading the packages.");
   expect(screen.getByRole("button", { name: "Install 11 updates" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Restart the server" })).toBeDisabled();
   press("Show the output");

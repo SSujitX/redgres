@@ -99,11 +99,13 @@ export default function UpdatesPage({ csrf, onNavigate, onSelectArticle }: Updat
                 ? "Looking for updates. This can take a minute."
                 : state
                   ? unsupported
-                    ? "What this server can do from here."
+                    ? "Redgres can be upgraded here, and services restarted."
                     : `${updatesSentence(state)}${state.reboot_needed ? " The server needs a restart." : ""}`
                   : care?.available
                     ? "Nobody has looked for updates yet. Redgres does it once a day."
-                    : "Is everything up to date, and is there something to remove?"}{" "}
+                    : care
+                      ? "This page needs a small helper on the server."
+                      : "Is everything up to date, and is there something to remove?"}{" "}
               {state && !looking && !unsupported ? <Looked at={state.at} /> : null}
             </p>
           </div>
@@ -209,8 +211,8 @@ function NotHere({ onSelectArticle }: Pick<UpdatesPageProps, "onSelectArticle">)
   return (
     <div className="care-missing">
       <p>
-        The helper that installs updates and cleans up is not on this server. Installing the same version of Redgres again
-        adds it. Your data and settings stay.
+        The helper installs updates, cleans up and restarts services. Installing the same version of Redgres again adds it.
+        Your data and settings stay.
       </p>
       <CopyCommand text={repair} label="Copy the command that adds the helper" />
       <p className="muted-copy">

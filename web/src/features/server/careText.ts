@@ -120,9 +120,9 @@ export function runTitle(run: CareRun): string {
 const steps: Record<string, string> = {
   waiting: "Another program installs packages right now. This goes on when it is done.",
   looking: "Looking at what there is now.",
-  downloading: "Downloading.",
-  installing: "Installing.",
-  removing: "Removing.",
+  downloading: "Loading the packages.",
+  installing: "The packages are being set up. Leave the server on.",
+  removing: "What nothing needs is being removed.",
   restarting: "Restarting what has to start again.",
   checking: "Checking that everything answers again.",
 };

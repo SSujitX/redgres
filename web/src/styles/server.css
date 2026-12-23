@@ -722,6 +722,11 @@
   font-size: var(--text-sm);
 }
 
+.care-scope label:has(:disabled) {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .care-packages {
   margin: var(--space-3) 0 0;
   padding: 0;
@@ -911,7 +916,7 @@
   font-weight: 400;
 }
 
-.care-run:not(.care-run-past) > :not(.care-run-title) {
+.care-run > :not(.care-run-title) {
   margin-left: 28px;
 }
 
@@ -929,17 +934,18 @@
   background: var(--surface);
 }
 
-.care-run-past {
-  margin: var(--space-8) 0 0;
-  padding: var(--space-5) 0 0;
-  border-top: 1px solid var(--line);
-  border-radius: 0;
-  background: none;
-  font-size: var(--text-sm);
+/* Long over: a section like the others, and quieter. */
+.care-run-past > h2 {
+  margin-bottom: 6px;
 }
 
-.care-run-past .care-run-step {
+.care-run-past > .care-run-title {
+  font-weight: 400;
+}
+
+.care-run-past > .care-run-step {
   color: var(--muted);
+  font-size: var(--text-sm);
 }
 
 .care-output {
@@ -970,7 +976,10 @@
 .care-missing {
   display: grid;
   gap: var(--space-4);
-  max-width: 76ch;
+}
+
+.care-missing > p {
+  max-width: 68ch;
 }
 
 @media (max-width: 767px) {
@@ -978,8 +987,9 @@
     margin-top: var(--space-7);
   }
 
-  .care-head {
-    flex-wrap: wrap;
+  .care-head small {
+    display: block;
+    margin-left: 0;
   }
 
   .care-scope {
@@ -1001,7 +1011,7 @@
     padding: 14px;
   }
 
-  .care-run:not(.care-run-past) > :not(.care-run-title) {
+  .care-run > :not(.care-run-title) {
     margin-left: 0;
   }
 }

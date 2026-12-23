@@ -31,7 +31,8 @@ export default function RunPanel({ run, silentSince, news, rebootNeeded, onNavig
   const when = [at, took >= 1000 ? `took ${duration(took)}` : ""].filter(Boolean).join(", ");
   if (!run.failed) {
     return (
-      <section className={news ? "care-run care-run-done" : "care-run care-run-past"} aria-label="Last action">
+      <section className={news ? "care-run care-run-done" : "care-section care-run-past"} aria-label="Last action">
+        {news ? null : <h2>Last action</h2>}
         <p className="care-run-title" role={news ? "status" : undefined}>
           {news ? <Icon name="ok" size={18} /> : null}
           {runResult(run, rebootNeeded)}
@@ -43,7 +44,8 @@ export default function RunPanel({ run, silentSince, news, rebootNeeded, onNavig
   }
   const { text, next } = runFailure(run);
   return (
-    <section className={news ? "care-run care-run-failed" : "care-run care-run-past"} aria-label="Last action">
+    <section className={news ? "care-run care-run-failed" : "care-section care-run-past"} aria-label="Last action">
+      {news ? null : <h2>Last action</h2>}
       <p className="care-run-title" role={news ? "alert" : undefined}>
         {news ? <Icon name="error" size={18} /> : null}
         {runTitle(run)} did not work
