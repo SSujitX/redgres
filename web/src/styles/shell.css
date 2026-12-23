@@ -471,13 +471,16 @@
   }
 }
 
-/* The mark is enough beside a full topbar; its word appears like the names in the rail. */
+/* The mark is enough beside a full topbar; its word appears like the names in the rail. It is centred without a transform,
+   which would move it across the edge while a window gets narrower. */
 @media (max-width: 1023px) {
   .topbar-health .aggregate-health-copy {
     position: absolute;
     top: calc(100% + 6px);
-    left: 50%;
+    inset-inline: -100px;
     z-index: 5;
+    width: max-content;
+    margin-inline: auto;
     padding: 5px 10px;
     border-radius: 7px;
     background: var(--ink);
@@ -486,8 +489,6 @@
     font-weight: 500;
     opacity: 0;
     pointer-events: none;
-    /* Not part of what moves, or the word would cross the edge while a window gets narrower. */
-    translate: -50%;
     transform: translateY(-3px);
     transition:
       opacity var(--motion-fast) ease,
