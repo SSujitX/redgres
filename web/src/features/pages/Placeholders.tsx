@@ -119,6 +119,8 @@ export function SectionPage({
         csrf={csrf}
         toolLinks={toolLinks}
         expertTools={expertTools}
+        onNavigate={onNavigate}
+        onSelectArticle={onSelectArticle}
       />
     );
   }

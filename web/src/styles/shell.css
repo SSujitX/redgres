@@ -116,7 +116,7 @@
   gap: 2px;
 }
 
-/* The two engines stand apart from each other and from the pages about the server itself. */
+/* The trees stand apart from each other and from the pages that stand alone. */
 .nav-tree,
 .nav-tree + .nav-group {
   margin-top: var(--nav-gap);
@@ -146,7 +146,11 @@
   text-decoration: none;
 }
 
-/* The marks of the engines keep their own colour. */
+.engine-mark-server {
+  color: var(--ink-soft);
+}
+
+/* The marks of the trees keep their own colour. */
 .nav-item .ui-icon:where(:not(.engine-mark)) {
   color: var(--muted);
 }
@@ -174,7 +178,7 @@
   color: var(--redis);
 }
 
-/* The system leaves no surface to see the open page by, and the name of an engine is always bold. */
+/* The system leaves no surface to see the open page by, and the name of a tree is always bold. */
 @media (forced-colors: active) {
   .nav-item-active {
     border: 1px solid;
@@ -198,13 +202,20 @@
   }
 }
 
-/* A window too low for rows of 34px: the pages stay in view as long as they can. What does not fit fades out at the
-   lower edge. */
-@media (max-height: 734px) and (pointer: fine) {
+/* All 19 rows stay in view as long as they can: they need 855px of window at 34px, 779px at 30px and 725px at 28px.
+   Even numbers, so that the icons stand on whole pixels. What does not fit then fades out at the lower edge. */
+@media (max-height: 854px) and (pointer: fine) {
   .app-sidebar .app-nav {
-    --nav-gap: 6px;
-    --nav-row: 29px;
-    --nav-action: 27px;
+    --nav-row: 30px;
+    --nav-action: 26px;
+  }
+}
+
+@media (max-height: 778px) and (pointer: fine) {
+  .app-sidebar .app-nav {
+    --nav-gap: 8px;
+    --nav-row: 28px;
+    --nav-action: 24px;
   }
 }
 
@@ -214,7 +225,7 @@
   }
 }
 
-/* An engine and its pages, which hang on a line from its mark. */
+/* An engine, or the server, and its pages, which hang on a line from its mark. */
 .nav-tree-name {
   z-index: 1;
   color: var(--ink);
@@ -263,7 +274,7 @@
   gap: 2px;
   min-height: 0;
   margin-block: calc(var(--ring) * -1);
-  /* The icons of the pages begin where the name of the engine does. */
+  /* The icons of the pages begin where the name above them does. */
   padding: var(--ring) 0 var(--ring) 28px;
   overflow-y: clip;
 }
@@ -307,9 +318,18 @@
   width: 8px;
   height: 8px;
   flex: none;
-  margin-left: auto;
+  /* On the axis of the chevrons. */
+  margin: 0 3px 0 auto;
   border-radius: 50%;
   background: var(--success-mark);
+}
+
+.nav-tree-name > .nav-item-open {
+  margin-right: 0;
+}
+
+.nav-tree-name > .nav-item-open + .ui-icon {
+  margin-left: 0;
 }
 
 /* "Create database" is an action, so it sits on the Databases row instead of
@@ -843,13 +863,12 @@
   }
 
   .app-sidebar .app-nav {
-    --nav-row: 44px;
     overflow: visible;
     mask: none;
     animation: none;
   }
 
-  /* No room for names and lines: every page has its icon here, below the mark of its engine. */
+  /* No room for names and lines: every page has its icon here, below the mark of its tree. */
   .nav-tree-name,
   .nav-tree-pages a::before,
   .nav-tree-pages a:not(:last-child)::after {
@@ -931,15 +950,16 @@
   }
 }
 
-@media (min-width: 768px) and (max-width: 1023px) and (max-height: 799px) and (pointer: fine) {
+/* The icons are squares where the window is high enough for that, and as low as the rows of the sidebar elsewhere. */
+@media (min-width: 768px) and (max-width: 1023px) and (min-height: 924px) {
   .app-sidebar .app-nav {
-    --nav-row: 33px;
+    --nav-row: 44px;
   }
 }
 
 /* Too low for the whole rail: it scrolls. The names beside the icons are given up for that, the pages are not. */
-@media (min-width: 768px) and (max-width: 1023px) and (max-height: 639px),
-  (min-width: 768px) and (max-width: 1023px) and (max-height: 799px) and (pointer: coarse) {
+@media (min-width: 768px) and (max-width: 1023px) and (max-height: 651px),
+  (min-width: 768px) and (max-width: 1023px) and (max-height: 923px) and (pointer: coarse) {
   .app-sidebar .app-nav {
     overflow: hidden auto;
     scrollbar-width: none;

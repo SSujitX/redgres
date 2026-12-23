@@ -1,0 +1,122 @@
+/* pgAdmin and Redis Insight: the way in, what to enter there the first time, and who used it. */
+
+.tool-page > .form-warning {
+  margin-bottom: var(--space-5);
+}
+
+.tool-section + .tool-section,
+.tool-missing + .tool-section,
+.tool-page > .form-warning + .tool-section,
+.tool-page > div + .tool-section {
+  margin-top: var(--space-8);
+}
+
+.tool-section > h2 {
+  margin-bottom: 4px;
+}
+
+.tool-section > :is(.recent-audit, .form-warning) {
+  margin-top: var(--space-3);
+}
+
+.tool-missing {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: var(--space-5);
+  border-radius: var(--radius-surface);
+  background: var(--canvas);
+}
+
+.tool-missing > p {
+  max-width: 66ch;
+  margin: 4px 0 var(--space-4);
+  color: var(--muted);
+}
+
+/* Three facts side by side between hairlines, like those of Backups. */
+.tool-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: var(--space-4);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.tool-facts > div {
+  padding: 18px var(--space-5) 20px;
+}
+
+.tool-facts > div:first-child {
+  padding-left: 0;
+}
+
+.tool-facts > div:last-child {
+  padding-right: 0;
+}
+
+.tool-facts > div + div {
+  border-left: 1px solid var(--line);
+}
+
+.tool-facts dt {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.tool-facts dd {
+  margin-top: 2px;
+  font-weight: 550;
+}
+
+.tool-facts .identifier {
+  user-select: all;
+}
+
+.tool-facts .tool-fact-detail {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
+  text-wrap: pretty;
+}
+
+.tool-note {
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+/* The page is about one tool, so its name is not repeated in every row. */
+.tool-events > .recent-audit-item {
+  grid-template-columns: minmax(150px, 1.1fr) minmax(0, 1.3fr) auto;
+}
+
+@media (max-width: 767px) {
+  .tool-page > .page-header .form-actions {
+    width: 100%;
+  }
+
+  .tool-page > .page-header .form-actions > button {
+    flex: 1 1 auto;
+  }
+
+  .tool-missing {
+    padding: var(--space-4);
+  }
+
+  .tool-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tool-facts > div {
+    padding: 14px 0 16px;
+  }
+
+  .tool-facts > div + div {
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+
+  .tool-events > .recent-audit-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
