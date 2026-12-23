@@ -1,0 +1,535 @@
+package accessjob
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/netip"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/SSujitX/redgres/internal/pgaccess"
+)
+
+const (
+	targetsFile = "/etc/redgres/tls-targets"
+
+	bouncerINI  = "/etc/pgbouncer/pgbouncer.ini"
+	bouncerHBA  = "/etc/pgbouncer/redgres-hba.conf"
+	bouncerUnit = "pgbouncer.service"
+
+	postgresAccount = "postgres"
+	socketDir       = "/run/postgresql"
+	directPort      = 5432
+	pooledPort      = 6432
+
+	restartTime = 150 * time.Second
+	commandTime = 30 * time.Second
+)
+
+// cluster is what the installer recorded about this server.
+type cluster struct {
+	version, name  string
+	bouncer        bool
+	bouncerAccount string
+}
+
+func (c *cluster) dir() string    { return "/etc/postgresql/" + c.version + "/" + c.name }
+func (c *cluster) listen() string { return c.dir() + "/conf.d/redgres-listen.conf" }
+func (c *cluster) hba() string    { return c.dir() + "/pg_hba.conf" }
+func (c *cluster) unit() string   { return "postgresql@" + c.version + "-" + c.name + ".service" }
+func (c *cluster) bin() string    { return "/usr/lib/postgresql/" + c.version + "/bin/" }
+
+func (c *cluster) ports() string {
+	if c.bouncer {
+		return "5432,6432"
+	}
+	return "5432"
+}
+
+// state is everything that this job sets.
+type state struct {
+	Postgres   bool   `json:"postgres"` // listens on every address
+	HBA        string `json:"hba"`      // the block in pg_hba.conf
+	Bouncer    bool   `json:"bouncer"`
+	BouncerHBA string `json:"bouncer_hba"`
+	Rules      []rule `json:"rules"`
+}
+
+func (s state) equal(t state) bool {
+	order := func(rules []rule) []rule {
+		return slices.SortedFunc(slices.Values(rules), func(a, b rule) int {
+			return strings.Compare(a.Ports+" "+a.Source, b.Ports+" "+b.Source)
+		})
+	}
+	return s.Postgres == t.Postgres && s.HBA == t.HBA && s.Bouncer == t.Bouncer && s.BouncerHBA == t.BouncerHBA &&
+		slices.Equal(order(s.Rules), order(t.Rules))
+}
+
+var clusterName = regexp.MustCompile(`^([0-9]+)/([a-z0-9_-]+)$`)
+
+// cluster fails when Redgres did not install this PostgreSQL, or when somebody
+// changed the settings that open it.
+func (j *Job) cluster() (*cluster, error) {
+	unmanaged := func(err error) (*cluster, error) { return nil, fail(pgaccess.ReasonNotManaged, err) }
+	body, err := j.System.Read(targetsFile, maxRequestBytes)
+	if err != nil {
+		return unmanaged(err)
+	}
+	var c cluster
+	for line := range strings.Lines(string(body)) {
+		key, value, _ := strings.Cut(strings.TrimSuffix(line, "\n"), "=")
+		switch key {
+		case "postgres_cluster":
+			if m := clusterName.FindStringSubmatch(value); m != nil {
+				c.version, c.name = m[1], m[2]
+			}
+		case "pgbouncer":
+			c.bouncer = value == "1"
+		case "pgbouncer_user":
+			c.bouncerAccount = value
+		}
+	}
+	if c.version == "" {
+		return unmanaged(errors.New("the installer recorded no PostgreSQL cluster"))
+	}
+	if c.bouncer && c.bouncerAccount != "postgres" && c.bouncerAccount != "pgbouncer" {
+		return unmanaged(errors.New("the installer recorded no account for PgBouncer"))
+	}
+	if _, err := j.observe(&c); err != nil {
+		return unmanaged(err)
+	}
+	return &c, nil
+}
+
+// observe reads the state from the files, and fails when they are not the ones
+// that Redgres wrote.
+func (j *Job) observe(c *cluster) (state, error) {
+	var s state
+	listen, err := j.System.Read(c.listen(), maxConfigBytes)
+	if err != nil {
+		return state{}, err
+	}
+	switch string(listen) {
+	case listenOpen:
+		s.Postgres = true
+	case listenClosed:
+	default:
+		return state{}, errors.New(c.listen() + " is not what Redgres wrote")
+	}
+	hba, err := j.System.Read(c.hba(), maxConfigBytes)
+	if err != nil {
+		return state{}, err
+	}
+	if _, s.HBA, _, err = cutBlock(string(hba)); err != nil {
+		return state{}, err
+	}
+	if c.bouncer {
+		ini, err := j.System.Read(bouncerINI, maxConfigBytes)
+		if err != nil {
+			return state{}, err
+		}
+		if s.Bouncer, err = bouncerOpen(string(ini)); err != nil {
+			return state{}, err
+		}
+		rules, err := j.System.Read(bouncerHBA, maxConfigBytes)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return state{}, err
+		}
+		s.BouncerHBA = string(rules)
+	}
+	s.Rules, _, err = j.firewallRules()
+	return s, err
+}
+
+// opened is the state in which the sources may connect.
+func (j *Job) opened(ctx context.Context, c *cluster, host string, sources []string) (state, error) {
+	if err := j.checkSettings(ctx, c); err != nil {
+		return state{}, err
+	}
+	roles, err := j.refusedRoles(ctx, c)
+	if err != nil {
+		return state{}, fail(pgaccess.ReasonPostgres, err)
+	}
+	want := state{Postgres: true, HBA: postgresBlock(host, sources, roles), Bouncer: c.bouncer}
+	if c.bouncer {
+		own, err := j.System.Addresses()
+		if err != nil {
+			return state{}, err
+		}
+		want.BouncerHBA = bouncerRules(sources, roles, own)
+	}
+	want.Rules, err = j.wantedRules(ctx, c.ports(), sources)
+	return want, fail(pgaccess.ReasonFirewall, err)
+}
+
+// checkSettings finds a setting elsewhere that decides over the ones of this
+// job, such as listen_addresses set with ALTER SYSTEM.
+func (j *Job) checkSettings(ctx context.Context, c *cluster) error {
+	rows, err := j.psql(ctx, c, `SELECT current_setting('port') || '|' || current_setting('hba_file') || '|' ||
+		(SELECT sourcefile FROM pg_catalog.pg_file_settings WHERE name = 'listen_addresses' ORDER BY seqno DESC LIMIT 1)`)
+	if err != nil {
+		return fail(pgaccess.ReasonPostgres, err)
+	}
+	if want := strconv.Itoa(directPort) + "|" + c.hba() + "|" + c.listen(); len(rows) != 1 || rows[0] != want {
+		return fail(pgaccess.ReasonNotManaged, fmt.Errorf("PostgreSQL uses %q, not %q", rows, want))
+	}
+	return nil
+}
+
+// refusedRoles are the roles that may do more than use a project database.
+func (j *Job) refusedRoles(ctx context.Context, c *cluster) ([]string, error) {
+	found, err := j.psql(ctx, c, `SELECT r.rolname FROM pg_catalog.pg_roles r
+		WHERE r.rolname !~ '^pg_' AND (r.rolsuper OR r.rolcreaterole OR r.rolreplication OR EXISTS (
+			SELECT FROM pg_catalog.pg_roles p
+			WHERE (p.rolsuper OR p.rolname IN ('redgres_admin', 'pg_execute_server_program', 'pg_read_server_files', 'pg_write_server_files'))
+			AND pg_catalog.pg_has_role(r.oid, p.oid, 'MEMBER')))`)
+	if err != nil {
+		return nil, err
+	}
+	roles := append(slices.Clone(ownRoles), found...)
+	slices.Sort(roles)
+	roles = slices.Compact(roles)
+	for _, role := range roles {
+		if err := checkRole(role); err != nil {
+			return nil, err
+		}
+	}
+	return roles, nil
+}
+
+// put brings the server into a state, from any other one. Rules that refuse are
+// in force before a service listens outside, and go after it stopped doing so.
+// The firewall opens last and closes first. A cut at any point leaves a server
+// that lets in nobody whom neither state lets in.
+//
+// A failure stops the opening. Closing, and the way back, do as much as they can.
+func (j *Job) put(ctx context.Context, c *cluster, want state, back bool) error {
+	steps := []func() error{
+		func() error { return fail(pgaccess.ReasonFirewall, j.removeRules(ctx, want.Rules)) },
+		func() error { return fail(pgaccess.ReasonPostgres, j.putPostgres(ctx, c, want)) },
+		func() error { return fail(pgaccess.ReasonPgBouncer, j.putBouncer(ctx, c, want)) },
+		func() error { return fail(pgaccess.ReasonFirewall, j.addRules(ctx, want.Rules)) },
+	}
+	var failed error
+	for _, step := range steps {
+		failed = errors.Join(failed, step())
+		if failed != nil && !back && (want.Postgres || want.Bouncer) {
+			break
+		}
+	}
+	return failed
+}
+
+func (j *Job) putPostgres(ctx context.Context, c *cluster, want state) error {
+	if want.Postgres {
+		if err := j.writeBlock(c, want.HBA); err != nil {
+			return err
+		}
+		// A server that is down cannot be asked. It reads the file when it starts.
+		if at, err := j.System.Listening(postgresAccount, directPort); err == nil && len(at) > 0 {
+			if err := j.checkRules(ctx, c); err != nil {
+				return err
+			}
+		}
+	}
+	text := listenClosed
+	if want.Postgres {
+		text = listenOpen
+	}
+	if err := j.write(c.listen(), text, ""); err != nil {
+		return err
+	}
+	// The address is read only at start.
+	if j.listensAs(postgresAccount, directPort, want.Postgres) == nil {
+		if err := j.reloadPostgres(ctx, c); err != nil {
+			return err
+		}
+	} else if err := j.restart(ctx, c.unit()); err != nil {
+		return err
+	}
+	if err := j.ready(ctx, c, postgresAccount, directPort, want.Postgres); err != nil {
+		return err
+	}
+	if want.Postgres {
+		return nil
+	}
+	if err := j.writeBlock(c, want.HBA); err != nil {
+		return err
+	}
+	return j.reloadPostgres(ctx, c)
+}
+
+func (j *Job) putBouncer(ctx context.Context, c *cluster, want state) error {
+	if !c.bouncer {
+		return nil
+	}
+	if want.Bouncer {
+		if err := j.write(bouncerHBA, want.BouncerHBA, bouncerINI); err != nil {
+			return err
+		}
+	}
+	ini, err := j.System.Read(bouncerINI, maxConfigBytes)
+	if err != nil {
+		return err
+	}
+	if err := j.write(bouncerINI, setBouncer(string(ini), want.Bouncer), ""); err != nil {
+		return err
+	}
+	if j.listensAs(c.bouncerAccount, pooledPort, want.Bouncer) == nil {
+		if _, err := j.bouncerAdmin(ctx, c, "RELOAD"); err != nil {
+			return err
+		}
+	} else if err := j.restart(ctx, bouncerUnit); err != nil {
+		return err
+	}
+	if err := j.ready(ctx, c, c.bouncerAccount, pooledPort, want.Bouncer); err != nil {
+		return err
+	}
+	if want.Bouncer {
+		return j.checkBouncer(ctx, c)
+	}
+	if want.BouncerHBA == "" {
+		return j.System.Remove(bouncerHBA)
+	}
+	return j.write(bouncerHBA, want.BouncerHBA, bouncerINI)
+}
+
+// write leaves a file alone that says the same already.
+func (j *Job) write(path, text, like string) error {
+	now, err := j.System.Read(path, maxConfigBytes)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err == nil && string(now) == text {
+		return nil
+	}
+	return j.System.Write(path, []byte(text), like)
+}
+
+func (j *Job) writeBlock(c *cluster, block string) error {
+	now, err := j.System.Read(c.hba(), maxConfigBytes)
+	if err != nil {
+		return err
+	}
+	text, err := setBlock(string(now), block)
+	if err != nil {
+		return err
+	}
+	return j.write(c.hba(), text, "")
+}
+
+// checkRules asks PostgreSQL about the file before it is used. With one bad line
+// in it, a reload does nothing and a restart fails.
+func (j *Job) checkRules(ctx context.Context, c *cluster) error {
+	rows, err := j.psql(ctx, c, `SELECT pg_catalog.count(*) FILTER (WHERE error IS NOT NULL) || '|' ||
+		pg_catalog.count(*) FILTER (WHERE type LIKE 'host%' AND auth_method <> 'reject' AND address NOT IN ('127.0.0.1', '127.0.0.0', '::1', 'localhost', 'samehost'))
+		FROM pg_catalog.pg_hba_file_rules`)
+	if err != nil {
+		return err
+	}
+	bad, open, ok := strings.Cut(strings.Join(rows, ""), "|")
+	if !ok || bad != "0" {
+		return fmt.Errorf("pg_hba.conf has %s lines that PostgreSQL does not accept; see pg_hba_file_rules", bad)
+	}
+	now, err := j.observe(c)
+	if err != nil {
+		return err
+	}
+	_, sources := readBlock(now.HBA)
+	if all, err := strconv.Atoi(open); err == nil && all > len(sources) {
+		j.Log.Warn("pg_hba.conf has lines of its own that let other computers in; they count as well", "lines", all-len(sources))
+	}
+	return nil
+}
+
+// reloadPostgres returns when the server has read its files again.
+func (j *Job) reloadPostgres(ctx context.Context, c *cluster) error {
+	const read = "SELECT pg_catalog.pg_conf_load_time()"
+	before, err := j.psql(ctx, c, read)
+	if err != nil {
+		return err
+	}
+	if _, err := j.psql(ctx, c, "SELECT pg_catalog.pg_reload_conf()"); err != nil {
+		return err
+	}
+	return j.wait(ctx, func() error {
+		now, err := j.psql(ctx, c, read)
+		if err == nil && slices.Equal(now, before) {
+			err = errors.New("PostgreSQL did not read its files again")
+		}
+		return err
+	})
+}
+
+func (j *Job) restart(ctx context.Context, unit string) error {
+	ctx, stop := context.WithTimeout(ctx, restartTime)
+	defer stop()
+	// Taking a change back can be the third start within seconds; systemd would
+	// refuse one more.
+	_, _ = j.System.Run(ctx, "", "/usr/bin/systemctl", "reset-failed", unit)
+	_, err := j.System.Run(ctx, "", "/usr/bin/systemctl", "restart", unit)
+	return err
+}
+
+// ready waits until the service answers on loopback and listens where it should.
+func (j *Job) ready(ctx context.Context, c *cluster, account string, port int, open bool) error {
+	return j.wait(ctx, func() error {
+		if err := j.listensAs(account, port, open); err != nil {
+			return err
+		}
+		_, err := j.System.Run(ctx, account, c.bin()+"pg_isready", "-q", "-h", "127.0.0.1", "-p", strconv.Itoa(port), "-t", "5")
+		return err
+	})
+}
+
+func (j *Job) listening(c *cluster, s state) error {
+	err := j.listensAs(postgresAccount, directPort, s.Postgres)
+	if c.bouncer {
+		err = errors.Join(err, j.listensAs(c.bouncerAccount, pooledPort, s.Bouncer))
+	}
+	return err
+}
+
+func (j *Job) listensAs(account string, port int, open bool) error {
+	at, err := j.System.Listening(account, port)
+	if err != nil {
+		return err
+	}
+	if len(at) == 0 || open != slices.ContainsFunc(at, netip.Addr.IsUnspecified) || !open && slices.ContainsFunc(at, outside) {
+		return fmt.Errorf("port %d listens on %v", port, at)
+	}
+	return nil
+}
+
+func (j *Job) wait(ctx context.Context, check func() error) error {
+	deadline := time.Now().Add(j.patience)
+	for {
+		err := check()
+		if err == nil || time.Now().After(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(j.poll):
+		}
+	}
+}
+
+// endOthers ends the connections of computers that may no longer connect. Both
+// servers look at their rules only when a connection starts.
+func (j *Job) endOthers(ctx context.Context, c *cluster, sources []string) error {
+	allowed := []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128")}
+	own, err := j.System.Addresses()
+	if err != nil {
+		return err
+	}
+	for _, addr := range own {
+		allowed = append(allowed, netip.PrefixFrom(addr, addr.BitLen()))
+	}
+	for _, source := range sources {
+		prefix, err := netip.ParsePrefix(source)
+		if err != nil {
+			return err
+		}
+		allowed = append(allowed, prefix)
+	}
+	list := make([]string, len(allowed))
+	for i, prefix := range allowed {
+		list[i] = prefix.String()
+	}
+	if _, err := j.psql(ctx, c, `SELECT pg_catalog.pg_terminate_backend(pid) FROM pg_catalog.pg_stat_activity
+		WHERE client_addr IS NOT NULL AND NOT client_addr <<= ANY ('{`+strings.Join(list, ",")+`}'::inet[])`); err != nil {
+		return fail(pgaccess.ReasonPostgres, err)
+	}
+	if !c.bouncer {
+		return nil
+	}
+	return fail(pgaccess.ReasonPgBouncer, j.endPooled(ctx, c, allowed))
+}
+
+func (j *Job) endPooled(ctx context.Context, c *cluster, allowed []netip.Prefix) error {
+	clients, err := j.bouncerAdmin(ctx, c, "SHOW CLIENTS")
+	if err != nil {
+		return err
+	}
+	for _, client := range clients {
+		addr, err := netip.ParseAddr(client["addr"])
+		if err != nil || slices.ContainsFunc(allowed, func(p netip.Prefix) bool { return p.Contains(addr.Unmap()) }) {
+			continue // not over the network, or allowed
+		}
+		if _, err := j.bouncerAdmin(ctx, c, "KILL_CLIENT "+client["id"]); err != nil {
+			// It can have left by itself, or PgBouncer is too old for the command.
+			j.Log.Warn("PgBouncer did not end a connection, restarting it", "error", err)
+			if err := j.restart(ctx, bouncerUnit); err != nil {
+				return err
+			}
+			return j.ready(ctx, c, c.bouncerAccount, pooledPort, true)
+		}
+	}
+	return nil
+}
+
+// checkBouncer makes sure that PgBouncer took the rules: with a bad file it goes
+// on with what it had.
+func (j *Job) checkBouncer(ctx context.Context, c *cluster) error {
+	settings, err := j.bouncerAdmin(ctx, c, "SHOW CONFIG")
+	if err != nil {
+		return err
+	}
+	found := map[string]string{}
+	for _, setting := range settings {
+		found[setting["key"]] = setting["value"]
+	}
+	if found["auth_type"] != "hba" || found["auth_hba_file"] != bouncerHBA {
+		return fmt.Errorf("PgBouncer uses auth_type %q with the rules in %q", found["auth_type"], found["auth_hba_file"])
+	}
+	return nil
+}
+
+// psql returns the first column of a query, byte for byte: a role name need not
+// be valid UTF-8.
+func (j *Job) psql(ctx context.Context, c *cluster, query string) ([]string, error) {
+	ctx, stop := context.WithTimeout(ctx, commandTime)
+	defer stop()
+	out, err := j.System.Run(ctx, postgresAccount, c.bin()+"psql", "-X", "-q", "-A", "-t", "-0", "-v", "ON_ERROR_STOP=1",
+		"-d", "host="+socketDir+" port="+strconv.Itoa(directPort)+" user=postgres dbname=postgres client_encoding=SQL_ASCII", "-c", query)
+	if err != nil {
+		return nil, err
+	}
+	return strings.FieldsFunc(out, func(r rune) bool { return r == 0 }), nil
+}
+
+// bouncerAdmin sends a command to the console of PgBouncer. It lets in the
+// account it runs as over its socket, without a password.
+func (j *Job) bouncerAdmin(ctx context.Context, c *cluster, command string) ([]map[string]string, error) {
+	ctx, stop := context.WithTimeout(ctx, commandTime)
+	defer stop()
+	out, err := j.System.Run(ctx, c.bouncerAccount, c.bin()+"psql", "-X", "-q", "-A", "-F", "\t", "-P", "footer=off", "-v", "ON_ERROR_STOP=1",
+		"-d", "host="+socketDir+" port="+strconv.Itoa(pooledPort)+" user=pgbouncer dbname=pgbouncer", "-c", command)
+	if err != nil {
+		return nil, err
+	}
+	var rows []map[string]string
+	var names []string
+	for line := range strings.Lines(out) {
+		fields := strings.Split(strings.TrimSuffix(line, "\n"), "\t")
+		if names == nil {
+			names = fields
+			continue
+		}
+		row := map[string]string{}
+		for i, field := range fields {
+			if i < len(names) {
+				row[names[i]] = field
+			}
+		}
+		rows = append(rows, row)
+	}
+	return rows, nil
+}

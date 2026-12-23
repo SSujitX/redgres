@@ -1,0 +1,388 @@
+package accessjob
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"maps"
+	"net/netip"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/SSujitX/redgres/internal/pgaccess"
+)
+
+const (
+	listenPath = "/etc/postgresql/18/main/conf.d/redgres-listen.conf"
+	hbaPath    = "/etc/postgresql/18/main/pg_hba.conf"
+	userRules  = "/etc/ufw/user.rules"
+	user6Rules = "/etc/ufw/user6.rules"
+
+	// What the packages and the installer leave on a fresh server.
+	freshHBA = `local   all             postgres                                peer
+# TYPE  DATABASE        USER            ADDRESS                 METHOD
+local   all             all                                     peer
+host    all             all             127.0.0.1/32            scram-sha-256
+host    all             all             ::1/128                 scram-sha-256
+host    replication     all             127.0.0.1/32            scram-sha-256
+`
+	freshINI = `[databases]
+* = host=127.0.0.1 port=5432
+
+[pgbouncer]
+unix_socket_dir = /var/run/postgresql
+listen_addr = 127.0.0.1
+listen_port = 6432
+auth_type = scram-sha-256
+auth_file = /etc/pgbouncer/userlist.txt
+client_tls_sslmode = require
+client_tls_cert_file = /etc/ssl/certs/ssl-cert-snakeoil.pem
+`
+)
+
+type cut struct{}
+
+// fakeServer behaves like a server with PostgreSQL, PgBouncer and UFW: a service
+// goes by what it read last, not by what its files say now.
+type fakeServer struct {
+	t      *testing.T
+	files  map[string]string
+	result pgaccess.Result
+
+	postgres, bouncer struct {
+		up, open bool
+		hba      string // what it read last
+	}
+	bouncerINI string
+	loads      int
+	ufwActive  bool
+	roles      []string
+	settings   string // answers checkSettings
+	own        []netip.Addr
+	clients    map[string]string // connections to PgBouncer: ID and address
+
+	ran            []string // every change, in order
+	step           int
+	breakAt, cutAt int
+	refuse         string // a command that contains this fails
+	after          func(change string)
+
+	may map[string]bool // sources that may be let in at this moment
+}
+
+func newFake(t *testing.T) *fakeServer {
+	f := &fakeServer{
+		t: t,
+		files: map[string]string{
+			targetsFile:        "postgres_cluster=18/main\npgbouncer=1\npgbouncer_user=postgres\n",
+			listenPath:         listenClosed,
+			hbaPath:            freshHBA,
+			bouncerINI:         freshINI,
+			userRules:          "### RULES ###\n",
+			user6Rules:         "### RULES ###\n",
+			"/etc/default/ufw": "IPV6=yes\n",
+		},
+		ufwActive: true,
+		roles:     []string{"postgres", "redgres_admin", "boss"},
+		settings:  "5432|" + hbaPath + "|" + listenPath,
+		own:       []netip.Addr{netip.MustParseAddr("198.51.100.9"), netip.MustParseAddr("2001:db8::9")},
+		clients:   map[string]string{},
+	}
+	f.boot()
+	return f
+}
+
+func (f *fakeServer) job() *Job {
+	job := New(f, slog.New(slog.DiscardHandler))
+	job.poll, job.patience = time.Microsecond, 200*time.Microsecond
+	return job
+}
+
+func (f *fakeServer) boot() {
+	f.startPostgres()
+	f.startBouncer()
+}
+
+func (f *fakeServer) startPostgres() {
+	f.postgres.up = true
+	f.postgres.open = f.files[listenPath] == listenOpen
+	f.postgres.hba = f.files[hbaPath]
+	f.loads++
+}
+
+func (f *fakeServer) startBouncer() {
+	f.bouncer.up = true
+	f.bouncer.open = strings.Contains(f.files[bouncerINI], "listen_addr = *\n")
+	f.reloadBouncer()
+}
+
+func (f *fakeServer) reloadBouncer() {
+	f.bouncerINI = f.files[bouncerINI]
+	f.bouncer.hba = ""
+	if strings.Contains(f.bouncerINI, "auth_type = hba\n") {
+		f.bouncer.hba = f.files[bouncerHBA]
+	}
+}
+
+func (f *fakeServer) ask(open bool, sources ...string) string {
+	f.t.Helper()
+	req := pgaccess.Request{ID: fmt.Sprintf("%032x", len(f.ran)+f.step+1), Open: open, Host: "db.example.com", Sources: sources}
+	req, err := req.Normalize()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	body, _ := json.Marshal(req)
+	f.files[pgaccess.RequestFile] = string(body)
+	return req.ID
+}
+
+// change counts every step that changes the server, and fails or ends the job at
+// the chosen one.
+func (f *fakeServer) change(what string, do func() error) error {
+	f.step++
+	if f.step == f.cutAt {
+		panic(cut{})
+	}
+	if f.step == f.breakAt {
+		return errors.New("broken on purpose: " + what)
+	}
+	if f.refuse != "" && strings.Contains(what, f.refuse) {
+		return errors.New("refused on purpose: " + what)
+	}
+	if err := do(); err != nil {
+		return err
+	}
+	f.ran = append(f.ran, what)
+	f.guard(what)
+	if f.after != nil {
+		f.after(what)
+	}
+	return nil
+}
+
+// guard holds at every moment, both for the running services and for a server
+// that starts again from its files: who listens outside refuses the powerful
+// roles first, and lets in nobody who was not asked for.
+func (f *fakeServer) guard(what string) {
+	f.t.Helper()
+	check := func(name string, open bool, rules string) {
+		if !open {
+			return
+		}
+		if !strings.Contains(rules, `host all "boss" all reject`) || !strings.Contains(rules, `host "database_console_vault" all all reject`) {
+			f.t.Fatalf("after %q: %s listens outside without its rules:\n%s", what, name, rules)
+		}
+		for line := range strings.Lines(rules) {
+			source, ok := strings.CutPrefix(line, "hostssl all all ")
+			source, _, _ = strings.Cut(source, " ")
+			if ok && f.may != nil && !f.may[source] && source != "samehost" && !strings.HasPrefix(source, "198.51.100.9/") && !strings.HasPrefix(source, "2001:db8::9/") {
+				f.t.Fatalf("after %q: %s lets in %s", what, name, source)
+			}
+		}
+	}
+	check("PostgreSQL", f.postgres.up && f.postgres.open, f.postgres.hba)
+	check("PgBouncer", f.bouncer.up && f.bouncer.open, f.bouncer.hba)
+	check("PostgreSQL after a start", f.files[listenPath] == listenOpen, f.files[hbaPath])
+	check("PgBouncer after a start", strings.Contains(f.files[bouncerINI], "listen_addr = *\n"), f.files[bouncerHBA])
+}
+
+func (f *fakeServer) Lock(context.Context) (func(), error) { return func() {}, nil }
+
+func (f *fakeServer) Read(path string, limit int64) ([]byte, error) {
+	body, ok := f.files[path]
+	if !ok {
+		return nil, &fs.PathError{Op: "open", Path: path, Err: fs.ErrNotExist}
+	}
+	if int64(len(body)) > limit {
+		return nil, errors.New("too large")
+	}
+	return []byte(body), nil
+}
+
+func (f *fakeServer) Write(path string, body []byte, _ string) error {
+	return f.change("write "+path, func() error { f.files[path] = string(body); return nil })
+}
+
+func (f *fakeServer) Remove(path string) error {
+	if _, ok := f.files[path]; !ok {
+		return nil
+	}
+	return f.change("remove "+path, func() error { delete(f.files, path); return nil })
+}
+
+func (f *fakeServer) Result() (pgaccess.Result, error) { return f.result, nil }
+
+func (f *fakeServer) Publish(res pgaccess.Result) error {
+	return f.change("publish "+res.ID, func() error { f.result = res; return nil })
+}
+
+func (f *fakeServer) Addresses() ([]netip.Addr, error) { return f.own, nil }
+
+func (f *fakeServer) Listening(_ string, port int) ([]netip.Addr, error) {
+	service := f.postgres
+	if port == pooledPort {
+		service = f.bouncer
+	}
+	switch {
+	case !service.up:
+		return nil, nil
+	case service.open:
+		return []netip.Addr{netip.IPv4Unspecified(), netip.IPv6Unspecified()}, nil
+	}
+	return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+}
+
+func (f *fakeServer) Run(ctx context.Context, account, program string, args ...string) (string, error) {
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	last := args[len(args)-1]
+	line := program[strings.LastIndex(program, "/")+1:] + " " + strings.Join(args, " ")
+	switch {
+	case program == ufw && last == "status":
+		if f.ufwActive {
+			return "Status: active\n", nil
+		}
+		return "Status: inactive\n", nil
+	case program == ufw:
+		return "", f.change(line, func() error { return f.runUFW(args) })
+	case strings.HasSuffix(program, "/systemctl") && args[0] == "reset-failed":
+		return "", nil
+	case strings.HasSuffix(program, "/systemctl"):
+		service, start := &f.postgres.up, f.startPostgres
+		if last == bouncerUnit {
+			service, start = &f.bouncer.up, f.startBouncer
+		}
+		*service = false
+		return "", f.change(line, func() error { start(); return nil })
+	case strings.HasSuffix(program, "/pg_isready"):
+		if slices.Contains(args, "6432") && !f.bouncer.up || slices.Contains(args, "5432") && !f.postgres.up {
+			return "", errors.New("no answer")
+		}
+		return "", nil
+	case account != "postgres":
+		return "", errors.New("wrong account " + account)
+	case strings.Contains(line, "port=6432"):
+		return f.runBouncerAdmin(last)
+	}
+	return f.runPSQL(last)
+}
+
+func (f *fakeServer) runPSQL(query string) (string, error) {
+	if !f.postgres.up {
+		return "", errors.New("no server")
+	}
+	switch {
+	case strings.Contains(query, "current_setting"):
+		return f.settings + "\x00", nil
+	case strings.Contains(query, "rolsuper"):
+		return strings.Join(f.roles, "\x00") + "\x00", nil
+	case strings.Contains(query, "pg_hba_file_rules"):
+		return "0|0\x00", nil
+	case strings.Contains(query, "pg_conf_load_time"):
+		return fmt.Sprintf("%d\x00", f.loads), nil
+	case strings.Contains(query, "pg_reload_conf"):
+		return "t\x00", f.change("reload postgres", func() error { f.postgres.hba = f.files[hbaPath]; f.loads++; return nil })
+	case strings.Contains(query, "pg_terminate_backend"):
+		return "", f.change("end connections", func() error { return nil })
+	}
+	return "", errors.New("unknown query " + query)
+}
+
+func (f *fakeServer) runBouncerAdmin(command string) (string, error) {
+	if !f.bouncer.up {
+		return "", errors.New("no PgBouncer")
+	}
+	switch {
+	case command == "RELOAD":
+		return "", f.change("reload pgbouncer", func() error { f.reloadBouncer(); return nil })
+	case command == "SHOW CONFIG":
+		kind := "scram-sha-256"
+		if strings.Contains(f.bouncerINI, "auth_type = hba\nauth_hba_file = "+bouncerHBA+"\n") {
+			kind = "hba"
+		}
+		return "key\tvalue\tdefault\nauth_type\t" + kind + "\tmd5\nauth_hba_file\t" + bouncerHBA + "\t\n", nil
+	case command == "SHOW CLIENTS":
+		out := "type\taddr\tid\n"
+		for id, addr := range f.clients {
+			out += "C\t" + addr + "\t" + id + "\n"
+		}
+		return out, nil
+	case strings.HasPrefix(command, "KILL_CLIENT "):
+		return "", f.change(command, func() error { delete(f.clients, strings.TrimPrefix(command, "KILL_CLIENT ")); return nil })
+	}
+	return "", errors.New("unknown command " + command)
+}
+
+func (f *fakeServer) runUFW(args []string) error {
+	remove := args[0] == "delete"
+	if remove {
+		args = args[1:]
+	}
+	source, ports, comment := args[2], args[6], ""
+	if len(args) > 10 {
+		comment = " comment=" + hex.EncodeToString([]byte(args[10]))
+	}
+	file, any := userRules, "0.0.0.0/0"
+	if strings.Contains(source, ":") {
+		file, any = user6Rules, "::/0"
+	}
+	source = strings.TrimSuffix(strings.TrimSuffix(source, "/32"), "/128")
+	tuple := "### tuple ### allow tcp " + ports + " " + any + " any " + source + " in"
+	var lines []string
+	for line := range strings.Lines(f.files[file]) {
+		if !strings.HasPrefix(line, tuple) {
+			lines = append(lines, line)
+		}
+	}
+	if !remove {
+		lines = append(lines, tuple+comment+"\n")
+	}
+	f.files[file] = strings.Join(lines, "")
+	return nil
+}
+
+// apply runs the job and says whether it was cut short.
+func (f *fakeServer) apply() (wasCut bool, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			if _, ok := r.(cut); !ok {
+				panic(r)
+			}
+			wasCut = true
+		}
+	}()
+	return false, f.job().Apply(context.Background())
+}
+
+func (f *fakeServer) mustApply() {
+	f.t.Helper()
+	if _, err := f.apply(); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// config is everything that opening changes.
+func (f *fakeServer) config() map[string]string {
+	files := maps.Clone(f.files)
+	delete(files, pgaccess.RequestFile)
+	for _, path := range []string{userRules, user6Rules} {
+		if text, ok := files[path]; ok { // the order of the rules does not matter
+			files[path] = strings.Join(slices.Sorted(strings.Lines(text)), "")
+		}
+	}
+	return files
+}
+
+func (f *fakeServer) wantOpen(open bool) {
+	f.t.Helper()
+	if !f.postgres.up || !f.bouncer.up || f.postgres.open != open || f.bouncer.open != open {
+		f.t.Fatalf("want open %t, got PostgreSQL %+v, PgBouncer %+v", open, f.postgres, f.bouncer)
+	}
+}
