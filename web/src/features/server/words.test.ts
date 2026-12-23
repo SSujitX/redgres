@@ -78,6 +78,14 @@ it("says nothing about a server that is fine or hides what it does", () => {
   expect(problemsOf(stats({ disks: [disk(10)], services: [service("redis", true), service("other", false)] }), points(300, 89, 89))).toEqual([]);
 });
 
+it("knows the disk with the databases on every system", () => {
+  const holds = ["/", "/var/lib", "/var/lib/postgresql", "/var/lib/postgresql/18", "/var/lib/pgsql", "/var/lib/pgsql/18/data"];
+  for (const mount of [...holds, "/var/lib/pg", "/var/lib/pgsql-old", "/var/lib/docker"]) {
+    const [problem] = problemsOf(stats({ disks: [disk(4, { mount })] }), []);
+    expect([mount, problem.text.endsWith("PostgreSQL stops when its disk is full.")]).toEqual([mount, holds.includes(mount)]);
+  }
+});
+
 it("names what is not running and what runs out", () => {
   const found = problemsOf(
     stats({

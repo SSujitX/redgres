@@ -149,9 +149,13 @@ export function diskName(disk: Disk): string {
 /** The disks on which a clean-up makes room: packages, old kernels, images and crash reports are there. */
 const cleanable = new Set(["/", "/boot", "/usr", "/var", "/var/cache", "/var/lib", "/var/lib/docker"]);
 
-/** The databases of the server are below this folder, or on the disk that has it. */
+/** Where the databases are, on Ubuntu and Debian and on AlmaLinux. No server has both. */
+const databaseFolders = ["/var/lib/postgresql/", "/var/lib/pgsql/"];
+
+/** The databases of the server are on this disk. */
 function holdsDatabases(mount: string): boolean {
-  return "/var/lib/postgresql/".startsWith(mount === "/" ? mount : `${mount}/`) || mount.startsWith("/var/lib/postgresql/");
+  const disk = mount === "/" ? mount : `${mount}/`;
+  return databaseFolders.some((folder) => folder.startsWith(disk) || disk.startsWith(folder));
 }
 
 /**
