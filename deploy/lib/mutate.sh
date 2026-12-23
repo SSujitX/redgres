@@ -1331,8 +1331,9 @@ redgres_app_unit_runtime_lines() {
   local marker="${3:-/etc/redgres/secrets/legacy-vault-secret.managed}"
   if redgres_canonical_vault_credential_ready "${source}" "${marker}"; then
     printf 'LoadCredential=legacy-vault-secret:%s\n' "${source}"
+    # Not %d here: Ubuntu 22.04 has systemd 249, which does not know it.
     if redgres_binary_supports_systemd_vault_credential "${binary_path}"; then
-      printf 'ExecStart=/usr/bin/env REDGRES_ENVIRONMENT=production REDGRES_LEGACY_VAULT_SECRET_FILE=%%d/legacy-vault-secret %s serve\n' "${binary_path}"
+      printf 'ExecStart=/usr/bin/env REDGRES_ENVIRONMENT=production REDGRES_LEGACY_VAULT_SECRET_FILE=${CREDENTIALS_DIRECTORY}/legacy-vault-secret %s serve\n' "${binary_path}"
     else
       printf '%s\n' 'RuntimeDirectory=redgres-vault' 'RuntimeDirectoryMode=0700'
       printf '%s\n' 'ExecStartPre=/usr/bin/install -m 0600 %d/legacy-vault-secret /run/redgres-vault/legacy-vault-secret'

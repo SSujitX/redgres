@@ -1736,12 +1736,12 @@ postgres_control_err="$(
   printf '%s\n' '1.1.8' >"${legacy_release}/VERSION"
   unit_lines="$(redgres_app_unit_runtime_lines "${modern_release}/redgres" "${vault_secret}" "${vault_marker}")" || exit 1
   [[ "${unit_lines}" == *"LoadCredential=legacy-vault-secret:${vault_secret}"* ]] || exit 1
-  [[ "${unit_lines}" == *"ExecStart=/usr/bin/env REDGRES_ENVIRONMENT=production REDGRES_LEGACY_VAULT_SECRET_FILE=%d/legacy-vault-secret ${modern_release}/redgres serve"* ]] || exit 1
+  [[ "${unit_lines}" == *"ExecStart=/usr/bin/env REDGRES_ENVIRONMENT=production REDGRES_LEGACY_VAULT_SECRET_FILE=\${CREDENTIALS_DIRECTORY}/legacy-vault-secret ${modern_release}/redgres serve"* ]] || exit 1
   inherited='source-path'
-  effective="$(env REDGRES_ENVIRONMENT=development REDGRES_LEGACY_VAULT_SECRET_FILE="${inherited}" /usr/bin/env REDGRES_ENVIRONMENT=production REDGRES_LEGACY_VAULT_SECRET_FILE='%d/legacy-vault-secret' /bin/sh -c 'printf "%s:%s" "$REDGRES_ENVIRONMENT" "$REDGRES_LEGACY_VAULT_SECRET_FILE"')" || exit 1
-  [[ "${effective}" == 'production:%d/legacy-vault-secret' ]] || exit 1
+  effective="$(env REDGRES_ENVIRONMENT=development REDGRES_LEGACY_VAULT_SECRET_FILE="${inherited}" /usr/bin/env REDGRES_ENVIRONMENT=production REDGRES_LEGACY_VAULT_SECRET_FILE='credentials/legacy-vault-secret' /bin/sh -c 'printf "%s:%s" "$REDGRES_ENVIRONMENT" "$REDGRES_LEGACY_VAULT_SECRET_FILE"')" || exit 1
+  [[ "${effective}" == 'production:credentials/legacy-vault-secret' ]] || exit 1
   custom_lines="$(redgres_app_unit_runtime_lines "${modern_release}/redgres" "${vault_secret}" "${vault_marker}")" || exit 1
-  [[ "${custom_lines}" == *'REDGRES_LEGACY_VAULT_SECRET_FILE=%d/legacy-vault-secret'* ]] || exit 1
+  [[ "${custom_lines}" == *'REDGRES_LEGACY_VAULT_SECRET_FILE=${CREDENTIALS_DIRECTORY}/legacy-vault-secret'* ]] || exit 1
   legacy_lines="$(redgres_app_unit_runtime_lines "${legacy_release}/redgres" "${vault_secret}" "${vault_marker}")" || exit 1
   [[ "${legacy_lines}" == *'RuntimeDirectory=redgres-vault'* ]] || exit 1
   [[ "${legacy_lines}" == *'ExecStartPre=/usr/bin/install -m 0600 %d/legacy-vault-secret /run/redgres-vault/legacy-vault-secret'* ]] || exit 1

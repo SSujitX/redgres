@@ -825,8 +825,9 @@ redgres_app_unit_body() {
   local vault_marker='/etc/redgres/secrets/legacy-vault-secret.managed'
   if redgres_public_vault_source_ready "${vault_source}" "${vault_marker}"; then
     vault_credential='LoadCredential=legacy-vault-secret:/etc/redgres/secrets/legacy-vault-secret'
+    # Not %d here: Ubuntu 22.04 has systemd 249, which does not know it.
     if redgres_public_binary_supports_systemd_vault_credential "${binary_path}"; then
-      exec_start="ExecStart=/usr/bin/env REDGRES_ENVIRONMENT=production REDGRES_LEGACY_VAULT_SECRET_FILE=%d/legacy-vault-secret ${binary_path} serve"
+      exec_start="ExecStart=/usr/bin/env REDGRES_ENVIRONMENT=production REDGRES_LEGACY_VAULT_SECRET_FILE=\${CREDENTIALS_DIRECTORY}/legacy-vault-secret ${binary_path} serve"
     else
       runtime_prelude=$'RuntimeDirectory=redgres-vault\nRuntimeDirectoryMode=0700\nExecStartPre=/usr/bin/install -m 0600 %d/legacy-vault-secret /run/redgres-vault/legacy-vault-secret'
       exec_start="ExecStart=/usr/bin/env REDGRES_ENVIRONMENT=production REDGRES_LEGACY_VAULT_SECRET_FILE=/run/redgres-vault/legacy-vault-secret ${binary_path} serve"
