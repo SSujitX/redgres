@@ -1916,7 +1916,8 @@ purge_tls_local_copies() {
   if [[ -n "${cluster}" ]]; then
     version="${cluster%%/*}"
     name="${cluster#*/}"
-    rm -f "/etc/postgresql/${version}/${name}/conf.d/redgres-ssl.conf" \
+    # The folder is that of postgres, and conf.d can be a link.
+    redgres_uninstall_as_postgres rm -f "/etc/postgresql/${version}/${name}/conf.d/redgres-ssl.conf" \
       "/etc/postgresql/${version}/${name}/redgres-fullchain.pem" \
       "/etc/postgresql/${version}/${name}/redgres-privkey.pem" 2>/dev/null || true
   fi
@@ -2355,9 +2356,6 @@ if [[ "${APP_ONLY}" -eq 0 ]]; then
   step "  ${CYAN}[3/8]${NC} Removing Redgres Docker containers... "
   if command -v docker >/dev/null 2>&1; then
     FOUND_CONTAINERS="$(redgres_docker_containers || true)"
-    if [[ -f "${VAR_ROOT}/redis/docker-compose.yml" ]]; then
-      (cd "${VAR_ROOT}/redis" && docker compose down --volumes --remove-orphans 2>/dev/null) || true
-    fi
     if [[ -f "${ETC_ROOT}/redis-compose.yml" ]]; then
       docker compose -f "${ETC_ROOT}/redis-compose.yml" down --volumes --remove-orphans 2>/dev/null || true
     fi

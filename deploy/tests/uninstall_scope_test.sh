@@ -44,7 +44,7 @@ case "${me}" in
     while [[ "$1" == --* ]]; do shift; done
     [[ " $* " != *' psql '* ]] || { printf 'orders\npostgres\n'; exit 0; }
     # A folder of root is closed to the account.
-    for word in "$@"; do [[ "${word}" != */ || ! -e "${word}.root-only" ]] || exit 1; done
+    for word in "$@"; do [[ ! -e "${word%/*}/.root-only" ]] || exit 1; done
     exec "$@"
     ;;
   pgrep) [[ "$*" != *postgres* || ! -e "${R}/running" ]] || cat "${R}/running" ;;
@@ -433,6 +433,17 @@ $(sed 's/^/firewall-cmd --permanent /' <<<"${want}")"
   fi
   check "a full uninstall removes the rules from firewalld, ${state}" test "$(grep 'rich-rule' "${R}/calls")" = "${want}"
 done
+
+new_host links
+full_stack_files 18
+cluster 18 main 5432
+mkdir -p "${R}/srv/of-root" "${R}/var/lib/redgres/redis"
+touch "${R}/srv/of-root/"{.root-only,redgres-ssl.conf}
+ln -s "${R}/srv/of-root" "${R}/etc/postgresql/18/main/conf.d"
+echo 'name: shop' >"${R}/var/lib/redgres/redis/docker-compose.yml"
+uninstall -y
+check 'a link in place of conf.d does not lead root elsewhere' kept /srv/of-root/redgres-ssl.conf
+check 'no compose file from the folder of the web process is run' not_called '^docker compose down'
 
 new_host app-only-purge
 full_stack_files 18
