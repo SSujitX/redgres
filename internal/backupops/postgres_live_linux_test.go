@@ -39,7 +39,11 @@ func TestLiveBackupOfAHostileDatabase(t *testing.T) {
 CREATE ROLE redgres_admin;
 CREATE ROLE hostile LOGIN;
 CREATE DATABASE hostile OWNER hostile;
-CREATE DATABASE bytes OWNER hostile ENCODING 'SQL_ASCII' LOCALE 'C' TEMPLATE template0;`)
+CREATE DATABASE bytes OWNER hostile ENCODING 'SQL_ASCII' LOCALE 'C' TEMPLATE template0;
+CREATE DATABASE hidden OWNER hostile;
+SET ROLE hostile;
+ALTER DATABASE hidden IS_TEMPLATE true;`)
+	sql("hidden", `CREATE TABLE t (id int); INSERT INTO t VALUES (1);`)
 	sql("bytes", `SET client_encoding = 'SQL_ASCII'; CREATE TABLE t (v text); INSERT INTO t VALUES (E'\xff\xfe');`)
 	sql("hostile", `
 CREATE TABLE private (id int);
@@ -52,6 +56,12 @@ CREATE TABLE app.guarded (id int);
 INSERT INTO app.guarded VALUES (1), (2);
 ALTER TABLE app.guarded ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app.guarded FORCE ROW LEVEL SECURITY;
+CREATE TABLE app.arrays (n int[], t text[] CHECK (t[1] IS NULL));
+INSERT INTO app.arrays VALUES (ARRAY[1, NULL], ARRAY[NULL, 'x']);
+CREATE VIEW app.v AS SELECT 1 AS one;
+CREATE MATERIALIZED VIEW app.m AS SELECT one FROM app.v;
+ALTER DATABASE hostile SET array_nulls = off;
+ALTER DATABASE hostile SET restrict_nonsystem_relation_kind = 'view, foreign-table';
 ALTER DATABASE hostile SET role = hostile;
 ALTER DATABASE hostile SET local_preload_libraries = 'nowhere';
 ALTER DATABASE hostile SET client_encoding = 'LATIN1';
@@ -83,10 +93,37 @@ ALTER DATABASE hostile SET idle_in_transaction_session_timeout = 1;`)
 		}
 	}
 	slices.Sort(names)
-	if want := []string{"bytes", "hostile", "postgres"}; !slices.Equal(names, want) {
+	if want := []string{"bytes", "hidden", "hostile", "postgres"}; !slices.Equal(names, want) {
 		t.Fatalf("databases = %v, want %v", names, want)
 	}
 	if test := loadStatus(t, r).LastRestoreTest; test == nil || test.Outcome != backup.OutcomeSucceeded {
 		t.Fatalf("restore test = %+v", test)
+	}
+
+	// A database nobody can read is missed out loud, and the others are saved.
+	sql("postgres", `SET ROLE hostile; ALTER DATABASE hidden ALLOW_CONNECTIONS false;`)
+	err = r.run(context.Background())
+	wantFailure(t, r, err, backup.FailurePostgresBackup)
+	if !strings.Contains(err.Error(), `"hidden"`) {
+		t.Fatalf("error does not name the database: %v", err)
+	}
+	if next := loadCurrent(t, r); next.BackupSetID == manifest.BackupSetID || next.Restore.Outcome != backup.RestoreOutcomeSucceeded {
+		t.Fatalf("the set without it did not become current: %+v", next.Restore)
+	}
+
+	// One that does not restore does not keep the others from being tested.
+	sql("postgres", `ALTER DATABASE hidden ALLOW_CONNECTIONS true;`)
+	broken := `SET ROLE hostile;
+CREATE TABLE a (id int);
+CREATE FUNCTION known(int) RETURNS bool LANGUAGE sql AS 'SELECT count(*) >= 0 FROM z';
+CREATE TABLE z (id int);
+CREATE TABLE b (id int CHECK (known(id)));
+INSERT INTO b VALUES (1);`
+	sql("hidden", `GRANT ALL ON SCHEMA public TO hostile; SET check_function_bodies = off; `+broken)
+	sql("bytes", `GRANT ALL ON SCHEMA public TO hostile; SET check_function_bodies = off; `+broken)
+	err = r.run(context.Background())
+	wantFailure(t, r, err, backup.FailureRestoreTest)
+	if text := err.Error(); !strings.Contains(text, `"hidden"`) || !strings.Contains(text, `"bytes"`) || strings.Contains(text, `"hostile"`) {
+		t.Fatalf("error does not name the databases that failed: %v", err)
 	}
 }

@@ -59,7 +59,9 @@ type clusterInfo struct {
 	BootstrapIdent   string  `json:"bootstrap_ident"`
 	Preload          string  `json:"preload"`
 	CronDatabase     *string `json:"cron_database"`
-	Databases        []struct {
+	// Closed databases accept no connection, not even from the superuser.
+	Closed    []string `json:"closed"`
+	Databases []struct {
 		Name  string `json:"name"`
 		Bytes int64  `json:"bytes"`
 		// Shared dumps are those the application user must read, because it can
@@ -71,6 +73,10 @@ type clusterInfo struct {
 // An interrupted DROP leaves a database with datconnlimit -2. PostgreSQL refuses
 // every connection to it; only dropping it again is possible.
 //
+// Of the templates only those of a superuser are left out: the owner of a
+// database can make it one, or close it, and either would otherwise take it out
+// of every backup without a word.
+//
 // The role name in 'shared' is the one the installer creates. It is not taken
 // from the settings, which the application user can edit.
 const clusterSQL = `SELECT json_build_object(
@@ -80,11 +86,13 @@ const clusterSQL = `SELECT json_build_object(
  'bootstrap_ident', (SELECT quote_ident(rolname) FROM pg_roles WHERE oid = 10),
  'preload', current_setting('shared_preload_libraries'),
  'cron_database', current_setting('cron.database_name', true),
- 'databases', (SELECT json_agg(json_build_object('name', datname, 'bytes', pg_database_size(oid),
-                'shared', datname <> 'database_console_vault'
-                  AND NOT (SELECT rolsuper FROM pg_roles WHERE pg_roles.oid = datdba)
-                  AND (SELECT pg_has_role(r.oid, datdba, 'USAGE') FROM pg_roles r WHERE r.rolname = 'redgres_admin')) ORDER BY oid)
-               FROM pg_database WHERE datallowconn AND NOT datistemplate AND datconnlimit <> -2));`
+ 'closed', (SELECT json_agg(d.datname ORDER BY d.oid) FROM pg_database d JOIN pg_roles o ON o.oid = d.datdba
+            WHERE NOT d.datallowconn AND NOT o.rolsuper AND d.datconnlimit <> -2),
+ 'databases', (SELECT json_agg(json_build_object('name', d.datname, 'bytes', pg_database_size(d.oid),
+                'shared', d.datname <> 'database_console_vault' AND NOT o.rolsuper
+                  AND (SELECT pg_has_role(r.oid, d.datdba, 'USAGE') FROM pg_roles r WHERE r.rolname = 'redgres_admin')) ORDER BY d.oid)
+               FROM pg_database d JOIN pg_roles o ON o.oid = d.datdba
+               WHERE d.datallowconn AND NOT (d.datistemplate AND o.rolsuper) AND d.datconnlimit <> -2));`
 
 // rowCountSQL prints one line per user table: its name and its row count, capped
 // so that a huge table costs little. Rows of extension-owned tables are not in a
@@ -98,11 +106,11 @@ ORDER BY n.nspname COLLATE "C", c.relname COLLATE "C" \gexec`
 
 // sessionOptions win over the settings of a database. Its owner can choose those,
 // and could otherwise make the session of the superuser end, wait, name tables
-// differently or give up its rights, and with it stop the backup of every
-// database.
+// differently, give up its rights or read the values of a dump differently.
 const sessionOptions = "-c role=none -c local_preload_libraries= -c quote_all_identifiers=off" +
 	" -c default_transaction_read_only=off -c statement_timeout=0 -c lock_timeout=0 -c transaction_timeout=0" +
-	" -c idle_session_timeout=0 -c idle_in_transaction_session_timeout=0"
+	" -c idle_session_timeout=0 -c idle_in_transaction_session_timeout=0" +
+	" -c array_nulls=on -c restrict_nonsystem_relation_kind="
 
 // sessionSQL also refuses views and foreign tables: a role could swap one in for
 // a table being counted and so run its function as the superuser.
@@ -221,6 +229,7 @@ func (p *postgresSource) capture(ctx context.Context, set *backupSet, _ string) 
 			return failuref(backup.FailurePostgresBackup, "dump database %q: %w", database.Name, err)
 		}
 	}
+	set.missing = append(set.missing, p.cluster.Closed...)
 	return nil
 }
 
@@ -302,12 +311,17 @@ func (p *postgresSource) restoreTest(ctx context.Context, set *backupSet, scratc
 	if err := p.restoreGlobals(ctx, set, globals[0]); err != nil {
 		return fmt.Errorf("restore roles and other globals: %w", err)
 	}
+	// One that does not restore leaves the others to be tested.
+	var failed error
 	for i, artifact := range set.artifacts(backup.ArtifactKindPostgresDatabase) {
 		if err := p.restoreDatabase(ctx, set, artifact, p.rowCounts[i]); err != nil {
-			return fmt.Errorf("restore database %q: %w", artifact.Name, err)
+			failed = errors.Join(failed, fmt.Errorf("restore database %q: %w", artifact.Name, err))
+			if ctx.Err() != nil {
+				break
+			}
 		}
 	}
-	return nil
+	return failed
 }
 
 // startThrowaway runs a new cluster reachable only through a socket in the

@@ -186,6 +186,11 @@ func (r *runner) produce(ctx context.Context, catalog *catalog, status *backup.S
 	if err := errors.Join(testErr, offHostErr); err != nil && ctx.Err() != nil {
 		return err
 	}
+	// The set is good for the databases it holds, so it is current all the same.
+	var missingErr error
+	if len(set.missing) > 0 {
+		missingErr = failuref(backup.FailurePostgresBackup, "not in this set, because they accept no connections: %q", set.missing)
+	}
 	removed, pruneErr := catalog.prune(ctx, r.keep, set.id)
 	if len(removed) > 0 {
 		r.logf("retention removed %d old sets", len(removed))
@@ -193,7 +198,7 @@ func (r *runner) produce(ctx context.Context, catalog *catalog, status *backup.S
 	if pruneErr != nil {
 		pruneErr = failure(backup.FailureRetention, pruneErr)
 	}
-	return errors.Join(testErr, offHostErr, pruneErr)
+	return errors.Join(testErr, offHostErr, missingErr, pruneErr)
 }
 
 // checkSpace compares worst-case estimates with free space before any write.

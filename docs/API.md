@@ -288,7 +288,7 @@ Every key is always present. Times are RFC 3339 UTC with optional fractional sec
 | `not_supported` | PostgreSQL or Redis does not run on this host, its version has no tools here, or the configured port is not the installed cluster's |
 | `disk_full` | Not enough free space before the start, or the disk was about to fill up |
 | `postgres_unavailable` | The local PostgreSQL socket did not answer |
-| `postgres_backup_failed` | A role or database dump failed |
+| `postgres_backup_failed` | A role or database dump failed, or a project database accepts no connections and is missing from the set |
 | `redis_unavailable` | Redis or its container did not answer |
 | `redis_backup_failed` | Saving or copying the Redis dump failed |
 | `sqlite_backup_failed` | The Redgres state snapshot failed or did not verify |

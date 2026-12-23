@@ -25,7 +25,7 @@ One run:
 4. Restores the whole set into throwaway copies (section 4).
 5. Runs the optional off-host command (section 5), publishes `current.json` and prunes old sets (section 6).
 
-A failed or cancelled run never damages an older set and leaves no partial files. If the restore test fails, the new set stays on disk, marked as failed, for inspection, and is still copied off the host; `current.json` stays on the previous set. If only the off-host command fails, the local set is published without off-host evidence and the run still exits non-zero.
+A failed or cancelled run never damages an older set and leaves no partial files. If the restore test fails, the new set stays on disk, marked as failed, for inspection, and is still copied off the host; `current.json` stays on the previous set. If only the off-host command fails, the local set is published without off-host evidence and the run still exits non-zero. The same goes for a database of a project that accepts no connections: it is missing from the set, the others are published, and the run ends as failed and names it.
 
 ## 3. What a set contains
 
@@ -35,12 +35,12 @@ Sets live in `<REDGRES_BACKUP_CATALOG>/sets/<32 hex id>/`, directories 0700 and 
 |---|---|
 | `manifest.json` | Schema v1 manifest of this set, with paths relative to the set directory |
 | `postgres-globals.sql` | Roles, password hashes, grants and tablespaces from `pg_dumpall --globals-only` |
-| `postgres-NNNN.dump` | One custom-format dump per connectable database that is not a template, including `database_console_vault` and `postgres`. The manifest maps each file to its database name. A database that an interrupted `DROP DATABASE` left behind is skipped: PostgreSQL refuses every connection to it, and it can only be dropped again |
+| `postgres-NNNN.dump` | One custom-format dump per database, including `database_console_vault` and `postgres`, but not the templates of the superuser. The manifest maps each file to its database name. A database that an interrupted `DROP DATABASE` left behind is skipped: PostgreSQL refuses every connection to it, and it can only be dropped again |
 | `redis.rdb` | The RDB written by a `BGSAVE` that this run started and saw succeed |
 | `redis-users.acl` | `ACL LIST` output: Redis users with password hashes |
 | `redgres.sqlite` | Consistent SQLite control state (section 7) |
 
-A set does **not** contain `/etc/redgres` (configuration, passwords, `secrets/legacy-vault-secret`), TLS keys, Cloudflare tokens, PostgreSQL configuration files, template databases or extension packages. Without `legacy-vault-secret` the project passwords in the vault cannot be read again. Keep these files separately, encrypted, and not next to the sets.
+A set does **not** contain `/etc/redgres` (configuration, passwords, `secrets/legacy-vault-secret`), TLS keys, Cloudflare tokens, PostgreSQL configuration files, the superuser's template databases or extension packages. Rows of a table that belongs to an extension are in a dump only if the extension asks for that. Without `legacy-vault-secret` the project passwords in the vault cannot be read again. Keep these files separately, encrypted, and not next to the sets.
 
 A set holds all application data and password hashes unencrypted. Treat every copy as a secret.
 

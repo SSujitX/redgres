@@ -234,6 +234,7 @@ type backupSet struct {
 	root     *os.Root
 	placed   bool
 	shared   []string        // artifacts the application user may read
+	missing  []string        // databases that could not be read
 	manifest backup.Manifest // artifact paths are relative to the set
 }
 

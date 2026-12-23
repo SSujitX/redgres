@@ -22,6 +22,7 @@ type fakeSource struct {
 	prepareErr error
 	captureErr error
 	testErr    error
+	missing    []string
 	onCapture  func()
 	onTest     func()
 	hang       bool // the restore test runs until it is stopped
@@ -41,6 +42,7 @@ func (f *fakeSource) capture(ctx context.Context, set *backupSet, _ string) erro
 		return err
 	}
 	set.shared = append(set.shared, dump.Path)
+	set.missing = append(set.missing, f.missing...)
 	if f.onCapture != nil {
 		f.onCapture()
 	}
@@ -275,6 +277,21 @@ func TestFailedRestoreTestIsStillCopiedOffHost(t *testing.T) {
 	wantFailure(t, r, r.run(context.Background()), backup.FailureRestoreTest)
 	src.testErr = nil
 	wantFailure(t, r, r.run(context.Background()), backup.FailureOffHost)
+}
+
+func TestMissingDatabaseIsNotSilent(t *testing.T) {
+	src := &fakeSource{missing: []string{"closed"}}
+	r := testRunner(t, src)
+	r.offHost = func(context.Context, string) error { return nil }
+	err := r.run(context.Background())
+	wantFailure(t, r, err, backup.FailurePostgresBackup)
+	if !strings.Contains(err.Error(), `"closed"`) {
+		t.Fatalf("error does not name the database: %v", err)
+	}
+	// What the set does hold is as good as in any other.
+	if got := gate(loadCurrent(t, r)); !got.Allowed {
+		t.Fatalf("gate = %+v", got)
+	}
 }
 
 func TestRestoreTestStopsBeforeTheDiskIsFull(t *testing.T) {
