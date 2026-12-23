@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -178,6 +179,20 @@ func TestTerminalOnAndCreateOwnerWithTheRealHelper(t *testing.T) {
 	opens := func(password string) error {
 		_, err := command.client.Open(ctx, caller, "owner", password, 80, 24)
 		return err
+	}
+	if err := opens(consolePassword); err != nil {
+		t.Fatal(err)
+	}
+
+	// Without root nothing can be changed, only said.
+	var said bytes.Buffer
+	asService := command
+	asService.out = &said
+	if err := asService.follow(ctx, false, path, "a password from create-owner"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(said.String(), "still asks for the password of before") || !strings.Contains(said.String(), turnTerminalOn) {
+		t.Fatalf("said %q", said.String())
 	}
 	if err := opens(consolePassword); err != nil {
 		t.Fatal(err)
