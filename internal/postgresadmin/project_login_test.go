@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -124,6 +125,29 @@ func TestProjectLoginNeverPrintsThePassword(t *testing.T) {
 	}
 	if got := fmt.Sprintf("%+v", &login); strings.Contains(got, "canary") {
 		t.Errorf("pointer = %q", got)
+	}
+}
+
+func TestEveryPartOfANoticeCounts(t *testing.T) {
+	empty := noticeBytes(&pgconn.Notice{})
+	if empty <= 0 {
+		t.Error("an empty notice is free")
+	}
+	fields := reflect.TypeFor[pgconn.Notice]()
+	for i := range fields.NumField() {
+		field := fields.Field(i)
+		switch field.Name {
+		case "Severity", "SeverityUnlocalized", "File", "Routine": // PostgreSQL itself fills these
+			continue
+		}
+		if field.Type.Kind() != reflect.String {
+			continue
+		}
+		notice := &pgconn.Notice{}
+		reflect.ValueOf(notice).Elem().Field(i).SetString(strings.Repeat("x", 1000))
+		if got := noticeBytes(notice); got != empty+1000 {
+			t.Errorf("%s counts %d bytes", field.Name, got-empty)
+		}
 	}
 }
 

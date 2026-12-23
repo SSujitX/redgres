@@ -108,6 +108,19 @@ const (
 	maxNoticeBytes = 1 << 20
 )
 
+// noticeBytes counts every text that project code can put into a notice, and
+// something for the notice itself: many empty ones are work as well.
+func noticeBytes(notice *pgconn.Notice) int {
+	size := 128
+	for _, text := range []string{
+		notice.Code, notice.Message, notice.Detail, notice.Hint, notice.Where, notice.InternalQuery,
+		notice.SchemaName, notice.TableName, notice.ColumnName, notice.DataTypeName, notice.ConstraintName,
+	} {
+		size += len(text)
+	}
+	return size
+}
+
 // projectConn is a session as the role of a project database. It starts with
 // only pg_catalog in its search path, so that Redgres' own questions about a
 // table cannot find an operator of the project first. Statements that touch rows
@@ -143,7 +156,7 @@ func (c PoolCatalog) connectProject(ctx context.Context, login ProjectLogin) (*p
 	}
 	heard := 0
 	connCfg.OnNotice = func(conn *pgconn.PgConn, notice *pgconn.Notice) {
-		heard += len(notice.Message) + len(notice.Detail) + len(notice.Hint) + len(notice.Where)
+		heard += noticeBytes(notice)
 		if heard > maxNoticeBytes {
 			_ = conn.Conn().Close()
 		}

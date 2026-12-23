@@ -323,6 +323,12 @@ CREATE FUNCTION louder_text(louder) RETURNS text LANGUAGE plpgsql AS $$ BEGIN
 CREATE CAST (louder AS text) WITH FUNCTION louder_text(louder);
 CREATE TABLE nn (id int PRIMARY KEY, x louder);
 INSERT INTO nn SELECT g, ROW('a')::louder FROM generate_series(1, 20) g;
+CREATE TYPE sly AS (v text);
+CREATE FUNCTION sly_text(sly) RETURNS text LANGUAGE plpgsql AS $$ BEGIN
+	PERFORM set_config('client_min_messages', 'notice', false); RAISE NOTICE 'x' USING COLUMN = repeat('x', 30000000); RETURN 'ok'; END $$;
+CREATE CAST (sly AS text) WITH FUNCTION sly_text(sly);
+CREATE TABLE ns (id int PRIMARY KEY, x sly);
+INSERT INTO ns SELECT g, ROW('a')::sly FROM generate_series(1, 20) g;
 CREATE FUNCTION remark() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
 	PERFORM set_config('client_min_messages', 'notice', false); RAISE NOTICE 'saved %', NEW.id; RETURN NEW; END $$;
 CREATE TABLE r (id int PRIMARY KEY);
@@ -340,12 +346,14 @@ CREATE TRIGGER fail BEFORE INSERT ON e FOR EACH ROW EXECUTE FUNCTION fail()`)
 		t.Errorf("reading beside notices took %d MiB", got>>20)
 	}
 	// Project code can turn notices on again. The first large one ends the session.
-	if got := allocated(func() {
-		if rec := l.call(t, http.MethodGet, "nn", "/rows", ""); rec.Code != http.StatusServiceUnavailable {
-			t.Errorf("twenty large notices = %d", rec.Code)
+	for _, table := range []string{"nn", "ns"} {
+		if got := allocated(func() {
+			if rec := l.call(t, http.MethodGet, table, "/rows", ""); rec.Code != http.StatusServiceUnavailable {
+				t.Errorf("twenty large notices in %s = %d", table, rec.Code)
+			}
+		}); got > 192<<20 {
+			t.Errorf("notices that were turned on in %s took %d MiB", table, got>>20)
 		}
-	}); got > 192<<20 {
-		t.Errorf("notices that were turned on took %d MiB", got>>20)
 	}
 	want(t, "a short notice", l.insert(t, "r", map[string]*string{"id": str("1")}), http.StatusCreated)
 	if got := allocated(func() {
