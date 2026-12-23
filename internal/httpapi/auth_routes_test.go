@@ -13,6 +13,7 @@ import (
 
 	"github.com/SSujitX/redgres/internal/auth"
 	"github.com/SSujitX/redgres/internal/buildinfo"
+	"github.com/SSujitX/redgres/internal/hostsystem"
 )
 
 const ownerPassword = "owner-secret-15"
@@ -913,6 +914,10 @@ func TestSessionReportsReleaseVersion(t *testing.T) {
 	h := srv.Handler()
 	cookie, csrf := login(t, h)
 	if rec := serve(h, authed(http.MethodGet, "/api/v1/session", cookie, csrf, "")); !strings.Contains(rec.Body.String(), `"version":"9.8.7"`) {
+		t.Fatalf("session = %s", rec.Body.String())
+	}
+	srv.system = hostsystem.RHEL
+	if rec := serve(h, authed(http.MethodGet, "/api/v1/session", cookie, csrf, "")); !strings.Contains(rec.Body.String(), `"system":"rhel"`) {
 		t.Fatalf("session = %s", rec.Body.String())
 	}
 }

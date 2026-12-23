@@ -28,18 +28,33 @@ const (
 	// MaxSources is how many addresses and networks may be let in.
 	MaxSources = 32
 
+	// RequestLife is how long an opening request may wait for the root job, and how
+	// long the console waits for its answer. The job takes up to a minute for logins
+	// that began before the change, beside the restarts.
+	RequestLife = 4 * time.Minute
+
 	maxFileBytes = 16 << 10
 )
 
-// Reasons a job gives when it did not do what was asked. In each of these cases
-// the server is back in the state it had before.
+// Reasons a job gives when it did not do what was asked. After an opening that
+// failed the server is back in the state it had before. After a closing it is as
+// far closed as it could be.
 const (
 	ReasonNotManaged = "not_managed" // the settings of PostgreSQL are not the ones Redgres wrote
 	ReasonInvalid    = "invalid_request"
+	ReasonTooLate    = "too_late"         // the job saw an opening request only after its time
 	ReasonPostgres   = "postgres_failed"  // PostgreSQL did not start with the new settings
 	ReasonPgBouncer  = "pgbouncer_failed" // the same for PgBouncer
 	ReasonFirewall   = "firewall_failed"
 	ReasonInternal   = "internal"
+)
+
+// States of the firewall. Off and none leave the list of addresses to PostgreSQL
+// and PgBouncer alone.
+const (
+	FirewallOn   = "on"
+	FirewallOff  = "off"
+	FirewallNone = "none"
 )
 
 var (
@@ -56,20 +71,32 @@ var requestID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 // Request is what the owner asked for. A closing request has no Host and no
 // Sources.
 type Request struct {
-	ID      string   `json:"id"`
-	Open    bool     `json:"open"`
-	Host    string   `json:"host,omitempty"`    // what other computers call this server
-	Sources []string `json:"sources,omitempty"` // networks that may connect, such as 203.0.113.7/32
+	ID      string    `json:"id"`
+	Open    bool      `json:"open"`
+	Host    string    `json:"host,omitempty"`    // what other computers call this server
+	Sources []string  `json:"sources,omitempty"` // networks that may connect, such as 203.0.113.7/32
+	At      time.Time `json:"at"`                // set by WriteRequest
+}
+
+// Waits says whether a request may still wait for its answer. A time in the future
+// comes from a clock that was put back and counts as over; a second is allowed for
+// one that is only being corrected.
+func (r Request) Waits(life time.Duration) bool {
+	age := time.Since(r.At)
+	return age > -time.Second && age < life
 }
 
 // Result is what is in force after the job with this ID.
 type Result struct {
-	ID      string    `json:"id"`
-	Open    bool      `json:"open"`
-	Host    string    `json:"host,omitempty"`
-	Sources []string  `json:"sources,omitempty"`
-	Failed  string    `json:"failed,omitempty"` // a Reason constant; empty when the job did what was asked
-	At      time.Time `json:"at"`
+	ID      string   `json:"id"`
+	Open    bool     `json:"open"`
+	Host    string   `json:"host,omitempty"`
+	Sources []string `json:"sources,omitempty"`
+	Failed  string   `json:"failed,omitempty"`  // a Reason constant; empty when the job did what was asked
+	Closing bool     `json:"closing,omitempty"` // the job was asked to close
+	// Firewall is empty when it did not answer.
+	Firewall string    `json:"firewall,omitempty"`
+	At       time.Time `json:"at"`
 }
 
 // Normalize checks a request and brings its addresses to one form. Console and
@@ -79,7 +106,7 @@ func (r Request) Normalize() (Request, error) {
 		return Request{}, ErrInvalidID
 	}
 	if !r.Open {
-		return Request{ID: r.ID}, nil
+		return Request{ID: r.ID, At: r.At}, nil
 	}
 	host, err := NormalizeHost(r.Host)
 	if err != nil {
@@ -89,7 +116,7 @@ func (r Request) Normalize() (Request, error) {
 	if err != nil {
 		return Request{}, err
 	}
-	return Request{ID: r.ID, Open: true, Host: host, Sources: sources}, nil
+	return Request{ID: r.ID, Open: true, Host: host, Sources: sources, At: r.At}, nil
 }
 
 // NormalizeSources turns addresses and networks into networks without doubles.
@@ -213,6 +240,7 @@ func WriteRequest(path string, req Request) error {
 	if err != nil {
 		return err
 	}
+	req.At = time.Now().UTC()
 	return writeJSON(path, req, 0o600)
 }
 
@@ -222,21 +250,20 @@ func WriteResult(path string, res Result) error {
 	return writeJSON(path, res, 0o644)
 }
 
-// ReadRequest returns the last request of the console and when it was made. The
-// zero Request says that there was none.
-func ReadRequest(path string) (Request, time.Time, error) {
+// ReadRequest returns the last request of the console. The zero Request says that
+// there was none.
+func ReadRequest(path string) (Request, error) {
 	var req Request
-	at, err := readJSON(path, &req)
-	if err != nil {
-		return Request{}, time.Time{}, err
+	if err := readJSON(path, &req); err != nil {
+		return Request{}, err
 	}
-	return req, at, nil
+	return req, nil
 }
 
 // ReadResult returns the zero Result, which says closed, when no job ran yet.
 func ReadResult(path string) (Result, error) {
 	var res Result
-	if _, err := readJSON(path, &res); err != nil {
+	if err := readJSON(path, &res); err != nil {
 		return Result{}, err
 	}
 	return res, nil
@@ -245,30 +272,30 @@ func ReadResult(path string) (Result, error) {
 // readJSON is safe for root although the console owns the directory of the
 // request: it follows no link, does not wait on a pipe, and no error repeats what
 // the file holds.
-func readJSON(path string, value any) (time.Time, error) {
+func readJSON(path string, value any) error {
 	f, err := os.OpenFile(path, os.O_RDONLY|openSafely, 0)
 	if errors.Is(err, os.ErrNotExist) {
-		return time.Time{}, nil
+		return nil
 	}
 	if err != nil {
-		return time.Time{}, err
+		return err
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		return time.Time{}, err
+		return err
 	}
 	if !info.Mode().IsRegular() {
-		return time.Time{}, fmt.Errorf("%s: %w", path, ErrUnreadable)
+		return fmt.Errorf("%s: %w", path, ErrUnreadable)
 	}
 	body, err := io.ReadAll(io.LimitReader(f, maxFileBytes+1))
 	if err != nil {
-		return time.Time{}, err
+		return err
 	}
 	if len(body) > maxFileBytes || json.Unmarshal(body, value) != nil {
-		return time.Time{}, fmt.Errorf("%s: %w", path, ErrUnreadable)
+		return fmt.Errorf("%s: %w", path, ErrUnreadable)
 	}
-	return info.ModTime(), nil
+	return nil
 }
 
 func writeJSON(path string, value any, mode os.FileMode) error {

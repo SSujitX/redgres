@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import CommandText from "../../components/CommandText";
 import Icon from "../../components/icons";
-import { commandGroups, serverCommands, type ServerCommand } from "../docs/commands";
+import { useServerSystem } from "../../serverSystem";
+import { commandGroups, commandsFor, type ServerCommand } from "../docs/commands";
 import { effectText } from "../docs/CommandLine";
 import { leaveHint } from "./keys";
 
@@ -17,22 +18,21 @@ function matches(command: ServerCommand, words: string[]): boolean {
   return words.every((word) => text.includes(word));
 }
 
-const commandsHere = serverCommands.filter((command) => !command.overSsh);
-
 /** The commands of the documentation that work in here. Choosing one puts it at the prompt and does not run it. */
 export default function CommandPanel({ disabled, onClose, onChoose }: CommandPanelProps) {
   const [filter, setFilter] = useState("");
   const field = useRef<HTMLInputElement>(null);
+  const system = useServerSystem();
   const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const groups = useMemo(
     () =>
       commandGroups
         .map((group) => ({
           ...group,
-          commands: commandsHere.filter((command) => command.group === group.id && matches(command, words)),
+          commands: commandsFor(system).filter((command) => !command.overSsh && command.group === group.id && matches(command, words)),
         }))
         .filter((group) => group.commands.length > 0),
-    [filter],
+    [filter, system],
   );
 
   useEffect(() => {

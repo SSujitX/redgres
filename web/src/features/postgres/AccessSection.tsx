@@ -1,11 +1,12 @@
 import { useId, useRef, useState, type ReactNode } from "react";
-import type { PostgresAccess } from "../../api/postgresAccess";
+import { withoutFirewall, type PostgresAccess } from "../../api/postgresAccess";
 import NameText from "../../components/NameText";
 import type { SectionId } from "../../nav";
 import { displayText } from "../../text/displayText";
 import { headingPlace } from "../docs/places";
 import SettingRow from "../settings/SettingRow";
-import AccessDialog, { type AccessDraft } from "./AccessDialog";
+import AccessDialog, { NoFirewall, type AccessDraft } from "./AccessDialog";
+import ByHand from "./ByHand";
 import AccessMark from "./AccessMark";
 import { containerNetwork, isEveryAddress, shortSource } from "./addresses";
 import CloseAccessDialog from "./CloseAccessDialog";
@@ -55,13 +56,8 @@ export default function AccessSection({ csrf, access, onNavigate, onSelectArticl
         {state.failed === "not_managed"
           ? "The network settings of this PostgreSQL are not the ones Redgres wrote, so it leaves them alone."
           : "Redgres does not manage the network settings of this PostgreSQL, so it cannot open or close it."}{" "}
-        <button
-          type="button"
-          className="doc-link"
-          onClick={() => onSelectArticle("postgres-connect", headingPlace("Open it by hand"))}
-        >
-          How to open it by hand
-        </button>
+        {state.open ? "Other computers can reach it now. " : ""}
+        <ByHand open={state.open} onSelectArticle={onSelectArticle} />
       </>
     );
 
@@ -99,7 +95,7 @@ export default function AccessSection({ csrf, access, onNavigate, onSelectArticl
         </p>
       ) : null}
       {state?.available && !state.applying && state.failed ? (
-        <Failure reason={state.failed} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />
+        <Failure state={state} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />
       ) : null}
       {state?.available && state.open ? <Facts state={state} onNavigate={onNavigate} /> : null}
       {dialog === "open" && state ? (
@@ -140,9 +136,9 @@ function StateMeaning({ state, silent }: { state: PostgresAccess; silent: boolea
     if (silent) {
       return "The server does not answer yet. This page keeps asking.";
     }
-    return state.open
+    return state.open && state.asked !== "close"
       ? "Connections from computers that may no longer connect end. This can take a minute."
-      : "PostgreSQL restarts, and open connections break for some seconds.";
+      : `${state.pooled_port ? "PostgreSQL and PgBouncer restart" : "PostgreSQL restarts"}, and open connections break for some seconds.`;
   }
   if (!state.open) {
     return "PostgreSQL answers programs on this server only.";
@@ -203,6 +199,11 @@ function Facts({ state, onNavigate }: { state: PostgresAccess; onNavigate: (id: 
         A computer on the list does not get through? The firewall of your hosting provider has to let{" "}
         {ports.length > 1 ? `ports ${ports.join(" and ")}` : `port ${ports[0]}`} pass as well.
       </p>
+      {withoutFirewall(state) && !isEveryAddress(state.sources) ? (
+        <p className="muted-copy access-hint">
+          <NoFirewall />
+        </p>
+      ) : null}
     </>
   );
 }
@@ -241,11 +242,11 @@ function Sources({ sources, yours }: { sources: string[]; yours: string }) {
 
 /** What happened to the last request, and what to do. What is in force stands above it. */
 function Failure({
-  reason,
+  state,
   onNavigate,
   onSelectArticle,
 }: {
-  reason: string;
+  state: PostgresAccess;
   onNavigate: (id: SectionId) => void;
   onSelectArticle: (id: string, place?: string) => void;
 }) {
@@ -258,8 +259,24 @@ function Failure({
       says why.
     </>
   );
+  // Nothing opens again when closing fails. What is still open needs another try.
+  const again = "Other computers can still connect. Close access again.";
+  const closing: Record<string, ReactNode> = state.open
+    ? {
+        postgres_failed: <>PostgreSQL did not close. {again} {logs("Database server")}</>,
+        pgbouncer_failed: <>PostgreSQL is closed, but PgBouncer is not. {again} {logs("PgBouncer")}</>,
+        other: <>Not everything closed. {again} {logs("Everything")}</>,
+      }
+    : {
+        postgres_failed: <>Access is closed, but PostgreSQL reported an error. {logs("Database server")}</>,
+        pgbouncer_failed: <>Access is closed, but PgBouncer reported an error. {logs("PgBouncer")}</>,
+        firewall_failed:
+          "Access is closed, but the firewall of this server still has the rules for it. They let nobody in now, and Redgres tries every hour to remove them.",
+        other: <>Access is closed, but the server reported an error. {logs("Everything")}</>,
+      };
   const texts: Record<string, ReactNode> = {
     invalid_request: "The server did not accept the addresses. Nothing was changed. Check them and try again.",
+    too_late: "The server got to the last request too late, so it changed nothing. Try again.",
     postgres_failed: <>PostgreSQL did not start with the new settings, so the former ones are back. {logs("Database server")}</>,
     pgbouncer_failed: <>PgBouncer did not start with the new settings, so the former ones are back. {logs("PgBouncer")}</>,
     firewall_failed: (
@@ -285,12 +302,12 @@ function Failure({
         , then try again.
       </>
     ),
+    other: <>The change did not work on the server, so everything is as it was. Try again. {logs("Everything")}</>,
   };
+  const shown = state.asked === "close" && state.failed !== "no_answer" ? closing : texts;
   return (
     <p className="form-warning" role="alert">
-      {texts[reason] ?? (
-        <>The change did not work on the server, so everything is as it was. Try again. {logs("Everything")}</>
-      )}
+      {shown[state.failed] ?? shown.other}
     </p>
   );
 }

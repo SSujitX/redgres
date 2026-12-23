@@ -491,16 +491,17 @@ Who may connect, what this console may change, and how much it keeps, on one pag
 ### Access from other computers
 
 - The first row of PostgreSQL says what is in force, in the words of Security overview, and what that means.
-- Open, it shows who may connect, the address and ports, and what the certificate is worth. A self-signed one encrypts but proves nothing, and the text leads to **Domain & Network**. One line says that a firewall of the hosting provider has to let the ports pass as well, because Redgres cannot see it. More than seven addresses are cut to six until the owner asks for the rest.
+- Open, it shows who may connect, the address and ports, and what the certificate is worth. A self-signed one encrypts but proves nothing, and the text leads to **Domain & Network**. One line says that a firewall of the hosting provider has to let the ports pass as well, because Redgres cannot see it. Where the server itself has no active firewall, one sentence says that PostgreSQL alone turns other addresses away; it stands in the dialog as well, below the list, and not where every address may connect. More than seven addresses are cut to six until the owner asks for the rest.
 - **Open access** and **Change** ask for the address of this server, for who may connect, and for the Redgres password. With a domain the address is decided and the field cannot be changed.
 - "Only these addresses" is always the preselected choice, also when every address may connect now. "Every address" says that only the passwords then keep strangers out. Typing `0.0.0.0/0`, or a network shorter than `/8` (IPv6: `/16`), into the list is refused and points at that choice.
 - One press adds the address the browser comes from, and one the network of the containers on this server. A browser that came over IPv6 gets a hint, because a program can come over IPv4.
 - A field is judged after it was left or sent, not while it is typed. A refusal of the server stands at the field it is about.
+- Closing the dialog after addresses were typed asks **Close without keeping it?**, as rows and keys do.
 - Before the owner confirms, the dialog says that PostgreSQL and PgBouncer restart and every open connection breaks for some seconds.
 - **Close access** asks once and takes no password, because it only makes the server safer.
-- While the change is made, the row says so and asks the server every two seconds, also after the page is loaded again. No answer and 503 are expected then and are not shown as an error; after ten seconds the text says that the server does not answer yet.
-- A change that failed is reported below what is in force, with the reason and what to do. The next attempt starts from what was entered, without the password.
-- A PostgreSQL that Redgres did not install has no button. The row says why and opens the documentation at **Open it by hand**.
+- While the change is made, the row says so, with what happens to connections when it opens, changes or closes, and asks the server every two seconds, also after the page is loaded again. No answer and 503 are expected then and are not shown as an error; after ten seconds the text says that the server does not answer yet.
+- A change that failed is reported below what is in force, with the reason and what to do. The next attempt starts from what was entered, without the password. After a closing that failed the text never says that all is as before: it names what still lets others in and asks to close it again, or says that it is closed all the same.
+- A PostgreSQL that Redgres did not install has no button. The row says why and opens the documentation at **Open it by hand**, or at **Close it by hand** when something listens for other computers.
 - The password is dropped from the page with every answer.
 
 ### Logs and records
@@ -525,7 +526,7 @@ Who may connect, what this console may change, and how much it keeps, on one pag
 - Articles name buttons, pages and logs exactly as the console does, and commands exactly as the installed release does.
 - From 1280px the article stands beside the contents, which stay in view and scroll on their own. Below, it replaces them and **Back to documentation** returns.
 - An article is a step in the browser history: Back returns to the list, on the article it came from, and a reload keeps the article open.
-- Articles and commands are part of the application. The commands are data (`web/src/features/docs/commands.ts`), so that the articles, **All commands** and the terminal show the same.
+- Articles and commands are part of the application. The commands are data (`web/src/features/docs/commands.ts`), so that the articles, **All commands** and the terminal show the same. They are written for Ubuntu and Debian; `commandsRhel.ts` replaces what AlmaLinux needs differently. The console knows the system of the server (`system` in `GET /api/v1/session`) and shows only its commands, without a switch. A sentence that is true on one kind of system only stands in `<On system="…">`; everywhere else the text says “the system”.
 
 ## Accessibility
 

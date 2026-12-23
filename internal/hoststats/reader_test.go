@@ -78,6 +78,21 @@ const (
 	inDocker     = "/system.slice/docker-"
 )
 
+// AlmaLinux has no slice of its own for PostgreSQL.
+func TestPostgresOnAlmaLinux(t *testing.T) {
+	t.Parallel()
+	f := newFakeServer(t)
+	const unit = "/system.slice/postgresql-18.service"
+	f.group(unit, 1_000_000, 90_000, 40_000, 100, 101)
+	f.process(100, "postgres", 26, 0, 300, unit)
+	f.process(101, "postgres", 26, 0, 10, unit)
+	f.group("/system.slice/postgresql-setup.service", 1, 70_000, 0, 102)
+	stats := f.after(func() {})
+	if got := stats.Services[0]; got.ID != PostgreSQL || !got.Running || got.Processes != 2 || got.MemoryBytes == nil || *got.MemoryBytes != 50_000 {
+		t.Errorf("PostgreSQL: %+v", got)
+	}
+}
+
 func near(got *float64, want float64) bool { return got != nil && *got > want-0.2 && *got < want+0.2 }
 
 func TestLookAtABusyServer(t *testing.T) {

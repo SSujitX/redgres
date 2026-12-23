@@ -59,18 +59,27 @@ func TestDamagedMarks(t *testing.T) {
 }
 
 func TestPgBouncerSettings(t *testing.T) {
-	open := setBouncer(freshINI, true)
+	open := setBouncer(freshINI, true, true)
 	if is, err := bouncerOpen(open); err != nil || !is {
 		t.Errorf("open: %v, %v", is, err)
 	}
 	if !strings.Contains(open, "listen_addr = *\nlisten_port = 6432\nauth_type = hba\nauth_hba_file = "+bouncerHBA+"\nauth_file") {
 		t.Errorf("got %s", open)
 	}
-	if again := setBouncer(open, true); again != open {
+	if again := setBouncer(open, true, true); again != open {
 		t.Error("opening twice changes the file")
 	}
-	if closed := setBouncer(open, false); closed != freshINI {
-		t.Errorf("closed: %s", closed)
+	closing := setBouncer(open, false, false)
+	if is, err := bouncerOpen(closing); err != nil || is || strings.Count(closing, bouncerHBA) != 1 {
+		t.Errorf("closing: %v, %v, %s", is, err, closing)
+	}
+	for _, from := range []string{open, closing} {
+		if closed := setBouncer(from, false, true); closed != freshINI {
+			t.Errorf("closed: %s", closed)
+		}
+	}
+	if same := setBouncer(freshINI, false, false); same != freshINI {
+		t.Errorf("closed already: %s", same)
 	}
 	for _, line := range []string{"listen_addr = 10.0.0.5", "LISTEN_ADDR=*", "auth_hba_file = /tmp/x", "%include /tmp/x"} {
 		if _, err := bouncerOpen(freshINI + line + "\n"); err == nil {

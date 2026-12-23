@@ -21,9 +21,11 @@ const maxFiles = 100_000
 
 // file is one file of a log.
 type file struct {
-	name   string
-	log    string // the log it belongs to
-	number int    // of an archive; 0 for the log itself and for what was left unfinished
+	name string
+	log  string // the log it belongs to
+	// number is that of an archive, or its day as -20261224, so that the older one
+	// is always larger. It is 0 for the log itself and for what was left unfinished.
+	number int
 	gz     bool
 	info   fs.FileInfo
 	bytes  int64
@@ -66,7 +68,11 @@ func (g group) list(ctx context.Context, dir *os.Root) (listing, error) {
 			return nil
 		}
 		f := file{name: name, log: m[1], gz: m[3] != "", info: info, bytes: allocated(info)}
-		f.number, _ = strconv.Atoi(m[2])
+		number := m[2]
+		if len(m) > 5 && m[5] != "" {
+			number, f.gz = "-"+m[5], m[6] != ""
+		}
+		f.number, _ = strconv.Atoi(number)
 		if name == f.log {
 			l.logs = append(l.logs, f)
 		} else {
@@ -146,7 +152,7 @@ func (t *tidier) prune(ctx context.Context, dir *os.Root, l *listing, budget, sh
 	})
 	var failed error
 	l.archives = slices.DeleteFunc(l.archives, func(f file) bool {
-		if ctx.Err() != nil || (sum <= budget && f.number > 0) || !stands(dir, f.name, f.info) {
+		if ctx.Err() != nil || (sum <= budget && f.number != 0) || !stands(dir, f.name, f.info) {
 			return false
 		}
 		if err := dir.Remove(f.name); err != nil {

@@ -4,8 +4,13 @@ import CommandLine from "./CommandLine";
 import DocsPage from "./DocsPage";
 import { logNames } from "../logs/sources";
 import { docArticleIds, docArticles, docGroups, lookupDoc } from "./catalog";
-import { commandGroups, filterCommands, lookupCommand, serverCommands, type ServerCommand } from "./commands";
+import { commandGroups, commandsFor, filterCommands, lookupCommand, type ServerCommand } from "./commands";
+import { rhelCommands } from "./commandsRhel";
 import { commandPlace, headingPlace } from "./places";
+import { ServerSystemContext, type ServerSystem } from "../../serverSystem";
+
+const systems: ServerSystem[] = ["debian", "rhel"];
+const serverCommands = commandsFor("debian");
 
 const writeText = vi.fn<(text: string) => Promise<void>>();
 
@@ -19,18 +24,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function show(article: string | null, place: string | null = null, onTryCommand?: (text: string) => void) {
+function show(article: string | null, place: string | null = null, onTryCommand?: (text: string) => void, system: ServerSystem = "debian") {
   const onSelectArticle = vi.fn();
   const onBack = vi.fn();
   const page = (id: string | null, at: string | null, nonce: number) => (
-    <DocsPage
-      focusArticle={id}
-      focusPlace={at}
-      focusNonce={nonce}
-      onSelectArticle={onSelectArticle}
-      onBack={onBack}
-      onTryCommand={onTryCommand}
-    />
+    <ServerSystemContext.Provider value={system}>
+      <DocsPage
+        focusArticle={id}
+        focusPlace={at}
+        focusNonce={nonce}
+        onSelectArticle={onSelectArticle}
+        onBack={onBack}
+        onTryCommand={onTryCommand}
+      />
+    </ServerSystemContext.Provider>
   );
   const view = render(page(article, place, 0));
   return {
@@ -42,14 +49,16 @@ function show(article: string | null, place: string | null = null, onTryCommand?
 }
 
 function command(id: string): ServerCommand {
-  const found = lookupCommand(id);
+  const found = lookupCommand(id, "debian");
   if (!found) {
     throw new Error(id);
   }
   return found;
 }
 
-describe("the commands", () => {
+describe.each(systems)("the commands on %s", (system) => {
+  const serverCommands = commandsFor(system);
+
   it("have an id of their own, a title of their own and a known group", () => {
     expect(new Set(serverCommands.map((item) => item.id)).size).toBe(serverCommands.length);
     expect(new Set(serverCommands.map((item) => item.title)).size).toBe(serverCommands.length);
@@ -78,7 +87,9 @@ describe("the commands", () => {
         expect(pattern, id).toMatch(/\.(service|socket|timer)$/);
       }
     }
-    expect(command("postgres-restart").text).toBe("systemctl restart 'postgresql@*-main.service'");
+    expect(lookupCommand("postgres-restart", system)?.text).toBe(
+      `systemctl restart '${system === "rhel" ? "postgresql-*" : "postgresql@*-main"}.service'`,
+    );
   });
 
   it("never carry a password", () => {
@@ -92,7 +103,7 @@ describe("the commands", () => {
   });
 
   it("explain every word in capitals that the owner has to replace", () => {
-    const placeholders = ["NAME", "VERSION", "PROJECT_USER", "DATABASE", "FILE", "HOSTNAME", "ADDRESS", "PORT", "NUMBER", "PID", "MAJOR", "SERVER", "USER"];
+    const placeholders = ["NAME", "VERSION", "PROJECT_USER", "DATABASE", "FILE", "HOSTNAME", "ADDRESS", "PORT", "NUMBER", "LINE", "PID", "MAJOR", "SERVER", "USER"];
     for (const { id, text, note } of serverCommands) {
       for (const word of placeholders) {
         // Not SQL, not a shell variable and not a part of a longer name.
@@ -107,10 +118,31 @@ describe("the commands", () => {
   });
 
   it("are found by every word of a filter, in any order", () => {
-    expect(filterCommands("redis restart").map((item) => item.id)).toContain("redis-restart");
-    expect(filterCommands("  RESTART   Redis ").map((item) => item.id)).toContain("redis-restart");
-    expect(filterCommands("")).toHaveLength(serverCommands.length);
-    expect(filterCommands("no-such-command-zzz")).toEqual([]);
+    expect(filterCommands("redis restart", system).map((item) => item.id)).toContain("redis-restart");
+    expect(filterCommands("  RESTART   Redis ", system).map((item) => item.id)).toContain("redis-restart");
+    expect(filterCommands("", system)).toHaveLength(serverCommands.length);
+    expect(filterCommands("no-such-command-zzz", system)).toEqual([]);
+  });
+});
+
+/** What exists only on the other family. */
+const foreign: Record<ServerSystem, RegExp> = {
+  debian: /\b(dnf|rpm|firewalld|firewall-cmd|AlmaLinux)\b|\/var\/lib\/pgsql|'postgresql-\*/,
+  rhel: /\b(apt|apt-get|dpkg|ufw|UFW|Ubuntu|Debian)\b(?!-remove\.sh)|\/var\/lib\/postgresql|postgresql@|auth\.log/,
+};
+
+describe("the server's own system", () => {
+  it.each(systems)("%s: no article and no command names something of the other family", (system) => {
+    for (const article of docArticles) {
+      const page = show(article.id, null, undefined, system);
+      expect(page.text().textContent, article.id).not.toMatch(foreign[system]);
+      cleanup();
+    }
+  });
+
+  it("changes only commands that there are", () => {
+    const ids = serverCommands.map((item) => item.id);
+    expect(Object.keys(rhelCommands).filter((id) => !ids.includes(id))).toEqual([]);
   });
 });
 
@@ -123,10 +155,10 @@ describe("the articles", () => {
     expect(new Set(order).size).toBe(docGroups.length);
   });
 
-  it.each(docArticles.map((article) => [article.title, article] as const))(
-    "%s: has the headings of the catalog, links that lead somewhere, and no name twice",
-    (_title, article) => {
-      const page = show(article.id);
+  it.each(systems.flatMap((system) => docArticles.map((article) => [article.title, system, article] as const)))(
+    "%s on %s: has the headings of the catalog, links that lead somewhere, and no name twice",
+    (_title, system, article) => {
+      const page = show(article.id, null, undefined, system);
       const text = page.text();
       expect(within(text).getByRole("heading", { level: 1 })).toHaveTextContent(article.title);
 
@@ -230,8 +262,9 @@ describe("the contents", () => {
 });
 
 describe("All commands", () => {
-  it("shows every command once, below its group", () => {
-    const page = show("commands");
+  it.each(systems)("shows every command once, below its group: %s", (system) => {
+    const page = show("commands", null, undefined, system);
+    const serverCommands = commandsFor(system);
     const shown = [...page.text().querySelectorAll('[id^="command-"]:not(#command-filter)')].map((element) => element.id);
     expect(shown.sort()).toEqual(serverCommands.map((item) => commandPlace(item.id)).sort());
     expect(within(page.text()).getAllByRole("heading", { level: 3 })).toHaveLength(serverCommands.length);

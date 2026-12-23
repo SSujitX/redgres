@@ -57,12 +57,16 @@ case "${me}" in
   id | getent) [[ -e "${R}/user" ]] || exit 2 ;;
   userdel) rm -f "${R}/user" ;;
   ufw) echo 'Status: inactive' ;;
+  firewall-cmd | firewall-offline-cmd)
+    [[ "${me}" == firewall-offline-cmd || ! -e "${R}/firewalld-stopped" ]] || exit 252
+    [[ "$*" != *--list-all-zones ]] || cat "${R}/zones"
+    ;;
   curl) exit 1 ;;
 esac
 exit 0
 FAKE
 chmod +x "${fake}/fake"
-for name in pg_lsclusters pg_dropcluster pg_ctlcluster runuser dpkg-query dpkg apt-get docker systemctl id getent userdel groupdel ufw ss curl certbot; do
+for name in pg_lsclusters pg_dropcluster pg_ctlcluster runuser dpkg-query dpkg apt-get docker systemctl id getent userdel groupdel ufw firewall-cmd firewall-offline-cmd ss curl certbot; do
   ln -s fake "${fake}/${name}"
 done
 
@@ -75,6 +79,7 @@ new_host() {
   : >"${R}/clusters"
   : >"${R}/packages"
   : >"${R}/user"
+  : >"${R}/zones"
   printf 'c1|redisinsight|\nc2|redgres-redis|redgres\n' >"${R}/containers"
   echo 'REDGRES_ENVIRONMENT=production' >"${R}/etc/redgres/redgres.env"
   local name
@@ -82,7 +87,7 @@ new_host() {
     echo secret >"${R}/var/lib/redgres/secrets/${name}"
   done
   echo db >"${R}/var/lib/redgres/redgres.db"
-  for name in redgres.service cloudflared-redgres.service cloudflared-redgres.path redgres-tls-issue.path redgres-bootstrap-ufw-remove.path redgres-backup.service redgres-backup.timer redgres-terminal.socket redgres-terminal.service redgres-logs.socket redgres-logs@.service redgres-logs-tidy.service redgres-logs-tidy.timer redgres-logs-tidy.path redgres-care.service redgres-care.timer redgres-care.path redgres-access.path redgres-access.service redgres-access-again.service; do
+  for name in redgres.service cloudflared-redgres.service cloudflared-redgres.path redgres-tls-issue.path redgres-bootstrap-ufw-remove.path redgres-backup.service redgres-backup.timer redgres-terminal.socket redgres-terminal.service redgres-logs.socket redgres-logs@.service redgres-logs-tidy.service redgres-logs-tidy.timer redgres-logs-tidy.path redgres-care.service redgres-care.timer redgres-care.path redgres-access.path redgres-access.timer redgres-access.service redgres-access-again.service; do
     : >"${R}/etc/systemd/system/${name}"
   done
   mkdir -p "${R}/var/lib/redgres-terminal" "${R}/var/lib/redgres-care"
@@ -354,8 +359,8 @@ check 'and the rules of PgBouncer' kept /etc/pgbouncer/redgres-hba.conf
 check 'and says so, before and after' test "$(grep -c 'Other computers can' "${R}/out")" -eq 2
 check 'and says how to close it first' printed '/opt/redgres/current/redgres access close'
 check 'a later install finds no old request and no old answer' gone /var/lib/redgres/postgres-access.request /var/lib/redgres-access
-check 'the job behind it is gone' gone /etc/systemd/system/redgres-access.path /etc/systemd/system/redgres-access.service /etc/systemd/system/redgres-access-again.service
-check 'and was stopped, its trigger first' test "$(grep -E '^systemctl stop redgres-access' "${R}/calls" | head -1)" = 'systemctl stop redgres-access.path'
+check 'the job behind it is gone' gone /etc/systemd/system/redgres-access{.path,.timer,.service,-again.service}
+check 'and was stopped, its timer and path first' test "$(grep -E '^systemctl stop redgres-access' "${R}/calls" | head -2 | grep -c service)" -eq 0
 
 new_host full-open
 full_stack_files 18
@@ -366,8 +371,33 @@ uninstall -y
 check 'a full uninstall removes the firewall rules for PostgreSQL' test "$(grep '^ufw delete' "${R}/calls")" = 'ufw delete allow from 203.0.113.7 to any port 5432,6432 proto tcp
 ufw delete allow from 192.0.2.0/24 to any port 5432,6432 proto tcp
 ufw delete allow from 2001:db8::/48 to any port 5432,6432 proto tcp'
+check 'and stops at no rule of firewalld' not_called '^firewall.*rich-rule'
 check 'and says nothing about an open PostgreSQL' test "$(grep -c 'Other computers can' "${R}/out")" -eq 0
 check 'and removes its answer and the rules of PgBouncer' gone /var/lib/redgres-access /etc/pgbouncer/redgres-hba.conf
+
+# firewalld: the rules of Redgres have the priority 15432, the others stay.
+ours() { echo "rule priority=\"15432\" family=\"ipv4\" source address=\"$1\" port port=\"5432\" protocol=\"tcp\" accept"; }
+for state in running stopped; do
+  new_host "full-open-firewalld-${state}"
+  full_stack_files 18
+  cluster 18 main 5432
+  printf '%s\n' 'drop' '  target: DROP' '  rich rules: ' '' \
+    'internal (active)' '  target: default' '  rich rules: ' $'\t'"$(ours 192.0.2.0/24)" '' \
+    'public (default, active)' '  target: default' '  ports: 22/tcp' '  rich rules: ' \
+    $'\t''rule priority="7" family="ipv4" source address="192.0.2.8/32" port port="5432" protocol="tcp" accept' \
+    $'\t'"$(ours 203.0.113.7/32)" $'\t'"$(ours 192.0.2.0/24)" >"${R}/zones"
+  [[ "${state}" == running ]] || : >"${R}/firewalld-stopped"
+  uninstall -y
+  want="--zone=internal --remove-rich-rule=$(ours 192.0.2.0/24)
+--zone=public --remove-rich-rule=$(ours 203.0.113.7/32) --remove-rich-rule=$(ours 192.0.2.0/24)"
+  if [[ "${state}" == running ]]; then
+    want="$(sed 's/^/firewall-cmd /' <<<"${want}")
+$(sed 's/^/firewall-cmd --permanent /' <<<"${want}")"
+  else
+    want="$(sed 's/^/firewall-offline-cmd /' <<<"${want}")"
+  fi
+  check "a full uninstall removes the rules from firewalld, ${state}" test "$(grep 'rich-rule' "${R}/calls")" = "${want}"
+done
 
 new_host app-only-purge
 full_stack_files 18

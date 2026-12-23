@@ -778,6 +778,7 @@ UNINSTALL_LOCAL_PATHS=(
   /etc/systemd/system/redgres-tls-issue.service
   /etc/systemd/system/redgres-tls-issue.path
   /etc/systemd/system/redgres-access.path
+  /etc/systemd/system/redgres-access.timer
   /etc/systemd/system/redgres-access.service
   /etc/systemd/system/redgres-access-again.service
   /etc/systemd/system/redgres-backup.service
@@ -1915,9 +1916,19 @@ remove_owned_bootstrap_firewall_rules() {
 }
 
 # The rules that let other computers reach PostgreSQL. UFW stores the comment
-# redgres-database in hex, and shows no rules at all while it is off.
+# redgres-database in hex, and shows no rules at all while it is off. firewalld
+# stores no comments: there the rules have a priority of their own, and stand in
+# the list in force and in the permanent one.
 remove_database_firewall_rules() {
   local file rule rules=() ports from
+  if command -v firewall-cmd >/dev/null 2>&1; then
+    if firewall-cmd --state >/dev/null 2>&1; then
+      remove_firewalld_rules firewall-cmd || return 1
+      remove_firewalld_rules firewall-cmd --permanent || return 1
+    else
+      remove_firewalld_rules firewall-offline-cmd || return 1
+    fi
+  fi
   command -v ufw >/dev/null 2>&1 || return 0
   for file in /etc/ufw/user.rules /etc/ufw/user6.rules; do
     [[ -f "${file}" ]] || continue
@@ -1927,6 +1938,17 @@ remove_database_firewall_rules() {
       ufw delete allow from "${from}" to any port "${ports}" proto tcp >/dev/null 2>&1 || return 1
     done
   done
+}
+
+remove_firewalld_rules() { # COMMAND [--permanent]
+  local all zone rules=()
+  all="$("$@" --list-all-zones 2>/dev/null)" || return 1
+  while read -r zone; do
+    mapfile -t rules < <(awk -v zone="${zone}" '
+      /^[^[:space:]]/ { here = ($1 == zone) }
+      here && sub(/^[[:space:]]+rule priority="15432" /, "--remove-rich-rule=rule priority=\"15432\" ")' <<<"${all}")
+    [[ "${#rules[@]}" -eq 0 ]] || "$@" --zone="${zone}" "${rules[@]}" >/dev/null 2>&1 || return 1
+  done < <(awk '/^[^[:space:]]/ { print $1 }' <<<"${all}")
 }
 
 # After clusters are dropped and packages purged, remove dirs dpkg leaves behind.
@@ -2074,6 +2096,7 @@ if command -v systemctl >/dev/null 2>&1; then
   stop_systemd_unit redgres-backup.timer
   stop_systemd_unit redgres-backup.service
   # Stopped in the middle of a change, it needs the binary to take the change back.
+  stop_systemd_unit redgres-access.timer
   stop_systemd_unit redgres-access.path
   stop_systemd_unit redgres-access-again.service
   stop_systemd_unit redgres-access.service
@@ -2195,6 +2218,7 @@ rm -f "${UNIT_PATH}" \
   /etc/systemd/system/redgres-bootstrap-ufw-remove.service \
   /etc/systemd/system/redgres-bootstrap-ufw-remove.path \
   /etc/systemd/system/redgres-access.path \
+  /etc/systemd/system/redgres-access.timer \
   /etc/systemd/system/redgres-access.service \
   /etc/systemd/system/redgres-access-again.service \
   /etc/systemd/system/redgres-backup.service \

@@ -1,0 +1,13 @@
+[Unit]
+Description=Hourly renewal of who may not connect to PostgreSQL from other computers
+Documentation=https://github.com/SSujitX/redgres
+
+[Timer]
+OnCalendar=hourly
+# Not all servers at the same moment, but this one always at the same minute.
+RandomizedDelaySec=1h
+FixedRandomDelay=true
+Unit=redgres-access.service
+
+[Install]
+WantedBy=timers.target

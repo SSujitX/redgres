@@ -24,6 +24,10 @@ func TestParseFormats(t *testing.T) {
 		{pgbouncerFormat, `2026-12-22 17:31:19.723 UTC [4476] LOG C-0x5cab49d20020: db_a/u_a@127.0.0.1:57948 closing because: client close request (age=0s)`, "info", "u_a@db_a", `C-0x5cab49d20020: db_a/u_a@127.0.0.1:57948 closing because: client close request (age=0s)`},
 		{pgbouncerFormat, `2026-12-22 17:31:19.723 UTC [4476] WARNING C-0x5cab49d20020: (nodb)/(nouser)@127.0.0.1:57948 pooler error: SSL required`, "warning", "", `C-0x5cab49d20020: (nodb)/(nouser)@127.0.0.1:57948 pooler error: SSL required`},
 		{dpkgFormat, `2026-12-22 16:01:01 status installed libc-bin:amd64 2.39-0ubuntu8.13`, "info", "dpkg", `status installed libc-bin:amd64 2.39-0ubuntu8.13`},
+		{dnfFormat, `2026-12-23T20:54:54+0000 SUBDEBUG Upgraded: openssl-libs-1:3.5.9-1.el10_3.alma.1.x86_64`, "info", "dnf", `Upgraded: openssl-libs-1:3.5.9-1.el10_3.alma.1.x86_64`},
+		{dnfFormat, "2026-12-23T20:54:54+0000 INFO Created symlink '/a' → '/b'.\nCreated symlink '/c' → '/d'.\n", "info", "dnf", "Created symlink '/a' → '/b'.\nCreated symlink '/c' → '/d'."},
+		{dnfFormat, `2026-12-23T20:57:14+0000 INFO --- logging initialized ---`, "debug", "dnf", `--- logging initialized ---`},
+		{dnfFormat, `2026-12-23T20:57:14+0000 ERROR Error: Transaction failed`, "error", "dnf", `Error: Transaction failed`},
 		{redisFormat, `1:M 23 Dec 2026 10:48:22.812 * Ready to accept connections tcp`, "info", "redis", `Ready to accept connections tcp`},
 		{redisFormat, `11:C 23 Dec 2026 10:53:23.082 * DB saved on disk`, "info", "child", `DB saved on disk`},
 		{redisFormat, `1:M 23 Dec 2026 10:48:22.812 # WARNING Memory overcommit must be enabled!`, "warning", "redis", `WARNING Memory overcommit must be enabled!`},
@@ -46,6 +50,10 @@ func TestParseFormats(t *testing.T) {
 	}
 	got := postgresFormat.parse(`2026-12-22 17:54:34.969 UTC [11024] LOG:  x`)
 	if want := time.Date(2026, 12, 22, 17, 54, 34, 969e6, time.UTC); !got.time.Equal(want) {
+		t.Errorf("time = %v", got.time)
+	}
+	got = dnfFormat.parse(`2026-12-23T20:54:54+0200 SUBDEBUG Installed: x`)
+	if want := time.Date(2026, 12, 23, 18, 54, 54, 0, time.UTC); !got.time.Equal(want) {
 		t.Errorf("time = %v", got.time)
 	}
 }

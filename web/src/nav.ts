@@ -1,6 +1,7 @@
 import { docArticles, lookupDoc, type DocArticle } from "./features/docs/catalog";
-import { serverCommands } from "./features/docs/commands";
+import { commandsFor } from "./features/docs/commands";
 import { commandPlace, headingPlace } from "./features/docs/places";
+import type { ServerSystem } from "./serverSystem";
 
 export type { DocArticle };
 
@@ -89,7 +90,7 @@ export const navEntries: NavEntry[] = [
   { id: "redis-insight", label: "Redis Insight", group: "Redis", service: "redis", icon: "insight", nested: false, also: "expert tools, live commands" },
   { id: "stats", label: "Live stats", group: "Server", service: null, icon: "stats", nested: false, also: "cpu, processor, memory, ram, disk space, network, load, processes, uptime, system information, monitor, free up, purge, clear cache" },
   { id: "system", label: "Health and backups", group: "Server", service: null, icon: "system", nested: false, also: "system, restore" },
-  { id: "updates", label: "Updates and clean-up", group: "Server", service: null, icon: "updates", nested: false, also: "upgrade, version, packages, ubuntu, apt, purge, remove unused, free space, restart, reboot" },
+  { id: "updates", label: "Updates and clean-up", group: "Server", service: null, icon: "updates", nested: false, also: "upgrade, version, packages, ubuntu, apt, dnf, purge, remove unused, free space, restart, reboot" },
   { id: "logs", label: "Logs", group: "Server", service: null, icon: "logs", nested: false, also: "errors" },
   { id: "audit", label: "Audit", group: "Server", service: null, icon: "audit", nested: false, also: "history, records" },
   { id: "terminal", label: "Terminal", group: "Server", service: null, icon: "terminal", nested: false, also: "shell, ssh, console, commands" },
@@ -161,7 +162,7 @@ function wordStarts(query: string): RegExp[] {
     .map((word) => new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRegExp(word)}`, "iu"));
 }
 
-export function filterDocs(query: string): DocSearchHit[] {
+export function filterDocs(query: string, system: ServerSystem = "debian"): DocSearchHit[] {
   const words = query.trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) {
     return [];
@@ -183,6 +184,7 @@ export function filterDocs(query: string): DocSearchHit[] {
         .filter((heading) => matches(heading))
         .map((heading) => ({ id: article.id, title: heading, place: headingPlace(heading), within: article.title })),
     );
+  const serverCommands = commandsFor(system);
   const commandTitles = serverCommands.filter((command) => matches(command.title));
   const commandTexts = serverCommands.filter((command) => !commandTitles.includes(command) && isTyped(command.text));
   return [

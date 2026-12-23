@@ -1,4 +1,5 @@
 import { createContext, useContext, type ReactNode } from "react";
+import { useServerSystem, type ServerSystem } from "../../serverSystem";
 import { lookupDoc, type DocArticleId } from "./catalog";
 import CommandLine, { CopyBlock } from "./CommandLine";
 import { lookupCommand } from "./commands";
@@ -65,11 +66,21 @@ export function H2({ children }: { children: string }) {
 /** One command of commands.ts. */
 export function Cmd({ id }: { id: string }) {
   const { onTry } = useContext(DocsContext);
-  const command = lookupCommand(id);
+  const command = lookupCommand(id, useServerSystem());
   if (!command) {
     throw new Error(`Unknown command in an article: ${id}`);
   }
   return <CommandLine command={command} onTry={onTry} />;
+}
+
+/** A sentence that is true on one kind of system only. */
+export function On({ system, children }: { system: ServerSystem; children: ReactNode }) {
+  return useServerSystem() === system ? <>{children}</> : null;
+}
+
+/** Where PostgreSQL keeps its databases. */
+export function DatabaseFiles() {
+  return <code>{useServerSystem() === "rhel" ? "/var/lib/pgsql" : "/var/lib/postgresql"}</code>;
 }
 
 /** Text to copy that is not for the shell of the server: another computer, or program code. */

@@ -30,6 +30,7 @@ const (
 
 var units = []struct{ service, pattern string }{
 	{PostgreSQL, "system-postgresql.slice/postgresql@*.service"},
+	{PostgreSQL, "postgresql-[0-9]*.service"}, // AlmaLinux
 	{PgBouncer, "pgbouncer.service"},
 	{Redis, "redis-server.service"}, // a Redis that was here before Redgres
 	{Redis, "redis.service"},
@@ -49,6 +50,7 @@ var programs = map[string]string{"postgres": PostgreSQL, "pgbouncer": PgBouncer,
 // installed are files that say that a service exists here although it does not run.
 var installed = []struct{ service, pattern string }{
 	{PostgreSQL, "etc/postgresql/*/*/postgresql.conf"},
+	{PostgreSQL, "etc/postgresql/*/*/pg_hba.conf"}, // AlmaLinux has the other one in the data directory
 	{PgBouncer, "etc/pgbouncer/pgbouncer.ini"},
 	{Redis, "etc/redgres/redis-compose.yml"},
 	{Redgres, "etc/systemd/system/redgres.service"},

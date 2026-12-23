@@ -6,12 +6,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/SSujitX/redgres/internal/hostsystem"
 )
 
 func ask(t *testing.T, h *Helper, line string) map[string]any {
@@ -151,6 +154,50 @@ func TestSourcesOfAServer(t *testing.T) {
 		h.cluster = func() (string, error) { return name, nil }
 		if _, _, postgres = state(); postgres.Origin != want {
 			t.Errorf("recorded %q: %+v", name, postgres)
+		}
+	}
+}
+
+func TestSourcesOnAlmaLinux(t *testing.T) {
+	t.Parallel()
+	h := testHelper(later)
+	h.root, h.family = t.TempDir(), hostsystem.RHEL
+	h.cluster = func() (string, error) { return "18/main", nil }
+	for _, path := range []string{"usr/bin/journalctl", "usr/bin/firewall-cmd", "usr/lib/systemd/system/certbot-renew.service", "var/log/dnf.rpm.log", "var/log/postgresql/postgresql-18-main.log"} {
+		path = filepath.Join(h.root, path)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, nil, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	origins := map[string]string{}
+	for _, s := range h.sources(context.Background()) {
+		if s.Available {
+			origins[s.ID] = s.Origin
+		}
+	}
+	want := map[string]string{"certificates": "redgres-tls-issue.service, certbot-renew.service", "postgres": "/var/log/postgresql/postgresql-18-main.log",
+		"system": "journal", "kernel": "journal", "sign-ins": "journal", "firewall": "journal", "packages": "/var/log/dnf.rpm.log"}
+	if !maps.Equal(origins, want) {
+		t.Errorf("sources %q", origins)
+	}
+}
+
+func TestLinesOfTheFirewall(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]bool{
+		"[UFW BLOCK] IN=eth0 OUT=":                                  true,
+		"[UFW ALLOW] IN=eth0 OUT=":                                  false,
+		"filter_IN_public_REJECT: IN=eth0 OUT= MAC=":                true,
+		"filter_FWD_public_REJECT: IN=eth0 OUT=eth1":                true,
+		"filter_IN_my-zone_DROP: IN=eth0":                           true,
+		"FINAL_REJECT: IN=eth0 OUT=":                                true,
+		"STATE_INVALID_DROP: IN=eth0 OUT=":                          true,
+		"rpfilter_DROP: IN=eth0 OUT=":                               true,
+		"usb 1-1: filter_IN_public_REJECT: IN=":                     false,
+		"filter_IN_" + strings.Repeat("x", 300) + "_REJECT: IN=eth": false,
+	} {
+		if got := blockedByFirewall(text); got != want {
+			t.Errorf("%.60q: %v", text, got)
 		}
 	}
 }
