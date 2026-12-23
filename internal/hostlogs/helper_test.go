@@ -192,6 +192,7 @@ func TestLinesOfTheFirewall(t *testing.T) {
 		"filter_IN_my-zone_DROP: IN=eth0":                           true,
 		"FINAL_REJECT: IN=eth0 OUT=":                                true,
 		"STATE_INVALID_DROP: IN=eth0 OUT=":                          true,
+		"rpfilter_DROP: IN=eth0 OUT=":                               true,
 		"usb 1-1: filter_IN_public_REJECT: IN=":                     false,
 		"filter_IN_" + strings.Repeat("x", 300) + "_REJECT: IN=eth": false,
 	} {

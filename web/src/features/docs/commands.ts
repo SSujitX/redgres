@@ -1,6 +1,9 @@
+import type { ServerSystem } from "../../serverSystem";
+import { firewallLog, rhelCommands } from "./commandsRhel";
+
 /**
  * Every server command of the documentation, as data. The articles, the page "All commands" and
- * the terminal read this list. Each text is typed in a root shell, exactly as it stands here.
+ * the terminal read this list with commandsFor. Each text is typed in a root shell, exactly as it stands here.
  * Words in capitals are placeholders, and the note explains them.
  */
 export type CommandEffect = "changes" | "stops";
@@ -57,7 +60,8 @@ const poolerSql =
   'PGPASSWORD="$(cat /etc/redgres/postgres.pass)" psql -h 127.0.0.1 -p 6432 -U redgres_admin -d pgbouncer -P pager=off -c';
 const raw = "https://raw.githubusercontent.com/SSujitX/redgres/master";
 
-export const serverCommands: readonly ServerCommand[] = [
+/** As they are typed on Ubuntu and Debian. */
+const debianCommands: readonly ServerCommand[] = [
   /* ---------------------------------------------------------- Services */
   {
     id: "services-list",
@@ -1348,14 +1352,22 @@ export const serverCommands: readonly ServerCommand[] = [
   },
 ];
 
-const byId = new Map(serverCommands.map((command) => [command.id, command]));
+const commands: Record<ServerSystem, readonly ServerCommand[]> = {
+  debian: debianCommands,
+  rhel: [...debianCommands.map((command) => ({ ...command, ...rhelCommands[command.id] })), firewallLog],
+};
 
-export function lookupCommand(id: string): ServerCommand | undefined {
-  return byId.get(id);
+export function commandsFor(system: ServerSystem): readonly ServerCommand[] {
+  return commands[system];
+}
+
+export function lookupCommand(id: string, system: ServerSystem): ServerCommand | undefined {
+  return commands[system].find((command) => command.id === id);
 }
 
 /** Words anywhere in the title, the text or the note, in any order. */
-export function filterCommands(query: string): readonly ServerCommand[] {
+export function filterCommands(query: string, system: ServerSystem): readonly ServerCommand[] {
+  const serverCommands = commands[system];
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) {
     return serverCommands;

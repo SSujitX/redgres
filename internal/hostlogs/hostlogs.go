@@ -132,9 +132,8 @@ const (
 type source struct {
 	id   string
 	kind sourceKind
-	// units are the systemd units of a journal source. rhel replaces them on
-	// AlmaLinux.
-	units, rhel []string
+	// units are the systemd units of a journal source.
+	units []string
 	// match are further journalctl arguments.
 	match []string
 	// ownJournal adds the journal of redgres.service to that of the system. The
@@ -151,6 +150,8 @@ type source struct {
 	file func(h *Helper) string
 	// format reads the lines of a file or container.
 	format format
+	// rhel stands in for this source on AlmaLinux. It takes over id and kind.
+	rhel *source
 }
 
 var sources = []source{
@@ -159,7 +160,7 @@ var sources = []source{
 	{id: "terminal", units: []string{"redgres-terminal.service"}},
 	{id: "tunnel", units: []string{"cloudflared-redgres.service"}},
 	{id: "certificates", units: []string{"redgres-tls-issue.service", "certbot.service"},
-		rhel: []string{"redgres-tls-issue.service", "certbot-renew.service"}},
+		rhel: &source{units: []string{"redgres-tls-issue.service", "certbot-renew.service"}}},
 	{id: "postgres", kind: fromFile, file: (*Helper).postgresLog, format: postgresFormat},
 	{id: "pgbouncer", kind: fromFile, file: func(h *Helper) string { return h.root + "/var/log/postgresql/pgbouncer.log" }, format: pgbouncerFormat},
 	{id: "redis", kind: fromContainer, container: "redgres-redis", format: redisFormat},
@@ -170,7 +171,8 @@ var sources = []source{
 	{id: "kernel", match: []string{"_TRANSPORT=kernel"}},
 	{id: "sign-ins", match: []string{"SYSLOG_FACILITY=4", "SYSLOG_FACILITY=10"}},
 	{id: "firewall", match: []string{"_TRANSPORT=kernel"}, needs: []string{"/usr/sbin/ufw", "/usr/bin/firewall-cmd"}, only: blockedByFirewall},
-	{id: "packages", kind: fromFile, file: (*Helper).packagesLog, format: packagesFormat},
+	{id: "packages", kind: fromFile, file: func(h *Helper) string { return h.root + "/var/log/dpkg.log" }, format: dpkgFormat,
+		rhel: &source{file: func(h *Helper) string { return h.root + "/var/log/dnf.rpm.log" }, format: dnfFormat}},
 	{id: "docker", units: []string{"docker.service"}},
 }
 
@@ -189,7 +191,7 @@ func findSource(id string) *source {
 }
 
 // firewalld writes such lines only when it is told to (LogDenied).
-var refusedByFirewalld = regexp.MustCompile(`^(?:filter_[A-Za-z0-9_-]{1,60}|FINAL|STATE_INVALID)_(?:DROP|REJECT): `)
+var refusedByFirewalld = regexp.MustCompile(`^(?:filter_[A-Za-z0-9_-]{1,60}|FINAL|STATE_INVALID|rpfilter|RFC3964_IPv4)_(?:DROP|REJECT): `)
 
 func blockedByFirewall(text string) bool {
 	return strings.HasPrefix(text, "[UFW ") && strings.Contains(text[:min(len(text), 40)], "BLOCK]") || refusedByFirewalld.MatchString(text)

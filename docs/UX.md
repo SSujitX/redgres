@@ -523,7 +523,7 @@ Who may connect, what this console may change, and how much it keeps, on one pag
 - Articles name buttons, pages and logs exactly as the console does, and commands exactly as the installed release does.
 - From 1280px the article stands beside the contents, which stay in view and scroll on their own. Below, it replaces them and **Back to documentation** returns.
 - An article is a step in the browser history: Back returns to the list, on the article it came from, and a reload keeps the article open.
-- Articles and commands are part of the application. The commands are data (`web/src/features/docs/commands.ts`), so that the articles, **All commands** and the terminal show the same.
+- Articles and commands are part of the application. The commands are data (`web/src/features/docs/commands.ts`), so that the articles, **All commands** and the terminal show the same. They are written for Ubuntu and Debian; `commandsRhel.ts` replaces what AlmaLinux needs differently. The console knows the system of the server (`system` in `GET /api/v1/session`) and shows only its commands, without a switch. A sentence that is true on one kind of system only stands in `<On system="…">`; everywhere else the text says “the system”.
 
 ## Accessibility
 

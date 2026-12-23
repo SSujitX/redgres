@@ -305,6 +305,11 @@ func (f *fakeServer) Run(ctx context.Context, account, program string, args ...s
 		return "Status: inactive\n", nil
 	case program == ufwProgram:
 		return "", f.change(line, func() error { return f.runUFW(args) })
+	case program == systemctl && args[0] == "show":
+		if f.firewalld == "running" {
+			return "active\n", nil
+		}
+		return "inactive\n", nil
 	case program == systemctl && args[0] == "reset-failed":
 		return "", nil
 	case program == systemctl && args[0] == "start":
@@ -434,8 +439,6 @@ func (f *fakeServer) runFirewalld(program string, args []string) (string, error)
 		list, args = permanentRules, args[1:]
 	}
 	switch args[0] {
-	case "--state":
-		return "running\n", nil
 	case "--get-default-zone":
 		return "public\n", nil
 	case "--list-all-zones":

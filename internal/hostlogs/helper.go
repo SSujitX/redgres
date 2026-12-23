@@ -111,6 +111,7 @@ func (h *Helper) read(ctx context.Context, q Query) (Page, error) {
 	if src == nil {
 		return Page{}, ErrUnknownSource
 	}
+	src = h.here(src)
 	switch q.Check() {
 	case "":
 	case "before", "after":
@@ -172,7 +173,8 @@ func (h *Helper) sources(ctx context.Context) []Source {
 	containers := h.containers(ctx)
 	journal := h.exists(journalctl)
 	list := make([]Source, 0, len(sources))
-	for _, src := range sources {
+	for i := range sources {
+		src := h.here(&sources[i])
 		s := Source{ID: src.id}
 		switch src.kind {
 		case fromFile:
@@ -185,8 +187,8 @@ func (h *Helper) sources(ctx context.Context) []Source {
 			s.Origin, s.Available = src.container, containers[src.container]
 		default:
 			s.Origin, s.Available = "journal", journal && (len(src.needs) == 0 || slices.ContainsFunc(src.needs, h.exists))
-			if units := h.units(&src); len(units) > 0 {
-				s.Origin, s.Available = strings.Join(units, ", "), journal && h.anyUnit(units)
+			if len(src.units) > 0 {
+				s.Origin, s.Available = strings.Join(src.units, ", "), journal && h.anyUnit(src.units)
 			}
 		}
 		list = append(list, s)
@@ -194,11 +196,14 @@ func (h *Helper) sources(ctx context.Context) []Source {
 	return list
 }
 
-func (h *Helper) units(src *source) []string {
-	if h.family == hostsystem.RHEL && src.rhel != nil {
-		return src.rhel
+// here returns the source as it is on this system.
+func (h *Helper) here(src *source) *source {
+	if h.family != hostsystem.RHEL || src.rhel == nil {
+		return src
 	}
-	return src.units
+	other := *src.rhel
+	other.id, other.kind = src.id, src.kind
+	return &other
 }
 
 func (h *Helper) exists(path string) bool {
@@ -255,13 +260,6 @@ func (h *Helper) postgresLog() string {
 		return ""
 	}
 	return h.root + "/var/log/postgresql/postgresql-" + parts[1] + "-" + parts[2] + ".log"
-}
-
-func (h *Helper) packagesLog() string {
-	if h.family == hostsystem.RHEL {
-		return h.root + "/var/log/dnf.rpm.log"
-	}
-	return h.root + "/var/log/dpkg.log"
 }
 
 // logsElsewhere reports that PostgreSQL said here, after its last start, that it
