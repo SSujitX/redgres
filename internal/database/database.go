@@ -128,7 +128,16 @@ func restrictStateDirectory(path string) error {
 	if err != nil || !opened.IsDir() || !os.SameFile(before, opened) {
 		return fmt.Errorf("sqlite directory changed while opening")
 	}
-	if err := dir.Chmod(0o700); err != nil && !ignorePermission(err) {
+	err = dir.Chmod(0o700)
+	if errors.Is(err, fs.ErrPermission) {
+		// Next to the containers it belongs to root, so that nobody can exchange
+		// their folders. deploy/lib/app_install.sh looks for this text in a release.
+		if opened.Mode().Perm()&0o007 != 0 {
+			return errors.New("sqlite directory of root must be closed to others")
+		}
+		err = nil
+	}
+	if err != nil && !ignorePermission(err) {
 		return fmt.Errorf("restrict sqlite directory: %w", err)
 	}
 	after, err := os.Lstat(path)

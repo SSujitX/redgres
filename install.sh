@@ -55,6 +55,89 @@ redgres_summary_env_value() {
   printf '%s' "${line#*=}"
 }
 
+# REDGRES_FOREIGN_FOLDER_BEGIN
+# For folders that another account can write to: the web process, postgres. It can
+# exchange a file or folder for a link at any moment, also between a check and the
+# use, so root opens nothing there. The account itself does, and a link it planted
+# leads only where it could go anyway. The source is deploy/lib/common.sh; after a
+# change run ./scripts/sync-install-summary-embed.sh
+
+# ARGS: FOLDER. Prints the first account on the way to it that can exchange what
+# follows, and root when only root can.
+redgres_folder_account() {
+  local at='' rest="${1#/}/" kind owner group
+  [[ "$1" == /* ]] || return 1
+  while :; do
+    read -r kind owner group < <(/usr/bin/stat -c '%A %U %G' -- "${at:-/}" 2>/dev/null) || return 1
+    if [[ "${owner}" != root ]]; then
+      printf '%s' "${owner}"
+      return 0
+    fi
+    if [[ "${kind}" == l* ]]; then
+      redgres_folder_account "$(/usr/bin/readlink -f -- "${at}")/${rest%/}"
+      return
+    fi
+    [[ "${kind}" == d* ]] || return 1
+    while [[ "${rest}" == /* ]]; do rest="${rest#/}"; done
+    # In a sticky folder nobody else can exchange a folder of root.
+    if [[ "${kind}" != *[tT] || -z "${rest}" ]]; then
+      [[ "${kind}" != d???????w? ]] || return 1
+      if [[ "${kind}" == d????w* && "${group}" != root ]]; then
+        printf '%s' "${group}"
+        return 0
+      fi
+    fi
+    [[ -n "${rest}" ]] || break
+    at+="/${rest%%/*}"
+    rest="${rest#*/}"
+  done
+  printf 'root'
+}
+
+# ARGS: ACCOUNT COMMAND [ARG...]. No environment of root and, in a session of its
+# own, no way to type into the terminal. Give it an input: other programs of that
+# account can read from the terminal through it.
+redgres_run_as() {
+  local account="$1" group
+  shift
+  if [[ "${EUID}" -ne 0 || "${account}" == root ]]; then
+    "$@"
+    return
+  fi
+  group="$(/usr/bin/id -g -- "${account}" 2>/dev/null)" || return 1
+  (cd / && exec /usr/bin/setsid -w /usr/bin/setpriv --reuid="${account}" --regid="${group}" --clear-groups \
+    /usr/bin/env -i PATH=/usr/bin:/bin "$@")
+}
+
+# ARGS: FILE. Prints a regular file. Does not wait for the other end of a pipe.
+redgres_read_file() {
+  local account
+  account="$(redgres_folder_account "${1%/*}")" || return 1
+  redgres_run_as "${account}" /usr/bin/dd "if=$1" iflag=nofollow,nonblock status=none </dev/null 2>/dev/null
+}
+
+# ARGS: FILE MODE OWNER[:GROUP]. Stdin becomes FILE, whole or not at all. The owner
+# counts where only root can write; elsewhere the file belongs to who can.
+redgres_write_file() {
+  local file="$1" mode="$2" owner="$3" account
+  if ! account="$(redgres_folder_account "${file%/*}")"; then
+    printf '%s\n' "${file} was not written: its folder is missing, or anyone can write to it." >&2
+    return 1
+  fi
+  [[ "${EUID}" -eq 0 && "${account}" == root ]] || owner=''
+  # shellcheck disable=SC2016
+  redgres_run_as "${account}" /bin/bash -c '
+    umask 077
+    next="$(/usr/bin/mktemp "$1.XXXXXX")" || exit 1
+    /usr/bin/cat >"${next}" && { [[ -z "$3" ]] || /usr/bin/chown "$3" "${next}"; } &&
+      /usr/bin/chmod "$2" "${next}" && /usr/bin/mv -fT -- "${next}" "$1" && exit 0
+    /usr/bin/rm -f -- "${next}"
+    exit 1' redgres-write "${file}" "${mode}" "${owner}" 2>/dev/null && return 0
+  printf '%s\n' "${file} was not written. Its folder is in the hands of ${account}: look there for a folder or a link that does not belong." >&2
+  return 1
+}
+# REDGRES_FOREIGN_FOLDER_END
+
 # Domain wizard secret *paths* only. Files are created later by the UI/API.
 redgres_domain_secret_env_defaults() {
   cat <<'EOF'
@@ -132,18 +215,23 @@ redgres_migrate_tls_result_path() {
 }
 
 redgres_ensure_secrets_dir() {
-  local dir="${REDGRES_SECRETS_DIR:-/var/lib/redgres/secrets}"
-  # The web process owns the folder above and could put a link here: without this,
-  # root would give it the folder the link points at.
+  local dir="${REDGRES_SECRETS_DIR:-/var/lib/redgres/secrets}" account
   if [[ -L "${dir}" ]]; then
     printf '%s\n' "${dir} is a link, and Redgres does not make one. Nothing was changed there." >&2
     return 1
   fi
-  mkdir -p "${dir}"
-  if command -v getent >/dev/null 2>&1 && getent passwd redgres >/dev/null 2>&1; then
+  mkdir -p "${dir%/*}"
+  account="$(redgres_folder_account "${dir%/*}")" || return 1
+  # Not through a link, whatever stands there by now.
+  chown -h redgres:redgres "${dir}" 2>/dev/null || true
+  # shellcheck disable=SC2016
+  if ! redgres_run_as "${account}" /bin/bash -c '/usr/bin/mkdir -p -m 700 "$1" && /usr/bin/chmod 700 "$1"' redgres-secrets "${dir}" </dev/null; then
+    printf '%s\n' "${dir} is not a folder that the user ${account} can use." >&2
+    return 1
+  fi
+  if [[ "${account}" == root ]]; then
     chown -h redgres:redgres "${dir}" 2>/dev/null || true
   fi
-  chmod 700 "${dir}"
 }
 
 redgres_ensure_domain_secret_env() {
@@ -275,16 +363,12 @@ redgres_bootstrap_public_url() {
 }
 
 # ARGS: DATABASE QUERY. Prints the first value the query finds in the control state.
-# The web process controls that file and its folder, so root does not open it: the
-# account redgres does, without the environment of root and, in a session of its
-# own, with no way to type into the terminal. What it prints is not to be trusted.
+# The web process controls that file, so what this prints is not to be trusted.
 redgres_state_value() {
-  local as=()
+  local account
   [[ -x /usr/bin/python3 ]] || return 1
-  if [[ "${EUID}" -eq 0 ]] && /usr/bin/id -u redgres >/dev/null 2>&1; then
-    as=(/usr/bin/setpriv --reuid=redgres --regid=redgres --clear-groups)
-  fi
-  (cd / && /usr/bin/setsid -w "${as[@]}" /usr/bin/env -i /usr/bin/python3 -I - "$1" "$2") 2>/dev/null <<'PY'
+  account="$(redgres_folder_account "${1%/*}")" || return 1
+  redgres_run_as "${account}" /usr/bin/python3 -I - "$1" "$2" 2>/dev/null <<'PY'
 import sqlite3, sys
 
 row = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True).execute(sys.argv[2]).fetchone()
@@ -627,38 +711,48 @@ redgres_ensure_app_identity() {
   [[ -n "${getent}" ]] || return 1
   "${getent}" group redgres >/dev/null || "${groupadd}" --system redgres
   "${getent}" passwd redgres >/dev/null || "${useradd}" --system --gid redgres --home-dir /var/lib/redgres --shell /usr/sbin/nologin redgres
-  mkdir -p /var/lib/redgres /var/lib/redgres/secrets /etc/redgres
-  chown redgres:redgres /var/lib/redgres
-  chmod 750 /var/lib/redgres
+  mkdir -p /var/lib/redgres /etc/redgres
+  redgres_set_state_folder /opt/redgres/current/redgres
+  redgres_ensure_secrets_dir
   chown root:redgres /etc/redgres
   chmod 750 /etc/redgres
 }
 
-redgres_restore_pgadmin_master_ownership() {
-  local master='/var/lib/redgres/secrets/pgadmin.master'
-  local hook='/var/lib/redgres/secrets/pgadmin-master-hook'
-  if [[ -f "${master}" && ! -L "${master}" ]]; then
-    chown -h 5050:redgres "${master}"
-    chmod 640 "${master}"
+# ARGS: BINARY. The containers have their folders inside the one of the web process,
+# and Docker looks the paths up at every start. In a sticky folder of root the web
+# process keeps its own files, but can put nothing else in the place of theirs. A
+# release that does not know this cannot start with it, so it gets its folder back.
+redgres_set_state_folder() {
+  local dir="${REDGRES_VAR_DIR:-/var/lib/redgres}" name
+  [[ -d "${dir}" && ! -L "${dir}" ]] || return 0
+  if ! grep -aq 'sqlite directory of root must be closed to others' "$1" 2>/dev/null ||
+    [[ ! -e "${dir}/redis" && ! -e "${dir}/pgadmin" && ! -e "${dir}/redisinsight" ]]; then
+    chown redgres:redgres "${dir}" 2>/dev/null || true
+    chmod 750 "${dir}"
+    return 0
   fi
-  if [[ -f "${hook}" && ! -L "${hook}" ]]; then
-    chown -h 5050:redgres "${hook}"
-    chmod 750 "${hook}"
-  fi
+  # In this order: until it belongs to root, the web process can change the mode.
+  chown root:redgres "${dir}" 2>/dev/null || true
+  chmod 1770 "${dir}"
+  # From here on nobody can exchange them, so this look is not too early.
+  for name in redis pgadmin redisinsight; do
+    [[ -e "${dir}/${name}" || -L "${dir}/${name}" ]] || continue
+    if [[ -L "${dir}/${name}" || "$(stat -c '%U' -- "${dir}/${name}")" == redgres ]]; then
+      printf '%s\n' "${dir}/${name} is not the folder the installer made: the web process put it there. Look at it before the containers start again." >&2
+    fi
+  done
 }
 
 redgres_chown_app_state() {
   local db='/var/lib/redgres/redgres.db'
-  chown redgres:redgres /var/lib/redgres 2>/dev/null || true
+  redgres_set_state_folder /opt/redgres/current/redgres
   if [[ -e "${db}" ]]; then
     # Not through a link: the web process can put one here.
     chown -h redgres:redgres "${db}" 2>/dev/null || true
     chown -h redgres:redgres "${db}-wal" "${db}-shm" 2>/dev/null || true
   fi
-  if [[ -d /var/lib/redgres/secrets ]]; then
-    chown -R redgres:redgres /var/lib/redgres/secrets
-  fi
-  redgres_restore_pgadmin_master_ownership
+  # What root left there. Never what belongs to a container.
+  find "${REDGRES_SECRETS_DIR:-/var/lib/redgres/secrets}" -mindepth 1 -maxdepth 1 ! -user redgres ! -user 5050 -execdir chown -h redgres:redgres '{}' + 2>/dev/null || true
   if [[ -f /etc/redgres/redgres.env ]]; then
     chown root:redgres /etc/redgres/redgres.env
     chmod 660 /etc/redgres/redgres.env
@@ -875,86 +969,6 @@ ReadWritePaths=/var/lib/redgres /etc/redgres
 [Install]
 WantedBy=multi-user.target
 EOF
-}
-
-redgres_upgrade_pgadmin_master() {
-  local secrets='/var/lib/redgres/secrets'
-  local master="${secrets}/pgadmin.master"
-  local hook="${secrets}/pgadmin-master-hook"
-  local yml='/etc/redgres/expert-tools-compose.yml'
-  local pg_image ri_image need_rewrite=0
-  mkdir -p "${secrets}"
-  if [[ ! -f "${master}" || -L "${master}" ]]; then
-    umask 077
-    dd if=/dev/urandom bs=24 count=1 status=none | base64 | tr -d '\n' >"${master}"
-    printf '\n' >>"${master}"
-  fi
-  cat >"${hook}" <<'EOF'
-#!/bin/sh
-set -eu
-f=/run/redgres/pgadmin.master
-[ -f "$f" ] || exit 1
-[ ! -L "$f" ] || exit 1
-IFS= read -r key <"$f" || true
-[ -n "$key" ] || exit 1
-printf '%s' "$key"
-EOF
-  redgres_restore_pgadmin_master_ownership
-  if [[ -f /etc/redgres/redgres.env ]] && ! grep -qE '^REDGRES_PGADMIN_MASTER_PASSWORD_FILE=' /etc/redgres/redgres.env; then
-    printf '%s\n' 'REDGRES_PGADMIN_MASTER_PASSWORD_FILE=/var/lib/redgres/secrets/pgadmin.master' >>/etc/redgres/redgres.env
-  fi
-  [[ -f "${yml}" ]] || return 0
-  if grep -q 'MASTER_PASSWORD_REQUIRED' "${yml}"; then
-    need_rewrite=1
-  fi
-  if ! grep -q 'pgadmin.master:/run/redgres/pgadmin.master:ro' "${yml}"; then
-    need_rewrite=1
-  fi
-  if ! grep -q 'pgadmin-master-hook:/pgadmin4/redgres-master-hook:ro' "${yml}"; then
-    need_rewrite=1
-  fi
-  if ! grep -q 'MASTER_PASSWORD_HOOK' "${yml}"; then
-    need_rewrite=1
-  fi
-  if [[ -d /var/lib/redgres/pgadmin ]]; then
-    log "${YELLOW}Note: existing pgAdmin volume may still prompt for a master password until recreated (${BOLD}/var/lib/redgres/pgadmin${NC}${YELLOW}).${NC}"
-  fi
-  [[ "${need_rewrite}" -eq 1 ]] || return 0
-  pg_image="$(awk '/^[[:space:]]*image:[[:space:]]*dpage\/pgadmin4:/ { print $2; exit }' "${yml}")"
-  ri_image="$(awk '/^[[:space:]]*image:[[:space:]]*redis\/redisinsight:/ { print $2; exit }' "${yml}")"
-  [[ -n "${pg_image}" ]] || pg_image='dpage/pgadmin4:9.17@sha256:2f4ce946ddf8360680d7eff4eaba1d91859eb6b4003e6623bad5c63a322c2f4d'
-  [[ -n "${ri_image}" ]] || ri_image='redis/redisinsight:3.8.0@sha256:b5e19ee240abef6edb435871b90ff8a210995422e8e018ab61c0339d318a1f84'
-  cat >"${yml}" <<EOF
-services:
-  pgadmin:
-    image: ${pg_image}
-    container_name: redgres-pgadmin
-    restart: unless-stopped
-    env_file:
-      - /var/lib/redgres/secrets/pgadmin-compose.env
-    environment:
-      PGADMIN_CONFIG_AUTHENTICATION_SOURCES: "['webserver']"
-      PGADMIN_CONFIG_WEBSERVER_AUTO_CREATE_USER: "True"
-      PGADMIN_CONFIG_WEBSERVER_REMOTE_USER: "'X-Forwarded-User'"
-      PGADMIN_CONFIG_MASTER_PASSWORD_HOOK: "'/pgadmin4/redgres-master-hook'"
-      PGADMIN_LISTEN_ADDRESS: "127.0.0.1"
-      PGADMIN_LISTEN_PORT: "5052"
-      PGADMIN_DISABLE_POSTFIX: "True"
-    network_mode: host
-    volumes:
-      - /var/lib/redgres/pgadmin:/var/lib/pgadmin
-      - /var/lib/redgres/secrets/pgadmin.master:/run/redgres/pgadmin.master:ro
-      - /var/lib/redgres/secrets/pgadmin-master-hook:/pgadmin4/redgres-master-hook:ro
-  redisinsight:
-    image: ${ri_image}
-    container_name: redgres-redisinsight
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:5542:5540"
-    volumes:
-      - /var/lib/redgres/redisinsight:/data
-EOF
-  chmod 644 "${yml}"
 }
 
 redgres_write_app_unit() {
@@ -1473,7 +1487,7 @@ if [[ "${INSTALLED}" -eq 1 ]]; then
 fi
 
 DEST="${OPT_ROOT}/releases/${VERSION_FILE}"
-mkdir -p "${ETC_ROOT}" "${VAR_ROOT}/secrets"
+mkdir -p "${ETC_ROOT}"
 redgres_ensure_app_identity
 redgres_public_adopt_legacy_vault_secret || die 'legacy vault migration requires root authorization before changing the current release (docs/CONFIGURATION.md)'
 mkdir -p "${DEST}"

@@ -84,10 +84,25 @@ func main() {
 	}
 }
 
+// refuseServeAsRoot keeps a console that somebody starts by hand as root out of
+// files that the service can exchange, and from being a web server with all rights.
+func refuseServeAsRoot(statePath string) error {
+	controlled, err := serviceControls(statePath)
+	if controlled {
+		return errors.New("redgres serve does not run as root on this server. Start the service: systemctl start redgres")
+	}
+	return err
+}
+
 func run(args []string) error {
 	cfg, err := config.Load(args)
 	if err != nil {
 		return err
+	}
+	if cfg.Production() {
+		if err := refuseServeAsRoot(cfg.SQLitePath); err != nil {
+			return err
+		}
 	}
 
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: parseLevel(cfg.LogLevel)}))

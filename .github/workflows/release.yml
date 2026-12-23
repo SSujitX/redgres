@@ -88,7 +88,7 @@ jobs:
       - name: embedded installer code is in sync
         run: |
           bash scripts/sync-install-summary-embed.sh
-          git diff --exit-code install.sh upgrade.sh install-dev.sh uninstall.sh scripts/install-summary.sh
+          git diff --exit-code install.sh upgrade.sh install-dev.sh uninstall.sh scripts/install-summary.sh deploy/systemd
 
   # Same matrix, images, and REDGRES_TEST_* wiring as the integration job in
   # ci.yml; deploy/tests/run.sh compares the image digests.

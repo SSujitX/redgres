@@ -182,7 +182,7 @@ It verifies every user before and after, and puts the old configuration and user
 ## Application rollback
 
 1. Confirm failure is application/configuration related, not data corruption or external dependency failure.
-2. Verify in the release notes that the prior release supports the current SQLite schema; the rollback command does not check it.
+2. Verify in the release notes that the prior release supports the current SQLite schema; the rollback command does not check it. Use the installer of the newest release you have, not that of the older one: only the newest knows how `/var/lib/redgres` has to look for each release. With an older one the older release does not start, and the newer one is put back.
 3. Switch `current` to exact prior release, restore compatible config if required, restart.
 4. Verify login, PostgreSQL read-only status, Redis read-only status, and audit.
 5. Do not reverse credentials, PostgreSQL/Redis state, or schema automatically.
