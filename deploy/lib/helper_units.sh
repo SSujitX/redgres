@@ -85,7 +85,7 @@ redgres_sync_access_units() {
     if command -v systemctl >/dev/null 2>&1; then
       systemctl disable --now redgres-access.path redgres-access.service >/dev/null 2>&1 || true
     fi
-    /usr/bin/rm -f "${dest_sys:?}/redgres-access.path" "${dest_sys:?}/redgres-access.service"
+    /usr/bin/rm -f "${dest_sys:?}/redgres-access.path" "${dest_sys:?}/redgres-access.service" "${dest_sys:?}/redgres-access-again.service"
     systemctl daemon-reload >/dev/null 2>&1 || true
     redgres_log 'redgres-access: removed, because this version does not have it. Updating brings it back'
     if redgres_database_open; then
@@ -97,7 +97,7 @@ redgres_sync_access_units() {
   if [[ -f "${dest_sys}/redgres-access.path" ]] && ! systemctl is-enabled --quiet redgres-access.path 2>/dev/null; then
     off=1
   fi
-  for unit in redgres-access.service redgres-access.path; do
+  for unit in redgres-access-again.service redgres-access.service redgres-access.path; do
     redgres_install_file "${src}/${unit}" "${dest_sys}/${unit}" 0644 || return 1
   done
   command -v systemctl >/dev/null 2>&1 || return 0

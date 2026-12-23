@@ -478,6 +478,33 @@ func TestRequestWrittenWhileTheJobRuns(t *testing.T) {
 	f.wantOpen(false)
 }
 
+func TestAgainStartsTheJobOnlyForARequestThatWaits(t *testing.T) {
+	f := newFake(t)
+	again := func() int {
+		t.Helper()
+		done := len(f.ran)
+		if err := f.job().Again(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		return len(f.ran) - done
+	}
+	if again() != 0 {
+		t.Error("started without a request")
+	}
+	f.files[pgaccess.RequestFile] = "{}"
+	if again() != 0 {
+		t.Error("started for a request that cannot be answered")
+	}
+	f.ask(true, home)
+	if again() != 1 || f.ran[0] != "systemctl start --no-block redgres-access.service" {
+		t.Errorf("ran %q", f.ran)
+	}
+	f.mustApply()
+	if again() != 0 {
+		t.Error("started for a request that was answered")
+	}
+}
+
 func TestRoleThatCannotBeRefused(t *testing.T) {
 	for _, role := range []string{"a\nhost all all all trust", "/^x", "a\x00b\x7f"} {
 		f := newFake(t)

@@ -82,7 +82,7 @@ new_host() {
     echo secret >"${R}/var/lib/redgres/secrets/${name}"
   done
   echo db >"${R}/var/lib/redgres/redgres.db"
-  for name in redgres.service cloudflared-redgres.service cloudflared-redgres.path redgres-tls-issue.path redgres-bootstrap-ufw-remove.path redgres-backup.service redgres-backup.timer redgres-terminal.socket redgres-terminal.service redgres-logs.socket redgres-logs@.service redgres-access.path redgres-access.service; do
+  for name in redgres.service cloudflared-redgres.service cloudflared-redgres.path redgres-tls-issue.path redgres-bootstrap-ufw-remove.path redgres-backup.service redgres-backup.timer redgres-terminal.socket redgres-terminal.service redgres-logs.socket redgres-logs@.service redgres-access.path redgres-access.service redgres-access-again.service; do
     : >"${R}/etc/systemd/system/${name}"
   done
   mkdir -p "${R}/var/lib/redgres-access"
@@ -339,7 +339,7 @@ check 'and its firewall rules' not_called '^ufw delete'
 check 'and says so, before and after' test "$(grep -c 'Other computers can' "${R}/out")" -eq 2
 check 'and says how to close it first' printed '/opt/redgres/current/redgres access close'
 check 'a later install finds no old request and no old answer' gone /var/lib/redgres/postgres-access.request /var/lib/redgres-access
-check 'the job behind it is gone' gone /etc/systemd/system/redgres-access.path /etc/systemd/system/redgres-access.service
+check 'the job behind it is gone' gone /etc/systemd/system/redgres-access.path /etc/systemd/system/redgres-access.service /etc/systemd/system/redgres-access-again.service
 check 'and was stopped, its trigger first' test "$(grep -E '^systemctl stop redgres-access' "${R}/calls" | head -1)" = 'systemctl stop redgres-access.path'
 
 new_host full-open

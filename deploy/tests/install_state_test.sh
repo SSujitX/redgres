@@ -537,7 +537,7 @@ t 'the job that opens PostgreSQL runs once after every install, and follows the 
   [[ -z "$(ls "${W}/units")" && ! -s "${W}/calls" ]]
   redgres_sync_access_units "usage: redgres [serve | access apply]"
   cmp "${W}/units/redgres-access.service" "${REPO}/deploy/systemd/redgres-access.service"
-  [[ -f "${W}/units/redgres-access.path" ]]
+  [[ -f "${W}/units/redgres-access.path" && -f "${W}/units/redgres-access-again.service" ]]
   [[ "$(tail -n 4 "${W}/calls")" == "enable redgres-access.path
 start redgres-access.path
 enable redgres-access.service

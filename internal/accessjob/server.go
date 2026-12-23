@@ -22,6 +22,8 @@ const (
 	bouncerHBA  = "/etc/pgbouncer/redgres-hba.conf"
 	bouncerUnit = "pgbouncer.service"
 
+	systemctl = "/usr/bin/systemctl"
+
 	postgresAccount = "postgres"
 	socketDir       = "/run/postgresql"
 	directPort      = 5432
@@ -371,8 +373,8 @@ func (j *Job) restart(ctx context.Context, unit string) error {
 	defer stop()
 	// Taking a change back can be the third start within seconds; systemd would
 	// refuse one more.
-	_, _ = j.System.Run(ctx, "", "/usr/bin/systemctl", "reset-failed", unit)
-	_, err := j.System.Run(ctx, "", "/usr/bin/systemctl", "restart", unit)
+	_, _ = j.System.Run(ctx, "", systemctl, "reset-failed", unit)
+	_, err := j.System.Run(ctx, "", systemctl, "restart", unit)
 	return err
 }
 

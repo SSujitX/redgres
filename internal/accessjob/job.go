@@ -68,9 +68,8 @@ type undo struct {
 	Before state  `json:"before"`
 }
 
-// Apply does what the console asked for last. It looks again afterwards, because
-// systemd does not notice a request that is written while the job runs. Without
-// a new request it writes what is in force.
+// Apply does what the console asked for last, and looks again when it is done.
+// Without a new request it writes what is in force.
 func (j *Job) Apply(ctx context.Context) error {
 	unlock, err := j.System.Lock(ctx)
 	if err != nil {
@@ -90,6 +89,18 @@ func (j *Job) Apply(ctx context.Context) error {
 			return err
 		}
 	}
+}
+
+// Again starts the job once more when a request still waits. systemd does not
+// notice one that is written while the job runs, and watches the file again only
+// after the job ended, so the job cannot look late enough by itself.
+func (j *Job) Again(ctx context.Context) error {
+	req, _ := j.request()
+	if req.ID == "" || req.ID == j.lastResult().ID {
+		return nil
+	}
+	_, err := j.System.Run(ctx, "", systemctl, "start", "--no-block", "redgres-access.service")
+	return err
 }
 
 // Close is for the owner on the server itself. It takes away the last request,

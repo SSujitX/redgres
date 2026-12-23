@@ -8,16 +8,17 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 
 	"github.com/SSujitX/redgres/internal/accessjob"
 )
 
 // runAccess is the root side of access to PostgreSQL from other computers
-// (ADR-019). systemd starts "apply" when the console writes a request; "close"
-// is for the owner over SSH.
+// (ADR-019). systemd starts "apply" when the console writes a request, and
+// "again" after each run; "close" is for the owner over SSH.
 func runAccess(args []string) error {
-	if len(args) != 1 || args[0] != "apply" && args[0] != "close" {
+	if len(args) != 1 || !slices.Contains([]string{"apply", "again", "close"}, args[0]) {
 		return errors.New("usage: redgres access apply | redgres access close")
 	}
 	if os.Geteuid() != 0 {
@@ -26,8 +27,11 @@ func runAccess(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	job := accessjob.New(accessjob.Host{}, slog.New(slog.NewTextHandler(os.Stderr, nil)))
-	if args[0] == "apply" {
+	switch args[0] {
+	case "apply":
 		return job.Apply(ctx)
+	case "again":
+		return job.Again(ctx)
 	}
 	id := make([]byte, 16)
 	_, _ = rand.Read(id) // never fails

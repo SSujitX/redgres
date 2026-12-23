@@ -252,9 +252,11 @@ func (f *fakeServer) Run(ctx context.Context, account, program string, args ...s
 		return "Status: inactive\n", nil
 	case program == ufw:
 		return "", f.change(line, func() error { return f.runUFW(args) })
-	case strings.HasSuffix(program, "/systemctl") && args[0] == "reset-failed":
+	case program == systemctl && args[0] == "reset-failed":
 		return "", nil
-	case strings.HasSuffix(program, "/systemctl"):
+	case program == systemctl && args[0] == "start":
+		return "", f.change(line, func() error { return nil })
+	case program == systemctl:
 		service, start := &f.postgres.up, f.startPostgres
 		if last == bouncerUnit {
 			service, start = &f.bouncer.up, f.startBouncer
