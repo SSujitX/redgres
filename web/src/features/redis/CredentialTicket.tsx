@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, useState } from "react";
+import type { UrlReach } from "../../api/postgresAccess";
 import { displayText } from "../../text/displayText";
 import { copyText } from "../../text/copyText";
 import CopyButton from "../../components/CopyButton";
 import NameText from "../../components/NameText";
 import { LeaveQuestion, useOneTime } from "../../components/OneTime";
+import UrlReachNote from "../../components/UrlReachNote";
 
 export type ShownCredential = {
   username: string;
@@ -12,13 +14,19 @@ export type ShownCredential = {
   url?: string;
   directUrl?: string;
   pooledUrl?: string;
+  /** From where the URLs work. */
+  reach?: UrlReach;
 };
+
+type Row = { label: string; copyName: string; value: string; about?: string };
 
 type CredentialTicketProps = {
   credential: ShownCredential;
   onDismiss: () => void;
   /** Clears a one-time password when the owner leaves without it. */
   onLeave?: () => void;
+  /** Goes to where other computers can be let in. */
+  onElsewhere?: () => void;
   kind?: "redis" | "postgres" | "pgadmin";
   rotateWarning?: boolean;
   /** Why an action that opened the ticket did not finish, such as a blocked copy. */
@@ -29,6 +37,7 @@ export default function CredentialTicket({
   credential,
   onDismiss,
   onLeave = onDismiss,
+  onElsewhere = () => {},
   kind = "redis",
   rotateWarning = false,
   notice = "",
@@ -60,7 +69,7 @@ export default function CredentialTicket({
     "pgAdmin login"
   ) : postgres ? (
     <>
-      Password for{" "}
+      Connect as{" "}
       <span className="bidi-isolate identifier">
         <NameText value={credential.username} />
       </span>
@@ -74,22 +83,44 @@ export default function CredentialTicket({
       ? "Redgres can show this password again from the encrypted vault."
       : "Redgres cannot show this Redis password again after you close this ticket. If you lose it, rotate it.";
 
-  const rows: { label: string; copyName: string; value: string }[] = [
+  const urls: Row[] = [];
+  if (postgres && credential.directUrl) {
+    urls.push({
+      label: "Direct URL",
+      copyName: "Copy Direct URL",
+      value: credential.directUrl,
+      about: "For migrations and long sessions",
+    });
+  }
+  if (postgres && credential.pooledUrl) {
+    urls.push({
+      label: "Pooled URL",
+      copyName: "Copy Pooled URL",
+      value: credential.pooledUrl,
+      about: "For short web app requests",
+    });
+  }
+  if (!postgres && credential.url) {
+    urls.push({ label: "URL", copyName: "Copy URL", value: credential.url });
+  }
+  const parts: Row[] = [
     { label: identityLabel, copyName: identityCopy, value: credential.username },
     { label: "Password", copyName: "Copy password", value: credential.password },
   ];
   if (pgadmin && credential.masterPassword) {
-    rows.push({ label: "Master password", copyName: "Copy master password", value: credential.masterPassword });
+    parts.push({ label: "Master password", copyName: "Copy master password", value: credential.masterPassword });
   }
-  if (postgres) {
-    if (credential.directUrl) {
-      rows.push({ label: "Direct URL", copyName: "Copy Direct URL", value: credential.directUrl });
-    }
-    if (credential.pooledUrl) {
-      rows.push({ label: "Pooled URL", copyName: "Copy Pooled URL", value: credential.pooledUrl });
-    }
-  } else if (credential.url) {
-    rows.push({ label: "URL", copyName: "Copy URL", value: credential.url });
+
+  function copyButton(row: Row) {
+    return (
+      <dd className="ticket-copy">
+        <CopyButton
+          label={row.copyName}
+          copied={copyNotice?.ok === true && copyNotice.label === row.label}
+          onClick={() => void copy(row.label, row.value)}
+        />
+      </dd>
+    );
   }
 
   return (
@@ -112,29 +143,38 @@ export default function CredentialTicket({
           {notice}
         </p>
       ) : null}
-      <dl className="ticket-rows">
-        {rows.map((row) => {
-          const isUrl = row.label.endsWith("URL");
-          return (
-            <div key={row.label}>
-              <dt>{row.label}</dt>
-              <dd className="bidi-isolate identifier">
-                {isUrl ? (
+      {urls.length > 0 ? (
+        <>
+          <dl className="ticket-rows ticket-urls">
+            {urls.map((row) => (
+              <div key={row.label}>
+                <dt>{row.label}</dt>
+                {row.about ? <dd className="ticket-about muted-copy">{row.about}</dd> : null}
+                <dd className="ticket-value bidi-isolate identifier">
                   <span className="ticket-url" role="group" aria-label={row.label} tabIndex={0}>
                     {displayText(row.value)}
                   </span>
-                ) : (
-                  displayText(row.value)
-                )}
-              </dd>
-              <CopyButton
-                label={row.copyName}
-                copied={copyNotice?.ok === true && copyNotice.label === row.label}
-                onClick={() => void copy(row.label, row.value)}
-              />
-            </div>
-          );
-        })}
+                </dd>
+                {copyButton(row)}
+              </div>
+            ))}
+          </dl>
+          <UrlReachNote
+            engine={postgres ? "postgres" : "redis"}
+            count={urls.length}
+            reach={credential.reach}
+            onElsewhere={onElsewhere}
+          />
+        </>
+      ) : null}
+      <dl className="ticket-rows">
+        {parts.map((row) => (
+          <div key={row.label}>
+            <dt>{row.label}</dt>
+            <dd className="ticket-value bidi-isolate identifier">{displayText(row.value)}</dd>
+            {copyButton(row)}
+          </div>
+        ))}
       </dl>
       {copyNotice?.ok ? (
         <p className="visually-hidden" role="status">

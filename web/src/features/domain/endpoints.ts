@@ -22,7 +22,7 @@ export const DOMAIN_ENDPOINTS: DomainEndpointDef[] = [
     key: "db",
     title: "PostgreSQL access",
     description: "For your apps, direct and pooled",
-    routing: "Straight to this server, encrypted",
+    routing: "Straight to this server, encrypted, once you open access",
     service: "postgres",
   },
   {

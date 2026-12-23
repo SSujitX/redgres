@@ -1197,10 +1197,10 @@ export const serverCommands: readonly ServerCommand[] = [
   {
     id: "files-public-host",
     group: "files",
-    title: "Show connection URLs on the Databases page",
+    title: "Set the host in the connection URLs yourself",
     text: "sed -i -E '/^REDGRES_POSTGRES_(PUBLIC_HOST|DIRECT_PORT)=/d' /etc/redgres/redgres.env\nprintf '%s\\n' REDGRES_POSTGRES_PUBLIC_HOST=HOSTNAME REDGRES_POSTGRES_DIRECT_PORT=5432 >> /etc/redgres/redgres.env\nsystemctl restart redgres.service",
     effect: "changes",
-    note: "Changes two settings and restarts the console. HOSTNAME is the name or address your applications use. Take 127.0.0.1 when they run on this server. This opens no port.",
+    note: "Changes two settings and restarts the console. HOSTNAME is the name or address other computers use for this server. It stands in the URLs in place of the one Redgres knows. This opens no port.",
   },
   {
     id: "files-secrets-copy",

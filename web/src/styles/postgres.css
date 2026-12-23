@@ -43,6 +43,26 @@
   font-size: var(--text-sm);
 }
 
+.db-connect-missing {
+  max-width: 66ch;
+}
+
+/* From where the URLs above it work. */
+.url-reach {
+  max-width: 66ch;
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+  text-wrap: pretty;
+}
+
+.db-connect > .url-reach {
+  margin-top: 2px;
+}
+
+.ticket-rows + .url-reach {
+  margin-top: calc(var(--space-1) * -1);
+}
+
 .progress-note {
   display: flex;
   align-items: center;
@@ -112,8 +132,37 @@
   white-space: nowrap;
 }
 
-.ticket-rows .copy-button {
+.ticket-rows > div > :is(.copy-button, .ticket-copy) {
   grid-area: 1 / 2 / span 2;
+  user-select: none;
+}
+
+/* The URLs are what people came for, so they come first and their names are not quiet. */
+.ticket-urls > div {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  padding: 12px 0;
+}
+
+.ticket-urls dt {
+  color: var(--ink);
+  font-size: inherit;
+  font-weight: 550;
+}
+
+.ticket-urls .ticket-about {
+  grid-row: 1;
+  font-size: var(--text-sm);
+  user-select: auto;
+}
+
+.ticket-urls .ticket-value {
+  grid-area: 2 / 1 / auto / span 2;
+}
+
+.ticket-urls > div > .ticket-copy {
+  grid-area: 1 / 3 / span 2;
+  align-self: center;
 }
 
 .copy-button {
@@ -246,6 +295,28 @@
 
   .db-connect-copy {
     grid-area: 1 / 2 / span 2;
+  }
+
+  /* The name and its button share the first lines, and the URL has the whole width below. */
+  .ticket-urls > div {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .ticket-urls .ticket-about {
+    grid-area: 2 / 1;
+  }
+
+  .ticket-urls > div > .ticket-copy {
+    grid-area: 1 / 2 / span 2;
+  }
+
+  .ticket-urls > div > .ticket-copy:nth-child(3) {
+    grid-area: 1 / 2;
+  }
+
+  .ticket-urls .ticket-value {
+    grid-area: 3 / 1 / auto / -1;
+    margin-top: 6px;
   }
 
   .credential-ticket {
@@ -456,5 +527,163 @@
 
   .stack-list {
     display: block;
+  }
+}
+
+/* ---------------------------------------- Access from other computers */
+
+.access {
+  margin-bottom: var(--space-7);
+}
+
+/* It takes the focus when the control that had it is gone. */
+.access:focus,
+.access-sources:focus {
+  outline: none;
+}
+
+.access-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-5);
+  /* As high as with its buttons, which are gone while a change is made. */
+  min-height: var(--control);
+  margin-bottom: var(--space-2);
+}
+
+.access > .form-warning {
+  max-width: 84ch;
+  margin-bottom: var(--space-4);
+}
+
+.access-state {
+  max-width: 78ch;
+  text-wrap: pretty;
+}
+
+.access-state > :is(.not-connected, .answer-risk, .status-ok, .access-applying) {
+  margin-right: 6px;
+}
+
+.access-applying {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.access-loading {
+  width: min(340px, 80%);
+  margin: 5px 0;
+}
+
+.access-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: var(--space-4);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  transition: opacity var(--motion-base) ease;
+}
+
+.access-facts[aria-busy="true"] {
+  opacity: 0.55;
+}
+
+.access-facts > div {
+  padding: 18px var(--space-5) 20px;
+}
+
+.access-facts > div:first-child {
+  padding-left: 0;
+}
+
+.access-facts > div:last-child {
+  padding-right: 0;
+}
+
+.access-facts > div + div {
+  border-left: 1px solid var(--line);
+}
+
+.access-facts dt {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.access-facts dd {
+  margin-top: 2px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.access-facts :is(.access-detail, .muted-copy) {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.access-detail {
+  display: block;
+  margin-top: 2px;
+  text-wrap: pretty;
+}
+
+.access-sources {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.access-hint {
+  max-width: 78ch;
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+/* Who may connect, in the dialog */
+
+.access-who {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.access-who > legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-weight: 550;
+}
+
+.access-offers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  /* The icons stand under the field, not one padding further in. */
+  margin-left: -10px;
+}
+
+.access-domain input {
+  background: var(--surface-sunken);
+}
+
+@media (max-width: 767px) {
+  .access-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .access-facts > div {
+    padding: 14px 0 16px;
+  }
+
+  .access-facts > div + div {
+    border-top: 1px solid var(--line);
+    border-left: 0;
   }
 }

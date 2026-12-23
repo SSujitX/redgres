@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import SecurityOverview from "./SecurityOverview";
 
@@ -48,7 +48,10 @@ async function privileges() {
     .map((row) => within(row).getAllByRole("cell")[3].textContent);
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe("SecurityOverview", () => {
   it("names only the privileges an owner has, and does not guess the ones it was not told", async () => {
@@ -83,5 +86,57 @@ describe("SecurityOverview", () => {
     for (const name of ["Database security table", "Connection groups table"]) {
       expect(await screen.findByRole("region", { name })).toHaveAttribute("tabindex", "0");
     }
+  });
+
+  it("waits for PostgreSQL while it restarts, instead of calling it unavailable", async () => {
+    vi.useFakeTimers();
+    const pass = (milliseconds: number) => act(() => vi.advanceTimersByTimeAsync(milliseconds));
+    const state = { available: true, open: false, applying: true, failed: "", sources: [], direct_port: "5432" };
+    let applying = true;
+    let up = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input) === "/api/v1/postgres/access") {
+          return Response.json({ access: { ...state, applying } });
+        }
+        return up
+          ? Response.json({ summary: {}, databases: [database("plain")], connections: [] })
+          : Response.json({ error: { code: "dependency_unavailable", message: "PostgreSQL is unavailable." } }, { status: 503 });
+      }),
+    );
+    render(<SecurityOverview />);
+    await pass(0);
+    expect(screen.getByText("Applying the change")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    // The change is done, but PostgreSQL needs a moment more.
+    applying = false;
+    await pass(2_000);
+    expect(screen.getByText("Closed")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    up = true;
+    await pass(2_000);
+    expect(screen.getByRole("table", { name: "Database security" })).toBeInTheDocument();
+  });
+
+  it("says that PostgreSQL is unavailable when it stays away after the restart", async () => {
+    vi.useFakeTimers();
+    let applying = true;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input) === "/api/v1/postgres/access"
+          ? Response.json({ access: { available: true, open: false, applying, failed: "" } })
+          : Response.json({ error: { code: "dependency_unavailable", message: "PostgreSQL is unavailable." } }, { status: 503 }),
+      ),
+    );
+    render(<SecurityOverview />);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    applying = false;
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(screen.getByRole("alert")).toHaveTextContent("PostgreSQL is unavailable.");
   });
 });

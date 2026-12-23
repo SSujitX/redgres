@@ -14,14 +14,17 @@ import {
   type DatabaseDetails,
   type DatabaseListItem,
 } from "../../api/postgres";
+import { urlReach, type UrlReach } from "../../api/postgresAccess";
 import CopyButton from "../../components/CopyButton";
 import { wrongOwnerPassword } from "../../components/DestructiveDialog";
 import Icon, { EngineMark } from "../../components/icons";
 import { confirmLeave } from "../../components/leaveGuard";
 import ItemStrip from "../../components/ItemStrip";
 import NameText from "../../components/NameText";
+import UrlReachNote from "../../components/UrlReachNote";
 import UrlText from "../../components/UrlText";
 import { useInspectorFocus } from "../../components/useInspectorFocus";
+import type { SectionId } from "../../nav";
 import CredentialTicket, { type ShownCredential } from "../redis/CredentialTicket";
 import { useChangeSwitches } from "../data/useChangeSwitches";
 import CreateDatabaseForm from "./CreateDatabaseForm";
@@ -47,6 +50,7 @@ type ConnectionUrls = {
   savedCredentialStatus: string;
   maskedDirectUrl: string | null;
   maskedPooledUrl: string | null;
+  reach: UrlReach | undefined;
 };
 
 function presentUrl(value: unknown): string | null {
@@ -85,6 +89,7 @@ function parsePostgresCredential(raw: unknown): ShownCredential | null {
   if (pooledUrl !== "") {
     shown.pooledUrl = pooledUrl;
   }
+  shown.reach = urlReach(urls?.reach);
   return shown;
 }
 
@@ -133,6 +138,7 @@ type DatabasesPageProps = {
   focusNonce?: number;
   openCreate?: boolean;
   onCreateIntentConsumed?: () => void;
+  onNavigate?: (id: SectionId) => void;
 };
 
 export default function DatabasesPage({
@@ -141,6 +147,7 @@ export default function DatabasesPage({
   focusNonce = 0,
   openCreate = false,
   onCreateIntentConsumed,
+  onNavigate = () => {},
 }: DatabasesPageProps) {
   const [items, setItems] = useState<DatabaseListItem[] | null>(null);
   const [truncated, setTruncated] = useState(false);
@@ -405,6 +412,7 @@ export default function DatabasesPage({
           savedCredentialStatus: result.body.saved_credential?.status ?? "",
           maskedDirectUrl: presentUrl(result.body.masked_direct_url),
           maskedPooledUrl: presentUrl(result.body.masked_pooled_url),
+          reach: urlReach(result.body.reach),
         });
         setConnectionError("");
         return;
@@ -1056,6 +1064,7 @@ export default function DatabasesPage({
         rotateWarning={ticketRotateWarning}
         notice={revealError}
         onDismiss={dismissTicket}
+        onElsewhere={() => onNavigate("postgres-security")}
       />
     </div>
   ) : null;
@@ -1295,6 +1304,8 @@ export default function DatabasesPage({
               copyDisabled={connectionCopyDisabled}
               copyBusy={copying || revealing}
               copied={copiedUrl}
+              rotatable={showRotate}
+              onElsewhere={() => onNavigate("postgres-security")}
               onCopy={(kind, button) => {
                 openerRef.current = button;
                 void handleCopyUrl(kind);
@@ -1499,18 +1510,28 @@ function ConnectionFacts({
   copyDisabled,
   copyBusy,
   copied,
+  rotatable,
+  onElsewhere,
   onCopy,
 }: {
   urls: ConnectionUrls;
   copyDisabled: boolean;
   copyBusy: boolean;
   copied: UrlKind | null;
+  /** A new password can be made, and saved this time. */
+  rotatable: boolean;
+  onElsewhere: () => void;
   onCopy: (kind: UrlKind, button: HTMLButtonElement) => void;
 }) {
   const directUrl = urls.maskedDirectUrl;
   const pooledUrl = urls.maskedPooledUrl;
   if (!directUrl && !pooledUrl) {
-    return null;
+    return urls.savedCredentialStatus === "missing" ? (
+      <p className="muted-copy db-connect-missing">
+        Redgres has no saved password for this database, so it cannot show the connection URLs.
+        {rotatable ? " Rotate makes a new password and saves it." : ""}
+      </p>
+    ) : null;
   }
   return (
     <div className="db-connect">
@@ -1539,6 +1560,12 @@ function ConnectionFacts({
         ) : null}
       </dl>
       <p className="muted-copy">The copied URL contains the real password.</p>
+      <UrlReachNote
+        engine="postgres"
+        count={directUrl && pooledUrl ? 2 : 1}
+        reach={urls.reach}
+        onElsewhere={onElsewhere}
+      />
       {copied ? (
         <p className="visually-hidden" role="status">
           {copied === "direct" ? "Direct URL" : "Pooled URL"} copied.

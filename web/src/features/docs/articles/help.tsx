@@ -99,12 +99,21 @@ export function Troubleshooting() {
       </Case>
       <Case see="The connection URLs are missing on a database">
         <p>
-          Redgres does not know the host to show. See{" "}
-          <DocLink to="postgres-connect" at="Show the URLs in the console">
-            Show the URLs in the console
-          </DocLink>
-          . <Ui>Reveal</Ui> works without it.
+          Redgres has no saved password for this database, because it was made elsewhere or its password was changed
+          there. Choose <Ui>Rotate</Ui> to make a new one, then put the new URL into your application.
         </p>
+      </Case>
+      <Case see="An application on another computer cannot connect to PostgreSQL">
+        <p>
+          Look at <Ui>Security overview</Ui>. If access is closed, open it. If it is open, the address of that computer has
+          to stand in the list, and the firewall of your hosting company has to let ports 5432 and 6432 through. See{" "}
+          <DocLink to="postgres-connect" at="If it does not connect">
+            If it does not connect
+          </DocLink>
+          .
+        </p>
+        <Cmd id="ports-redgres" />
+        <Cmd id="postgres-access-rules" />
       </Case>
       <Case see="“Redgres found no usable backup. The database was not dropped.”">
         <p>

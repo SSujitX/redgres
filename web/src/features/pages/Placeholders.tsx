@@ -58,7 +58,7 @@ export function SectionPage({
   onTryCommand,
 }: PageProps) {
   if (section === "postgres-security") {
-    return <SecurityOverview />;
+    return <SecurityOverview csrf={csrf} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />;
   }
 
   if (section === "audit") {
@@ -70,7 +70,15 @@ export function SectionPage({
   }
 
   if (section === "redis") {
-    return <AclUsersPage csrf={csrf} focusUsername={focusUsername} focusNonce={focusNonce} onShowKeys={onShowKeys} />;
+    return (
+      <AclUsersPage
+        csrf={csrf}
+        focusUsername={focusUsername}
+        focusNonce={focusNonce}
+        onShowKeys={onShowKeys}
+        onSelectArticle={onSelectArticle}
+      />
+    );
   }
 
   if (section === "redis-presets") {
