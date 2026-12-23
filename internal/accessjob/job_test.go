@@ -208,6 +208,32 @@ func TestCutShortAndTheRequestIsGone(t *testing.T) {
 	})
 }
 
+// The state to go back to is the one from before the first try, not the one that
+// the cut left.
+func TestCutShortAndThenFails(t *testing.T) {
+	eachStep(t, func(t *testing.T, f *fakeServer, before map[string]string, id string, n int) {
+		wasOpen := f.postgres.open
+		f.cutAt = n
+		_, _ = f.apply()
+		f.cutAt = 0
+		if f.result.ID == id || strings.Contains(f.files[pgaccess.RequestFile], `"open":false`) {
+			return
+		}
+		f.refuse = "ufw allow from " + office
+		f.mustApply()
+		if slices.Contains(f.ran, "ufw allow from "+office+" to any port 5432,6432 proto tcp comment redgres-database") {
+			return // it was done before the cut
+		}
+		if f.result.Failed != pgaccess.ReasonFirewall {
+			t.Fatalf("result %+v", f.result)
+		}
+		f.wantOpen(wasOpen)
+		if after := f.config(); !maps.Equal(after, before) {
+			t.Errorf("files differ after %q", f.ran)
+		}
+	})
+}
+
 // eachStep runs a check for every step of opening, of changing the sources and
 // of closing.
 func eachStep(t *testing.T, check func(t *testing.T, f *fakeServer, before map[string]string, id string, n int)) {
