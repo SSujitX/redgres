@@ -192,7 +192,7 @@ It answers one question: is everything on this server reachable?
 
 ### Tables and rows
 
-- **Tables** is an index in columns: each name with its estimated number of rows, or a dash if PostgreSQL has none. From 13 names it can be filtered; a long one starts with 60 and **Show … more**.
+- **Tables** is an index in columns: each name with its estimated number of rows, or a dash if PostgreSQL knows none. From 13 names it can be filtered; a long one starts with 60 and **Show … more**.
 - Choosing a table opens its rows below the index. The index stays, and the table's own name is a menu that leads to the other tables.
 - Rows come 50 at a time, or 25, 100 or 200, with the range and the total. A total that was not counted to the end reads "about".
 - **Refresh rows** reads the page of rows again and keeps what was typed.
@@ -234,7 +234,7 @@ It answers what the applications store in Redis, and lets the owner correct it.
 
 - Names are grouped at their colons. **Groups** is the same index as the tables of a database: `storefront:` with its number of keys, then `storefront:session:` inside it. A path above it leads back to **All keys**.
 - In a large Redis the groups are counted from a part of the keys. The page says of how many.
-- The keys of the chosen group stand below: name, type, what they hold, memory, expiry and the start of the value.
+- The keys of the chosen group stand below: name, type, what they hold, memory, expiry and the start of the value. They are in the order of their names; with more than 20,000 keys in Redis, in the order in which Redis finds them.
 - **Search keys** finds keys whose name contains the text, within the chosen group. It can be limited to one type. A search through many keys can come back short; **Load more** or **Keep searching** goes on.
 - Opening a key shows its value in the place of the list: a text, or a grid of its fields, items, members or entries. The path above leads back to its group.
 - Texts, fields, list items and scores can be changed. Fields and members can be added and removed; stream entries can only be removed.

@@ -467,7 +467,9 @@ func (c PoolCatalog) ListTables(ctx context.Context, database string) ([]TableIt
 }
 
 // tableSizesSQL adds up the partitions of a partitioned table, which holds no
-// rows of its own. reltuples is -1 until the first ANALYZE.
+// rows of its own. reltuples is -1 until the first ANALYZE, which a small table
+// may never get. PostgreSQL also counts what was inserted and deleted, but it
+// forgets that in a crash: a count of 0 for a table that has pages is no answer.
 const tableSizesSQL = `
 SELECT want.place, size.estimate, size.bytes
 FROM unnest($1::text[], $2::text[]) WITH ORDINALITY AS want(schema, name, place)
@@ -475,11 +477,19 @@ JOIN pg_catalog.pg_namespace n ON n.nspname = want.schema
 JOIN pg_catalog.pg_class c ON c.relnamespace = n.oid AND c.relname = want.name
 CROSS JOIN LATERAL (
 	SELECT
-		CASE WHEN pg_catalog.bool_and(l.reltuples >= 0) THEN pg_catalog.sum(l.reltuples::pg_catalog.float8)::pg_catalog.int8 END AS estimate,
-		COALESCE(pg_catalog.sum(pg_catalog.pg_total_relation_size(l.oid)), 0)::pg_catalog.int8 AS bytes
-	FROM pg_catalog.pg_class l
-	WHERE (c.relkind <> 'p' AND l.oid = c.oid)
-	   OR (c.relkind = 'p' AND l.oid IN (SELECT t.relid FROM pg_catalog.pg_partition_tree(c.oid) t WHERE t.isleaf))
+		CASE WHEN pg_catalog.bool_and(part.rows IS NOT NULL) THEN pg_catalog.sum(part.rows)::pg_catalog.int8 END AS estimate,
+		COALESCE(pg_catalog.sum(pg_catalog.pg_total_relation_size(part.oid)), 0)::pg_catalog.int8 AS bytes
+	FROM (
+		SELECT l.oid, CASE
+			WHEN l.reltuples >= 0 THEN l.reltuples::pg_catalog.float8
+			WHEN l.relkind <> 'r' THEN NULL
+			WHEN pg_catalog.pg_relation_size(l.oid) = 0 THEN 0
+			ELSE NULLIF(pg_catalog.pg_stat_get_live_tuples(l.oid), 0)
+		END AS rows
+		FROM pg_catalog.pg_class l
+		WHERE (c.relkind <> 'p' AND l.oid = c.oid)
+		   OR (c.relkind = 'p' AND l.oid IN (SELECT t.relid FROM pg_catalog.pg_partition_tree(c.oid) t WHERE t.isleaf))
+	) part
 ) size
 `
 

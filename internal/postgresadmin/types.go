@@ -173,7 +173,7 @@ type DatabaseDetails struct {
 type TableItem struct {
 	Schema string `json:"schema"`
 	Name   string `json:"name"`
-	// EstimatedRows is null until PostgreSQL has analyzed the table.
+	// EstimatedRows is null when PostgreSQL has neither an estimate nor a count.
 	EstimatedRows *int64 `json:"estimated_rows"`
 	// SizeBytes includes indexes. It is null while the table is locked.
 	SizeBytes *int64 `json:"size_bytes"`
