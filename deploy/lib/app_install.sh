@@ -1014,6 +1014,16 @@ redgres_print_finish_box() {
   printf '+%s+\n' "${rule}"
 }
 
+redgres_finish_terminal_line() {
+  if [[ ! -f "$(redgres_systemd_unit_dir)/redgres-terminal.socket" ]]; then
+    printf '%s' 'not set up; run the update with --repair'
+  elif redgres_terminal_password_set; then
+    printf '%s' 'on (its password was set earlier)'
+  else
+    printf '%s' 'off. To use it: sudo /opt/redgres/current/redgres terminal on'
+  fi
+}
+
 redgres_finish_box_rows() {
   local origin="$1" login_line="$2" pg_login_line="$3" pg_master_line="$4"
   local app_ver pg_ver docker_ver pgb_ver pgb_line ufw_line ufw_boot os_line closes ttl server
@@ -1065,6 +1075,7 @@ redgres_finish_box_rows() {
     "Way back in    ssh -L 8790:127.0.0.1:8790 root@${server}" \
     "               then open http://127.0.0.1:8790 on your own computer" \
     "Public DB      ports not opened" \
+    "Terminal       $(redgres_finish_terminal_line)" \
     "Next           sign in, then Domain & Network for TLS"
 }
 

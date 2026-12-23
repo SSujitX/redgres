@@ -669,6 +669,8 @@ UNCHANGED
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_sync_backup_units >/dev/null 2>&1; then
     redgres_sync_backup_units "${REDGRES_OPT_ROOT}/current/redgres" ||
       redgres_log 'daily backup: NOT set up. The application itself is updated; run the same command with --repair to try again'
+    redgres_sync_helper_units "${REDGRES_OPT_ROOT}/current/redgres" ||
+      redgres_log 'Terminal and Logs of the console: NOT set up. The application itself is updated; run the same command with --repair to try again'
   fi
   cat <<EOF
 Update applied:
@@ -732,6 +734,7 @@ redgres_rollback_apply() {
   trap - EXIT
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_sync_backup_units >/dev/null 2>&1; then
     redgres_sync_backup_units "${dest}/redgres" || redgres_log 'daily backup: NOT set up'
+    redgres_sync_helper_units "${dest}/redgres" || redgres_log 'Terminal and Logs of the console: NOT set up'
   fi
   cat <<'EOF'
 Rollback applied:

@@ -77,6 +77,11 @@ redgres_uninstall_collect_git_checkouts() {
   fi
 }
 
+# True in a shell that the web console opened, also inside tmux started there.
+redgres_uninstall_in_web_terminal() {
+  grep -qs '/redgres-terminal\.service' "${REDGRES_UNINSTALL_CGROUP:-/proc/self/cgroup}"
+}
+
 redgres_uninstall_path_footprint_present() {
   local path
   for path in "$@"; do
@@ -742,6 +747,11 @@ EOF
 done
 
 [[ "${EUID}" -eq 0 ]] || { printf '%b\n' "${RED}Error: Run with sudo${NC}" >&2; exit 1; }
+if redgres_uninstall_in_web_terminal; then
+  printf '%b\n' "${RED}Error: this is the terminal of the Redgres console. The uninstall removes it and would stop halfway.${NC}" >&2
+  printf '%b\n' "${RED}Run it over SSH, or from the console of your server provider. Nothing was changed.${NC}" >&2
+  exit 1
+fi
 if [[ "${APP_ONLY}" -eq 1 && "${PURGE_ALL_DATABASES}" -eq 1 ]]; then
   printf '%b\n' "${RED}Error: --app-only keeps every database; it cannot be combined with --purge-all-databases${NC}" >&2
   exit 1
@@ -749,7 +759,7 @@ fi
 
 UNINSTALL_LOCAL_PATHS=(
   "${OPT_ROOT}" "${ETC_ROOT}" "${VAR_ROOT}" "${BACKUP_ROOT}" "${LIBEXEC_ROOT}" "${STATE_ROOT}"
-  /var/lib/redgres-tls /var/lib/redgres-release /var/log/redgres /etc/ssl/redgres
+  /var/lib/redgres-tls /var/lib/redgres-release /var/lib/redgres-terminal /var/log/redgres /etc/ssl/redgres
   /etc/letsencrypt/renewal-hooks/deploy/redgres-copy-certs.sh
   /usr/local/bin/redgres "${UNIT_PATH}"
   /etc/systemd/system/redgres-bootstrap-ufw-remove.service
@@ -761,6 +771,10 @@ UNINSTALL_LOCAL_PATHS=(
   /etc/systemd/system/redgres-tls-issue.path
   /etc/systemd/system/redgres-backup.service
   /etc/systemd/system/redgres-backup.timer
+  /etc/systemd/system/redgres-terminal.socket
+  /etc/systemd/system/redgres-terminal.service
+  /etc/systemd/system/redgres-logs.socket
+  /etc/systemd/system/redgres-logs@.service
 )
 printf '%b\n' ""
 printf '%b\n' "  ${CYAN}${BOLD}Redgres uninstaller${NC}"
@@ -1968,6 +1982,10 @@ if command -v systemctl >/dev/null 2>&1; then
   # The backup needs the binary, and must not run while the databases go away.
   stop_systemd_unit redgres-backup.timer
   stop_systemd_unit redgres-backup.service
+  # The sockets first: a call would start their helper again.
+  stop_systemd_unit redgres-terminal.socket
+  stop_systemd_unit redgres-terminal.service
+  stop_systemd_unit redgres-logs.socket
   stop_systemd_unit redgres.service
   stop_systemd_unit redgres-bootstrap-ufw-remove.path
   stop_systemd_unit redgres-bootstrap-ufw-remove.service
@@ -2071,6 +2089,10 @@ rm -f "${UNIT_PATH}" \
   /etc/systemd/system/redgres-bootstrap-ufw-remove.path \
   /etc/systemd/system/redgres-backup.service \
   /etc/systemd/system/redgres-backup.timer \
+  /etc/systemd/system/redgres-terminal.socket \
+  /etc/systemd/system/redgres-terminal.service \
+  /etc/systemd/system/redgres-logs.socket \
+  /etc/systemd/system/redgres-logs@.service \
   "${LIBEXEC_ROOT}/bootstrap-ufw-remove.sh" \
   2>/dev/null || true
 if [[ "${REMOVE_DOMAIN_RUNTIME}" -eq 1 ]]; then
@@ -2095,7 +2117,7 @@ rm -rf "${OPT_ROOT}" 2>/dev/null || true
 rm -f /usr/local/bin/redgres 2>/dev/null || true
 
 if [[ "${APP_ONLY}" -eq 0 ]]; then
-  rm -rf "${ETC_ROOT}" "${VAR_ROOT}" /var/lib/redgres-tls /var/lib/redgres-release 2>/dev/null || true
+  rm -rf "${ETC_ROOT}" "${VAR_ROOT}" /var/lib/redgres-tls /var/lib/redgres-release /var/lib/redgres-terminal 2>/dev/null || true
   # Without a record a second run could not tell which cluster is ours. The one the
   # installer wrote stays as it is; an older install gets one for its own cluster,
   # and only while that cluster still exists.
@@ -2114,7 +2136,7 @@ else
   fi
   if [[ "${PURGE_STATE}" -eq 1 ]]; then
     redgres_uninstall_purge_state_dir "${VAR_ROOT}" "${FULL_STACK}" 2>/dev/null || true
-    rm -rf /var/lib/redgres-tls /var/lib/redgres-release 2>/dev/null || true
+    rm -rf /var/lib/redgres-tls /var/lib/redgres-release /var/lib/redgres-terminal 2>/dev/null || true
   fi
 fi
 if [[ "${APP_ONLY}" -eq 0 ]]; then

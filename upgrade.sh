@@ -1094,6 +1094,23 @@ redgres_install_bootstrap_firewall() {
   redgres_ufw_restrict_bootstrap || true
 }
 
+# Terminal and Logs of the console need two root helpers. Their units come with
+# the release; an older release has none. ARGS: DEPLOY_DIR
+redgres_install_console_helpers() {
+  local dir="$1"
+  [[ -f "${dir}/lib/helper_units.sh" ]] || return 0
+  (
+    script_dir="${dir}"
+    # shellcheck disable=SC1091
+    source "${dir}/lib/common.sh"
+    # shellcheck disable=SC1091
+    source "${dir}/lib/app_install.sh"
+    # shellcheck disable=SC1091
+    source "${dir}/lib/helper_units.sh"
+    redgres_sync_helper_units /opt/redgres/current/redgres
+  )
+}
+
 # print_install_summary VERSION CHANNEL [MODE]
 # CHANNEL: stable | dev | upgrade
 # MODE: unchanged (dev only — already on this version, restarted)
@@ -1237,6 +1254,9 @@ redgres_print_install_summary() {
     printf '  \033[2mThen\033[0m       sign in at bootstrap URL → configure PostgreSQL/Redis in Settings%s.\n' "${domain_step}"
   fi
   printf '\n'
+  if [[ -f /etc/systemd/system/redgres-terminal.socket && ! -e /var/lib/redgres-terminal/password.json ]]; then
+    printf '  \033[1mTerminal\033[0m   off. To use it in the console: sudo %s/current/redgres terminal on\n\n' "${opt}"
+  fi
   printf '  \033[2mLoopback:\033[0m http://%s  (tunnel origin — not public)\n' "${listen}"
   case "${channel}" in
     dev) printf '  \033[2mChannel:\033[0m install-dev.sh  ·  stable: install.sh / upgrade.sh\n' ;;

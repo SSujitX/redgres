@@ -146,6 +146,7 @@ source_files=(
   "${script_dir}/lib/mutate.sh"
   "${script_dir}/lib/app_install.sh"
   "${script_dir}/lib/backup_units.sh"
+  "${script_dir}/lib/helper_units.sh"
 )
 redgres_bootstrap_validate_source_tree "${entrypoint}" "${script_dir}" "${source_files[@]}"
 

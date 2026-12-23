@@ -82,9 +82,11 @@ new_host() {
     echo secret >"${R}/var/lib/redgres/secrets/${name}"
   done
   echo db >"${R}/var/lib/redgres/redgres.db"
-  for name in redgres.service cloudflared-redgres.service cloudflared-redgres.path redgres-tls-issue.path redgres-bootstrap-ufw-remove.path redgres-backup.service redgres-backup.timer; do
+  for name in redgres.service cloudflared-redgres.service cloudflared-redgres.path redgres-tls-issue.path redgres-bootstrap-ufw-remove.path redgres-backup.service redgres-backup.timer redgres-terminal.socket redgres-terminal.service redgres-logs.socket redgres-logs@.service; do
     : >"${R}/etc/systemd/system/${name}"
   done
+  mkdir -p "${R}/var/lib/redgres-terminal"
+  echo hash >"${R}/var/lib/redgres-terminal/password.json"
   : >"${R}/usr/libexec/redgres/cloudflared-run.sh"
   : >"${R}/usr/libexec/redgres/bootstrap-ufw-remove.sh"
 }
@@ -307,6 +309,9 @@ check '--app-only does not touch the tunnel' not_called '^systemctl (stop|disabl
 check '--app-only keeps the tunnel unit and its script' kept /etc/systemd/system/cloudflared-redgres.service /usr/libexec/redgres/cloudflared-run.sh
 check '--app-only keeps the redgres user' not_called '^userdel redgres$'
 check '--app-only removes the daily backup' gone /etc/systemd/system/redgres-backup.service /etc/systemd/system/redgres-backup.timer
+check '--app-only removes the helpers of Terminal and Logs' gone /etc/systemd/system/redgres-terminal.{socket,service} /etc/systemd/system/redgres-logs.socket /etc/systemd/system/redgres-logs@.service
+check 'and stops each socket before its service' test "$(grep -nE '^systemctl stop redgres-terminal' "${R}/calls" | head -1 | grep -c 'redgres-terminal.socket')" -eq 1
+check '--app-only keeps the terminal password like the other secrets' kept /var/lib/redgres-terminal/password.json
 check 'and its restore-test account' called '^userdel redgres-restore$'
 check 'and stops it before anything else' test "$(grep -E '^systemctl (stop|disable)' "${R}/calls" | head -1 | grep -c redgres-backup)" -eq 1
 check '--app-only touches no database, package, or container' not_called '^(pg_dropcluster|apt-get|docker (rm|stop|compose))'
@@ -316,7 +321,18 @@ full_stack_files 18
 cluster 18 main 5432
 uninstall -y --app-only --purge-config --purge-state
 check 'app-only purge deletes app config, state, and secrets' gone /etc/redgres/redgres.env /var/lib/redgres/redgres.db /var/lib/redgres/secrets/cloudflare-api-token
+check 'and the terminal password' gone /var/lib/redgres-terminal
 check 'app-only purge keeps what the kept databases need' kept /etc/redgres/redis.conf /etc/redgres/postgres.pass /etc/redgres/secrets/legacy-vault-secret /var/lib/redgres/redis/data/users.acl /var/lib/redgres/secrets/pgadmin.master
+
+new_host from-the-web-terminal
+printf '0::/system.slice/redgres-terminal.service\n' >"${R}/cgroup"
+REDGRES_UNINSTALL_CGROUP="${R}/cgroup" uninstall -y
+check 'the uninstall refuses to run in the terminal of the console' test "${rc}" -eq 1
+check 'and says where to run it' grep -q 'Run it over SSH' "${R}/out"
+check 'and changes nothing' test -z "$(cat "${R}/calls")"
+printf '0::/user.slice/user-0.slice/session-3.scope\n' >"${R}/cgroup"
+REDGRES_UNINSTALL_CGROUP="${R}/cgroup" uninstall -y
+check 'the same host is removed over SSH, with the terminal password' gone /opt/redgres /var/lib/redgres-terminal
 
 new_host app-only-purge-app-host
 uninstall -y --app-only --purge-config --purge-state

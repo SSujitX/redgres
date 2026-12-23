@@ -1,0 +1,24 @@
+[Unit]
+Description=Terminal of the Redgres console
+Documentation=https://github.com/SSujitX/redgres
+# No Requires= on the socket: removing the units in a rollback stops the socket,
+# and the rollback may run in the very shell this service holds.
+After=redgres-terminal.socket
+# A few failed starts must not close the socket for good.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+# This is the login shell of root, so there is no sandbox here: it would only
+# make the shell differ from SSH. What limits it is in the helper: it serves
+# redgres.service alone, asks for a password that only root can set, and is off
+# until `redgres terminal on` was run on the server.
+ExecStart=/opt/redgres/current/redgres terminal serve
+StateDirectory=redgres-terminal
+StateDirectoryMode=0700
+# As with SSH: what was started with nohup or in tmux outlives the shell, and
+# running out of memory ends the command that caused it, not the terminal.
+KillMode=process
+OOMPolicy=continue
+IgnoreSIGPIPE=no
+TimeoutStopSec=15

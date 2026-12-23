@@ -17,7 +17,7 @@ t() {
   out="$(REPO="${repo}" W="${work}/case" bash -c '
     set -euo pipefail
     script_dir="${REPO}/deploy"
-    for lib in common pins state redis_acl mutate app_install backup_units release; do
+    for lib in common pins state redis_acl mutate app_install backup_units helper_units release; do
       [[ ! -f "${REPO}/deploy/lib/${lib}.sh" ]] || source "${REPO}/deploy/lib/${lib}.sh"
     done
     export REDGRES_INSTALL_STATE_DIR="${W}/state" REDGRES_ETC_DIR="${W}/etc" REDGRES_VAR_DIR="${W}/var" REDGRES_PG_ROOT="${W}/pg"
@@ -473,6 +473,53 @@ t 'the daily backup follows the installed version, and stays off when the owner 
   [[ -e "${W}/on" ]]; rm "${W}/on"
   redgres_sync_backup_units "${W}/new" | grep -q "left OFF"
   [[ ! -e "${W}/on" && -f "${W}/units/redgres-backup.service" ]]'
+t 'the root helpers of the console follow the installed version' '
+  export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_DOMAIN_UNIT_SRC="${W}/src"
+  mkdir -p "${W}/units" "${W}/src" "${W}/on"
+  for unit in redgres-terminal.socket redgres-terminal.service redgres-logs.socket redgres-logs@.service; do : >"${W}/src/${unit}"; done
+  systemctl() {
+    printf "%s\n" "$*" >>"${W}/calls"
+    case "$1" in
+      is-enabled) [[ -e "${W}/on/$3" ]] ;;
+      enable) [[ ! -e "${W}/broken" ]] && : >"${W}/on/$3" ;;
+      disable) rm -f "${W}/on/$3" ;;
+    esac
+  }
+  printf "#!/bin/sh\necho usage: redgres [serve, terminal on, logs serve] >&2; exit 2\n" >"${W}/new"
+  printf "#!/bin/sh\necho usage: redgres [serve] >&2; exit 2\n" >"${W}/old"; chmod +x "${W}/new" "${W}/old"
+  redgres_sync_helper_units "${W}/old"
+  [[ -z "$(ls "${W}/units")" && ! -e "${W}/calls" ]]
+  : >"${W}/broken"
+  fails redgres_sync_helper_units "${W}/new"
+  [[ ! -e "${W}/units/redgres-terminal.socket" && ! -e "${W}/units/redgres-logs.socket" ]]
+  rm "${W}/broken"
+  redgres_sync_helper_units "${W}/new"
+  [[ "$(ls "${W}/units" | wc -l)" -eq 4 && "$(ls "${W}/on" | wc -l)" -eq 2 ]]
+  rm "${W}/on/redgres-terminal.socket"
+  redgres_sync_helper_units "${W}/new" | grep -q "redgres-terminal: left OFF"
+  [[ ! -e "${W}/on/redgres-terminal.socket" && -e "${W}/on/redgres-logs.socket" ]]
+  redgres_sync_helper_units "${W}/old" | grep -q "redgres-logs: removed"
+  [[ -z "$(ls "${W}/units")" && -z "$(ls "${W}/on")" ]]
+  # An update can run in the shell that the helper serves.
+  ! grep -Eq "(stop|restart|disable --now|kill).*\.service" "${W}/calls"'
+t 'the report says how to turn the terminal on, and never that it is on by itself' '
+  export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_TERMINAL_DIR="${W}/terminal"
+  mkdir -p "${W}/units" "${W}/terminal"
+  [[ "$(redgres_finish_terminal_line)" == "not set up"* ]]
+  : >"${W}/units/redgres-terminal.socket"
+  [[ "$(redgres_finish_terminal_line)" == "off."*"redgres terminal on" ]]
+  : >"${W}/terminal/password.json"
+  [[ "$(redgres_finish_terminal_line)" == "on "* ]]'
+t 'both units of the terminal say what the helper relies on' '
+  units="${REPO}/deploy/systemd"
+  grep -qx "ListenStream=/run/redgres-terminal.sock" "${units}/redgres-terminal.socket"
+  grep -qx "SocketGroup=redgres" "${units}/redgres-terminal.socket"
+  grep -qx "SocketMode=0660" "${units}/redgres-terminal.socket"
+  grep -qx "ExecStart=/opt/redgres/current/redgres terminal serve" "${units}/redgres-terminal.service"
+  grep -qx "StateDirectoryMode=0700" "${units}/redgres-terminal.service"
+  grep -qx "KillMode=process" "${units}/redgres-terminal.service"
+  # With it, removing the socket in a rollback would end the shell the rollback runs in.
+  ! grep -q "^Requires=" "${units}/redgres-terminal.service"'
 t 'an update sets the backup folder before the restart and the timer after the health check' '
   body="$(declare -f redgres_update_apply)"
   env_at="${body%%redgres_ensure_backup_env \|\|*}"; restart_at="${body%%systemctl restart redgres.service*}"
