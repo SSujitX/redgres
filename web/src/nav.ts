@@ -41,6 +41,9 @@ export type SectionId =
 
 export type ServiceId = "postgres" | "redis";
 
+/** The groups of the menu that fold: the two engines, and the server they run on. */
+export type TreeId = ServiceId | "server";
+
 export type NavIconId =
   | "overview"
   | "database"
@@ -57,7 +60,9 @@ export type NavIconId =
   | "logs"
   | "terminal"
   | "plugs"
-  | "tools"
+  | "table"
+  | "insight"
+  | "settings"
   | "docs";
 
 export type NavEntry = {
@@ -74,14 +79,14 @@ export type NavEntry = {
 
 export const navEntries: NavEntry[] = [
   { id: "overview", label: "Overview", group: "Overview", service: null, icon: "overview", nested: false },
-  { id: "postgres", label: "Databases", group: "PostgreSQL", service: "postgres", icon: "database", nested: false, also: "tables, rows" },
+  { id: "postgres", label: "Databases", group: "PostgreSQL", service: "postgres", icon: "database", nested: false, also: "tables, rows, connection urls" },
   { id: "postgres-create", label: "Create database", group: "PostgreSQL", service: "postgres", icon: "plus", nested: true },
   { id: "postgres-security", label: "Security overview", group: "PostgreSQL", service: "postgres", icon: "shield", nested: false },
-  { id: "pgadmin", label: "pgAdmin", group: "PostgreSQL", service: "postgres", icon: "tools", nested: false, also: "expert tools, queries, sql" },
+  { id: "pgadmin", label: "pgAdmin", group: "PostgreSQL", service: "postgres", icon: "table", nested: false, also: "expert tools, queries, sql" },
   { id: "redis-keys", label: "Keys", group: "Redis", service: "redis", icon: "key", nested: false, also: "values" },
   { id: "redis", label: "ACL users", group: "Redis", service: "redis", icon: "users", nested: false, also: "passwords, permissions" },
   { id: "redis-presets", label: "Permission presets", group: "Redis", service: "redis", icon: "sliders", nested: false },
-  { id: "redis-insight", label: "Redis Insight", group: "Redis", service: "redis", icon: "tools", nested: false, also: "expert tools, live commands" },
+  { id: "redis-insight", label: "Redis Insight", group: "Redis", service: "redis", icon: "insight", nested: false, also: "expert tools, live commands" },
   { id: "stats", label: "Live stats", group: "Server", service: null, icon: "stats", nested: false, also: "cpu, processor, memory, ram, disk space, network, load, processes, uptime, system information, monitor" },
   { id: "system", label: "Health and backups", group: "Server", service: null, icon: "system", nested: false, also: "system, restore" },
   { id: "updates", label: "Updates and clean-up", group: "Server", service: null, icon: "updates", nested: false, also: "upgrade, version, packages, ubuntu, apt, purge, remove unused, free space, restart, reboot" },
@@ -96,9 +101,9 @@ export const navEntries: NavEntry[] = [
     label: "Settings",
     group: "Settings",
     service: null,
-    icon: "sliders",
+    icon: "settings",
     nested: false,
-    also: "switches, changes, access from other computers, firewall, log limit, keep audit, change password",
+    also: "switches, changes, remote access from other computers, ip addresses, firewall, log limit, keep audit, change password",
   },
   { id: "docs", label: "Documentation", group: "Documentation", service: null, icon: "docs", nested: false },
 ];
@@ -109,6 +114,14 @@ export type SettingsPart = "postgres" | "redis" | "records" | "account";
 /** The engine a page belongs to. */
 export function serviceOf(section: SectionId): ServiceId | null {
   return navEntries.find((entry) => entry.id === section)?.service ?? null;
+}
+
+const trees: Partial<Record<string, TreeId>> = { PostgreSQL: "postgres", Redis: "redis", Server: "server" };
+
+/** The tree of the menu a page hangs on. Overview, Settings and the like stand alone. */
+export function treeOf(section: SectionId): TreeId | null {
+  const group = navEntries.find((entry) => entry.id === section)?.group ?? "";
+  return trees[group] ?? null;
 }
 
 export function visibleNavEntries(section: SectionId): NavEntry[] {

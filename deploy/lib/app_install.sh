@@ -1146,7 +1146,7 @@ redgres_finish_report() {
     elif redgres_finish_can_write_tty_secret; then
       pg_login_line="${email} / (shown on this terminal only)"
     else
-      pg_login_line="${email} / Reveal in Expert tools"
+      pg_login_line="${email} / Reveal login on the page pgAdmin"
     fi
   else
     pg_login_line='not configured'
@@ -1158,7 +1158,7 @@ redgres_finish_report() {
     elif redgres_finish_can_write_tty_secret; then
       pg_master_line='(shown on this terminal only)'
     else
-      pg_master_line='Reveal in Expert tools'
+      pg_master_line='Reveal login on the page pgAdmin'
     fi
   else
     pg_master_line='not configured'

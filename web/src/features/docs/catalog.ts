@@ -415,7 +415,7 @@ export const docArticles: readonly DocArticle[] = [
     id: "expert-tools",
     group: "server",
     title: "pgAdmin and Redis Insight",
-    summary: "Open the expert tools, and what they are good for.",
+    summary: "What these two tools are good for, and how to open them.",
     keywords: ["expert tools", "pgadmin", "redis insight", "sql"],
     headings: [
       "Open a tool",

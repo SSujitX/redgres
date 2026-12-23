@@ -201,15 +201,15 @@ export function Troubleshooting() {
         <Cmd id="logs-tidy" />
       </Case>
       <H2>Tools and terminal</H2>
-      <Case see="“Set up Domain & Network first” under Expert tools">
+      <Case see="“pgAdmin has no address yet”">
         <p>
           pgAdmin and Redis Insight open only on a domain. See <DocLink to="connect-domain" />.
         </p>
       </Case>
       <Case see="“Open this tool from the Redgres console.”">
         <p>
-          You opened the address of the tool directly, or its sign-in is over. Go to <Ui>Expert tools</Ui> and choose{" "}
-          <Ui>Open pgAdmin</Ui> or <Ui>Open Redis Insight</Ui>.
+          You opened the address of the tool directly, or its sign-in is over. Open it from its page in the console:{" "}
+          <Ui>pgAdmin</Ui> below PostgreSQL, or <Ui>Redis Insight</Ui> below Redis.
         </p>
       </Case>
       <Case see="The terminal says that it is off">
@@ -307,7 +307,6 @@ export function Words() {
         </Term>
         <Term name="Container">A program that runs apart from the rest of the system, here with Docker.</Term>
         <Term name="Direct">A connection to PostgreSQL itself, on port 5432.</Term>
-        <Term name="Expert tools">pgAdmin for PostgreSQL and Redis Insight for Redis.</Term>
         <Term name="Eviction">Redis removes a key because its memory is full.</Term>
         <Term name="Expiry">The time after which Redis removes a key by itself.</Term>
         <Term name="Helper">
@@ -323,6 +322,7 @@ export function Words() {
         </Term>
         <Term name="Off-host copy">A copy of the backup on another server.</Term>
         <Term name="Owner">You: the one person who signs in to this console.</Term>
+        <Term name="pgAdmin">A complete tool for PostgreSQL, for your own SQL and the structure of tables.</Term>
         <Term name="PgBouncer">A program that shares a few PostgreSQL connections among many clients.</Term>
         <Term name="Pooled">A connection through PgBouncer, on port 6432.</Term>
         <Term name="Prefix">The beginning of a Redis key. It says which keys an ACL user can reach.</Term>
@@ -332,6 +332,7 @@ export function Words() {
           The line ending in <code>#</code> where the shell waits for a command.
         </Term>
         <Term name="Protected">Belongs to PostgreSQL, Redis or Redgres and cannot be changed here.</Term>
+        <Term name="Redis Insight">A complete tool for Redis, for commands of your own and special types of values.</Term>
         <Term name="Restore test">Redgres restores a new backup into a throwaway copy to prove that it works.</Term>
         <Term name="Role">The word of PostgreSQL for a user.</Term>
         <Term name="Root">The administrator of Linux, who may do everything on this server.</Term>

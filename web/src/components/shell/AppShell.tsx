@@ -5,7 +5,7 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { lookupDoc, navEntries, serviceOf, type SectionId, type ServiceId, type SettingsPart } from "../../nav";
+import { lookupDoc, navEntries, treeOf, type SectionId, type SettingsPart, type TreeId } from "../../nav";
 import { pageFromPath, pagePath, type PageId } from "../../route";
 import { openBeside, useFocusTrap } from "../../hooks/useFocusTrap";
 import type { ExpertToolsStatus, TerminalAfterChange, ToolLinks } from "../../api/auth";
@@ -65,8 +65,8 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
   const [section, setSection] = useState<PageId>(() =>
     oauthResult ? "domain" : pageFromPath(window.location.pathname),
   );
-  /** The engines whose pages are folded away in the menu. A page that opens unfolds its own. */
-  const [folded, setFolded] = useState<ServiceId[]>([]);
+  /** The trees of the menu whose pages are folded away. A page that opens unfolds its own. */
+  const [folded, setFolded] = useState<TreeId[]>([]);
   const [oauthNotice, setOAuthNotice] = useState(oauthResult);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerUsed, setDrawerUsed] = useState(false);
@@ -303,16 +303,16 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
     window.history.pushState({ index: historyIndex.current, article }, "", pagePath(page));
   }
 
-  function fold(service: ServiceId | null, away: boolean) {
+  function fold(tree: TreeId | null, away: boolean) {
     setFolded((now) => {
-      const others = now.filter((one) => one !== service);
-      return service && away ? [...others, service] : others;
+      const others = now.filter((one) => one !== tree);
+      return tree && away ? [...others, tree] : others;
     });
   }
 
   function enter(page: PageId) {
     setSection(page);
-    fold(serviceOf(page), false);
+    fold(treeOf(page), false);
   }
 
   function showPage(page: PageId, article: string | null = null) {
@@ -604,7 +604,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
               />
             ) : (
               <SectionPage
-              username={username}
+                username={username}
                 key={`${section} ${visit}`}
                 section={section}
                 csrf={csrf}

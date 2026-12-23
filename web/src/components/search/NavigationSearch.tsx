@@ -351,7 +351,7 @@ export default function NavigationSearch({
                       >
                         <Icon name={entry.icon} />
                         <span>{entry.label}</span>
-                        <span className="nav-result-group">{entry.group}</span>
+                        {entry.group === entry.label ? null : <span className="nav-result-group">{entry.group}</span>}
                       </button>
                     </li>
                   ))}
@@ -372,7 +372,6 @@ export default function NavigationSearch({
                       >
                         <Icon name={entry.icon} />
                         <span>{entry.label}</span>
-                        <span className="nav-result-group">{entry.group}</span>
                       </button>
                     </li>
                   ))}

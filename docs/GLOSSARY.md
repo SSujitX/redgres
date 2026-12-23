@@ -18,7 +18,7 @@
 - **DNS-only** — Cloudflare DNS record that resolves directly to the server; traffic is not HTTP-proxied by Cloudflare.
 - **One-time credential** — secret returned on create/rotate and not persistently recoverable from Redgres (Redis).
 - **Revealable credential** — PostgreSQL project secret intentionally encrypted in the vault and returned only by explicit reveal. pgAdmin login from the server password file uses the same UI pattern.
-- **Expert tool** — optional pgAdmin or Redis Insight instance. Opened from the **Expert tools** page via a one-time launch ticket; not a standalone Redgres session.
+- **Expert tool** — optional pgAdmin or Redis Insight instance. Opened from its own page in the console, **pgAdmin** or **Redis Insight**, via a one-time launch ticket; not a standalone Redgres session.
 - **Terminal** — a root shell on this server, shown in the console. It opens with the **owner password**, not with a Linux account password, after root turned it on with `redgres terminal on`.
 - **Root helper** — a process started by systemd as root for one job the web process may not do: `redgres-terminal` runs the shell, `redgres-logs` reads the logs, `redgres-logs-tidy` shortens them, `redgres-access` opens PostgreSQL to other computers and closes it again.
 - **Log source** — one log the console can show, from the fixed list in [API.md](API.md).

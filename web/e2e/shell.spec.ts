@@ -5,12 +5,21 @@
  * topbar, search, owner menu) at all documented viewports from
  * UI_DESIGN_SYSTEM.md §4/§8 without requiring a real Go backend.
  */
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { CSRF_CANARY, test, expect } from "./e2e-fixtures";
 
 // ---------------------------------------------------------------------------
 // Documented review viewports (UI_DESIGN_SYSTEM.md §8)
 // ---------------------------------------------------------------------------
+
+/** Everything the menu shows, from top to bottom. */
+const pages = [
+  "Overview",
+  "Databases", "Security overview", "pgAdmin",
+  "Keys", "ACL users", "Permission presets", "Redis Insight",
+  "Live stats", "Health and backups", "Updates and clean-up", "Logs", "Audit", "Terminal", "Domain & Network",
+  "API and MCP", "Settings", "Documentation",
+];
 
 const viewports = [
   { name: "320x800", width: 320, height: 800 },
@@ -73,13 +82,7 @@ test.describe("responsive navigation", () => {
     const firstItem = nav.getByRole("link", { name: "Overview", exact: true });
     await expect(firstItem).toBeVisible();
     await expect(firstItem).toBeFocused();
-    await expect(nav.getByRole("link", { name: "Databases" })).toBeVisible();
-    await expect(nav.getByRole("link", { name: "Keys" })).toBeVisible();
-    await expect(nav.getByRole("link", { name: "ACL users" })).toBeVisible();
-    await expect(nav.getByRole("link", { name: "Audit" })).toBeVisible();
-    await expect(nav.getByRole("link", { name: "System" })).toBeVisible();
-    await expect(nav.getByRole("link", { name: "Domain & Network" })).toBeVisible();
-    await expect(nav.getByRole("link", { name: "Documentation" })).toBeVisible();
+    await expect(nav.getByRole("link")).toHaveText(pages);
 
     // Close menu button should be present
     const closeButton = drawer.getByRole("button", { name: "Close menu" });
@@ -147,7 +150,7 @@ test.describe("responsive navigation", () => {
     const sidebar = shellPage.locator(".app-sidebar");
     await expect(sidebar).toBeVisible();
 
-    // The sidebar should have the desktop width (248px)
+    // The sidebar should have the desktop width (256px)
     const width = await sidebar.evaluate((el) => el.getBoundingClientRect().width);
     expect(width).toBeGreaterThanOrEqual(240);
     expect(width).toBeLessThanOrEqual(280);
@@ -157,14 +160,10 @@ test.describe("responsive navigation", () => {
     await expect(nav).toBeVisible();
 
     // Nav item labels should be visible at desktop
-    await expect(nav.getByRole("link", { name: "Overview", exact: true })).toBeVisible();
-    await expect(nav.getByRole("link", { name: "Databases" })).toBeVisible();
-    await expect(nav.getByRole("link", { name: "Keys" })).toBeVisible();
-    await expect(nav.getByRole("link", { name: "ACL users" })).toBeVisible();
-    await expect(nav.getByRole("link", { name: "Audit" })).toBeVisible();
-    await expect(nav.getByRole("link", { name: "System" })).toBeVisible();
-    await expect(nav.getByRole("link", { name: "Domain & Network" })).toBeVisible();
-    await expect(nav.getByRole("link", { name: "Documentation" })).toBeVisible();
+    await expect(nav.getByRole("link")).toHaveText(pages);
+    for (const name of pages) {
+      await expect(nav.getByRole("link", { name, exact: true })).toBeVisible();
+    }
 
     // The full wordmark should be visible without a separate text label.
     const brandLogo = shellPage.locator(".app-sidebar .brand-logo");
@@ -185,7 +184,7 @@ test.describe("responsive navigation", () => {
     await expect(sidebar).toBeVisible();
 
     const width = await sidebar.evaluate((el) => el.getBoundingClientRect().width);
-    expect(Math.round(width)).toBe(248);
+    expect(Math.round(width)).toBe(256);
     const page = await shellPage.locator("main article").evaluate((el) => el.getBoundingClientRect().width);
     expect(page).toBe(1720);
   });
@@ -399,9 +398,15 @@ test.describe("page navigation", () => {
     await nav.getByRole("link", { name: "Audit" }).click();
     await expect(context).toHaveText("Audit");
 
-    // Navigate to System
-    await nav.getByRole("link", { name: "System" }).click();
-    await expect(context).toHaveText("System");
+    // Navigate to Health and backups. The browser tab has the names of the menu.
+    await nav.getByRole("link", { name: "Health and backups" }).click();
+    await expect(shellPage).toHaveTitle("Server \u00b7 Health and backups \u2014 Redgres");
+
+    // Navigate to the tools
+    await nav.getByRole("link", { name: "pgAdmin" }).click();
+    await expect(context).toHaveText("pgAdmin");
+    await nav.getByRole("link", { name: "Redis Insight" }).click();
+    await expect(context).toHaveText("Redis Insight");
 
     // Navigate to Domain & Network
     await nav.getByRole("link", { name: "Domain & Network" }).click();
@@ -421,19 +426,19 @@ test.describe("page navigation", () => {
     const nav = shellPage.getByRole("navigation", { name: "Primary" });
     const redis = nav.getByRole("button", { name: "Redis" });
     const keys = nav.getByRole("link", { name: "Keys" });
-    const audit = nav.getByRole("link", { name: "Audit" });
+    const server = nav.getByRole("button", { name: "Server" });
     await expect(redis).toHaveAttribute("aria-expanded", "true");
-    const before = await audit.boundingBox();
+    const before = await server.boundingBox();
 
     await redis.click();
     await expect(redis).toHaveAttribute("aria-expanded", "false");
     await expect(keys).toBeHidden();
     await expect(nav.getByRole("link", { name: "Databases" })).toBeVisible();
-    // Three rows of 34px, each with 2px above it.
-    await expect.poll(async () => before!.y - (await audit.boundingBox())!.y).toBe(108);
+    // Four rows of 28px, each with 2px above it.
+    await expect.poll(async () => before!.y - (await server.boundingBox())!.y).toBe(120);
     // What is folded away is no stop for the keyboard.
     await redis.press("Tab");
-    await expect(audit).toBeFocused();
+    await expect(server).toBeFocused();
 
     await shellPage.keyboard.press("/");
     await shellPage.keyboard.type("presets");
@@ -469,7 +474,8 @@ test.describe("page navigation", () => {
       const box = await locator.boundingBox();
       return box!.x + box!.width / 2;
     };
-    for (const [width, height] of [[1280, 800], [1280, 700], [360, 800]]) {
+    // One height for each height of the rows.
+    for (const [width, height] of [[1280, 1000], [1280, 880], [1280, 800], [1280, 700], [360, 800]]) {
       await shellPage.setViewportSize({ width, height });
       await shellPage.goto("/postgres");
       if (width < 768) {
@@ -483,6 +489,74 @@ test.describe("page navigation", () => {
       const [button, link] = [await plus.boundingBox(), await row.boundingBox()];
       expect(button!.y, `${width}x${height}`).toBeGreaterThanOrEqual(link!.y);
       expect(button!.y + button!.height, `${width}x${height}`).toBeLessThanOrEqual(link!.y + link!.height);
+    }
+  });
+
+  test("the server folds like the engines, and its name stands for the page inside", async ({ shellPage }) => {
+    await shellPage.setViewportSize({ width: 1280, height: 800 });
+    await shellPage.goto("/logs");
+    const nav = shellPage.getByRole("navigation", { name: "Primary" });
+    const server = nav.getByRole("button", { name: "Server" });
+    await expect(server).not.toHaveAttribute("aria-current");
+    await server.focus();
+    await shellPage.keyboard.press("Space");
+    await expect(server).toHaveAttribute("aria-expanded", "false");
+    await expect(server).toHaveAttribute("aria-current", "true");
+    for (const name of pages.slice(8, 15)) {
+      await expect(nav.getByRole("link", { name, exact: true })).toBeHidden();
+    }
+    await expect(shellPage.locator("main h1")).toHaveText("Logs");
+    await shellPage.keyboard.press("Enter");
+    await expect(nav.getByRole("link", { name: "Logs" })).toHaveAttribute("aria-current", "page");
+    await shellPage.keyboard.press("Tab");
+    await expect(nav.getByRole("link", { name: "Live stats" })).toBeFocused();
+
+    // Nothing about it is remembered.
+    await server.click();
+    await expect(nav.getByRole("link", { name: "Logs" })).toBeHidden();
+    await shellPage.reload();
+    await expect(nav.getByRole("link", { name: "Logs" })).toBeVisible();
+  });
+
+  const overflowing = (page: Page) => page.locator(".app-sidebar .app-nav").evaluate((nav) => nav.scrollHeight - nav.clientHeight);
+
+  test("the whole menu stands in the window, every row on one line", async ({ shellPage }) => {
+    const nav = shellPage.getByRole("navigation", { name: "Primary" });
+    for (const [width, height, row] of [[1600, 1000, 34], [1440, 860, 30], [1280, 800, 28], [1280, 780, 28]]) {
+      await shellPage.setViewportSize({ width, height });
+      expect(await overflowing(shellPage), `${width}x${height}`).toBe(0);
+      const rows = await nav.locator("a, .nav-tree-name").evaluateAll((all) => all.map((one) => (one as HTMLElement).offsetHeight));
+      expect(new Set(rows), `${width}x${height}`).toEqual(new Set([row]));
+      expect(rows).toHaveLength(21);
+    }
+    // The name of the open page is bold, and the longest one still fits.
+    await nav.getByRole("link", { name: "Updates and clean-up" }).click();
+    await expect(nav.getByRole("link", { name: "Updates and clean-up" })).toHaveCSS("height", "28px");
+  });
+
+  test("a menu that is higher than the window scrolls to its end, and the health stays in view", async ({ shellPage }) => {
+    await shellPage.setViewportSize({ width: 1280, height: 640 });
+    const nav = shellPage.getByRole("navigation", { name: "Primary" });
+    expect(await overflowing(shellPage)).toBeGreaterThan(0);
+    const last = nav.getByRole("link", { name: "Documentation" });
+    await expect(last).not.toBeInViewport();
+    await nav.hover();
+    await shellPage.mouse.wheel(0, 600);
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await expect(shellPage.locator(".app-sidebar").getByLabel("Aggregate health: Healthy")).toBeInViewport({ ratio: 1 });
+    expect(await shellPage.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  });
+
+  test("the rail shows every page and the mark of every tree", async ({ shellPage }) => {
+    const nav = shellPage.getByRole("navigation", { name: "Primary" });
+    for (const [width, height, row] of [[768, 1024, 44], [900, 800, 28]]) {
+      await shellPage.setViewportSize({ width, height });
+      for (const name of pages) {
+        const link = nav.getByRole("link", { name, exact: true });
+        await expect(link).toBeInViewport({ ratio: 1 });
+        expect((await link.boundingBox())!.height, `${name} at ${width}x${height}`).toBe(row);
+      }
+      await expect(nav.locator(".nav-tree-mark").filter({ visible: true })).toHaveCount(3);
     }
   });
 
@@ -502,6 +576,53 @@ test.describe("page navigation", () => {
       });
       expect(room, `${width}x${height}`).toBeGreaterThanOrEqual(4);
     }
+  });
+
+  test("a tool without an address says so and leads to where it gets one", async ({ shellPage }) => {
+    for (const [path, name] of [["/postgres/pgadmin", "pgAdmin"], ["/redis/insight", "Redis Insight"]]) {
+      await shellPage.setViewportSize({ width: 1280, height: 800 });
+      await shellPage.goto(path);
+      await expect(shellPage.locator("main h1")).toHaveText(name);
+      await expect(shellPage.getByRole("heading", { name: `${name} has no address yet` })).toBeVisible();
+      await expect(shellPage.getByRole("button", { name: `Open ${name}` })).toHaveCount(0);
+      await shellPage.getByRole("button", { name: "Set up Domain & Network" }).click();
+      await expect(shellPage.locator("main h1")).toHaveText("Domain & Network");
+    }
+  });
+
+  test("a tool with an address opens in a tab of its own, and its page fits every width", async ({ shellPage, context }) => {
+    await shellPage.route("**/api/v1/session", (route) =>
+      route.fulfill({
+        json: {
+          owner: { username: "owner" },
+          csrf_token: CSRF_CANARY,
+          request_id: "a".repeat(32),
+          tool_links: { pgadmin: "https://pgadmin.example.com", redisinsight: "https://redis.example.com" },
+          expert_tools: { pgadmin_login: true },
+        },
+      }),
+    );
+    await shellPage.route("**/api/v1/tools/pgadmin/launch", (route) =>
+      route.fulfill({ json: { launch_url: "https://pgadmin.example.com/__redgres/launch?ticket=launch-ticket-canary-32-characters" } }),
+    );
+    await context.route("https://pgadmin.example.com/**", (route) => route.fulfill({ contentType: "text/html", body: "<title>tool</title>" }));
+    for (const path of ["/postgres/pgadmin", "/redis/insight"]) {
+      for (const { width, height } of [...viewports, { width: 640, height: 400 }]) {
+        await shellPage.setViewportSize({ width, height });
+        await shellPage.goto(path);
+        await expect(shellPage.getByRole("heading", { name: "Recent activity" })).toBeVisible();
+        const overflow = await shellPage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        expect(overflow, `${path} at ${width}px`).toBeLessThanOrEqual(0);
+      }
+    }
+    await expect(shellPage.getByRole("button", { name: "Reveal login" })).toHaveCount(0);
+    await shellPage.goto("/postgres/pgadmin");
+    await expect(shellPage.getByRole("button", { name: "Reveal login" })).toBeVisible();
+    const opened = context.waitForEvent("page");
+    await shellPage.getByRole("button", { name: "Open pgAdmin" }).click();
+    await expect(await opened).toHaveTitle("tool");
+    await expect(shellPage.locator("main h1")).toHaveText("pgAdmin");
+    expect(await shellPage.content()).not.toContain("ticket-canary");
   });
 
   test("audit rows with missing values never widen the page", async ({ shellPage }) => {
@@ -575,6 +696,31 @@ test.describe("page navigation", () => {
     await expect(dialog).not.toBeVisible();
     const header = shellPage.getByRole("main").locator(".page-header");
     await expect(header.getByRole("button", { name: "Create database" })).toBeFocused();
+  });
+});
+
+test.describe("with a finger", () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test("every row of the menu is high enough", async ({ shellPage }) => {
+    for (const [width, height] of [[360, 800], [768, 1024], [1280, 800]]) {
+      await shellPage.setViewportSize({ width, height });
+      if (width < 768) {
+        await shellPage.getByRole("button", { name: "Open menu" }).click();
+      }
+      const nav = shellPage.getByRole("navigation", { name: "Primary" });
+      const rows = await nav
+        .locator("a, button")
+        .evaluateAll((all) => all.map((one) => (one as HTMLElement).offsetHeight).filter((rowHeight) => rowHeight > 0));
+      expect(Math.min(...rows), `${width}x${height}`).toBeGreaterThanOrEqual(44);
+      const last = nav.getByRole("link", { name: "Documentation" });
+      await last.scrollIntoViewIfNeeded();
+      await expect(last).toBeInViewport({ ratio: 1 });
+      if (width < 768) {
+        await shellPage.keyboard.press("Escape");
+        await expect(nav).toBeHidden();
+      }
+    }
   });
 });
 

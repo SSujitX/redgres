@@ -2666,7 +2666,7 @@ no_tty_out="$(
 ) 2>&1" || true
 if [[ "${no_tty_out}" == *'once-owner-secret'* || "${no_tty_out}" == *'notty-pgadmin-login-canary!!!!'* || "${no_tty_out}" == *'notty-pgadmin-master-canary!!!!'* ]]; then
   fail "finish report leaked secrets with no TTY (out=${no_tty_out})"
-elif [[ "${no_tty_out}" == *'not shown (no TTY)'* && "${no_tty_out}" == *'Reveal in Expert tools'* && "${no_tty_out}" != *'shown on this terminal only'* ]]; then
+elif [[ "${no_tty_out}" == *'not shown (no TTY)'* && "${no_tty_out}" == *'/ Reveal login on the page pgAdmin'* && "${no_tty_out}" != *'shown on this terminal only'* ]]; then
   pass 'finish report uses honest no-TTY copy without leaking secrets'
 else
   fail "finish report no-TTY honesty (out=${no_tty_out})"

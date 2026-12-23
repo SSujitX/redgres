@@ -973,10 +973,11 @@ export function ExpertTools() {
       <H2>Open a tool</H2>
       <ol>
         <li>
-          Connect a domain first. Without one the page says <Ui>Set up Domain &amp; Network first</Ui>.
+          Connect a domain first. Without one the page of the tool says that it has no address yet.
         </li>
         <li>
-          Go to <Ui>Expert tools</Ui> and choose <Ui>Open pgAdmin</Ui> or <Ui>Open Redis Insight</Ui>. A new tab opens.
+          Go to <Ui>pgAdmin</Ui>, below PostgreSQL, or to <Ui>Redis Insight</Ui>, below Redis, and choose{" "}
+          <Ui>Open pgAdmin</Ui> or <Ui>Open Redis Insight</Ui>. A new tab opens.
         </li>
         <li>If Cloudflare asks for your e-mail address, sign in as you do for the console.</li>
       </ol>
@@ -1020,8 +1021,8 @@ export function ExpertTools() {
       </p>
       <H2>The login of pgAdmin</H2>
       <p>
-        You need it rarely, because the console signs you in. <Ui>Reveal pgAdmin login</Ui> shows the e-mail address, the
-        password and the master password. The master password protects what you save in pgAdmin.
+        You need it rarely, because the console signs you in. <Ui>Reveal login</Ui> on the page <Ui>pgAdmin</Ui> shows the
+        e-mail address, the password and the master password. The master password protects what you save in pgAdmin.
       </p>
       <H2>If a tool does not open</H2>
       <Terms>
@@ -1029,7 +1030,7 @@ export function ExpertTools() {
           The browser blocked the new tab. Allow pop-ups for this site, then try again.
         </Term>
         <Term name="“Open this tool from the Redgres console.”">
-          The sign-in of the tool is over, or you used its address directly. Open it from <Ui>Expert tools</Ui>.
+          The sign-in of the tool is over, or you used its address directly. Open it from its page in the console.
         </Term>
         <Term name="An error page of Cloudflare">Look at the tunnel and at the container.</Term>
       </Terms>

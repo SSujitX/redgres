@@ -118,10 +118,6 @@ function formatMemory(used: number, max: number): string {
   return `${size(used)} / ${max === 0 ? "Unlimited" : size(max)}`;
 }
 
-function ToolLinkActions({ csrf, links }: { csrf: string; links: ToolLinks }) {
-  return <ExpertToolsSection csrf={csrf} toolLinks={links} variant="compact" />;
-}
-
 const REDIS_FACTS = ["Version", "Uptime", "Clients", "Used / max memory", "Ops/s", "DB size", "Latency"];
 
 function RedisMetrics({
@@ -370,7 +366,7 @@ export default function OverviewPage({
                   {node.id === "redis" && (redisDetail.kind !== "none" || waiting || tone === "ok") ? (
                     <RedisMetrics headlineTone={tone} detail={redisDetail} />
                   ) : null}
-                  {node.id === "tool_links" ? <ToolLinkActions csrf={csrf} links={toolLinks} /> : null}
+                  {node.id === "tool_links" ? <ExpertToolsSection csrf={csrf} toolLinks={toolLinks} /> : null}
                 </li>
               );
             })}
