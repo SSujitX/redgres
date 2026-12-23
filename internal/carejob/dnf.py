@@ -23,9 +23,11 @@ import dnf.callback
 import dnf.exceptions
 import dnf.lock
 import dnf.repo
+import dnf.rpm.transaction
 import dnf.selector
 import hawkey
 import libdnf.transaction
+import rpm
 
 BUSY, OFFLINE, CHANGED, FULL = 75, 69, 65, 28
 
@@ -286,6 +288,14 @@ def check(base, keys):
         name, epoch, version, release, arch = inside(p)
         if (name, epoch, version, release, arch) != (p.name, p.epoch, p.version, p.release, p.arch):
             raise Stop("the package server sent %s-%s%s-%s.%s in place of %s" % (name, "%s:" % epoch if epoch else "", version, release, arch, p))
+    # A package names the ones it replaces, and rpm removes them, whether the list said so
+    # or not.
+    ts = dnf.rpm.transaction.TransactionWrapper()
+    base.transaction._populate_rpm_ts(ts)
+    known = {i.pkg.idx for i in steps(base) if i.action not in dnf.transaction.FORWARD_ACTIONS}
+    more = sorted(e.NEVRA() for e in ts.ts if e.Type() == rpm.TR_REMOVED and e.DBOffset() not in known)
+    if more:
+        raise Stop("rpm would remove %s for this update, and the package server does not say so" % ", ".join(more))
 
 
 def run(base):
