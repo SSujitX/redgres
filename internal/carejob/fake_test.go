@@ -26,15 +26,18 @@ type fakeSystem struct {
 	request string
 	refused error
 	stuck   error // why the request cannot be removed
-	boot    Boot
-	free    int64
-	cache   int64
-	dropped int
-	busy    int // how often the lock of the package manager is taken; -1 is always
-	old     []string
-	latest  string
-	online  bool
-	program func(ctx context.Context, out io.Writer, line string) error
+	// withdrawn: the console removes the request right after the job has read it
+	withdrawn bool
+	boot      Boot
+	free      int64
+	cache     int64
+	dropped   int
+	busy      int // how often the lock of the package manager is taken; -1 is always
+	held      int // how many locks of it the job has
+	old       []string
+	latest    string
+	online    bool
+	program   func(ctx context.Context, out io.Writer, line string) error
 
 	ran   []string
 	steps []string
@@ -78,6 +81,10 @@ func (f *fakeSystem) Request() ([]byte, error) {
 func (f *fakeSystem) DropRequest() error {
 	if f.stuck != nil {
 		return f.stuck
+	}
+	if f.request == "" && f.refused == nil || f.withdrawn {
+		f.request = ""
+		return fs.ErrNotExist
 	}
 	f.request, f.refused = "", nil
 	return nil
@@ -157,7 +164,8 @@ func (f *fakeSystem) TryLock(string) (func(), error) {
 		f.busy--
 		return nil, nil
 	}
-	return func() {}, nil
+	f.held++
+	return func() { f.held-- }, nil
 }
 
 func (f *fakeSystem) Run(ctx context.Context, out io.Writer, _ []string, program string, args ...string) error {
@@ -198,6 +206,8 @@ type fakePackages struct {
 	installed [][]servercare.Package
 	removed   []string
 	onInstall func()
+	// onDownload is what happens while the job fetches packages or waits to.
+	onDownload func()
 }
 
 func (p *fakePackages) Refresh(context.Context) error {
@@ -220,6 +230,9 @@ func (p *fakePackages) Resolve(_ context.Context, want []servercare.Package) ([]
 }
 func (p *fakePackages) Fits(context.Context, []servercare.Package) error { return p.fits }
 func (p *fakePackages) Download(context.Context, []servercare.Package) error {
+	if p.onDownload != nil {
+		p.onDownload()
+	}
 	return p.download
 }
 func (p *fakePackages) Install(_ context.Context, want []servercare.Package) error {
@@ -289,7 +302,7 @@ func newServer(t *testing.T) *server {
 	s.sys.program = s.answerProgram
 	s.Job = New(s.sys, slog.New(slog.DiscardHandler))
 	s.packages = s.pkgs
-	s.poll, s.comeBack, s.goDown = time.Microsecond, 5*time.Millisecond, time.Millisecond
+	s.poll, s.comeBack, s.goDown, s.pause = time.Microsecond, 5*time.Millisecond, time.Millisecond, time.Millisecond
 	return s
 }
 

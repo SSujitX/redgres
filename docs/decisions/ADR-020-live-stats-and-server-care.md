@@ -24,6 +24,9 @@ The console shows whether PostgreSQL and Redis answer, but not how the server un
 
 - Installing packages runs their scripts as root, so this job cannot be locked in like the other root jobs. Its rule is a short list of actions and no free text.
 - Whoever takes over the web process can ask for these actions without the password: install genuine updates, clean up, restart services or the server, install a genuine release of Redgres. They get no command, no package of their own choice and no older version. The job refuses a second restart of the server within ten minutes, so that it stays reachable over SSH.
+- They can also give back the memory that holds copies of files, and the databases then read from the disk for a while without anything going down or saying why. The job does that once in ten minutes at most. It counts from the start of the server, in a file that only root writes, so setting the clock changes nothing.
+- While the job waits for another program, what the owner agreed to can become something else. So it compares again after every wait. It gives `apt` every package with its version, the new ones too, and it removes with `dpkg`, which takes nothing along, while it holds the lock of the packages itself. A package manager other than `apt` has to keep the same promises.
+- Whoever removes the request decides about it: the job, which then does it, or the console, which then records that nothing was done.
 - A request that is older than two minutes is ignored, so nothing happens again after a restart.
 - `unattended-upgrades` of Ubuntu stays as it is. The console shows whether it is on.
 
