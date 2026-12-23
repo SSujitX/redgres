@@ -56,6 +56,31 @@ describe("BackupPanel", () => {
     expect(fact("Copy on another server")).toHaveTextContent("Not copied");
   });
 
+  it("names the databases that have no good backup", async () => {
+    serve(200, {
+      ...healthy,
+      last_run: { finished_at: hoursAgo(1), outcome: "failed", failure_code: "postgres_backup_failed" },
+      last_backup: {
+        ...healthy.last_backup,
+        failed_databases: [
+          { name: "shop_\u202edb", reason: "restore_failed", last_good_at: "2029-12-30T03:04:05Z" },
+          { name: "closed", reason: "no_connections", last_good_at: null },
+        ],
+      },
+      last_restore_test: { completed_at: "2030-01-02T03:10:00Z", outcome: "failed" },
+    });
+    render(<BackupPanel />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("These databases have no good backup in the last run:");
+    const items = screen.getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent(/^shop_.*dbIts dump did not pass the restore test\. Last good backup: 30 Dec 2029, 03:04:05 UTC$/);
+    expect(items[0].textContent).not.toContain("\u202e");
+    expect(items[1]).toHaveTextContent("closedIt accepts no connections. This server keeps no good backup of it.");
+    expect(fact("Last restore test")).toHaveTextContent(/^Failed for 1 database/);
+    expect(fact("Last backup")).toHaveTextContent("3 databases");
+  });
+
   it("warns when the newest backup is old, and when only this server has it", async () => {
     serve(200, { configured: true, last_backup: { completed_at: hoursAgo(48) }, off_host: { configured: false } });
     render(<BackupPanel />);

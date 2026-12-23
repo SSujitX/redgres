@@ -93,4 +93,4 @@ func copySnapshot(ctx context.Context, staging string, to *os.File) error {
 
 // restoreTest has nothing left to do: the captured bytes were restored into a
 // fresh database before the copy, and the copy has the same checksum.
-func (s *sqliteSource) restoreTest(context.Context, *backupSet, string) error { return nil }
+func (s *sqliteSource) restoreTest(context.Context, *backupSet, string, guard) error { return nil }

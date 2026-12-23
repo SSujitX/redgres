@@ -7,14 +7,18 @@ import (
 const (
 	SchemaVersion                = 1
 	ArtifactKindPostgresDatabase = "postgres.database"
-	ArtifactKindPostgresGlobals  = "postgres.globals"
-	ArtifactKindRedisRDB         = "redis.rdb"
-	ArtifactKindRedisACL         = "redis.acl"
-	ArtifactKindRedgresSQLite    = "redgres.sqlite"
-	RestoreOutcomeSucceeded      = "succeeded"
-	RestoreOutcomeFailed         = "failed"
-	BackupMaxAge                 = 24 * time.Hour
-	RestoreMaxAge                = 30 * 24 * time.Hour
+	// ArtifactKindPostgresUnverified is a dump that did not pass the restore test
+	// of its set. It may be all there is, so it is kept, but it is a kind of its
+	// own: the DROP gate, also that of an older release, never takes it for proof.
+	ArtifactKindPostgresUnverified = "postgres.database.unverified"
+	ArtifactKindPostgresGlobals    = "postgres.globals"
+	ArtifactKindRedisRDB           = "redis.rdb"
+	ArtifactKindRedisACL           = "redis.acl"
+	ArtifactKindRedgresSQLite      = "redgres.sqlite"
+	RestoreOutcomeSucceeded        = "succeeded"
+	RestoreOutcomeFailed           = "failed"
+	BackupMaxAge                   = 24 * time.Hour
+	RestoreMaxAge                  = 30 * 24 * time.Hour
 )
 
 type Manifest struct {

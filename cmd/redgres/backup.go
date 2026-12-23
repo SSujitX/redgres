@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -69,6 +70,18 @@ func printBackupStatus(cfg config.Config) error {
 	if err != nil {
 		return err
 	}
+	printStatus(os.Stdout, status, cfg.BackupOffHostCommand != "")
+	return nil
+}
+
+var databaseReasonText = map[string]string{
+	backup.ReasonNoConnections:   "it accepts no connections",
+	backup.ReasonInterruptedDrop: "a DROP DATABASE was interrupted",
+	backup.ReasonDumpFailed:      "its dump failed",
+	backup.ReasonRestoreFailed:   "its dump did not pass the restore test",
+}
+
+func printStatus(out io.Writer, status backup.Status, offHostConfigured bool) {
 	last, set, test, offHost := "never", "none", "none", "not configured"
 	if run := status.LastRun; run != nil {
 		last = run.Outcome + ", started " + run.StartedAt.Format(time.RFC3339)
@@ -84,11 +97,21 @@ func printBackupStatus(cfg config.Config) error {
 	}
 	if status.OffHost.Completed {
 		offHost = "completed, " + status.OffHost.CopiedAt.Format(time.RFC3339)
-	} else if cfg.BackupOffHostCommand != "" {
+	} else if offHostConfigured {
 		offHost = "not completed"
 	}
-	fmt.Printf("last run:          %s\nlast backup:       %s\nlast restore test: %s\noff-host copy:     %s\n", last, set, test, offHost)
-	return nil
+	fmt.Fprintf(out, "last run:          %s\nlast backup:       %s\nlast restore test: %s\noff-host copy:     %s\n", last, set, test, offHost)
+	if b := status.LastBackup; b != nil && len(b.FailedDatabases) > 0 {
+		fmt.Fprintln(out, "\nWITHOUT A GOOD BACKUP in the last backup:")
+		for _, database := range b.FailedDatabases {
+			good := "no good backup is kept on this server"
+			if at := database.LastGoodAt; at != nil {
+				good = "last good backup " + at.Format(time.RFC3339)
+			}
+			// Quoted, so that a name cannot send control codes to the terminal.
+			fmt.Fprintf(out, "  %q: %s; %s\n", database.Name, databaseReasonText[database.Reason], good)
+		}
+	}
 }
 
 // captureSQLite captures the SQLite control-state snapshot, verifies it with an

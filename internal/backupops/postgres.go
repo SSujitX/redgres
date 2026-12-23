@@ -30,9 +30,15 @@ const (
 	// with their next update.
 	clusterRecord = "/etc/redgres/tls-targets"
 
-	queryTimeout    = 5 * time.Minute
-	databaseTimeout = 3 * time.Hour
-	startTimeout    = 2 * time.Minute
+	queryTimeout = 5 * time.Minute
+	startTimeout = 2 * time.Minute
+	// One database may hold a run for this long, once for its dump and once for
+	// its restore test: more for a large one, but never hours for a small one.
+	databaseTimeout    = 30 * time.Minute
+	databaseMaxTimeout = 3 * time.Hour
+	databaseBytesPerS  = 2 << 20
+	// lockWait is how long a dump waits for a table that somebody has locked.
+	lockWait = "1min"
 
 	maxQueryOutput = 64 << 20
 	// The manifest parser accepts 1024 artifacts; four are not databases.
@@ -49,7 +55,13 @@ type postgresSource struct {
 	adminDB   string
 	bin       string
 	cluster   clusterInfo
-	rowCounts []string // per database, in cluster.Databases order
+	dumped    map[string]dumpedDatabase // by name
+}
+
+// dumpedDatabase is what the restore test needs to know about a dump.
+type dumpedDatabase struct {
+	rowCounts string
+	timeout   time.Duration
 }
 
 type clusterInfo struct {
@@ -59,23 +71,32 @@ type clusterInfo struct {
 	BootstrapIdent   string  `json:"bootstrap_ident"`
 	Preload          string  `json:"preload"`
 	CronDatabase     *string `json:"cron_database"`
-	// Closed databases accept no connection, not even from the superuser.
-	Closed    []string `json:"closed"`
-	Databases []struct {
-		Name  string `json:"name"`
-		Bytes int64  `json:"bytes"`
-		// Shared dumps are those the application user must read, because it can
-		// only drop a database after checking its dump. JSON null means no.
-		Shared bool `json:"shared"`
-	} `json:"databases"`
+	// Skipped databases accept no connection, not even from the superuser.
+	Skipped []struct {
+		Name        string `json:"name"`
+		Interrupted bool   `json:"interrupted"`
+	} `json:"skipped"`
+	Databases []clusterDatabase `json:"databases"`
+}
+
+type clusterDatabase struct {
+	Name  string `json:"name"`
+	Bytes int64  `json:"bytes"`
+	// Shared dumps are those the application user must read, because it can
+	// only drop a database after checking its dump. JSON null means no.
+	Shared bool `json:"shared"`
+}
+
+func (d clusterDatabase) timeout() time.Duration {
+	return min(databaseTimeout+time.Duration(d.Bytes/databaseBytesPerS)*time.Second, databaseMaxTimeout)
 }
 
 // An interrupted DROP leaves a database with datconnlimit -2. PostgreSQL refuses
 // every connection to it; only dropping it again is possible.
 //
-// Of the templates only those of a superuser are left out: the owner of a
-// database can make it one, or close it, and either would otherwise take it out
-// of every backup without a word.
+// Only the two templates of PostgreSQL itself are left out by name. The owner of
+// a database can make it a template or close it, and either would otherwise take
+// it out of every backup without a word.
 //
 // The role name in 'shared' is the one the installer creates. It is not taken
 // from the settings, which the application user can edit.
@@ -86,13 +107,14 @@ const clusterSQL = `SELECT json_build_object(
  'bootstrap_ident', (SELECT quote_ident(rolname) FROM pg_roles WHERE oid = 10),
  'preload', current_setting('shared_preload_libraries'),
  'cron_database', current_setting('cron.database_name', true),
- 'closed', (SELECT json_agg(d.datname ORDER BY d.oid) FROM pg_database d JOIN pg_roles o ON o.oid = d.datdba
-            WHERE NOT d.datallowconn AND NOT o.rolsuper AND d.datconnlimit <> -2),
+ 'skipped', (SELECT json_agg(json_build_object('name', d.datname, 'interrupted', d.datconnlimit = -2) ORDER BY d.oid)
+             FROM pg_database d
+             WHERE (NOT d.datallowconn OR d.datconnlimit = -2) AND d.datname NOT IN ('template0', 'template1')),
  'databases', (SELECT json_agg(json_build_object('name', d.datname, 'bytes', pg_database_size(d.oid),
                 'shared', d.datname <> 'database_console_vault' AND NOT o.rolsuper
                   AND (SELECT pg_has_role(r.oid, d.datdba, 'USAGE') FROM pg_roles r WHERE r.rolname = 'redgres_admin')) ORDER BY d.oid)
-               FROM pg_database d JOIN pg_roles o ON o.oid = d.datdba
-               WHERE d.datallowconn AND NOT (d.datistemplate AND o.rolsuper) AND d.datconnlimit <> -2));`
+               FROM pg_database d LEFT JOIN pg_roles o ON o.oid = d.datdba
+               WHERE d.datallowconn AND d.datconnlimit <> -2 AND d.datname NOT IN ('template0', 'template1')));`
 
 // rowCountSQL prints one line per user table: its name and its row count, capped
 // so that a huge table costs little. Rows of extension-owned tables are not in a
@@ -115,7 +137,7 @@ const sessionOptions = "-c role=none -c local_preload_libraries= -c quote_all_id
 // sessionSQL also refuses views and foreign tables: a role could swap one in for
 // a table being counted and so run its function as the superuser.
 const sessionSQL = `SET restrict_nonsystem_relation_kind = 'view, foreign-table'; SET client_encoding = 'UTF8'; SET search_path = pg_catalog;
-SET lock_timeout = '5min';`
+SET lock_timeout = '` + lockWait + `';`
 
 func (p *postgresSource) prepare(ctx context.Context) (space, error) {
 	for _, major := range []string{"18", "17"} {
@@ -150,11 +172,13 @@ func (p *postgresSource) prepare(ctx context.Context) (space, error) {
 	if n := len(p.cluster.Databases); n == 0 || n > maxDatabases {
 		return space{}, failuref(backup.FailurePostgresBackup, "%d databases cannot be recorded in one backup set", n)
 	}
-	var total int64
+	var total, largest int64
 	for _, database := range p.cluster.Databases {
 		total += database.Bytes
+		largest = max(largest, database.Bytes)
 	}
-	return space{set: total, scratch: 2*total + throwawayOverhead}, nil
+	// The restore test holds one database at a time.
+	return space{set: total, scratch: 2*largest + throwawayOverhead}, nil
 }
 
 // checkPort accepts only the port of the cluster this installer created. The
@@ -223,21 +247,37 @@ func (p *postgresSource) capture(ctx context.Context, set *backupSet, _ string) 
 	if err != nil {
 		return failuref(backup.FailurePostgresBackup, "dump roles and other globals: %w", err)
 	}
-	p.rowCounts = nil
-	for i, database := range p.cluster.Databases {
-		if err := p.dump(ctx, set, i, database.Name); err != nil {
-			return failuref(backup.FailurePostgresBackup, "dump database %q: %w", database.Name, err)
+	for _, database := range p.cluster.Skipped {
+		if database.Interrupted {
+			set.fail(database.Name, backup.ReasonInterruptedDrop, errors.New("a DROP DATABASE was interrupted, so it can only be dropped again"))
+		} else {
+			set.fail(database.Name, backup.ReasonNoConnections, errors.New("it accepts no connections"))
 		}
 	}
-	set.missing = append(set.missing, p.cluster.Closed...)
+	p.dumped = map[string]dumpedDatabase{}
+	var last error
+	for i, database := range p.cluster.Databases {
+		err := within(ctx, database.timeout(), func(ctx context.Context) error {
+			return p.dump(ctx, set, database, fmt.Sprintf("postgres-%04d.dump", i+1))
+		})
+		if ctx.Err() != nil {
+			return failure(backup.FailurePostgresBackup, ctx.Err())
+		}
+		if err != nil {
+			last = fmt.Errorf("dump: %w", err)
+			set.fail(database.Name, backup.ReasonDumpFailed, last)
+		}
+	}
+	if len(p.dumped) == 0 {
+		return failuref(backup.FailurePostgresBackup, "no database could be dumped, at last %w", last)
+	}
 	return nil
 }
 
 // dump counts rows and dumps inside one exported snapshot, so the restore test
 // has exact numbers to compare with on a busy database.
-func (p *postgresSource) dump(ctx context.Context, set *backupSet, index int, database string) error {
-	ctx, cancel := context.WithTimeout(ctx, databaseTimeout)
-	defer cancel()
+func (p *postgresSource) dump(ctx context.Context, set *backupSet, target clusterDatabase, fileName string) error {
+	database := target.Name
 	session, err := p.connect(ctx, postgresSocketDir, database)
 	if err != nil {
 		return err
@@ -251,23 +291,30 @@ func (p *postgresSource) dump(ctx context.Context, set *backupSet, index int, da
 	if err != nil {
 		return fmt.Errorf("count rows: %w", err)
 	}
-	p.rowCounts = append(p.rowCounts, counts)
 	// The owner of a database can also choose the encoding of a dump, and with it
 	// one that cannot hold the data.
 	encoding, err := session.query("SELECT current_setting('server_encoding');")
 	if err != nil {
 		return err
 	}
-	artifact, err := set.add(ctx, backup.ArtifactKindPostgresDatabase, database, fmt.Sprintf("postgres-%04d.dump", index+1), func(file *os.File) error {
-		return p.tool("pg_dump", nil, file, "--format=custom", "--no-password", "--lock-wait-timeout=5min",
+	artifact, err := set.add(ctx, backup.ArtifactKindPostgresDatabase, database, fileName, func(file *os.File) error {
+		return p.tool("pg_dump", nil, file, "--format=custom", "--no-password", "--lock-wait-timeout="+lockWait,
 			"--encoding="+strings.TrimSpace(encoding), "--snapshot="+strings.TrimSpace(snapshot), "--dbname="+p.conninfo(postgresSocketDir, database)).run(ctx)
 	})
 	if err != nil {
 		return err
 	}
-	if p.cluster.Databases[index].Shared {
+	if err := p.readable(ctx, set, artifact); err != nil {
+		return errors.Join(err, set.remove(artifact))
+	}
+	p.dumped[database] = dumpedDatabase{rowCounts: counts, timeout: target.timeout()}
+	if target.Shared {
 		set.shared = append(set.shared, artifact.Path)
 	}
+	return nil
+}
+
+func (p *postgresSource) readable(ctx context.Context, set *backupSet, artifact backup.Artifact) error {
 	file, err := set.root.Open(artifact.Path)
 	if err != nil {
 		return err
@@ -276,7 +323,9 @@ func (p *postgresSource) dump(ctx context.Context, set *backupSet, index int, da
 	return p.tool("pg_restore", file, io.Discard, "--list").run(ctx)
 }
 
-func (p *postgresSource) restoreTest(ctx context.Context, set *backupSet, scratch string) (err error) {
+// restoreTest gives every database a new cluster of its own. Code in a dump runs
+// as its superuser and could end or change the cluster for all that come after.
+func (p *postgresSource) restoreTest(ctx context.Context, set *backupSet, scratch string, guarded guard) (err error) {
 	if p.box.as, err = p.restoreAs(); err != nil {
 		return err
 	}
@@ -284,11 +333,35 @@ func (p *postgresSource) restoreTest(ctx context.Context, set *backupSet, scratc
 		return err
 	}
 	p.box.work = filepath.Join(scratch, "pg")
+	globals := set.artifacts(backup.ArtifactKindPostgresGlobals)
+	if len(globals) != 1 {
+		return errors.New("PostgreSQL globals are missing from the set")
+	}
+	var last error
+	for _, artifact := range set.artifacts(backup.ArtifactKindPostgresDatabase) {
+		failed, err := p.testDatabase(ctx, set, globals[0], artifact, guarded)
+		if err != nil {
+			return err
+		}
+		if failed != nil {
+			last = fmt.Errorf("restore: %w", failed)
+			set.reject(artifact.Name, last)
+		}
+	}
+	if len(set.artifacts(backup.ArtifactKindPostgresDatabase)) == 0 {
+		return fmt.Errorf("no database could be restored, at last %w", last)
+	}
+	return nil
+}
+
+// testDatabase restores one database. failed is about its dump alone, err about
+// anything the others need as well.
+func (p *postgresSource) testDatabase(ctx context.Context, set *backupSet, globals, artifact backup.Artifact, guarded guard) (failed, err error) {
 	if err := os.Mkdir(p.box.work, 0o700); err != nil {
-		return err
+		return nil, err
 	}
 	if err := os.Lchown(p.box.work, p.box.as.uid, p.box.as.gid); err != nil {
-		return err
+		return nil, err
 	}
 	// Remove the directory only when nothing can write to it any more.
 	defer func() {
@@ -300,28 +373,21 @@ func (p *postgresSource) restoreTest(ctx context.Context, set *backupSet, scratc
 	}()
 	stop, err := p.startThrowaway(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer stop()
-
-	globals := set.artifacts(backup.ArtifactKindPostgresGlobals)
-	if len(globals) != 1 {
-		return errors.New("PostgreSQL globals are missing from the set")
+	if err := p.restoreGlobals(ctx, set, globals); err != nil {
+		return nil, fmt.Errorf("restore roles and other globals: %w", err)
 	}
-	if err := p.restoreGlobals(ctx, set, globals[0]); err != nil {
-		return fmt.Errorf("restore roles and other globals: %w", err)
+	failed = guarded(ctx, func(ctx context.Context) error {
+		return within(ctx, p.dumped[artifact.Name].timeout, func(ctx context.Context) error {
+			return p.restoreDatabase(ctx, set, artifact, p.dumped[artifact.Name].rowCounts)
+		})
+	})
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
-	// One that does not restore leaves the others to be tested.
-	var failed error
-	for i, artifact := range set.artifacts(backup.ArtifactKindPostgresDatabase) {
-		if err := p.restoreDatabase(ctx, set, artifact, p.rowCounts[i]); err != nil {
-			failed = errors.Join(failed, fmt.Errorf("restore database %q: %w", artifact.Name, err))
-			if ctx.Err() != nil {
-				break
-			}
-		}
-	}
-	return failed
+	return failed, nil
 }
 
 // startThrowaway runs a new cluster reachable only through a socket in the
@@ -433,8 +499,6 @@ func adaptGlobals(in io.Reader, out io.Writer, bootstrapIdent string) error {
 }
 
 func (p *postgresSource) restoreDatabase(ctx context.Context, set *backupSet, artifact backup.Artifact, wantCounts string) error {
-	ctx, cancel := context.WithTimeout(ctx, databaseTimeout)
-	defer cancel()
 	file, err := set.open(ctx, artifact)
 	if err != nil {
 		return err

@@ -110,8 +110,8 @@ type unsupported struct{}
 func (unsupported) prepare(context.Context) (space, error) {
 	return space{}, failure(backup.FailureNotSupported, errors.New(scopeNote))
 }
-func (unsupported) capture(context.Context, *backupSet, string) error     { return nil }
-func (unsupported) restoreTest(context.Context, *backupSet, string) error { return nil }
+func (unsupported) capture(context.Context, *backupSet, string) error            { return nil }
+func (unsupported) restoreTest(context.Context, *backupSet, string, guard) error { return nil }
 
 // runOffHost runs the owner's executable with the set directory as its only
 // argument. Its output is discarded because it can contain credentials.

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -22,7 +23,9 @@ type fakeSource struct {
 	prepareErr error
 	captureErr error
 	testErr    error
-	missing    []string
+	others     []string // databases beside "app"
+	closed     []string // of these there is no dump
+	broken     []string // these do not restore
 	onCapture  func()
 	onTest     func()
 	hang       bool // the restore test runs until it is stopped
@@ -42,20 +45,34 @@ func (f *fakeSource) capture(ctx context.Context, set *backupSet, _ string) erro
 		return err
 	}
 	set.shared = append(set.shared, dump.Path)
-	set.missing = append(set.missing, f.missing...)
+	for i, name := range f.others {
+		dump, err := set.add(ctx, backup.ArtifactKindPostgresDatabase, name, fmt.Sprintf("postgres-%04d.dump", i+2), write)
+		if err != nil {
+			return err
+		}
+		set.shared = append(set.shared, dump.Path)
+	}
+	for _, name := range f.closed {
+		set.fail(name, backup.ReasonNoConnections, errors.New("it accepts no connections"))
+	}
 	if f.onCapture != nil {
 		f.onCapture()
 	}
 	return f.captureErr
 }
 
-func (f *fakeSource) restoreTest(ctx context.Context, _ *backupSet, _ string) error {
+func (f *fakeSource) restoreTest(ctx context.Context, set *backupSet, _ string, guarded guard) error {
 	if f.onTest != nil {
 		f.onTest()
 	}
 	if f.hang {
-		<-ctx.Done()
-		return ctx.Err()
+		return guarded(ctx, func(ctx context.Context) error {
+			<-ctx.Done()
+			return ctx.Err()
+		})
+	}
+	for _, name := range f.broken {
+		set.reject(name, errors.New("pg_restore failed"))
 	}
 	return f.testErr
 }
@@ -130,9 +147,11 @@ func wantFailure(t *testing.T, r *runner, err error, code string) {
 	}
 }
 
-func gate(manifest backup.Manifest) backup.DropGateResult {
+func gate(manifest backup.Manifest) backup.DropGateResult { return gateFor(manifest, "app") }
+
+func gateFor(manifest backup.Manifest, database string) backup.DropGateResult {
 	return backup.EvaluateDropGate(backup.DropGateInput{
-		Database: "app", SystemIdentifier: "7300000000000000001", Now: time.Now().UTC(), Manifest: manifest,
+		Database: database, SystemIdentifier: "7300000000000000001", Now: time.Now().UTC(), Manifest: manifest,
 	})
 }
 
@@ -277,21 +296,6 @@ func TestFailedRestoreTestIsStillCopiedOffHost(t *testing.T) {
 	wantFailure(t, r, r.run(context.Background()), backup.FailureRestoreTest)
 	src.testErr = nil
 	wantFailure(t, r, r.run(context.Background()), backup.FailureOffHost)
-}
-
-func TestMissingDatabaseIsNotSilent(t *testing.T) {
-	src := &fakeSource{missing: []string{"closed"}}
-	r := testRunner(t, src)
-	r.offHost = func(context.Context, string) error { return nil }
-	err := r.run(context.Background())
-	wantFailure(t, r, err, backup.FailurePostgresBackup)
-	if !strings.Contains(err.Error(), `"closed"`) {
-		t.Fatalf("error does not name the database: %v", err)
-	}
-	// What the set does hold is as good as in any other.
-	if got := gate(loadCurrent(t, r)); !got.Allowed {
-		t.Fatalf("gate = %+v", got)
-	}
 }
 
 func TestRestoreTestStopsBeforeTheDiskIsFull(t *testing.T) {

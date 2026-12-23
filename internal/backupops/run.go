@@ -63,10 +63,28 @@ type space struct{ set, scratch int64 }
 
 // source is one service in the set. prepare runs before anything is written;
 // scratch is a private directory removed at the end of the run.
+//
+// An error of capture or restoreTest is about the whole set. A single database
+// that fails is recorded in the set instead.
 type source interface {
 	prepare(ctx context.Context) (space, error)
 	capture(ctx context.Context, set *backupSet, scratch string) error
-	restoreTest(ctx context.Context, set *backupSet, scratch string) error
+	restoreTest(ctx context.Context, set *backupSet, scratch string, guarded guard) error
+}
+
+// guard runs one step of a restore test and stops it before the disk is full.
+type guard func(ctx context.Context, step func(context.Context) error) error
+
+// within gives a step a time limit of its own. A step that reaches it failed
+// like any other; only the limit of the whole run ends the run.
+func within(ctx context.Context, limit time.Duration, step func(context.Context) error) error {
+	limited, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	err := step(limited)
+	if err != nil && ctx.Err() == nil && limited.Err() != nil {
+		return fmt.Errorf("stopped after %s", limit)
+	}
+	return err
 }
 
 type runner struct {
@@ -155,16 +173,15 @@ func (r *runner) produce(ctx context.Context, catalog *catalog, status *backup.S
 		return err
 	}
 	defer set.close()
-	databases := len(set.artifacts(backup.ArtifactKindPostgresDatabase))
-	status.LastBackup = &backup.BackupStatus{
-		CompletedAt: set.manifest.CompletedAt, DatabaseCount: databases, SizeBytes: set.sizeBytes(),
-	}
+	recordSet(status, set, nil)
 	status.OffHost = backup.OffHostStatus{}
-	r.logf("backup set %s: %d databases, %d bytes", set.id, databases, set.sizeBytes())
+	r.logf("backup set %s: %d databases, %d bytes", set.id, status.LastBackup.DatabaseCount, set.sizeBytes())
 
 	// The set is complete from here on. It is kept even when the restore test
-	// fails, but only a set without a failed test becomes current.
+	// fails, but only a set without a failed test becomes current. That a single
+	// database failed does not count: the set does not claim to hold it.
 	testErr := r.testRestore(ctx, set, scratch, status)
+	recordSet(status, set, nil)
 	if err := set.writeManifest(); err != nil {
 		return failure(backup.FailureStorage, err)
 	}
@@ -186,19 +203,32 @@ func (r *runner) produce(ctx context.Context, catalog *catalog, status *backup.S
 	if err := errors.Join(testErr, offHostErr); err != nil && ctx.Err() != nil {
 		return err
 	}
-	// The set is good for the databases it holds, so it is current all the same.
-	var missingErr error
-	if len(set.missing) > 0 {
-		missingErr = failuref(backup.FailurePostgresBackup, "not in this set, because they accept no connections: %q", set.missing)
-	}
-	removed, pruneErr := catalog.prune(ctx, r.keep, set.id)
+	removed, lastGood, pruneErr := catalog.prune(ctx, r.keep, set)
+	recordSet(status, set, lastGood)
 	if len(removed) > 0 {
 		r.logf("retention removed %d old sets", len(removed))
 	}
 	if pruneErr != nil {
 		pruneErr = failure(backup.FailureRetention, pruneErr)
 	}
-	return errors.Join(testErr, offHostErr, missingErr, pruneErr)
+	return errors.Join(testErr, set.failedErr(), offHostErr, pruneErr)
+}
+
+// recordSet describes the new set in the status. lastGood may still be unknown.
+func recordSet(status *backup.Status, set *backupSet, lastGood map[string]time.Time) {
+	last := backup.BackupStatus{
+		CompletedAt: set.manifest.CompletedAt, SizeBytes: set.sizeBytes(),
+		DatabaseCount:   len(set.artifacts(backup.ArtifactKindPostgresDatabase)),
+		FailedDatabases: []backup.FailedDatabase{},
+	}
+	for _, database := range set.failed {
+		entry := backup.FailedDatabase{Name: database.name, Reason: database.reason}
+		if at, ok := lastGood[database.name]; ok {
+			entry.LastGoodAt = &at
+		}
+		last.FailedDatabases = append(last.FailedDatabases, entry)
+	}
+	status.LastBackup = &last
 }
 
 // checkSpace compares worst-case estimates with free space before any write.
@@ -245,7 +275,8 @@ func (r *runner) capture(ctx context.Context, catalog *catalog, scratch string) 
 	}
 	for _, src := range r.sources {
 		if err := src.capture(ctx, set, scratch); err != nil {
-			return nil, err
+			// The set is given up. The databases that failed are still named.
+			return nil, errors.Join(err, set.failedErr())
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -266,20 +297,24 @@ func (r *runner) testRestore(ctx context.Context, set *backupSet, scratch string
 		r.logf("restore test is turned off; this set does not open the DROP gate")
 		return nil
 	}
-	testCtx, stop := context.WithCancelCause(ctx)
-	defer stop(nil)
-	go r.watchSpace(testCtx, scratch, stop)
+	guarded := func(ctx context.Context, step func(context.Context) error) error {
+		ctx, stop := context.WithCancelCause(ctx)
+		defer stop(nil)
+		go r.watchSpace(ctx, scratch, stop)
+		err := step(ctx)
+		if cause := context.Cause(ctx); err != nil && errors.Is(cause, syscall.ENOSPC) {
+			return cause
+		}
+		return err
+	}
 	var testErr error
 	for _, src := range r.sources {
-		if testErr = src.restoreTest(testCtx, set, scratch); testErr != nil {
+		if testErr = src.restoreTest(ctx, set, scratch, guarded); testErr != nil {
 			break
 		}
 	}
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return ctx.Err() // no evidence either way
-	}
-	if cause := context.Cause(testCtx); testErr != nil && errors.Is(cause, syscall.ENOSPC) {
-		testErr = cause
 	}
 	outcome := backup.RestoreOutcomeSucceeded
 	if testErr != nil {
@@ -288,6 +323,12 @@ func (r *runner) testRestore(ctx context.Context, set *backupSet, scratch string
 	}
 	now := time.Now().UTC()
 	set.manifest.Restore = backup.RestoreEvidence{Isolated: testErr == nil, Outcome: outcome, BackupSetID: set.id, CompletedAt: now}
+	// The manifest speaks for the dumps it still calls good, the status for all.
+	for _, database := range set.failed {
+		if database.reason == backup.ReasonRestoreFailed {
+			outcome = backup.RestoreOutcomeFailed
+		}
+	}
 	status.LastRestoreTest = &backup.RestoreStatus{CompletedAt: now, Outcome: outcome}
 	r.logf("isolated restore test %s", outcome)
 	return testErr

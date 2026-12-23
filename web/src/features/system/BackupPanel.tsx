@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { fetchBackupStatus, type BackupStatus } from "../../api/backup";
-import { WhenStamp } from "../../components/AuditText";
+import { fetchBackupStatus, type BackupStatus, type FailedDatabase } from "../../api/backup";
+import { IsolatedText, WhenStamp } from "../../components/AuditText";
 import { formatBytes } from "../../text/formatBytes";
+import { countOf } from "../../text/formatCount";
 
 // The timer runs daily, so a healthy server never gets this old.
 const staleAfterMs = 36 * 60 * 60 * 1000;
@@ -93,11 +94,51 @@ function judgeRestore(outcome: string | undefined, at: Date | null): Judgement {
   return outcome === "failed" ? { mark: "bad", text: "Failed" } : { mark: "unknown", text: "Result not reported" };
 }
 
+const failureReasons: Record<string, string> = {
+  no_connections: "It accepts no connections.",
+  interrupted_drop: "Dropping it was interrupted.",
+  dump_failed: "Its dump failed.",
+  restore_failed: "Its dump did not pass the restore test.",
+};
+
+function FailedDatabases({ databases }: { databases: FailedDatabase[] }) {
+  return (
+    <>
+      <p>{databases.length === 1 ? "This database has" : "These databases have"} no good backup in the last run:</p>
+      <ul className="backup-missing">
+        {databases.map((database) => {
+          const goodAt = parseTime(database.last_good_at ?? undefined);
+          return (
+            <li key={database.name}>
+              <IsolatedText value={database.name} identifier />
+              <span className="backup-detail">
+                {failureReasons[database.reason ?? ""] ?? "Its backup failed."}{" "}
+                {goodAt ? (
+                  <>
+                    Last good backup: <Stamp value={goodAt} />
+                  </>
+                ) : (
+                  "This server keeps no good backup of it."
+                )}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
+
 function BackupFacts({ status }: { status: BackupStatus }) {
   const backup = status.last_backup;
   const backupAt = parseTime(backup?.completed_at);
   const testAt = parseTime(status.last_restore_test?.completed_at);
   const restore = judgeRestore(status.last_restore_test?.outcome, testAt);
+  const failed = backup?.failed_databases ?? [];
+  const notRestored = failed.filter((database) => database.reason === "restore_failed").length;
+  if (restore.mark === "bad" && notRestored > 0) {
+    restore.text = `Failed for ${countOf(notRestored, "database")}`;
+  }
   const copiedAt = parseTime(status.off_host?.copied_at);
   const copied = status.off_host?.completed === true && copiedAt !== null;
   const copyOutdated = copied && backupAt !== null && backupAt.getTime() - copiedAt.getTime() > dayMs;
@@ -107,7 +148,7 @@ function BackupFacts({ status }: { status: BackupStatus }) {
 
   // The most serious problem first; one message is enough to act on.
   const problem =
-    runFailed
+    runFailed || failed.length > 0
       ? "The last backup run failed."
       : restore.mark === "bad"
         ? "The last restore test failed, so this backup may not be usable."
@@ -120,9 +161,12 @@ function BackupFacts({ status }: { status: BackupStatus }) {
   return (
     <>
       {problem ? (
-        <p className="form-warning" role="alert">
-          {problem} See why on the server with <code>journalctl -u redgres-backup.service</code>.
-        </p>
+        <div className="form-warning" role="alert">
+          <p>
+            {problem} See why on the server with <code>journalctl -u redgres-backup.service</code>.
+          </p>
+          {failed.length > 0 ? <FailedDatabases databases={failed} /> : null}
+        </div>
       ) : null}
       <dl className="backup-facts">
         <div className={`backup-${runFailed ? "bad" : backupAt && !stale ? "good" : "unknown"}`}>

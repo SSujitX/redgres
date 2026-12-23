@@ -125,7 +125,11 @@ func (r *redisSource) copyRDB(ctx context.Context, file *os.File) error {
 	return err
 }
 
-func (r *redisSource) restoreTest(ctx context.Context, set *backupSet, _ string) (err error) {
+func (r *redisSource) restoreTest(ctx context.Context, set *backupSet, _ string, guarded guard) error {
+	return guarded(ctx, func(ctx context.Context) error { return r.testCopy(ctx, set) })
+}
+
+func (r *redisSource) testCopy(ctx context.Context, set *backupSet) (err error) {
 	free, err := availableMemory()
 	if err != nil {
 		return err

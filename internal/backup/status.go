@@ -23,8 +23,21 @@ const (
 	// this long was cut off by a crash or power loss.
 	MaxRunDuration = 12 * time.Hour
 
-	maxStatusBytes = 64 * 1024
+	// Room for the name of every database that fits into one set.
+	maxStatusBytes = 1 << 20
 )
+
+// Reasons say why a database has no verified dump in a set.
+const (
+	ReasonNoConnections   = "no_connections"
+	ReasonInterruptedDrop = "interrupted_drop"
+	ReasonDumpFailed      = "dump_failed"
+	ReasonRestoreFailed   = "restore_failed"
+)
+
+var databaseReasons = map[string]bool{
+	ReasonNoConnections: true, ReasonInterruptedDrop: true, ReasonDumpFailed: true, ReasonRestoreFailed: true,
+}
 
 // Failure codes are the only failure detail the status file and API carry.
 const (
@@ -72,9 +85,18 @@ type RunStatus struct {
 }
 
 type BackupStatus struct {
-	CompletedAt   time.Time `json:"completed_at"`
-	DatabaseCount int       `json:"database_count"`
-	SizeBytes     int64     `json:"size_bytes"`
+	CompletedAt     time.Time        `json:"completed_at"`
+	DatabaseCount   int              `json:"database_count"`
+	SizeBytes       int64            `json:"size_bytes"`
+	FailedDatabases []FailedDatabase `json:"failed_databases"`
+}
+
+// FailedDatabase has no verified dump in the set. LastGoodAt is the time of the
+// newest set on this host that has one.
+type FailedDatabase struct {
+	Name       string     `json:"name"`
+	Reason     string     `json:"reason"`
+	LastGoodAt *time.Time `json:"last_good_at"`
 }
 
 type RestoreStatus struct {
@@ -109,6 +131,9 @@ func LoadStatus(catalogDir string, now time.Time) (Status, error) {
 		code := FailureInterrupted
 		run.Outcome, run.FailureCode = OutcomeFailed, &code
 	}
+	if b := status.LastBackup; b != nil && b.FailedDatabases == nil { // written by an older release
+		b.FailedDatabases = []FailedDatabase{}
+	}
 	return status, nil
 }
 
@@ -130,8 +155,15 @@ func (s Status) valid() bool {
 			return false
 		}
 	}
-	if b := s.LastBackup; b != nil && (b.CompletedAt.IsZero() || b.DatabaseCount < 0 || b.SizeBytes < 0) {
-		return false
+	if b := s.LastBackup; b != nil {
+		if b.CompletedAt.IsZero() || b.DatabaseCount < 0 || b.SizeBytes < 0 {
+			return false
+		}
+		for _, database := range b.FailedDatabases {
+			if database.Name == "" || !databaseReasons[database.Reason] {
+				return false
+			}
+		}
 	}
 	if r := s.LastRestoreTest; r != nil && (r.CompletedAt.IsZero() || (r.Outcome != OutcomeSucceeded && r.Outcome != OutcomeFailed)) {
 		return false
