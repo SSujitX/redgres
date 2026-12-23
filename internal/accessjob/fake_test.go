@@ -71,7 +71,8 @@ type fakeServer struct {
 	ufwActive  bool
 	firewalld  string            // "running", "not running" or "" without it
 	zones      map[string]string // of firewalld: what it prints about a zone before the rules
-	roles      []string
+	roles      []string          // may do more than use a project database
+	others     []string
 	settings   string // answers checkSettings
 	own        []netip.Addr
 	clients    map[string]string // connections to PgBouncer: ID and address
@@ -83,6 +84,8 @@ type fakeServer struct {
 	asked          []string // every program that ran, also those that change nothing
 	log            bytes.Buffer
 	unreadable     map[string]error // what reading a path gives
+	kept           string           // the new name of a full directory in place of a request
+	blind          bool             // the kernel does not say who listens
 	step           int
 	breakAt, cutAt int
 	broken         string // the step that breakAt chose
@@ -287,6 +290,13 @@ func (f *fakeServer) Remove(path string) error {
 	return f.change("remove "+path, func() error { delete(f.files, path); delete(f.unreadable, path); return nil })
 }
 
+func (f *fakeServer) Discard(path string) (string, error) {
+	if _, ok := f.files[path]; !ok && f.unreadable[path] == nil {
+		return "", fs.ErrNotExist
+	}
+	return f.kept, f.Remove(path)
+}
+
 func (f *fakeServer) Result() (pgaccess.Result, error) { return f.result, nil }
 
 func (f *fakeServer) Publish(res pgaccess.Result) error {
@@ -296,6 +306,9 @@ func (f *fakeServer) Publish(res pgaccess.Result) error {
 func (f *fakeServer) Addresses() ([]netip.Addr, error) { return f.own, nil }
 
 func (f *fakeServer) Listening(account string, port int) ([]netip.Addr, error) {
+	if f.blind {
+		return nil, errors.New("no table of sockets")
+	}
 	service, owner := f.postgres, "postgres"
 	if port == pooledPort {
 		service = f.bouncer
@@ -369,6 +382,9 @@ func (f *fakeServer) Run(ctx context.Context, account, program string, args ...s
 		}
 		return "", nil
 	case strings.Contains(line, "port=6432") && strings.Contains(f.files[targetsFile], "pgbouncer_user="+account+"\n"):
+		if !strings.Contains(line, "host="+map[string]string{"postgres": "/run/postgresql", "pgbouncer": "/run/pgbouncer"}[account]+" ") {
+			return "", errors.New("no socket there")
+		}
 		return f.runBouncerAdmin(last)
 	case account != "postgres" || strings.Contains(line, "port=6432"):
 		return "", errors.New("wrong account " + account)
@@ -384,7 +400,14 @@ func (f *fakeServer) runPSQL(query string) (string, error) {
 	case strings.Contains(query, "current_setting"):
 		return f.settings + "\x00", nil
 	case strings.Contains(query, "rolsuper"):
-		return strings.Join(f.roles, "\x00") + "\x00", nil
+		var out strings.Builder
+		for _, role := range f.roles {
+			out.WriteString("true" + role + "\x00")
+		}
+		for _, role := range f.others {
+			out.WriteString("false" + role + "\x00")
+		}
+		return out.String(), nil
 	case strings.Contains(query, "pg_hba_file_rules"):
 		return "0|0\x00", nil
 	case strings.Contains(query, "pg_conf_load_time"):

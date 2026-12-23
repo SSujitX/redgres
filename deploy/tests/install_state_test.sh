@@ -291,6 +291,9 @@ t 'docker.io that was here before Redgres is kept and recorded as such' "${docke
   ( redgres_live_install ) >/dev/null
   [[ "$(redgres_manifest_get docker_engine)" == preexisting ]]
   if grep "docker-compose-v2" "${W}/log"; then exit 1; fi'
+t 'a slow list of packages does not end the installation' "${docker_host}"'
+  engine; redgres_postgres_packages() { echo postgresql-18; sleep 0.3; echo postgresql-client-18; }
+  ( redgres_live_install ) >"${W}/out"; grep -qx "install postgresql-18" "${W}/log"'
 t 'Debian 13 gets the client and the Compose plugin of its own' "${docker_host}"'
   REDGRES_OS_ID=debian REDGRES_OS_VERSION_ID=13 REDGRES_OS_CODENAME=trixie
   ( redgres_live_install ) >/dev/null
@@ -421,6 +424,13 @@ t 'the empty data folder of the package is no cluster, a used one is' "${alma}"'
   echo 18 >"${W}/pg/var/lib/pgsql/18/data/PG_VERSION"; fails redgres_refuse_foreign_postgres; said "18/main"
   rm -r "${W}/pg/var/lib/pgsql/18"; mkdir "${W}/pg/var/lib/pgsql/data"; echo 16 >"${W}/pg/var/lib/pgsql/data/PG_VERSION"
   fails redgres_refuse_foreign_postgres; said "16/data"'
+t 'a cluster whose data a unit or a drop-in put elsewhere is one, too' "${alma}"'
+  redgres_journal_begin
+  mkdir -p "${W}/pg/usr/lib/systemd/system" "${W}/pg/etc/systemd/system/postgresql-18.service.d"
+  printf "Environment=PGDATA=/var/lib/pgsql/%s\n" 18/data/ data >"${W}/pg/usr/lib/systemd/system/postgresql-18.service"
+  echo "# PGDATA=/srv/old" >"${W}/pg/etc/systemd/system/postgresql-18.service.d/data.conf"; redgres_refuse_foreign_postgres
+  echo "Environment=\"PGDATA=/data/pg18/\"" >>"${W}/pg/etc/systemd/system/postgresql-18.service.d/data.conf"
+  fails redgres_refuse_foreign_postgres; said "cluster /data/pg18,"'
 t 'a cluster of AlmaLinux gets the layout of Debian, once' "${alma}"'
   data="${W}/pg/var/lib/pgsql/18/data" dir="${W}/pg/etc/postgresql/18/main"; mkdir -p "${data}" "${W}/pg/etc/logrotate.d"
   echo "max_connections = 100" >"${data}/postgresql.conf"; echo "local all all peer" >"${data}/pg_hba.conf"; echo "# none" >"${data}/pg_ident.conf"
@@ -1195,6 +1205,60 @@ t 'settings that do not start give way to the last ones that did' "${releases}"'
   # The gate of an update and of a rollback is this one, and it keeps what worked.
   redgres_probe_or_former_settings() { echo former; }; redgres_keep_settings() { echo kept; }
   [[ "$(REDGRES_OPT_ROOT=/opt/redgres; redgres_answers | tr "\n" " ")" == "former kept " ]]'
+t 'the former release that comes back answers too, whatever the settings are' "${releases}"'
+  redgres_restore_rollback_runtime() { :; }; redgres_write_unit_file() { :; }; redgres_release_state_folder() { :; }
+  redgres_enable_start() { echo "start $1" >>"${W}/calls"; }; systemctl() { echo "$*" >>"${W}/calls"; }
+  redgres_answers() { echo asked >>"${W}/calls"; }
+  mkdir -p "${W}/old"; REDGRES_OPT_ROOT=/opt/redgres
+  redgres_restore_previous_release "${W}/old" "${W}/current"
+  [[ "$(grep -n "^restart redgres.service$" "${W}/calls" | cut -d: -f1)" -lt "$(grep -n "^asked$" "${W}/calls" | cut -d: -f1)" ]]
+  # When it does not, that is said, and the rest is still put back.
+  redgres_answers() { return 1; }; : >"${W}/calls"
+  fails redgres_restore_previous_release "${W}/old" "${W}/current"; grep -qx "start redgres-tls-issue.path" "${W}/calls"'
+t 'a trigger that does not start ends neither an update nor the way back' "${releases}"'
+  redgres_restore_rollback_runtime() { :; }; redgres_write_unit_file() { :; }; redgres_release_state_folder() { :; }; redgres_answers() { :; }
+  systemctl() { echo "$*" >>"${W}/calls"; [[ "$*" != "start "*.path && "$*" != "is-active "* && "$*" != "enable cloudflared"* ]]; }
+  export REDGRES_DOMAIN_UNIT_SRC="${REPO}/deploy/systemd" REDGRES_LIBEXEC_DIR="${W}/libexec" REDGRES_SYSTEMD_UNIT_DIR="${W}/units" \
+    REDGRES_CERTBOT_DEPLOY_HOOK_DIR="${W}/hooks" REDGRES_SKIP_DOMAIN_PACKAGES=1
+  mkdir -p "${W}/units" "${W}/old"
+  redgres_install_domain_runtime >"${W}/out"
+  # Named, with the file to look at.
+  grep "cloudflared-redgres.path did not start" "${W}/out" | grep -q "/var/lib/redgres/secrets/cloudflared-tunnel-token"
+  grep "redgres-tls-issue.path did not start" "${W}/out" | grep -q "/var/lib/redgres/tls-issue.request"
+  grep -q "cloudflared-redgres.service" "${W}/out"
+  redgres_install_bootstrap_ufw_helper >"${W}/out"; grep -q "redgres-bootstrap-ufw-remove.path did not start" "${W}/out"
+  REDGRES_OPT_ROOT=/opt/redgres; redgres_restore_previous_release "${W}/old" "${W}/current" >"${W}/out"
+  grep -q "redgres-tls-issue.path did not start" "${W}/out"
+  ! grep -nE "redgres_(enable_start|start_trigger) [^|]*\|\| (return|redgres_die)" "${REPO}"/deploy/lib/*.sh'
+t 'what the web process put in the place of a watched file is removed, never followed' '
+  export REDGRES_VAR_DIR="${W}/var"; v="${REDGRES_VAR_DIR}"; mkdir -p "${v}/secrets" "${W}/far"; echo mine >"${W}/far/file"
+  ln -s "${v}/tls-issue.request" "${v}/tls-issue.request"; ln -s "${W}/far/file" "${v}/postgres-access.request"
+  mkdir -p "${v}/server-care.request/full"; mkdir "${v}/bootstrap-ufw-remove.requested"; mkfifo "${v}/log-limit"
+  ln -s cloudflared-tunnel-token "${v}/secrets/cloudflared-tunnel-token"; echo s >"${v}/secrets/certbot-dns.ini"
+  # Root does it as the account that owns the folder.
+  if [[ "${EUID}" -eq 0 ]] && id redgres >/dev/null 2>&1; then
+    chown -hR redgres:redgres "${v}"; eval "$(declare -f redgres_run_as | sed "1s/redgres_run_as/real_run_as/")"
+    redgres_run_as() { echo "$1" >>"${W}/accounts"; real_run_as "$@"; }
+  fi
+  redgres_clear_requests >"${W}/out"
+  for f in tls-issue.request postgres-access.request server-care.request bootstrap-ufw-remove.requested log-limit secrets/cloudflared-tunnel-token; do
+    [[ ! -e "${v}/${f}" && ! -L "${v}/${f}" ]] || { echo "still there: ${f}"; exit 1; }
+    grep -q "${f}" "${W}/out" || { echo "not said: ${f}"; exit 1; }
+  done
+  [[ "$(cat "${W}/far/file")" == mine && "$(cat "${v}/secrets/certbot-dns.ini")" == s ]]
+  [[ -d "$(echo "${v}"/server-care.request.not-a-file.*)/full" ]]
+  [[ ! -e "${W}/accounts" || "$(sort -u "${W}/accounts")" == redgres ]]
+  # Regular files are requests and secrets: they stay, and nothing is said.
+  for f in tls-issue.request secrets/cloudflared-tunnel-token; do echo keep >"${v}/${f}"; done
+  redgres_clear_requests >"${W}/out"; [[ ! -s "${W}/out" && "$(cat "${v}/tls-issue.request" "${v}/secrets/cloudflared-tunnel-token")" == "$(printf "keep\nkeep")" ]]
+  # A link in the place of the whole folder.
+  mv "${v}/secrets" "${W}/far/secrets"; ln -s "${W}/far/secrets" "${v}/secrets"
+  redgres_clear_requests >"${W}/out"; [[ ! -L "${v}/secrets" && "$(cat "${W}/far/secrets/cloudflared-tunnel-token")" == keep ]]'
+t 'an update and a rollback look at the watched files while the web process is stopped' '
+  for f in redgres_update_apply redgres_rollback_apply; do
+    body="$(declare -f "${f}")"; stop="${body%%systemctl stop redgres.service*}"; clear="${body%%redgres_clear_requests*}"; start="${body%%systemctl restart redgres.service*}"
+    [[ "${#stop}" -lt "${#clear}" && "${#clear}" -lt "${#start}" && "${#start}" -lt "${#body}" ]] || { echo "${f}"; exit 1; }
+  done'
 t 'without settings that started, those of the installer are tried' "${env_stubs}"'
   export REDGRES_ENV_FILE="${W}/etc/redgres.env"; env="${REDGRES_ENV_FILE}"; REDGRES_OPT_ROOT="${W}/opt"; mkdir "${W}/opt"
   systemctl() { :; }; redgres_probe_healthz() { grep -qx "REDGRES_POSTGRES_HOST=127.0.0.1" "${env}"; }
@@ -1289,6 +1353,22 @@ t 'both units of the terminal say what the helper relies on' '
   grep -qx "KillMode=process" "${units}/redgres-terminal.service"
   # With it, removing the socket in a rollback would end the shell the rollback runs in.
   ! grep -q "^Requires=" "${units}/redgres-terminal.service"'
+# systemd follows links in the paths of a unit, as root. The account redgres can put
+# one in place of anything directly in /var/lib/redgres: that stops the unit, or hides
+# or shows it something else. These are the few that have to stand there.
+t 'no unit names a path that the console can replace' '
+  allowed="cloudflared-redgres.path PathChanged=/var/lib/redgres/secrets/cloudflared-tunnel-token
+cloudflared-redgres.service ConditionPathExists=/var/lib/redgres/secrets/cloudflared-tunnel-token
+cloudflared-redgres.service LoadCredential=TUNNEL_TOKEN:/var/lib/redgres/secrets/cloudflared-tunnel-token
+redgres-access.path PathChanged=/var/lib/redgres/postgres-access.request
+redgres-bootstrap-ufw-remove.path PathExists=/var/lib/redgres/bootstrap-ufw-remove.requested
+redgres-care.path PathExists=/var/lib/redgres/server-care.request
+redgres-logs-tidy.path PathChanged=/var/lib/redgres/log-limit
+redgres-tls-issue.path PathChanged=/var/lib/redgres/tls-issue.request
+redgres-tls-issue.path PathExists=/var/lib/redgres/tls-issue.request"
+  cd "${REPO}/deploy/systemd"
+  found="$(grep -HE "^[A-Za-z]+=.*(/var/lib/redgres/|%S/|[= ]redgres/)" -- *.service *.path *.socket *.timer | tr -d "\r" | sed "s/:/ /" | LC_ALL=C sort)"
+  [[ "${found}" == "${allowed}" ]] || { diff <(echo "${allowed}") <(echo "${found}"); false; }'
 t 'an update sets the backup folder before the restart and the timer after the health check' '
   body="$(declare -f redgres_update_apply)"
   env_at="${body%%redgres_ensure_backup_env \|\|*}"; restart_at="${body%%systemctl restart redgres.service*}"

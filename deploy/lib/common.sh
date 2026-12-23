@@ -68,6 +68,45 @@ redgres_enable_start() {
   systemctl enable "$1" >/dev/null 2>&1 && systemctl start "$1" >/dev/null 2>&1
 }
 
+# ARGS: UNIT. For triggers and timers. The web process can keep a trigger from
+# starting, with a link that leads to itself in the place of the file it watches. So
+# this says what to look at, and no caller ends an update or a rollback for it.
+redgres_start_trigger() {
+  local files
+  redgres_enable_start "$1" && return 0
+  files="$(/usr/bin/sed -n 's/^Path[A-Za-z]*=//p' "${REDGRES_SYSTEMD_UNIT_DIR:-/etc/systemd/system}/$1" 2>/dev/null | LC_ALL=C /usr/bin/sort -u | /usr/bin/paste -sd ' ' || true)"
+  redgres_log "$1 did not start${files:+. It watches ${files}: look there for a link or a folder in the place of a file, and remove it}. Then: systemctl restart $1"
+  return 1
+}
+
+# Only while the web process is stopped. Removes what it put in the place of a file
+# that a trigger watches. Its own account does that, so a link leads root nowhere.
+# Files stay, whatever is in them, and a folder with something in it is renamed.
+redgres_clear_requests() {
+  local dir="${REDGRES_VAR_DIR:-/var/lib/redgres}" account name
+  account="$(redgres_folder_account "${dir}")" || return 0
+  while IFS= read -r name; do
+    redgres_log "$(redgres_plain "${dir}/${name}") was not a file, so it was removed or renamed"
+  done < <(
+    # shellcheck disable=SC2016
+    redgres_run_as "${account}" /usr/bin/timeout 20 /bin/bash -c '
+      cd -- "$1" || exit 0
+      odd() { # NAME KIND
+        [[ -e "$1" || -L "$1" ]] || return 0
+        [[ -L "$1" ]] || ! test "$2" "$1" || return 0
+        if [[ -d "$1" && ! -L "$1" ]]; then
+          /usr/bin/rmdir -- "$1" 2>/dev/null || /usr/bin/mv -T -- "$1" "$(/usr/bin/mktemp -u "$1.not-a-file.XXXXXX")"
+        else
+          /usr/bin/rm -f -- "$1"
+        fi && printf "%s\n" "$1"
+      }
+      odd secrets -d
+      for name in tls-issue.request postgres-access.request server-care.request bootstrap-ufw-remove.requested log-limit secrets/cloudflared-tunnel-token; do
+        odd "${name}" -f
+      done' redgres-clear "${dir}" </dev/null 2>/dev/null || true
+  )
+}
+
 # REDGRES_FOREIGN_FOLDER_BEGIN
 # For folders that another account can write to: the web process, postgres. It can
 # exchange a file or folder for a link at any moment, also between a check and the

@@ -4,4 +4,5 @@ After=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/bin/systemctl restart cloudflared-redgres.service
+# Without waiting: while this unit runs, the next change of the token starts nothing.
+ExecStart=/bin/systemctl --no-block restart cloudflared-redgres.service

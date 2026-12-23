@@ -79,7 +79,7 @@ redgres_sync_log_tidy_units() {
   for unit in redgres-logs-tidy.timer redgres-logs-tidy.path; do
     if [[ " ${off} " == *" ${unit} "* ]]; then
       redgres_log "limit for the server logs: ${unit} left OFF, because it was disabled on this host. Turn it on: systemctl enable --now ${unit}"
-    elif ! redgres_enable_start "${unit}"; then
+    elif ! redgres_start_trigger "${unit}"; then
       # Without this file the next run tries again instead of taking it for an
       # owner's choice.
       /usr/bin/rm -f "${dest_sys:?}/${unit}"
@@ -133,7 +133,7 @@ redgres_sync_care_units() {
       redgres_log "updates and restarts in the console: ${unit} left OFF, because it was disabled on this host. Turn it on: systemctl enable --now ${unit}"
     elif [[ "${unit}" == *.service ]]; then
       systemctl enable "${unit}" >/dev/null 2>&1 || failed=1
-    elif ! redgres_enable_start "${unit}"; then
+    elif ! redgres_start_trigger "${unit}"; then
       failed=1
     fi
     if [[ "${failed}" -ne 0 ]]; then
@@ -192,7 +192,7 @@ redgres_sync_helper() {
     redgres_log "${socket%.socket}: renewed. A shell that was still open in it is closed"
     systemctl stop "${service}" >/dev/null 2>&1 || true
   fi
-  if ! redgres_enable_start "${socket}"; then
+  if ! redgres_start_trigger "${socket}"; then
     # Without this file the next run tries again instead of taking it for an
     # owner's choice.
     /usr/bin/rm -f "${dest_sys:?}/${socket}"
@@ -247,7 +247,7 @@ redgres_sync_access_units() {
   for unit in redgres-access.timer redgres-access.service redgres-access.path; do
     if [[ "${off}" == *"${unit}"* ]]; then
       redgres_log "redgres-access: ${unit} left OFF, because it was disabled on this host. Turn it on: systemctl enable --now ${unit}"
-    elif ! redgres_enable_start "${unit}"; then
+    elif ! redgres_start_trigger "${unit}"; then
       failed=1
     fi
   done
