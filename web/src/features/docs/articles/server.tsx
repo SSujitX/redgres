@@ -925,9 +925,9 @@ export function DiskSpace() {
       <H2>How the server logs are shortened</H2>
       <p>
         A job looks at them every hour, and right after you change the limit. Half of the limit is for the journal of the
-        system, a quarter for PostgreSQL and PgBouncer, and a quarter for the files <code>syslog</code>,{" "}
-        <code>auth.log</code> and <code>kern.log</code>. When one of the three is over its share, its oldest lines go, also
-        while the others have room.
+        system, 32 MB of it for what Redgres itself writes, a quarter for PostgreSQL and PgBouncer, and a quarter for the
+        files <code>syslog</code>, <code>auth.log</code> and <code>kern.log</code>. When one of the three is over its
+        share, its oldest lines go, also while the others have room.
       </p>
       <p>
         Between two runs the logs can grow past the limit. If they do that every day, find out who writes so much:{" "}
