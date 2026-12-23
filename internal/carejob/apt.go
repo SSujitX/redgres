@@ -80,6 +80,8 @@ var aptOptions = []string{
 	"-o", "APT::Install-Recommends=false",
 	"-o", "APT::Get::Show-User-Simulation-Note=false",
 	"-o", "APT::Get::Allow-Downgrades=false",
+	// apt 3 would add the server of PostgreSQL to an update of its client.
+	"-o", "APT::Get::Upgrade-By-Source-Package=false",
 	// An update removes nothing, and a removal leaves the settings.
 	"-o", "APT::Get::AutomaticRemove=false",
 	"-o", "APT::Get::Purge=false",

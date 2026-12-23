@@ -88,6 +88,12 @@ func TestLookSaysWhatNeedsARestart(t *testing.T) {
 	if slices.Contains(state.Services, servercare.ServiceTunnel) || len(state.Services) != 4 {
 		t.Errorf("services: %v", state.Services)
 	}
+	// The restart settles it, and the plan stays what the owner sees.
+	s.sys.old = nil
+	s.do(servercare.Request{Action: servercare.Restart, Service: servercare.ServicePostgreSQL})
+	if after := s.lastState(); len(after.RestartNeeded) != 0 || after.Plan != state.Plan || after.PackageCount != state.PackageCount || !after.RebootNeeded {
+		t.Errorf("after the restart: %+v", after)
+	}
 }
 
 func TestLongListsAreCutAndCounted(t *testing.T) {
