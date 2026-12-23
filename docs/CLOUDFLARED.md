@@ -116,7 +116,7 @@ Apply creates an Access **application** only (deny by default). On Domain & Netw
 
 ### 7. Firewall
 
-- cloudflared needs **outbound** reachability to Cloudflare: default is QUIC over **UDP 7844**, with fallback to **HTTP/2 over TCP 443**. Strict egress must keep **443** reachable too (or pin `--protocol`); do not allow only 7844 and then wonder why the connector fails.
+- cloudflared needs **outbound** reachability to Cloudflare: `cloudflared-run.sh` pins `--protocol http2`, because QUIC was unstable on the tested server. HTTP/2 uses outbound **TCP 7844**, and the installer and API calls use **TCP 443**. Strict egress must allow both; UDP 7844 (QUIC) is not used.
 - It does **not** need a public inbound UI port.
 - Keep Redgres canonical bind on `127.0.0.1:8790` (or your configured loopback). Do not open `:8790` publicly.
 

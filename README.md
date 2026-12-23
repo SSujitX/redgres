@@ -197,6 +197,8 @@ curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/upgrade.sh |
 
 # Debug, logs, and fixes (on the server)
 
+The console has the same help, with every command, under **Documentation**. This part is for when the console does not open.
+
 SSH to the host. Do not paste `/etc/redgres/redgres.env`, password files, or connection URLs into tickets or chat.
 
 | Path | What it is |
@@ -230,11 +232,12 @@ journalctl -u redgres.service --since "1 hour ago" --no-pager
 Turn on debug (never logs passwords or request bodies), then restart:
 
 ```bash
-sudo sed -i 's/^REDGRES_LOG_LEVEL=.*/REDGRES_LOG_LEVEL=debug/' /etc/redgres/redgres.env
+sudo sed -i '/^REDGRES_LOG_LEVEL=/d' /etc/redgres/redgres.env
+echo 'REDGRES_LOG_LEVEL=debug' | sudo tee -a /etc/redgres/redgres.env
 sudo systemctl restart redgres.service
 ```
 
-Set it back to `info` when finished.
+When finished, run the first and the last line again. Without the setting the level is `info`.
 
 ## Health
 
@@ -270,10 +273,10 @@ Fresh install creates cluster `main` for the major you chose (`17` or `18`).
 pg_lsclusters
 sudo -u postgres pg_isready -h 127.0.0.1 -p 5432
 sudo systemctl status 'postgresql@*-main' --no-pager
-journalctl -u 'postgresql@18-main' -n 100 --no-pager
+sudo tail -n 100 /var/log/postgresql/postgresql-*-main.log
 ```
 
-Use `17` instead of `18` when `pg_lsclusters` shows 17. Do not run `pg_dropcluster` or `initdb` to “fix” a failed start.
+PostgreSQL writes its own log to that file; the journal only shows starts and stops. Do not run `pg_dropcluster` or `initdb` to “fix” a failed start.
 
 ## Redis not up
 
@@ -291,7 +294,7 @@ Do not put the Redis password on a command line.
 
 ```bash
 systemctl status pgbouncer --no-pager
-journalctl -u pgbouncer -n 100 --no-pager
+sudo tail -n 100 /var/log/postgresql/pgbouncer.log
 ss -lntp | grep 6432
 ```
 
@@ -306,12 +309,13 @@ Run the installer, then open the printed `:8989` URL. After Domain & Network con
 
 ## App failed after an upgrade — roll back the binary
 
-From the cloned repo, as root. This switches `/opt/redgres/current` only. It does not undo PostgreSQL, Redis, vault, or credentials, and does not check whether the older release can read a newer SQLite schema.
+As root. This switches `/opt/redgres/current` only. It does not undo PostgreSQL, Redis, vault, or credentials, and does not check whether the older release can read a newer SQLite schema.
 
 ```bash
-cd ~/redgres
-./deploy/install.sh rollback --non-interactive --to VERSION
+"$(readlink -f /opt/redgres/current)/installer/install.sh" rollback --non-interactive --to VERSION
 ```
+
+It works without a clone, because every release carries its installer. In a clone, `./deploy/install.sh rollback` does the same.
 
 `VERSION` is a path-safe release directory name under `/opt/redgres/releases/`.
 
@@ -327,7 +331,7 @@ ls /opt/redgres/releases
 | `healthz` refused | `ss -lntp \| grep 8790` then the same journal |
 | `:8989` closed | Expected after confirm-reachable or 30 minutes. Use the HTTPS console origin, or `ssh -L 8790:127.0.0.1:8790 root@SERVER` and `http://127.0.0.1:8790` |
 | Forgot owner password | `create-owner --generate --replace` above |
-| Postgres `pg_isready` fails | `pg_lsclusters` + `journalctl -u 'postgresql@NN-main'` |
+| Postgres `pg_isready` fails | `pg_lsclusters` + `tail -n 100 /var/log/postgresql/postgresql-*-main.log` |
 | Redis container exited | `docker logs redgres-redis --tail 100` |
 | Need a newer app, keep data | `upgrade.sh` (app only) |
 

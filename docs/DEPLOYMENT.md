@@ -33,13 +33,9 @@ PostgreSQL may be safely adopted when already installed or provisioned fresh on 
 /var/lib/redgres/
 ├── redgres.db                   # SQLite state
 ├── redis/                       # Redis persistent bind mounts (service ownership may differ)
-└── operations/                  # bounded non-secret operation artifacts
-
-/var/backups/redgres/
-├── postgres/
-├── redis/
-├── sqlite/
-└── manifests/
+├── secrets/                     # Cloudflare tokens and the pgAdmin login
+└── backups/                     # backup sets, see BACKUP_RECOVERY.md
+    └── sets/<id>/
 ```
 
 `journald` is primary logging. `/var/log/redgres` is optional only for tools that require files.
@@ -58,8 +54,8 @@ Recommended permissions, adjusted for the selected systemd credential mechanism:
 | `/etc/postgresql/*/main/redgres-*.pem` | `postgres:postgres` `0644`/`0600` | Files PostgreSQL reload can re-read |
 | `redgres.env` | `root:redgres 0660` | Mutable non-secret application settings only; never a trust source for privileged credential selection |
 | secret source files | `root:root 0600` | Inject via systemd credentials; group-readable `0640` is not accepted by the production reader |
-| `/var/lib/redgres` | `redgres:redgres 0700` | SQLite/application state |
-| `/var/backups/redgres` | `root:root 0700` | Backup job controls access |
+| `/var/lib/redgres` | `redgres:redgres 0750` | SQLite/application state |
+| `/var/lib/redgres/backups` | `redgres:redgres 0700` | Backup sets; files `0600` |
 
 Redis data ownership follows the container UID/GID and must be explicitly validated; do not recursively chown it to `redgres`.
 
@@ -77,6 +73,8 @@ Redis data ownership follows the container UID/GID and must be explicitly valida
 | Redis Insight | Docker | `127.0.0.1:5540` |
 | pgAdmin | Apache/container | loopback selected port |
 | cloudflared | systemd | outbound tunnel; no inbound listener required |
+
+This is the target. The live installer of this release binds PostgreSQL to `127.0.0.1:5432`, PgBouncer to `127.0.0.1:6432` and Redis without TLS to `127.0.0.1:6380`. It opens no database port, also not after a domain is connected; applications on other machines use an SSH tunnel.
 
 Ports are discovered and checked before installation. The installer fails on unexplained conflicts.
 
