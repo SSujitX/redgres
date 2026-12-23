@@ -207,7 +207,7 @@ It answers one question: is everything on this server reachable?
 - A column heading sorts by that column: up, down, then not at all.
 - NULL is shown as **NULL**, so it differs from an empty text. "This table has no rows." shows only after a successful answer.
 - The grid is one Tab stop. Arrow keys, Home, End, Page Up and Page Down move between cells, Ctrl/Cmd+C copies the value of the cell.
-- **Open row**, at the start of a row, shows every column with its whole value and a field for each. A value over 256 KiB shows its start only and cannot be changed.
+- **Open row**, at the start of a row, shows every column with its whole value and a field for each. A value over 256 KB shows its start only and cannot be changed.
 - **Add row** offers every column that can be filled. An empty field says what the column then gets: its default, NULL, or that it needs a value.
 - Ticked rows bring **Delete … rows**. The dialog names the rows and asks for the table name and the Redgres password.
 - **Empty table** removes every row of this one table, also when a search shows fewer or none, and says so.

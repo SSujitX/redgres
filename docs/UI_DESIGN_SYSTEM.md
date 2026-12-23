@@ -185,6 +185,7 @@ One title, at most one sentence that helps the owner, at most one primary action
 
 ### Forms and checklists
 
+- A `select` shows the arrow of Redgres (`--select-mark`), at the distance from the edge that its text has on the left (`--select-inset`). The list it opens is that of the browser. Set `background-color` on it, not `background`, which would remove the arrow.
 - Labels above fields, hints below, 6px and 10px apart. An example belongs in the hint, not in a placeholder. A rule that can be checked in the page is said before sending. In a `NameField` it stands below the field from the start and turns into the problem, so nothing moves. Dialog actions: confirm on the right, Cancel left of it; on phones both share the width.
 - Command allow-lists use `.command-checklist`: labeled checkboxes in columns.
 - While a request runs the button keeps its place and width, and focus stays where it was: use `aria-disabled`/`readOnly`, or restore focus when the request ends.
