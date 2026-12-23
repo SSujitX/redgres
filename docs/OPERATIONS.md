@@ -103,14 +103,14 @@ Then free some of it:
 ```bash
 systemctl start redgres-logs-tidy.service                    # logs down to the limit
 journalctl --vacuum-size=100M                                # the journal further, once
-apt-get clean                                                # downloaded packages
+apt-get clean                                                # downloaded packages; AlmaLinux: dnf clean packages
 ```
 
-If the backups are the largest part, make sure that they are also off this server, then lower `REDGRES_BACKUP_KEEP`; the next backup removes the older sets ([BACKUP_RECOVERY.md](BACKUP_RECOVERY.md)). If it is a database, delete data there or enlarge the disk. Never delete files in `/var/lib/postgresql`, also not in `pg_wal`, nor in `/var/lib/redgres/redis`: that destroys the database. Afterwards check the services:
+If the backups are the largest part, make sure that they are also off this server, then lower `REDGRES_BACKUP_KEEP`; the next backup removes the older sets ([BACKUP_RECOVERY.md](BACKUP_RECOVERY.md)). If it is a database, delete data there or enlarge the disk. Never delete files in `/var/lib/postgresql` (AlmaLinux: `/var/lib/pgsql`), also not in `pg_wal`, nor in `/var/lib/redgres/redis`: that destroys the database. Afterwards check the services:
 
 ```bash
 systemctl restart redgres
-pg_lsclusters
+pg_lsclusters                                                # AlmaLinux: systemctl status 'postgresql-*'
 docker ps --filter name=redgres-
 ```
 
@@ -133,7 +133,7 @@ PostgreSQL/PgBouncer/extension packages are not part of an ordinary Redgres appl
 The page **Updates and clean-up** of the console installs the updates of the system, removes what nothing needs any more, restarts one service or the whole server, and installs a new release of Redgres. The root job `redgres-care` does the work ([ADR-020](decisions/ADR-020-live-stats-and-server-care.md)). It looks once a day, and it changes nothing that nobody asked for.
 
 - **An update installs exactly the versions of the list.** When the package servers offer something else by then, nothing is changed and the page shows the new list. Changed settings files are kept as they are.
-- **What restarts PostgreSQL, PgBouncer or Redis is a choice of its own.** Those packages come last, so the databases are down for their installation only. Not offered here: a new major version of PostgreSQL, packages that are held (`apt-mark hold`), updates that would remove other packages, and updates that the system still rolls out in steps.
+- **What restarts PostgreSQL, PgBouncer or Redis is a choice of its own.** Those packages come last, so the databases are down for their installation only. Not offered here: a new major version of PostgreSQL, packages that are held (`apt-mark hold`, on AlmaLinux `dnf versionlock`), updates that would remove other packages, and updates that the system still rolls out in steps.
 - **Free up** on **Live stats** does the same clean-up and can also give back the memory that holds copies of files. Nothing is lost by that, but databases read from the disk until the copies are back, so do not make a habit of it. Memory that programs use is not freed this way.
 - **No service is restarted because of a library.** The page names the services that still run the old version, and whether the server itself needs a restart.
 - **A restart of the server is refused in the first ten minutes after its start**, while packages are being installed, and while Redgres is being updated.
@@ -141,7 +141,7 @@ The page **Updates and clean-up** of the console installs the updates of the sys
 ```bash
 systemctl list-timers redgres-care.timer                     # next look
 journalctl -u redgres-care.service -n 30 --no-pager          # what it did
-cat /var/lib/redgres-care/run.log                            # what apt, docker or upgrade.sh said during the last action
+cat /var/lib/redgres-care/run.log                            # what apt, dnf, docker or upgrade.sh said during the last action
 cat /var/lib/redgres-care/state.json                         # what the last look found
 systemctl disable --now redgres-care.path redgres-care.timer redgres-care.service   # turn it off; updates respect that
 ```
@@ -150,12 +150,12 @@ When an action failed:
 
 | The page says | Look at |
 |---|---|
-| Another program installs packages | `unattended-upgrades` is usually done after some minutes: `ps -ef \| grep -E 'apt\|dpkg'` |
-| The package servers do not answer | `apt-get update`; a dead address in `/etc/apt/sources.list.d/` that is not of the system or of PostgreSQL does not stop an update |
-| Installing failed | the end of `run.log`; then `dpkg --audit`. An installation that was cut short appears in the list again, and the next update finishes it |
+| Another program installs packages | `unattended-upgrades` or `dnf-automatic` is usually done after some minutes: `ps -ef \| grep -E 'apt\|dpkg\|dnf'` |
+| The package servers do not answer | `apt-get update`; a dead address in `/etc/apt/sources.list.d/` that is not of the system or of PostgreSQL does not stop an update. AlmaLinux: `dnf makecache --refresh` and `/etc/yum.repos.d/` |
+| Installing failed | the end of `run.log`; then `dpkg --audit`. An installation that was cut short appears in the list again, and the next update finishes it. AlmaLinux: `dnf check`; if it names packages that are there twice, `dnf history redo last` finishes the installation |
 | A service did not come back | `systemctl --failed`, then `journalctl -u UNIT -n 50` |
 
-On a system without `apt` the page can look, restart and upgrade Redgres, but it neither installs updates nor cleans up.
+On a system without `apt` or `dnf` the page can look, restart and upgrade Redgres, but it neither installs updates nor cleans up.
 
 ## PostgreSQL capability change
 
