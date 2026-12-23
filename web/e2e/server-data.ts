@@ -236,6 +236,7 @@ export const waitingState = {
     },
     { part: "images", bytes: 0, count: 0, items: [] },
     { part: "crashes", bytes: 0, count: 0, items: null },
+    { part: "memory", bytes: 2.3 * GIB, count: 1, items: null },
   ],
   release: { installed: "1.3.0", latest: "1.4.0", newer: true },
 };
@@ -252,7 +253,7 @@ export const quietState = {
   reboot_needed: false,
   reboot_for: null,
   restart_needed: null,
-  clean: ["downloads", "packages", "images", "crashes"].map((part) => ({ part, bytes: 0, count: 0, items: null })),
+  clean: ["downloads", "packages", "images", "crashes", "memory"].map((part) => ({ part, bytes: 0, count: 0, items: null })),
   release: { installed: "1.4.0", latest: "1.4.0", newer: false },
 };
 
@@ -292,6 +293,7 @@ export const careRun = (run: object) => ({
   updated: 0,
   removed: 0,
   freed: 0,
+  freed_memory: 0,
   ...run,
 });
 

@@ -23,6 +23,9 @@ const (
 	redisContainer = "redgres-redis"
 	// tunnelToken is there once a domain is set up. The unit is there before.
 	tunnelToken = "/var/lib/redgres/secrets/cloudflared-tunnel-token"
+	// releaseLock is held by an update or rollback of Redgres, see
+	// redgres_lock_releases in deploy/lib/release.sh. Missing until the first one.
+	releaseLock = "/run/redgres-release/lock"
 
 	restartTime = 5 * time.Minute
 	// Whoever takes over the console could otherwise keep the owner out by
@@ -173,7 +176,7 @@ func (j *Job) wait(ctx context.Context, list []servercare.Service) error {
 	return nil
 }
 
-func (j *Job) restart(ctx context.Context, boot Boot) error {
+func (j *Job) restart(ctx context.Context) error {
 	service := j.run.Service
 	if !j.systemd() {
 		return fail(servercare.FailedUnsupported, errors.New("this server does not run systemd"))
@@ -193,8 +196,22 @@ func (j *Job) restart(ctx context.Context, boot Boot) error {
 	err := j.sys.Run(critical, j.out, aptEnv, program, args...)
 	j.step(servercare.StepChecking)
 	down := j.wait(critical, []servercare.Service{service})
-	j.lookAgain(critical, boot)
+	j.lookAtServices(critical)
 	return errors.Join(fail(servercare.FailedService, err), down)
+}
+
+// lookAtServices shows what a restart has changed. The rest of the last look
+// still holds, and packages take much longer.
+func (j *Job) lookAtServices(ctx context.Context) {
+	state := j.lastState()
+	if state.At.IsZero() {
+		return
+	}
+	state.Services = j.services(ctx)
+	state.RestartNeeded = j.outdated(ctx, state.Services)
+	if err := j.write(servercare.StateFile, filled(state)); err != nil {
+		j.log.Warn("the services could not be written", "error", err)
+	}
 }
 
 // errRestarting leaves the run open: that the server started again is what ends
@@ -213,9 +230,10 @@ func (j *Job) reboot(ctx context.Context, boot Boot) error {
 			return err
 		}
 	}
-	// An update of Redgres by hand holds this lock.
-	if err := j.sys.Run(ctx, j.out, aptEnv, "/usr/bin/flock", "--nonblock", "/opt/redgres", "/bin/true"); err != nil {
-		return fail(servercare.FailedBusy, errors.New("Redgres is being updated"))
+	if j.sys.Exists(releaseLock) {
+		if err := j.sys.Run(ctx, j.out, aptEnv, "/usr/bin/flock", "--nonblock", releaseLock, "/bin/true"); err != nil {
+			return fail(servercare.FailedBusy, errors.New("Redgres is being updated"))
+		}
 	}
 	j.step(servercare.StepRestarting)
 	if err := j.sys.Run(ctx, j.out, aptEnv, systemctl, "reboot"); err != nil {

@@ -737,6 +737,13 @@ label {
   min-width: 0;
 }
 
+.page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 /* One line of text beside a control: their centres meet at the title. */
 @media (min-width: 768px) {
   .page-header-row > :not(.page-header-copy) {

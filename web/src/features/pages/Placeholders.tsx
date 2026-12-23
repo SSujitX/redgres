@@ -99,7 +99,7 @@ export function SectionPage({
   }
 
   if (section === "stats") {
-    return <StatsPage onNavigate={onNavigate} onSelectArticle={onSelectArticle} />;
+    return <StatsPage csrf={csrf} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />;
   }
 
   if (section === "updates") {

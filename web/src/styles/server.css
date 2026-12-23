@@ -429,10 +429,6 @@
   border-radius: 3px;
 }
 
-.disks > .text-button {
-  margin-top: var(--space-4);
-}
-
 .this-server dl {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -854,6 +850,12 @@
 .care-size {
   font-variant-numeric: tabular-nums;
   font-weight: 600;
+}
+
+.care-size small {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
 }
 
 .care-part-empty :is(label, .care-size) {

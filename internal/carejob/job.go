@@ -255,7 +255,7 @@ func (j *Job) do(ctx context.Context, boot Boot) (err error) {
 	case servercare.Clean:
 		return j.clean(ctx, boot)
 	case servercare.Restart:
-		return j.restart(ctx, boot)
+		return j.restart(ctx)
 	case servercare.Reboot:
 		return j.reboot(ctx, boot)
 	case servercare.Upgrade:

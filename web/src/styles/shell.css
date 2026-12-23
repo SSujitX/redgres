@@ -1,9 +1,12 @@
 /* -------------------------------------------------------------- Layout */
 
+/* The ground of the sidebar and its line belong to the page, so that they reach its end however long it is. */
 .shell-content {
+  --side: var(--sidebar-width);
   display: flex;
   align-items: stretch;
   min-height: 100dvh;
+  background: linear-gradient(to right, var(--canvas) calc(var(--side) - 1px), var(--line) 0 var(--side), transparent 0);
 }
 
 .app-main {
@@ -53,11 +56,9 @@
   display: flex;
   flex: none;
   flex-direction: column;
-  width: var(--sidebar-width);
+  width: var(--side);
   height: 100dvh;
-  padding: 0 var(--space-3) var(--space-3);
-  border-right: 1px solid var(--line);
-  background: var(--canvas);
+  padding: 0 calc(var(--space-3) + 1px) 0 var(--space-3);
 }
 
 .brand {
@@ -202,17 +203,18 @@
   }
 }
 
-/* All 21 rows stay in view as long as they can. They need 927px of window at 34px, 843px at 30px and 777px at 28px
-   with the least room between the groups. Even numbers, so that the icons stand on whole pixels. What does not fit
-   then fades out at the lower edge. */
-@media (max-height: 926px) and (pointer: fine) {
+/* All 21 rows stay in view as long as they can: in the sidebar down to a window of 640px, which is a small laptop.
+   Even numbers, so that the icons stand on whole pixels. What does not fit then fades out at the lower edge. */
+@media (min-width: 1024px) and (max-height: 877px) and (pointer: fine),
+  (max-width: 1023px) and (max-height: 926px) and (pointer: fine) {
   .app-sidebar .app-nav {
     --nav-row: 30px;
     --nav-action: 26px;
   }
 }
 
-@media (max-height: 842px) and (pointer: fine) {
+@media (min-width: 1024px) and (max-height: 793px) and (pointer: fine),
+  (max-width: 1023px) and (max-height: 842px) and (pointer: fine) {
   .app-sidebar .app-nav {
     --nav-gap: 10px;
     --nav-row: 28px;
@@ -220,9 +222,23 @@
   }
 }
 
-@media (max-height: 792px) and (pointer: fine) {
+@media (min-width: 1024px) and (max-height: 743px) and (pointer: fine),
+  (max-width: 1023px) and (max-height: 792px) and (pointer: fine) {
   .app-sidebar .app-nav {
     --nav-gap: 6px;
+  }
+}
+
+@media (min-width: 1024px) and (max-height: 727px) and (pointer: fine) {
+  .app-sidebar .app-nav {
+    --nav-row: 26px;
+  }
+}
+
+@media (min-width: 1024px) and (max-height: 685px) and (pointer: fine) {
+  .app-sidebar .app-nav {
+    --nav-gap: 4px;
+    --nav-row: 24px;
   }
 }
 
@@ -362,24 +378,6 @@
   white-space: nowrap;
 }
 
-.sidebar-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  flex: none;
-  min-height: 37px;
-  padding: var(--space-3) 10px 0;
-  border-top: 1px solid var(--line);
-  font-size: var(--text-sm);
-}
-
-.sidebar-footer-version {
-  color: var(--muted);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
-}
-
 .aggregate-health {
   display: inline-flex;
   align-items: center;
@@ -465,36 +463,48 @@
   background: none;
 }
 
-/* The mark is enough beside a full topbar; its word appears like the names in the rail. */
-.topbar-health .aggregate-health-copy {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 50%;
-  z-index: 5;
-  padding: 5px 10px;
-  border-radius: 7px;
-  background: var(--ink);
-  color: var(--surface);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  opacity: 0;
-  pointer-events: none;
-  transform: translate(-50%, -3px);
-  transition:
-    opacity var(--motion-fast) ease,
-    transform var(--motion-fast) var(--ease-out);
+/* Its word, where there is room for it. */
+@media (min-width: 1024px) {
+  .topbar-health {
+    width: auto;
+    padding: 0 10px;
+  }
 }
 
-.topbar-health:focus-visible .aggregate-health-copy {
-  opacity: 1;
-  transform: translate(-50%, 0);
+/* The mark is enough beside a full topbar; its word appears like the names in the rail. */
+@media (max-width: 1023px) {
+  .topbar-health .aggregate-health-copy {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 50%;
+    z-index: 5;
+    padding: 5px 10px;
+    border-radius: 7px;
+    background: var(--ink);
+    color: var(--surface);
+    font-size: var(--text-sm);
+    font-weight: 500;
+    opacity: 0;
+    pointer-events: none;
+    transform: translate(-50%, -3px);
+    transition:
+      opacity var(--motion-fast) ease,
+      transform var(--motion-fast) var(--ease-out);
+  }
+
+  .topbar-health:focus-visible .aggregate-health-copy {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {
   .topbar-health:hover {
     background: var(--surface-active);
   }
+}
 
+@media (hover: hover) and (pointer: fine) and (max-width: 1023px) {
   .topbar-health:hover .aggregate-health-copy {
     opacity: 1;
     transform: translate(-50%, 0);
@@ -634,6 +644,15 @@
 
 .owner-dropdown .ui-icon {
   color: var(--muted);
+}
+
+.owner-version {
+  margin-top: 5px;
+  padding: 8px 10px 5px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
 }
 
 .owner-dropdown button:focus-visible {
@@ -834,7 +853,6 @@
 /* --------------------------------------------------------- Breakpoints */
 
 @media (min-width: 1024px) {
-  .topbar-health,
   .drawer-toggle {
     display: none;
   }
@@ -845,9 +863,13 @@
     display: none;
   }
 
+  .shell-content {
+    --side: var(--rail-width);
+  }
+
   .app-sidebar {
-    width: var(--rail-width);
     align-items: center;
+    padding-bottom: var(--space-3);
   }
 
   .brand {
@@ -951,10 +973,6 @@
   .nav-item-active .nav-item-open {
     box-shadow: 0 0 0 2px var(--surface);
   }
-
-  .sidebar-footer {
-    display: none;
-  }
 }
 
 /* The icons are squares where the window is high enough for that, and as low as the rows of the sidebar elsewhere. */
@@ -988,6 +1006,10 @@
 }
 
 @media (max-width: 767px) {
+  .shell-content {
+    background: none;
+  }
+
   .app-sidebar,
   .help-button {
     display: none;
