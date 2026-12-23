@@ -28,10 +28,11 @@ const (
 )
 
 // accessTimes bounds how long the root job may take before the console says that
-// it did not answer.
+// it did not answer. It waits up to a minute for logins that began before the
+// change, beside the restarts.
 type accessTimes struct{ answer, poll time.Duration }
 
-var defaultAccessTimes = accessTimes{answer: 2 * time.Minute, poll: time.Second}
+var defaultAccessTimes = accessTimes{answer: 4 * time.Minute, poll: time.Second}
 
 type postgresAccess struct {
 	Available        bool     `json:"available"`

@@ -137,8 +137,11 @@ export default function AccessSection({ csrf, access, onNavigate, onSelectArticl
 
 function StateMeaning({ state, silent }: { state: PostgresAccess; silent: boolean }) {
   if (state.applying) {
-    return silent
-      ? "The server does not answer yet. This page keeps asking."
+    if (silent) {
+      return "The server does not answer yet. This page keeps asking.";
+    }
+    return state.open
+      ? "Connections from computers that may no longer connect end. This can take a minute."
       : "PostgreSQL restarts, and open connections break for some seconds.";
   }
   if (!state.open) {

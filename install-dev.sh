@@ -1351,7 +1351,7 @@ install_build_local() {
   systemctl enable redgres.service >/dev/null 2>&1 || true
   systemctl restart redgres.service
   redgres_install_console_helpers "${WORKDIR}/src/deploy" ||
-    log "  ${YELLOW}Terminal and Logs of the console were not set up.${NC}"
+    log "  ${YELLOW}Terminal, Logs, Updates and database access of the console were not set up.${NC}"
   wait_for_healthz
   print_summary "${VERSION}"
 }

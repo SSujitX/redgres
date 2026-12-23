@@ -314,6 +314,13 @@ describe("while the change is being made", () => {
   });
 });
 
+it("does not speak of a restart while only the list changes", async () => {
+  await show({ ...open, applying: true });
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Applying the change Connections from computers that may no longer connect end. This can take a minute.",
+  );
+});
+
 describe("open", () => {
   function facts() {
     const list = document.querySelector(".access-facts")!;
@@ -370,6 +377,8 @@ describe("open", () => {
   it("changes from what is in force", async () => {
     const { sent } = await show(open, [answer({ ...open, applying: true }, 202)]);
     press("Change");
+    expect(screen.getByRole("dialog")).toHaveTextContent("Connections from computers that are no longer on the list end.");
+    expect(screen.getByRole("dialog")).not.toHaveTextContent("restart");
     const { address, list, password, send } = form();
     expect(address).toHaveValue("203.0.113.7");
     expect(list()).toHaveValue("198.51.100.4\n172.16.0.0/12");

@@ -135,8 +135,9 @@ func (j *Job) request() (pgaccess.Request, error) {
 		return pgaccess.Request{}, nil
 	}
 	var raw pgaccess.Request
-	if err == nil {
-		err = json.Unmarshal(body, &raw)
+	if err == nil && json.Unmarshal(body, &raw) != nil {
+		// Its own error would repeat what stands in the file.
+		err = pgaccess.ErrUnreadable
 	}
 	if err != nil {
 		j.Log.Warn("the request cannot be read", "error", err)

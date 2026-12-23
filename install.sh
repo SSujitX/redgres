@@ -1503,7 +1503,7 @@ systemctl restart redgres.service || log "  ${YELLOW}Service start deferred (cre
 
 INSTALLER="$(find extract -type f -path '*/installer/install.sh' | head -n1)"
 redgres_install_console_helpers "${WORKDIR}/${INSTALLER%/install.sh}" ||
-  log "  ${YELLOW}Terminal and Logs of the console were not set up. Run the installer again with --force to try once more.${NC}"
+  log "  ${YELLOW}Terminal, Logs, Updates and database access of the console were not set up. Run the installer again with --force to try once more.${NC}"
 
 redgres_wait_for_healthz "${HEALTHZ}" 20 || log "  ${YELLOW}API check still pending — create owner if this is a fresh host.${NC}"
 redgres_print_install_summary "${VERSION_FILE}" stable

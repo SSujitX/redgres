@@ -254,7 +254,11 @@ export default function AccessDialog({ csrf, state, draft, returnFocusRef, onSen
           </div>
         )}
       </fieldset>
-      <RestartNote pooled={state.pooled_port !== ""} />
+      {state.open ? (
+        <p className="field-hint">Connections from computers that are no longer on the list end.</p>
+      ) : (
+        <RestartNote pooled={state.pooled_port !== ""} />
+      )}
       <PasswordField value={password} submitting={submitting} onChange={setPassword} />
     </Dialog>
   );

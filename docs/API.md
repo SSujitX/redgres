@@ -1017,7 +1017,7 @@ Dialog and result in the interface: [UX.md, Truncate and drop](UX.md#truncate-an
 |---|---|
 | `available` | Redgres installed this cluster and its root job is there. When false, the owner opens it by hand |
 | `applying` | The job owes an answer to the last request. `open`, `address` and `sources` say what is in force until then |
-| `failed` | Why the last request was not carried out: `not_managed`, `invalid_request`, `postgres_failed`, `pgbouncer_failed`, `firewall_failed`, `internal`, or `no_answer` when the job said nothing for two minutes |
+| `failed` | Why the last request was not carried out: `not_managed`, `invalid_request`, `postgres_failed`, `pgbouncer_failed`, `firewall_failed`, `internal`, or `no_answer` when the job said nothing for four minutes |
 | `address` | What the URLs name while it is open: the host name of the database with a certificate, otherwise the address the owner confirmed |
 | `suggested_address` | What to offer the owner: that host name, the address given for the domain, or the address of the first setup. Can be empty |
 | `certificate` | `trusted` once PostgreSQL shows the certificate of the domain, otherwise `self_signed` |
@@ -1030,10 +1030,10 @@ Dialog and result in the interface: [UX.md, Truncate and drop](UX.md#truncate-an
 | 400 | `validation_error` | `open` missing; `address` not a host name or an IP address that others can use (loopback, link-local, multicast and broadcast addresses and `localhost.localdomain` are none); `sources` empty, too many or not addresses. `fields` names the field |
 | 403 | `reauth_required` | The owner password is wrong |
 | 409 | `conflict` | `available` is false |
-| 409 | `operation_in_progress` | The change before is still being made. That holds for at most two minutes, and not when its request file cannot be read or is dated in the future: closing must stay possible |
+| 409 | `operation_in_progress` | The change before is still being made. That holds for at most four minutes, and not when its request file cannot be read or is dated in the future: closing must stay possible |
 | 503 | `dependency_unavailable` | The state cannot be read or the request not be written. Nothing was changed |
 
-Audit: `postgres.access`. The target says what was asked for: `closed`, `open to 10.0.0.0/8 and 2 more` (the widest network first), or `open to every address`. The metadata holds `address` and `sources`. A request is recorded as `started` and then once as `success` or `failure`, whenever the job answers, also after a restart of Redgres. When two minutes are over, or another request took its place, and nobody knows how it ended, `no_answer` stands in between. A wrong owner password is a `failure` without `started`.
+Audit: `postgres.access`. The target says what was asked for: `closed`, `open to 10.0.0.0/8 and 2 more` (the widest network first), or `open to every address`. The metadata holds `address` and `sources`. A request is recorded as `started` and then once as `success` or `failure`, whenever the job answers, also after a restart of Redgres. When four minutes are over, or another request took its place, and nobody knows how it ended, `no_answer` stands in between. A wrong owner password is a `failure` without `started`.
 
 **GET `/api/v1/postgres/security`** requires a session cookie and the `postgres.read` capability, and does not require CSRF. There are no query parameters. The path is exact. Other methods are `405` `method_not_allowed`. Missing session is `401` `unauthorized` with no `summary`, `databases`, `connections`, `saved_credential`, or `truncated` keys. Nil adapter or catalog/query failure is `503` `dependency_unavailable` (same operator copy as other PostgreSQL GETs) and is never a `200` with empty arrays. Responses are `Cache-Control: no-store`. This GET is not a mutation and does not write an audit event. Responses never include passwords, URLs, hashes, role OIDs, raw `datacl`, SQL, `err.Error()`, `connection_limit`, `size`, `size_bytes`, `has_saved_password`, `can_rotate`, or URL templates. `summary.missing_password_count` is present only when the vault existence query succeeded (see below).
 
