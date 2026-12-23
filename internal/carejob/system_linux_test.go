@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -12,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/SSujitX/redgres/internal/servercare"
 )
 
 func TestReadRequestOnHostileFiles(t *testing.T) {
@@ -135,6 +138,35 @@ func TestFilesAndDelete(t *testing.T) {
 	}
 	if _, err := (Host{}).Files(filepath.Join(dir, "none")); !errors.Is(err, fs.ErrNotExist) {
 		t.Error(err)
+	}
+	if names, err := (Host{}).Folders(dir); err != nil || len(names) != 1 || names[0] != "sub.crash" {
+		t.Errorf("%q %v", names, err)
+	}
+	// dnf keeps what it downloads one directory deeper.
+	if err := os.WriteFile(filepath.Join(dir, "sub.crash", "a.rpm"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	files, err = Host{}.Files(filepath.Join(dir, "sub.crash"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("%v %v", files, err)
+	}
+	files[0].Name = "sub.crash/" + files[0].Name
+	if err := (Host{}).Delete(dir, files[0]); err != nil {
+		t.Error(err)
+	}
+	if err := errors.Join(os.Mkdir(filepath.Join(dir, "other"), 0o700), os.Symlink("/etc", filepath.Join(dir, "other", "packages"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := (Host{}).Delete(dir, File{Name: "other/packages/passwd"}); err == nil {
+		t.Error("left the directory through a link")
+	}
+}
+
+func TestExitCodesOfDnf(t *testing.T) {
+	for code, want := range map[string]string{"75": servercare.FailedBusy, "69": servercare.FailedOffline, "65": servercare.FailedChanged, "28": servercare.FailedNoSpace, "1": servercare.FailedPackages} {
+		if err := whyDnf((Host{}).Run(t.Context(), io.Discard, dnfEnv, "/bin/sh", "-c", "exit "+code)); reasonOf(err) != want {
+			t.Errorf("%s: %v", code, err)
+		}
 	}
 }
 
