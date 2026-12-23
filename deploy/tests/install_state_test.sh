@@ -579,12 +579,14 @@ t 'the finish box says when the port closes and how to get back in' '
   export REDGRES_ACCESS_RESULT="${W}/result"; echo "{\"open\":true}" >"${W}/result"
   [[ "$(redgres_finish_box_rows http://203.0.113.9:8989 a b c)" == *"Public DB      open, as set in the console"* ]]'
 t 'the exposure text matches what really limits port 8989' '
+  redgres_firewall_name() { printf "%s" "${FIREWALL}"; }; FIREWALL=UFW
   [[ "$(redgres_bootstrap_exposure "" off 1)" == *"OPEN to every source until the domain is confirmed"* ]]
   [[ "$(redgres_bootstrap_exposure "" "not installed" 0)" == *"OPEN to every source until the domain is confirmed"* ]]
   [[ "$(redgres_bootstrap_exposure "" on 1)" == *"UFW is on and decides"* ]]
   [[ "$(redgres_bootstrap_exposure 1.2.3.4 off 1)" == "8989/tcp from 1.2.3.4 only (checked by Redgres; UFW off)" ]]
   [[ "$(redgres_bootstrap_exposure 1.2.3.4 on 0)" == "8989/tcp from 1.2.3.4 only (UFW)" ]]
-  [[ "$(redgres_bootstrap_exposure 1.2.3.4 off 0)" == *"OPEN to every source"* ]]'
+  [[ "$(redgres_bootstrap_exposure 1.2.3.4 off 0)" == *"OPEN to every source"* ]]
+  FIREWALL=firewalld; [[ "$(redgres_bootstrap_exposure 1.2.3.4 on 0)" == "8989/tcp from 1.2.3.4 only (firewalld)" ]]'
 t 'the report does not claim a source check an older release lacks' '
   redgres_opt_current_link() { echo "${W}/current"; }; mkdir "${W}/current"
   redgres_ufw_state() { echo off; }
