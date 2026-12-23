@@ -272,7 +272,7 @@ Fresh install creates cluster `main` for the major you chose (`17` or `18`).
 ```bash
 pg_lsclusters
 sudo -u postgres pg_isready -h 127.0.0.1 -p 5432
-sudo systemctl status 'postgresql@*-main' --no-pager
+sudo systemctl status 'postgresql@*-main.service' --no-pager
 sudo tail -n 100 /var/log/postgresql/postgresql-*-main.log
 ```
 

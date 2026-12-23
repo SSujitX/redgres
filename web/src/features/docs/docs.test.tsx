@@ -71,6 +71,15 @@ describe("the commands", () => {
     }
   });
 
+  it("name the kind of unit in a pattern, without which systemctl does nothing and says nothing", () => {
+    for (const { id, text } of serverCommands) {
+      for (const [, pattern = ""] of text.matchAll(/systemctl (?:status|start|stop|restart|reload)[^\n]*?'([^']*\*[^']*)'/g)) {
+        expect(pattern, id).toMatch(/\.(service|socket|timer)$/);
+      }
+    }
+    expect(command("postgres-restart").text).toBe("systemctl restart 'postgresql@*-main.service'");
+  });
+
   it("never carry a password", () => {
     for (const { id, text } of serverCommands) {
       // A password comes from a file, or a program asks for it.
