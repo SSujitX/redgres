@@ -71,7 +71,7 @@ export function SectionPage({
   }
 
   if (section === "audit") {
-    return <AuditPage />;
+    return <AuditPage onOpenSettings={onOpenSettings} />;
   }
 
   if (section === "redis-keys") {
@@ -95,7 +95,7 @@ export function SectionPage({
   }
 
   if (section === "system") {
-    return <SystemPage csrf={csrf} onStatus={onStatus} onSelectArticle={onSelectArticle} />;
+    return <SystemPage onStatus={onStatus} onOpenSettings={onOpenSettings} onSelectArticle={onSelectArticle} />;
   }
 
   if (section === "stats") {
@@ -111,7 +111,7 @@ export function SectionPage({
   }
 
   if (section === "logs") {
-    return <LogsPage />;
+    return <LogsPage onOpenSettings={onOpenSettings} />;
   }
 
   if (section === "terminal") {

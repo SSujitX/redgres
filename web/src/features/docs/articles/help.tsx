@@ -105,7 +105,7 @@ export function Troubleshooting() {
       </Case>
       <Case see="An application on another computer cannot connect to PostgreSQL">
         <p>
-          Look at <Ui>Security overview</Ui>. If access is closed, open it. If it is open, the address of that computer has
+          Look at <Ui>Settings</Ui>, under <Ui>PostgreSQL</Ui>. If access is closed, open it. If it is open, the address of that computer has
           to stand in the list, and the firewall of your hosting company has to let ports 5432 and 6432 through. See{" "}
           <DocLink to="postgres-connect" at="If it does not connect">
             If it does not connect

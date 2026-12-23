@@ -168,12 +168,12 @@ describe("the connection rows", () => {
       masked_pooled_url: masked.replace("5432", "6432"),
       reach: "server",
     });
-    const onNavigate = vi.fn();
-    render(<DatabasesPage csrf="c" onNavigate={onNavigate} />);
+    const onOpenSettings = vi.fn();
+    render(<DatabasesPage csrf="c" onOpenSettings={onOpenSettings} />);
     fireEvent.click(await screen.findByRole("button", { name: /^shop/ }));
     expect(await screen.findByText(/^These URLs work for programs on this server only\./)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "open access from other computers" }));
-    expect(onNavigate).toHaveBeenCalledWith("postgres-security");
+    fireEvent.click(screen.getByRole("button", { name: "open access" }));
+    expect(onOpenSettings).toHaveBeenCalledExactlyOnceWith("postgres");
   });
 
   it("say nothing of the kind when other computers can use them", async () => {

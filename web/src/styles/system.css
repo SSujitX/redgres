@@ -1,4 +1,4 @@
-/* System: services, backups and disk space. Expert tools: two doors and who used them. */
+/* Health and backups: services, backups and disk space. pgAdmin and Redis Insight: a door each and who used them. */
 
 .service-list {
   margin: 0;
@@ -115,63 +115,27 @@
   margin-bottom: var(--space-3);
 }
 
-.storage-panel > :is(.form-warning, .storage-problem) {
+.storage-panel > .form-warning {
   margin-bottom: var(--space-5);
 }
 
-.storage-problem {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-3);
-}
-
-.storage-problem > .form-warning {
-  width: 100%;
-}
-
-.storage-rows {
-  margin: 0;
-  padding: 0;
-  border-top: 1px solid var(--line);
-  list-style: none;
-}
-
-/* What is on the right has one width, so the bar and the choices share both edges. */
-.storage-rows > li {
+/* The figure and its picture are one row, as the services above are. */
+.storage-disk {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 208px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 320px);
   align-items: center;
   gap: var(--space-2) var(--space-5);
-  min-height: 69px;
+  min-height: 57px;
   padding: 10px 0;
-  border-bottom: 1px solid var(--line);
+  border-block: 1px solid var(--line);
 }
 
-.storage-rows p {
-  font-size: var(--text-sm);
+.storage-disk > .loading-line:first-child {
+  width: min(62%, 200px);
 }
 
-.storage-rows select {
-  width: 100%;
-  min-height: var(--control);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-control);
-  background-color: var(--surface);
-  transition: opacity var(--motion-fast) ease 120ms;
-}
-
-.storage-rows select[aria-disabled="true"] {
-  opacity: 0.45;
-}
-
-.storage-rows .loading-line {
-  width: 100%;
-}
-
-.storage-rows h3 + .loading-line {
-  width: min(62%, 320px);
-  margin: 4px 0;
+.storage-free {
+  font-weight: 550;
 }
 
 .storage-bar {
@@ -196,95 +160,8 @@
   font-size: var(--text-sm);
 }
 
-.change-switches {
-  margin-top: var(--space-8);
-}
-
-.change-switches > .muted-copy {
-  max-width: 66ch;
-  margin: 4px 0 var(--space-5);
-}
-
-.change-switches > .form-warning {
-  margin-bottom: var(--space-5);
-}
-
-.change-switch-groups {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-6) var(--space-8);
-}
-
-.change-switches h3 {
-  margin-bottom: var(--space-2);
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-
-.change-switches ul {
-  margin: 0;
-  padding: 0;
-  border-top: 1px solid var(--line);
-  list-style: none;
-}
-
-.change-switches li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  padding: 11px 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.change-switch-name {
-  font-weight: 550;
-}
-
-.change-switches li p {
-  font-size: var(--text-sm);
-}
-
-.switch {
-  position: relative;
-  flex: none;
-  width: 38px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: 11px;
-  background: var(--faint);
-  transition: background-color var(--motion-fast) ease;
-}
-
-/* Easier to hit than it is to see. */
-.switch::before {
-  content: "";
-  position: absolute;
-  inset: -11px -8px;
-}
-
-.switch > span {
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--surface);
-  transition: transform var(--motion-base) var(--ease-out);
-}
-
-.switch[aria-checked="true"] {
-  background: var(--accent);
-}
-
-.switch[aria-checked="true"] > span {
-  transform: translateX(16px);
-}
-
-.switch:disabled {
-  opacity: 0.45;
+.storage-note.loading-line {
+  width: min(80%, 340px);
 }
 
 .expert-tools > .form-warning {
@@ -306,18 +183,10 @@
 }
 
 @media (max-width: 767px) {
-  .storage-rows > li {
+  .storage-disk {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 10px;
-    padding: 14px 0;
-  }
-
-  .storage-rows select {
-    font-size: var(--text-md);
-  }
-
-  .change-switch-groups {
-    grid-template-columns: minmax(0, 1fr);
+    padding: 14px 0 16px;
   }
 
   .backup-facts {

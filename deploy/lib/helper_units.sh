@@ -62,7 +62,7 @@ redgres_sync_log_tidy_units() {
   # does not start, the timer does it.
   if [[ "${off}" != *.timer* ]]; then
     systemctl start --no-block redgres-logs-tidy.service >/dev/null 2>&1 || true
-    [[ "${new}" -eq 0 ]] || redgres_log 'limit for the server logs: on (redgres-logs-tidy.timer). Older entries go when the logs need more space than the console allows under System'
+    [[ "${new}" -eq 0 ]] || redgres_log 'limit for the server logs: on (redgres-logs-tidy.timer). Older entries go when the logs need more space than the console allows under Settings'
   fi
 }
 

@@ -12,6 +12,7 @@
 @import "./redis.css";
 @import "./audit.css";
 @import "./system.css";
+@import "./settings.css";
 @import "./domain.css";
 @import "./logs.css";
 @import "./terminal.css";

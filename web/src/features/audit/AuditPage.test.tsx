@@ -57,3 +57,12 @@ it("keeps the rows and the focus while the next page loads, then moves focus whe
   await waitFor(() => expect(document.activeElement).toContainElement(screen.getByRole("table")));
   expect(document.activeElement).not.toBe(document.body);
 });
+
+it("leads to how long the entries stay", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ events: [event], has_more: false })));
+  const onOpenSettings = vi.fn();
+  render(<AuditPage onOpenSettings={onOpenSettings} />);
+  await screen.findByRole("table", { name: "Audit events" });
+  fireEvent.click(screen.getByRole("button", { name: "Change how long they stay" }));
+  expect(onOpenSettings).toHaveBeenCalledExactlyOnceWith("records");
+});

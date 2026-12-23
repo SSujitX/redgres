@@ -171,7 +171,9 @@ export default function CredentialTicket({
         {parts.map((row) => (
           <div key={row.label}>
             <dt>{row.label}</dt>
-            <dd className="ticket-value bidi-isolate identifier">{displayText(row.value)}</dd>
+            <dd className="ticket-value bidi-isolate identifier">
+              {row.value === credential.username ? <NameText value={row.value} /> : displayText(row.value)}
+            </dd>
             {copyButton(row)}
           </div>
         ))}

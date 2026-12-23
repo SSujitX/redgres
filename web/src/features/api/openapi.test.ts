@@ -66,10 +66,10 @@ describe("readOpenApi", () => {
     });
   });
 
-  it("leaves the stored name of a switch out of the text, because the page names it as System does", () => {
+  it("leaves the stored name of a switch out of the text, because the page names it as Settings does", () => {
     const operation = read({
       description:
-        "The old values are not kept. It works only while the change switch postgres_row_edit is on. Only the owner can turn it on, in the console under System. Send the ref.",
+        "The old values are not kept. It works only while the change switch postgres_row_edit is on. Only the owner can turn it on, in the console under Settings. Send the ref.",
       "x-redgres": { switch: "postgres_row_edit", tool: "redgres_update_rows" },
     });
     expect(operation.description).toBe("The old values are not kept. Send the ref.");

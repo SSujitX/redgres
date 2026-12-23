@@ -148,7 +148,7 @@ export default function DatabasesPage({
   focusNonce = 0,
   openCreate = false,
   onCreateIntentConsumed,
-  onNavigate = () => {},
+  onOpenSettings = () => {},
 }: DatabasesPageProps) {
   const [items, setItems] = useState<DatabaseListItem[] | null>(null);
   const [truncated, setTruncated] = useState(false);
@@ -1065,7 +1065,7 @@ export default function DatabasesPage({
         rotateWarning={ticketRotateWarning}
         notice={revealError}
         onDismiss={dismissTicket}
-        onElsewhere={() => onNavigate("postgres-security")}
+        onElsewhere={() => onOpenSettings("postgres")}
       />
     </div>
   ) : null;
@@ -1306,7 +1306,7 @@ export default function DatabasesPage({
               copyBusy={copying || revealing}
               copied={copiedUrl}
               rotatable={showRotate}
-              onElsewhere={() => onNavigate("postgres-security")}
+              onElsewhere={() => onOpenSettings("postgres")}
               onCopy={(kind, button) => {
                 openerRef.current = button;
                 void handleCopyUrl(kind);

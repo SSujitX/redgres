@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChangeKind, ChangeSwitch } from "../../api/settings";
-import ChangeSwitches from "./ChangeSwitches";
+import { useChangeSwitches } from "../data/useChangeSwitches";
+import SwitchRows from "./SwitchRows";
 
 const kinds: ChangeKind[] = [
   "postgres_row_edit",
@@ -26,6 +27,19 @@ function stubApi(put: (name: string, body: Record<string, unknown>) => Response,
 
 afterEach(() => vi.unstubAllGlobals());
 
+function Switches() {
+  const changes = useChangeSwitches("c");
+  return (
+    <section>
+      <h2 tabIndex={-1}>PostgreSQL</h2>
+      {changes.dialog}
+      <ul>
+        <SwitchRows kinds={kinds} changes={changes} />
+      </ul>
+    </section>
+  );
+}
+
 async function toggle(name: string) {
   const found = await screen.findByRole("switch", { name });
   await waitFor(() => expect(found).toBeEnabled());
@@ -44,13 +58,14 @@ describe("the switches for changing data", () => {
       bodies.push(body);
       return answers.shift() as Response;
     });
-    render(<ChangeSwitches csrf="c" />);
+    render(<Switches />);
     const found = await toggle("Delete Redis keys");
     expect(screen.getAllByRole("switch", { checked: false })).toHaveLength(6);
     expect(found).toHaveAccessibleDescription("Delete the keys you select.");
     fireEvent.click(found);
     const dialog = screen.getByRole("dialog", { name: "Allow deleting Redis keys?" });
     const password = within(dialog).getByLabelText("Your Redgres password");
+    expect(dialog).toHaveTextContent("You can turn this off again in Settings.");
     expect(within(dialog).getByRole("button", { name: "Allow" })).toBeDisabled();
     fireEvent.change(password, { target: { value: "wrong" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Allow" }));
@@ -77,7 +92,7 @@ describe("the switches for changing data", () => {
       },
       [{ name: "postgres_drop", allowed: true }],
     );
-    render(<ChangeSwitches csrf="c" />);
+    render(<Switches />);
     const found = await toggle("Delete databases");
     expect(found).toBeChecked();
     fireEvent.click(found);
@@ -91,10 +106,12 @@ describe("the switches for changing data", () => {
       () => Response.json({ error: { code: "internal_error", message: "The setting could not be saved." } }, { status: 500 }),
       [{ name: "postgres_row_edit", allowed: true }],
     );
-    render(<ChangeSwitches csrf="c" />);
+    render(<Switches />);
     fireEvent.click(await toggle("Change rows"));
     expect(await screen.findByRole("alert")).toHaveTextContent("The setting could not be saved.");
-    expect(screen.getByRole("switch", { name: "Change rows" })).toBeChecked();
+    const found = screen.getByRole("switch", { name: "Change rows" });
+    expect(found).toBeChecked();
+    expect(found).toHaveAccessibleDescription(/The setting could not be saved\.$/);
   });
 
   it("say when the settings of the server decide", async () => {
@@ -102,7 +119,7 @@ describe("the switches for changing data", () => {
       { name: "postgres_drop", allowed: true, set_by: "server" },
       { name: "postgres_truncate", set_by: "server" },
     ]);
-    render(<ChangeSwitches csrf="c" />);
+    render(<Switches />);
     const drop = screen.getByRole("switch", { name: "Delete databases" });
     await waitFor(() => expect(drop).toBeChecked());
     expect(drop).toBeDisabled();
@@ -112,10 +129,15 @@ describe("the switches for changing data", () => {
     );
   });
 
-  it("are not shown as off when nobody knows", async () => {
+  it("are not shown as off when nobody knows, and can be asked for again", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 503 })));
-    render(<ChangeSwitches csrf="c" />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("These settings could not be loaded. Refresh to try again.");
+    render(<Switches />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("The switches could not be loaded. Try again.");
     expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    stubApi(() => Response.json({}), [{ name: "postgres_drop", allowed: true }]);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(screen.getByRole("heading", { name: "PostgreSQL" })).toHaveFocus();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(await toggle("Delete databases")).toBeChecked();
   });
 });

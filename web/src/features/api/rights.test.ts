@@ -43,7 +43,7 @@ describe("consequences", () => {
   it("warns of passwords for Create as well, because the answer holds one", () => {
     for (const right of ["postgres.provision", "redis.provision", "postgres.credentials", "redis.credentials"]) {
       expect(consequences([right], off)).toContain("passwords in plain text");
-      expect(consequences([right], off)).toContain("the switches in System do not stop that");
+      expect(consequences([right], off)).toContain("the switches in Settings do not stop that");
     }
     expect(consequences(["postgres.read", "postgres.destructive"], off)).not.toContain("plain text");
   });

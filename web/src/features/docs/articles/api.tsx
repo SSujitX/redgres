@@ -48,7 +48,7 @@ export function ApiKeys() {
         changed later.
       </p>
       <p>
-        The switches under <Ui>System</Ui> stay a second lock: a key deletes a row only while <Ui>Delete rows</Ui> is on. No
+        The switches in <Ui>Settings</Ui> stay a second lock: a key deletes a row only while <Ui>Delete rows</Ui> is on. No
         switch guards Redis users.
       </p>
       <p>
@@ -61,7 +61,7 @@ export function ApiKeys() {
       <ul>
         <li>Open the terminal, because that is a shell with all rights.</li>
         <li>Make or delete keys, because a key could then give itself more rights.</li>
-        <li>Turn a switch under System on or off, because the switches are there to stop it.</li>
+        <li>Turn a switch in Settings on or off, because the switches are there to stop it.</li>
         <li>Change your password, or connect and disconnect the domain, because that could lock you out.</li>
         <li>Open pgAdmin or Redis Insight, because they know no limits of their own.</li>
       </ul>
@@ -153,7 +153,7 @@ export function ApiAssistants() {
         </li>
         <li>Let the assistant ask you before it changes something. Most do, unless you turn that off.</li>
         <li>
-          Leave the switches under <Ui>System</Ui> off, and turn one on only for the work at hand.
+          Leave the switches in <Ui>Settings</Ui> off, and turn one on only for the work at hand.
         </li>
       </ul>
       <H2>If it does not connect</H2>
@@ -171,7 +171,7 @@ export function ApiAssistants() {
         </Term>
         <Term name="A tool is missing">The assistant sees only the tools its key may use. Make a key that may do more.</Term>
         <Term name="A change is refused">
-          Read the message. It names the switch under <Ui>System</Ui> that is off.
+          Read the message. It names the switch in <Ui>Settings</Ui> that is off.
         </Term>
         <Term name="Code 429">Too many requests. A key may send 240 in a minute. Wait a minute.</Term>
       </Terms>
@@ -207,7 +207,7 @@ export function ApiScripts() {
         <Term name="200 or 201">It worked.</Term>
         <Term name="400 or 422">Something in the request is wrong. The message says what.</Term>
         <Term name="401">The key is missing, wrong, expired or deleted.</Term>
-        <Term name="403">The key may not do this, or a switch under System is off.</Term>
+        <Term name="403">The key may not do this, or a switch in Settings is off.</Term>
         <Term name="409">Something changed in the meantime, or the name is taken. Read again before you repeat it.</Term>
         <Term name="429">Too many requests. The header Retry-After says how many seconds to wait.</Term>
         <Term name="503">PostgreSQL or Redis does not answer.</Term>

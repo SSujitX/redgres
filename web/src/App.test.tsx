@@ -7866,7 +7866,7 @@ describe("App session and login", () => {
     const countAfterOverview = fetch.mock.calls.filter((call) => isAuditUrl(String(call[0]))).length;
     expect(countAfterOverview).toBe(1);
     goToSystem();
-    expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.queryByText("Loading component status.")).not.toBeInTheDocument();
     });
@@ -12211,7 +12211,7 @@ describe("System status page", () => {
     await landOnOverview();
     expect(await screen.findByRole("button", { name: "Open pgAdmin" })).toBeInTheDocument();
     goToSystem();
-    expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
     expect(screen.queryByText("This view is not available yet.")).not.toBeInTheDocument();
     expect(await screen.findByLabelText("Tool links: Reachable")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open pgAdmin" })).not.toBeInTheDocument();
@@ -12280,7 +12280,7 @@ describe("System status page", () => {
     const redisBefore = redisStatusCalls(fetch).length;
     expect(statusBefore).toBeGreaterThanOrEqual(1);
     goToSystem();
-    expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
     await waitFor(() => {
       expect(statusCalls(fetch).length).toBe(statusBefore + 1);
     });
@@ -12303,7 +12303,7 @@ describe("System status page", () => {
     render(<App />);
     await landOnOverview();
     goToSystem();
-    expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
     expect(await screen.findByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
     expect(screen.queryByLabelText("PgBouncer: Not connected")).not.toBeInTheDocument();
     const cards = [...document.querySelectorAll(".service-row")];
@@ -12342,7 +12342,7 @@ describe("System status page", () => {
     render(<App />);
     await landOnOverview();
     goToSystem();
-    expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
     expect(await screen.findByLabelText("Redgres state: Reachable")).toBeInTheDocument();
     expect(screen.getByLabelText("PostgreSQL direct: Unavailable")).toBeInTheDocument();
     expect(screen.getByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
@@ -12411,13 +12411,13 @@ describe("System status page", () => {
     render(<App />);
     await landOnOverview();
     goToSystem();
-    expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
     expect(await screen.findByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     const afterLogout = fetch.mock.calls.length;
-    expect(screen.queryByRole("heading", { name: "System" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Health and backups" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("PgBouncer: Not set up")).not.toBeInTheDocument();
     expect(fetch.mock.calls.slice(afterLogout).every((call) => !isStatusUrl(String(call[0])))).toBe(true);
     expect(fetch.mock.calls.slice(afterLogout).every((call) => !isRedisStatusUrl(String(call[0])))).toBe(true);
@@ -12435,7 +12435,7 @@ describe("System status page", () => {
     await landOnOverview();
     const searchBefore = window.location.search;
     goToSystem();
-    expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
     expect(await screen.findByLabelText("Redgres state: Reachable")).toBeInTheDocument();
     expect(localSet).not.toHaveBeenCalled();
     expect(window.location.search).toBe(searchBefore);
@@ -12480,7 +12480,7 @@ describe("System status page", () => {
     render(<App />);
     await landOnOverview();
     goToSystem();
-    expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
     expect(await screen.findByRole("status")).toHaveTextContent("Loading component status.");
     // The names hold their place, but nothing claims a state before the server has answered.
     expect(screen.getByRole("heading", { name: "Redgres state" })).toBeInTheDocument();
@@ -12533,7 +12533,7 @@ describe("System status page", () => {
     render(<App />);
     await landOnOverview();
     goToSystem();
-    expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
     expect(await screen.findByRole("status")).toHaveTextContent("Loading component status.");
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
     fireEvent.click(
@@ -12542,7 +12542,7 @@ describe("System status page", () => {
     expect(await screen.findByRole("heading", { name: "Documentation" })).toBeInTheDocument();
     expect(screen.queryByText("This view is not available yet.")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Using search" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "System" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Health and backups" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Redgres state: Not set up")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("PgBouncer: Not set up")).not.toBeInTheDocument();
     release();
@@ -12593,7 +12593,7 @@ describe("System status page", () => {
     render(<App />);
     await landOnOverview();
     goToSystem();
-    expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
     expect(await screen.findByRole("alert")).toHaveTextContent("Component status is unavailable. Try again.");
     expect(screen.queryByLabelText("Redgres state: Reachable")).not.toBeInTheDocument();
     const body = document.body.textContent ?? "";
@@ -12621,7 +12621,7 @@ describe("System status page", () => {
     render(<App />);
     await landOnOverview();
     goToSystem();
-    expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
     expect(await screen.findByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
     const statusBeforeRefresh = statusCalls(fetch).length;
     const redisBeforeRefresh = redisStatusCalls(fetch).length;
@@ -12658,7 +12658,7 @@ describe("System status page", () => {
     render(<App />);
     await landOnOverview();
     goToSystem();
-    expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
     expect(await screen.findByRole("alert")).toHaveTextContent("Component status is unavailable. Try again.");
     expect(screen.queryByLabelText("PgBouncer: Not connected")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Redis: Not connected")).not.toBeInTheDocument();
@@ -12675,8 +12675,8 @@ describe("System status page", () => {
     render(<App />);
     await landOnOverview();
     goToSystem();
-    expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
-    const header = screen.getByRole("heading", { name: "System" }).closest("header");
+    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
+    const header = screen.getByRole("heading", { name: "Health and backups" }).closest("header");
     expect(header).not.toBeNull();
     expect(header).toHaveClass("page-header");
     expect(header).not.toHaveClass("page-header-redis");

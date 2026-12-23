@@ -68,10 +68,10 @@ The settings are `REDGRES_BACKUP_*` in `/etc/redgres/redgres.env` ([CONFIGURATIO
 
 | What | Where | Kept | Change it |
 |---|---|---|---|
-| Logs of the server | systemd journal, `/var/log/syslog`, `auth.log`, `kern.log` | with the next row together 1 GB | console, **System**: 256 MB to 5 GB |
+| Logs of the server | systemd journal, `/var/log/syslog`, `auth.log`, `kern.log` | with the next row together 1 GB | console, **Settings**: 256 MB to 5 GB |
 | Logs of PostgreSQL and PgBouncer | `/var/log/postgresql` | a quarter of that limit | same setting |
 | Logs of the containers | Docker, `docker logs redgres-redis` | 30 MB for each container | not adjustable |
-| Audit log | `/var/lib/redgres/redgres.db` | 365 days, at most 100,000 events | console, **System**: 30 to 365 days |
+| Audit log | `/var/lib/redgres/redgres.db` | 365 days, at most 100,000 events | console, **Settings**: 30 to 365 days |
 | Backups | `/var/lib/redgres/backups` | the newest `REDGRES_BACKUP_KEEP` sets | `/etc/redgres/redgres.env` |
 | Releases | `/opt/redgres/releases` | the running one and two before it | not adjustable |
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hostProblem, isEveryAddress, readSources, shortSource, sourcesProblem } from "./addresses";
+import { countSources, hostProblem, isEveryAddress, readSources, shortSource, sourcesProblem } from "./addresses";
 
 describe("the addresses that may connect", () => {
   it("are read from lines, commas and spaces, each once", () => {
@@ -62,4 +62,11 @@ describe("the address of this server", () => {
   it.each(["127.0.0.1", "localhost", "::1", "[::1]"])("cannot be %s, which other computers would find on themselves", (host) => {
     expect(hostProblem(host)).toContain("what the server calls itself");
   });
+
+  it.each([
+    [["198.51.100.4/32"], "1 address"],
+    [["198.51.100.4/32", "2001:db8::1/128", "203.0.113.9"], "3 addresses"],
+    [["10.0.0.0/8"], "1 network"],
+    [["198.51.100.4/32", "10.0.0.0/8", "172.16.0.0/12"], "1 address and 2 networks"],
+  ])("are counted apart from networks: %j", (sources, text) => expect(countSources(sources)).toBe(text));
 });
