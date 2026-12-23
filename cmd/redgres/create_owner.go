@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -9,8 +10,6 @@ import (
 
 	"github.com/SSujitX/redgres/internal/auth"
 	"github.com/SSujitX/redgres/internal/config"
-	"github.com/SSujitX/redgres/internal/database"
-	"github.com/SSujitX/redgres/migrations"
 	"golang.org/x/term"
 )
 
@@ -23,6 +22,9 @@ var openOwnerTTY = func() (*os.File, error) {
 }
 
 func createOwner(args []string) error {
+	if len(args) == 4 && args[0] == storeOwnerCommand {
+		return storeOwnerFromInput(args[1], args[2], args[3] == storeOwnerReplace, os.Stdin, os.Stdout)
+	}
 	if err := config.LoadDevelopmentDotEnv(args); err != nil {
 		return err
 	}
@@ -71,16 +73,11 @@ func createOwner(args []string) error {
 		password = pw1
 	}
 
-	db, err := database.Open(*sqlitePath)
+	hash, err := auth.HashOwnerPassword(*username, password)
 	if err != nil {
 		return err
 	}
-	defer db.Close()
-	if err := database.Migrate(db, migrations.FS); err != nil {
-		return err
-	}
-
-	if _, err := auth.CreateOrReplaceOwner(db, *username, password, *replace); err != nil {
+	if err := storeOwner(context.Background(), *sqlitePath, *username, hash, *replace); err != nil {
 		return err
 	}
 	if *passwordFifo != "" {
@@ -93,7 +90,24 @@ func createOwner(args []string) error {
 		}
 	}
 	fmt.Fprintln(os.Stderr, "owner created")
-	return nil
+	return terminalFollows(*sqlitePath, password)
+}
+
+// terminalFollows keeps the password of the terminal the same as the owner
+// password. Tests replace it.
+var terminalFollows = func(database, password string) error {
+	root := os.Geteuid() == 0
+	command, err := newTerminalCommand()
+	if err != nil {
+		// Only root and the service can read the environment file, and nobody else
+		// can write the state of the service.
+		if root {
+			return fmt.Errorf("the owner has the new password. If the terminal is on, give it the same one: %s: %w", turnTerminalOn, err)
+		}
+		return nil
+	}
+	command.out = os.Stderr
+	return command.follow(context.Background(), root, database, password)
 }
 
 func writeOwnerPasswordFifo(path, password string) error {

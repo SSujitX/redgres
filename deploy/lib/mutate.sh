@@ -605,7 +605,7 @@ redgres_ensure_identity() {
   /usr/bin/getent group redgres >/dev/null || /usr/sbin/groupadd --system redgres
   /usr/bin/getent passwd redgres >/dev/null || /usr/sbin/useradd --system --gid redgres --home-dir /var/lib/redgres --shell /usr/sbin/nologin redgres
   /usr/bin/mkdir -p /var/lib/redgres /var/lib/redgres/secrets /var/lib/redgres/redis/data /etc/redgres
-  /usr/bin/chown redgres:redgres /var/lib/redgres/secrets
+  /usr/bin/chown -h redgres:redgres /var/lib/redgres/secrets
   /usr/bin/chmod 700 /var/lib/redgres/secrets
   /usr/bin/chown redgres:redgres /var/lib/redgres
   /usr/bin/chmod 750 /var/lib/redgres
@@ -689,6 +689,19 @@ redgres_write_generated_secret() {
   /usr/bin/mv -fT "${file}.next" "${file}"
 }
 
+# Docker keeps the output of a container without any limit. With this it is 30 MB
+# at most. The driver is named, because an engine that was here before Redgres can
+# have another default, and /etc/docker/daemon.json belongs to its owner.
+redgres_compose_log_limit() {
+  /usr/bin/cat <<'EOF'
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+EOF
+}
+
 redgres_redis_compose_yaml() {
   local image="$1"
   /usr/bin/cat <<EOF
@@ -697,6 +710,7 @@ services:
     image: ${image}
     container_name: redgres-redis
     restart: unless-stopped
+$(redgres_compose_log_limit)
     environment:
       SKIP_FIX_PERMS: "1"
     command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
@@ -712,6 +726,65 @@ redgres_write_redis_compose() {
   local image="$1"
   redgres_redis_compose_yaml "${image}" >'/etc/redgres/redis-compose.yml'
   /usr/bin/chmod 644 /etc/redgres/redis-compose.yml
+}
+
+# The Redis file is written once, by the install. An update adds the limit to one
+# from before it and keeps the rest, which the owner may have changed.
+redgres_redis_compose_add_log_limit() {
+  local file tmp
+  file="$(redgres_etc_dir)/redis-compose.yml"
+  ! /usr/bin/grep -Eq '^[[:space:]]*logging:' "${file}" || return 0
+  [[ ! -L "${file}" && "$(/usr/bin/grep -Fxc '    container_name: redgres-redis' "${file}")" == 1 ]] || return 1
+  tmp="$(/usr/bin/mktemp "${file}.XXXXXX")" || return 1
+  if ! /usr/bin/awk -v block="$(redgres_compose_log_limit)" '
+      { print }
+      $0 == "    container_name: redgres-redis" { print block }' "${file}" >"${tmp}" ||
+    ! redgres_docker compose -f "${tmp}" config -q >/dev/null 2>&1 ||
+    ! /usr/bin/chmod --reference="${file}" "${tmp}" ||
+    ! /usr/bin/chown --reference="${file}" "${tmp}" ||
+    ! /usr/bin/mv -fT -- "${tmp}" "${file}"; then
+    /usr/bin/rm -f -- "${tmp}"
+    return 1
+  fi
+}
+
+# After an app update. Docker reads the limit only when it makes the container
+# again, which restarts Redis, so the owner chooses the moment.
+redgres_redis_log_limit() {
+  local file driver
+  file="$(redgres_etc_dir)/redis-compose.yml"
+  [[ -f "${file}" ]] || return 0
+  if ! redgres_redis_compose_add_log_limit; then
+    cat <<EOF
+
+NOTICE: the log of the container redgres-redis has no size limit, and ${file}
+was not changed, because it is not the way Redgres wrote it. Add this below its
+container_name:
+$(redgres_compose_log_limit)
+EOF
+    return 0
+  fi
+  # Its own logging block without a size is a choice of the owner.
+  /usr/bin/grep -q 'max-size:' "${file}" || return 0
+  driver="$(redgres_docker inspect -f '{{.HostConfig.LogConfig.Type}} {{index .HostConfig.LogConfig.Config "max-size"}}' redgres-redis 2>/dev/null)" || return 0
+  # Docker words a missing size in one of these two ways.
+  [[ "${driver}" == 'json-file ' || "${driver}" == 'json-file <no value>' ]] || return 0
+  if ! redgres_redis_acl_configured; then
+    cat <<'EOF'
+
+NOTICE: the log of the container redgres-redis has no size limit yet. It gets one
+(30 MB) with the command redis-acl-persist above. Do not make the container again
+in another way before that: Redis would lose its users.
+EOF
+    return 0
+  fi
+  cat <<EOF
+
+NOTICE: the log of the container redgres-redis has no size limit yet. The limit
+(30 MB) is in the compose file and starts when the container is made again. Redis
+restarts for a few seconds and keeps its data and users. In a quiet moment run:
+  sudo docker compose -f ${file} up -d redis
+EOF
 }
 
 redgres_generic_hostname() {
@@ -749,14 +822,14 @@ redgres_write_pgadmin_secret_file() {
   local passfile="$1" owner="${2:-redgres:redgres}" mode="${3:-600}"
   redgres_ensure_secrets_dir
   if [[ -f "${passfile}" && ! -L "${passfile}" ]]; then
-    /usr/bin/chown "${owner}" "${passfile}"
+    /usr/bin/chown -h "${owner}" "${passfile}"
     /usr/bin/chmod "${mode}" "${passfile}"
     return 0
   fi
   umask 077
   /usr/bin/dd if=/dev/urandom bs=24 count=1 status=none | /usr/bin/base64 | /usr/bin/tr -d '\n' >"${passfile}"
   printf '\n' >>"${passfile}"
-  /usr/bin/chown "${owner}" "${passfile}"
+  /usr/bin/chown -h "${owner}" "${passfile}"
   /usr/bin/chmod "${mode}" "${passfile}"
 }
 
@@ -772,11 +845,11 @@ redgres_restore_pgadmin_master_ownership() {
   local master='/var/lib/redgres/secrets/pgadmin.master'
   local hook='/var/lib/redgres/secrets/pgadmin-master-hook'
   if [[ -f "${master}" && ! -L "${master}" ]]; then
-    /usr/bin/chown 5050:redgres "${master}"
+    /usr/bin/chown -h 5050:redgres "${master}"
     /usr/bin/chmod 640 "${master}"
   fi
   if [[ -f "${hook}" && ! -L "${hook}" ]]; then
-    /usr/bin/chown 5050:redgres "${hook}"
+    /usr/bin/chown -h 5050:redgres "${hook}"
     /usr/bin/chmod 750 "${hook}"
   fi
 }
@@ -795,7 +868,7 @@ IFS= read -r key <"$f" || true
 [ -n "$key" ] || exit 1
 printf '%s' "$key"
 EOF
-  /usr/bin/chown 5050:redgres "${hook}"
+  /usr/bin/chown -h 5050:redgres "${hook}"
   /usr/bin/chmod 750 "${hook}"
 }
 
@@ -808,7 +881,7 @@ redgres_write_pgadmin_compose_env() {
   [[ -n "${pass}" ]] || redgres_die 'pgadmin passfile is empty'
   umask 077
   printf 'PGADMIN_DEFAULT_EMAIL=admin@redgres.com\nPGADMIN_DEFAULT_PASSWORD=%s\n' "${pass}" >"${envfile}"
-  /usr/bin/chown redgres:redgres "${envfile}"
+  /usr/bin/chown -h redgres:redgres "${envfile}"
   /usr/bin/chmod 600 "${envfile}"
 }
 
@@ -824,6 +897,7 @@ services:
     image: ${pg_image}
     container_name: redgres-pgadmin
     restart: unless-stopped
+$(redgres_compose_log_limit)
     env_file:
       - /var/lib/redgres/secrets/pgadmin-compose.env
     environment:
@@ -843,6 +917,7 @@ services:
     image: ${ri_image}
     container_name: redgres-redisinsight
     restart: unless-stopped
+$(redgres_compose_log_limit)
     ports:
       - "127.0.0.1:5542:5540"
     volumes:
@@ -933,9 +1008,29 @@ redgres_ensure_pgadmin() {
   redgres_log 'pgAdmin 127.0.0.1:5052'
 }
 
+redgres_compose_images() {
+  [[ -f "$1" ]] || return 0
+  /usr/bin/awk '$1 == "image:" { print $2 }' "$1"
+}
+
 redgres_ensure_expert_tools() {
+  local file='/etc/redgres/expert-tools-compose.yml' before
+  before="$(redgres_compose_images "${file}")"
   redgres_prepare_expert_tools_files
-  redgres_expert_tools_compose_up
+  redgres_expert_tools_compose_up || return 1
+  redgres_remove_replaced_images "${before}" "$(redgres_compose_images "${file}")"
+}
+
+# Every new version of pgAdmin or Redis Insight would leave its former image of
+# some hundred MB. Never forced: Docker refuses while anything still uses it.
+# ARGS: BEFORE NOW, one image per line
+redgres_remove_replaced_images() {
+  local image id
+  while IFS= read -r image; do
+    [[ -n "${image}" ]] && ! /usr/bin/grep -Fxq -- "${image}" <<<"$2" || continue
+    id="$(redgres_docker image inspect -f '{{.Id}}' "${image}" 2>/dev/null)" || continue
+    ! redgres_docker image rm "${id}" >/dev/null 2>&1 || redgres_log "removed the replaced image ${image%%@*}"
+  done <<<"$1"
 }
 
 redgres_wait_docker() {

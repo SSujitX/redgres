@@ -38,7 +38,7 @@ PostgreSQL may be safely adopted when already installed or provisioned fresh on 
     └── sets/<id>/
 ```
 
-`journald` is primary logging. `/var/log/redgres` is optional only for tools that require files.
+`journald` is primary logging. `/var/log/redgres` is optional only for tools that require files. What is kept and for how long is in [OPERATIONS.md](OPERATIONS.md#disk-space).
 
 Recommended permissions, adjusted for the selected systemd credential mechanism:
 
@@ -55,8 +55,9 @@ Recommended permissions, adjusted for the selected systemd credential mechanism:
 | `redgres.env` | `root:redgres 0660` | Mutable non-secret application settings only; never a trust source for privileged credential selection |
 | secret source files | `root:root 0600` | Inject via systemd credentials; group-readable `0640` is not accepted by the production reader |
 | `/var/lib/redgres` | `redgres:redgres 0750` | SQLite/application state |
+| `/var/lib/redgres/log-limit` | `redgres:redgres 0600` | Limit for the server logs in MB, written by Redgres. The root job accepts only the values of the console |
 | `/var/lib/redgres/backups` | `redgres:redgres 0700` | Backup sets; files `0600` |
-| `/var/lib/redgres-terminal` | `root:root 0700` | Hash of the terminal password; exists once the terminal was turned on |
+| `/var/lib/redgres-terminal` | `root:root 0700` | The terminal helper's own hash of the owner password; exists once the terminal was turned on |
 | `/run/redgres-terminal.sock`, `/run/redgres-logs.sock` | `root:redgres 0660` | Made by systemd; the only way from Redgres to its two root helpers |
 | `/var/lib/redgres/postgres-access.request` | `redgres:redgres 0600` | Who may reach PostgreSQL, as the console asks for it; the root job checks it again |
 | `/var/lib/redgres-access` | `root:root 0755` | `postgres.result`: what is in force, readable for the console, no secret. `postgres.undo` exists only while a change is made and holds the state from before |
@@ -70,6 +71,7 @@ Redis data ownership follows the container UID/GID and must be explicitly valida
 |---|---|---|
 | Redgres | systemd | `127.0.0.1:8790` during migration |
 | Terminal and Logs helpers | systemd, started on demand as root | Unix sockets in `/run`, no network port |
+| Limit for the server logs (`redgres-logs-tidy`) | systemd timer and path unit, as root | none |
 | Access job (`redgres-access`) | systemd, root, started by a request of the console and once at every start of the server | none |
 | Legacy database app | existing systemd/container | `127.0.0.1:6969` |
 | Legacy Redact | existing systemd | `127.0.0.1:8787` |
@@ -108,7 +110,7 @@ Each release directory contains:
 - migration files embedded or checksummed;
 - operator release notes.
 
-Deployment extracts to a new immutable release, verifies checksums, runs compatibility/preflight checks, applies forward-safe SQLite migrations, switches `current` atomically, restarts, and runs health verification. Keep at least two prior compatible application releases.
+Deployment extracts to a new immutable release, verifies checksums, runs compatibility/preflight checks, applies forward-safe SQLite migrations, switches `current` atomically, restarts, and runs health verification. The running release and the two before it are kept; a successful update removes older ones.
 
 Rollback flips the symlink to a prior binary after restoring that release's runtime snapshot, and requires a passing health check. It does **not** check SQLite schema compatibility (releases do not declare one), and prints `schema_compat: not checked`: read the release notes before going back across a migration. It does not modify PostgreSQL/Redis data, vault records, credentials, or DNS.
 

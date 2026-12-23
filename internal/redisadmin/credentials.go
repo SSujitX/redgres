@@ -3,10 +3,7 @@ package redisadmin
 import (
 	"crypto/rand"
 	"encoding/base64"
-	"errors"
-	"net"
 	"net/url"
-	"strings"
 )
 
 const passwordBytes = 24
@@ -19,17 +16,11 @@ func GeneratePassword() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(buf), nil
 }
 
-func ProjectConnectionURL(host, port, username, password string) (string, error) {
-	host = strings.TrimSpace(host)
-	port = strings.TrimSpace(port)
-	if host == "" || port == "" {
-		return "", errors.New("public Redis host and port are required")
+// ProjectConnectionURL is what a program needs to connect as a Redis ACL user.
+func ProjectConnectionURL(tls bool, hostport, username, password string) string {
+	u := url.URL{Scheme: "redis", User: url.UserPassword(username, password), Host: hostport, Path: "/0"}
+	if tls {
+		u.Scheme = "rediss"
 	}
-	u := url.URL{
-		Scheme: "rediss",
-		User:   url.UserPassword(username, password),
-		Host:   net.JoinHostPort(strings.Trim(host, "[]"), port),
-		Path:   "/0",
-	}
-	return u.String(), nil
+	return u.String()
 }

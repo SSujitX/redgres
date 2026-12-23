@@ -785,6 +785,9 @@ UNINSTALL_LOCAL_PATHS=(
   /etc/systemd/system/redgres-terminal.service
   /etc/systemd/system/redgres-logs.socket
   /etc/systemd/system/redgres-logs@.service
+  /etc/systemd/system/redgres-logs-tidy.service
+  /etc/systemd/system/redgres-logs-tidy.timer
+  /etc/systemd/system/redgres-logs-tidy.path
 )
 printf '%b\n' ""
 printf '%b\n' "  ${CYAN}${BOLD}Redgres uninstaller${NC}"
@@ -888,7 +891,7 @@ write_domain_snapshot() {
   sqlite="${VAR_ROOT}/redgres.db"
   python3 - "${sqlite}" "${DOMAIN_SNAPSHOT}" "${VAR_ROOT}" "${ETC_ROOT}" \
     "/var/lib/redgres-tls/issue.result" "/etc/redgres/tls-lineage" <<'PY' || true
-import base64, json, os, re, sqlite3, stat, sys
+import base64, json, os, pwd, re, stat, subprocess, sys
 from urllib.parse import urlparse
 
 sqlite, out_path, var_root, etc_root, issue_result, tls_lineage = sys.argv[1:7]
@@ -1033,13 +1036,36 @@ def collect_hosts():
                 hosts.add(host)
     return hosts
 
+def domain_state():
+    """The saved domain as text, or None. Raises when it cannot be read.
+
+    The web process controls this database and its folder, so root does not open it:
+    the account redgres does, with nothing of root around it.
+    """
+    query = (
+        "import sqlite3, sys\n"
+        "row = sqlite3.connect(f'file:{sys.argv[1]}?mode=ro', uri=True)"
+        ".execute('SELECT payload FROM domain_deployment WHERE id = 1').fetchone()\n"
+        "sys.stdout.write('found ' + row[0] if row else 'none')"
+    )
+    account = {}
+    if os.geteuid() == 0:
+        try:
+            entry = pwd.getpwnam("redgres")
+            account = {"user": entry.pw_uid, "group": entry.pw_gid, "extra_groups": []}
+        except KeyError:
+            pass
+    out = subprocess.run(
+        ["/usr/bin/python3", "-I", "-c", query, sqlite], check=True, timeout=30, cwd="/", env={},
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        start_new_session=True, **account,
+    ).stdout.decode("utf-8")
+    return out[len("found "):] if out.startswith("found ") else None
+
 dep = None
 if os.path.isfile(sqlite):
     try:
-        con = sqlite3.connect(f"file:{sqlite}?mode=ro", uri=True)
-        row = con.execute("SELECT payload FROM domain_deployment WHERE id = 1").fetchone()
-        if row:
-            dep = json.loads(row[0])
+        dep = json.loads(domain_state() or "null")
     except Exception:
         dep = None
 
@@ -1187,7 +1213,7 @@ remote_cloudflare_disconnect() {
   }
   cf_out="$(python3 - "${sqlite}" "${VAR_ROOT}" "${ETC_ROOT}" \
     "/var/lib/redgres-tls/issue.result" "/etc/redgres/tls-lineage" <<'PY' 2>&1 || true
-import base64, json, os, re, sqlite3, stat, sys, urllib.error, urllib.parse, urllib.request
+import base64, json, os, pwd, re, stat, subprocess, sys, urllib.error, urllib.parse, urllib.request
 from urllib.parse import urlparse
 
 sqlite, var_root, etc_root, issue_result, tls_lineage = sys.argv[1:6]
@@ -1437,18 +1463,43 @@ def ui_hosts(hosts):
         out.append(host)
     return out
 
+def domain_state():
+    """The saved domain as text, or None. Raises when it cannot be read.
+
+    The web process controls this database and its folder, so root does not open it:
+    the account redgres does, with nothing of root around it.
+    """
+    query = (
+        "import sqlite3, sys\n"
+        "row = sqlite3.connect(f'file:{sys.argv[1]}?mode=ro', uri=True)"
+        ".execute('SELECT payload FROM domain_deployment WHERE id = 1').fetchone()\n"
+        "sys.stdout.write('found ' + row[0] if row else 'none')"
+    )
+    account = {}
+    if os.geteuid() == 0:
+        try:
+            entry = pwd.getpwnam("redgres")
+            account = {"user": entry.pw_uid, "group": entry.pw_gid, "extra_groups": []}
+        except KeyError:
+            pass
+    out = subprocess.run(
+        ["/usr/bin/python3", "-I", "-c", query, sqlite], check=True, timeout=30, cwd="/", env={},
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        start_new_session=True, **account,
+    ).stdout.decode("utf-8")
+    return out[len("found "):] if out.startswith("found ") else None
+
 def load_sqlite_dep():
     if not os.path.isfile(sqlite):
         return None, "missing"
     try:
-        con = sqlite3.connect(f"file:{sqlite}?mode=ro", uri=True)
-        row = con.execute("SELECT payload FROM domain_deployment WHERE id = 1").fetchone()
+        payload = domain_state()
     except Exception:
         return None, "unreadable"
-    if not row:
+    if payload is None:
         return None, "empty"
     try:
-        dep = json.loads(row[0])
+        dep = json.loads(payload)
     except (TypeError, json.JSONDecodeError):
         return None, "unreadable"
     if not isinstance(dep, dict):
@@ -2022,6 +2073,9 @@ if command -v systemctl >/dev/null 2>&1; then
   stop_systemd_unit redgres-terminal.socket
   stop_systemd_unit redgres-terminal.service
   stop_systemd_unit redgres-logs.socket
+  stop_systemd_unit redgres-logs-tidy.timer
+  stop_systemd_unit redgres-logs-tidy.path
+  stop_systemd_unit redgres-logs-tidy.service
   stop_systemd_unit redgres.service
   stop_systemd_unit redgres-bootstrap-ufw-remove.path
   stop_systemd_unit redgres-bootstrap-ufw-remove.service
@@ -2135,6 +2189,9 @@ rm -f "${UNIT_PATH}" \
   /etc/systemd/system/redgres-terminal.service \
   /etc/systemd/system/redgres-logs.socket \
   /etc/systemd/system/redgres-logs@.service \
+  /etc/systemd/system/redgres-logs-tidy.service \
+  /etc/systemd/system/redgres-logs-tidy.timer \
+  /etc/systemd/system/redgres-logs-tidy.path \
   "${LIBEXEC_ROOT}/bootstrap-ufw-remove.sh" \
   2>/dev/null || true
 if [[ "${REMOVE_DOMAIN_RUNTIME}" -eq 1 ]]; then

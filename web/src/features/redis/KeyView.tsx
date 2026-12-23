@@ -29,7 +29,7 @@ import { holdsText, typeName } from "./keyText";
 import { cannotBeUndone } from "../../text/cannotBeUndone";
 
 const changesPerSave = 100;
-/** A save carries the old and the new text, and the server takes 64 KiB. */
+/** A save carries the old and the new text, and the server takes 64 KB. */
 const textLimit = 28 * 1024;
 
 /** One change that waits for the review. `name` is the field, index, member or stream ID. */
@@ -123,9 +123,9 @@ export default function KeyView({
           result.body.printable === false
             ? "This value is not plain text, so it cannot be changed here."
             : result.body.cut === true
-              ? "This value is longer than 256 KiB. Only its start is shown, so it cannot be changed here."
+              ? "This value is longer than 256 KB. Only its start is shown, so it cannot be changed here."
               : new Blob([result.body.text ?? ""]).size > textLimit
-                ? "This value is longer than 28 KiB, which is the most that can be changed here."
+                ? "This value is longer than 28 KB, which is the most that can be changed here."
                 : "",
         );
         setEntries((current) => (at === "" ? next : [...(current ?? []), ...next]));
@@ -737,7 +737,7 @@ function EntryDialog({
             !entry.printable
               ? "This value is not plain text, so it cannot be changed here."
               : entry.cut
-                ? "This value is longer than 8 KiB. Only its start is shown, so it cannot be changed here."
+                ? "This value is longer than 8 KB. Only its start is shown, so it cannot be changed here."
                 : ""
           }
           onChange={setValue}

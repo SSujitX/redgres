@@ -24,6 +24,8 @@ import (
 	"github.com/SSujitX/redgres/internal/hostterm"
 )
 
+// terminalPassword is the owner password as far as these tests go, except where
+// one says that the terminal still has an older one.
 const terminalPassword = "terminal-canary-password"
 
 // echoShell prints what is typed, and "size C R" on a resize.
@@ -91,7 +93,7 @@ func newTerminalFixture(t *testing.T) *terminalFixture {
 
 	f.srv, _ = testServer(t, nil)
 	seedOwner(t, f.srv)
-	f.srv.cfg.TerminalSocket = path
+	f.srv.cfg.TerminalSocket, f.srv.terminalDir = path, passwords.Dir
 	f.web = httptest.NewServer(f.srv.Handler())
 	t.Cleanup(f.web.Close)
 	f.srv.cfg.BaseURL = f.web.URL
@@ -368,7 +370,7 @@ func TestTerminalOpenRefusals(t *testing.T) {
 		{"no size", `{"password":"x"}`, CodeValidationError, 400, nil},
 		{"no password", `{"password":"","cols":80,"rows":24}`, CodeValidationError, 400, nil},
 		{"a command", `{"password":"x","cols":80,"rows":24,"command":"id"}`, CodeValidationError, 400, nil},
-		{"owner password", `{"password":"` + ownerPassword + `","cols":80,"rows":24}`, CodeReauthRequired, 403, nil},
+		{"owner password the terminal does not have yet", `{"password":"` + ownerPassword + `","cols":80,"rows":24}`, CodeReauthRequired, 403, nil},
 		{"plain HTTP", good, CodeForbidden, 403, func(r *http.Request) { r.Host = "203.0.113.10:8989" }},
 	} {
 		reply := f.do(http.MethodPost, "/api/v1/terminal/open", test.body, test.change)

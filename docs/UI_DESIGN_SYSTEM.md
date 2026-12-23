@@ -88,6 +88,9 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `OneTime` (`useOneTime`, `LeaveQuestion`) | What a ticket does with something shown only once: leaving asks until it was copied, and so does closing the tab |
 | `.view-links`, `.view-link` | Links between two views of one page that have an address each. The current one is ink with a line below it |
 | `.ticket-url` | A URL in a credential ticket: one line that scrolls sideways |
+| `.ticket-urls` | The URLs of a ticket, before its other values: the name in ink, what it is for beside it, the URL below. On phones the URL has the whole width, and **Copy** stays beside the name |
+| `UrlReachNote` | The sentence below connection URLs that work on this server only, with the way to change that |
+| `.access-facts` | Three facts side by side between hairlines, like those of Backups, for one state of the server. They stand below each other on phones |
 | `.terminal-frame`, `.terminal-bar` | The one frame of the terminal page. It holds the question for the password, the shell and every state between, so nothing jumps when the state changes |
 | `LockoutText` | What went wrong and, after too many attempts, the countdown, as one message. Sign-in, Terminal and, through `Dialog`, Change password |
 | `.steady-label` | The label of a button that changes while it works. `data-longest` holds the width |
@@ -185,6 +188,7 @@ One title, at most one sentence that helps the owner, at most one primary action
 
 ### Forms and checklists
 
+- A `select` shows the arrow of Redgres (`--select-mark`), at the distance from the edge that its text has on the left (`--select-inset`). The list it opens is that of the browser. Set `background-color` on it, not `background`, which would remove the arrow.
 - Labels above fields, hints below, 6px and 10px apart. An example belongs in the hint, not in a placeholder. A rule that can be checked in the page is said before sending. In a `NameField` it stands below the field from the start and turns into the problem, so nothing moves. Dialog actions: confirm on the right, Cancel left of it; on phones both share the width.
 - Command allow-lists use `.command-checklist`: labeled checkboxes in columns.
 - While a request runs the button keeps its place and width, and focus stays where it was: use `aria-disabled`/`readOnly`, or restore focus when the request ends.
@@ -202,7 +206,7 @@ Audit history (and any later surface that renders stored actor, target, action, 
 
 ### Credentials and danger
 
-- A credential ticket shows each value with its copy control beside it; a URL stays on one line and scrolls. Copying is confirmed at that control, without repeating the value.
+- A credential ticket shows each value with its copy control beside it, the connection URLs first; a URL stays on one line and scrolls. Copying is confirmed at that control, without repeating the value.
 - Never toast a password or a complete connection URL.
 - Destructive actions sit in a `.danger-zone`, each with one line about what is lost.
 

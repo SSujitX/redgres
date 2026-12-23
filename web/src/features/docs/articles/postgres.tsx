@@ -24,9 +24,9 @@ export function PostgresDatabases() {
       </p>
       <H2>Open and connect</H2>
       <p>
-        Choose a database in the list. Its password and, when the server has a public name, its URLs stand at the top. On
-        a new installation the URLs are missing, because Redgres does not know which address your applications use.{" "}
-        <DocLink to="postgres-connect" /> shows how to set it, with an example for each language.
+        Choose a database in the list. Its connection URLs stand at the top. They show stars in place of the password,
+        and <Ui>Copy</Ui> puts in the real one. On a new installation they work for programs on this server.{" "}
+        <DocLink to="postgres-connect" /> shows how to let other computers in, with an example for each language.
       </p>
       <H2>See the password, or replace it</H2>
       <Terms>
@@ -119,8 +119,8 @@ export function PostgresRows() {
       <H2>Limits</H2>
       <ul>
         <li>100 changed rows in one save, and 500 deleted rows at a time.</li>
-        <li>A value over 256 KiB can be neither shown whole nor changed.</li>
-        <li>All changes of one save together may be 64 KiB.</li>
+        <li>A value over 256 KB can be neither shown whole nor changed.</li>
+        <li>All changes of one save together may be 64 KB.</li>
         <li>Views are not listed. Only real tables are.</li>
       </ul>
       <p>
@@ -149,22 +149,34 @@ export function PostgresConnect() {
   return (
     <>
       <Lead>
-        An application needs five things: host, port, database, user and password. The user and the password stand on the
-        page of the database. This article says which host and port to take, and shows a working example for each
-        language.
+        An application needs five things: host, port, database, user and password. A connection URL holds all five, and
+        the page of the database has it ready to copy. This article says which URL to take, how to let another computer
+        in, and shows a working example for each language.
       </Lead>
       <H2>Where does the application run?</H2>
       <Terms>
         <Term name="On this server">
-          The host is <code>127.0.0.1</code>. Nothing else is needed.
+          The host is <code>127.0.0.1</code>. Copy the URL, and nothing else is needed.
         </Term>
         <Term name="In a container on this server">
           In a container, <code>127.0.0.1</code> is the container itself. Start it with <code>--network host</code>, or
-          with <code>network_mode: host</code> in a Compose file, and use <code>127.0.0.1</code>.
+          with <code>network_mode: host</code> in a Compose file, and use <code>127.0.0.1</code>. Without the network of
+          the host it counts as another computer, see{" "}
+          <DocLink to="postgres-connect" at="Open access to other computers">
+            Open access to other computers
+          </DocLink>
+          .
         </Term>
-        <Term name="On another machine">
-          PostgreSQL and PgBouncer do not answer to the outside in this version, also not under your domain. Use an SSH
-          tunnel, as shown below.
+        <Term name="On another computer">
+          PostgreSQL does not answer there until you say so.{" "}
+          <DocLink to="postgres-connect" at="Open access to other computers">
+            Open access
+          </DocLink>{" "}
+          in the console, or use an{" "}
+          <DocLink to="postgres-connect" at="Through an SSH tunnel">
+            SSH tunnel
+          </DocLink>
+          , which opens no port.
         </Term>
       </Terms>
       <H2>Direct or pooled</H2>
@@ -189,42 +201,114 @@ export function PostgresConnect() {
         encrypts, but a program that checks the name will refuse it. The examples below work with it.
       </p>
       <p>
-        With a domain, both get a real certificate for the name <code>db.example.com</code>. They still answer on this
-        server only. A program here, or one that comes through an SSH tunnel, can use <code>sslmode=verify-full</code>{" "}
-        once the hosts file of its own machine sends that name to <code>127.0.0.1</code>.
+        With a domain, both get a real certificate for the name <code>db.example.com</code>. A program that connects to
+        this name can use <code>sslmode=verify-full</code> and is then sure that it reached your server. A domain alone
+        lets nobody in: access stays closed until you open it.
       </p>
-      <H2>Show the URLs in the console</H2>
+      <H2>The URLs in the console</H2>
       <p>
-        Redgres shows a <Ui>Direct URL</Ui> and a <Ui>Pooled URL</Ui> once it knows the host for them. Set it once. The
-        setting only changes what the console shows.
+        Every database has a <Ui>Direct URL</Ui> and, with PgBouncer, a <Ui>Pooled URL</Ui>. While access is closed they
+        name <code>127.0.0.1</code> and work for programs on this server. Once access is open they name the address of the
+        server, or your domain, and work from the computers you let in.
       </p>
-      <Cmd id="files-public-host" />
       <p>
         The copied URL contains the real password. Put it into the settings of your application, not into its source
-        code.
+        code. If the URLs of a database are missing, Redgres has no saved password for it. <Ui>Rotate</Ui> makes a new
+        one.
       </p>
-      <H2>From another machine</H2>
+      <H2>Open access to other computers</H2>
+      <ol>
+        <li>
+          Go to <Ui>Security overview</Ui>, below PostgreSQL, and choose <Ui>Open access</Ui>.
+        </li>
+        <li>
+          Check the <Ui>Address of this server</Ui>. It is what the connection URLs will name. With a domain it is already
+          decided.
+        </li>
+        <li>
+          Say who may connect. Enter the addresses of your other computers, one per line, or a network such as{" "}
+          <code>10.0.0.0/8</code>. One press adds the address your browser comes from.
+        </li>
+        <li>
+          Enter your Redgres password and confirm. PostgreSQL and PgBouncer restart, so every open connection breaks for
+          some seconds.
+        </li>
+        <li>Copy the URL of the database again. It now names the address of the server.</li>
+      </ol>
       <p>
-        An SSH tunnel makes the ports of the server appear on the other machine. Everything between is encrypted, and no
+        From other computers only project users can sign in, only to their own databases, and only encrypted. If UFW is on,
+        Redgres adds its rules there. A firewall of your hosting company is out of its reach: let ports 5432 and 6432
+        through in its control panel as well.
+      </p>
+      <Terms>
+        <Term name="A server with a fixed address">Enter this address. Nobody else gets as far as the password.</Term>
+        <Term name="A computer at home">
+          Its address can change after some days, and then it no longer gets through. An SSH tunnel does not mind.
+        </Term>
+        <Term name="A service that names no fixed address">
+          Choose <Ui>Every address</Ui>. Anyone on the internet can then try to sign in, and only the passwords keep them
+          out. The ones Redgres makes are long enough for that. One you set by hand may not be.
+        </Term>
+        <Term name="Containers on this server">
+          Without the network of the host they come from <code>172.16.0.0/12</code>. Add this network, and use the address
+          of the server as host.
+        </Term>
+        <Term name="IPv4 and IPv6">
+          A computer can have an address of each kind, and it uses the one that fits the address of the server. Your
+          browser may come over IPv6 while your program comes over IPv4. Add both if you are not sure.
+        </Term>
+      </Terms>
+      <p>
+        <Ui>Close access</Ui> in the same place takes all of it back. Programs on this server go on after the restart.
+      </p>
+      <H2>Through an SSH tunnel</H2>
+      <p>
+        An SSH tunnel makes the ports of the server appear on the other computer. Everything between is encrypted, and no
         port has to be opened. SERVER is the address of this server.
       </p>
-      <Example title="On the other machine">
+      <Example title="On the other computer">
         ssh -N -L 5432:127.0.0.1:5432 -L 6432:127.0.0.1:6432 root@SERVER
       </Example>
       <p>
-        While it runs, use <code>127.0.0.1</code> there as well. If port 5432 is taken on that machine, write{" "}
+        While it runs, use <code>127.0.0.1</code> there as well. If port 5432 is taken on that computer, write{" "}
         <code>-L 15432:127.0.0.1:5432</code> and use 15432. For an application that runs day and night, let a service
         start the tunnel, with an SSH user of its own that may do nothing else.
       </p>
+      <H2>Open it by hand</H2>
       <p>
-        You can also open the ports yourself. That means changing <code>listen_addresses</code> and{" "}
-        <code>pg_hba.conf</code> of PostgreSQL, <code>listen_addr</code> of PgBouncer, and the firewall. Redgres does not
-        do this in this version and does not check it, so do it only if you know these files well.
+        Redgres opens and closes only a PostgreSQL that it installed itself. If you connected one that was there before,
+        you change its settings. Let it listen on every address first. The second line should answer <code>on</code>,
+        and the third names the file with the rules.
       </p>
+      <Cmd id="postgres-shell" />
+      <Example title="In psql">
+        {`ALTER SYSTEM SET listen_addresses = '*';
+SHOW ssl;
+SHOW hba_file;`}
+      </Example>
+      <p>
+        Add a line at the end of that file for each address that may connect. ADDRESS is the address of the other
+        computer. <code>hostssl</code> accepts encrypted connections only.
+      </p>
+      <Example title="In pg_hba.conf">hostssl DATABASE PROJECT_USER ADDRESS/32 scram-sha-256</Example>
+      <p>
+        Restart PostgreSQL, and look whether the last column of the rules shows a mistake. Then let port 5432 through the
+        firewall, for this address only.
+      </p>
+      <Cmd id="postgres-restart" />
+      <Cmd id="postgres-access-rules" />
+      <Cmd id="firewall-allow-from" />
+      <p>
+        PgBouncer has a line <code>listen_addr</code> in <code>/etc/pgbouncer/pgbouncer.ini</code>. Restart it after the
+        change, and allow port 6432 too. At last tell Redgres the address, so that the connection URLs name it. This
+        setting stands above everything else Redgres knows about the address, so leave it out on a server where the
+        console opens access.
+      </p>
+      <Cmd id="files-public-host" />
       <H2>Examples</H2>
       <p>
-        Replace DATABASE and PROJECT_USER. The passwords Redgres makes need no special treatment in a URL. The examples
-        for programs read the password from the environment variable <code>DB_PASSWORD</code>, so it does not stand in
+        Replace DATABASE and PROJECT_USER, and on another computer <code>127.0.0.1</code> with the address of the server.
+        The passwords Redgres makes need no special treatment in a URL. The examples for programs read the password from the environment variable <code>DB_PASSWORD</code>, so it does not stand in
         the code.
       </p>
       <Example title="psql, asks for the password">
@@ -247,7 +331,7 @@ const { rows } = await pool.query("SELECT now()");`}
       </Example>
       <p>
         <code>rejectUnauthorized: false</code> encrypts without checking the certificate. That is fine for{" "}
-        <code>127.0.0.1</code>. Under the name of your domain, write <code>ssl: true</code>.
+        <code>127.0.0.1</code>. Under the name of your domain, write <code>ssl: true</code>, which checks it.
       </p>
       <Example title="Prisma 7, prisma.config.ts, for migrations">
         {`import "dotenv/config";
@@ -355,8 +439,16 @@ echo $pdo->query('SELECT now()')->fetchColumn();`}
       <H2>If it does not connect</H2>
       <Terms>
         <Term name="Connection refused">
-          Nothing answers at this host and port. You are on another machine without a tunnel, inside a container, or the
-          service is down.
+          Nothing answers at this host and port. Access is closed and you are on another computer, you are inside a
+          container, or the service is down.
+        </Term>
+        <Term name="Timeout, no answer at all">
+          A firewall holds the connection back. Look at the one of your hosting company first. Then see whether your
+          address is among those that may connect. It may have changed.
+        </Term>
+        <Term name="No pg_hba.conf entry for host">
+          PostgreSQL answers, but does not know your address, or the program does not encrypt. The message names the
+          address you come from. Add it under <Ui>Security overview</Ui>, and use <code>sslmode=require</code>.
         </Term>
         <Term name="Password authentication failed">
           Wrong user or password. Use <Ui>Reveal</Ui> and compare. A rotated password has to be changed everywhere.
@@ -454,9 +546,27 @@ export function PostgresSecurity() {
   return (
     <>
       <Lead>
-        The page <Ui>Security overview</Ui> shows who can reach which database and with what rights. It changes nothing.
-        Look at it once a month, and after you worked with pgAdmin or psql.
+        The page <Ui>Security overview</Ui> shows who can reach which database and with what rights. Look at it once a
+        month, and after you worked with pgAdmin or psql. Its first part also opens and closes PostgreSQL to other
+        computers.
       </Lead>
+      <H2>Access from other computers</H2>
+      <Terms>
+        <Term name="Closed">PostgreSQL answers programs on this server only. A new installation starts like this.</Term>
+        <Term name="Open">
+          Project users can connect from the addresses in the list. Take out the ones you no longer need with{" "}
+          <Ui>Change</Ui>.
+        </Term>
+        <Term name="Open to every address">
+          Anyone on the internet can try to sign in. Name single addresses instead as soon as you can.
+        </Term>
+      </Terms>
+      <p>
+        <DocLink to="postgres-connect" at="Open access to other computers">
+          Open access to other computers
+        </DocLink>{" "}
+        goes through every step. The rest of the page only shows and changes nothing.
+      </p>
       <H2>The numbers at the top</H2>
       <Terms>
         <Term name="Databases">How many project databases Redgres manages.</Term>

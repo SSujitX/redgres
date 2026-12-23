@@ -16,8 +16,9 @@ import (
 )
 
 const (
-	// maxLine bounds a request before anything of it is parsed.
-	maxLine = 8 << 10
+	// maxLine bounds a request before anything of it is parsed. The longest one
+	// carries two passwords of 1024 bytes, each byte written as six.
+	maxLine = 16 << 10
 
 	dialTimeout = 3 * time.Second
 )

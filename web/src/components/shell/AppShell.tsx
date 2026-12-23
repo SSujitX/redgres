@@ -5,10 +5,10 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { lookupDoc, navEntries, serviceOf, type SectionId, type ServiceId } from "../../nav";
+import { lookupDoc, navEntries, serviceOf, type SectionId, type ServiceId, type SettingsPart } from "../../nav";
 import { pageFromPath, pagePath, type PageId } from "../../route";
 import { openBeside, useFocusTrap } from "../../hooks/useFocusTrap";
-import type { ExpertToolsStatus, ToolLinks } from "../../api/auth";
+import type { ExpertToolsStatus, TerminalAfterChange, ToolLinks } from "../../api/auth";
 import { errorMessage, fetchStatus, isStatusPayload, type StatusComponent } from "../../api/status";
 import Icon from "../icons";
 import BrandLogo from "../BrandLogo";
@@ -35,7 +35,7 @@ type AppShellProps = {
   version?: string;
   oauthResult?: OAuthResult | null;
   onLogout: () => void;
-  onPasswordChanged: () => void;
+  onPasswordChanged: (terminal?: TerminalAfterChange) => void;
   loggingOut: boolean;
 };
 
@@ -80,6 +80,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
   );
   const [focusPlace, setFocusPlace] = useState<string | null>(null);
   const [focusKeys, setFocusKeys] = useState("");
+  const [settingsPart, setSettingsPart] = useState<SettingsPart | null>(null);
   const [visit, setVisit] = useState(0);
   const [focusNonce, setFocusNonce] = useState(0);
   const [postgresCreateIntent, setPostgresCreateIntent] = useState(false);
@@ -363,7 +364,17 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
       setFocusUsername(null);
     }
     setFocusKeys("");
+    setSettingsPart(null);
     showPage(nextSection);
+  }
+
+  /** Opens Settings at one of its parts. */
+  function openSettings(part: SettingsPart) {
+    leave(() => {
+      openSection("settings", "settings");
+      setSettingsPart(part);
+      setFocusNonce((n) => n + 1);
+    });
   }
 
   function selectDatabase(name: string) {
@@ -588,9 +599,12 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                 focusNonce={focusNonce}
                 openCreate={postgresCreateIntent}
                 onCreateIntentConsumed={() => setPostgresCreateIntent(false)}
+                onNavigate={go}
+                onOpenSettings={openSettings}
               />
             ) : (
               <SectionPage
+              username={username}
                 key={`${section} ${visit}`}
                 section={section}
                 csrf={csrf}
@@ -606,6 +620,9 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                 focusNonce={focusNonce}
                 onSelectArticle={selectArticle}
                 onNavigate={go}
+                settingsPart={settingsPart}
+                onOpenSettings={openSettings}
+                onChangePassword={() => setPasswordOpen(true)}
                 onTryCommand={tryCommand}
                 onBackToDocs={() => {
                   // The list is the step before this one, so going back does not add another.

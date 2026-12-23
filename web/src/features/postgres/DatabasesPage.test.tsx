@@ -154,6 +154,45 @@ describe("the name fields", () => {
   });
 });
 
+describe("the connection rows", () => {
+  function stubConnection(body: Record<string, unknown>) {
+    stubApi((url) => (url === `${base}/shop/connection` ? Response.json({ database: "shop", owner: "shop_app", ...body }) : undefined));
+  }
+  const saved = { status: "present", reason: "" };
+  const masked = "postgresql://shop_app:********@127.0.0.1:5432/shop?sslmode=require";
+
+  it("say that they work on this server only, and lead to where that can be changed", async () => {
+    stubConnection({
+      saved_credential: saved,
+      masked_direct_url: masked,
+      masked_pooled_url: masked.replace("5432", "6432"),
+      reach: "server",
+    });
+    const onNavigate = vi.fn();
+    render(<DatabasesPage csrf="c" onNavigate={onNavigate} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^shop/ }));
+    expect(await screen.findByText(/^These URLs work for programs on this server only\./)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "open access from other computers" }));
+    expect(onNavigate).toHaveBeenCalledWith("postgres-security");
+  });
+
+  it("say nothing of the kind when other computers can use them", async () => {
+    stubConnection({ saved_credential: saved, masked_direct_url: masked, reach: "network" });
+    const details = await openShop();
+    expect(details).not.toHaveTextContent("on this server only");
+  });
+
+  it("say why they are missing", async () => {
+    stubConnection({ saved_credential: { status: "missing", reason: "" }, reach: "server" });
+    render(<DatabasesPage csrf="c" />);
+    fireEvent.click(await screen.findByRole("button", { name: /^shop/ }));
+    expect(await screen.findByText(/has no saved password for this database/)).toHaveTextContent(
+      "Rotate makes a new password and saves it.",
+    );
+    expect(screen.queryByRole("button", { name: "Copy Direct URL" })).not.toBeInTheDocument();
+  });
+});
+
 describe("copying a connection URL", () => {
   it("answers on the button and leaves the password out of the page", async () => {
     const writeText = stubClipboard(true);

@@ -1,4 +1,5 @@
 import { apiRequest, errorMessage, type ApiErrorBody } from "./client";
+import type { UrlReach } from "./postgresAccess";
 
 export type DatabaseListItem = {
   name?: string;
@@ -57,6 +58,7 @@ export type DatabaseConnection = {
   };
   masked_direct_url?: string;
   masked_pooled_url?: string;
+  reach?: UrlReach;
   request_id?: string;
 };
 
@@ -73,7 +75,9 @@ export type PostgresRevealCredential = {
   one_time?: boolean;
   urls?: {
     direct?: string;
+    /** Missing without PgBouncer. */
     pooled?: string;
+    reach?: UrlReach;
   };
 };
 

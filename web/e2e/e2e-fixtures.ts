@@ -123,6 +123,23 @@ const POSTGRES_SECURITY_BODY = {
   request_id: "00000000000000000000000000000008",
 };
 
+const POSTGRES_ACCESS_BODY = {
+  access: {
+    available: true,
+    open: false,
+    applying: false,
+    failed: "",
+    address: "",
+    suggested_address: "203.0.113.7",
+    sources: [],
+    direct_port: "5432",
+    pooled_port: "6432",
+    certificate: "self_signed",
+    your_address: "198.51.100.4",
+  },
+  request_id: "00000000000000000000000000000010",
+};
+
 const REDIS_USERS_BODY = {
   state: "ok",
   users: [],
@@ -151,6 +168,25 @@ const CHANGE_SWITCHES_BODY = {
     "redis_key_delete",
   ].map((name) => ({ name, allowed: false, set_by: "console" })),
   request_id: "0000000000000000000000000000000d",
+};
+
+const GIB = 1024 ** 3;
+
+const STORAGE_BODY = {
+  disk: { total_bytes: 78.2 * GIB, free_bytes: 41.3 * GIB },
+  logs: {
+    limit_mb: 1024,
+    choices_mb: [256, 512, 1024, 2048, 5120],
+    used: { system_bytes: 0.41 * GIB, database_bytes: 0.093 * GIB },
+  },
+  audit: {
+    keep_days: 365,
+    choices_days: [30, 90, 180, 365],
+    max_events: 100000,
+    events: 12480,
+    oldest_at: "2026-02-03T08:15:00Z",
+  },
+  request_id: "00000000000000000000000000000010",
 };
 
 const REDIS_KEYS_BODY = { keys: [], cursor: "", request_id: "0000000000000000000000000000000e" };
@@ -216,6 +252,9 @@ async function interceptShellAPIs(page: Page) {
     jsonRoute(route, "GET", POSTGRES_SECURITY_BODY),
   );
 
+  // Access to PostgreSQL from other computers: closed, as on a new install
+  await page.route("**/api/v1/postgres/access", (route) => jsonRoute(route, "GET", POSTGRES_ACCESS_BODY));
+
   // Redis users
   await page.route("**/api/v1/redis/users**", (route) =>
     jsonRoute(route, "GET", REDIS_USERS_BODY),
@@ -236,6 +275,12 @@ async function interceptShellAPIs(page: Page) {
 
   // Changes to data: everything turned off, as on a new install
   await page.route("**/api/v1/settings/changes", (route) => jsonRoute(route, "GET", CHANGE_SWITCHES_BODY));
+
+  // Backups: none, as on an install of the application alone
+  await page.route("**/api/v1/backup", (route) => jsonRoute(route, "GET", { configured: false }));
+
+  // Disk space, logs and audit log
+  await page.route("**/api/v1/storage", (route) => jsonRoute(route, "GET", STORAGE_BODY));
 
   // Redis keys
   await page.route("**/api/v1/redis/keys**", (route) => jsonRoute(route, "GET", REDIS_KEYS_BODY));
@@ -267,4 +312,4 @@ export const test = base.extend<ShellFixtures>({
 });
 
 export { expect };
-export { interceptShellAPIs };
+export { interceptShellAPIs, STORAGE_BODY };

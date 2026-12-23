@@ -75,7 +75,8 @@ The user is the owner of one server. The main tasks: see whether everything is r
 - **Username** has the focus when the page opens.
 - A wrong user name and a wrong password give the same answer: **Invalid username or password.** The password is then focused and selected.
 - After too many attempts the button is disabled, and one message says what happened and counts down, for example "Too many login attempts. Try again in 1:30 minutes." **Change password** and **Terminal** do the same.
-- **Change password** says what is wrong before anything is sent: fewer than 15 characters, or two entries that differ. The button waits until both are right.
+- **Change password** says what is wrong before anything is sent: fewer than 15 characters, or two entries that differ. The button waits until both are right. Its first sentences say what follows: signing in again, the terminal opens with the new password if it is on, and all API keys stop working.
+- A password change leads to the sign-in page. When the new password did not reach the terminal, or nobody can tell, that page says so and shows the one command that gives it to the terminal. That stays after a failed sign-in.
 - Screen readers hear the countdown at its start and end only.
 - **Sign out** closes the console and drops every ticket, dialog and typed value with it, in the other tabs of this browser too: they say "You signed out in another tab." A tab that comes back into view asks whether its session still stands.
 - If signing out fails, the console stays open and says **Sign-out failed**. It never claims that the session ended.
@@ -169,11 +170,12 @@ It answers one question: is everything on this server reachable?
 
 ### Connection URLs
 
-- **Direct URL** is for migrations and long sessions, **Pooled URL** for the many short requests of a web app. Each shows only when the server has an endpoint for it.
+- **Direct URL** is for migrations and long sessions, **Pooled URL** for the many short requests of a web app. The pooled one is missing only without PgBouncer.
+- A URL works from where the page says it does. While access from other computers is closed, one sentence says that the URLs work for programs on this server only, and leads to the section that opens it. Once it is open there is nothing to say, and nothing is said.
 - The password in the URL on screen is masked.
 - **Copy** fetches the real URL and puts it in the clipboard without showing it. The button then says **Copied**.
 - If the browser refuses the clipboard, a credential ticket opens so that the owner can copy there.
-- Copy and **Reveal** need a saved credential.
+- Copy and **Reveal** need a saved credential. Without one there are no URLs: the page says that Redgres has no saved password, and that **Rotate** makes one if the project user may be rotated.
 
 ### Create
 
@@ -207,7 +209,7 @@ It answers one question: is everything on this server reachable?
 - A column heading sorts by that column: up, down, then not at all.
 - NULL is shown as **NULL**, so it differs from an empty text. "This table has no rows." shows only after a successful answer.
 - The grid is one Tab stop. Arrow keys, Home, End, Page Up and Page Down move between cells, Ctrl/Cmd+C copies the value of the cell.
-- **Open row**, at the start of a row, shows every column with its whole value and a field for each. A value over 256 KiB shows its start only and cannot be changed.
+- **Open row**, at the start of a row, shows every column with its whole value and a field for each. A value over 256 KB shows its start only and cannot be changed.
 - **Add row** offers every column that can be filled. An empty field says what the column then gets: its default, NULL, or that it needs a value.
 - Ticked rows bring **Delete … rows**. The dialog names the rows and asks for the table name and the Redgres password.
 - **Empty table** removes every row of this one table, also when a search shows fewer or none, and says so.
@@ -225,7 +227,24 @@ It answers one question: is everything on this server reachable?
 
 ## Security overview
 
-It answers who can reach each database, and which project users can do more than they need. It is read only.
+It answers who can reach each database, and which project users can do more than they need. Its first section also lets the owner change who reaches PostgreSQL at all. The rest is read only.
+
+### Access from other computers
+
+- The section stands first, before the numbers, and says in one sentence what is in force: **Closed**, **Open**, or **Open to every address** with the mark of a risk.
+- Open, it shows who may connect, the address and ports, and what the certificate is worth. A self-signed one encrypts but proves nothing, and the text leads to **Domain & Network**. One line says that a firewall of the hosting provider has to let the ports pass as well, because Redgres cannot see it. More than seven addresses are cut to six until the owner asks for the rest.
+- **Open access** and **Change** ask for the address of this server, for who may connect, and for the Redgres password. With a domain the address is decided and the field cannot be changed.
+- "Only these addresses" is always the preselected choice, also when every address may connect now. "Every address" says that only the passwords then keep strangers out. Typing `0.0.0.0/0` into the list is refused and points at that choice.
+- One press adds the address the browser comes from, and one the network of the containers on this server. A browser that came over IPv6 gets a hint, because a program can come over IPv4.
+- A field is judged after it was left or sent, not while it is typed. A refusal of the server stands at the field it is about.
+- Before the owner confirms, the dialog says that PostgreSQL and PgBouncer restart and every open connection breaks for some seconds.
+- **Close access** asks once and takes no password, because it only makes the server safer.
+- While the change is made, the section says so and asks the server every two seconds, also after the page is loaded again. No answer and 503 are expected then and are not shown as an error; after ten seconds the text says that the server does not answer yet. The rest of the page waits for PostgreSQL for the same reason.
+- A change that failed is reported above what is in force, with the reason and what to do. The next attempt starts from what was entered, without the password.
+- A PostgreSQL that Redgres did not install has no switch. The section says why and opens the documentation at **Open it by hand**.
+- The password is dropped from the page with every answer.
+
+### Rights and connections
 
 - If the vault did not answer, the count of missing entries reads **Not available**.
 - **Owner privileges** is one column. It names **Log in**, **Superuser**, **Create databases**, **Create roles** and **Replicate**, whichever apply.
@@ -290,7 +309,9 @@ It answers what the applications store in Redis, and lets the owner correct it.
 
 A ticket shows a real password. It opens after a create, a reveal or a rotation.
 
-- The PostgreSQL heading names the project user, and the text below says that the password is **still saved** and can be revealed again. The same holds for the pgAdmin login. The Redis heading says that the password is **shown once**.
+- The PostgreSQL heading, **Connect as** and the project user, says what the ticket is for, and the text below says that the password can be **shown again**. The same holds for the pgAdmin login. The Redis heading says that the password is **shown once**.
+- The connection URLs come first, because one of them is all an application needs. Username and password follow, for programs that ask for them one by one.
+- URLs that work on this server only say so below them. PostgreSQL leads to **Security overview**, where access can be opened; Redis leads to the documentation about SSH tunnels, because its port stays closed.
 - Each value has its own **Copy**. If the browser blocks it, the ticket asks the owner to select the text and copy it.
 - Nothing is copied, downloaded or sent on its own.
 - The credential lives only in the memory of the open page. It never enters browser storage, the URL, search, the audit or any log, and the response is `no-store`.
@@ -320,7 +341,7 @@ A ticket shows a real password. It opens after a create, a reveal or a rotation.
 
 ## System
 
-It answers whether everything is running, and whether the owner could get it back after a loss.
+It answers whether everything is running, whether the owner could get it back after a loss, and whether the disk has room.
 
 - The same five services as Overview, with **Refresh**. It shows no addresses, ports or error text.
 - **Backups** shows **Last backup**, **Last restore test** and **Copy on another server**.
@@ -330,6 +351,10 @@ It answers whether everything is running, and whether the owner could get it bac
 - Without a copy on another server the page says that losing this server also loses its backups.
 - If the backup state cannot be read, the page says so and the services stay.
 - Backups are read only here. [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md) describes how they run.
+- **Disk space** shows how much of the disk is free, what the server logs take (system, and PostgreSQL with PgBouncer), and how many audit entries there are since when. The owner chooses the most the server logs may take (256 MB to 5 GB) and how long the audit log is kept (30 days to 1 year, never more than 100,000 entries).
+- More is saved at once. Less deletes records, so a dialog says what goes and asks for the Redgres password; **Cancel** puts the old choice back. While one choice is being saved, that field takes no other.
+- The logs are checked every hour and can pass the limit in between, so the page does not promise a hard limit.
+- Under 10% of free space a warning says that a full disk stops PostgreSQL, and **What to do** opens the documentation there. A disk whose size cannot be told is left out; if the size of the logs cannot be read, the page says so and the choice still works. If reading again fails, the last answer stays below the message.
 - **Changes to your data** holds the six permissions of [Changing stored data](#changing-stored-data) as switches. Turning one on asks for the Redgres password; turning one off does not. A switch that the server configuration sets says so and cannot be moved.
 
 ## Expert tools
@@ -372,7 +397,8 @@ A root shell on this server. The rules behind it are in [ADR-016](decisions/ADR-
 
 - **Off**: the page says what the password is for and shows the one command that turns it on, with **Copy** and **Check again**. The console cannot turn it on by itself.
 - **Not encrypted**: the console was opened over plain HTTP. The page says to connect a domain first and links to Domain & Network, or to use the SSH port forward, whose command it shows.
-- **Ready**: one password field, **Terminal password**, and **Connect**. Above it one sentence says what follows: every command runs as root on the named server. If a shell is still running, the sentence says since when, and the button reads **Reconnect**. The attempt that is one too many locks the button at once, with the same message as on the sign-in page. The name `root@host` stands in the frame only once it is known.
+- **Ready**: one password field, **Your Redgres password**, and **Connect**. Password managers offer the entry of the sign-in page. Above it one sentence says what follows: every command runs as root on the named server. If a shell is still running, the sentence says since when, and the button reads **Reconnect**. The attempt that is one too many locks the button at once, with the same message as on the sign-in page. The name `root@host` stands in the frame only once it is known.
+- **An older password**: when the typed password is right for the console but the terminal still has the one of before, the page says exactly that and shows the command that brings them together.
 - **Open**: the terminal takes the whole workspace. One line above it holds the name `root@host`, the state, **Commands**, the text size and **End**. The theme follows the console, light or dark.
 - **Commands** opens a list beside the terminal, below it in a window narrower than 1024px: every command of the documentation that works in there, grouped and filtered by typing, each shown whole. The commands that need SSH (turning the terminal on, removing Redgres) are left out. In a window that is also lower than 560px it covers the terminal until it is closed or a command is chosen. Choosing one puts it at the prompt and does not run it. Placeholders such as `NAME` are selected in words, not filled in.
 - The connection survives a change of page: Terminal can be left and opened again without the password. Its entry in the navigation then carries a mark. A reload or a new tab asks again.

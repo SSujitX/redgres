@@ -33,7 +33,7 @@ describe("BackupPanel", () => {
     serve(200, healthy);
     render(<BackupPanel />);
     expect(await screen.findByText("2 Jan 2030, 03:04:05 UTC")).toBeInTheDocument();
-    expect(fact("Last backup")).toHaveTextContent("2 Jan 2030, 03:04:05 UTC3 databases, 5.0 MiB");
+    expect(fact("Last backup")).toHaveTextContent("2 Jan 2030, 03:04:05 UTC3 databases, 5.0 MB");
     expect(fact("Last restore test")).toHaveTextContent("Passed2 Jan 2030, 03:10:00 UTC");
     expect(fact("Copy on another server")).toHaveTextContent("Copied2 Jan 2030, 03:20:00 UTC");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();

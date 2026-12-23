@@ -1,7 +1,7 @@
 import type { ExpertToolsStatus, ToolLinks } from "../../api/auth";
 import type { StatusComponent } from "../../api/status";
 import type { OAuthResult } from "../../components/shell/AppShell";
-import type { SectionId } from "../../nav";
+import type { SectionId, SettingsPart } from "../../nav";
 import type { PageId } from "../../route";
 import ApiPage from "../api/ApiPage";
 import AuditPage from "../audit/AuditPage";
@@ -12,6 +12,9 @@ import SecurityOverview from "../postgres/SecurityOverview";
 import AclUsersPage from "../redis/AclUsersPage";
 import KeysPage from "../redis/KeysPage";
 import PresetsPage from "../redis/PresetsPage";
+import StatsPage from "../server/StatsPage";
+import UpdatesPage from "../server/UpdatesPage";
+import SettingsPage from "../settings/SettingsPage";
 import ExpertToolsPage from "../system/ExpertToolsPage";
 import SystemPage from "../system/SystemPage";
 import TerminalPage from "../terminal/TerminalPage";
@@ -19,6 +22,7 @@ import TerminalPage from "../terminal/TerminalPage";
 type PageProps = {
   section: Exclude<PageId, "overview" | "postgres">;
   csrf?: string;
+  username?: string;
   toolLinks?: ToolLinks;
   expertTools?: ExpertToolsStatus;
   oauthResult?: OAuthResult | null;
@@ -34,12 +38,16 @@ type PageProps = {
   onSelectArticle?: (id: string, place?: string) => void;
   onBackToDocs?: () => void;
   onNavigate?: (id: SectionId) => void;
+  settingsPart?: SettingsPart | null;
+  onOpenSettings?: (part: SettingsPart) => void;
+  onChangePassword?: () => void;
   onTryCommand?: (text: string) => void;
 };
 
 export function SectionPage({
   section,
   csrf = "",
+  username = "",
   toolLinks = {},
   expertTools = {},
   oauthResult = null,
@@ -53,10 +61,13 @@ export function SectionPage({
   onSelectArticle = () => {},
   onBackToDocs = () => {},
   onNavigate = () => {},
+  settingsPart = null,
+  onOpenSettings = () => {},
+  onChangePassword = () => {},
   onTryCommand,
 }: PageProps) {
   if (section === "postgres-security") {
-    return <SecurityOverview />;
+    return <SecurityOverview csrf={csrf} onNavigate={onNavigate} onOpenSettings={onOpenSettings} onSelectArticle={onSelectArticle} />;
   }
 
   if (section === "audit") {
@@ -68,7 +79,15 @@ export function SectionPage({
   }
 
   if (section === "redis") {
-    return <AclUsersPage csrf={csrf} focusUsername={focusUsername} focusNonce={focusNonce} onShowKeys={onShowKeys} />;
+    return (
+      <AclUsersPage
+        csrf={csrf}
+        focusUsername={focusUsername}
+        focusNonce={focusNonce}
+        onShowKeys={onShowKeys}
+        onSelectArticle={onSelectArticle}
+      />
+    );
   }
 
   if (section === "redis-presets") {
@@ -76,7 +95,15 @@ export function SectionPage({
   }
 
   if (section === "system") {
-    return <SystemPage csrf={csrf} onStatus={onStatus} />;
+    return <SystemPage csrf={csrf} onStatus={onStatus} onSelectArticle={onSelectArticle} />;
+  }
+
+  if (section === "stats") {
+    return <StatsPage onNavigate={onNavigate} onSelectArticle={onSelectArticle} />;
+  }
+
+  if (section === "updates") {
+    return <UpdatesPage csrf={csrf} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />;
   }
 
   if (section === "domain") {
@@ -88,15 +115,35 @@ export function SectionPage({
   }
 
   if (section === "terminal") {
-    return <TerminalPage csrf={csrf} onOpenDomain={() => onNavigate("domain")} />;
+    return <TerminalPage csrf={csrf} username={username} onOpenDomain={() => onNavigate("domain")} />;
   }
 
   if (section === "api-keys" || section === "api-reference") {
     return <ApiPage csrf={csrf} view={section} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />;
   }
 
-  if (section === "tools") {
-    return <ExpertToolsPage csrf={csrf} toolLinks={toolLinks} expertTools={expertTools} />;
+  if (section === "pgadmin" || section === "redis-insight") {
+    return (
+      <ExpertToolsPage
+        tool={section === "pgadmin" ? "pgadmin" : "redisinsight"}
+        csrf={csrf}
+        toolLinks={toolLinks}
+        expertTools={expertTools}
+      />
+    );
+  }
+
+  if (section === "settings") {
+    return (
+      <SettingsPage
+        csrf={csrf}
+        part={settingsPart}
+        focusNonce={focusNonce}
+        onNavigate={onNavigate}
+        onSelectArticle={onSelectArticle}
+        onChangePassword={onChangePassword}
+      />
+    );
   }
 
   if (section === "docs") {

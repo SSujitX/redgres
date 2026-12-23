@@ -304,8 +304,8 @@ describe("changing a value", () => {
 
   it.each([
     [{ printable: false }, "This value is not plain text, so it cannot be changed here."],
-    [{ cut: true }, "This value is longer than 256 KiB. Only its start is shown, so it cannot be changed here."],
-    [{ text: "x".repeat(28 * 1024 + 1) }, "This value is longer than 28 KiB, which is the most that can be changed here."],
+    [{ cut: true }, "This value is longer than 256 KB. Only its start is shown, so it cannot be changed here."],
+    [{ text: "x".repeat(28 * 1024 + 1) }, "This value is longer than 28 KB, which is the most that can be changed here."],
   ])("says why a text cannot be changed: %#", async (more, text) => {
     values["shop:motd"] = { ...values["shop:motd"], ...more };
     const view = await openKey("shop:motd");

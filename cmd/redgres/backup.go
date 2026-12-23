@@ -149,6 +149,12 @@ func captureSQLite(args []string) error {
 	} else if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
 		return errors.New("backup: sqlite database must be a regular file")
 	}
+	// `backup run` starts this as the service. By hand, root must not open the database either.
+	if controlled, err := serviceControls(*sqlitePath); err != nil {
+		return fmt.Errorf("backup: %w", err)
+	} else if controlled {
+		return fmt.Errorf("backup: the user %s controls the folder of this database, so run this as that user, or use: redgres backup run", serviceAccount)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

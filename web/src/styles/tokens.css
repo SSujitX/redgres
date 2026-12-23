@@ -14,6 +14,7 @@
   --ink: #17202a;
   --ink-soft: #3a4653;
   --muted: #5a6673;
+  --select-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath fill='%235a6673' d='M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z'/%3E%3C/svg%3E");
   --faint: #98a2ae;
 
   --line: #e6eaee;
@@ -129,6 +130,7 @@
   --ink: #edf0f3;
   --ink-soft: #c5ccd4;
   --muted: #97a2ae;
+  --select-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath fill='%2397a2ae' d='M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z'/%3E%3C/svg%3E");
   --faint: #66717d;
 
   --line: #252c34;

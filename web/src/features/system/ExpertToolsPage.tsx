@@ -1,4 +1,5 @@
 import type { ExpertToolsStatus, ToolLinks } from "../../api/auth";
+import type { ExpertTool } from "../../api/tools";
 import ExpertToolsSection from "./ExpertToolsSection";
 
 export default function ExpertToolsPage({
@@ -6,6 +7,8 @@ export default function ExpertToolsPage({
   toolLinks,
   expertTools = {},
 }: {
+  /** The one tool this page is about. */
+  tool: ExpertTool;
   csrf: string;
   toolLinks: ToolLinks;
   expertTools?: ExpertToolsStatus;

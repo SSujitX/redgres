@@ -37,8 +37,18 @@ describe("filterNav", () => {
     ["backup", ["system"]],
     ["pgadmin", ["tools"]],
     ["ssh", ["terminal"]],
+    ["remote", ["postgres-security"]],
+    ["ip", ["postgres-security"]],
+    ["firewall", ["postgres-security"]],
+    ["url", ["postgres"]],
   ])("finds a page by another word for it: %s", (query, ids) => {
     expect(filterNav(query).map((entry) => entry.id)).toEqual(ids);
+  });
+
+  it("finds where to let another computer connect", () => {
+    expect(filterNav("connect").map((entry) => entry.id)).toContain("postgres-security");
+    expect(filterDocs("remote").map((hit) => hit.id)).toContain("postgres-connect");
+    expect(filterDocs("firewall").map((hit) => hit.id)).toEqual(expect.arrayContaining(["postgres-connect", "firewall-ports"]));
   });
 
   it("finds nothing by the middle of such a word", () => {

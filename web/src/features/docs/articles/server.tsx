@@ -12,17 +12,18 @@ export function Terminal() {
       </Lead>
       <H2>Turn it on</H2>
       <p>
-        This works only on the server, so that nobody who breaks into the console can do it. Connect with SSH once and
-        run this. If you did not sign in as root, type <code>sudo -i</code> first.
+        This works only on the server, so that nobody who breaks into the console can do it. Connect with SSH once, run
+        this and type your Redgres password. If you did not sign in as root, type <code>sudo -i</code> first.
       </p>
       <Cmd id="terminal-on" />
       <p>
-        Then open <Ui>Terminal</Ui> and choose <Ui>Check again</Ui>. The same command changes the password later.
+        Then open <Ui>Terminal</Ui> and choose <Ui>Check again</Ui>. The full installer asks whether you want the
+        terminal, so it may be on already.
       </p>
       <H2>Open it</H2>
       <ol>
         <li>
-          Open <Ui>Terminal</Ui>, enter the <Ui>Terminal password</Ui> and choose <Ui>Connect</Ui>.
+          Open <Ui>Terminal</Ui>, enter your Redgres password and choose <Ui>Connect</Ui>.
         </li>
         <li>
           Type a command and press <kbd>Enter</kbd>. The line ending with <code>#</code> means that the server waits for
@@ -33,8 +34,12 @@ export function Terminal() {
         </li>
       </ol>
       <p>
-        The terminal password is its own. It is not your Redgres password and not the password of the server. Five wrong
-        attempts lock the terminal, for one minute at first and up to 15.
+        It is the password you sign in to Redgres with, not the password of the server. Five wrong attempts lock the
+        terminal, for one minute at first and up to 15.
+      </p>
+      <p>
+        When you change your Redgres password, the terminal gets the new one at the same moment. If it could not take it
+        over, for example because it was locked, the sign-in page says so. Then run the command above again.
       </p>
       <H2>Use the commands of this documentation</H2>
       <p>
@@ -64,8 +69,13 @@ export function Terminal() {
           The terminal works only on your domain, or through an SSH port forward. The setup address on port 8989 never
           gets one. See <DocLink to="connect-domain" />.
         </Term>
-        <Term name="It says that it is off">No terminal password is set. Run the command above.</Term>
-        <Term name="You forgot the terminal password">Run the command above again and set a new one.</Term>
+        <Term name="It says that it is off">Run the command that turns it on, above.</Term>
+        <Term name="It says that it still has an older password">
+          It did not take over your last change. Run the command that turns it on again, with your present password.
+        </Term>
+        <Term name="You forgot your password">
+          Set a new one on the server. The terminal gets it too. See <DocLink to="your-account" />.
+        </Term>
         <Term name="Nothing answers">Look at the helper that runs the shell, and at its log.</Term>
       </Terms>
       <Cmd id="terminal-status" />
@@ -73,9 +83,13 @@ export function Terminal() {
       <Cmd id="logs-terminal" />
       <H2>Is it safe?</H2>
       <p>
-        Whoever can pass Cloudflare Access, knows your Redgres password and knows the terminal password has full control
-        of this server. That is the same as an SSH login, but it is one more way in. If you do not need it, leave it off
-        or turn it off again.
+        While the terminal is on, whoever can pass Cloudflare Access and knows your Redgres password has full control of
+        this server. That is the same as an SSH login, but it is one more way in. If you do not need it, leave it off or
+        turn it off again.
+      </p>
+      <p>
+        The password from the installation was typed over the setup address, which is not encrypted. Change it once your
+        domain works.
       </p>
       <p>
         <Ui>Audit</Ui> records when the terminal was opened, taken over and ended. What you type and what the server
@@ -585,7 +599,7 @@ export function FilesSettings() {
       <H2>The program</H2>
       <Terms>
         <Term name={<code>/opt/redgres/current</code>}>The version in use. Points to one of the releases.</Term>
-        <Term name={<code>/opt/redgres/releases</code>}>All installed versions.</Term>
+        <Term name={<code>/opt/redgres/releases</code>}>The version that runs, and the two before it.</Term>
         <Term name={<code>/etc/systemd/system/redgres.service</code>}>
           How Linux starts Redgres. Updates write it again, so do not edit it.
         </Term>
@@ -649,7 +663,8 @@ export function FilesSettings() {
           Your command that copies a backup away. See <DocLink to="backups" />.
         </Term>
         <Term name={<><code>REDGRES_POSTGRES_PUBLIC_HOST</code>, <code>REDGRES_POSTGRES_DIRECT_PORT</code></>}>
-          Host and port in the URLs on the Databases page.
+          Host and port in the connection URLs, in place of what Redgres would show. Set them only for a PostgreSQL that
+          Redgres did not install. They open no port.
         </Term>
         <Term name={<><code>REDGRES_POSTGRES_PROTECTED_DATABASES</code>, <code>REDGRES_POSTGRES_PROTECTED_ROLES</code></>}>
           More names Redgres must never change, separated by commas.
@@ -696,8 +711,8 @@ export function FirewallPorts() {
   return (
     <>
       <Lead>
-        Redgres needs no open port of its own once a domain is connected. Only SSH has to be reachable from outside. This
-        article shows how to check that, and how to use the firewall of Ubuntu, called UFW.
+        Redgres needs no open port of its own once a domain is connected. Only SSH has to be reachable from outside, and
+        PostgreSQL if you open it to other computers. This article shows how to check that, and how to use the firewall of Ubuntu, called UFW.
       </Lead>
       <H2>Which port is for whom</H2>
       <div className="doc-table-wrap">
@@ -728,12 +743,12 @@ export function FirewallPorts() {
             <tr>
               <th scope="row">5432</th>
               <td>PostgreSQL</td>
-              <td>This server</td>
+              <td>This server, and the computers you let in</td>
             </tr>
             <tr>
               <th scope="row">6432</th>
               <td>PgBouncer</td>
-              <td>This server</td>
+              <td>This server, and the computers you let in</td>
             </tr>
             <tr>
               <th scope="row">6380</th>
@@ -759,8 +774,9 @@ export function FirewallPorts() {
       <H2>Check what is open</H2>
       <Cmd id="ports-redgres" />
       <p>
-        Every line should show <code>127.0.0.1</code>, except 8989 during the setup. If a database port shows{" "}
-        <code>0.0.0.0</code> or <code>*</code>, somebody changed its settings.
+        Every line should show <code>127.0.0.1</code>, except 8989 during the setup, and 5432 and 6432 while access from
+        other computers is open. If they show <code>0.0.0.0</code> or <code>*</code> while <Ui>Security overview</Ui> says
+        closed, somebody changed the settings by hand.
       </p>
       <Cmd id="ports-list" />
       <Cmd id="firewall-status" />
@@ -780,12 +796,12 @@ export function FirewallPorts() {
       <Cmd id="firewall-numbered" />
       <Cmd id="firewall-delete" />
       <p>
-        Do not open 5432, 6432 or 6380. A rule alone does nothing for them, because the services listen on this server
-        only. Applications elsewhere use an SSH tunnel:{" "}
-        <DocLink to="postgres-connect" at="From another machine">
-          From another machine
+        Do not add rules for 5432 and 6432 yourself. Redgres makes them when you open access, and removes them when you
+        close it:{" "}
+        <DocLink to="postgres-connect" at="Open access to other computers">
+          Open access to other computers
         </DocLink>
-        .
+        . Never open 6380: Redis does not encrypt.
       </p>
       <H2>If you locked yourself out</H2>
       <p>
@@ -814,11 +830,10 @@ export function ServerHealth() {
       <Cmd id="health-disk-large" />
       <Cmd id="postgres-databases-list" />
       <p>
-        PostgreSQL stops when the disk is full, and a restore test needs room too. Act early: delete old logs, keep fewer
-        backups, or get a bigger disk.
+        PostgreSQL stops when the disk is full, and a restore test needs room too. Act early: lower the limit of the logs
+        under <Ui>System</Ui>, keep fewer backups, or get a bigger disk. <DocLink to="disk-space" /> shows each step.
       </p>
       <Cmd id="logs-size" />
-      <Cmd id="logs-vacuum" />
       <Cmd id="backup-size" />
       <H2>Memory</H2>
       <Cmd id="health-memory" />
@@ -868,6 +883,86 @@ export function ServerHealth() {
   );
 }
 
+export function DiskSpace() {
+  return (
+    <>
+      <Lead>
+        Logs, the audit log and backups grow every day. Each has a limit, so that they do not fill the disk. Your
+        databases have none: they take what your data needs.
+      </Lead>
+      <H2>What is kept where</H2>
+      <Terms>
+        <Term name="Server logs">
+          1 GB together, unless you choose otherwise. They lie in <code>/var/log</code>.
+        </Term>
+        <Term name="Audit log">
+          1 year, unless you choose otherwise, and never more than 100,000 entries. It is part of the state of the console,{" "}
+          <code>/var/lib/redgres/redgres.db</code>.
+        </Term>
+        <Term name="Backups">
+          Usually the newest 7 sets, in <code>/var/lib/redgres/backups</code>.
+        </Term>
+        <Term name="Logs of the containers">
+          At most 30 MB each for Redis, pgAdmin and Redis Insight. Docker keeps them in{" "}
+          <code>/var/lib/docker/containers</code>.
+        </Term>
+      </Terms>
+      <H2>Change a limit</H2>
+      <Terms>
+        <Term name="Server logs and audit log">
+          Go to <Ui>System</Ui>, <Ui>Disk space</Ui>, and choose. More is saved at once. Less deletes the oldest records
+          for good, so it asks for your Redgres password.
+        </Term>
+        <Term name="Backups">
+          Set <code>REDGRES_BACKUP_KEEP</code> to the number of sets. The next backup deletes the older ones. See{" "}
+          <DocLink to="files-settings" at="Change a setting of Redgres">
+            Change a setting of Redgres
+          </DocLink>
+          .
+        </Term>
+        <Term name="Containers">Their limit is fixed. When a log is full, the oldest part of it goes.</Term>
+      </Terms>
+      <H2>How the server logs are shortened</H2>
+      <p>
+        A job looks at them every hour, and right after you change the limit. Half of the limit is for the journal of the
+        system, a quarter for PostgreSQL and PgBouncer, and a quarter for the files <code>syslog</code>,{" "}
+        <code>auth.log</code> and <code>kern.log</code>. When one of the three is over its share, its oldest lines go, also
+        while the others have room.
+      </p>
+      <p>
+        Between two runs the logs can grow past the limit. If they do that every day, find out who writes so much:{" "}
+        <DocLink to="logs" />.
+      </p>
+      <H2>If the disk is full</H2>
+      <p>
+        PostgreSQL stops, and Redis can no longer save. Nothing is lost yet, if you make room the right way.
+      </p>
+      <ol>
+        <li>Look how full the disk is, and what takes the space.</li>
+        <li>Delete the packages Ubuntu keeps, and shorten the logs. Both are safe.</li>
+        <li>
+          If the backups are the largest part, keep fewer of them, and copy them to another server:{" "}
+          <DocLink to="backups" at="Copy the backups off this server">
+            Copy the backups off this server
+          </DocLink>
+          .
+        </li>
+        <li>If the databases are the largest part, get a bigger disk from your hosting company.</li>
+        <li>When there is room again, start PostgreSQL if it stopped.</li>
+      </ol>
+      <p>
+        Never delete files below <code>/var/lib/postgresql</code>, whatever their names say. <code>pg_wal</code> is not a
+        log to read: without it the databases do not start.
+      </p>
+      <Cmd id="health-disk" />
+      <Cmd id="health-disk-large" />
+      <Cmd id="health-packages-clean" />
+      <Cmd id="logs-tidy" />
+      <Cmd id="postgres-start" />
+    </>
+  );
+}
+
 export function ExpertTools() {
   return (
     <>
@@ -907,9 +1002,13 @@ export function ExpertTools() {
       <Cmd id="postgres-shell" />
       <p>
         <code>\c DATABASE</code> goes to a database, <code>\dt</code> lists its tables, <code>\q</code> leaves. pgAdmin on
-        your own computer works too, through the SSH tunnel in{" "}
-        <DocLink to="postgres-connect" at="From another machine">
-          From another machine
+        your own computer works too, once you{" "}
+        <DocLink to="postgres-connect" at="Open access to other computers">
+          open access
+        </DocLink>{" "}
+        to it, or{" "}
+        <DocLink to="postgres-connect" at="Through an SSH tunnel">
+          through an SSH tunnel
         </DocLink>
         .
       </p>
@@ -975,6 +1074,9 @@ export function Audit() {
         <li>What you type in the terminal. Only that it was opened and ended.</li>
         <li>What somebody does with psql, pgAdmin, Redis Insight or in an application.</li>
       </ul>
+      <p>
+        Entries stay for a year, unless you choose a shorter time: <DocLink to="disk-space" />.
+      </p>
       <H2>Find the reason of a failure</H2>
       <p>
         <Ui>Copy request ID</Ui> copies a number that also stands in the log of the console. Open <Ui>Logs</Ui>, choose{" "}
@@ -987,7 +1089,7 @@ export function Audit() {
         <li>
           Look at who may sign in, under <Ui>Domain &amp; Network</Ui>.
         </li>
-        <li>Turn the terminal off, or give it a new password.</li>
+        <li>Turn the terminal off. The new password alone does not end a shell that is open.</li>
         <li>Look at the SSH sign-ins.</li>
         <li>Rotate the passwords that were shown.</li>
       </ol>

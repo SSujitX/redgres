@@ -54,6 +54,7 @@ const actions: Record<string, string> = {
   "redis.keys.expire": "Change a Redis expiry",
   "redis.keys.delete": "Delete Redis keys",
   "settings.change": "Change what the console may do",
+  "settings.storage": "Change how much is kept",
   "domain.token.set": "Store Cloudflare token",
   "domain.apply": "Apply domain",
   "domain.access.allow": "Allow access",
@@ -72,6 +73,7 @@ const actions: Record<string, string> = {
   "tools.launch": "Open tool",
   "terminal.open": "Open the terminal",
   "terminal.end": "End the shell",
+  "terminal.password": "Give the terminal the new password",
   "tools.pgadmin.reveal": "Reveal pgAdmin login",
 };
 

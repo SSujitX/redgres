@@ -67,8 +67,11 @@ export async function logout(csrf: string) {
   });
 }
 
+/** What became of the terminal, which opens with the same password. "unknown": it did not answer. */
+export type TerminalAfterChange = "changed" | "off" | "unchanged" | "unknown";
+
 export async function changePassword(csrf: string, currentPassword: string, newPassword: string) {
-  return apiRequest<ApiErrorBody & { ok?: boolean }>("/api/v1/auth/password", {
+  return apiRequest<ApiErrorBody & { ok?: boolean; terminal?: TerminalAfterChange }>("/api/v1/auth/password", {
     method: "POST",
     csrf,
     body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),

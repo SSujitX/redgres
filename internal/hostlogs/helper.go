@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/SSujitX/redgres/internal/backupops"
+	"github.com/SSujitX/redgres/internal/logtidy"
 	"github.com/SSujitX/redgres/internal/roothelper"
 )
 
@@ -92,6 +93,12 @@ func (h *Helper) answer(ctx context.Context, q request) answer {
 			return answer{Error: failBadRequest}
 		}
 		return answer{Error: failFailed, Detail: err.Error()}
+	case opUsage:
+		system, database, err := logtidy.Usage(ctx, h.root)
+		if err != nil {
+			return answer{Error: failFailed, Detail: err.Error()}
+		}
+		return answer{Usage: &Usage{SystemBytes: system, DatabaseBytes: database}}
 	}
 	return answer{Error: failBadRequest}
 }

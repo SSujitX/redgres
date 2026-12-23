@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useId, useRef, useState } from "react";
 import { errorMessage, login } from "../../api/auth";
 import LockoutText from "./LockoutText";
 import { useLockout } from "./useLockout";
+import CopyCommand from "../../components/CopyCommand";
 import BrandLogo, { RedgresMark } from "../../components/BrandLogo";
 import Icon, { EngineMark } from "../../components/icons";
 import ThemeToggle from "../../components/ThemeToggle";
@@ -9,9 +10,11 @@ import ThemeToggle from "../../components/ThemeToggle";
 type LoginPageProps = {
   onSuccess: (username: string, csrf: string) => void;
   notice?: string;
+  /** For the server, and named in the notice. It stays until the owner is signed in. */
+  command?: string;
 };
 
-export default function LoginPage({ onSuccess, notice }: LoginPageProps) {
+export default function LoginPage({ onSuccess, notice, command }: LoginPageProps) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -76,11 +79,12 @@ export default function LoginPage({ onSuccess, notice }: LoginPageProps) {
           </h2>
           <p className="muted-copy">PostgreSQL and Redis on your own server, from one console.</p>
           <form className="login-form" onSubmit={handleSubmit} aria-busy={submitting}>
-            {notice && !error ? (
+            {notice && (command || !error) ? (
               <p className="form-warning" role="alert">
                 {notice}
               </p>
             ) : null}
+            {command ? <CopyCommand text={command} label="Copy the command for the server" /> : null}
             <LockoutText id={errorId} message={error} lockout={lockout} />
             <div className="login-field">
               <label htmlFor="username">Username</label>

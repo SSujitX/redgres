@@ -9,10 +9,16 @@ import {
 import { IsolatedText } from "../../components/AuditText";
 import Icon from "../../components/icons";
 import NameText from "../../components/NameText";
+import type { SectionId, SettingsPart } from "../../nav";
 import { displayText } from "../../text/displayText";
+import AccessSection from "./AccessSection";
+import { useServerAccess } from "./useServerAccess";
 
 const sessionExpired = "Your session has expired. Sign in again to continue.";
 const postgresUnavailable = "PostgreSQL is unavailable.";
+const retryEvery = 2_000;
+/** After a restart PostgreSQL may need a moment more. A refusal then is no news. */
+const retriesAfterRestart = 5;
 const truncatedCopy = "Security overview truncated at 500 databases or connection groups.";
 
 type OverviewData = {
@@ -129,54 +135,88 @@ function metricText(value: number | undefined): string {
   return value == null ? "—" : String(value);
 }
 
-export default function SecurityOverview() {
+type SecurityOverviewProps = {
+  csrf?: string;
+  onNavigate?: (id: SectionId) => void;
+  /** Where the owner opens PostgreSQL to other computers. */
+  onOpenSettings?: (part: SettingsPart) => void;
+  onSelectArticle?: (id: string, place?: string) => void;
+};
+
+export default function SecurityOverview({
+  csrf = "",
+  onNavigate = () => {},
+  onSelectArticle = () => {},
+}: SecurityOverviewProps) {
   const [view, setView] = useState<View>({ kind: "loading" });
+  const access = useServerAccess();
+  const { settled } = access;
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchPostgresSecurity({ signal: controller.signal })
-      .then((result) => {
-        if (controller.signal.aborted) {
-          return;
-        }
-        if (result.status === 401) {
-          setView({ kind: "session_expired" });
-          return;
-        }
-        if (result.status === 200 && Array.isArray(result.body.databases) && Array.isArray(result.body.connections)) {
-          setView({
-            kind: "ok",
-            data: {
-              summary: parseSummary(result.body.summary),
-              savedCredentialStatus: result.body.saved_credential?.status,
-              databases: result.body.databases.flatMap((row) => {
-                const parsed = parseDatabase(row);
-                return parsed ? [parsed] : [];
-              }),
-              connections: result.body.connections.flatMap((row) => {
-                const parsed = parseConnection(row);
-                return parsed ? [parsed] : [];
-              }),
-              truncated: result.body.truncated === true,
-            },
-          });
-          return;
-        }
-        setView({ kind: "unavailable", copy: errorMessage(result.body, postgresUnavailable) });
-      })
-      .catch((err) => {
-        if (controller.signal.aborted || isAbortError(err)) {
-          return;
-        }
-        setView({ kind: "unavailable", copy: postgresUnavailable });
-      });
+    let retries = settled > 0 ? retriesAfterRestart : 0;
+    let timer = 0;
+    // What was shown stays until the new answer. An error from before the restart does not.
+    setView((now) => (now.kind === "unavailable" ? { kind: "loading" } : now));
+
+    function fail(copy: string) {
+      if (retries > 0) {
+        retries -= 1;
+        timer = window.setTimeout(load, retryEvery);
+        return;
+      }
+      setView({ kind: "unavailable", copy });
+    }
+
+    function load() {
+      fetchPostgresSecurity({ signal: controller.signal })
+        .then((result) => {
+          if (controller.signal.aborted) {
+            return;
+          }
+          if (result.status === 401) {
+            setView({ kind: "session_expired" });
+            return;
+          }
+          if (result.status === 200 && Array.isArray(result.body.databases) && Array.isArray(result.body.connections)) {
+            setView({
+              kind: "ok",
+              data: {
+                summary: parseSummary(result.body.summary),
+                savedCredentialStatus: result.body.saved_credential?.status,
+                databases: result.body.databases.flatMap((row) => {
+                  const parsed = parseDatabase(row);
+                  return parsed ? [parsed] : [];
+                }),
+                connections: result.body.connections.flatMap((row) => {
+                  const parsed = parseConnection(row);
+                  return parsed ? [parsed] : [];
+                }),
+                truncated: result.body.truncated === true,
+              },
+            });
+            return;
+          }
+          fail(errorMessage(result.body, postgresUnavailable));
+        })
+        .catch((err) => {
+          if (!controller.signal.aborted && !isAbortError(err)) {
+            fail(postgresUnavailable);
+          }
+        });
+    }
+
+    load();
     return () => {
+      window.clearTimeout(timer);
       controller.abort();
     };
-  }, []);
+  }, [settled]);
 
+  // While PostgreSQL restarts it cannot answer, which the section above says already.
+  const restarting = access.state?.applying === true && view.kind === "unavailable";
   const alertCopy =
-    view.kind === "session_expired" ? sessionExpired : view.kind === "unavailable" ? view.copy : "";
+    view.kind === "session_expired" ? sessionExpired : view.kind === "unavailable" && !restarting ? view.copy : "";
 
   return (
     <article>
@@ -187,12 +227,13 @@ export default function SecurityOverview() {
           look.
         </p>
       </header>
+      <AccessSection csrf={csrf} access={access} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />
       {alertCopy ? (
         <p className="form-warning" role="alert">
           {alertCopy}
         </p>
       ) : null}
-      {view.kind === "loading" ? (
+      {view.kind === "loading" || restarting ? (
         <>
           <p className="visually-hidden" role="status">
             Loading security overview.

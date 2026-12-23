@@ -1,4 +1,5 @@
 import { apiRequest, errorMessage, type ApiErrorBody } from "./client";
+import type { UrlReach } from "./postgresAccess";
 
 export type RedisStatusMetrics = {
   version: string;
@@ -68,7 +69,7 @@ export type RedisCreateCredential = {
   username?: string;
   password?: string;
   one_time?: boolean;
-  urls?: { primary?: string };
+  urls?: { primary?: string; reach?: UrlReach };
 };
 
 export type RedisCreateUserPayload = {

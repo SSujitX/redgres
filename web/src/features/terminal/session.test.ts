@@ -98,7 +98,7 @@ const settle = (time = 0) => vi.advanceTimersByTimeAsync(time);
 
 async function openShell() {
   const session = newSession();
-  await session.open("terminal password", "csrf");
+  await session.open("owner password", "csrf");
   FakeSocket.last.accept();
   FakeSocket.last.say(ready);
   return { session, screen: screens[screens.length - 1], socket: FakeSocket.last };
@@ -150,7 +150,7 @@ it("gives what a key gives together with Ctrl", () => {
 it("sends the password once, the key only over the stream, and neither to the browser's storage", async () => {
   const { session, socket } = await openShell();
   expect(requests).toEqual([
-    'POST /api/v1/terminal/open {"password":"terminal password","cols":80,"rows":24}',
+    'POST /api/v1/terminal/open {"password":"owner password","cols":80,"rows":24}',
   ]);
   expect(socket.url).toBe("ws://localhost:3000/api/v1/terminal/stream");
   expect(socket.protocol).toBe("redgres.terminal.v1");
@@ -242,7 +242,7 @@ it("tells the server how far the output is drawn", async () => {
 
 it("does not answer what programs of the past asked", async () => {
   const session = newSession();
-  await session.open("terminal password", "csrf");
+  await session.open("owner password", "csrf");
   const socket = FakeSocket.last;
   socket.accept();
   socket.say({ ...ready, offset: 0, replay: 4 });
@@ -294,7 +294,7 @@ it("keeps a command until a shell shows its prompt, and never ends it with a new
   const session = newSession();
   session.put("df -h /\n");
   expect(session.snapshot().waiting).toEqual({ text: "df -h /", for: "shell" });
-  await session.open("terminal password", "csrf");
+  await session.open("owner password", "csrf");
   FakeSocket.last.accept();
   FakeSocket.last.say(ready);
   FakeSocket.last.print("root@db1:~# ");

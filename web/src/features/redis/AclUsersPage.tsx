@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { urlReach } from "../../api/postgresAccess";
 import {
   createRedisUser,
   deleteRedisUser,
@@ -19,6 +20,7 @@ import NameText from "../../components/NameText";
 import { confirmLeave } from "../../components/leaveGuard";
 import ItemStrip from "../../components/ItemStrip";
 import { useInspectorFocus } from "../../components/useInspectorFocus";
+import { headingPlace } from "../docs/places";
 import CreateAclUserForm from "./CreateAclUserForm";
 import CredentialTicket, { type ShownCredential } from "./CredentialTicket";
 import DeleteAclUserDialog from "./DeleteAclUserDialog";
@@ -165,7 +167,7 @@ function parseCredential(raw: unknown): ShownCredential | null {
   if (url === "") {
     return { username, password };
   }
-  return { username, password, url };
+  return { username, password, url, reach: urlReach(urls?.reach) };
 }
 
 type AclUsersPageProps = {
@@ -174,9 +176,16 @@ type AclUsersPageProps = {
   focusNonce?: number;
   /** Opens the Keys page at the group a user may use. */
   onShowKeys?: (prefix: string) => void;
+  onSelectArticle?: (id: string, place?: string) => void;
 };
 
-export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 0, onShowKeys }: AclUsersPageProps) {
+export default function AclUsersPage({
+  csrf,
+  focusUsername = null,
+  focusNonce = 0,
+  onShowKeys,
+  onSelectArticle = () => {},
+}: AclUsersPageProps) {
   const [list, setList] = useState<ListView>({ kind: "loading" });
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<DetailUser | null>(null);
@@ -826,7 +835,12 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
   const ticketCard = ticket ? (
     <div className="browse-ticket">
       {notSavedAlert}
-      <CredentialTicket credential={ticket} onDismiss={dismissTicket} onLeave={clearTicket} />
+      <CredentialTicket
+        credential={ticket}
+        onDismiss={dismissTicket}
+        onLeave={clearTicket}
+        onElsewhere={() => onSelectArticle("redis-connect", headingPlace("From another machine"))}
+      />
     </div>
   ) : null;
 

@@ -27,6 +27,7 @@ const (
 type logsReader interface {
 	Sources(ctx context.Context) ([]hostlogs.Source, error)
 	Read(ctx context.Context, q hostlogs.Query) (hostlogs.Page, error)
+	Usage(ctx context.Context) (hostlogs.Usage, error)
 }
 
 type logSourcesBody struct {
@@ -101,23 +102,32 @@ func (s *Server) writeLogsInvalid(w http.ResponseWriter, r *http.Request, name s
 }
 
 func (s *Server) logsSlot(w http.ResponseWriter, r *http.Request) (release func(), ok bool) {
-	wait := time.NewTimer(logsSlotWait)
-	defer wait.Stop()
+	ctx, cancel := context.WithTimeout(r.Context(), logsSlotWait)
+	defer cancel()
+	if release, ok = s.takeLogsSlot(ctx); !ok {
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, logsUnavailable)
+	}
+	return release, ok
+}
+
+func (s *Server) takeLogsSlot(ctx context.Context) (release func(), ok bool) {
 	select {
 	case s.logsSlots <- struct{}{}:
 		return func() { <-s.logsSlots }, true
-	case <-r.Context().Done():
-	case <-wait.C:
+	case <-ctx.Done():
+		return nil, false
 	}
-	s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, logsUnavailable)
-	return nil, false
 }
 
 func (s *Server) writeLogsError(w http.ResponseWriter, r *http.Request, err error) {
+	s.noteLogsFailure(r, err)
+	s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, logsUnavailable)
+}
+
+func (s *Server) noteLogsFailure(r *http.Request, err error) {
 	if r.Context().Err() == nil && s.logsFailure.isNew(err.Error(), time.Now()) {
 		s.log.Error("logs helper", slog.String("error", err.Error()), slog.String("request_id", requestID(r)))
 	}
-	s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, logsUnavailable)
 }
 
 // logsFailure keeps a page that asks every two seconds from filling the very

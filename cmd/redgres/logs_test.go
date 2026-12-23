@@ -6,11 +6,11 @@ import (
 	"testing"
 )
 
-func TestLogsServeRefuses(t *testing.T) {
+func TestLogsRefuses(t *testing.T) {
 	socket := filepath.Join(t.TempDir(), "logs.sock")
-	calls := [][]string{nil, {"read"}, {"serve", "system"}, {"serve", "--file", "/etc/shadow"}}
+	calls := [][]string{nil, {"read"}, {"serve", "system"}, {"serve", "--file", "/etc/shadow"}, {"tidy", "--all"}, {"tidy", "/var/log"}}
 	if os.Geteuid() != 0 {
-		calls = append(calls, []string{"serve"}, []string{"serve", "--socket", socket})
+		calls = append(calls, []string{"serve"}, []string{"tidy"}, []string{"serve", "--socket", socket})
 	}
 	for _, args := range calls {
 		if err := runLogs(args); err == nil {

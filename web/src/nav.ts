@@ -26,13 +26,17 @@ export type SectionId =
   | "redis"
   | "redis-presets"
   | "audit"
+  | "stats"
   | "system"
+  | "updates"
   | "domain"
   | "logs"
   | "terminal"
   | "api-keys"
   | "api-reference"
-  | "tools"
+  | "pgadmin"
+  | "redis-insight"
+  | "settings"
   | "docs";
 
 export type ServiceId = "postgres" | "redis";
@@ -46,7 +50,9 @@ export type NavIconId =
   | "users"
   | "sliders"
   | "audit"
+  | "stats"
   | "system"
+  | "updates"
   | "globe"
   | "logs"
   | "terminal"
@@ -71,19 +77,34 @@ export const navEntries: NavEntry[] = [
   { id: "postgres", label: "Databases", group: "PostgreSQL", service: "postgres", icon: "database", nested: false, also: "tables, rows" },
   { id: "postgres-create", label: "Create database", group: "PostgreSQL", service: "postgres", icon: "plus", nested: true },
   { id: "postgres-security", label: "Security overview", group: "PostgreSQL", service: "postgres", icon: "shield", nested: false },
+  { id: "pgadmin", label: "pgAdmin", group: "PostgreSQL", service: "postgres", icon: "tools", nested: false, also: "expert tools, queries, sql" },
   { id: "redis-keys", label: "Keys", group: "Redis", service: "redis", icon: "key", nested: false, also: "values" },
   { id: "redis", label: "ACL users", group: "Redis", service: "redis", icon: "users", nested: false, also: "passwords, permissions" },
   { id: "redis-presets", label: "Permission presets", group: "Redis", service: "redis", icon: "sliders", nested: false },
-  { id: "audit", label: "Audit", group: "Audit", service: null, icon: "audit", nested: false, also: "history" },
-  { id: "system", label: "System", group: "System", service: null, icon: "system", nested: false, also: "backups, switches, version, updates" },
-  { id: "domain", label: "Domain & Network", group: "System", service: null, icon: "globe", nested: false, also: "https, certificates, cloudflare" },
-  { id: "logs", label: "Logs", group: "System", service: null, icon: "logs", nested: false, also: "errors" },
-  { id: "terminal", label: "Terminal", group: "System", service: null, icon: "terminal", nested: false, also: "shell, ssh, console, commands" },
-  { id: "api-keys", label: "API and MCP", group: "System", service: null, icon: "plugs", nested: false, also: "new api keys, tokens, assistants, claude" },
-  { id: "api-reference", label: "API reference", group: "System", service: null, icon: "plugs", nested: true },
-  { id: "tools", label: "Expert tools", group: "System", service: null, icon: "tools", nested: false, also: "pgadmin, redis insight" },
+  { id: "redis-insight", label: "Redis Insight", group: "Redis", service: "redis", icon: "tools", nested: false, also: "expert tools, live commands" },
+  { id: "stats", label: "Live stats", group: "Server", service: null, icon: "stats", nested: false, also: "cpu, processor, memory, ram, disk space, network, load, processes, uptime, system information, monitor" },
+  { id: "system", label: "Health and backups", group: "Server", service: null, icon: "system", nested: false, also: "system, restore" },
+  { id: "updates", label: "Updates and clean-up", group: "Server", service: null, icon: "updates", nested: false, also: "upgrade, version, packages, ubuntu, apt, purge, remove unused, free space, restart, reboot" },
+  { id: "logs", label: "Logs", group: "Server", service: null, icon: "logs", nested: false, also: "errors" },
+  { id: "audit", label: "Audit", group: "Server", service: null, icon: "audit", nested: false, also: "history, records" },
+  { id: "terminal", label: "Terminal", group: "Server", service: null, icon: "terminal", nested: false, also: "shell, ssh, console, commands" },
+  { id: "domain", label: "Domain & Network", group: "Server", service: null, icon: "globe", nested: false, also: "https, certificates, cloudflare" },
+  { id: "api-keys", label: "API and MCP", group: "API and MCP", service: null, icon: "plugs", nested: false, also: "new api keys, tokens, assistants, claude" },
+  { id: "api-reference", label: "API reference", group: "API and MCP", service: null, icon: "plugs", nested: true },
+  {
+    id: "settings",
+    label: "Settings",
+    group: "Settings",
+    service: null,
+    icon: "sliders",
+    nested: false,
+    also: "switches, changes, access from other computers, firewall, log limit, keep audit, change password",
+  },
   { id: "docs", label: "Documentation", group: "Documentation", service: null, icon: "docs", nested: false },
 ];
+
+/** A part of the Settings page. Others lead straight to it. */
+export type SettingsPart = "postgres" | "redis" | "records" | "account";
 
 /** The engine a page belongs to. */
 export function serviceOf(section: SectionId): ServiceId | null {
