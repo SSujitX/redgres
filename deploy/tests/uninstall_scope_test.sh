@@ -52,6 +52,17 @@ case "${me}" in
       for word in "$@"; do grep -Fxv -- "${word}" "${R}/packages" >"${R}/packages.next"; mv "${R}/packages.next" "${R}/packages"; done
     fi
     ;;
+  rpm)
+    case "$*" in
+      -qa*) cat "${R}/packages" ;;
+      *) grep -Fxq -- "${!#}" "${R}/packages" || exit 1 ;;
+    esac
+    ;;
+  dnf)
+    if [[ " $* " == *' remove '* ]]; then
+      for word in "$@"; do grep -Fxv -- "${word}" "${R}/packages" >"${R}/packages.next"; mv "${R}/packages.next" "${R}/packages"; done
+    fi
+    ;;
   docker) [[ "$1 $2" != 'ps -a' ]] || cat "${R}/containers" ;;
   systemctl) [[ "$1" != is-active ]] || exit 3 ;;
   id | getent) [[ -e "${R}/user" ]] || exit 2 ;;
@@ -62,7 +73,7 @@ esac
 exit 0
 FAKE
 chmod +x "${fake}/fake"
-for name in pg_lsclusters pg_dropcluster pg_ctlcluster runuser dpkg-query dpkg apt-get docker systemctl id getent userdel groupdel ufw ss curl certbot; do
+for name in pg_lsclusters pg_dropcluster pg_ctlcluster runuser dpkg-query dpkg apt-get rpm dnf docker systemctl id getent userdel groupdel ufw ss curl certbot; do
   ln -s fake "${fake}/${name}"
 done
 
@@ -144,6 +155,7 @@ prepare() {
     -e "s#\([\"' ]\|^\|}\)/\(opt\|etc\|var\|root\)/#\1${R}/\2/#g" \
     -e "s#\([\"' ]\|=\)/usr/\(libexec/redgres\|local/bin/redgres\)#\1${R}/usr/\2#g" \
     "${repo}/uninstall.sh" >"${R}/uninstall.sh"
+  [[ -z "${alma:-}" ]] || sed -i '/^redgres_uninstall_is_rhel() {/,/^}/s/^  .*/  true/' "${R}/uninstall.sh"
 }
 uninstall() {
   prepare
@@ -394,6 +406,54 @@ check 'and keeps the journal and the logs of the system' kept /var/log/journal/0
 new_host app-only-purge-app-host
 uninstall -y --app-only --purge-config --purge-state
 check 'app-only purge on an app-only host leaves nothing, so the user goes too' gone /etc/redgres /var/lib/redgres /user
+
+# --- AlmaLinux ---
+alma=1
+alma_cluster() { # VERSION
+  mkdir -p "${R}/var/lib/pgsql/$1/"{data/base,backups} "${R}/etc/postgresql/$1/main/conf.d"
+  echo "$1" >"${R}/var/lib/pgsql/$1/data/PG_VERSION"
+  : >"${R}/var/lib/pgsql/$1/data/postgresql.conf"
+  : >"${R}/etc/postgresql/$1/main/postgresql.conf"
+  printf 'postgresql%s\n' "$1" "$1-server" "$1-libs" >>"${R}/packages"
+}
+alma_files() {
+  mkdir -p "${R}"/etc/{yum.repos.d,pki/rpm-gpg,logrotate.d,pgbouncer} "${R}/var/log/pgbouncer"
+  touch "${R}"/etc/yum.repos.d/{redgres-postgresql,docker-ce,almalinux}.repo "${R}/etc/pki/rpm-gpg/redgres-pgdg.asc" "${R}/etc/logrotate.d/redgres-postgresql" "${R}/var/log/pgbouncer/x.log"
+  echo 'auth_user = redgres_admin' >"${R}/etc/pgbouncer/pgbouncer.ini.rpmsave"
+  echo pgbouncer >>"${R}/packages"
+}
+
+new_host alma-full
+full_stack_files 18
+manifest postgres_cluster=18/main postgres_packages=installed pgbouncer=1
+alma_cluster 18
+alma_files
+uninstall -y
+check 'AlmaLinux: the packages of Redgres go, and nothing that came with them' called '^dnf -y --setopt=clean_requirements_on_remove=False remove .*postgresql18-server'
+check 'AlmaLinux: apt removes nothing' not_called '^(apt-get .*(purge|remove)|pg_dropcluster|pg_ctlcluster)'
+check 'AlmaLinux: cluster, settings and PgBouncer are gone' gone /var/lib/pgsql /etc/postgresql /etc/pgbouncer /var/log/postgresql /var/log/pgbouncer /var/lib/redgres-install
+check 'AlmaLinux: so are the files that no package owns' gone /etc/yum.repos.d/redgres-postgresql.repo /etc/pki/rpm-gpg/redgres-pgdg.asc /etc/logrotate.d/redgres-postgresql
+check 'AlmaLinux: the other repositories stay' kept /etc/yum.repos.d/docker-ce.repo /etc/yum.repos.d/almalinux.repo
+
+new_host alma-with-foreign
+full_stack_files 18
+manifest postgres_cluster=18/main postgres_packages=installed pgbouncer=1
+alma_cluster 18
+alma_cluster 17
+alma_files
+uninstall -y
+check 'AlmaLinux: the cluster of somebody else keeps its data' kept /var/lib/pgsql/17/data/PG_VERSION /etc/postgresql/17/main/postgresql.conf
+check 'AlmaLinux: and the packages stay with it' not_called '^dnf .*remove.*postgresql'
+check 'AlmaLinux: the cluster of Redgres is gone' gone /var/lib/pgsql/18/data/PG_VERSION /etc/postgresql/18
+check 'AlmaLinux: its unit was turned off first' called '^systemctl disable --now postgresql-18.service'
+
+new_host alma-app-only
+alma_cluster 18
+alma_files
+uninstall -y
+check 'AlmaLinux: a host without the database part of Redgres keeps all of it' kept /var/lib/pgsql/18/data/PG_VERSION /etc/postgresql/18/main/postgresql.conf /etc/pgbouncer/pgbouncer.ini.rpmsave
+check 'AlmaLinux: and its packages' not_called '^dnf .*remove'
+alma=''
 
 printf 'uninstall_scope_failures=%s\n' "${failures}"
 [[ "${failures}" -eq 0 ]]

@@ -200,6 +200,7 @@ redgres_rhel_postgres_logrotate() {
 /var/log/postgresql/*.log {
   weekly
   rotate 10
+  nodateext
   copytruncate
   delaycompress
   compress

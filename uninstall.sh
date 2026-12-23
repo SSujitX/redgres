@@ -380,7 +380,7 @@ redgres_uninstall_enter_safe_cwd() {
 
 # The data only when the server is down. ARGS: VERSION/NAME
 redgres_uninstall_drop_rhel_cluster() {
-  local version="${1%%/*}" unit data=/var/lib/pgsql/data
+  local version="${1%%/*}" unit data="/var/lib/pgsql/data"
   [[ "${version}" =~ ^[0-9]+(\.[0-9]+)?$ ]] || return 0
   unit="$(redgres_uninstall_cluster_unit "$1")"
   [[ "${1#*/}" != main ]] || data="/var/lib/pgsql/${version}/data"
