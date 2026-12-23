@@ -294,7 +294,7 @@ func TestInstallNamesExactVersions(t *testing.T) {
 		if !strings.HasSuffix(sys.ran[i], end) {
 			t.Error(sys.ran[i])
 		}
-		for _, option := range []string{"--force-confdef", "--force-confold", "Allow-Downgrades=false", "Purge=false", "AutomaticRemove=false"} {
+		for _, option := range []string{"--force-confdef", "--force-confold", "Allow-Downgrades=false", "Upgrade-By-Source-Package=false", "Purge=false", "AutomaticRemove=false"} {
 			if !strings.Contains(sys.ran[i], option) {
 				t.Errorf("%s is missing: %s", option, sys.ran[i])
 			}
