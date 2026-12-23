@@ -660,6 +660,21 @@ t 'the date of a release says when it was last left' "${releases}"'
   release 1.0.0 50 s
   redgres_snapshot_rollback_runtime "${rel}/1.0.0"
   [[ -z "$(find "${rel}/1.0.0" -maxdepth 0 -mmin +5)" ]]'
+t 'a host without the TLS helper can go back to a former release' "${releases}"'
+  export REDGRES_RUNTIME_ROOT_PREFIX="${W}/root"; env="${W}/root/etc/redgres/redgres.env"
+  mkdir -p "${env%/*}"; echo "REDGRES_ENVIRONMENT=production" >"${env}"
+  release 1.0.0 50; snapshot="${rel}/1.0.0/.rollback-runtime"
+  redgres_snapshot_rollback_runtime "${rel}/1.0.0"
+  [[ ! -e "${snapshot}/env" && -e "${snapshot}/env.absent" ]]
+  echo "REDGRES_TLS_ISSUE_RESULT_FILE=/new" >>"${env}"
+  redgres_restore_rollback_runtime "${rel}/1.0.0"
+  [[ "$(cat "${env}")" == "REDGRES_ENVIRONMENT=production" ]]
+  # A snapshot of an earlier installer.
+  : >"${snapshot}/env"
+  redgres_restore_rollback_runtime "${rel}/1.0.0"
+  [[ "$(cat "${env}")" == "REDGRES_ENVIRONMENT=production" ]]
+  echo "REDGRES_TLS_ISSUE_RESULT_FILE=/old" >"${snapshot}/env"
+  fails redgres_restore_rollback_runtime "${rel}/1.0.0"'
 t 'only downloads that were left behind are removed' '
   redgres_release_download_root() { printf "%s" "${W}/dl"; }
   redgres_prune_release_downloads

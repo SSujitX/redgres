@@ -272,6 +272,7 @@ redgres_snapshot_rollback_runtime() {
       if grep '^REDGRES_TLS_ISSUE_RESULT_FILE=' "${path}" >"${tmp}/${name}"; then
         /usr/bin/chmod 0600 "${tmp}/${name}"
       else
+        /usr/bin/rm -f -- "${tmp}/${name}"
         : >"${tmp}/${name}.absent"
       fi
     elif [[ -f "${path}" && ! -L "${path}" ]]; then
@@ -300,7 +301,8 @@ redgres_restore_rollback_runtime() {
   while IFS='|' read -r name path; do
     source="${snapshot}/${name}"
     if [[ -f "${source}" && ! -L "${source}" ]]; then
-      [[ ! -e "${snapshot}/${name}.absent" ]] || return 1
+      # Without the TLS helper, earlier installers left an empty env beside its mark.
+      [[ ! -e "${snapshot}/${name}.absent" || ( "${name}" == "env" && ! -s "${source}" ) ]] || return 1
     elif [[ -f "${snapshot}/${name}.absent" && ! -L "${snapshot}/${name}.absent" ]]; then
       :
     else
