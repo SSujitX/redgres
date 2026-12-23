@@ -763,6 +763,15 @@ redgres_prepare_release_download_dir() {
   printf '%s' "${workdir}"
 }
 
+# A download that was killed, or lost its power, stays behind. No run takes a day.
+redgres_prune_release_downloads() {
+  local root
+  root="$(redgres_release_download_root)"
+  [[ -d "${root}" && ! -L "${root}" ]] || return 0
+  /usr/bin/find "${root}" -mindepth 1 -maxdepth 1 -type d \( -name '??????' -o -name 'public.??????' \) \
+    -mmin +1440 -exec /usr/bin/rm -rf -- {} +
+}
+
 redgres_download_latest_release() {
   local api='https://api.github.com/repos/SSujitX/redgres'
   local json urls tarball_url sums_url asset workdir
