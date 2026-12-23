@@ -93,7 +93,7 @@ func newTerminalFixture(t *testing.T) *terminalFixture {
 
 	f.srv, _ = testServer(t, nil)
 	seedOwner(t, f.srv)
-	f.srv.cfg.TerminalSocket = path
+	f.srv.cfg.TerminalSocket, f.srv.terminalDir = path, passwords.Dir
 	f.web = httptest.NewServer(f.srv.Handler())
 	t.Cleanup(f.web.Close)
 	f.srv.cfg.BaseURL = f.web.URL
