@@ -12227,7 +12227,7 @@ describe("System status page", () => {
     expect(inPage().queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
   });
 
-  it("offers the login on the page of pgAdmin only", async () => {
+  it("offers the login on the page of pgAdmin only, and takes it away with the page", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, {
@@ -12246,16 +12246,24 @@ describe("System status page", () => {
       if (url === "/api/v1/audit" || url.startsWith("/api/v1/audit?")) {
         return jsonResponse(200, { events: [], has_more: false, limit: 8 });
       }
+      if (url === "/api/v1/tools/pgadmin/credentials/reveal") {
+        return jsonResponse(200, { email: "admin@redgres.com", password: "pgadmin-login-canary", master_password: "pgadmin-master-canary" });
+      }
       return unknownApi(url);
     });
     render(<App />);
     await landOnOverview();
     goToTool("pgAdmin");
     expect(await screen.findByRole("heading", { name: "pgAdmin", level: 1 })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Reveal login" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Reveal login" }));
+    expect(await screen.findByText("pgadmin-login-canary")).toBeInTheDocument();
     goToTool("Redis Insight");
     expect(await screen.findByRole("heading", { name: "Redis Insight", level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reveal login" })).not.toBeInTheDocument();
+    expect(document.body.innerHTML).not.toMatch(/pgadmin-(login|master)-canary/);
+    goToTool("pgAdmin");
+    expect(await screen.findByRole("button", { name: "Reveal login" })).toBeEnabled();
+    expect(document.body.innerHTML).not.toMatch(/pgadmin-(login|master)-canary/);
   });
 
   it("GETs one additional /api/v1/status with no CSRF or query and no extra Redis metrics", async () => {
