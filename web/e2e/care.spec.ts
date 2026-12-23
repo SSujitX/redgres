@@ -1,0 +1,395 @@
+import { readFileSync } from "node:fs";
+import type { Locator, Page } from "@playwright/test";
+import { test, expect } from "./e2e-fixtures";
+import {
+  calmHistory,
+  calmStats,
+  careRun,
+  emptyHistory,
+  foreignState,
+  freshHistory,
+  hiddenStats,
+  mockCare,
+  mockStats,
+  quietState,
+  running,
+  serverNow,
+  smallHistory,
+  smallStats,
+  waitingState,
+} from "./server-data";
+
+const sizes = [
+  { width: 360, height: 800 },
+  { width: 640, height: 400 },
+  { width: 768, height: 1024 },
+  { width: 1280, height: 800 },
+  { width: 1600, height: 1000 },
+];
+
+const password = "a password only for the server";
+const pageWidth = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth);
+const edges = (items: Locator) =>
+  items.evaluateAll((all) => all.map((item) => item.getBoundingClientRect()).map(({ left, right }) => [Math.round(left), Math.round(right)]));
+const same = (boxes: number[][]) => new Set(boxes.map(String)).size;
+
+/** The console's own policy: charts are drawn with styles that are set by the program. */
+const policy = /contentSecurityPolicy = "([^"]+)"/.exec(
+  readFileSync(new URL("../../internal/httpapi/middleware.go", import.meta.url), "utf8"),
+)?.[1];
+
+/** The page counts as hidden, as behind another tab. */
+async function hide(page: Page, hidden: boolean) {
+  await page.evaluate((value) => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => value });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+}
+
+test.describe("live stats", () => {
+  for (const theme of ["light", "dark"] as const) {
+    test(`line up and never scroll sideways, ${theme}`, async ({ shellPage: page }) => {
+      test.slow();
+      await page.emulateMedia({ colorScheme: theme });
+      const cases = [
+        [calmStats, calmHistory],
+        [smallStats, smallHistory],
+        [{ ...calmStats, network: null }, freshHistory],
+        [hiddenStats, emptyHistory],
+      ] as const;
+      for (const [stats, history] of cases) {
+        await mockStats(page, stats, history);
+        await page.setViewportSize(sizes[0]);
+        await page.goto("/stats");
+        await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+        await expect(page.getByRole("button", { name: /^Live/ })).toBeEnabled();
+        for (const size of sizes) {
+          await page.setViewportSize(size);
+          const label = `${size.width} ${stats.system?.hostname}`;
+          expect(await pageWidth(page), label).toBeLessThanOrEqual(size.width);
+          if (stats === hiddenStats) {
+            await expect(page.locator(".timeline")).toHaveCount(0);
+            continue;
+          }
+          // One time for all: the ruler and the charts share both edges, and the numbers theirs.
+          expect(same(await edges(page.locator(".timeline-ruler, .track-plot"))), label).toBe(1);
+          expect(same(await edges(page.locator(".track-reading"))), label).toBe(1);
+          const cut = await page
+            .locator(".track-reading *, .service-use :is(th, td), .disks *, .this-server *")
+            .evaluateAll((items) => items.filter((item) => item.scrollWidth > item.clientWidth + 1 && getComputedStyle(item).display !== "inline").map((item) => item.className || item.textContent));
+          expect(cut, label).toEqual([]);
+        }
+      }
+    });
+  }
+
+  test("show one moment in all charts, with the pointer and with the keyboard", async ({ shellPage: page }) => {
+    await mockStats(page);
+    await page.goto("/stats");
+    const slider = page.getByRole("slider", { name: "Moment" });
+    const lines = page.locator(".track-moment");
+    await expect(slider).toHaveAttribute("aria-valuetext", "Now");
+    const plot = await page.locator(".track-plot").nth(2).boundingBox();
+    if (!plot) throw new Error("no chart");
+    await page.mouse.move(plot.x + plot.width / 2, plot.y + 10);
+    await expect(lines).toHaveCount(4);
+    await expect(page.locator(".timeline-when")).toHaveText(/^(29|30) minutes ago$/);
+    expect(same(await edges(lines))).toBe(1);
+    const [[left]] = await edges(lines);
+    expect(Math.abs(left - (plot.x + plot.width / 2))).toBeLessThan(4);
+    // At the ends the time stays inside the ruler.
+    for (const x of [1, plot.width - 12]) {
+      await page.mouse.move(plot.x + x, plot.y + 10);
+      const [[from, to]] = await edges(page.locator(".timeline-playhead"));
+      expect(from).toBeGreaterThanOrEqual(Math.floor(plot.x));
+      expect(to).toBeLessThanOrEqual(Math.ceil(plot.x + plot.width));
+    }
+    await page.mouse.move(plot.x, 4);
+    await expect(lines).toHaveCount(0);
+
+    await slider.focus();
+    await page.keyboard.press("PageDown");
+    await expect(slider).toHaveAttribute("aria-valuetext", /UTC\. Processor \d+% busy\. Memory/);
+    await page.keyboard.press("Escape");
+    await expect(slider).toHaveAttribute("aria-valuetext", "Now");
+  });
+
+  test("go on by themselves without moving anything, and pause", async ({ shellPage: page }) => {
+    const asked = await mockStats(page);
+    await page.goto("/stats");
+    await expect(page.locator(".service-use tbody tr")).toHaveCount(8);
+    const cells = page.locator(".service-use td, .processes thead th, .track-reading, .log-live");
+    const before = await edges(cells);
+    await mockStats(page, {
+      ...calmStats,
+      cpu: { ...calmStats.cpu, percent: 100 },
+      network: { ...calmStats.network, received_bytes_per_second: 812 * 1024 ** 2 },
+      services: calmStats.services.map((service) => ({ ...service, cpu_percent: 88.8, memory_bytes: 987 * 1024 ** 2 })),
+    });
+    await expect(page.locator(".track-value").first()).toHaveText("100%");
+    expect(await edges(cells)).toEqual(before);
+    expect(asked[0]).toBe("/api/v1/server/stats");
+    expect(asked.slice(2).every((url) => url.endsWith("?live=1"))).toBe(true);
+
+    await page.getByRole("button", { name: /^Live/ }).click();
+    const paused = await mockStats(page);
+    await page.waitForTimeout(2500);
+    expect(paused).toEqual([]);
+    await page.getByRole("button", { name: /^Paused/ }).click();
+    await expect.poll(() => paused.length).toBeGreaterThan(0);
+
+    await hide(page, true);
+    const hidden = await mockStats(page);
+    await page.waitForTimeout(2500);
+    expect(hidden).toEqual([]);
+    await hide(page, false);
+    await expect.poll(() => hidden.length).toBeGreaterThan(0);
+  });
+
+  test("say when the server is gone, keep the numbers, and come back", async ({ shellPage: page }) => {
+    await mockStats(page);
+    await page.goto("/stats");
+    await expect(page.locator(".track-value").first()).toHaveText("12%");
+    await page.route("**/api/v1/server/stats**", (route) => route.abort("connectionrefused"));
+    await expect(page.getByRole("button", { name: /^Trying again/ })).toBeVisible();
+    await expect(page.locator(".page-header")).toContainText("No answer from the server since 10:42:");
+    await expect(page.locator(".track-value").first()).toHaveText("12%");
+    await mockStats(page);
+    await expect(page.getByRole("button", { name: /^Live/ })).toBeVisible({ timeout: 8000 });
+  });
+
+  test("lead to what helps when the disk is nearly full", async ({ shellPage: page }) => {
+    await mockStats(page, smallStats, smallHistory);
+    await mockCare(page);
+    await page.goto("/stats");
+    await expect(page.locator(".stats-problems p")).toHaveCount(4);
+    await page.locator(".disks").getByRole("button", { name: "Clean up" }).click();
+    await expect(page).toHaveURL(/\/updates$/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Updates and clean-up");
+  });
+
+  test("are drawn under the policy of the console, and in the colours of the system", async ({ shellPage: page }) => {
+    expect(policy).toContain("script-src 'self'");
+    await page.route("**/stats", async (route) => {
+      if (route.request().resourceType() !== "document") {
+        return route.fallback();
+      }
+      const response = await route.fetch();
+      return route.fulfill({ response, headers: { ...response.headers(), "content-security-policy": policy ?? "" } });
+    });
+    const refused: string[] = [];
+    page.on("console", (message) => {
+      if (/Content Security Policy/.test(message.text()) && /style/.test(message.text())) {
+        refused.push(message.text());
+      }
+    });
+    await mockStats(page);
+    await page.emulateMedia({ forcedColors: "active", colorScheme: "dark" });
+    await page.goto("/stats");
+    await expect(page.locator(".service-use tbody tr")).toHaveCount(8);
+    expect(await page.locator(".share-bar > span").first().evaluate((bar) => bar.getBoundingClientRect().width)).toBeGreaterThan(1);
+    const [line, ground] = await page.evaluate(() => [
+      getComputedStyle(document.querySelector(".track-line") as Element).stroke,
+      getComputedStyle(document.body).backgroundColor,
+    ]);
+    expect(line).not.toBe(ground);
+    expect(refused).toEqual([]);
+  });
+
+  test.describe("on a phone", () => {
+    test.use({ hasTouch: true, viewport: { width: 360, height: 800 } });
+
+    test("hold the moment that a finger chose until it is sent away", async ({ shellPage: page }) => {
+      await mockStats(page);
+      await page.goto("/stats");
+      await expect(page.getByRole("slider")).toHaveAttribute("aria-valuetext", "Now");
+      await page.locator(".track-plot").first().tap({ position: { x: 100, y: 30 } });
+      await expect(page.locator(".track-moment")).toHaveCount(4);
+      await page.getByRole("button", { name: "Back to now" }).tap();
+      await expect(page.locator(".track-moment")).toHaveCount(0);
+      // Every process keeps all it has to say.
+      await expect(page.locator(".processes tbody tr").first()).toContainText("postgrespostgresPostgreSQL812773.9%212");
+      for (const button of [page.getByRole("button", { name: /^Live/ }), page.locator(".processes label").first()]) {
+        expect((await button.boundingBox())?.height).toBeGreaterThanOrEqual(38);
+      }
+    });
+  });
+});
+
+test.describe("updates and clean-up", () => {
+  const states: [string, object | null, object | null, boolean][] = [
+    ["waiting", waitingState, null, true],
+    ["quiet", quietState, careRun({ action: "clean", freed: 5e8 }), true],
+    ["never", null, null, true],
+    ["missing", null, null, false],
+    ["foreign", foreignState, null, true],
+    ["running", waitingState, running({ action: "update" }), true],
+    ["failed", waitingState, careRun({ action: "restart", service: "redis", failed: "not_started" }), true],
+  ];
+
+  for (const theme of ["light", "dark"] as const) {
+    test(`line up and never scroll sideways, ${theme}`, async ({ shellPage: page }) => {
+      test.slow();
+      await page.emulateMedia({ colorScheme: theme });
+      for (const [name, state, run, available] of states) {
+        await mockCare(page, state, run, available);
+        await page.goto("/updates");
+        await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+        await expect(page.locator(".care-page .loading-line")).toHaveCount(0);
+        for (const size of sizes) {
+          await page.setViewportSize(size);
+          const label = `${name} ${size.width}`;
+          expect(await pageWidth(page), label).toBeLessThanOrEqual(size.width);
+          const main = await edges(page.locator(".care-page"));
+          for (const [left, right] of await edges(page.locator(".care-head, .care-rows, .service-list, .care-run"))) {
+            expect([left, right], label).toEqual(main[0]);
+          }
+          // The actions end where the lines end.
+          for (const [, right] of await edges(page.locator(".service-row > button, .care-size"))) {
+            expect(right, label).toBe(main[0][1]);
+          }
+        }
+      }
+    });
+  }
+
+  test("install what was chosen, with the keyboard, and leave no password behind", async ({ shellPage: page }) => {
+    const mock = await mockCare(page);
+    await page.goto("/updates");
+    const databases = page.getByRole("checkbox", { name: /the 3 that restart PostgreSQL and Redis/ });
+    await expect(databases).not.toBeChecked();
+    await page.getByRole("button", { name: "Install 11 updates" }).focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Install 11 updates?" });
+    await expect(dialog.getByLabel("Your Redgres password")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "Install 11 updates" })).toBeFocused();
+
+    await databases.focus();
+    await page.keyboard.press("Space");
+    await page.getByRole("button", { name: "Install 14 updates" }).press("Enter");
+    mock.refuse = { status: 403, json: { error: { code: "reauth_required", message: "Owner password is incorrect" } } };
+    await page.keyboard.type("wrong");
+    await page.keyboard.press("Enter");
+    const next = page.getByRole("dialog", { name: "Install 14 updates?" });
+    await expect(next.getByRole("alert")).toHaveText("Your Redgres password is incorrect.");
+    await expect(next.getByLabel("Your Redgres password")).toBeFocused();
+    mock.refuse = null;
+    await page.keyboard.type(password);
+    await page.keyboard.press("Enter");
+    await expect(next).toHaveCount(0);
+    expect(mock.sent.at(-1)).toEqual({
+      action: "update",
+      body: { plan: waitingState.plan, scope: "all", databases: true, owner_password: password },
+    });
+
+    const now = page.getByRole("region", { name: "What the server does now" });
+    await expect(now).toBeInViewport();
+    await expect(page.locator(".care-page")).toBeFocused();
+    await expect(page.getByRole("button", { name: "Restart the server" })).toBeDisabled();
+    mock.care.run = running({ action: "update", step: "installing" });
+    await expect(now).toContainText("Installing.");
+    await now.getByRole("button", { name: "Show the output" }).click();
+    await expect(now.getByLabel("Output")).toContainText("Setting up libssl3t64");
+    mock.care = { available: true, state: quietState, run: careRun({ updated: 14, ended_at: new Date().toISOString() }) };
+    await expect(page.getByRole("region", { name: "Last action" })).toContainText("14 updates installed.");
+    await expect(page.locator(".page-header")).toContainText("Everything is up to date.");
+
+    const kept = await page.evaluate(
+      (secret) =>
+        document.documentElement.outerHTML.includes(secret) ||
+        JSON.stringify({ ...localStorage, ...sessionStorage }).includes(secret) ||
+        location.href.includes(secret),
+      password,
+    );
+    expect(kept).toBe(false);
+  });
+
+  test("wait while the server restarts, and come back by themselves", async ({ shellPage: page }) => {
+    test.slow();
+    const mock = await mockCare(page);
+    await page.goto("/updates");
+    await page.getByRole("button", { name: "Restart the server" }).click();
+    await page.getByRole("dialog").getByLabel("Your Redgres password").fill(password);
+    await page.getByRole("dialog").getByRole("button", { name: "Restart the server" }).click();
+    await expect(page.getByRole("region", { name: "What the server does now" })).toContainText("Restarting the server");
+    mock.away = true;
+    await expect(page.getByRole("region", { name: "What the server does now" })).toContainText("The console is away, as expected.", { timeout: 15_000 });
+    mock.away = false;
+    mock.care = { available: true, state: { ...waitingState, reboot_needed: false }, run: careRun({ action: "reboot", ended_at: new Date().toISOString() }) };
+    await expect(page.getByRole("region", { name: "Last action" })).toContainText("The server was restarted and is back.", { timeout: 8000 });
+  });
+
+  test("load the new console after an upgrade, and still tell the result", async ({ shellPage: page }) => {
+    const mock = await mockCare(page, waitingState, running({ action: "upgrade", version: "1.4.0" }));
+    await page.goto("/updates");
+    await page.evaluate(() => Object.assign(window, { before: true }));
+    await expect(page.getByRole("region", { name: "What the server does now" })).toContainText("Upgrading Redgres to 1.4.0");
+    mock.care = { available: true, state: quietState, run: careRun({ action: "upgrade", version: "1.4.0", ended_at: new Date().toISOString() }) };
+    await expect.poll(() => page.evaluate(() => "before" in window).catch(() => true)).toBe(false);
+    await expect(page.getByRole("region", { name: "Last action" })).toContainText("Redgres 1.4.0 is installed.");
+    await expect(page.getByText("1.4.0 is the newest version.")).toBeVisible();
+  });
+
+  test("say the exact article for the commands", async ({ shellPage: page }) => {
+    await mockCare(page, null, null, false);
+    await page.goto("/updates");
+    await page.getByRole("button", { name: "with commands on the server" }).click();
+    await expect(page.getByRole("heading", { level: 2, name: "The same with commands" })).toBeInViewport();
+  });
+
+  test.describe("on a phone", () => {
+    test.use({ hasTouch: true, viewport: { width: 360, height: 800 } });
+
+    test("have everything within reach, and large enough to press", async ({ shellPage: page }) => {
+      await mockCare(page);
+      await page.goto("/updates");
+      await expect(page.getByRole("button", { name: "Install 11 updates" })).toBeVisible();
+      for (const button of await page.locator(".care-page :is(.primary-button, .text-button)").all()) {
+        expect((await button.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      }
+      // The name of a part checks its box.
+      await page.getByText("Downloaded packages", { exact: true }).tap();
+      await expect(page.getByRole("checkbox", { name: "Downloaded packages" })).not.toBeChecked();
+      await expect(page.getByRole("button", { name: /^Clean up 1\.3/ })).toBeVisible();
+      await page.getByRole("button", { name: "Restart Redis" }).tap();
+      await expect(page.getByRole("dialog", { name: "Restart Redis?" })).toBeInViewport();
+    });
+  });
+});
+
+test("Overview has the server in one line that leads on, and nothing moves when it is read", async ({ shellPage: page }) => {
+  let answer = () => {};
+  const waits = new Promise<void>((resolve) => (answer = resolve));
+  await page.route("**/api/v1/server/stats", async (route) => {
+    await waits;
+    await route.fulfill({ json: calmStats });
+  });
+  await mockCare(page);
+  for (const size of [sizes[3], sizes[0]]) {
+    await page.setViewportSize(size);
+    await page.goto("/");
+    const line = page.getByRole("region", { name: "This server" });
+    await expect(line).toBeVisible();
+    if (size === sizes[3]) {
+      const below = await page.locator(".overview-lower").boundingBox();
+      answer();
+      await expect(line).toContainText("Processor12%Memory40%Disk41.3");
+      expect(await page.locator(".overview-lower").boundingBox()).toEqual(below);
+    }
+    await expect(line).toContainText("Processor12%");
+    expect(await pageWidth(page)).toBeLessThanOrEqual(size.width);
+  }
+  await page.getByRole("button", { name: "7 security updates" }).click();
+  await expect(page).toHaveURL(/\/updates$/);
+  await page.goBack();
+  await page.getByRole("region", { name: "This server" }).getByRole("button", { name: "Live stats" }).click();
+  await expect(page).toHaveURL(/\/stats$/);
+});
+
+test("the time of a run counts from when the server began", async ({ shellPage: page }) => {
+  await page.clock.setFixedTime(serverNow);
+  await mockCare(page, waitingState, running({ action: "clean", step: "removing" }));
+  await page.goto("/updates");
+  await expect(page.locator(".care-run-time")).toHaveText("1:24");
+});

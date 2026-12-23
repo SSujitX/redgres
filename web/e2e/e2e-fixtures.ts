@@ -5,6 +5,7 @@
  * session/status/audit mocked and the authenticated shell rendered.
  */
 import { test as base, expect, type Page, type Route } from "@playwright/test";
+import { calmHistory, calmStats, quietState } from "./server-data";
 
 // ---------------------------------------------------------------------------
 // Mock API response payloads
@@ -281,6 +282,11 @@ async function interceptShellAPIs(page: Page) {
 
   // Disk space, logs and audit log
   await page.route("**/api/v1/storage", (route) => jsonRoute(route, "GET", STORAGE_BODY));
+
+  // The server itself: calm, and with nothing to install
+  await page.route("**/api/v1/server/stats**", (route) => jsonRoute(route, "GET", calmStats));
+  await page.route("**/api/v1/server/stats/history", (route) => jsonRoute(route, "GET", calmHistory));
+  await page.route("**/api/v1/server/care", (route) => jsonRoute(route, "GET", { available: true, state: quietState, run: null }));
 
   // Redis keys
   await page.route("**/api/v1/redis/keys**", (route) => jsonRoute(route, "GET", REDIS_KEYS_BODY));
