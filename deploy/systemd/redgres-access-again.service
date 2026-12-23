@@ -1,6 +1,9 @@
 [Unit]
 Description=Look for a request that came while redgres-access was busy
 Documentation=https://github.com/SSujitX/redgres
+# The console could put something into its directory that ends the path unit. The
+# run before this one removed it.
+Wants=redgres-access.path
 # It runs after every run of redgres-access, however many there are.
 StartLimitIntervalSec=0
 

@@ -778,6 +778,7 @@ UNINSTALL_LOCAL_PATHS=(
   /etc/systemd/system/redgres-tls-issue.service
   /etc/systemd/system/redgres-tls-issue.path
   /etc/systemd/system/redgres-access.path
+  /etc/systemd/system/redgres-access.timer
   /etc/systemd/system/redgres-access.service
   /etc/systemd/system/redgres-access-again.service
   /etc/systemd/system/redgres-backup.service
@@ -2095,6 +2096,7 @@ if command -v systemctl >/dev/null 2>&1; then
   stop_systemd_unit redgres-backup.timer
   stop_systemd_unit redgres-backup.service
   # Stopped in the middle of a change, it needs the binary to take the change back.
+  stop_systemd_unit redgres-access.timer
   stop_systemd_unit redgres-access.path
   stop_systemd_unit redgres-access-again.service
   stop_systemd_unit redgres-access.service
@@ -2216,6 +2218,7 @@ rm -f "${UNIT_PATH}" \
   /etc/systemd/system/redgres-bootstrap-ufw-remove.service \
   /etc/systemd/system/redgres-bootstrap-ufw-remove.path \
   /etc/systemd/system/redgres-access.path \
+  /etc/systemd/system/redgres-access.timer \
   /etc/systemd/system/redgres-access.service \
   /etc/systemd/system/redgres-access-again.service \
   /etc/systemd/system/redgres-backup.service \

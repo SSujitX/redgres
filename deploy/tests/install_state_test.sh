@@ -678,13 +678,13 @@ t 'the root helpers of the console follow the installed version' '
   ! grep -q "^stop" "${W}/calls"'
 t 'the job that opens PostgreSQL runs once after every install, and follows the version' '
   export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_DOMAIN_UNIT_SRC="${REPO}/deploy/systemd" REDGRES_ACCESS_RESULT="${W}/result"
-  mkdir -p "${W}/units"; : >"${W}/calls"
+  mkdir -p "${W}/units" "${W}/on"; : >"${W}/calls"
   systemctl() {
     printf "%s\n" "$*" >>"${W}/calls"
     case "$1" in
-      is-enabled) [[ -e "${W}/on" ]] ;;
-      enable) : >"${W}/on" ;;
-      disable) rm -f "${W}/on" ;;
+      is-enabled) [[ -e "${W}/on/$3" ]] ;;
+      enable) : >"${W}/on/$2" ;;
+      disable) rm -f "${W}/on"/* ;;
       start) [[ ! -e "${W}/broken" ]] ;;
     esac
   }
@@ -692,28 +692,46 @@ t 'the job that opens PostgreSQL runs once after every install, and follows the 
   [[ -z "$(ls "${W}/units")" && ! -s "${W}/calls" ]]
   redgres_sync_access_units "usage: redgres [serve | access apply]"
   cmp "${W}/units/redgres-access.service" "${REPO}/deploy/systemd/redgres-access.service"
-  [[ -f "${W}/units/redgres-access.path" && -f "${W}/units/redgres-access-again.service" ]]
-  [[ "$(tail -n 4 "${W}/calls")" == "enable redgres-access.path
-start redgres-access.path
+  [[ "$(ls "${W}/units" | wc -l)" -eq 4 ]]
+  # A link in place of a request keeps the path unit from starting until the service ran.
+  [[ "$(tail -n 6 "${W}/calls")" == "enable redgres-access.timer
+start redgres-access.timer
 enable redgres-access.service
-start redgres-access.service" ]]
+start redgres-access.service
+enable redgres-access.path
+start redgres-access.path" ]]
   : >"${W}/broken"
   fails redgres_sync_access_units "usage: redgres [serve | access apply]"
   said "journalctl -u redgres-access"
-  rm "${W}/broken" "${W}/on"; : >"${W}/calls"
-  prints "left OFF" redgres_sync_access_units "usage: redgres [serve | access apply]"
+  # Not taken for a choice of the owner by the next run.
+  [[ "$(ls "${W}/on" | wc -l)" -eq 3 ]]
+  # An update brings the timer to a server that had only the path unit.
+  rm "${W}/broken" "${W}/on/redgres-access.timer" "${W}/units/redgres-access.timer"
+  redgres_sync_access_units "usage: redgres [serve | access apply]"
+  [[ -e "${W}/on/redgres-access.timer" ]]
+  rm "${W}/on/redgres-access.timer"
+  prints "redgres-access.timer left OFF" redgres_sync_access_units "usage: redgres [serve | access apply]"
+  [[ ! -e "${W}/on/redgres-access.timer" ]]
+  rm "${W}/on"/*; : >"${W}/calls"
+  prints "redgres-access: left OFF" redgres_sync_access_units "usage: redgres [serve | access apply]"
   ! grep -Eq "^(enable|start)" "${W}/calls"
   printf "{\"id\":\"\",\"open\":true}\n" >"${W}/result"
   out="$(redgres_sync_access_units "usage: redgres [serve]")"
   [[ "${out}" == *"removed, because this version does not have it"* && "${out}" == *"stays OPEN"* ]]
   [[ -z "$(ls "${W}/units")" ]]
-  grep -qx "disable --now redgres-access.path redgres-access.service" "${W}/calls"'
+  grep -qx "disable --now redgres-access.timer redgres-access.path redgres-access.service" "${W}/calls"'
 t 'no request of the console gets lost between two runs of the access job' '
   units="${REPO}/deploy/systemd"
   grep -qx "OnSuccess=redgres-access-again.service" "${units}/redgres-access.service"
   # Without it systemd refuses the sixth start within ten seconds.
   grep -qx "StartLimitIntervalSec=0" "${units}/redgres-access.service"
   grep -qx "StartLimitIntervalSec=0" "${units}/redgres-access-again.service"'
+t 'the access job looks every hour, and brings its trigger back' '
+  units="${REPO}/deploy/systemd"
+  grep -qx "Unit=redgres-access.service" "${units}/redgres-access.timer"
+  grep -qx "Wants=redgres-access.path" "${units}/redgres-access-again.service"
+  # Whatever keeps the path unit from starting would otherwise start the job without end.
+  ! grep -q "^OnFailure=" "${units}"/redgres-access*'
 t 'a repeated install leaves an open PostgreSQL open, and a closed one closed' '
   export REDGRES_PGBOUNCER_INI="${W}/pgbouncer.ini" REDGRES_PGBOUNCER_USERLIST="${W}/userlist.txt" REDGRES_POSTGRES_PASSFILE="${W}/pass" REDGRES_PGBOUNCER_SKIP_HOST=1
   echo secret >"${W}/pass"
