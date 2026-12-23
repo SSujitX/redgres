@@ -29,7 +29,7 @@ func (s *Service) Truncate(ctx context.Context, database string) (TruncateResult
 	if err != nil {
 		return empty, mapCatalogError(err)
 	}
-	if !s.policy.Manageable(row.Name, row.Owner, row.AllowConn, row.IsTemplate) {
+	if !s.policy.Manageable(row) {
 		return empty, ErrNotFound
 	}
 	listed, err := s.catalog.ListTables(ctx, row.Name)

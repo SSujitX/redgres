@@ -59,14 +59,14 @@ func (p Policy) OwnerDenied(owner string) bool {
 	return ok
 }
 
-func (p Policy) Manageable(name, owner string, allowConn, isTemplate bool) bool {
-	if !allowConn || isTemplate {
+// Manageable reports a project database. A template of a superuser belongs to the
+// server. Any other one is the mark of its owner, who could otherwise hide the
+// database from the console with it.
+func (p Policy) Manageable(row CatalogRow) bool {
+	if !row.AllowConn || (row.IsTemplate && row.OwnerIsSuperuser) {
 		return false
 	}
-	if p.DatabaseDenied(name) || p.OwnerDenied(owner) {
-		return false
-	}
-	return true
+	return !p.DatabaseDenied(row.Name) && !p.OwnerDenied(row.Owner)
 }
 
 func setOf(values []string) map[string]struct{} {

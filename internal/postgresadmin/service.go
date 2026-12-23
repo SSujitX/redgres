@@ -63,7 +63,7 @@ func (s *Service) List(ctx context.Context) (ListResult, error) {
 	}
 	out := ListResult{Databases: make([]ListItem, 0, len(rows))}
 	for _, row := range rows {
-		if !s.policy.Manageable(row.Name, row.Owner, row.AllowConn, row.IsTemplate) {
+		if !s.policy.Manageable(row) {
 			continue
 		}
 		if len(out.Databases) >= listCap {
@@ -121,7 +121,7 @@ func (s *Service) Details(ctx context.Context, name string) (DatabaseDetails, er
 	if err != nil {
 		return DatabaseDetails{}, mapCatalogError(err)
 	}
-	if !s.policy.Manageable(row.Name, row.Owner, row.AllowConn, row.IsTemplate) {
+	if !s.policy.Manageable(row) {
 		return DatabaseDetails{}, ErrNotFound
 	}
 	return DatabaseDetails{
@@ -162,7 +162,7 @@ func (s *Service) Connection(ctx context.Context, name string) (Connection, erro
 	if err != nil {
 		return Connection{}, mapCatalogError(err)
 	}
-	if !s.policy.Manageable(row.Name, row.Owner, row.AllowConn, row.IsTemplate) {
+	if !s.policy.Manageable(row) {
 		return Connection{}, ErrNotFound
 	}
 	return Connection{
@@ -188,7 +188,7 @@ func (s *Service) Reveal(ctx context.Context, name string) (RevealedConnection, 
 	if err != nil {
 		return RevealedConnection{}, mapCatalogError(err)
 	}
-	if !s.policy.Manageable(row.Name, row.Owner, row.AllowConn, row.IsTemplate) {
+	if !s.policy.Manageable(row) {
 		return RevealedConnection{}, ErrNotFound
 	}
 	if row.Owner == "" {
@@ -227,7 +227,7 @@ func (s *Service) Tables(ctx context.Context, name string) (TableListResult, err
 	if err != nil {
 		return TableListResult{}, mapCatalogError(err)
 	}
-	if !s.policy.Manageable(row.Name, row.Owner, row.AllowConn, row.IsTemplate) {
+	if !s.policy.Manageable(row) {
 		return TableListResult{}, ErrNotFound
 	}
 	items, err := s.catalog.ListTables(ctx, row.Name)
@@ -318,7 +318,7 @@ func (s *Service) manageableTable(ctx context.Context, database, schema, table s
 	if err != nil {
 		return CatalogRow{}, mapCatalogError(err)
 	}
-	if !s.policy.Manageable(row.Name, row.Owner, row.AllowConn, row.IsTemplate) {
+	if !s.policy.Manageable(row) {
 		return CatalogRow{}, ErrNotFound
 	}
 	return row, nil
@@ -461,10 +461,10 @@ func (s *Service) SecurityOverview(ctx context.Context) (SecurityOverview, error
 	databases := make([]SecurityDatabase, 0, len(rows))
 	publicConnect := 0
 	for _, row := range rows {
-		if row.IsTemplate {
+		protected := !s.policy.Manageable(row)
+		if row.IsTemplate && protected {
 			continue
 		}
-		protected := !s.policy.Manageable(row.Name, row.Owner, row.AllowConn, row.IsTemplate)
 		// PostgreSQL's own database is open to every role on any server, so
 		// only project databases count as something to look at.
 		if row.PublicCanConnect && !protected {

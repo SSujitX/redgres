@@ -33,10 +33,10 @@ func (s *Service) lookupRotateTarget(ctx context.Context, name string) (CatalogR
 	if err != nil {
 		return CatalogRow{}, mapCatalogError(err)
 	}
-	if row.Owner == "" || !row.AllowConn || row.IsTemplate {
+	if row.Owner == "" || !row.AllowConn || (row.IsTemplate && row.OwnerIsSuperuser) {
 		return CatalogRow{}, ErrNotFound
 	}
-	if !s.policy.Manageable(row.Name, row.Owner, row.AllowConn, row.IsTemplate) || s.policy.OwnerDenied(row.Owner) {
+	if !s.policy.Manageable(row) || s.policy.OwnerDenied(row.Owner) {
 		return CatalogRow{}, ErrProtected
 	}
 	if !row.OwnerCanLogin || row.OwnerIsSuperuser {
