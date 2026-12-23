@@ -422,7 +422,7 @@ Unknown source `404`; bad parameter `400`; helper missing or not answering `503`
 | Answer | When |
 |---|---|
 | `401` `unauthorized` | The key is unknown, deleted, expired or malformed. The answer does not say which |
-| `403` `insecure_transport` | The request came neither to the HTTPS address of the console nor to a loopback address |
+| `403` `insecure_transport` | The request came neither to the HTTPS address of the console nor from the server itself to a loopback address |
 | `403` `csrf_invalid` | The request carries an `Origin` that is not the console's |
 | `403` `console_only` | No key may use this route. `message` gives the reason |
 | `403` `forbidden` | The key does not have the capability. `fields.capability` names it |
