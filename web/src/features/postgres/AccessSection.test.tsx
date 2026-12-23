@@ -239,7 +239,7 @@ describe("a request that is refused", () => {
 
   it.each([
     [409, "operation_in_progress", "Another change is running."],
-    [409, "not_available", "Redgres did not install this PostgreSQL."],
+    [409, "conflict", "Redgres did not install this PostgreSQL."],
     [503, "dependency_unavailable", "The server is busy."],
   ])("shows what the server says: %s %s", async (status, code, message) => {
     const { inside, password } = await refused([refusal(status, code, message)]);
