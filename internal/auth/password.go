@@ -42,12 +42,16 @@ var (
 
 var dummyEncodedHash string
 
+// The dummy is a random salt and a random sum. Verifying against it costs what a
+// real one costs, and nothing has to be hashed when the program starts: the root
+// helpers are the same program and start for every request.
 func init() {
-	hash, err := Hash("redgres-dummy-password-not-used")
-	if err != nil {
+	p := DefaultParams()
+	random := make([]byte, p.SaltLen+p.KeyLen)
+	if _, err := rand.Read(random); err != nil {
 		panic(err)
 	}
-	dummyEncodedHash = hash
+	dummyEncodedHash = encode(p, random[:p.SaltLen], random[p.SaltLen:])
 }
 
 type Params struct {
