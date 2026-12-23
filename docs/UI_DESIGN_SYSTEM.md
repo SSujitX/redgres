@@ -58,7 +58,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 - Only things that float (menus, dialogs, tooltips) have a shadow.
 - Controls are 36px high for a mouse, and 44px for touch and on every screen under 768px (`--control`). Text fields in a form are 40px, those in a toolbar (search, filter) 36px, and the page-size menu 28px. All of them grow to 44px in the same cases.
 - Page content is at most 1720px wide (`--content-width`) and centred in the space beside the sidebar. The top bar uses the same two edges (`--edge-space`). The measure is the same on every page, so nothing moves sideways between them; text keeps its own shorter measure.
-- Icons: Phosphor, regular weight, solid for the current page (`Icon`). PostgreSQL and Redis use their own marks (`EngineMark`). An icon button without visible text needs an accessible name and a `title`; the rail shows its own label instead.
+- Icons: Phosphor, regular weight, solid for the current page (`Icon`). PostgreSQL and Redis use their own marks (`EngineMark`), and the server has one of the same weight for the menu (`TreeMark`). No two pages of the menu share an icon. An icon button without visible text needs an accessible name and a `title`; the rail shows its own label instead.
 
 ### Shared components
 
@@ -96,7 +96,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `.steady-label` | The label of a button that changes while it works. `data-longest` holds the width |
 | `.log-lines` | Lines of a log in shared columns: time, level, origin, text. No zebra, no boxes; only a warning or an error has a mark, and its word, and only a line that is cut has a chevron |
 | `confirmLeave`, `useLeaveGuard` (`leaveGuard.ts`) | Everything that leaves a page asks here first, so a one-time password can stop it |
-| `ServiceLead` with `.service-row`, `StateText` | One service or tool: mark, name, purpose, state. Overview, System and Expert tools share it |
+| `ServiceLead` with `.service-row`, `StateText` | One service or tool: mark, name, purpose, state. **Health and backups** and **Domain & Network** share it |
 | `.browse` and `.browse-row` | A full-width list of things to open, for databases and ACL users |
 | `ItemStrip` | Stands above an opened thing: the way back, and its neighbours in the list. One Tab stop, arrow keys between the neighbours |
 | `useInspectorFocus` | Moves focus into what was opened and back to its row |
@@ -108,7 +108,8 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `useChangeSwitches` | What this console may change, and the question that allows it |
 | `UnsavedQuestion` | Asks before unsaved changes are lost |
 | `PasswordField` | The owner's Redgres password. Always the last field of a dialog |
-| `RecentAudit` | The short audit list of Overview and Expert tools |
+| `RecentAudit` | The short audit list of Overview |
+| `.tool-missing`, `.tool-facts`, `.tool-events` | The page of pgAdmin or Redis Insight: what is missing and the way to it, what to enter the first time, and when the tool was opened |
 | `.danger-zone` | The destructive actions, at the end of what they belong to |
 | `.open-more` | What is needed rarely, closed under its name: the settings and data removal of a database |
 | `.loading-line` and the page skeletons | The first load. A skeleton has the shape of the content it stands for, and it does not move. What is known before the answer (service names, labels) is already real text |
@@ -117,13 +118,14 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 
 ## 3. Authenticated application shell
 
-- **Sidebar**, 248px on `canvas`: wordmark, navigation, then health and version. Overview stands alone; PostgreSQL and Redis are trees; the pages about the server follow after a gap. The set of pages never changes while navigating, so nothing jumps; only a folded engine opens for the page that was asked for. Entries and wordmark are links (`PageLink`), so a page can be opened in a new tab. "Create database" is an action and a button: it appears as a plus on the Databases row while a PostgreSQL page is open.
-- **Tree** (`PrimaryNav`): the name of the engine is a full row and a button, with its mark in its own colour, weight 600, and a chevron on the same axis as the plus of Databases. The icons of its pages begin where the name does. A 1px line starts below the mark and bends to each page; every page draws its own piece, so the line fits rows of any height and stays still while a page is pressed. Room for the focus ring (5px) is part of what the fold cuts off.
-- **Rail**, 69px between 768 and 1023px: icons with a label on hover and focus. Small marks stand above the pages of each engine; nothing folds there.
-- **Low windows**: from 734px of height down the gaps between the groups go from 12 to 6px and the rows from 34 to 29px; for touch only the gaps change, to 8px, under 800px. The rail has 33px rows under 800px of height for a mouse; under 640px, or 800px for touch, it scrolls and its labels are for screen readers only. Touch rows stay 44px.
+- **Sidebar**, 256px on `canvas`: wordmark, navigation, then health and version. Overview stands alone; PostgreSQL, Redis and Server are trees; API and MCP, Settings and Documentation follow after a gap. The set of pages never changes while navigating, so nothing jumps; only a folded tree opens for the page that was asked for. Every name fits on one line, also in the weight of the open page. Entries and wordmark are links (`PageLink`), so a page can be opened in a new tab. "Create database" is an action and a button: it appears as a plus on the Databases row while a PostgreSQL page is open.
+- **Tree** (`PrimaryNav`): the name is a full row and a button, weight 600, with its mark and a chevron on the same axis as the plus of Databases and the dot of an open shell. The marks of the engines have their own colour, that of the server is `ink-soft`. The icons of its pages begin where the name does. A 1px line starts below the mark and bends to each page; every page draws its own piece, so the line fits rows of any height and stays still while a page is pressed. Room for the focus ring (5px) is part of what the fold cuts off.
+- **Rail**, 69px between 768 and 1023px: icons with a label on hover and focus. Small marks stand above the pages of each tree; nothing folds there.
+- **Low windows**: for a mouse all 21 rows stay in view down to 777px of height. They are 34px high from 927px on, 30px from 843px, and 28px below that. The gaps between the groups go from 12 to 10px with the last step, and to 6px under 793px. Rows have even heights, so the icons stand on whole pixels. For touch the rows stay 44px, and only the gaps change, to 8px, under 800px.
+- The rail has 44px squares from 1016px of height on and the rows of the sidebar below that. Under 704px, or under 1016px for touch, it scrolls, and its labels are for screen readers only.
 - **Drawer** under 768px, opened from the top bar, 300px wide and at most 86% of the screen. It traps focus, closes on selection and Escape, and restores focus.
 - **Top bar**, 60px (56px on phones), white; a rule appears only when content scrolls under it. Search at the left edge of the page content; help, theme and the owner menu at its right edge. The page names itself in its title, not in the bar. On phones search becomes an icon, and Help leaves: Documentation is in the drawer.
-- Health in the sidebar comes from the shell-owned status request. Below 1024px it is a mark in the top bar that opens System. No shell surface shows hostnames, URLs or DSNs.
+- Health in the sidebar comes from the shell-owned status request. Below 1024px it is a mark in the top bar that opens Health and backups. No shell surface shows hostnames, URLs or DSNs.
 - Page actions belong in the page header, never in the top bar.
 
 ### Search
@@ -141,7 +143,7 @@ Breakpoints describe behavior, not device brands:
 | 320–599px | top bar and drawer | One column, 16px gutters. Dialogs are bottom sheets, and their actions share the width |
 | 600–767px | top bar and drawer | One column, 16px gutters. Dialogs float again |
 | 768–1023px | 69px rail and top bar | 28px gutters |
-| 1024px and above | 248px sidebar and top bar | 40px gutters. Logs shows its list beside the lines, and Documentation its contents beside the article, only from 1280px |
+| 1024px and above | 256px sidebar and top bar | 40px gutters. Logs shows its list beside the lines, and Documentation its contents beside the article, only from 1280px |
 
 Required responsive invariants:
 
@@ -221,7 +223,7 @@ Motion explains where something came from or confirms a press. It is never decor
 | Menu | fades and scales from 0.96 at its trigger, `--motion-base` |
 | Dialog | fades, rises 6px and scales from 0.98, `--motion-base`; a phone sheet rises 24px. Cancel and Escape fade it out in `--motion-fast` |
 | Drawer | slides, `--motion-base`, `--ease-drawer` |
-| Engine in the menu | the rows below close over its pages or make room for them, and the chevron turns, `--motion-base` |
+| Tree in the menu | the rows below close over its pages or make room for them, and the chevron turns, `--motion-base` |
 | Wiring | draws once when Overview or sign-in opens, `--motion-draw` |
 | Choosing a table | the page scrolls to its rows; at once under reduced motion |
 | Search, page changes, selection, theme | none: they happen too often, many by keyboard. The theme changes everywhere in one frame |

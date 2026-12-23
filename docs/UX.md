@@ -8,20 +8,26 @@ The user is the owner of one server. The main tasks: see whether everything is r
 
 | Group | Page | Path |
 |---|---|---|
-| | **Overview** | `/` |
+| – | **Overview** | `/` |
 | **PostgreSQL** | **Databases** | `/postgres` |
 | | **Security overview** | `/postgres/security` |
+| | **pgAdmin** | `/postgres/pgadmin` |
 | **Redis** | **Keys** | `/redis/keys` |
 | | **ACL users** | `/redis` |
 | | **Permission presets** | `/redis/presets` |
-| | **Audit** | `/audit` |
-| **System** | **System** | `/system` |
-| | **Domain & Network** | `/domain` |
+| | **Redis Insight** | `/redis/insight` |
+| **Server** | **Live stats** | `/stats` |
+| | **Health and backups** | `/system` |
+| | **Updates and clean-up** | `/updates` |
 | | **Logs** | `/logs` |
+| | **Audit** | `/audit` |
 | | **Terminal** | `/terminal` |
-| | **API and MCP** | `/api-keys`, its reference `/api-keys/reference` |
-| | **Expert tools** | `/tools` |
-| | **Documentation** | `/docs` |
+| | **Domain & Network** | `/domain` |
+| – | **API and MCP** | `/api-keys`, its reference `/api-keys/reference` |
+| – | **Settings** | `/settings` |
+| – | **Documentation** | `/docs` |
+
+A dash marks a page that stands alone in the menu.
 
 - Reload, bookmarks, Back and Forward work. An unknown path shows Overview.
 - The path names the page and nothing else. A chosen database, table, key, ACL user, article, search text or credential never enters the URL.
@@ -30,11 +36,13 @@ The user is the owner of one server. The main tasks: see whether everything is r
 ## Shell
 
 - The sidebar, 1024px and wider, holds the wordmark (opens Overview), the navigation, the health word and the version.
-- PostgreSQL and Redis hold their pages like the branches of a tree. Pressing the name folds the pages away and brings them back. Both start open, and an engine opens by itself when one of its pages is opened from anywhere: Overview, Search, Back. Folded around the open page, its name takes the place of that page in the menu and is marked as current. A fold lasts until the next reload and is stored nowhere.
+- PostgreSQL, Redis and Server hold their pages like the branches of a tree. Pressing the name folds the pages away and brings them back. All three start open, and one opens by itself when one of its pages is opened from anywhere: Overview, Search, Back. Folded around the open page, its name takes the place of that page in the menu and is marked as current. A fold lasts until the next reload and is stored nowhere.
+- A green dot at **Terminal** says that a shell is open. While Terminal is folded away, the dot stands at **Server**.
+- The title in the browser tab is the group and the page as the menu names them, or the title of the open article.
 - Navigation entries are links. Ctrl/Cmd-click or a middle click opens the page in a new tab; a plain click stays in the console.
 - The rail, 768 to 1023px, holds icons only and always shows every page. A label appears on hover and on keyboard focus. In a window too low for all icons the rail scrolls, and the labels are left to screen readers.
-- Every page stays reachable in a low window: entries and gaps get smaller first, and what still does not fit scrolls, with a fade at the lower edge that is never larger than what is out of sight.
-- The drawer, below 768px, opens with **Open menu** and starts on the current page, or on its engine while that is folded. It closes on selection, Escape, **Close menu** or a press on the backdrop.
+- Every page stays reachable in a low window: entries and gaps get smaller first, and what still does not fit scrolls, with a fade at the lower edge that is never larger than what is out of sight. For a mouse, the whole menu fits at 1280×800 with everything unfolded.
+- The drawer, below 768px, opens with **Open menu** and starts on the current page, or on the name of its group while that is folded. It closes on selection, Escape, **Close menu** or a press on the backdrop.
 - **Create database** is a plus on the Databases row of the sidebar and the drawer. It is there only while a PostgreSQL page is open.
 - The top bar holds **Search**, **Help** (opens Documentation), the theme button and the owner menu. Phones leave out Help.
 - The theme follows the operating system, also while the page is open, until the owner chooses. The choice is the only thing Redgres keeps in browser storage.
@@ -43,8 +51,8 @@ The user is the owner of one server. The main tasks: see whether everything is r
 
 - The words are **Healthy**, **Degraded**, **Health unavailable** and **Checking health**.
 - Healthy means that Redgres state, PostgreSQL direct, PgBouncer and Redis each report reachable or are not set up. Tool links do not count.
-- Below 1024px the mark sits in the top bar, shows its word on hover and focus, and opens System.
-- The state is read when the console opens and whenever Overview or System reads it. It is not polled.
+- Below 1024px the mark sits in the top bar, shows its word on hover and focus, and opens Health and backups.
+- The state is read when the console opens and whenever Overview or Health and backups reads it. It is not polled.
 
 ### Owner menu
 
@@ -357,15 +365,17 @@ It answers whether everything is running, whether the owner could get it back af
 - Under 10% of free space a warning says that a full disk stops PostgreSQL, and **What to do** opens the documentation there. A disk whose size cannot be told is left out; if the size of the logs cannot be read, the page says so and the choice still works. If reading again fails, the last answer stays below the message.
 - **Changes to your data** holds the six permissions of [Changing stored data](#changing-stored-data) as switches. Turning one on asks for the Redgres password; turning one off does not. A switch that the server configuration sets says so and cannot be moved.
 
-## Expert tools
+## pgAdmin and Redis Insight
 
-pgAdmin and Redis Insight have their own page.
+Each tool has a page of its own below its engine. It answers what the tool is for, what to enter there the first time, and who opened it.
 
-- **Open pgAdmin** and **Open Redis Insight** open the tool in a new tab through a one-time link. The page never shows the link.
-- If a tool has no address yet, the page says to set up Domain & Network first.
-- **Reveal pgAdmin login** opens a ticket with the e-mail address and password. It can be revealed again.
+- The first sentences also say that what is done in the tool passes none of the checks of this console and is not in **Audit**.
+- **Open pgAdmin** and **Open Redis Insight** open the tool in a new tab through a one-time link. The page never shows the link. Overview has the same two buttons.
+- A tool without an address has no such button. The page says so and leads to **Domain & Network**.
 - If the browser blocks the new tab, the page asks to allow pop-ups.
-- **Recent tool activity** shows launches and reveals from the newest audit events. It refreshes only while the tab is visible.
+- **Reveal login** opens a ticket with the e-mail address, the password and the master password of pgAdmin. It can be revealed again. Without a login on the server there is no button, and one line says why.
+- **The first time** shows the host and the port to enter, and leads to the page the account comes from. **See every step** opens the documentation at that place.
+- **Recent activity** shows when this tool was opened and its login revealed, at most six of the newest 100 audit events. It is read when the page opens, after each use, and when the owner comes back to the tab. It is not polled.
 
 ## Domain & Network
 

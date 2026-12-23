@@ -7,8 +7,8 @@
 | `console.onelifeltd.xyz` | Redgres Console | `127.0.0.1:8790` during migration; selected final loopback port | Tunnel + Access | Primary UI |
 | `database.onelifeltd.xyz` | Legacy FastAPI PostgreSQL console | `127.0.0.1:6969` | Tunnel + Access | Retire after observation |
 | `redis-admin.onelifeltd.xyz` | Legacy Redact ACL console | `127.0.0.1:8787` | Tunnel + Access | Retire after observation |
-| `pgadmin.onelifeltd.xyz` | Optional pgAdmin | loopback tool gate (default `127.0.0.1:5050`) → container | Tunnel + Access | Expert tool; open from the **Expert tools** page |
-| `redis-insight.onelifeltd.xyz` | Optional Redis Insight | loopback tool gate (default `127.0.0.1:5540`) → container | Tunnel + Access | Data explorer; open from the **Expert tools** page |
+| `pgadmin.onelifeltd.xyz` | Optional pgAdmin | loopback tool gate (default `127.0.0.1:5050`) → container | Tunnel + Access | Expert tool; open from **PostgreSQL → pgAdmin** |
+| `redis-insight.onelifeltd.xyz` | Optional Redis Insight | loopback tool gate (default `127.0.0.1:5540`) → container | Tunnel + Access | Data explorer; open from **Redis → Redis Insight** |
 | `db.onelifeltd.xyz` | PostgreSQL direct and pooled client endpoint | public `5432`, `6432` | DNS-only | Permanent raw DB endpoint |
 | `rs.onelifeltd.xyz` | Redis TLS client endpoint | public `6380` | DNS-only | Permanent raw DB endpoint |
 
