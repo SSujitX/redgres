@@ -233,7 +233,7 @@ Revoke/rotate in Cloudflare, update only the matching secret file/service, verif
 
 ## PostgreSQL for other computers
 
-The owner opens and closes it in the console, PostgreSQL → Security overview. The root job `redgres-access` does the work and restarts PostgreSQL and PgBouncer when it opens or closes; a change of the addresses alone restarts nothing and ends the connections of those that are no longer listed. That takes up to a minute when one of them has connected and not logged in yet. What it did stands in `journalctl -u redgres-access`, what is in force in `/var/lib/redgres-access/postgres.result`.
+The owner opens and closes it in the console, under **Settings**, PostgreSQL. The root job `redgres-access` does the work and restarts PostgreSQL and PgBouncer when it opens or closes; a change of the addresses alone restarts nothing and ends the connections of those that are no longer listed. That takes up to a minute when one of them has connected and not logged in yet. What it did stands in `journalctl -u redgres-access`, what is in force in `/var/lib/redgres-access/postgres.result`.
 
 **Close it over SSH**, also when the console does not answer:
 
@@ -271,6 +271,12 @@ Then run `systemctl start redgres-access` if the job is installed, so that the c
 A computer that is listed and still cannot connect is most often stopped by the firewall of the hosting provider.
 
 Superusers and other powerful roles are refused by name, and PgBouncer knows the addresses of the server by number. After creating such a role with another tool, or after the server got another address, run `systemctl start redgres-access`; it renews both lists. It also runs at every start of the server.
+
+Before you open it:
+
+- **Your own lines in `pg_hba.conf`** stand above the ones of Redgres and win. A line that lets in every address was harmless while PostgreSQL listened on this server only, and counts from then on.
+- **A container on this server is another computer** for PostgreSQL, unless it uses the network of the host. List its network, for example `172.17.0.0/16`.
+- **Behind NAT**, where the public address does not belong to the server itself, list that address too when programs on this server use the public URL.
 
 ## Database destructive action
 
