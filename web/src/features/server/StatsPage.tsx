@@ -16,12 +16,14 @@ import { clock, duration, problemsOf, type Problem } from "./words";
 
 type StatsPageProps = {
   csrf: string;
+  /** A service stopped or came back, or the server fell silent. */
+  onServicesChanged?: () => void;
   onNavigate: (id: SectionId) => void;
   onSelectArticle: (id: string, place?: string) => void;
 };
 
 /** How this server is doing: the last hour, what uses it now, and what is running out. */
-export default function StatsPage({ csrf, onNavigate, onSelectArticle }: StatsPageProps) {
+export default function StatsPage({ csrf, onServicesChanged, onNavigate, onSelectArticle }: StatsPageProps) {
   const [reader] = useState(() => new StatsReader());
   const { stats, points, everyMs, complete, live } = useSyncExternalStore(reader.subscribe, reader.snapshot);
 
@@ -58,6 +60,12 @@ export default function StatsPage({ csrf, onNavigate, onSelectArticle }: StatsPa
   const problems = stats ? problemsOf(stats, points) : [];
   const strained = new Set<Measure>(problems.flatMap(({ id }) => (id === "cpu" || id === "memory" ? [id] : [])));
   const lost = live === "retrying";
+  const running = lost ? "nobody knows" : (stats?.services.map((service) => `${service.id} ${service.running}`).join() ?? "");
+  useEffect(() => {
+    if (running !== "") {
+      onServicesChanged?.();
+    }
+  }, [running, onServicesChanged]);
   const nothing = stats !== null && !stats.cpu && !stats.memory && !stats.network && !stats.disk_activity;
   // One sentence says it. A page of empty sections would only repeat it.
   const blind = nothing && !stats.system && stats.disks.length + stats.services.length + stats.processes.length === 0;
@@ -176,7 +184,7 @@ function summary({ at, system }: Stats, problems: Problem[], nothing: boolean): 
   return `${first}${problems.length === 0 ? " Nothing is running out." : ""}`.trim();
 }
 
-type WayProps = Omit<StatsPageProps, "csrf"> & { problem: Problem; onFreeUp: (from: HTMLElement) => void };
+type WayProps = Pick<StatsPageProps, "onNavigate" | "onSelectArticle"> & { problem: Problem; onFreeUp: (from: HTMLElement) => void };
 
 function Way({ problem, onFreeUp, onNavigate, onSelectArticle }: WayProps) {
   const ways: Record<Problem["way"], [string, (from: HTMLElement) => void]> = {

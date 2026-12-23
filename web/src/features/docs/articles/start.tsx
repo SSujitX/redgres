@@ -324,7 +324,8 @@ export function YourAccount() {
       <H2>Change the password</H2>
       <ol>
         <li>
-          Open the menu with your name at the top right and choose <Ui>Change password</Ui>.
+          Open the menu with your name at the top right and choose <Ui>Change password</Ui>. The same button is on the
+          page <Ui>Settings</Ui>, under <Ui>Your password</Ui>.
         </li>
         <li>
           Enter the present password and a new one. It needs at least 15 characters and must not be your user name. A

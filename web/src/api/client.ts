@@ -54,6 +54,27 @@ function publishSessionExpired(): void {
   }
 }
 
+const answerListeners = new Set<(answered: boolean) => void>();
+
+/** Notified of every request: whether the server answered it, whatever it said. */
+export function subscribeAnswers(listener: (answered: boolean) => void): () => void {
+  answerListeners.add(listener);
+  return () => {
+    answerListeners.delete(listener);
+  };
+}
+
+function publishAnswer(answered: boolean): void {
+  for (const listener of answerListeners) {
+    listener(answered);
+  }
+}
+
+/** While Redgres is away, the tunnel in front of it answers in its place, with a page of its own. */
+export function isAnswer(result: ApiResult<unknown>): boolean {
+  return result.status < 502 || (result.body as ApiErrorBody | null)?.error !== undefined;
+}
+
 function headerGet(headers: Headers, name: string): string | null {
   return headers.get(name);
 }
@@ -108,6 +129,12 @@ export async function apiRequest<T>(
     ...rest,
     credentials: "same-origin",
     headers,
+  }).catch((reason: unknown) => {
+    // A request that was taken back says nothing about the server.
+    if (!init.signal?.aborted) {
+      publishAnswer(false);
+    }
+    throw reason;
   });
   let body = {} as T;
   try {
@@ -120,6 +147,7 @@ export async function apiRequest<T>(
     body,
     retryAfter: headerGet(response.headers, "Retry-After"),
   };
+  publishAnswer(isAnswer(result));
   if (result.status === 401 && path !== sessionPath && path !== loginPath) {
     publishSessionExpired();
   }

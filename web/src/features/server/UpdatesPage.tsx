@@ -18,6 +18,8 @@ import { duration } from "./words";
 
 type UpdatesPageProps = {
   csrf: string;
+  /** A run has ended, and with it a service may have stopped or come back. */
+  onServicesChanged?: () => void;
   onNavigate: (id: SectionId) => void;
   onSelectArticle: (id: string, place?: string) => void;
 };
@@ -29,8 +31,9 @@ const repair = "curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/mas
 const notLooked = "The server did not take the request. Try again.";
 
 /** What waits on this server, what each action would do, and what happens now. */
-export default function UpdatesPage({ csrf, onNavigate, onSelectArticle }: UpdatesPageProps) {
+export default function UpdatesPage({ csrf, onServicesChanged, onNavigate, onSelectArticle }: UpdatesPageProps) {
   const { care, error, silentSince, news, look, accept } = useCare((run) => {
+    onServicesChanged?.();
     if (run.action === "upgrade" && !run.failed) {
       // This page still belongs to the version from before.
       window.location.reload();

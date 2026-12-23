@@ -7274,7 +7274,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Component status is unavailable. Try again.");
-    expect(await screen.findByLabelText("Aggregate health: Health unavailable")).toHaveClass(
+    expect(await screen.findByLabelText("Aggregate health: No answer")).toHaveClass(
       "aggregate-health-unavailable",
     );
     expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();

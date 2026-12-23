@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { errorMessage } from "../../api/client";
 import { fetchStorage, type Storage } from "../../api/storage";
 
-const unavailable = "These sizes could not be loaded. Try again.";
+const unavailable = "The sizes on the disk could not be loaded.";
 
 export type StorageAnswer = {
   /** The last answer. It stays when reading it again fails. */

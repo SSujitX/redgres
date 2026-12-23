@@ -1,7 +1,9 @@
 import { Fragment, type ReactNode } from "react";
+import BreakAfter from "./BreakAfter";
 
 /**
- * Keeps an option, a path or a quoted name in one piece: a word goes to the next line whole, if it fits there. A call
+ * Keeps an option, a path or a quoted name in one piece: a word goes to the next line whole, if it fits there. An address
+ * that is longer than a line goes on after a slash, so that no name in it is cut and two of them can be compared. A call
  * of PowerShell has no spaces, so it may also break before its first argument and after the name of a class. The sign that the command goes on in the next
  * line stays with the word before it.
  */
@@ -14,7 +16,7 @@ function wholeWords(line: string, indented: boolean): ReactNode[] {
         {word === "\0" ? (
           <wbr />
         ) : /["/-]|\S\s+\S/.test(word) || (indented && index === 0) ? (
-          <span>{word}</span>
+          <span>{word.includes("/") ? <BreakAfter mark="/" text={word} /> : word}</span>
         ) : (
           word
         )}

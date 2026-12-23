@@ -25,6 +25,7 @@ function daysText(days: number): string {
 /** How much of the server logs and of the audit log stays, beside what is there now. */
 export default function RecordLimits({ csrf, answer }: { csrf: string; answer: StorageAnswer }) {
   const { storage, error, readAgain, saved } = answer;
+  // Without any answer the page says so. This is about counting again, after a change.
   return (
     <>
       {error ? <LoadProblem text={error} onRetry={readAgain} /> : null}
