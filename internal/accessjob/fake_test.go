@@ -382,6 +382,9 @@ func (f *fakeServer) Run(ctx context.Context, account, program string, args ...s
 		}
 		return "", nil
 	case strings.Contains(line, "port=6432") && strings.Contains(f.files[targetsFile], "pgbouncer_user="+account+"\n"):
+		if !strings.Contains(line, "host="+map[string]string{"postgres": "/run/postgresql", "pgbouncer": "/run/pgbouncer"}[account]+" ") {
+			return "", errors.New("no socket there")
+		}
 		return f.runBouncerAdmin(last)
 	case account != "postgres" || strings.Contains(line, "port=6432"):
 		return "", errors.New("wrong account " + account)

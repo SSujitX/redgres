@@ -629,8 +629,12 @@ func (j *Job) psql(ctx context.Context, c *cluster, query string) ([]string, err
 func (j *Job) bouncerAdmin(ctx context.Context, c *cluster, command string) ([]map[string]string, error) {
 	ctx, stop := context.WithTimeout(ctx, commandTime)
 	defer stop()
+	dir := socketDir
+	if c.family == hostsystem.RHEL {
+		dir = "/run/pgbouncer" // where its package lets it write
+	}
 	out, err := j.System.Run(ctx, c.bouncerAccount, c.bin()+"psql", "-X", "-q", "-A", "-F", "\t", "-P", "footer=off", "-v", "ON_ERROR_STOP=1",
-		"-d", "host="+socketDir+" port="+strconv.Itoa(pooledPort)+" user=pgbouncer dbname=pgbouncer", "-c", command)
+		"-d", "host="+dir+" port="+strconv.Itoa(pooledPort)+" user=pgbouncer dbname=pgbouncer", "-c", command)
 	if err != nil {
 		return nil, err
 	}
