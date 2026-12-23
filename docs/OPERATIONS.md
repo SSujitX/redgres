@@ -127,6 +127,34 @@ docker ps --filter name=redgres-
 
 PostgreSQL/PgBouncer/extension packages are not part of an ordinary Redgres application update. Apply those only through a separately approved plan from [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md), with exact package and extension release notes, database backups, preload/config diff, capacity review, maintenance window and restore evidence.
 
+## Updates and restarts of the server
+
+The page **Updates** of the console installs the updates of the system, removes what nothing needs any more, restarts one service or the whole server, and installs a new release of Redgres. The root job `redgres-care` does the work ([ADR-020](decisions/ADR-020-live-stats-and-server-care.md)). It looks once a day, and it changes nothing that nobody asked for.
+
+- **An update installs exactly the versions of the list.** When the package servers offer something else by then, nothing is changed and the page shows the new list. Changed settings files are kept as they are.
+- **What restarts PostgreSQL, PgBouncer or Redis is a choice of its own.** Those packages come last, so the databases are down for their installation only. Not offered here: a new major version of PostgreSQL, packages that are held (`apt-mark hold`), updates that would remove other packages, and updates that the system still rolls out in steps.
+- **No service is restarted because of a library.** The page names the services that still run the old version, and whether the server itself needs a restart.
+- **A restart of the server is refused in the first ten minutes after its start**, while packages are being installed, and while Redgres is being updated.
+
+```bash
+systemctl list-timers redgres-care.timer                     # next look
+journalctl -u redgres-care.service -n 30 --no-pager          # what it did
+cat /var/lib/redgres-care/run.log                            # what apt, docker or upgrade.sh said during the last action
+cat /var/lib/redgres-care/state.json                         # what the last look found
+systemctl disable --now redgres-care.path redgres-care.timer redgres-care.service   # turn it off; updates respect that
+```
+
+When an action failed:
+
+| The page says | Look at |
+|---|---|
+| Another program installs packages | `unattended-upgrades` is usually done after some minutes: `ps -ef \| grep -E 'apt\|dpkg'` |
+| The package servers do not answer | `apt-get update`; a dead address in `/etc/apt/sources.list.d/` that is not of the system or of PostgreSQL does not stop an update |
+| Installing failed | the end of `run.log`; then `dpkg --audit`. An installation that was cut short appears in the list again, and the next update finishes it |
+| A service did not come back | `systemctl --failed`, then `journalctl -u UNIT -n 50` |
+
+On a system without `apt` the page can look, restart and upgrade Redgres, but it neither installs updates nor cleans up.
+
 ## PostgreSQL capability change
 
 1. Run the read-only `postgres-plan` command and confirm cluster/system identity did not change.

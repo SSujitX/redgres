@@ -1,0 +1,57 @@
+package carejob
+
+import (
+	"context"
+
+	"github.com/SSujitX/redgres/internal/servercare"
+)
+
+// packages is the package manager of the system. Everything that knows apt stands
+// behind it, so that another one can stand beside it.
+//
+// An update is a list of packages in exact versions. A package that is new has no
+// From. One whose installation was cut short has the same From and To: every
+// installation finishes it.
+type packages interface {
+	// Refresh fetches the lists of the package servers.
+	Refresh(ctx context.Context) error
+	// Updates says what these lists offer for this server. It changes nothing.
+	Updates(ctx context.Context) (updates, error)
+	// Unused lists what nothing needs any more, without anything that the services
+	// here or the start of the server depend on.
+	Unused(ctx context.Context) ([]unused, error)
+	// Automatic reports whether the system installs security updates by itself.
+	Automatic(ctx context.Context) bool
+
+	// Resolve says what an installation of these packages would do in all.
+	Resolve(ctx context.Context, want []servercare.Package) ([]servercare.Package, error)
+	// Fits fails when there is not enough room on the disk.
+	Fits(ctx context.Context, all []servercare.Package) error
+	Download(ctx context.Context, want []servercare.Package) error
+	// Install takes only what was downloaded. It never removes a package.
+	Install(ctx context.Context, want []servercare.Package) error
+	// Done counts the packages that are installed in the wanted version.
+	Done(ctx context.Context, want []servercare.Package) (int, error)
+	// Tidy removes the files that Download fetched.
+	Tidy()
+
+	// Remove removes these packages and no others.
+	Remove(ctx context.Context, list []unused) error
+	// Downloads lists installation files that were left behind.
+	Downloads() ([]File, error)
+	RemoveDownloads(ctx context.Context, files []File) (int, int64, error)
+
+	// Idle waits until no other program installs packages.
+	Idle(ctx context.Context) error
+}
+
+type updates struct {
+	Packages []servercare.Package // sorted by name
+	HeldBack []string
+}
+
+type unused struct {
+	Name    string
+	Version string
+	Bytes   int64
+}

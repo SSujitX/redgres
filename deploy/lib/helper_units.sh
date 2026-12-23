@@ -2,7 +2,8 @@
 # The two root helpers behind Terminal and Logs in the console (ADR-016). systemd
 # listens on their sockets and starts them on demand, so nothing runs while nobody
 # uses them. The terminal stays off until `redgres terminal on` turns it on.
-# Also the root job that keeps the logs of this server within their limit.
+# Also the root jobs that keep the logs of this server within their limit and that
+# look after its updates.
 # Needs common.sh and app_install.sh to be sourced first.
 set -euo pipefail
 
@@ -16,6 +17,8 @@ redgres_sync_helper_units() {
   # Said here, because the callers only speak of Terminal and Logs.
   redgres_sync_log_tidy_units "${usage}" ||
     redgres_log 'limit for the server logs: NOT set up, so they can still grow. Run upgrade.sh with --repair to try again'
+  redgres_sync_care_units "${usage}" ||
+    redgres_log 'updates and restarts in the console: NOT set up. Run upgrade.sh with --repair to try again'
   return "${failed}"
 }
 
@@ -63,6 +66,62 @@ redgres_sync_log_tidy_units() {
   if [[ "${off}" != *.timer* ]]; then
     systemctl start --no-block redgres-logs-tidy.service >/dev/null 2>&1 || true
     [[ "${new}" -eq 0 ]] || redgres_log 'limit for the server logs: on (redgres-logs-tidy.timer). Older entries go when the logs need more space than the console allows under Settings'
+  fi
+}
+
+# ARGS: USAGE. The job behind updates, clean-up and restarts in the console
+# (ADR-020). The path unit runs it when the console asks, the timer once a day, and
+# the service itself starts with the server to say how a restart went. It is never
+# stopped here: this very run can be the update that it does.
+redgres_sync_care_units() {
+  local usage="$1" src dest_sys unit new=1 failed=0 off=''
+  src="$(redgres_domain_unit_src)"
+  dest_sys="$(redgres_systemd_unit_dir)"
+  if [[ "${usage}" != *'care run'* ]]; then
+    [[ -f "${dest_sys}/redgres-care.service" ]] || return 0
+    if command -v systemctl >/dev/null 2>&1; then
+      systemctl disable --now redgres-care.timer >/dev/null 2>&1 || true
+      systemctl disable --now redgres-care.path >/dev/null 2>&1 || true
+      systemctl disable redgres-care.service >/dev/null 2>&1 || true
+    fi
+    /usr/bin/rm -f "${dest_sys:?}"/redgres-care.{timer,path,service}
+    # Only what the job itself wrote: what it found, and what it did last.
+    /usr/bin/rm -rf -- "${REDGRES_CARE_DIR:-/var/lib/redgres-care}"
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    redgres_log 'updates and restarts in the console: OFF, because this version does not have them. Updating brings them back'
+    return 0
+  fi
+  [[ ! -f "${dest_sys}/redgres-care.path" ]] || new=0
+  for unit in redgres-care.service redgres-care.timer redgres-care.path; do
+    if [[ -f "${dest_sys}/${unit}" ]] && ! systemctl is-enabled --quiet "${unit}" 2>/dev/null; then
+      off+=" ${unit}"
+    fi
+  done
+  for unit in redgres-care.service redgres-care.timer redgres-care.path; do
+    redgres_install_file "${src}/${unit}" "${dest_sys}/${unit}" 0644 || return 1
+  done
+  command -v systemctl >/dev/null 2>&1 || return 0
+  systemctl daemon-reload || return 1
+  for unit in redgres-care.service redgres-care.timer redgres-care.path; do
+    if [[ " ${off} " == *" ${unit} "* ]]; then
+      redgres_log "updates and restarts in the console: ${unit} left OFF, because it was disabled on this host. Turn it on: systemctl enable --now ${unit}"
+    elif [[ "${unit}" == *.service ]]; then
+      systemctl enable "${unit}" >/dev/null 2>&1 || failed=1
+    elif ! redgres_enable_start "${unit}"; then
+      failed=1
+    fi
+    if [[ "${failed}" -ne 0 ]]; then
+      # Without this file the next run tries again instead of taking it for an
+      # owner's choice.
+      /usr/bin/rm -f "${dest_sys:?}/${unit}"
+      return 1
+    fi
+  done
+  # In the background, because it asks the package servers. When it does not start,
+  # the timer does it.
+  if [[ -z "${off}" ]]; then
+    systemctl start --no-block redgres-care.service >/dev/null 2>&1 || true
+    [[ "${new}" -eq 0 ]] || redgres_log 'updates and restarts in the console: on (redgres-care.path and redgres-care.timer). Nothing is installed or restarted unless you ask for it'
   fi
 }
 

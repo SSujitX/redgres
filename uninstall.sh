@@ -759,7 +759,7 @@ fi
 
 UNINSTALL_LOCAL_PATHS=(
   "${OPT_ROOT}" "${ETC_ROOT}" "${VAR_ROOT}" "${BACKUP_ROOT}" "${LIBEXEC_ROOT}" "${STATE_ROOT}"
-  /var/lib/redgres-tls /var/lib/redgres-release /var/lib/redgres-terminal /var/log/redgres /etc/ssl/redgres
+  /var/lib/redgres-tls /var/lib/redgres-release /var/lib/redgres-terminal /var/lib/redgres-care /var/log/redgres /etc/ssl/redgres
   /etc/letsencrypt/renewal-hooks/deploy/redgres-copy-certs.sh
   /usr/local/bin/redgres "${UNIT_PATH}"
   /etc/systemd/system/redgres-bootstrap-ufw-remove.service
@@ -778,6 +778,9 @@ UNINSTALL_LOCAL_PATHS=(
   /etc/systemd/system/redgres-logs-tidy.service
   /etc/systemd/system/redgres-logs-tidy.timer
   /etc/systemd/system/redgres-logs-tidy.path
+  /etc/systemd/system/redgres-care.service
+  /etc/systemd/system/redgres-care.timer
+  /etc/systemd/system/redgres-care.path
 )
 printf '%b\n' ""
 printf '%b\n' "  ${CYAN}${BOLD}Redgres uninstaller${NC}"
@@ -2040,6 +2043,10 @@ if command -v systemctl >/dev/null 2>&1; then
   stop_systemd_unit redgres-logs-tidy.timer
   stop_systemd_unit redgres-logs-tidy.path
   stop_systemd_unit redgres-logs-tidy.service
+  # This waits for packages that are being installed right now.
+  stop_systemd_unit redgres-care.timer
+  stop_systemd_unit redgres-care.path
+  stop_systemd_unit redgres-care.service
   stop_systemd_unit redgres.service
   stop_systemd_unit redgres-bootstrap-ufw-remove.path
   stop_systemd_unit redgres-bootstrap-ufw-remove.service
@@ -2150,6 +2157,9 @@ rm -f "${UNIT_PATH}" \
   /etc/systemd/system/redgres-logs-tidy.service \
   /etc/systemd/system/redgres-logs-tidy.timer \
   /etc/systemd/system/redgres-logs-tidy.path \
+  /etc/systemd/system/redgres-care.service \
+  /etc/systemd/system/redgres-care.timer \
+  /etc/systemd/system/redgres-care.path \
   "${LIBEXEC_ROOT}/bootstrap-ufw-remove.sh" \
   2>/dev/null || true
 if [[ "${REMOVE_DOMAIN_RUNTIME}" -eq 1 ]]; then
@@ -2172,6 +2182,8 @@ step "  ${CYAN}[7/8]${NC} Removing Redgres files... "
 redgres_uninstall_enter_safe_cwd || true
 rm -rf "${OPT_ROOT}" 2>/dev/null || true
 rm -f /usr/local/bin/redgres 2>/dev/null || true
+# What the job for updates found and did last. It means nothing without the job.
+rm -rf /var/lib/redgres-care "${VAR_ROOT}/server-care.request" 2>/dev/null || true
 
 if [[ "${APP_ONLY}" -eq 0 ]]; then
   rm -rf "${ETC_ROOT}" "${VAR_ROOT}" /var/lib/redgres-tls /var/lib/redgres-release /var/lib/redgres-terminal 2>/dev/null || true

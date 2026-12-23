@@ -1286,10 +1286,17 @@ _redgres_load_install_summary
 
 [[ "${EUID}" -eq 0 ]] || die "Run with sudo"
 REPAIR=0
+EXPECT=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --repair) REPAIR=1 ;;
-    *) die "unknown upgrade arg: $1 (only --repair is accepted)" ;;
+    # The console names the version that its owner agreed to.
+    --expect)
+      [[ "${2:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "--expect needs a version such as 1.2.3"
+      EXPECT="$2"
+      shift
+      ;;
+    *) die "unknown upgrade arg: $1 (only --repair and --expect VERSION are accepted)" ;;
   esac
   shift
 done
@@ -1307,6 +1314,7 @@ JSON="$(curl -fsSL -H 'Accept: application/vnd.github+json' "${API}/releases/lat
 TAG="$(printf '%s' "${JSON}" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
 VERSION="${TAG#v}"
 [[ -n "${VERSION}" ]] || die "latest tag_name missing"
+[[ -z "${EXPECT}" || "${EXPECT}" == "${VERSION}" ]] || die "the newest release is ${VERSION}, not ${EXPECT}. Nothing was changed"
 INSTALLED="$(tr -d '[:space:]' <"${OPT_ROOT}/current/VERSION" 2>/dev/null || true)"
 if [[ "${INSTALLED}" == "${VERSION}" && "${REPAIR}" -eq 0 ]]; then
   if redgres_wait_for_healthz "${HEALTHZ}" 5; then
@@ -1344,6 +1352,7 @@ BIN="$(find extract -type f -name redgres | head -n1)"
 VERF="$(find extract -type f -name VERSION | head -n1)"
 [[ -n "${BIN}" && -x "${BIN}" ]] || die "archive missing redgres binary"
 VERSION="$(tr -d '\r\n' <"${VERF}")"
+[[ -z "${EXPECT}" || "${EXPECT}" == "${VERSION}" ]] || die "the archive holds version ${VERSION}, not ${EXPECT}. Nothing was changed"
 
 redgres_apply_release_transaction "${WORKDIR}" "${ASSET}" "${REPAIR}" ||
   die "upgrade failed; the previous release was restored if there was one. Fix the problem above and run the same command again."

@@ -575,6 +575,65 @@ t 'the log limit follows the installed version, and what the owner disabled stay
   # A release without the unit files must not end the run either.
   rm "${W}/src/redgres-logs-tidy.path"
   redgres_sync_helper_units "${W}/new" | grep -q "NOT set up"'
+t 'the job for updates follows the installed version, and what the owner disabled stays off' '
+  export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_DOMAIN_UNIT_SRC="${W}/src" REDGRES_CARE_DIR="${W}/care"
+  mkdir -p "${W}/units" "${W}/src" "${W}/on" "${W}/care"
+  for unit in service timer path; do : >"${W}/src/redgres-care.${unit}"; done
+  systemctl() {
+    printf "%s\n" "$*" >>"${W}/calls"
+    case "$1" in
+      is-enabled) [[ -e "${W}/on/$3" ]] ;;
+      enable) : >"${W}/on/$2" ;;
+      start) [[ ! -e "${W}/broken" || "$2" != *.path ]] ;;
+      disable) rm -f "${W}/on/${*: -1}" ;;
+    esac
+  }
+  printf "#!/bin/sh\necho usage: redgres [serve, care run] >&2; exit 2\n" >"${W}/new"
+  printf "#!/bin/sh\necho usage: redgres [serve] >&2; exit 2\n" >"${W}/old"; chmod +x "${W}/new" "${W}/old"
+  redgres_sync_helper_units "${W}/old"
+  [[ -z "$(ls "${W}/units")" && ! -e "${W}/calls" && -d "${W}/care" ]]
+  # A unit that does not start: said, not fatal, and tried again next time.
+  : >"${W}/broken"
+  redgres_sync_helper_units "${W}/new" | grep -q "updates and restarts in the console: NOT set up"
+  [[ ! -e "${W}/units/redgres-care.path" ]]
+  rm "${W}/broken"; : >"${W}/calls"
+  redgres_sync_helper_units "${W}/new" | grep -q "updates and restarts in the console: on"
+  [[ "$(ls "${W}/units" | wc -l)" -eq 3 && "$(ls "${W}/on" | wc -l)" -eq 3 ]]
+  grep -qx "start --no-block redgres-care.service" "${W}/calls"
+  # An update can run inside of the job, so nothing may stop or restart it.
+  redgres_sync_helper_units "${W}/new" >/dev/null
+  ! grep -Eq "^(stop|restart|try-restart|kill|disable)" "${W}/calls"
+  rm "${W}/on/redgres-care.path"; : >"${W}/calls"
+  redgres_sync_helper_units "${W}/new" | grep -q "redgres-care.path left OFF"
+  [[ ! -e "${W}/on/redgres-care.path" && -e "${W}/on/redgres-care.timer" ]]
+  ! grep -q "^start.*care.service" "${W}/calls"
+  # Back to a version that cannot do it. The console must not think that it can.
+  redgres_sync_helper_units "${W}/old" | grep -q "updates and restarts in the console: OFF"
+  [[ -z "$(ls "${W}/units")" && -z "$(ls "${W}/on")" && ! -e "${W}/care" ]]
+  ! grep -Eq "(stop|disable --now) redgres-care.service" "${W}/calls"
+  redgres_sync_helper_units "${W}/new" | grep -q "updates and restarts in the console: on"
+  # A release without the unit files must not end the run either.
+  rm "${W}/src/redgres-care.path"
+  redgres_sync_helper_units "${W}/new" | grep -q "NOT set up"'
+t 'only one update or rollback runs at a time' '
+  export REDGRES_OPT_ROOT="${W}/opt"
+  mkdir -p "${W}/opt/releases/1.0.0"; printf "#!/bin/sh\n" >"${W}/opt/releases/1.0.0/redgres"; chmod +x "${W}/opt/releases/1.0.0/redgres"
+  ( exec 8<"${W}/opt"; flock 8; : >"${W}/held"; sleep 5 ) &
+  until [[ -e "${W}/held" ]]; do sleep 0.05; done
+  before="$(ls -lR "${W}/opt")"
+  fails redgres_rollback_apply 1.0.0; said "another update or rollback of Redgres is running"
+  fails redgres_update_apply "${W}/any.tar.gz"; said "another update or rollback of Redgres is running"
+  [[ "$(ls -lR "${W}/opt")" == "${before}" ]]
+  wait
+  ( redgres_lock_releases; redgres_lock_releases )'
+t 'a release brings the upgrade script for the console, and it takes the agreed version only' '
+  grep -Eq "^cp -a .* upgrade.sh .*installer/\"$" "${REPO}/deploy/build-release.sh"
+  body="$(sed -n "/^REPAIR=0$/,/^done$/p;/^\[\[ -z ..{EXPECT}/p" "${REPO}/upgrade.sh")"
+  try() { local newest="$1"; shift; bash -c "die() { echo \"\$*\"; exit 1; }; VERSION=${newest}; ${body}"$'"'"'\n'"'"'"echo went on" upgrade "$@"; }
+  [[ "$(try 1.5.0)" == "went on" && "$(try 1.5.0 --repair)" == "went on" && "$(try 1.5.0 --expect 1.5.0)" == "went on" ]]
+  fails try 1.6.0 --expect 1.5.0; said "the newest release is 1.6.0, not 1.5.0"
+  for bad in "" "1.5" "1.5.0; id" "latest"; do fails try 1.5.0 --expect "${bad}"; said "needs a version"; done
+  fails try 1.5.0 --other; said "unknown upgrade arg"'
 t 'uninstall stops and removes every unit that the installer brings' '
   for file in "${REPO}"/deploy/systemd/*.{service,socket,timer,path}; do
     unit="${file##*/}"

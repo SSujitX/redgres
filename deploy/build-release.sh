@@ -47,8 +47,9 @@ chmod 0755 "${STAGE}/redgres"
 # Ship the transaction that installs this binary in the same checksummed
 # archive. upgrade.sh must not maintain a second, weaker update/rollback path.
 mkdir -p "${STAGE}/installer"
-cp -a deploy/install.sh deploy/lib deploy/systemd "${STAGE}/installer/"
-chmod 0755 "${STAGE}/installer/install.sh"
+# upgrade.sh comes along for the update from the console (ADR-020).
+cp -a deploy/install.sh deploy/lib deploy/systemd upgrade.sh "${STAGE}/installer/"
+chmod 0755 "${STAGE}/installer/install.sh" "${STAGE}/installer/upgrade.sh"
 find "${STAGE}/installer/lib" -type f -name '*.sh' -exec chmod 0644 {} +
 find "${STAGE}/installer/systemd" -type f -exec chmod 0644 {} +
 find "${STAGE}/installer/systemd" -type f -name '*.sh' -exec chmod 0755 {} +
