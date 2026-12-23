@@ -208,8 +208,13 @@ func TestRunGivesNothingAway(t *testing.T) {
 	}
 }
 
-// Where the kernel can be asked, it is: nothing is lost by that.
+// Only in a container: the databases of a real server would be slow afterwards.
 func TestDropFileCache(t *testing.T) {
+	_, err1 := os.Stat("/.dockerenv")
+	_, err2 := os.Stat("/run/.containerenv")
+	if err1 != nil && err2 != nil {
+		t.Skip("not in a container")
+	}
 	host := Host{}
 	if _, err := os.Stat(dropCaches); err != nil {
 		t.Skip("this kernel cannot do it")

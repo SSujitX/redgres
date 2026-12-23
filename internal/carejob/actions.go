@@ -5,9 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/SSujitX/redgres/internal/servercare"
 )
+
+// Whoever takes over the console could otherwise keep the databases slow: they read
+// from the disk until the copies are back in memory.
+const memoryPause = 10 * time.Minute
 
 var errChanged = fail(servercare.FailedChanged, errors.New("this is not what the console showed any more"))
 
@@ -72,7 +77,7 @@ func (j *Job) update(ctx context.Context, boot Boot) error {
 	running := j.runningServices(ctx)
 
 	j.step(servercare.StepDownloading)
-	if err := j.packages.Download(ctx, want); err != nil {
+	if err := j.packages.Download(ctx, all); err != nil {
 		j.packages.Tidy()
 		if reasonOf(err) != servercare.FailedOffline || ctx.Err() != nil {
 			return err
@@ -84,23 +89,29 @@ func (j *Job) update(ctx context.Context, boot Boot) error {
 		}
 		return err
 	}
-	if err := ctx.Err(); err != nil {
+	// The lists may be new ones by now.
+	now, err := j.resolve(ctx, found.Packages, want, j.run.Databases)
+	if ctx.Err() != nil {
 		j.packages.Tidy()
-		return err
+		return ctx.Err()
+	}
+	if err != nil || !slices.EqualFunc(now, all, same) {
+		j.packages.Tidy()
+		return errors.Join(j.changed(ctx, boot), err)
 	}
 	j.forget()
 	j.step(servercare.StepInstalling)
 	critical := context.WithoutCancel(ctx)
 	for i, group := range groups {
-		if i > 0 {
-			_, err = j.resolve(critical, found.Packages, group, true)
-		}
-		if err == nil {
-			err = j.packages.Install(critical, group)
+		if now, err = j.resolve(critical, found.Packages, group, i > 0 || j.run.Databases && len(groups) == 1); err == nil {
+			err = j.packages.Install(critical, now)
 		}
 		if err != nil {
 			break
 		}
+	}
+	if err == nil {
+		err = j.renew(critical, databases, running)
 	}
 	j.packages.Tidy()
 	j.step(servercare.StepChecking)
@@ -138,6 +149,9 @@ func (j *Job) clean(ctx context.Context, boot Boot) error {
 	if j.packages == nil {
 		return noPackages()
 	}
+	if ago, known := j.ago(memoryFreed); known && ago < memoryPause && slices.Contains(j.run.Parts, servercare.PartMemory) {
+		return fail(servercare.FailedTooSoon, fmt.Errorf("the memory was freed %s ago", ago.Round(time.Second)))
+	}
 	j.step(servercare.StepLooking)
 	agreed := j.details()
 	left, err := j.leftovers(ctx)
@@ -151,6 +165,9 @@ func (j *Job) clean(ctx context.Context, boot Boot) error {
 	}
 	if !same {
 		return j.changed(ctx, boot)
+	}
+	if left.cache < 0 && slices.Equal(j.run.Parts, []servercare.Part{servercare.PartMemory}) {
+		return fail(servercare.FailedUnsupported, errors.New("the memory cannot be freed on this server"))
 	}
 	running := j.runningServices(ctx)
 	j.forget()
@@ -189,6 +206,11 @@ func (j *Job) clean(ctx context.Context, boot Boot) error {
 			}
 		case servercare.PartMemory:
 			if left.cache < 0 {
+				continue
+			}
+			// The note comes first: without it there would be no pause.
+			if err := j.note(memoryFreed); err != nil {
+				failed = errors.Join(failed, err)
 				continue
 			}
 			before := j.sys.FileCache()
