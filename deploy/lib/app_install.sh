@@ -516,7 +516,7 @@ redgres_install_bootstrap_ufw_helper() {
   redgres_install_file "${src}/redgres-bootstrap-ufw-remove.path" "${units}/redgres-bootstrap-ufw-remove.path" 0644 || return 1
   if command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload || true
-    systemctl enable --now redgres-bootstrap-ufw-remove.path >/dev/null 2>&1 || return 1
+    redgres_enable_start redgres-bootstrap-ufw-remove.path || return 1
   fi
 }
 
@@ -692,9 +692,9 @@ redgres_install_domain_runtime() {
     fi
     # ConditionPathExists skips this when the token is not written yet.
     systemctl start cloudflared-redgres.service >/dev/null 2>&1 || true
-    systemctl enable --now cloudflared-redgres.path >/dev/null 2>&1 || return 1
-    systemctl enable --now redgres-tls-issue.path >/dev/null 2>&1 || return 1
-    systemctl enable --now certbot.timer >/dev/null 2>&1 || true
+    redgres_enable_start cloudflared-redgres.path || return 1
+    redgres_enable_start redgres-tls-issue.path || return 1
+    redgres_enable_start certbot.timer || true
   fi
 }
 

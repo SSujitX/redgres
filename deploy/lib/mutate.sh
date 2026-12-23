@@ -1430,7 +1430,8 @@ redgres_live_install() {
   redgres_manifest_set redis_container redgres-redis
   redgres_write_redis_conf
   redgres_write_redis_compose "$(redgres_redis_image_pin "${redis_version}")"
-  redgres_run_quiet 'docker enable' /usr/bin/systemctl enable --now docker || redgres_die 'docker enable failed'
+  redgres_run_quiet 'docker enable' /usr/bin/systemctl enable docker || redgres_die 'docker enable failed'
+  redgres_run_quiet 'docker start' /usr/bin/systemctl start docker || redgres_die 'docker did not start'
   redgres_wait_docker
   redgres_compose_up 'redis compose' /etc/redgres/redis-compose.yml || redgres_die 'redis compose failed'
   redgres_wait_redis_container

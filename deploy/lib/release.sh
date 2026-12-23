@@ -461,7 +461,7 @@ redgres_restore_previous_release() {
     systemctl daemon-reload || true
     systemctl restart redgres.service || return 1
     if systemctl cat redgres-tls-issue.path >/dev/null 2>&1; then
-      systemctl enable --now redgres-tls-issue.path >/dev/null 2>&1 || return 1
+      redgres_enable_start redgres-tls-issue.path || return 1
       systemctl is-active --quiet redgres-tls-issue.path || return 1
     fi
   fi
@@ -726,7 +726,7 @@ redgres_rollback_apply() {
     systemctl daemon-reload || true
     systemctl restart redgres.service || redgres_die 'systemd restart failed after rollback'
     if systemctl cat redgres-tls-issue.path >/dev/null 2>&1; then
-      systemctl enable --now redgres-tls-issue.path >/dev/null 2>&1 || redgres_die 'TLS request path failed after rollback'
+      redgres_enable_start redgres-tls-issue.path || redgres_die 'TLS request path failed after rollback'
     fi
   fi
   redgres_probe_healthz || redgres_die 'health gate failed after rollback'

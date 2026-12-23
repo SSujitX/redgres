@@ -6,7 +6,7 @@
 set -euo pipefail
 
 # Called with the running binary after every install, update and rollback. Never
-# stops a running helper: this may be running in a shell that it serves.
+# stops a helper that this very run hangs on: it may be typed in the web terminal.
 redgres_sync_helper_units() {
   local binary="$1" usage failed=0
   usage="$("${binary}" help 2>&1 || true)"
@@ -43,12 +43,29 @@ redgres_sync_helper() {
     redgres_log "${socket%.socket}: left OFF, because ${socket} was disabled on this host. Turn it on: systemctl enable --now ${socket}"
     return 0
   fi
-  if ! systemctl enable --now "${socket}" >/dev/null 2>&1; then
+  if redgres_enable_start "${socket}"; then
+    return 0
+  fi
+  # After a rollback the helper of before can still run, and systemd does not
+  # listen on a socket whose service runs without it.
+  if systemctl is-active --quiet "${service}" 2>/dev/null; then
+    if redgres_inside_service "${service}"; then
+      redgres_log "${socket%.socket}: this shell belongs to it, so it could not be renewed. Close the shell, then run over SSH: systemctl stop ${service}; systemctl start ${socket}"
+      return 0
+    fi
+    redgres_log "${socket%.socket}: renewed. A shell that was still open in it is closed"
+    systemctl stop "${service}" >/dev/null 2>&1 || true
+  fi
+  if ! redgres_enable_start "${socket}"; then
     # Without this file the next run tries again instead of taking it for an
     # owner's choice.
     /usr/bin/rm -f "${dest_sys:?}/${socket}"
     return 1
   fi
+}
+
+redgres_inside_service() {
+  grep -qsF "/$1" "${REDGRES_SELF_CGROUP:-/proc/self/cgroup}"
 }
 
 redgres_terminal_password_set() {

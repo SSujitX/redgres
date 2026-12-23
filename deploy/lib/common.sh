@@ -62,6 +62,12 @@ redgres_run_quiet() {
   return "${rc}"
 }
 
+# `systemctl enable --now` reports success on systemd 255 (Ubuntu 24.04) even when
+# the unit could not start. `start` reports the failure.
+redgres_enable_start() {
+  systemctl enable "$1" >/dev/null 2>&1 && systemctl start "$1" >/dev/null 2>&1
+}
+
 redgres_die() {
   printf '%s\n' "$*" >&2
   exit 1

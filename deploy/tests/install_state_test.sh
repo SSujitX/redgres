@@ -432,7 +432,8 @@ t 'the daily backup is set up only next to PostgreSQL and the Redgres Redis' '
   [[ "$(grep -c "^REDGRES_BACKUP_CATALOG=/var/lib/redgres/backups$" "${W}/etc/redgres.env")" -eq 1 ]]
   redgres_install_backup_units >/dev/null
   [[ -f "${W}/units/redgres-backup.service" && -f "${W}/units/redgres-backup.timer" ]]
-  grep -qx "enable --now redgres-backup.timer" "${W}/systemctl.log"'
+  grep -qx "enable redgres-backup.timer" "${W}/systemctl.log"
+  grep -qx "start redgres-backup.timer" "${W}/systemctl.log"'
 t 'a host from before the cluster record gets one, but only when the cluster is certain' '
   export REDGRES_POSTGRES_CONFIG_ROOT="${W}/pgconf" REDGRES_PGBOUNCER_INI="${W}/pgbouncer.ini"
   cluster() { mkdir -p "${W}/pgconf/$1"; : >"${W}/pgconf/$1/postgresql.conf"; }
@@ -481,10 +482,15 @@ t 'the root helpers of the console follow the installed version' '
     printf "%s\n" "$*" >>"${W}/calls"
     case "$1" in
       is-enabled) [[ -e "${W}/on/$3" ]] ;;
-      enable) [[ ! -e "${W}/broken" ]] && : >"${W}/on/$3" ;;
+      enable) : >"${W}/on/$2" ;;
+      start) [[ ! -e "${W}/broken" ]] && ! { [[ "$2" == redgres-terminal.socket ]] && [[ -e "${W}/old-helper" ]]; } ;;
+      stop) rm -f "${W}/old-helper" ;;
+      is-active) [[ -e "${W}/old-helper" && "$3" == redgres-terminal.service ]] ;;
       disable) rm -f "${W}/on/$3" ;;
     esac
   }
+  export REDGRES_SELF_CGROUP="${W}/cgroup"
+  echo "0::/user.slice/session-1.scope" >"${W}/cgroup"
   printf "#!/bin/sh\necho usage: redgres [serve, terminal on, logs serve] >&2; exit 2\n" >"${W}/new"
   printf "#!/bin/sh\necho usage: redgres [serve] >&2; exit 2\n" >"${W}/old"; chmod +x "${W}/new" "${W}/old"
   redgres_sync_helper_units "${W}/old"
@@ -500,8 +506,18 @@ t 'the root helpers of the console follow the installed version' '
   [[ ! -e "${W}/on/redgres-terminal.socket" && -e "${W}/on/redgres-logs.socket" ]]
   redgres_sync_helper_units "${W}/old" | grep -q "redgres-logs: removed"
   [[ -z "$(ls "${W}/units")" && -z "$(ls "${W}/on")" ]]
+  ! grep -Eq "(stop|restart|disable --now|kill).*\.service" "${W}/calls"
+  # A helper that outlived a rollback keeps systemd from listening for the next one.
+  : >"${W}/old-helper"
+  redgres_sync_helper_units "${W}/new" | grep -q "redgres-terminal: renewed"
+  [[ ! -e "${W}/old-helper" && -e "${W}/units/redgres-terminal.socket" ]]
+  grep -qx "stop redgres-terminal.service" "${W}/calls"
   # An update can run in the shell that the helper serves.
-  ! grep -Eq "(stop|restart|disable --now|kill).*\.service" "${W}/calls"'
+  : >"${W}/calls"; : >"${W}/old-helper"
+  echo "0::/system.slice/redgres-terminal.service" >"${W}/cgroup"
+  redgres_sync_helper_units "${W}/new" | grep -q "over SSH: systemctl stop redgres-terminal.service; systemctl start redgres-terminal.socket"
+  [[ -e "${W}/old-helper" && -e "${W}/units/redgres-terminal.socket" ]]
+  ! grep -q "^stop" "${W}/calls"'
 t 'the report says how to turn the terminal on, and never that it is on by itself' '
   export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_TERMINAL_DIR="${W}/terminal"
   mkdir -p "${W}/units" "${W}/terminal"
