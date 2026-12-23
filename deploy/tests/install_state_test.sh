@@ -5,7 +5,10 @@ set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 base="${HOME:-${repo}}"
+# The accounts redgres and postgres cannot get into the home of root.
+[[ "${EUID}" -ne 0 ]] || base=/var/lib
 work="$(mktemp -d "${base}/redgres-state-test.XXXXXX")"
+chmod 711 "${work}"
 trap 'rm -rf -- "${work}"' EXIT
 failures=0
 
@@ -25,6 +28,14 @@ t() {
     mkdir -p "${W}/etc" "${W}/var/redis/data" "${W}/pg"
     mode=fresh-postgres postgres_version=18 redis_mode=fresh redis_version=8.2 pgbouncer_mode=fresh
     fails() { local rc=0; ( set -e; "$@" ) >"${W}/fails.out" 2>&1 || rc=$?; [[ "${rc}" -ne 0 ]]; }
+    # Reads to the end. With "| grep -q" the function before it dies at its next line.
+    prints() { local all; all="$(cat)"; grep -q "$@" <<<"${all}"; }
+    # Root cannot give a file to an account that this host does not have.
+    if [[ "${EUID}" -eq 0 ]] && ! { id redgres && id postgres; } >/dev/null 2>&1; then
+      eval "as_installed_$(declare -f redgres_write_file)"
+      redgres_write_file() { as_installed_redgres_write_file "$1" "$2" root; }
+    fi
+    trap "echo \"failed: \${BASH_COMMAND}\"" ERR
     said() { grep -Fq -- "$1" "${W}/fails.out" || { cat "${W}/fails.out"; return 1; }; }
     '"${body}" 2>&1)" || rc=$?
   if [[ "${rc}" -eq 0 ]]; then
@@ -585,7 +596,7 @@ t 'a host from before the cluster record gets one, but only when the cluster is 
   redgres_ensure_cluster_record; [[ ! -e "${W}/etc/tls-targets" ]]
   : >"${W}/etc/postgres.pass"; : >"${W}/etc/redis-compose.yml"
   cluster 18/main
-  redgres_ensure_cluster_record | grep -q "2 PostgreSQL clusters named main"
+  redgres_ensure_cluster_record | prints "2 PostgreSQL clusters named main"
   [[ ! -e "${W}/etc/tls-targets" ]]; rm -r "${W}/pgconf/18/main"
   redgres_ensure_cluster_record
   [[ "$(cat "${W}/etc/tls-targets")" == "postgres_cluster=17/main
@@ -608,7 +619,7 @@ t 'the daily backup follows the installed version, and stays off when the owner 
   systemctl() { case "$1" in is-enabled) [[ -e "${W}/on" ]] ;; enable) : >"${W}/on" ;; disable) rm -f "${W}/on" ;; esac; }
   printf "#!/bin/sh\necho usage: redgres [serve, backup run] >&2; exit 2\n" >"${W}/new"
   printf "#!/bin/sh\necho usage: redgres [serve, backup] >&2; exit 2\n" >"${W}/old"; chmod +x "${W}/new" "${W}/old"
-  redgres_sync_backup_units "${W}/old" | grep -q "daily backup: OFF"
+  redgres_sync_backup_units "${W}/old" | prints "daily backup: OFF"
   [[ -z "$(ls "${W}/units")" && ! -e "${W}/on" ]]
   redgres_sync_backup_units "${W}/new" >/dev/null
   [[ -e "${W}/on" && -f "${W}/units/redgres-backup.timer" ]]
@@ -616,7 +627,7 @@ t 'the daily backup follows the installed version, and stays off when the owner 
   [[ -z "$(ls "${W}/units")" && ! -e "${W}/on" ]]
   redgres_sync_backup_units "${W}/new" >/dev/null
   [[ -e "${W}/on" ]]; rm "${W}/on"
-  redgres_sync_backup_units "${W}/new" | grep -q "left OFF"
+  redgres_sync_backup_units "${W}/new" | prints "left OFF"
   [[ ! -e "${W}/on" && -f "${W}/units/redgres-backup.service" ]]'
 t 'the root helpers of the console follow the installed version' '
   export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_DOMAIN_UNIT_SRC="${W}/src"
@@ -646,20 +657,20 @@ t 'the root helpers of the console follow the installed version' '
   redgres_sync_helper_units "${W}/new"
   [[ "$(ls "${W}/units" | wc -l)" -eq 4 && "$(ls "${W}/on" | wc -l)" -eq 2 ]]
   rm "${W}/on/redgres-terminal.socket"
-  redgres_sync_helper_units "${W}/new" | grep -q "redgres-terminal: left OFF"
+  redgres_sync_helper_units "${W}/new" | prints "redgres-terminal: left OFF"
   [[ ! -e "${W}/on/redgres-terminal.socket" && -e "${W}/on/redgres-logs.socket" ]]
-  redgres_sync_helper_units "${W}/old" | grep -q "redgres-logs: removed"
+  redgres_sync_helper_units "${W}/old" | prints "redgres-logs: removed"
   [[ -z "$(ls "${W}/units")" && -z "$(ls "${W}/on")" ]]
   ! grep -Eq "(stop|restart|disable --now|kill).*\.service" "${W}/calls"
   # A helper that outlived a rollback keeps systemd from listening for the next one.
   : >"${W}/old-helper"
-  redgres_sync_helper_units "${W}/new" | grep -q "redgres-terminal: renewed"
+  redgres_sync_helper_units "${W}/new" | prints "redgres-terminal: renewed"
   [[ ! -e "${W}/old-helper" && -e "${W}/units/redgres-terminal.socket" ]]
   grep -qx "stop redgres-terminal.service" "${W}/calls"
   # An update can run in the shell that the helper serves.
   : >"${W}/calls"; : >"${W}/old-helper"
   echo "0::/system.slice/redgres-terminal.service" >"${W}/cgroup"
-  redgres_sync_helper_units "${W}/new" | grep -q "over SSH: systemctl stop redgres-terminal.service; systemctl start redgres-terminal.socket"
+  redgres_sync_helper_units "${W}/new" | prints "over SSH: systemctl stop redgres-terminal.service; systemctl start redgres-terminal.socket"
   [[ -e "${W}/old-helper" && -e "${W}/units/redgres-terminal.socket" ]]
   ! grep -q "^stop" "${W}/calls"'
 t 'the job that opens PostgreSQL runs once after every install, and follows the version' '
@@ -687,7 +698,7 @@ start redgres-access.service" ]]
   fails redgres_sync_access_units "usage: redgres [serve | access apply]"
   said "journalctl -u redgres-access"
   rm "${W}/broken" "${W}/on"; : >"${W}/calls"
-  redgres_sync_access_units "usage: redgres [serve | access apply]" | grep -q "left OFF"
+  redgres_sync_access_units "usage: redgres [serve | access apply]" | prints "left OFF"
   ! grep -Eq "^(enable|start)" "${W}/calls"
   printf "{\"id\":\"\",\"open\":true}\n" >"${W}/result"
   out="$(redgres_sync_access_units "usage: redgres [serve]")"
@@ -743,22 +754,22 @@ t 'the log limit follows the installed version, and what the owner disabled stay
   [[ -z "$(ls "${W}/units")" && ! -e "${W}/calls" ]]
   # One unit that does not start: said, not fatal, and tried again next time.
   : >"${W}/broken"
-  redgres_sync_helper_units "${W}/new" | grep -q "limit for the server logs: NOT set up"
+  redgres_sync_helper_units "${W}/new" | prints "limit for the server logs: NOT set up"
   [[ ! -e "${W}/units/redgres-logs-tidy.path" && -e "${W}/on/redgres-logs-tidy.timer" ]]
   rm "${W}/broken"
   redgres_sync_helper_units "${W}/new" >/dev/null
   [[ "$(ls "${W}/units" | wc -l)" -eq 3 && "$(ls "${W}/on" | wc -l)" -eq 2 ]]
   grep -qx "start --no-block redgres-logs-tidy.service" "${W}/calls"
   rm "${W}/on/redgres-logs-tidy.timer"; : >"${W}/calls"
-  redgres_sync_helper_units "${W}/new" | grep -q "redgres-logs-tidy.timer left OFF"
+  redgres_sync_helper_units "${W}/new" | prints "redgres-logs-tidy.timer left OFF"
   [[ ! -e "${W}/on/redgres-logs-tidy.timer" && -e "${W}/on/redgres-logs-tidy.path" ]]
   ! grep -q "^start.*tidy.service" "${W}/calls"
-  redgres_sync_helper_units "${W}/old" | grep -q "limit for the server logs: OFF"
+  redgres_sync_helper_units "${W}/old" | prints "limit for the server logs: OFF"
   [[ -z "$(ls "${W}/units")" && -z "$(ls "${W}/on")" ]]
-  redgres_sync_helper_units "${W}/new" | grep -q "limit for the server logs: on"
+  redgres_sync_helper_units "${W}/new" | prints "limit for the server logs: on"
   # A release without the unit files must not end the run either.
   rm "${W}/src/redgres-logs-tidy.path"
-  redgres_sync_helper_units "${W}/new" | grep -q "NOT set up"'
+  redgres_sync_helper_units "${W}/new" | prints "NOT set up"'
 t 'the job for updates follows the installed version, and what the owner disabled stays off' '
   export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_DOMAIN_UNIT_SRC="${W}/src" REDGRES_CARE_DIR="${W}/care"
   mkdir -p "${W}/units" "${W}/src" "${W}/on" "${W}/care"
@@ -778,27 +789,27 @@ t 'the job for updates follows the installed version, and what the owner disable
   [[ -z "$(ls "${W}/units")" && ! -e "${W}/calls" && -d "${W}/care" ]]
   # A unit that does not start: said, not fatal, and tried again next time.
   : >"${W}/broken"
-  redgres_sync_helper_units "${W}/new" | grep -q "updates and restarts in the console: NOT set up"
+  redgres_sync_helper_units "${W}/new" | prints "updates and restarts in the console: NOT set up"
   [[ ! -e "${W}/units/redgres-care.path" ]]
   rm "${W}/broken"; : >"${W}/calls"
-  redgres_sync_helper_units "${W}/new" | grep -q "updates and restarts in the console: on"
+  redgres_sync_helper_units "${W}/new" | prints "updates and restarts in the console: on"
   [[ "$(ls "${W}/units" | wc -l)" -eq 3 && "$(ls "${W}/on" | wc -l)" -eq 3 ]]
   grep -qx "start --no-block redgres-care.service" "${W}/calls"
   # An update can run inside of the job, so nothing may stop or restart it.
   redgres_sync_helper_units "${W}/new" >/dev/null
   ! grep -Eq "^(stop|restart|try-restart|kill|disable)" "${W}/calls"
   rm "${W}/on/redgres-care.path"; : >"${W}/calls"
-  redgres_sync_helper_units "${W}/new" | grep -q "redgres-care.path left OFF"
+  redgres_sync_helper_units "${W}/new" | prints "redgres-care.path left OFF"
   [[ ! -e "${W}/on/redgres-care.path" && -e "${W}/on/redgres-care.timer" ]]
   ! grep -q "^start.*care.service" "${W}/calls"
   # Back to a version that cannot do it. The console must not think that it can.
-  redgres_sync_helper_units "${W}/old" | grep -q "updates and restarts in the console: OFF"
+  redgres_sync_helper_units "${W}/old" | prints "updates and restarts in the console: OFF"
   [[ -z "$(ls "${W}/units")" && -z "$(ls "${W}/on")" && ! -e "${W}/care" ]]
   ! grep -Eq "(stop|disable --now) redgres-care.service" "${W}/calls"
-  redgres_sync_helper_units "${W}/new" | grep -q "updates and restarts in the console: on"
+  redgres_sync_helper_units "${W}/new" | prints "updates and restarts in the console: on"
   # A release without the unit files must not end the run either.
   rm "${W}/src/redgres-care.path"
-  redgres_sync_helper_units "${W}/new" | grep -q "NOT set up"'
+  redgres_sync_helper_units "${W}/new" | prints "NOT set up"'
 t 'only one update or rollback runs at a time' '
   export REDGRES_OPT_ROOT="${W}/opt"
   mkdir -p "${W}/opt/releases/1.0.0"; printf "#!/bin/sh\n" >"${W}/opt/releases/1.0.0/redgres"; chmod +x "${W}/opt/releases/1.0.0/redgres"
@@ -845,14 +856,14 @@ t 'redgres.service has a journal of its own as long as its version reads it' '
   cmp "${conf}" "${W}/src/journald@redgres.conf"
   # Rollback, also one that puts the previous release back after a failed update.
   redgres_write_unit_file "${W}/old"
-  redgres_sync_own_journal "$("${W}/old" 2>&1 || true)" | grep -q "journalctl --namespace=redgres"
+  redgres_sync_own_journal "$("${W}/old" 2>&1 || true)" | prints "journalctl --namespace=redgres"
   fails has
   [[ ! -e "${conf}" ]]
   grep -q "^stop systemd-journald@redgres.socket" "${W}/calls"
   # A release without the file: said by the caller, and nothing else happens.
   rm "${W}/src/journald@redgres.conf"
   fails redgres_sync_own_journal "logs tidy"
-  redgres_sync_helper_units "${W}/new" | grep -q "limit for the journal of Redgres: NOT set up"'
+  redgres_sync_helper_units "${W}/new" | prints "limit for the journal of Redgres: NOT set up"'
 t 'every installer writes the same journal line, and the job sets the same limit aside' '
   printf "#!/bin/sh\necho logs tidy >&2; exit 2\n" >"${W}/new"; chmod +x "${W}/new"
   for script in install.sh install-dev.sh upgrade.sh scripts/install-summary.sh deploy/lib/app_install.sh; do
@@ -895,8 +906,9 @@ t 'an update adds the log limit to an older Redis compose file and names the res
   [[ "$(diff "${W}/before" "${W}/etc/redis-compose.yml" | grep "^[<>]")" == "$(redgres_compose_log_limit | sed "s/^/> /")" ]]
   [[ "$(stat -c %a "${W}/etc/redis-compose.yml")" == 640 && "$(ls "${W}/etc" | wc -l)" -eq 2 ]]
   grep -Fqx "  sudo docker compose -f ${W}/etc/redis-compose.yml up -d redis" "${W}/out"
-  if grep -Eq "up|restart" "${W}/log"; then exit 1; fi
-  echo "json-file <no value>" >"${W}/driver"; redgres_redis_log_limit | grep -q "up -d redis"
+  # Whole words: the log names a temporary file too.
+  if grep -Eq " (up|restart)( |$)" "${W}/log"; then exit 1; fi
+  echo "json-file <no value>" >"${W}/driver"; redgres_redis_log_limit | prints "up -d redis"
   echo "local <no value>" >"${W}/driver"; [[ -z "$(redgres_redis_log_limit)" ]]
   # The next update changes nothing, and is silent once the container has the limit.
   cp "${W}/etc/redis-compose.yml" "${W}/before"; echo "json-file 10m" >"${W}/driver"
@@ -908,10 +920,10 @@ t 'a host whose Redis users are in memory is not told to make the container agai
   if grep -q "up -d" "${W}/out"; then exit 1; fi'
 t 'a Redis compose file that Docker or Redgres does not understand is left alone' "${old_redis_compose}"'
   cp "${W}/etc/redis-compose.yml" "${W}/before"; : >"${W}/refuse"
-  redgres_redis_log_limit | grep -q "was not changed"
+  redgres_redis_log_limit | prints "was not changed"
   cmp "${W}/before" "${W}/etc/redis-compose.yml"; rm "${W}/refuse"
   sed -i "s/redgres-redis/my-redis/" "${W}/etc/redis-compose.yml"; cp "${W}/etc/redis-compose.yml" "${W}/before"
-  redgres_redis_log_limit | grep -Fqx "        max-size: \"10m\""
+  redgres_redis_log_limit | prints -Fx "        max-size: \"10m\""
   cmp "${W}/before" "${W}/etc/redis-compose.yml"
   mv "${W}/before" "${W}/real"; ln -sf "${W}/real" "${W}/etc/redis-compose.yml"
   redgres_redis_log_limit >/dev/null; [[ -L "${W}/etc/redis-compose.yml" ]]
