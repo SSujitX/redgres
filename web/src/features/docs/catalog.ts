@@ -372,7 +372,7 @@ export const docArticles: readonly DocArticle[] = [
     group: "server",
     title: "Updates and clean-up",
     summary: "Update Redgres and the system, make room, go back, or remove Redgres.",
-    keywords: ["update", "upgrade", "version", "uninstall", "ubuntu", "apt", "clean", "purge", "restart", "reboot", "security", "kernel"],
+    keywords: ["update", "upgrade", "version", "uninstall", "ubuntu", "debian", "apt", "clean", "purge", "restart", "reboot", "security", "kernel"],
     headings: [
       "What is waiting",
       "Update Redgres",

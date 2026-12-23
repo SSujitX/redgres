@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Digest-pinned Redis images (same artifacts as ci.yml integration).
-# PostgreSQL/Docker/PgBouncer come from Ubuntu + PGDG for the host codename.
+# PostgreSQL, Docker and PgBouncer are packages; platform.sh says from where.
 set -euo pipefail
 
 redgres_redis_image_pin() {

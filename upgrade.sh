@@ -926,8 +926,9 @@ redgres_app_unit_body() {
   local vault_marker='/etc/redgres/secrets/legacy-vault-secret.managed'
   if redgres_public_vault_source_ready "${vault_source}" "${vault_marker}"; then
     vault_credential='LoadCredential=legacy-vault-secret:/etc/redgres/secrets/legacy-vault-secret'
+    # Not %d here: Ubuntu 22.04 has systemd 249, which does not know it.
     if redgres_public_binary_supports_systemd_vault_credential "${binary_path}"; then
-      exec_start="ExecStart=/usr/bin/env REDGRES_ENVIRONMENT=production REDGRES_LEGACY_VAULT_SECRET_FILE=%d/legacy-vault-secret ${binary_path} serve"
+      exec_start="ExecStart=/usr/bin/env REDGRES_ENVIRONMENT=production REDGRES_LEGACY_VAULT_SECRET_FILE=\${CREDENTIALS_DIRECTORY}/legacy-vault-secret ${binary_path} serve"
     else
       runtime_prelude=$'RuntimeDirectory=redgres-vault\nRuntimeDirectoryMode=0700\nExecStartPre=/usr/bin/install -m 0600 %d/legacy-vault-secret /run/redgres-vault/legacy-vault-secret'
       exec_start="ExecStart=/usr/bin/env REDGRES_ENVIRONMENT=production REDGRES_LEGACY_VAULT_SECRET_FILE=/run/redgres-vault/legacy-vault-secret ${binary_path} serve"
@@ -1214,7 +1215,7 @@ redgres_print_install_summary() {
 
   if [[ "${channel}" == "stable" ]]; then
     printf '  \033[2mScope:\033[0m control-plane binary only — PostgreSQL, Redis, PgBouncer, and Docker are \033[1mnot\033[0m installed by this script.\n'
-    printf '  \033[2mFull stack:\033[0m on a fresh Ubuntu 24.04/26.04 server, \033[1mgit clone\033[0m as root and run \033[1m./deploy/install.sh\033[0m to also install PostgreSQL and Redis (add --dry-run to preview).\n'
+    printf '  \033[2mFull stack:\033[0m on a fresh Ubuntu or Debian server, \033[1mgit clone\033[0m as root and run \033[1m./deploy/install.sh\033[0m to also install PostgreSQL and Redis (add --dry-run to preview).\n'
     printf '\n'
   elif [[ "${channel}" == "upgrade" ]]; then
     printf '  \033[2mScope:\033[0m application binary upgraded — config and SQLite preserved; PostgreSQL/Redis data only if installed separately.\n'

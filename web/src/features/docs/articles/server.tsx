@@ -13,7 +13,8 @@ export function Terminal() {
       <H2>Turn it on</H2>
       <p>
         This works only on the server, so that nobody who breaks into the console can do it. Connect with SSH once, run
-        this and type your Redgres password. If you did not sign in as root, type <code>sudo -i</code> first.
+        this and type your Redgres password. If you did not sign in as root, type <code>sudo -i</code> first, or{" "}
+        <code>su -</code> on a Debian without it.
       </p>
       <Cmd id="terminal-on" />
       <p>
@@ -872,6 +873,7 @@ export function FirewallPorts() {
       <Lead>
         Redgres needs no open port of its own once a domain is connected. Only SSH has to be reachable from outside, and
         PostgreSQL if you open it to other computers. This article shows how to check that, and how to use the firewall UFW.
+        Ubuntu has it. On Debian you install it first, with <code>apt-get install ufw</code>.
       </Lead>
       <H2>Which port is for whom</H2>
       <div className="doc-table-wrap">
@@ -1089,7 +1091,7 @@ export function DiskSpace() {
       <p>
         A job looks at them every hour, and right after you change the limit. Half of the limit is for the journal of the
         system, a quarter for PostgreSQL and PgBouncer, and a quarter for the files <code>syslog</code>,{" "}
-        <code>auth.log</code> and <code>kern.log</code>. When one of the three is over its share, its oldest lines go, also
+        <code>auth.log</code> and <code>kern.log</code>. Debian writes these three only if <code>rsyslog</code> is installed. When one of the three is over its share, its oldest lines go, also
         while the others have room.
       </p>
       <p>

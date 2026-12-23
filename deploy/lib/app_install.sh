@@ -591,7 +591,7 @@ redgres_install_bootstrap_firewall() {
   redgres_ufw_restrict_bootstrap || true
 }
 
-# Official stable suite from https://pkg.cloudflare.com/ (Debian/Ubuntu including 24.04 and 26.04).
+# Official stable suite from https://pkg.cloudflare.com/, the same for every Debian and Ubuntu.
 redgres_cloudflared_apt_source_line() {
   printf '%s\n' 'deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main'
 }
@@ -1092,7 +1092,7 @@ redgres_finish_terminal_line() {
   elif redgres_terminal_password_set; then
     printf '%s' 'on. It opens with your Redgres password'
   else
-    printf '%s' 'off. To use it: sudo /opt/redgres/current/redgres terminal on'
+    printf '%s' "off. To use it: $(redgres_sudo)/opt/redgres/current/redgres terminal on"
   fi
 }
 
@@ -1106,7 +1106,7 @@ redgres_finish_box_rows() {
   local app_ver pg_ver docker_ver pgb_ver pgb_line ufw_line ufw_boot os_line closes ttl server
   app_ver="$(redgres_installed_app_version)"
   pg_ver="$(redgres_pkg_version "postgresql-${postgres_version:-unknown}")"
-  docker_ver="$(redgres_pkg_version docker.io)"
+  docker_ver="$(redgres_pkg_version "$(redgres_docker_packages | /usr/bin/head -n1)")"
   if [[ "${REDGRES_DOCKER_ENGINE:-}" == 'preexisting' ]]; then
     docker_ver="$(redgres_docker version --format '{{.Server.Version}}' 2>/dev/null || printf '%s' 'version unknown')  (already on this host; Redgres does not manage it)"
   fi

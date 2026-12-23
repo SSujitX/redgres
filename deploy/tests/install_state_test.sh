@@ -17,7 +17,7 @@ t() {
   out="$(REPO="${repo}" W="${work}/case" bash -c '
     set -euo pipefail
     script_dir="${REPO}/deploy"
-    for lib in common pins state redis_acl mutate app_install backup_units helper_units release; do
+    for lib in common pins state redis_acl platform mutate app_install backup_units helper_units release; do
       [[ ! -f "${REPO}/deploy/lib/${lib}.sh" ]] || source "${REPO}/deploy/lib/${lib}.sh"
     done
     export REDGRES_INSTALL_STATE_DIR="${W}/state" REDGRES_ETC_DIR="${W}/etc" REDGRES_VAR_DIR="${W}/var" REDGRES_PG_ROOT="${W}/pg"
@@ -129,7 +129,7 @@ t 'a failed live install keeps its place and prints the exact resume command' '
   redgres_update_verify_checksum() { :; }
   redgres_pg_lsclusters() { :; }; redgres_package_installed() { return 1; }; redgres_port_free() { :; }
   redgres_maybe_set_hostname() { :; }
-  redgres_apt_get() { return 1; }
+  redgres_apt_get() { return 1; }; redgres_sudo() { printf "sudo "; }
   fails redgres_live_install
   said "apt-get update failed"
   said "sudo REDGRES_BOOTSTRAP_ALLOW_FROM=198.51.100.20 ${script_dir}/install.sh --non-interactive --mode fresh-postgres --postgres-version 18 --redis-mode fresh --redis-version 8.2 --pgbouncer-mode fresh --release-tarball ${release_tarball}"
@@ -278,6 +278,62 @@ t 'docker.io that was here before Redgres is kept and recorded as such' "${docke
   ( redgres_live_install ) >/dev/null
   [[ "$(redgres_manifest_get docker_engine)" == preexisting ]]
   if grep "docker-compose-v2" "${W}/log"; then exit 1; fi'
+t 'Debian 13 gets the client and the Compose plugin of its own' "${docker_host}"'
+  REDGRES_OS_ID=debian REDGRES_OS_VERSION_ID=13 REDGRES_OS_CODENAME=trixie
+  ( redgres_live_install ) >/dev/null
+  [[ "$(grep -o "install docker.*" "${W}/log" | tr "\n" ";")" == "install docker.io;install docker-cli;install docker-compose;" ]]'
+debian_12='
+  REDGRES_OS_ID=debian REDGRES_OS_VERSION_ID=12 REDGRES_OS_CODENAME=bookworm REDGRES_OS_ARCH=amd64
+  redgres_enable_docker_repository() { echo repository >>"${W}/log"; }
+'
+t 'Debian 12 gets the engine from Docker itself, also after an interruption' "${docker_host}${debian_12}"'
+  want="repository;install docker-ce;install docker-ce-cli;install containerd.io;repository;install docker-compose-plugin;"
+  ( redgres_live_install ) >/dev/null
+  [[ "$(grep -E "repository|docker|containerd" "${W}/log" | tr "\n" ";")" == "${want}" ]]
+  [[ "$(redgres_manifest_get docker_engine)" == installed ]]
+  : >"${W}/log"; touch "${W}/binary"; PKGS=" docker-ce "
+  ( redgres_live_install ) >/dev/null
+  grep -qx "install containerd.io" "${W}/log"'
+t 'Debian 12 keeps a docker.io that was here first and adds only the Compose plugin' "${docker_host}${debian_12}"'
+  PKGS=" docker.io "; touch "${W}/binary" "${W}/service" "${W}/running"
+  ( redgres_live_install ) >/dev/null
+  [[ "$(redgres_manifest_get docker_engine)" == preexisting ]]
+  [[ "$(grep -E "docker|containerd" "${W}/log" | tr "\n" ";")" == "install docker-compose-plugin;" ]]'
+t 'the repository of Docker is added only where it is used and not there yet' '
+  redgres_install_signing_key() { echo "key $*" >>"${W}/log"; return 1; }
+  redgres_apt_candidate() { [[ -e "${W}/configured" ]]; }
+  REDGRES_OS_ID=ubuntu REDGRES_OS_VERSION_ID=22.04; redgres_enable_docker_repository
+  REDGRES_OS_ID=debian REDGRES_OS_VERSION_ID=13; redgres_enable_docker_repository
+  REDGRES_OS_VERSION_ID=12; : >"${W}/configured"; redgres_enable_docker_repository
+  [[ ! -e "${W}/log" ]]
+  rm "${W}/configured"; fails redgres_enable_docker_repository
+  grep -q "9DC858229FC7DD38854AE2D88D81803C0EBFCD88" "${W}/log"'
+t 'the PGDG key is the file of the package, or on Ubuntu 22.04 the one inside its script' '
+  mkdir "${W}/pgdg"; f="${W}/pgdg/apt.postgresql.org"
+  fails redgres_pgdg_key "${W}/pgdg" "${W}/keys/p.asc"
+  printf "%s\n" "apt-key add - <<EOF" "-----BEGIN PGP PUBLIC KEY BLOCK-----" "" "abc" >"${f}.sh"
+  fails redgres_pgdg_key "${W}/pgdg" "${W}/keys/p.asc"
+  [[ ! -e "${W}/keys/p.asc" ]]
+  printf "%s\n" "-----END PGP PUBLIC KEY BLOCK-----" "EOF" "echo done" >>"${f}.sh"
+  [[ "$(redgres_pgdg_key "${W}/pgdg" "${W}/keys/p.asc")" == "${W}/keys/p.asc" ]]
+  [[ "$(tr "\n" "|" <"${W}/keys/p.asc")" == "-----BEGIN PGP PUBLIC KEY BLOCK-----||abc|-----END PGP PUBLIC KEY BLOCK-----|" ]]
+  : >"${f}.asc"
+  [[ "$(redgres_pgdg_key "${W}/pgdg" "${W}/keys/p.asc")" == "${f}.asc" ]]'
+t 'a signing key is saved only when it is exactly the expected one' '
+  eval "$(declare -f redgres_install_signing_key | sed "s#/usr/bin/curl#fake_curl#")"
+  redgres_apt_install() { :; }; fake_curl() { : >"${W}/downloaded"; }
+  redgres_key_fingerprints() { printf "%s" "${SERVED}"; }
+  SERVED=$(printf "AAAA\nBBBB"); fails redgres_install_signing_key https://x.test/gpg AAAA "${W}/keys/k.asc"; said "not the expected one"
+  SERVED=CCCC; fails redgres_install_signing_key https://x.test/gpg AAAA "${W}/keys/k.asc"
+  [[ -z "$(ls -A "${W}/keys")" ]]
+  SERVED=AAAA; redgres_install_signing_key https://x.test/gpg AAAA "${W}/keys/k.asc"
+  [[ "$(ls -A "${W}/keys")" == k.asc && "$(stat -c %a "${W}/keys/k.asc")" == 644 ]]
+  rm "${W}/downloaded"; redgres_install_signing_key https://x.test/gpg AAAA "${W}/keys/k.asc"; [[ ! -e "${W}/downloaded" ]]'
+t 'printed commands leave sudo out where there is none' '
+  redgres_sudo() { :; }
+  [[ "$(redgres_live_resume_command)" == "${script_dir}/install.sh --non-interactive"* ]]
+  REDGRES_BOOTSTRAP_ALLOW_FROM=198.51.100.20
+  [[ "$(redgres_live_resume_command)" == "REDGRES_BOOTSTRAP_ALLOW_FROM=198.51.100.20 ${script_dir}/install.sh"* ]]'
 t 'the version records tolerate missing Docker packages' "${docker_host}"'
   PKGS=" docker-ce "; engine; redgres_docker_preflight
   eval "$(declare -f redgres_record_resolved_packages | sed "s#/usr/bin/dpkg-query#fake_query#")"

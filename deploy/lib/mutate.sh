@@ -1,55 +1,11 @@
 #!/usr/bin/env bash
 # Live fresh-install mutation (OPS-001 Partial). Existing modes stay exit 2.
-# Ubuntu 24.04 (noble) and 26.04 (resolute) use the same PGDG + Ubuntu package names.
+# What differs between the systems stands in platform.sh.
 # Does not source operator --config. Does not print secrets. Does not apt-upgrade the system.
 set -euo pipefail
 
 redgres_require_root() {
   [[ "${EUID}" -eq 0 ]] || redgres_die 'live install requires root'
-}
-
-# PGDG current Ubuntu set (wiki.postgresql.org/wiki/Apt): noble (24.04), resolute (26.04).
-# Interim 24.10/25.x were removed from apt.postgresql.org.
-redgres_assert_pgdg_ubuntu() {
-  local os_id="$1"
-  local os_version_id="$2"
-  local os_codename="$3"
-  [[ "${os_id}" == "ubuntu" ]] || redgres_die "unsupported OS ${os_id:-unknown}"
-  [[ "${os_codename}" =~ ^[a-z]+$ ]] || redgres_die 'os-release VERSION_CODENAME is invalid'
-  case "${os_codename}" in
-    noble|resolute) ;;
-    *)
-      redgres_die "Ubuntu ${os_version_id:-unknown} (${os_codename}) is not a PGDG Ubuntu release (24.04 noble / 26.04 resolute)"
-      ;;
-  esac
-}
-
-redgres_resolve_os_release() {
-  local etc="${1:-/etc/os-release}"
-  local usr="${2:-/usr/lib/os-release}"
-  if [[ -f "${etc}" && ! -L "${etc}" ]]; then
-    printf '%s' "${etc}"
-    return 0
-  fi
-  if [[ -L "${etc}" || ! -e "${etc}" ]]; then
-    if [[ -f "${usr}" && ! -L "${usr}" ]]; then
-      printf '%s' "${usr}"
-      return 0
-    fi
-  fi
-  return 1
-}
-
-redgres_read_os() {
-  local os_file
-  os_file="$(redgres_resolve_os_release)" || redgres_die 'os-release is not trusted'
-  redgres_validate_trusted_path 'os-release' "${os_file}" file
-  # shellcheck disable=SC1090
-  . "${os_file}"
-  redgres_assert_pgdg_ubuntu "${ID:-}" "${VERSION_ID:-}" "${VERSION_CODENAME:-}"
-  REDGRES_OS_ID="${ID}"
-  REDGRES_OS_VERSION_ID="${VERSION_ID}"
-  REDGRES_OS_CODENAME="${VERSION_CODENAME}"
 }
 
 redgres_require_amd64() {
@@ -306,14 +262,18 @@ redgres_docker_service_exists() {
   /usr/bin/systemctl cat docker.service >/dev/null 2>&1
 }
 
-# Installing docker.io makes apt remove docker-ce/containerd.io and stops every
-# container on the host. Decides before the first change which engine is used.
-# Sets REDGRES_DOCKER_ENGINE: installed (docker.io from Ubuntu) or preexisting.
+# Installing one engine makes apt remove another and stops every container on the
+# host. Decides before the first change which engine is used.
+# Sets REDGRES_DOCKER_ENGINE: installed (by this installer) or preexisting.
 redgres_docker_preflight() {
-  local pkg found=''
+  local pkg found='' ours=' '
   REDGRES_DOCKER_ENGINE='installed'
+  # What an interrupted run of ours brought is not a foreign engine.
+  if [[ "$(redgres_manifest_get docker_engine || true)" == 'installed' ]]; then
+    ours=" $(redgres_docker_packages | /usr/bin/tr '\n' ' ')"
+  fi
   for pkg in docker-ce docker-ce-cli docker-ee containerd.io moby-engine moby-cli moby-containerd podman-docker; do
-    if redgres_package_installed "${pkg}"; then
+    if [[ "${ours}" != *" ${pkg} "* ]] && redgres_package_installed "${pkg}"; then
       found="${found:+${found}, }${pkg}"
     fi
   done
@@ -326,17 +286,18 @@ redgres_docker_preflight() {
     if [[ "$(redgres_manifest_get docker_engine || true)" == 'installed' ]] || ! redgres_docker_binary_present; then
       return 0
     fi
-    found='not from an Ubuntu package'
+    found='not from a package'
   fi
   REDGRES_DOCKER_ENGINE='preexisting'
   # docker.service restarts the containers at boot; podman-docker and the snap have none.
   if redgres_docker_service_exists && redgres_docker info >/dev/null 2>&1 && redgres_docker compose version >/dev/null 2>&1; then
     return 0
   fi
-  redgres_die "this host already has a Docker engine (${found}) that Redgres cannot use, and installing Ubuntu's docker.io would remove it and stop its containers. Nothing was changed. Make 'systemctl status docker', 'docker info', and 'docker compose version' work, or remove that engine, then run this command again"
+  redgres_die "this host already has a Docker engine (${found}) that Redgres cannot use, and installing another one would remove it and stop its containers. Nothing was changed. Make 'systemctl status docker', 'docker info', and 'docker compose version' work, or remove that engine, then run this command again"
 }
 
 redgres_install_docker_packages() {
+  local pkg engine compose
   if ! redgres_manifest_get docker_engine >/dev/null; then
     redgres_manifest_set docker_engine "${REDGRES_DOCKER_ENGINE}"
   fi
@@ -344,13 +305,22 @@ redgres_install_docker_packages() {
     redgres_log 'docker: using the engine already on this host; no Docker package is installed'
     return 0
   fi
-  redgres_apt_install docker.io || return 1
-  # The Compose plugin from Docker's own repository owns the same file.
-  if ! redgres_package_installed docker-compose-v2 && redgres_docker compose version >/dev/null 2>&1; then
+  engine="$(redgres_docker_packages)"
+  # docker.io that was here first stays, also where Redgres brings Docker's own.
+  if [[ "${REDGRES_DOCKER_ENGINE}" == 'installed' || "${engine}" == docker.io* ]]; then
+    redgres_enable_docker_repository || return 1
+    for pkg in ${engine}; do
+      redgres_apt_install "${pkg}" || return 1
+    done
+  fi
+  compose="$(redgres_docker_compose_package)"
+  # The plugins of the system and of Docker own the same file.
+  if ! redgres_package_installed "${compose}" && redgres_docker compose version >/dev/null 2>&1; then
     redgres_log 'docker: using the Compose plugin already on this host'
     return 0
   fi
-  redgres_apt_install docker-compose-v2
+  redgres_enable_docker_repository || return 1
+  redgres_apt_install "${compose}"
 }
 
 redgres_pg_createcluster() {
@@ -578,10 +548,9 @@ redgres_disable_auto_cluster() {
 }
 
 redgres_enable_pgdg() {
-  local key='/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc'
   local src='/etc/apt/sources.list.d/pgdg.sources'
-  local expected
-  [[ -f "${key}" && ! -L "${key}" ]] || redgres_die 'postgresql-common did not provide the PGDG signing key'
+  local key expected
+  key="$(redgres_pgdg_key)" || redgres_die 'postgresql-common did not provide the PGDG signing key'
   expected="$(cat <<EOF
 Types: deb
 URIs: https://apt.postgresql.org/pub/repos/apt
@@ -778,7 +747,7 @@ EOF
 NOTICE: the log of the container redgres-redis has no size limit yet. The limit
 (30 MB) is in the compose file and starts when the container is made again. Redis
 restarts for a few seconds and keeps its data and users. In a quiet moment run:
-  sudo docker compose -f ${file} up -d redis
+  $(redgres_sudo)docker compose -f ${file} up -d redis
 EOF
 }
 
@@ -1041,9 +1010,9 @@ redgres_low_memory_postgres() {
 
 redgres_record_resolved_packages() {
   local pkg
-  for pkg in "postgresql-${postgres_version}" "postgresql-client-${postgres_version}" docker.io docker-compose-v2; do
+  for pkg in "postgresql-${postgres_version}" "postgresql-client-${postgres_version}" $(redgres_docker_packages) "$(redgres_docker_compose_package)"; do
     # An engine that was here before Redgres has other package names.
-    if [[ "${pkg}" == docker* ]] && ! redgres_package_installed "${pkg}"; then
+    if [[ "${pkg}" == docker* || "${pkg}" == containerd* ]] && ! redgres_package_installed "${pkg}"; then
       redgres_log "resolved ${pkg}=not installed (using the Docker already on this host)"
       continue
     fi
@@ -1333,8 +1302,9 @@ redgres_app_unit_runtime_lines() {
   local marker="${3:-/etc/redgres/secrets/legacy-vault-secret.managed}"
   if redgres_canonical_vault_credential_ready "${source}" "${marker}"; then
     printf 'LoadCredential=legacy-vault-secret:%s\n' "${source}"
+    # Not %d here: Ubuntu 22.04 has systemd 249, which does not know it.
     if redgres_binary_supports_systemd_vault_credential "${binary_path}"; then
-      printf 'ExecStart=/usr/bin/env REDGRES_ENVIRONMENT=production REDGRES_LEGACY_VAULT_SECRET_FILE=%%d/legacy-vault-secret %s serve\n' "${binary_path}"
+      printf 'ExecStart=/usr/bin/env REDGRES_ENVIRONMENT=production REDGRES_LEGACY_VAULT_SECRET_FILE=${CREDENTIALS_DIRECTORY}/legacy-vault-secret %s serve\n' "${binary_path}"
     else
       printf '%s\n' 'RuntimeDirectory=redgres-vault' 'RuntimeDirectoryMode=0700'
       printf '%s\n' 'ExecStartPre=/usr/bin/install -m 0600 %d/legacy-vault-secret /run/redgres-vault/legacy-vault-secret'
@@ -1417,9 +1387,9 @@ redgres_live_resume_command() {
   local -a words=("${script_dir}/install.sh" --non-interactive --mode "${mode}" --postgres-version "${postgres_version}"
     --redis-mode "${redis_mode}" --redis-version "${redis_version}" --pgbouncer-mode "${pgbouncer_mode}")
   [[ -z "${release_tarball:-}" ]] || words+=(--release-tarball "${release_tarball}")
-  printf 'sudo'
-  [[ -z "${REDGRES_BOOTSTRAP_ALLOW_FROM:-}" ]] || printf ' REDGRES_BOOTSTRAP_ALLOW_FROM=%q' "${REDGRES_BOOTSTRAP_ALLOW_FROM}"
-  printf ' %q' "${words[@]}"
+  redgres_sudo
+  [[ -z "${REDGRES_BOOTSTRAP_ALLOW_FROM:-}" ]] || printf 'REDGRES_BOOTSTRAP_ALLOW_FROM=%q ' "${REDGRES_BOOTSTRAP_ALLOW_FROM}"
+  printf '%q ' "${words[@]}"
 }
 
 redgres_live_install_on_exit() {

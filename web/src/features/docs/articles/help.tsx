@@ -239,7 +239,7 @@ export function AllCommands() {
     <>
       <p className="doc-lead">
         Every server command of this documentation. They are typed as root: if you came in over SSH as another user, type{" "}
-        <code>sudo -i</code> once. In the terminal of this console you are root already.
+        <code>sudo -i</code> once, or <code>su -</code> on a Debian without it. In the terminal of this console you are root already.
       </p>
       <p>
         Words in capitals, such as <code>DATABASE</code>, stand for something of yours. A command that changes or

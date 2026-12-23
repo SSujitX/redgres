@@ -1249,6 +1249,7 @@ export const serverCommands: readonly ServerCommand[] = [
     group: "health",
     title: "Does the server need a restart?",
     text: "cat /var/run/reboot-required 2>/dev/null || echo 'No restart needed'",
+    note: "Debian says this only if unattended-upgrades is installed. Without it, restart after an update of linux-image.",
   },
   {
     id: "health-reboot",
