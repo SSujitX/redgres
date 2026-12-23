@@ -851,6 +851,12 @@ t 'the access job looks every hour, and brings its trigger back' '
   grep -qx "Wants=redgres-access.path" "${units}/redgres-access-again.service"
   # Whatever keeps the path unit from starting would otherwise start the job without end.
   ! grep -q "^OnFailure=" "${units}"/redgres-access*'
+t 'a timer brings back every trigger that the web process can end' '
+  units="${REPO}/deploy/systemd"
+  for path in "${units}"/*.path; do
+    grep -Eqx "Wants=(.* )?$(basename "${path}")( .*)?" "${units}"/redgres-{logs-tidy,care,access-again}.service || { echo "nothing starts $(basename "${path}") again"; exit 1; }
+  done
+  for name in logs-tidy care access; do grep -qx "OnCalendar=.*" "${units}/redgres-${name}.timer"; done'
 t 'a repeated install leaves an open PostgreSQL open, and a closed one closed' '
   export REDGRES_PGBOUNCER_INI="${W}/pgbouncer.ini" REDGRES_PGBOUNCER_USERLIST="${W}/userlist.txt" REDGRES_POSTGRES_PASSFILE="${W}/pass" REDGRES_PGBOUNCER_SKIP_HOST=1
   echo secret >"${W}/pass"
