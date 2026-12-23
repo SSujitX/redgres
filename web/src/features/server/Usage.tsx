@@ -122,9 +122,8 @@ function Amount({ value, of, children }: { value: Measured; of: number; children
   );
 }
 
-export function Disks({ stats, onCleanUp }: { stats: Stats | null; onCleanUp: () => void }) {
+export function Disks({ stats }: { stats: Stats | null }) {
   const disks = stats?.disks ?? [];
-  const low = disks.some((disk) => freeShare(disk) < lowDisk);
   return (
     <section className="disks">
       <h2>{disks.length > 1 ? "Disks" : "Disk"}</h2>
@@ -147,11 +146,6 @@ export function Disks({ stats, onCleanUp }: { stats: Stats | null; onCleanUp: ()
           ))}
         </ul>
       )}
-      {low ? (
-        <button type="button" className="text-button" onClick={onCleanUp}>
-          Clean up
-        </button>
-      ) : null}
     </section>
   );
 }

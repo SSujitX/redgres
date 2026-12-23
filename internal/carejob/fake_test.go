@@ -28,6 +28,8 @@ type fakeSystem struct {
 	stuck   error // why the request cannot be removed
 	boot    Boot
 	free    int64
+	cache   int64
+	dropped int
 	busy    int // how often the lock of the package manager is taken; -1 is always
 	old     []string
 	latest  string
@@ -54,6 +56,7 @@ func newFakeSystem() *fakeSystem {
 		modes:  map[string]fs.FileMode{},
 		boot:   Boot{ID: "kernel-1", Since: time.Now().Add(-time.Hour), Mark: "kernel-1/1"},
 		free:   10 << 30,
+		cache:  3000,
 		latest: `{"tag_name":"v1.5.0"}`,
 		online: true,
 	}
@@ -143,6 +146,9 @@ func (f *fakeSystem) Delete(dir string, file File) error {
 	delete(f.files, dir+"/"+file.Name)
 	return nil
 }
+
+func (f *fakeSystem) FileCache() int64     { return f.cache }
+func (f *fakeSystem) DropFileCache() error { f.cache, f.dropped = 200, f.dropped+1; return nil }
 
 func (f *fakeSystem) Free(string) (uint64, int64, error) { return 1, f.free, nil }
 

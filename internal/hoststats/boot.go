@@ -16,6 +16,10 @@ func Boot() (id string, startedAt time.Time) {
 	return id, startedAt
 }
 
+// FileCache is how much memory holds nothing but copies of files, in bytes, or -1
+// where the kernel does not say.
+func FileCache() int64 { return parseFileCache(newReader("/").read("proc/meminfo")) }
+
 // UnitRuns tells whether a unit of systemd has processes. known is false where
 // that cannot be seen.
 func UnitRuns(unit string) (runs, known bool) { return newReader("/").unitRuns(unit) }

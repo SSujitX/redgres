@@ -110,21 +110,23 @@ redgres_read_file() {
 # ARGS: FILE MODE OWNER[:GROUP]. Stdin becomes FILE, whole or not at all. The owner
 # counts where only root can write; elsewhere the file belongs to who can.
 redgres_write_file() {
-  local file="$1" mode="$2" owner="$3" account
+  local file="$1" mode="$2" owner="$3" account why
   if ! account="$(redgres_folder_account "${file%/*}")"; then
     printf '%s\n' "${file} was not written: its folder is missing, or anyone can write to it." >&2
     return 1
   fi
   [[ "${EUID}" -eq 0 && "${account}" == root ]] || owner=''
   # shellcheck disable=SC2016
-  redgres_run_as "${account}" /bin/bash -c '
+  why="$(redgres_run_as "${account}" /bin/bash -c '
     umask 077
     next="$(/usr/bin/mktemp "$1.XXXXXX")" || exit 1
     /usr/bin/cat >"${next}" && { [[ -z "$3" ]] || /usr/bin/chown "$3" "${next}"; } &&
       /usr/bin/chmod "$2" "${next}" && /usr/bin/mv -fT -- "${next}" "$1" && exit 0
     /usr/bin/rm -f -- "${next}"
-    exit 1' redgres-write "${file}" "${mode}" "${owner}" 2>/dev/null && return 0
-  printf '%s\n' "${file} was not written. Its folder is in the hands of ${account}: look there for a folder or a link that does not belong." >&2
+    exit 1' redgres-write "${file}" "${mode}" "${owner}" 2>&1)" && return 0
+  printf '%s\n' "${file} was not written: ${why}" >&2
+  [[ "${account}" == root ]] ||
+    printf '%s\n' "Its folder is in the hands of ${account}: look there for a folder or a link that does not belong." >&2
   return 1
 }
 # REDGRES_FOREIGN_FOLDER_END

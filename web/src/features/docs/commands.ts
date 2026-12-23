@@ -151,20 +151,20 @@ export const serverCommands: readonly ServerCommand[] = [
     id: "logs-redgres",
     group: "logs",
     title: "Log of the console",
-    text: "journalctl -u redgres.service -n 200 --no-pager",
-    note: "-n is the number of lines, the newest last.",
+    text: "journalctl --namespace=+redgres -u redgres -n 200 --no-pager",
+    note: "-n is the number of lines, the newest last. Redgres writes to a journal of its own: without --namespace you only see when it started and stopped.",
   },
   {
     id: "logs-redgres-hour",
     group: "logs",
     title: "Log of the console, last hour",
-    text: 'journalctl -u redgres.service --since "1 hour ago" --no-pager',
+    text: 'journalctl --namespace=+redgres -u redgres --since "1 hour ago" --no-pager',
   },
   {
     id: "logs-redgres-follow",
     group: "logs",
     title: "Watch the log of the console",
-    text: "journalctl -u redgres.service -f",
+    text: "journalctl --namespace=+redgres -u redgres -f",
     note: "New lines appear as they are written. Ctrl+C ends it.",
   },
   {
@@ -266,7 +266,7 @@ export const serverCommands: readonly ServerCommand[] = [
     id: "logs-size",
     group: "logs",
     title: "How much space the journal takes",
-    text: "journalctl --disk-usage",
+    text: "journalctl --namespace=+redgres --disk-usage",
   },
   {
     id: "logs-vacuum",

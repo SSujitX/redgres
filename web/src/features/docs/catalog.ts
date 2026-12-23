@@ -312,6 +312,7 @@ export const docArticles: readonly DocArticle[] = [
       "The last hour",
       "What uses the server",
       "Memory",
+      "Free up memory and disk",
       "Load and waiting",
       "If a number is missing",
       "The same with commands",

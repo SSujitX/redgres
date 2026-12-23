@@ -488,10 +488,6 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
             </PageLink>
           </div>
           {nav}
-          <div className="sidebar-footer">
-            <AggregateHealth state={aggregateHealth} />
-            {version ? <span className="sidebar-footer-version">{displayText(version)}</span> : null}
-          </div>
         </aside>
 
         <div className="app-main">
@@ -578,6 +574,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                     <Icon name="sign-out" />
                     Sign out
                   </button>
+                  {version ? <p className="owner-version">Redgres {displayText(version)}</p> : null}
                 </div>
               </div>
             </div>

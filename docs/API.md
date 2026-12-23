@@ -361,7 +361,7 @@ Errors: a value that is not in the list `400` `validation_error` with `fields.li
 | GET | `/api/v1/server/care` | Updates, what can be cleaned up, and the last action (`platform.read`) |
 | GET | `/api/v1/server/care/output` | The end of what the last action printed (`platform.settings`, console only) |
 | POST | `/api/v1/server/care/check` | Look again (`platform.settings` + CSRF, console only) |
-| POST | `/api/v1/server/care/update` | Install the updates of Ubuntu (the same, and the owner password) |
+| POST | `/api/v1/server/care/update` | Install the updates of the system (the same, and the owner password) |
 | POST | `/api/v1/server/care/clean` | Remove what nothing needs any more (as update) |
 | POST | `/api/v1/server/care/restart` | Restart one service (as update) |
 | POST | `/api/v1/server/care/reboot` | Restart the server (as update) |
@@ -409,20 +409,20 @@ Stats answers `503` `dependency_unavailable` when the server cannot be measured,
     "packages": [ { "name": "libssl3t64", "from": "3.0.13-0ubuntu3.5", "to": "3.0.13-0ubuntu3.6", "security": true } ],
     "package_count": 1, "security_count": 1, "held_back": [], "automatic": true,
     "reboot_needed": false, "reboot_for": [], "restart_needed": [], "services": ["postgresql", "pgbouncer", "redis", "tunnel", "redgres"],
-    "clean": [ { "part": "downloads", "bytes": 73400320, "count": 12, "items": ["…"] } ],
+    "clean": [ { "part": "downloads", "bytes": 73400320, "count": 12, "items": ["…"] }, { "part": "memory", "bytes": 1288490188, "count": 1, "items": [] } ],
     "release": { "installed": "1.0.0", "latest": "1.1.0", "newer": true }
   },
   "run": {
     "id": "…", "action": "update", "running": true, "waiting": false, "step": "installing", "failed": "",
     "started_at": "2026-12-24T10:00:01Z", "ended_at": null,
     "scope": "all", "databases": false, "parts": null, "service": "", "version": "",
-    "updated": 0, "removed": 0, "freed": 0
+    "updated": 0, "removed": 0, "freed": 0, "freed_memory": 0
   },
   "request_id": "…"
 }
 ```
 
-`available` is false when `redgres-care.path` is not installed; `state` and `run` are then `null`. `state` is what the last look found, and `null` before the first one. `state.failed` says why the newest look did not end; the rest is then from the look before. A package that takes services down while it is installed names them in `restarts`. The lists hold at most 500 packages and 100 names per part; the counts are complete. The parts are `downloads`, `packages`, `images` and `crashes`.
+`available` is false when `redgres-care.path` is not installed; `state` and `run` are then `null`. `state` is what the last look found, and `null` before the first one. `state.failed` says why the newest look did not end; the rest is then from the look before. A package that takes services down while it is installed names them in `restarts`. The lists hold at most 500 packages and 100 names per part; the counts are complete. The parts are `downloads`, `packages`, `images`, `crashes` and `memory`. The last one is memory that holds nothing but copies of files; it is measured for each answer, is not part of `plan`, and has the count 0 where the kernel cannot be asked to give it back, as in many containers. `freed` is on the disk, `freed_memory` in memory, both in bytes.
 
 `run` is the last action or the one under way. A look that the daily timer began is none; it only renews `state`. `waiting` means asked for and not begun. `step` is `waiting`, `looking`, `downloading`, `installing`, `removing`, `restarting` or `checking` while it runs. `failed` is empty when it worked, else `invalid_request`, `packages_busy`, `changed`, `offline`, `no_space`, `packages_failed`, `service_failed`, `upgrade_failed`, `too_soon`, `interrupted`, `not_supported`, `internal`, or `not_started` when the job did not begin within 30 seconds; the request is then withdrawn. A run that a restart of the server cut off is `interrupted`, except a `reboot`, which then worked.
 
@@ -441,7 +441,7 @@ The six POSTs take only the fields below and answer `202` `{"id":"…","request_
 
 Errors, in this order: `400` `validation_error` with `fields.plan`, `scope`, `parts`, `service` or `version` `invalid`; `503` `dependency_unavailable` when the job is not installed; `409` `operation_in_progress` while an action waits or runs; `409` `conflict` when `plan` or `version` is not the one in `state` any more; `403` `reauth_required` and `429` for the password; `503` when the request could not be handed over, and then nothing happens. An API key gets `403` `console_only`, whatever its capabilities.
 
-Audit: `server.update` (target: the scope), `server.clean` (the parts), `server.restart` (the service), `server.reboot` (`server`) and `server.upgrade` (the version). `started` is recorded before the request is handed over, and exactly one `success` or `failure` when it ended, with the same request ID and address. Metadata: `databases` and `updated`, or `removed` and `freed`, and `failed`. A look is not recorded.
+Audit: `server.update` (target: the scope), `server.clean` (the parts), `server.restart` (the service), `server.reboot` (`server`) and `server.upgrade` (the version). `started` is recorded before the request is handed over, and exactly one `success` or `failure` when it ended, with the same request ID and address. Metadata: `databases` and `updated`, or `removed`, `freed` and, if it was asked for, `freed_memory`, and `failed`. A look is not recorded.
 
 ### Terminal ([ADR-016](decisions/ADR-016-terminal-and-logs.md))
 

@@ -56,6 +56,7 @@ const (
 	PartPackages  Part = "packages"  // packages that nothing needs any more, old kernels too
 	PartImages    Part = "images"    // old images of Redis, pgAdmin and Redis Insight
 	PartCrashes   Part = "crashes"   // reports of programs that crashed
+	PartMemory    Part = "memory"    // copies of files that the kernel keeps in memory
 )
 
 // Service is something that can be restarted on its own.
@@ -70,7 +71,7 @@ const (
 )
 
 var (
-	Parts    = []Part{PartDownloads, PartPackages, PartImages, PartCrashes}
+	Parts    = []Part{PartDownloads, PartPackages, PartImages, PartCrashes, PartMemory}
 	Services = []Service{ServicePostgreSQL, ServicePgBouncer, ServiceRedis, ServiceTunnel, ServiceRedgres}
 )
 
@@ -172,7 +173,9 @@ type State struct {
 	// Services are the ones that this server has.
 	Services []Service `json:"services"`
 
-	Clean   []Unused `json:"clean"` // one entry for every part, also when it is empty
+	// Clean has one entry for every part, also when it is empty. The memory is the
+	// only one that is not on the disk, and never part of what has to stay the same.
+	Clean   []Unused `json:"clean"`
 	Release Release  `json:"release"`
 }
 
@@ -214,7 +217,9 @@ type Run struct {
 
 	Updated int   `json:"updated,omitempty"` // packages installed
 	Removed int   `json:"removed,omitempty"` // things removed
-	Freed   int64 `json:"freed,omitempty"`   // bytes
+	Freed   int64 `json:"freed,omitempty"`   // bytes on the disk
+	// FreedMemory is what a clean-up of the memory gave back, in bytes.
+	FreedMemory int64 `json:"freed_memory,omitempty"`
 }
 
 const (

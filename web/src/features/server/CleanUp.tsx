@@ -70,7 +70,7 @@ function sentence(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-function PartRow({ item, chosen, busy, onToggle }: { item: Unused; chosen: boolean; busy: boolean; onToggle: (take: boolean) => void }) {
+export function PartRow({ item, chosen, busy, onToggle }: { item: Unused; chosen: boolean; busy: boolean; onToggle: (take: boolean) => void }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const { name, about, one, many } = parts[item.part];
@@ -106,7 +106,11 @@ function PartRow({ item, chosen, busy, onToggle }: { item: Unused; chosen: boole
           </ul>
         ) : null}
       </div>
-      <span className="care-size">{nothing ? "Nothing" : plainSize(item.bytes)}</span>
+      <span className="care-size">
+        {/* Some of the files are in use, and those copies stay. */}
+        {item.part === "memory" ? <small>up to </small> : null}
+        {nothing ? "Nothing" : plainSize(item.bytes)}
+      </span>
     </li>
   );
 }

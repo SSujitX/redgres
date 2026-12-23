@@ -208,6 +208,43 @@ func TestRunGivesNothingAway(t *testing.T) {
 	}
 }
 
+// Where the kernel can be asked, it is: nothing is lost by that.
+func TestDropFileCache(t *testing.T) {
+	host := Host{}
+	if _, err := os.Stat(dropCaches); err != nil {
+		t.Skip("this kernel cannot do it")
+	}
+	if host.FileCache() < 0 {
+		if err := host.DropFileCache(); err == nil {
+			t.Error("the kernel took what the job calls impossible")
+		}
+		return
+	}
+	name := filepath.Join(t.TempDir(), "file")
+	body := bytes.Repeat([]byte("redgres\n"), 4<<20)
+	file, err := os.Create(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if _, err := file.Write(body); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	before := host.FileCache()
+	if err := host.DropFileCache(); err != nil {
+		t.Fatal(err)
+	}
+	if after := host.FileCache(); after >= before {
+		t.Errorf("%d before, %d after", before, after)
+	}
+	if got, err := os.ReadFile(name); err != nil || !bytes.Equal(got, body) {
+		t.Errorf("the file is another one now: %v", err)
+	}
+}
+
 func TestStartOf(t *testing.T) {
 	stat := "1 (a) b (sd) S 0 1 1 0 -1 4194560 1 2 3 4 5 6 7 8 20 0 1 0 12345 999 1"
 	ticks, up, err := startOf(stat, "500.25 100.0\n")

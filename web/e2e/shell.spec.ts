@@ -189,25 +189,29 @@ test.describe("responsive navigation", () => {
     expect(page).toBe(1720);
   });
 
-  test("aggregate health moves between the desktop footer and responsive topbar", async ({ shellPage }) => {
-    const sidebarHealth = shellPage.locator(".app-sidebar").getByLabel("Aggregate health: Healthy");
+  test("the status stays in the top bar, with its word where there is room", async ({ shellPage }) => {
     const topbarHealth = shellPage.locator(".topbar-health").getByLabel("Aggregate health: Healthy");
+    const word = topbarHealth.getByText("Healthy");
+    await expect(shellPage.locator(".app-sidebar").getByText("Healthy")).toHaveCount(0);
 
     await shellPage.setViewportSize({ width: 1280, height: 800 });
-    await expect(sidebarHealth).toBeVisible();
-    await expect(topbarHealth).not.toBeVisible();
-    const desktopHealthBox = await sidebarHealth.boundingBox();
-    expect(desktopHealthBox).not.toBeNull();
-    expect(desktopHealthBox?.y).toBeGreaterThanOrEqual(0);
-    expect((desktopHealthBox?.y ?? 800) + (desktopHealthBox?.height ?? 1)).toBeLessThanOrEqual(800);
+    await expect(topbarHealth).toBeVisible();
+    await expect(word).toHaveCSS("opacity", "1");
+
+    // The ground of the sidebar reaches the end of the page, also where the page is longer than the window.
+    const ground = await shellPage.locator(".shell-content").evaluate((shell) => ({
+      painted: getComputedStyle(shell).backgroundImage.startsWith("linear-gradient"),
+      rest: document.documentElement.scrollHeight - shell.getBoundingClientRect().height,
+    }));
+    expect(ground).toEqual({ painted: true, rest: 0 });
 
     await shellPage.setViewportSize({ width: 768, height: 1024 });
-    await expect(sidebarHealth).not.toBeVisible();
     await expect(topbarHealth).toBeVisible();
+    await expect(word).toHaveCSS("opacity", "0");
 
     await shellPage.setViewportSize({ width: 360, height: 800 });
-    await expect(sidebarHealth).not.toBeVisible();
     await expect(topbarHealth).toBeVisible();
+    await expect(word).toHaveCSS("opacity", "0");
     await expect(topbarHealth).toHaveAttribute("aria-label", "Aggregate health: Healthy");
     await expect(shellPage.locator(".help-button")).not.toBeVisible();
     await expect(shellPage.getByRole("button", { name: "Search" })).toBeVisible();

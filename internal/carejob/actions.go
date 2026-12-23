@@ -161,8 +161,9 @@ func (j *Job) clean(ctx context.Context, boot Boot) error {
 		j.run.Freed += bytes
 		failed = errors.Join(failed, err)
 	}
-	// Files first: they make the room that the removal of packages may need.
-	for _, part := range []servercare.Part{servercare.PartDownloads, servercare.PartCrashes, servercare.PartImages, servercare.PartPackages} {
+	// Files first: they make the room that the removal of packages may need. The
+	// memory comes last, because all the others read files.
+	for _, part := range []servercare.Part{servercare.PartDownloads, servercare.PartCrashes, servercare.PartImages, servercare.PartPackages, servercare.PartMemory} {
 		if !slices.Contains(j.run.Parts, part) || ctx.Err() != nil {
 			continue
 		}
@@ -186,6 +187,13 @@ func (j *Job) clean(ctx context.Context, boot Boot) error {
 			for _, p := range left.packages {
 				count(1, p.Bytes, nil)
 			}
+		case servercare.PartMemory:
+			if left.cache < 0 {
+				continue
+			}
+			before := j.sys.FileCache()
+			failed = errors.Join(failed, j.sys.DropFileCache())
+			j.run.FreedMemory = max(0, before-j.sys.FileCache())
 		}
 	}
 	critical := context.WithoutCancel(ctx)

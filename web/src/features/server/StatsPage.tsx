@@ -1,22 +1,27 @@
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Stats } from "../../api/server";
 import type { SectionId } from "../../nav";
 import { displayText } from "../../text/displayText";
 import { headingPlace } from "../docs/places";
+import { isBusy } from "./careText";
+import FreeUp, { freeable } from "./FreeUp";
 import Processes from "./Processes";
+import RunPanel from "./RunPanel";
 import type { Measure } from "./series";
 import { StatsReader } from "./StatsReader";
 import Timeline from "./Timeline";
 import { Disks, ServiceUse, ThisServer } from "./Usage";
+import { useCare } from "./useCare";
 import { clock, duration, problemsOf, type Problem } from "./words";
 
 type StatsPageProps = {
+  csrf: string;
   onNavigate: (id: SectionId) => void;
   onSelectArticle: (id: string, place?: string) => void;
 };
 
 /** How this server is doing: the last hour, what uses it now, and what is running out. */
-export default function StatsPage({ onNavigate, onSelectArticle }: StatsPageProps) {
+export default function StatsPage({ csrf, onNavigate, onSelectArticle }: StatsPageProps) {
   const [reader] = useState(() => new StatsReader());
   const { stats, points, everyMs, complete, live } = useSyncExternalStore(reader.subscribe, reader.snapshot);
 
@@ -28,6 +33,27 @@ export default function StatsPage({ onNavigate, onSelectArticle }: StatsPageProp
       reader.stop();
     };
   }, [reader]);
+
+  const { care, silentSince, news, look, accept } = useCare(() => {});
+  const [freeing, setFreeing] = useState(false);
+  const opener = useRef<HTMLElement | null>(null);
+  const run = care?.run ?? null;
+  const busy = isBusy(run);
+  const canFree = freeable(care?.state ?? null).length > 0;
+
+  function freeUp(from: HTMLElement) {
+    if (busy) {
+      return;
+    }
+    // The other page says why there is nothing to choose from: no helper, no look yet, or nothing left.
+    if (!canFree) {
+      onNavigate("updates");
+      return;
+    }
+    opener.current = from;
+    setFreeing(true);
+    look(); // for the sizes of now
+  }
 
   const problems = stats ? problemsOf(stats, points) : [];
   const strained = new Set<Measure>(problems.flatMap(({ id }) => (id === "cpu" || id === "memory" ? [id] : [])));
@@ -47,18 +73,40 @@ export default function StatsPage({ onNavigate, onSelectArticle }: StatsPageProp
               {lost ? "The server does not answer. This page keeps asking." : stats ? "" : "Loading the stats of this server."}
             </p>
           </div>
-          {blind ? null : <LiveButton live={live} disabled={stats === null} onFollow={(following) => reader.follow(following)} />}
+          <div className="page-actions">
+            <button
+              type="button"
+              className="text-button"
+              disabled={care === null}
+              aria-disabled={busy || undefined}
+              onClick={(event) => freeUp(event.currentTarget)}
+            >
+              Free up
+            </button>
+            {blind ? null : <LiveButton live={live} disabled={stats === null} onFollow={(following) => reader.follow(following)} />}
+          </div>
         </div>
         {problems.length > 0 ? (
           <div className="stats-problems" role="status">
             {problems.map((problem) => (
               <p key={problem.id} className="form-warning">
-                {problem.text} <Way problem={problem} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />
+                {problem.text} <Way problem={problem} onFreeUp={freeUp} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />
               </p>
             ))}
           </div>
         ) : null}
       </header>
+      {run && (busy ? run.action !== "check" : news && run.action === "clean") ? (
+        <RunPanel
+          key={run.id}
+          run={run}
+          silentSince={silentSince}
+          news
+          rebootNeeded={care?.state?.reboot_needed ?? false}
+          onNavigate={onNavigate}
+          onCleanUp={() => onNavigate("updates")}
+        />
+      ) : null}
       {nothing ? null : (
         <Timeline stats={stats} points={points} everyMs={everyMs} complete={complete} strained={strained} stale={lost} />
       )}
@@ -67,7 +115,7 @@ export default function StatsPage({ onNavigate, onSelectArticle }: StatsPageProp
           <div className="stats-columns" data-stale={lost || undefined}>
             <ServiceUse stats={stats} />
             <div className="stats-aside">
-              <Disks stats={stats} onCleanUp={() => onNavigate("updates")} />
+              <Disks stats={stats} />
               <ThisServer stats={stats} />
             </div>
           </div>
@@ -76,6 +124,20 @@ export default function StatsPage({ onNavigate, onSelectArticle }: StatsPageProp
           </div>
         </>
       )}
+      {freeing && care?.state ? (
+        <FreeUp
+          csrf={csrf}
+          state={care.state}
+          returnFocusRef={opener}
+          onStarted={(id, request) => {
+            setFreeing(false);
+            accept(id, request);
+            window.scrollTo({ top: 0 });
+          }}
+          onOutdated={look}
+          onCancel={() => setFreeing(false)}
+        />
+      ) : null}
     </article>
   );
 }
@@ -114,16 +176,18 @@ function summary({ at, system }: Stats, problems: Problem[], nothing: boolean): 
   return `${first}${problems.length === 0 ? " Nothing is running out." : ""}`.trim();
 }
 
-function Way({ problem, onNavigate, onSelectArticle }: StatsPageProps & { problem: Problem }) {
-  const ways: Record<Problem["way"], [string, () => void]> = {
-    clean: ["Make room", () => onNavigate("updates")],
+type WayProps = Omit<StatsPageProps, "csrf"> & { problem: Problem; onFreeUp: (from: HTMLElement) => void };
+
+function Way({ problem, onFreeUp, onNavigate, onSelectArticle }: WayProps) {
+  const ways: Record<Problem["way"], [string, (from: HTMLElement) => void]> = {
+    clean: ["Make room", onFreeUp],
     restart: ["Restart it", () => onNavigate("updates")],
     memory: ["What to do", () => onSelectArticle("server-health", headingPlace("Memory"))],
     processor: ["What to do", () => onSelectArticle("server-health", headingPlace("Processor"))],
   };
   const [words, go] = ways[problem.way];
   return (
-    <button type="button" className="link-button" onClick={go}>
+    <button type="button" className="link-button" onClick={(event) => go(event.currentTarget)}>
       {words}
     </button>
   );

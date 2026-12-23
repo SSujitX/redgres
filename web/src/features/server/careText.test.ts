@@ -66,6 +66,10 @@ it("tells how an action went", () => {
   expect(runResult(run({ updated: 12 }), true)).toBe("12 updates installed. The server needs a restart to use all of them.");
   expect(runResult(run({ updated: 0 }), false)).toBe("There was nothing left to install.");
   expect(runResult(run({ action: "clean", freed: 1.5 * 1024 ** 3 }), false)).toBe("1.5\u00a0GB freed.");
+  expect(runResult(run({ action: "clean", freed_memory: 2 * 1024 ** 3 }), false)).toBe("2\u00a0GB of memory freed.");
+  expect(runResult(run({ action: "clean", freed: 1024 ** 3, freed_memory: 2 * 1024 ** 3 }), false)).toBe(
+    "1\u00a0GB on the disk and 2\u00a0GB of memory freed.",
+  );
   expect(runResult(run({ action: "clean", removed: 1 }), false)).toBe("The clean-up is done.");
   expect(runResult(run({ action: "clean" }), false)).toBe("There was nothing left to remove.");
   expect(runResult(run({ action: "restart", service: "redis" }), false)).toBe("Redis was restarted and answers again.");
@@ -103,6 +107,7 @@ it("has its own words and a next step for every reason, whatever the action was"
     }
   }
   expect(runFailure(run({ failed: "no_space" })).next).toBe("clean");
+  expect(runFailure(run({ action: "clean", failed: "too_soon" })).text).toMatch(/^The memory was freed less than ten minutes ago/);
   expect(runFailure(run({ failed: "not_started" })).next).toBe("helper");
   expect(runFailure(run({ action: "restart", service: "postgresql", failed: "service_failed" }))).toEqual({
     text: "PostgreSQL did not come back. Its log says why.",

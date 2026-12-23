@@ -1,10 +1,25 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { calmHistory, calmStats, emptyHistory, freshHistory, hiddenStats, serverNow, smallHistory, smallStats } from "../../../e2e/server-data";
+import {
+  calmHistory,
+  calmStats,
+  careRun,
+  emptyHistory,
+  freshHistory,
+  hiddenStats,
+  quietState,
+  running,
+  serverNow,
+  smallHistory,
+  smallStats,
+  waitingState,
+} from "../../../e2e/server-data";
 import StatsPage from "./StatsPage";
 
 let stats: object;
 let history: object;
+let care: object;
+let sent: { url: string; body: unknown }[];
 let away: boolean;
 const onNavigate = vi.fn();
 const onSelectArticle = vi.fn();
@@ -13,10 +28,22 @@ beforeEach(() => {
   vi.useFakeTimers({ now: serverNow });
   stats = calmStats;
   history = calmHistory;
+  care = { available: true, state: waitingState, run: null };
+  sent = [];
   away = false;
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     if (away) {
       throw new TypeError("Failed to fetch");
+    }
+    const url = String(input);
+    if (init?.method === "POST") {
+      const body = JSON.parse(String(init.body));
+      sent.push({ url, body });
+      care = { ...care, run: running({ action: "clean", parts: body.parts, step: "removing" }) };
+      return Response.json({ id: "7".repeat(32) }, { status: 202 });
+    }
+    if (url.includes("/server/care")) {
+      return Response.json(care);
     }
     return Response.json(String(input).endsWith("/history") ? history : { ...stats, at: new Date().toISOString() });
   });
@@ -29,7 +56,7 @@ afterEach(() => {
 
 const settle = (time = 0) => act(() => vi.advanceTimersByTimeAsync(time));
 async function open() {
-  const view = render(<StatsPage onNavigate={onNavigate} onSelectArticle={onSelectArticle} />);
+  const view = render(<StatsPage csrf="csrf" onNavigate={onNavigate} onSelectArticle={onSelectArticle} />);
   await settle();
   return view;
 }
@@ -42,7 +69,6 @@ it("says how the server is doing before anything else, and what uses it", async 
   expect(row(/^PostgreSQL/)).toHaveTextContent("PostgreSQL27 processes6.8%1.2 GB");
   expect(row(/^Everything else/)).toHaveTextContent("The system and other programs");
   expect(screen.getByText("41.3 GB free").parentElement).toHaveTextContent("of 78.2 GB");
-  expect(screen.queryByRole("button", { name: "Clean up" })).toBeNull();
   expect(screen.getByText("0.42, 0.31, 0.20")).toBeInTheDocument();
 });
 
@@ -103,7 +129,7 @@ it("says since when there is no answer, and comes back by itself", async () => {
 
 it("has a place for everything before the first answer, and says when there is none", async () => {
   away = true;
-  render(<StatsPage onNavigate={onNavigate} onSelectArticle={onSelectArticle} />);
+  render(<StatsPage csrf="csrf" onNavigate={onNavigate} onSelectArticle={onSelectArticle} />);
   expect(screen.getByRole("status")).toHaveTextContent("Loading the stats of this server.");
   expect(screen.getByRole("heading", { name: "Processor" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /^Live/ })).toBeDisabled();
@@ -125,10 +151,68 @@ it("names what runs out on a small server, and leads to what helps", async () =>
   expect(screen.queryByText(/Nothing is running out/)).toBeNull();
   expect(row(/^Redis/)).toHaveTextContent("Not running");
   fireEvent.click(screen.getByRole("button", { name: "Make room" }));
-  expect(onNavigate).toHaveBeenCalledWith("updates");
+  expect(screen.getByRole("dialog", { name: "Free up memory and disk?" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   fireEvent.click(screen.getAllByRole("button", { name: "What to do" })[0]);
   expect(onSelectArticle).toHaveBeenCalledWith("server-health", "doc-memory");
   expect(screen.getByRole("heading", { name: "/mnt/volume_fra1_customer_backups" })).toBeInTheDocument();
+});
+
+it("gives back what was chosen, follows it to its end and says how much it was", async () => {
+  await open();
+  const opener = screen.getByRole("button", { name: "Free up" });
+  fireEvent.click(opener);
+  await settle();
+  const dialog = screen.getByRole("dialog", { name: "Free up memory and disk?" });
+  // The memory first, and nothing that is empty.
+  const boxes = () => within(dialog).getAllByRole<HTMLInputElement>("checkbox");
+  expect(boxes().map((box) => box.labels?.[0].textContent)).toEqual(["Memory", "Downloaded packages", "Unused packages"]);
+  expect(boxes().every((box) => box.checked)).toBe(true);
+  expect(within(dialog).getByText("2.3 GB")).toBeInTheDocument();
+
+  const confirm = within(dialog).getByRole("button", { name: "Free up" });
+  fireEvent.change(within(dialog).getByLabelText("Your Redgres password"), { target: { value: "owner pw" } });
+  boxes().forEach((box) => fireEvent.click(box));
+  expect(confirm).toBeDisabled();
+  boxes().slice(0, 2).forEach((box) => fireEvent.click(box));
+  fireEvent.click(confirm);
+  await settle();
+  expect(sent).toEqual([
+    { url: "/api/v1/server/care/clean", body: { plan: waitingState.plan, parts: ["memory", "downloads"], owner_password: "owner pw" } },
+  ]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByText("Cleaning up")).toBeInTheDocument();
+  // Meanwhile nothing else can begin.
+  expect(opener).toHaveAttribute("aria-disabled", "true");
+  fireEvent.click(opener);
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  care = { ...care, run: careRun({ action: "clean", freed: 412 * 1024 ** 2, freed_memory: 2 * 1024 ** 3 }) };
+  await settle(2_500);
+  expect(screen.getByText("412 MB on the disk and 2 GB of memory freed.")).toBeInTheDocument();
+  expect(opener).not.toHaveAttribute("aria-disabled");
+});
+
+it("shows what else the server does, but not the result of it", async () => {
+  care = { available: true, state: waitingState, run: running({ action: "update" }) };
+  await open();
+  expect(screen.getByText("Installing updates")).toBeInTheDocument();
+  care = { ...care, run: careRun({ action: "update", updated: 3 }) };
+  await settle(2_500);
+  expect(screen.queryByText("Installing updates")).toBeNull();
+  expect(screen.queryByText(/installed\.$/)).toBeNull();
+});
+
+it.each([
+  ["the helper is missing", { available: false, state: null, run: null }],
+  ["nobody has looked yet", { available: true, state: null, run: null }],
+  ["there is nothing", { available: true, state: quietState, run: null }],
+])("leads to the page that says why when %s", async (_, answer) => {
+  care = answer;
+  await open();
+  fireEvent.click(screen.getByRole("button", { name: "Free up" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(onNavigate).toHaveBeenCalledWith("updates");
 });
 
 it("says that something is not measured instead of 0", async () => {

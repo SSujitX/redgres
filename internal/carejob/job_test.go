@@ -40,6 +40,7 @@ func TestLook(t *testing.T) {
 		{Part: servercare.PartPackages, Bytes: 1000, Count: 1, Items: []string{"linux-image-6.8.0-40-generic"}},
 		{Part: servercare.PartImages, Bytes: 700, Count: 1, Items: []string{oldRedis}},
 		{Part: servercare.PartCrashes, Bytes: 5, Count: 1, Items: []string{"_usr_bin.crash"}},
+		{Part: servercare.PartMemory, Bytes: 3000, Count: 1, Items: []string{}},
 	}
 	if !reflect.DeepEqual(state.Clean, want) {
 		t.Errorf("clean: %+v", state.Clean)
@@ -56,7 +57,9 @@ func TestLook(t *testing.T) {
 		}
 	}
 
-	// The same server has the same plan. Another version is another plan.
+	// The same server has the same plan, whatever is in its memory. Another version
+	// is another plan.
+	s.sys.cache = 9000
 	s.do(servercare.Request{Action: servercare.Check})
 	if again := s.lastState().Plan; again != plan {
 		t.Errorf("the plan changed on its own: %s, %s", plan, again)
@@ -84,6 +87,12 @@ func TestLookSaysWhatNeedsARestart(t *testing.T) {
 	}
 	if slices.Contains(state.Services, servercare.ServiceTunnel) || len(state.Services) != 4 {
 		t.Errorf("services: %v", state.Services)
+	}
+	// The restart settles it, and the plan stays what the owner sees.
+	s.sys.old = nil
+	s.do(servercare.Request{Action: servercare.Restart, Service: servercare.ServicePostgreSQL})
+	if after := s.lastState(); len(after.RestartNeeded) != 0 || after.Plan != state.Plan || after.PackageCount != state.PackageCount || !after.RebootNeeded {
+		t.Errorf("after the restart: %+v", after)
 	}
 }
 
@@ -121,7 +130,7 @@ func TestFailedLookKeepsTheOneBefore(t *testing.T) {
 	s.pkgs.refresh = fail(servercare.FailedBusy, errors.New("locked"))
 	s.do(servercare.Request{Action: servercare.Check})
 	body := s.sys.files[servercare.StateFile]
-	if strings.Contains(body, "null") || len(s.lastState().Clean) != 4 {
+	if strings.Contains(body, "null") || len(s.lastState().Clean) != len(servercare.Parts) {
 		t.Error(body)
 	}
 }
