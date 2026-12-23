@@ -743,7 +743,7 @@ redgres_redis_compose_add_log_limit() {
 # After an app update. Docker reads the limit only when it makes the container
 # again, which restarts Redis, so the owner chooses the moment.
 redgres_redis_log_limit() {
-  local file
+  local file driver
   file="$(redgres_etc_dir)/redis-compose.yml"
   [[ -f "${file}" ]] || return 0
   if ! redgres_redis_compose_add_log_limit; then
@@ -758,8 +758,9 @@ EOF
   fi
   # Its own logging block without a size is a choice of the owner.
   /usr/bin/grep -q 'max-size:' "${file}" || return 0
-  # Prints "json-file " only for a container without the limit.
-  [[ "$(redgres_docker inspect -f '{{.HostConfig.LogConfig.Type}} {{index .HostConfig.LogConfig.Config "max-size"}}' redgres-redis 2>/dev/null)" == 'json-file ' ]] || return 0
+  driver="$(redgres_docker inspect -f '{{.HostConfig.LogConfig.Type}} {{index .HostConfig.LogConfig.Config "max-size"}}' redgres-redis 2>/dev/null)" || return 0
+  # Docker words a missing size in one of these two ways.
+  [[ "${driver}" == 'json-file ' || "${driver}" == 'json-file <no value>' ]] || return 0
   if ! redgres_redis_acl_configured; then
     cat <<'EOF'
 

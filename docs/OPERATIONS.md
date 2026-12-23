@@ -105,7 +105,7 @@ journalctl --vacuum-size=100M                                # the journal furth
 apt-get clean                                                # downloaded packages
 ```
 
-If the backups are the largest part, lower `REDGRES_BACKUP_KEEP` or move them to another disk ([BACKUP_RECOVERY.md](BACKUP_RECOVERY.md)). If it is a database, delete data there or enlarge the disk. Never delete files in `/var/lib/postgresql`, also not in `pg_wal`, nor in `/var/lib/redgres/redis`: that destroys the database. Afterwards check the services:
+If the backups are the largest part, make sure that they are also off this server, then lower `REDGRES_BACKUP_KEEP`; the next backup removes the older sets ([BACKUP_RECOVERY.md](BACKUP_RECOVERY.md)). If it is a database, delete data there or enlarge the disk. Never delete files in `/var/lib/postgresql`, also not in `pg_wal`, nor in `/var/lib/redgres/redis`: that destroys the database. Afterwards check the services:
 
 ```bash
 systemctl restart redgres
