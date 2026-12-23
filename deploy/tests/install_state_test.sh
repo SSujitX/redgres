@@ -1068,6 +1068,16 @@ t 'settings that do not start give way to the last ones that did' "${releases}"'
   # The gate of an update and of a rollback is this one, and it keeps what worked.
   redgres_probe_or_former_settings() { echo former; }; redgres_keep_settings() { echo kept; }
   [[ "$(REDGRES_OPT_ROOT=/opt/redgres; redgres_answers | tr "\n" " ")" == "former kept " ]]'
+t 'the former release that comes back answers too, whatever the settings are' "${releases}"'
+  redgres_restore_rollback_runtime() { :; }; redgres_write_unit_file() { :; }; redgres_release_state_folder() { :; }
+  redgres_enable_start() { echo "start $1" >>"${W}/calls"; }; systemctl() { echo "$*" >>"${W}/calls"; }
+  redgres_answers() { echo asked >>"${W}/calls"; }
+  mkdir -p "${W}/old"; REDGRES_OPT_ROOT=/opt/redgres
+  redgres_restore_previous_release "${W}/old" "${W}/current"
+  [[ "$(grep -n "^restart redgres.service$" "${W}/calls" | cut -d: -f1)" -lt "$(grep -n "^asked$" "${W}/calls" | cut -d: -f1)" ]]
+  # When it does not, that is said, and the rest is still put back.
+  redgres_answers() { return 1; }; : >"${W}/calls"
+  fails redgres_restore_previous_release "${W}/old" "${W}/current"; grep -qx "start redgres-tls-issue.path" "${W}/calls"'
 t 'without settings that started, those of the installer are tried' "${env_stubs}"'
   export REDGRES_ENV_FILE="${W}/etc/redgres.env"; env="${REDGRES_ENV_FILE}"; REDGRES_OPT_ROOT="${W}/opt"; mkdir "${W}/opt"
   systemctl() { :; }; redgres_probe_healthz() { grep -qx "REDGRES_POSTGRES_HOST=127.0.0.1" "${env}"; }

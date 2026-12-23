@@ -570,7 +570,7 @@ redgres_release_state_folder() {
 }
 
 redgres_restore_previous_release() {
-  local previous="$1" current_link="$2"
+  local previous="$1" current_link="$2" rc=0
   [[ -n "${previous}" && -d "${previous}" ]] || return 1
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]]; then
     redgres_restore_rollback_runtime "${previous}" || return 1
@@ -581,11 +581,14 @@ redgres_restore_previous_release() {
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload || true
     systemctl restart redgres.service || return 1
+    # It read its settings long ago: those of today can keep it down as well.
+    redgres_answers || rc=1
     if systemctl cat redgres-tls-issue.path >/dev/null 2>&1; then
       redgres_enable_start redgres-tls-issue.path || return 1
       systemctl is-active --quiet redgres-tls-issue.path || return 1
     fi
   fi
+  return "${rc}"
 }
 
 # After a successful update the running release and two before it stay: the one
