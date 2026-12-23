@@ -11,7 +11,7 @@ type NavigationSearchProps = {
   onSelect: (id: SectionId) => void;
   onSelectDatabase: (name: string) => void;
   onSelectAclUser: (name: string) => void;
-  onSelectArticle: (id: string) => void;
+  onSelectArticle: (id: string, place?: string) => void;
   restoreFocusRef: RefObject<HTMLButtonElement | null>;
 };
 
@@ -188,8 +188,8 @@ export default function NavigationSearch({
     onClose();
   }
 
-  function activateArticle(id: string) {
-    onSelectArticle(id);
+  function activateArticle(id: string, place?: string) {
+    onSelectArticle(id, place);
     onClose();
   }
 
@@ -377,16 +377,16 @@ export default function NavigationSearch({
                     </li>
                   ))}
                   {docArticleHits.map((hit) => (
-                    <li key={hit.id}>
+                    <li key={`${hit.id} ${hit.place ?? ""}`}>
                       <button
                         type="button"
                         className="nav-result"
                         data-search-result=""
-                        onClick={() => activateArticle(hit.id)}
+                        onClick={() => activateArticle(hit.id, hit.place)}
                       >
-                        <Icon name="docs" />
+                        <Icon name={hit.within === "Command" ? "terminal" : "docs"} />
                         <span>{hit.title}</span>
-                        <span className="nav-result-group">Documentation</span>
+                        <span className="nav-result-group">{hit.within}</span>
                       </button>
                     </li>
                   ))}

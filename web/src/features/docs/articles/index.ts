@@ -1,0 +1,71 @@
+import type { ComponentType } from "react";
+import type { DocArticleId } from "../catalog";
+import {
+  AllCommands,
+  Troubleshooting,
+  Words,
+} from "./help";
+import {
+  Credentials,
+  PostgresConnect,
+  PostgresDatabases,
+  PostgresRows,
+  PostgresSecurity,
+} from "./postgres";
+import {
+  RedisAclUsers,
+  RedisConnect,
+  RedisKeys,
+  RedisRestart,
+} from "./redis";
+import {
+  Audit,
+  Backups,
+  ExpertTools,
+  FilesSettings,
+  FirewallPorts,
+  Logs,
+  Restore,
+  ServerHealth,
+  Services,
+  Terminal,
+  Updates,
+} from "./server";
+import {
+  ConnectDomain,
+  FirstSteps,
+  UsingSearch,
+  WhatRedgresDoes,
+  YourAccount,
+} from "./start";
+
+export const articleBodies: Record<DocArticleId, ComponentType> = {
+  "what-redgres-does": WhatRedgresDoes,
+  "first-steps": FirstSteps,
+  "connect-domain": ConnectDomain,
+  "using-search": UsingSearch,
+  "your-account": YourAccount,
+  "postgres-databases": PostgresDatabases,
+  "postgres-rows": PostgresRows,
+  "postgres-connect": PostgresConnect,
+  credentials: Credentials,
+  "postgres-security": PostgresSecurity,
+  "redis-keys": RedisKeys,
+  "redis-acl-users": RedisAclUsers,
+  "redis-connect": RedisConnect,
+  "redis-restart": RedisRestart,
+  terminal: Terminal,
+  logs: Logs,
+  services: Services,
+  backups: Backups,
+  restore: Restore,
+  updates: Updates,
+  "files-settings": FilesSettings,
+  "firewall-ports": FirewallPorts,
+  "server-health": ServerHealth,
+  "expert-tools": ExpertTools,
+  audit: Audit,
+  troubleshooting: Troubleshooting,
+  commands: AllCommands,
+  glossary: Words,
+};
