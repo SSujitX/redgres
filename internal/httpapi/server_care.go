@@ -249,6 +249,8 @@ func (s *Server) careNow(ask *careAsked, now time.Time) (asked, last *careRun) {
 		asked.EndedAt = &bootAt // and a look has begun since then
 	case waited < s.careTimes.start, jobRuns && waited < servercare.RequestLife:
 		asked.Waiting = true // also behind a look that the timer began just before
+	case (jobRuns || !jobKnown) && waited < servercare.RequestLife+s.careTimes.start && s.careTaken():
+		asked.Waiting = true // it writes its record right after it has taken the request
 	default:
 		ended := asked.StartedAt.Add(s.careTimes.start)
 		asked.EndedAt, asked.Failed = &ended, careNotStarted
@@ -257,6 +259,13 @@ func (s *Server) careNow(ask *careAsked, now time.Time) (asked, last *careRun) {
 		return asked, last
 	}
 	return asked, asked
+}
+
+// careTaken reports whether the request is gone. Whoever removes it decides: the
+// job, which then does it, or the console, which then says that nothing was done.
+func (s *Server) careTaken() bool {
+	_, err := os.Lstat(s.care.request)
+	return errors.Is(err, fs.ErrNotExist)
 }
 
 // ensureCareStore creates the table outside the numbered migrations, for the
@@ -406,8 +415,15 @@ func (s *Server) settleCare(now time.Time) (ask *careAsked, open bool, err error
 	}
 	if run.Failed == careNotStarted {
 		// It is over for the console, so it must not begin later.
-		if err := os.Remove(s.care.request); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		err := os.Remove(s.care.request)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return ask, true, err
+		}
+		if err != nil {
+			// The job was quicker. By now it may even be done.
+			if run, _ = s.careNow(ask, now); run.busy() {
+				return ask, true, nil
+			}
 		}
 	}
 	return ask, false, ask.end(s.db, run)
