@@ -75,6 +75,7 @@ Matrix jobs must report detected full versions and immutable container digests. 
 - The root helpers of Terminal and Logs on a systemd host: caller check, password and lockout, one shell, an update and a rollback typed inside the terminal, refusal of the uninstaller, every log source, secrets blanked. Their Linux tests need root and skip without it; run them as root in a throwaway container.
 - Every read-only server command of the in-app documentation runs on an installed host.
 - API keys and MCP on an installed host: every tool once over HTTP and once over MCP, each answer compared with its description in `/api/v1/openapi.json`, every console-only route refused, no key or password in the audit log or the journal, and one real assistant connected.
+- The page API and MCP against a real server, with nothing mocked: `REDGRES_SERVER_URL=http://127.0.0.1:8790 REDGRES_SERVER_PASSWORD=… npx playwright test e2e/api-server.spec.ts`. It makes a key in the page, uses it over HTTP and `/mcp`, sees its use, deletes it and is refused, and compares the reference with every call the server describes. Without the two variables it is skipped. Use a test server: signing in ends the session of its owner.
 
 ## Required commands (target)
 

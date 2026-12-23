@@ -250,7 +250,7 @@ const OperationRow = memo(function OperationRow({ operation, base, open, onToggl
         aria-controls={open ? id : undefined}
         onClick={() => onToggle(operation.id)}
       >
-        <span className="operation-method">{operation.method}</span>
+        <span className="operation-method">{operation.method}</span>{" "}
         <span className="operation-what">
           <span>{operation.summary}</span> <span className="identifier">
             <PathText path={operation.path} />

@@ -25,7 +25,8 @@ type NewKeyDialogProps = {
   onMade: (key: ApiKey, secret: string) => void;
 };
 
-function nameProblem(name: string, taken: readonly string[]): string {
+/** `name` comes without the spaces around it: whoever types on after one has made no mistake. */
+function nameProblem(name: string, taken: readonly string[], finished: boolean): string {
   if (name === "") {
     return "";
   }
@@ -35,14 +36,17 @@ function nameProblem(name: string, taken: readonly string[]): string {
   if (name.length > 60) {
     return "Use at most 60 characters.";
   }
-  // Somebody who goes on typing after a space has made no mistake.
-  return nameShape.test(name.replace(/[ ._-]+$/, "")) ? "" : "Use letters, digits, spaces, dots, dashes and underscores. Begin with a letter or digit.";
+  return nameShape.test(finished ? name : name.replace(/[._-]+$/, ""))
+    ? ""
+    : "Use letters, digits, spaces, dots, dashes and underscores. Begin and end with a letter or digit.";
 }
 
 export default function NewKeyDialog({ csrf, taken, returnFocusRef, onCancel, onMade }: NewKeyDialogProps) {
   const id = useId();
   const nameRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState("");
+  /** The reader went on to the next field. */
+  const [left, setLeft] = useState(false);
   const [refusedName, setRefusedName] = useState("");
   const [chosen, setChosen] = useState<readonly string[]>(["postgres.read", "redis.read"]);
   const [days, setDays] = useState(90);
@@ -72,7 +76,7 @@ export default function NewKeyDialog({ csrf, taken, returnFocusRef, onCancel, on
   }
 
   const typed = name.trim();
-  const problem = nameProblem(name, [...taken, ...(refusedName ? [refusedName] : [])]);
+  const problem = nameProblem(typed, [...taken, ...(refusedName ? [refusedName] : [])], left);
   const ends = formatDay(new Date(Date.now() + days * day).toISOString());
 
   async function make() {
@@ -137,6 +141,7 @@ export default function NewKeyDialog({ csrf, taken, returnFocusRef, onCancel, on
               aria-invalid={problem !== "" || undefined}
               aria-describedby={`${id}-name-hint`}
               onChange={(event) => setName(event.target.value)}
+              onBlur={() => setLeft(true)}
             />
             {problem ? (
               <p id={`${id}-name-hint`} className="field-problem" role="alert">
@@ -167,7 +172,7 @@ export default function NewKeyDialog({ csrf, taken, returnFocusRef, onCancel, on
                 {actions.map((action) => (
                   <tr key={action.id}>
                     <th scope="row">
-                      {action.label}
+                      {action.label}{" "}
                       <span id={`${id}-${action.id}`}>{action.about}</span>
                     </th>
                     {services.map((service) => {
@@ -215,11 +220,11 @@ export default function NewKeyDialog({ csrf, taken, returnFocusRef, onCancel, on
                     type="radio"
                     name={`${id}-days`}
                     checked={days === span}
+                    aria-label={`${span} days`}
                     aria-describedby={`${id}-ends`}
                     onChange={() => setDays(span)}
                   />
                   {span}
-                  <span className="visually-hidden"> days</span>
                 </label>
               ))}
             </div>

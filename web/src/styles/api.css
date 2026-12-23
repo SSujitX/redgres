@@ -183,6 +183,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
   gap: var(--space-5) var(--space-6);
+  /* Room for the ring of the last field, which scrolling would cut. */
+  padding-bottom: 4px;
 }
 
 .key-form > div {
