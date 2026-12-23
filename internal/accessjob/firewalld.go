@@ -31,18 +31,18 @@ var (
 	stoppedLists = [][]string{{firewallOfflineCmd}}
 )
 
-// lists returns how to reach the lists. Without firewalld there are none.
+// lists returns how to reach the lists. It asks systemd, because firewall-cmd of
+// AlmaLinux 10 waits ten seconds for a firewalld that is off.
 func (f firewalld) lists(ctx context.Context) (lists [][]string, live bool, err error) {
-	_, err = f.System.Run(ctx, "", firewallCmd, "--state")
-	switch {
-	case err == nil:
-		return liveLists, true, nil
-	case errors.Is(err, fs.ErrNotExist):
-		return nil, false, nil
-	case strings.Contains(err.Error(), "not running"):
-		return stoppedLists, false, nil
+	state, err := f.System.Run(ctx, "", systemctl, "show", "--property=ActiveState", "--value", "firewalld.service")
+	if err != nil {
+		return nil, false, err
 	}
-	return nil, false, err
+	switch strings.TrimSpace(state) {
+	case "active", "reloading":
+		return liveLists, true, nil
+	}
+	return stoppedLists, false, nil
 }
 
 func (f firewalld) run(ctx context.Context, list []string, args ...string) (string, error) {
@@ -70,8 +70,12 @@ func richText(r rule) string {
 	return fmt.Sprintf(`rule priority="%s" family="%s" source address="%s" port port="%s" protocol="tcp" accept`, rulePriority, family, r.Source, r.Ports)
 }
 
+// zones returns none where firewalld is not installed.
 func (f firewalld) zones(ctx context.Context, list []string) ([]zone, error) {
 	out, err := f.run(ctx, list, "--list-all-zones")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
