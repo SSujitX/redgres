@@ -26,13 +26,27 @@ func TestHideSecretsEveryShape(t *testing.T) {
 		{"sql dollar open", `ALTER ROLE app PASSWORD $x$` + canary, canary, "ALTER ROLE app"},
 		{"sql line end", "ALTER ROLE app\nPASSWORD\n  '" + canary + "'\nLOGIN", canary, "\nLOGIN"},
 		{"sql comment", `ALTER ROLE app PASSWORD /* new */ '` + canary + `' LOGIN`, canary, "LOGIN"},
+		{"sql comment with a star", `ALTER ROLE app PASSWORD /* a*b */ '` + canary + `' LOGIN`, canary, "ALTER ROLE app PASSWORD"},
+		{"sql comment in a comment", `ALTER ROLE app PASSWORD /* a /* b */ c */ '` + canary + `' LOGIN`, canary, "ALTER ROLE app PASSWORD"},
+		{"sql comment before dollars", `ALTER ROLE app PASSWORD /* a*b */ $$` + canary + `$$`, canary, "ALTER ROLE app PASSWORD"},
+		{"sql comment line", "ALTER ROLE app PASSWORD -- new\n'" + canary + "' LOGIN", canary, "LOGIN"},
+		{"sql comment line with a dash", "ALTER ROLE app PASSWORD -- a-b\n'" + canary + "' LOGIN", canary, "ALTER ROLE app PASSWORD"},
+		{"sql comment, no quotes", `ALTER ROLE app PASSWORD /* a*b */ ` + canary, canary, "ALTER ROLE app PASSWORD"},
+		{"sql comment earlier, no quotes", `ALTER /* a*b */ ROLE app PASSWORD ` + canary, canary, "ALTER "},
+		{"sql path, no quotes", `ALTER ROLE app PASSWORD /` + canary, canary, "ALTER ROLE app PASSWORD"},
+		{"mysql comment", `CREATE USER app IDENTIFIED /* a*b */ BY '` + canary + `'`, canary, "CREATE USER app IDENTIFIED"},
 		{"sql without quotes", `ALTER ROLE app WITH PASSWORD ` + canary + ` LOGIN`, canary, "LOGIN"},
 		{"sql not closed", `ALTER ROLE app PASSWORD '` + canary, canary, "ALTER ROLE app"},
 		{"mysql", `CREATE USER app IDENTIFIED BY '` + canary + `'`, canary, "CREATE USER app"},
 		{"foreign server", `CREATE USER MAPPING FOR a SERVER b OPTIONS (user 'c', password '` + canary + `')`, canary, "user 'c'"},
 		{"insert", `INSERT INTO users (email, password) VALUES ('a@b.c', '` + canary + `')`, canary, "INSERT INTO users (email, password)"},
+		{"insert after another", `INSERT INTO a (x) VALUES (1); INSERT INTO users (id, password) VALUES (1, '` + canary + `')`, canary, "INSERT INTO a (x) VALUES (1); INSERT INTO users (id, password) VALUES"},
+		{"insert into a quoted name", `INSERT INTO "my users" (password) VALUES ('` + canary + `')`, canary, `INTO "my users" (password)`},
+		{"insert with select", `INSERT INTO users (password) SELECT '` + canary + `'`, canary, "INSERT INTO users (password)"},
+		{"merge", `MERGE INTO users u USING a ON a.i = u.i WHEN NOT MATCHED THEN INSERT (i, password) VALUES (1, '` + canary + `')`, canary, "THEN INSERT (i, password) VALUES"},
 		{"update", `UPDATE users SET password = '` + canary + `' WHERE id = 7`, canary, "WHERE id = 7"},
 		{"key detail", `DETAIL: Key (id, api_token)=(7, ` + canary + `) already exists.`, canary, "already exists."},
+		{"key detail cut", `DETAIL: Key (id, api_token)=(7, ` + canary, canary, "DETAIL: Key (id, api_token)=("},
 		{"text", `login failed password=` + canary + ` user=app`, canary, "user=app"},
 		{"text colon", `passwd: ` + canary, canary, "passwd: "},
 		{"env", `PGPASSWORD=` + canary + ` psql -h db`, canary, "psql -h db"},
@@ -97,6 +111,10 @@ func TestHideSecretsEveryShape(t *testing.T) {
 		if again := hideSecrets(got); strings.Contains(again, test.secret) {
 			t.Errorf("%s: not stable: %q", test.name, again)
 		}
+		// When the time is up the rest is hidden, not shown.
+		if late := hideSecretsUntil(test.text, time.Time{}); strings.Contains(late, test.secret) {
+			t.Errorf("%s: secret left without time: %q", test.name, late)
+		}
 	}
 }
 
@@ -130,6 +148,9 @@ func TestHideSecretsLeavesTheRest(t *testing.T) {
 		`duplicate key value violates unique constraint "users_pkey"`,
 		`Key (email)=(a@b.c) already exists.`,
 		`INSERT INTO orders (id, total) VALUES (1, 2)`,
+		`insert or update on table "a" violates foreign key constraint "b"`,
+		`SELECT count(*) FROM a -- all of them`,
+		`/* nightly */ ALTER TABLE a ADD COLUMN b int`,
 		`SELECT * FROM a WHERE b >5 AND c <7`,
 		`Listening at: http://127.0.0.1:8790/path@x`,
 		`postgres://app@db/shop`,
@@ -151,10 +172,12 @@ func TestHideSecretsLeavesTheRest(t *testing.T) {
 func TestHideSecretsIsLinear(t *testing.T) {
 	for _, part := range []string{"password", "password=", "password '", "a://b:", "a://b:c@", "$a$", "PASSWORD $a$ ", "key (a", "insert into a (", "eyJ", "'", `\"`, "AUTH ", "/*", "alter role password ", "user a >", "-----BEGIN PRIVATE KEY-----", "Cookie:", "redis-cli -a", "token to ",
 		"key=", "key:", "key to ", "pass=key=", "a=token=", `key="`, `key=\"`, "key='", "key=[", "--key ", `--key "`, `--key '\`,
-		"--key=", "x-key: ", "PWD=/a ", "PWD=/a ; ", "PWD=/a ; USER="} {
+		"--key=", "x-key: ", "PWD=/a ", "PWD=/a ; ", "PWD=/a ; USER=",
+		"password /* password 'a' ", "password -- password 'a' ", "identified /* identified by 'a' ", "password /* password $$a$$ ",
+		"alter /* alter role r password x ", "password /**/ password /* 'a' ", "password -- a\npassword -- 'a' ", "insert into a (x) ", "insert (a) values (1) "} {
 		text := strings.Repeat(part, maxRecord/len(part))
 		start := time.Now()
-		hideSecrets(text)
+		hideSecretsUntil(text, start.Add(time.Hour)) // without the limit that would hide a slow rule from this test
 		if took := time.Since(start); took > 3*time.Second {
 			t.Errorf("%q repeated over %d KiB took %v", part, maxRecord>>10, took)
 		} else if took > 300*time.Millisecond {

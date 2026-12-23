@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 )
 
 const (
@@ -11,6 +12,8 @@ const (
 	hidden = "[hidden]"
 	// maxDirectory is how far to look for the end of a directory name.
 	maxDirectory = 5 << 10
+	// maxHiding is how long one record may take. The longest one needs a tenth of it.
+	maxHiding = time.Second
 )
 
 // A rule hides one family of secrets. It runs only when the text, in lower case,
@@ -18,12 +21,39 @@ const (
 // little more than reading.
 type rule struct {
 	words []string
-	hide  func(string) string
+	hide  func(text string, until time.Time) string
 }
 
-func replace(pattern, with string) func(string) string {
+// each goes from match to match. hide says what stands instead of
+// rest[at[0]:end]. One match costs at most one reading of the rest, but a
+// stranger could make every match cost that much, so there is an end to it: after
+// until the rest is hidden unread.
+func each(re *regexp.Regexp, text string, until time.Time, hide func(rest string, at []int) (with string, end int)) string {
+	var b strings.Builder
+	for {
+		at := re.FindStringSubmatchIndex(text)
+		if at == nil {
+			b.WriteString(text)
+			return b.String()
+		}
+		b.WriteString(text[:at[0]])
+		if time.Now().After(until) {
+			b.WriteString(hidden)
+			return b.String()
+		}
+		with, end := hide(text, at)
+		b.WriteString(with)
+		text = text[end:]
+	}
+}
+
+func replace(pattern, with string) func(string, time.Time) string {
 	re := regexp.MustCompile(pattern)
-	return func(text string) string { return re.ReplaceAllString(text, with) }
+	return func(text string, until time.Time) string {
+		return each(re, text, until, func(rest string, at []int) (string, int) {
+			return string(re.ExpandString(nil, with, rest, at)), at[1]
+		})
+	}
 }
 
 const (
@@ -34,8 +64,11 @@ const (
 	// bare is a value without quotes. A quote inside it ends it only where a
 	// surrounding string ends or the next name of a JSON object begins.
 	bare = `(?:[^\s",]|,[^\s"]|"[^\s,;:)}\]"])+`
-	// sqlSpace is what SQL allows between two words.
-	sqlSpace = `(?:\s|/\*(?s:.*?)\*/|--[^\n]*\n)`
+	// sqlSpace is what SQL allows between two words. A comment with a star or a
+	// dash in it is left to sqlComment: looking for its end would read the text
+	// again for every comment that has none.
+	sqlSpace = `(?:\s|/\*[^*]*\*/|--[^\n-]*\n)`
+	sqlWord  = `(?:password|identified` + sqlSpace + `+by)`
 
 	headerNames = `(?:proxy-)?authorization|(?:set-)?cookies?|x-api-key|x-auth-[a-z-]+|x-csrf-token|cf-access-(?:jwt-assertion|client-secret|token)`
 )
@@ -60,17 +93,22 @@ var rules = []rule{
 	{[]string{"eyj"}, replace(`eyJ[A-Za-z0-9_+/=-]{13,}(?:\.[A-Za-z0-9_+/=-]*)*`, hidden)},
 	{[]string{"bearer"}, replace(`(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{8,}`, "${1}"+hidden)},
 	{[]string{"cf", "gh", "sk-", "glpat"}, replace(`\b(?:cf(?:ut|at|k)_[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|glpat-[\w-]{16,}|sk-[\w-]{20,})`, hidden)},
+	// This one hides the rest of the text, and with it what tells the others where to look.
+	{[]string{"/*", "--"}, hideSQLComment},
 }
 
 // hideSecrets replaces every known shape of a secret. It must work in time linear
 // to the text, because strangers write into these logs. Go's regular expressions
-// do not go back, and no rule may read the same text again for every match.
-func hideSecrets(text string) string {
+// do not go back, and no rule should read the same text again for every match.
+// A rule that does so all the same is stopped by maxHiding.
+func hideSecrets(text string) string { return hideSecretsUntil(text, time.Now().Add(maxHiding)) }
+
+func hideSecretsUntil(text string, until time.Time) string {
 	lower := strings.ToLower(text)
 	for _, r := range rules {
 		for _, word := range r.words {
 			if strings.Contains(lower, word) {
-				text = r.hide(text)
+				text = r.hide(text, until)
 				break
 			}
 		}
@@ -140,34 +178,27 @@ func sudoDirectory(text string) bool {
 	return found && slices.Contains([]string{" USER", " GROUP", " ROOT", " TSID", " ENV", " COMMAND"}, name)
 }
 
-func hideAssignments(text string) string {
-	return option.hide(assignment.hide(text))
+func hideAssignments(text string, until time.Time) string {
+	return option.hide(assignment.hide(text, until), until)
 }
 
 // hide hides the value after every name of a secret.
-func (n named) hide(text string) string {
-	var b strings.Builder
-	done := 0
-	for done < len(text) {
-		at := n.name.FindStringSubmatchIndex(text[done:])
-		if at == nil {
-			break
+func (n named) hide(text string, until time.Time) string {
+	return each(n.name, text, until, func(rest string, at []int) (string, int) {
+		both, name, sign := rest[at[0]:at[1]], rest[at[2]:at[3]], rest[at[4]:at[5]]
+		after := rest[at[1]:]
+		if !secretName(name) || (name == "PWD" && sudoDirectory(after)) {
+			return both, at[1] // the value may itself start with a name: a=token=x
 		}
-		name, sign := text[done+at[2]:done+at[3]], text[done+at[4]:done+at[5]]
-		b.WriteString(text[done : done+at[1]])
-		done += at[1]
-		if !secretName(name) || (name == "PWD" && sudoDirectory(text[done:])) {
-			continue // the value may itself start with a name: a=token=x
-		}
-		value := n.value.FindString(text[done:])
+		value := n.value.FindString(after)
 		if value == "" || packageName(sign, value) {
-			continue
+			return both, at[1]
 		}
-		b.WriteString(hidden)
-		done += len(value)
-	}
-	b.WriteString(text[done:])
-	return b.String()
+		if strings.HasPrefix(value, "/*") {
+			return both + hidden, len(rest) // a comment, and the value after it
+		}
+		return both + hidden, at[1] + len(value)
+	})
 }
 
 // packageName recognises passwd:amd64, which is a package and no password.
@@ -184,116 +215,112 @@ var url = regexp.MustCompile(`(?i)\b(https?|[a-z][a-z0-9+.\-]*)(://)([^\s"<>]*)`
 // hideURLs hides what stands before the @ of a URL. A password there can hold
 // any character when nobody encoded it, so only the last @ counts. A web
 // address has more of them in its path and can carry a token as the user.
-func hideURLs(text string) string {
-	return url.ReplaceAllStringFunc(text, func(match string) string {
-		parts := url.FindStringSubmatch(match)
-		scheme, rest := parts[1], parts[3]
+func hideURLs(text string, until time.Time) string {
+	return each(url, text, until, func(rest string, at []int) (string, int) {
+		scheme, address, end := rest[at[0]:at[5]], rest[at[6]:at[7]], at[1]
 		web := strings.HasPrefix(strings.ToLower(scheme), "http")
-		area := rest
+		area := address
 		if web {
-			if end := strings.IndexAny(rest, "/?#"); end >= 0 {
-				area = rest[:end]
+			if end := strings.IndexAny(address, "/?#"); end >= 0 {
+				area = address[:end]
 			}
 		}
-		at := strings.LastIndexByte(area, '@')
-		if at < 0 {
-			return match
+		host := strings.LastIndexByte(area, '@')
+		if host < 0 {
+			return rest[at[0]:end], end
 		}
-		user, _, secret := strings.Cut(rest[:at], ":")
-		if !secret && !web {
-			return match
+		user, _, secret := strings.Cut(address[:host], ":")
+		switch {
+		case secret:
+			return scheme + user + ":" + hidden + address[host:], end
+		case web:
+			return scheme + hidden + address[host:], end
 		}
-		if !secret {
-			return scheme + parts[2] + hidden + rest[at:]
-		}
-		return scheme + parts[2] + user + ":" + hidden + rest[at:]
+		return rest[at[0]:end], end
 	})
 }
 
 var (
 	// Without a space only after another word: 'password': 'x' is not SQL.
-	sqlPassword = regexp.MustCompile(`(?i)((?:^|[\s,(;])(?:password|identified` + sqlSpace + `+by)|(?:\bpassword|\bidentified` + sqlSpace + `+by)` + sqlSpace + `+)` + sqlSpace + `*` + anyLiteral)
-	sqlDollar   = regexp.MustCompile(`(?i)(?:\bpassword|\bidentified` + sqlSpace + `+by)` + sqlSpace + `+(\$(?:[a-z_\x80-\x{10FFFF}][\w\x80-\x{10FFFF}]*)?\$)`)
+	sqlPassword = regexp.MustCompile(`(?i)(?:[\s,(;](` + sqlWord + `)` + sqlSpace + `*|\b(` + sqlWord + `)` + sqlSpace + `+)` + anyLiteral)
+	sqlDollar   = regexp.MustCompile(`(?i)\b` + sqlWord + sqlSpace + `+(\$(?:[a-z_\x80-\x{10FFFF}][\w\x80-\x{10FFFF}]*)?\$)`)
 	// Whatever follows PASSWORD here was meant as one, also without quotes.
 	sqlRoleBare = regexp.MustCompile(`(?i)(\b(?:alter|create)` + sqlSpace + `+(?:role|user|group)\b[^;]*?\bpassword` + sqlSpace + `+)([^\s'"$;\[][^\s;]*)`)
+	// A comment where the password should follow. Nobody writes one, so all that
+	// comes after it is hidden.
+	sqlComment = regexp.MustCompile(`(?i)(?:\b(?:password|identified)\s*(/\*|--[^\n]*\n)|\b(?:alter|create)\s*(/\*|--[^\n]*\n)(?s:.*?)\bpassword\b)`)
 )
 
-func hideSQLPassword(text string) string {
-	text = sqlPassword.ReplaceAllStringFunc(text, func(match string) string {
-		return strings.TrimRight(sqlPassword.FindStringSubmatch(match)[1], " \t\n") + " " + hidden
+func hideSQLPassword(text string, until time.Time) string {
+	// The space stands for the beginning of the text. ^ would match again after every match.
+	text = strings.TrimPrefix(each(sqlPassword, " "+text, until, func(rest string, at []int) (string, int) {
+		return rest[at[0]:max(at[3], at[5])] + " " + hidden, at[1]
+	}), " ")
+	text = each(sqlDollar, text, until, func(rest string, at []int) (string, int) {
+		end := len(rest)
+		if length := strings.Index(rest[at[3]:], rest[at[2]:at[3]]); length >= 0 {
+			end = at[3] + length + at[3] - at[2]
+		}
+		return rest[at[0]:at[2]] + hidden, end
 	})
-	var b strings.Builder
-	for {
-		at := sqlDollar.FindStringSubmatchIndex(text)
-		if at == nil {
-			break
+	return each(sqlRoleBare, text, until, func(rest string, at []int) (string, int) {
+		switch password := rest[at[4]:at[5]]; {
+		case strings.EqualFold(password, "null"):
+			return rest[at[0]:at[1]], at[1]
+		case strings.HasPrefix(password, "/*"), strings.HasPrefix(password, "--"):
+			return rest[at[2]:at[3]] + hidden, len(rest)
 		}
-		tag := text[at[2]:at[3]]
-		b.WriteString(text[:at[2]])
-		b.WriteString(hidden)
-		_, after, closed := strings.Cut(text[at[3]:], tag)
-		if !closed {
-			after = ""
-		}
-		text = after
-	}
-	b.WriteString(text)
-	return sqlRoleBare.ReplaceAllStringFunc(b.String(), func(match string) string {
-		parts := sqlRoleBare.FindStringSubmatch(match)
-		if strings.EqualFold(parts[2], "null") {
-			return match
-		}
-		return parts[1] + hidden
+		return rest[at[2]:at[3]] + hidden, at[1]
 	})
 }
 
-var insert = regexp.MustCompile(`(?is)(\binsert\s+into\s+[^\s(]+\s*\(([^)]*)\)[^;]*?\bvalues\s*)(\(.*)$`)
+func hideSQLComment(text string, until time.Time) string {
+	return each(sqlComment, text, until, func(rest string, at []int) (string, int) {
+		return rest[at[0]:max(at[2], at[4])] + hidden, len(rest)
+	})
+}
 
-// hideInsert hides all values of an INSERT that names a column with secrets:
-// which value belongs to which column takes a real parser.
-func hideInsert(text string) string {
-	at := insert.FindStringSubmatchIndex(text)
-	if at == nil {
-		return text
-	}
-	for _, column := range strings.Split(text[at[4]:at[5]], ",") {
-		if secretName(column) {
-			return text[:at[6]] + hidden
+var insert = regexp.MustCompile(`(?i)\binsert\s*(?:into\s[^();]*)?\(([^)]*)\)\s*(?:values\b\s*)?`)
+
+// hideInsert hides all that follows the columns of an INSERT when one of them
+// holds secrets: which value belongs to which column takes a real parser.
+func hideInsert(text string, until time.Time) string {
+	return each(insert, text, until, func(rest string, at []int) (string, int) {
+		if slices.ContainsFunc(strings.Split(rest[at[2]:at[3]], ","), secretName) {
+			return rest[at[0]:at[1]] + hidden, len(rest)
 		}
-	}
-	return text
+		return rest[at[0]:at[1]], at[1]
+	})
 }
 
 // PostgreSQL: DETAIL:  Key (email, api_token)=(a@b, 123) already exists.
 var keyDetail = regexp.MustCompile(`(?i)(key \(([^\n]*?)\)=\()([^\n]*)`)
 
-func hideKeyDetail(text string) string {
-	return keyDetail.ReplaceAllStringFunc(text, func(match string) string {
-		parts := keyDetail.FindStringSubmatch(match)
-		for _, column := range strings.Split(parts[2], ",") {
-			if secretName(column) {
-				if end := strings.LastIndexByte(parts[3], ')'); end >= 0 {
-					return parts[1] + hidden + parts[3][end:]
-				}
-				return parts[1] + hidden
-			}
+func hideKeyDetail(text string, until time.Time) string {
+	return each(keyDetail, text, until, func(rest string, at []int) (string, int) {
+		if !slices.ContainsFunc(strings.Split(rest[at[4]:at[5]], ","), secretName) {
+			return rest[at[0]:at[1]], at[1]
 		}
-		return match
+		with, values := rest[at[2]:at[3]]+hidden, rest[at[6]:at[7]]
+		if end := strings.LastIndexByte(values, ')'); end >= 0 {
+			with += values[end:]
+		}
+		return with, at[1]
 	})
 }
 
 var (
-	redisHash = regexp.MustCompile(`([#!])[0-9a-fA-F]{64}\b`)
+	redisHash = replace(`([#!])[0-9a-fA-F]{64}\b`, "${1}"+hidden)
 	redisUser = regexp.MustCompile(`(?i)setuser\b|(?:^|\s)user\s+\S+\s+(?:on|off|reset|nopass|sanitize-payload|skip-sanitize-payload|[>#])|\s[+-]@[a-z]|\sresetkeys\b|\snopass\b`)
-	redisRule = regexp.MustCompile(`(^|[\s"'])([><])(?:[^\s"']|["'][^\s,)\]])+`)
+	redisRule = replace(`(^|[\s"'])([><])(?:[^\s"']|["'][^\s,)\]])+`, "${1}${2}"+hidden)
 )
 
 // hideRedisRules hides >password, <password and #hash. The first two are
 // ordinary characters elsewhere, so the text must look like an ACL rule.
-func hideRedisRules(text string) string {
-	text = redisHash.ReplaceAllString(text, "${1}"+hidden)
+func hideRedisRules(text string, until time.Time) string {
+	text = redisHash(text, until)
 	if redisUser.MatchString(text) {
-		text = redisRule.ReplaceAllString(text, "${1}${2}"+hidden)
+		text = redisRule(text, until)
 	}
 	return text
 }
