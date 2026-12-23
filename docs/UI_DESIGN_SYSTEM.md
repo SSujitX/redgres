@@ -90,6 +90,10 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `.ticket-url` | A URL in a credential ticket: one line that scrolls sideways |
 | `.ticket-urls` | The URLs of a ticket, before its other values: the name in ink, what it is for beside it, the URL below. On phones the URL has the whole width, and **Copy** stays beside the name |
 | `UrlReachNote` | The sentence below connection URLs that work on this server only, with the way to change that |
+| `SettingRow` in `.setting-rows` | One setting: name and explanation on the left, what changes it at the right edge. With `wide` the control gets a line of its own under 768px. `.settings-part` puts the heading of a part beside its rows from 1280px |
+| `.switch` | A `button` with `role="switch"`. It says what is in force, never what a press would do |
+| `LoadProblem` | A part of a page that could not be loaded, with **Try again**. The focus goes to the heading of the part |
+| `AccessMark` | Whether other computers may connect, in the same words in Settings and Security overview |
 | `.access-facts` | Three facts side by side between hairlines, like those of Backups, for one state of the server. They stand below each other on phones |
 | `.terminal-frame`, `.terminal-bar` | The one frame of the terminal page. It holds the question for the password, the shell and every state between, so nothing jumps when the state changes |
 | `LockoutText` | What went wrong and, after too many attempts, the countdown, as one message. Sign-in, Terminal and, through `Dialog`, Change password |

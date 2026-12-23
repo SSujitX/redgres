@@ -132,7 +132,7 @@ The user is the owner of one server. The main tasks: see whether everything is r
 
 Rows and Redis values share one way of working. ADR-015 has the reasons, [API.md](API.md) the limits.
 
-- Everything that changes stored data starts turned off. **System** lists the six permissions: change rows, delete rows, empty tables, delete databases, change Redis values, delete Redis keys.
+- Everything that changes stored data starts turned off. [Settings](#settings) lists the six permissions: change rows, delete rows, empty tables, delete databases, change Redis values, delete Redis keys.
 - A button for something that is turned off asks **Allow changing rows?** or the like, takes the Redgres password, and then goes on with what was asked. **Allow changes** below the data does the same.
 - If the server configuration forbids a change, its button is disabled and the page says so. The console cannot turn it on.
 - A double click, a second click, Enter, or simply typing on a chosen cell edits it in place. Enter, Tab and a click elsewhere keep the text, Escape drops it.
@@ -227,25 +227,10 @@ It answers one question: is everything on this server reachable?
 
 ## Security overview
 
-It answers who can reach each database, and which project users can do more than they need. Its first section also lets the owner change who reaches PostgreSQL at all. The rest is read only.
+It answers who can reach each database, and which project users can do more than they need. It is read only.
 
-### Access from other computers
-
-- The section stands first, before the numbers, and says in one sentence what is in force: **Closed**, **Open**, or **Open to every address** with the mark of a risk.
-- Open, it shows who may connect, the address and ports, and what the certificate is worth. A self-signed one encrypts but proves nothing, and the text leads to **Domain & Network**. One line says that a firewall of the hosting provider has to let the ports pass as well, because Redgres cannot see it. More than seven addresses are cut to six until the owner asks for the rest.
-- **Open access** and **Change** ask for the address of this server, for who may connect, and for the Redgres password. With a domain the address is decided and the field cannot be changed.
-- "Only these addresses" is always the preselected choice, also when every address may connect now. "Every address" says that only the passwords then keep strangers out. Typing `0.0.0.0/0` into the list is refused and points at that choice.
-- One press adds the address the browser comes from, and one the network of the containers on this server. A browser that came over IPv6 gets a hint, because a program can come over IPv4.
-- A field is judged after it was left or sent, not while it is typed. A refusal of the server stands at the field it is about.
-- Before the owner confirms, the dialog says that PostgreSQL and PgBouncer restart and every open connection breaks for some seconds.
-- **Close access** asks once and takes no password, because it only makes the server safer.
-- While the change is made, the section says so and asks the server every two seconds, also after the page is loaded again. No answer and 503 are expected then and are not shown as an error; after ten seconds the text says that the server does not answer yet. The rest of the page waits for PostgreSQL for the same reason.
-- A change that failed is reported below what is in force, with the reason and what to do. The next attempt starts from what was entered, without the password.
-- A PostgreSQL that Redgres did not install has no switch. The section says why and opens the documentation at **Open it by hand**.
-- The password is dropped from the page with every answer.
-
-### Rights and connections
-
+- One line above the numbers says whether other computers may connect at all: **Closed**, **Open to 3 addresses**, or **Open to every address** with the mark of a risk. **Change in Settings** leads to where that is changed. A PostgreSQL that Redgres did not install has no such setting, so there the line leads to the documentation at **Open it by hand**.
+- While a change of access restarts PostgreSQL, the page waits for it instead of calling it unavailable.
 - If the vault did not answer, the count of missing entries reads **Not available**.
 - **Owner privileges** is one column. It names **Log in**, **Superuser**, **Create databases**, **Create roles** and **Replicate**, whichever apply.
 - For a superuser it names only Log in and Superuser, because superuser includes the rest.
@@ -311,7 +296,7 @@ A ticket shows a real password. It opens after a create, a reveal or a rotation.
 
 - The PostgreSQL heading, **Connect as** and the project user, says what the ticket is for, and the text below says that the password can be **shown again**. The same holds for the pgAdmin login. The Redis heading says that the password is **shown once**.
 - The connection URLs come first, because one of them is all an application needs. Username and password follow, for programs that ask for them one by one.
-- URLs that work on this server only say so below them. PostgreSQL leads to **Security overview**, where access can be opened; Redis leads to the documentation about SSH tunnels, because its port stays closed.
+- URLs that work on this server only say so below them. PostgreSQL leads to **Settings**, where access can be opened; Redis leads to the documentation about SSH tunnels, because its port stays closed.
 - Each value has its own **Copy**. If the browser blocks it, the ticket asks the owner to select the text and copy it.
 - Nothing is copied, downloaded or sent on its own.
 - The credential lives only in the memory of the open page. It never enters browser storage, the URL, search, the audit or any log, and the response is `no-store`.
@@ -338,10 +323,11 @@ A ticket shows a real password. It opens after a create, a reveal or a rotation.
 - An empty value reads "Not recorded". It is never filled in.
 - Stored text is cleaned of control characters before it is painted.
 - The source address is that of the browser or the program (`CF-Connecting-IP` behind the tunnel), and 127.0.0.1 through SSH. The page says so. An actor `key NAME` reads as API key NAME.
+- Below the list the page says that old entries are deleted, and leads to how long they stay in **Settings**.
 
-## System
+## Health and backups
 
-It answers whether everything is running, whether the owner could get it back after a loss, and whether the disk has room.
+It answers whether everything is running, whether the owner could get it back after a loss, and whether the disk has room. It changes nothing.
 
 - The same five services as Overview, with **Refresh**. It shows no addresses, ports or error text.
 - **Backups** shows **Last backup**, **Last restore test** and **Copy on another server**.
@@ -351,11 +337,8 @@ It answers whether everything is running, whether the owner could get it back af
 - Without a copy on another server the page says that losing this server also loses its backups.
 - If the backup state cannot be read, the page says so and the services stay.
 - Backups are read only here. [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md) describes how they run.
-- **Disk space** shows how much of the disk is free, what the server logs take (system, and PostgreSQL with PgBouncer), and how many audit entries there are since when. The owner chooses the most the server logs may take (256 MB to 5 GB) and how long the audit log is kept (30 days to 1 year, never more than 100,000 entries).
-- More is saved at once. Less deletes records, so a dialog says what goes and asks for the Redgres password; **Cancel** puts the old choice back. While one choice is being saved, that field takes no other.
-- The logs are checked every hour and can pass the limit in between, so the page does not promise a hard limit.
-- Under 10% of free space a warning says that a full disk stops PostgreSQL, and **What to do** opens the documentation there. A disk whose size cannot be told is left out; if the size of the logs cannot be read, the page says so and the choice still works. If reading again fails, the last answer stays below the message.
-- **Changes to your data** holds the six permissions of [Changing stored data](#changing-stored-data) as switches. Turning one on asks for the Redgres password; turning one off does not. A switch that the server configuration sets says so and cannot be moved.
+- **Disk space** shows how much of the disk is free, and what the server logs may take of it, with a way to that limit in **Settings**.
+- Under 10% of free space a warning says that a full disk stops PostgreSQL, and **What to do** opens the documentation there. If the size of the disk cannot be read, the page says so. If reading again fails, the last answer stays below the message.
 
 ## Expert tools
 
@@ -424,7 +407,7 @@ What each part of the server writes down, one log at a time.
 - Filters: **All**, **Warnings**, **Errors**; a time (15 minutes, 1 hour, 24 hours, 7 days, everything); a text. Matching text is marked. The filter in use is said in the empty state: "No errors in the last hour."
 - Scrolling to the top loads older lines. When the server stopped a long search early, the page says so and offers **Look further back**.
 - **Copy** takes the lines on the page, **Save** writes them to a file.
-- Hidden secrets read `[hidden]`. The page says once, under the list, that a log can still hold project data.
+- Hidden secrets read `[hidden]`. The page says once, under the list, that a log can still hold project data, and leads to the limit of the logs in **Settings**.
 
 ## API and MCP
 
@@ -448,6 +431,46 @@ The settings were compared with these pages on 23 December 2026. Compare again b
 | VS Code | <https://github.com/microsoft/vscode-docs/blob/main/docs/agents/reference/mcp-configuration.md> | No |
 | Codex | <https://developers.openai.com/codex/mcp> | Its settings are accepted; no call was made |
 | Service token | <https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/>, <https://developers.cloudflare.com/cloudflare-one/access-controls/policies/> | No |
+
+## Settings
+
+Who may connect, what this console may change, and how much it keeps, on one page to scroll. The pages that show one of these lead here to change it.
+
+- Four parts with one heading each: **PostgreSQL**, **Redis**, **Logs and records**, **Your password**. A setting is a row: its name and what it means on the left, what changes it at the right edge. From 1280px the heading of a part stands beside its rows.
+- What lets more in or deletes something asks for the Redgres password. The way back does not.
+- Security overview and the connection URLs lead to PostgreSQL, Logs, Audit and **Disk space** to Logs and records. The page then opens at that part: its heading stands below the top bar and has the focus, and what loads above it does not push it away. It jumps there and does not glide. From the menu the page opens at its top.
+- Each part loads on its own. One that cannot says so in its place, with **Try again**, and the others stay usable.
+
+### What this console may change
+
+- **PostgreSQL** and **Redis** hold the six permissions of [Changing stored data](#changing-stored-data) as switches. Turning one on asks for the Redgres password; turning one off does not. If turning off fails, the switch stays on and the reason stands below its name.
+- A switch that the server configuration sets says so and cannot be moved.
+
+### Access from other computers
+
+- The first row of PostgreSQL says what is in force, in the words of Security overview, and what that means.
+- Open, it shows who may connect, the address and ports, and what the certificate is worth. A self-signed one encrypts but proves nothing, and the text leads to **Domain & Network**. One line says that a firewall of the hosting provider has to let the ports pass as well, because Redgres cannot see it. More than seven addresses are cut to six until the owner asks for the rest.
+- **Open access** and **Change** ask for the address of this server, for who may connect, and for the Redgres password. With a domain the address is decided and the field cannot be changed.
+- "Only these addresses" is always the preselected choice, also when every address may connect now. "Every address" says that only the passwords then keep strangers out. Typing `0.0.0.0/0` into the list is refused and points at that choice.
+- One press adds the address the browser comes from, and one the network of the containers on this server. A browser that came over IPv6 gets a hint, because a program can come over IPv4.
+- A field is judged after it was left or sent, not while it is typed. A refusal of the server stands at the field it is about.
+- Before the owner confirms, the dialog says that PostgreSQL and PgBouncer restart and every open connection breaks for some seconds.
+- **Close access** asks once and takes no password, because it only makes the server safer.
+- While the change is made, the row says so and asks the server every two seconds, also after the page is loaded again. No answer and 503 are expected then and are not shown as an error; after ten seconds the text says that the server does not answer yet.
+- A change that failed is reported below what is in force, with the reason and what to do. The next attempt starts from what was entered, without the password.
+- A PostgreSQL that Redgres did not install has no button. The row says why and opens the documentation at **Open it by hand**.
+- The password is dropped from the page with every answer.
+
+### Logs and records
+
+- Each row shows what is there now: what the server logs take (system, and PostgreSQL with PgBouncer), and how many audit entries there are since when. The owner chooses the most the server logs may take (256 MB to 5 GB) and how long the audit log is kept (30 days to 1 year, never more than 100,000 entries).
+- More is saved at once. Less deletes records, so a dialog says what goes and asks for the Redgres password; **Cancel** puts the old choice back. While one choice is being saved, that field takes no other.
+- The logs are checked every hour and can pass the limit in between, so the page does not promise a hard limit.
+- If the size of the logs cannot be read, the page says so and the choice still works. If counting again fails, the last answer stays below the message.
+
+### Your password
+
+- It says what the password opens and what changing it ends, and **Change password** opens the same dialog as the owner menu.
 
 ## Documentation
 
