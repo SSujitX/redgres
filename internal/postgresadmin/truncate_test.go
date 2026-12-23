@@ -53,7 +53,7 @@ func truncateCatalog() *MemoryCatalog {
 			projectRow("project_a", "project_a_role"),
 			projectRow("postgres", "postgres"),
 			{Name: "closed_db", Owner: "project_a_role", AllowConn: false},
-			{Name: "templ_db", Owner: "project_a_role", AllowConn: true, IsTemplate: true},
+			{Name: "templ_db", Owner: "project_a_role", AllowConn: true, IsTemplate: true, OwnerIsSuperuser: true},
 		},
 		Tables: map[string][]TableItem{
 			"project_a": {

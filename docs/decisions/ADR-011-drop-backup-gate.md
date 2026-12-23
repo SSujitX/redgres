@@ -26,6 +26,10 @@ This slice defines schema **v1** types plus path-jail parse and a pure `Evaluate
 
 Truncate and row-delete stay ungated.
 
+### Dumps that did not restore
+
+A backup run goes on when one database fails (2026-12-23). `restore.outcome=succeeded` then speaks for the artifacts of kind `postgres.database` in the manifest. A dump that did not pass the test gets the kind `postgres.database.unverified`, and a database without a dump has no artifact. The predicate is unchanged: both cases are **Backup has no matching PostgreSQL artifact.** A new field was avoided because the parser refuses unknown fields, and an older release must still read the catalog after a rollback.
+
 ### Path defense
 
 Catalog directory is `REDGRES_BACKUP_CATALOG`. Production must be under `/var/lib/redgres`. Reject `?`, `#`, `%`, NUL without echoing the path. Unset is allowed at Load; HTTP DROP fail-closed `503` **Redgres found no usable backup. The database was not dropped.** is a later writer. Reuse `internal/securefile` (`OpenRegularUnder`, `filepath.IsLocal`). Reject `..`, absolute paths, NUL, `?`, `#`, `%`, symlink escape. `EvaluateDropGate` checks the checksum **format** only; `VerifyPostgresDatabaseArtifact` then hashes the file in the jail, and a missing or different file fails closed.

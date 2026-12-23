@@ -104,21 +104,40 @@ const (
 	// that project code raises can be far larger.
 	maxMessageBytes = 4*maxRowBytes + 1<<20
 	// maxNoticeBytes ends a session that talks. Notices are off, but project code
-	// can turn them on again and send a large one for each value it casts.
+	// can turn them on again and send a large one for each value it casts. Errors
+	// count as well.
 	maxNoticeBytes = 1 << 20
 )
 
-// noticeBytes counts every text that project code can put into a notice, and
-// something for the notice itself: many empty ones are work as well.
+// noticeBytes counts every text of a notice, whoever fills it, and something for
+// the notice itself: many empty ones are work as well.
 func noticeBytes(notice *pgconn.Notice) int {
 	size := 128
 	for _, text := range []string{
+		notice.Severity, notice.SeverityUnlocalized, notice.File, notice.Routine,
 		notice.Code, notice.Message, notice.Detail, notice.Hint, notice.Where, notice.InternalQuery,
 		notice.SchemaName, notice.TableName, notice.ColumnName, notice.DataTypeName, notice.ConstraintName,
 	} {
 		size += len(text)
 	}
 	return size
+}
+
+// limitNotices closes a session that sent more than maxNoticeBytes of notices
+// and errors.
+func limitNotices(config *pgconn.Config) {
+	heard := 0
+	config.OnNotice = func(conn *pgconn.PgConn, notice *pgconn.Notice) {
+		heard += noticeBytes(notice)
+		if heard > maxNoticeBytes {
+			_ = conn.Conn().Close()
+		}
+	}
+	keep := config.OnPgError
+	config.OnPgError = func(conn *pgconn.PgConn, pgErr *pgconn.PgError) bool {
+		heard += noticeBytes((*pgconn.Notice)(pgErr))
+		return heard <= maxNoticeBytes && (keep == nil || keep(conn, pgErr))
+	}
 }
 
 // projectConn is a session as the role of a project database. It starts with
@@ -154,13 +173,7 @@ func (c PoolCatalog) connectProject(ctx context.Context, login ProjectLogin) (*p
 		frontend.SetMaxBodyLen(maxMessageBytes)
 		return frontend
 	}
-	heard := 0
-	connCfg.OnNotice = func(conn *pgconn.PgConn, notice *pgconn.Notice) {
-		heard += noticeBytes(notice)
-		if heard > maxNoticeBytes {
-			_ = conn.Conn().Close()
-		}
-	}
+	limitNotices(&connCfg.Config)
 	connectCtx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
 	conn, err := pgx.ConnectConfig(connectCtx, connCfg)

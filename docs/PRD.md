@@ -57,7 +57,7 @@ Requirement IDs are stable. Implementation and test evidence belongs in [TRACEAB
 
 | ID | Requirement | Acceptance criteria |
 |---|---|---|
-| PG-001 | List manageable project databases. | Templates, `postgres`, vault/state/admin databases, and configured protected databases are excluded from ordinary management lists. |
+| PG-001 | List manageable project databases. | The templates of the server, `postgres`, vault/state/admin databases, and configured protected databases are excluded from ordinary management lists. |
 | PG-002 | Show database details. | Owner, size, collation/ctype, connection count, security status, and saved-credential status are available without revealing passwords. |
 | PG-003 | Create a project database and restricted login. | Identifiers are validated/quoted; role is `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION`, has a configured connection limit, database ownership, and no PUBLIC CONNECT. Failure compensation removes only resources created by the operation. |
 | PG-004 | Return direct and pooled URLs. | New credentials yield `postgresql://` URLs for the configured host on 5432 and 6432 with URL-encoded credentials and TLS parameters; credential-bearing response is `no-store`. |

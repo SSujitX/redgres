@@ -1,6 +1,7 @@
 package redisadmin
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -382,12 +383,12 @@ func (s *Service) sortedNames(ctx context.Context, filter KeyFilter) ([]string, 
 
 func (s *Service) sortedPage(ctx context.Context, names []string, pos keyCursor, filter KeyFilter, limit int) (KeyPage, error) {
 	from := pos.after(names)
-	page := names[from:min(from+limit, len(names))]
+	end := min(from+limit, len(names))
 	next := keyCursor{}
-	if from+len(page) < len(names) {
-		next.mark(page)
+	if end < len(names) {
+		next.mark(names, from, end)
 	}
-	keys, err := s.describe(ctx, page)
+	keys, err := s.describe(ctx, names[from:end])
 	if err != nil {
 		return KeyPage{}, err
 	}
@@ -585,7 +586,7 @@ func (s *Service) readOrdered(ctx context.Context, info KeyInfo, pos *entryCurso
 			return nil, err
 		}
 		for _, item := range raw {
-			bytes += len(item.Field) + len(item.Value)
+			bytes += entryBytes(item)
 			out = append(out, keyEntry(item, info.Type))
 		}
 		if int64(len(raw)) < want {
@@ -604,6 +605,16 @@ func (s *Service) readOrdered(ctx context.Context, info KeyInfo, pos *entryCurso
 		*pos = entryCursor{}
 	}
 	return out, nil
+}
+
+// entryBytes is about the memory that reading an entry takes. A stream entry can
+// have many thousands of fields, and each takes room even when it is empty.
+func entryBytes(item RawEntry) int {
+	size := len(item.Field) + len(item.Value)
+	for _, field := range item.Fields {
+		size += len(field) + 16
+	}
+	return size
 }
 
 // readScanned reads a hash or a set. Small ones are stored in a compact form
@@ -641,17 +652,11 @@ func (s *Service) readScanned(ctx context.Context, info KeyInfo, pos *entryCurso
 		room := entryPage - len(out)
 		if len(fresh) > room {
 			if pos.scan == 0 && next == 0 {
-				slices.SortFunc(fresh, func(a, b RawEntry) int {
-					if nameHash(a.Field) < nameHash(b.Field) {
-						return -1
-					}
-					return 1
-				})
-				fresh = fresh[:room]
+				fresh, pos.mark = firstByHash(fresh, room, nameHash)
 				for _, item := range fresh {
 					out = append(out, keyEntry(item, info.Type))
 				}
-				pos.mark, pos.open = nameHash(fresh[room-1].Field), true
+				pos.open = true
 				return out, nil
 			}
 			if len(out) > 0 || step > 1 {
@@ -678,6 +683,20 @@ func (s *Service) readScanned(ctx context.Context, info KeyInfo, pos *entryCurso
 		step = min(step*2, largest)
 	}
 	return out, nil
+}
+
+// firstByHash returns the first entries in the order of the hash of their field,
+// and the last hash. Fields with the same hash stay together, because the next
+// page starts behind that hash.
+func firstByHash(entries []RawEntry, count int, hash func(...string) uint64) ([]RawEntry, uint64) {
+	slices.SortFunc(entries, func(a, b RawEntry) int {
+		return cmp.Compare(hash(a.Field), hash(b.Field))
+	})
+	last := hash(entries[count-1].Field)
+	for count < len(entries) && hash(entries[count].Field) == last {
+		count++
+	}
+	return entries[:count], last
 }
 
 func keyEntry(raw RawEntry, keyType string) KeyEntry {

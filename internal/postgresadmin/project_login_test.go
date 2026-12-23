@@ -136,10 +136,6 @@ func TestEveryPartOfANoticeCounts(t *testing.T) {
 	fields := reflect.TypeFor[pgconn.Notice]()
 	for i := range fields.NumField() {
 		field := fields.Field(i)
-		switch field.Name {
-		case "Severity", "SeverityUnlocalized", "File", "Routine": // PostgreSQL itself fills these
-			continue
-		}
 		if field.Type.Kind() != reflect.String {
 			continue
 		}
@@ -148,6 +144,27 @@ func TestEveryPartOfANoticeCounts(t *testing.T) {
 		if got := noticeBytes(notice); got != empty+1000 {
 			t.Errorf("%s counts %d bytes", field.Name, got-empty)
 		}
+	}
+}
+
+func TestErrorsCountLikeNotices(t *testing.T) {
+	config := &pgconn.Config{}
+	limitNotices(config)
+	if !config.OnPgError(nil, &pgconn.PgError{Severity: "ERROR", Message: "small"}) {
+		t.Error("a small error ends the session")
+	}
+	config.OnNotice(nil, &pgconn.Notice{ColumnName: strings.Repeat("x", maxNoticeBytes/2)})
+	if !config.OnPgError(nil, &pgconn.PgError{Severity: "ERROR"}) {
+		t.Error("the session ends too early")
+	}
+	if config.OnPgError(nil, &pgconn.PgError{Severity: "ERROR", ConstraintName: strings.Repeat("x", maxNoticeBytes/2)}) {
+		t.Error("a session that sent more than the limit stays open")
+	}
+
+	config = &pgconn.Config{OnPgError: func(_ *pgconn.PgConn, pgErr *pgconn.PgError) bool { return pgErr.Severity != "FATAL" }}
+	limitNotices(config)
+	if config.OnPgError(nil, &pgconn.PgError{Severity: "FATAL"}) {
+		t.Error("the handler of pgx is gone")
 	}
 }
 

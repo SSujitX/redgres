@@ -460,10 +460,10 @@ func (s *Service) PrepareDuplicate(ctx context.Context, source, database, owner 
 	if err != nil {
 		return mapCatalogError(err)
 	}
-	if row.Owner == "" || !row.AllowConn || row.IsTemplate {
+	if row.Owner == "" || !row.AllowConn || (row.IsTemplate && row.OwnerIsSuperuser) {
 		return ErrNotFound
 	}
-	if !s.policy.Manageable(row.Name, row.Owner, row.AllowConn, row.IsTemplate) && s.policy.DatabaseDenied(row.Name) {
+	if !s.policy.Manageable(row) && s.policy.DatabaseDenied(row.Name) {
 		return ErrNotFound
 	}
 	if row.OwnerIsSuperuser || !row.OwnerCanLogin || s.policy.OwnerDenied(row.Owner) {

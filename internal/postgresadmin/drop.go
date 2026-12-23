@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -148,7 +149,7 @@ func (s *Service) lookupDropTarget(ctx context.Context, database string) (Catalo
 	if err != nil {
 		return CatalogRow{}, mapCatalogError(err)
 	}
-	if !s.policy.Manageable(row.Name, row.Owner, row.AllowConn, row.IsTemplate) {
+	if !s.policy.Manageable(row) {
 		return CatalogRow{}, ErrNotFound
 	}
 	if row.OwnerIsSuperuser {
@@ -181,9 +182,38 @@ func (s *Service) dropOwnerIfUnowned(ctx context.Context, owner string) (string,
 	return owner, nil
 }
 
+const templateMarkSQL = `SELECT datistemplate FROM pg_catalog.pg_database WHERE datname = $1`
+
+// clearTemplateMark makes a database droppable that its owner has marked as a
+// template: PostgreSQL drops no template.
+func (c PoolCatalog) clearTemplateMark(ctx context.Context, database string) error {
+	if c.pool == nil {
+		return ErrUnavailable
+	}
+	var marked bool
+	err := c.pool.QueryRow(ctx, templateMarkSQL, database).Scan(&marked)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !marked) {
+		return nil // DROP DATABASE says what is wrong
+	}
+	if err != nil {
+		return ErrUnavailable
+	}
+	quoted, err := QuoteIdentifier(database)
+	if err != nil {
+		return err
+	}
+	if _, err := c.pool.Exec(ctx, "ALTER DATABASE "+quoted+" IS_TEMPLATE false"); err != nil {
+		return ErrUnavailable
+	}
+	return nil
+}
+
 func (c PoolCatalog) DropDatabase(ctx context.Context, database string) error {
 	sql, err := formatOperatorDropDatabase(database)
 	if err != nil {
+		return err
+	}
+	if err := c.clearTemplateMark(ctx, database); err != nil {
 		return err
 	}
 	pid, err := c.execUninterrupted(ctx, sql)

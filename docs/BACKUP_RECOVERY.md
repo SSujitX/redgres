@@ -20,12 +20,25 @@ Do not claim PITR or near-zero RPO unless WAL/AOF handling and restore drills pr
 One run:
 
 1. Takes a lock, so a second run stops at once. Removes what a crashed run left behind.
-2. Checks that PostgreSQL, Redis and enough free disk space are there: about the size of all databases plus Redis memory for the set, twice the databases plus 512 MiB and Redis memory for the restore test in `/var/tmp`, and 256 MiB that must stay free. The PostgreSQL cluster is the one that the installer recorded in `/etc/redgres/tls-targets` (hosts installed before 1.1.6 get that file with their next update); a `REDGRES_POSTGRES_PORT` that points elsewhere stops the run.
+2. Checks that PostgreSQL, Redis and enough free disk space are there: about the size of all databases plus Redis memory for the set, twice the largest database plus 512 MiB and Redis memory for the restore test in `/var/tmp`, and 256 MiB that must stay free. The PostgreSQL cluster is the one that the installer recorded in `/etc/redgres/tls-targets` (hosts installed before 1.1.6 get that file with their next update); a `REDGRES_POSTGRES_PORT` that points elsewhere stops the run.
 3. Writes every artifact into a hidden directory, with a SHA-256 checksum and size for each file. The directory is flushed to disk and renamed into place only when it is complete.
-4. Restores the whole set into throwaway copies (section 4).
+4. Restores every part of the set into throwaway copies (section 4).
 5. Runs the optional off-host command (section 5), publishes `current.json` and prunes old sets (section 6).
 
-A failed or cancelled run never damages an older set and leaves no partial files. If the restore test fails, the new set stays on disk, marked as failed, for inspection, and is still copied off the host; `current.json` stays on the previous set. If only the off-host command fails, the local set is published without off-host evidence and the run still exits non-zero. The same goes for a database of a project that accepts no connections: it is missing from the set, the others are published, and the run ends as failed and names it.
+A failed or cancelled run never damages an older set and leaves no partial files. If the restore test as a whole fails, the new set stays on disk, marked as failed, for inspection, and is still copied off the host; `current.json` stays on the previous set. If only the off-host command fails, the local set is published without off-host evidence and the run still exits non-zero.
+
+**One database does not stop the others.** A database that cannot be dumped or does not restore is recorded as failed, and the run goes on. The run then exits non-zero and names every such database, with the reason but without the text of PostgreSQL. The set with the good databases is copied off the host and published like any other. The status in the console and `redgres backup status` list the databases without a good backup and say when each last had one.
+
+| Reason | What happened |
+|---|---|
+| `no_connections` | The owner closed the database (`ALLOW_CONNECTIONS false`). Not even the superuser can read it |
+| `interrupted_drop` | A `DROP DATABASE` was interrupted. PostgreSQL lets nobody in; the database can only be dropped again |
+| `dump_failed` | The dump failed. Usual causes: a session holds a lock on a table for more than a minute, the database has more tables than `max_locks_per_transaction` allows to lock at once, or its time was up |
+| `restore_failed` | The dump did not restore, or not to the same tables and row counts. The dump stays in the set under the kind `postgres.database.unverified` (section 9), so that it can be looked at |
+
+Only when no database at all could be dumped or restored does the whole run count as failed, as it does when the roles, Redis or the SQLite state fail.
+
+**Time limits.** A dump waits at most 1 minute for a lock. One database may take 30 minutes plus 1 second for each 2 MiB, at most 3 hours, for its dump and the same again for its restore. A whole run ends after 12 hours. Many databases that each use up their time can therefore still fill a run; the status then names the run as `timed_out`.
 
 ## 3. What a set contains
 
@@ -35,12 +48,14 @@ Sets live in `<REDGRES_BACKUP_CATALOG>/sets/<32 hex id>/`, directories 0700 and 
 |---|---|
 | `manifest.json` | Schema v1 manifest of this set, with paths relative to the set directory |
 | `postgres-globals.sql` | Roles, password hashes, grants and tablespaces from `pg_dumpall --globals-only` |
-| `postgres-NNNN.dump` | One custom-format dump per database, including `database_console_vault` and `postgres`, but not the templates of the superuser. The manifest maps each file to its database name. A database that an interrupted `DROP DATABASE` left behind is skipped: PostgreSQL refuses every connection to it, and it can only be dropped again |
+| `postgres-NNNN.dump` | One custom-format dump per database, including `database_console_vault`, `postgres` and databases marked as a template, but not `template0` and `template1`. The manifest maps each file to its database name. The numbers have gaps when a database failed |
 | `redis.rdb` | The RDB written by a `BGSAVE` that this run started and saw succeed |
 | `redis-users.acl` | `ACL LIST` output: Redis users with password hashes |
 | `redgres.sqlite` | Consistent SQLite control state (section 7) |
 
-A set does **not** contain `/etc/redgres` (configuration, passwords, `secrets/legacy-vault-secret`), TLS keys, Cloudflare tokens, PostgreSQL configuration files, the superuser's template databases or extension packages. Rows of a table that belongs to an extension are in a dump only if the extension asks for that. Without `legacy-vault-secret` the project passwords in the vault cannot be read again. Keep these files separately, encrypted, and not next to the sets.
+A set does **not** contain `/etc/redgres` (configuration, passwords, `secrets/legacy-vault-secret`), TLS keys, Cloudflare tokens, PostgreSQL configuration files, `template0` and `template1`, or extension packages. Without `legacy-vault-secret` the project passwords in the vault cannot be read again. Keep these files separately, encrypted, and not next to the sets.
+
+**Tables of an extension.** Rows of a table that belongs to an extension are in a dump only if the extension asks for that. The role that created an extension can add a table of its own to it (`ALTER EXTENSION … ADD TABLE`), and `pg_dump` then leaves out the table and its rows. Redgres does not notice this, because PostGIS and `pg_cron` keep such tables too. Do not add project tables to an extension.
 
 A set holds all application data and password hashes unencrypted. Treat every copy as a secret.
 
@@ -52,7 +67,7 @@ PostgreSQL tools have the major version of the running server and run as the `po
 
 `REDGRES_BACKUP_RESTORE_TEST` (default `true`) controls it. When it is off, sets get no restore evidence and the DROP gate closes.
 
-- **PostgreSQL:** a new cluster of the same major in a private directory under `/var/tmp`, reachable only over a socket there, inside the sandbox described below. Globals and every dump are restored; any error fails the test. Table counts and row counts (up to 100,000 rows per table) must equal those taken in the dump's own snapshot. Background workers are off, so `pg_cron` jobs do not run.
+- **PostgreSQL:** for every database a new cluster of the same major in a private directory under `/var/tmp`, reachable only over a socket there, inside the sandbox described below. The globals and the one dump are restored; any error fails the test of that database. Table counts and row counts (up to 100,000 rows per table) must equal those taken in the dump's own snapshot. Background workers are off, so `pg_cron` jobs do not run.
 - **Redis:** a container named `redgres-restore-test` from the running image, without network. It loads the RDB and the ACL. The key count and the user names must match.
 - **SQLite:** `database.VerifySQLiteSnapshotRestore` (section 7).
 
@@ -71,12 +86,12 @@ Restoring a database runs functions that its owner stored in it, for example in 
 
 The Redis copy gets no host directory, network or capabilities either.
 
-The owner of a database can also give it defaults (`ALTER DATABASE … SET`) that end a session, make it read only, take the rights of the superuser away or choose an encoding that cannot hold the data. Every connection of a backup and of its restore test overrides the defaults that could stop it.
+The owner of a database can also give it defaults (`ALTER DATABASE … SET`) that end a session, make it read only, take the rights of the superuser away or choose an encoding that cannot hold the data. Every connection of a backup and of its restore test overrides the defaults that could stop it or change what is read: `role`, `local_preload_libraries`, `quote_all_identifiers`, `default_transaction_read_only`, the lock, statement, transaction and idle limits, `array_nulls`, `restrict_nonsystem_relation_kind`, `client_encoding` and `search_path`. `pg_dump` and `pg_restore` set the others that matter themselves.
 
 What such code can still do:
 
-- Read the other databases, the role password hashes and the vault rows (still encrypted) that are restored into the same throwaway cluster. It has no way to send them anywhere.
-- Falsify the result: make the test fail, or make a broken dump of another database look restored. Dumps, checksums and the real cluster stay out of its reach.
+- Read the role names and password hashes, which are restored into every throwaway cluster. It has no way to send them anywhere. Other databases and the vault are not there: every dump gets a cluster of its own.
+- Falsify the result for its own database: make the test fail, or make its broken dump look restored. The other databases, the dumps, checksums and the real cluster stay out of its reach.
 - Use CPU, memory and disk space in `/var/tmp` until the run ends.
 - Attack the Linux kernel. Keep the host updated.
 
@@ -117,9 +132,10 @@ Then set `REDGRES_BACKUP_OFFHOST_COMMAND=/etc/redgres-offhost/copy` in `/etc/red
 ## 6. Storage and retention
 
 - The newest `REDGRES_BACKUP_KEEP` sets are kept (default 7). The current set and the newest set that passed its restore test are always kept as well.
+- For every database that still exists, the newest set with a good dump of it is kept too, however long the database has failed since. When there is none, the newest set with any dump of it is kept. Several failing databases can keep several old sets. Drop the database, or make its backup work again, and the next run removes them.
 - A set dated in the future, written while the clock was wrong, counts as the oldest.
 - Only directories below `sets/` with a 32-hex name and a readable manifest of their own are pruned. Anything else is left alone. Symlinks are never followed.
-- Plan disk space for `REDGRES_BACKUP_KEEP` + 1 sets, plus the restore test in `/var/tmp`.
+- Plan disk space for `REDGRES_BACKUP_KEEP` + 1 sets, plus one for each database that keeps failing, plus the restore test in `/var/tmp`.
 - The catalog directory must belong to `redgres` with mode 0700. The run creates it when missing and refuses it otherwise.
 - A full `uninstall.sh` removes `/var/lib/redgres` including all sets. Copy them away first.
 
@@ -147,7 +163,7 @@ ID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["backup_set
 SET=$BACKUPS/sets/$ID
 PG=/usr/lib/postgresql/18/bin
 # The defaults that a project gave its database must not stop the restore.
-export PGOPTIONS='-c role=none -c local_preload_libraries= -c default_transaction_read_only=off -c statement_timeout=0 -c lock_timeout=0 -c transaction_timeout=0 -c idle_session_timeout=0 -c idle_in_transaction_session_timeout=0'
+export PGOPTIONS='-c role=none -c local_preload_libraries= -c quote_all_identifiers=off -c default_transaction_read_only=off -c statement_timeout=0 -c lock_timeout=0 -c transaction_timeout=0 -c idle_session_timeout=0 -c idle_in_transaction_session_timeout=0 -c array_nulls=on -c restrict_nonsystem_relation_kind='
 
 # Every line must end in OK.
 (cd "$SET" && python3 -c 'import json
@@ -159,6 +175,8 @@ m = json.load(open(sys.argv[1]))
 print(m["completed_at"], "restore test:", m["restore"]["outcome"])
 for a in m["artifacts"]: print(a["path"], a["kind"], a["name"])' "$SET/manifest.json"
 ```
+
+A database that is missing here, or has the kind `postgres.database.unverified`, had no good backup in this run. Look for it in the older sets: `grep -l '"name": "shop"' "$BACKUPS"/sets/*/manifest.json`.
 
 ### 8.2 Restore one PostgreSQL database
 
@@ -196,7 +214,7 @@ Check the data, then remove the old copy: `sql -v db="${DB}_before_restore" <<<'
 1. Install the same Redgres version and PostgreSQL major with the full-stack installer, plus every extension package that the old host had. Create the directories of any tablespaces named in `postgres-globals.sql`, owned by `postgres`.
 2. If the old cluster set `shared_preload_libraries`, for example for `pg_cron` or TimescaleDB, set it on the new one too, together with settings such as `cron.database_name`, and restart PostgreSQL. Databases using these extensions do not restore without it.
 3. Put back the old `/etc/redgres/secrets/legacy-vault-secret` (`root:root`, mode 0600).
-4. Restore. Errors that a role already exists are expected while the globals load; nothing else is.
+4. Restore. Errors that a role already exists are expected while the globals load; nothing else is. The loop leaves out dumps that did not pass the restore test. Restore those databases from an older set, or by hand after you have read the dump.
 
 ```bash
 systemctl stop redgres
@@ -275,7 +293,9 @@ For each drill record the date, backup set ID, target host, tool versions, durat
 
 Required identity: `schema_version` = 1; `backup_set_id` 32 lowercase hex; `completed_at` RFC3339Nano; `cluster.system_identifier` decimal string of `SELECT system_identifier FROM pg_control_system()` ([17](https://www.postgresql.org/docs/17/functions-info.html), [18](https://www.postgresql.org/docs/18/functions-info.html)).
 
-Required PostgreSQL artifact for DROP of database `D`: `kind=postgres.database`, `name=D`, `sha256` 64 lowercase hex, `size_bytes` ≥ 0, `path` relative and jail-local via `internal/securefile`.
+Required PostgreSQL artifact for DROP of database `D`: `kind=postgres.database`, `name=D`, `sha256` 64 lowercase hex, `size_bytes` ≥ 0, `path` relative and jail-local via `internal/securefile`. `restore` speaks for the artifacts of this kind only.
+
+A dump that did not pass its restore test has the kind `postgres.database.unverified` with the same fields. The gate matches the exact kind, so such a dump never opens it, in this release or an older one. Schema v1 is unchanged: `kind` always was free text, and manifests written before this kind existed are read as before.
 
 Off-host: `off_host.completed=true` and `completed_at` ≤ `copied_at` ≤ evaluation `Now` for this set. Off-host age is not a second 24h window. No transport credentials on the manifest.
 

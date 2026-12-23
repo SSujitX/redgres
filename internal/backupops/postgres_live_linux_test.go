@@ -3,21 +3,26 @@ package backupops
 import (
 	"bytes"
 	"context"
+	"errors"
+	"maps"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/SSujitX/redgres/internal/backup"
+	"github.com/SSujitX/redgres/internal/config"
+	"github.com/SSujitX/redgres/internal/postgresadmin"
 )
 
-// TestLiveBackupOfAHostileDatabase makes a real backup with its restore test
-// after the owner of one database changed every default that could stop it. It
-// needs root on a machine that has nothing else to lose, with PostgreSQL from
-// the packages of apt.postgresql.org (docs/TESTING.md).
-func TestLiveBackupOfAHostileDatabase(t *testing.T) {
+// liveBackup returns a runner for the PostgreSQL cluster of this machine and a
+// function that runs statements as its superuser.
+func liveBackup(t *testing.T) (*runner, func(database, statements string), *bytes.Buffer) {
+	t.Helper()
 	if os.Getenv("REDGRES_TEST_BACKUP_HOST") != "disposable" {
 		t.Skip("REDGRES_TEST_BACKUP_HOST=disposable is not set")
 	}
@@ -25,16 +30,36 @@ func TestLiveBackupOfAHostileDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sql := func(database, statements string) {
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := &bytes.Buffer{}
+	r := testRunner(t, nil)
+	r.out, r.free, r.scratchRoot = out, diskFree, scratchRoot
+	r.sources = []source{&postgresSource{as: postgres, restoreAs: restoreAccount, box: sandbox{executable: executable}, port: "5432", adminDB: "postgres"}}
+	return r, func(database, statements string) {
 		t.Helper()
-		cmd := exec.Command("/usr/bin/psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-d", database, "-f", "-")
-		cmd.Stdin = strings.NewReader(statements)
-		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(postgres.uid), Gid: uint32(postgres.gid)}}
-		cmd.Dir = "/"
-		if out, err := cmd.CombinedOutput(); err != nil {
+		if out, err := psqlAs(postgres, database, statements).CombinedOutput(); err != nil {
 			t.Fatalf("psql: %v\n%s", err, out)
 		}
-	}
+	}, out
+}
+
+func psqlAs(postgres *account, database, statements string) *exec.Cmd {
+	cmd := exec.Command("/usr/bin/psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-d", database, "-f", "-")
+	cmd.Stdin = strings.NewReader(statements)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(postgres.uid), Gid: uint32(postgres.gid)}}
+	cmd.Dir = "/"
+	return cmd
+}
+
+// TestLiveBackupOfAHostileDatabase makes a real backup with its restore test
+// after the owner of one database changed every default that could stop it. It
+// needs root on a machine that has nothing else to lose, with PostgreSQL from
+// the packages of apt.postgresql.org (docs/TESTING.md).
+func TestLiveBackupOfAHostileDatabase(t *testing.T) {
+	r, sql, out := liveBackup(t)
 	sql("postgres", `
 CREATE ROLE redgres_admin;
 CREATE ROLE hostile LOGIN;
@@ -74,14 +99,6 @@ ALTER DATABASE hostile SET transaction_timeout = 1;
 ALTER DATABASE hostile SET idle_session_timeout = 1;
 ALTER DATABASE hostile SET idle_in_transaction_session_timeout = 1;`)
 
-	executable, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out bytes.Buffer
-	r := testRunner(t, nil)
-	r.out, r.free, r.scratchRoot = &out, diskFree, scratchRoot
-	r.sources = []source{&postgresSource{as: postgres, restoreAs: restoreAccount, box: sandbox{executable: executable}, port: "5432", adminDB: "postgres"}}
 	if err := r.run(context.Background()); err != nil {
 		t.Fatalf("run: %v\n%s", err, out.String())
 	}
@@ -102,7 +119,7 @@ ALTER DATABASE hostile SET idle_in_transaction_session_timeout = 1;`)
 
 	// A database nobody can read is missed out loud, and the others are saved.
 	sql("postgres", `SET ROLE hostile; ALTER DATABASE hidden ALLOW_CONNECTIONS false;`)
-	err = r.run(context.Background())
+	err := r.run(context.Background())
 	wantFailure(t, r, err, backup.FailurePostgresBackup)
 	if !strings.Contains(err.Error(), `"hidden"`) {
 		t.Fatalf("error does not name the database: %v", err)
@@ -125,5 +142,119 @@ INSERT INTO b VALUES (1);`
 	wantFailure(t, r, err, backup.FailureRestoreTest)
 	if text := err.Error(); !strings.Contains(text, `"hidden"`) || !strings.Contains(text, `"bytes"`) || strings.Contains(text, `"hostile"`) {
 		t.Fatalf("error does not name the databases that failed: %v", err)
+	}
+	sql("postgres", `ALTER DATABASE hidden IS_TEMPLATE false; DROP DATABASE hidden; DROP DATABASE bytes;`)
+}
+
+// TestLiveBackupOfAHostileDatabaseBesideAnHonestOne lets the owners of several
+// databases do what they can to spoil the backup. Each of those is named, and the
+// honest one beside them has a verified dump and can be dropped by the console.
+func TestLiveBackupOfAHostileDatabaseBesideAnHonestOne(t *testing.T) {
+	r, sql, out := liveBackup(t)
+	r.offHost = copyNothing
+	const password, secret = "disposable-admin", "0123456789012345678901234567890123456789012="
+	sql("postgres", `
+DO $$ BEGIN CREATE ROLE redgres_admin; EXCEPTION WHEN duplicate_object THEN END $$;
+ALTER ROLE redgres_admin LOGIN CREATEDB CREATEROLE PASSWORD '`+password+`';
+CREATE DATABASE database_console_vault;`)
+	sql("database_console_vault", `CREATE TABLE public.project_credentials (role_name text PRIMARY KEY, encrypted_password text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now());
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.project_credentials TO redgres_admin;`)
+	files := t.TempDir()
+	passwordFile, secretFile := filepath.Join(files, "password"), filepath.Join(files, "secret")
+	if err := errors.Join(os.WriteFile(passwordFile, []byte(password), 0o600), os.WriteFile(secretFile, []byte(secret), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	console, closeConsole, err := postgresadmin.Open(ctx, config.Config{
+		Environment: config.EnvironmentDevelopment, PostgresHost: "127.0.0.1", PostgresPort: "5432", PostgresDatabase: "postgres",
+		PostgresUser: "redgres_admin", PostgresPasswordFile: passwordFile, PostgresSSLMode: "prefer", LegacyVaultSecretFile: secretFile,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeConsole()
+	reasons := map[string]string{
+		"locked": backup.ReasonDumpFailed, "many": backup.ReasonDumpFailed,
+		"nosearch": backup.ReasonRestoreFailed, "ender": backup.ReasonRestoreFailed,
+		"closed": backup.ReasonNoConnections, "closedtemplate": backup.ReasonNoConnections, "halfdropped": backup.ReasonInterruptedDrop,
+	}
+	saved := []string{"aftermath", "honest", "template"}
+	for _, name := range append(slices.Sorted(maps.Keys(reasons)), saved...) {
+		if _, err := console.Create(ctx, name, "app_"+name); err != nil {
+			t.Fatalf("create %s: %v", name, err)
+		}
+		sql(name, `SET ROLE app_`+name+`; CREATE TABLE t (id int); INSERT INTO t SELECT generate_series(1, 5);`)
+	}
+	sql("many", `SET ROLE app_many;
+SELECT format('CREATE TABLE empty_%s (id int)', i) FROM generate_series(1, 12000) i \gexec`)
+	sql("nosearch", `SET ROLE app_nosearch; SET check_function_bodies = off;
+CREATE TABLE other (id int);
+CREATE FUNCTION known(int) RETURNS bool LANGUAGE sql AS 'SELECT count(*) >= 0 FROM other';
+CREATE TABLE checked (id int CHECK (known(id)));
+INSERT INTO checked VALUES (1);`)
+	sql("ender", `SET ROLE app_ender;
+CREATE FUNCTION finish(int) RETURNS bool LANGUAGE plpgsql AS $$ BEGIN
+	IF (SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user) THEN
+		EXECUTE $c$COPY (SELECT 1) TO PROGRAM 'kill -9 -1'$c$;
+	END IF;
+	RETURN true;
+END $$;
+CREATE TABLE checked (id int CHECK (public.finish(id)));
+INSERT INTO checked VALUES (1);`)
+	sql("postgres", `SET ROLE app_template; ALTER DATABASE template IS_TEMPLATE true;
+SET ROLE app_closed; ALTER DATABASE closed ALLOW_CONNECTIONS false;
+SET ROLE app_closedtemplate; ALTER DATABASE closedtemplate IS_TEMPLATE true; ALTER DATABASE closedtemplate ALLOW_CONNECTIONS false;
+RESET ROLE; UPDATE pg_database SET datconnlimit = -2 WHERE datname = 'halfdropped';`)
+	postgres, err := lookupAccount(postgresOSUser)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock := psqlAs(postgres, "locked", `SET ROLE app_locked; BEGIN; LOCK TABLE t IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(3600);`)
+	if err := lock.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = lock.Process.Kill(); _ = lock.Wait() }()
+	time.Sleep(2 * time.Second)
+
+	started := time.Now()
+	err = r.run(ctx)
+	t.Logf("the run took %s and ended with %v", time.Since(started).Round(time.Second), err)
+	wantFailure(t, r, err, backup.FailurePostgresBackup)
+	current := loadCurrent(t, r)
+	system := current.Cluster.SystemIdentifier
+	may := func(database string) error {
+		result := backup.EvaluateDropGate(backup.DropGateInput{Database: database, SystemIdentifier: system, Now: time.Now().UTC(), Manifest: current})
+		if !result.Allowed {
+			return errors.New(result.Reason)
+		}
+		return backup.VerifyPostgresDatabaseArtifact(ctx, r.catalogDir, current, database)
+	}
+	got := map[string]string{}
+	for _, database := range loadStatus(t, r).LastBackup.FailedDatabases {
+		got[database.Name] = database.Reason
+	}
+	if !maps.Equal(got, reasons) {
+		t.Errorf("failed = %v, want %v\n%s", got, reasons, out)
+	}
+	for name := range reasons {
+		if may(name) == nil {
+			t.Errorf("%s may be dropped without a verified dump", name)
+		}
+		if !strings.Contains(err.Error(), `"`+name+`"`) {
+			t.Errorf("the error does not name %s", name)
+		}
+	}
+	for _, name := range saved {
+		if err := may(name); err != nil {
+			t.Errorf("%s has no verified dump: %v", name, err)
+		}
+	}
+	for _, name := range []string{"honest", "template"} { // the console sees both
+		if _, err := console.DropAfterValidation(ctx, name, func(context.Context) error { return may(name) }); err != nil {
+			t.Errorf("drop %s: %v", name, err)
+		}
+		if _, err := console.Details(ctx, name); !errors.Is(err, postgresadmin.ErrNotFound) {
+			t.Errorf("%s after the drop: %v", name, err)
+		}
 	}
 }

@@ -28,13 +28,25 @@ func TestPolicyDeniesHardCodedAndConfigured(t *testing.T) {
 			t.Fatalf("expected owner %q denied", owner)
 		}
 	}
-	if p.Manageable("project_a", "project_a_role", true, false) != true {
-		t.Fatal("expected project_a manageable")
+	row := func(change func(*CatalogRow)) CatalogRow {
+		row := CatalogRow{Name: "project_a", Owner: "project_a_role", AllowConn: true}
+		change(&row)
+		return row
 	}
-	if p.Manageable("project_a", "project_a_role", false, false) {
-		t.Fatal("datallowconn=false must not be manageable")
-	}
-	if p.Manageable("project_a", "project_a_role", true, true) {
-		t.Fatal("template must not be manageable")
+	for name, tc := range map[string]struct {
+		row  CatalogRow
+		want bool
+	}{
+		"project":                          {row(func(*CatalogRow) {}), true},
+		"closed":                           {row(func(r *CatalogRow) { r.AllowConn = false }), false},
+		"template of a project":            {row(func(r *CatalogRow) { r.IsTemplate = true }), true},
+		"template of a superuser":          {row(func(r *CatalogRow) { r.IsTemplate, r.OwnerIsSuperuser = true, true }), false},
+		"template1 given to a project":     {row(func(r *CatalogRow) { r.Name, r.IsTemplate = "template1", true }), false},
+		"template of the administrator":    {row(func(r *CatalogRow) { r.Owner, r.IsTemplate = "redgres_console", true }), false},
+		"template in the configured names": {row(func(r *CatalogRow) { r.Name, r.IsTemplate = "ops_extra", true }), false},
+	} {
+		if got := p.Manageable(tc.row); got != tc.want {
+			t.Errorf("%s: manageable = %v", name, got)
+		}
 	}
 }

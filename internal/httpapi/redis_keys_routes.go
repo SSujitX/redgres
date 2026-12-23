@@ -26,8 +26,8 @@ const (
 	redisKeyDeniedMessage    = "Redis does not allow this for the administrative user of Redgres."
 	redisKeyRefusedMessage   = "Redis refused the change. Nothing was saved."
 	redisKeyNamesMessage     = "Some of these keys have names too long to list. Redgres takes in at most 16 MB of names at once. Search for a prefix that leaves them out."
-	redisKeyTooLargeMessage  = "The next entry of this key is too large: over 16 MB or 200,000 fields. Redgres does not load it."
-	redisKeyNoCompareMessage = "This key holds a value too large for Redgres to load: over 16 MB or 200,000 fields. Nothing was saved."
+	redisKeyTooLargeMessage  = "The next entry of this key is too large: over 16 MB, or about 200,000 fields. Redgres does not load it."
+	redisKeyNoCompareMessage = "This key holds a value too large for Redgres to load: over 16 MB, or about 200,000 fields. Nothing was saved."
 	redisKeyUnknownMessage   = "Redis did not answer in time. Load the key again to see whether the change was saved."
 )
 

@@ -78,6 +78,14 @@ const tableBusyMessage = "The table is in use. No rows were removed. Try again."
 
 const readTooSlowMessage = "This table is too big for that. Search or sort by one column that has an index."
 
+const changeUnknownMessage = "PostgreSQL did not answer in time. The change may have been saved. Load the rows again before you repeat it."
+
+const deleteUnknownMessage = "PostgreSQL did not answer in time. The rows may have been deleted. Load the rows again before you repeat it."
+
+const truncateUnknownMessage = "PostgreSQL did not answer in time. The rows may have been removed. Load the rows again before you repeat it."
+
+const compositeKeyMessage = "The primary key of this table is a composite type, so rows cannot be deleted by its value. No rows were deleted."
+
 const invalidKeyValuesMessage = "A primary key value does not match the column type. No rows were deleted."
 
 const roleDropFailedMessage = "The database was dropped but the project role could not be removed."
@@ -166,6 +174,20 @@ func (e MutationBlocked) Error() string {
 
 func (MutationBlocked) Unwrap() error {
 	return ErrConflict
+}
+
+// OutcomeUnknown is a 503 for a change that PostgreSQL may have saved although its
+// answer was lost. Message is one of the fixed messages above.
+type OutcomeUnknown struct {
+	Message string
+}
+
+func (e OutcomeUnknown) Error() string {
+	return e.Message
+}
+
+func (OutcomeUnknown) Unwrap() error {
+	return ErrUnavailable
 }
 
 // ReadTooSlow is a 503 for a read PostgreSQL could not finish in time.

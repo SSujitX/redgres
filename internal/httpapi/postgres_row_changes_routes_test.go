@@ -313,6 +313,26 @@ func TestPostgresRowRefusalsReachTheOwner(t *testing.T) {
 	}
 }
 
+// A lost answer must not read as "nothing happened": the owner would repeat it.
+func TestPostgresUnknownOutcomeSaysSo(t *testing.T) {
+	cat := rowChangeCatalog()
+	srv, h, cookie, csrf := rowChangeServer(t, cat)
+	lost := postgresadmin.OutcomeUnknown{Message: "It may have been saved."}
+	cat.ChangeErr, cat.TruncateErr = lost, lost
+	for path, body := range map[string]string{
+		"/rows":     `{"values":{"name":"x"}}`,
+		"/truncate": `{"table_confirmation":"items","owner_password":"` + ownerPassword + `"}`,
+	} {
+		rec := call(h, http.MethodPost, postgresItemsPath+path, cookie, csrf, body)
+		if got := errorOf(t, rec); rec.Code != http.StatusServiceUnavailable || got.Code != "outcome_unknown" || got.Message != lost.Message {
+			t.Errorf("%s = %d %+v", path, rec.Code, got)
+		}
+		if got := lastAuditEvent(t, srv); !strings.Contains(got, "|failure|") {
+			t.Errorf("%s audit = %s", path, got)
+		}
+	}
+}
+
 func TestPostgresRowsDeleteByRef(t *testing.T) {
 	cat := rowChangeCatalog()
 	srv, h, cookie, csrf := rowChangeServer(t, cat)

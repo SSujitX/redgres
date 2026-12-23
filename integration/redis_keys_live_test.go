@@ -546,7 +546,7 @@ func TestLiveRedisKeysOneHugeEntry(t *testing.T) {
 	}
 	for name, cursor := range map[string]string{"kx:list": first.Cursor, "kx:alone": "", "kx:stream": ""} {
 		status, out := k.call(http.MethodGet, "/value?"+url.Values{"id": {liveKeyID(name)}, "cursor": {cursor}}.Encode(), "")
-		if status != http.StatusConflict || out.Error.Message != "The next entry of this key is too large: over 16 MB or 200,000 fields. Redgres does not load it." {
+		if status != http.StatusConflict || out.Error.Message != "The next entry of this key is too large: over 16 MB, or about 200,000 fields. Redgres does not load it." {
 			t.Errorf("%s: %d %+v", name, status, out.Error)
 		}
 	}

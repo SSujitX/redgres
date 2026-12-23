@@ -18,6 +18,16 @@
   margin-bottom: var(--space-3);
 }
 
+.backup-missing {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.backup-missing > li + li {
+  margin-top: var(--space-2);
+}
+
 .backup-panel > .form-warning {
   margin-bottom: var(--space-5);
 }

@@ -150,3 +150,43 @@ func TestReadOnlyAndTimeoutsAreNamed(t *testing.T) {
 		}
 	}
 }
+
+func TestAnUnknownOutcomeIsNotNothingSaved(t *testing.T) {
+	for name, err := range map[string]error{
+		"save":           refusal{}.explain(context.Background(), errOutcomeUnknown),
+		"delete":         mapDeleteRowsError(errOutcomeUnknown),
+		"truncate table": mapTruncateTableError(errOutcomeUnknown),
+		"truncate":       mapTruncateError(errOutcomeUnknown),
+	} {
+		var unknown OutcomeUnknown
+		if err = mapCatalogError(err); !errors.As(err, &unknown) || !strings.Contains(unknown.Message, "may have been") || !errors.Is(err, ErrUnavailable) {
+			t.Errorf("%s = %v", name, err)
+		}
+	}
+	for name, err := range map[string]error{
+		"save":           refusal{}.explain(context.Background(), ErrUnavailable),
+		"delete":         mapDeleteRowsError(ErrUnavailable),
+		"truncate table": mapTruncateTableError(ErrUnavailable),
+		"truncate":       mapTruncateError(ErrUnavailable),
+	} {
+		if err != ErrUnavailable {
+			t.Errorf("%s without an answer = %v", name, err)
+		}
+	}
+}
+
+func TestPlannedRowsStayANumber(t *testing.T) {
+	for raw, want := range map[string]int64{
+		"0": 0, "12": 12, "9007199254740991": maxEstimate, "9223372036854775808": maxEstimate, "1" + strings.Repeat("0", 100): maxEstimate,
+	} {
+		got, err := plannedRows([]byte(`[{"Plan":{"Plan Rows":` + raw + `}}]`))
+		if err != nil || got != want {
+			t.Errorf("%s = %d, %v", raw, got, err)
+		}
+	}
+	for _, raw := range []string{`[{"Plan":{"Plan Rows":-1}}]`, `[]`, `[{"Plan":{"Plan Rows":NaN}}]`} {
+		if _, err := plannedRows([]byte(raw)); err == nil {
+			t.Errorf("%s was accepted", raw)
+		}
+	}
+}

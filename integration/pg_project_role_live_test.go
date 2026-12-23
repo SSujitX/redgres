@@ -329,6 +329,12 @@ CREATE FUNCTION sly_text(sly) RETURNS text LANGUAGE plpgsql AS $$ BEGIN
 CREATE CAST (sly AS text) WITH FUNCTION sly_text(sly);
 CREATE TABLE ns (id int PRIMARY KEY, x sly);
 INSERT INTO ns SELECT g, ROW('a')::sly FROM generate_series(1, 20) g;
+CREATE TYPE inform AS (v text);
+CREATE FUNCTION inform_text(inform) RETURNS text LANGUAGE plpgsql AS $$ BEGIN
+	RAISE INFO 'x' USING CONSTRAINT = repeat('x', 30000000); RETURN 'ok'; END $$;
+CREATE CAST (inform AS text) WITH FUNCTION inform_text(inform);
+CREATE TABLE ni (id int PRIMARY KEY, x inform);
+INSERT INTO ni SELECT g, ROW('a')::inform FROM generate_series(1, 20) g;
 CREATE FUNCTION remark() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
 	PERFORM set_config('client_min_messages', 'notice', false); RAISE NOTICE 'saved %', NEW.id; RETURN NEW; END $$;
 CREATE TABLE r (id int PRIMARY KEY);
@@ -345,8 +351,9 @@ CREATE TRIGGER fail BEFORE INSERT ON e FOR EACH ROW EXECUTE FUNCTION fail()`)
 	}); got > 32<<20 {
 		t.Errorf("reading beside notices took %d MiB", got>>20)
 	}
-	// Project code can turn notices on again. The first large one ends the session.
-	for _, table := range []string{"nn", "ns"} {
+	// Project code can turn notices on again, and INFO is always sent. The first
+	// large one ends the session.
+	for _, table := range []string{"nn", "ns", "ni"} {
 		if got := allocated(func() {
 			if rec := l.call(t, http.MethodGet, table, "/rows", ""); rec.Code != http.StatusServiceUnavailable {
 				t.Errorf("twenty large notices in %s = %d", table, rec.Code)

@@ -3,6 +3,7 @@ package postgresadmin
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -88,11 +89,38 @@ func TestServiceDropDisallowConnAndTemplateNoSQL(t *testing.T) {
 	if _, err := svc.Drop(context.Background(), "closed_db"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("allowconn: %v", err)
 	}
+	for i := range cat.Rows {
+		if cat.Rows[i].Name == "templ_db" {
+			cat.Rows[i].OwnerIsSuperuser = true
+		}
+	}
 	if _, err := svc.Drop(context.Background(), "templ_db"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("template: %v", err)
+		t.Fatalf("template of a superuser: %v", err)
 	}
 	if cat.TerminateCalls != 0 || cat.DropCalls != 0 {
 		t.Fatalf("SQL on unmanageable: terminate=%d drop=%d", cat.TerminateCalls, cat.DropCalls)
+	}
+}
+
+func TestServiceTemplateOfAProjectIsNotHidden(t *testing.T) {
+	cat := dropCatalog()
+	svc := NewService(cat, NewPolicy(config.Config{}))
+	listed, err := svc.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	overview, err := svc.SecurityOverview(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(listed.Databases, func(item ListItem) bool { return item.Name == "templ_db" }) {
+		t.Error("the list hides a database that its owner marked as a template")
+	}
+	if !slices.ContainsFunc(overview.Databases, func(item SecurityDatabase) bool { return item.Name == "templ_db" }) {
+		t.Error("the security page hides a database that its owner marked as a template")
+	}
+	if result, err := svc.Drop(context.Background(), "templ_db"); err != nil || result.Dropped != "templ_db" {
+		t.Errorf("drop = %+v, %v", result, err)
 	}
 }
 

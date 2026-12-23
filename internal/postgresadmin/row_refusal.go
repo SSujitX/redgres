@@ -54,6 +54,9 @@ type refusal struct {
 }
 
 func (r refusal) explain(ctx context.Context, err error) error {
+	if errors.Is(err, errOutcomeUnknown) {
+		return OutcomeUnknown{Message: changeUnknownMessage}
+	}
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) {
 		var blocked MutationBlocked

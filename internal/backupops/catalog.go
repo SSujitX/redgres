@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/backup"
@@ -233,9 +234,53 @@ type backupSet struct {
 	catalog  *catalog
 	root     *os.Root
 	placed   bool
-	shared   []string        // artifacts the application user may read
-	missing  []string        // databases that could not be read
+	shared   []string // artifacts the application user may read
+	failed   []failedDatabase
 	manifest backup.Manifest // artifact paths are relative to the set
+}
+
+// failedDatabase has no verified dump in the set. One database must not keep the
+// others from having theirs, so it is recorded and the run goes on.
+type failedDatabase struct {
+	name, reason string
+	err          error
+}
+
+func (s *backupSet) fail(name, reason string, err error) {
+	s.failed = append(s.failed, failedDatabase{name, reason, err})
+}
+
+// reject records that the dump of a database did not restore. The dump stays in
+// the set, but not as proof of a backup.
+func (s *backupSet) reject(name string, err error) {
+	for i := range s.manifest.Artifacts {
+		artifact := &s.manifest.Artifacts[i]
+		if artifact.Kind == backup.ArtifactKindPostgresDatabase && artifact.Name == name {
+			artifact.Kind = backup.ArtifactKindPostgresUnverified
+			s.shared = slices.DeleteFunc(s.shared, func(path string) bool { return path == artifact.Path })
+		}
+	}
+	s.fail(name, backup.ReasonRestoreFailed, err)
+}
+
+// failedErr names every database without a verified dump, or is nil.
+func (s *backupSet) failedErr() error {
+	if len(s.failed) == 0 {
+		return nil
+	}
+	code := backup.FailureRestoreTest
+	var err error
+	for _, database := range s.failed {
+		if database.reason != backup.ReasonRestoreFailed {
+			code = backup.FailurePostgresBackup
+		}
+		this := fmt.Errorf("%q: %w", database.name, database.err)
+		if err != nil {
+			this = fmt.Errorf("%w; %w", err, this)
+		}
+		err = this
+	}
+	return failuref(code, "no verified dump in this set of %w", err)
 }
 
 func (c *catalog) newSet() (*backupSet, error) {
@@ -265,12 +310,17 @@ func (s *backupSet) close() error {
 
 // add creates one artifact, lets write fill it, then syncs and checksums the
 // same open file.
-func (s *backupSet) add(ctx context.Context, kind, name, fileName string, write func(*os.File) error) (backup.Artifact, error) {
+func (s *backupSet) add(ctx context.Context, kind, name, fileName string, write func(*os.File) error) (_ backup.Artifact, err error) {
 	file, err := s.root.OpenFile(fileName, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
 	if err != nil {
 		return backup.Artifact{}, failure(backup.FailureStorage, err)
 	}
-	defer file.Close()
+	defer func() {
+		_ = file.Close()
+		if err != nil { // the set may go on without it
+			_ = s.root.Remove(fileName)
+		}
+	}()
 	if err := write(file); err != nil {
 		return backup.Artifact{}, err
 	}
@@ -284,6 +334,12 @@ func (s *backupSet) add(ctx context.Context, kind, name, fileName string, write 
 	artifact := backup.Artifact{Kind: kind, Name: name, SHA256: sum, SizeBytes: size, Path: fileName}
 	s.manifest.Artifacts = append(s.manifest.Artifacts, artifact)
 	return artifact, nil
+}
+
+// remove takes back the artifact that was added last.
+func (s *backupSet) remove(artifact backup.Artifact) error {
+	s.manifest.Artifacts = s.manifest.Artifacts[:len(s.manifest.Artifacts)-1]
+	return s.root.Remove(artifact.Path)
 }
 
 // open returns an artifact for reading after checking it still matches its
@@ -381,23 +437,32 @@ func (r contextReader) Read(p []byte) (int, error) {
 
 // prune applies retention to placed sets, newest completion time first. The
 // published set and the newest set with a successful restore test are kept
-// whatever their age. Sets dated in the future, written while the clock was
-// wrong, count as older than all others, or they would hold their place for good.
-func (c *catalog) prune(ctx context.Context, keep int, protect ...string) ([]string, error) {
-	protected := map[string]bool{}
-	for _, name := range protect {
-		protected[name] = true
-	}
+// whatever their age, and so is, for each database of the new set, the newest set
+// with a verified dump of it: a database can fail for longer than keep runs. When
+// it has none, the newest dump of any kind counts. Sets dated in the future,
+// written while the clock was wrong, count as older than all others, or they
+// would hold their place for good.
+//
+// It also returns when each of those databases was last in a verified set.
+func (c *catalog) prune(ctx context.Context, keep int, set *backupSet) (removed []string, lastGood map[string]time.Time, err error) {
+	protected := map[string]bool{set.id: true}
 	if current, err := backup.LoadCurrent(c.dir); err == nil {
 		protected[current.BackupSetID] = true
 	}
 	entries, err := fs.ReadDir(c.sets.FS(), ".")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	now := time.Now()
 	completed := map[string]time.Time{}
+	newest := func(kept, id string) string {
+		if kept == "" || completed[id].After(completed[kept]) {
+			return id
+		}
+		return kept
+	}
 	var verified string
+	good, dumped := map[string]string{}, map[string]string{} // database to set
 	for _, entry := range entries {
 		id := entry.Name()
 		if !setName.MatchString(id) || !entry.IsDir() {
@@ -411,13 +476,49 @@ func (c *catalog) prune(ctx context.Context, keep int, protect ...string) ([]str
 		if manifest.CompletedAt.After(now) {
 			completed[id] = manifest.CompletedAt.AddDate(-10000, 0, 0) // keeps their order
 		}
-		if manifest.Restore.Outcome == backup.RestoreOutcomeSucceeded && (verified == "" || completed[id].After(completed[verified])) {
-			verified = id
+		tested := manifest.Restore.Outcome == backup.RestoreOutcomeSucceeded
+		if tested {
+			verified = newest(verified, id)
+		}
+		for _, artifact := range manifest.Artifacts {
+			switch artifact.Kind {
+			case backup.ArtifactKindPostgresDatabase:
+				if tested {
+					good[artifact.Name] = newest(good[artifact.Name], id)
+				}
+				fallthrough
+			case backup.ArtifactKindPostgresUnverified:
+				dumped[artifact.Name] = newest(dumped[artifact.Name], id)
+			}
 		}
 	}
 	protected[verified] = true
-	return pruneIn(ctx, c.sets, nil, keep, protected, func(name string, _ fs.FileInfo) (time.Time, bool) {
+	lastGood = map[string]time.Time{}
+	for _, name := range set.databases() {
+		if id := good[name]; id != "" {
+			protected[id] = true
+			if at := completed[id]; at.After(time.Time{}) { // else its date is wrong
+				lastGood[name] = at
+			}
+		} else {
+			protected[dumped[name]] = true
+		}
+	}
+	removed, err = pruneIn(ctx, c.sets, nil, keep, protected, func(name string, _ fs.FileInfo) (time.Time, bool) {
 		at, ok := completed[name]
 		return at, ok
 	})
+	return removed, lastGood, err
+}
+
+// databases names every database this run knows of, with a dump or without.
+func (s *backupSet) databases() []string {
+	var names []string
+	for _, artifact := range s.artifacts(backup.ArtifactKindPostgresDatabase) {
+		names = append(names, artifact.Name)
+	}
+	for _, database := range s.failed {
+		names = append(names, database.name)
+	}
+	return names
 }

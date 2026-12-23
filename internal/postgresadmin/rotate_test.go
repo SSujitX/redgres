@@ -59,7 +59,7 @@ func TestServiceRotateEligibilityRejectsWithoutAlter(t *testing.T) {
 	}{
 		{name: "missing", row: CatalogRow{}, want: ErrNotFound},
 		{name: "protected-db", row: eligibleRotateRow("postgres", "app_project_a"), want: ErrNotFound},
-		{name: "template", row: CatalogRow{Name: "project_a", Owner: "app_project_a", AllowConn: true, IsTemplate: true, OwnerCanLogin: true}, want: ErrNotFound},
+		{name: "template", row: CatalogRow{Name: "project_a", Owner: "app_project_a", AllowConn: true, IsTemplate: true, OwnerCanLogin: true, OwnerIsSuperuser: true}, want: ErrNotFound},
 		{name: "no-connect", row: CatalogRow{Name: "project_a", Owner: "app_project_a", AllowConn: false, OwnerCanLogin: true}, want: ErrNotFound},
 		{name: "empty-owner", row: CatalogRow{Name: "project_a", Owner: "", AllowConn: true, OwnerCanLogin: true}, want: ErrNotFound},
 		{name: "superuser", row: CatalogRow{Name: "project_a", Owner: "app_project_a", AllowConn: true, OwnerCanLogin: true, OwnerIsSuperuser: true}, want: ErrProtected},

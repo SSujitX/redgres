@@ -178,6 +178,11 @@ func TestRedisKeyReadRefusals(t *testing.T) {
 			}
 		}
 	}
+	mem.Err = redisadmin.ErrTooLarge
+	if status, body := callKeys(t, h, http.MethodGet, "/value?id="+keyID("module"), cookie, "", ""); status != http.StatusConflict ||
+		!strings.Contains(fmt.Sprint(body), "over 16 MB, or about 200,000 fields. Redgres does not load it.") {
+		t.Errorf("too large: %d %v", status, body)
+	}
 	mem.Err, mem.ReplyLimit = nil, 5
 	for _, path := range []string{"", "/groups"} {
 		status, body := callKeys(t, h, http.MethodGet, path, cookie, "", "")
@@ -312,7 +317,7 @@ func TestRedisKeyChangeFailuresAreNamed(t *testing.T) {
 	}{
 		{redisadmin.ErrPermissionDenied, http.StatusForbidden, redisKeyDeniedMessage},
 		{redisadmin.ErrRefused, http.StatusServiceUnavailable, redisKeyRefusedMessage},
-		{redisadmin.ErrTooLarge, http.StatusConflict, redisKeyNoCompareMessage},
+		{redisadmin.ErrTooLarge, http.StatusConflict, "This key holds a value too large for Redgres to load: over 16 MB, or about 200,000 fields. Nothing was saved."},
 		{redisadmin.ErrOutcomeUnknown, http.StatusServiceUnavailable, redisKeyUnknownMessage},
 		{errors.New("read tcp 10.9.8.7: reset"), http.StatusServiceUnavailable, redisUnavailableMessage},
 	} {

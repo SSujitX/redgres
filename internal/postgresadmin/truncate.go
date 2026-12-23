@@ -29,7 +29,7 @@ func (s *Service) Truncate(ctx context.Context, database string) (TruncateResult
 	if err != nil {
 		return empty, mapCatalogError(err)
 	}
-	if !s.policy.Manageable(row.Name, row.Owner, row.AllowConn, row.IsTemplate) {
+	if !s.policy.Manageable(row) {
 		return empty, ErrNotFound
 	}
 	listed, err := s.catalog.ListTables(ctx, row.Name)
@@ -84,6 +84,9 @@ func (c PoolCatalog) Truncate(ctx context.Context, login ProjectLogin, tables []
 func mapTruncateError(err error) error {
 	if err == nil {
 		return nil
+	}
+	if errors.Is(err, errOutcomeUnknown) {
+		return OutcomeUnknown{Message: truncateUnknownMessage}
 	}
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {

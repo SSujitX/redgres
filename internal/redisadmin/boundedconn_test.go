@@ -53,6 +53,27 @@ func TestBoundedConnStopsAtALargeReply(t *testing.T) {
 	}
 }
 
+// list answers every read with the start of a list.
+type list struct{ endless }
+
+func (list) Read(p []byte) (int, error) { return copy(p, "*300000\r\n"), nil }
+
+func TestBoundedConnCountsItemsForEachRequest(t *testing.T) {
+	conn := &boundedConn{Conn: &list{}}
+	buf := make([]byte, 64)
+	for request := range 3 {
+		if _, err := conn.Write([]byte("a")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conn.Read(buf); err != nil {
+			t.Fatalf("request %d of 300,000 items: %v", request+1, err)
+		}
+	}
+	if _, err := conn.Read(buf); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("600,000 items for one request: %v", err)
+	}
+}
+
 func TestBoundRepliesKeepsTheSocketVisible(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

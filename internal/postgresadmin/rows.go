@@ -249,6 +249,10 @@ func countRows(ctx context.Context, conn *projectConn, relation, where string, a
 	return total, true, err
 }
 
+// maxEstimate is the largest number a browser keeps exactly. The owner of a
+// table can store statistics that lead to a far larger one.
+const maxEstimate = 1<<53 - 1
+
 func plannedRows(raw []byte) (int64, error) {
 	var plans []struct {
 		Plan struct {
@@ -261,7 +265,11 @@ func plannedRows(raw []byte) (int64, error) {
 	if len(plans) != 1 {
 		return 0, ErrUnavailable
 	}
-	return int64(plans[0].Plan.Rows), nil
+	rows := plans[0].Plan.Rows
+	if rows < 0 {
+		return 0, ErrUnavailable
+	}
+	return int64(min(rows, maxEstimate)), nil
 }
 
 // rowOrderClause sorts by the chosen column, or by the first one that has an
@@ -387,9 +395,10 @@ func (c PoolCatalog) PrimaryKey(ctx context.Context, database, schema, table str
 }
 
 // keyOperatorSQL finds the operator with which the primary key itself compares.
-// Written as "=", it could be one that the project put in front.
+// Written as "=", it could be one that the project put in front. A composite type
+// compares as a record, and PostgreSQL cannot read a parameter of that type.
 const keyOperatorSQL = `
-SELECT pg_catalog.format('OPERATOR(%I.%s)', op.nspname, o.oprname)
+SELECT pg_catalog.format('OPERATOR(%I.%s)', op.nspname, o.oprname), k.opcintype = 'pg_catalog.record'::pg_catalog.regtype
 FROM pg_catalog.pg_index i
 JOIN pg_catalog.pg_opclass k ON k.oid = i.indclass[0]
 JOIN pg_catalog.pg_amop a ON a.amopfamily = k.opcfamily AND a.amopstrategy = 3
@@ -405,8 +414,12 @@ func (c PoolCatalog) DeleteRows(ctx context.Context, login ProjectLogin, schema,
 	}
 	defer conn.close()
 	var equals string
-	if err := conn.QueryRow(ctx, keyOperatorSQL, schema, table).Scan(&equals); err != nil {
+	var composite bool
+	if err := conn.QueryRow(ctx, keyOperatorSQL, schema, table).Scan(&equals, &composite); err != nil {
 		return 0, ErrUnavailable
+	}
+	if composite {
+		return 0, FieldError{Field: "primary_key", Message: compositeKeyMessage}
 	}
 	sql, err := formatDeleteRowsSQL(schema, table, pkColumn, equals, len(values))
 	if err != nil {
@@ -433,6 +446,9 @@ const extensionTableSQL = `SELECT EXISTS (
 )` + oneTableSQL
 
 func mapDeleteRowsError(err error) error {
+	if errors.Is(err, errOutcomeUnknown) {
+		return OutcomeUnknown{Message: deleteUnknownMessage}
+	}
 	var blocked MutationBlocked
 	if errors.As(err, &blocked) {
 		return blocked

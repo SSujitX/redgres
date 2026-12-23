@@ -318,7 +318,7 @@ func processesOf(t *testing.T, uid int) int {
 
 func TestMissingRestoreAccountFailsTheTest(t *testing.T) {
 	p := &postgresSource{restoreAs: func() (*account, error) { return nil, errors.New("OS user redgres-restore does not exist") }}
-	if err := p.restoreTest(context.Background(), nil, t.TempDir()); err == nil || !strings.Contains(err.Error(), "redgres-restore") {
+	if err := p.restoreTest(context.Background(), nil, t.TempDir(), nil); err == nil || !strings.Contains(err.Error(), "redgres-restore") {
 		t.Fatalf("error = %v", err)
 	}
 }
