@@ -30,7 +30,7 @@ PostgreSQL patch releases and Redis patch releases must be updated to an approve
 
 The full installation accepts these systems on amd64 and refuses every other one before the first change, relatives with an `ID_LIKE` included ([ADR-021](decisions/ADR-021-systems-redgres-runs-on.md)). `deploy/lib/platform.sh` holds the list and everything that differs. A system is released only after the rehearsal in [TESTING.md](TESTING.md#rehearsal-of-a-system).
 
-**Open:** Ubuntu 22.04, Debian 12 and Debian 13 are in the installer, but their rehearsal has not passed yet. No release before it has.
+**Open:** Ubuntu 22.04, Debian 12, Debian 13 and AlmaLinux 9 and 10 are in the installer, but their rehearsal has not passed yet. No release before it has.
 
 | System | systemd | Docker Engine and Compose | Key of the PostgreSQL repository |
 |---|---|---|---|
@@ -39,13 +39,19 @@ The full installation accepts these systems on amd64 and refuses every other one
 | Ubuntu 26.04 (resolute) | 259 | `docker.io`, `docker-compose-v2` | file of `postgresql-common` |
 | Debian 12 (bookworm) | 252 | `docker-ce`, `docker-ce-cli`, `containerd.io`, `docker-compose-plugin` from Docker's own repository | file of `postgresql-common` |
 | Debian 13 (trixie) | 257 | `docker.io`, `docker-cli`, `docker-compose` | file of `postgresql-common` |
+| AlmaLinux 9 (every 9.x) | 252 | `docker-ce`, `docker-ce-cli`, `containerd.io`, `docker-compose-plugin` from Docker's own repository | downloaded, fingerprint checked |
+| AlmaLinux 10 (every 10.x) | 257 | as on AlmaLinux 9 | downloaded, fingerprint checked |
 
-PostgreSQL 17 and 18 and PgBouncer come from `apt.postgresql.org` on all of them, cloudflared from `pkg.cloudflare.com`, certbot from the system. AlmaLinux 9 and 10 are decided in ADR-021 and not accepted yet.
+PostgreSQL 17 and 18 and PgBouncer come from the PostgreSQL project on all of them (`apt.postgresql.org`, on AlmaLinux `download.postgresql.org`), cloudflared from `pkg.cloudflare.com`, certbot from the system, on AlmaLinux from EPEL.
 
 What is different on one of them:
 
 - Units may use only what systemd 249 knows. Two settings of `redgres-logs.socket` (`PollLimitIntervalSec`, `PollLimitBurst`) are newer; an older systemd ignores them, and `MaxConnections=16` still limits the socket. The units for access from other computers, updates, the size of the logs and the journal of Redgres were started on systemd 249, 252 and 257.
 - A minimal Debian has no `sudo`, `ufw`, `rsyslog`, `python3` or `curl`. The installer brings the last two. Without UFW it adds no firewall rule and says so. Without rsyslog the logs come from the journal alone. Without `unattended-upgrades` nothing on Debian records that a restart is needed, so the updates page cannot say it.
+- AlmaLinux has its own names for many things. The installer gives PostgreSQL the layout of Debian, so that the rest of Redgres finds it in one place ([DEPLOYMENT.md](DEPLOYMENT.md#almalinux)).
+- AlmaLinux 10 has a `postgresql18-server` of its own, with other paths. The repository of the PostgreSQL project goes first (`priority=1`). AlmaLinux 9 has PostgreSQL as a module, which is switched off.
+- On AlmaLinux SELinux stays on. A Docker engine that was there first and labels its containers for SELinux (`selinux-enabled` in `/etc/docker/daemon.json`, off by default) is refused before the first change.
+- A test host in a container has no SELinux. Before a release `selinux-check.sh` of the test kit has to find no denial on a real AlmaLinux server.
 
 ## 3. Selection and detection behavior
 
