@@ -6,7 +6,7 @@
 #   curl -fsSL .../install.sh | sudo bash -s -- v=1.0.0
 #   curl -fsSL .../install.sh | sudo bash -s -- --non-interactive
 #
-# Full stack (PostgreSQL + Redis + application) on a fresh Ubuntu 24.04/26.04 server:
+# Full stack (PostgreSQL + Redis + application) on a fresh Ubuntu, Debian or AlmaLinux server:
 #   sudo -i; git clone https://github.com/SSujitX/redgres.git && cd redgres && ./deploy/install.sh
 # --force replaces the release of an existing install through the same transaction as
 # upgrade.sh (snapshot, health check, restore on failure). Prefer upgrade.sh to move forward.

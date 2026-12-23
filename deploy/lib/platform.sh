@@ -81,6 +81,10 @@ redgres_package_tool() {
   redgres_is_rhel && printf 'dnf' || printf 'apt-get'
 }
 
+redgres_package_refresh_command() {
+  redgres_is_rhel && printf 'dnf makecache' || printf 'apt-get update'
+}
+
 redgres_package_refresh() {
   if redgres_is_rhel; then redgres_dnf makecache; else redgres_apt_get update; fi
 }
@@ -202,6 +206,11 @@ redgres_pg_isready() {
 # The account PgBouncer runs as, as its package made it.
 redgres_pgbouncer_account() {
   redgres_is_rhel && printf 'pgbouncer' || printf 'postgres'
+}
+
+# Where it can write its socket and its number.
+redgres_pgbouncer_run_dir() {
+  redgres_is_rhel && printf '/var/run/pgbouncer' || printf '/var/run/postgresql'
 }
 
 # PgBouncer writes its log beside the one of PostgreSQL, where on Debian it is at home.

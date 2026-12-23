@@ -2100,7 +2100,7 @@ purge_pgbouncer() {
   # also keeps a copy of each changed file, one of them with a password.
   rm -f /etc/pgbouncer/redgres-hba.conf 2>/dev/null || true
   if redgres_uninstall_is_rhel && ! redgres_uninstall_pkg_installed pgbouncer; then
-    rm -rf /etc/pgbouncer
+    rm -rf /etc/pgbouncer /var/log/pgbouncer
   fi
   rmdir /etc/pgbouncer 2>/dev/null || true
 }

@@ -64,8 +64,8 @@ redgres_pgbouncer_ini() { # USERLIST [OPEN]
 
 [pgbouncer]
 logfile = /var/log/postgresql/pgbouncer.log
-pidfile = /var/run/postgresql/pgbouncer.pid
-unix_socket_dir = /var/run/postgresql
+pidfile = $(redgres_pgbouncer_run_dir)/pgbouncer.pid
+unix_socket_dir = $(redgres_pgbouncer_run_dir)
 listen_addr = ${listen}
 listen_port = 6432
 auth_type = ${auth}
@@ -292,6 +292,10 @@ redgres_docker_preflight() {
   REDGRES_DOCKER_ENGINE='preexisting'
   # docker.service restarts the containers at boot; podman-docker and the snap have none.
   if redgres_docker_service_exists && redgres_docker info >/dev/null 2>&1 && redgres_docker compose version >/dev/null 2>&1; then
+    # Off unless the owner turned it on. The containers could not read the folders of Redgres then.
+    if redgres_is_rhel && redgres_docker info --format '{{.SecurityOptions}}' 2>/dev/null | /usr/bin/grep -q 'name=selinux'; then
+      redgres_die 'the Docker engine of this host gives its containers SELinux labels ("selinux-enabled" in /etc/docker/daemon.json), which Redgres does not support. Nothing was changed'
+    fi
     return 0
   fi
   redgres_die "this host already has a Docker engine (${found}) that Redgres cannot use, and installing another one would remove it and stop its containers. Nothing was changed. Make 'systemctl status docker', 'docker info', and 'docker compose version' work, or remove that engine, then run this command again"
@@ -1481,7 +1485,7 @@ redgres_live_install() {
   if [[ "${REDGRES_INSTALL_RESUME}" -eq 1 ]]; then
     redgres_package_finish_interrupted || redgres_die 'dpkg --configure -a failed'
   fi
-  redgres_package_refresh || redgres_die "$(redgres_package_tool) could not read the package lists"
+  redgres_package_refresh || redgres_die "$(redgres_package_refresh_command) failed"
   redgres_record_postgres_packages
   redgres_record_cloudflared_package
   redgres_package_candidate python3 >/dev/null || redgres_die 'python3 package is unavailable'
@@ -1489,7 +1493,7 @@ redgres_live_install() {
   [[ -x /usr/bin/python3 ]] || redgres_die 'python3 runtime is unavailable'
   redgres_install_base_packages || redgres_die "${tool}"
   redgres_enable_postgres_repository || redgres_die 'the repository of the PostgreSQL project could not be set up'
-  redgres_package_refresh || redgres_die "$(redgres_package_tool) could not read the package lists"
+  redgres_package_refresh || redgres_die "$(redgres_package_refresh_command) failed"
   for pkg in $(redgres_postgres_packages "${postgres_version}" | /usr/bin/tac); do
     redgres_package_install "${pkg}" || redgres_die "${tool}"
   done

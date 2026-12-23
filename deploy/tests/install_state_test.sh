@@ -336,7 +336,7 @@ t 'printed commands leave sudo out where there is none' '
   [[ "$(redgres_live_resume_command)" == "REDGRES_BOOTSTRAP_ALLOW_FROM=198.51.100.20 ${script_dir}/install.sh"* ]]'
 t 'the version records tolerate missing Docker packages' "${docker_host}"'
   PKGS=" docker-ce "; engine; redgres_docker_preflight
-  eval "$(declare -f redgres_record_resolved_packages | sed "s#/usr/bin/dpkg-query#fake_query#")"
+  eval "$(declare -f redgres_package_version | sed "s#/usr/bin/dpkg-query#fake_query#")"
   fake_query() { [[ "${!#}" != docker* ]] || return 1; echo 1.0; }
   pgbouncer_mode=disabled; out="$(redgres_record_resolved_packages)"
   [[ "${out}" == *"postgresql-18=1.0"* && "${out}" == *"docker.io=not installed"* ]]
@@ -349,6 +349,113 @@ t 'the install records whether cloudflared was here first' "${docker_host}"'
   [[ "$(redgres_manifest_get cloudflared_package)" == installed ]]
   rm -r "${W}/state"; ( redgres_live_install ) >/dev/null
   [[ "$(redgres_manifest_get cloudflared_package)" == preexisting ]]'
+
+# --- AlmaLinux ---
+# INSTALLED holds the packages; dnf and rpm are functions that keep it.
+alma='
+  REDGRES_OS_FAMILY=rhel REDGRES_OS_ID=almalinux REDGRES_OS_VERSION_ID=9.9 REDGRES_OS_CODENAME=el9
+  export REDGRES_YUM_DIR="${W}/yum" REDGRES_RPM_KEY_DIR="${W}/keys"; mkdir "${W}/yum"
+  INSTALLED=" "; : >"${W}/log"
+  redgres_package_installed() { [[ "${INSTALLED}" == *" $1 "* ]]; }
+  redgres_rpm_version() { redgres_package_installed "$1" && printf 1.0; }
+  redgres_dnf() { echo "dnf $*" >>"${W}/log"; [[ "$1" != install ]] || INSTALLED+="$2 "; }
+'
+t 'a Docker engine that labels its containers for SELinux is refused before the first change' "${docker_host}${alma}"'
+  redgres_package_installed() { [[ "$1" == docker-ce ]]; }
+  redgres_docker_service_exists() { :; }
+  redgres_docker() { [[ "$*" != *SecurityOptions* ]] || echo "${OPTIONS}"; }
+  OPTIONS="[name=seccomp,profile=builtin name=selinux name=cgroupns]"; fails redgres_docker_preflight; said "SELinux labels"
+  OPTIONS="[name=seccomp,profile=builtin name=cgroupns]"; redgres_docker_preflight
+  [[ "${REDGRES_DOCKER_ENGINE}" == preexisting ]]'
+t 'AlmaLinux gets the packages of the PostgreSQL project and of Docker' "${docker_host}${alma}"'
+  redgres_package_installed() { [[ "${PKGS}" == *" $1 "* ]]; }
+  redgres_dnf_install() { echo "install $1" >>"${W}/log"; PKGS+="$1 "; }
+  redgres_dnf_candidate() { [[ "$1" == python3 ]]; }
+  redgres_rhel_base_packages() { :; }; redgres_rhel_enable_pgdg() { echo pgdg >>"${W}/log"; }; redgres_rhel_enable_docker() { echo docker >>"${W}/log"; }
+  ( redgres_live_install ) >"${W}/out"
+  [[ "$(grep -v "^dnf" "${W}/log" | tr "\n" ";")" == "install python3;pgdg;install postgresql18;install postgresql18-server;docker;install docker-ce;install docker-ce-cli;install containerd.io;docker;install docker-compose-plugin;install pgbouncer;" ]]
+  [[ "$(redgres_manifest_get postgres_packages)" == installed && "$(redgres_manifest_get docker_engine)" == installed ]]
+  if grep apt "${W}/log"; then exit 1; fi'
+t 'a repository of AlmaLinux is written only with the right key, and packages are checked' "${alma}"'
+  redgres_install_signing_key() { echo "key $2 $3" >>"${W}/log"; [[ ! -e "${W}/wrong-key" ]]; }
+  redgres_rhel_enable_pgdg; redgres_rhel_enable_docker
+  grep -qx "key D4BF08AE67A0B4C7A1DBCCD240BCA2B408B40D20 ${W}/keys/redgres-pgdg.asc" "${W}/log"
+  grep -qx "key 060A61C51B558A7F742B77AAC52FEB6B621E9F35 ${W}/keys/redgres-docker.asc" "${W}/log"
+  grep -qx "dnf -q module disable postgresql" "${W}/log"
+  for file in redgres-postgresql docker-ce; do
+    [[ "$(grep -c "^\[" "${W}/yum/${file}.repo")" == "$(grep -c "^gpgcheck=1$" "${W}/yum/${file}.repo")" ]]
+    if grep "^baseurl=" "${W}/yum/${file}.repo" | grep -v "=https://"; then exit 1; fi
+  done
+  grep -Fq "yum/18/redhat/rhel-\$releasever-\$basearch" "${W}/yum/redgres-postgresql.repo"
+  rm -r "${W}/yum"; mkdir "${W}/yum"; : >"${W}/log"; : >"${W}/wrong-key"; REDGRES_OS_VERSION_ID=10.3
+  fails redgres_rhel_enable_pgdg; fails redgres_rhel_enable_docker
+  [[ -z "$(ls -A "${W}/yum")" ]]
+  rm "${W}/wrong-key"; redgres_rhel_enable_pgdg
+  if grep module "${W}/log"; then exit 1; fi'
+t 'dnf removes nothing on its own, and its failure reaches the installer' '
+  REDGRES_OS_FAMILY=rhel
+  printf "#!/bin/sh\numask >%s/umask\nprintf \"%%s\\\\n\" \"\$@\" >%s/args\n[ ! -e %s/broken ] || { echo Error: broken; exit 1; }\n" "${W}" "${W}" "${W}" >"${W}/dnf"; chmod +x "${W}/dnf"
+  export REDGRES_DNF="${W}/dnf"; umask 077
+  redgres_package_refresh; grep -qx makecache "${W}/args"; grep -qx -- "--setopt=clean_requirements_on_remove=False" "${W}/args"
+  [[ "$(cat "${W}/umask")" == 0022 && "$(umask)" == 0077 ]]
+  : >"${W}/broken"; fails redgres_package_refresh; said "Error: broken"
+  redgres_package_installed() { return 1; }; fails redgres_package_install x; fails redgres_package_install "x y"; said "invalid package name"'
+t 'the empty data folder of the package is no cluster, a used one is' "${alma}"'
+  systemctl() { return 3; }
+  redgres_journal_begin
+  mkdir -p "${W}/pg/var/lib/pgsql/18/data"; redgres_refuse_foreign_postgres
+  : >"${W}/pg/var/lib/pgsql/18/data/x"; fails redgres_refuse_foreign_postgres; said "already exists"
+  echo 18 >"${W}/pg/var/lib/pgsql/18/data/PG_VERSION"; fails redgres_refuse_foreign_postgres; said "18/main"
+  rm -r "${W}/pg/var/lib/pgsql/18"; mkdir "${W}/pg/var/lib/pgsql/data"; echo 16 >"${W}/pg/var/lib/pgsql/data/PG_VERSION"
+  fails redgres_refuse_foreign_postgres; said "16/data"'
+t 'a cluster of AlmaLinux gets the layout of Debian, once' "${alma}"'
+  data="${W}/pg/var/lib/pgsql/18/data" dir="${W}/pg/etc/postgresql/18/main"; mkdir -p "${data}" "${W}/pg/etc/logrotate.d"
+  echo "max_connections = 100" >"${data}/postgresql.conf"; echo "local all all peer" >"${data}/pg_hba.conf"; echo "# none" >"${data}/pg_ident.conf"
+  eval "$(declare -f redgres_rhel_lay_out_cluster | sed -E "s#-o (postgres|root) -g postgres##")"
+  redgres_run_as() { shift; "$@"; }
+  redgres_rhel_lay_out_cluster 18
+  grep -qx "max_connections = 100" "${data}/postgresql.conf"; grep -qx "local all all peer" "${dir}/pg_hba.conf"; [[ -d "${dir}/conf.d" ]]
+  [[ "$(tail -n 4 "${data}/postgresql.conf" | tr "\n" ";")" == "include '"'/etc/postgresql/18/main/postgresql.conf'"';hba_file = '"'/etc/postgresql/18/main/pg_hba.conf'"';ident_file = '"'/etc/postgresql/18/main/pg_ident.conf'"';include_dir '"'/etc/postgresql/18/main/conf.d'"';" ]]
+  grep -qx "log_filename = '"'postgresql-18-main.log'"'" "${dir}/postgresql.conf"; grep -qx "log_rotation_age = 0" "${dir}/postgresql.conf"
+  echo "# of the owner" >>"${dir}/pg_hba.conf"; echo "# of the owner" >>"${dir}/postgresql.conf"; cp "${data}/postgresql.conf" "${W}/before"
+  redgres_rhel_lay_out_cluster 18
+  cmp "${data}/postgresql.conf" "${W}/before"; grep -qx "# of the owner" "${dir}/pg_hba.conf"; grep -qx "# of the owner" "${dir}/postgresql.conf"'
+t 'PgBouncer of AlmaLinux runs as its own account, and the manifest says so' "${alma}"'
+  redgres_write_tls_targets 18 fresh; grep -qx "pgbouncer_user=pgbouncer" "${W}/etc/tls-targets"; grep -qx "postgres_cluster=18/main" "${W}/etc/tls-targets"
+  redgres_pgbouncer_ini | grep -qx "client_tls_key_file = /etc/pki/tls/private/ssl-cert-snakeoil.key"
+  redgres_pgbouncer_ini | grep -qx "unix_socket_dir = /var/run/pgbouncer"
+  REDGRES_OS_FAMILY=debian; redgres_write_tls_targets 18 fresh; grep -qx "pgbouncer_user=postgres" "${W}/etc/tls-targets"
+  redgres_pgbouncer_ini | grep -qx "client_tls_key_file = /etc/ssl/private/ssl-cert-snakeoil.key"'
+# Both copies of the firewall functions.
+for lib in deploy/lib/app_install.sh scripts/install-summary.sh; do
+  t "firewalld opens port 8989 for one address, saved and at once (${lib})" '
+    source "${REPO}/'"${lib}"'"
+    redgres_firewall_name() { printf firewalld; }
+    firewall-cmd() {
+      echo "$*" >>"${W}/log"
+      case "$*" in
+        --state) [[ ! -e "${W}/stopped" ]] ;;
+        --get-zone-of-interface=eth1) echo office ;;
+        --get-zone-of-interface=*) return 2 ;;
+        --get-default-zone) echo public ;;
+        *) [[ ! -e "${W}/refuses" ]] ;;
+      esac
+    }
+    firewall-offline-cmd() { echo "offline $*" >>"${W}/log"; }
+    ip() { echo "203.0.113.7 via 10.0.0.1 dev ${DEVICE} src 10.0.0.2 uid 0"; }
+    REDGRES_BOOTSTRAP_SOURCE_RESOLVED=1 REDGRES_BOOTSTRAP_ALLOW_FROM=203.0.113.7
+    rule="--add-rich-rule=rule priority=\"8989\" family=\"ipv4\" source address=\"203.0.113.7\" port port=\"8989\" protocol=\"tcp\" accept"
+    DEVICE=eth1; [[ "$(redgres_ufw_restrict_bootstrap)" == *"203.0.113.7 only (zone office)"* ]]
+    grep -Fqx -- "--permanent --zone=office ${rule}" "${W}/log"; grep -Fqx -- "--zone=office ${rule}" "${W}/log"
+    DEVICE=eth0; [[ "$(redgres_ufw_restrict_bootstrap)" == *"(zone public)"* ]]
+    if grep -e "--reload" -e "add-port" "${W}/log"; then exit 1; fi
+    [[ "$(redgres_ufw_state)" == on && "$(redgres_bootstrap_exposure 1.2.3.4 on 0)" == "8989/tcp from 1.2.3.4 only (firewalld)" ]]
+    : >"${W}/refuses"; fails redgres_ufw_restrict_bootstrap; said "failed to add"
+    : >"${W}/stopped"; [[ "$(redgres_ufw_restrict_bootstrap)" == *"not running, so it limits nothing"* && "$(redgres_ufw_state)" == off ]]
+    grep -Fqx -- "offline ${rule}" "${W}/log"
+    : >"${W}/log"; REDGRES_BOOTSTRAP_ALLOW_FROM=; [[ "$(redgres_ufw_restrict_bootstrap)" == *"no 8989 rule added"* && ! -s "${W}/log" ]]
+    [[ "$(redgres_firewalld_bootstrap_rule 2001:db8::7)" == *"family=\"ipv6\" source address=\"2001:db8::7\" "* ]]'
+done
 
 # --- tunnel connector ---
 t 'an update gives a running connector the unprivileged unit, once' '

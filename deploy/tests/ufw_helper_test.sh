@@ -136,5 +136,66 @@ mv "${work}/bin/ufw" "${work}/ufw.away"
 check 'a host without ufw counts as success' bash "${work}/helper.sh"
 check 'a host without ufw: request file is cleared' test -z "$(state)"
 
+# firewalld: one file per set of rules, "ZONE|KIND|VALUE". The helper finds only it now.
+cat >"${work}/bin/firewall-cmd" <<'FAKE'
+#!/usr/bin/env bash
+set -euo pipefail
+set="${FAKE_UFW}/now"
+[[ "${0##*/}" != firewall-offline-cmd ]] || set="${FAKE_UFW}/saved"
+printf '%s %s\n' "${0##*/}" "$*" >>"${FAKE_UFW}/calls"
+[[ "${1:-}" != --permanent ]] || { set="${FAKE_UFW}/saved"; shift; }
+case "$1" in
+  --state) [[ ! -e "${FAKE_UFW}/inactive" ]] ;;
+  --list-all-zones)
+    for zone in public work; do
+      printf '%s\n  target: default\n  ports: %s\n  source-ports: 8989/tcp\n  rich rules: \n' "${zone}" "$(awk -F'|' -v z="${zone}" '$1 == z && $2 == "port" { printf "%s ", $3 }' "${set}")"
+      awk -F'|' -v z="${zone}" '$1 == z && $2 == "rule" { print "\t" $3 }' "${set}"
+    done
+    ;;
+  --zone=*)
+    [[ ! -e "${FAKE_UFW}/delete-fails" ]] || exit 1
+    value="${2#*=}" zone="${1#*=}"
+    [[ -e "${FAKE_UFW}/keeps" ]] || { awk -F'|' -v z="${zone}" -v v="${value}" '!($1 == z && $3 == v)' "${set}" >"${set}.next"; mv "${set}.next" "${set}"; }
+    ;;
+  *) exit 2 ;;
+esac
+FAKE
+chmod +x "${work}/bin/firewall-cmd"
+cp "${work}/bin/firewall-cmd" "${work}/bin/firewall-offline-cmd"
+seed_firewalld() {
+  rm -rf "${FAKE_UFW:?}"/* "${work}/state"/*
+  tee "${FAKE_UFW}/now" >"${FAKE_UFW}/saved" <<'RULES'
+public|port|18989/tcp
+public|port|8989/tcp
+work|port|8989/udp
+public|rule|rule priority="8989" family="ipv4" source address="198.51.100.2" port port="8989" protocol="tcp" accept
+work|rule|rule family="ipv6" source address="2001:db8::8989" port port="8989" protocol="tcp" accept
+work|rule|rule family="ipv4" source address="10.0.0.0/8" source-port port="8989" protocol="tcp" accept
+work|rule|rule family="ipv4" source address="10.0.0.0/8" port port="443" protocol="tcp" accept
+RULES
+  : >"${work}/state/bootstrap-ufw-remove.requested"
+}
+left='public|port|18989/tcp work|rule|rule family="ipv4" source address="10.0.0.0/8" source-port port="8989" protocol="tcp" accept work|rule|rule family="ipv4" source address="10.0.0.0/8" port port="443" protocol="tcp" accept '
+rules_of() { tr '\n' ' ' <"${FAKE_UFW}/$1"; }
+
+for source in canonical install.sh uninstall.sh; do
+  prepare "${source}"
+  seed_firewalld
+  bash "${work}/helper.sh" >/dev/null 2>&1 || true
+  check "${source}: firewalld loses exactly the 8989 rules, running and saved" test "$(rules_of now)$(rules_of saved)$(state)" == "${left}${left}"
+done
+prepare canonical
+seed_firewalld
+: >"${FAKE_UFW}/inactive"
+bash "${work}/helper.sh" >/dev/null 2>&1 || true
+check 'stopped firewalld: the saved 8989 rules are gone' test "$(rules_of saved)$(state)" == "${left}"
+for trouble in delete-fails keeps; do
+  seed_firewalld
+  : >"${FAKE_UFW}/${trouble}"
+  rc=0
+  bash "${work}/helper.sh" >/dev/null 2>&1 || rc=$?
+  check "firewalld with a rule that stays is a failure (${trouble})" test "${rc}:$(state)" == '1:bootstrap-ufw-remove.failed '
+done
+
 printf 'ufw_helper_failures=%s\n' "${failures}"
 [[ "${failures}" -eq 0 ]]
