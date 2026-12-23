@@ -153,7 +153,8 @@ describe("the list of keys", () => {
     await screen.findByRole("heading", { name: "claude laptop" });
     const [first, second, third] = [...document.querySelectorAll<HTMLElement>(".key-list > li")];
     expect(first).toHaveTextContent("Read PostgreSQL");
-    expect(first).toHaveTextContent("22 Dec 2026, 15:29:07 UTC");
+    expect(first).toHaveTextContent("22 Dec 2026, 15:29 UTC");
+    expect(within(first!).getByTitle("2026-12-22T15:29:07Z")).toBeInTheDocument();
     expect(first).toHaveTextContent("through SSH or on the server");
     expect(first).toHaveTextContent("in 80 days");
     expect(second).toHaveTextContent("from 203.0.113.7");
@@ -335,7 +336,7 @@ describe("the key that is shown once", () => {
     server();
     await open();
     const ticket = within(await makeKey());
-    expect(ticket.getByRole("heading")).toHaveFocus();
+    await waitFor(() => expect(ticket.getByRole("heading")).toHaveFocus());
     expect(ticket.getByText(secret)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "New key" })).toBeDisabled();
     fireEvent.click(ticket.getByRole("button", { name: "Copy the key" }));
@@ -372,7 +373,7 @@ describe("the key that is shown once", () => {
       return event.defaultPrevented;
     };
     const ticket = within(await makeKey());
-    expect(closing()).toBe(true);
+    await waitFor(() => expect(closing()).toBe(true));
     fireEvent.click(ticket.getByRole("button", { name: "Copy the key" }));
     await waitFor(() => expect(closing()).toBe(false));
   });
@@ -416,18 +417,20 @@ describe("Connect", () => {
     server();
     await open();
     await makeKey();
-    const setting = await screen.findByText(/export REDGRES_API_KEY="rgk_Ab3dE009…"/);
-    expect(setting).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Copy with key: Values for this computer" }));
-    await waitFor(() =>
-      expect(writeText).toHaveBeenCalledWith(
-        `export REDGRES_API_KEY="${secret}"\nexport REDGRES_ACCESS_ID="YOUR_CLIENT_ID"\nexport REDGRES_ACCESS_SECRET="YOUR_CLIENT_SECRET"`,
-      ),
-    );
+    await screen.findByRole("heading", { name: "Connect" });
+    // The command asks for the key, so it is copied without it.
+    expect(steps()).toHaveTextContent("Then copy the key above and paste it there.");
+    fireEvent.click(screen.getByRole("button", { name: "Copy: Command that asks for the key" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalled());
+    expect(writeText.mock.lastCall![0]).not.toContain("rgk_");
     choose("Claude Desktop");
+    expect(steps()).toHaveTextContent('"REDGRES_AUTH": "Bearer rgk_Ab3dE009…"');
     expect(steps().textContent).not.toContain(secret);
-    fireEvent.click(screen.getByRole("button", { name: /^Copy with key/ }));
-    await waitFor(() => expect(JSON.parse(writeText.mock.lastCall![0]).mcpServers.redgres.env.REDGRES_AUTH).toBe(`Bearer ${secret}`));
+    const button = screen.getByRole("button", { name: /^Copy with key/ });
+    fireEvent.click(button);
+    // The button keeps the width of the longer words.
+    await waitFor(() => expect(button.querySelector("[data-was='Copy with key']")).toHaveTextContent("Copied"));
+    expect(JSON.parse(writeText.mock.lastCall![0]).mcpServers.redgres.env.REDGRES_AUTH).toBe(`Bearer ${secret}`);
 
     // The key is in the clipboard now, so leaving asks no more.
     fireEvent.click(screen.getByRole("link", { name: "Reference" }));
@@ -439,7 +442,10 @@ describe("Connect", () => {
     server();
     await open();
     await screen.findByRole("heading", { name: "Connect" });
-    expect(steps()).toHaveTextContent('export REDGRES_API_KEY="YOUR_KEY"');
+    expect(steps()).toHaveTextContent("It asks for the key and for the two values of the service token");
+    expect(steps()).toHaveTextContent("Paste your key there.");
+    choose("Claude Desktop");
+    expect(steps()).toHaveTextContent('"REDGRES_AUTH": "Bearer YOUR_KEY"');
     expect(steps()).toHaveTextContent("Put in your key and the two values of the service token.");
     expect(screen.queryByRole("button", { name: /with key/ })).not.toBeInTheDocument();
   });
@@ -458,8 +464,20 @@ describe("Connect", () => {
         expect(steps().textContent?.includes("CF-Access-Client-Id") ?? false).toBe(way === "Through the domain");
       }
     }
+    expect(steps()).toHaveTextContent("Run this in a terminal on the computer of the client");
     fireEvent.click(screen.getByRole("radio", { name: "Windows" }));
     expect(steps()).toHaveTextContent('SetEnvironmentVariable("REDGRES_API_KEY"');
+    expect(steps()).toHaveTextContent("Run this in PowerShell on the computer of the client");
+    for (const [client, file] of [
+      ["Cursor", "%USERPROFILE%\\.cursor\\mcp.json"],
+      ["VS Code", "%USERPROFILE%\\.copilot\\mcp-config.json"],
+      ["Codex", "%USERPROFILE%\\.codex\\config.toml"],
+    ] as const) {
+      choose(client);
+      expect(steps()).toHaveTextContent(`${file}. Make the file if it is not there.`);
+    }
+    fireEvent.click(screen.getByRole("radio", { name: "macOS or Linux" }));
+    expect(steps()).toHaveTextContent("~/.codex/config.toml. Make the file if it is not there.");
   });
 
   it("starts with SSH without a domain, and says what the other way needs", async () => {
@@ -522,6 +540,15 @@ describe("the reference", () => {
     const search = await screen.findByRole("searchbox", { name: "Search the reference" });
     fireEvent.change(search, { target: { value: "keys LIST" } });
     expect(await screen.findByText("1 call")).toBeInTheDocument();
+    // What only an open row shows, or the column of the rights.
+    for (const words of ["switch must be on", "name of the database", "change and delete in postgresql"]) {
+      fireEvent.change(search, { target: { value: words } });
+      expect(await screen.findByText("1 call"), words).toBeInTheDocument();
+      expect(rows()[0], words).toHaveTextContent("Delete rows of a table");
+    }
+    // "read" is in the right of the first call and in the name of the second.
+    fireEvent.change(search, { target: { value: "redis" } });
+    await waitFor(() => expect(rows()[0]).toHaveTextContent("List Redis keys"));
     fireEvent.change(search, { target: { value: "zzz" } });
     expect(await screen.findByText(/Nothing matches/)).toBeInTheDocument();
     fireEvent.change(search, { target: { value: "" } });

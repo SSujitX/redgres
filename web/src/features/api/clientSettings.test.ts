@@ -23,12 +23,24 @@ describe("the settings of the clients", () => {
       cursor("ssh", local),
       vsCode("ssh", local),
       codex("ssh", local),
-      environment("unix", "ssh", key),
+      environment("unix", "ssh"),
+      environment("windows", "ssh"),
       headerLines("ssh", key),
       curl("unix", "ssh", local, { method: "GET", path: "/api/v1/status" }),
     ]) {
       expect(text).not.toMatch(/CF-Access|ACCESS_ID|CLIENT_ID/);
     }
+  });
+
+  it("ask for the values, because a command stays in the history of the shell", () => {
+    for (const system of ["unix", "windows"] as const) {
+      expect(environment(system, "domain")).toMatch(/REDGRES_API_KEY.*REDGRES_ACCESS_ID.*REDGRES_ACCESS_SECRET/);
+      expect(environment(system, "ssh") + environment(system, "domain")).not.toMatch(/YOUR_/);
+    }
+    // What is pasted after the question would be taken for the answer.
+    expect(environment("windows", "ssh")).toBe('[Environment]::SetEnvironmentVariable("REDGRES_API_KEY", (Read-Host "Key"), "User")');
+    expect(environment("windows", "domain")).not.toContain("\n");
+    expect(environment("unix", "domain").split("\n").map((line) => line.includes("read -r value"))).toEqual([false, true]);
   });
 
   it("write each variable as the client reads it", () => {
@@ -53,11 +65,11 @@ describe("the settings of the clients", () => {
   it("continue a command as the shell of the system does", () => {
     expect(claudeCode("unix", "ssh", base).split("\n")[0]).toMatch(/ \\$/);
     expect(claudeCode("windows", "ssh", base).split("\n")[0]).toMatch(/ `$/);
-    expect(environment("unix", "ssh", key)).toBe(`export REDGRES_API_KEY="${key}"`);
-    expect(environment("windows", "ssh", key)).toBe(`[Environment]::SetEnvironmentVariable("REDGRES_API_KEY", "${key}", "User")`);
     // Windows PowerShell 5.1 would send {name:a b} from an argument.
     const post = curl("windows", "ssh", base, { method: "POST", path: "/x", body: { name: "a b" } }).split("\n");
-    expect(post[0]).toBe(`'{"name":"a b"}' | curl.exe -sS -X POST \``);
+    // Without this line PowerShell of Windows turns \u00fc into ? on the way to curl.
+    expect(post[0]).toBe("[Console]::InputEncoding = $OutputEncoding = New-Object System.Text.UTF8Encoding $false");
+    expect(post[1]).toBe(`'{"name":"a b"}' | curl.exe -sS -X POST \``);
     expect(post.at(-1)).toBe(`  -d "@-"`);
     expect(curl("windows", "ssh", base, { method: "GET", path: "/x" })).toMatch(/^curl\.exe .*\n.*\n.*\$env:REDGRES_API_KEY"$/);
   });

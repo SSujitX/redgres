@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import CopyButton from "../../components/CopyButton";
 import { LeaveQuestion, useOneTime } from "../../components/OneTime";
-import { copyText } from "../../text/copyText";
+import { copyRefused, copyText } from "../../text/copyText";
 import { displayText } from "../../text/displayText";
 
 type KeyTicketProps = {
@@ -40,8 +40,7 @@ export default function KeyTicket({ name, secret, copied, onCopied, onDismiss }:
         This key is shown once. Copy it now.
       </h2>
       <p className="muted-copy">
-        Redgres cannot show it again. If you lose it, delete it and make another. While it stands here, the settings below
-        are copied with the key in them.
+        Redgres cannot show it again. If you lose it, delete it and make another. The steps below say where it goes.
       </p>
       <dl className="ticket-rows">
         <div>
@@ -52,7 +51,7 @@ export default function KeyTicket({ name, secret, copied, onCopied, onDismiss }:
       </dl>
       <p className={result === "failed" ? "form-error" : "visually-hidden"} role={result === "failed" ? "alert" : "status"}>
         {result === "failed"
-          ? "The browser blocked the copy. Select the key above and copy it yourself."
+          ? `${copyRefused} Select the key above and copy it yourself.`
           : result === "copied"
             ? "Key copied."
             : ""}

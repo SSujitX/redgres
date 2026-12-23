@@ -1,5 +1,4 @@
 import {
-  Fragment,
   memo,
   useCallback,
   useDeferredValue,
@@ -12,6 +11,7 @@ import {
 } from "react";
 import { fetchOpenApi, openApiPath } from "../../api/apiKeys";
 import type { ChangeKind } from "../../api/settings";
+import BreakAfter from "../../components/BreakAfter";
 import Icon from "../../components/icons";
 import type { SectionId } from "../../nav";
 import { countOf } from "../../text/formatCount";
@@ -47,6 +47,29 @@ function rightOf(operation: Operation): string {
   return operation.capabilities.every((capability) => capability === "platform.read")
     ? "Every key"
     : rightsText(operation.capabilities);
+}
+
+const holdsPassword = "The answer holds a password in plain text.";
+const switchLabel = (operation: Operation) =>
+  permissions[operation.changeSwitch as ChangeKind]?.label ?? operation.changeSwitch;
+
+/** Everything the page shows of a call, so that Search finds it by any of these words. */
+function textOf(operation: Operation): string {
+  return [
+    operation.id,
+    operation.area,
+    operation.summary,
+    rightOf(operation),
+    operation.description,
+    operation.consoleOnly,
+    ...(operation.secret && !operation.consoleOnly ? [holdsPassword] : []),
+    ...(operation.changeSwitch ? [`Switch ${switchLabel(operation)}, under System, must be on`] : []),
+    ...(operation.tool ? [`MCP tool ${operation.tool}`] : []),
+    ...operation.fields.flatMap((field) => [field.name, field.about, field.accepts, places[field.place]]),
+    ...(operation.consoleOnly ? [] : [operation.call.path, JSON.stringify(operation.call.body) ?? ""]),
+  ]
+    .join("\n")
+    .toLowerCase();
 }
 
 export default function Reference({ onNavigate }: { onNavigate: (id: SectionId) => void }) {
@@ -86,13 +109,24 @@ export default function Reference({ onNavigate }: { onNavigate: (id: SectionId) 
     return () => controller.abort();
   }, [version]);
 
+  const searchable = useMemo(
+    () =>
+      (document?.operations ?? []).map((operation) => ({
+        operation,
+        name: `${operation.id}\n${operation.summary}`.toLowerCase(),
+        text: textOf(operation),
+      })),
+    [document],
+  );
   const found = useMemo(() => {
     const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return (document?.operations ?? []).filter(
-      (operation) =>
-        (area === "" || operation.area === area) && words.every((word) => operation.searchText.includes(word)),
+    const inText = searchable.filter(
+      ({ operation, text }) => (area === "" || operation.area === area) && words.every((word) => text.includes(word)),
     );
-  }, [document, search, area]);
+    // Calls that are named so come before those that only mention it.
+    const named = inText.filter(({ name }) => words.every((word) => name.includes(word)));
+    return [...named, ...inText.filter((hit) => !named.includes(hit))].map(({ operation }) => operation);
+  }, [searchable, search, area]);
 
   const toggle = useCallback((operation: string) => {
     setOpen((current) => {
@@ -218,20 +252,6 @@ export default function Reference({ onNavigate }: { onNavigate: (id: SectionId) 
   );
 }
 
-/** Breaks after a slash, when it must. */
-function PathText({ path }: { path: string }) {
-  return path.split("/").map((part, index) => (
-    <Fragment key={index}>
-      {index > 0 ? (
-        <>
-          /<wbr />
-        </>
-      ) : null}
-      {part}
-    </Fragment>
-  ));
-}
-
 type OperationRowProps = {
   operation: Operation;
   base: string;
@@ -253,7 +273,7 @@ const OperationRow = memo(function OperationRow({ operation, base, open, onToggl
         <span className="operation-method">{operation.method}</span>{" "}
         <span className="operation-what">
           <span>{operation.summary}</span> <span className="identifier">
-            <PathText path={operation.path} />
+            <BreakAfter mark="/" text={operation.path} />
           </span>
         </span>{" "}
         <span className="operation-right">{rightOf(operation)}</span>
@@ -270,17 +290,16 @@ const OperationRow = memo(function OperationRow({ operation, base, open, onToggl
 
 function OperationDetails({ operation, base }: { operation: Operation; base: string }) {
   const { fields, changeSwitch, tool, secret, consoleOnly } = operation;
-  const label = permissions[changeSwitch as ChangeKind]?.label ?? changeSwitch;
   return (
     <>
       {operation.description ? <p>{operation.description}</p> : null}
-      {secret && !consoleOnly ? <p>The answer holds a password in plain text.</p> : null}
+      {secret && !consoleOnly ? <p>{holdsPassword}</p> : null}
       {changeSwitch || tool ? (
         <dl className="operation-facts">
           {changeSwitch ? (
             <div>
               <dt>Switch</dt>
-              <dd>{label}, under System, must be on</dd>
+              <dd>{switchLabel(operation)}, under System, must be on</dd>
             </div>
           ) : null}
           {tool ? (
@@ -312,7 +331,11 @@ function OperationDetails({ operation, base }: { operation: Operation; base: str
       {consoleOnly ? null : (
         <>
           <p className="operation-example">
-            {thisSystem() === "windows" ? "Example for PowerShell" : "Example for a shell on macOS or Linux"}
+            {thisSystem() === "unix"
+              ? "Example for a shell on macOS or Linux"
+              : operation.call.body === undefined
+                ? "Example for PowerShell"
+                : "Example for PowerShell. Its first line lets letters such as \u00fc arrive as they are."}
           </p>
           <CopyBlock name={`Example: ${operation.summary}`} text={curl(thisSystem(), base.startsWith("https:") ? "domain" : "ssh", base, operation.call)} />
         </>

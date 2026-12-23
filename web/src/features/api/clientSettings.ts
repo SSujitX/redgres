@@ -42,24 +42,26 @@ export function sshCommand(endpoint: ApiEndpoint, server = "SERVER"): string {
   return `ssh -N -L ${port(endpoint)}:127.0.0.1:${port(endpoint)} root@${server}`;
 }
 
-/** Puts the key where the settings look for it, so that no settings file holds it. */
-export function environment(system: System, way: Way, key: string): string {
-  const values = [
-    [vars.key, key],
-    ...(way === "domain"
-      ? [
-          [vars.id, accessId],
-          [vars.secret, accessSecret],
-        ]
-      : []),
-  ];
-  return values
-    .map(([name, value]) =>
-      system === "windows"
-        ? `[Environment]::SetEnvironmentVariable("${name}", "${value}", "User")`
-        : `export ${name}="${value}"`,
-    )
-    .join("\n");
+/** The file that holds the values on a Mac or on Linux. */
+export const valuesFile = "~/.redgres-env";
+
+/**
+ * Puts the key where the settings look for it, so that no settings file holds it. The command asks for each value: what
+ * is typed into a command stays in the history of the shell. It is one command, or the last one, because what is pasted
+ * after it would be taken for the answer.
+ */
+export function environment(system: System, way: Way): string {
+  const names = way === "domain" ? [vars.key, vars.id, vars.secret] : [vars.key];
+  if (system === "windows") {
+    return names.length === 1
+      ? `[Environment]::SetEnvironmentVariable("${vars.key}", (Read-Host "Key"), "User")`
+      : `${names.map((name) => `"${name}"`).join(", ")} | ForEach-Object { [Environment]::SetEnvironmentVariable($_, (Read-Host $_), "User") }`;
+  }
+  const start = "~/.${SHELL##*/}rc";
+  return [
+    `grep -qs redgres-env ${start} || echo '[ -r ${valuesFile} ] && . ${valuesFile}' >> ${start}`,
+    `(umask 077; rm -f ${valuesFile}; for name in ${names.join(" ")}; do printf '%s: ' "$name" >&2; read -r value; echo "export $name='$value'"; done > ${valuesFile})`,
+  ].join("\n");
 }
 
 /** `reference` writes the name of a variable as the client expects it. */
@@ -161,6 +163,12 @@ export function headerLines(way: Way, key: string): string {
   ].join("\n");
 }
 
+/**
+ * PowerShell of Windows sends a letter such as \u00fc as ? to a program, or puts three bytes before the text that no JSON
+ * may have. Which of the two depends on the window. With this line it sends UTF-8 and nothing more.
+ */
+const asUtf8 = "[Console]::InputEncoding = $OutputEncoding = New-Object System.Text.UTF8Encoding $false\n";
+
 export type Call = { method: string; path: string; body?: unknown };
 
 export function curl(system: System, way: Way, base: string, { method, path, body }: Call): string {
@@ -168,7 +176,8 @@ export function curl(system: System, way: Way, base: string, { method, path, bod
   const text = JSON.stringify(body);
   // The PowerShell of Windows takes the quotation marks out of an argument, but not out of what goes through a pipe.
   const pipe = windows && body !== undefined ? `'${text}' | ` : "";
-  return onLines(system, [
+  const before = pipe ? asUtf8 : "";
+  return before + onLines(system, [
     `${pipe}${windows ? "curl.exe" : "curl"} -sS${method === "GET" ? "" : ` -X ${method}`}`,
     `"${base}${path}"`,
     ...headers(way, (name) => (windows ? "$env:" : "$") + name).map(([name, value]) => `-H "${name}: ${value}"`),

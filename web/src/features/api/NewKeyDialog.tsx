@@ -233,9 +233,11 @@ export default function NewKeyDialog({ csrf, taken, returnFocusRef, onCancel, on
             </p>
           </fieldset>
 
-          <p className="form-warning key-consequence" aria-live="polite">
-            {consequences(chosen, switches)}
-          </p>
+          <ul className="form-warning key-consequence" aria-label="What follows from that" aria-live="polite">
+            {consequences(chosen, switches).map((text) => (
+              <li key={text}>{text}</li>
+            ))}
+          </ul>
           <PasswordField value={password} submitting={submitting} onChange={setPassword} />
         </div>
       </div>

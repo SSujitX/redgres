@@ -1,4 +1,9 @@
+import { curl, type Call } from "../../api/clientSettings";
 import { Cmd, DocLink, Example, H2, Lead, Term, Terms, Ui } from "../articleParts";
+
+/** The console at the end of an SSH connection. */
+const local = "http://127.0.0.1:8790";
+const firstCall: Call = { method: "GET", path: "/api/v1/status" };
 
 export function ApiKeys() {
   return (
@@ -12,12 +17,11 @@ export function ApiKeys() {
         <li>
           Open <Ui>API and MCP</Ui> and choose <Ui>New key</Ui>.
         </li>
-        <li>Give it a name that says who uses it and where. Make one key for each script and each assistant.</li>
+        <li>Give it a name that says who uses it and where. Make one key for each computer and each script.</li>
         <li>Tick what it may do. Begin with Read. You can always make another key that may do more.</li>
         <li>Choose when it ends, and enter your Redgres password.</li>
         <li>
-          Copy the key. It is shown once. While it is on the page, the settings under <Ui>Connect</Ui> are copied with the
-          key in them.
+          Copy the key. It is shown once. The steps under <Ui>Connect</Ui> say where it goes.
         </li>
       </ol>
       <p>
@@ -27,7 +31,7 @@ export function ApiKeys() {
       <H2>What the rights mean</H2>
       <Terms>
         <Term name="Read">See databases, tables, rows, Redis users, keys and values.</Term>
-        <Term name="Create">
+        <Term name="Create and set up">
           Make databases and Redis users. For Redis it also covers changing what a user may do, and turning users on and
           off.
         </Term>
@@ -46,6 +50,12 @@ export function ApiKeys() {
       <p>
         The switches under <Ui>System</Ui> stay a second lock: a key deletes a row only while <Ui>Delete rows</Ui> is on. No
         switch guards Redis users.
+      </p>
+      <p>
+        <Ui>Create and set up</Ui> and <Ui>Show and renew passwords</Ui> hand passwords to whoever holds the key. With the
+        password of a database or of a Redis user one connects to PostgreSQL or Redis directly, and reads, changes and
+        deletes that data there. Neither the other rights nor the switches stop that. A Redis user can be made for the keys
+        of any project, so with <Ui>Create and set up</Ui> for Redis a key reaches all of them.
       </p>
       <H2>What no key can do</H2>
       <ul>
@@ -73,7 +83,9 @@ export function ApiKeys() {
         </li>
         <li>
           Open <DocLink to="audit" />. The actor is <Ui>API key</Ui> with its name. You see each change, each password it was
-          shown, and the first use from each address. What it only read is not listed.
+          shown, and the first use from each address, up to 20 in a day. An entry{" "}
+          <Ui>Use an API key from many addresses</Ui> means that there were more, which one computer never has. What it only
+          read is not listed.
         </li>
         <li>
           Rotate the passwords it saw or made. See <DocLink to="credentials" at="If a password leaked" />.
@@ -111,16 +123,22 @@ export function ApiAssistants() {
         Open <Ui>API and MCP</Ui>, choose the way and the assistant under <Ui>Connect</Ui>, and follow the steps. Then ask it:
         Is my Redgres server healthy?
       </p>
+      <p>
+        Assistants and scripts on one computer take the key from the same place. Giving that computer another key replaces the
+        one before for all of them.
+      </p>
       <H2>Through the domain</H2>
       <p>
         Cloudflare Access stands before the console and asks people to sign in. A program cannot do that. It shows a service
         token instead, a pair of values that you make in Cloudflare. The service token only opens the door. What the
-        assistant may do is decided by the key.
+        assistant may do is decided by the key. The door leads to the sign-in page of the console too, so keep the token like
+        a password, and make one for each computer.
       </p>
       <H2>Through SSH</H2>
       <p>
         This command runs on your own computer, with the address of your server for <code>SERVER</code>. It brings the console
-        to port 8790 of your computer, encrypted. It prints nothing and must stay open while the assistant works.
+        to port 8790 of your computer, encrypted. It can ask whether you trust the server, and for its password. Then it
+        prints nothing more, and must stay open while the assistant works.
       </p>
       <Example title="Open the SSH connection">ssh -N -L 8790:127.0.0.1:8790 root@SERVER</Example>
       <H2>What to be careful about</H2>
@@ -148,8 +166,8 @@ export function ApiAssistants() {
           belong to the application of this console.
         </Term>
         <Term name="Code 401">
-          The key is wrong, expired or deleted. Often the assistant was started before the key was stored: close it and open
-          it again.
+          The key is wrong, expired or deleted. Often the assistant was started before the key was stored: close it, and the
+          editor or terminal it runs in, and open them again.
         </Term>
         <Term name="A tool is missing">The assistant sees only the tools its key may use. Make a key that may do more.</Term>
         <Term name="A change is refused">
@@ -173,8 +191,12 @@ export function ApiScripts() {
         connection to the server is open. On your domain, use its address and add the two headers of the service token. The
         page <Ui>API and MCP</Ui> shows both ways under <Ui>A script with curl</Ui>.
       </p>
-      <Example title="The state of the services">{`curl -sS "http://127.0.0.1:8790/api/v1/status" \\
-  -H "Authorization: Bearer $REDGRES_API_KEY"`}</Example>
+      <Example title="The state of the services, on macOS or Linux">{curl("unix", "ssh", local, firstCall)}</Example>
+      <Example title="The same in PowerShell on Windows">{curl("windows", "ssh", local, firstCall)}</Example>
+      <p>
+        PowerShell on Windows damages letters such as \u00fc in what it sends, unless it is told not to. The examples of the
+        Reference that send something therefore begin with a line for that.
+      </p>
       <H2>Find a call</H2>
       <p>
         The <Ui>Reference</Ui> on the page <Ui>API and MCP</Ui> lists every call: what it does, the right it needs, its

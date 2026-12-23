@@ -56,7 +56,6 @@ export type Operation = {
   fields: Field[];
   /** An example: the address with its required values, and the body. */
   call: { method: string; path: string; body?: unknown };
-  searchText: string;
 };
 
 const kinds: Record<string, string> = {
@@ -144,7 +143,7 @@ function operation(method: string, path: string, raw: RawOperation): Operation {
     .map((parameter) => `${parameter.name}=${encodeURIComponent(String(example(parameter.name, parameter.schema ?? {})))}`);
   const filled = path.replace(/\{([^}]+)\}/g, (_, name: string) => name.toUpperCase());
   const upper = method.toUpperCase();
-  const found = {
+  return {
     id: `${upper} ${path}`,
     method: upper,
     path,
@@ -171,12 +170,6 @@ function operation(method: string, path: string, raw: RawOperation): Operation {
       path: query.length > 0 ? `${filled}?${query.join("&")}` : filled,
       ...(body ? { body: exampleBody(body) } : {}),
     },
-  };
-  return {
-    ...found,
-    searchText: [found.id, found.area, found.summary, found.description, found.tool, ...found.fields.map((field) => field.name)]
-      .join("\n")
-      .toLowerCase(),
   };
 }
 

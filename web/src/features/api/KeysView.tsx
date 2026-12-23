@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { deleteApiKey, errorMessage, fetchApiKeys, type ApiKey, type ApiKeyList } from "../../api/apiKeys";
 import { WhenStamp } from "../../components/AuditText";
+import BreakAfter from "../../components/BreakAfter";
 import CopyCommand from "../../components/CopyCommand";
 import Dialog from "../../components/Dialog";
 import Icon from "../../components/icons";
@@ -304,9 +305,17 @@ function LastUse({ apiKey }: { apiKey: ApiKey }) {
   return (
     <p className="key-used">
       <span className="key-label">Last use: </span>
-      <WhenStamp value={apiKey.last_used_at} />
+      <WhenStamp value={apiKey.last_used_at} brief />
       <span className="key-note">
-        {/^(127\.|::1$)/.test(from) ? "through SSH or on the server" : from ? `from ${displayText(from)}` : "from an unknown address"}
+        {/^(127\.|::1$)/.test(from) ? (
+          "through SSH or on the server"
+        ) : from ? (
+          <>
+            from <BreakAfter mark=":" text={displayText(from)} />
+          </>
+        ) : (
+          "from an unknown address"
+        )}
       </span>
     </p>
   );

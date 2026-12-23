@@ -81,8 +81,8 @@ test.describe("API and MCP", () => {
     await page.keyboard.press("Tab");
     await page.keyboard.press("Tab");
     await page.keyboard.press("Space");
-    await expect(page.getByRole("checkbox", { name: "Create, PostgreSQL" })).toBeChecked();
-    await expect(page.getByText("It also receives passwords in plain text.")).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: "Create and set up, PostgreSQL" })).toBeChecked();
+    await expect(page.getByText(/^It receives passwords in plain text\./)).toBeVisible();
     for (let step = 0; step < 8; step++) {
       await page.keyboard.press("Tab");
     }

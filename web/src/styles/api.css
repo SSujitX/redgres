@@ -30,10 +30,6 @@
   }
 }
 
-.api-page {
-  max-width: 1120px;
-}
-
 .api-section + .api-section {
   margin-top: var(--space-8);
 }
@@ -283,7 +279,13 @@
 }
 
 .key-consequence {
+  margin: 0;
   font-size: var(--text-sm);
+  list-style: none;
+}
+
+.key-consequence > li + li {
+  margin-top: var(--space-2);
 }
 
 /* ------------------------------------------------------------- Connect */
@@ -409,10 +411,14 @@
 
 .reference-tools {
   display: grid;
-  grid-template-columns: minmax(12rem, 1fr) minmax(0, 27rem) 5rem;
+  grid-template-columns: minmax(12rem, 32rem) auto minmax(4rem, 1fr);
   align-items: center;
   gap: var(--space-2) var(--space-4);
   margin-bottom: var(--space-6);
+}
+
+.reference-tools input {
+  min-height: var(--control);
 }
 
 .reference-tools > .segmented {

@@ -74,6 +74,6 @@ describe("readOpenApi", () => {
     });
     expect(operation.description).toBe("The old values are not kept. Send the ref.");
     expect(operation.changeSwitch).toBe("postgres_row_edit");
-    expect(operation.searchText).toContain("redgres_update_rows");
+    expect(operation.tool).toBe("redgres_update_rows");
   });
 });
