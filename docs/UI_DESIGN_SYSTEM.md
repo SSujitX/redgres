@@ -101,6 +101,9 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `.log-lines` | Lines of a log in shared columns: time, level, origin, text. No zebra, no boxes; only a warning or an error has a mark, and its word, and only a line that is cut has a chevron |
 | `confirmLeave`, `useLeaveGuard` (`leaveGuard.ts`) | Everything that leaves a page asks here first, so a one-time password can stop it |
 | `ServiceLead` with `.service-row`, `StateText` | One service or tool: mark, name, purpose, state. **Health and backups** and **Domain & Network** share it |
+| `Timeline` (`features/server`) | Charts of the same hour below each other, with one row of times and one moment for all. See section 6 |
+| `.share-bar` | How much of the whole something is, below its number. `.share-bar-low` when little is left |
+| `.care-run` | What the server does now, or how it ended, with a ground of its own; `.care-run-past` is the quiet line it becomes |
 | `.browse` and `.browse-row` | A full-width list of things to open, for databases and ACL users |
 | `ItemStrip` | Stands above an opened thing: the way back, and its neighbours in the list. One Tab stop, arrow keys between the neighbours |
 | `useInspectorFocus` | Moves focus into what was opened and back to its row |
@@ -201,7 +204,11 @@ One title, at most one sentence that helps the owner, at most one primary action
 
 ### Status and metrics
 
-- Labeled facts, no charts from a single value.
+- Labeled facts, no charts from a single value. No gauges.
+- Charts are drawn in ink on hairlines, without a color for each line. Two lines in one chart are told apart by their place: one grows up from the middle, the other down. So they read the same in both themes and for people who see colors differently.
+- A chart is drawn by the page itself (`features/server/series.ts`), with the numbers beside it in text. A gap in the measurements is a gap in the line. Numbers that change have figures of equal width and a place of fixed width.
+- One mark per page may be loud. On Live stats it is the time on the ruler, in the color of a primary action.
+- Color only where something needs attention: `warning` for a number that runs out, never for one that is merely high for a moment.
 - One dependency failing never blanks another.
 - While a refresh runs, the last answer stays and fades to half strength after 120ms.
 - Never claim more than the server proved: unknown is not failed, and a query parameter is not a result.
