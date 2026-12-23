@@ -173,7 +173,7 @@ func (j *Job) wait(ctx context.Context, list []servercare.Service) error {
 	return nil
 }
 
-func (j *Job) restart(ctx context.Context, boot Boot) error {
+func (j *Job) restart(ctx context.Context) error {
 	service := j.run.Service
 	if !j.systemd() {
 		return fail(servercare.FailedUnsupported, errors.New("this server does not run systemd"))
@@ -193,8 +193,22 @@ func (j *Job) restart(ctx context.Context, boot Boot) error {
 	err := j.sys.Run(critical, j.out, aptEnv, program, args...)
 	j.step(servercare.StepChecking)
 	down := j.wait(critical, []servercare.Service{service})
-	j.lookAgain(critical, boot)
+	j.lookAtServices(critical)
 	return errors.Join(fail(servercare.FailedService, err), down)
+}
+
+// lookAtServices shows what a restart has changed. The rest of the last look
+// still holds, and packages take much longer.
+func (j *Job) lookAtServices(ctx context.Context) {
+	state := j.lastState()
+	if state.At.IsZero() {
+		return
+	}
+	state.Services = j.services(ctx)
+	state.RestartNeeded = j.outdated(ctx, state.Services)
+	if err := j.write(servercare.StateFile, filled(state)); err != nil {
+		j.log.Warn("the services could not be written", "error", err)
+	}
 }
 
 // errRestarting leaves the run open: that the server started again is what ends

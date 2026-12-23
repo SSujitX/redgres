@@ -173,7 +173,7 @@ func TestRestart(t *testing.T) {
 		if run.Failed != "" || !s.sys.did(want) {
 			t.Errorf("%s: %+v, %q", service, run, s.sys.ran)
 		}
-		if got := strings.Join(s.sys.steps, " "); got != "- restarting checking looking -" {
+		if got := strings.Join(s.sys.steps, " "); got != "- restarting checking -" {
 			t.Errorf("%s: steps %s", service, got)
 		}
 	}
