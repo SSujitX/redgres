@@ -20,6 +20,7 @@ This is a sign-off record, not a substitute for automated evidence. Every checke
 - [ ] Protected PostgreSQL and Redis resources reject every mutation.
 - [ ] CSRF/origin/session/reauth/rate-limit suites pass.
 - [ ] The terminal opens only with its own password, over HTTPS through the real tunnel or an SSH port forward; it is off after a fresh install, and `terminal off` ends an open shell.
+- [ ] An API key works through the real domain with a Cloudflare service token and is refused without one; a key that only reads changes nothing; deleting it ends an assistant that is connected.
 - [ ] Logs show every installed source and no secret planted in the PostgreSQL, Redis, tunnel and application logs.
 - [ ] Dependency, secret, vulnerability, and SBOM checks pass or have approved exceptions.
 

@@ -81,3 +81,14 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
+
+## Model Context Protocol Go SDK
+
+`github.com/modelcontextprotocol/go-sdk` 1.9.1 is compiled into the binary for the MCP server, with the modules it needs.
+
+- Project: https://github.com/modelcontextprotocol/go-sdk
+- License: Apache-2.0 for new parts, MIT for older ones, Copyright (c) 2025 Go MCP SDK Authors
+- `github.com/google/jsonschema-go` 0.4.3: MIT, Copyright (c) 2025 JSON Schema Go Project Authors
+- `github.com/segmentio/encoding` 0.5.4 and `github.com/segmentio/asm` 1.1.3: MIT, Copyright (c) 2019 Segment.io, Inc. and (c) 2021 Segment
+- `github.com/yosida95/uritemplate/v3` 3.0.2: BSD-3-Clause, Copyright (C) 2016 Kohei YOSHIDA
+- `golang.org/x/oauth2` 0.35.0 and `golang.org/x/time` 0.15.0: BSD-3-Clause, Copyright 2009 The Go Authors

@@ -279,7 +279,7 @@ install -o redgres -g redgres -m 0600 "$SET/redgres.sqlite" "$DB_FILE"
 systemctl start redgres
 ```
 
-Sign in, and check the audit log. Use a Redgres version that is not older than the one in the manifest.
+Sign in, and check the audit log. API keys that were deleted after the backup work again, as long as the owner password was the same: look through them under **API and MCP** and delete them once more. Use a Redgres version that is not older than the one in the manifest.
 
 ### 8.6 After a restore
 

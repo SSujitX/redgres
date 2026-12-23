@@ -22,6 +22,10 @@
 - **Terminal** — a root shell on this server, shown in the console. It has its own **terminal password**, set on the server with `redgres terminal on`; not the owner password and not a Linux account password.
 - **Root helper** — a process started by systemd as root for one job the web process may not do: `redgres-terminal` runs the shell, `redgres-logs` reads the logs.
 - **Log source** — one log the console can show, from the fixed list in [API.md](API.md).
+- **API key** — a secret that lets a script or an AI assistant use the API instead of the owner's session, with chosen capabilities and an end ([ADR-017](decisions/ADR-017-api-keys-and-mcp.md)). Not the Cloudflare API token, and not a Redis key.
+- **MCP** — Model Context Protocol, the way AI assistants call tools. Redgres offers its API as tools at `/mcp`.
+- **Capability** — a named right such as `postgres.read`. The owner's session has all of them, an API key those it was made with.
+- **Service token** — Cloudflare Access' own pair of ID and secret for programs. A client outside the server needs one besides the API key.
 - **Tool gate** — loopback reverse proxy in `redgres serve` that consumes a launch ticket and then proxies the expert-tool container.
 - **RPO** — maximum accepted data loss measured in time.
 - **RTO** — target time to restore service.

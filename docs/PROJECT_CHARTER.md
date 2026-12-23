@@ -31,6 +31,7 @@ Tagline: **One secure control plane for PostgreSQL and Redis.**
 - Redis ACL user lifecycle with key-prefix and command isolation, and reading and changing keys and values.
 - Audit event viewer, system health, and links to protected expert tools.
 - A terminal on this server behind its own password, the logs of its services, and complete documentation in the console ([ADR-016](decisions/ADR-016-terminal-and-logs.md)).
+- API keys with chosen rights and an MCP server, so that scripts and AI assistants can do what the console does ([ADR-017](decisions/ADR-017-api-keys-and-mcp.md)).
 - One-server deployment automation and runbooks.
 
 ## Explicit non-goals

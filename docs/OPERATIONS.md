@@ -128,6 +128,10 @@ Reset only through local root/CLI workflow, revoke all sessions, review login/au
 
 `redgres terminal off` on the server ends the open shell and removes the password. When the helper does not answer, it stops the service `redgres-terminal`, and if that fails too it says so instead of reporting success; `redgres terminal on` sets a new one. The same applies when the password may be known to someone else, or when the owner password or a session was exposed: a session alone opens no shell, but the terminal password was typed into the same console. Then read `journalctl -u redgres-terminal`: openings, refusals and ends stand there with the client address, where the web process cannot change them. To take the terminal off the server for good, also run `systemctl disable --now redgres-terminal.socket`; updates respect that.
 
+### API key
+
+Delete the key under **API and MCP** in the console; it stops working at once. If the console cannot be reached or several keys may be known, set a new owner password on the server with `redgres create-owner --replace`: that ends every key and every session. Then read the audit log for the actor `key NAME`: it holds each change, each password shown, and the first use from each address. What a key only read is not listed. Rotate the passwords of databases and Redis users that it showed or made. If the key went through Cloudflare Access, delete its service token there as well.
+
 ### PostgreSQL project
 
 Identify all consumers, rotate through guarded workflow, update secret stores/deployments, verify direct+pooled clients, revoke old connections as policy allows, review audit/database logs.
