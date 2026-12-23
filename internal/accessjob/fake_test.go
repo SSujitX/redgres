@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/hostsystem"
 	"github.com/SSujitX/redgres/internal/pgaccess"
 )
 
@@ -23,6 +24,10 @@ const (
 	hbaPath    = "/etc/postgresql/18/main/pg_hba.conf"
 	userRules  = "/etc/ufw/user.rules"
 	user6Rules = "/etc/ufw/user6.rules"
+
+	// The two lists of firewalld, with a line "zone rule" for every rule.
+	liveRules      = "firewalld: live"
+	permanentRules = "firewalld: permanent"
 
 	// What the packages and the installer leave on a fresh server.
 	freshHBA = `local   all             postgres                                peer
@@ -48,10 +53,11 @@ client_tls_cert_file = /etc/ssl/certs/ssl-cert-snakeoil.pem
 
 type cut struct{}
 
-// fakeServer behaves like a server with PostgreSQL, PgBouncer and UFW: a service
-// goes by what it read last, not by what its files say now.
+// fakeServer behaves like a server with PostgreSQL, PgBouncer and a firewall: a
+// service goes by what it read last, not by what its files say now.
 type fakeServer struct {
 	t      *testing.T
+	family hostsystem.Family
 	files  map[string]string
 	result pgaccess.Result
 
@@ -62,6 +68,8 @@ type fakeServer struct {
 	bouncerINI string
 	loads      int
 	ufwActive  bool
+	firewalld  string            // "running", "not running" or "" without it
+	zones      map[string]string // of firewalld: what it prints about a zone before the rules
 	roles      []string
 	settings   string // answers checkSettings
 	own        []netip.Addr
@@ -81,9 +89,12 @@ type fakeServer struct {
 	may map[string]bool // sources that may be let in at this moment
 }
 
-func newFake(t *testing.T) *fakeServer {
+func newFake(t *testing.T) *fakeServer { return newFakeOn(t, hostsystem.Debian) }
+
+func newFakeOn(t *testing.T, family hostsystem.Family) *fakeServer {
 	f := &fakeServer{
-		t: t,
+		t:      t,
+		family: family,
 		files: map[string]string{
 			targetsFile:        "postgres_cluster=18/main\npgbouncer=1\npgbouncer_user=postgres\n",
 			listenPath:         listenClosed,
@@ -100,17 +111,33 @@ func newFake(t *testing.T) *fakeServer {
 		clients:   map[string]string{},
 		login:     time.Minute,
 	}
+	if family == hostsystem.RHEL {
+		for _, path := range []string{userRules, user6Rules, "/etc/default/ufw"} {
+			delete(f.files, path)
+		}
+		f.files[targetsFile] = "postgres_cluster=18/main\npgbouncer=1\npgbouncer_user=pgbouncer\n"
+		f.files[permanentRules] = ownersRule
+		f.firewalld = "running"
+		f.zones = map[string]string{
+			"public (default, active)": "  target: default\n  interfaces: eth0\n  sources: \n",
+			"drop":                     "  target: DROP\n  interfaces: \n  sources: \n",
+			"trusted":                  "  target: ACCEPT\n  interfaces: \n  sources: \n",
+		}
+	}
 	f.boot()
 	return f
 }
 
 func (f *fakeServer) job() *Job {
-	job := New(f, slog.New(slog.DiscardHandler))
+	job := New(f, f.family, slog.New(slog.DiscardHandler))
 	job.poll, job.patience, job.login = time.Microsecond, 200*time.Microsecond, f.login
 	return job
 }
 
 func (f *fakeServer) boot() {
+	if f.firewalld == "running" {
+		f.files[liveRules] = f.files[permanentRules]
+	}
 	f.startPostgres()
 	f.startBouncer()
 }
@@ -269,12 +296,14 @@ func (f *fakeServer) Run(ctx context.Context, account, program string, args ...s
 	last := args[len(args)-1]
 	line := program[strings.LastIndex(program, "/")+1:] + " " + strings.Join(args, " ")
 	switch {
-	case program == ufw && last == "status":
+	case program == firewallCmd || program == firewallOfflineCmd:
+		return f.runFirewalld(program, args)
+	case program == ufwProgram && last == "status":
 		if f.ufwActive {
 			return "Status: active\n", nil
 		}
 		return "Status: inactive\n", nil
-	case program == ufw:
+	case program == ufwProgram:
 		return "", f.change(line, func() error { return f.runUFW(args) })
 	case program == systemctl && args[0] == "reset-failed":
 		return "", nil
@@ -292,10 +321,10 @@ func (f *fakeServer) Run(ctx context.Context, account, program string, args ...s
 			return "", errors.New("no answer")
 		}
 		return "", nil
-	case account != "postgres":
-		return "", errors.New("wrong account " + account)
-	case strings.Contains(line, "port=6432"):
+	case strings.Contains(line, "port=6432") && strings.Contains(f.files[targetsFile], "pgbouncer_user="+account+"\n"):
 		return f.runBouncerAdmin(last)
+	case account != "postgres" || strings.Contains(line, "port=6432"):
+		return "", errors.New("wrong account " + account)
 	}
 	return f.runPSQL(last)
 }
@@ -383,6 +412,73 @@ func (f *fakeServer) runUFW(args []string) error {
 	return nil
 }
 
+// ownersRule must stay, whatever this job does.
+const ownersRule = `public rule priority="7" family="ipv4" source address="203.0.113.7/32" port port="5432" protocol="tcp" accept` + "\n"
+
+// runFirewalld answers like firewall-cmd, which goes on after a rule that failed
+// and reports an error only when all of them did.
+func (f *fakeServer) runFirewalld(program string, args []string) (string, error) {
+	if f.firewalld == "" {
+		return "", &fs.PathError{Op: "exec", Path: program, Err: fs.ErrNotExist}
+	}
+	list := liveRules
+	switch {
+	case program == firewallOfflineCmd:
+		list = permanentRules
+		if f.firewalld == "running" {
+			f.t.Errorf("changed behind the back of firewalld: %q", args)
+		}
+	case f.firewalld != "running":
+		return "", errors.New("exit status 252: not running")
+	case args[0] == "--permanent":
+		list, args = permanentRules, args[1:]
+	}
+	switch args[0] {
+	case "--state":
+		return "running\n", nil
+	case "--get-default-zone":
+		return "public\n", nil
+	case "--list-all-zones":
+		var out strings.Builder
+		for title, settings := range f.zones {
+			name, _, _ := strings.Cut(title, " ")
+			out.WriteString(title + "\n" + settings + "  rich rules: \n")
+			for line := range strings.Lines(f.files[list]) {
+				if text, ok := strings.CutPrefix(line, name+" "); ok {
+					out.WriteString("\t" + text)
+				}
+			}
+			out.WriteString("\n")
+		}
+		return out.String(), nil
+	}
+	zone := strings.TrimPrefix(args[0], "--zone=")
+	var failed error
+	done := 0
+	for _, arg := range args[1:] {
+		option, text, _ := strings.Cut(arg, "=")
+		line := zone + " " + text + "\n"
+		err := f.change(list+" "+option+" "+line, func() error {
+			if option == "--add-rich-rule" && !strings.Contains(f.files[list], line) {
+				f.files[list] += line
+			}
+			if option == "--remove-rich-rule" {
+				f.files[list] = strings.Replace(f.files[list], line, "", 1)
+			}
+			return nil
+		})
+		if err != nil {
+			failed = err
+			continue
+		}
+		done++
+	}
+	if done > 0 {
+		failed = nil
+	}
+	return "", failed
+}
+
 // apply runs the job and says whether it was cut short.
 func (f *fakeServer) apply() (wasCut bool, err error) {
 	defer func() {
@@ -407,7 +503,7 @@ func (f *fakeServer) mustApply() {
 func (f *fakeServer) config() map[string]string {
 	files := maps.Clone(f.files)
 	delete(files, pgaccess.RequestFile)
-	for _, path := range []string{userRules, user6Rules} {
+	for _, path := range []string{userRules, user6Rules, liveRules, permanentRules} {
 		if text, ok := files[path]; ok { // the order of the rules does not matter
 			files[path] = strings.Join(slices.Sorted(strings.Lines(text)), "")
 		}

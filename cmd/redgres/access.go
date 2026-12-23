@@ -12,6 +12,7 @@ import (
 	"syscall"
 
 	"github.com/SSujitX/redgres/internal/accessjob"
+	"github.com/SSujitX/redgres/internal/hostsystem"
 )
 
 // runAccess is the root side of access to PostgreSQL from other computers
@@ -26,7 +27,7 @@ func runAccess(args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	job := accessjob.New(accessjob.Host{}, slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	job := accessjob.New(accessjob.Host{}, hostsystem.Read(""), slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	switch args[0] {
 	case "apply":
 		return job.Apply(ctx)

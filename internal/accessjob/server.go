@@ -1,6 +1,7 @@
 package accessjob
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/hostsystem"
 	"github.com/SSujitX/redgres/internal/pgaccess"
 )
 
@@ -35,6 +37,7 @@ const (
 
 // cluster is what the installer recorded about this server.
 type cluster struct {
+	family         hostsystem.Family
 	version, name  string
 	bouncer        bool
 	bouncerAccount string
@@ -43,14 +46,15 @@ type cluster struct {
 func (c *cluster) dir() string    { return "/etc/postgresql/" + c.version + "/" + c.name }
 func (c *cluster) listen() string { return c.dir() + "/conf.d/redgres-listen.conf" }
 func (c *cluster) hba() string    { return c.dir() + "/pg_hba.conf" }
-func (c *cluster) unit() string   { return "postgresql@" + c.version + "-" + c.name + ".service" }
-func (c *cluster) bin() string    { return "/usr/lib/postgresql/" + c.version + "/bin/" }
+func (c *cluster) unit() string   { return c.family.PostgresUnit(c.version, c.name) }
+func (c *cluster) bin() string    { return c.family.PostgresBin(c.version) + "/" }
 
-func (c *cluster) ports() string {
+func (c *cluster) ports() []string {
+	ports := []string{strconv.Itoa(directPort)}
 	if c.bouncer {
-		return "5432,6432"
+		ports = append(ports, strconv.Itoa(pooledPort))
 	}
-	return "5432"
+	return ports
 }
 
 // state is everything that this job sets.
@@ -65,7 +69,7 @@ type state struct {
 func (s state) equal(t state) bool {
 	order := func(rules []rule) []rule {
 		return slices.SortedFunc(slices.Values(rules), func(a, b rule) int {
-			return strings.Compare(a.Ports+" "+a.Source, b.Ports+" "+b.Source)
+			return cmp.Or(cmp.Compare(a.Zone, b.Zone), cmp.Compare(a.Ports, b.Ports), cmp.Compare(a.Source, b.Source))
 		})
 	}
 	return s.Postgres == t.Postgres && s.HBA == t.HBA && s.Bouncer == t.Bouncer && s.BouncerHBA == t.BouncerHBA &&
@@ -82,7 +86,7 @@ func (j *Job) cluster() (*cluster, error) {
 	if err != nil {
 		return unmanaged(err)
 	}
-	var c cluster
+	c := cluster{family: j.family}
 	for line := range strings.Lines(string(body)) {
 		key, value, _ := strings.Cut(strings.TrimSuffix(line, "\n"), "=")
 		switch key {
@@ -102,15 +106,26 @@ func (j *Job) cluster() (*cluster, error) {
 	if c.bouncer && c.bouncerAccount != "postgres" && c.bouncerAccount != "pgbouncer" {
 		return unmanaged(errors.New("the installer recorded no account for PgBouncer"))
 	}
-	if _, err := j.observe(&c); err != nil {
+	if _, err := j.settings(&c); err != nil {
 		return unmanaged(err)
 	}
 	return &c, nil
 }
 
-// observe reads the state from the files, and fails when they are not the ones
-// that Redgres wrote.
-func (j *Job) observe(c *cluster) (state, error) {
+// observe reads the state. When only the firewall does not answer, the rest of it
+// comes with the error.
+func (j *Job) observe(ctx context.Context, c *cluster) (state, error) {
+	s, err := j.settings(c)
+	if err == nil {
+		s.Rules, err = j.firewall().rules(ctx)
+		err = fail(pgaccess.ReasonFirewall, err)
+	}
+	return s, err
+}
+
+// settings reads the state of both services from their files, and fails when they
+// are not the ones that Redgres wrote.
+func (j *Job) settings(c *cluster) (state, error) {
 	var s state
 	listen, err := j.System.Read(c.listen(), maxConfigBytes)
 	if err != nil {
@@ -144,8 +159,7 @@ func (j *Job) observe(c *cluster) (state, error) {
 		}
 		s.BouncerHBA = string(rules)
 	}
-	s.Rules, _, err = j.firewallRules()
-	return s, err
+	return s, nil
 }
 
 // opened is the state in which the sources may connect.
@@ -165,7 +179,7 @@ func (j *Job) opened(ctx context.Context, c *cluster, host string, sources []str
 		}
 		want.BouncerHBA = bouncerRules(sources, roles, own)
 	}
-	want.Rules, err = j.wantedRules(ctx, c.ports(), sources)
+	want.Rules, err = j.firewall().wanted(ctx, c.ports(), sources)
 	return want, fail(pgaccess.ReasonFirewall, err)
 }
 
@@ -212,10 +226,10 @@ func (j *Job) refusedRoles(ctx context.Context, c *cluster) ([]string, error) {
 // A failure stops the opening. Closing, and the way back, do as much as they can.
 func (j *Job) put(ctx context.Context, c *cluster, want state, back bool) error {
 	steps := []func() error{
-		func() error { return fail(pgaccess.ReasonFirewall, j.removeRules(ctx, want.Rules)) },
+		func() error { return fail(pgaccess.ReasonFirewall, j.firewall().remove(ctx, want.Rules)) },
 		func() error { return fail(pgaccess.ReasonPostgres, j.putPostgres(ctx, c, want)) },
 		func() error { return fail(pgaccess.ReasonPgBouncer, j.putBouncer(ctx, c, want)) },
-		func() error { return fail(pgaccess.ReasonFirewall, j.addRules(ctx, want.Rules)) },
+		func() error { return fail(pgaccess.ReasonFirewall, j.firewall().add(ctx, want.Rules)) },
 	}
 	var failed error
 	for _, step := range steps {
@@ -338,7 +352,7 @@ func (j *Job) checkRules(ctx context.Context, c *cluster) error {
 	if !ok || bad != "0" {
 		return fmt.Errorf("pg_hba.conf has %s lines that PostgreSQL does not accept; see pg_hba_file_rules", bad)
 	}
-	now, err := j.observe(c)
+	now, err := j.settings(c)
 	if err != nil {
 		return err
 	}

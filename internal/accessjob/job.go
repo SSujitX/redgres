@@ -1,6 +1,6 @@
 // Package accessjob is the root side of access to PostgreSQL from other
 // computers (ADR-019). It reads what the console asks for, checks it again,
-// changes PostgreSQL, PgBouncer and UFW, and writes what is in force.
+// changes PostgreSQL, PgBouncer and the firewall, and writes what is in force.
 package accessjob
 
 import (
@@ -13,6 +13,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/hostsystem"
 	"github.com/SSujitX/redgres/internal/pgaccess"
 )
 
@@ -32,12 +33,13 @@ type Job struct {
 	System System
 	Log    *slog.Logger
 
+	family         hostsystem.Family
 	poll, patience time.Duration
 	login          time.Duration // longer than both servers wait for a login: 60 s
 }
 
-func New(system System, log *slog.Logger) *Job {
-	return &Job{System: system, Log: log, poll: 250 * time.Millisecond, patience: 30 * time.Second, login: 70 * time.Second}
+func New(system System, family hostsystem.Family, log *slog.Logger) *Job {
+	return &Job{System: system, Log: log, family: family, poll: 250 * time.Millisecond, patience: 30 * time.Second, login: 70 * time.Second}
 }
 
 // failure is an error with the reason that the console shows.
@@ -193,8 +195,9 @@ func (j *Job) answer(ctx context.Context, req pgaccess.Request, invalid error) e
 // change brings the server into the state that the request asks for, or back to
 // the one from before.
 func (j *Job) change(ctx context.Context, c *cluster, req pgaccess.Request) error {
-	before, err := j.observe(c)
-	if err != nil {
+	before, err := j.observe(ctx, c)
+	// Closing goes on without the firewall: what no longer listens needs no rule.
+	if err != nil && (req.Open || reasonOf(err) != pgaccess.ReasonFirewall) {
 		return err
 	}
 	// A run that was cut short left something between the two states.
@@ -209,6 +212,7 @@ func (j *Job) change(ctx context.Context, c *cluster, req pgaccess.Request) erro
 		}
 	}
 	var want state
+	err = nil
 	if req.Open {
 		want, err = j.opened(ctx, c, req.Host, req.Sources)
 	}
@@ -286,7 +290,7 @@ func (j *Job) settle(ctx context.Context, last pgaccess.Result) error {
 // refresh writes the rules again while the server is open: there can be new
 // superusers, and the server can have new addresses.
 func (j *Job) refresh(ctx context.Context, c *cluster) error {
-	now, err := j.observe(c)
+	now, err := j.observe(ctx, c)
 	if err != nil || !now.Postgres || now.Bouncer != c.bouncer {
 		return err
 	}
@@ -310,7 +314,7 @@ func (j *Job) refresh(ctx context.Context, c *cluster) error {
 func (j *Job) inForce(c *cluster) pgaccess.Result {
 	var res pgaccess.Result
 	if c != nil {
-		if now, err := j.observe(c); err == nil {
+		if now, err := j.settings(c); err == nil {
 			res.Open = now.Postgres || now.Bouncer
 			if res.Open {
 				res.Host, res.Sources = readBlock(now.HBA)
