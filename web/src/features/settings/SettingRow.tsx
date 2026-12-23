@@ -18,9 +18,11 @@ export default function SettingRow({ id, name, about, problem = "", wide = false
     <div className={wide ? "setting-row setting-row-wide" : "setting-row"}>
       <div>
         {name ? <h3 id={`${id}-name`}>{name}</h3> : null}
-        <p id={`${id}-about`} className="muted-copy">
-          {about}
-        </p>
+        {about === null ? null : (
+          <p id={`${id}-about`} className="muted-copy">
+            {about}
+          </p>
+        )}
         {problem ? (
           <p id={`${id}-problem`} className="field-problem" role="alert">
             {problem}

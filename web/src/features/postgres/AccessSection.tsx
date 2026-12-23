@@ -40,12 +40,14 @@ export default function AccessSection({ csrf, access, onNavigate, onSelectArticl
 
   const about =
     state === null ? (
-      <>
-        <span className="visually-hidden">Loading who may connect.</span>
-        <span className="loading-line" aria-hidden="true" />
-      </>
+      silent ? null : (
+        <>
+          <span className="visually-hidden">Loading who may connect.</span>
+          <span className="loading-line" aria-hidden="true" />
+        </>
+      )
     ) : state.available ? (
-      <span className="access-state" role="status">
+      <span role="status">
         <AccessMark state={state} /> <StateMeaning state={state} silent={silent} />
       </span>
     ) : (

@@ -26,7 +26,7 @@ export default function AccessLine({ access, onOpenSettings, onSelectArticle }: 
   }
   return (
     <p className="access-line">
-      <span className="access-state" role="status">
+      <span role="status">
         Access from other computers: {state.available ? <AccessMark state={state} /> : "not managed by Redgres."}
       </span>{" "}
       {state.available ? (
