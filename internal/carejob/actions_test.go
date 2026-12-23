@@ -201,6 +201,17 @@ func TestReboot(t *testing.T) {
 		t.Errorf("%+v, %q", run, s.sys.ran)
 	}
 	s.pkgs.idle = nil
+	answer := s.sys.program
+	s.sys.program = func(ctx context.Context, out io.Writer, line string) error {
+		if strings.HasPrefix(line, "flock ") {
+			return errors.New("exit status 1")
+		}
+		return answer(ctx, out, line)
+	}
+	if run := s.do(servercare.Request{Action: servercare.Reboot}); run.Failed != servercare.FailedBusy || s.sys.did("reboot") {
+		t.Errorf("during an update of Redgres: %+v, %q", run, s.sys.ran)
+	}
+	s.sys.program = answer
 	if run := s.do(servercare.Request{Action: servercare.Reboot}); run.Failed != servercare.FailedInternal || !s.sys.did("systemctl reboot") {
 		t.Errorf("the server did not go down: %+v, %q", run, s.sys.ran)
 	}

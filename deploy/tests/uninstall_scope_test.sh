@@ -82,10 +82,11 @@ new_host() {
     echo secret >"${R}/var/lib/redgres/secrets/${name}"
   done
   echo db >"${R}/var/lib/redgres/redgres.db"
-  for name in redgres.service cloudflared-redgres.service cloudflared-redgres.path redgres-tls-issue.path redgres-bootstrap-ufw-remove.path redgres-backup.service redgres-backup.timer redgres-terminal.socket redgres-terminal.service redgres-logs.socket redgres-logs@.service redgres-logs-tidy.service redgres-logs-tidy.timer redgres-logs-tidy.path; do
+  for name in redgres.service cloudflared-redgres.service cloudflared-redgres.path redgres-tls-issue.path redgres-bootstrap-ufw-remove.path redgres-backup.service redgres-backup.timer redgres-terminal.socket redgres-terminal.service redgres-logs.socket redgres-logs@.service redgres-logs-tidy.service redgres-logs-tidy.timer redgres-logs-tidy.path redgres-care.service redgres-care.timer redgres-care.path; do
     : >"${R}/etc/systemd/system/${name}"
   done
-  mkdir -p "${R}/var/lib/redgres-terminal"
+  mkdir -p "${R}/var/lib/redgres-terminal" "${R}/var/lib/redgres-care"
+  echo '{}' | tee "${R}/var/lib/redgres-care/state.json" >"${R}/var/lib/redgres/server-care.request"
   echo hash >"${R}/var/lib/redgres-terminal/password.json"
   mkdir -p "${R}/var/log/postgresql" "${R}/var/log/journal"
   echo line | tee "${R}/var/log/syslog" "${R}/var/log/syslog.1" "${R}/var/log/postgresql/postgresql.log" >"${R}/var/log/journal/system.journal"
@@ -314,6 +315,8 @@ check '--app-only removes the daily backup' gone /etc/systemd/system/redgres-bac
 check '--app-only removes the helpers of Terminal and Logs' gone /etc/systemd/system/redgres-terminal.{socket,service} /etc/systemd/system/redgres-logs.socket /etc/systemd/system/redgres-logs@.service
 check '--app-only removes the job that limits the logs' gone /etc/systemd/system/redgres-logs-tidy.{service,timer,path}
 check 'and stops its timer and path before it' test "$(grep -E '^systemctl stop redgres-logs-tidy' "${R}/calls" | head -2 | grep -c service)" -eq 0
+check '--app-only removes the job for updates and restarts' gone /etc/systemd/system/redgres-care.{service,timer,path} /var/lib/redgres-care /var/lib/redgres/server-care.request
+check 'and stops its timer and path before it, too' test "$(grep -E '^systemctl stop redgres-care' "${R}/calls" | head -2 | grep -c service)" -eq 0
 check 'and leaves the logs' kept /var/log/syslog /var/log/syslog.1 /var/log/postgresql/postgresql.log /var/log/journal/system.journal
 check 'and stops each socket before its service' test "$(grep -nE '^systemctl stop redgres-terminal' "${R}/calls" | head -1 | grep -c 'redgres-terminal.socket')" -eq 1
 check '--app-only keeps the terminal password like the other secrets' kept /var/lib/redgres-terminal/password.json
@@ -338,6 +341,7 @@ check 'and changes nothing' test -z "$(cat "${R}/calls")"
 printf '0::/user.slice/user-0.slice/session-3.scope\n' >"${R}/cgroup"
 REDGRES_UNINSTALL_CGROUP="${R}/cgroup" uninstall -y
 check 'the same host is removed over SSH, with the terminal password' gone /opt/redgres /var/lib/redgres-terminal
+check 'a full uninstall removes the job for updates and restarts' gone /etc/systemd/system/redgres-care.{service,timer,path} /var/lib/redgres-care
 check 'a full uninstall removes the job that limits the logs, not the logs' gone /etc/systemd/system/redgres-logs-tidy.{service,timer,path}
 check 'and keeps the journal and the logs of the system' kept /var/log/syslog /var/log/syslog.1 /var/log/journal/system.journal
 

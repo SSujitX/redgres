@@ -540,6 +540,17 @@ redgres_update_release_traps() {
   fi
 }
 
+# One update or rollback at a time, typed by hand or asked for in the console: the
+# second one would take the half-done state of the first for the version to go back
+# to. The lock lasts until this process ends.
+redgres_lock_releases() {
+  [[ -z "${REDGRES_RELEASES_LOCK:-}" ]] || return 0
+  /usr/bin/mkdir -p "${REDGRES_OPT_ROOT}"
+  exec {REDGRES_RELEASES_LOCK}<"${REDGRES_OPT_ROOT}"
+  /usr/bin/flock --nonblock "${REDGRES_RELEASES_LOCK}" ||
+    redgres_die 'another update or rollback of Redgres is running on this server, so nothing was changed. Try again when it is done'
+}
+
 # Live application update: checksum → extract → /opt/redgres/releases/<ver> → current → unit → restart → healthz.
 # Does not install PostgreSQL/Redis packages. Does not reverse data.
 # The running version is left alone when it is healthy and identical; pass
@@ -548,6 +559,7 @@ redgres_update_apply() {
   local release_path="$1" repair="${2:-0}"
   local staging version dest binary_src version_src previous='' current_link releases_dir
 
+  redgres_lock_releases
   redgres_update_verify_checksum "${release_path}"
 
   releases_dir="$(redgres_opt_releases_dir)"
@@ -745,6 +757,7 @@ redgres_rollback_apply() {
   local dest current_link current_previous=''
 
   redgres_rollback_version_ok "${version}" || redgres_die '--to must be a path-safe version token'
+  redgres_lock_releases
   dest="$(redgres_opt_releases_dir)/${version}"
   [[ -d "${dest}" && -x "${dest}/redgres" ]] || redgres_die 'rollback target release is missing'
   current_link="$(redgres_opt_current_link)"

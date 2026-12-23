@@ -208,6 +208,10 @@ func (j *Job) reboot(ctx context.Context, boot Boot) error {
 			return err
 		}
 	}
+	// An update of Redgres by hand holds this lock.
+	if err := j.sys.Run(ctx, j.out, aptEnv, "/usr/bin/flock", "--nonblock", "/opt/redgres", "/bin/true"); err != nil {
+		return fail(servercare.FailedBusy, errors.New("Redgres is being updated"))
+	}
 	j.step(servercare.StepRestarting)
 	if err := j.sys.Run(ctx, j.out, aptEnv, systemctl, "reboot"); err != nil {
 		return err

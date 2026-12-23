@@ -1,0 +1,10 @@
+[Unit]
+Description=Start the job for updates and restarts when the Redgres console asks
+Documentation=https://github.com/SSujitX/redgres
+
+[Path]
+PathChanged=/var/lib/redgres/server-care.request
+Unit=redgres-care.service
+
+[Install]
+WantedBy=multi-user.target
