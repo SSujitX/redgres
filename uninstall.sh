@@ -721,7 +721,7 @@ Usage: uninstall.sh [-y|--force] [--keep-remote] [--purge-all-databases]
 Default (no --app-only): full purge of what Redgres created — application, config,
 SQLite state, Cloudflare DNS/tunnel/Access (via stored API token + domain inventory,
 or reconstructible local Redgres evidence when SQLite is missing), certbot db/rs
-certificates, tunnel units, bootstrap firewall rule, Redgres Docker workloads, the
+certificates, tunnel units, its firewall rules, Redgres Docker workloads, the
 PostgreSQL cluster and PgBouncer Redgres installed, and git checkouts that look like
 this repository (/root/redgres, ~/redgres, or the tree that contains this script).
 The clusters and databases to be deleted are listed before the question.
@@ -757,9 +757,16 @@ if [[ "${APP_ONLY}" -eq 1 && "${PURGE_ALL_DATABASES}" -eq 1 ]]; then
   exit 1
 fi
 
+# Whether PostgreSQL or PgBouncer lets other computers in, as the console set it.
+redgres_uninstall_database_open() {
+  grep -qsFx "listen_addresses = '*'" /etc/postgresql/*/*/conf.d/redgres-listen.conf ||
+    grep -qsE '^auth_hba_file = .*/redgres-hba\.conf$' /etc/pgbouncer/pgbouncer.ini
+}
+
 UNINSTALL_LOCAL_PATHS=(
   "${OPT_ROOT}" "${ETC_ROOT}" "${VAR_ROOT}" "${BACKUP_ROOT}" "${LIBEXEC_ROOT}" "${STATE_ROOT}"
   /var/lib/redgres-tls /var/lib/redgres-release /var/lib/redgres-terminal /var/lib/redgres-care /var/log/redgres /etc/ssl/redgres
+  /var/lib/redgres-access
   /etc/letsencrypt/renewal-hooks/deploy/redgres-copy-certs.sh
   /usr/local/bin/redgres "${UNIT_PATH}"
   /etc/systemd/system/redgres-bootstrap-ufw-remove.service
@@ -769,6 +776,9 @@ UNINSTALL_LOCAL_PATHS=(
   /etc/systemd/system/cloudflared-redgres-restart.service
   /etc/systemd/system/redgres-tls-issue.service
   /etc/systemd/system/redgres-tls-issue.path
+  /etc/systemd/system/redgres-access.path
+  /etc/systemd/system/redgres-access.service
+  /etc/systemd/system/redgres-access-again.service
   /etc/systemd/system/redgres-backup.service
   /etc/systemd/system/redgres-backup.timer
   /etc/systemd/system/redgres-terminal.socket
@@ -795,6 +805,9 @@ count_lines() { [[ -z "${1:-}" ]] && { echo 0; return; }; grep -c . <<<"${1}" ||
 if [[ "${APP_ONLY}" -eq 1 ]]; then
   printf '%b\n' "${YELLOW}${BOLD}This removes the Redgres application binary and systemd unit.${NC}"
   printf '%b\n' "${DIM}Databases, config, state, secrets, and the Cloudflare Tunnel are kept.${NC}"
+  if redgres_uninstall_database_open; then
+    printf '%b\n' "${YELLOW}Other computers can connect to PostgreSQL, and it stays that way. To close it, answer no here and run first: ${OPT_ROOT}/current/redgres access close${NC}"
+  fi
 else
   printf '%b\n' ""
   printf '%b\n' "${RED}${BOLD}  WARNING: This permanently deletes ALL Redgres data on this host.${NC}"
@@ -813,7 +826,7 @@ else
   printf '%b\n' "${DIM}  There is no undo. This script does not create or verify backups.${NC}"
   printf '%b\n' ""
   printf '%b\n' "${DIM}  Also removes: Cloudflare DNS/tunnel/Access (API), certbot db/rs certs, tunnel units,${NC}"
-  printf '%b\n' "${DIM}  bootstrap :8989 firewall rule, Redgres Docker workloads,${NC}"
+  printf '%b\n' "${DIM}  firewall rules for bootstrap :8989 and PostgreSQL, Redgres Docker workloads,${NC}"
   printf '%b\n' "${DIM}  and git clones of this repo at /root/redgres or ~/redgres.${NC}"
   printf '%b\n' "${DIM}  Docker Engine stays installed. Use --keep-remote to skip Cloudflare/certbot.${NC}"
   printf '%b\n' ""
@@ -1899,6 +1912,21 @@ remove_owned_bootstrap_firewall_rules() {
   return 1
 }
 
+# The rules that let other computers reach PostgreSQL. UFW stores the comment
+# redgres-database in hex, and shows no rules at all while it is off.
+remove_database_firewall_rules() {
+  local file rule rules=() ports from
+  command -v ufw >/dev/null 2>&1 || return 0
+  for file in /etc/ufw/user.rules /etc/ufw/user6.rules; do
+    [[ -f "${file}" ]] || continue
+    mapfile -t rules < <(awk '$1 == "###" && $2 == "tuple" && $4 == "allow" && $5 == "tcp" && $NF == "comment=726564677265732d6461746162617365" { print $6, $9 }' "${file}")
+    for rule in "${rules[@]}"; do
+      read -r ports from <<<"${rule}"
+      ufw delete allow from "${from}" to any port "${ports}" proto tcp >/dev/null 2>&1 || return 1
+    done
+  done
+}
+
 # After clusters are dropped and packages purged, remove dirs dpkg leaves behind.
 # Never wipe /var/lib/postgresql while postgresql-* is still installed — that
 # breaks a later fresh pg_createcluster (initdb Permission denied on 18/main).
@@ -1956,6 +1984,9 @@ purge_pgbouncer() {
   elif command -v yum >/dev/null 2>&1; then
     yum remove -y pgbouncer 2>/dev/null || true
   fi
+  # The packages leave what they did not bring, and then the directory as well.
+  rm -f /etc/pgbouncer/redgres-hba.conf 2>/dev/null || true
+  rmdir /etc/pgbouncer 2>/dev/null || true
 }
 
 redgres_quiesce_domain_tls() {
@@ -1985,6 +2016,10 @@ case "${already_removed_rc}" in
   10)
     if ! remove_owned_bootstrap_firewall_rules; then
       printf '%s\n' 'Error: tagged Redgres bootstrap firewall rules could not be removed.' >&2
+      exit 1
+    fi
+    if [[ "${APP_ONLY}" -eq 0 ]] && ! remove_database_firewall_rules; then
+      printf '%s\n' 'Error: the firewall rules for PostgreSQL could not be removed.' >&2
       exit 1
     fi
     redgres_uninstall_enter_safe_cwd || true
@@ -2036,6 +2071,10 @@ if command -v systemctl >/dev/null 2>&1; then
   # The backup needs the binary, and must not run while the databases go away.
   stop_systemd_unit redgres-backup.timer
   stop_systemd_unit redgres-backup.service
+  # Stopped in the middle of a change, it needs the binary to take the change back.
+  stop_systemd_unit redgres-access.path
+  stop_systemd_unit redgres-access-again.service
+  stop_systemd_unit redgres-access.service
   # The sockets first: a call would start their helper again.
   stop_systemd_unit redgres-terminal.socket
   stop_systemd_unit redgres-terminal.service
@@ -2070,6 +2109,9 @@ if remove_bootstrap_firewall; then
 else
   printf '%b\n' "${YELLOW}failed${NC}"
   printf '%b\n' "         ${YELLOW}a firewall rule for port 8989 remains; see: ufw status numbered${NC}" >&2
+fi
+if [[ "${APP_ONLY}" -eq 0 ]] && ! remove_database_firewall_rules; then
+  printf '%b\n' "         ${YELLOW}a firewall rule for PostgreSQL remains; see: ufw status numbered${NC}" >&2
 fi
 
 # ── 3. Docker workloads ──────────────────────────────────────────────────────
@@ -2148,6 +2190,9 @@ step "  ${CYAN}[6/8]${NC} Removing systemd units and helpers... "
 rm -f "${UNIT_PATH}" \
   /etc/systemd/system/redgres-bootstrap-ufw-remove.service \
   /etc/systemd/system/redgres-bootstrap-ufw-remove.path \
+  /etc/systemd/system/redgres-access.path \
+  /etc/systemd/system/redgres-access.service \
+  /etc/systemd/system/redgres-access-again.service \
   /etc/systemd/system/redgres-backup.service \
   /etc/systemd/system/redgres-backup.timer \
   /etc/systemd/system/redgres-terminal.socket \
@@ -2184,6 +2229,8 @@ rm -rf "${OPT_ROOT}" 2>/dev/null || true
 rm -f /usr/local/bin/redgres 2>/dev/null || true
 # What the job for updates found and did last. It means nothing without the job.
 rm -rf /var/lib/redgres-care "${VAR_ROOT}/server-care.request" 2>/dev/null || true
+# Also with kept state: a later install must not apply an old request again.
+rm -rf /var/lib/redgres-access "${VAR_ROOT}/postgres-access.request" 2>/dev/null || true
 
 if [[ "${APP_ONLY}" -eq 0 ]]; then
   rm -rf "${ETC_ROOT}" "${VAR_ROOT}" /var/lib/redgres-tls /var/lib/redgres-release /var/lib/redgres-terminal 2>/dev/null || true
@@ -2298,6 +2345,10 @@ else
   printf '%b\n' "  ${DIM}PostgreSQL and Redis were not removed (--app-only).${NC}"
   if [[ "${REMOVE_DOMAIN_RUNTIME}" -eq 0 && -f /etc/systemd/system/cloudflared-redgres.service ]]; then
     printf '%b\n' "  ${DIM}The Cloudflare Tunnel connector was left running. Stop it with: systemctl disable --now cloudflared-redgres.service${NC}"
+  fi
+  if redgres_uninstall_database_open; then
+    printf '%b\n' "  ${YELLOW}Other computers can still connect to PostgreSQL${NC} (5432 and 6432, firewall rules with the comment redgres-database)."
+    printf '%b\n' "  ${DIM}Close it by hand: docs/OPERATIONS.md, \"PostgreSQL for other computers\"${NC}"
   fi
   printf '%b\n' "  ${DIM}Reinstall the application with the same data: curl -fsSL .../install.sh | sudo bash${NC}"
 fi

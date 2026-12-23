@@ -229,6 +229,47 @@ Project: rotate user, update consumers, verify old password rejected and prefix/
 
 Revoke/rotate in Cloudflare, update only the matching secret file/service, verify tunnel or Certbot independently, inspect account audit logs. Tunnel and DNS tokens are separate blast radii.
 
+## PostgreSQL for other computers
+
+The owner opens and closes it in the console, PostgreSQL → Security overview. The root job `redgres-access` does the work and restarts PostgreSQL and PgBouncer when it opens or closes; a change of the addresses alone restarts nothing and ends the connections of those that are no longer listed. That takes up to a minute when one of them has connected and not logged in yet. What it did stands in `journalctl -u redgres-access`, what is in force in `/var/lib/redgres-access/postgres.result`.
+
+**Close it over SSH**, also when the console does not answer:
+
+```bash
+sudo /opt/redgres/current/redgres access close
+```
+
+It closes the firewall rules, PostgreSQL and PgBouncer, and prints `Closed` only after both answer on `127.0.0.1` and on no other address.
+
+**Close it by hand**, when the application is not installed any more or an older release runs. As root, with `18` as the version of PostgreSQL:
+
+```bash
+echo "listen_addresses = '127.0.0.1'" >/etc/postgresql/18/main/conf.d/redgres-listen.conf
+sed -i -e 's/^listen_addr = .*/listen_addr = 127.0.0.1/' -e 's/^auth_type = .*/auth_type = scram-sha-256/' -e '/^auth_hba_file = /d' /etc/pgbouncer/pgbouncer.ini
+systemctl restart postgresql@18-main pgbouncer
+sed -i '/^# BEGIN redgres-access/,/^# END redgres-access/d' /etc/postgresql/18/main/pg_hba.conf
+rm -f /etc/pgbouncer/redgres-hba.conf
+systemctl reload postgresql@18-main
+ss -Hlnt | grep -E ':(5432|6432) '    # only 127.0.0.1
+ufw status numbered                   # delete the rules with the comment redgres-database
+```
+
+Then run `systemctl start redgres-access` if the job is installed, so that the console shows it.
+
+**When it fails**, everything is as it was before. The console shows one of these reasons:
+
+| Reason | Look at |
+|---|---|
+| `not_managed` | Somebody changed one of the settings in [DEPLOYMENT.md](DEPLOYMENT.md#3-services-and-bindings), or Redgres did not install this PostgreSQL. The journal of `redgres-access` names the setting. |
+| `postgres_failed` | `journalctl -u postgresql@18-main` and `/var/log/postgresql`. Often another program already uses port 5432 on one address, or `pg_hba.conf` has a line that PostgreSQL does not accept (`SELECT * FROM pg_hba_file_rules WHERE error IS NOT NULL`). |
+| `pgbouncer_failed` | `journalctl -u pgbouncer` and `/var/log/postgresql/pgbouncer.log` |
+| `firewall_failed` | `ufw status`. After closing, PostgreSQL is closed all the same; only a rule stayed behind. |
+| `internal` | `journalctl -u redgres-access`, for example a full disk |
+
+A computer that is listed and still cannot connect is most often stopped by the firewall of the hosting provider.
+
+Superusers and other powerful roles are refused by name, and PgBouncer knows the addresses of the server by number. After creating such a role with another tool, or after the server got another address, run `systemctl start redgres-access`; it renews both lists. It also runs at every start of the server.
+
 ## Database destructive action
 
 Before any database drop/truncate: identify owner/consumers, capture a fresh targeted backup, verify checksum/restore feasibility, record ticket/approval, confirm exact target and protection policy, execute through guarded workflow, verify post-state and dependent services. A same-host snapshot alone is insufficient.

@@ -1065,6 +1065,11 @@ redgres_finish_terminal_line() {
   fi
 }
 
+# Whether other computers reach PostgreSQL, as the root job of the console wrote it.
+redgres_database_open() {
+  grep -qs '"open":true' "${REDGRES_ACCESS_RESULT:-/var/lib/redgres-access/postgres.result}"
+}
+
 redgres_finish_box_rows() {
   local origin="$1" login_line="$2" pg_login_line="$3" pg_master_line="$4"
   local app_ver pg_ver docker_ver pgb_ver pgb_line ufw_line ufw_boot os_line closes ttl server
@@ -1115,7 +1120,7 @@ redgres_finish_box_rows() {
     "               or as soon as the domain is confirmed. It does not reopen." \
     "Way back in    ssh -L 8790:127.0.0.1:8790 root@${server}" \
     "               then open http://127.0.0.1:8790 on your own computer" \
-    "Public DB      ports not opened" \
+    "Public DB      $(redgres_database_open && printf 'open, as set in the console' || printf 'ports not opened')" \
     "Terminal       $(redgres_finish_terminal_line)" \
     "Next           sign in, then Domain & Network for TLS"
 }

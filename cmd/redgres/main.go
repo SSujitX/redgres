@@ -60,13 +60,20 @@ func main() {
 		}
 		return
 	}
+	if len(args) > 0 && args[0] == "access" {
+		if err := runAccess(args[1:]); err != nil {
+			os.Stderr.WriteString(err.Error() + "\n")
+			os.Exit(1)
+		}
+		return
+	}
 	if len(args) > 0 && (args[0] == "version" || args[0] == "--version" || args[0] == "-V") {
 		os.Stdout.WriteString(buildinfo.Version + "\n")
 		return
 	}
 	if len(args) > 0 && (args[0] == "serve" || args[0] == "help" || args[0] == "-h" || args[0] == "--help") {
 		if args[0] != "serve" {
-			os.Stderr.WriteString("usage: redgres [serve | create-owner | backup run | backup status | terminal on | terminal off | terminal status | logs serve | logs tidy | care run | version] [flags]\n")
+			os.Stderr.WriteString("usage: redgres [serve | create-owner | backup run | backup status | terminal on | terminal off | terminal status | logs serve | logs tidy | care run | access apply | access close | version] [flags]\n")
 			os.Exit(2)
 		}
 		args = args[1:]
