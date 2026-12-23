@@ -172,6 +172,41 @@ test.describe("access from other computers", () => {
     expect(stored).not.toContain("owner-password");
   });
 
+  for (const viewport of viewports) {
+    test(`keeps the password and the buttons in view after a wrong one at ${viewport.width}x${viewport.height}`, async ({
+      shellPage: page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await mockAccess(page, [closed]);
+      const section = await openSettings(page);
+      await page.route("**/api/v1/postgres/access", (route) =>
+        route.request().method() === "PUT"
+          ? json(route, { error: { code: "reauth_required", message: "no" } }, 403)
+          : route.fallback(),
+      );
+      await section.getByRole("button", { name: "Open access" }).click();
+      const dialog = page.getByRole("dialog");
+      const field = dialog.getByLabel("Your Redgres password");
+      const actions = dialog.locator(".form-actions");
+      const covered = async () => {
+        const [entry, bar] = [await field.boundingBox(), await actions.boundingBox()];
+        return entry!.y + entry!.height - bar!.y;
+      };
+      await page.keyboard.type("198.51.100.4");
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Tab");
+      await expect(field).toBeFocused();
+      expect(await covered()).toBeLessThanOrEqual(0);
+      await page.keyboard.type("wrong");
+      await page.keyboard.press("Enter");
+      await expect(dialog.getByRole("alert")).toHaveText("Your Redgres password is incorrect.");
+      await expect(field).toBeFocused();
+      expect(await covered()).toBeLessThanOrEqual(0);
+      const tops = await actions.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().top));
+      expect(new Set(tops).size).toBe(1);
+    });
+  }
+
   test("tells its states apart without colors, and stands still without motion", async ({ shellPage: page }) => {
     await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
     await mockAccess(page, [{ ...open, sources: ["0.0.0.0/0", "::/0"] }]);
