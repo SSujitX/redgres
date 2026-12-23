@@ -86,6 +86,7 @@ it("installs only what the list shows, and what restarts a database only when it
   expect(listed("Updates that restart PostgreSQL and Redis")).toHaveLength(3);
   expect(within(updates).getByRole("button", { name: "Install 11 updates" })).toBeInTheDocument();
 
+  expect(screen.getByText(/do not say which of their updates are for security/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("radio", { name: "Security only" }));
   expect(listed("Updates")).toHaveLength(6);
   expect(listed("Updates that restart PostgreSQL")).toHaveLength(1);

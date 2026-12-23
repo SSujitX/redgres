@@ -48,6 +48,41 @@ async function hide(page: Page, hidden: boolean) {
 }
 
 test.describe("live stats", () => {
+  test("frees memory and disk from one window, at every size", async ({ shellPage: page }) => {
+    const care = await mockCare(page, waitingState);
+    for (const size of sizes) {
+      await page.setViewportSize(size);
+      await page.goto("/stats");
+      const live = page.getByRole("button", { name: /^Live\. / });
+      const opener = page.getByRole("button", { name: "Free up" });
+      const label = `${size.width}x${size.height}`;
+      // Two buttons of one height on one line, with room between them.
+      const [a, b] = await Promise.all([opener.boundingBox(), live.boundingBox()]);
+      expect([a!.y, a!.height], label).toEqual([b!.y, b!.height]);
+      expect(b!.x - a!.x - a!.width, label).toBeCloseTo(8, 0);
+      await opener.click();
+      const dialog = page.getByRole("dialog", { name: "Free up memory and disk?" });
+      expect(same(await edges(dialog.locator(".care-part")))).toBe(1);
+      await dialog.getByLabel("Your Redgres password").fill(password);
+      const confirm = dialog.getByRole("button", { name: "Free up" });
+      await confirm.scrollIntoViewIfNeeded();
+      await expect(confirm, label).toBeInViewport({ ratio: 1 });
+      expect(await pageWidth(page), label).toBeLessThanOrEqual(size.width);
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(opener).toBeFocused();
+    }
+    await page.getByRole("button", { name: "Free up" }).click();
+    await page.getByLabel("Your Redgres password").fill(password);
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".care-run-on")).toContainText("Cleaning up");
+    expect(care.sent).toEqual([
+      { action: "clean", body: { plan: waitingState.plan, parts: ["memory", "downloads", "packages"], owner_password: password } },
+    ]);
+    care.care.run = careRun({ action: "clean", freed: 412 * 1024 ** 2, freed_memory: 2 * 1024 ** 3 });
+    await expect(page.locator(".care-run-done")).toContainText("412 MB on the disk and 2 GB of memory freed.");
+  });
+
   for (const theme of ["light", "dark"] as const) {
     test(`line up and never scroll sideways, ${theme}`, async ({ shellPage: page }) => {
       test.slow();

@@ -37,8 +37,16 @@ export const parts: Record<CarePart, { name: string; about: string; one: string;
     one: "report",
     many: "reports",
   },
+  memory: {
+    name: "Memory",
+    about:
+      "Copies of files, which Linux keeps because reading them again is faster. A program that needs the memory gets it anyway. Right after this, databases read from the disk and are slower for a while.",
+    one: "",
+    many: "",
+  },
 };
 
+/** What a clean-up removes from the disk. The memory is given back on Live stats only. */
 export const partOrder: CarePart[] = ["downloads", "packages", "images", "crashes"];
 
 /* ------------------------------------------------------------- Versions */
@@ -138,6 +146,9 @@ export function runResult(run: CareRun, rebootNeeded: boolean): string {
         rebootNeeded ? " The server needs a restart to use all of them." : ""
       }`;
     case "clean":
+      if (run.freed_memory) {
+        return `${run.freed ? `${plainSize(run.freed)} on the disk and ` : ""}${plainSize(run.freed_memory)} of memory freed.`;
+      }
       return run.freed ? `${plainSize(run.freed)} freed.` : run.removed ? "The clean-up is done." : "There was nothing left to remove.";
     case "restart":
       return `${serviceName(run.service ?? "")} was restarted and answers again.`;
@@ -194,6 +205,9 @@ export function runFailure({ action, failed, service }: CareRun): { text: string
         next: "output",
       };
     case "too_soon":
+      if (action === "clean") {
+        return { text: "The memory was freed less than ten minutes ago, so nothing was removed. Leave it out, or wait a little.", next: null };
+      }
       return { text: "The server started less than ten minutes ago, so it was not restarted again. Wait a little.", next: null };
     case "interrupted":
       return {

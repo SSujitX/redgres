@@ -736,7 +736,7 @@ UNCHANGED
   fi
 
   if ! redgres_probe_healthz; then
-    redgres_die 'health gate failed; previous binary, config, and TLS helper restored if available'
+    redgres_die 'health gate failed; previous binary, config, and TLS helper restored if available. What it wrote: journalctl --namespace=+redgres -u redgres'
   fi
   REDGRES_UPDATE_GUARD=0
   if [[ -n "${REDGRES_UPDATE_REPAIR_BACKUP}" ]]; then
@@ -820,7 +820,7 @@ redgres_rollback_apply() {
       redgres_enable_start redgres-tls-issue.path || redgres_die 'TLS request path failed after rollback'
     fi
   fi
-  redgres_probe_healthz || redgres_die 'health gate failed after rollback'
+  redgres_probe_healthz || redgres_die 'health gate failed after rollback. What it wrote: journalctl --namespace=+redgres -u redgres'
   REDGRES_ROLLBACK_GUARD=0
   trap - EXIT
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_sync_backup_units >/dev/null 2>&1; then
