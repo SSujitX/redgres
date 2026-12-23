@@ -8,27 +8,56 @@ All notable changes to Redgres will be documented here. The project intends to f
 
 - Redis on servers installed with 1.2.3 or earlier keeps its ACL users in memory only: a Redis restart deletes them. After updating, run the `redis-acl-persist` command that the update prints. Redis restarts for a few seconds.
 - `uninstall.sh` now deletes only the PostgreSQL cluster, PgBouncer, and Redis that Redgres created. `--purge-all-databases` is the explicit way to delete everything.
+- Dropping a database now needs a backup from the last 24 hours that passed its restore test and was copied off the server. Put your copy command in `/etc/redgres-offhost` and name it in `REDGRES_BACKUP_OFFHOST_COMMAND` first ([BACKUP_RECOVERY.md](docs/BACKUP_RECOVERY.md)).
+- Reading and changing rows now signs in to the database as its own project user, no longer as the PostgreSQL administrator. A database whose saved password is missing or no longer works shows its tables, but its rows only after **Rotate**.
+- The terminal of the console is off after an update. To use it, run `sudo /opt/redgres/current/redgres terminal on` once on the server and choose its password. It works over HTTPS or an SSH port forward, never on port 8989.
+- Updating restarts the Cloudflare Tunnel connector once, because it no longer runs as root.
 - TLS issuance answers `202` and continues in the background; read the result from `GET /api/v1/domain`.
 
 ### Added
 
+- The console has a new design, in a light and a dark theme, for phone, tablet and desktop. It works with the keyboard alone, asks before a password that is shown once is lost, and explains in plain words what each action does.
+- A terminal: a root shell on the server, in the console. It asks for a password of its own at every connect, which a small root service checks, so the web process cannot open a shell by itself. A lost connection or an update of Redgres does not end the work. Every opening is in the audit log.
+- A Logs page: Redgres, backups, PostgreSQL, PgBouncer, Redis, pgAdmin, Redis Insight, the tunnel, certificates, sign-ins, the kernel and the system, each on its own, live, with filters for level, time and text. Known kinds of secrets are hidden.
+- API keys: scripts can use the same API as the console, with the rights you choose for each key and an end date. A key only reads unless you allow more, and can never open the terminal, make keys or turn on data changes. The audit log names the key behind every change, and says when one key is used from many addresses. The API describes itself at `/api/v1/openapi.json`.
+- An MCP server at `/mcp`: Claude, Cursor, Codex and other AI assistants can work with the server through 43 tools, as far as their key allows. The API and MCP page has the settings for each client.
+- Complete documentation inside the console: 31 articles and 161 server commands, each with what it does and whether it changes or interrupts something. A command can be copied or put into the terminal.
+- Databases, tables and Redis users open at full width below their list, no longer in a panel at the side.
+- Rows can be added, changed, sorted and deleted, and one table can be emptied. Changes wait until you have seen every old value next to the new one and entered your password. A row that someone else changed in the meantime is not overwritten.
+- A Keys page for Redis: groups, search, every value, changes with the same review, expiry times, and deleting keys.
+- System has a switch for each kind of data change. All of them start turned off. Settings on the server still win.
+- A daily backup of every PostgreSQL database, Redis and the Redgres state. Each set is restored into throwaway copies before it counts as good. Install and update turn it on; System shows the last result; an optional command of yours copies each set off the server.
 - Pages have their own address, so reload, bookmarks, and Back work.
 - `install.sh --release-tarball` installs a local release. A failed install prints the command that continues it. Updates can be retried, and `--repair` reinstalls the running version.
 - The console is always reachable through an SSH port forward, also after the domain was disconnected.
+
+### Security
+
+- Built with Go 1.27.5, which fixes six flaws in Go's own library that Redgres could be reached through.
+- Code stored in a project database, such as a cast, an operator or a trigger, could run with the rights of the PostgreSQL administrator when its rows were read or changed in the console. It now runs only as the user of that database. When a backup is tested, each dump is restored in a throwaway cluster of its own.
+- Text that code in a project database sends along with an error counts toward the size limit in every field.
 
 ### Fixed
 
 - Redis: every ACL change is saved to disk, and rules left by hand-written selectors are cleared. The console warns when Redis cannot save them.
 - PostgreSQL: duplicating a database keeps sequence ownership; a clone interrupted by a restart is never reported as finished without proof; other changes to the same database wait for it; large integer keys are exact; extension tables are not truncated.
+- pgAdmin could not reach PostgreSQL or PgBouncer, because its container had a network of its own and the databases listen on the server only. The next update corrects it.
+- Backup: one database that cannot be dumped or restored no longer stops the backup of the others. The run still counts as failed and names the database, and its last good dump is kept. The console and `redgres backup status` show which databases have no good backup, and why.
+- A project database that is marked as a template stays visible and is backed up.
+- A change of a row whose answer was lost says that it may have been saved, instead of that it failed.
 - Domain: connecting with Cloudflare OAuth works from a normal browser; a failed apply removes what it created; existing DNS records and Access apps are never replaced without confirmation; port 8989 is really closed; a disconnect can be finished with a new token.
-- Sessions: an expired session returns to the sign-in form and clears shown passwords; signing out also ends access to pgAdmin and Redis Insight, including open connections; a sign-in lockout ends without a reload.
-- Long operations are no longer cut off by the server's write timeout.
-- Installer: command failures that were hidden now stop the install; passwords are filtered from logs with Ubuntu's default `awk`; the first-run port is limited to the operator's address by the listener as well as the firewall; another Cloudflare tunnel on the server keeps running.
+- Sessions: an expired session returns to the sign-in form and clears shown passwords; signing out also ends access to pgAdmin and Redis Insight, including open connections, and clears every other tab of the console; a sign-in lockout ends without a reload.
+- Long operations are no longer cut off by the server's write timeout. Dropping a large or busy database is not cancelled halfway; Redgres says when PostgreSQL is still working and records the final result.
+- Domain & Network no longer stays blocked, and a disconnect no longer stays pending, when the root TLS helper is missing. Replacing existing Cloudflare records or Access apps first writes them to the server log.
+- Installer: command failures that were hidden now stop the install; passwords are filtered from logs with Ubuntu's default `awk`; the first-run port is limited to the operator's address by the listener as well as the firewall; another Cloudflare tunnel on the server keeps running. A working Docker engine is used as it is. A server that cannot change its host name, or has no public address of its own, no longer stops the install. The installer says when port 8989 closes for good and how to sign in through SSH afterwards. It notices a service that was enabled but did not start.
+- Uninstall keeps a cloudflared package it did not bring, runs the local script instead of a download, no longer calls `apt-get autoremove`, and checks reliably whether a cluster was really deleted.
+- Servers installed before 1.1.6 get the record of their PostgreSQL cluster with the next update. Without it, renewed certificates did not reach PostgreSQL.
+- The console no longer says Degraded because PgBouncer or Redis was never set up, and Security overview no longer counts PostgreSQL's own database as something to fix.
 - The audit log is bounded to one year and 100,000 rows.
 
 ### Release process
 
-- GitHub Actions are pinned to commits, and a release is published only after the Go, web, and installer tests pass.
+- GitHub Actions are pinned to commits, and a release is published only after the Go, web, and installer tests pass, including the live PostgreSQL and Redis tests, and only from the default branch.
 
 ## 1.2.3 and earlier
 
