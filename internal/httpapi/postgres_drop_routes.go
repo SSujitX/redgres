@@ -5,10 +5,8 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"time"
 
-	"github.com/SSujitX/redgres/internal/auth"
 	"github.com/SSujitX/redgres/internal/backup"
 	"github.com/SSujitX/redgres/internal/changes"
 	"github.com/SSujitX/redgres/internal/postgresadmin"
@@ -19,7 +17,7 @@ const postgresDropCatalogMessage = "Redgres found no usable backup. The database
 const postgresDropVerifyTimeoutMessage = "The backup could not be verified in time. The database was not dropped."
 
 type postgresDropRequest struct {
-	DatabaseConfirmation string `json:"database_confirmation"`
+	DatabaseConfirmation string `json:"database_confirmation" jsonschema:"The name of the database again, to confirm"`
 	OwnerPassword        string `json:"owner_password"`
 }
 
@@ -79,35 +77,22 @@ func (s *Server) handlePostgresDatabaseDrop(w http.ResponseWriter, r *http.Reque
 		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, postgresDropConfirmMessage, map[string]string{"database_confirmation": "invalid"})
 		return
 	}
-	sess := sessionFrom(r)
+	actor := actorFrom(r)
 	meta := map[string]any{"database": database}
 	clientIP := requestClientIP(r)
-	if err := auth.Reauthenticate(s.db, sess.Username, body.OwnerPassword, clientIP, time.Now().UTC()); err != nil {
-		switch {
-		case errors.Is(err, auth.ErrRateLimited):
-			w.Header().Set("Retry-After", strconv.Itoa(int(auth.RateLimitRemaining(err).Seconds())+1))
-			_ = s.audit.Record(sess.Username, "postgres.database.drop", database, "failure", requestID(r), clientIP, meta)
-			s.writeError(w, r, http.StatusTooManyRequests, CodeRateLimited, reauthLimitedMessage)
-			return
-		case errors.Is(err, auth.ErrReauthRequired):
-			_ = s.audit.Record(sess.Username, "postgres.database.drop", database, "failure", requestID(r), clientIP, meta)
-			s.writeError(w, r, http.StatusForbidden, CodeReauthRequired, "Owner password is incorrect")
-			return
-		default:
-			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
-			return
-		}
+	if !s.reauthenticate(w, r, body.OwnerPassword, "postgres.database.drop", database, meta) {
+		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), postgresDropTimeout)
 	defer cancel()
 	if s.postgres == nil {
-		_ = s.audit.Record(sess.Username, "postgres.database.drop", database, "failure", requestID(r), requestClientIP(r), meta)
+		_ = s.audit.Record(actor, "postgres.database.drop", database, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
 		return
 	}
 	dropper, ok := s.postgres.(postgresValidatedDrop)
 	if !ok {
-		_ = s.audit.Record(sess.Username, "postgres.database.drop", database, "failure", requestID(r), requestClientIP(r), meta)
+		_ = s.audit.Record(actor, "postgres.database.drop", database, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
 		return
 	}
@@ -147,8 +132,8 @@ func (s *Server) handlePostgresDatabaseDrop(w http.ResponseWriter, r *http.Reque
 	})
 	var unfinished postgresadmin.DropUnfinished
 	if errors.As(err, &unfinished) {
-		_ = s.audit.Record(sess.Username, "postgres.database.drop", database, "started", requestID(r), clientIP, meta)
-		go s.auditFinishedDrop(unfinished.Final, sess.Username, database, requestID(r), clientIP)
+		_ = s.audit.Record(actor, "postgres.database.drop", database, "started", requestID(r), clientIP, meta)
+		go s.auditFinishedDrop(unfinished.Final, actor, database, requestID(r), clientIP)
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, postgresDropUnfinishedMessage)
 		return
 	}
@@ -158,7 +143,7 @@ func (s *Server) handlePostgresDatabaseDrop(w http.ResponseWriter, r *http.Reque
 			// The data is gone; only the role or vault cleanup failed.
 			outcome, meta["owner"] = "success", result.Owner
 		}
-		_ = s.audit.Record(sess.Username, "postgres.database.drop", database, outcome, requestID(r), requestClientIP(r), meta)
+		_ = s.audit.Record(actor, "postgres.database.drop", database, outcome, requestID(r), requestClientIP(r), meta)
 		var gateErr postgresDropGateError
 		if errors.As(err, &gateErr) {
 			s.writeError(w, r, gateErr.status, gateErr.code, gateErr.message)
@@ -171,7 +156,7 @@ func (s *Server) handlePostgresDatabaseDrop(w http.ResponseWriter, r *http.Reque
 	if result.DroppedRole != "" {
 		successMeta["dropped_role"] = result.DroppedRole
 	}
-	if err := s.audit.Record(sess.Username, "postgres.database.drop", database, "success", requestID(r), requestClientIP(r), successMeta); err != nil {
+	if err := s.audit.Record(actor, "postgres.database.drop", database, "success", requestID(r), requestClientIP(r), successMeta); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
 		return
 	}

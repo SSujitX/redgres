@@ -22,6 +22,7 @@ func newTerminalCommand(t *testing.T, first, second string) (terminalCommand, *b
 		passwords: hostterm.Passwords{Dir: filepath.Join(dir, "terminal")},
 		client:    hostterm.Client{Path: filepath.Join(dir, "none.sock")},
 		readPair:  func() (string, string, error) { return first, second, nil },
+		stop:      func(context.Context) (bool, error) { return false, nil },
 		out:       out,
 	}, out
 }
@@ -49,6 +50,22 @@ func TestTerminalOnStoresThePasswordEvenWithoutTheHelper(t *testing.T) {
 	out.Reset()
 	if err := command.status(context.Background()); err != nil || !strings.Contains(out.String(), "is off") {
 		t.Fatalf("status = %q, %v", out, err)
+	}
+}
+
+// The command of an emergency must not say that a shell is gone while it is not.
+func TestTerminalOffStopsAHelperThatDoesNotAnswer(t *testing.T) {
+	t.Parallel()
+	command, out := newTerminalCommand(t, "", "")
+	command.stop = func(context.Context) (bool, error) { return true, nil }
+	if err := command.off(context.Background()); err != nil || !strings.Contains(out.String(), "The open shell was ended.") {
+		t.Fatalf("off = %q, %v", out, err)
+	}
+	out.Reset()
+	command.stop = func(context.Context) (bool, error) { return true, errors.New("refused") }
+	err := command.off(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "systemctl stop redgres-terminal.service") || strings.Contains(out.String(), "is off") {
+		t.Fatalf("off = %q, %v", out, err)
 	}
 }
 

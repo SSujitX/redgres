@@ -129,7 +129,7 @@ func (s *Server) handlePostgresRow(w http.ResponseWriter, r *http.Request) {
 // them. It answers the request and returns false unless the change is saved.
 func (s *Server) changeTable(w http.ResponseWriter, r *http.Request, action, database string, meta map[string]any, timeout time.Duration, change func(ctx context.Context) (map[string]any, error)) bool {
 	record := func(outcome string) error {
-		return s.audit.Record(sessionFrom(r).Username, action, database, outcome, requestID(r), requestClientIP(r), meta)
+		return s.audit.Record(actorFrom(r), action, database, outcome, requestID(r), requestClientIP(r), meta)
 	}
 	if s.postgres == nil {
 		_ = record("failure")
@@ -154,6 +154,15 @@ func (s *Server) changeTable(w http.ResponseWriter, r *http.Request, action, dat
 	return true
 }
 
+type postgresRowInsertRequest struct {
+	Values map[string]*string `json:"values" jsonschema:"Column name to value, as text. null stores NULL. A column that is left out gets its default"`
+}
+
+type postgresRowInsertResponse struct {
+	Inserted  int    `json:"inserted"`
+	RequestID string `json:"request_id"`
+}
+
 func (s *Server) handlePostgresRowInsert(w http.ResponseWriter, r *http.Request) {
 	if !s.changeAllowed(changes.RowEdit) {
 		s.writeError(w, r, http.StatusForbidden, CodeForbidden, postgresRowsEditOffMessage)
@@ -163,9 +172,7 @@ func (s *Server) handlePostgresRowInsert(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	var body struct {
-		Values map[string]*string `json:"values"`
-	}
+	var body postgresRowInsertRequest
 	if err := decodeJSON(r, &body); err != nil {
 		s.writeDecodeError(w, r, err)
 		return
@@ -180,13 +187,23 @@ func (s *Server) handlePostgresRowInsert(w http.ResponseWriter, r *http.Request)
 		columns, err := s.postgres.InsertRow(ctx, database, schema, table, body.Values)
 		return map[string]any{"inserted": 1, "columns": auditColumns(columns)}, err
 	}) {
-		s.writeJSON(w, r, http.StatusCreated, map[string]any{"inserted": 1, "request_id": requestID(r)})
+		s.writeJSON(w, r, http.StatusCreated, postgresRowInsertResponse{Inserted: 1, RequestID: requestID(r)})
 	}
 }
 
 type postgresRowChange struct {
-	Ref string             `json:"ref"`
-	Set map[string]*string `json:"set"`
+	Ref string             `json:"ref" jsonschema:"Reference from the answer that listed the row. If the row changed since then, nothing is saved"`
+	Set map[string]*string `json:"set" jsonschema:"Column name to new value, as text. null stores NULL"`
+}
+
+type postgresRowsUpdateRequest struct {
+	OwnerPassword string              `json:"owner_password"`
+	Changes       []postgresRowChange `json:"changes" jsonschema:"1 to 100 rows. All of them are saved, or none"`
+}
+
+type postgresRowsUpdateResponse struct {
+	Updated   int    `json:"updated"`
+	RequestID string `json:"request_id"`
 }
 
 func (s *Server) handlePostgresRowsUpdate(w http.ResponseWriter, r *http.Request) {
@@ -198,10 +215,7 @@ func (s *Server) handlePostgresRowsUpdate(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	var body struct {
-		OwnerPassword string              `json:"owner_password"`
-		Changes       []postgresRowChange `json:"changes"`
-	}
+	var body postgresRowsUpdateRequest
 	if err := decodeJSON(r, &body); err != nil {
 		s.writeDecodeError(w, r, err)
 		return
@@ -219,7 +233,7 @@ func (s *Server) handlePostgresRowsUpdate(w http.ResponseWriter, r *http.Request
 		columns, err := s.postgres.UpdateRows(ctx, database, schema, table, rowChanges)
 		return map[string]any{"updated": len(rowChanges), "columns": auditColumns(columns)}, err
 	}) {
-		s.writeJSON(w, r, http.StatusOK, map[string]any{"updated": len(rowChanges), "request_id": requestID(r)})
+		s.writeJSON(w, r, http.StatusOK, postgresRowsUpdateResponse{Updated: len(rowChanges), RequestID: requestID(r)})
 	}
 }
 
@@ -264,6 +278,16 @@ func parseRowRefs(raw []string, most int) ([]postgresadmin.RowRef, bool) {
 	return refs, true
 }
 
+type postgresTableTruncateRequest struct {
+	TableConfirmation string `json:"table_confirmation" jsonschema:"The name of the table again, to confirm"`
+	OwnerPassword     string `json:"owner_password"`
+}
+
+type okResponse struct {
+	OK        bool   `json:"ok"`
+	RequestID string `json:"request_id"`
+}
+
 func (s *Server) handlePostgresTableTruncate(w http.ResponseWriter, r *http.Request) {
 	if !s.changeAllowed(changes.Truncate) {
 		s.writeError(w, r, http.StatusForbidden, CodeForbidden, postgresTruncateOffMessage)
@@ -273,10 +297,7 @@ func (s *Server) handlePostgresTableTruncate(w http.ResponseWriter, r *http.Requ
 	if !ok {
 		return
 	}
-	var body struct {
-		TableConfirmation string `json:"table_confirmation"`
-		OwnerPassword     string `json:"owner_password"`
-	}
+	var body postgresTableTruncateRequest
 	if err := decodeJSON(r, &body); err != nil {
 		s.writeDecodeError(w, r, err)
 		return
@@ -292,7 +313,7 @@ func (s *Server) handlePostgresTableTruncate(w http.ResponseWriter, r *http.Requ
 	if s.changeTable(w, r, "postgres.table.truncate", database, meta, postgresTruncateTimeout, func(ctx context.Context) (map[string]any, error) {
 		return nil, s.postgres.TruncateTable(ctx, database, schema, table)
 	}) {
-		s.writeJSON(w, r, http.StatusOK, map[string]any{"ok": true, "request_id": requestID(r)})
+		s.writeJSON(w, r, http.StatusOK, okResponse{OK: true, RequestID: requestID(r)})
 	}
 }
 

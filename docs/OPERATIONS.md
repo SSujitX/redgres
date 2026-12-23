@@ -126,7 +126,7 @@ Reset only through local root/CLI workflow, revoke all sessions, review login/au
 
 ### Terminal of the console
 
-`redgres terminal off` on the server ends the open shell at once and removes the password; `redgres terminal on` sets a new one. The same applies when the password may be known to someone else, or when the owner password or a session was exposed: a session alone opens no shell, but the terminal password was typed into the same console. Then read `journalctl -u redgres-terminal`: openings, refusals and ends stand there with the client address, where the web process cannot change them. To take the terminal off the server for good, also run `systemctl disable --now redgres-terminal.socket`; updates respect that.
+`redgres terminal off` on the server ends the open shell and removes the password. When the helper does not answer, it stops the service `redgres-terminal`, and if that fails too it says so instead of reporting success; `redgres terminal on` sets a new one. The same applies when the password may be known to someone else, or when the owner password or a session was exposed: a session alone opens no shell, but the terminal password was typed into the same console. Then read `journalctl -u redgres-terminal`: openings, refusals and ends stand there with the client address, where the web process cannot change them. To take the terminal off the server for good, also run `systemctl disable --now redgres-terminal.socket`; updates respect that.
 
 ### PostgreSQL project
 

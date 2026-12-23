@@ -36,6 +36,9 @@ func TestHideSecretsEveryShape(t *testing.T) {
 		{"text", `login failed password=` + canary + ` user=app`, canary, "user=app"},
 		{"text colon", `passwd: ` + canary, canary, "passwd: "},
 		{"env", `PGPASSWORD=` + canary + ` psql -h db`, canary, "psql -h db"},
+		{"env pwd", `PWD=/` + canary + ` run`, canary, " run"},
+		{"name in value", `a=token=` + canary + ` run`, canary, "a=token="},
+		{"key before", `key=password=` + canary + ` run`, canary, " run"},
 		{"env short", `DB_PASS=` + canary + ` run`, canary, " run"},
 		{"quoted", `connect password="a b ` + canary + `" host=db`, canary, "host=db"},
 		{"conninfo", `host=db password='a\'b ` + canary + `' port=5432`, canary, "port=5432"},
@@ -134,6 +137,7 @@ func TestHideSecretsLeavesTheRest(t *testing.T) {
 		`[UFW BLOCK] IN=eth0 OUT= SRC=203.0.113.7 DST=198.51.100.7 PROTO=TCP SPT=5 DPT=23`,
 		`status installed passwd:amd64 1:4.13+dfsg1-4ubuntu3.2`,
 		`upgrade libsecret-1-0:amd64 0.21.4-1build3 0.21.4-1build4`,
+		`root : TTY=pts/0 ; PWD=/var/lib/my keys ; USER=root ; COMMAND=/usr/bin/id`,
 		`ALTER ROLE app PASSWORD NULL`,
 		`6b83f9c3211ed4aaf196d96d182e4e60e3e2896f0fc8aeccc54b5597e551c6b4`,
 	} {
@@ -145,11 +149,13 @@ func TestHideSecretsLeavesTheRest(t *testing.T) {
 
 // Hiding must stay linear: a log line is written by whoever can connect.
 func TestHideSecretsIsLinear(t *testing.T) {
-	for _, part := range []string{"password", "password=", "password '", "a://b:", "a://b:c@", "$a$", "PASSWORD $a$ ", "key (a", "insert into a (", "eyJ", "'", `\"`, "AUTH ", "/*", "alter role password ", "user a >", "-----BEGIN PRIVATE KEY-----", "Cookie:", "redis-cli -a", "token to "} {
+	for _, part := range []string{"password", "password=", "password '", "a://b:", "a://b:c@", "$a$", "PASSWORD $a$ ", "key (a", "insert into a (", "eyJ", "'", `\"`, "AUTH ", "/*", "alter role password ", "user a >", "-----BEGIN PRIVATE KEY-----", "Cookie:", "redis-cli -a", "token to ",
+		"key=", "key:", "key to ", "pass=key=", "a=token=", `key="`, `key=\"`, "key='", "key=[", "--key ", `--key "`, `--key '\`,
+		"--key=", "x-key: ", "PWD=/a ", "PWD=/a ; ", "PWD=/a ; USER="} {
 		text := strings.Repeat(part, maxRecord/len(part))
 		start := time.Now()
 		hideSecrets(text)
-		if took := time.Since(start); took > 5*time.Second {
+		if took := time.Since(start); took > 3*time.Second {
 			t.Errorf("%q repeated over %d KiB took %v", part, maxRecord>>10, took)
 		} else if took > 300*time.Millisecond {
 			t.Logf("%q: %v", part, took)

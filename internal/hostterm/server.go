@@ -36,6 +36,7 @@ type Server struct {
 
 	mu      sync.Mutex
 	session *session
+	since   time.Time // when the password was set that opened the shell last
 	open    int       // connections
 	idle    time.Time // since when there is neither a shell nor a connection
 }
@@ -116,14 +117,26 @@ func (h *Server) leave() {
 }
 
 // tick applies the time limits. It reports whether the helper can go.
+//
+// It also looks at the password file. `redgres terminal off` asks the helper to
+// end the shell, but that call can fail: the socket may be turned off, or the web
+// process may hold every connection.
 func (h *Server) tick() bool {
 	h.mu.Lock()
-	s := h.session
+	s, opened := h.session, h.since
 	now := h.now()
 	idle := s == nil && h.open == 0 && now.Sub(h.idle) >= h.limits.idleExit
 	h.mu.Unlock()
 	if s != nil {
-		if reason := s.expire(now); reason != "" {
+		reason := s.expire(now)
+		since, err := h.Passwords.On()
+		switch {
+		case errors.Is(err, ErrOff):
+			reason = ReasonEnded
+		case err == nil && !since.Equal(opened):
+			s.lock(now)
+		}
+		if reason != "" {
 			s.hangup(reason)
 		}
 	}
@@ -217,14 +230,17 @@ func (h *Server) openShell(req request) answer {
 		return answer{Refused: refusedRequest}
 	}
 	h.verifying.Lock()
-	err := h.Passwords.Check(req.Password, h.now())
+	since, err := h.Passwords.On()
+	if err == nil {
+		err = h.Passwords.Check(req.Password, h.now())
+	}
 	h.verifying.Unlock()
 	if err != nil {
 		reply := h.refusal(err)
 		h.note(slog.LevelWarn, "terminal opening refused", req, slog.String("reason", reply.Refused))
 		return reply
 	}
-	s, resumed, err := h.shell(req.Cols, req.Rows)
+	s, resumed, err := h.shell(req.Cols, req.Rows, since)
 	if err != nil {
 		return h.refusal(err)
 	}
@@ -240,9 +256,10 @@ func (h *Server) openShell(req request) answer {
 }
 
 // shell returns the running shell, or starts one.
-func (h *Server) shell(cols, rows int) (s *session, resumed bool, err error) {
+func (h *Server) shell(cols, rows int, since time.Time) (s *session, resumed bool, err error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.since = since
 	if h.session != nil && !h.session.over() {
 		return h.session, true, nil
 	}

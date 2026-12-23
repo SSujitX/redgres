@@ -26,6 +26,11 @@ type changeSwitch struct {
 	SetBy   string       `json:"set_by"`
 }
 
+type changeSwitchesBody struct {
+	Switches  []changeSwitch `json:"switches"`
+	RequestID string         `json:"request_id"`
+}
+
 func (s *Server) changeFixed(name changes.Name) bool {
 	return s.cfg.FeaturesFixed[name] || s.cfg.FeatureOn(name)
 }
@@ -57,7 +62,7 @@ func (s *Server) handleChangeSwitches(w http.ResponseWriter, r *http.Request) {
 		}
 		switches = append(switches, item)
 	}
-	s.writeJSON(w, r, http.StatusOK, map[string]any{"switches": switches, "request_id": requestID(r)})
+	s.writeJSON(w, r, http.StatusOK, changeSwitchesBody{Switches: switches, RequestID: requestID(r)})
 }
 
 // handleChangeSwitchSet asks for the owner password to allow a kind of change.
@@ -112,8 +117,17 @@ func (s *Server) handleChangeSwitchSet(w http.ResponseWriter, r *http.Request) {
 }
 
 // reauthenticate checks the owner password for one action. On a refusal it
-// records the failure, answers the request and returns false.
+// records the failure, answers the request and returns false. An API key passes
+// without a password.
 func (s *Server) reauthenticate(w http.ResponseWriter, r *http.Request, password, action, target string, meta map[string]any) bool {
+	if _, byKey := keyFrom(r); byKey {
+		// The owner entered it when they made the key.
+		if password != "" {
+			s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, keyPasswordMessage, map[string]string{"owner_password": "not_with_key"})
+			return false
+		}
+		return true
+	}
 	sess := sessionFrom(r)
 	clientIP := requestClientIP(r)
 	err := auth.Reauthenticate(s.db, sess.Username, password, clientIP, time.Now().UTC())

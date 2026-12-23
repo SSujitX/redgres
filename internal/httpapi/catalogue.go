@@ -1,0 +1,287 @@
+package httpapi
+
+import (
+	"net/http"
+	"reflect"
+
+	"github.com/google/jsonschema-go/jsonschema"
+
+	"github.com/SSujitX/redgres/internal/audit"
+	"github.com/SSujitX/redgres/internal/changes"
+	"github.com/SSujitX/redgres/internal/hostlogs"
+	"github.com/SSujitX/redgres/internal/redisadmin"
+)
+
+// effect is what a call does to the server.
+type effect string
+
+const (
+	effectRead    effect = "read"
+	effectAdd     effect = "add"
+	effectChange  effect = "change"
+	effectDestroy effect = "destroy"
+)
+
+// endpoint is one route of the API. The router, the OpenAPI document and the MCP
+// tools are made from it, so they cannot disagree. The zero value is closed to
+// API keys.
+type endpoint struct {
+	method, path string
+	handler      http.HandlerFunc
+	capabilities []string
+	summary      string
+	detail       string
+	effect       effect
+
+	keys    bool   // an API key with the capabilities may use it
+	tool    string // name of the MCP tool
+	console string // why no key may use it
+	public  bool   // open without signing in
+
+	secret  bool         // the answer holds a password
+	stored  bool         // the answer holds text that others wrote
+	change  changes.Name // the change switch that must be on
+	long    bool         // may take longer than an ordinary request
+	domain  bool         // one at a time with the other changes of the domain
+	isUse   func(*http.Request) bool
+	query   []queryParam
+	body    reflect.Type
+	answer  reflect.Type
+	created int // status of success when it is not 200
+}
+
+type queryParam struct {
+	name     string
+	required bool
+	schema   *jsonschema.Schema
+}
+
+func text(description string, enum ...any) *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Description: description, Enum: enum}
+}
+
+func number(description string, low, high int) *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "integer", Description: description, Minimum: jsonschema.Ptr(float64(low)), Maximum: jsonschema.Ptr(float64(high))}
+}
+
+func answers[T any]() reflect.Type { return reflect.TypeFor[T]() }
+
+const (
+	consoleSession  = "It belongs to the signed-in browser."
+	consoleKeys     = "A key that could make keys could give itself more rights and a longer life."
+	consoleSwitches = "The switches are the owner's second lock. A key works within them and cannot turn them."
+	consoleTerminal = "The terminal is a root shell. It opens only for the owner, with its own password."
+	consoleDomain   = "The domain and its access rules are the door to this console. A mistake there locks the owner out."
+	consoleTools    = "It opens pgAdmin or Redis Insight in the owner's browser. They have no limits of their own."
+
+	tablePathPrefix = "/api/v1/postgres/databases/{db}/tables/{schema}/{table}"
+)
+
+func (s *Server) endpoints() []endpoint {
+	list := []endpoint{
+		{method: "GET", path: "/api/v1/healthz", handler: s.handleHealthz, public: true, effect: effectRead,
+			summary: "Check that Redgres answers"},
+		{method: "GET", path: "/api/v1/openapi.json", handler: s.handleOpenAPI, keys: true, effect: effectRead, capabilities: []string{"platform.read"},
+			summary: "This description of the API"},
+
+		{method: "GET", path: "/api/v1/status", handler: s.handleStatus, keys: true, tool: "redgres_status", effect: effectRead, capabilities: []string{"platform.read"},
+			summary: "Health of PostgreSQL, PgBouncer, Redis and Redgres", answer: answers[statusBody]()},
+		{method: "GET", path: "/api/v1/backup", handler: s.handleBackup, keys: true, tool: "redgres_backup_status", effect: effectRead, capabilities: []string{"platform.read"},
+			summary: "Last backup, restore test and copy on another machine", answer: answers[backupBody]()},
+		{method: "GET", path: "/api/v1/settings/changes", handler: s.handleChangeSwitches, keys: true, tool: "redgres_change_switches", effect: effectRead, capabilities: []string{"platform.read"},
+			summary: "Which kinds of data changes are allowed", detail: "Only the owner can turn a switch on, in the console under System.", answer: answers[changeSwitchesBody]()},
+		{method: "GET", path: "/api/v1/operations/{id}", handler: s.handleGetOperation, keys: true, tool: "redgres_operation", effect: effectRead, capabilities: []string{"platform.read"},
+			summary: "State of a task that runs in the background", detail: "Duplicating a database answers at once with the id of such a task. Ask again every few seconds until status is succeeded, failed or indeterminate.", answer: answers[operationGetBody]()},
+		{method: "GET", path: "/api/v1/search", handler: s.handleSearch, keys: true, tool: "redgres_search", effect: effectRead, capabilities: []string{"platform.read", "postgres.read", "redis.read"},
+			summary: "Find databases and Redis ACL users by name", answer: answers[searchResponse](),
+			query: []queryParam{
+				{"q", true, text("Part of a name, 1 to 128 characters")},
+				{"limit", false, number("Results in each group. Default 20", 1, maxSearchLimit)},
+			}},
+
+		{method: "GET", path: "/api/v1/logs", handler: s.handleLogSources, keys: true, tool: "redgres_log_sources", effect: effectRead, capabilities: []string{"platform.logs"},
+			summary: "The logs of this server that can be read", answer: answers[logSourcesBody]()},
+		{method: "GET", path: "/api/v1/logs/{source}", handler: s.handleLogRead, keys: true, tool: "redgres_read_log", effect: effectRead, capabilities: []string{"platform.logs"}, stored: true,
+			isUse:   func(r *http.Request) bool { return !r.URL.Query().Has("after") }, // an open page asks every two seconds
+			summary: "Read one log, oldest line first", detail: "Without before or after it returns the newest lines. Send older as before to go back, and newest as after to get only new lines.", answer: answers[logPageBody](),
+			query: []queryParam{
+				{"limit", false, number("Lines. Default 200", 1, hostlogs.MaxLimit)},
+				{"level", false, text("This level and worse", "error", "warning", "info", "debug")},
+				{"q", false, text("Only lines with this text, at most 200 characters")},
+				{"since", false, text("Only lines from this long ago until now", "15m", "1h", "24h", "7d")},
+				{"before", false, text("Position from an earlier answer")},
+				{"after", false, text("Position from an earlier answer")},
+			}},
+		{method: "GET", path: "/api/v1/audit", handler: s.handleAuditEvents, keys: true, tool: "redgres_audit_log", effect: effectRead, capabilities: []string{"audit.read"},
+			summary: "Who did what in Redgres, newest first", answer: answers[auditEventsBody](),
+			query: []queryParam{
+				{"limit", false, number("Events", 1, audit.MaxListLimit)},
+				{"cursor", false, text("next_cursor from the answer before")},
+			}},
+
+		{method: "GET", path: "/api/v1/postgres/databases", handler: s.handlePostgresDatabases, keys: true, tool: "redgres_list_databases", effect: effectRead, capabilities: []string{"postgres.read"},
+			summary: "List the project databases", answer: answers[postgresListBody]()},
+		{method: "POST", path: "/api/v1/postgres/databases", handler: s.handlePostgresDatabasesCreate, keys: true, tool: "redgres_create_database", effect: effectAdd, secret: true, long: true, capabilities: []string{"postgres.provision"},
+			summary: "Create a database with its own role", detail: "The answer holds the password of the role and, when a domain is connected, the connection addresses.", body: answers[postgresCreateRequest](), answer: answers[postgresRevealResponse](), created: http.StatusCreated},
+		{method: "GET", path: "/api/v1/postgres/databases/{db}", handler: s.handlePostgresDatabase, keys: true, tool: "redgres_get_database", effect: effectRead, capabilities: []string{"postgres.read"},
+			summary: "Size, owner and security of one database", answer: answers[postgresDetailsBody]()},
+		{method: "DELETE", path: "/api/v1/postgres/databases/{db}", handler: s.handlePostgresDatabaseDrop, keys: true, tool: "redgres_drop_database", effect: effectDestroy, long: true, change: changes.Drop, capabilities: []string{"postgres.destructive"},
+			summary: "Delete a database with all its data and its role", detail: "It cannot be undone. Redgres refuses without a backup from the last 24 hours that passed its restore test and was copied to another machine.", body: answers[postgresDropRequest](), answer: answers[postgresDropResponse]()},
+		{method: "POST", path: "/api/v1/postgres/databases/{db}/duplicate", handler: s.handlePostgresDatabasesDuplicate, keys: true, tool: "redgres_duplicate_database", effect: effectAdd, capabilities: []string{"postgres.provision"},
+			summary: "Copy a database under a new name with a new role", detail: "It runs in the background. Follow it with the id in the answer.", body: answers[postgresDuplicateRequest](), answer: answers[postgresDuplicateAcceptedBody](), created: http.StatusAccepted},
+		{method: "POST", path: "/api/v1/postgres/databases/{db}/truncate", handler: s.handlePostgresDatabaseTruncate, keys: true, tool: "redgres_empty_database", effect: effectDestroy, long: true, change: changes.Truncate, capabilities: []string{"postgres.destructive"},
+			summary: "Delete all rows of all tables in a database", detail: "The tables stay. It cannot be undone.", body: answers[postgresTruncateRequest](), answer: answers[postgresTruncateResponse]()},
+		{method: "GET", path: "/api/v1/postgres/databases/{db}/connection", handler: s.handlePostgresConnection, keys: true, tool: "redgres_database_connection", effect: effectRead, capabilities: []string{"postgres.read"},
+			summary: "How to connect to a database, without its password", answer: answers[postgresConnectionBody]()},
+		{method: "POST", path: "/api/v1/postgres/databases/{db}/connection/reveal", handler: s.handlePostgresConnectionReveal, keys: true, tool: "redgres_reveal_database_password", effect: effectRead, secret: true, capabilities: []string{"postgres.credentials"},
+			summary: "Show the password of a database", answer: answers[postgresRevealResponse]()},
+		{method: "POST", path: "/api/v1/postgres/databases/{db}/credentials/rotate", handler: s.handlePostgresCredentialsRotate, keys: true, tool: "redgres_rotate_database_password", effect: effectChange, secret: true, long: true, capabilities: []string{"postgres.credentials"},
+			summary: "Give a database a new password", detail: "The old one stops working at once, so every program that uses it needs the new one.", body: answers[postgresRotateRequest](), answer: answers[postgresRevealResponse]()},
+		{method: "GET", path: "/api/v1/postgres/databases/{db}/tables", handler: s.handlePostgresTables, keys: true, tool: "redgres_list_tables", effect: effectRead, capabilities: []string{"postgres.read"},
+			summary: "List the tables of a database", answer: answers[postgresTablesBody]()},
+		{method: "GET", path: tablePathPrefix + "/primary-key", handler: s.handlePostgresPrimaryKey, keys: true, tool: "redgres_table_primary_key", effect: effectRead, capabilities: []string{"postgres.read"},
+			summary: "The columns of a table's primary key", answer: answers[postgresPrimaryKeyBody]()},
+		{method: "GET", path: tablePathPrefix + "/rows", handler: s.handlePostgresRows, keys: true, tool: "redgres_read_rows", effect: effectRead, stored: true, capabilities: []string{"postgres.read"},
+			summary: "Read the rows of a table", detail: "Each row has a reference in refs that is needed to change or delete it. Long values are shortened and named in cut; read the row alone to see more of them.", answer: answers[postgresRowsBody](),
+			query: []queryParam{
+				{"q", false, text("Only rows with this text, at most 128 characters")},
+				{"column", false, text("Look for q in this column only")},
+				{"sort", false, text("Sort by this column")},
+				{"dir", false, text("Direction of the sort", "asc", "desc")},
+				{"offset", false, &jsonschema.Schema{Type: "integer", Description: "Rows to skip", Minimum: jsonschema.Ptr(0.0)}},
+				{"limit", false, number("Rows. Default 50", 1, 500)},
+			}},
+		{method: "GET", path: tablePathPrefix + "/row", handler: s.handlePostgresRow, keys: true, tool: "redgres_read_row", effect: effectRead, stored: true, capabilities: []string{"postgres.read"},
+			summary: "Read one row with its long values", answer: answers[postgresRowBody](),
+			query: []queryParam{{"ref", true, text("Reference from the answer that listed the rows")}}},
+		{method: "POST", path: tablePathPrefix + "/rows", handler: s.handlePostgresRowInsert, keys: true, tool: "redgres_insert_row", effect: effectAdd, long: true, change: changes.RowEdit, capabilities: []string{"postgres.destructive"},
+			summary: "Add a row to a table", body: answers[postgresRowInsertRequest](), answer: answers[postgresRowInsertResponse](), created: http.StatusCreated},
+		{method: "PATCH", path: tablePathPrefix + "/rows", handler: s.handlePostgresRowsUpdate, keys: true, tool: "redgres_update_rows", effect: effectChange, long: true, change: changes.RowEdit, capabilities: []string{"postgres.destructive"},
+			summary: "Change values in rows of a table", detail: "The old values are not kept.", body: answers[postgresRowsUpdateRequest](), answer: answers[postgresRowsUpdateResponse]()},
+		{method: "DELETE", path: tablePathPrefix + "/rows", handler: s.handlePostgresRowsDelete, keys: true, tool: "redgres_delete_rows", effect: effectDestroy, long: true, change: changes.RowDelete, capabilities: []string{"postgres.destructive"},
+			summary: "Delete rows of a table", detail: "It cannot be undone.", body: answers[postgresRowsDeleteRequest](), answer: answers[postgresRowsDeleteResponse]()},
+		{method: "POST", path: tablePathPrefix + "/truncate", handler: s.handlePostgresTableTruncate, keys: true, tool: "redgres_empty_table", effect: effectDestroy, long: true, change: changes.Truncate, capabilities: []string{"postgres.destructive"},
+			summary: "Delete all rows of a table", detail: "The table stays. It cannot be undone.", body: answers[postgresTableTruncateRequest](), answer: answers[okResponse]()},
+		{method: "GET", path: "/api/v1/postgres/security", handler: s.handlePostgresSecurity, keys: true, tool: "redgres_postgres_security", effect: effectRead, capabilities: []string{"postgres.read"},
+			summary: "Open databases, missing passwords and current connections", answer: answers[postgresSecurityBody]()},
+
+		{method: "GET", path: "/api/v1/redis/status", handler: s.handleRedisStatus, keys: true, tool: "redgres_redis_status", effect: effectRead, capabilities: []string{"redis.read"},
+			summary: "Version, memory and number of keys of Redis", answer: answers[redisStatusBody]()},
+		{method: "GET", path: "/api/v1/redis/presets", handler: s.handleRedisPresets, keys: true, tool: "redgres_redis_presets", effect: effectRead, capabilities: []string{"redis.read"},
+			summary: "The ready-made permissions for Redis ACL users", answer: answers[redisPresetsBody]()},
+		{method: "GET", path: "/api/v1/redis/commands", handler: s.handleRedisCommands, keys: true, tool: "redgres_redis_commands", effect: effectRead, capabilities: []string{"redis.read"},
+			summary: "The commands a Redis ACL user can be given", answer: answers[redisCommandsBody]()},
+		{method: "GET", path: "/api/v1/redis/users", handler: s.handleRedisUsers, keys: true, tool: "redgres_list_redis_users", effect: effectRead, capabilities: []string{"redis.read"},
+			summary: "List the Redis ACL users", answer: answers[redisUsersListBody]()},
+		{method: "POST", path: "/api/v1/redis/users", handler: s.handleRedisUsersCreate, keys: true, tool: "redgres_create_redis_user", effect: effectAdd, secret: true, capabilities: []string{"redis.provision"},
+			summary: "Create a Redis ACL user", detail: "The answer holds the password. It is shown this once.", body: answers[redisCreateRequest](), answer: answers[redisUserCreateResponse](), created: http.StatusCreated},
+		{method: "GET", path: "/api/v1/redis/users/{username}", handler: s.handleRedisUser, keys: true, tool: "redgres_get_redis_user", effect: effectRead, capabilities: []string{"redis.read"},
+			summary: "Permissions of one Redis ACL user", answer: answers[redisUserBody]()},
+		{method: "PATCH", path: "/api/v1/redis/users/{username}", handler: s.handleRedisUserPatch, keys: true, tool: "redgres_update_redis_user", effect: effectChange, capabilities: []string{"redis.provision"},
+			summary: "Change what a Redis ACL user may do", detail: "The new permissions replace the old ones.", body: answers[redisPatchRequest](), answer: answers[redisUserEnableResponse]()},
+		{method: "DELETE", path: "/api/v1/redis/users/{username}", handler: s.handleRedisUserDelete, keys: true, tool: "redgres_delete_redis_user", effect: effectDestroy, capabilities: []string{"redis.destructive"},
+			summary: "Delete a Redis ACL user", detail: "Programs that sign in with it stop working. The keys it wrote stay.", body: answers[redisDeleteRequest](), answer: answers[redisUserDeleteResponse]()},
+		{method: "POST", path: "/api/v1/redis/users/{username}/enable", handler: s.handleRedisUserEnable, keys: true, tool: "redgres_enable_redis_user", effect: effectChange, capabilities: []string{"redis.provision"},
+			summary: "Let a Redis ACL user sign in again", answer: answers[redisUserEnableResponse]()},
+		{method: "POST", path: "/api/v1/redis/users/{username}/disable", handler: s.handleRedisUserDisable, keys: true, tool: "redgres_disable_redis_user", effect: effectChange, capabilities: []string{"redis.provision"},
+			summary: "Stop a Redis ACL user from signing in", answer: answers[redisUserEnableResponse]()},
+		{method: "POST", path: "/api/v1/redis/users/{username}/credentials/rotate", handler: s.handleRedisUserRotate, keys: true, tool: "redgres_rotate_redis_user_password", effect: effectChange, secret: true, capabilities: []string{"redis.credentials"},
+			summary: "Give a Redis ACL user a new password", detail: "The old one stops working at once. The new one is shown this once.", answer: answers[redisUserRotateResponse]()},
+		{method: "GET", path: "/api/v1/redis/keys/groups", handler: s.handleRedisKeyGroups, keys: true, tool: "redgres_redis_key_groups", effect: effectRead, stored: true, capabilities: []string{"redis.read"},
+			summary: "Count the Redis keys by the parts of their names", answer: answers[redisKeyGroupsBody](),
+			query: []queryParam{{"prefix", false, text("Only keys that begin with this, such as shop:")}}},
+		{method: "GET", path: "/api/v1/redis/keys", handler: s.handleRedisKeys, keys: true, tool: "redgres_list_redis_keys", effect: effectRead, stored: true, capabilities: []string{"redis.read"},
+			summary: "List Redis keys with type, expiry and size", detail: "Each key has an id that the other calls need. Send cursor again until it comes back empty.", answer: answers[redisKeysBody](),
+			query: []queryParam{
+				{"prefix", false, text("Only keys that begin with this")},
+				{"q", false, text("Only keys with this text in their name")},
+				{"type", false, text("Only keys of this type", redisadmin.TypeString, redisadmin.TypeHash, redisadmin.TypeList, redisadmin.TypeSet, redisadmin.TypeZSet, redisadmin.TypeStream)},
+				{"cursor", false, text("cursor from the answer before")},
+				{"limit", false, number("Keys. Default 50", 1, redisadmin.MaxKeyPage)},
+			}},
+		{method: "DELETE", path: "/api/v1/redis/keys", handler: s.handleRedisKeysDelete, keys: true, tool: "redgres_delete_redis_keys", effect: effectDestroy, change: changes.RedisDelete, capabilities: []string{"redis.destructive"},
+			summary: "Delete Redis keys", detail: "It cannot be undone.", body: answers[redisKeysDeleteRequest](), answer: answers[redisKeysDeleteResponse]()},
+		{method: "GET", path: "/api/v1/redis/keys/value", handler: s.handleRedisKeyValue, keys: true, tool: "redgres_read_redis_key", effect: effectRead, stored: true, capabilities: []string{"redis.read"},
+			summary: "Read the value of a Redis key", detail: "text holds a string. The other types come as entries, at most 100 at a time.", answer: answers[redisKeyValueBody](),
+			query: []queryParam{
+				{"id", true, text("The id of the key from the list of keys")},
+				{"cursor", false, text("cursor from the answer before")},
+			}},
+		{method: "PATCH", path: "/api/v1/redis/keys/value", handler: s.handleRedisKeyEdit, keys: true, tool: "redgres_edit_redis_key", effect: effectChange, change: changes.RedisEdit, capabilities: []string{"redis.destructive"},
+			summary: "Change the value of a Redis key", detail: "The old values are not kept.", body: answers[redisKeyEditRequest](), answer: answers[redisKeyEditResponse]()},
+		{method: "PATCH", path: "/api/v1/redis/keys/expiry", handler: s.handleRedisKeyExpiry, keys: true, tool: "redgres_set_redis_key_expiry", effect: effectChange, change: changes.RedisEdit, capabilities: []string{"redis.destructive"},
+			summary: "Set or remove the expiry of a Redis key", body: answers[redisKeyExpiryRequest](), answer: answers[redisKeyExpiryResponse]()},
+
+		{method: "POST", path: "/api/v1/auth/login", handler: s.handleLogin, public: true, console: consoleSession, effect: effectChange,
+			summary: "Sign in to the console"},
+		{method: "POST", path: "/api/v1/auth/logout", handler: s.handleLogout, console: consoleSession, effect: effectChange,
+			summary: "Sign out of the console"},
+		{method: "POST", path: "/api/v1/auth/password", handler: s.handleOwnerChangePassword, console: "With the owner password a key would own the server.", effect: effectChange,
+			summary: "Change the owner password"},
+		{method: "GET", path: "/api/v1/session", handler: s.handleSession, console: consoleSession, effect: effectRead,
+			summary: "The session of the console"},
+		{method: "GET", path: "/api/v1/api-keys", handler: s.handleAPIKeys, console: consoleKeys, effect: effectRead, capabilities: []string{"platform.keys"},
+			summary: "List the API keys"},
+		{method: "POST", path: "/api/v1/api-keys", handler: s.handleAPIKeyCreate, console: consoleKeys, effect: effectAdd, secret: true, capabilities: []string{"platform.keys"},
+			summary: "Make an API key"},
+		{method: "DELETE", path: "/api/v1/api-keys/{id}", handler: s.handleAPIKeyDelete, console: consoleKeys, effect: effectDestroy, capabilities: []string{"platform.keys"},
+			summary: "Delete an API key"},
+		{method: "PUT", path: "/api/v1/settings/changes/{name}", handler: s.handleChangeSwitchSet, console: consoleSwitches, effect: effectChange, capabilities: []string{"platform.settings"},
+			summary: "Allow a kind of data change or stop it"},
+		{method: "GET", path: "/api/v1/terminal", handler: s.handleTerminal, console: consoleTerminal, effect: effectRead, capabilities: []string{"platform.terminal"},
+			summary: "Whether a terminal can be opened"},
+		{method: "POST", path: "/api/v1/terminal/open", handler: s.handleTerminalOpen, console: consoleTerminal, effect: effectChange, long: true, capabilities: []string{"platform.terminal"},
+			summary: "Open the terminal"},
+		{method: "GET", path: "/api/v1/terminal/stream", handler: s.handleTerminalStream, console: consoleTerminal, effect: effectChange, capabilities: []string{"platform.terminal"},
+			summary: "Input and output of the terminal"},
+		{method: "POST", path: "/api/v1/terminal/end", handler: s.handleTerminalEnd, console: consoleTerminal, effect: effectChange, long: true, capabilities: []string{"platform.terminal"},
+			summary: "End the terminal"},
+		{method: "POST", path: "/api/v1/tools/{tool}/launch", handler: s.handleToolLaunch, console: consoleTools, effect: effectChange, capabilities: []string{"platform.network"},
+			summary: "Open pgAdmin or Redis Insight"},
+		{method: "POST", path: "/api/v1/tools/pgadmin/credentials/reveal", handler: s.handlePgAdminReveal, console: consoleTools, effect: effectRead, secret: true, capabilities: []string{"platform.network"},
+			summary: "Show the sign-in of pgAdmin"},
+		{method: "GET", path: "/api/v1/domain", handler: s.handleDomainGet, console: consoleDomain, effect: effectRead, capabilities: []string{"platform.network"},
+			summary: "State of the domain"},
+		{method: "GET", path: "/api/v1/domain/oauth/callback", handler: s.handleDomainOAuthCallback, public: true, console: consoleDomain, effect: effectChange, long: true,
+			summary: "Return from the Cloudflare sign-in"},
+	}
+	for _, change := range []struct {
+		method, path, summary string
+		handler               http.HandlerFunc
+	}{
+		{"DELETE", "/api/v1/domain", "Disconnect the domain", s.handleDomainDisconnect},
+		{"POST", "/api/v1/domain/token", "Save the Cloudflare API token", s.handleDomainTokenSet},
+		{"POST", "/api/v1/domain/apply", "Set up the domain at Cloudflare", s.handleDomainApply},
+		{"POST", "/api/v1/domain/access-policy", "Set who may open the console", s.handleDomainAccessPolicy},
+		{"POST", "/api/v1/domain/confirm-reachable", "Confirm that the domain works", s.handleDomainConfirmReachable},
+		{"POST", "/api/v1/domain/oauth-client", "Save the Cloudflare OAuth client", s.handleDomainOAuthClient},
+		{"POST", "/api/v1/domain/oauth/start", "Start the Cloudflare sign-in", s.handleDomainOAuthStart},
+		{"POST", "/api/v1/domain/tls/issue", "Get certificates for the domain", s.handleDomainTLSIssue},
+		{"POST", "/api/v1/domain/manual/verify", "Check a domain that was set up by hand", s.handleDomainManualVerify},
+		{"POST", "/api/v1/domain/manual/confirm-access", "Confirm the access rules that were set by hand", s.handleDomainManualConfirmAccess},
+	} {
+		list = append(list, endpoint{method: change.method, path: change.path, handler: change.handler, summary: change.summary,
+			console: consoleDomain, effect: effectChange, long: true, domain: true, capabilities: []string{"platform.network"}})
+	}
+	return list
+}
+
+// chain puts the checks of an endpoint in front of its handler, in one order for
+// all of them: who, then whether a browser was tricked, then the domain lock.
+func (s *Server) chain(e endpoint) []func(http.Handler) http.Handler {
+	var chain []func(http.Handler) http.Handler
+	if e.long {
+		chain = append(chain, s.longRequest)
+	}
+	if e.public {
+		return chain
+	}
+	chain = append(chain, s.admit(e))
+	if e.method != http.MethodGet {
+		chain = append(chain, s.requireMutation)
+	}
+	if e.domain {
+		chain = append(chain, s.serializeDomainMutation)
+	}
+	return chain
+}

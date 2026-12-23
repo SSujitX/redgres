@@ -30,8 +30,6 @@ const (
 	// of it before it is cut to maxText.
 	maxRecord = 256 << 10
 	maxOrigin = 128
-
-	maxPosition = 200
 )
 
 // Bounds of one look at a log.

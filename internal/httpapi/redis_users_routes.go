@@ -5,13 +5,11 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/SSujitX/redgres/internal/auth"
 	"github.com/SSujitX/redgres/internal/redisadmin"
 	"github.com/go-chi/chi/v5"
 )
@@ -58,22 +56,22 @@ type redisUserBody struct {
 }
 
 type redisCreateRequest struct {
-	Username   string   `json:"username"`
-	KeyPattern string   `json:"key_pattern"`
-	Preset     string   `json:"preset"`
-	QueueKind  string   `json:"queue_kind"`
-	Commands   []string `json:"commands"`
+	Username   string   `json:"username" jsonschema:"Name of the new Redis ACL user"`
+	KeyPattern string   `json:"key_pattern" jsonschema:"The keys it may use, such as shop:*"`
+	Preset     string   `json:"preset" jsonschema:"What it may do. custom takes the list in commands"`
+	QueueKind  string   `json:"queue_kind,omitempty" jsonschema:"Only with the preset queue-worker"`
+	Commands   []string `json:"commands,omitempty" jsonschema:"Only with the preset custom: commands from the allowed list"`
 }
 
 type redisPatchRequest struct {
-	KeyPattern string   `json:"key_pattern"`
-	Preset     string   `json:"preset"`
-	QueueKind  string   `json:"queue_kind"`
-	Commands   []string `json:"commands"`
+	KeyPattern string   `json:"key_pattern" jsonschema:"The keys it may use, such as shop:*"`
+	Preset     string   `json:"preset" jsonschema:"What it may do. custom takes the list in commands"`
+	QueueKind  string   `json:"queue_kind,omitempty" jsonschema:"Only with the preset queue-worker"`
+	Commands   []string `json:"commands,omitempty" jsonschema:"Only with the preset custom: commands from the allowed list"`
 }
 
 type redisDeleteRequest struct {
-	UsernameConfirmation string `json:"username_confirmation"`
+	UsernameConfirmation string `json:"username_confirmation" jsonschema:"The name of the user again, to confirm"`
 	OwnerPassword        string `json:"owner_password"`
 }
 
@@ -201,16 +199,16 @@ func (s *Server) handleRedisUsersCreate(w http.ResponseWriter, r *http.Request) 
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), redisUsersTimeout)
 	defer cancel()
-	sess := sessionFrom(r)
+	actor := actorFrom(r)
 	meta := redisCreateAuditMeta(body.Username, body.KeyPattern, body.Preset, body.QueueKind)
 	if s.redis == nil {
-		_ = s.audit.Record(sess.Username, "redis.user.create", body.Username, "failure", requestID(r), requestClientIP(r), meta)
+		_ = s.audit.Record(actor, "redis.user.create", body.Username, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisUnavailableMessage)
 		return
 	}
 	created, err := s.redis.CreateUser(ctx, body.Username, body.KeyPattern, body.Preset, body.QueueKind, body.Commands)
 	if err != nil {
-		_ = s.audit.Record(sess.Username, "redis.user.create", body.Username, "failure", requestID(r), requestClientIP(r), meta)
+		_ = s.audit.Record(actor, "redis.user.create", body.Username, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeRedisCreateError(w, r, err)
 		return
 	}
@@ -230,13 +228,13 @@ func (s *Server) handleRedisUsersCreate(w http.ResponseWriter, r *http.Request) 
 	if s.cfg.RedisPublicHost != "" && s.cfg.RedisPublicPort != "" {
 		primary, urlErr := redisadmin.ProjectConnectionURL(s.cfg.RedisPublicHost, s.cfg.RedisPublicPort, created.User.Username, created.Password)
 		if urlErr != nil {
-			_ = s.audit.Record(sess.Username, "redis.user.create", created.User.Username, "failure", requestID(r), requestClientIP(r), meta)
+			_ = s.audit.Record(actor, "redis.user.create", created.User.Username, "failure", requestID(r), requestClientIP(r), meta)
 			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisUnavailableMessage)
 			return
 		}
 		cred.URLs = &redisCreateURLs{Primary: primary}
 	}
-	if err := s.audit.Record(sess.Username, "redis.user.create", created.User.Username, "success", requestID(r), requestClientIP(r), meta); err != nil {
+	if err := s.audit.Record(actor, "redis.user.create", created.User.Username, "success", requestID(r), requestClientIP(r), meta); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
@@ -262,16 +260,16 @@ func (s *Server) handleRedisUserPatch(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), redisUsersTimeout)
 	defer cancel()
-	sess := sessionFrom(r)
+	actor := actorFrom(r)
 	meta := redisUpdateAuditMeta(username, body.KeyPattern, body.Preset, body.QueueKind)
 	if s.redis == nil {
-		_ = s.audit.Record(sess.Username, "redis.user.update", username, "failure", requestID(r), requestClientIP(r), meta)
+		_ = s.audit.Record(actor, "redis.user.update", username, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisUnavailableMessage)
 		return
 	}
 	user, err := s.redis.UpdatePermissions(ctx, username, body.KeyPattern, body.Preset, body.QueueKind, body.Commands)
 	if err != nil {
-		_ = s.audit.Record(sess.Username, "redis.user.update", username, "failure", requestID(r), requestClientIP(r), meta)
+		_ = s.audit.Record(actor, "redis.user.update", username, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeRedisUpdateError(w, r, err)
 		return
 	}
@@ -283,7 +281,7 @@ func (s *Server) handleRedisUserPatch(w http.ResponseWriter, r *http.Request) {
 		meta["queue_kind"] = user.QueueKind
 	}
 	meta["persisted"] = user.Persisted
-	if err := s.audit.Record(sess.Username, "redis.user.update", user.Username, "success", requestID(r), requestClientIP(r), meta); err != nil {
+	if err := s.audit.Record(actor, "redis.user.update", user.Username, "success", requestID(r), requestClientIP(r), meta); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
@@ -302,16 +300,16 @@ func (s *Server) handleRedisUserRotate(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), redisUsersTimeout)
 	defer cancel()
-	sess := sessionFrom(r)
+	actor := actorFrom(r)
 	meta := map[string]any{"username": username}
 	if s.redis == nil {
-		_ = s.audit.Record(sess.Username, "redis.user.rotate", username, "failure", requestID(r), requestClientIP(r), meta)
+		_ = s.audit.Record(actor, "redis.user.rotate", username, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisUnavailableMessage)
 		return
 	}
 	rotated, err := s.redis.RotateUser(ctx, username)
 	if err != nil {
-		_ = s.audit.Record(sess.Username, "redis.user.rotate", username, "failure", requestID(r), requestClientIP(r), meta)
+		_ = s.audit.Record(actor, "redis.user.rotate", username, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeRedisEnableError(w, r, err)
 		return
 	}
@@ -323,14 +321,14 @@ func (s *Server) handleRedisUserRotate(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.RedisPublicHost != "" && s.cfg.RedisPublicPort != "" {
 		primary, urlErr := redisadmin.ProjectConnectionURL(s.cfg.RedisPublicHost, s.cfg.RedisPublicPort, rotated.User.Username, rotated.Password)
 		if urlErr != nil {
-			_ = s.audit.Record(sess.Username, "redis.user.rotate", rotated.User.Username, "failure", requestID(r), requestClientIP(r), meta)
+			_ = s.audit.Record(actor, "redis.user.rotate", rotated.User.Username, "failure", requestID(r), requestClientIP(r), meta)
 			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisUnavailableMessage)
 			return
 		}
 		cred.URLs = &redisCreateURLs{Primary: primary}
 	}
 	meta["persisted"] = rotated.Persisted
-	if err := s.audit.Record(sess.Username, "redis.user.rotate", rotated.User.Username, "success", requestID(r), requestClientIP(r), meta); err != nil {
+	if err := s.audit.Record(actor, "redis.user.rotate", rotated.User.Username, "success", requestID(r), requestClientIP(r), meta); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
@@ -358,40 +356,26 @@ func (s *Server) handleRedisUserDelete(w http.ResponseWriter, r *http.Request) {
 		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "Type the exact Redis username to confirm deletion", map[string]string{"username_confirmation": "invalid"})
 		return
 	}
-	sess := sessionFrom(r)
-	clientIP := requestClientIP(r)
-	if err := auth.Reauthenticate(s.db, sess.Username, body.OwnerPassword, clientIP, time.Now().UTC()); err != nil {
-		switch {
-		case errors.Is(err, auth.ErrRateLimited):
-			w.Header().Set("Retry-After", strconv.Itoa(int(auth.RateLimitRemaining(err).Seconds())+1))
-			_ = s.audit.Record(sess.Username, "redis.user.delete", username, "failure", requestID(r), clientIP, map[string]any{"username": username})
-			s.writeError(w, r, http.StatusTooManyRequests, CodeRateLimited, reauthLimitedMessage)
-			return
-		case errors.Is(err, auth.ErrReauthRequired):
-			_ = s.audit.Record(sess.Username, "redis.user.delete", username, "failure", requestID(r), clientIP, map[string]any{"username": username})
-			s.writeError(w, r, http.StatusForbidden, CodeReauthRequired, "Owner password is incorrect")
-			return
-		default:
-			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
-			return
-		}
+	actor := actorFrom(r)
+	if !s.reauthenticate(w, r, body.OwnerPassword, "redis.user.delete", username, map[string]any{"username": username}) {
+		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), redisUsersTimeout)
 	defer cancel()
 	meta := map[string]any{"username": username}
 	if s.redis == nil {
-		_ = s.audit.Record(sess.Username, "redis.user.delete", username, "failure", requestID(r), requestClientIP(r), meta)
+		_ = s.audit.Record(actor, "redis.user.delete", username, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisUnavailableMessage)
 		return
 	}
 	persisted, err := s.redis.DeleteUser(ctx, username)
 	if err != nil {
-		_ = s.audit.Record(sess.Username, "redis.user.delete", username, "failure", requestID(r), requestClientIP(r), meta)
+		_ = s.audit.Record(actor, "redis.user.delete", username, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeRedisEnableError(w, r, err)
 		return
 	}
 	meta["persisted"] = persisted
-	if err := s.audit.Record(sess.Username, "redis.user.delete", username, "success", requestID(r), requestClientIP(r), meta); err != nil {
+	if err := s.audit.Record(actor, "redis.user.delete", username, "success", requestID(r), requestClientIP(r), meta); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
@@ -418,21 +402,21 @@ func (s *Server) setRedisUserEnabled(w http.ResponseWriter, r *http.Request, ena
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), redisUsersTimeout)
 	defer cancel()
-	sess := sessionFrom(r)
+	actor := actorFrom(r)
 	meta := map[string]any{"username": username}
 	if s.redis == nil {
-		_ = s.audit.Record(sess.Username, action, username, "failure", requestID(r), requestClientIP(r), meta)
+		_ = s.audit.Record(actor, action, username, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisUnavailableMessage)
 		return
 	}
 	user, err := s.redis.SetEnabled(ctx, username, enabled)
 	if err != nil {
-		_ = s.audit.Record(sess.Username, action, username, "failure", requestID(r), requestClientIP(r), meta)
+		_ = s.audit.Record(actor, action, username, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeRedisEnableError(w, r, err)
 		return
 	}
 	meta["persisted"] = user.Persisted
-	if err := s.audit.Record(sess.Username, action, username, "success", requestID(r), requestClientIP(r), meta); err != nil {
+	if err := s.audit.Record(actor, action, username, "success", requestID(r), requestClientIP(r), meta); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}

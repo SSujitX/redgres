@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/apikeys"
 	"github.com/SSujitX/redgres/internal/audit"
 )
 
@@ -12,8 +13,8 @@ import (
 var ErrSamePassword = errors.New("new password must differ from the current password")
 
 // ChangeOwnerPassword verifies the current password (rate-limited), validates
-// and hashes the new password, stores it, and invalidates every owner session.
-// The hash update, session deletion, and the success audit event are written in
+// and hashes the new password, stores it, and invalidates every owner session
+// and API key. The hash update, the deletions and the success audit event are written in
 // one transaction, so an audit failure rolls the password change back instead of
 // leaving a half-applied change. It returns ErrReauthRequired on a wrong current
 // password, ErrSamePassword when the new password equals the current one,
@@ -49,6 +50,9 @@ func ChangeOwnerPassword(db *sql.DB, username, currentPassword, newPassword, cli
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM sessions WHERE owner_id = ?`, owner.ID); err != nil {
+		return err
+	}
+	if err := apikeys.DeleteAllTx(tx); err != nil {
 		return err
 	}
 	if err := audit.RecordTx(tx, owner.Username, "owner.password_change", owner.Username, "success", requestID, clientIP, map[string]any{"username": owner.Username}); err != nil {

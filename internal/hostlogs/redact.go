@@ -2,11 +2,16 @@ package hostlogs
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
-// hidden stands where a secret was.
-const hidden = "[hidden]"
+const (
+	// hidden stands where a secret was.
+	hidden = "[hidden]"
+	// maxDirectory is how far to look for the end of a directory name.
+	maxDirectory = 5 << 10
+)
 
 // A rule hides one family of secrets. It runs only when the text, in lower case,
 // holds one of its words: most lines of a log hold none, and then hiding costs
@@ -57,8 +62,9 @@ var rules = []rule{
 	{[]string{"cf", "gh", "sk-", "glpat"}, replace(`\b(?:cf(?:ut|at|k)_[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|glpat-[\w-]{16,}|sk-[\w-]{20,})`, hidden)},
 }
 
-// hideSecrets replaces every known shape of a secret. It works in time linear
-// to the text: Go's regular expressions do not go back.
+// hideSecrets replaces every known shape of a secret. It must work in time linear
+// to the text, because strangers write into these logs. Go's regular expressions
+// do not go back, and no rule may read the same text again for every match.
 func hideSecrets(text string) string {
 	lower := strings.ToLower(text)
 	for _, r := range rules {
@@ -102,37 +108,63 @@ func secretName(name string) bool {
 	return false
 }
 
-var (
-	assignment = regexp.MustCompile(`(?i)((?:--)?[\w.\-]*(?:pass|pwd|secret|token|key|credential|psk)[\w\-]*)` + // name
-		`(\\*["'\x60]?\s*(?:=>|:=|=|:|\bto\b)\s*)` + // sign
-		`(\\"(?s:.*?)(?:\\"|\z)|` + anyLiteral + `|[\[{(][^\n]*|` + bare + `)`)
-	// --password value
-	option = regexp.MustCompile(`(?i)(--[\w\-]*(?:pass|pwd|secret|token|key)[\w\-]*)(\s+)(` + anyLiteral + `|[^\s-]\S*)`)
-)
-
-func hideAssignments(text string) string {
-	text = hideNamed(assignment, text)
-	return hideNamed(option, text)
+// A named finds NAME SIGN VALUE in two steps. Reading a value only after its name
+// turned out to be a secret keeps the time linear: key=key=key=... is one long
+// value at every name.
+type named struct {
+	name  *regexp.Regexp // name and sign
+	value *regexp.Regexp // at the start of what follows
 }
 
-// hideNamed hides the third group of every match whose first is a secret name.
-func hideNamed(re *regexp.Regexp, text string) string {
+var (
+	assignment = named{
+		regexp.MustCompile(`(?i)((?:--)?[\w.\-]*(?:pass|pwd|secret|token|key|credential|psk)[\w\-]*)` +
+			`(\\*["'\x60]?\s*(?:=>|:=|=|:|\bto\b)\s*)`),
+		regexp.MustCompile(`(?i)^(?:\\"(?s:.*?)(?:\\"|\z)|` + anyLiteral + `|[\[{(][^\n]*|` + bare + `)`),
+	}
+	// --password value
+	option = named{
+		regexp.MustCompile(`(?i)(--[\w\-]*(?:pass|pwd|secret|token|key)[\w\-]*)(\s+)`),
+		regexp.MustCompile(`(?i)^(?:` + anyLiteral + `|[^\s-]\S*)`),
+	}
+)
+
+// sudoDirectory tells whether the value of a PWD is the directory that sudo was
+// called in: PWD=/root ; USER=root ; COMMAND=...
+func sudoDirectory(text string) bool {
+	directory, next, found := strings.Cut(text[:min(len(text), maxDirectory)], ";")
+	if !found || !strings.HasPrefix(directory, "/") || !strings.HasSuffix(directory, " ") {
+		return false
+	}
+	name, _, found := strings.Cut(next[:min(len(next), len(" COMMAND="))], "=")
+	return found && slices.Contains([]string{" USER", " GROUP", " ROOT", " TSID", " ENV", " COMMAND"}, name)
+}
+
+func hideAssignments(text string) string {
+	return option.hide(assignment.hide(text))
+}
+
+// hide hides the value after every name of a secret.
+func (n named) hide(text string) string {
 	var b strings.Builder
 	done := 0
 	for done < len(text) {
-		at := re.FindStringSubmatchIndex(text[done:])
+		at := n.name.FindStringSubmatchIndex(text[done:])
 		if at == nil {
 			break
 		}
-		if secretName(text[done+at[2]:done+at[3]]) && !packageName(text[done+at[4]:done+at[5]], text[done+at[6]:done+at[7]]) {
-			b.WriteString(text[done : done+at[6]])
-			b.WriteString(hidden)
-			done += at[1]
+		name, sign := text[done+at[2]:done+at[3]], text[done+at[4]:done+at[5]]
+		b.WriteString(text[done : done+at[1]])
+		done += at[1]
+		if !secretName(name) || (name == "PWD" && sudoDirectory(text[done:])) {
+			continue // the value may itself start with a name: a=token=x
+		}
+		value := n.value.FindString(text[done:])
+		if value == "" || packageName(sign, value) {
 			continue
 		}
-		// The value may itself start with a name: a=token=x.
-		b.WriteString(text[done : done+at[6]])
-		done += at[6]
+		b.WriteString(hidden)
+		done += len(value)
 	}
 	b.WriteString(text[done:])
 	return b.String()
