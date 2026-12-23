@@ -33,7 +33,7 @@ type Action string
 
 const (
 	Check   Action = "check"   // look for updates and for what can go
-	Update  Action = "update"  // install the updates of Ubuntu that the last look found
+	Update  Action = "update"  // install the updates of the system that the last look found
 	Clean   Action = "clean"   // remove what the last look found unused
 	Restart Action = "restart" // restart one service
 	Reboot  Action = "reboot"  // restart the server
@@ -52,7 +52,7 @@ const (
 type Part string
 
 const (
-	PartDownloads Part = "downloads" // packages that apt downloaded and installed long ago
+	PartDownloads Part = "downloads" // packages that were downloaded and installed long ago
 	PartPackages  Part = "packages"  // packages that nothing needs any more, old kernels too
 	PartImages    Part = "images"    // old images of Redis, pgAdmin and Redis Insight
 	PartCrashes   Part = "crashes"   // reports of programs that crashed
@@ -82,12 +82,12 @@ const (
 	FailedChanged     = "changed"         // not what the owner saw any more; the state is new
 	FailedOffline     = "offline"         // the package servers or GitHub do not answer
 	FailedNoSpace     = "no_space"        // not enough room on the disk
-	FailedPackages    = "packages_failed" // apt or dpkg reported an error
+	FailedPackages    = "packages_failed" // apt or dnf reported an error
 	FailedService     = "service_failed"  // a service did not come back
 	FailedUpgrade     = "upgrade_failed"  // the release was not installed; the old one runs
 	FailedTooSoon     = "too_soon"        // the server started a moment ago
 	FailedInterrupted = "interrupted"     // the job was killed or the server went down
-	FailedUnsupported = "not_supported"   // no apt, no systemd, or no such service here
+	FailedUnsupported = "not_supported"   // no apt or dnf, no systemd, or no such service here
 	FailedInternal    = "internal"
 )
 
@@ -159,10 +159,10 @@ type State struct {
 	Packages      []Package `json:"packages"` // cut at MaxPackages
 	PackageCount  int       `json:"package_count"`
 	SecurityCount int       `json:"security_count"`
-	// HeldBack are packages that apt would only update by removing others, or that
+	// HeldBack are packages that could only be updated by removing others, or that
 	// somebody holds. The job never touches them.
 	HeldBack []string `json:"held_back"`
-	// Automatic says whether Ubuntu installs security updates by itself.
+	// Automatic says whether the system installs security updates by itself.
 	Automatic bool `json:"automatic"`
 
 	// RebootFor names the packages that wait for a restart of the server.

@@ -6,8 +6,8 @@ import (
 	"github.com/SSujitX/redgres/internal/servercare"
 )
 
-// packages is the package manager of the system. Everything that knows apt stands
-// behind it, so that another one can stand beside it.
+// packages is the package manager of the system: apt.go for Ubuntu and Debian,
+// dnf.go for AlmaLinux.
 //
 // An update is a list of packages in exact versions. A package that is new has no
 // From. One whose installation was cut short has the same From and To: every
@@ -22,6 +22,9 @@ type packages interface {
 	Unused(ctx context.Context) ([]unused, error)
 	// Automatic reports whether the system installs security updates by itself.
 	Automatic(ctx context.Context) bool
+	// Reboot reports whether an update waits for a restart of the server, and which
+	// packages do.
+	Reboot(ctx context.Context) (needed bool, names []string)
 
 	// Resolve says what an installation of these packages would do in all.
 	Resolve(ctx context.Context, want []servercare.Package) ([]servercare.Package, error)

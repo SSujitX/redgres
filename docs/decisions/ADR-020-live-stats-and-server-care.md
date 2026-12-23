@@ -18,17 +18,20 @@ The console shows whether PostgreSQL and Redis answer, but not how the server un
    The memory that only holds copies of files can be part of it. The job then writes `1` to `/proc/sys/vm/drop_caches`: the kernel gives back what is the same on the disk and nobody uses, keeps what still has to be written, and touches no program. It is no cure for a full memory, because Linux gives this memory to whoever needs it anyway; the console says so, and that databases read from the disk for a while.
 7. **The owner password for every action** except looking, a clear sentence about what goes down, and an audit event for the request and for the end. API keys and MCP can read the stats and what the last look found; no key can start an action.
 8. **Upgrading Redgres runs the `upgrade.sh` that came with the installed, checksummed release**: the same transaction as on the command line, with snapshot, health check and return to the old release when it fails.
-9. **A look runs once a day** and when the owner asks. The lists of Ubuntu and the name of the newest release at GitHub are the only things it fetches. Nothing is installed without the owner.
+9. **A look runs once a day** and when the owner asks. The lists of the package servers and the name of the newest release at GitHub are the only things it fetches. Nothing is installed without the owner.
 
 ## Consequences
 
 - Installing packages runs their scripts as root, so this job cannot be locked in like the other root jobs. Its rule is a short list of actions and no free text.
 - Whoever takes over the web process can ask for these actions without the password: install genuine updates, clean up, restart services or the server, install a genuine release of Redgres. They get no command, no package of their own choice and no older version. The job refuses a second restart of the server within ten minutes, so that it stays reachable over SSH.
 - They can also give back the memory that holds copies of files, and the databases then read from the disk for a while without anything going down or saying why. The job does that once in ten minutes at most. It counts from the start of the server, in a file that only root writes, so setting the clock changes nothing.
-- While the job waits for another program, what the owner agreed to can become something else. So it compares again after every wait. It gives `apt` every package with its version, the new ones too, and it removes with `dpkg`, which takes nothing along, while it holds the lock of the packages itself. A package manager other than `apt` has to keep the same promises.
+- While the job waits for another program, what the owner agreed to can become something else. So it compares again after every wait. It gives `apt` every package with its version, the new ones too, and it removes with `dpkg`, which takes nothing along, while it holds the lock of the packages itself. With `dnf` it holds the lock of `rpm` itself from the comparison to the end, so there is no gap at all.
 - Whoever removes the request decides about it: the job, which then does it, or the console, which then records that nothing was done.
 - A request that is older than two minutes is ignored, so nothing happens again after a restart.
-- `unattended-upgrades` of Ubuntu stays as it is. The console shows whether it is on.
+- `unattended-upgrades` of Ubuntu and Debian and `dnf-automatic` of AlmaLinux stay as they are. The console shows whether they are on.
+- On AlmaLinux `dnf` would by itself remove a package that a newer one replaces, and the oldest kernel when a new one comes. Neither happens here: the first is shown as held back, and old kernels go with the clean-up, which keeps the running one and the two newest.
+- An update never takes a package from another maker. AlmaLinux 10 has a PostgreSQL 18 of its own, with other folders and another service, and `dnf` would take it for the newer one.
+- Only AlmaLinux and EPEL say which of their updates are about security. Those of PostgreSQL, Docker and Cloudflare carry no such mark, so "security only" does not install them.
 
 ## Alternatives
 
