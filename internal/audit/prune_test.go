@@ -56,7 +56,7 @@ func TestPruneRejectedLoginsCannotPushOutHistory(t *testing.T) {
 		}
 	}
 	insertAt(t, store, "owner.login", now.Format(time.RFC3339Nano), nil, nil, nil)
-	if _, err := store.prune(context.Background(), now, 365, 10, 3); err != nil {
+	if _, err := store.prune(context.Background(), now, 365, 10, 3, 10); err != nil {
 		t.Fatal(err)
 	}
 	got := auditActions(t, store)
@@ -65,10 +65,59 @@ func TestPruneRejectedLoginsCannotPushOutHistory(t *testing.T) {
 	}
 }
 
+func TestPruneWrongKeysCannotPushOutHistory(t *testing.T) {
+	store := listTestStore(t)
+	insertAt(t, store, "postgres.database.drop", time.Now().UTC().Format(time.RFC3339Nano), "admin", nil, nil)
+	for range 20 {
+		if err := store.Record("", "apikey.refused", "", "rate_limited", "id", "192.0.2.1", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.prune(context.Background(), time.Now(), 365, 10, 3, 10); err != nil {
+		t.Fatal(err)
+	}
+	if got := auditActions(t, store); len(got) != 4 || got[0] != "postgres.database.drop:success" {
+		t.Fatalf("left = %v", got)
+	}
+}
+
+func TestPruneOneKeyOnlyPushesOutItsOwnRows(t *testing.T) {
+	store := listTestStore(t)
+	record := func(actor, action string, times int) {
+		t.Helper()
+		for range times {
+			if err := store.Record(actor, action, "x", "success", "id", "192.0.2.1", nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	record("admin", "postgres.database.drop", 1)
+	record("key quiet", "postgres.database.drop", 2)
+	record("key noisy", "postgres.database.create", 1)
+	// Somebody typed the name of the key at the sign-in page.
+	record("key noisy", "owner.login", 1)
+	record("key noisy", "postgres.database.truncate", 45)
+	// Nothing goes while there is room for all of it.
+	if removed, err := store.prune(context.Background(), time.Now(), 365, 50, 3, 5); err != nil || removed != 0 {
+		t.Fatalf("with room left: removed = %d err = %v", removed, err)
+	}
+	removed, err := store.prune(context.Background(), time.Now(), 365, 10, 3, 5)
+	if err != nil || removed != 41 {
+		t.Fatalf("removed = %d err = %v", removed, err)
+	}
+	want := []string{"postgres.database.drop:success", "postgres.database.drop:success", "postgres.database.drop:success", "owner.login:success"}
+	for range 5 {
+		want = append(want, "postgres.database.truncate:success")
+	}
+	if got := auditActions(t, store); !slices.Equal(got, want) {
+		t.Fatalf("left = %v", got)
+	}
+}
+
 func TestPruneKeepsNewestRows(t *testing.T) {
 	store := listTestStore(t)
 	ids := seedEvents(t, store, 8)
-	removed, err := store.prune(context.Background(), time.Now(), 365, 5, 5)
+	removed, err := store.prune(context.Background(), time.Now(), 365, 5, 5, 5)
 	if err != nil || removed != 3 {
 		t.Fatalf("removed = %d err = %v", removed, err)
 	}
@@ -79,7 +128,7 @@ func TestPruneKeepsNewestRows(t *testing.T) {
 	if oldest != ids[3] {
 		t.Fatalf("oldest = %d want %d", oldest, ids[3])
 	}
-	if removed, err := store.prune(context.Background(), time.Now(), 365, 5, 5); err != nil || removed != 0 {
+	if removed, err := store.prune(context.Background(), time.Now(), 365, 5, 5, 5); err != nil || removed != 0 {
 		t.Fatalf("second prune removed = %d err = %v", removed, err)
 	}
 }
