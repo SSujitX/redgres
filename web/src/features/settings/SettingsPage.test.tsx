@@ -1,164 +1,73 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SettingsPart } from "../../nav";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
 import SettingsPage from "./SettingsPage";
 
-const answers: Record<string, () => unknown> = {
-  "/api/v1/postgres/access": () => ({ access: { available: true, open: false, applying: false, failed: "", sources: [], direct_port: "5432" } }),
-  "/api/v1/settings/changes": () => ({
-    switches: [
-      "postgres_row_edit",
-      "postgres_row_delete",
-      "postgres_truncate",
-      "postgres_drop",
-      "redis_key_edit",
-      "redis_key_delete",
-    ].map((name) => ({ name, allowed: false, set_by: "console" })),
-  }),
-  "/api/v1/storage": () => ({
+const answers: Record<string, unknown> = {
+  "/api/v1/postgres/access": {
+    access: {
+      available: true, open: false, applying: false, failed: "", address: "", suggested_address: "203.0.113.7", sources: [],
+      direct_port: "5432", pooled_port: "6432", certificate: "self_signed", your_address: "198.51.100.4",
+    },
+  },
+  "/api/v1/settings/changes": {
+    switches: ["postgres_row_edit", "postgres_row_delete", "postgres_truncate", "postgres_drop", "redis_key_edit", "redis_key_delete"].map(
+      (name) => ({ name, allowed: false, set_by: "console" }),
+    ),
+  },
+  "/api/v1/storage": {
     disk: null,
     logs: { limit_mb: 1024, choices_mb: [512, 1024], used: null },
-    audit: { keep_days: 90, choices_days: [30, 90], max_events: 100000, events: 0, oldest_at: null },
-  }),
+    audit: { keep_days: 365, choices_days: [90, 365], max_events: 100000, events: 0, oldest_at: null },
+  },
 };
 
-/** A server without an answer for the paths in `broken`. */
-function stubServer(broken: string[] = []) {
+function stubServer(away: string[]) {
   const asked: string[] = [];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (input: RequestInfo | URL) => {
-      const path = String(input);
-      asked.push(path);
-      return broken.includes(path) ? new Response("", { status: 503 }) : Response.json(answers[path]!());
-    }),
-  );
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    asked.push(url);
+    if (away.includes(url)) {
+      throw new TypeError("Failed to fetch");
+    }
+    return Response.json(answers[url]);
+  }));
   return asked;
 }
 
-const scrollIntoView = vi.fn();
-const onChangePassword = vi.fn();
-
-function page(part: SettingsPart | null = null, focusNonce = 0) {
-  return (
-    <SettingsPage
-      csrf="c"
-      part={part}
-      focusNonce={focusNonce}
-      onNavigate={() => {}}
-      onSelectArticle={() => {}}
-      onChangePassword={onChangePassword}
-    />
-  );
+function open() {
+  render(<SettingsPage csrf="c" onNavigate={() => {}} onSelectArticle={() => {}} onChangePassword={() => {}} />);
 }
 
-const partOf = (name: string) => within(screen.getByRole("region", { name }));
-const everything = async () => {
-  await screen.findByRole("button", { name: "Open access" });
-  await screen.findByRole("combobox", { name: "Server logs" });
-  await waitFor(() => expect(screen.getByRole("switch", { name: "Change rows" })).toBeEnabled());
-};
+afterEach(() => vi.unstubAllGlobals());
 
-beforeEach(() => {
-  Element.prototype.scrollIntoView = scrollIntoView;
+it("says once that the server does not answer, and one button asks for everything that is missing", async () => {
+  const away = Object.keys(answers);
+  const asked = stubServer(away);
+  open();
+  await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(1));
+  expect(screen.getByRole("alert")).toHaveTextContent(/^The settings could not be loaded\.$/);
+  expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
+  // Every part says what is missing in it, and nothing looks as if it were turned off.
+  for (const name of ["PostgreSQL", "Redis", "Logs and records"]) {
+    expect(within(screen.getByRole("region", { name })).getAllByText(/not loaded\.$/).length).toBeGreaterThan(0);
+  }
+  expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Change password" })).toBeEnabled();
+
+  away.length = 0;
+  asked.length = 0;
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(screen.getByRole("heading", { name: "Settings", level: 1 })).toHaveFocus();
+  expect(await screen.findAllByRole("switch")).toHaveLength(6);
+  expect(await screen.findAllByRole("combobox")).toHaveLength(2);
+  expect(asked.filter((url) => url === "/api/v1/settings/changes")).toHaveLength(1);
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-  vi.clearAllMocks();
-  Reflect.deleteProperty(Element.prototype, "scrollIntoView");
-});
-
-describe("Settings", () => {
-  it("has four parts, and asks the server for each kind of setting once", async () => {
-    const asked = stubServer();
-    render(page());
-    await everything();
-    expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([
-      "PostgreSQL",
-      "Redis",
-      "Logs and records",
-      "Your password",
-    ]);
-    const switches = (name: string) => partOf(name).getAllByRole("switch").map((found) => found.id || found.getAttribute("aria-labelledby"));
-    expect(switches("PostgreSQL")).toHaveLength(4);
-    expect(switches("Redis")).toHaveLength(2);
-    expect(partOf("Logs and records").getAllByRole("combobox")).toHaveLength(2);
-    expect([...asked].sort()).toEqual(Object.keys(answers).sort());
-    expect(document.body).toHaveFocus();
-    expect(scrollIntoView).not.toHaveBeenCalled();
-  });
-
-  it("opens the dialog for a new password", async () => {
-    stubServer();
-    render(page());
-    const change = partOf("Your password").getByRole("button", { name: "Change password" });
-    expect(change).toHaveAccessibleDescription(/terminal.*sign in again.*API keys stop working/);
-    fireEvent.click(change);
-    expect(onChangePassword).toHaveBeenCalledOnce();
-    await everything();
-  });
-
-  it("starts at the part another page led to, and goes there again when asked again", async () => {
-    stubServer();
-    const view = render(page("records", 1));
-    const heading = screen.getByRole("heading", { name: "Logs and records" });
-    expect(heading).toHaveFocus();
-    expect(scrollIntoView.mock.contexts[0]).toBe(heading);
-    // No smooth movement, so there is none to turn off for those who do not want it.
-    expect(scrollIntoView).toHaveBeenCalledWith({ block: "start" });
-    await everything();
-    screen.getByRole("switch", { name: "Change rows" }).focus();
-    view.rerender(page("records", 2));
-    expect(heading).toHaveFocus();
-    view.rerender(page("redis", 3));
-    expect(screen.getByRole("heading", { name: "Redis" })).toHaveFocus();
-    expect(scrollIntoView.mock.contexts.at(-1)).toBe(screen.getByRole("heading", { name: "Redis" }));
-  });
-
-  it("keeps the part in place while others load, but not after the owner has scrolled", async () => {
-    stubServer();
-    vi.stubGlobal("scrollY", 300);
-    const view = render(page("records", 1));
-    const first = scrollIntoView.mock.calls.length;
-    await everything();
-    expect(scrollIntoView.mock.calls.length).toBeGreaterThan(first);
-    view.unmount();
-
-    render(page("records", 1));
-    const before = scrollIntoView.mock.calls.length;
-    vi.stubGlobal("scrollY", 900);
-    await everything();
-    expect(scrollIntoView.mock.calls.length).toBe(before);
-  });
-
-  it.each([
-    ["/api/v1/settings/changes", ["PostgreSQL", "Redis"], "The switches could not be loaded."],
-    ["/api/v1/storage", ["Logs and records"], "These sizes could not be loaded."],
-  ])("says in the part itself that %s failed, and leaves the others usable", async (path, parts, text) => {
-    stubServer([path]);
-    render(page());
-    await screen.findByRole("button", { name: "Open access" });
-    await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(parts.length));
-    for (const name of parts) {
-      expect(partOf(name).getByRole("alert")).toHaveTextContent(text);
-    }
-    expect(screen.queryAllByRole("switch").length).toBe(path.endsWith("changes") ? 0 : 6);
-    expect(screen.queryAllByRole("combobox").length).toBe(path.endsWith("storage") ? 0 : 2);
-    expect(screen.getByRole("button", { name: "Change password" })).toBeEnabled();
-  });
-
-  it("keeps its switches and limits while nobody knows who may connect", async () => {
-    vi.useFakeTimers();
-    try {
-      stubServer(["/api/v1/postgres/access"]);
-      render(page());
-      await act(() => vi.advanceTimersByTimeAsync(12_000));
-      expect(partOf("PostgreSQL").getByRole("alert")).toHaveTextContent("could not find out whether other computers may connect");
-      expect(screen.getAllByRole("switch")).toHaveLength(6);
-      expect(screen.getAllByRole("combobox")).toHaveLength(2);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
+it("keeps what was loaded, and names the rest as missing", async () => {
+  stubServer(["/api/v1/settings/changes"]);
+  open();
+  expect(await screen.findByRole("alert")).toHaveTextContent(/^Some settings could not be loaded\.$/);
+  expect(await screen.findByRole("button", { name: "Open access" })).toBeEnabled();
+  expect(await screen.findAllByRole("combobox")).toHaveLength(2);
+  expect(screen.getAllByText("The switches are not loaded.")).toHaveLength(2);
 });

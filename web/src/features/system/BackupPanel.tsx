@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { fetchBackupStatus, type BackupStatus, type FailedDatabase } from "../../api/backup";
 import { IsolatedText, WhenStamp } from "../../components/AuditText";
+import LoadProblem from "../../components/LoadProblem";
 import { formatBytes } from "../../text/formatBytes";
 import { countOf } from "../../text/formatCount";
 
 // The timer runs daily, so a healthy server never gets this old.
 const staleAfterMs = 36 * 60 * 60 * 1000;
-const unavailable = "Backup status is unavailable. Try again.";
+const unavailable = "Backup status is unavailable.";
 
 function parseTime(value: string | undefined): Date | null {
   const date = new Date(value ?? "");
@@ -20,6 +21,7 @@ function Stamp({ value }: { value: Date }) {
 export default function BackupPanel({ refreshNonce = 0 }: { refreshNonce?: number }) {
   const [status, setStatus] = useState<BackupStatus | null>(null);
   const [error, setError] = useState("");
+  const [reads, setReads] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -43,16 +45,14 @@ export default function BackupPanel({ refreshNonce = 0 }: { refreshNonce?: numbe
         }
       });
     return () => controller.abort();
-  }, [refreshNonce]);
+  }, [refreshNonce, reads]);
 
   return (
     <section className="backup-panel" aria-labelledby="backup-heading">
-      <h2 id="backup-heading">Backups</h2>
-      {error ? (
-        <p className="form-warning" role="alert">
-          {error}
-        </p>
-      ) : null}
+      <h2 id="backup-heading" tabIndex={-1}>
+        Backups
+      </h2>
+      {error ? <LoadProblem text={error} onRetry={() => setReads((count) => count + 1)} /> : null}
       {!status && !error ? (
         <>
           <p className="visually-hidden" role="status">

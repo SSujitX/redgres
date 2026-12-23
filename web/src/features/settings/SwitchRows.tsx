@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { ChangeKind } from "../../api/settings";
-import LoadProblem from "../../components/LoadProblem";
 import { permissions, type ChangePermissions } from "../data/useChangeSwitches";
+import Missing from "./Missing";
 import SettingRow from "./SettingRow";
 
 type SwitchRowsProps = {
@@ -16,7 +16,7 @@ export default function SwitchRows({ kinds, changes }: SwitchRowsProps) {
   if (changes.failed) {
     return (
       <li>
-        <LoadProblem text="The switches could not be loaded. Try again." onRetry={changes.retry} />
+        <Missing>The switches are not loaded.</Missing>
       </li>
     );
   }

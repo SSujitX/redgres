@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import LoadProblem from "../../components/LoadProblem";
 import type { SectionId, SettingsPart } from "../../nav";
 import { useChangeSwitches } from "../data/useChangeSwitches";
 import AccessSection from "../postgres/AccessSection";
 import { useServerAccess } from "../postgres/useServerAccess";
 import { useStorage } from "../system/useStorage";
+import Missing from "./Missing";
 import RecordLimits from "./RecordLimits";
 import SettingRow from "./SettingRow";
 import SwitchRows from "./SwitchRows";
@@ -33,21 +35,54 @@ export default function SettingsPage({
   const pageRef = useRef<HTMLElement | null>(null);
   const arrived = [access.state, changes.switches, storage.storage].filter((answer) => answer !== null).length;
   useShownPart(pageRef, part, focusNonce, arrived);
+  const missing = {
+    switches: changes.failed,
+    records: storage.storage === null && storage.error !== "",
+    // It goes on asking by itself, and is patient: after a silence of ten seconds it gives up hope.
+    access: access.state === null && (access.silent || (changes.failed && storage.error !== "")),
+  };
+
+  function loadMissing() {
+    if (missing.switches) {
+      changes.retry();
+    }
+    if (missing.records) {
+      storage.readAgain();
+    }
+  }
+
+  // The one that goes on asking got its answer, so the others will get theirs.
+  const reached = access.state !== null;
+  useEffect(() => {
+    if (reached) {
+      loadMissing();
+    }
+  }, [reached]);
 
   return (
     <article ref={pageRef} className="settings-page">
       <header className="page-header">
-        <h1>Settings</h1>
+        <h1 tabIndex={-1}>Settings</h1>
         <p>
           Who may connect, what this console may change, and how much it keeps. Allowing more or keeping less takes your
           password.
         </p>
       </header>
       {changes.dialog}
+      {missing.switches || missing.records || missing.access ? (
+        <LoadProblem
+          text={missing.switches && missing.records && missing.access ? "The settings could not be loaded." : "Some settings could not be loaded."}
+          onRetry={loadMissing}
+        />
+      ) : null}
       <Part id="postgres" title="PostgreSQL">
         <ul className="setting-rows">
           <li>
-            <AccessSection csrf={csrf} access={access} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />
+            {missing.access ? (
+              <Missing>Who may connect is not loaded.</Missing>
+            ) : (
+              <AccessSection csrf={csrf} access={access} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />
+            )}
           </li>
           <SwitchRows
             kinds={["postgres_row_edit", "postgres_row_delete", "postgres_truncate", "postgres_drop"]}
@@ -61,7 +96,15 @@ export default function SettingsPage({
         </ul>
       </Part>
       <Part id="records" title="Logs and records">
-        <RecordLimits csrf={csrf} answer={storage} />
+        {missing.records ? (
+          <ul className="setting-rows">
+            <li>
+              <Missing>How much is kept is not loaded.</Missing>
+            </li>
+          </ul>
+        ) : (
+          <RecordLimits csrf={csrf} answer={storage} />
+        )}
       </Part>
       <Part id="account" title="Your password">
         <ul className="setting-rows">
