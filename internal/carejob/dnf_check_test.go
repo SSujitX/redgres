@@ -10,7 +10,7 @@ import (
 // any system. A line of answers is the package, or why it was refused.
 const fakeDnf = `
 import sys, types
-for name in ("fcntl", "hawkey", "libdnf", "libdnf.transaction", "rpm", "dnf", "dnf.callback", "dnf.exceptions", "dnf.lock", "dnf.repo", "dnf.selector", "dnf.transaction"):
+for name in ("fcntl", "hawkey", "libdnf", "libdnf.transaction", "rpm", "dnf", "dnf.callback", "dnf.exceptions", "dnf.lock", "dnf.repo", "dnf.rpm", "dnf.rpm.transaction", "dnf.selector", "dnf.transaction"):
     module = types.ModuleType(name)
     sys.modules[name] = module
     parent, _, child = name.rpartition(".")
@@ -33,9 +33,27 @@ class Package:
     def verifyLocalPkg(self):
         return True
 
+INSTALL, REMOVED, REASON = 1, 2, 11
+sys.modules["dnf.transaction"].FORWARD_ACTIONS = [INSTALL]
+sys.modules["libdnf.transaction"].TransactionItemAction_REASON_CHANGE = REASON
+sys.modules["rpm"].TR_REMOVED = 2
+sys.modules["dnf.rpm.transaction"].TransactionWrapper = types.SimpleNamespace
+
+class Element:
+    def __init__(self, idx, kind):
+        self.DBOffset, self.Type, self.NEVRA = lambda: idx, lambda: kind, lambda: "number-%d" % idx
+
+class Transaction(list):
+    """The plan is that the installed package 7 goes. rpm would remove these."""
+    def __init__(self, p, removed):
+        super().__init__([types.SimpleNamespace(pkg=p, action=INSTALL), types.SimpleNamespace(pkg=types.SimpleNamespace(idx=7), action=REMOVED), types.SimpleNamespace(action=REASON)])
+        self.install_set, self.removed = {p}, removed
+    def _populate_rpm_ts(self, ts):
+        ts.ts = [Element(0, 1)] + [Element(idx, 2) for idx in self.removed]
+
 class Base:
-    def __init__(self, p):
-        self.transaction = types.SimpleNamespace(install_set={p})
+    def __init__(self, p, removed=(7,)):
+        self.transaction = Transaction(p, removed)
     def package_signature_check(self, p):
         return 0, ""
 
@@ -48,6 +66,12 @@ for p in (Package(), none, Package(name="containerd.io"), Package(epoch=None), P
             print("fine")
         except Stop as e:
             print(e)
+for removed in ((7,), (), (7, 8, 9)):
+    try:
+        check(Base(Package(), removed), False)
+        print("fine")
+    except Stop as e:
+        print(e)
 `
 
 // The list of a package server is not always signed. It can offer another package of
@@ -79,8 +103,12 @@ func TestDnfLooksIntoTheFile(t *testing.T) {
 		if inside != "" {
 			want = "the package server sent " + inside + " in place of docker-ce-3:29.1-1.el9.x86_64"
 		}
-		if len(got) != 16 || got[2*i] != want || got[2*i+1] != want {
+		if len(got) != 19 || got[2*i] != want || got[2*i+1] != want {
 			t.Fatalf("%q: %q", want, got)
 		}
+	}
+	// It can also keep quiet about what a package replaces, and rpm would remove that.
+	if got[16] != "fine" || got[17] != "fine" || got[18] != "rpm would remove number-8, number-9 for this update, and the package server does not say so" {
+		t.Errorf("%q", got[16:])
 	}
 }
