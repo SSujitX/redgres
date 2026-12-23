@@ -19,8 +19,9 @@ type System interface {
 	// Request reads what the console asked for. It refuses anything but a small
 	// regular file of the console, and never waits.
 	Request() ([]byte, error)
-	// DropRequest removes it. It returns fs.ErrNotExist when somebody else did.
-	DropRequest() error
+	// DropRequest removes it. It returns fs.ErrNotExist when somebody else did. A
+	// folder with something in it is only moved out of the way; kept is where to.
+	DropRequest() (kept string, err error)
 
 	// Read refuses a file that others than root can write.
 	Read(path string) ([]byte, error)
