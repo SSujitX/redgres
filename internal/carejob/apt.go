@@ -94,8 +94,6 @@ const (
 )
 
 var (
-	rebootFiles = []string{"/run/reboot-required", "/run/reboot-required.pkgs"}
-
 	packageName = regexp.MustCompile(`^` + nameExpr + `$`)
 
 	// Inst libc6 [2.39-0ubuntu8.5] (2.39-0ubuntu8.6 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64]) [mount:amd64 ]
@@ -394,18 +392,6 @@ func (a *apt) Automatic(ctx context.Context) bool {
 	return every != "" && every != "0" && value["APT::Periodic::Enable"] != "0" && a.sys.Exists("/usr/bin/unattended-upgrade")
 }
 
-func (a *apt) Reboot(context.Context) (bool, []string) {
-	var names []string
-	if body, err := a.sys.Read(rebootFiles[1]); err == nil {
-		for line := range strings.Lines(string(body)) {
-			if name := strings.TrimSpace(line); packageName.MatchString(name) {
-				names = append(names, name)
-			}
-		}
-	}
-	return a.sys.Exists(rebootFiles[0]), names
-}
-
 // targets names packages in their exact versions. New ones are left out: named,
 // apt would take them for a wish of the owner and never call them unused. They
 // come along because the others need them.
@@ -470,18 +456,13 @@ func (a *apt) Fits(ctx context.Context, all []servercare.Package) error {
 		grow += max(0, after-installed[field["Package"]].bytes)
 		largest = max(largest, after)
 	}
-	return room(a.sys, archives, download, grow+largest, kernel)
-}
-
-// room fails when the disks cannot hold what is downloaded and installed.
-func room(sys System, downloads string, download, install int64, kernel bool) error {
 	need := map[uint64]int64{}
 	free := map[uint64]int64{}
-	for path, bytes := range map[string]int64{downloads: download, "/usr": install, "/boot": 0} {
+	for path, bytes := range map[string]int64{archives: download, "/usr": grow + largest, "/boot": 0} {
 		if path == "/boot" && kernel {
 			bytes = bootSpace
 		}
-		device, left, err := sys.Free(path)
+		device, left, err := a.sys.Free(path)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
@@ -491,7 +472,7 @@ func room(sys System, downloads string, download, install int64, kernel bool) er
 		need[device] += bytes
 		free[device] = left
 	}
-	root, _, err := sys.Free("/usr")
+	root, _, err := a.sys.Free("/usr")
 	if err != nil {
 		return err
 	}
@@ -696,34 +677,24 @@ func (a *apt) Idle(ctx context.Context) error { return a.idle(ctx, dpkgLock) }
 
 // idle waits until nobody holds the lock. It cannot keep it: apt takes it itself.
 func (a *apt) idle(ctx context.Context, lock string) error {
-	return untilFree(ctx, func() (bool, error) {
-		unlock, err := a.sys.TryLock(lock)
-		if err != nil || unlock == nil {
-			return false, err
-		}
-		unlock()
-		return true, nil
-	}, a.step, a.patience, a.poll)
-}
-
-func untilFree(ctx context.Context, free func() (bool, error), step func(string), patience, poll time.Duration) error {
 	for start := time.Now(); ; {
-		ok, err := free()
+		unlock, err := a.sys.TryLock(lock)
 		if err != nil {
 			return err
 		}
-		if ok {
-			step("")
+		if unlock != nil {
+			unlock()
+			a.step("")
 			return nil
 		}
-		if time.Since(start) >= patience {
+		if time.Since(start) >= a.patience {
 			return fail(servercare.FailedBusy, errors.New("another program installs packages"))
 		}
-		step(servercare.StepWaiting)
+		a.step(servercare.StepWaiting)
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(poll):
+		case <-time.After(a.poll):
 		}
 	}
 }

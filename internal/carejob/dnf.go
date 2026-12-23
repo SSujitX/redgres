@@ -36,14 +36,16 @@ const (
 const (
 	dnfBusy    = 75
 	dnfOffline = 69
+	dnfChanged = 65
 	dnfFull    = 28
 )
 
 //go:embed dnf.py
 var dnfScript string
 
-// dnf is the package manager of AlmaLinux. dnf.py works out what would happen and
-// does it in the same breath, so nothing can come between the two.
+// dnf is the package manager of AlmaLinux. To install or remove, dnf.py takes the
+// lock of rpm, works out again what would happen, compares that with what was agreed
+// and does it, so nothing can come between.
 type dnf struct {
 	sys  System
 	out  io.Writer
@@ -52,7 +54,7 @@ type dnf struct {
 	patience time.Duration
 	poll     time.Duration
 	fetched  []File
-	offered  []servercare.Package // what the last Updates found
+	resolved map[string][]servercare.Package // by what was wanted
 }
 
 var dnfEnv = []string{
@@ -135,8 +137,7 @@ func (d *dnf) Updates(ctx context.Context) (updates, error) {
 			return updates{}, strange(name)
 		}
 	}
-	d.offered = list
-	return updates{Packages: slices.Clone(list), HeldBack: answer.Held}, nil
+	return updates{Packages: list, HeldBack: answer.Held}, nil
 }
 
 // plain checks what the console will show and what goes back to dnf.py later.
@@ -175,7 +176,12 @@ func (d *dnf) Resolve(ctx context.Context, want []servercare.Package) ([]serverc
 	if err != nil {
 		return nil, err
 	}
-	return plain(rows)
+	all, err := plain(rows)
+	if d.resolved == nil {
+		d.resolved = map[string][]servercare.Package{}
+	}
+	d.resolved[strings.Join(wanted(want), " ")] = all
+	return all, err
 }
 
 func (d *dnf) resolve(ctx context.Context, want []servercare.Package) (rows []dnfPackage, err error) {
@@ -199,7 +205,26 @@ func (d *dnf) Fits(ctx context.Context, all []servercare.Package) error {
 		largest = max(largest, p.Bytes)
 		kernel = kernel || kernelImage.MatchString(p.Name)
 	}
-	return room(d.sys, dnfCache, download, grow+largest, kernel)
+	need := map[uint64]int64{}
+	free := map[uint64]int64{}
+	disks := map[string]int64{dnfCache: download, "/usr": grow + largest + spareSpace}
+	if kernel {
+		disks["/boot"] = bootSpace
+	}
+	for path, bytes := range disks {
+		device, left, err := d.sys.Free(path)
+		if err != nil {
+			return err
+		}
+		need[device] += bytes
+		free[device] = left
+	}
+	for device, bytes := range need {
+		if free[device] < bytes {
+			return fail(servercare.FailedNoSpace, fmt.Errorf("needs %d MB, %d MB are free", bytes>>20, free[device]>>20))
+		}
+	}
+	return nil
 }
 
 func (d *dnf) Download(ctx context.Context, want []servercare.Package) error {
@@ -222,13 +247,20 @@ func (d *dnf) Download(ctx context.Context, want []servercare.Package) error {
 	return errors.Join(err, listErr)
 }
 
+// Install does what the last Resolve of these packages said, new ones included, or
+// nothing.
 func (d *dnf) Install(ctx context.Context, want []servercare.Package) error {
 	// From here on rpm must come to its end, also when the server goes down.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), installTime)
 	defer cancel()
-	args := append(wanted(want), "--")
-	for _, p := range d.offered {
-		args = append(args, p.Name+"="+p.To)
+	args := wanted(want)
+	agreed, ok := d.resolved[strings.Join(args, " ")]
+	if !ok {
+		return errors.New("nobody asked what this installation does")
+	}
+	args = append(args, "--")
+	for _, p := range agreed {
+		args = append(args, p.Name+"="+p.From+"="+p.To)
 	}
 	return d.do(ctx, "install", args...)
 }
@@ -270,11 +302,11 @@ func (d *dnf) Unused(ctx context.Context) ([]unused, error) {
 func (d *dnf) Remove(ctx context.Context, list []unused) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), installTime)
 	defer cancel()
-	var names []string
+	args := []string{d.sys.Kernel(), dnfKept}
 	for _, p := range list {
-		names = append(names, p.Name+"="+p.Version)
+		args = append(args, p.Name+"="+p.Version)
 	}
-	return d.do(ctx, "remove", names...)
+	return d.do(ctx, "remove", args...)
 }
 
 // Downloads looks below every package server.
@@ -359,7 +391,25 @@ func (d *dnf) Reboot(ctx context.Context) (bool, []string) {
 }
 
 func (d *dnf) Idle(ctx context.Context) error {
-	return untilFree(ctx, d.free, d.step, d.patience, d.poll)
+	for start := time.Now(); ; {
+		free, err := d.free()
+		if err != nil {
+			return err
+		}
+		if free {
+			d.step("")
+			return nil
+		}
+		if time.Since(start) >= d.patience {
+			return fail(servercare.FailedBusy, errors.New("another program installs packages"))
+		}
+		d.step(servercare.StepWaiting)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(d.poll):
+		}
+	}
 }
 
 func (d *dnf) free() (bool, error) {
@@ -385,6 +435,8 @@ func (d *dnf) do(ctx context.Context, verb string, args ...string) error {
 	shown := args
 	if i := slices.Index(args, "--"); i >= 0 {
 		shown = args[:i]
+	} else if verb == "remove" {
+		shown = args[2:]
 	}
 	fmt.Fprintf(d.out, "dnf: %s %s\n", verb, strings.Join(shown, " "))
 	_, err := d.script(ctx, d.out, true, verb, args...)
@@ -454,6 +506,8 @@ func whyDnf(err error) error {
 			return fail(servercare.FailedBusy, err)
 		case dnfOffline:
 			return fail(servercare.FailedOffline, err)
+		case dnfChanged:
+			return fail(servercare.FailedChanged, err)
 		case dnfFull:
 			return fail(servercare.FailedNoSpace, err)
 		}

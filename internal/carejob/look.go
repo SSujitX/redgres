@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/servercare"
@@ -18,6 +19,7 @@ import (
 const crashes = "/var/crash"
 
 var (
+	rebootFiles = []string{"/run/reboot-required", "/run/reboot-required.pkgs"}
 	// Other names in there, such as the dumps of the kernel, are left alone.
 	crashName = regexp.MustCompile(`^[A-Za-z0-9_.+-]{1,200}\.(?:crash|upload|uploaded)$`)
 )
@@ -194,6 +196,19 @@ func (j *Job) rebootNeeded(ctx context.Context) (bool, []string) {
 	needed, names := j.packages.Reboot(ctx)
 	slices.Sort(names)
 	return needed, cut(slices.Compact(names), servercare.MaxItems)
+}
+
+// Reboot reads what the packages of Ubuntu and Debian leave there.
+func (a *apt) Reboot(context.Context) (bool, []string) {
+	var names []string
+	if body, err := a.sys.Read(rebootFiles[1]); err == nil {
+		for line := range strings.Lines(string(body)) {
+			if name := strings.TrimSpace(line); packageName.MatchString(name) {
+				names = append(names, name)
+			}
+		}
+	}
+	return a.sys.Exists(rebootFiles[0]), names
 }
 
 func cut[T any](list []T, limit int) []T { return list[:min(len(list), limit)] }

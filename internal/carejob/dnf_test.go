@@ -109,19 +109,23 @@ func TestDnfRestarts(t *testing.T) {
 }
 
 func TestDnfInstallsWhatTheOwnerSaw(t *testing.T) {
-	d, sys, seen := newDnf(t, answer{part: "updates", text: oneLine(offered)}, answer{part: "download", text: "Downloaded glibc\n"}, answer{part: "install", text: "Upgrading glibc\n"})
-	found, err := d.Updates(t.Context())
-	if err != nil {
+	const all = `[{"name":"glibc","from":"2.34-1.el9","to":"2.34-2.el9"},{"name":"libnew","from":"","to":"1:3.0~rc1-1.el9"}]`
+	want := []servercare.Package{glibc, newLib}
+	d, sys, seen := newDnf(t, answer{part: "resolve", text: all}, answer{part: "download", text: "Downloaded glibc\n"}, answer{part: "install", text: "Upgrading glibc\n"})
+	if err := d.Install(t.Context(), want); err == nil || len(sys.ran) > 0 {
+		t.Errorf("nobody asked what it does: %q", sys.ran)
+	}
+	if _, err := d.Resolve(t.Context(), want); err != nil {
 		t.Fatal(err)
 	}
-	if err := errors.Join(d.Download(t.Context(), found.Packages[:2]), d.Install(t.Context(), found.Packages[:2])); err != nil {
+	if err := errors.Join(d.Download(t.Context(), want), d.Install(t.Context(), want)); err != nil {
 		t.Fatal(err)
 	}
-	// A new package is not named, so that dnf knows why it is here. The rest may
-	// come along in these versions and in no other.
+	// Named, dnf would take a new package for a wish of the owner. It stands in the
+	// second list with its version: that and nothing else may happen.
 	for i, want := range []string{
 		"download glibc=2.34-2.el9",
-		"install glibc=2.34-2.el9 -- glibc=2.34-2.el9 libnew=1:3.0~rc1-1.el9 postgresql18-server=18.7-1PGDG.rhel9",
+		"install glibc=2.34-2.el9 -- glibc=2.34-1.el9=2.34-2.el9 libnew==1:3.0~rc1-1.el9",
 	} {
 		if sys.ran[i+1] != want {
 			t.Errorf("%q", sys.ran[i+1])
@@ -134,7 +138,7 @@ func TestDnfInstallsWhatTheOwnerSaw(t *testing.T) {
 
 func TestDnfSaysWhyItFailed(t *testing.T) {
 	for code, want := range map[error]string{
-		ended(dnfBusy): servercare.FailedBusy, ended(dnfOffline): servercare.FailedOffline, ended(dnfFull): servercare.FailedNoSpace,
+		ended(dnfBusy): servercare.FailedBusy, ended(dnfChanged): servercare.FailedChanged, ended(dnfOffline): servercare.FailedOffline, ended(dnfFull): servercare.FailedNoSpace,
 		ended(1): servercare.FailedPackages, errors.New("no such file"): servercare.FailedPackages,
 	} {
 		d, _, seen := newDnf(t, answer{part: "", text: "the reason\n", err: code})
@@ -149,6 +153,7 @@ func TestDnfSaysWhyItFailed(t *testing.T) {
 
 func TestDnfWaits(t *testing.T) {
 	d, sys, _ := newDnf(t, answer{part: "install"})
+	d.resolved = map[string][]servercare.Package{"glibc=2.34-2.el9": {glibc}}
 	var steps []string
 	d.step = func(step string) { steps = append(steps, step) }
 	sys.busy = 2
@@ -215,7 +220,7 @@ func TestDnfUnused(t *testing.T) {
 	if want := "unused 5.14.0-570.el9.x86_64 " + dnfKept; sys.ran[0] != want {
 		t.Error(sys.ran[0])
 	}
-	if err := d.Remove(t.Context(), list); err != nil || sys.ran[1] != "remove cowsay=3.7-1.el9 "+old+"=5.14.0-503.el9" {
+	if err := d.Remove(t.Context(), list); err != nil || sys.ran[1] != "remove 5.14.0-570.el9.x86_64 "+dnfKept+" cowsay=3.7-1.el9 "+old+"=5.14.0-503.el9" {
 		t.Errorf("%v %q", err, sys.ran)
 	}
 

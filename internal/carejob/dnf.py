@@ -5,13 +5,14 @@
 #   updates  SERVICE=PATTERN...          what they offer
 #   resolve  NAME=VERSION...             what an installation of these does in all
 #   download NAME=VERSION...
-#   install  NAME=VERSION... -- NAME=VERSION...   the second list may come along
+#   install  NAME=VERSION... -- NAME=FROM=TO...   the second list is all that may happen
 #   count    NAME=VERSION...             how many are installed
 #   unused   KERNEL PATTERN              what nothing needs; the pattern names what stays
-#   remove   NAME=VERSION...
+#   remove   KERNEL PATTERN NAME=VERSION...
 #
-# Exit codes: 75 another program works with packages, 69 no server answers, 28 the disk
-# is full, 1 everything else.
+# Exit codes: 75 another program works with packages, 69 no server answers, 65 something
+# else would happen than was agreed, 28 the disk is full, 1 everything else.
+import fcntl
 import functools
 import json
 import re
@@ -26,11 +27,28 @@ import dnf.selector
 import hawkey
 import libdnf.transaction
 
-BUSY, OFFLINE, FULL = 75, 69, 28
+BUSY, OFFLINE, CHANGED, FULL = 75, 69, 65, 28
 
 
 class Stop(Exception):
     pass
+
+
+class Changed(Exception):
+    pass
+
+
+def alone():
+    """Keeps every other program from changing packages until this one ends. rpm takes
+    the same lock again for the transaction, which a process may do with its own. So
+    nothing can come between what was read, what was compared and what is done."""
+    lock = open("/var/lib/rpm/.rpm.lock", "r+")
+    try:
+        fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print("another program installs packages")
+        sys.exit(BUSY)
+    return lock
 
 
 def local(url):
@@ -224,18 +242,19 @@ def want(base, wanted):
             target.set(pkg=there)
             base.goal.install(select=target, optional=False)
         else:
-            raise Stop("%s %s is not offered any more" % (name, version))
+            raise Changed("%s %s is not offered any more" % (name, version))
     base.resolve()
     return plan(base)
 
 
-def check(base):
-    """Every package must be here and signed with a key that this server trusts."""
+def check(base, keys):
+    """Every package must be here and signed with a key that this server trusts. With
+    keys it learns those that root put here for a package server."""
     for p in base.transaction.install_set:
         if not p.verifyLocalPkg():
             raise Stop("%s was not downloaded" % p)
         result, text = base.package_signature_check(p)
-        if result == 1 and all(local(url) for url in base.repos[p.repoid].gpgkey):
+        if keys and result == 1 and all(local(url) for url in base.repos[p.repoid].gpgkey):
             base.package_import_key(p, fullaskcb=lambda key: True)
             result, text = base.package_signature_check(p)
         if result:
@@ -256,17 +275,16 @@ def resolve(base, *wanted):
 def download(base, *wanted):
     want(base, pairs(wanted))
     base.download_packages(list(base.transaction.install_set), Downloads())
-    check(base)
+    check(base, True)
 
 
 def install(base, *args):
     split = args.index("--")
-    wanted = pairs(args[:split])
-    known = set(wanted + pairs(args[split + 1:]))
-    for r in want(base, wanted):
-        if (r["name"], r["to"]) not in known:
-            raise Stop("these updates need %s %s, which was not in the list" % (r["name"], r["to"]))
-    check(base)
+    agreed = {tuple(a.split("=")) for a in args[split + 1:]}
+    now = {(r["name"], r["from"], r["to"]) for r in want(base, pairs(args[:split]))}
+    if now != agreed:
+        raise Changed("not what was agreed any more: " + ", ".join(sorted(" ".join(p) for p in now ^ agreed)))
+    check(base, False)
     run(base)
 
 
@@ -327,15 +345,16 @@ def unused(base, running, pattern):
     return sorted(rows, key=lambda r: (r["name"], r["version"]))
 
 
-def remove(base, *wanted):
+def remove(base, running, pattern, *wanted):
+    idle = {(r["name"], r["version"]) for r in unused(base, running, pattern)}
     chosen = []
     for name, version in pairs(wanted):
         found = [p for p in base.sack.query().installed().filter(evr=version) if name in (label(base, p), str(p))]
-        if len(found) != 1:
-            raise Stop("%s %s is not installed" % (name, version))
+        if (name, version) not in idle or len(found) != 1:
+            raise Changed("%s %s is needed or gone" % (name, version))
         chosen += found
     if not erase(base, chosen):
-        raise Stop("dnf would do more than remove these packages")
+        raise Changed("dnf would do more than remove these packages")
     run(base)
 
 
@@ -350,8 +369,10 @@ def full(e):
 
 
 def main(verb, *args):
-    base = None
+    base = lock = None
     try:
+        if verb in ("install", "remove"):
+            lock = alone()
         base = start(repos=verb not in ("count", "unused", "remove"), fresh=verb == "refresh")
         answer = globals()[verb](base, *args)
         if answer is not None:
@@ -363,6 +384,9 @@ def main(verb, *args):
         full(e)
         print(e)
         sys.exit(OFFLINE)
+    except Changed as e:
+        print(e)
+        sys.exit(CHANGED)
     except (Stop, OSError, dnf.exceptions.Error) as e:
         full(e)
         print(e)
