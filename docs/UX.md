@@ -30,10 +30,11 @@ The user is the owner of one server. The main tasks: see whether everything is r
 ## Shell
 
 - The sidebar, 1024px and wider, holds the wordmark (opens Overview), the navigation, the health word and the version.
+- PostgreSQL and Redis hold their pages like the branches of a tree. Pressing the name folds the pages away and brings them back. Both start open, and an engine opens by itself when one of its pages is opened from anywhere: Overview, Search, Back. Folded around the open page, its name takes the place of that page in the menu and is marked as current. A fold lasts until the next reload and is stored nowhere.
 - Navigation entries are links. Ctrl/Cmd-click or a middle click opens the page in a new tab; a plain click stays in the console.
-- The rail, 768 to 1023px, holds icons only. A label appears on hover and on keyboard focus. In a window too low for all icons the rail scrolls, and the labels are left to screen readers.
+- The rail, 768 to 1023px, holds icons only and always shows every page. A label appears on hover and on keyboard focus. In a window too low for all icons the rail scrolls, and the labels are left to screen readers.
 - Every page stays reachable in a low window: entries and gaps get smaller first, and what still does not fit scrolls, with a fade at the lower edge that is never larger than what is out of sight.
-- The drawer, below 768px, opens with **Open menu** and starts on the current page. It closes on selection, Escape, **Close menu** or a press on the backdrop.
+- The drawer, below 768px, opens with **Open menu** and starts on the current page, or on its engine while that is folded. It closes on selection, Escape, **Close menu** or a press on the backdrop.
 - **Create database** is a plus on the Databases row of the sidebar and the drawer. It is there only while a PostgreSQL page is open.
 - The top bar holds **Search**, **Help** (opens Documentation), the theme button and the owner menu. Phones leave out Help.
 - The theme follows the operating system, also while the page is open, until the owner chooses. The choice is the only thing Redgres keeps in browser storage.

@@ -95,7 +95,7 @@
 
 .app-nav {
   /* The space above a group, the height of a row, and of the action that stands on one. */
-  --nav-gap: 18px;
+  --nav-gap: 12px;
   --nav-row: 34px;
   --nav-action: 30px;
   display: flex;
@@ -103,7 +103,9 @@
   flex-direction: column;
   gap: 2px;
   min-height: 0;
-  padding: var(--space-2) 0;
+  /* It cuts off what is outside, so the ring of a focused page needs room at both sides. */
+  margin-inline: -5px;
+  padding: var(--space-2) 5px;
   overflow-y: auto;
 }
 
@@ -114,25 +116,10 @@
   gap: 2px;
 }
 
-.nav-group-label {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: var(--nav-gap, 18px) 0 4px;
-  padding: 0 10px;
-  color: var(--muted);
-  font-size: var(--text-xs);
-  font-weight: 600;
-}
-
-/* As wide as the icons below, so the names line up. */
-.nav-group-label > .engine-mark {
-  width: 18px;
-}
-
-/* The pages about the server itself start after the two engines. */
-.nav-group:has(.engine-mark-redis) {
-  margin-bottom: var(--nav-gap);
+/* The two engines stand apart from each other and from the pages about the server itself. */
+.nav-tree,
+.nav-tree + .nav-group {
+  margin-top: var(--nav-gap);
 }
 
 .nav-item {
@@ -152,7 +139,8 @@
   text-decoration: none;
 }
 
-.nav-item .ui-icon {
+/* The marks of the engines keep their own colour. */
+.nav-item .ui-icon:where(:not(.engine-mark)) {
   color: var(--muted);
 }
 
@@ -167,7 +155,7 @@
   background: var(--surface-raised);
 }
 
-.nav-item-active .ui-icon {
+.nav-item-active .ui-icon:where(:not(.engine-mark)) {
   color: var(--ink);
 }
 
@@ -184,7 +172,7 @@
     background: var(--surface-active);
   }
 
-  .nav-item:hover .ui-icon {
+  .nav-item:hover .ui-icon:where(:not(.engine-mark)) {
     color: var(--ink);
   }
 }
@@ -198,10 +186,10 @@
 
 /* A window too low for rows of 34px: the pages stay in view as long as they can. What does not fit fades out at the
    lower edge. */
-@media (max-height: 728px) and (pointer: fine) {
+@media (max-height: 734px) and (pointer: fine) {
   .app-sidebar .app-nav {
-    --nav-gap: 8px;
-    --nav-row: 30px;
+    --nav-gap: 6px;
+    --nav-row: 29px;
   }
 }
 
@@ -209,6 +197,73 @@
   .app-sidebar .app-nav {
     --nav-gap: 8px;
   }
+}
+
+/* An engine and its pages, which hang on a line from its mark. */
+.nav-tree-name {
+  z-index: 1;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.nav-tree-name > .ui-icon:last-child {
+  margin-left: auto;
+  transition:
+    color var(--motion-fast) ease,
+    transform var(--motion-base) var(--ease-out);
+}
+
+.nav-tree-name[aria-expanded="true"] > .ui-icon:last-child {
+  transform: rotate(90deg);
+}
+
+.nav-tree-mark {
+  display: none;
+}
+
+.nav-tree-pages {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition:
+    grid-template-rows var(--motion-base) var(--ease-out),
+    visibility var(--motion-base);
+}
+
+.nav-tree-folded .nav-tree-pages {
+  grid-template-rows: 0fr;
+  visibility: hidden;
+}
+
+/* What it cuts off while it folds is only below and above, and leaves room for the ring of a focused page. */
+.nav-tree-pages > div {
+  --ring: 5px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  margin-block: calc(var(--ring) * -1);
+  padding: var(--ring) 0 var(--ring) 30px;
+  overflow-y: clip;
+}
+
+/* From the middle of the row above, below the mark of the engine, to the page. */
+.nav-tree-pages a::before {
+  --bend: 5px;
+  position: absolute;
+  bottom: 50%;
+  left: -11px;
+  width: 9px;
+  height: calc(var(--nav-row) + 2px + var(--bend));
+  border: solid color-mix(in srgb, var(--faint) 55%, var(--line-strong));
+  border-width: 0 0 1px 1px;
+  border-bottom-left-radius: var(--bend);
+  content: "";
+  pointer-events: none;
+}
+
+.nav-tree-pages a:first-child::before {
+  height: calc(var(--nav-row) / 2 + var(--ring));
 }
 
 /* A shell is open and stays open while another page is shown. */
@@ -226,8 +281,8 @@
 .nav-item-action {
   position: absolute;
   right: calc((34px - min(var(--nav-action), 34px)) / 2);
-  /* In the middle of the first row, below the label of the group. */
-  top: calc(var(--nav-gap) + 24px + (var(--nav-row) - var(--nav-action)) / 2);
+  /* In the middle of the first row. */
+  top: calc(var(--ring) + (var(--nav-row) - var(--nav-action)) / 2);
   width: var(--nav-action);
   min-height: var(--nav-action);
   justify-content: center;
@@ -598,8 +653,12 @@
   display: none;
 }
 
-.search-group .nav-group-label {
+.search-group-name {
   margin: 10px 0 2px;
+  padding: 0 10px;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
 }
 
 .search-group > :where(.form-warning, .not-connected) {
@@ -737,6 +796,8 @@
     width: 32px;
     height: 38px;
     overflow: hidden;
+    /* The next letter begins in the last pixel. */
+    clip-path: inset(0 1px 0 0);
   }
 
   .brand-logo-image {
@@ -752,13 +813,29 @@
     animation: none;
   }
 
-  .nav-group-label {
+  /* No room for names and lines: every page has its icon here, below the mark of its engine. */
+  .nav-tree-name,
+  .nav-tree-pages a::before {
+    display: none;
+  }
+
+  .nav-tree-mark {
+    display: flex;
     justify-content: center;
     width: 44px;
-    margin: 12px 0 2px;
+    margin-bottom: 2px;
+  }
+
+  .nav-tree-pages,
+  .nav-tree-folded .nav-tree-pages {
+    display: block;
+    visibility: visible;
+  }
+
+  .nav-tree-pages > div {
+    margin: 0;
     padding: 0;
-    font-size: 0;
-    gap: 0;
+    overflow: visible;
   }
 
   .nav-item {
@@ -823,7 +900,6 @@
   (min-width: 768px) and (max-width: 1023px) and (max-height: 799px) and (pointer: coarse) {
   .app-sidebar .app-nav {
     overflow: hidden auto;
-    padding-inline: 2px;
     scrollbar-width: none;
     mask-image: linear-gradient(to top, transparent, black var(--edge));
     animation: more-to-the-side linear both;

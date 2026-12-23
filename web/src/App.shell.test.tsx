@@ -480,6 +480,54 @@ describe("menu drawer", () => {
   });
 });
 
+describe("engines in the menu", () => {
+  const engine = (name: string) => within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name });
+  const unfolded = (name: string) => engine(name).getAttribute("aria-expanded") === "true";
+
+  it("show their pages until they are folded, each on its own", async () => {
+    stubServer();
+    render(<App />);
+    await page("Overview");
+    expect([unfolded("PostgreSQL"), unfolded("Redis")]).toEqual([true, true]);
+    const pages = document.getElementById(engine("Redis").getAttribute("aria-controls") ?? "");
+    expect(within(pages!).getAllByRole("link").map((link) => link.textContent)).toEqual(["Keys", "ACL users", "Permission presets"]);
+    fireEvent.click(engine("Redis"));
+    expect([unfolded("PostgreSQL"), unfolded("Redis")]).toEqual([true, false]);
+    fireEvent.click(engine("Redis"));
+    expect(unfolded("Redis")).toBe(true);
+    expect(await page("Overview")).toBeInTheDocument();
+  });
+
+  it("stand for the open page while they are folded around it", async () => {
+    stubServer();
+    render(<App />);
+    await page("Overview");
+    open("Permission presets");
+    await page("Permission presets");
+    expect(engine("Redis")).not.toHaveAttribute("aria-current");
+    fireEvent.click(engine("Redis"));
+    expect(engine("Redis")).toHaveAttribute("aria-current", "true");
+    expect(engine("PostgreSQL")).not.toHaveAttribute("aria-current");
+  });
+
+  it("unfold when one of their pages opens, from Search as well as with Back, and leave the other alone", async () => {
+    stubServer();
+    render(<App />);
+    await page("Overview");
+    fireEvent.click(engine("PostgreSQL"));
+    fireEvent.click(engine("Redis"));
+    await searchHit("presets", /Permission presets/);
+    await page("Permission presets");
+    expect([unfolded("PostgreSQL"), unfolded("Redis")]).toEqual([false, true]);
+    open("Audit");
+    await page("Audit");
+    fireEvent.click(engine("Redis"));
+    act(() => window.history.back());
+    await page("Permission presets");
+    expect([unfolded("PostgreSQL"), unfolded("Redis")]).toEqual([false, true]);
+  });
+});
+
 describe("page links", () => {
   it("opens a page here on a plain click and leaves the others to the browser", async () => {
     stubServer();

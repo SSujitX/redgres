@@ -67,7 +67,7 @@ export function useFocusTrap(
     // A menu opens where the reader already is; anything else at its first control,
     // or at the one it is there for. The top of the dialog stays in view.
     const chosen = root.querySelector<HTMLElement>("[data-autofocus]");
-    const start = chosen ?? root.querySelector<HTMLElement>('[aria-current="page"]') ?? focusableIn(root)[0] ?? root;
+    const start = chosen ?? root.querySelector<HTMLElement>("[aria-current]") ?? focusableIn(root)[0] ?? root;
     start.focus({ preventScroll: start === chosen });
 
     function onKeyDown(event: KeyboardEvent) {

@@ -1361,11 +1361,13 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
     const dialog = screen.getByRole("dialog", { name: "Navigation" });
-    const buttons = within(dialog).getAllByRole("button");
-    expect(buttons[0]).toHaveAccessibleName("Close menu");
-    buttons[buttons.length - 1].focus();
+    const first = within(dialog).getByRole("button", { name: "Close menu" });
+    const last = within(dialog).getByRole("link", { name: "Documentation" });
+    last.focus();
     fireEvent.keyDown(dialog, { key: "Tab" });
-    expect(document.activeElement).toBe(buttons[0]);
+    expect(first).toHaveFocus();
+    fireEvent.keyDown(dialog, { key: "Tab", shiftKey: true });
+    expect(last).toHaveFocus();
   });
 
   it("restores focus to Search when the search dialog closes", async () => {

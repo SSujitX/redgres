@@ -266,7 +266,7 @@ export default function NavigationSearch({
         {trimmed !== "" && !tooLong ? (
           <div className="search-groups">
             <section className="search-group" aria-label="PostgreSQL databases">
-              <p className="nav-group-label">PostgreSQL databases</p>
+              <p className="search-group-name">PostgreSQL databases</p>
               {postgres?.status === "unavailable" ? (
                 <p className="form-warning">Unavailable</p>
               ) : null}
@@ -302,7 +302,7 @@ export default function NavigationSearch({
               ) : null}
             </section>
             <section className="search-group" aria-label="Redis ACL users">
-              <p className="nav-group-label">Redis ACL users</p>
+              <p className="search-group-name">Redis ACL users</p>
               {redis?.status === "unavailable" ? (
                 <p className="form-warning">Unavailable</p>
               ) : null}
@@ -338,7 +338,7 @@ export default function NavigationSearch({
               ) : null}
             </section>
             <section className="search-group" aria-label="Navigation">
-              <p className="nav-group-label">Navigation</p>
+              <p className="search-group-name">Navigation</p>
               {navResults.length > 0 ? (
                 <ul className="search-results">
                   {navResults.map((entry) => (
@@ -359,7 +359,7 @@ export default function NavigationSearch({
               ) : null}
             </section>
             <section className="search-group" aria-label="Documentation">
-              <p className="nav-group-label">Documentation</p>
+              <p className="search-group-name">Documentation</p>
               {docNavHits.length > 0 || docArticleHits.length > 0 ? (
                 <ul className="search-results">
                   {docNavHits.map((entry) => (

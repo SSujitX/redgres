@@ -85,11 +85,9 @@ export const navEntries: NavEntry[] = [
   { id: "docs", label: "Documentation", group: "Documentation", service: null, icon: "docs", nested: false },
 ];
 
-export function serviceActive(section: SectionId, service: ServiceId): boolean {
-  if (service === "postgres") {
-    return section === "postgres" || section === "postgres-create" || section === "postgres-security";
-  }
-  return section === "redis-keys" || section === "redis" || section === "redis-presets";
+/** The engine a page belongs to. */
+export function serviceOf(section: SectionId): ServiceId | null {
+  return navEntries.find((entry) => entry.id === section)?.service ?? null;
 }
 
 export function visibleNavEntries(section: SectionId): NavEntry[] {
@@ -97,7 +95,7 @@ export function visibleNavEntries(section: SectionId): NavEntry[] {
     if (!entry.nested) {
       return true;
     }
-    return entry.service !== null && serviceActive(section, entry.service);
+    return entry.service !== null && entry.service === serviceOf(section);
   });
 }
 

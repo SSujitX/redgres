@@ -334,8 +334,8 @@ test.describe("logs", () => {
 
 test("every page stays within reach in a low window", async ({ shellPage: page }) => {
   // The sidebar holds them all from 640px of height, the rail as well. Below, both scroll. The rows of the sidebar are
-  // lower under 729px: at 720 and 728px the fade once lay on the last page, which then looked turned off.
-  for (const [width, height] of [[1280, 640], [1280, 720], [1280, 728], [1280, 729], [900, 640], [900, 768], [900, 800], [1280, 480], [900, 480]]) {
+  // lower under 735px: just above such a limit the fade once lay on the last page, which then looked turned off.
+  for (const [width, height] of [[1280, 640], [1280, 720], [1280, 734], [1280, 735], [900, 640], [900, 768], [900, 800], [1280, 480], [900, 480]]) {
     await page.setViewportSize({ width, height });
     await page.goto("/");
     const last = page.locator(".app-sidebar").getByRole("link", { name: "Documentation", exact: true });

@@ -335,6 +335,18 @@ test.describe("global search", () => {
     await shellPage.keyboard.press("Escape");
   });
 
+  test("the names of the groups are readable at every width", async ({ shellPage }) => {
+    for (const width of [360, 800, 1280]) {
+      await shellPage.setViewportSize({ width, height: 800 });
+      await shellPage.keyboard.press("/");
+      await shellPage.keyboard.type("audit");
+      const name = shellPage.getByRole("dialog", { name: "Search" }).getByText("Navigation", { exact: true });
+      const box = await name.boundingBox();
+      expect(box!.height, `${width}px`).toBeGreaterThan(14);
+      await shellPage.keyboard.press("Escape");
+    }
+  });
+
   test("mobile search opens full-screen", async ({ shellPage }) => {
     await shellPage.setViewportSize({ width: 360, height: 800 });
 
@@ -401,6 +413,72 @@ test.describe("page navigation", () => {
     // Navigate back to Overview
     await nav.getByRole("link", { name: "Overview", exact: true }).click();
     await expect(context).toHaveText("Overview");
+  });
+
+  test("an engine folds its pages away, and opens when one of them does", async ({ shellPage }) => {
+    await shellPage.setViewportSize({ width: 1280, height: 800 });
+    const nav = shellPage.getByRole("navigation", { name: "Primary" });
+    const redis = nav.getByRole("button", { name: "Redis" });
+    const keys = nav.getByRole("link", { name: "Keys" });
+    const audit = nav.getByRole("link", { name: "Audit" });
+    await expect(redis).toHaveAttribute("aria-expanded", "true");
+    const before = await audit.boundingBox();
+
+    await redis.click();
+    await expect(redis).toHaveAttribute("aria-expanded", "false");
+    await expect(keys).toBeHidden();
+    await expect(nav.getByRole("link", { name: "Databases" })).toBeVisible();
+    // Three rows of 34px with 2px between them.
+    await expect.poll(async () => before!.y - (await audit.boundingBox())!.y).toBe(106);
+    // What is folded away is no stop for the keyboard.
+    await redis.press("Tab");
+    await expect(audit).toBeFocused();
+
+    await shellPage.keyboard.press("/");
+    await shellPage.keyboard.type("presets");
+    await shellPage.keyboard.press("ArrowDown");
+    await shellPage.keyboard.press("Enter");
+    await expect(shellPage.locator("main h1")).toHaveText("Permission presets");
+    await expect(redis).toHaveAttribute("aria-expanded", "true");
+    await expect(nav.getByRole("link", { name: "Permission presets" })).toBeVisible();
+
+    // Folded around the open page, the name of the engine stands for it.
+    await redis.click();
+    await expect(redis).toHaveAttribute("aria-current", "true");
+    await expect(keys).toBeHidden();
+
+    // The rail has no names to fold and shows every page.
+    await shellPage.setViewportSize({ width: 900, height: 900 });
+    await expect(redis).toBeHidden();
+    await expect(keys).toBeInViewport({ ratio: 1 });
+    await expect(nav.getByRole("link", { name: "Permission presets" })).toHaveAttribute("aria-current", "page");
+
+    // The drawer starts where the reader is, which is the engine as long as it is folded.
+    await shellPage.setViewportSize({ width: 360, height: 800 });
+    await shellPage.getByRole("button", { name: "Open menu" }).click();
+    const drawer = shellPage.getByRole("dialog", { name: "Navigation" });
+    await expect(drawer.getByRole("button", { name: "Redis" })).toBeFocused();
+    await expect(drawer.getByRole("link", { name: "Keys" })).toBeHidden();
+    await shellPage.keyboard.press("Enter");
+    await expect(drawer.getByRole("link", { name: "Keys" })).toBeVisible();
+  });
+
+  test("the ring of a focused row in the menu is drawn in full", async ({ shellPage }) => {
+    // The outline reaches 4px past the row. What scrolls or folds cuts off everything beyond its padding.
+    for (const [width, height] of [[1280, 800], [1280, 480], [900, 480]]) {
+      await shellPage.setViewportSize({ width, height });
+      const room = await shellPage.locator(".app-sidebar .app-nav").evaluate((nav) => {
+        const box = nav.getBoundingClientRect();
+        const rows = [...nav.querySelectorAll<HTMLElement>("a, button")].filter((row) => row.offsetWidth > 0);
+        return Math.min(
+          ...rows.flatMap((row) => {
+            const at = row.getBoundingClientRect();
+            return [at.left - box.left, box.left + nav.clientWidth - at.right];
+          }),
+        );
+      });
+      expect(room, `${width}x${height}`).toBeGreaterThanOrEqual(4);
+    }
   });
 
   test("audit rows with missing values never widen the page", async ({ shellPage }) => {

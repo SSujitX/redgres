@@ -16,7 +16,7 @@ All notable changes to Redgres will be documented here. The project intends to f
 
 ### Added
 
-- The console has a new design, in a light and a dark theme, for phone, tablet and desktop. It works with the keyboard alone, asks before a password that is shown once is lost, and explains in plain words what each action does.
+- The console has a new design, in a light and a dark theme, for phone, tablet and desktop. It works with the keyboard alone, asks before a password that is shown once is lost, and explains in plain words what each action does. In the menu, PostgreSQL and Redis hold their pages like a tree that opens and closes.
 - A terminal: a root shell on the server, in the console. It asks for a password of its own at every connect, which a small root service checks, so the web process cannot open a shell by itself. A lost connection or an update of Redgres does not end the work. Every opening is in the audit log.
 - A Logs page: Redgres, backups, PostgreSQL, PgBouncer, Redis, pgAdmin, Redis Insight, the tunnel, certificates, sign-ins, the kernel and the system, each on its own, live, with filters for level, time and text. Known kinds of secrets are hidden.
 - API keys: scripts can use the same API as the console, with the rights you choose for each key and an end date. A key only reads unless you allow more, and can never open the terminal, make keys or turn on data changes. The audit log names the key behind every change, and says when one key is used from many addresses. The API describes itself at `/api/v1/openapi.json`.

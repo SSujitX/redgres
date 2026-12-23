@@ -5,17 +5,17 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { lookupDoc, navEntries, visibleNavEntries, type SectionId } from "../../nav";
+import { lookupDoc, navEntries, serviceOf, type SectionId, type ServiceId } from "../../nav";
 import { pageFromPath, pagePath, type PageId } from "../../route";
 import { openBeside, useFocusTrap } from "../../hooks/useFocusTrap";
 import type { ExpertToolsStatus, ToolLinks } from "../../api/auth";
 import { errorMessage, fetchStatus, isStatusPayload, type StatusComponent } from "../../api/status";
-import Icon, { EngineMark } from "../icons";
+import Icon from "../icons";
 import BrandLogo from "../BrandLogo";
 import { confirmLeave, leaveNeedsAnswer, oneTimeTicketOpen } from "../leaveGuard";
 import NavigationSearch from "../search/NavigationSearch";
 import { indexLengths } from "../../features/data/indexLengths";
-import { terminalSession, useTerminal } from "../../features/terminal/session";
+import { terminalSession } from "../../features/terminal/session";
 import OverviewPage from "../../features/overview/OverviewPage";
 import DatabasesPage from "../../features/postgres/DatabasesPage";
 import { SectionPage } from "../../features/pages/Placeholders";
@@ -23,6 +23,7 @@ import ChangePasswordDialog from "../../features/auth/ChangePasswordDialog";
 import { displayText } from "../../text/displayText";
 import ThemeToggle from "../ThemeToggle";
 import PageLink from "./PageLink";
+import PrimaryNav from "./PrimaryNav";
 
 export type OAuthResult = "connected" | "failed";
 
@@ -39,7 +40,6 @@ type AppShellProps = {
 };
 
 const emptyExpertTools: ExpertToolsStatus = {};
-const NAV_GROUPS = ["Overview", "PostgreSQL", "Redis", "Audit", "System", "Documentation"];
 const sessionExpired = "Your session has expired. Sign in again to continue.";
 const statusUnavailable = "Component status is unavailable. Try again.";
 const HEALTH_COMPONENT_IDS: StatusComponent["id"][] = ["redgres_state", "postgres_direct", "pgbouncer", "redis"];
@@ -65,6 +65,8 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
   const [section, setSection] = useState<PageId>(() =>
     oauthResult ? "domain" : pageFromPath(window.location.pathname),
   );
+  /** The engines whose pages are folded away in the menu. A page that opens unfolds its own. */
+  const [folded, setFolded] = useState<ServiceId[]>([]);
   const [oauthNotice, setOAuthNotice] = useState(oauthResult);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerUsed, setDrawerUsed] = useState(false);
@@ -182,7 +184,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
       setOAuthNotice(null);
       closeOverlays();
       setPasswordOpen(false);
-      setSection(pageFromPath(window.location.pathname));
+      enter(pageFromPath(window.location.pathname));
     }
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -300,6 +302,18 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
     window.history.pushState({ index: historyIndex.current, article }, "", pagePath(page));
   }
 
+  function fold(service: ServiceId | null, away: boolean) {
+    setFolded((now) => {
+      const others = now.filter((one) => one !== service);
+      return service && away ? [...others, service] : others;
+    });
+  }
+
+  function enter(page: PageId) {
+    setSection(page);
+    fold(serviceOf(page), false);
+  }
+
   function showPage(page: PageId, article: string | null = null) {
     if (window.location.pathname !== pagePath(page) || entryArticle(window.history.state) !== article) {
       pushEntry(page, article);
@@ -307,7 +321,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
         window.scrollTo(0, 0);
       }
     }
-    setSection(page);
+    enter(page);
     closeOverlays();
   }
 
@@ -438,7 +452,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
 
   const aggregateHealth = aggregateHealthState(statusComponents, statusError, statusLoading);
 
-  const nav = <PrimaryNav section={section} onSelect={go} />;
+  const nav = <PrimaryNav section={section} folded={folded} onFold={fold} onSelect={go} />;
 
   return (
     <div className="app-shell">
@@ -690,75 +704,6 @@ function AggregateHealth({ state }: { state: AggregateHealthState }) {
       <span className="health-mark" aria-hidden="true" />
       <span className="aggregate-health-copy">{copy}</span>
     </span>
-  );
-}
-
-function PrimaryNav({
-  section,
-  onSelect,
-}: {
-  section: SectionId;
-  onSelect: (id: SectionId) => void;
-}) {
-  const shellPhase = useTerminal().phase;
-  const shellOpen = shellPhase === "open" || shellPhase === "connecting" || shellPhase === "lost";
-  return (
-    <nav className="app-nav" aria-label="Primary">
-      {NAV_GROUPS.map((group) => {
-        const items = visibleNavEntries(section).filter((entry) => entry.group === group);
-        const service = items[0]?.service ?? null;
-        return (
-          <div key={group} className="nav-group">
-            {service ? (
-              <p className="nav-group-label">
-                <EngineMark service={service} size={14} />
-                {group}
-              </p>
-            ) : null}
-            {items.map((entry) => {
-              const current = section === entry.id || (entry.id === "api-keys" && section === "api-reference");
-              const content = (
-                <>
-                  <Icon name={entry.icon} solid={current} />
-                  <span className="nav-item-label">{entry.label}</span>
-                  {entry.id === "terminal" && shellOpen ? (
-                    <span className="nav-item-open" title="A shell is open">
-                      <span className="visually-hidden">, a shell is open</span>
-                    </span>
-                  ) : null}
-                </>
-              );
-              if (entry.id === "postgres-create") {
-                return (
-                  <button
-                    key={entry.id}
-                    type="button"
-                    className="nav-item nav-item-action"
-                    title={entry.label}
-                    onClick={() => onSelect(entry.id)}
-                  >
-                    {content}
-                  </button>
-                );
-              }
-              return (
-                <PageLink
-                  key={entry.id}
-                  id={entry.id}
-                  current={current}
-                  className={["nav-item", current ? "nav-item-active" : "", entry.service ? `nav-item-${entry.service}` : ""]
-                    .filter(Boolean)
-                    .join(" ")}
-                  onSelect={onSelect}
-                >
-                  {content}
-                </PageLink>
-              );
-            })}
-          </div>
-        );
-      })}
-    </nav>
   );
 }
 
