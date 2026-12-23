@@ -727,6 +727,7 @@ t 'the certificate scripts and the access job share one lock' '
 t 'the log limit follows the installed version, and what the owner disabled stays off' '
   export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_DOMAIN_UNIT_SRC="${W}/src"
   mkdir -p "${W}/units" "${W}/src" "${W}/on"
+  redgres_sync_own_journal() { :; } # the next case has it
   for unit in service timer path; do : >"${W}/src/redgres-logs-tidy.${unit}"; done
   systemctl() {
     printf "%s\n" "$*" >>"${W}/calls"
