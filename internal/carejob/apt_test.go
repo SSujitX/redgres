@@ -133,29 +133,50 @@ func TestKeptBack(t *testing.T) {
 }
 
 func TestUpdatesMarkWhatRestartsADatabase(t *testing.T) {
-	const pg, calm = "Inst postgresql-18 [18.6] (18.7 P:noble-pgdg [amd64])\n", "Inst nano [1] (2 Ubuntu:24.04/noble-updates [amd64])\n"
-	plain := "Inst postgresql-18-cron [1.5] (1.6 P:noble-pgdg [amd64])\n"
-	a, sys, _ := newApt(t,
-		// With PostgreSQL held, what needs the new one is kept back too.
-		answer{part: "Dir::Etc::Preferences", text: calm},
-		answer{part: "with-new-pkgs upgrade", text: calm + pg + plain},
-		answer{part: "policy", text: "nano:\n  Version table:\n     2 500\n        500 http://security.ubuntu.com/ubuntu noble-security/main amd64 Packages\n *** 1 100\n"},
+	const (
+		calm   = "Inst nano [1] (2 Ubuntu:24.04/noble-updates [amd64])\n"
+		server = "Inst postgresql-18 [18.6] (18.7 P:noble-pgdg [amd64])\nInst postgresql-18-cron [1.5] (1.6 P:noble-pgdg [amd64])\n"
+		engine = "Inst docker.io [24] (29 Ubuntu:24.04/noble-updates [amd64])\nInst libnftables1 (1.0 Ubuntu:24.04/noble-updates [amd64])\n"
 	)
+	a, sys, _ := newApt(t, answer{part: "policy", text: "nano:\n  Version table:\n     2 500\n        500 http://security.ubuntu.com/ubuntu noble-security/main amd64 Packages\n *** 1 100\n"})
 	sys.files[ownPins] = "Package: mine\nPin: version 1\nPin-Priority: 1\n"
+	before, asked := sys.program, 0
+	sys.program = func(ctx context.Context, out io.Writer, line string) error {
+		if !strings.HasSuffix(line, "--with-new-pkgs upgrade") {
+			return before(ctx, out, line)
+		}
+		asked++
+		pins := ""
+		if strings.Contains(line, "Dir::Etc::Preferences="+pinsFile) {
+			pins = sys.files[pinsFile]
+			if !strings.Contains(pins, "Package: mine") {
+				t.Errorf("the pins of the owner are lost: %s", pins)
+			}
+		}
+		_, _ = io.WriteString(out, calm)
+		// With the server held, what needs the new one is kept back too.
+		if !strings.Contains(pins, pin("postgresql-18", "18.6", 1001)) {
+			_, _ = io.WriteString(out, server)
+		}
+		if !strings.Contains(pins, pin("docker.io", "24", 1001)) {
+			_, _ = io.WriteString(out, engine)
+		}
+		return nil
+	}
 	found, err := a.Updates(t.Context())
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || asked != 3 {
+		t.Fatal(asked, err)
 	}
-	if p := find(t, found.Packages, "nano"); p.Restarts != nil || !p.Security {
-		t.Errorf("%+v", p)
-	}
-	for _, name := range []string{"postgresql-18", "postgresql-18-cron"} {
-		if p := find(t, found.Packages, name); !slices.Equal(p.Restarts, []servercare.Service{servercare.ServicePostgreSQL}) || p.Security {
+	for name, want := range map[string][]servercare.Service{
+		"nano":               nil,
+		"postgresql-18":      {servercare.ServicePostgreSQL},
+		"postgresql-18-cron": {servercare.ServicePostgreSQL},
+		"docker.io":          {servercare.ServiceRedis},
+		"libnftables1":       {servercare.ServiceRedis},
+	} {
+		if p := find(t, found.Packages, name); !slices.Equal(p.Restarts, want) || p.Security != (name == "nano") {
 			t.Errorf("%+v", p)
 		}
-	}
-	if pins := sys.files[pinsFile]; !strings.HasPrefix(pins, pin("postgresql-18", "18.6", 1001)) || !strings.Contains(pins, "Package: mine") {
-		t.Errorf("pins: %s", pins)
 	}
 }
 

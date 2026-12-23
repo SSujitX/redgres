@@ -21,6 +21,8 @@ const (
 	// writes it and only root can change it.
 	clusterRecord  = "/etc/redgres/tls-targets"
 	redisContainer = "redgres-redis"
+	// tunnelToken is there once a domain is set up. The unit is there before.
+	tunnelToken = "/var/lib/redgres/secrets/cloudflared-tunnel-token"
 
 	restartTime = 5 * time.Minute
 	// Whoever takes over the console could otherwise keep the owner out by
@@ -104,6 +106,9 @@ func (j *Job) services(ctx context.Context) []servercare.Service {
 			here, _ = j.redis(ctx)
 		} else {
 			here = j.properties(ctx, j.unit(service))["LoadState"] == "loaded"
+		}
+		if service == servercare.ServiceTunnel {
+			here = here && j.sys.Exists(tunnelToken)
 		}
 		if here {
 			found = append(found, service)

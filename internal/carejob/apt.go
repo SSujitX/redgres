@@ -206,37 +206,32 @@ func (a *apt) Updates(ctx context.Context) (updates, error) {
 			return updates{}, err
 		}
 	}
-	// What is left when these stay as they are can be installed without them. The
-	// rest needs them.
-	down := map[servercare.Service]bool{}
+	held := map[servercare.Service][]string{}
 	for i := range all.Packages {
 		p := &all.Packages[i]
-		if p.Restarts = restarts(p.Name); p.Restarts == nil {
-			continue
-		}
+		p.Restarts = restarts(p.Name)
 		for _, service := range p.Restarts {
-			down[service] = true
-		}
-		if p.From == "" {
-			pins = append(pins, pin(p.Name, "*", -1))
-		} else {
-			pins = append(pins, pin(p.Name, p.From, 1001))
+			if p.From == "" {
+				held[service] = append(held[service], pin(p.Name, "*", -1))
+			} else {
+				held[service] = append(held[service], pin(p.Name, p.From, 1001))
+			}
 		}
 	}
-	if len(down) > 0 {
-		without, err := a.upgrade(ctx, pins)
+	// What apt leaves out when the packages of a service stay as they are cannot be
+	// installed without them.
+	for _, service := range servercare.Services {
+		if held[service] == nil {
+			continue
+		}
+		without, err := a.upgrade(ctx, append(slices.Clone(pins), held[service]...))
 		if err != nil {
 			return updates{}, err
 		}
 		for i := range all.Packages {
 			p := &all.Packages[i]
-			if p.Restarts != nil || slices.ContainsFunc(without.Packages, func(q servercare.Package) bool { return same(*p, q) }) {
-				continue
-			}
-			for _, service := range servercare.Services {
-				if down[service] {
-					p.Restarts = append(p.Restarts, service)
-				}
+			if !slices.Contains(p.Restarts, service) && !slices.ContainsFunc(without.Packages, func(q servercare.Package) bool { return same(*p, q) }) {
+				p.Restarts = append(p.Restarts, service)
 			}
 		}
 	}

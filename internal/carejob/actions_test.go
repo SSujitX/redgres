@@ -202,6 +202,15 @@ func TestRestartThatFails(t *testing.T) {
 	}
 }
 
+// The unit of the tunnel is installed before there is a domain.
+func TestTunnelWithoutADomain(t *testing.T) {
+	s, _ := looked(t)
+	delete(s.sys.files, tunnelToken)
+	if run := s.do(servercare.Request{Action: servercare.Restart, Service: servercare.ServiceTunnel}); run.Failed != servercare.FailedUnsupported || s.sys.did("systemctl restart") {
+		t.Errorf("%+v", run)
+	}
+}
+
 func TestReboot(t *testing.T) {
 	s, _ := looked(t)
 	s.sys.boot.Since = time.Now().Add(-5 * time.Minute)
