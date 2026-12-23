@@ -242,16 +242,19 @@ func TestAPIKeyMakingIsRefused(t *testing.T) {
 // What a key can do, written down by hand. A route that opens to keys, or asks
 // for less than before, must be entered here on purpose.
 var keyRoutes = map[string]string{
-	"GET /api/v1/openapi.json":     "platform.read",
-	"GET /api/v1/status":           "platform.read",
-	"GET /api/v1/backup":           "platform.read",
-	"GET /api/v1/settings/changes": "platform.read",
-	"GET /api/v1/storage":          "platform.read",
-	"GET /api/v1/operations/{id}":  "platform.read",
-	"GET /api/v1/search":           "platform.read postgres.read redis.read",
-	"GET /api/v1/logs":             "platform.logs",
-	"GET /api/v1/logs/{source}":    "platform.logs",
-	"GET /api/v1/audit":            "audit.read",
+	"GET /api/v1/openapi.json":         "platform.read",
+	"GET /api/v1/status":               "platform.read",
+	"GET /api/v1/backup":               "platform.read",
+	"GET /api/v1/settings/changes":     "platform.read",
+	"GET /api/v1/storage":              "platform.read",
+	"GET /api/v1/server/stats":         "platform.read",
+	"GET /api/v1/server/stats/history": "platform.read",
+	"GET /api/v1/server/care":          "platform.read",
+	"GET /api/v1/operations/{id}":      "platform.read",
+	"GET /api/v1/search":               "platform.read postgres.read redis.read",
+	"GET /api/v1/logs":                 "platform.logs",
+	"GET /api/v1/logs/{source}":        "platform.logs",
+	"GET /api/v1/audit":                "audit.read",
 
 	"GET /api/v1/postgres/databases":                                          "postgres.read",
 	"POST /api/v1/postgres/databases":                                         "postgres.provision",
@@ -291,6 +294,10 @@ var keyRoutes = map[string]string{
 	"PATCH /api/v1/redis/keys/value":                         "redis.destructive",
 	"PATCH /api/v1/redis/keys/expiry":                        "redis.destructive",
 }
+
+// Open to keys, but no help to an assistant: the description of this list, and 360
+// points that say no more than the averages.
+var routesWithoutTool = []string{"GET /api/v1/openapi.json", "GET /api/v1/server/stats/history"}
 
 // Open without signing in, as before there were keys.
 var openRoutes = []string{"GET /api/v1/healthz", "POST /api/v1/auth/login", "GET /api/v1/domain/oauth/callback"}
@@ -685,7 +692,7 @@ func TestOpenAPIDescribesEveryRoute(t *testing.T) {
 			if !slices.Equal(about.Capabilities, strings.Fields(capabilities)) || op.Security != nil {
 				t.Errorf("%s: %+v", name, op)
 			}
-			if (about.Tool == nil) != (route == "/api/v1/openapi.json") {
+			if (about.Tool == nil) != slices.Contains(routesWithoutTool, name) {
 				t.Errorf("%s has no tool", name)
 			}
 		}
@@ -703,7 +710,7 @@ func TestOpenAPIDescribesEveryRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := len(keyRoutes) - 1; len(tools) != want {
+	if want := len(keyRoutes) - len(routesWithoutTool); len(tools) != want {
 		t.Errorf("%d tools, want %d", len(tools), want)
 	}
 	total := 0
