@@ -291,6 +291,9 @@ t 'docker.io that was here before Redgres is kept and recorded as such' "${docke
   ( redgres_live_install ) >/dev/null
   [[ "$(redgres_manifest_get docker_engine)" == preexisting ]]
   if grep "docker-compose-v2" "${W}/log"; then exit 1; fi'
+t 'a slow list of packages does not end the installation' "${docker_host}"'
+  engine; redgres_postgres_packages() { echo postgresql-18; sleep 0.3; echo postgresql-client-18; }
+  ( redgres_live_install ) >"${W}/out"; grep -qx "install postgresql-18" "${W}/log"'
 t 'Debian 13 gets the client and the Compose plugin of its own' "${docker_host}"'
   REDGRES_OS_ID=debian REDGRES_OS_VERSION_ID=13 REDGRES_OS_CODENAME=trixie
   ( redgres_live_install ) >/dev/null
