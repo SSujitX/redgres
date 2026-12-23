@@ -4,17 +4,17 @@ Status: target and provisional until verified against the live VPS.
 
 ## 1. Supported production profile
 
-- Ubuntu Server 24.04 LTS (production profile). Ubuntu 26.04 LTS uses the same live-installer package names via PGDG; it is not production-supported until [COMPATIBILITY.md](COMPATIBILITY.md) §6.
+- Ubuntu Server 24.04 LTS (production profile). The installer also accepts Ubuntu 22.04 and 26.04 and Debian 12 and 13, each after its rehearsal ([COMPATIBILITY.md](COMPATIBILITY.md#operating-systems)); none of these is production-supported until §6 there.
 - systemd for Redgres, a selected supported PostgreSQL 17/18 release, PgBouncer, cloudflared, timers, and log lifecycle.
 - Docker Engine + Compose plugin for a selected supported Redis 8.2/8.8 release and optional Redis Insight.
 - PostgreSQL and PgBouncer host-native to preserve existing cluster integration and simplify direct backup/recovery.
 - Cloudflare Tunnel + Access for browser consoles.
 - Certbot DNS challenge for raw database TLS certificates.
-- UFW plus provider firewall/security group where available.
+- UFW where the system has it (Ubuntu; on Debian after `apt-get install ufw`), plus provider firewall/security group where available.
 
 Kubernetes is out of scope. A fully containerized alternative may be documented later, but production should have one supported path, not two half-tested paths.
 
-The authoritative choices, defaults, detection rules, and required test combinations are in [COMPATIBILITY.md](COMPATIBILITY.md). Exact patch versions, package repositories, image tags, and image digests are pinned by each Redgres release; deployment never follows an upstream `latest` tag. The live installer path installs **named** Ubuntu/PGDG packages (`postgresql-17|18`, `docker.io`, `docker-compose-v2`) on 24.04 and 26.04 and records the resolved versions; a working Docker engine that is already on the host is used instead of the two Docker packages ([INSTALLER_SPEC.md](INSTALLER_SPEC.md)). That is not a COMPATIBILITY.md §6 widening of production support.
+The authoritative choices, defaults, detection rules, and required test combinations are in [COMPATIBILITY.md](COMPATIBILITY.md). Exact patch versions, package repositories, image tags, and image digests are pinned by each Redgres release; deployment never follows an upstream `latest` tag. The live installer path installs **named** packages: `postgresql-17|18` from PGDG and the Docker packages of the system or, on Debian 12, of Docker itself ([the table](COMPATIBILITY.md#operating-systems)). It records the resolved versions. A working Docker engine that is already on the host is used, and no Docker package is installed ([INSTALLER_SPEC.md](INSTALLER_SPEC.md)). That is not a COMPATIBILITY.md §6 widening of production support.
 
 PostgreSQL may be safely adopted when already installed or provisioned fresh on this host. PostgreSQL packages, optional extension packages, per-database extension state, preload/restart changes and PgBouncer are separate lifecycles governed by [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md); no production profile installs every optional capability.
 
