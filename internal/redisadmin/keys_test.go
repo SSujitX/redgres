@@ -1,6 +1,7 @@
 package redisadmin
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -67,15 +68,18 @@ func TestKeyPagesLoseNothingWhenAStepReturnsMoreThanAPage(t *testing.T) {
 	for _, bucket := range []int{1, 3, 64, 500} {
 		for _, limit := range []int{1, 7, 50, 200} {
 			for _, filter := range []KeyFilter{{}, {Prefix: "app:"}} {
-				svc, mem := keyService(stringKeys(names...))
-				mem.Bucket = bucket
-				if got := pagedKeys(t, svc, filter, limit); !slices.Equal(got, names) {
-					t.Fatalf("sorted, bucket %d, limit %d, filter %+v: %d keys, want %d in order", bucket, limit, filter, len(got), len(names))
-				}
-				mem.Size = maxScannedKeys + 1
-				if got := allKeys(t, svc, filter, limit); !slices.Equal(got, names) {
-					t.Fatalf("bucket %d, limit %d, filter %+v: %d keys, want %d", bucket, limit, filter, len(got), len(names))
-				}
+				t.Run(fmt.Sprintf("bucket %d, limit %d, prefix %q", bucket, limit, filter.Prefix), func(t *testing.T) {
+					t.Parallel()
+					svc, mem := keyService(stringKeys(names...))
+					mem.Bucket = bucket
+					if got := pagedKeys(t, svc, filter, limit); !slices.Equal(got, names) {
+						t.Fatalf("sorted: %d keys, want %d in order", len(got), len(names))
+					}
+					mem.Size = maxScannedKeys + 1
+					if got := allKeys(t, svc, filter, limit); !slices.Equal(got, names) {
+						t.Fatalf("%d keys, want %d", len(got), len(names))
+					}
+				})
 			}
 		}
 	}
@@ -127,6 +131,116 @@ func TestSortedKeyPagesSurviveDeletedKeys(t *testing.T) {
 			if !seen[key] && !slices.Contains(gone, key) {
 				t.Errorf("%s: %s is missing", name, key)
 			}
+		}
+	}
+}
+
+func sortedNamesFrom(t *testing.T, svc *Service, cursor string, limit int) ([]string, string) {
+	t.Helper()
+	page, err := svc.ListKeys(context.Background(), KeyFilter{}, cursor, limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, len(page.Keys))
+	for i, key := range page.Keys {
+		names[i] = key.Name
+	}
+	return names, page.Cursor
+}
+
+// Names that change all the time in front must not hold a listing there.
+func TestSortedKeyPagesGetPastNamesThatAreReplaced(t *testing.T) {
+	const limit, shortLived, lasting = 10, 35, 40
+	svc, mem := keyService(map[string]*MemoryKey{})
+	for i := range lasting {
+		mem.Keys[fmt.Sprintf("z%02d", i)] = &MemoryKey{Type: TypeString}
+	}
+	seen := map[string]bool{}
+	cursor := ""
+	for round := 0; ; round++ {
+		if round > 20 {
+			t.Fatalf("still at the names in front after %d pages; %d of %d others shown", round, len(seen), lasting)
+		}
+		maps.DeleteFunc(mem.Keys, func(name string, _ *MemoryKey) bool { return name[0] == 'a' })
+		for i := range shortLived {
+			mem.Keys[fmt.Sprintf("a:%02d:%d", i, round)] = &MemoryKey{Type: TypeString}
+		}
+		var names []string
+		names, cursor = sortedNamesFrom(t, svc, cursor, limit)
+		for _, name := range names {
+			if name[0] == 'z' {
+				seen[name] = true
+			}
+		}
+		if cursor == "" {
+			break
+		}
+	}
+	if len(seen) != lasting {
+		t.Fatalf("%d of %d lasting names shown", len(seen), lasting)
+	}
+}
+
+// One name of the last fifty is enough to find the exact place again, whatever
+// the numbers say.
+func TestSortedKeyPagesRememberFiftyNames(t *testing.T) {
+	names := make([]string, 0, 120)
+	for i := range 120 {
+		names = append(names, fmt.Sprintf("k%03d", i))
+	}
+	svc, mem := keyService(stringKeys(names...))
+	_, cursor := sortedNamesFrom(t, svc, "", 60)
+	for _, name := range names[11:60] {
+		delete(mem.Keys, name)
+	}
+	for i := range 3 {
+		mem.Keys[fmt.Sprintf("a%d", i)] = &MemoryKey{Type: TypeString}
+	}
+	for i := range 60 {
+		mem.Keys[fmt.Sprintf("z%02d", i)] = &MemoryKey{Type: TypeString}
+	}
+	if got, _ := sortedNamesFrom(t, svc, cursor, 5); got[0] != "k060" {
+		t.Fatalf("the next page starts at %s, want k060", got[0])
+	}
+}
+
+// The marks cannot be made without the secret of the process, and a cursor of an
+// earlier process goes on at its place.
+func TestSortedKeyCursorOfAnotherSecret(t *testing.T) {
+	names := make([]string, 0, 300)
+	for i := range 300 {
+		names = append(names, fmt.Sprintf("k%03d", i))
+	}
+	svc, _ := keyService(stringKeys(names...))
+	made := keyCursor{sorted: true, open: true, passed: 11, left: 289, skip: []uint64{nameHash("k010"), nameHash("k250")}}
+	if got, _ := sortedNamesFrom(t, svc, made.encode(KeyFilter{}), 5); got[0] != "k011" {
+		t.Fatalf("a cursor with plain hashes leads to %s, so names in between are hidden", got[0])
+	}
+	_, cursor := sortedNamesFrom(t, svc, "", 50)
+	secret := markSecret
+	t.Cleanup(func() { markSecret = secret })
+	mark := marker()("k010")
+	markSecret = []byte("another process")
+	if marker()("k010") == mark || len(secret) != 32 || bytes.Equal(secret, make([]byte, 32)) {
+		t.Fatal("the marks can be computed without a secret")
+	}
+	if got, _ := sortedNamesFrom(t, svc, cursor, 5); got[0] != "k050" {
+		t.Fatalf("a cursor of an earlier process leads to %s, want k050", got[0])
+	}
+	wild := keyCursor{sorted: true, open: true, passed: 1 << 63, left: 0, skip: []uint64{1}}
+	if got, next := sortedNamesFrom(t, svc, wild.encode(KeyFilter{}), 5); len(got) != 0 || next != "" {
+		t.Fatalf("a place behind the end gave %q, %q", got, next)
+	}
+}
+
+func TestKeysAreSortedUpToTheLimit(t *testing.T) {
+	for size, want := range map[int64]bool{maxScannedKeys - 1: true, maxScannedKeys: true, maxScannedKeys + 1: false} {
+		svc, mem := keyService(stringKeys("a", "b", "c"))
+		mem.Size = size
+		_, cursor := sortedNamesFrom(t, svc, "", 1)
+		pos, err := decodeKeyCursor(cursor, KeyFilter{})
+		if err != nil || pos.sorted != want {
+			t.Errorf("%d keys: sorted = %v, want %v (%v)", size, pos.sorted, want, err)
 		}
 	}
 }
@@ -252,6 +366,7 @@ func TestKeyCursorIsStrict(t *testing.T) {
 		"other filter":         {page.Cursor, KeyFilter{Query: "k1"}},
 		"sorted, other filter": {sorted.Cursor, KeyFilter{Query: "k1"}},
 		"sorted, no name":      {(&keyCursor{sorted: true, open: true}).encode(KeyFilter{}), KeyFilter{}},
+		"sorted, version 3":    {cursorEncoding.EncodeToString(append(binary.BigEndian.AppendUint64([]byte{3}, KeyFilter{}.hash()), make([]byte, 8)...)), KeyFilter{}},
 		"sorted, cut":          {cursorEncoding.EncodeToString(append(binary.BigEndian.AppendUint64([]byte{sortedCursorVersion}, KeyFilter{}.hash()), make([]byte, 12)...)), KeyFilter{}},
 		"not base64":           {"!!", KeyFilter{}},
 		"short":                {page.Cursor[:8], KeyFilter{}},
@@ -436,6 +551,32 @@ func TestEntryPagesSurviveAHashThatGrows(t *testing.T) {
 	}
 }
 
+func TestFieldsWithTheSameHashStayTogether(t *testing.T) {
+	hash := func(parts ...string) uint64 { return uint64(parts[0][0]) }
+	entries := []RawEntry{{Field: "c1"}, {Field: "b1"}, {Field: "a1"}, {Field: "b2"}, {Field: "b3"}}
+	page, mark := firstByHash(entries, 2, hash)
+	if len(page) != 4 || mark != 'b' {
+		t.Fatalf("page = %+v, mark %d: the next page starts behind the mark and would leave fields out", page, mark)
+	}
+}
+
+// Each field of a stream entry takes memory, also a short one.
+func TestStreamPageCountsItsFields(t *testing.T) {
+	fields := slices.Repeat([]string{"x"}, 50_000)
+	var stream []RawEntry
+	for i := range 30 {
+		stream = append(stream, RawEntry{Field: fmt.Sprintf("%d-0", i+1), Fields: fields})
+	}
+	svc, _ := keyService(map[string]*MemoryKey{"s": {Type: TypeStream, Stream: stream, Size: 30 * 400_000}})
+	page, err := svc.ReadKey(context.Background(), "s", "")
+	if err != nil || page.Cursor == "" || len(page.Entries) > 12 {
+		t.Fatalf("one page holds %d entries of 50,000 fields (%v)", len(page.Entries), err)
+	}
+	if got := len(readAll(t, svc, "s")); got != 30 {
+		t.Fatalf("all pages hold %d entries", got)
+	}
+}
+
 func TestReadKeyShowsEverythingBeforeAnEntryThatIsTooLarge(t *testing.T) {
 	list, hash := []string{}, map[string]string{}
 	for i := range 60 {
@@ -596,6 +737,27 @@ func TestManyLongNames(t *testing.T) {
 		if len(seen) != 60 {
 			t.Fatalf("%+v showed %d of 60 keys", filter, len(seen))
 		}
+	}
+}
+
+// A page and the groups stop near the limit for names, and say that they did.
+func TestNamesAreLimitedInTotal(t *testing.T) {
+	const names, size = 22, 1 << 20
+	keys := map[string]*MemoryKey{}
+	long := strings.Repeat("x", size)
+	for i := range names {
+		keys[fmt.Sprintf("g%02d:%s", i, long)] = &MemoryKey{Type: TypeString}
+	}
+	svc, mem := keyService(keys)
+	mem.ReplyLimit = 12 * size
+	mem.Size = maxScannedKeys + 1
+	groups, err := svc.KeyGroups(context.Background(), "")
+	if err != nil || groups.Complete || len(groups.Groups) > maxNameBytes/size+3 {
+		t.Errorf("%d groups, complete %v (%v)", len(groups.Groups), groups.Complete, err)
+	}
+	page, err := svc.ListKeys(context.Background(), KeyFilter{}, "", 200)
+	if err != nil || page.Cursor == "" || len(page.Keys) > maxNameBytes/size+3 {
+		t.Errorf("%d keys in one page (%v)", len(page.Keys), err)
 	}
 }
 
