@@ -646,6 +646,11 @@ func TestServerCareNow(t *testing.T) {
 		"a restart, then a look that ended":  {closed("reboot", 5*m), run("timer", "check", thisBoot, m, at(0), ""), false, true, 4 * m, "asked offline", "timer ended"},
 		"closed, the job wrote nothing":      {closed("update", h), nil, false, true, 24 * h, "asked offline", "asked offline"},
 		"closed, an older run is still here": {closed("update", h), run("before", "clean", thisBoot, 2*h, at(2*h), ""), false, true, 24 * h, "asked offline", "asked offline"},
+		"the clock was put back":             {asked("update", -h), nil, false, true, 24 * h, "asked not_started", "asked not_started"},
+		"put back, and another job runs":     {asked("update", -h), run("timer", "check", thisBoot, m, nil, ""), true, true, 24 * h, "asked not_started", "timer running"},
+		"put back after a kill":              {asked("update", -h), run("asked", "update", thisBoot, -h, nil, ""), false, true, 24 * h, "asked interrupted", "asked interrupted"},
+		"put back, seen by nobody":           {asked("update", -h), run("asked", "update", thisBoot, -h, nil, ""), false, false, 24 * h, "asked interrupted", "asked interrupted"},
+		"put back, and it still runs":        {asked("update", -h), run("asked", "update", thisBoot, -h, nil, ""), true, true, 24 * h, "asked running", "asked running"},
 		"closed, but it began after all":     {closed("update", h), run("asked", "update", thisBoot, m, nil, ""), true, true, 24 * h, "asked running", "asked running"},
 	} {
 		t.Run(name, func(t *testing.T) {

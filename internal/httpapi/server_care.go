@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -211,7 +212,7 @@ func (s *Server) careNow(ask *careAsked, now time.Time) (asked, last *careRun) {
 		last.Failed, last.Updated, last.Removed, last.Freed, last.FreedMemory = run.Failed, run.Updated, run.Removed, run.Freed, run.FreedMemory
 		last.EndedAt = run.EndedAt
 		restarted := run.BootID != "" && bootID != "" && run.BootID != bootID
-		age := now.Sub(run.StartedAt)
+		age := careAge(now, run.StartedAt)
 		end := func(at time.Time, failed string) { last.EndedAt, last.Failed = &at, failed }
 		switch {
 		case run.Action == servercare.Reboot && restarted && (run.EndedAt == nil || run.Failed == servercare.FailedInterrupted):
@@ -241,7 +242,7 @@ func (s *Server) careNow(ask *careAsked, now time.Time) (asked, last *careRun) {
 	}
 
 	asked = careRunOf(ask.request)
-	waited := now.Sub(ask.request.At)
+	waited := careAge(now, ask.request.At)
 	switch {
 	case ask.endedAt != nil:
 		asked.EndedAt, asked.Failed = ask.endedAt, ask.failed
@@ -253,12 +254,25 @@ func (s *Server) careNow(ask *careAsked, now time.Time) (asked, last *careRun) {
 		asked.Waiting = true // it writes its record right after it has taken the request
 	default:
 		ended := asked.StartedAt.Add(s.careTimes.start)
+		if ended.After(now) {
+			ended = now
+		}
 		asked.EndedAt, asked.Failed = &ended, careNotStarted
 	}
 	if last != nil && (last.Running || ask.endedAt != nil && last.StartedAt.After(asked.StartedAt)) {
 		return asked, last
 	}
 	return asked, asked
+}
+
+// careAge is how long ago something was. A time in the future comes from a clock
+// that was put back and counts as long over; the second is for the reason in
+// accessWaits.
+func careAge(now, at time.Time) time.Duration {
+	if age := now.Sub(at); age > -time.Second {
+		return age
+	}
+	return math.MaxInt64
 }
 
 // careTaken reports whether the request is gone. Whoever removes it decides: the

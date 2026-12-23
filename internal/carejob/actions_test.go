@@ -206,7 +206,9 @@ func TestClean(t *testing.T) {
 	}
 	for _, wait := range []func(){
 		func() { s.sys.boot.Since = s.sys.boot.Since.Add(-memoryPause) },
-		func() { s.sys.boot = Boot{ID: "kernel-2", Mark: "kernel-2/1", Since: time.Now().Add(-75 * time.Minute)} }, // restarted
+		func() {
+			s.sys.boot = Boot{ID: "kernel-2", Mark: "kernel-2/1", Since: time.Now().Add(-75 * time.Minute)}
+		}, // restarted
 	} {
 		wait()
 		s.sys.cache = 9000
