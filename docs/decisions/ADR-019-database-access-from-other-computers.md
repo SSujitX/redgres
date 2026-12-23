@@ -2,6 +2,7 @@
 
 Status: Accepted
 Date: 2026-12-24
+Changed: 2026-12-24, firewalld on AlmaLinux (points 4 and 8)
 
 ## Context
 
@@ -12,11 +13,14 @@ A credential without an address is half an answer. The installer binds PostgreSQ
 1. **Every credential comes with URLs, and every URL works from where Redgres says it does.** Closed, they name the address on which the server itself reaches PostgreSQL (`127.0.0.1`) and are marked as for programs on this server. Open, they name the domain of the database if one is connected, otherwise the address the owner confirmed. `REDGRES_POSTGRES_PUBLIC_HOST` still overrides both.
 2. **The owner opens and closes it in the console, under Settings.** Closed is the default, also after an update. Opening asks for the owner password, for the address of the server, and for the addresses that may connect; "every address" is a choice of its own and never the preselected one. A network shorter than `/8` (IPv6: `/16`) counts as every address, because `0.0.0.0/1` with `128.0.0.0/1` is the same without saying so. Nothing left over stands in the way of closing: a request that cannot be read counts as none, and one from the future as over. API keys can read the state and never change it.
 3. **A root job applies it, not the web process.** The console writes a request to `/var/lib/redgres/postgres-access.request`; `redgres access apply`, started by a systemd path unit, checks it again and writes what is in force to `/var/lib/redgres-access/postgres.result`. The job knows two ports and nothing else. The web account owns the directory of the request, so whoever reads it as root follows no link, does not wait on a pipe, reads at most 16 KB and never repeats the content in an error.
-4. **What the job changes:** `listen_addresses` in the drop-in that Redgres wrote; a marked block at the end of `pg_hba.conf`; `listen_addr` and an HBA file for PgBouncer; rules with a comment of their own in UFW where UFW is active. It never turns a firewall on. A change that does not end with both services answering is taken back.
+4. **What the job changes:** `listen_addresses` in the drop-in that Redgres wrote; a marked block at the end of `pg_hba.conf`; `listen_addr` and an HBA file for PgBouncer; rules of its own in the firewall where one is active. It never turns a firewall on. A change that does not end with both services answering is taken back.
+   - **UFW** keeps a comment with each rule: `redgres-database`.
+   - **firewalld** keeps none, so these rules are rich rules with the priority `15432`, which nothing else uses. A priority above zero also puts them behind the rules of the owner: what those refuse stays refused. Each stands in the list in force and in the permanent one. The job never reloads firewalld, because that drops every rule that others have only in the first list. While firewalld is stopped, closing still removes them from the permanent list.
+   - With firewalld every zone that a computer can come in through gets the rules: the default zone, and those with a network card or with addresses of their own. A zone that accepts everything needs none. One that only holds addresses the owner shut out gets none.
 5. **From outside, only TLS and SCRAM, only project roles, only project databases.** Superusers, the Redgres administrator, `postgres`, the vault database, replication and the PgBouncer console are refused from every address but the server itself, in both files.
 6. **It restarts PostgreSQL and PgBouncer**, because both read the listen address only at start. The console says so before the owner confirms.
 7. **Only a cluster that Redgres installed.** An adopted one keeps its settings; the console says that the owner opens it by hand and sets `REDGRES_POSTGRES_PUBLIC_HOST`.
-8. **Redis stays inside the server.** It runs without TLS, and Docker publishes ports past UFW. Its URL names `127.0.0.1`.
+8. **Redis stays inside the server.** It runs without TLS, and Docker publishes ports past the firewall. Its URL names `127.0.0.1`.
 9. **The audit log tells how it really ended.** The request carries the ID of its audit event to the job and back. The console compares the two files with the audit log, at its start as well, and records one end for each request, however late the job answers. As long as nobody knows the end it says `no_answer`, never `failure`: the ports may be open.
 
 ## Consequences

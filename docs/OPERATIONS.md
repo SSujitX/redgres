@@ -16,7 +16,7 @@ This runbook defines operator intent. Exact commands must be generated/validated
 
 - First-run console may listen on `:8989` until the operator completes Domain & Network steps ([ADR-012](decisions/ADR-012-ui-bootstrap.md)).
 - **Close the setup address** is operator attestation only; Redgres does not HTTP-probe the console hostname.
-- On confirm, Redgres closes bootstrap gracefully and asks the root helper (`redgres-bootstrap-ufw-remove.path`) to remove every UFW rule for port 8989. If that fails the API returns `bootstrap_ufw_removed: false` and `/var/lib/redgres/bootstrap-ufw-remove.failed` exists: read `journalctl -u redgres-bootstrap-ufw-remove.service`, then run `sudo /usr/libexec/redgres/bootstrap-ufw-remove.sh`.
+- On confirm, Redgres closes bootstrap gracefully and asks the root helper (`redgres-bootstrap-ufw-remove.path`) to remove every firewall rule for port 8989. If that fails the API returns `bootstrap_ufw_removed: false` and `/var/lib/redgres/bootstrap-ufw-remove.failed` exists: read `journalctl -u redgres-bootstrap-ufw-remove.service`, then run `sudo /usr/libexec/redgres/bootstrap-ufw-remove.sh`.
 - db/rs certificate flow: apply saves deployment state before queueing. The root helper snapshots the DNS token into `/var/lib/redgres-tls`, reuses an exact valid lineage before ACME, enforces host-bound cooldown, validates cert↔key, and transactionally updates only `/etc/redgres/tls-targets`. Reload failure or served-leaf mismatch restores every cert/config copy. `/etc/redgres/tls-lineage` gates renewals; unrelated certificates are ignored. Disconnect waits for root cleanup acknowledgement, deletes the renewal token snapshot, and preserves lineage/cooldown for reconnect. Redis public TLS enablement is not part of this Partial (`rs` is `certificate_prepared`; loopback `6380` stays plaintext).
 - Domain & Network shows the steps of the current operation, without secrets. Apply/TLS/disconnect also write durable `started` then terminal `success`/`failure` audit events before/after side effects. Server logs: `journalctl --namespace=+redgres -u redgres --no-pager` for the app, `journalctl -u redgres-tls-issue.service --no-pager` for the privileged helper, and `/var/log/letsencrypt/letsencrypt.log` for Certbot. Redact before sharing; raw diagnostics are never returned to the browser.
 
@@ -68,7 +68,7 @@ The settings are `REDGRES_BACKUP_*` in `/etc/redgres/redgres.env` ([CONFIGURATIO
 
 | What | Where | Kept | Change it |
 |---|---|---|---|
-| Logs of the server | systemd journal, `/var/log/syslog`, `auth.log`, `kern.log` | with the next two rows together 1 GB | console, **Settings**: 256 MB to 5 GB |
+| Logs of the server | systemd journal, `/var/log/syslog`, `auth.log`, `kern.log`; on AlmaLinux `messages`, `secure`, `cron`, `maillog` | with the next two rows together 1 GB | console, **Settings**: 256 MB to 5 GB |
 | Log of Redgres itself | its own journal, `journalctl --namespace=+redgres -u redgres` | 32 MB of that limit | not adjustable |
 | Logs of PostgreSQL and PgBouncer | `/var/log/postgresql` | a quarter of that limit | same setting |
 | Logs of the containers | Docker, `docker logs redgres-redis` | 30 MB for each container | not adjustable |
@@ -242,7 +242,7 @@ sudo /opt/redgres/current/redgres access close
 
 It closes the firewall rules, PostgreSQL and PgBouncer, and prints `Closed` only after both answer on `127.0.0.1` and on no other address.
 
-**Close it by hand**, when the application is not installed any more or an older release runs. As root, with `18` as the version of PostgreSQL:
+**Close it by hand**, when the application is not installed any more or an older release runs. As root, with `18` as the version of PostgreSQL. On AlmaLinux the service is `postgresql-18` instead of `postgresql@18-main`:
 
 ```bash
 echo "listen_addresses = '127.0.0.1'" >/etc/postgresql/18/main/conf.d/redgres-listen.conf
@@ -255,6 +255,15 @@ ss -Hlnt | grep -E ':(5432|6432) '    # only 127.0.0.1
 ufw status numbered                   # delete the rules with the comment redgres-database
 ```
 
+On AlmaLinux the last step is this, for the rules of Redgres in firewalld. Without `--permanent` it changes what is in force, with it what holds after the next start, so run it both ways, for each zone that `firewall-cmd --get-active-zones` names:
+
+```bash
+for list in "" --permanent; do
+  firewall-cmd $list --zone=public --list-rich-rules | grep '^rule priority="15432" ' |
+    while read -r rule; do firewall-cmd $list --zone=public --remove-rich-rule="$rule"; done
+done
+```
+
 Then run `systemctl start redgres-access` if the job is installed, so that the console shows it.
 
 **When it fails**, everything is as it was before. The console shows one of these reasons:
@@ -262,9 +271,9 @@ Then run `systemctl start redgres-access` if the job is installed, so that the c
 | Reason | Look at |
 |---|---|
 | `not_managed` | Somebody changed one of the settings in [DEPLOYMENT.md](DEPLOYMENT.md#3-services-and-bindings), or Redgres did not install this PostgreSQL. The journal of `redgres-access` names the setting. |
-| `postgres_failed` | `journalctl -u postgresql@18-main` and `/var/log/postgresql`. Often another program already uses port 5432 on one address, or `pg_hba.conf` has a line that PostgreSQL does not accept (`SELECT * FROM pg_hba_file_rules WHERE error IS NOT NULL`). |
+| `postgres_failed` | `journalctl -u postgresql@18-main` (AlmaLinux: `postgresql-18`) and `/var/log/postgresql`. Often another program already uses port 5432 on one address, or `pg_hba.conf` has a line that PostgreSQL does not accept (`SELECT * FROM pg_hba_file_rules WHERE error IS NOT NULL`). |
 | `pgbouncer_failed` | `journalctl -u pgbouncer` and `/var/log/postgresql/pgbouncer.log` |
-| `firewall_failed` | `ufw status`. After closing, PostgreSQL is closed all the same; only a rule stayed behind. |
+| `firewall_failed` | `ufw status`, on AlmaLinux `firewall-cmd --state` and `journalctl -u firewalld`. After closing, PostgreSQL is closed all the same; only a rule stayed behind. |
 | `internal` | `journalctl -u redgres-access`, for example a full disk |
 
 A computer that is listed and still cannot connect is most often stopped by the firewall of the hosting provider.
