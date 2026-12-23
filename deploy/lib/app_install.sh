@@ -465,6 +465,13 @@ redgres_ufw_bootstrap_allow_argv() {
   printf 'allow from %s to any port 8989 proto tcp comment redgres-bootstrap' "${from}"
 }
 
+# A journal of its own for redgres.service (ADR-018), for a version that reads it.
+# No release has the one without the other. ARGS: BINARY
+redgres_app_unit_journal_line() {
+  [[ -x "$1" && "$("$1" help 2>&1 || true)" == *'logs tidy'* ]] || return 0
+  printf 'LogNamespace=redgres\n'
+}
+
 redgres_app_unit_body() {
   local binary_path="$1"
   cat <<EOF
@@ -478,6 +485,7 @@ Type=simple
 User=redgres
 Group=redgres
 UMask=0077
+$(redgres_app_unit_journal_line "${binary_path}")
 EnvironmentFile=-/etc/redgres/redgres.env
 $(redgres_app_unit_runtime_lines "${binary_path}" '/etc/redgres/secrets/legacy-vault-secret' '/etc/redgres/secrets/legacy-vault-secret.managed')
 Restart=on-failure

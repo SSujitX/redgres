@@ -791,6 +791,7 @@ UNINSTALL_LOCAL_PATHS=(
   /etc/systemd/system/redgres-care.service
   /etc/systemd/system/redgres-care.timer
   /etc/systemd/system/redgres-care.path
+  /etc/systemd/journald@redgres.conf
 )
 printf '%b\n' ""
 printf '%b\n' "  ${CYAN}${BOLD}Redgres uninstaller${NC}"
@@ -2087,6 +2088,8 @@ if command -v systemctl >/dev/null 2>&1; then
   stop_systemd_unit redgres-care.path
   stop_systemd_unit redgres-care.service
   stop_systemd_unit redgres.service
+  # Only redgres.service wrote to this journal.
+  systemctl stop systemd-journald@redgres.socket systemd-journald-varlink@redgres.socket systemd-journald@redgres.service 2>/dev/null || true
   stop_systemd_unit redgres-bootstrap-ufw-remove.path
   stop_systemd_unit redgres-bootstrap-ufw-remove.service
   if [[ "${REMOVE_DOMAIN_RUNTIME}" -eq 1 ]]; then
@@ -2205,6 +2208,7 @@ rm -f "${UNIT_PATH}" \
   /etc/systemd/system/redgres-care.service \
   /etc/systemd/system/redgres-care.timer \
   /etc/systemd/system/redgres-care.path \
+  /etc/systemd/journald@redgres.conf \
   "${LIBEXEC_ROOT}/bootstrap-ufw-remove.sh" \
   2>/dev/null || true
 if [[ "${REMOVE_DOMAIN_RUNTIME}" -eq 1 ]]; then
@@ -2257,6 +2261,8 @@ else
 fi
 if [[ "${APP_ONLY}" -eq 0 ]]; then
   rm -rf "${BACKUP_ROOT}" /var/log/redgres 2>/dev/null || true
+  # The journal of redgres.service. Nothing would ever shorten it.
+  rm -rf /var/log/journal/????????????????????????????????.redgres 2>/dev/null || true
   while IFS= read -r checkout || [[ -n "${checkout}" ]]; do
     [[ -n "${checkout}" ]] || continue
     rm -rf "${checkout}" 2>/dev/null || true

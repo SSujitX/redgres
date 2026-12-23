@@ -117,6 +117,8 @@ func TestJournal(t *testing.T) {
 		{"enough is in use", map[string]int{own + "system.journal": 9, own + "system@1.journal": 20}, "c0be", 9},
 		{"too much is in use", map[string]int{own + "system.journal": 17, own + "system@1.journal": 5}, "rotate c0be", 18},
 		{"not of journald", map[string]int{own + "system.journal": 8, "var/log/journal/remote/x@1.journal": 40, "var/log/journal/" + ownID + ".ns/system@1.journal": 40}, "", 8},
+		{"what redgres.service wrote pushes nothing out", map[string]int{own + "system.journal": 8, own + "system@1.journal": 8, "var/log/journal/" + ownID + ".redgres/system@1.journal": 40}, "", 56},
+		{"but that of another machine goes", map[string]int{own + "system.journal": 8, own + "system@1.journal": 4, "var/log/journal/" + otherID + ".redgres/system@1.journal": 40}, "0123", 12},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			j := &fakeJournal{t: t, root: t.TempDir()}

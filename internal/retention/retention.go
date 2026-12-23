@@ -23,8 +23,9 @@ const (
 )
 
 var (
-	// LogChoicesMB start high enough that nobody who takes over the console can
-	// have the traces of it deleted.
+	// LogChoicesMB start high enough that a lower choice alone leaves the recent
+	// past. The job that uses them keeps what the web process writes from pushing
+	// out the rest (internal/logtidy).
 	LogChoicesMB     = []int{256, 512, 1024, 2048, 5120}
 	AuditChoicesDays = []int{30, 90, 180, 365}
 )

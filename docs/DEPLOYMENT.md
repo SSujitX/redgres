@@ -38,7 +38,7 @@ PostgreSQL may be safely adopted when already installed or provisioned fresh on 
     └── sets/<id>/
 ```
 
-`journald` is primary logging. `/var/log/redgres` is optional only for tools that require files. What is kept and for how long is in [OPERATIONS.md](OPERATIONS.md#disk-space).
+`journald` is primary logging. `redgres.service` has a journal of its own, read with `journalctl --namespace=+redgres -u redgres`. `/var/log/redgres` is optional only for tools that require files. What is kept and for how long is in [OPERATIONS.md](OPERATIONS.md#disk-space).
 
 Recommended permissions, adjusted for the selected systemd credential mechanism:
 
@@ -56,6 +56,7 @@ Recommended permissions, adjusted for the selected systemd credential mechanism:
 | secret source files | `root:root 0600` | Inject via systemd credentials; group-readable `0640` is not accepted by the production reader |
 | `/var/lib/redgres` | `redgres:redgres 0750` | SQLite/application state |
 | `/var/lib/redgres/log-limit` | `redgres:redgres 0600` | Limit for the server logs in MB, written by Redgres. The root job accepts only the values of the console |
+| `/etc/systemd/journald@redgres.conf` | `root:root 0644` | Limit of 32 MB for the journal of `redgres.service`; every update writes it again |
 | `/var/lib/redgres/backups` | `redgres:redgres 0700` | Backup sets; files `0600` |
 | `/var/lib/redgres-terminal` | `root:root 0700` | The terminal helper's own hash of the owner password; exists once the terminal was turned on |
 | `/var/lib/redgres-care` | `root:root 0755` | What the job for updates found and did (`state.json`, `run.json`, readable by everybody) and what the programs said (`run.log`, `root:redgres 0640`). The console asks through `/var/lib/redgres/server-care.request` |

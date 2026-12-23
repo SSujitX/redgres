@@ -136,6 +136,10 @@ type source struct {
 	units []string
 	// match are further journalctl arguments.
 	match []string
+	// ownJournal adds the journal of redgres.service to that of the system. The
+	// other one holds what systemd says about the service, and what the service
+	// wrote before it had a journal of its own.
+	ownJournal bool
 	// needs is a program without which a journal source cannot exist here.
 	needs string
 	// only drops records of a journal source that belong to another one.
@@ -149,7 +153,7 @@ type source struct {
 }
 
 var sources = []source{
-	{id: "redgres", units: []string{"redgres.service"}},
+	{id: "redgres", units: []string{"redgres.service"}, ownJournal: true},
 	{id: "backup", units: []string{"redgres-backup.service"}},
 	{id: "terminal", units: []string{"redgres-terminal.service"}},
 	{id: "tunnel", units: []string{"cloudflared-redgres.service"}},
@@ -159,7 +163,7 @@ var sources = []source{
 	{id: "redis", kind: fromContainer, container: "redgres-redis", format: redisFormat},
 	{id: "pgadmin", kind: fromContainer, container: "redgres-pgadmin", format: toolFormat},
 	{id: "redisinsight", kind: fromContainer, container: "redgres-redisinsight", format: toolFormat},
-	{id: "system"},
+	{id: "system", ownJournal: true},
 	// Not --dmesg: that would show only the current boot.
 	{id: "kernel", match: []string{"_TRANSPORT=kernel"}},
 	{id: "sign-ins", match: []string{"SYSLOG_FACILITY=4", "SYSLOG_FACILITY=10"}},

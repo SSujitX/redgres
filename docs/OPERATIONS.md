@@ -18,7 +18,7 @@ This runbook defines operator intent. Exact commands must be generated/validated
 - **Close the setup address** is operator attestation only; Redgres does not HTTP-probe the console hostname.
 - On confirm, Redgres closes bootstrap gracefully and asks the root helper (`redgres-bootstrap-ufw-remove.path`) to remove every UFW rule for port 8989. If that fails the API returns `bootstrap_ufw_removed: false` and `/var/lib/redgres/bootstrap-ufw-remove.failed` exists: read `journalctl -u redgres-bootstrap-ufw-remove.service`, then run `sudo /usr/libexec/redgres/bootstrap-ufw-remove.sh`.
 - db/rs certificate flow: apply saves deployment state before queueing. The root helper snapshots the DNS token into `/var/lib/redgres-tls`, reuses an exact valid lineage before ACME, enforces host-bound cooldown, validates cert↔key, and transactionally updates only `/etc/redgres/tls-targets`. Reload failure or served-leaf mismatch restores every cert/config copy. `/etc/redgres/tls-lineage` gates renewals; unrelated certificates are ignored. Disconnect waits for root cleanup acknowledgement, deletes the renewal token snapshot, and preserves lineage/cooldown for reconnect. Redis public TLS enablement is not part of this Partial (`rs` is `certificate_prepared`; loopback `6380` stays plaintext).
-- Domain & Network shows the steps of the current operation, without secrets. Apply/TLS/disconnect also write durable `started` then terminal `success`/`failure` audit events before/after side effects. Server logs: `journalctl -u redgres.service --no-pager` for the app, `journalctl -u redgres-tls-issue.service --no-pager` for the privileged helper, and `/var/log/letsencrypt/letsencrypt.log` for Certbot. Redact before sharing; raw diagnostics are never returned to the browser.
+- Domain & Network shows the steps of the current operation, without secrets. Apply/TLS/disconnect also write durable `started` then terminal `success`/`failure` audit events before/after side effects. Server logs: `journalctl --namespace=+redgres -u redgres --no-pager` for the app, `journalctl -u redgres-tls-issue.service --no-pager` for the privileged helper, and `/var/log/letsencrypt/letsencrypt.log` for Certbot. Redact before sharing; raw diagnostics are never returned to the browser.
 
 ## Weekly operator checks
 
@@ -68,14 +68,15 @@ The settings are `REDGRES_BACKUP_*` in `/etc/redgres/redgres.env` ([CONFIGURATIO
 
 | What | Where | Kept | Change it |
 |---|---|---|---|
-| Logs of the server | systemd journal, `/var/log/syslog`, `auth.log`, `kern.log` | with the next row together 1 GB | console, **Settings**: 256 MB to 5 GB |
+| Logs of the server | systemd journal, `/var/log/syslog`, `auth.log`, `kern.log` | with the next two rows together 1 GB | console, **Settings**: 256 MB to 5 GB |
+| Log of Redgres itself | its own journal, `journalctl --namespace=+redgres -u redgres` | 32 MB of that limit | not adjustable |
 | Logs of PostgreSQL and PgBouncer | `/var/log/postgresql` | a quarter of that limit | same setting |
 | Logs of the containers | Docker, `docker logs redgres-redis` | 30 MB for each container | not adjustable |
 | Audit log | `/var/lib/redgres/redgres.db` | 365 days, at most 100,000 events | console, **Settings**: 30 to 365 days |
 | Backups | `/var/lib/redgres/backups` | the newest `REDGRES_BACKUP_KEEP` sets | `/etc/redgres/redgres.env` |
 | Releases | `/opt/redgres/releases` | the running one and two before it | not adjustable |
 
-`redgres-logs-tidy.timer` shortens the logs every hour, oldest entries first, and a new limit works at once. Between two runs they can be larger.
+`redgres-logs-tidy.timer` shortens the logs every hour, oldest entries first, and a new limit works at once. Between two runs they can be larger. While `logrotate` works, the files are left for the next run.
 
 ```bash
 systemctl list-timers redgres-logs-tidy.timer                # next run
@@ -93,7 +94,7 @@ PostgreSQL stops when it cannot write, and Redis refuses writes when it cannot s
 ```bash
 df -h                                                        # which disk
 du -xh --max-depth=3 /var /opt 2>/dev/null | sort -h | tail -n 15
-journalctl --disk-usage
+journalctl --namespace=+redgres --disk-usage
 docker system df
 ```
 
@@ -205,7 +206,7 @@ Reset only through local root/CLI workflow, revoke all sessions, review login/au
 
 `redgres terminal off` on the server ends the open shell and turns the terminal off. When the helper does not answer, it stops the service `redgres-terminal`, and if that fails too it says so instead of reporting success; `redgres terminal on` asks for the owner password and turns it on again.
 
-The terminal opens with the owner password. If someone else may know it, or a session was exposed, first run `terminal off`, then set a new owner password with `redgres create-owner --replace`, and only then turn the terminal on again. Then read `journalctl -u redgres-terminal`: openings, refusals and ends stand there with the client address, where the web process cannot change them.
+The terminal opens with the owner password. If someone else may know it, or a session was exposed, first run `terminal off`, then set a new owner password with `redgres create-owner --replace`, and only then turn the terminal on again. Then read `journalctl -u redgres-terminal`: openings, refusals and ends stand there with the client address. That is the journal of the system, where the web process cannot write.
 
 If the terminal refuses the new owner password after a change or after a restore of the control state, it still has the older one: run `sudo /opt/redgres/current/redgres terminal on` and type the present password. To take the terminal off the server for good, also run `systemctl disable --now redgres-terminal.socket`; updates respect that.
 
