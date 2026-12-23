@@ -7,12 +7,12 @@
 | `console.onelifeltd.xyz` | Redgres Console | `127.0.0.1:8790` during migration; selected final loopback port | Tunnel + Access | Primary UI |
 | `database.onelifeltd.xyz` | Legacy FastAPI PostgreSQL console | `127.0.0.1:6969` | Tunnel + Access | Retire after observation |
 | `redis-admin.onelifeltd.xyz` | Legacy Redact ACL console | `127.0.0.1:8787` | Tunnel + Access | Retire after observation |
-| `pgadmin.onelifeltd.xyz` | Optional pgAdmin | loopback tool gate (default `127.0.0.1:5050`) → container | Tunnel + Access | Expert tool; open from the **Expert tools** page |
-| `redis-insight.onelifeltd.xyz` | Optional Redis Insight | loopback tool gate (default `127.0.0.1:5540`) → container | Tunnel + Access | Data explorer; open from the **Expert tools** page |
+| `pgadmin.onelifeltd.xyz` | Optional pgAdmin | loopback tool gate (default `127.0.0.1:5050`) → container | Tunnel + Access | Expert tool; open from **PostgreSQL → pgAdmin** |
+| `redis-insight.onelifeltd.xyz` | Optional Redis Insight | loopback tool gate (default `127.0.0.1:5540`) → container | Tunnel + Access | Data explorer; open from **Redis → Redis Insight** |
 | `db.onelifeltd.xyz` | PostgreSQL direct and pooled client endpoint | public `5432`, `6432` | DNS-only | Permanent raw DB endpoint |
 | `rs.onelifeltd.xyz` | Redis TLS client endpoint | public `6380` | DNS-only | Permanent raw DB endpoint |
 
-The installer binds PostgreSQL, PgBouncer and Redis to `127.0.0.1`, and connecting a domain does not change that. The wizard creates the `db` and `rs` records and puts the `db` certificate into PostgreSQL and PgBouncer. The owner opens `5432` and `6432` to chosen addresses in the console, **PostgreSQL → Security overview** ([ADR-019](decisions/ADR-019-database-access-from-other-computers.md)). Redis stays inside the server in this release; applications on other machines reach it through an SSH tunnel.
+The installer binds PostgreSQL, PgBouncer and Redis to `127.0.0.1`, and connecting a domain does not change that. The wizard creates the `db` and `rs` records and puts the `db` certificate into PostgreSQL and PgBouncer. The owner opens `5432` and `6432` to chosen addresses in the console, **Settings** ([ADR-019](decisions/ADR-019-database-access-from-other-computers.md)). Redis stays inside the server in this release; applications on other machines reach it through an SSH tunnel.
 
 `redis-admin` always means ACL user administration. `redis-insight` always means Redis Insight. The Domain wizard defaults Redis Insight to `redis.<zone>` and the raw Redis endpoint to `rs.<zone>`; a different Redis Insight hostname such as `redis-insight.<zone>` can be entered. Never publish the raw Redis endpoint as `redis.<zone>`. If that name already exists for something else, apply reports the conflict before changing anything.
 

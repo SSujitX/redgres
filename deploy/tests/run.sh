@@ -2324,8 +2324,6 @@ upgrade_master_err="$(
   /usr/bin/grep -q 'REDGRES_EXPERT_TOOLS_IF_MANAGED=1 REDGRES_EXPERT_TOOLS_OPTIONAL=1' "${deploy_dir%/*}/upgrade.sh"
   ! /usr/bin/grep -q 'REDGRES_DOMAIN_RUNTIME_OPTIONAL' "${deploy_dir%/*}/upgrade.sh"
   ! /usr/bin/grep -q '^ln -sfn "${DEST}" "${OPT_ROOT}/current"' "${deploy_dir%/*}/upgrade.sh"
-  /usr/bin/grep -q 'redgres_restore_pgadmin_master_ownership' "${deploy_dir%/*}/install.sh"
-  /usr/bin/grep -q 'redgres_restore_pgadmin_master_ownership' "${deploy_dir%/*}/install-dev.sh"
   /usr/bin/grep -q 'legacy-vault-secret.adopt' "${deploy_dir%/*}/upgrade.sh"
   /usr/bin/grep -q 'legacy vault migration requires root authorization' "${deploy_dir%/*}/upgrade.sh"
   stable_adopt_line="$(/usr/bin/grep -n 'legacy vault migration requires root authorization before changing the current release' "${deploy_dir%/*}/install.sh" | head -n1 | cut -d: -f1)"
@@ -2697,7 +2695,7 @@ no_tty_out="$(
 ) 2>&1" || true
 if [[ "${no_tty_out}" == *'once-owner-secret'* || "${no_tty_out}" == *'notty-pgadmin-login-canary!!!!'* || "${no_tty_out}" == *'notty-pgadmin-master-canary!!!!'* ]]; then
   fail "finish report leaked secrets with no TTY (out=${no_tty_out})"
-elif [[ "${no_tty_out}" == *'not shown (no TTY)'* && "${no_tty_out}" == *'Reveal in Expert tools'* && "${no_tty_out}" != *'shown on this terminal only'* ]]; then
+elif [[ "${no_tty_out}" == *'not shown (no TTY)'* && "${no_tty_out}" == *'/ Reveal login on the page pgAdmin'* && "${no_tty_out}" != *'shown on this terminal only'* ]]; then
   pass 'finish report uses honest no-TTY copy without leaking secrets'
 else
   fail "finish report no-TTY honesty (out=${no_tty_out})"

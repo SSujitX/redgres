@@ -11,7 +11,7 @@ import Icon from "../../components/icons";
 import NameText from "../../components/NameText";
 import type { SectionId, SettingsPart } from "../../nav";
 import { displayText } from "../../text/displayText";
-import AccessSection from "./AccessSection";
+import AccessLine from "./AccessLine";
 import { useServerAccess } from "./useServerAccess";
 
 const sessionExpired = "Your session has expired. Sign in again to continue.";
@@ -144,8 +144,7 @@ type SecurityOverviewProps = {
 };
 
 export default function SecurityOverview({
-  csrf = "",
-  onNavigate = () => {},
+  onOpenSettings = () => {},
   onSelectArticle = () => {},
 }: SecurityOverviewProps) {
   const [view, setView] = useState<View>({ kind: "loading" });
@@ -213,7 +212,7 @@ export default function SecurityOverview({
     };
   }, [settled]);
 
-  // While PostgreSQL restarts it cannot answer, which the section above says already.
+  // While PostgreSQL restarts it cannot answer, which the line above says already.
   const restarting = access.state?.applying === true && view.kind === "unavailable";
   const alertCopy =
     view.kind === "session_expired" ? sessionExpired : view.kind === "unavailable" && !restarting ? view.copy : "";
@@ -227,7 +226,7 @@ export default function SecurityOverview({
           look.
         </p>
       </header>
-      <AccessSection csrf={csrf} access={access} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />
+      <AccessLine access={access} onOpenSettings={onOpenSettings} onSelectArticle={onSelectArticle} />
       {alertCopy ? (
         <p className="form-warning" role="alert">
           {alertCopy}

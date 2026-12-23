@@ -11,6 +11,7 @@ import Icon from "../../components/icons";
 import RecentAudit, { RecentAuditSkeleton } from "../../components/RecentAudit";
 import { ServiceMarkIcon } from "../../components/ServiceRow";
 import { indexById, presentation, SERVICES, StateText, type Tone } from "../../components/serviceStatus";
+import ServerLine from "../server/ServerLine";
 import ExpertToolsSection from "../system/ExpertToolsSection";
 import Wiring, { type WireState } from "./Wiring";
 
@@ -118,10 +119,6 @@ function formatMemory(used: number, max: number): string {
   return `${size(used)} / ${max === 0 ? "Unlimited" : size(max)}`;
 }
 
-function ToolLinkActions({ csrf, links }: { csrf: string; links: ToolLinks }) {
-  return <ExpertToolsSection csrf={csrf} toolLinks={links} variant="compact" />;
-}
-
 const REDIS_FACTS = ["Version", "Uptime", "Clients", "Used / max memory", "Ops/s", "DB size", "Latency"];
 
 function RedisMetrics({
@@ -221,6 +218,7 @@ export default function OverviewPage({
   const [auditError, setAuditError] = useState("");
   const [auditLoading, setAuditLoading] = useState(true);
   const [redisLoading, setRedisLoading] = useState(true);
+  const [serverAsked, setServerAsked] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -297,6 +295,7 @@ export default function OverviewPage({
 
   function refresh() {
     onRefreshStatus?.();
+    setServerAsked((count) => count + 1);
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -370,13 +369,14 @@ export default function OverviewPage({
                   {node.id === "redis" && (redisDetail.kind !== "none" || waiting || tone === "ok") ? (
                     <RedisMetrics headlineTone={tone} detail={redisDetail} />
                   ) : null}
-                  {node.id === "tool_links" ? <ToolLinkActions csrf={csrf} links={toolLinks} /> : null}
+                  {node.id === "tool_links" ? <ExpertToolsSection csrf={csrf} toolLinks={toolLinks} /> : null}
                 </li>
               );
             })}
           </ul>
         </Wiring>
       ) : null}
+      {onNavigate && (waiting || showCards) ? <ServerLine asked={serverAsked} onNavigate={onNavigate} /> : null}
       <div className="overview-lower">
         {showRecentAudit ? (
           <section className="overview-recent-audit">

@@ -8,20 +8,26 @@ The user is the owner of one server. The main tasks: see whether everything is r
 
 | Group | Page | Path |
 |---|---|---|
-| | **Overview** | `/` |
+| – | **Overview** | `/` |
 | **PostgreSQL** | **Databases** | `/postgres` |
 | | **Security overview** | `/postgres/security` |
+| | **pgAdmin** | `/postgres/pgadmin` |
 | **Redis** | **Keys** | `/redis/keys` |
 | | **ACL users** | `/redis` |
 | | **Permission presets** | `/redis/presets` |
-| | **Audit** | `/audit` |
-| **System** | **System** | `/system` |
-| | **Domain & Network** | `/domain` |
+| | **Redis Insight** | `/redis/insight` |
+| **Server** | **Live stats** | `/stats` |
+| | **Health and backups** | `/system` |
+| | **Updates and clean-up** | `/updates` |
 | | **Logs** | `/logs` |
+| | **Audit** | `/audit` |
 | | **Terminal** | `/terminal` |
-| | **API and MCP** | `/api-keys`, its reference `/api-keys/reference` |
-| | **Expert tools** | `/tools` |
-| | **Documentation** | `/docs` |
+| | **Domain & Network** | `/domain` |
+| – | **API and MCP** | `/api-keys`, its reference `/api-keys/reference` |
+| – | **Settings** | `/settings` |
+| – | **Documentation** | `/docs` |
+
+A dash marks a page that stands alone in the menu.
 
 - Reload, bookmarks, Back and Forward work. An unknown path shows Overview.
 - The path names the page and nothing else. A chosen database, table, key, ACL user, article, search text or credential never enters the URL.
@@ -30,11 +36,13 @@ The user is the owner of one server. The main tasks: see whether everything is r
 ## Shell
 
 - The sidebar, 1024px and wider, holds the wordmark (opens Overview), the navigation, the health word and the version.
-- PostgreSQL and Redis hold their pages like the branches of a tree. Pressing the name folds the pages away and brings them back. Both start open, and an engine opens by itself when one of its pages is opened from anywhere: Overview, Search, Back. Folded around the open page, its name takes the place of that page in the menu and is marked as current. A fold lasts until the next reload and is stored nowhere.
+- PostgreSQL, Redis and Server hold their pages like the branches of a tree. Pressing the name folds the pages away and brings them back. All three start open, and one opens by itself when one of its pages is opened from anywhere: Overview, Search, Back. Folded around the open page, its name takes the place of that page in the menu and is marked as current. A fold lasts until the next reload and is stored nowhere.
+- A green dot at **Terminal** says that a shell is open. While Terminal is folded away, the dot stands at **Server**.
+- The title in the browser tab is the group and the page as the menu names them, or the title of the open article.
 - Navigation entries are links. Ctrl/Cmd-click or a middle click opens the page in a new tab; a plain click stays in the console.
 - The rail, 768 to 1023px, holds icons only and always shows every page. A label appears on hover and on keyboard focus. In a window too low for all icons the rail scrolls, and the labels are left to screen readers.
-- Every page stays reachable in a low window: entries and gaps get smaller first, and what still does not fit scrolls, with a fade at the lower edge that is never larger than what is out of sight.
-- The drawer, below 768px, opens with **Open menu** and starts on the current page, or on its engine while that is folded. It closes on selection, Escape, **Close menu** or a press on the backdrop.
+- Every page stays reachable in a low window: entries and gaps get smaller first, and what still does not fit scrolls, with a fade at the lower edge that is never larger than what is out of sight. For a mouse, the whole menu fits at 1280×800 with everything unfolded.
+- The drawer, below 768px, opens with **Open menu** and starts on the current page, or on the name of its group while that is folded. It closes on selection, Escape, **Close menu** or a press on the backdrop.
 - **Create database** is a plus on the Databases row of the sidebar and the drawer. It is there only while a PostgreSQL page is open.
 - The top bar holds **Search**, **Help** (opens Documentation), the theme button and the owner menu. Phones leave out Help.
 - The theme follows the operating system, also while the page is open, until the owner chooses. The choice is the only thing Redgres keeps in browser storage.
@@ -43,8 +51,8 @@ The user is the owner of one server. The main tasks: see whether everything is r
 
 - The words are **Healthy**, **Degraded**, **Health unavailable** and **Checking health**.
 - Healthy means that Redgres state, PostgreSQL direct, PgBouncer and Redis each report reachable or are not set up. Tool links do not count.
-- Below 1024px the mark sits in the top bar, shows its word on hover and focus, and opens System.
-- The state is read when the console opens and whenever Overview or System reads it. It is not polled.
+- Below 1024px the mark sits in the top bar, shows its word on hover and focus, and opens Health and backups.
+- The state is read when the console opens and whenever Overview or Health and backups reads it. It is not polled.
 
 ### Owner menu
 
@@ -132,7 +140,7 @@ The user is the owner of one server. The main tasks: see whether everything is r
 
 Rows and Redis values share one way of working. ADR-015 has the reasons, [API.md](API.md) the limits.
 
-- Everything that changes stored data starts turned off. **System** lists the six permissions: change rows, delete rows, empty tables, delete databases, change Redis values, delete Redis keys.
+- Everything that changes stored data starts turned off. [Settings](#settings) lists the six permissions: change rows, delete rows, empty tables, delete databases, change Redis values, delete Redis keys.
 - A button for something that is turned off asks **Allow changing rows?** or the like, takes the Redgres password, and then goes on with what was asked. **Allow changes** below the data does the same.
 - If the server configuration forbids a change, its button is disabled and the page says so. The console cannot turn it on.
 - A double click, a second click, Enter, or simply typing on a chosen cell edits it in place. Enter, Tab and a click elsewhere keep the text, Escape drops it.
@@ -156,7 +164,8 @@ It answers one question: is everything on this server reachable?
 - If Redis has no ACL file, the page warns that users created here are lost when Redis restarts.
 - **Recent audit** lists the eight newest events. Its failure leaves the rest of the page alone.
 - **Quick create** offers **Create database** only while PostgreSQL direct is reachable. Until that is known its place stays empty.
-- **Refresh** reads the services, the Redis figures and the recent audit again.
+- **This server** is one line below the services: processor, memory, the fullest disk, how many updates wait, and the way to **Live stats**. Its place is there from the start. What cannot be read is left out without a message, because the page behind the link says why.
+- **Refresh** reads the services, the Redis figures, the server and the recent audit again.
 
 ## Databases
 
@@ -227,25 +236,10 @@ It answers one question: is everything on this server reachable?
 
 ## Security overview
 
-It answers who can reach each database, and which project users can do more than they need. Its first section also lets the owner change who reaches PostgreSQL at all. The rest is read only.
+It answers who can reach each database, and which project users can do more than they need. It is read only.
 
-### Access from other computers
-
-- The section stands first, before the numbers, and says in one sentence what is in force: **Closed**, **Open**, or **Open to every address** with the mark of a risk.
-- Open, it shows who may connect, the address and ports, and what the certificate is worth. A self-signed one encrypts but proves nothing, and the text leads to **Domain & Network**. One line says that a firewall of the hosting provider has to let the ports pass as well, because Redgres cannot see it. More than seven addresses are cut to six until the owner asks for the rest.
-- **Open access** and **Change** ask for the address of this server, for who may connect, and for the Redgres password. With a domain the address is decided and the field cannot be changed.
-- "Only these addresses" is always the preselected choice, also when every address may connect now. "Every address" says that only the passwords then keep strangers out. Typing `0.0.0.0/0` into the list is refused and points at that choice.
-- One press adds the address the browser comes from, and one the network of the containers on this server. A browser that came over IPv6 gets a hint, because a program can come over IPv4.
-- A field is judged after it was left or sent, not while it is typed. A refusal of the server stands at the field it is about.
-- Before the owner confirms, the dialog says that PostgreSQL and PgBouncer restart and every open connection breaks for some seconds.
-- **Close access** asks once and takes no password, because it only makes the server safer.
-- While the change is made, the section says so and asks the server every two seconds, also after the page is loaded again. No answer and 503 are expected then and are not shown as an error; after ten seconds the text says that the server does not answer yet. The rest of the page waits for PostgreSQL for the same reason.
-- A change that failed is reported above what is in force, with the reason and what to do. The next attempt starts from what was entered, without the password.
-- A PostgreSQL that Redgres did not install has no switch. The section says why and opens the documentation at **Open it by hand**.
-- The password is dropped from the page with every answer.
-
-### Rights and connections
-
+- One line above the numbers says whether other computers may connect at all: **Closed**, **Open to 3 addresses**, or **Open to every address** with the mark of a risk. **Change in Settings** leads to where that is changed. A PostgreSQL that Redgres did not install has no such setting, so there the line leads to the documentation at **Open it by hand**.
+- While a change of access restarts PostgreSQL, the page waits for it instead of calling it unavailable.
 - If the vault did not answer, the count of missing entries reads **Not available**.
 - **Owner privileges** is one column. It names **Log in**, **Superuser**, **Create databases**, **Create roles** and **Replicate**, whichever apply.
 - For a superuser it names only Log in and Superuser, because superuser includes the rest.
@@ -311,7 +305,7 @@ A ticket shows a real password. It opens after a create, a reveal or a rotation.
 
 - The PostgreSQL heading, **Connect as** and the project user, says what the ticket is for, and the text below says that the password can be **shown again**. The same holds for the pgAdmin login. The Redis heading says that the password is **shown once**.
 - The connection URLs come first, because one of them is all an application needs. Username and password follow, for programs that ask for them one by one.
-- URLs that work on this server only say so below them. PostgreSQL leads to **Security overview**, where access can be opened; Redis leads to the documentation about SSH tunnels, because its port stays closed.
+- URLs that work on this server only say so below them. PostgreSQL leads to **Settings**, where access can be opened; Redis leads to the documentation about SSH tunnels, because its port stays closed.
 - Each value has its own **Copy**. If the browser blocks it, the ticket asks the owner to select the text and copy it.
 - Nothing is copied, downloaded or sent on its own.
 - The credential lives only in the memory of the open page. It never enters browser storage, the URL, search, the audit or any log, and the response is `no-store`.
@@ -338,10 +332,11 @@ A ticket shows a real password. It opens after a create, a reveal or a rotation.
 - An empty value reads "Not recorded". It is never filled in.
 - Stored text is cleaned of control characters before it is painted.
 - The source address is that of the browser or the program (`CF-Connecting-IP` behind the tunnel), and 127.0.0.1 through SSH. The page says so. An actor `key NAME` reads as API key NAME.
+- Below the list the page says that old entries are deleted, and leads to how long they stay in **Settings**.
 
-## System
+## Health and backups
 
-It answers whether everything is running, whether the owner could get it back after a loss, and whether the disk has room.
+It answers whether everything is running, whether the owner could get it back after a loss, and whether the disk has room. It changes nothing.
 
 - The same five services as Overview, with **Refresh**. It shows no addresses, ports or error text.
 - **Backups** shows **Last backup**, **Last restore test** and **Copy on another server**.
@@ -351,21 +346,48 @@ It answers whether everything is running, whether the owner could get it back af
 - Without a copy on another server the page says that losing this server also loses its backups.
 - If the backup state cannot be read, the page says so and the services stay.
 - Backups are read only here. [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md) describes how they run.
-- **Disk space** shows how much of the disk is free, what the server logs take (system, and PostgreSQL with PgBouncer), and how many audit entries there are since when. The owner chooses the most the server logs may take (256 MB to 5 GB) and how long the audit log is kept (30 days to 1 year, never more than 100,000 entries).
-- More is saved at once. Less deletes records, so a dialog says what goes and asks for the Redgres password; **Cancel** puts the old choice back. While one choice is being saved, that field takes no other.
-- The logs are checked every hour and can pass the limit in between, so the page does not promise a hard limit.
-- Under 10% of free space a warning says that a full disk stops PostgreSQL, and **What to do** opens the documentation there. A disk whose size cannot be told is left out; if the size of the logs cannot be read, the page says so and the choice still works. If reading again fails, the last answer stays below the message.
-- **Changes to your data** holds the six permissions of [Changing stored data](#changing-stored-data) as switches. Turning one on asks for the Redgres password; turning one off does not. A switch that the server configuration sets says so and cannot be moved.
+- **Disk space** shows how much of the disk is free, and what the server logs may take of it, with a way to that limit in **Settings**.
+- Under 10% of free space a warning says that a full disk stops PostgreSQL, and **What to do** opens the documentation there. If the size of the disk cannot be read, the page says so. If reading again fails, the last answer stays below the message.
 
-## Expert tools
+## Live stats
 
-pgAdmin and Redis Insight have their own page.
+It answers three questions: is this server fine, what uses it, and is something running out. Path `/stats`, [ADR-020](decisions/ADR-020-live-stats-and-server-care.md).
 
-- **Open pgAdmin** and **Open Redis Insight** open the tool in a new tab through a one-time link. The page never shows the link.
-- If a tool has no address yet, the page says to set up Domain & Network first.
-- **Reveal pgAdmin login** opens a ticket with the e-mail address and password. It can be revealed again.
+- The sentence below the title says how long the server has been running and whether something runs out. A service that does not run, a disk with less than 10% free, memory at 90% for a minute and a processor at 90% for five minutes each get one warning with the way to what helps. The warnings hold no number that moves, and a short peak makes none.
+- **The last hour** is four charts with one time: processor, memory, network, disk activity. Pointing at any of them shows the same moment in all four, and the numbers beside them are then those of that moment. A finger holds the moment until **Back to now**. The row of times is a slider for the keyboard: arrows move by one point, Page Up and Page Down by five minutes, Home and End to the ends, Escape back to now.
+- Processor and memory always reach to 100%. The rates end at a round number that fits the hour, never below 100 KB/s, so a quiet hour looks quiet. What was received and read stands above its line, what was sent and written below. A time without measurements is a gap, not a line.
+- **What uses the server** lists the services with their share of the whole processor and their memory. **Everything else** is the system and other programs, so that nothing is hidden.
+- **Disk** says what is free, and offers **Clean up** when little is. **This server** says what it is.
+- **Busiest processes** shows ten, by processor or by memory: the name and the account, never the command line. Processes that look equal keep their places, and nothing changes places while the pointer is on the list.
+- The numbers are new every two seconds. **Live** pauses them, and they rest while the tab is hidden. These questions do not count as use of the session. When the server does not answer, the page says since when, steps back and goes on by itself.
+- What cannot be measured says **Not measured**, never 0. A server that hides everything still gets a page that says so.
+- A screen reader hears a warning, a lost connection and the moment it chose, not every new number.
+
+## Updates and clean-up
+
+It answers whether everything is up to date, what would happen, and what is happening. Path `/updates`, [ADR-020](decisions/ADR-020-live-stats-and-server-care.md).
+
+- The sentence below the title says how many updates wait, how many of them are for security, whether the server needs a restart, and how long ago Redgres looked. **Look again** needs no password.
+- **Redgres**: what is installed, the newest release, what is new, **Upgrade to** that version.
+- **System updates**: each package with the version it has and the one it gets; the part that differs stands out. **All updates** or **Security only**. The list is exactly what would be installed. What restarts PostgreSQL, PgBouncer or Redis stands apart below a box that is not checked and names what goes down. The page takes the name of the system from the server.
+- **Clean-up**: four parts with their size and what they are. A part with nothing in it cannot be chosen.
+- **Restart**: one service, or the server, each with what is away meanwhile. One that still runs the version from before an update says so.
+- Every action asks in a dialog that says in one or two sentences what happens and what goes down, takes the Redgres password, and has a button named after the action.
+- While an action runs, its step and its time stand at the top, the output on demand, and the other actions wait. If the console goes away with the action, the page says that this is expected, keeps asking and shows the result when it is back. After five minutes it says where else to look. After an upgrade of Redgres it loads itself again.
+- A result is news for ten minutes and then one quiet line at the end of the page. A failure says what that means for the server and what to do next. When the last look failed, the page says why and keeps showing what the look before it found. When no look has ever come to its end, it does not call anything up to date.
+- Where the helper is missing, the page has the command that adds it. On a system whose packages Redgres does not know, one sentence says so, and restarts and the upgrade of Redgres still work.
+
+## pgAdmin and Redis Insight
+
+Each tool has a page of its own below its engine. It answers what the tool is for, what to enter there the first time, and who opened it.
+
+- The first sentences also say that what is done in the tool passes none of the checks of this console and is not in **Audit**.
+- **Open pgAdmin** and **Open Redis Insight** open the tool in a new tab through a one-time link. The page never shows the link. Overview has the same two buttons.
+- A tool without an address has no such button. The page says so and leads to **Domain & Network**.
 - If the browser blocks the new tab, the page asks to allow pop-ups.
-- **Recent tool activity** shows launches and reveals from the newest audit events. It refreshes only while the tab is visible.
+- **Reveal login** opens a ticket with the e-mail address, the password and the master password of pgAdmin. It can be revealed again. Without a login on the server there is no button, and one line says why.
+- **The first time** shows the host and the port to enter, and leads to the page the account comes from. **See every step** opens the documentation at that place.
+- **Recent activity** shows when this tool was opened and its login revealed, at most six of the newest 100 audit events. It is read when the page opens, after each use, and when the owner comes back to the tab. It is not polled.
 
 ## Domain & Network
 
@@ -424,7 +446,7 @@ What each part of the server writes down, one log at a time.
 - Filters: **All**, **Warnings**, **Errors**; a time (15 minutes, 1 hour, 24 hours, 7 days, everything); a text. Matching text is marked. The filter in use is said in the empty state: "No errors in the last hour."
 - Scrolling to the top loads older lines. When the server stopped a long search early, the page says so and offers **Look further back**.
 - **Copy** takes the lines on the page, **Save** writes them to a file.
-- Hidden secrets read `[hidden]`. The page says once, under the list, that a log can still hold project data.
+- Hidden secrets read `[hidden]`. The page says once, under the list, that a log can still hold project data, and leads to the limit of the logs in **Settings**.
 
 ## API and MCP
 
@@ -448,6 +470,46 @@ The settings were compared with these pages on 23 December 2026. Compare again b
 | VS Code | <https://github.com/microsoft/vscode-docs/blob/main/docs/agents/reference/mcp-configuration.md> | No |
 | Codex | <https://developers.openai.com/codex/mcp> | Its settings are accepted; no call was made |
 | Service token | <https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/>, <https://developers.cloudflare.com/cloudflare-one/access-controls/policies/> | No |
+
+## Settings
+
+Who may connect, what this console may change, and how much it keeps, on one page to scroll. The pages that show one of these lead here to change it.
+
+- Four parts with one heading each: **PostgreSQL**, **Redis**, **Logs and records**, **Your password**. A setting is a row: its name and what it means on the left, what changes it at the right edge. From 1280px the heading of a part stands beside its rows.
+- What lets more in or deletes something asks for the Redgres password. The way back does not.
+- Security overview and the connection URLs lead to PostgreSQL, Logs, Audit and **Disk space** to Logs and records. The page then opens at that part: its heading stands below the top bar and has the focus, and what loads above it does not push it away. It jumps there and does not glide. From the menu the page opens at its top.
+- Each part loads on its own. One that cannot says so in its place, with **Try again**, and the others stay usable.
+
+### What this console may change
+
+- **PostgreSQL** and **Redis** hold the six permissions of [Changing stored data](#changing-stored-data) as switches. Turning one on asks for the Redgres password; turning one off does not. If turning off fails, the switch stays on and the reason stands below its name.
+- A switch that the server configuration sets says so and cannot be moved.
+
+### Access from other computers
+
+- The first row of PostgreSQL says what is in force, in the words of Security overview, and what that means.
+- Open, it shows who may connect, the address and ports, and what the certificate is worth. A self-signed one encrypts but proves nothing, and the text leads to **Domain & Network**. One line says that a firewall of the hosting provider has to let the ports pass as well, because Redgres cannot see it. More than seven addresses are cut to six until the owner asks for the rest.
+- **Open access** and **Change** ask for the address of this server, for who may connect, and for the Redgres password. With a domain the address is decided and the field cannot be changed.
+- "Only these addresses" is always the preselected choice, also when every address may connect now. "Every address" says that only the passwords then keep strangers out. Typing `0.0.0.0/0`, or a network shorter than `/8` (IPv6: `/16`), into the list is refused and points at that choice.
+- One press adds the address the browser comes from, and one the network of the containers on this server. A browser that came over IPv6 gets a hint, because a program can come over IPv4.
+- A field is judged after it was left or sent, not while it is typed. A refusal of the server stands at the field it is about.
+- Before the owner confirms, the dialog says that PostgreSQL and PgBouncer restart and every open connection breaks for some seconds.
+- **Close access** asks once and takes no password, because it only makes the server safer.
+- While the change is made, the row says so and asks the server every two seconds, also after the page is loaded again. No answer and 503 are expected then and are not shown as an error; after ten seconds the text says that the server does not answer yet.
+- A change that failed is reported below what is in force, with the reason and what to do. The next attempt starts from what was entered, without the password.
+- A PostgreSQL that Redgres did not install has no button. The row says why and opens the documentation at **Open it by hand**.
+- The password is dropped from the page with every answer.
+
+### Logs and records
+
+- Each row shows what is there now: what the server logs take (system, and PostgreSQL with PgBouncer), and how many audit entries there are since when. The owner chooses the most the server logs may take (256 MB to 5 GB) and how long the audit log is kept (30 days to 1 year, never more than 100,000 entries).
+- More is saved at once. Less deletes records, so a dialog says what goes and asks for the Redgres password; **Cancel** puts the old choice back. While one choice is being saved, that field takes no other.
+- The logs are checked every hour and can pass the limit in between, so the page does not promise a hard limit.
+- If the size of the logs cannot be read, the page says so and the choice still works. If counting again fails, the last answer stays below the message.
+
+### Your password
+
+- It says what the password opens and what changing it ends, and **Change password** opens the same dialog as the owner menu.
 
 ## Documentation
 

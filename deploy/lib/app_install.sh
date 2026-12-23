@@ -83,18 +83,23 @@ redgres_migrate_tls_result_path() {
 }
 
 redgres_ensure_secrets_dir() {
-  local dir="${REDGRES_SECRETS_DIR:-/var/lib/redgres/secrets}"
-  # The web process owns the folder above and could put a link here: without this,
-  # root would give it the folder the link points at.
+  local dir="${REDGRES_SECRETS_DIR:-/var/lib/redgres/secrets}" account
   if [[ -L "${dir}" ]]; then
     printf '%s\n' "${dir} is a link, and Redgres does not make one. Nothing was changed there." >&2
     return 1
   fi
-  /usr/bin/mkdir -p "${dir}"
-  if /usr/bin/getent passwd redgres >/dev/null 2>&1; then
+  /usr/bin/mkdir -p "${dir%/*}"
+  account="$(redgres_folder_account "${dir%/*}")" || return 1
+  # Not through a link, whatever stands there by now.
+  /usr/bin/chown -h redgres:redgres "${dir}" 2>/dev/null || true
+  # shellcheck disable=SC2016
+  if ! redgres_run_as "${account}" /bin/bash -c '/usr/bin/mkdir -p -m 700 "$1" && /usr/bin/chmod 700 "$1"' redgres-secrets "${dir}" </dev/null; then
+    printf '%s\n' "${dir} is not a folder that the user ${account} can use." >&2
+    return 1
+  fi
+  if [[ "${account}" == root ]]; then
     /usr/bin/chown -h redgres:redgres "${dir}" 2>/dev/null || true
   fi
-  /usr/bin/chmod 700 "${dir}"
 }
 
 redgres_ensure_domain_secret_env() {
@@ -465,6 +470,13 @@ redgres_ufw_bootstrap_allow_argv() {
   printf 'allow from %s to any port 8989 proto tcp comment redgres-bootstrap' "${from}"
 }
 
+# A journal of its own for redgres.service (ADR-018), for a version that reads it.
+# No release has the one without the other. ARGS: BINARY
+redgres_app_unit_journal_line() {
+  [[ -x "$1" && "$("$1" help 2>&1 || true)" == *'logs tidy'* ]] || return 0
+  printf 'LogNamespace=redgres\n'
+}
+
 redgres_app_unit_body() {
   local binary_path="$1"
   cat <<EOF
@@ -478,6 +490,7 @@ Type=simple
 User=redgres
 Group=redgres
 UMask=0077
+$(redgres_app_unit_journal_line "${binary_path}")
 EnvironmentFile=-/etc/redgres/redgres.env
 $(redgres_app_unit_runtime_lines "${binary_path}" '/etc/redgres/secrets/legacy-vault-secret' '/etc/redgres/secrets/legacy-vault-secret.managed')
 Restart=on-failure
@@ -493,21 +506,42 @@ WantedBy=multi-user.target
 EOF
 }
 
+# ARGS: BINARY. The containers have their folders inside the one of the web process,
+# and Docker looks the paths up at every start. In a sticky folder of root the web
+# process keeps its own files, but can put nothing else in the place of theirs. A
+# release that does not know this cannot start with it, so it gets its folder back.
+redgres_set_state_folder() {
+  local dir="${REDGRES_VAR_DIR:-/var/lib/redgres}" name
+  [[ -d "${dir}" && ! -L "${dir}" ]] || return 0
+  if ! /usr/bin/grep -aq 'sqlite directory of root must be closed to others' "$1" 2>/dev/null ||
+    [[ ! -e "${dir}/redis" && ! -e "${dir}/pgadmin" && ! -e "${dir}/redisinsight" ]]; then
+    /usr/bin/chown redgres:redgres "${dir}" 2>/dev/null || true
+    /usr/bin/chmod 750 "${dir}"
+    return 0
+  fi
+  # In this order: until it belongs to root, the web process can change the mode.
+  /usr/bin/chown root:redgres "${dir}" 2>/dev/null || true
+  /usr/bin/chmod 1770 "${dir}"
+  # From here on nobody can exchange them, so this look is not too early.
+  for name in redis pgadmin redisinsight; do
+    [[ -e "${dir}/${name}" || -L "${dir}/${name}" ]] || continue
+    if [[ -L "${dir}/${name}" || "$(/usr/bin/stat -c '%U' -- "${dir}/${name}")" == redgres ]]; then
+      printf '%s\n' "${dir}/${name} is not the folder the installer made: the web process put it there. Look at it before the containers start again." >&2
+    fi
+  done
+}
+
 redgres_chown_app_state() {
   local db='/var/lib/redgres/redgres.db'
-  /usr/bin/chown redgres:redgres /var/lib/redgres 2>/dev/null || true
+  redgres_set_state_folder "$(redgres_opt_current_link)/redgres"
   if [[ -e "${db}" ]]; then
     # Not through a link: the web process can put one here.
     /usr/bin/chown -h redgres:redgres "${db}" 2>/dev/null || true
     /usr/bin/chown -h redgres:redgres "${db}-wal" "${db}-shm" 2>/dev/null || true
   fi
   redgres_ensure_secrets_dir
-  if [[ -d /var/lib/redgres/secrets ]]; then
-    /usr/bin/chown -R redgres:redgres /var/lib/redgres/secrets
-  fi
-  if declare -F redgres_restore_pgadmin_master_ownership >/dev/null 2>&1; then
-    redgres_restore_pgadmin_master_ownership
-  fi
+  # What root left there. Never what belongs to a container.
+  /usr/bin/find "${REDGRES_SECRETS_DIR:-/var/lib/redgres/secrets}" -mindepth 1 -maxdepth 1 ! -user redgres ! -user 5050 -execdir /usr/bin/chown -h redgres:redgres '{}' + 2>/dev/null || true
   if [[ -f /etc/redgres/redgres.env ]]; then
     /usr/bin/chown root:redgres /etc/redgres/redgres.env
     /usr/bin/chmod 660 /etc/redgres/redgres.env
@@ -802,7 +836,7 @@ redgres_have_owner_tty() {
 }
 
 redgres_owner_password_fifo() {
-  printf '%s' "${REDGRES_OWNER_PASSWORD_FIFO:-/var/lib/redgres/owner-pass.fifo}"
+  printf '%s' "${REDGRES_OWNER_PASSWORD_FIFO:-/run/redgres-owner-pass.fifo}"
 }
 
 redgres_read_owner_password_fifo() {
@@ -825,16 +859,12 @@ redgres_owner_has_password_fifo() {
 }
 
 # ARGS: DATABASE QUERY. Prints the first value the query finds in the control state.
-# The web process controls that file and its folder, so root does not open it: the
-# account redgres does, without the environment of root and, in a session of its
-# own, with no way to type into the terminal. What it prints is not to be trusted.
+# The web process controls that file, so what this prints is not to be trusted.
 redgres_state_value() {
-  local as=()
+  local account
   [[ -x /usr/bin/python3 ]] || return 1
-  if [[ "${EUID}" -eq 0 ]] && /usr/bin/id -u redgres >/dev/null 2>&1; then
-    as=(/usr/bin/setpriv --reuid=redgres --regid=redgres --clear-groups)
-  fi
-  (cd / && /usr/bin/setsid -w "${as[@]}" /usr/bin/env -i /usr/bin/python3 -I - "$1" "$2") 2>/dev/null <<'PY'
+  account="$(redgres_folder_account "${1%/*}")" || return 1
+  redgres_run_as "${account}" /usr/bin/python3 -I - "$1" "$2" 2>/dev/null <<'PY'
 import sqlite3, sys
 
 row = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True).execute(sys.argv[2]).fetchone()
@@ -985,8 +1015,9 @@ redgres_finish_show_secret() {
 redgres_read_oneline_secret() {
   local passfile="$1" value
   [[ -f "${passfile}" && ! -L "${passfile}" ]] || return 1
-  value="$(/usr/bin/tr -d '\n\r' <"${passfile}")"
-  [[ -n "${value}" ]] || return 1
+  value="$(redgres_read_file "${passfile}" | /usr/bin/tr -d '\n\r')" || return 1
+  # It goes to the terminal of root.
+  [[ -n "${value}" && "${value}" != *[[:cntrl:]]* ]] || return 1
   printf '%s' "${value}"
 }
 
@@ -1065,6 +1096,11 @@ redgres_finish_terminal_line() {
   fi
 }
 
+# Whether other computers reach PostgreSQL, as the root job of the console wrote it.
+redgres_database_open() {
+  grep -qs '"open":true' "${REDGRES_ACCESS_RESULT:-/var/lib/redgres-access/postgres.result}"
+}
+
 redgres_finish_box_rows() {
   local origin="$1" login_line="$2" pg_login_line="$3" pg_master_line="$4"
   local app_ver pg_ver docker_ver pgb_ver pgb_line ufw_line ufw_boot os_line closes ttl server
@@ -1115,7 +1151,7 @@ redgres_finish_box_rows() {
     "               or as soon as the domain is confirmed. It does not reopen." \
     "Way back in    ssh -L 8790:127.0.0.1:8790 root@${server}" \
     "               then open http://127.0.0.1:8790 on your own computer" \
-    "Public DB      ports not opened" \
+    "Public DB      $(redgres_database_open && printf 'open, as set in the console' || printf 'ports not opened')" \
     "Terminal       $(redgres_finish_terminal_line)" \
     "Next           sign in, then Domain & Network for TLS"
 }
@@ -1146,7 +1182,7 @@ redgres_finish_report() {
     elif redgres_finish_can_write_tty_secret; then
       pg_login_line="${email} / (shown on this terminal only)"
     else
-      pg_login_line="${email} / Reveal in Expert tools"
+      pg_login_line="${email} / Reveal login on the page pgAdmin"
     fi
   else
     pg_login_line='not configured'
@@ -1158,7 +1194,7 @@ redgres_finish_report() {
     elif redgres_finish_can_write_tty_secret; then
       pg_master_line='(shown on this terminal only)'
     else
-      pg_master_line='Reveal in Expert tools'
+      pg_master_line='Reveal login on the page pgAdmin'
     fi
   else
     pg_master_line='not configured'

@@ -1,3 +1,5 @@
+import { countOf } from "../../text/formatCount";
+
 /** Addresses as the owner types them. The server checks them again and brings them to one form. */
 
 export const everyAddress = ["0.0.0.0/0", "::/0"];
@@ -46,9 +48,10 @@ export function sourcesProblem(sources: string[]): string {
   if (wrong !== undefined) {
     return `“${wrong}” is not an IP address or a network.`;
   }
-  const all = sources.find((source) => source.endsWith("/0"));
+  const all = sources.find((source) => isEveryAddress([source]));
   if (all !== undefined) {
-    return `${all} stands for every address. If you want that, choose “Every address” above.`;
+    const much = all.endsWith("/0") ? "stands for every address" : "is so large that it comes close to every address";
+    return `${all} ${much}. If you want that, choose “Every address” above.`;
   }
   return sources.length > maxSources
     ? `Enter at most ${maxSources} addresses. A network such as 10.0.0.0/8 stands for many.`
@@ -69,11 +72,27 @@ export function hostProblem(host: string): string {
   return named ? "" : "Enter an IP address or a host name, without https:// and without a port.";
 }
 
+/** Also for networks so large that they come to the same, with the limits of EveryAddress in internal/pgaccess. */
 export function isEveryAddress(sources: string[]): boolean {
-  return sources.some((source) => source.endsWith("/0"));
+  return sources.some((source) => {
+    const [address = "", bits] = source.split("/");
+    return bits !== undefined && Number(bits) < (address.includes(":") ? 16 : 8);
+  });
 }
 
 /** 203.0.113.7/32 is the one address 203.0.113.7. */
 export function shortSource(source: string): string {
   return source.replace(source.includes(":") ? /\/128$/ : /\/32$/, "");
+}
+
+/** How many computers and networks a list stands for, as in "2 addresses and 1 network". */
+export function countSources(sources: string[]): string {
+  const networks = sources.filter((source) => shortSource(source).includes("/")).length;
+  const addresses = sources.length - networks;
+  return [
+    addresses > 0 ? countOf(addresses, "address", "addresses") : "",
+    networks > 0 ? countOf(networks, "network", "networks") : "",
+  ]
+    .filter(Boolean)
+    .join(" and ");
 }

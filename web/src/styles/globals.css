@@ -7,10 +7,13 @@
 @import "./shell.css";
 @import "./login.css";
 @import "./overview.css";
+@import "./tools.css";
 @import "./postgres.css";
 @import "./redis.css";
 @import "./audit.css";
 @import "./system.css";
+@import "./settings.css";
+@import "./server.css";
 @import "./domain.css";
 @import "./logs.css";
 @import "./terminal.css";

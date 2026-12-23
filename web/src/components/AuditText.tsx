@@ -1,4 +1,4 @@
-import { auditActionName, formatMinute, formatUtc, keyOfActor } from "../text/auditText";
+import { auditActionName, auditOutcomeName, formatMinute, formatUtc, keyOfActor } from "../text/auditText";
 import { displayText } from "../text/displayText";
 import NameText from "./NameText";
 
@@ -66,6 +66,7 @@ export function OutcomeText({ value }: { value: string }) {
   if (value.trim() === "") {
     return <RecordedText value="" />;
   }
-  const kind = value === "success" ? "ok" : value === "started" ? "started" : "failed";
-  return <span className={`outcome outcome-${kind} bidi-isolate`}>{displayText(value)}</span>;
+  // Without an answer nobody knows yet whether it worked, as while it runs.
+  const kind = value === "success" ? "ok" : value === "started" || value === "no_answer" ? "started" : "failed";
+  return <span className={`outcome outcome-${kind} bidi-isolate`}>{displayText(auditOutcomeName(value))}</span>;
 }

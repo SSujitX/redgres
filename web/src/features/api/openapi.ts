@@ -129,8 +129,8 @@ function exampleBody(schema: Schema): Record<string, unknown> {
   return Object.fromEntries((required.length > 0 ? required : all).map(([name, field]) => [name, example(name, field)]));
 }
 
-/** The page names the switch as System does, in a place of its own. */
-const switchSentence = /It works only while the change switch \S+ is on\. Only the owner can turn it on, in the console under System\.\s*/;
+/** The page names the switch as Settings does, in a place of its own. */
+const switchSentence = /It works only while the change switch \S+ is on\. Only the owner can turn it on, in the console under Settings\.\s*/;
 
 const methods = ["get", "post", "put", "patch", "delete"];
 

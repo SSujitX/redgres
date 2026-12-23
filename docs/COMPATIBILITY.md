@@ -71,7 +71,7 @@ Version strings are necessary but insufficient. Startup/preflight also checks re
 - Redgres application updates never perform a PostgreSQL major upgrade implicitly.
 - Moving PostgreSQL 17 to 18 requires a separate operator-approved workflow using an appropriate method such as `pg_upgrade`, dump/restore, or logical replication, with current backups and rollback planning.
 - Redis series upgrades require release-note review, verified RDB/AOF/ACL backups, isolated restore/load testing, and explicit operator approval.
-- Patch updates may be automated only by a separately tested maintenance policy; they remain visible in the operation report and release manifest.
+- Patch updates may be automated only by a separately tested maintenance policy; they remain visible in the operation report and release manifest. The page **Updates** of the console is not that automation: it installs patch versions of PostgreSQL, PgBouncer and Docker only when the owner chooses them, with the exact versions shown before ([ADR-020](decisions/ADR-020-live-stats-and-server-care.md)). A new major version of PostgreSQL that the package `postgresql` would bring is not offered.
 - Application rollback never rolls back PostgreSQL, Redis, or PgBouncer binaries or data formats automatically.
 
 ## 5. Installer and configuration ownership

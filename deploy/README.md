@@ -23,6 +23,8 @@ bash deploy/tests/run.sh
 
 `redgres-logs-tidy.timer` and `redgres-logs-tidy.path` run the root job that keeps the server logs within the limit chosen in the console. The same step installs them ([docs/OPERATIONS.md](../docs/OPERATIONS.md#disk-space)).
 
+`redgres-care.path` and `redgres-care.timer` run the root job behind updates, clean-up and restarts in the console. The same step installs them ([docs/OPERATIONS.md](../docs/OPERATIONS.md#updates-and-restarts-of-the-server)).
+
 Release packaging: root `VERSION` (X.Y.Z) is the product version. `scripts/set-version.sh` / `scripts/sync-version.sh` write `VERSION` and sync `web/package*.json`. `deploy/build-release.sh` emits `dist/release/redgres_<ver>_linux_amd64.tar.gz` + `SHA256SUMS` (binary stamped via `internal/buildinfo`). GitHub Actions workflow `release` (workflow_dispatch) commits VERSION, tags `vX.Y.Z`, and uploads those assets to the GitHub Release for `install.sh` / `upgrade.sh`.
 
 Do not paste legacy A-to-Z runbooks here. Exact package/image mutation pins, Cloudflare, DNS, and live Ubuntu rehearsal are later slices.

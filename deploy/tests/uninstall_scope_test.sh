@@ -82,12 +82,17 @@ new_host() {
     echo secret >"${R}/var/lib/redgres/secrets/${name}"
   done
   echo db >"${R}/var/lib/redgres/redgres.db"
-  for name in redgres.service cloudflared-redgres.service cloudflared-redgres.path redgres-tls-issue.path redgres-bootstrap-ufw-remove.path redgres-backup.service redgres-backup.timer redgres-terminal.socket redgres-terminal.service redgres-logs.socket redgres-logs@.service redgres-logs-tidy.service redgres-logs-tidy.timer redgres-logs-tidy.path; do
+  for name in redgres.service cloudflared-redgres.service cloudflared-redgres.path redgres-tls-issue.path redgres-bootstrap-ufw-remove.path redgres-backup.service redgres-backup.timer redgres-terminal.socket redgres-terminal.service redgres-logs.socket redgres-logs@.service redgres-logs-tidy.service redgres-logs-tidy.timer redgres-logs-tidy.path redgres-care.service redgres-care.timer redgres-care.path redgres-access.path redgres-access.service redgres-access-again.service; do
     : >"${R}/etc/systemd/system/${name}"
   done
-  mkdir -p "${R}/var/lib/redgres-terminal"
+  mkdir -p "${R}/var/lib/redgres-terminal" "${R}/var/lib/redgres-care"
+  echo '{}' | tee "${R}/var/lib/redgres-care/state.json" >"${R}/var/lib/redgres/server-care.request"
+  mkdir -p "${R}/var/lib/redgres-access"
+  echo '{"open":false}' >"${R}/var/lib/redgres-access/postgres.result"
+  : >"${R}/var/lib/redgres/postgres-access.request"
   echo hash >"${R}/var/lib/redgres-terminal/password.json"
-  mkdir -p "${R}/var/log/postgresql" "${R}/var/log/journal"
+  mkdir -p "${R}/var/log/postgresql" "${R}/var/log/journal/0123456789abcdef0123456789abcdef.redgres" "${R}/var/log/journal/0123456789abcdef0123456789abcdef.other"
+  : >"${R}/etc/systemd/journald@redgres.conf"
   echo line | tee "${R}/var/log/syslog" "${R}/var/log/syslog.1" "${R}/var/log/postgresql/postgresql.log" >"${R}/var/log/journal/system.journal"
   : >"${R}/usr/libexec/redgres/cloudflared-run.sh"
   : >"${R}/usr/libexec/redgres/bootstrap-ufw-remove.sh"
@@ -111,6 +116,19 @@ full_stack_files() {
   mkdir -p "${R}/var/lib/redgres/redis/data" "${R}/var/lib/redgres/pgadmin"
   echo aof >"${R}/var/lib/redgres/redis/data/users.acl"
   echo p >"${R}/var/lib/redgres/secrets/pgadmin.master"
+  mkdir -p "${R}/etc/redgres/pgadmin"
+  echo p >"${R}/etc/redgres/pgadmin/pgadmin.master"
+}
+# As the console left it: PostgreSQL is open, next to a rule of the owner.
+open_database() {
+  mkdir -p "${R}/etc/postgresql/18/main/conf.d" "${R}/etc/pgbouncer" "${R}/etc/ufw"
+  echo "listen_addresses = '*'" >"${R}/etc/postgresql/18/main/conf.d/redgres-listen.conf"
+  echo 'local all all scram-sha-256' >"${R}/etc/pgbouncer/redgres-hba.conf"
+  printf '%s\n' '### tuple ### allow tcp 22 0.0.0.0/0 any 0.0.0.0/0 in' \
+    '### tuple ### allow tcp 5432 0.0.0.0/0 any 192.0.2.8 in comment=6d696e65' \
+    '### tuple ### allow tcp 5432,6432 0.0.0.0/0 any 203.0.113.7 in comment=726564677265732d6461746162617365' \
+    '### tuple ### allow tcp 5432,6432 0.0.0.0/0 any 192.0.2.0/24 in comment=726564677265732d6461746162617365' >"${R}/etc/ufw/user.rules"
+  echo '### tuple ### allow tcp 5432,6432 ::/0 any 2001:db8::/48 in comment=726564677265732d6461746162617365' >"${R}/etc/ufw/user6.rules"
 }
 manifest() {
   mkdir -p "${R}/var/lib/redgres-install"
@@ -314,12 +332,42 @@ check '--app-only removes the daily backup' gone /etc/systemd/system/redgres-bac
 check '--app-only removes the helpers of Terminal and Logs' gone /etc/systemd/system/redgres-terminal.{socket,service} /etc/systemd/system/redgres-logs.socket /etc/systemd/system/redgres-logs@.service
 check '--app-only removes the job that limits the logs' gone /etc/systemd/system/redgres-logs-tidy.{service,timer,path}
 check 'and stops its timer and path before it' test "$(grep -E '^systemctl stop redgres-logs-tidy' "${R}/calls" | head -2 | grep -c service)" -eq 0
-check 'and leaves the logs' kept /var/log/syslog /var/log/syslog.1 /var/log/postgresql/postgresql.log /var/log/journal/system.journal
+check '--app-only removes the job for updates and restarts' gone /etc/systemd/system/redgres-care.{service,timer,path} /var/lib/redgres-care /var/lib/redgres/server-care.request
+check 'and stops its timer and path before it, too' test "$(grep -E '^systemctl stop redgres-care' "${R}/calls" | head -2 | grep -c service)" -eq 0
+check 'and the limit for the journal of Redgres' gone /etc/systemd/journald@redgres.conf
+check 'whose journald stops after redgres.service' test "$(grep -E '^systemctl stop (redgres.service|systemd-journald@redgres.socket)' "${R}/calls" | head -1)" == 'systemctl stop redgres.service'
+check 'and leaves the logs' kept /var/log/journal/0123456789abcdef0123456789abcdef.{redgres,other} /var/log/syslog /var/log/syslog.1 /var/log/postgresql/postgresql.log /var/log/journal/system.journal
 check 'and stops each socket before its service' test "$(grep -nE '^systemctl stop redgres-terminal' "${R}/calls" | head -1 | grep -c 'redgres-terminal.socket')" -eq 1
 check '--app-only keeps the terminal password like the other secrets' kept /var/lib/redgres-terminal/password.json
 check 'and its restore-test account' called '^userdel redgres-restore$'
 check 'and stops it before anything else' test "$(grep -E '^systemctl (stop|disable)' "${R}/calls" | head -1 | grep -c redgres-backup)" -eq 1
 check '--app-only touches no database, package, or container' not_called '^(pg_dropcluster|apt-get|docker (rm|stop|compose))'
+
+new_host app-only-open
+full_stack_files 18
+cluster 18 main 5432
+open_database
+uninstall -y --app-only
+check '--app-only leaves an open PostgreSQL open' grep -q "'\*'" "${R}/etc/postgresql/18/main/conf.d/redgres-listen.conf"
+check 'and its firewall rules' not_called '^ufw delete'
+check 'and the rules of PgBouncer' kept /etc/pgbouncer/redgres-hba.conf
+check 'and says so, before and after' test "$(grep -c 'Other computers can' "${R}/out")" -eq 2
+check 'and says how to close it first' printed '/opt/redgres/current/redgres access close'
+check 'a later install finds no old request and no old answer' gone /var/lib/redgres/postgres-access.request /var/lib/redgres-access
+check 'the job behind it is gone' gone /etc/systemd/system/redgres-access.path /etc/systemd/system/redgres-access.service /etc/systemd/system/redgres-access-again.service
+check 'and was stopped, its trigger first' test "$(grep -E '^systemctl stop redgres-access' "${R}/calls" | head -1)" = 'systemctl stop redgres-access.path'
+
+new_host full-open
+full_stack_files 18
+cluster 18 main 5432
+open_database
+echo 'auth_user = redgres_admin' >"${R}/etc/pgbouncer/pgbouncer.ini"
+uninstall -y
+check 'a full uninstall removes the firewall rules for PostgreSQL' test "$(grep '^ufw delete' "${R}/calls")" = 'ufw delete allow from 203.0.113.7 to any port 5432,6432 proto tcp
+ufw delete allow from 192.0.2.0/24 to any port 5432,6432 proto tcp
+ufw delete allow from 2001:db8::/48 to any port 5432,6432 proto tcp'
+check 'and says nothing about an open PostgreSQL' test "$(grep -c 'Other computers can' "${R}/out")" -eq 0
+check 'and removes its answer and the rules of PgBouncer' gone /var/lib/redgres-access /etc/pgbouncer/redgres-hba.conf
 
 new_host app-only-purge
 full_stack_files 18
@@ -327,7 +375,7 @@ cluster 18 main 5432
 uninstall -y --app-only --purge-config --purge-state
 check 'app-only purge deletes app config, state, and secrets' gone /etc/redgres/redgres.env /var/lib/redgres/redgres.db /var/lib/redgres/secrets/cloudflare-api-token
 check 'and the terminal password' gone /var/lib/redgres-terminal
-check 'app-only purge keeps what the kept databases need' kept /etc/redgres/redis.conf /etc/redgres/postgres.pass /etc/redgres/secrets/legacy-vault-secret /var/lib/redgres/redis/data/users.acl /var/lib/redgres/secrets/pgadmin.master
+check 'app-only purge keeps what the kept databases need' kept /etc/redgres/redis.conf /etc/redgres/postgres.pass /etc/redgres/pgadmin/pgadmin.master /etc/redgres/secrets/legacy-vault-secret /var/lib/redgres/redis/data/users.acl /var/lib/redgres/secrets/pgadmin.master
 
 new_host from-the-web-terminal
 printf '0::/system.slice/redgres-terminal.service\n' >"${R}/cgroup"
@@ -338,8 +386,10 @@ check 'and changes nothing' test -z "$(cat "${R}/calls")"
 printf '0::/user.slice/user-0.slice/session-3.scope\n' >"${R}/cgroup"
 REDGRES_UNINSTALL_CGROUP="${R}/cgroup" uninstall -y
 check 'the same host is removed over SSH, with the terminal password' gone /opt/redgres /var/lib/redgres-terminal
+check 'a full uninstall removes the job for updates and restarts' gone /etc/systemd/system/redgres-care.{service,timer,path} /var/lib/redgres-care
 check 'a full uninstall removes the job that limits the logs, not the logs' gone /etc/systemd/system/redgres-logs-tidy.{service,timer,path}
-check 'and keeps the journal and the logs of the system' kept /var/log/syslog /var/log/syslog.1 /var/log/journal/system.journal
+check 'and the journal of Redgres with its limit' gone /etc/systemd/journald@redgres.conf /var/log/journal/0123456789abcdef0123456789abcdef.redgres
+check 'and keeps the journal and the logs of the system' kept /var/log/journal/0123456789abcdef0123456789abcdef.other /var/log/syslog /var/log/syslog.1 /var/log/journal/system.journal
 
 new_host app-only-purge-app-host
 uninstall -y --app-only --purge-config --purge-state

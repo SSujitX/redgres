@@ -52,8 +52,14 @@ redgres_live_preflight_ports() {
   fi
 }
 
-redgres_pgbouncer_ini() {
+redgres_pgbouncer_ini() { # USERLIST [OPEN]
   local userlist="${1:-${REDGRES_PGBOUNCER_USERLIST:-/etc/pgbouncer/userlist.txt}}"
+  local listen='127.0.0.1' auth='scram-sha-256'
+  # Exactly the lines of internal/accessjob, which manages no others.
+  if [[ "${2:-0}" -eq 1 ]]; then
+    listen='*'
+    auth=$'hba\nauth_hba_file = /etc/pgbouncer/redgres-hba.conf'
+  fi
   cat <<EOF
 [databases]
 * = host=127.0.0.1 port=5432
@@ -62,9 +68,9 @@ redgres_pgbouncer_ini() {
 logfile = /var/log/postgresql/pgbouncer.log
 pidfile = /var/run/postgresql/pgbouncer.pid
 unix_socket_dir = /var/run/postgresql
-listen_addr = 127.0.0.1
+listen_addr = ${listen}
 listen_port = 6432
-auth_type = scram-sha-256
+auth_type = ${auth}
 auth_file = ${userlist}
 auth_user = redgres_admin
 auth_dbname = postgres
@@ -133,7 +139,7 @@ redgres_pgbouncer_health() {
 }
 
 redgres_configure_fresh_pgbouncer() {
-  local ini userlist passfile pass
+  local ini userlist passfile pass owner=root open=0
   [[ "${pgbouncer_mode}" == "fresh" ]] || return 0
   ini="${REDGRES_PGBOUNCER_INI:-/etc/pgbouncer/pgbouncer.ini}"
   userlist="${REDGRES_PGBOUNCER_USERLIST:-/etc/pgbouncer/userlist.txt}"
@@ -145,15 +151,16 @@ redgres_configure_fresh_pgbouncer() {
     redgres_apply_pgbouncer_auth_sql
   fi
   /usr/bin/mkdir -p "$(/usr/bin/dirname "${ini}")" "$(/usr/bin/dirname "${userlist}")"
-  umask 077
-  redgres_pgbouncer_ini "${userlist}" >"${ini}"
-  /usr/bin/chmod 644 "${ini}"
-  redgres_pgbouncer_userlist_line redgres_admin "${pass}" >"${userlist}"
-  /usr/bin/chmod 600 "${userlist}"
+  # Open like PostgreSQL, for the reason at redgres_write_postgres_listen.
+  if redgres_file_has_line "${ini}" 'auth_hba_file = /etc/pgbouncer/redgres-hba.conf'; then
+    open=1
+  fi
+  if /usr/bin/getent passwd postgres >/dev/null; then
+    owner=postgres:postgres
+  fi
+  redgres_pgbouncer_ini "${userlist}" "${open}" | redgres_write_file "${ini}" 644 "${owner}"
+  redgres_pgbouncer_userlist_line redgres_admin "${pass}" | redgres_write_file "${userlist}" 600 "${owner}"
   if [[ "${REDGRES_PGBOUNCER_SKIP_HOST:-}" != "1" ]]; then
-    if /usr/bin/getent passwd postgres >/dev/null; then
-      /usr/bin/chown postgres:postgres "${ini}" "${userlist}"
-    fi
     /usr/sbin/usermod -aG ssl-cert postgres
     if /usr/bin/getent passwd pgbouncer >/dev/null; then
       /usr/sbin/usermod -aG ssl-cert pgbouncer
@@ -163,7 +170,7 @@ redgres_configure_fresh_pgbouncer() {
     redgres_pgbouncer_health
   fi
   redgres_pgbouncer_listen=1
-  redgres_log 'pgbouncer listening on 127.0.0.1:6432 (password not logged)'
+  redgres_log 'pgbouncer ready on 127.0.0.1:6432 (password not logged)'
 }
 
 redgres_pg_lsclusters() {
@@ -565,16 +572,12 @@ EOF
 redgres_ensure_identity() {
   /usr/bin/getent group redgres >/dev/null || /usr/sbin/groupadd --system redgres
   /usr/bin/getent passwd redgres >/dev/null || /usr/sbin/useradd --system --gid redgres --home-dir /var/lib/redgres --shell /usr/sbin/nologin redgres
-  /usr/bin/mkdir -p /var/lib/redgres /var/lib/redgres/secrets /var/lib/redgres/redis/data /etc/redgres
-  /usr/bin/chown -h redgres:redgres /var/lib/redgres/secrets
-  /usr/bin/chmod 700 /var/lib/redgres/secrets
-  /usr/bin/chown redgres:redgres /var/lib/redgres
-  /usr/bin/chmod 750 /var/lib/redgres
-  /usr/bin/chown root:root /var/lib/redgres/redis
-  /usr/bin/chmod 755 /var/lib/redgres/redis
+  /usr/bin/mkdir -p /var/lib/redgres /etc/redgres
+  redgres_set_state_folder "$(redgres_opt_current_link)/redgres"
+  redgres_ensure_secrets_dir
+  redgres_prepare_owned_dir_no_follow /var/lib/redgres redis 0 0 755 || redgres_die 'the Redis data path is not trusted'
   # Official redis image runs as UID 999; do not chown Redis data to redgres.
-  /usr/bin/chown 999:999 /var/lib/redgres/redis/data
-  /usr/bin/chmod 750 /var/lib/redgres/redis/data
+  redgres_prepare_owned_dir_no_follow /var/lib/redgres/redis data 999 999 750 || redgres_die 'the Redis data path is not trusted'
   /usr/bin/chown root:redgres /etc/redgres
   /usr/bin/chmod 750 /etc/redgres
 }
@@ -779,47 +782,45 @@ redgres_maybe_set_hostname() {
   redgres_log 'hostname set to redgres (previous name was a generic default)'
 }
 
-redgres_write_pgadmin_secret_file() {
-  local passfile="$1" owner="${2:-redgres:redgres}" mode="${3:-600}"
-  redgres_ensure_secrets_dir
-  if [[ -f "${passfile}" && ! -L "${passfile}" ]]; then
-    /usr/bin/chown -h "${owner}" "${passfile}"
-    /usr/bin/chmod "${mode}" "${passfile}"
-    return 0
+# What root and Docker read for pgAdmin is in a folder that only root can enter. The
+# console shows both passwords, so the web process gets copies, which nothing here
+# ever reads again.
+redgres_pgadmin_dir() {
+  printf '%s/pgadmin' "$(redgres_etc_dir)"
+}
+
+# ARGS: NAME
+redgres_write_pgadmin_secret() {
+  local file copy value
+  file="$(redgres_pgadmin_dir)/$1"
+  copy="${REDGRES_SECRETS_DIR:-/var/lib/redgres/secrets}/$1"
+  if [[ ! -s "${file}" ]]; then
+    # Up to 1.2.3 this was the only place of it. The web process could change it, so
+    # only what the installer itself makes is taken over.
+    value="$(redgres_read_file "${copy}")" || value=''
+    if [[ "${value}" =~ ^[A-Za-z0-9+/]{32}$ ]]; then
+      (umask 077; printf '%s\n' "${value}" >"${file}.next") && /usr/bin/mv -fT "${file}.next" "${file}"
+    elif [[ -n "${value}" ]]; then
+      redgres_log "${copy} does not hold a password of the installer; a new one was made"
+    fi
+    redgres_write_generated_secret "${file}"
   fi
-  umask 077
-  /usr/bin/dd if=/dev/urandom bs=24 count=1 status=none | /usr/bin/base64 | /usr/bin/tr -d '\n' >"${passfile}"
-  printf '\n' >>"${passfile}"
-  /usr/bin/chown -h "${owner}" "${passfile}"
-  /usr/bin/chmod "${mode}" "${passfile}"
+  value="$(/usr/bin/cat "${file}")"
+  [[ "$(redgres_read_file "${copy}" || true)" == "${value}" ]] ||
+    printf '%s\n' "${value}" | redgres_write_file "${copy}" 600 redgres
 }
 
-redgres_write_pgadmin_password() {
-  redgres_write_pgadmin_secret_file '/var/lib/redgres/secrets/pgadmin.pass' 'redgres:redgres'
-}
-
-redgres_write_pgadmin_master_password() {
-  redgres_write_pgadmin_secret_file '/var/lib/redgres/secrets/pgadmin.master' '5050:redgres' '640'
-}
-
-redgres_restore_pgadmin_master_ownership() {
-  local master='/var/lib/redgres/secrets/pgadmin.master'
-  local hook='/var/lib/redgres/secrets/pgadmin-master-hook'
-  if [[ -f "${master}" && ! -L "${master}" ]]; then
-    /usr/bin/chown -h 5050:redgres "${master}"
-    /usr/bin/chmod 640 "${master}"
-  fi
-  if [[ -f "${hook}" && ! -L "${hook}" ]]; then
-    /usr/bin/chown -h 5050:redgres "${hook}"
-    /usr/bin/chmod 750 "${hook}"
-  fi
-}
-
-redgres_write_pgadmin_master_hook() {
-  local hook='/var/lib/redgres/secrets/pgadmin-master-hook'
-  redgres_ensure_secrets_dir
-  umask 077
-  /usr/bin/cat >"${hook}" <<'EOF'
+redgres_write_pgadmin_files() {
+  local dir pass
+  dir="$(redgres_pgadmin_dir)"
+  /usr/bin/install -d -m 700 "${dir}" || return 1
+  redgres_ensure_secrets_dir || return 1
+  redgres_write_pgadmin_secret pgadmin.pass || return 1
+  redgres_write_pgadmin_secret pgadmin.master || return 1
+  # The account of the container reads this one.
+  [[ "${EUID}" -ne 0 ]] || /usr/bin/chown 5050 "${dir}/pgadmin.master" || return 1
+  /usr/bin/chmod 400 "${dir}/pgadmin.master" || return 1
+  redgres_write_file "${dir}/pgadmin-master-hook" 755 root <<'EOF' || return 1
 #!/bin/sh
 set -eu
 f=/run/redgres/pgadmin.master
@@ -829,21 +830,11 @@ IFS= read -r key <"$f" || true
 [ -n "$key" ] || exit 1
 printf '%s' "$key"
 EOF
-  /usr/bin/chown -h 5050:redgres "${hook}"
-  /usr/bin/chmod 750 "${hook}"
-}
-
-redgres_write_pgadmin_compose_env() {
-  local passfile='/var/lib/redgres/secrets/pgadmin.pass'
-  local envfile='/var/lib/redgres/secrets/pgadmin-compose.env'
-  local pass
-  [[ -f "${passfile}" && ! -L "${passfile}" ]] || redgres_die 'pgadmin passfile is not trusted'
-  pass="$(/usr/bin/tr -d '\n' <"${passfile}")"
-  [[ -n "${pass}" ]] || redgres_die 'pgadmin passfile is empty'
-  umask 077
-  printf 'PGADMIN_DEFAULT_EMAIL=admin@redgres.com\nPGADMIN_DEFAULT_PASSWORD=%s\n' "${pass}" >"${envfile}"
-  /usr/bin/chown -h redgres:redgres "${envfile}"
-  /usr/bin/chmod 600 "${envfile}"
+  pass="$(/usr/bin/cat "${dir}/pgadmin.pass")"
+  # Docker Compose would expand a dollar sign in it.
+  [[ "${pass}" =~ ^[A-Za-z0-9+/]{32}$ ]] || redgres_die 'the pgAdmin password is not one the installer makes'
+  printf 'PGADMIN_DEFAULT_EMAIL=admin@redgres.com\nPGADMIN_DEFAULT_PASSWORD=%s\n' "${pass}" |
+    redgres_write_file "${dir}/pgadmin-compose.env" 600 root
 }
 
 # PostgreSQL and PgBouncer listen on the loopback address of this server only, so pgAdmin
@@ -860,7 +851,7 @@ services:
     restart: unless-stopped
 $(redgres_compose_log_limit)
     env_file:
-      - /var/lib/redgres/secrets/pgadmin-compose.env
+      - /etc/redgres/pgadmin/pgadmin-compose.env
     environment:
       PGADMIN_CONFIG_AUTHENTICATION_SOURCES: "['webserver']"
       PGADMIN_CONFIG_WEBSERVER_AUTO_CREATE_USER: "True"
@@ -872,8 +863,8 @@ $(redgres_compose_log_limit)
     network_mode: host
     volumes:
       - /var/lib/redgres/pgadmin:/var/lib/pgadmin
-      - /var/lib/redgres/secrets/pgadmin.master:/run/redgres/pgadmin.master:ro
-      - /var/lib/redgres/secrets/pgadmin-master-hook:/pgadmin4/redgres-master-hook:ro
+      - /etc/redgres/pgadmin/pgadmin.master:/run/redgres/pgadmin.master:ro
+      - /etc/redgres/pgadmin/pgadmin-master-hook:/pgadmin4/redgres-master-hook:ro
   redisinsight:
     image: ${ri_image}
     container_name: redgres-redisinsight
@@ -929,10 +920,7 @@ redgres_write_expert_tools_compose() {
 }
 
 redgres_prepare_expert_tools_files() {
-  redgres_write_pgadmin_password
-  redgres_write_pgadmin_master_password
-  redgres_write_pgadmin_master_hook
-  redgres_write_pgadmin_compose_env
+  redgres_write_pgadmin_files || return 1
   redgres_write_expert_tools_compose
   if [[ -f /etc/redgres/redgres.env ]]; then
     redgres_ensure_expert_tool_env /etc/redgres/redgres.env || true
@@ -977,7 +965,7 @@ redgres_compose_images() {
 redgres_ensure_expert_tools() {
   local file='/etc/redgres/expert-tools-compose.yml' before
   before="$(redgres_compose_images "${file}")"
-  redgres_prepare_expert_tools_files
+  redgres_prepare_expert_tools_files || return 1
   redgres_expert_tools_compose_up || return 1
   redgres_remove_replaced_images "${before}" "$(redgres_compose_images "${file}")"
 }
@@ -1003,6 +991,10 @@ redgres_wait_docker() {
   done
 }
 
+redgres_ensure_postgres_confdir() {
+  redgres_run_as "$(redgres_folder_account "${1%/*}")" /usr/bin/mkdir -p "$1" </dev/null
+}
+
 redgres_low_memory_postgres() {
   local kb confdir snippet
   kb="$(/usr/bin/awk '/^MemTotal:/ { print $2 }' /proc/meminfo)"
@@ -1010,9 +1002,8 @@ redgres_low_memory_postgres() {
   if (( kb < 2000000 )); then
     confdir="/etc/postgresql/${postgres_version}/main/conf.d"
     snippet="${confdir}/redgres-lowmem.conf"
-    /usr/bin/mkdir -p "${confdir}"
-    printf '%s\n' 'shared_buffers = 32MB' 'work_mem = 1MB' >"${snippet}"
-    /usr/bin/chmod 644 "${snippet}"
+    redgres_ensure_postgres_confdir "${confdir}"
+    printf '%s\n' 'shared_buffers = 32MB' 'work_mem = 1MB' | redgres_write_file "${snippet}" 644 postgres:postgres
     redgres_log 'applied low-memory PostgreSQL snippet (host has under 2GiB RAM)'
   fi
 }
@@ -1048,6 +1039,17 @@ redgres_write_redis_admin_url() {
   /usr/bin/chmod 600 "${urlfile}"
 }
 
+# Opened in the console before this run, it stays open: closing it means the rules
+# in pg_hba.conf, PgBouncer and UFW as well, and those are the console's.
+redgres_write_postgres_listen() { # FILE
+  redgres_file_has_line "$1" "listen_addresses = '*'" ||
+    printf '%s\n' "listen_addresses = '127.0.0.1'" | redgres_write_file "$1" 644 postgres:postgres
+}
+
+redgres_file_has_line() { # FILE LINE
+  [[ $'\n'"$(redgres_read_file "$1" || true)"$'\n' == *$'\n'"$2"$'\n'* ]]
+}
+
 redgres_enable_postgres_loopback_ssl() {
   local confdir="/etc/postgresql/${postgres_version}/main/conf.d"
   if [[ ! -f /etc/ssl/certs/ssl-cert-snakeoil.pem || ! -f /etc/ssl/private/ssl-cert-snakeoil.key ]]; then
@@ -1055,10 +1057,10 @@ redgres_enable_postgres_loopback_ssl() {
     /usr/sbin/make-ssl-cert generate-default-snakeoil --force-overwrite >/dev/null
   fi
   /usr/sbin/usermod -aG ssl-cert postgres
-  /usr/bin/mkdir -p "${confdir}"
-  printf '%s\n' "listen_addresses = '127.0.0.1'" >"${confdir}/redgres-listen.conf"
-  printf '%s\n' "ssl = on" "ssl_cert_file = '/etc/ssl/certs/ssl-cert-snakeoil.pem'" "ssl_key_file = '/etc/ssl/private/ssl-cert-snakeoil.key'" >"${confdir}/redgres-ssl.conf"
-  /usr/bin/chmod 644 "${confdir}/redgres-listen.conf" "${confdir}/redgres-ssl.conf"
+  redgres_ensure_postgres_confdir "${confdir}"
+  redgres_write_postgres_listen "${confdir}/redgres-listen.conf"
+  printf '%s\n' "ssl = on" "ssl_cert_file = '/etc/ssl/certs/ssl-cert-snakeoil.pem'" "ssl_key_file = '/etc/ssl/private/ssl-cert-snakeoil.key'" |
+    redgres_write_file "${confdir}/redgres-ssl.conf" 644 postgres:postgres
   redgres_run_quiet 'postgres restart' /usr/bin/pg_ctlcluster "${postgres_version}" main restart || redgres_die 'postgres restart failed'
   redgres_log 'postgres loopback TLS enabled (snakeoil; sslmode=require)'
 }
@@ -1550,7 +1552,11 @@ redgres_live_install() {
   redgres_chown_app_state
   redgres_journal_set state complete
   redgres_log "live install result=installed mode=${mode} postgres=${postgres_version} redis=${redis_version} pgbouncer=${pgbouncer_mode} os=${REDGRES_OS_CODENAME}"
-  redgres_log 'listeners bound to 127.0.0.1 only; UFW public DB ports not opened'
+  if redgres_database_open; then
+    redgres_log 'PostgreSQL is open to other computers, as the console set it before this run'
+  else
+    redgres_log 'listeners bound to 127.0.0.1 only; UFW public DB ports not opened'
+  fi
   REDGRES_LOG_PREFIX=''
   redgres_finish_report
 }

@@ -4,8 +4,8 @@ export function WhatRedgresDoes() {
   return (
     <>
       <Lead>
-        Redgres looks after one PostgreSQL server and one Redis on one server with Ubuntu or Debian. You use it in the browser, and
-        your applications go on talking to PostgreSQL and Redis directly.
+        Redgres looks after one PostgreSQL server and one Redis on one server with Ubuntu or Debian. You use it in the
+        browser, and your applications go on talking to PostgreSQL and Redis directly.
       </Lead>
       <H2>The parts of the server</H2>
       <Terms>

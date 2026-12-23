@@ -53,13 +53,27 @@ func main() {
 		}
 		return
 	}
+	if len(args) > 0 && args[0] == "care" {
+		if err := runCare(args[1:]); err != nil {
+			os.Stderr.WriteString(err.Error() + "\n")
+			os.Exit(1)
+		}
+		return
+	}
+	if len(args) > 0 && args[0] == "access" {
+		if err := runAccess(args[1:]); err != nil {
+			os.Stderr.WriteString(err.Error() + "\n")
+			os.Exit(1)
+		}
+		return
+	}
 	if len(args) > 0 && (args[0] == "version" || args[0] == "--version" || args[0] == "-V") {
 		os.Stdout.WriteString(buildinfo.Version + "\n")
 		return
 	}
 	if len(args) > 0 && (args[0] == "serve" || args[0] == "help" || args[0] == "-h" || args[0] == "--help") {
 		if args[0] != "serve" {
-			os.Stderr.WriteString("usage: redgres [serve | create-owner | backup run | backup status | terminal on | terminal off | terminal status | logs serve | logs tidy | version] [flags]\n")
+			os.Stderr.WriteString("usage: redgres [serve | create-owner | backup run | backup status | terminal on | terminal off | terminal status | logs serve | logs tidy | care run | access apply | access close | version] [flags]\n")
 			os.Exit(2)
 		}
 		args = args[1:]
@@ -70,10 +84,25 @@ func main() {
 	}
 }
 
+// refuseServeAsRoot keeps a console that somebody starts by hand as root out of
+// files that the service can exchange, and from being a web server with all rights.
+func refuseServeAsRoot(statePath string) error {
+	controlled, err := serviceControls(statePath)
+	if controlled {
+		return errors.New("redgres serve does not run as root on this server. Start the service: systemctl start redgres")
+	}
+	return err
+}
+
 func run(args []string) error {
 	cfg, err := config.Load(args)
 	if err != nil {
 		return err
+	}
+	if cfg.Production() {
+		if err := refuseServeAsRoot(cfg.SQLitePath); err != nil {
+			return err
+		}
 	}
 
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: parseLevel(cfg.LogLevel)}))
@@ -116,6 +145,9 @@ func run(args []string) error {
 	handler := api.Handler()
 	api.WriteLogLimit()
 	go api.KeepAuditLogShort(ctx)
+	go api.KeepAccessAudited(ctx)
+	go api.KeepServerHistory(ctx)
+	go api.WatchServerCare(ctx)
 	startToolGates(cfg, api.ToolStore(), api.ConsoleOrigin(), log)
 
 	srv := &http.Server{

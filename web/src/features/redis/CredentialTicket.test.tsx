@@ -86,7 +86,7 @@ describe("CredentialTicket", () => {
         />,
       );
       expect(screen.getByText(/^These URLs work for programs on this server only\./)).toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: "open access from other computers" }));
+      fireEvent.click(screen.getByRole("button", { name: "open access" }));
       expect(onElsewhere).toHaveBeenCalledOnce();
     });
 
@@ -102,7 +102,7 @@ describe("CredentialTicket", () => {
       expect(labels()).toEqual(["URL", "Username", "Password"]);
       const note = screen.getByText(/^This URL works for programs on this server only\./);
       expect(note).not.toHaveTextContent("open access");
-      fireEvent.click(within(note).getByRole("button", { name: "connect through an SSH tunnel" }));
+      fireEvent.click(within(note).getByRole("button", { name: "use an SSH tunnel" }));
       expect(onElsewhere).toHaveBeenCalledOnce();
     });
 

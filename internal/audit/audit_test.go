@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -192,5 +193,54 @@ func TestToolAuditAllowsToolOnly(t *testing.T) {
 	err = store.Record("admin", "tools.pgadmin.reveal", "pgadmin", "success", "aabbccddeeff00112233445566778899", "127.0.0.1", map[string]any{"tool": "pgadmin", "password": "canary-secret"})
 	if !errors.Is(err, ErrUnsafeMetadata) {
 		t.Fatalf("got %v, want ErrUnsafeMetadata", err)
+	}
+}
+
+func TestWorkHasOneEnd(t *testing.T) {
+	store := listTestStore(t)
+	const action = "postgres.access"
+	record := func(id, outcome string) {
+		t.Helper()
+		if err := store.Record("admin", action, "open to "+id, outcome, id, "192.0.2.1", map[string]any{"address": id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	try := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	record("refused", "failure") // a wrong password; it never started
+	for _, id := range []string{"late", "lost", "waiting", "quick"} {
+		record(id, "started")
+	}
+	for range 2 {
+		try(store.End(action, "quick", "success"))
+		try(store.End(action, "quick", "failure"))
+		try(store.EndUnanswered(action, "waiting"))
+	}
+	for range 2 {
+		try(store.End(action, "late", "failure"))
+		try(store.End(action, "unknown", "success"))
+		try(store.End("settings.storage", "waiting", "success"))
+		try(store.EndUnanswered(action, "waiting"))
+	}
+	rows, err := store.DB.Query(`SELECT request_id || ' ' || outcome || ' ' || actor || ' ' || target || ' ' || client_ip || ' ' || metadata FROM audit_events ORDER BY id`)
+	try(err)
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var row string
+		try(rows.Scan(&row))
+		got = append(got, row)
+	}
+	var want []string
+	for _, row := range []string{"refused failure", "late started", "lost started", "waiting started", "quick started", "quick success", "late no_answer", "lost no_answer", "late failure"} {
+		id, _, _ := strings.Cut(row, " ")
+		want = append(want, row+" admin open to "+id+` 192.0.2.1 {"address":"`+id+`"}`)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got  %q\nwant %q", got, want)
 	}
 }

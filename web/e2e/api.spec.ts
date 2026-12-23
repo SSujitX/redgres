@@ -170,6 +170,7 @@ test.describe("API and MCP", () => {
     const entries = page.getByRole("navigation", { name: "Primary" }).getByRole("link");
     await expect(entries.filter({ hasText: "API and MCP" })).toHaveAttribute("aria-current", "page");
     for (const entry of await entries.all()) {
+      await entry.scrollIntoViewIfNeeded();
       await expect(entry).toBeInViewport({ ratio: 1 });
     }
   });

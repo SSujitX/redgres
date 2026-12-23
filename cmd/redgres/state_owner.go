@@ -99,7 +99,7 @@ func storeOwner(ctx context.Context, path, username, hash string, replace bool) 
 	}
 	out, err := runAsService(ctx, strings.NewReader(hash), "create-owner", storeOwnerCommand, path, username, mode)
 	if err != nil {
-		return fmt.Errorf("the owner was not stored. The user %s controls the folder of %s, so it has to be able to write there: %w", serviceAccount, path, err)
+		return fmt.Errorf("the owner was not stored. The user %[1]s controls the folder of %[2]s and has to be able to write to it. If the file came back from a backup, give it back and try again: chown -h %[1]s:%[1]s '%[2]s'* (%[3]w)", serviceAccount, path, err)
 	}
 	switch strings.TrimSpace(string(out)) {
 	case ownerStored:

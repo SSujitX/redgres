@@ -244,12 +244,12 @@ A key only reads unless you tick more, ends after the time you choose, and can n
 
 ## Logs
 
-The console shows every log of this server under **Logs**. On the server, `journald` is the log. There is no required `/var/log/redgres` file.
+The console shows every log of this server under **Logs**. On the server, `journald` is the log. Redgres has a journal of its own, so name it: without `--namespace=+redgres` you only see when it started and stopped. There is no required `/var/log/redgres` file.
 
 ```bash
-journalctl -u redgres.service -n 200 --no-pager
-journalctl -u redgres.service -f
-journalctl -u redgres.service --since "1 hour ago" --no-pager
+journalctl --namespace=+redgres -u redgres -n 200 --no-pager
+journalctl --namespace=+redgres -u redgres -f
+journalctl --namespace=+redgres -u redgres --since "1 hour ago" --no-pager
 ```
 
 Turn on debug (never logs passwords or request bodies), then restart:
@@ -350,7 +350,7 @@ ls /opt/redgres/releases
 
 | Symptom | What to run |
 |---|---|
-| Unit `failed` / `activating` | `journalctl -u redgres.service -n 200 --no-pager` |
+| Unit `failed` / `activating` | `journalctl --namespace=+redgres -u redgres -n 200 --no-pager` |
 | `healthz` refused | `ss -lntp \| grep 8790` then the same journal |
 | `:8989` closed | Expected after confirm-reachable or 30 minutes. Use the HTTPS console origin, or `ssh -L 8790:127.0.0.1:8790 root@SERVER` and `http://127.0.0.1:8790` |
 | Forgot owner password | `create-owner --generate --replace` above |
