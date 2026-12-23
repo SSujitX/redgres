@@ -139,6 +139,45 @@ code {
   overflow-wrap: anywhere;
 }
 
+/* The rest of a line that is too long stands a little to the right, so that the start of the next line shows. */
+.command-text > span {
+  display: block;
+  padding-left: 2ch;
+  text-indent: -2ch;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* An option or a path moves to the next line whole. It breaks only when it is longer than the line. */
+.command-text > span > span {
+  display: inline-block;
+  max-width: 100%;
+  text-indent: 0;
+}
+
+/* A command to run before the page can go on, with Copy beside it. */
+.copy-command {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  max-width: 100%;
+}
+
+.copy-command .command-line {
+  margin: 0;
+}
+
+/* What a command does to the server, in words. The same two everywhere. */
+.command-effect {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.command-effect-stops {
+  color: var(--warning);
+}
+
 .metric {
   font-variant-numeric: tabular-nums;
 }
@@ -288,6 +327,19 @@ button:disabled {
 .primary-button {
   background: var(--accent);
   color: var(--accent-fg);
+}
+
+/* A label that changes while the button works. The longest one holds the width. */
+.steady-label {
+  display: inline-grid;
+  justify-items: center;
+}
+
+.steady-label::after {
+  content: attr(data-longest);
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
 }
 
 .text-button {
@@ -825,6 +877,15 @@ label {
     mask-image: linear-gradient(to left, transparent, black var(--edge));
     animation: more-to-the-side linear both;
     animation-timeline: scroll(self inline);
+  }
+}
+
+/* The same for a list that goes on below: the pages, the logs, the articles beside an open one. */
+@supports (animation-timeline: scroll()) {
+  :is(.app-nav, .log-sources, .docs-page-reading .docs-index) {
+    mask-image: linear-gradient(to top, transparent, black var(--edge));
+    animation: more-to-the-side linear both;
+    animation-timeline: scroll(self block);
   }
 }
 
