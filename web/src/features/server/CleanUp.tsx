@@ -70,7 +70,7 @@ function sentence(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-function PartRow({ item, chosen, busy, onToggle }: { item: Unused; chosen: boolean; busy: boolean; onToggle: (take: boolean) => void }) {
+export function PartRow({ item, chosen, busy, onToggle }: { item: Unused; chosen: boolean; busy: boolean; onToggle: (take: boolean) => void }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const { name, about, one, many } = parts[item.part];

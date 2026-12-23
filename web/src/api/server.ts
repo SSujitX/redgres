@@ -94,7 +94,7 @@ export async function fetchStatsHistory(signal?: AbortSignal): Promise<{ every: 
 
 export type CareAction = "check" | "update" | "clean" | "restart" | "reboot" | "upgrade";
 export type CareScope = "security" | "all";
-export type CarePart = "downloads" | "packages" | "images" | "crashes";
+export type CarePart = "downloads" | "packages" | "images" | "crashes" | "memory";
 export type CareService = "postgresql" | "pgbouncer" | "redis" | "tunnel" | "redgres";
 
 export type CarePackage = {
@@ -142,6 +142,7 @@ export type CareRun = {
   updated?: number;
   removed?: number;
   freed?: number;
+  freed_memory?: number;
 };
 
 export type Care = {

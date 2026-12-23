@@ -7183,15 +7183,13 @@ describe("App session and login", () => {
     const sidebar = await screen.findByRole("complementary", { name: "Redgres" });
     const topbar = document.querySelector<HTMLElement>(".topbar");
     expect(topbar).not.toBeNull();
-    expect(within(sidebar).getByLabelText("Aggregate health: Checking health")).toBeInTheDocument();
     expect(within(topbar as HTMLElement).getByLabelText("Aggregate health: Checking health")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Quick create" })).not.toBeInTheDocument();
     fireEvent.click(within(sidebar).getByRole("link", { name: "Databases" }));
     expect(await screen.findByRole("heading", { name: "Databases" })).toBeInTheDocument();
     expect(statusSignal?.aborted).toBe(false);
     releaseStatus();
-    expect(await within(sidebar).findByLabelText("Aggregate health: Healthy")).toBeInTheDocument();
-    expect(within(topbar as HTMLElement).getByLabelText("Aggregate health: Healthy")).toBeInTheDocument();
+    expect(await within(topbar as HTMLElement).findByLabelText("Aggregate health: Healthy")).toBeInTheDocument();
     expect(fetch.mock.calls.filter((call) => isStatusUrl(String(call[0])))).toHaveLength(1);
   });
 
@@ -7222,7 +7220,7 @@ describe("App session and login", () => {
     expect(screen.getByText("PostgreSQL direct did not answer the last check. The rest keeps working.")).toBeInTheDocument();
   });
 
-  it("summarizes mixed component status as degraded in the sidebar footer", async () => {
+  it("summarizes mixed component status as degraded in the top bar", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "footer-degraded".padEnd(64, "0") });
@@ -7233,8 +7231,7 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    const sidebar = await screen.findByRole("complementary", { name: "Redgres" });
-    const aggregate = await within(sidebar).findByLabelText("Aggregate health: Degraded");
+    const aggregate = await screen.findByLabelText("Aggregate health: Degraded");
     expect(aggregate).toHaveTextContent("Degraded");
     expect(aggregate).toHaveClass("aggregate-health-degraded");
     expect(aggregate).not.toHaveTextContent(/host|dsn|url/i);
@@ -7260,8 +7257,7 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    const sidebar = await screen.findByRole("complementary", { name: "Redgres" });
-    expect(await within(sidebar).findByLabelText("Aggregate health: Healthy")).toHaveClass(
+    expect(await screen.findByLabelText("Aggregate health: Healthy")).toHaveClass(
       "aggregate-health-healthy",
     );
   });
@@ -7277,9 +7273,8 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    const sidebar = await screen.findByRole("complementary", { name: "Redgres" });
     expect(await screen.findByRole("alert")).toHaveTextContent("Component status is unavailable. Try again.");
-    expect(await within(sidebar).findByLabelText("Aggregate health: Health unavailable")).toHaveClass(
+    expect(await screen.findByLabelText("Aggregate health: Health unavailable")).toHaveClass(
       "aggregate-health-unavailable",
     );
     expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();
@@ -7377,15 +7372,14 @@ describe("App session and login", () => {
     });
     render(<App />);
     expect(await screen.findByText("Loading component status.")).toHaveAttribute("role", "status");
-    const sidebar = screen.getByRole("complementary", { name: "Redgres" });
-    expect(within(sidebar).getByLabelText("Aggregate health: Checking health")).toBeInTheDocument();
+    expect(screen.getByLabelText("Aggregate health: Checking health")).toBeInTheDocument();
     // The parts of the server are known; how they are is not, and the page says nothing about it.
     expect(screen.getByRole("heading", { name: "Redgres state" }).closest("[inert]")).not.toBeNull();
     expect(screen.queryByText(/^(Reachable|Unavailable|Not set up)$/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/^Redgres state:/)).not.toBeInTheDocument();
     release();
     expect(await screen.findByLabelText("Redgres state: Reachable")).toBeInTheDocument();
-    expect(within(sidebar).getByLabelText("Aggregate health: Degraded")).toBeInTheDocument();
+    expect(screen.getByLabelText("Aggregate health: Degraded")).toBeInTheDocument();
     expect(screen.queryByText("Loading component status.")).not.toBeInTheDocument();
   });
 
