@@ -369,16 +369,16 @@ test("the search icon goes under the top bar with its field", async ({ shellPage
   await stubData(page);
   await page.setViewportSize({ width: 360, height: 640 });
   const sheet = await openRows(page);
-  const icon = sheet.locator(".sheet-search > .ui-icon");
-  await icon.evaluate((node) => window.scrollBy(0, node.getBoundingClientRect().top - 30));
-  const covered = await icon.evaluate((node) => {
-    const box = node.getBoundingClientRect();
+  // At the end of the page the bar covers the upper edge of the search row.
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const edge = await sheet.locator(".sheet-search > .ui-icon").evaluate((node) => {
+    const icon = node.getBoundingClientRect();
+    const bar = document.querySelector(".topbar")!.getBoundingClientRect();
     (node as SVGElement).style.pointerEvents = "auto";
-    const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-    return { y: box.y, by: top?.closest(".topbar")?.className ?? top?.outerHTML.slice(0, 80) };
+    const top = document.elementFromPoint(icon.x + icon.width / 2, icon.y + 1);
+    return { covered: icon.y + 1 < bar.bottom, by: top?.closest(".topbar") ? "bar" : top?.outerHTML.slice(0, 80) };
   });
-  expect(covered.y).toBeLessThan(56);
-  expect(covered.by).toBe("topbar");
+  expect(edge).toEqual({ covered: true, by: "bar" });
 });
 
 test("stored values never reach the address or browser storage", async ({ shellPage: page }) => {

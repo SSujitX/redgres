@@ -134,7 +134,7 @@ Rows and Redis values share one way of working. ADR-015 has the reasons, [API.md
 - The bar stays at the bottom of the window and never covers the cell in focus.
 - Everything in one review is saved, or nothing is. If a value was refused, the reason stands beside it.
 - If somebody else changed the same row or value since it was loaded, nothing is saved. The dialog says so, and **Discard** then loads what is stored now.
-- Leaving with changes that are not saved asks **Leave without saving?**, with **Stay** and **Discard and leave**. The browser asks in its own words when the tab is closed or reloaded.
+- Leaving with changes that are not saved asks **Leave without saving?**, with **Stay** and **Discard and leave**. When several things would be lost, one question names them all. It lies above any open dialog. The browser asks in its own words when the tab is closed or reloaded.
 - Adding a row overwrites nothing, so it asks for no password. If the answer is lost, the page says that the row may have been saved.
 
 ## Overview
