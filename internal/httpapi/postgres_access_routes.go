@@ -2,25 +2,23 @@ package httpapi
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/netip"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/audit"
 	"github.com/SSujitX/redgres/internal/pgaccess"
 )
 
 const (
 	accessAction = "postgres.access"
 
-	accessNoAnswer    = "no_answer"
+	accessNoAnswer    = audit.NoAnswer
 	accessUnavailable = "Redgres did not install this PostgreSQL, so it does not change who may connect to it."
 	accessRunning     = "The last change is still being made. Try again in a moment."
 	accessUnwritten   = "The change could not be given to the server. Nothing was changed."
@@ -85,16 +83,25 @@ func (s *Server) postgresAccessState(r *http.Request) (postgresAccess, error) {
 	}
 	asked, at, err := pgaccess.ReadRequest(s.accessRequestFile)
 	if err != nil {
-		return postgresAccess{}, err
+		// The job ignores it too, and it must not stand in the way of closing.
+		s.log.Warn("postgres access request", slog.String("error", err.Error()), slog.String("request_id", requestID(r)))
 	}
 	if asked.ID != "" && asked.ID != result.ID {
-		state.Applying = time.Since(at) < s.accessTimes.answer
+		state.Applying = s.accessWaits(at)
 		state.Failed = ""
 		if !state.Applying {
 			state.Failed = accessNoAnswer
 		}
 	}
 	return state, nil
+}
+
+// accessWaits says whether the job still has time to answer a request from then. A
+// time in the future comes from a clock that was put back and counts as over; the
+// second is for a file system whose clock is not quite the one of this program.
+func (s *Server) accessWaits(at time.Time) bool {
+	age := time.Since(at)
+	return age > -time.Second && age < s.accessTimes.answer
 }
 
 // suggestedAddress is what other computers most likely call this server.
@@ -151,9 +158,9 @@ func (s *Server) handlePostgresAccessSet(w http.ResponseWriter, r *http.Request)
 		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "Say whether other computers may connect", map[string]string{"open": "required"})
 		return
 	}
-	id := make([]byte, 16)
-	_, _ = rand.Read(id) // never fails
-	asked, err := pgaccess.Request{ID: hex.EncodeToString(id), Open: *body.Open, Host: body.Address, Sources: body.Sources}.Normalize()
+	// The ID of this HTTP request goes to the job and back, so the answer names the
+	// audit event it belongs to.
+	asked, err := pgaccess.Request{ID: requestID(r), Open: *body.Open, Host: body.Address, Sources: body.Sources}.Normalize()
 	if err != nil {
 		s.writeAccessInvalid(w, r, err)
 		return
@@ -173,24 +180,28 @@ func (s *Server) handlePostgresAccessSet(w http.ResponseWriter, r *http.Request)
 		s.writeError(w, r, http.StatusConflict, CodeOperationInProgress, accessRunning)
 		return
 	}
-	entry := accessAudit{s: s, actor: sessionFrom(r).Username, requestID: requestID(r), clientIP: requestClientIP(r), target: "closed", meta: map[string]any{}}
+	target, meta := accessTarget(asked), map[string]any{}
 	if asked.Open {
-		entry.target = "open"
-		entry.meta = map[string]any{"address": asked.Host, "sources": auditSources(asked.Sources)}
-		if !s.reauthenticate(w, r, body.OwnerPassword, accessAction, entry.target, entry.meta) {
+		meta = map[string]any{"address": asked.Host, "sources": auditSources(asked.Sources)}
+		if !s.reauthenticate(w, r, body.OwnerPassword, accessAction, target, meta) {
 			return
 		}
 	}
-	if err := entry.record("started"); err != nil {
+	// Before the files forget how the request before this one ended.
+	if ends, ok := s.accessEnds(); ok {
+		if err := s.auditAccessEnds(ends); err != nil {
+			s.log.Error("audit", slog.String("action", accessAction), slog.String("error", err.Error()), slog.String("request_id", requestID(r)))
+		}
+	}
+	if err := s.audit.Record(sessionFrom(r).Username, accessAction, target, "started", asked.ID, requestClientIP(r), meta); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
 	if err := pgaccess.WriteRequest(s.accessRequestFile, asked); err != nil {
-		_ = entry.record("failure")
+		_ = s.audit.End(accessAction, asked.ID, "failure")
 		s.writeAccessError(w, r, err, accessUnwritten)
 		return
 	}
-	go entry.finish(asked.ID)
 	state.Applying, state.Failed = true, ""
 	s.writeJSON(w, r, http.StatusAccepted, postgresAccessBody{Access: state, RequestID: requestID(r)})
 }
@@ -213,9 +224,29 @@ func (s *Server) writeAccessInvalid(w http.ResponseWriter, r *http.Request, err 
 	s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, message, map[string]string{field: code})
 }
 
+// accessTarget says in the audit log what was asked for. The Audit page shows it as
+// it is.
+func accessTarget(asked pgaccess.Request) string {
+	switch {
+	case !asked.Open:
+		return "closed"
+	case pgaccess.EveryAddress(asked.Sources):
+		return "open to every address"
+	}
+	target := asked.Sources[0]
+	if prefix, err := netip.ParsePrefix(target); err == nil && prefix.IsSingleIP() {
+		target = prefix.Addr().String()
+	}
+	target = "open to " + target
+	if more := len(asked.Sources) - 1; more > 0 {
+		target += fmt.Sprintf(" and %d more", more)
+	}
+	return target
+}
+
 // auditSources fits the list into one audit value.
 func auditSources(sources []string) string {
-	const room = 200
+	const room = 1000
 	var b strings.Builder
 	for i, source := range sources {
 		if b.Len()+len(source) > room {
@@ -230,28 +261,65 @@ func auditSources(sources []string) string {
 	return b.String()
 }
 
-type accessAudit struct {
-	s                                  *Server
-	actor, target, requestID, clientIP string
-	meta                               map[string]any
+// accessEnds is what the files of the console and the job say about the requests.
+type accessEnds struct {
+	answered, outcome string // the request that the job answered last
+	asked             string // the last request of the console
+	waits             bool   // the job may still answer it in time
 }
 
-func (a accessAudit) record(outcome string) error {
-	return a.s.audit.Record(a.actor, accessAction, a.target, outcome, a.requestID, a.clientIP, a.meta)
-}
-
-// finish waits for the job and records how it ended.
-func (a accessAudit) finish(id string) {
-	outcome := "failure"
-	for deadline := time.Now().Add(a.s.accessTimes.answer); time.Now().Before(deadline); time.Sleep(a.s.accessTimes.poll) {
-		if result, err := pgaccess.ReadResult(a.s.accessResultFile); err == nil && result.ID == id {
-			if result.Failed == "" {
-				outcome = "success"
-			}
-			break
-		}
+// accessEnds needs accessMu, like auditAccessEnds: a request that is recorded and
+// not written yet would count as one without an answer.
+func (s *Server) accessEnds() (ends accessEnds, ok bool) {
+	result, err := pgaccess.ReadResult(s.accessResultFile)
+	if err != nil {
+		return ends, false
 	}
-	if err := a.record(outcome); err != nil && !errors.Is(err, os.ErrClosed) {
-		a.s.log.Error("audit", slog.String("action", accessAction), slog.String("error", err.Error()), slog.String("request_id", a.requestID))
+	ends.answered, ends.outcome = result.ID, "success"
+	if result.Failed != "" {
+		ends.outcome = "failure"
+	}
+	if asked, at, err := pgaccess.ReadRequest(s.accessRequestFile); err == nil {
+		ends.asked, ends.waits = asked.ID, asked.ID != result.ID && s.accessWaits(at)
+	}
+	return ends, true
+}
+
+func (s *Server) auditAccessEnds(ends accessEnds) error {
+	waiting := ""
+	if ends.waits {
+		waiting = ends.asked
+	}
+	return errors.Join(
+		s.audit.End(accessAction, ends.answered, ends.outcome),
+		s.audit.EndUnanswered(accessAction, waiting),
+	)
+}
+
+// KeepAccessAudited records how each request ended, until ctx ends. It goes by the
+// files and the audit log alone, so an answer after the waiting time or a restart
+// in between does not matter.
+func (s *Server) KeepAccessAudited(ctx context.Context) {
+	ticker := time.NewTicker(s.accessTimes.poll)
+	defer ticker.Stop()
+	var recorded accessEnds
+	failing := false
+	for {
+		s.accessMu.Lock()
+		if ends, ok := s.accessEnds(); ok && ends != recorded {
+			err := s.auditAccessEnds(ends)
+			if err == nil {
+				recorded = ends
+			} else if !failing && ctx.Err() == nil {
+				s.log.Error("audit", slog.String("action", accessAction), slog.String("error", err.Error()))
+			}
+			failing = err != nil
+		}
+		s.accessMu.Unlock()
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
 	}
 }

@@ -17,7 +17,7 @@ func TestNormalizeSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"0.0.0.0/0", "10.0.0.0/8", "198.51.100.4/32", "2001:db8::1/128", "203.0.113.7/32"}
+	want := []string{"0.0.0.0/0", "10.0.0.0/8", "198.51.100.4/32", "203.0.113.7/32", "2001:db8::1/128"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
@@ -38,6 +38,31 @@ func TestNormalizeSources(t *testing.T) {
 	}
 }
 
+func TestSourcesThatLetInTheMostComeFirst(t *testing.T) {
+	got, err := NormalizeSources([]string{"2001:db8:1111::6", "203.0.113.7", "2001:db8:1::/48", "10.2.0.0/16", "128.0.0.0/1", "10.1.0.0/16", "::/0"})
+	want := []string{"::/0", "128.0.0.0/1", "10.1.0.0/16", "10.2.0.0/16", "2001:db8:1::/48", "203.0.113.7/32", "2001:db8:1111::6/128"}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, %v, want %v", got, err, want)
+	}
+}
+
+func TestEveryAddress(t *testing.T) {
+	for list, want := range map[string]bool{
+		"0.0.0.0/0":                  true,
+		"::/0":                       true,
+		"203.0.113.7/32 128.0.0.0/1": true,
+		"8.0.0.0/7":                  true,
+		"2000::/3":                   true,
+		"2a00::/15":                  true,
+		"10.0.0.0/8 2001::/16 203.0.113.7/32 ::/16": false,
+		"": false,
+	} {
+		if got := EveryAddress(strings.Fields(list)); got != want {
+			t.Errorf("%s: %v", list, got)
+		}
+	}
+}
+
 func TestNormalizeHost(t *testing.T) {
 	for in, want := range map[string]string{
 		"DB.Example.com.":     "db.example.com",
@@ -51,7 +76,8 @@ func TestNormalizeHost(t *testing.T) {
 			t.Errorf("%q: %q, %v", in, got, err)
 		}
 	}
-	for _, bad := range []string{"", "localhost", "127.0.0.1", "::1", "0.0.0.0", "fe80::1%eth0", "db_1.example.com", "db.example.com/x", "user@db.example.com", "db.example.com:5432", "300.1.1.1", "1.2.3", "-a.example.com", strings.Repeat("a", 64) + ".com"} {
+	for _, bad := range []string{"", "localhost", "127.0.0.1", "::1", "0.0.0.0", "fe80::1%eth0", "db_1.example.com", "db.example.com/x", "user@db.example.com", "db.example.com:5432", "300.1.1.1", "1.2.3", "-a.example.com", strings.Repeat("a", 64) + ".com",
+		"255.255.255.255", "169.254.169.254", "fe80::1", "[2001:db8::1", "2001:db8::1]", "[[2001:db8::1]]", "[db.example.com]", "localhost.localdomain", "db.localhost."} {
 		if got, err := NormalizeHost(bad); !errors.Is(err, ErrInvalidHost) {
 			t.Errorf("%q: %q, %v", bad, got, err)
 		}
@@ -70,11 +96,20 @@ func TestRequestAndResultFiles(t *testing.T) {
 	if res, err := ReadResult(result); err != nil || !res.Open || res.Host != "db.example.com" {
 		t.Fatalf("%+v, %v", res, err)
 	}
-	if err := os.WriteFile(result, []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ReadResult(result); err == nil {
-		t.Fatal("a broken result was taken for closed")
+	for name, body := range map[string]string{
+		"cut":         "{",
+		"empty":       "",
+		"text":        "SECRET of another file",
+		"wrong type":  `{"open":"SECRET"}`,
+		"more behind": `{"open":true}` + "SECRET",
+		"too long":    `{"open":true,"host":"` + strings.Repeat("SECRET", maxFileBytes/6) + `"}`,
+	} {
+		if err := os.WriteFile(result, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if res, err := ReadResult(result); !errors.Is(err, ErrUnreadable) || strings.Contains(err.Error(), "SECRET") || res.Open {
+			t.Errorf("%s: %+v, %v", name, res, err)
+		}
 	}
 
 	request := filepath.Join(dir, "request")
