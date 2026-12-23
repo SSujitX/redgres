@@ -167,12 +167,19 @@ def secure(old, new):
     return False
 
 
+def steps(base):
+    """What the transaction does with packages. When one of several versions goes, dnf
+    also writes down why the others are here, and that entry has no package."""
+    return [i for i in base.transaction or () if i.action != libdnf.transaction.TransactionItemAction_REASON_CHANGE]
+
+
 def plan(base):
     """What the transaction would do. It must not take anything away."""
     rows = []
     installed = base.sack.query().installed()
-    staying = {p.name + "." + p.arch for p in installed} if twins(base) else ()
-    for item in base.transaction or ():
+    leftover = {p for pair in twins(base) for p in pair[:-1]}
+    coming = {(i.pkg.name, i.pkg.arch) for i in steps(base) if i.action in dnf.transaction.FORWARD_ACTIONS}
+    for item in steps(base):
         p = item.pkg
         if item.action in (dnf.callback.PKG_INSTALL, dnf.callback.PKG_UPGRADE, dnf.callback.PKG_REINSTALL, dnf.callback.PKG_OBSOLETE):
             before = find(base, installed, label(base, p))
@@ -184,7 +191,7 @@ def plan(base):
             })
         elif item.action in (dnf.callback.PKG_UPGRADED, dnf.callback.PKG_REINSTALLED):
             pass
-        elif item.action != dnf.callback.PKG_REMOVE or p.name + "." + p.arch not in staying:
+        elif p not in leftover and (p.name, p.arch) not in coming:
             raise Stop("dnf would remove %s for an update" % p)
     return sorted(rows, key=lambda r: r["name"])
 
@@ -195,7 +202,7 @@ def upgrade(base):
         base.reset(goal=True)
         base.upgrade_all()
         base.resolve()
-        greedy = [i.pkg for i in base.transaction or () if i.action in dnf.transaction.FORWARD_ACTIONS and any(o.name != i.pkg.name for o in base.goal.obsoleted_by_package(i.pkg))]
+        greedy = [i.pkg for i in steps(base) if i.action in dnf.transaction.FORWARD_ACTIONS and any(o.name != i.pkg.name for o in base.goal.obsoleted_by_package(i.pkg))]
         if not greedy:
             return plan(base)
         base.sack.add_excludes(base.sack.query().filterm(pkg=greedy))
@@ -226,8 +233,8 @@ def updates(base, *services):
                           "restarts": [s.partition("=")[0] for s in services if re.fullmatch(s.partition("=")[2], pair[-1].name)]})
             names.add(found[-1]["name"])
     query = base.sack.query(flags=hawkey.IGNORE_REGULAR_EXCLUDES)
-    makers = {(label(base, p), p.vendor) for p in query.installed()}
-    held = {label(base, p) for p in query.upgrades() if (label(base, p), p.vendor) in makers}
+    makers = {(label(base, p), p.vendor or "") for p in query.installed()}
+    held = {label(base, p) for p in query.upgrades() if (label(base, p), p.vendor or "") in makers}
     return {"packages": sorted(found, key=lambda r: r["name"]), "held": sorted(held - names)}
 
 
@@ -270,7 +277,7 @@ def run(base):
     base.do_transaction(Steps())
     for item in base.transaction:
         if item.state == libdnf.transaction.TransactionItemState_ERROR:
-            raise Stop("%s failed" % item.pkg)
+            raise Stop("%s failed" % item)
 
 
 def resolve(base, *wanted):
@@ -328,8 +335,7 @@ def erase(base, packages):
         base.resolve()
     except dnf.exceptions.DepsolveError:
         return False
-    items = list(base.transaction or ())
-    return all(i.action == dnf.callback.PKG_REMOVE for i in items) and {i.pkg for i in items} == set(packages)
+    return all(i.action == dnf.callback.PKG_REMOVE for i in steps(base)) and {i.pkg for i in steps(base)} == set(packages)
 
 
 def unused(base, running, pattern):
