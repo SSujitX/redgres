@@ -1,12 +1,13 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { errorMessage, fetchLogSources, type LogEntry, type LogQuery, type LogSource } from "../../api/logs";
 import CopyButton from "../../components/CopyButton";
+import CopyCommand from "../../components/CopyCommand";
 import Icon from "../../components/icons";
 import { copyText } from "../../text/copyText";
 import { displayText } from "../../text/displayText";
 import { countOf } from "../../text/formatCount";
 import { LogReader, type LogView as LogViewState } from "./LogReader";
-import { asFile, belongsTo, isFiltered, logText, nothingFound, spans, splitMatches } from "./lines";
+import { asFile, belongsTo, isFiltered, logText, nothingFound, originBeside, spans, splitMatches } from "./lines";
 import { arrangeSources, type NamedSource, type SourceGroup } from "./sources";
 
 const unavailable = "The logs of this server are unavailable.";
@@ -61,6 +62,7 @@ export default function LogsPage() {
     <article className="logs-page">
       <header className="page-header">
         <h1>Logs</h1>
+        <p>What each part of this server writes down as it works. The newest line is last.</p>
       </header>
       {error ? (
         <LogsUnavailable error={error} onRetry={() => setAttempt((n) => n + 1)} />
@@ -88,7 +90,7 @@ function LogsUnavailable({ error, onRetry }: { error: string; onRetry: () => voi
         {error}
       </p>
       <p>A small service on the server reads the logs. If it is not running, this starts it:</p>
-      <code className="command-line">{startHelper}</code>
+      <CopyCommand text={startHelper} label="Copy the command that starts the service" />
       <button type="button" className="text-button" onClick={onRetry}>
         <Icon name="refresh" size={16} />
         Try again
@@ -172,6 +174,14 @@ function LogView({ source, groups, missing, onChoose }: LogViewProps) {
   const [text, setText] = useState("");
   const [copied, setCopied] = useState(false);
   const { shown } = view;
+  const origin = view.entries[0]?.origin ?? "";
+  const oneOrigin = view.entries.every((entry) => entry.origin === origin);
+  // Once lines of several origins were here the column stays, and the text does not jump again.
+  const [originColumn, setOriginColumn] = useState(source.id === "postgres");
+  if (!originColumn && !oneOrigin) {
+    setOriginColumn(true);
+  }
+  const beside = displayText(originBeside(source.origin, originColumn ? "" : origin));
 
   useEffect(() => {
     void reader.open({ source: source.id, level, since, text });
@@ -223,9 +233,11 @@ function LogView({ source, groups, missing, onChoose }: LogViewProps) {
         <div className="log-head">
           <div className="log-title">
             <h2 id="log-name">{source.name}</h2>
-            <p className="log-origin identifier" title={displayText(source.origin)}>
-              {displayText(source.origin)}
-            </p>
+            {beside ? (
+              <p className="log-origin identifier" title={beside}>
+                {beside}
+              </p>
+            ) : null}
           </div>
           <label className="log-choice">
             <span className="visually-hidden">Log</span>
@@ -319,12 +331,11 @@ function LogView({ source, groups, missing, onChoose }: LogViewProps) {
             />
             {typed ? (
               <button type="button" className="icon-button" aria-label="Clear the text" title="Clear" onClick={() => setTyped("")}>
-                <Icon name="clear" size={16} />
+                <Icon name="close" size={16} />
               </button>
             ) : null}
           </div>
         </div>
-
       </div>
 
       {view.phase === "failed" ? (
@@ -344,10 +355,10 @@ function LogView({ source, groups, missing, onChoose }: LogViewProps) {
       ) : shown === null ? (
         <LinesSkeleton />
       ) : view.entries.length > 0 ? (
-        <Lines key={JSON.stringify(shown)} reader={reader} shown={shown} />
+        <Lines key={JSON.stringify(shown)} reader={reader} shown={shown} originColumn={originColumn} originBesideName={beside !== displayText(source.origin)} />
       ) : (
         <div className="log-empty">
-          <p role="status">{isFiltered(shown) ? nothingFound(shown) : "Nothing is written in this log yet."}</p>
+          <p role="status">{isFiltered(shown) ? nothingFound(shown) : "This log is empty."}</p>
           <div className="log-empty-actions">
             {view.older === "none" ? null : (
               <button
@@ -360,7 +371,7 @@ function LogView({ source, groups, missing, onChoose }: LogViewProps) {
               </button>
             )}
             {isFiltered(shown) ? (
-              <button type="button" className="text-button quiet-button" onClick={clear}>
+              <button type="button" className="text-button" onClick={clear}>
                 Show everything
               </button>
             ) : null}
@@ -382,9 +393,19 @@ const timeFormat = new Intl.DateTimeFormat(undefined, {
   hourCycle: "h23",
 });
 
-type LinesProps = { reader: LogReader; shown: LogQuery };
+type LinesProps = { reader: LogReader; shown: LogQuery; originColumn: boolean; originBesideName: boolean };
 
-function Lines({ reader, shown }: LinesProps) {
+/**
+ * Marks the lines that are cut, because only they have more to show. All sizes are read before
+ * anything is written, so the browser lays the page out once.
+ */
+function markCut(box: HTMLElement) {
+  const texts = [...box.querySelectorAll<HTMLElement>(".log-line:not(.log-line-open) > .log-text")];
+  const cut = texts.map((text) => text.scrollWidth > text.clientWidth || text.scrollHeight > text.clientHeight + 2);
+  texts.forEach((text, index) => text.parentElement?.toggleAttribute("data-cut", cut[index]));
+}
+
+function Lines({ reader, shown, originColumn, originBesideName }: LinesProps) {
   const view = useSyncExternalStore(reader.subscribe, reader.snapshot);
   const [openLines, setOpenLines] = useState<ReadonlySet<string>>(new Set());
   const [current, setCurrent] = useState<string | null>(null);
@@ -423,6 +444,12 @@ function Lines({ reader, shown }: LinesProps) {
     before.current = { first, height: element.scrollHeight };
   }, [reader, first, last]);
 
+  useLayoutEffect(() => {
+    if (box.current) {
+      markCut(box.current);
+    }
+  }, [first, last, openLines, originColumn]);
+
   useEffect(look, [look, openLines, first, older]);
 
   useEffect(() => {
@@ -435,6 +462,7 @@ function Lines({ reader, shown }: LinesProps) {
       if (reader.snapshot().atEnd) {
         element.scrollTop = element.scrollHeight;
       }
+      markCut(element);
       look();
     });
     watch.observe(element);
@@ -479,13 +507,12 @@ function Lines({ reader, shown }: LinesProps) {
   }
 
   const reachable = entries.some((entry) => entry.id === current) ? current : last;
-  const oneOrigin = entries.every((entry) => entry.origin === entries[0].origin);
   let day = "";
   return (
     <div className="log-lines-frame">
       <div
         ref={box}
-        className={oneOrigin ? "log-lines log-lines-one-origin" : "log-lines"}
+        className={`log-lines${originColumn ? "" : " log-lines-one-origin"}${originBesideName ? " log-lines-origin-beside" : ""}`}
         role="region"
         aria-label="Lines"
         tabIndex={-1}
@@ -576,7 +603,10 @@ const LogLine = memo(function LogLine({ entry, startsDay, follows, text, open, r
         </time>
         <span className="log-level">{follows ? "" : levelWord[entry.level]}</span>
         <span className="log-from" title={displayText(entry.origin)}>
-          {displayText(entry.origin)}
+          {/* user@ and database are two pieces, so that an open line breaks between them. */}
+          {(displayText(entry.origin).match(/[^@]+@?|@/g) ?? []).map((part, index) => (
+            <span key={index}>{part}</span>
+          ))}
         </span>
         <span className="log-text">
           {parts.map((part, index) => (index % 2 === 1 ? <mark key={index}>{part}</mark> : part))}

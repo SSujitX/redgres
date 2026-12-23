@@ -6,6 +6,7 @@ const sizes = [
   { width: 360, height: 800 },
   { width: 640, height: 400 },
   { width: 768, height: 1024 },
+  { width: 1024, height: 768 },
   { width: 1280, height: 800 },
   { width: 1600, height: 1000 },
 ];
@@ -150,7 +151,7 @@ test.describe("terminal", () => {
     await page.goto("/docs");
     await page.locator('[data-article="commands"]').click();
     await page.getByRole("button", { name: /^Put into terminal/ }).first().click();
-    await expect(page.getByText("After that, this stands at the prompt:")).toBeVisible();
+    await expect(page.getByText("After you connect, this will be at the prompt:")).toBeVisible();
     await page.getByLabel("Terminal password").fill(password);
     await page.keyboard.press("Enter");
     await expect.poll(() => shell.typed, { timeout: 10_000 }).toMatch(/^\u001b\[200~.+\u001b\[201~$/);
@@ -290,9 +291,9 @@ test.describe("logs", () => {
       expect(await pageWidth(page), `${size.width}`).toBeLessThanOrEqual(size.width);
       const list = page.getByRole("navigation", { name: "Logs" });
       const field = page.getByRole("combobox", { name: "Log" });
-      await expect(size.width >= 1024 ? list : field).toBeVisible();
-      await expect(size.width >= 1024 ? field : list).toBeHidden();
-      if (size.width >= 1024) {
+      await expect(size.width >= 1280 ? list : field).toBeVisible();
+      await expect(size.width >= 1280 ? field : list).toBeHidden();
+      if (size.width >= 1280) {
         await list.getByRole("button", { name: "PgBouncer" }).click();
         await expect(page.getByRole("heading", { name: "PgBouncer" })).toBeVisible();
       } else {

@@ -39,10 +39,6 @@
   gap: var(--space-4);
 }
 
-.logs-unavailable .command-line {
-  margin: 0;
-}
-
 /* --------------------------------------------------------------- List */
 
 .log-sources {
@@ -130,7 +126,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2) var(--space-3);
-  padding: 0 var(--space-2) 0 var(--space-4);
+  padding: 0 var(--space-4);
 }
 
 .log-controls {
@@ -138,7 +134,7 @@
 }
 
 .log-head {
-  min-height: 52px;
+  padding-block: var(--space-2);
 }
 
 .log-title {
@@ -193,7 +189,7 @@
 }
 
 .log-filters {
-  padding: 0 var(--space-2) var(--space-2) var(--space-2);
+  padding-bottom: var(--space-2);
 }
 
 .log-levels {
@@ -299,10 +295,11 @@
   outline-offset: -2px;
 }
 
-/* Time, state and origin are as wide as what stands in them, and the text gets the rest. */
+/* Time, state and origin are as wide as what stands in them, and the text gets the rest.
+   The last column holds the chevron and the space at the edge. */
 .log-lines ol {
   display: grid;
-  grid-template-columns: max-content max-content fit-content(18ch) minmax(0, 1fr) 24px;
+  grid-template-columns: max-content max-content fit-content(calc(24ch + var(--space-3))) minmax(0, 1fr) 31px;
   margin: 0;
   padding: 0;
   font-family: var(--font-mono);
@@ -334,7 +331,8 @@
   display: grid;
   grid-template-columns: subgrid;
   align-items: baseline;
-  padding: 2px var(--space-2) 2px var(--space-4);
+  /* The chevron ends where the buttons above end. */
+  padding: 2px 7px 2px var(--space-4);
   color: var(--ink-soft);
 }
 
@@ -342,7 +340,7 @@
   margin-right: var(--space-3);
 }
 
-.log-lines-one-origin .log-from {
+.log-lines-one-origin .log-line > .log-from {
   max-width: 0;
   margin: 0;
 }
@@ -362,6 +360,8 @@
   gap: 7px;
   font-family: var(--font-ui);
   font-weight: 600;
+  /* Lower than the row, or its other font would make the row half a pixel higher. */
+  line-height: 16px;
 }
 
 .log-level:not(:empty)::before {
@@ -417,8 +417,20 @@
   background: var(--surface-active);
 }
 
-.log-line-open > :is(.log-text, .log-from) {
+.log-line-open > .log-text {
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.log-line-open > .log-from {
+  white-space: normal;
+}
+
+.log-line-open > .log-from > span {
+  display: inline-block;
+  max-width: 100%;
+  /* The first line of a long name stays beside the time. */
+  vertical-align: top;
   overflow-wrap: anywhere;
 }
 
@@ -444,7 +456,12 @@
   border: 0;
   border-radius: 4px;
   background: none;
-  color: var(--faint);
+  color: var(--muted);
+}
+
+/* Only a line that is cut has more to show. The others open as well, and say so to the pointer and the keyboard. */
+.log-line:not(.log-line-open, [data-cut]) > .log-more:not(:focus-visible) {
+  opacity: 0;
 }
 
 .log-line-open > .log-more {
@@ -457,8 +474,9 @@
     background: var(--surface-hover);
   }
 
-  .log-line:hover > .log-more {
+  .log-line:hover > .log-more.log-more {
     color: var(--ink);
+    opacity: 1;
   }
 }
 
@@ -495,8 +513,8 @@
 
 /* ------------------------------------------------------ Smaller screens */
 
-/* The list becomes a field in the frame. */
-@media (max-width: 1023px) {
+/* The list becomes a field in the frame, so that the lines and the search keep their room. */
+@media (max-width: 1279px) {
   .logs-layout {
     grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
   }
@@ -511,10 +529,6 @@
     display: none;
   }
 
-  .log-head {
-    padding-left: var(--space-2);
-  }
-
   .log-choice {
     display: block;
     flex: none;
@@ -523,6 +537,13 @@
 
   .log-choice select {
     font-weight: 600;
+  }
+}
+
+/* A low window has few lines to show, and needs the room for them. */
+@media (max-height: 559px) {
+  .logs-page > .page-header p {
+    display: none;
   }
 }
 
@@ -539,10 +560,6 @@
     margin-bottom: var(--space-3);
   }
 
-  .log-controls {
-    padding: var(--space-2);
-  }
-
   .log-head,
   .log-filters {
     display: contents;
@@ -552,6 +569,7 @@
     display: grid;
     grid-template-columns: 116px minmax(0, 1fr) 44px 44px;
     gap: var(--space-2);
+    padding: var(--space-2) 12px;
   }
 
   .log-title {
@@ -585,7 +603,9 @@
     padding-inline: var(--space-2);
   }
 
+  /* Each as wide as its word, and the same space around all three. */
   .log-levels {
+    grid-auto-columns: auto;
     grid-column: 2 / -1;
   }
 
@@ -605,7 +625,7 @@
 
   .log-line {
     grid-template-columns: max-content max-content minmax(0, 1fr) 24px;
-    padding: 5px var(--space-1) 5px 12px;
+    padding: 5px 3px 5px 12px;
   }
 
   .log-line > :is(time, .log-level, .log-from, .log-more) {
@@ -616,6 +636,12 @@
     grid-row: 2;
     grid-column: 1 / -1;
     padding-right: var(--space-2);
+  }
+
+  /* There is no name of the log above the lines that could carry their origin. */
+  .log-lines-origin-beside .log-line > .log-from {
+    max-width: none;
+    margin-right: var(--space-3);
   }
 
   .log-line-part {

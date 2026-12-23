@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { LogEntry, LogQuery } from "../../api/logs";
-import { asFile, logText, nothingFound, splitMatches } from "./lines";
+import { asFile, logText, nothingFound, originBeside, splitMatches } from "./lines";
 import { arrangeSources } from "./sources";
 
 const entry: LogEntry = {
@@ -56,4 +56,13 @@ it("groups what can be read, and keeps apart what this server does not have", ()
     ["Other", ["something-new"]],
   ]);
   expect(missing.map((source) => source.name)).toEqual(["Docker"]);
+});
+
+it("says where a log comes from, and its one origin when that says more", () => {
+  expect(originBeside("redgres.service", "redgres")).toBe("redgres.service");
+  expect(originBeside("redgres.service", "systemd")).toBe("redgres.service, systemd");
+  expect(originBeside("journal", "")).toBe("");
+  expect(originBeside("journal", "sshd")).toBe("sshd");
+  expect(originBeside("redgres-tls-issue.service, certbot.service", "certbot")).toBe("certbot");
+  expect(originBeside("redgres-tls-issue.service, certbot.service", "")).toBe("redgres-tls-issue.service, certbot.service");
 });
