@@ -37,9 +37,9 @@ redgres_tls_helper_installed() {
 redgres_drop_tls_helper_env() {
   local env_file="$1" tmp
   ! redgres_tls_helper_installed || return 1
-  redgres_tls_helper_env_lines | grep -Fxqf - "${env_file}" || return 1
+  redgres_tls_helper_env_lines | grep -aFxqf - "${env_file}" || return 1
   tmp="$(/usr/bin/mktemp "${env_file}.XXXXXX")" || return 1
-  redgres_tls_helper_env_lines | grep -Fxvf - "${env_file}" >"${tmp}" || true
+  redgres_tls_helper_env_lines | grep -aFxvf - "${env_file}" >"${tmp}" || true
   /usr/bin/chmod --reference="${env_file}" "${tmp}" 2>/dev/null || /usr/bin/chmod 600 "${tmp}"
   /usr/bin/chown --reference="${env_file}" "${tmp}" 2>/dev/null || true
   /usr/bin/mv -fT "${tmp}" "${env_file}"
@@ -50,14 +50,14 @@ redgres_env_ensure_lines() {
   local env_file="$1"
   local line key added=0
   [[ -f "${env_file}" ]] || return 1
-  if [[ -s "${env_file}" && -n "$(tail -c 1 "${env_file}")" ]]; then
+  if [[ -s "${env_file}" && "$(tail -c 1 "${env_file}" | wc -l)" -eq 0 ]]; then
     printf '\n' >>"${env_file}"
   fi
   while IFS= read -r line || [[ -n "${line}" ]]; do
     [[ -n "${line}" ]] || continue
     key="${line%%=*}"
     [[ -n "${key}" && "${key}" != "${line}" ]] || continue
-    if grep -qE "^${key}=" "${env_file}"; then
+    if grep -aqE "^${key}=" "${env_file}"; then
       continue
     fi
     printf '%s\n' "${line}" >>"${env_file}"
@@ -68,7 +68,7 @@ redgres_env_ensure_lines() {
 
 redgres_migrate_tls_result_path() {
   local env_file="$1" tmp
-  grep -q '^REDGRES_TLS_ISSUE_RESULT_FILE=/var/lib/redgres/tls-issue.result$' "${env_file}" || return 1
+  grep -aq '^REDGRES_TLS_ISSUE_RESULT_FILE=/var/lib/redgres/tls-issue.result$' "${env_file}" || return 1
   tmp="$(/usr/bin/mktemp "${env_file}.XXXXXX")" || return 1
   /usr/bin/awk '{
     if ($0 == "REDGRES_TLS_ISSUE_RESULT_FILE=/var/lib/redgres/tls-issue.result") {
@@ -104,7 +104,7 @@ redgres_ensure_secrets_dir() {
 
 redgres_ensure_domain_secret_env() {
   local env_file="${1:-/etc/redgres/redgres.env}" changed=0
-  redgres_ensure_secrets_dir
+  redgres_ensure_secrets_dir || true
   [[ -f "${env_file}" ]] || return 1
   redgres_migrate_tls_result_path "${env_file}" && changed=1
   redgres_drop_tls_helper_env "${env_file}" && changed=1
@@ -141,7 +141,7 @@ EOF
 
 redgres_ensure_expert_tool_env() {
   local env_file="${1:-/etc/redgres/redgres.env}"
-  redgres_ensure_secrets_dir
+  redgres_ensure_secrets_dir || true
   [[ -f "${env_file}" ]] || return 1
   if redgres_expert_tool_env_defaults | redgres_env_ensure_lines "${env_file}"; then
     return 0
@@ -166,7 +166,7 @@ EOF
 redgres_write_default_env() {
   local env_file="${REDGRES_ENV_FILE:-/etc/redgres/redgres.env}" base tmp added=0
   /usr/bin/getent group redgres >/dev/null || redgres_die 'redgres group is missing'
-  redgres_ensure_secrets_dir
+  redgres_ensure_secrets_dir || true
   if [[ -f "${env_file}" ]]; then
     # An app-only install wrote this file without the database settings.
     if redgres_full_stack_env_lines | redgres_env_ensure_lines "${env_file}"; then
@@ -539,7 +539,7 @@ redgres_chown_app_state() {
     /usr/bin/chown -h redgres:redgres "${db}" 2>/dev/null || true
     /usr/bin/chown -h redgres:redgres "${db}-wal" "${db}-shm" 2>/dev/null || true
   fi
-  redgres_ensure_secrets_dir
+  redgres_ensure_secrets_dir || true
   # What root left there. Never what belongs to a container.
   /usr/bin/find "${REDGRES_SECRETS_DIR:-/var/lib/redgres/secrets}" -mindepth 1 -maxdepth 1 ! -user redgres ! -user 5050 -execdir /usr/bin/chown -h redgres:redgres '{}' + 2>/dev/null || true
   if [[ -f /etc/redgres/redgres.env ]]; then
@@ -864,7 +864,7 @@ redgres_state_value() {
   local account
   [[ -x /usr/bin/python3 ]] || return 1
   account="$(redgres_folder_account "${1%/*}")" || return 1
-  redgres_run_as "${account}" /usr/bin/python3 -I - "$1" "$2" 2>/dev/null <<'PY'
+  redgres_run_as "${account}" /usr/bin/timeout 20 /usr/bin/python3 -I - "$1" "$2" 2>/dev/null <<'PY'
 import sqlite3, sys
 
 row = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True).execute(sys.argv[2]).fetchone()
@@ -992,7 +992,7 @@ redgres_ufw_bootstrap_note() {
     from="$(redgres_bootstrap_allow_from 2>/dev/null || true)"
   fi
   # The app obeys its env file, which can predate this run.
-  configured="$(sed -n 's/^REDGRES_BOOTSTRAP_ALLOW_FROM=//p' "${REDGRES_ENV_FILE:-/etc/redgres/redgres.env}" 2>/dev/null | tail -n1 || true)"
+  configured="$(redgres_env_value REDGRES_BOOTSTRAP_ALLOW_FROM)"
   if [[ -n "${configured}" ]] && redgres_app_checks_bootstrap_source "$(redgres_finish_app_binary)"; then
     from="${configured}"
     checks=1
@@ -1017,7 +1017,7 @@ redgres_read_oneline_secret() {
   [[ -f "${passfile}" && ! -L "${passfile}" ]] || return 1
   value="$(redgres_read_file "${passfile}" | /usr/bin/tr -d '\n\r')" || return 1
   # It goes to the terminal of root.
-  [[ -n "${value}" && "${value}" != *[[:cntrl:]]* ]] || return 1
+  [[ -n "${value}" && "${value}" == "$(redgres_plain "${value}")" ]] || return 1
   printf '%s' "${value}"
 }
 
@@ -1123,7 +1123,7 @@ redgres_finish_box_rows() {
   else
     pgb_line="${pgbouncer_mode:-skipped}"
   fi
-  ttl="$(sed -n 's/^REDGRES_BOOTSTRAP_TTL=//p' "${REDGRES_ENV_FILE:-/etc/redgres/redgres.env}" 2>/dev/null | tail -n1 || true)"
+  ttl="$(redgres_env_value REDGRES_BOOTSTRAP_TTL)"
   closes="$(redgres_bootstrap_closes "${ttl}" "$(redgres_service_started_at)")"
   server="${origin#http://}"
   server="${server%:*}"
@@ -1160,8 +1160,8 @@ redgres_finish_report() {
   local origin login_line pg_login_line pg_master_line pg_login_secret pg_master_secret email
   redgres_finish_turn_terminal_on
   # What the application was told, not a second guess that can differ.
-  origin="$(sed -n 's/^REDGRES_BASE_URL=\(http:.*:8989\)$/\1/p' "${REDGRES_ENV_FILE:-/etc/redgres/redgres.env}" 2>/dev/null | tail -n1 || true)"
-  [[ -n "${origin}" ]] || origin="$(redgres_bootstrap_base_url)"
+  origin="$(redgres_env_value REDGRES_BASE_URL)"
+  [[ "${origin}" == http:*:8989 ]] || origin="$(redgres_bootstrap_base_url)"
   if redgres_finish_show_owner_password; then
     login_line="admin / ${REDGRES_FINISH_OWNER_PASSWORD}"
   elif [[ -n "${REDGRES_FINISH_OWNER_PASSWORD}" ]]; then

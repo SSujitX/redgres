@@ -27,15 +27,20 @@ type packages interface {
 	Resolve(ctx context.Context, want []servercare.Package) ([]servercare.Package, error)
 	// Fits fails when there is not enough room on the disk.
 	Fits(ctx context.Context, all []servercare.Package) error
-	Download(ctx context.Context, want []servercare.Package) error
-	// Install takes only what was downloaded. It never removes a package.
-	Install(ctx context.Context, want []servercare.Package) error
+	Download(ctx context.Context, all []servercare.Package) error
+	// Install takes what Resolve said, and only what was downloaded. After every wait
+	// for another program it makes sure that nothing else would happen, and otherwise
+	// fails with FailedChanged. It never removes a package. The new ones count as
+	// installed automatically.
+	Install(ctx context.Context, all []servercare.Package) error
 	// Done counts the packages that are installed in the wanted version.
 	Done(ctx context.Context, want []servercare.Package) (int, error)
 	// Tidy removes the files that Download fetched.
 	Tidy()
 
-	// Remove removes these packages and no others.
+	// Remove removes these packages and no others. It keeps other installations out,
+	// and once it does, it fails with FailedChanged when Unused does not list all of
+	// them any more.
 	Remove(ctx context.Context, list []unused) error
 	// Downloads lists installation files that were left behind.
 	Downloads() ([]File, error)

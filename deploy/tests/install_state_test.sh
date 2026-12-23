@@ -1031,6 +1031,95 @@ t 'a host without the TLS helper can go back to a former release' "${releases}"'
   [[ "$(cat "${env}")" == "REDGRES_ENVIRONMENT=production" ]]
   echo "REDGRES_TLS_ISSUE_RESULT_FILE=/old" >"${snapshot}/env"
   fails redgres_restore_rollback_runtime "${rel}/1.0.0"'
+t 'nothing in redgres.env that the web process can write stops an update or a rollback' "${releases}"'
+  export REDGRES_RUNTIME_ROOT_PREFIX="${W}/root"; env="${W}/root/etc/redgres/redgres.env"
+  export REDGRES_ENV_FILE="${env}" REDGRES_UNIT_PATH="${W}/unit" REDGRES_SYSTEMD_UNIT_DIR="${W}/units"
+  mkdir -p "${env%/*}" "${W}/units"; : >"${W}/units/redgres-tls-issue.path"
+  echo "ExecStart=/usr/bin/env REDGRES_LEGACY_VAULT_SECRET_FILE= /opt/redgres/current/redgres serve" >"${W}/unit"
+  result=REDGRES_TLS_ISSUE_RESULT_FILE; keep="KEEP=/var/lib/x"
+  poison() {
+    case "$1" in
+      doubled) printf "%s=/bad\n%s\n%s=/good\n" "${result}" "${keep}" "${result}" ;;
+      vault) printf "%s\n%s=/good\nREDGRES_LEGACY_VAULT_SECRET_FILE=/a\nREDGRES_LEGACY_VAULT_SECRET_FILE=/b\n" "${keep}" "${result}" ;;
+      binary) printf "%s\n\xff\xfe\x80\n\0\0\n%s=/good" "${keep}" "${result}" ;;
+      endless) printf "%s\nX=%s\n%s=%s\n" "${keep}" "$(head -c 300000 /dev/zero | tr "\0" a)" "${result}" "$(head -c 200000 /dev/zero | tr "\0" b)" ;;
+      huge) printf "%s\n%s=/good\n" "${keep}" "${result}"; head -c 3000000 /dev/zero ;;
+      missing) echo "${keep}" ;;
+      empty) : ;;
+    esac
+  }
+  n=0
+  for kind in doubled vault binary endless huge missing empty; do
+    n=$((n + 1)); release "1.0.${n}" 9; dir="${rel}/1.0.${n}"
+    poison "${kind}" >"${env}"
+    ( set -e; redgres_env_sane; redgres_adopt_legacy_vault_secret "${env}" "${W}/canonical" "${W}/adopt"
+      redgres_snapshot_rollback_runtime "${dir}"; redgres_ensure_domain_secret_env "${env}" || true
+      redgres_restore_rollback_runtime "${dir}" ) || { echo "stopped by: ${kind}"; exit 1; }
+    [[ "${kind}" == empty ]] || grep -aqx "${keep}" "${env}" || { echo "lost: ${kind}"; exit 1; }
+    case "${kind}" in doubled|vault|binary|huge) [[ "$(grep -a "^${result}=" "${env}")" == "${result}=/good" ]] || { echo "value: ${kind}"; exit 1; } ;; esac
+    grep -aqx "REDGRES_CLOUDFLARE_TOKEN_FILE=.*" "${env}" || { echo "not on a line of its own: ${kind}"; exit 1; }
+    [[ "$(stat -c %s "${env}")" -lt 270000 && "$(tr -d "\0" <"${env}" | wc -c)" -eq "$(stat -c %s "${env}")" ]]
+    ! grep -a "inary file" "${env}"
+  done
+  # A server from before the unit set it: there the line is in use.
+  echo "ExecStart=/opt/redgres/current/redgres serve" >"${W}/unit"; poison vault >"${env}"
+  fails redgres_adopt_legacy_vault_secret "${env}" "${W}/canonical" "${W}/adopt"'
+t 'settings that do not start give way to the last ones that did' "${releases}"'
+  export REDGRES_ENV_FILE="${W}/etc/redgres.env"; env="${REDGRES_ENV_FILE}"
+  mkdir -p "${REDGRES_OPT_ROOT}"
+  systemctl() { echo "$*" >>"${W}/calls"; }
+  redgres_probe_healthz() { grep -qx "REDGRES_POSTGRES_HOST=127.0.0.1" "${env}"; }
+  printf "REDGRES_POSTGRES_HOST=127.0.0.1\nREDGRES_BASE_URL=http://203.0.113.9:8989\n" >"${env}"
+  redgres_probe_or_former_settings; [[ ! -e "${W}/calls" ]]; redgres_keep_settings
+  [[ "$(stat -c %a "${W}/opt/.last-settings")" == 600 ]]
+  printf "REDGRES_POSTGRES_HOST=192.0.2.1\nREDGRES_BASE_URL=https://db.example.test\n" >"${env}"; cp "${env}" "${W}/bad"
+  redgres_probe_or_former_settings >"${W}/out"
+  grep -qx "REDGRES_POSTGRES_HOST=127.0.0.1" "${env}"; cmp "${env}.refused" "${W}/bad"
+  grep -q "redgres.env.refused" "${W}/out"; grep -qx "restart redgres.service" "${W}/calls"
+  # What was closed stays closed, also when the older file had it open.
+  [[ "$(grep "^REDGRES_BASE_URL=" "${env}")" == "REDGRES_BASE_URL=https://db.example.test" ]]
+  grep -qx "REDGRES_BOOTSTRAP_ADDRESS=" "${env}"; grep -qx "REDGRES_COOKIE_SECURE=true" "${env}"
+  # Not the fault of the settings: everything as it was.
+  redgres_probe_healthz() { return 1; }; rm "${env}.refused"; cp "${W}/bad" "${env}"
+  redgres_installer_settings() { echo x >>"${W}/installer"; }
+  fails redgres_probe_or_former_settings; cmp "${env}" "${W}/bad"; [[ ! -e "${env}.refused" && ! -e "${W}/installer" ]]
+  # The gate of an update and of a rollback is this one, and it keeps what worked.
+  redgres_probe_or_former_settings() { echo former; }; redgres_keep_settings() { echo kept; }
+  [[ "$(REDGRES_OPT_ROOT=/opt/redgres; redgres_answers | tr "\n" " ")" == "former kept " ]]'
+t 'without settings that started, those of the installer are tried' "${env_stubs}"'
+  export REDGRES_ENV_FILE="${W}/etc/redgres.env"; env="${REDGRES_ENV_FILE}"; REDGRES_OPT_ROOT="${W}/opt"; mkdir "${W}/opt"
+  systemctl() { :; }; redgres_probe_healthz() { grep -qx "REDGRES_POSTGRES_HOST=127.0.0.1" "${env}"; }
+  unset postgres_version redis_version
+  echo garbage >"${env}"; fails redgres_probe_or_former_settings; [[ "$(cat "${env}")" == garbage ]]
+  echo x >"${W}/etc/postgres.pass"; echo x >"${W}/etc/redis.url"
+  REDGRES_BOOTSTRAP_SOURCE_RESOLVED=1 REDGRES_BOOTSTRAP_ALLOW_FROM="" redgres_probe_or_former_settings >/dev/null
+  grep -qx "REDGRES_REDIS_ADMIN_URL_FILE=/etc/redgres/redis.url" "${env}"; [[ "$(cat "${env}.refused")" == garbage ]]
+  # Nobody is known who may reach port 8989, so nobody may.
+  [[ "$(grep "^REDGRES_BOOTSTRAP_ALLOW_FROM=" "${env}")" == "REDGRES_BOOTSTRAP_ALLOW_FROM=127.0.0.1" ]]'
+t 'the expert tools do not stop the update of a server that runs' '
+  redgres_ensure_expert_tools() { redgres_die "pgAdmin data path is not trusted"; }
+  redgres_update_expert_tools "${W}/opt/releases/1.0.0" >"${W}/out" 2>&1
+  grep -q "not fully applied" "${W}/out"; fails redgres_update_expert_tools ""'
+t 'what the web process wrote reaches the terminal of root without control characters' '
+  esc="$(printf "a\033]52;c;eA==\007b\r\n  One more step\177 \302\233[2J\342\200\256x \233y")"
+  clean="$(redgres_plain "${esc} Zoë 数据")"
+  [[ "${clean}" == "a]52;c;eA==b  One more step [2Jx y Zoë 数据" ]] || { printf "%s\n" "${clean}" | od -c | head -20; exit 1; }
+  long="$(redgres_plain "$(head -c 100000 /dev/zero | tr "\0" z)")"; [[ "${#long}" -le 300 ]]
+  export REDGRES_ENV_FILE="${W}/etc/redgres.env"; env="${REDGRES_ENV_FILE}"
+  printf "REDGRES_ADDRESS=old\nREDGRES_ADDRESS= \"127.0.0.1:8790%s\" \nREDGRES_BASE_URL=http://x%s:8989\nREDGRES_BOOTSTRAP_TTL=9%s\nREDGRES_BOOTSTRAP_ALLOW_FROM=1%s\n\0" "${esc//$'"'\n'"'/}" "${esc//$'"'\n'"'/}" "${esc//$'"'\n'"'/}" "${esc//$'"'\n'"'/}" >"${env}"
+  controls() { LC_ALL=C grep -aP "[\x00-\x08\x0b-\x1f\x7f]|\xc2[\x80-\x9f]|\xe2\x80[\xaa-\xae]" "$1"; }
+  controls "${env}" >/dev/null
+  redgres_app_checks_bootstrap_source() { return 0; }; redgres_service_started_at() { :; }
+  redgres_installed_app_version() { echo 1; }; redgres_ufw_on_off() { echo on; }
+  redgres_finish_report >"${W}/out" 2>&1; grep -q "First console" "${W}/out"; fails controls "${W}/out"
+  for script in install.sh install-dev.sh upgrade.sh scripts/install-summary.sh; do
+    ( eval "$(sed -n "/^# REDGRES_FOREIGN_FOLDER_BEGIN/,/^# REDGRES_FOREIGN_FOLDER_END/p; /^redgres_summary_env_value() {/,/^}/p" "${REPO}/${script}")"
+      redgres_summary_env_value REDGRES_ADDRESS "${env}" ) >"${W}/value"
+    fails controls "${W}/value"; [[ "$(cat "${W}/value")" == "127.0.0.1:8790a]52"* ]] || { echo "${script}: $(cat -v "${W}/value")"; exit 1; }
+  done
+  # The copy that the console shows is in the hands of the web process.
+  printf "p\302\233w\n" >"${W}/var/t"; fails redgres_read_oneline_secret "${W}/var/t"
+  printf "Pä+/9\n" >"${W}/var/t"; [[ "$(redgres_read_oneline_secret "${W}/var/t")" == "Pä+/9" ]]'
 t 'only downloads that were left behind are removed' '
   redgres_release_download_root() { printf "%s" "${W}/dl"; }
   redgres_prune_release_downloads
@@ -1094,7 +1183,7 @@ t 'both units of the terminal say what the helper relies on' '
 t 'an update sets the backup folder before the restart and the timer after the health check' '
   body="$(declare -f redgres_update_apply)"
   env_at="${body%%redgres_ensure_backup_env \|\|*}"; restart_at="${body%%systemctl restart redgres.service*}"
-  health_at="${body%%if ! redgres_probe_healthz;*}"; timer_at="${body%%redgres_sync_backup_units \"*}"
+  health_at="${body%%if ! redgres_answers;*}"; timer_at="${body%%redgres_sync_backup_units \"*}"
   [[ "${#env_at}" -lt "${#restart_at}" && "${#health_at}" -lt "${#timer_at}" && "${#timer_at}" -lt "${#body}" ]]'
 
 printf 'install_state_failures=%s\n' "${failures}"

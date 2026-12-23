@@ -13,6 +13,7 @@ All notable changes to Redgres will be documented here. The project intends to f
 - The terminal of the console is off after an update. To use it, run `sudo /opt/redgres/current/redgres terminal on` once on the server and type your Redgres password. It works over HTTPS or an SSH port forward, never on port 8989.
 - The logs of the server are now kept below 1 GB together: the journal, PostgreSQL, PgBouncer, and the copies `rsyslog` makes. The oldest go first. If you need more, choose it in Settings right after the update; the first run follows within an hour.
 - Updating restarts the Cloudflare Tunnel connector once, because it no longer runs as root.
+- API keys that may read the platform, also those you made before, now see the live stats, with the names and accounts of the busiest processes, and which updates of the system wait. If you gave such a key to somebody else, decide whether that is fine.
 - TLS issuance answers `202` and continues in the background; read the result from `GET /api/v1/domain`.
 
 ### Added
@@ -46,6 +47,7 @@ All notable changes to Redgres will be documented here. The project intends to f
 - Built with Go 1.27.5, which fixes six flaws in Go's own library that Redgres could be reached through.
 - Code stored in a project database, such as a cast, an operator or a trigger, could run with the rights of the PostgreSQL administrator when its rows were read or changed in the console. It now runs only as the user of that database. When a backup is tested, each dump is restored in a throwaway cluster of its own.
 - Text that code in a project database sends along with an error counts toward the size limit in every field.
+- Someone who had taken over the web process could write lines into `redgres.env` that made every later update and rollback fail, or that sent control characters to root's terminal. Neither works any more: an update goes on with the last settings that worked, and says so.
 - Someone who had taken over the web process could plant a link in its folder and, at the next update, installation or `create-owner` on the server, be given a file or folder of root, and with it the server. Root no longer opens the state of the web process or follows links at these places. The same is closed for the files of pgAdmin, for the folders of the containers, and for the user `postgres` when a certificate is installed or renewed.
 
 ### Fixed

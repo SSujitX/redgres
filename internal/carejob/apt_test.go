@@ -262,7 +262,7 @@ func TestRefresh(t *testing.T) {
 }
 
 func TestWaitsForAnotherInstallation(t *testing.T) {
-	a, sys, _ := newApt(t, answer{part: "install"})
+	a, sys, _ := newApt(t, answer{part: "install", text: "Inst nano [7.1] (7.2 X:1/y [amd64])\n"})
 	var steps []string
 	a.step = func(step string) { steps = append(steps, step) }
 	sys.busy = 2
@@ -279,23 +279,24 @@ func TestWaitsForAnotherInstallation(t *testing.T) {
 }
 
 func TestInstallNamesExactVersions(t *testing.T) {
-	a, sys, seen := newApt(t, answer{part: "install", text: "Setting up nano\n"})
-	want := []servercare.Package{libc, nano, {Name: "linux-image-6.8.0-52-generic", To: "6.8.0-52.53"}, {Name: "half", From: "1", To: "1"}}
+	a, sys, seen := newApt(t,
+		answer{part: "-s --no-remove install", text: "Inst libc6 [2.39-1] (2.39-2 X:1/y [amd64])\nInst linux-image-6.8.0-52-generic (6.8.0-52.53 X:1/y [amd64])\nInst nano [7.1] (7.2 X:1/y [amd64])\nConf half (1 X:1/y [amd64])\n"},
+		answer{part: "install", text: "Setting up nano\n"}, answer{part: "apt-mark"})
+	want := []servercare.Package{{Name: "half", From: "1", To: "1"}, libc, {Name: "linux-image-6.8.0-52-generic", To: "6.8.0-52.53"}, nano}
 	if err := errors.Join(a.Download(t.Context(), want), a.Install(t.Context(), want)); err != nil {
 		t.Fatal(err)
 	}
-	if len(sys.ran) != 2 {
+	const named = " --no-remove install libc6=2.39-2 linux-image-6.8.0-52-generic=6.8.0-52.53 nano=7.2"
+	ends := []string{" -y --download-only" + named, " -s" + named, " -y --no-download" + named, "apt-mark auto linux-image-6.8.0-52-generic"}
+	if len(sys.ran) != len(ends) {
 		t.Fatalf("%q", sys.ran)
 	}
-	for i, end := range []string{
-		" -y --download-only --no-remove install libc6=2.39-2 nano=7.2",
-		" -y --no-download --no-remove install libc6=2.39-2 nano=7.2",
-	} {
+	for i, end := range ends {
 		if !strings.HasSuffix(sys.ran[i], end) {
 			t.Error(sys.ran[i])
 		}
 		for _, option := range []string{"--force-confdef", "--force-confold", "Allow-Downgrades=false", "Upgrade-By-Source-Package=false", "Purge=false", "AutomaticRemove=false"} {
-			if !strings.Contains(sys.ran[i], option) {
+			if i < 3 && !strings.Contains(sys.ran[i], option) {
 				t.Errorf("%s is missing: %s", option, sys.ran[i])
 			}
 		}
@@ -305,6 +306,42 @@ func TestInstallNamesExactVersions(t *testing.T) {
 	}
 	if !slices.Contains(aptEnv, "DEBIAN_FRONTEND=noninteractive") || !slices.Contains(aptEnv, "NEEDRESTART_SUSPEND=1") {
 		t.Error("apt could ask, or restart services")
+	}
+}
+
+// Another program can get the lock first, and then apt would do something else.
+func TestInstallLooksAgainBeforeEveryTry(t *testing.T) {
+	const agreed = "Inst nano [7.1] (7.2 X:1/y [amd64])\n"
+	for name, c := range map[string]struct {
+		second string
+		failed string
+		tries  int
+	}{
+		"still the same":  {agreed, "", 2},
+		"one more":        {agreed + "Inst evil (1 X:1/y [amd64])\n", servercare.FailedChanged, 1},
+		"another version": {"Inst nano [7.1] (7.3 X:1/y [amd64])\n", servercare.FailedChanged, 1},
+		"done by others":  {"", servercare.FailedChanged, 1},
+		"a removal":       {agreed + "Remv postgresql-18 [18.6]\n", servercare.FailedChanged, 1},
+	} {
+		a, sys, _ := newApt(t)
+		tries := 0
+		sys.program = func(_ context.Context, out io.Writer, line string) error {
+			switch {
+			case strings.Contains(line, " -s ") && tries == 0:
+				_, _ = io.WriteString(out, agreed)
+			case strings.Contains(line, " -s "):
+				_, _ = io.WriteString(out, c.second)
+			default:
+				if tries++; tries == 1 {
+					_, _ = io.WriteString(out, "E: Could not get lock /var/lib/dpkg/lock-frontend\n")
+					return errors.New("exit 100")
+				}
+			}
+			return nil
+		}
+		if err := a.Install(t.Context(), []servercare.Package{nano}); reasonOf(err) != c.failed || tries != c.tries {
+			t.Errorf("%s: %d tries, %v", name, tries, err)
+		}
 	}
 }
 
@@ -370,21 +407,55 @@ func TestUnusedKeepsWhatTheServerNeeds(t *testing.T) {
 	}
 }
 
+// What was unused when the owner looked can be needed after the wait for another
+// program. dpkg gets the names and takes nothing along, and nobody comes between.
 func TestRemoveDoesNoMoreThanAsked(t *testing.T) {
-	list := []unused{{Name: "nano", Version: "7.1"}}
-	for text, failed := range map[string]string{
-		"Remv nano [7.1]\n":                                     "",
-		"Remv nano [7.1]\nRemv pgbouncer [1.26]\n":              servercare.FailedPackages,
-		"Remv nano [7.2]\n":                                     servercare.FailedPackages,
-		"Remv nano [7.1]\nInst ed (1 Ubuntu:24.04/x [amd64])\n": servercare.FailedPackages,
-		"": servercare.FailedPackages,
-		"Remv nano [7.1]\nRemv something that apt never said \n": servercare.FailedPackages,
+	for name, c := range map[string]struct {
+		list   []unused
+		now    string // what apt calls unused by then
+		failed string
+	}{
+		"the same":             {[]unused{{Name: "nano", Version: "7.1"}}, "Remv nano [7.1]\n", ""},
+		"one more is unused":   {[]unused{{Name: "nano", Version: "7.1"}}, "Remv nano [7.1]\nRemv ed [1]\n", ""},
+		"needed by now":        {[]unused{{Name: "ed", Version: "1"}, {Name: "nano", Version: "7.1"}}, "Remv ed [1]\n", servercare.FailedChanged},
+		"another version":      {[]unused{{Name: "nano", Version: "7.1"}}, "Remv nano [7.2]\n", servercare.FailedChanged},
+		"nothing is unused":    {[]unused{{Name: "nano", Version: "7.1"}}, "", servercare.FailedChanged},
+		"PostgreSQL":           {[]unused{{Name: "postgresql-18", Version: "18.6"}}, "Remv postgresql-18 [18.6]\n", servercare.FailedPackages},
+		"apt says odd things":  {[]unused{{Name: "nano", Version: "7.1"}}, "Remv nano [7.1]\nRemv something odd\n", servercare.FailedPackages},
+		"dpkg says it is used": {[]unused{{Name: "refused", Version: "1"}}, "Remv refused [1]\n", servercare.FailedPackages},
 	} {
-		a, sys, _ := newApt(t, answer{part: "remove", text: text})
-		err := a.Remove(t.Context(), list)
-		if reasonOf(err) != failed || sys.did("-y remove nano") != (failed == "") {
-			t.Errorf("%q: %v, %q", text, err, sys.ran)
+		a, sys, _ := newApt(t)
+		sys.files[autoMarks] = ""
+		sys.busy = 2
+		var removed string
+		sys.program = func(_ context.Context, out io.Writer, line string) error {
+			if sys.held != 1 || sys.busy != 0 {
+				t.Errorf("%s: %s without the lock", name, line)
+			}
+			names, removes := strings.CutPrefix(line, "dpkg --remove ")
+			switch {
+			case removes && names == "refused":
+				_, _ = io.WriteString(out, "dpkg: dependency problems prevent removal of refused:\n")
+				return errors.New("exit 1")
+			case removes:
+				removed = names
+			case strings.Contains(line, "autoremove"):
+				_, _ = io.WriteString(out, c.now)
+			case strings.HasPrefix(line, "apt-get"):
+				t.Errorf("%s: %s", name, line)
+			}
+			return nil
 		}
+		err := a.Remove(t.Context(), c.list)
+		if reasonOf(err) != c.failed || (removed == "nano") != (c.failed == "") || sys.held != 0 {
+			t.Errorf("%s: removed %q, %v", name, removed, err)
+		}
+	}
+
+	a, sys, _ := newApt(t)
+	sys.busy = -1
+	if err := a.Remove(t.Context(), []unused{{Name: "nano", Version: "7.1"}}); reasonOf(err) != servercare.FailedBusy || len(sys.ran) > 0 {
+		t.Errorf("%v %q", err, sys.ran)
 	}
 }
 

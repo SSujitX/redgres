@@ -574,7 +574,7 @@ redgres_ensure_identity() {
   /usr/bin/getent passwd redgres >/dev/null || /usr/sbin/useradd --system --gid redgres --home-dir /var/lib/redgres --shell /usr/sbin/nologin redgres
   /usr/bin/mkdir -p /var/lib/redgres /etc/redgres
   redgres_set_state_folder "$(redgres_opt_current_link)/redgres"
-  redgres_ensure_secrets_dir
+  redgres_ensure_secrets_dir || true
   redgres_prepare_owned_dir_no_follow /var/lib/redgres redis 0 0 755 || redgres_die 'the Redis data path is not trusted'
   # Official redis image runs as UID 999; do not chown Redis data to redgres.
   redgres_prepare_owned_dir_no_follow /var/lib/redgres/redis data 999 999 750 || redgres_die 'the Redis data path is not trusted'
@@ -1241,9 +1241,10 @@ redgres_adopt_legacy_vault_secret() {
   configured=''
   if [[ -e "${env_file}" || -L "${env_file}" ]]; then
     [[ -f "${env_file}" && ! -L "${env_file}" ]] || return 1
-    configured="$(/usr/bin/grep '^REDGRES_LEGACY_VAULT_SECRET_FILE=' "${env_file}" 2>/dev/null || true)"
+    configured="$(/usr/bin/grep -a '^REDGRES_LEGACY_VAULT_SECRET_FILE=' "${env_file}" 2>/dev/null | /usr/bin/tail -n1 || true)"
+    # The unit of a newer version sets it itself, so the line does nothing.
+    ! /usr/bin/grep -qs 'REDGRES_LEGACY_VAULT_SECRET_FILE=' "${REDGRES_UNIT_PATH:-/etc/systemd/system/redgres.service}" || configured=''
   fi
-  [[ "${configured}" != *$'\n'* ]] || return 1
   if [[ ! -e "${adoption_manifest}" && ! -L "${adoption_manifest}" ]]; then
     [[ -z "${configured}" ]] && return 0
     return 1
