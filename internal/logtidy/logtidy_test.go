@@ -1,6 +1,14 @@
 package logtidy
 
 import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -36,26 +44,100 @@ func TestOnlyNamesOfKnownLogs(t *testing.T) {
 	}
 }
 
-func TestLimitOfEveryJournalDirectory(t *testing.T) {
-	dirs := func(archived ...int64) (list []journalDir) {
-		for _, n := range archived {
-			list = append(list, journalDir{archived: n})
-		}
-		return list
+const (
+	ownID   = "c0be427d19d9424f894fc03e5ab679eb"
+	otherID = "0123456789abcdef0123456789abcdef"
+)
+
+// fakeJournal is a directory of journals and a journalctl that removes whole
+// files from it, the oldest first.
+type fakeJournal struct {
+	t    *testing.T
+	root string
+	ran  []string
+}
+
+const unit = 64 << 10 // the size of a file is a number of these
+
+func (j *fakeJournal) put(name string, units int) {
+	path := filepath.Join(j.root, name)
+	if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, bytes.Repeat([]byte("x"), units*unit), 0o600)); err != nil {
+		j.t.Fatal(err)
 	}
-	for _, c := range []struct {
-		dirs       []journalDir
-		room, want int64
-	}{
-		{dirs(500), 100, 100},
-		{dirs(500, 20), 100, 80},
-		{dirs(20, 500, 500), 100, 40},
-		{dirs(500, 500), 0, 1},
-		{dirs(), 100, 100},
-	} {
-		got := perDirectory(c.dirs, c.room)
-		if got != c.want {
-			t.Errorf("%v into %d: %d, want %d", c.dirs, c.room, got, c.want)
+}
+
+func (j *fakeJournal) journalctl(_ context.Context, args ...string) error {
+	if args[0] == "--rotate" {
+		j.ran = append(j.ran, "rotate")
+		dir := filepath.Join(j.root, "var/log/journal", ownID)
+		if err := os.Rename(filepath.Join(dir, "system.journal"), filepath.Join(dir, "system@9.journal")); err != nil {
+			return err
 		}
+		j.put("var/log/journal/"+ownID+"/system.journal", 1)
+		return nil
+	}
+	dir, ok := strings.CutPrefix(args[0], "--directory=")
+	limit, err := strconv.ParseInt(strings.TrimPrefix(args[1], "--vacuum-size="), 10, 64)
+	if !ok || err != nil || limit < 1 {
+		return fmt.Errorf("called with %q", args)
+	}
+	j.ran = append(j.ran, filepath.Base(dir)[:4])
+	files, _ := filepath.Glob(filepath.Join(dir, "*@*"))
+	sum := int64(0)
+	for _, f := range files {
+		info, _ := os.Stat(f)
+		sum += info.Size()
+	}
+	for _, f := range files {
+		if sum <= limit {
+			break
+		}
+		info, _ := os.Stat(f)
+		sum -= info.Size()
+		if err := os.Remove(f); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func TestJournal(t *testing.T) {
+	const own, other = "var/log/journal/" + ownID + "/", "var/log/journal/" + otherID + "/"
+	for _, c := range []struct {
+		name  string
+		files map[string]int
+		ran   string
+		left  int
+	}{
+		{"within the budget", map[string]int{own + "system.journal": 8, own + "system@1.journal": 8}, "", 16},
+		{"the oldest go", map[string]int{own + "system.journal": 2, own + "system@1.journal": 8, own + "system@2.journal": 6, own + "user-1000@3.journal~": 6}, "c0be", 14},
+		{"another machine first", map[string]int{own + "system.journal": 2, own + "system@1.journal": 12, other + "system@1.journal": 4, other + "system@2.journal": 4}, "0123", 14},
+		{"another machine is not enough", map[string]int{own + "system.journal": 2, own + "system@1.journal": 8, own + "system@2.journal": 8, other + "system@2.journal": 4}, "0123 c0be", 10},
+		{"the newest stays, though it is too large", map[string]int{own + "system.journal": 2, own + "system@1.journal": 20, own + "system@2.journal": 20}, "c0be", 22},
+		{"enough is in use", map[string]int{own + "system.journal": 9, own + "system@1.journal": 20}, "c0be", 9},
+		{"too much is in use", map[string]int{own + "system.journal": 17, own + "system@1.journal": 5}, "rotate c0be", 18},
+		{"not of journald", map[string]int{own + "system.journal": 8, "var/log/journal/remote/x@1.journal": 40, "var/log/journal/" + ownID + ".ns/system@1.journal": 40}, "", 8},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			j := &fakeJournal{t: t, root: t.TempDir()}
+			for name, units := range c.files {
+				j.put(name, units)
+			}
+			if err := errors.Join(os.Mkdir(filepath.Join(j.root, "etc"), 0o755), os.WriteFile(filepath.Join(j.root, "etc/machine-id"), []byte(ownID+"\n"), 0o644)); err != nil {
+				t.Fatal(err)
+			}
+			var out bytes.Buffer
+			job := tidier{root: j.root, out: &out, journalctl: j.journalctl}
+			if err := job.journal(context.Background(), 16*unit); err != nil {
+				t.Fatal(err)
+			}
+			dirs, err := journals(context.Background(), j.root)
+			if err != nil || total(dirs) != int64(c.left)*unit || strings.Join(j.ran, " ") != c.ran {
+				t.Errorf("%d are left after %q, want %d after %q, %v", total(dirs)/unit, j.ran, c.left, c.ran, err)
+			}
+			if (out.Len() > 0) != (c.ran != "") {
+				t.Errorf("printed %q", &out)
+			}
+		})
 	}
 }

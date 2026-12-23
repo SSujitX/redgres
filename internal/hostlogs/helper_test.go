@@ -171,8 +171,8 @@ func TestUsageOfAServer(t *testing.T) {
 		t.Fatalf("an empty server: %v %v", system, database)
 	}
 	const block = 64 << 10
-	for _, path := range []string{"var/log/syslog", "var/log/auth.log.2.gz", "var/log/journal/0123/system.journal", "var/log/journal/0123/system@1-2-3.journal", "run/log/journal/0123/user-1000@1.journal~",
-		"var/log/dpkg.log", "var/log/journal/0123/notes", "var/log/journal/stray.journal"} {
+	for _, path := range []string{"var/log/syslog", "var/log/auth.log.2.gz", "var/log/journal/0123456789abcdef0123456789abcdef/system.journal", "var/log/journal/0123456789abcdef0123456789abcdef/system@1-2-3.journal", "run/log/journal/0123456789abcdef0123456789abcdef/user-1000@1.journal~",
+		"var/log/dpkg.log", "var/log/journal/0123456789abcdef0123456789abcdef/notes", "var/log/journal/stray.journal"} {
 		path = filepath.Join(h.root, path)
 		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, bytes.Repeat([]byte("x"), block), 0o600)); err != nil {
 			t.Fatal(err)

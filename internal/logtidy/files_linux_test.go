@@ -267,8 +267,8 @@ func TestDirectoryThatIsALink(t *testing.T) {
 // One part that fails must not keep the others from their work.
 func TestPartsDoNotStopEachOther(t *testing.T) {
 	s := newServer(t)
-	journal := filepath.Join(s.root, "var/log/journal/0123")
-	if err := errors.Join(os.MkdirAll(journal, 0o755), os.WriteFile(filepath.Join(journal, "system.journal"), make([]byte, testLimit), 0o640),
+	journal := filepath.Join(s.root, "var/log/journal", ownID)
+	if err := errors.Join(os.MkdirAll(journal, 0o755), os.WriteFile(filepath.Join(journal, "system.journal"), bytes.Repeat([]byte("x"), testLimit), 0o640),
 		os.WriteFile(filepath.Join(s.root, "var/log/syslog"), lines("s", 3*testShare), 0o640)); err != nil {
 		t.Fatal(err)
 	}

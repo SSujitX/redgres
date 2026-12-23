@@ -3,6 +3,9 @@ Description=Keep the logs of this server within their limit
 Documentation=https://github.com/SSujitX/redgres
 # Both work on the same files. This waits while logrotate runs.
 After=logrotate.service
+# The console could put something into its directory that ends the path unit. The
+# timer brings it back.
+Wants=redgres-logs-tidy.path
 # The path unit gives up for good when a start is refused, and the owner may
 # change the limit several times in a row.
 StartLimitIntervalSec=0

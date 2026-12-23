@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,8 +18,14 @@ import (
 // journalDir is the journal of one machine ID. A server made from an image can
 // have that of the image beside its own.
 type journalDir struct {
+	path             string
+	own              bool
 	active, archived int64
+	largest          int64 // of the archived files
 }
+
+// Other directories are not of journald: they have limits of their own.
+var machineID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 func total(dirs []journalDir) (sum int64) {
 	for _, d := range dirs {
@@ -27,24 +34,39 @@ func total(dirs []journalDir) (sum int64) {
 	return sum
 }
 
-func active(dirs []journalDir) (sum int64) {
+func ownActive(dirs []journalDir) (sum int64) {
 	for _, d := range dirs {
-		sum += d.active
+		if d.own {
+			sum += d.active
+		}
 	}
 	return sum
 }
 
+// journals returns the directories in the order in which they may lose files:
+// those of other machine IDs hold what was before this server, so they are first.
 func journals(ctx context.Context, root string) ([]journalDir, error) {
+	id, _ := os.ReadFile(root + "/etc/machine-id")
+	own := strings.TrimSpace(string(id))
 	var dirs []journalDir
 	var failed error
 	for _, place := range []string{"/var/log", "/run/log"} {
-		found, err := journalsIn(ctx, root+place)
+		found, err := journalsIn(ctx, root+place, own)
 		dirs, failed = append(dirs, found...), errors.Join(failed, unlessMissing(err))
 	}
+	slices.SortStableFunc(dirs, func(a, b journalDir) int {
+		switch {
+		case a.own == b.own:
+			return 0
+		case b.own:
+			return -1
+		}
+		return 1
+	})
 	return dirs, failed
 }
 
-func journalsIn(ctx context.Context, path string) ([]journalDir, error) {
+func journalsIn(ctx context.Context, path, own string) ([]journalDir, error) {
 	top, err := os.OpenRoot(path)
 	if err != nil {
 		return nil, err
@@ -57,16 +79,16 @@ func journalsIn(ctx context.Context, path string) ([]journalDir, error) {
 	defer journal.Close()
 	var dirs []journalDir
 	err = eachName(ctx, journal, func(name string) error {
-		// A name with a dot is a journal namespace, which has limits of its own.
-		if info, err := journal.Lstat(name); err != nil || !info.IsDir() || strings.Contains(name, ".") {
-			return unlessMissing(err)
+		if !machineID.MatchString(name) {
+			return nil
 		}
 		dir, err := openBelow(journal, name)
 		if err != nil {
 			return unlessMissing(err)
 		}
 		defer dir.Close()
-		var d journalDir
+		// Without an ID to compare with, none may be treated as that of another.
+		d := journalDir{path: path + "/journal/" + name, own: name == own || !machineID.MatchString(own)}
 		err = eachName(ctx, dir, func(name string) error {
 			torn := strings.HasSuffix(name, ".journal~")
 			if !torn && !strings.HasSuffix(name, ".journal") {
@@ -76,10 +98,11 @@ func journalsIn(ctx context.Context, path string) ([]journalDir, error) {
 			if err != nil || !info.Mode().IsRegular() {
 				return unlessMissing(err)
 			}
-			if torn || strings.Contains(name, "@") {
-				d.archived += allocated(info)
+			if bytes := allocated(info); torn || strings.Contains(name, "@") {
+				d.archived += bytes
+				d.largest = max(d.largest, bytes)
 			} else {
-				d.active += allocated(info)
+				d.active += bytes
 			}
 			return nil
 		})
@@ -96,9 +119,8 @@ func (t *tidier) journal(ctx context.Context, budget int64) error {
 		return err
 	}
 	now := before
-	// Only archived files can go. When those in use take most of the budget,
-	// hardly any history would be left beside them, so they are archived first.
-	if active(now) > budget/2 {
+	// Only archived files can go.
+	if ownActive(now) >= budget {
 		if err := t.journalctl(ctx, "--rotate"); err != nil {
 			return err
 		}
@@ -106,39 +128,36 @@ func (t *tidier) journal(ctx context.Context, budget int64) error {
 			return err
 		}
 	}
-	keep := perDirectory(now, max(budget-active(now), budget/2))
-	// With --merge it also takes the journals of other machine IDs.
-	err = t.journalctl(ctx, "--merge", "--vacuum-size="+strconv.FormatInt(keep, 10))
-	after, readErr := journals(ctx, t.root)
-	if err = errors.Join(err, readErr); readErr != nil {
-		return err
-	}
-	if total(after) < total(before) {
-		fmt.Fprintf(t.out, "shortened the journal from %s to %s\n", size(total(before)), size(total(after)))
-	}
-	if err == nil && total(after) > budget {
-		err = fmt.Errorf("still takes %s of %s", size(total(after)), size(budget))
-	}
-	return err
-}
-
-// perDirectory returns the limit for the archived files of each directory with
-// which all of them together fit into room. journalctl applies its limit to
-// every directory by itself.
-func perDirectory(dirs []journalDir, room int64) int64 {
-	sizes := make([]int64, len(dirs))
-	for i, d := range dirs {
-		sizes[i] = d.archived
-	}
-	slices.Sort(sizes)
-	for i, s := range sizes {
-		share := room / int64(len(sizes)-i)
-		if s > share {
-			return max(share, 1) // 0 would mean no limit
+	var failed error
+	for i := range now {
+		d, over := now[i], total(now)-budget
+		if over <= 0 {
+			break
 		}
-		room -= s
+		if d.archived == 0 {
+			continue
+		}
+		keep := max(d.archived-over, 1) // 0 would mean no limit
+		if d.own && ownActive(now) < budget/2 {
+			// journalctl removes whole files, and one can be larger than the
+			// budget. Without this the lowest limit could empty the journal.
+			keep = max(keep, d.largest)
+		}
+		if keep >= d.archived {
+			continue
+		}
+		failed = errors.Join(failed, t.journalctl(ctx, "--directory="+d.path, "--vacuum-size="+strconv.FormatInt(keep, 10)))
+		after, err := journals(ctx, t.root)
+		if err != nil || len(after) != len(now) {
+			failed = errors.Join(failed, err)
+			break // the next hour goes on
+		}
+		now = after
 	}
-	return max(room, 1)
+	if total(now) < total(before) {
+		fmt.Fprintf(t.out, "shortened the journal from %s to %s\n", size(total(before)), size(total(now)))
+	}
+	return failed
 }
 
 func runJournalctl(ctx context.Context, args ...string) error {
