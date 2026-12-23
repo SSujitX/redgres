@@ -49,6 +49,10 @@ describe("filterDocs", () => {
     });
   });
 
+  it.each(["mcp", "claude", "cursor", "api", "token", "curl"])("finds an article about keys and assistants with %s", (word) => {
+    expect(filterDocs(word).some((hit) => hit.id.startsWith("api-"))).toBe(true);
+  });
+
   it("finds a command by its title and by its text, and leads to it in the list of all commands", () => {
     const restart = { id: "commands", title: "Restart Redis", place: "command-redis-restart", within: "Command" };
     expect(filterDocs("restart redis")).toContainEqual(restart);

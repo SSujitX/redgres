@@ -117,7 +117,7 @@ export default function KeysView({ csrf, onNavigate, onSelectArticle }: KeysView
         ) : null}
         {list === null && !error ? <KeysSkeleton /> : null}
         {full ? (
-          <p className="muted-copy">
+          <p className="muted-copy keys-full">
             {list.limit} keys work now, and that is the most there can be. Delete one to make another.
           </p>
         ) : null}

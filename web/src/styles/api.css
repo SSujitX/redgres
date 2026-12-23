@@ -79,6 +79,10 @@
 
 /* ---------------------------------------------------------------- Keys */
 
+.keys-full {
+  margin-bottom: var(--space-4);
+}
+
 .key-list {
   margin: 0;
   padding: 0;
