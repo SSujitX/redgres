@@ -16,6 +16,14 @@ export function formatDay(value: string): string {
   return formatUtc(value).split(",")[0];
 }
 
+/**
+ * The name of the API key that did it, or null when it was a person. No key can sign in,
+ * so there "key NAME" is only what somebody typed as a user name.
+ */
+export function keyOfActor(actor: string, action: string): string | null {
+  return actor.startsWith("key ") && !action.startsWith("owner.") ? actor.slice(4) : null;
+}
+
 const actions: Record<string, string> = {
   "owner.login": "Sign in",
   "owner.logout": "Sign out",

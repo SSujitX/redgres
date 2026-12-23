@@ -19,6 +19,7 @@ The user is the owner of one server. The main tasks: see whether everything is r
 | | **Domain & Network** | `/domain` |
 | | **Logs** | `/logs` |
 | | **Terminal** | `/terminal` |
+| | **API and MCP** | `/api-keys`, its reference `/api-keys/reference` |
 | | **Expert tools** | `/tools` |
 | | **Documentation** | `/docs` |
 
@@ -314,7 +315,7 @@ A ticket shows a real password. It opens after a create, a reveal or a rotation.
 - **Copy request ID** copies the full ID, which also appears in the server log.
 - An empty value reads "Not recorded". It is never filled in.
 - Stored text is cleaned of control characters before it is painted.
-- Behind Cloudflare Tunnel the source address is the tunnel connector's. The page says so.
+- The source address is that of the browser or the program (`CF-Connecting-IP` behind the tunnel), and 127.0.0.1 through SSH. The page says so. An actor `key NAME` reads as API key NAME.
 
 ## System
 
@@ -397,6 +398,29 @@ What each part of the server writes down, one log at a time.
 - Scrolling to the top loads older lines. When the server stopped a long search early, the page says so and offers **Look further back**.
 - **Copy** takes the lines on the page, **Save** writes them to a file.
 - Hidden secrets read `[hidden]`. The page says once, under the list, that a log can still hold project data.
+
+## API and MCP
+
+Lets a script or an AI assistant work with the server. The rules behind it are in [ADR-017](decisions/ADR-017-api-keys-and-mcp.md); requests and messages in [API.md](API.md). Two views with an address each: **Keys and connection** and **Reference**.
+
+- **Keys** is a ruled list: name and first characters, what the key may do in words, last use (when, and from where), when it ends, **Delete**. In its last 14 days a key says **Ends soon**. An expired one stays and says **Expired**. Ten are shown, and a button shows the rest.
+- **New key** asks for a name, the rights, the days (90 at first) and the owner password. The rights stand in one grid: Read, Create, Show and renew passwords, Change and delete, each for PostgreSQL and Redis; Logs and Audit log below it. Read is ticked at the start. One text follows the ticks and says what comes of them: what an assistant reads goes to the company that runs it, passwords reach it in plain text, which switches are on now, and that no switch guards Redis users.
+- The new key is shown once, between the list and **Connect**, with the rules of a one-time password: leaving asks first until the key, or a setting that holds it, was copied, and it is gone from the page after every way out. While it is shown, settings are copied with the whole key and the button says **Copy with key**; on the page the key stays short there. Without it the settings hold `YOUR_KEY`.
+- On an address without encryption no key can be made. The page says why, shows the SSH command and links to **Domain & Network**. Deleting works there too.
+- Deleting asks once and without a password, because whoever finds a key in the wrong hands must be fast.
+- **Connect** has two choices, the way (**Through the domain**, **Through SSH**) and the client, and answers with a short numbered list. Secrets go into environment variables where the client reads them; only Claude Desktop keeps the key in its own file. Through the domain the first step is the service token of Cloudflare Access. Without a domain that way says what is missing.
+- **Reference** is made from `/api/v1/openapi.json`, so it cannot disagree with the server. A row has the method, what the call does, its path and the right it needs; opened, it has the details, the switch that must be on, the MCP tool, the fields and an example. Search looks for every word in all of that. Calls that no key may use stand last, below the reason. The arrow keys, Home and End move between the rows.
+
+The settings were compared with these pages on 23 December 2026. Compare again before changing one:
+
+| Client | Page | Tried against a server |
+|---|---|---|
+| Claude Code | <https://code.claude.com/docs/en/mcp> | Yes, `claude mcp list` connects |
+| Claude Desktop | <https://modelcontextprotocol.io/docs/develop/connect-local-servers>, <https://www.npmjs.com/package/mcp-remote> | No |
+| Cursor | <https://cursor.com/docs/mcp> | No |
+| VS Code | <https://github.com/microsoft/vscode-docs/blob/main/docs/agents/reference/mcp-configuration.md> | No |
+| Codex | <https://developers.openai.com/codex/mcp> | Its settings are accepted; no call was made |
+| Service token | <https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/>, <https://developers.cloudflare.com/cloudflare-one/access-controls/policies/> | No |
 
 ## Documentation
 

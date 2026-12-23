@@ -84,7 +84,9 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `CommandText` | The text of a command that may wrap: each line on its own, the rest of a long line indented, options and paths in one piece |
 | `CopyCommand` | One command with **Copy** beside it, for a page that waits until the owner has run it |
 | `.command-effect`, `.command-effect-stops` | What a command does to the server, in words: ink for a change, `warning` for an interruption |
-| `CommandLine`, `CopyBlock` | A server command of the documentation: title, what it changes or stops, the command in the full width, and **Copy** and **Put into terminal** below it at the right. `CopyBlock` is the part below the title, for any text to copy whole |
+| `CommandLine`, `CopyBlock` | A server command of the documentation: title, what it changes or stops, the command in the full width, and **Copy** and **Put into terminal** below it at the right. `CopyBlock` is the part below the title, for any text to copy whole; with `secret` it copies more than it shows, and its button says so |
+| `OneTime` (`useOneTime`, `LeaveQuestion`) | What a ticket does with something shown only once: leaving asks until it was copied, and so does closing the tab |
+| `.view-links`, `.view-link` | Links between two views of one page that have an address each. The current one is ink with a line below it |
 | `.ticket-url` | A URL in a credential ticket: one line that scrolls sideways |
 | `.terminal-frame`, `.terminal-bar` | The one frame of the terminal page. It holds the question for the password, the shell and every state between, so nothing jumps when the state changes |
 | `LockoutText` | What went wrong and, after too many attempts, the countdown, as one message. Sign-in, Terminal and, through `Dialog`, Change password |

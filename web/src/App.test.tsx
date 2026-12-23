@@ -6678,7 +6678,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
     fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
-    expect(await screen.findByText(/tunnel connector/)).toBeInTheDocument();
+    expect(await screen.findByText(/that of the browser or the program/)).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Source address" })).toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "Client IP" })).not.toBeInTheDocument();
   });

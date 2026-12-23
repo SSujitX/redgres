@@ -322,7 +322,7 @@ export function YourAccount() {
           Enter the present password and a new one. It needs at least 15 characters and must not be your user name. A
           sentence of several words is easy to remember and strong.
         </li>
-        <li>Sign in again. The change ends every session.</li>
+        <li>Sign in again. The change ends every session and every API key.</li>
       </ol>
       <H2>If you forgot the password</H2>
       <p>
@@ -340,6 +340,10 @@ export function YourAccount() {
       <H2>The passwords you may meet</H2>
       <Terms>
         <Term name="Redgres password">Opens the console and confirms changes. You set it here.</Term>
+        <Term name="API key">
+          Lets a script or an assistant in, with the rights you chose. You make it under <Ui>API and MCP</Ui>. See{" "}
+          <DocLink to="api-keys" />.
+        </Term>
         <Term name="Terminal password">
           Opens the terminal in the console. You set it on the server. See <DocLink to="terminal" />.
         </Term>

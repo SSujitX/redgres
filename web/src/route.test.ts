@@ -9,7 +9,7 @@ describe("page paths", () => {
         continue;
       }
       const page = entry.id as PageId;
-      expect(pagePath(page)).toMatch(/^\/[a-z/]*$/);
+      expect(pagePath(page)).toMatch(/^\/[a-z/-]*$/);
       expect(pageFromPath(pagePath(page))).toBe(page);
       expect(pageFromPath(`${pagePath(page)}/`)).toBe(page);
     }
