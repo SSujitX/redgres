@@ -18,7 +18,9 @@ const (
 
 	// storageUsageWait is how long the answer waits for the logs helper.
 	storageUsageWait = 5 * time.Second
-	auditPruneEvery  = 24 * time.Hour
+	// auditPruneEvery is short because one API key can cause thousands of events in
+	// an hour. A run with nothing to delete takes milliseconds.
+	auditPruneEvery = time.Hour
 )
 
 type storageDisk struct {
@@ -190,7 +192,7 @@ func (s *Server) writeLogLimit(mb int) {
 	}
 }
 
-// KeepAuditLogShort deletes old audit events until ctx ends: now, every day, and
+// KeepAuditLogShort deletes old audit events until ctx ends: now, every hour, and
 // when the owner chose to keep fewer days. One loop does all of it, so two runs
 // never overlap.
 func (s *Server) KeepAuditLogShort(ctx context.Context) {

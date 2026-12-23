@@ -346,7 +346,7 @@ GET answers:
 }
 ```
 
-`disk` is the file system that holds the state database; `free_bytes` is what ordinary programs can still write. It is `null` where it cannot be told. `system_bytes` is the systemd journal with the files that rsyslog keeps, `database_bytes` is what PostgreSQL and PgBouncer wrote. `used` is `null` when the logs helper does not answer within 5 seconds; the rest still comes. `oldest_at` is `null` when there are no events. The audit log never keeps more than about `max_events`: a daily run removes what is over it.
+`disk` is the file system that holds the state database; `free_bytes` is what ordinary programs can still write. It is `null` where it cannot be told. `system_bytes` is the systemd journal with the files that rsyslog keeps, `database_bytes` is what PostgreSQL and PgBouncer wrote. `used` is `null` when the logs helper does not answer within 5 seconds; the rest still comes. `oldest_at` is `null` when there are no events. The audit log never keeps more than about `max_events`: an hourly run removes what is over it.
 
 PUT logs takes `{"limit_mb":512,"owner_password":"…"}` and answers `{"limit_mb":512,"request_id":"…"}`. PUT audit takes `{"keep_days":90,"owner_password":"…"}` and answers `{"keep_days":90,"request_id":"…"}`. The password is needed only for a lower value than the current one, because that deletes records. Fewer days take effect at once, in the background.
 
