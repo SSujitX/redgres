@@ -72,8 +72,8 @@ for (const { width, height } of viewports) {
 test("a part that another page leads to stays below the top bar while the parts above it load", async ({ shellPage: page }) => {
   await page.setViewportSize({ width: 1280, height: 600 });
   await mockAccess(page, 700);
-  await page.goto("/logs");
-  await page.getByRole("button", { name: "Change the limit" }).click();
+  await page.goto("/audit");
+  await page.getByRole("button", { name: "Change how long they stay" }).click();
   await expect(page).toHaveURL(/\/settings$/);
   await expect(heading(page, "Logs and records")).toBeFocused();
   const first = await topOf(page, "Logs and records");
@@ -84,15 +84,29 @@ test("a part that another page leads to stays below the top bar while the parts 
   expect(first).toBeLessThan(300);
 });
 
-test("the menu opens the page at its top", async ({ shellPage: page }) => {
+test("a part is chosen for one visit only", async ({ shellPage: page }) => {
+  const title = (name: string) => page.getByRole("heading", { level: 1, name });
+  const menu = (name: string) => page.getByRole("navigation").first().getByRole("link", { name, exact: true });
   await page.setViewportSize({ width: 1280, height: 600 });
   await mockAccess(page);
-  await page.goto("/logs");
-  await page.getByRole("button", { name: "Change the limit" }).click();
-  await expect(heading(page, "Logs and records")).toBeFocused();
   await page.goto("/audit");
-  await page.getByRole("navigation").first().getByRole("link", { name: "Settings" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeInViewport();
+  const lead = page.getByRole("button", { name: "Change how long they stay" });
+  await lead.click();
+  await expect(heading(page, "Logs and records")).toBeFocused();
+
+  // Back, and forward again: each page starts at its own heading.
+  await page.goBack();
+  await expect(title("Audit")).toBeFocused();
+  await page.goForward();
+  await expect(title("Settings")).toBeFocused();
+
+  await page.goBack();
+  await lead.click();
+  await expect(heading(page, "Logs and records")).toBeFocused();
+  await menu("Audit").click();
+  await expect(title("Audit")).toBeFocused();
+  await menu("Settings").click();
+  await expect(title("Settings")).toBeFocused();
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });
 

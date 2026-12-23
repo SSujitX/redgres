@@ -199,6 +199,8 @@ test.describe("connection URLs", () => {
       expect(edges).toHaveLength(4);
       expect(new Set(edges.map(String)).size).toBe(1);
       await expect(ticket).not.toContainText("on this server only");
+      await ticket.getByRole("button", { name: "Done" }).click();
+      await expect(ticket).toHaveCount(0);
       await expectNothingSticksOut(page, page.getByRole("region", { name: "Database details" }));
     });
   }
