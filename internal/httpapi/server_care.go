@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/audit"
@@ -48,15 +49,17 @@ var defaultCareTimes = careTimes{start: 30 * time.Second, reboot: 5 * time.Minut
 type careHost struct {
 	unitFile, request, state, run, output string
 
-	boot func() (id string, startedAt time.Time)
-	job  func() (runs, known bool)
+	boot  func() (id string, startedAt time.Time)
+	job   func() (runs, known bool)
+	cache func() int64
 }
 
 func defaultCareHost() careHost {
 	return careHost{
 		unitFile: careUnitFile, request: servercare.RequestFile, state: servercare.StateFile, run: servercare.RunFile, output: servercare.OutputFile,
-		boot: hoststats.Boot,
-		job:  func() (bool, bool) { return hoststats.UnitRuns(careUnit) },
+		boot:  hoststats.Boot,
+		job:   func() (bool, bool) { return hoststats.UnitRuns(careUnit) },
+		cache: hoststats.FileCache,
 	}
 }
 
@@ -103,6 +106,10 @@ func (s *Server) readCareState() *servercare.State {
 		state.Clean = orEmpty(state.Clean)
 		for i := range state.Clean {
 			state.Clean[i].Items = orEmpty(state.Clean[i].Items)
+			// The size of the last look says nothing about the memory of now.
+			if state.Clean[i].Part == servercare.PartMemory && state.Clean[i].Count > 0 {
+				state.Clean[i].Bytes = max(0, s.care.cache())
+			}
 		}
 	}
 	return state
@@ -166,7 +173,9 @@ type careRun struct {
 
 	Updated int   `json:"updated"`
 	Removed int   `json:"removed"`
-	Freed   int64 `json:"freed"`
+	Freed   int64 `json:"freed"` // bytes on the disk
+	// FreedMemory is in bytes too.
+	FreedMemory int64 `json:"freed_memory"`
 }
 
 func (r *careRun) busy() bool { return r != nil && (r.Running || r.Waiting) }
@@ -199,7 +208,7 @@ func (s *Server) careNow(ask *careAsked, now time.Time) (asked, last *careRun) {
 	if run != nil && run.ID != "" {
 		last = careRunOf(run.Request)
 		last.StartedAt, last.Step = run.StartedAt.UTC(), run.Step
-		last.Failed, last.Updated, last.Removed, last.Freed = run.Failed, run.Updated, run.Removed, run.Freed
+		last.Failed, last.Updated, last.Removed, last.Freed, last.FreedMemory = run.Failed, run.Updated, run.Removed, run.Freed, run.FreedMemory
 		last.EndedAt = run.EndedAt
 		restarted := run.BootID != "" && bootID != "" && run.BootID != bootID
 		age := now.Sub(run.StartedAt)
@@ -370,6 +379,9 @@ func (a *careAsked) end(db *sql.DB, run *careRun) error {
 		meta["updated"] = run.Updated
 	case servercare.Clean:
 		meta["removed"], meta["freed"] = run.Removed, run.Freed
+		if slices.Contains(a.request.Parts, servercare.PartMemory) {
+			meta["freed_memory"] = run.FreedMemory
+		}
 	}
 	if err := a.record(tx, outcome, meta); err != nil {
 		return err

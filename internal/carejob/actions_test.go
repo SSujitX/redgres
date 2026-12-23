@@ -119,7 +119,7 @@ func TestUpdateWithAServiceThatWasOff(t *testing.T) {
 func TestClean(t *testing.T) {
 	s, plan := looked(t)
 	run := s.do(servercare.Request{Action: servercare.Clean, Plan: plan, Parts: servercare.Parts})
-	if run.Failed != "" || run.Removed != 4 || run.Freed != 50+5+700+1000 {
+	if run.Failed != "" || run.Removed != 4 || run.Freed != 50+5+700+1000 || run.FreedMemory != 3000-200 {
 		t.Errorf("%+v", run)
 	}
 	if got := strings.Join(s.pkgs.removed, " "); got != "nano_7.1_amd64.deb linux-image-6.8.0-40-generic" {
@@ -135,8 +135,27 @@ func TestClean(t *testing.T) {
 	// Only what was asked for.
 	s, plan = looked(t)
 	run = s.do(servercare.Request{Action: servercare.Clean, Plan: plan, Parts: []servercare.Part{servercare.PartCrashes}})
-	if run.Failed != "" || run.Removed != 1 || run.Freed != 5 || len(s.pkgs.removed) > 0 || s.sys.did("image rm") {
+	if run.Failed != "" || run.Removed != 1 || run.Freed != 5 || len(s.pkgs.removed) > 0 || s.sys.did("image rm") || s.sys.dropped > 0 {
 		t.Errorf("%+v", run)
+	}
+
+	// The memory alone. What it holds has changed since the look, and may.
+	memory := []servercare.Part{servercare.PartMemory}
+	s, plan = looked(t)
+	s.sys.cache = 9000
+	run = s.do(servercare.Request{Action: servercare.Clean, Plan: plan, Parts: memory})
+	if run.Failed != "" || run.Removed != 0 || run.Freed != 0 || run.FreedMemory != 9000-200 || len(s.pkgs.removed) > 0 {
+		t.Errorf("%+v", run)
+	}
+	// In a container the kernel is not ours to ask.
+	s, plan = looked(t)
+	s.sys.cache = -1
+	run = s.do(servercare.Request{Action: servercare.Clean, Plan: plan, Parts: memory})
+	if run.Failed != "" || run.FreedMemory != 0 || s.sys.dropped > 0 {
+		t.Errorf("%+v", run)
+	}
+	if entry := s.lastState().Clean[4]; entry.Part != servercare.PartMemory || entry.Count != 0 || entry.Bytes != 0 {
+		t.Errorf("%+v", entry)
 	}
 }
 

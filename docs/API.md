@@ -361,7 +361,7 @@ Errors: a value that is not in the list `400` `validation_error` with `fields.li
 | GET | `/api/v1/server/care` | Updates, what can be cleaned up, and the last action (`platform.read`) |
 | GET | `/api/v1/server/care/output` | The end of what the last action printed (`platform.settings`, console only) |
 | POST | `/api/v1/server/care/check` | Look again (`platform.settings` + CSRF, console only) |
-| POST | `/api/v1/server/care/update` | Install the updates of Ubuntu (the same, and the owner password) |
+| POST | `/api/v1/server/care/update` | Install the updates of the system (the same, and the owner password) |
 | POST | `/api/v1/server/care/clean` | Remove what nothing needs any more (as update) |
 | POST | `/api/v1/server/care/restart` | Restart one service (as update) |
 | POST | `/api/v1/server/care/reboot` | Restart the server (as update) |
