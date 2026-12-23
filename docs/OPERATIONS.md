@@ -126,6 +126,8 @@ docker ps --filter name=redgres-
 8. Monitor logs/audit/latency/errors through observation window.
 9. Nothing to clean up: the update keeps the running release and the two before it.
 
+An update or rollback does not fail because of a line in `/etc/redgres/redgres.env`. Of a setting that stands there twice, the last counts. Zero bytes, lines above 8 KB and everything after 256 KB are removed before the other steps, and the installer says so. If Redgres then does not answer, the installer tries the settings it ran with after the last update (`/opt/redgres/.last-settings`), or, on a full installation without that copy, those of the installer. An active domain stays. What did not work is in `/etc/redgres/redgres.env.refused`: compare the two files, add what you miss, restart `redgres`, and delete it. If nothing helps, the settings are left as they were and the former release comes back.
+
 PostgreSQL/PgBouncer/extension packages are not part of an ordinary Redgres application update. Apply those only through a separately approved plan from [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md), with exact package and extension release notes, database backups, preload/config diff, capacity review, maintenance window and restore evidence.
 
 ## Updates and restarts of the server
@@ -133,8 +135,8 @@ PostgreSQL/PgBouncer/extension packages are not part of an ordinary Redgres appl
 The page **Updates and clean-up** of the console installs the updates of the system, removes what nothing needs any more, restarts one service or the whole server, and installs a new release of Redgres. The root job `redgres-care` does the work ([ADR-020](decisions/ADR-020-live-stats-and-server-care.md)). It looks once a day, and it changes nothing that nobody asked for.
 
 - **An update installs exactly the versions of the list.** When the package servers offer something else by then, nothing is changed and the page shows the new list. Changed settings files are kept as they are.
-- **What restarts PostgreSQL, PgBouncer or Redis is a choice of its own.** Those packages come last, so the databases are down for their installation only. Not offered here: a new major version of PostgreSQL, packages that are held (`apt-mark hold`), updates that would remove other packages, and updates that the system still rolls out in steps.
-- **Free up** on **Live stats** does the same clean-up and can also give back the memory that holds copies of files. Nothing is lost by that, but databases read from the disk until the copies are back, so do not make a habit of it. Memory that programs use is not freed this way.
+- **What restarts PostgreSQL, PgBouncer or Redis is a choice of its own.** Those packages come last, so the databases are down for their installation only. When the packages do not restart their service themselves (`/usr/sbin/policy-rc.d`), the job does. Not offered here: a new major version of PostgreSQL, packages that are held (`apt-mark hold`), updates that would remove other packages, and updates that the system still rolls out in steps.
+- **Free up** on **Live stats** does the same clean-up and can also give back the memory that holds copies of files. Nothing is lost by that, but databases read from the disk until the copies are back, so do not make a habit of it; a second time within ten minutes is refused. Memory that programs use is not freed this way.
 - **No service is restarted because of a library.** The page names the services that still run the old version, and whether the server itself needs a restart.
 - **A restart of the server is refused in the first ten minutes after its start**, while packages are being installed, and while Redgres is being updated.
 

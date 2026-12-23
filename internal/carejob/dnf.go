@@ -54,7 +54,6 @@ type dnf struct {
 	patience time.Duration
 	poll     time.Duration
 	fetched  []File
-	resolved map[string][]servercare.Package // by what was wanted
 }
 
 var dnfEnv = []string{
@@ -176,12 +175,7 @@ func (d *dnf) Resolve(ctx context.Context, want []servercare.Package) ([]serverc
 	if err != nil {
 		return nil, err
 	}
-	all, err := plain(rows)
-	if d.resolved == nil {
-		d.resolved = map[string][]servercare.Package{}
-	}
-	d.resolved[strings.Join(wanted(want), " ")] = all
-	return all, err
+	return plain(rows)
 }
 
 func (d *dnf) resolve(ctx context.Context, want []servercare.Package) (rows []dnfPackage, err error) {
@@ -227,14 +221,14 @@ func (d *dnf) Fits(ctx context.Context, all []servercare.Package) error {
 	return nil
 }
 
-func (d *dnf) Download(ctx context.Context, want []servercare.Package) error {
+func (d *dnf) Download(ctx context.Context, all []servercare.Package) error {
 	ctx, cancel := context.WithTimeout(ctx, downloadTime)
 	defer cancel()
 	before, err := d.Downloads()
 	if err != nil {
 		return err
 	}
-	err = d.do(ctx, "download", wanted(want)...)
+	err = d.do(ctx, "download", wanted(all)...)
 	after, listErr := d.Downloads()
 	for _, file := range after {
 		if !slices.Contains(before, file) {
@@ -247,19 +241,13 @@ func (d *dnf) Download(ctx context.Context, want []servercare.Package) error {
 	return errors.Join(err, listErr)
 }
 
-// Install does what the last Resolve of these packages said, new ones included, or
-// nothing.
-func (d *dnf) Install(ctx context.Context, want []servercare.Package) error {
+// Install gives dnf.py the whole list, and that does this or nothing.
+func (d *dnf) Install(ctx context.Context, all []servercare.Package) error {
 	// From here on rpm must come to its end, also when the server goes down.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), installTime)
 	defer cancel()
-	args := wanted(want)
-	agreed, ok := d.resolved[strings.Join(args, " ")]
-	if !ok {
-		return errors.New("nobody asked what this installation does")
-	}
-	args = append(args, "--")
-	for _, p := range agreed {
+	args := append(wanted(all), "--")
+	for _, p := range all {
 		args = append(args, p.Name+"="+p.From+"="+p.To)
 	}
 	return d.do(ctx, "install", args...)

@@ -143,7 +143,7 @@ func readAll(from io.Reader, limit int64) ([]byte, error) {
 	return body, err
 }
 
-func (h Host) DropRequest() error { return h.Remove(servercare.RequestFile) }
+func (Host) DropRequest() error { return os.Remove(servercare.RequestFile) }
 
 func (Host) Read(path string) ([]byte, error) {
 	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)

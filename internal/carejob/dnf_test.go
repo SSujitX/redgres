@@ -109,15 +109,8 @@ func TestDnfRestarts(t *testing.T) {
 }
 
 func TestDnfInstallsWhatTheOwnerSaw(t *testing.T) {
-	const all = `[{"name":"glibc","from":"2.34-1.el9","to":"2.34-2.el9"},{"name":"libnew","from":"","to":"1:3.0~rc1-1.el9"}]`
 	want := []servercare.Package{glibc, newLib}
-	d, sys, seen := newDnf(t, answer{part: "resolve", text: all}, answer{part: "download", text: "Downloaded glibc\n"}, answer{part: "install", text: "Upgrading glibc\n"})
-	if err := d.Install(t.Context(), want); err == nil || len(sys.ran) > 0 {
-		t.Errorf("nobody asked what it does: %q", sys.ran)
-	}
-	if _, err := d.Resolve(t.Context(), want); err != nil {
-		t.Fatal(err)
-	}
+	d, sys, seen := newDnf(t, answer{part: "download", text: "Downloaded glibc\n"}, answer{part: "install", text: "Upgrading glibc\n"})
 	if err := errors.Join(d.Download(t.Context(), want), d.Install(t.Context(), want)); err != nil {
 		t.Fatal(err)
 	}
@@ -127,8 +120,8 @@ func TestDnfInstallsWhatTheOwnerSaw(t *testing.T) {
 		"download glibc=2.34-2.el9",
 		"install glibc=2.34-2.el9 -- glibc=2.34-1.el9=2.34-2.el9 libnew==1:3.0~rc1-1.el9",
 	} {
-		if sys.ran[i+1] != want {
-			t.Errorf("%q", sys.ran[i+1])
+		if sys.ran[i] != want {
+			t.Errorf("%q", sys.ran[i])
 		}
 	}
 	if text := seen.String(); !strings.Contains(text, "Upgrading glibc") || strings.Contains(text, "import dnf") || strings.Contains(text, "--") {
@@ -153,7 +146,6 @@ func TestDnfSaysWhyItFailed(t *testing.T) {
 
 func TestDnfWaits(t *testing.T) {
 	d, sys, _ := newDnf(t, answer{part: "install"})
-	d.resolved = map[string][]servercare.Package{"glibc=2.34-2.el9": {glibc}}
 	var steps []string
 	d.step = func(step string) { steps = append(steps, step) }
 	sys.busy = 2
