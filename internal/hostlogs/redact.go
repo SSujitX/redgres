@@ -383,3 +383,14 @@ func looksLikeKeyLine(line string) bool {
 	}
 	return upper && lower && digit
 }
+
+// Redact makes the output of a program harmless to show, with the rules of the
+// logs. Every line stands alone, so a quote that nobody closed hides one line.
+func Redact(output string) string {
+	until := time.Now().Add(maxHiding)
+	lines := strings.Split(clean(output), "\n")
+	for i, line := range lines {
+		lines[i] = hideSecretsUntil(line, until)
+	}
+	return strings.Join(lines, "\n")
+}

@@ -202,3 +202,25 @@ func TestHideSecretsIsLinear(t *testing.T) {
 		}
 	}
 }
+
+func TestRedactOutput(t *testing.T) {
+	in := "Setting up postgresql-17 (17.7-1) ...\r\n\x1b[31mE: password=hunter22\x1b[0m\nsays 'it is not closed password\nFetched 12 kB\n"
+	got := Redact(in)
+	if strings.Contains(got, "hunter22") || strings.ContainsAny(got, "\x1b\r") {
+		t.Fatalf("%q", got)
+	}
+	lines := strings.Split(got, "\n")
+	if len(lines) != 5 || lines[0] != "Setting up postgresql-17 (17.7-1) ..." || lines[3] != "Fetched 12 kB" || lines[4] != "" {
+		t.Fatalf("%q", lines)
+	}
+	if Redact("") != "" {
+		t.Fatal("nothing became something")
+	}
+	// 64 KB of what is hard for the rules must not hold up an answer.
+	start := time.Now()
+	Redact(strings.Repeat("a=", 32<<10))
+	Redact(strings.Repeat("password=x\n", 6000))
+	if took := time.Since(start); took > 4*maxHiding {
+		t.Fatalf("took %v", took)
+	}
+}
