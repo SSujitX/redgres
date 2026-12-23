@@ -1,0 +1,33 @@
+# ADR-020: Live stats of the server, updates and clean-up
+
+Status: Accepted
+Date: 2026-12-24
+
+## Context
+
+The console shows whether PostgreSQL and Redis answer, but not how the server under them is doing, and an owner who wants to update Ubuntu, remove old kernels or restart the server needs SSH or the terminal. Both belong into the console. Reading the state of a server is harmless; installing packages and restarting it is the most powerful thing the console offers besides the terminal.
+
+## Decision
+
+1. **The web process reads the stats itself, without more rights.** `/proc`, `/sys/fs/cgroup` and `statfs` are open to every account. It keeps the last hour in memory, not on disk. Of a process it shows the name, the account, processor time and memory; never the command line, because programs get passwords that way.
+2. **A root job looks after the server, not the web process.** The console writes a request to `/var/lib/redgres/server-care.request`; `redgres care run`, started by a systemd path unit, checks it again and writes what it found and did to `/var/lib/redgres-care/`. `internal/servercare` is the whole language between the two.
+3. **Six fixed actions:** look for updates; install the updates of Ubuntu (security only, or all); remove what nothing needs any more; restart one service; restart the server; install the newest release of Redgres. A request never holds a command, a package name, an address or a path.
+4. **What the owner saw is what happens.** The job resolves every package to an exact version when it looks. An update or a clean-up names that plan; if it is not the same any more, the job changes nothing and shows the new one. Packages are installed with these versions, and nothing is removed by an update.
+5. **Updates that restart PostgreSQL, PgBouncer or Redis are a separate choice**, off by default, and the console says which services go down. An update never changes the major version of PostgreSQL ([COMPATIBILITY.md](../COMPATIBILITY.md) section 4); Redis, pgAdmin and Redis Insight are pinned images and change with a release of Redgres. Services are not restarted behind the owner's back because a library changed: the console names the ones that still run the old one.
+6. **A clean-up only takes what can be fetched again or what nobody reads:** downloaded packages, packages that nothing needs (old kernels, never the running one), old images of the three programs above, crash reports. It never touches databases, their packages, backups, logs ([ADR-018](ADR-018-space-for-logs-and-records.md) limits those), settings, or images and containers of others.
+7. **The owner password for every action** except looking, a clear sentence about what goes down, and an audit event for the request and for the end. API keys and MCP can read the stats and what the last look found; no key can start an action.
+8. **Upgrading Redgres runs the `upgrade.sh` that came with the installed, checksummed release**: the same transaction as on the command line, with snapshot, health check and return to the old release when it fails.
+9. **A look runs once a day** and when the owner asks. The lists of Ubuntu and the name of the newest release at GitHub are the only things it fetches. Nothing is installed without the owner.
+
+## Consequences
+
+- Installing packages runs their scripts as root, so this job cannot be locked in like the other root jobs. Its rule is a short list of actions and no free text.
+- Whoever takes over the web process can ask for these actions without the password: install genuine updates, clean up, restart services or the server, install a genuine release of Redgres. They get no command, no package of their own choice and no older version. The job refuses a second restart of the server within ten minutes, so that it stays reachable over SSH.
+- A request that is older than two minutes is ignored, so nothing happens again after a restart.
+- `unattended-upgrades` of Ubuntu stays as it is. The console shows whether it is on.
+
+## Alternatives
+
+- **A button that types `apt upgrade` into the terminal.** The terminal is off on most servers, the result is a wall of text, and PostgreSQL would restart without a warning.
+- **`docker system prune`, clearing `/tmp` and the journal, as other panels do.** On a server that also does other things this removes what belongs to somebody else.
+- **An agent for metrics and a time series database.** One server and one hour need neither.
