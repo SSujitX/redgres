@@ -199,9 +199,9 @@ test.describe("live stats", () => {
     await mockCare(page);
     await page.goto("/stats");
     await expect(page.locator(".stats-problems p")).toHaveCount(4);
-    await page.locator(".disks").getByRole("button", { name: "Clean up" }).click();
-    await expect(page).toHaveURL(/\/updates$/);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Updates and clean-up");
+    await page.locator(".stats-problems").getByRole("button", { name: "Make room" }).first().click();
+    await expect(page.getByRole("dialog", { name: "Free up memory and disk?" }).getByRole("checkbox").first()).toBeVisible();
+    await expect(page).toHaveURL(/\/stats$/);
   });
 
   test("are drawn under the policy of the console, and in the colours of the system", async ({ shellPage: page }) => {
@@ -300,6 +300,7 @@ test.describe("updates and clean-up", () => {
     const dialog = page.getByRole("dialog", { name: "Install 11 updates?" });
     await expect(dialog.getByLabel("Your Redgres password")).toBeFocused();
     await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Install 11 updates" })).toBeFocused();
 
     await databases.focus();

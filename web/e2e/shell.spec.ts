@@ -438,8 +438,8 @@ test.describe("page navigation", () => {
     await expect(redis).toHaveAttribute("aria-expanded", "false");
     await expect(keys).toBeHidden();
     await expect(nav.getByRole("link", { name: "Databases" })).toBeVisible();
-    // Four rows of 28px, each with 2px above it.
-    await expect.poll(async () => before!.y - (await server.boundingBox())!.y).toBe(120);
+    // Four rows of 30px, each with 2px above it.
+    await expect.poll(async () => before!.y - (await server.boundingBox())!.y).toBe(128);
     // What is folded away is no stop for the keyboard.
     await redis.press("Tab");
     await expect(server).toBeFocused();
@@ -526,7 +526,7 @@ test.describe("page navigation", () => {
 
   test("the whole menu stands in the window, every row on one line", async ({ shellPage }) => {
     const nav = shellPage.getByRole("navigation", { name: "Primary" });
-    for (const [width, height, row] of [[1600, 1000, 34], [1440, 860, 30], [1280, 800, 28], [1280, 780, 28]]) {
+    for (const [width, height, row] of [[1600, 1000, 34], [1440, 860, 30], [1280, 800, 30], [1280, 780, 28], [1280, 700, 26], [1280, 640, 24]]) {
       await shellPage.setViewportSize({ width, height });
       expect(await overflowing(shellPage), `${width}x${height}`).toBe(0);
       const rows = await nav.locator("a, .nav-tree-name").evaluateAll((all) => all.map((one) => (one as HTMLElement).offsetHeight));
@@ -535,11 +535,11 @@ test.describe("page navigation", () => {
     }
     // The name of the open page is bold, and the longest one still fits.
     await nav.getByRole("link", { name: "Updates and clean-up" }).click();
-    await expect(nav.getByRole("link", { name: "Updates and clean-up" })).toHaveCSS("height", "28px");
+    await expect(nav.getByRole("link", { name: "Updates and clean-up" })).toHaveCSS("height", "24px");
   });
 
   test("a menu that is higher than the window scrolls to its end, and the health stays in view", async ({ shellPage }) => {
-    await shellPage.setViewportSize({ width: 1280, height: 640 });
+    await shellPage.setViewportSize({ width: 1280, height: 560 });
     const nav = shellPage.getByRole("navigation", { name: "Primary" });
     expect(await overflowing(shellPage)).toBeGreaterThan(0);
     const last = nav.getByRole("link", { name: "Documentation" });
@@ -547,7 +547,7 @@ test.describe("page navigation", () => {
     await nav.hover();
     await shellPage.mouse.wheel(0, 600);
     await expect(last).toBeInViewport({ ratio: 1 });
-    await expect(shellPage.locator(".app-sidebar").getByLabel("Aggregate health: Healthy")).toBeInViewport({ ratio: 1 });
+    await expect(shellPage.locator("header").getByLabel("Aggregate health: Healthy")).toBeInViewport({ ratio: 1 });
     expect(await shellPage.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   });
 
