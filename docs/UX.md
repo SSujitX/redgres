@@ -58,8 +58,9 @@ The user is the owner of one server. The main tasks: see whether everything is r
 ## Search
 
 - Open it with **Search**, `/`, or Ctrl/Cmd+K. The keys do nothing while the owner types in a field or a dialog is open.
-- It finds pages, documentation articles, project databases and Redis ACL users. Protected ACL users are left out. Rows and Redis keys are searched on their own pages.
+- It finds pages, documentation articles and their headings, server commands, project databases and Redis ACL users. Protected ACL users are left out. Rows and Redis keys are searched on their own pages.
 - It only opens things. It never runs an action or shows a credential.
+- Articles, headings and commands are found by the start of their words, all of which must fit. At most 8 articles, 5 headings and 6 commands show, so that databases and pages stay in sight. A heading opens its article there; a command opens **All commands** at that command.
 - Pages and articles are matched in the browser. The server is asked shortly after typing stops, and an older request is cancelled.
 - If the server search fails, page and article results stay. If only one service fails, its group says **Unavailable** or **Not set up** and the others stay.
 - Arrow keys move through the results; Up from the first returns to the field. Escape, **Close search** or the backdrop closes it.
@@ -391,12 +392,14 @@ A root shell on this server. The rules behind it are in [ADR-016](decisions/ADR-
 ## Documentation
 
 - The contents are grouped: **Start**, **PostgreSQL**, **Redis**, **Server**, **Help**. An article is complete: what the thing is, what to do step by step, what can go wrong.
-- A server command stands on its own line with **Copy** and **Put into terminal**, which opens the terminal with the command at the prompt, not run. Commands that stop something or change data say so before the command.
-- **All commands** lists every command on one page with a filter.
+- A server command stands below its title with **Copy** and **Put into terminal**, which opens the terminal with the command at the prompt, not run. One that alters the server says **Makes a change.** before the command, one that stops a service or ends connections **Causes an interruption.** All others only read. A long command wraps, and the rest of the line stands a little to the right. What is copied is the command itself.
+- Program code and commands for another computer have **Copy** only.
+- **All commands** lists every command on one page, by subject, with the field **Filter commands**. The contents have no filter: five groups are quick to read, and Search finds the rest.
+- An article with four headings or more lists them under **In this article**, from 1540px beside the text. **Previous** and **Next** at the end follow the order of the contents.
 - Articles name buttons and pages exactly as the console does, and commands exactly as the installed release does.
-- From 1024px the article stands beside the contents. Below, it replaces them and **Back to documentation** returns.
+- From 1024px the article stands beside the contents, which stay in view and scroll on their own. Below, it replaces them and **Back to documentation** returns.
 - An article is a step in the browser history: Back returns to the list, on the article it came from, and a reload keeps the article open.
-- Articles are part of the application, and Search finds them by title, subject and heading.
+- Articles and commands are part of the application. The commands are data (`web/src/features/docs/commands.ts`), so that the articles, **All commands** and the terminal show the same.
 
 ## Accessibility
 

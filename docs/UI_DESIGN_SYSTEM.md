@@ -80,6 +80,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `UrlText` | A URL in the page. It wraps after a separator, not inside a name |
 | `NameText` | A database, role, user or key name that may be long. It wraps after `_`, `.`, `-` or `:`, not inside a word |
 | `.command-line` | A command the owner runs in a terminal, on its own line |
+| `CommandLine`, `CopyBlock` | A server command of the documentation: title, what it changes or stops, the command, **Copy** and **Put into terminal**. `CopyBlock` is the part below the title, for any text to copy whole |
 | `.ticket-url` | A URL in a credential ticket: one line that scrolls sideways |
 | `confirmLeave`, `useLeaveGuard` (`leaveGuard.ts`) | Everything that leaves a page asks here first, so a one-time password can stop it |
 | `ServiceLead` with `.service-row`, `StateText` | One service or tool: mark, name, purpose, state. Overview, System and Expert tools share it |
