@@ -38,7 +38,7 @@ func (j *Job) unit(service servercare.Service) string {
 	case servercare.ServicePostgreSQL:
 		body, err := j.sys.Read(clusterRecord)
 		if m := clusterLine.FindSubmatch(body); err == nil && m != nil {
-			return fmt.Sprintf("postgresql@%s-%s.service", m[1], m[2])
+			return j.sys.Family().PostgresUnit(string(m[1]), string(m[2]))
 		}
 	case servercare.ServicePgBouncer:
 		return "pgbouncer.service"

@@ -15,6 +15,7 @@ import (
 	"runtime/debug"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/hostsystem"
 	"github.com/SSujitX/redgres/internal/servercare"
 )
 
@@ -49,7 +50,11 @@ func New(sys System, log *slog.Logger) *Job {
 	j := &Job{sys: sys, log: log, out: &output{}, poll: time.Second, goDown: 5 * time.Minute}
 	// PostgreSQL that was not shut down cleanly reads its log first.
 	j.comeBack = 2 * time.Minute
-	if sys.Exists(aptGet) {
+	// By the system and not by the program: there is an apt for AlmaLinux too.
+	switch rhel := sys.Family() == hostsystem.RHEL; {
+	case rhel && sys.Exists(dnfProgram) && sys.Exists(dnfPython):
+		j.packages = &dnf{sys: sys, out: j.out, step: j.step, patience: 5 * time.Minute, poll: 2 * time.Second}
+	case !rhel && sys.Exists(aptGet):
 		j.packages = &apt{sys: sys, out: j.out, step: j.step, patience: 5 * time.Minute, poll: 2 * time.Second}
 	}
 	return j

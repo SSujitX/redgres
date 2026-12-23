@@ -1,0 +1,371 @@
+# The questions and actions of dnf.go, answered by the library of dnf 4 itself: what
+# dnf prints is made for people. The last line of a question is its answer as JSON.
+#
+#   refresh                              fetch the lists
+#   updates  SERVICE=PATTERN...          what they offer
+#   resolve  NAME=VERSION...             what an installation of these does in all
+#   download NAME=VERSION...
+#   install  NAME=VERSION... -- NAME=VERSION...   the second list may come along
+#   count    NAME=VERSION...             how many are installed
+#   unused   KERNEL PATTERN              what nothing needs; the pattern names what stays
+#   remove   NAME=VERSION...
+#
+# Exit codes: 75 another program works with packages, 69 no server answers, 28 the disk
+# is full, 1 everything else.
+import functools
+import json
+import re
+import sys
+
+import dnf
+import dnf.callback
+import dnf.exceptions
+import dnf.lock
+import dnf.repo
+import dnf.selector
+import hawkey
+import libdnf.transaction
+
+BUSY, OFFLINE, FULL = 75, 69, 28
+
+
+class Stop(Exception):
+    pass
+
+
+def local(url):
+    return url.startswith(("file:///", "/"))
+
+
+class RepoKeys:
+    """Lists can be signed too. As for packages, only a key that root put on this
+    server counts."""
+
+    def _confirm(self, id, userid, fingerprint, url, timestamp):
+        return local(url)
+
+
+class Downloads(dnf.callback.DownloadProgress):
+    def end(self, payload, status, msg):
+        if status is dnf.callback.STATUS_OK:
+            print("Downloaded", payload)
+        elif msg:
+            print(payload, msg)
+
+
+class Steps(dnf.callback.TransactionProgress):
+    last = None
+
+    def progress(self, package, action, ti_done, ti_total, ts_done, ts_total):
+        now = (str(package), action)
+        if now != self.last and action in dnf.transaction.ACTIONS and action != dnf.callback.PKG_VERIFY:
+            print("%s %s (%s/%s)" % (dnf.transaction.ACTIONS[action], package, ts_done, ts_total))
+        self.last = now
+
+    def scriptout(self, msgs):
+        if msgs:
+            print(msgs.decode(errors="replace") if isinstance(msgs, bytes) else msgs)
+
+    def error(self, message):
+        print(message)
+
+
+def own(repo):
+    """The package servers of the system and of PostgreSQL."""
+    return repo.id in ("baseos", "appstream", "extras", "crb") or repo.id.startswith("pgdg") or "postgresql.org/" in " ".join(repo.baseurl)
+
+
+def start(repos=True, fresh=False):
+    # Lists are fetched by refresh alone. The rest takes what is there, however old, so
+    # that a plan stays the same until it is carried out.
+    dnf.repo.Repo.DEFAULT_SYNC = dnf.repo.SYNC_TRY_CACHE if fresh else dnf.repo.SYNC_LAZY
+    base = dnf.Base()
+    conf = base.conf
+    conf.read()
+    conf.substitutions.update_from_etc(conf.installroot)
+    conf.exit_on_lock = True
+    conf.timeout, conf.retries = 20, 2
+    conf.best = False  # one update that cannot be installed does not hold up the others
+    conf.obsoletes = False
+    conf.install_weak_deps = False
+    conf.installonly_limit = 0  # an update leaves the old kernels to the clean-up
+    conf.clean_requirements_on_remove = False
+    conf.keepcache = True  # dnf.go removes what it downloaded
+    base.setup_loggers()
+    base.args = ["redgres care:"] + sys.argv[1:2]  # for "dnf history"
+    base.init_plugins()  # versionlock holds packages back
+    base.pre_configure_plugins()
+    if repos:
+        base.read_all_repos()
+    base.configure_plugins()
+    for repo in base.repos.iter_enabled():
+        repo._set_key_import(RepoKeys())
+        repo.skip_if_unavailable = not own(repo)
+    if not fresh:
+        base.fill_sack(load_available_repos=repos)
+    return base
+
+
+def label(base, p):
+    """The name, with the architecture when it is not the one of this server."""
+    return p.name if p.arch in native(base) else p.name + "." + p.arch
+
+
+def native(base):
+    return (base.conf.substitutions["arch"], base.conf.substitutions["basearch"], "noarch")
+
+
+def find(base, query, name, version=None):
+    query = query.filter(evr=version) if version else query
+    found = [p for p in query.filter(name=name) if p.arch in native(base)]
+    if not found and "." in name:
+        name, _, arch = name.rpartition(".")
+        found = list(query.filter(name=name, arch=arch))
+    return sorted(found)
+
+
+def kernels(base):
+    """Packages of which several versions stand side by side."""
+    return base._get_installonly_query(base.sack.query().installed())
+
+
+def twins(base):
+    """What an installation that was cut short left in two versions, oldest first."""
+    query = base.sack.query().installed()
+    found = query.duplicated().difference(kernels(base))
+    return [sorted(p) for p in found._na_dict().values() if len(p) > 1]
+
+
+def secure(old, new):
+    """Whether a security update stands between the installed version and the new one."""
+    for advisory in old.get_advisories(hawkey.GT):
+        if advisory.type == hawkey.ADVISORY_SECURITY:
+            for p in advisory.packages:
+                if p.name == old.name and p.arch == new.arch and new.base.sack.evr_cmp(old.evr, p.evr) < 0 <= new.base.sack.evr_cmp(new.evr, p.evr):
+                    return True
+    return False
+
+
+def plan(base):
+    """What the transaction would do. It must not take anything away."""
+    rows = []
+    installed = base.sack.query().installed()
+    staying = {p.name + "." + p.arch for p in installed} if twins(base) else ()
+    for item in base.transaction or ():
+        p = item.pkg
+        if item.action in (dnf.callback.PKG_INSTALL, dnf.callback.PKG_UPGRADE, dnf.callback.PKG_REINSTALL, dnf.callback.PKG_OBSOLETE):
+            before = find(base, installed, label(base, p))
+            rows.append({
+                "name": label(base, p), "from": before[-1].evr if before else "", "to": p.evr,
+                "security": bool(before) and secure(before[0], p),
+                "download": p.downloadsize, "bytes": p.installsize,
+                "was": 0 if not before or before[-1] in kernels(base) else before[-1].installsize,
+            })
+        elif item.action in (dnf.callback.PKG_UPGRADED, dnf.callback.PKG_REINSTALLED):
+            pass
+        elif item.action != dnf.callback.PKG_REMOVE or p.name + "." + p.arch not in staying:
+            raise Stop("dnf would remove %s for an update" % p)
+    return sorted(rows, key=lambda r: r["name"])
+
+
+def upgrade(base):
+    """Marks every update that replaces no other package."""
+    while True:
+        base.reset(goal=True)
+        base.upgrade_all()
+        base.resolve()
+        greedy = [i.pkg for i in base.transaction or () if i.action in dnf.transaction.FORWARD_ACTIONS and any(o.name != i.pkg.name for o in base.goal.obsoleted_by_package(i.pkg))]
+        if not greedy:
+            return plan(base)
+        base.sack.add_excludes(base.sack.query().filterm(pkg=greedy))
+
+
+def updates(base, *services):
+    found = upgrade(base)
+    for service in services:
+        service, _, pattern = service.partition("=")
+        names = [r["name"] for r in found if re.fullmatch(pattern, r["name"].partition(".")[0])]
+        for r in found:
+            r.setdefault("restarts", [])
+        if not names:
+            continue
+        # What dnf leaves out when these stay as they are cannot be installed without
+        # them.
+        hold = base.sack.query().available().filterm(name=[n.partition(".")[0] for n in names]).apply()
+        base.sack.add_excludes(hold)
+        without = {(r["name"], r["to"]) for r in upgrade(base)}
+        base.sack.remove_excludes(hold)
+        for r in found:
+            if (r["name"], r["to"]) not in without:
+                r["restarts"].append(service)
+    names = {r["name"] for r in found}
+    for pair in twins(base):
+        if label(base, pair[-1]) not in names:
+            found.append({"name": label(base, pair[-1]), "from": pair[-1].evr, "to": pair[-1].evr, "security": secure(pair[0], pair[-1]),
+                          "restarts": [s.partition("=")[0] for s in services if re.fullmatch(s.partition("=")[2], pair[-1].name)]})
+            names.add(found[-1]["name"])
+    every = base.sack.query(flags=hawkey.IGNORE_REGULAR_EXCLUDES).upgrades()
+    return {"packages": sorted(found, key=lambda r: r["name"]), "held": sorted({label(base, p) for p in every} - names)}
+
+
+def want(base, wanted):
+    """Marks these packages in these versions."""
+    installed, offered = base.sack.query().installed(), base.sack.query().available()
+    base.reset(goal=True)
+    for name, version in wanted:
+        here, there = find(base, installed, name), find(base, offered, name, version)
+        if here and here[-1].evr == version:
+            for old in here[:-1]:
+                base.package_remove(old)
+            if len(here) > 1 and there:
+                base.package_reinstall(there[0])
+        elif there:
+            target = dnf.selector.Selector(base.sack)
+            target.set(pkg=there)
+            base.goal.install(select=target, optional=False)
+        else:
+            raise Stop("%s %s is not offered any more" % (name, version))
+    base.resolve()
+    return plan(base)
+
+
+def check(base):
+    """Every package must be here and signed with a key that this server trusts."""
+    for p in base.transaction.install_set:
+        if not p.verifyLocalPkg():
+            raise Stop("%s was not downloaded" % p)
+        result, text = base.package_signature_check(p)
+        if result == 1 and all(local(url) for url in base.repos[p.repoid].gpgkey):
+            base.package_import_key(p, fullaskcb=lambda key: True)
+            result, text = base.package_signature_check(p)
+        if result:
+            raise Stop(text)
+
+
+def run(base):
+    base.do_transaction(Steps())
+    for item in base.transaction:
+        if item.state == libdnf.transaction.TransactionItemState_ERROR:
+            raise Stop("%s failed" % item.pkg)
+
+
+def download(base, *wanted):
+    want(base, pairs(wanted))
+    base.download_packages(list(base.transaction.install_set), Downloads())
+    check(base)
+
+
+def install(base, *args):
+    split = args.index("--")
+    wanted = pairs(args[:split])
+    known = set(wanted + pairs(args[split + 1:]))
+    for r in want(base, wanted):
+        if (r["name"], r["to"]) not in known:
+            raise Stop("these updates need %s %s, which was not in the list" % (r["name"], r["to"]))
+    check(base)
+    run(base)
+
+
+def count(base, *wanted):
+    installed, n = base.sack.query().installed(), 0
+    single = {p for pair in twins(base) for p in pair}
+    for name, version in pairs(wanted):
+        n += any(p not in single for p in find(base, installed, name, version))
+    return n
+
+
+def refresh(base):
+    answered, lost = 0, []
+    with dnf.lock.build_metadata_lock(base.conf.cachedir, True):
+        for repo in base.repos.iter_enabled():
+            repo._repo.expire()
+            try:
+                repo.load()
+                answered += 1
+                print("Fetched", repo.id)
+            except dnf.exceptions.RepoError as e:
+                print(e)
+                full(e)
+                lost.append(repo)
+    # A dead server that somebody added must not keep this one from its updates.
+    if lost and (not answered or any(own(r) for r in lost)):
+        sys.exit(OFFLINE)
+
+
+def erase(base, packages):
+    """Marks these for removal and nothing else. It is false when others need them."""
+    base.reset(goal=True)
+    for p in packages:
+        base.package_remove(p)
+    try:
+        base.resolve()
+    except dnf.exceptions.DepsolveError:
+        return False
+    items = list(base.transaction or ())
+    return all(i.action == dnf.callback.PKG_REMOVE for i in items) and {i.pkg for i in items} == set(packages)
+
+
+def unused(base, running, pattern):
+    installed = base.sack.query().installed()
+    side = set(kernels(base))
+    keep = [p for p in installed if p in side or p.name in base.conf.protected_packages or re.fullmatch(pattern, p.name)]
+    idle = [p for p in installed._unneeded_extra_userinstalled(base.history.swdb, installed.filter(pkg=keep), debug_solver=False) if p not in keep]
+    # Of the kernels the one that runs stays, and the two newest.
+    versions = sorted({p.evr for p in side if re.fullmatch("kernel.*-core", p.name)}, key=functools.cmp_to_key(base.sack.evr_cmp))
+    now = {p.evr for p in side if "%s-%s.%s" % (p.version, p.release, p.arch) == running}
+    old = [p for p in side if now and p.evr in versions[:-2] and p.evr not in now]
+    if old and not erase(base, idle + old):
+        old = []
+    if idle and not erase(base, idle + old):
+        raise Stop("dnf would remove packages that this server needs")
+    rows = [{"name": label(base, p), "version": p.evr, "bytes": p.installsize} for p in idle]
+    rows += [{"name": str(p), "version": p.evr, "bytes": p.installsize} for p in old]
+    return sorted(rows, key=lambda r: (r["name"], r["version"]))
+
+
+def remove(base, *wanted):
+    chosen = []
+    for name, version in pairs(wanted):
+        found = [p for p in base.sack.query().installed().filter(evr=version) if name in (label(base, p), str(p))]
+        if len(found) != 1:
+            raise Stop("%s %s is not installed" % (name, version))
+        chosen += found
+    if not erase(base, chosen):
+        raise Stop("dnf would do more than remove these packages")
+    run(base)
+
+
+def pairs(args):
+    return [tuple(a.split("=", 1)) for a in args]
+
+
+def full(e):
+    if re.search(r"more space|No space left on device|Errno 28\b", str(e)):
+        print(e)
+        sys.exit(FULL)
+
+
+def main(verb, *args):
+    base = None
+    try:
+        base = start(repos=verb not in ("count", "unused", "remove"), fresh=verb == "refresh")
+        answer = globals()[verb](base, *args)
+        if answer is not None:
+            print(json.dumps(answer))
+    except dnf.exceptions.LockError as e:
+        print(e)
+        sys.exit(BUSY)
+    except (dnf.exceptions.RepoError, dnf.exceptions.DownloadError) as e:
+        full(e)
+        print(e)
+        sys.exit(OFFLINE)
+    except (Stop, OSError, dnf.exceptions.Error) as e:
+        full(e)
+        print(e)
+        sys.exit(1)
+    finally:
+        if base is not None:
+            base.close()
+
+
+main(*sys.argv[1:])

@@ -1,17 +1,15 @@
 package carejob
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/servercare"
@@ -20,7 +18,6 @@ import (
 const crashes = "/var/crash"
 
 var (
-	rebootFiles = []string{"/run/reboot-required", "/run/reboot-required.pkgs"}
 	// Other names in there, such as the dumps of the kernel, are left alone.
 	crashName = regexp.MustCompile(`^[A-Za-z0-9_.+-]{1,200}\.(?:crash|upload|uploaded)$`)
 )
@@ -113,7 +110,7 @@ func (j *Job) see(ctx context.Context, boot Boot, old servercare.State, refresh 
 		state.Clean = append(state.Clean, entry)
 		d.Clean[part] = digest(what)
 	}
-	state.RebootNeeded, state.RebootFor = j.rebootNeeded()
+	state.RebootNeeded, state.RebootFor = j.rebootNeeded(ctx)
 	state.Services = j.services(ctx)
 	state.RestartNeeded = j.outdated(ctx, state.Services)
 	d.Plan = digest(struct {
@@ -164,7 +161,7 @@ func (l leftovers) describe(part servercare.Part) (servercare.Unused, any) {
 	switch part {
 	case servercare.PartDownloads:
 		for _, f := range l.downloads {
-			add(clean(f.Name), f.Bytes)
+			add(clean(path.Base(f.Name)), f.Bytes)
 		}
 		return entry, l.downloads
 	case servercare.PartPackages:
@@ -190,17 +187,13 @@ func (l leftovers) describe(part servercare.Part) (servercare.Unused, any) {
 	}
 }
 
-func (j *Job) rebootNeeded() (bool, []string) {
-	names := []string{}
-	if body, err := j.sys.Read(rebootFiles[1]); err == nil {
-		for lines := bufio.NewScanner(bytes.NewReader(body)); lines.Scan(); {
-			if name := strings.TrimSpace(lines.Text()); packageName.MatchString(name) {
-				names = append(names, name)
-			}
-		}
+func (j *Job) rebootNeeded(ctx context.Context) (bool, []string) {
+	if j.packages == nil {
+		return false, nil
 	}
+	needed, names := j.packages.Reboot(ctx)
 	slices.Sort(names)
-	return j.sys.Exists(rebootFiles[0]), cut(slices.Compact(names), servercare.MaxItems)
+	return needed, cut(slices.Compact(names), servercare.MaxItems)
 }
 
 func cut[T any](list []T, limit int) []T { return list[:min(len(list), limit)] }

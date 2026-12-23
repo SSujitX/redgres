@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/hostsystem"
 	"github.com/SSujitX/redgres/internal/servercare"
 )
 
@@ -34,6 +35,8 @@ type fakeSystem struct {
 	old     []string
 	latest  string
 	online  bool
+	family  hostsystem.Family
+	kernel  string
 	program func(ctx context.Context, out io.Writer, line string) error
 
 	ran   []string
@@ -139,6 +142,18 @@ func (f *fakeSystem) Files(dir string) ([]File, error) {
 	return list, nil
 }
 
+func (f *fakeSystem) Folders(dir string) ([]string, error) {
+	var list []string
+	for name := range f.files {
+		if rest, ok := strings.CutPrefix(name, dir+"/"); ok && strings.Contains(rest, "/") {
+			first, _, _ := strings.Cut(rest, "/")
+			list = append(list, first)
+		}
+	}
+	slices.Sort(list)
+	return slices.Compact(list), nil
+}
+
 func (f *fakeSystem) Delete(dir string, file File) error {
 	if int64(len(f.files[dir+"/"+file.Name])) != file.Bytes {
 		return errors.New("another file now")
@@ -169,7 +184,8 @@ func (f *fakeSystem) Run(ctx context.Context, out io.Writer, _ []string, program
 	return f.program(ctx, out, line)
 }
 
-func (f *fakeSystem) Kernel() string { return "6.8.0-51-generic" }
+func (f *fakeSystem) Kernel() string            { return cmp.Or(f.kernel, "6.8.0-51-generic") }
+func (f *fakeSystem) Family() hostsystem.Family { return cmp.Or(f.family, hostsystem.Debian) }
 
 func (f *fakeSystem) Outdated(cgroup string) bool { return slices.Contains(f.old, cgroup) }
 
@@ -186,6 +202,8 @@ func (f *fakeSystem) did(part string) bool {
 
 // fakePackages is a package manager that does what its fields say.
 type fakePackages struct {
+	sys System
+
 	refresh, download, install, removal, idle error
 
 	offered   []servercare.Package
@@ -211,6 +229,9 @@ func (p *fakePackages) Updates(context.Context) (updates, error) {
 }
 func (p *fakePackages) Unused(context.Context) ([]unused, error) { return slices.Clone(p.unused), nil }
 func (p *fakePackages) Automatic(context.Context) bool           { return true }
+func (p *fakePackages) Reboot(ctx context.Context) (bool, []string) {
+	return (&apt{sys: p.sys}).Reboot(ctx)
+}
 func (p *fakePackages) Resolve(_ context.Context, want []servercare.Package) ([]servercare.Package, error) {
 	all := append(slices.Clone(want), p.extra...)
 	for i := range all {
@@ -281,6 +302,7 @@ var (
 func newServer(t *testing.T) *server {
 	s := &server{sys: newFakeSystem(), t: t}
 	s.pkgs = &fakePackages{
+		sys:       s.sys,
 		done:      -1,
 		offered:   []servercare.Package{libc, nano, postgres},
 		unused:    []unused{{Name: "linux-image-6.8.0-40-generic", Version: "6.8.0-40.40", Bytes: 1000}},
