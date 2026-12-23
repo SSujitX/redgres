@@ -346,11 +346,11 @@ GET answers:
 }
 ```
 
-`disk` is the file system that holds the state database; `free_bytes` is what ordinary programs can still write. It is `null` where it cannot be told. `system_bytes` is the systemd journal with the files that rsyslog keeps, `database_bytes` is what PostgreSQL and PgBouncer wrote. `used` is `null` when the logs helper does not answer within 5 seconds; the rest still comes. `oldest_at` is `null` when there are no events. The audit log never keeps more than about `max_events`: an hourly run removes what is over it.
+`disk` is the file system that holds the state database; `free_bytes` is what ordinary programs can still write. It is `null` where it cannot be told. `system_bytes` is the systemd journal with the files that rsyslog keeps, `database_bytes` is what PostgreSQL and PgBouncer wrote. `used` is `null` when the logs helper does not answer within 5 seconds; the rest still comes. `oldest_at` is `null` when there are no events. The audit log never keeps more than about `max_events`: an hourly run removes what is over it. Then rejected sign-ins with wrong API keys, and each API key, first go down to their newest 20,000, before the oldest of all go.
 
 PUT logs takes `{"limit_mb":512,"owner_password":"…"}` and answers `{"limit_mb":512,"request_id":"…"}`. PUT audit takes `{"keep_days":90,"owner_password":"…"}` and answers `{"keep_days":90,"request_id":"…"}`. The password is needed only for a lower value than the current one, because that deletes records. Fewer days take effect at once, in the background.
 
-Errors: a value that is not in the list `400` `validation_error` with `fields.limit_mb` or `fields.keep_days` `invalid`; wrong or missing password `403` `reauth_required`; too many attempts `429`; an API key `403` `console_only`, whatever its capabilities. `503` `dependency_unavailable` means that nothing was changed, also when the limit could not be handed to the job that shortens the logs. Audit event `settings.storage` with the target `logs` or `audit` and `from` and `to`, in the same transaction as the change; a refused password and a limit that could not be handed over are recorded as `failure`.
+Errors: a value that is not in the list `400` `validation_error` with `fields.limit_mb` or `fields.keep_days` `invalid`; wrong or missing password `403` `reauth_required`; too many attempts `429`; an API key `403` `console_only`, whatever its capabilities. `503` `dependency_unavailable` means that nothing was changed, also when the limit could not be handed to the job that shortens the logs. Audit event `settings.storage` with the old and the new value in the target, such as `logs, 1024 to 256 MB` or `audit log, 365 to 90 days`, and as `from` and `to`, in the same transaction as the change; a refused password and a limit that could not be handed over are recorded as `failure`.
 
 ### Terminal ([ADR-016](decisions/ADR-016-terminal-and-logs.md))
 
@@ -932,17 +932,17 @@ Dialog and result in the interface: [UX.md, Truncate and drop](UX.md#truncate-an
 | `certificate` | `trusted` once PostgreSQL shows the certificate of the domain, otherwise `self_signed` |
 | `your_address` | Where this request came from. Empty for the server itself |
 
-`PUT /api/v1/postgres/access` takes `{"open": true, "address": "203.0.113.7", "sources": ["198.51.100.4", "10.0.0.0/8"], "owner_password": "..."}` or `{"open": false}`. `sources` are 1 to 32 IP addresses or networks; every address is `0.0.0.0/0` and `::/0`. Opening, and changing who may connect, needs the owner password; closing does not. It answers `202` with `access.applying` true, because PostgreSQL and PgBouncer restart. Ask the GET again until `applying` is false. No API key can call it.
+`PUT /api/v1/postgres/access` takes `{"open": true, "address": "203.0.113.7", "sources": ["198.51.100.4", "10.0.0.0/8"], "owner_password": "..."}` or `{"open": false}`. `sources` are 1 to 32 IP addresses or networks; every address is `0.0.0.0/0` and `::/0`. A network shorter than `/8` (IPv6: `/16`) lets in so many that the console and the audit log call it every address too. The answers list the widest networks first and single addresses last. Opening, and changing who may connect, needs the owner password; closing does not. It answers `202` with `access.applying` true, because PostgreSQL and PgBouncer restart. Ask the GET again until `applying` is false. No API key can call it.
 
 | Status | Code | When |
 |---|---|---|
-| 400 | `validation_error` | `open` missing; `address` not a host name or an IP address that others can use; `sources` empty, too many or not addresses. `fields` names the field |
+| 400 | `validation_error` | `open` missing; `address` not a host name or an IP address that others can use (loopback, link-local, multicast and broadcast addresses and `localhost.localdomain` are none); `sources` empty, too many or not addresses. `fields` names the field |
 | 403 | `reauth_required` | The owner password is wrong |
 | 409 | `conflict` | `available` is false |
-| 409 | `operation_in_progress` | The change before is still being made |
+| 409 | `operation_in_progress` | The change before is still being made. That holds for at most two minutes, and not when its request file cannot be read or is dated in the future: closing must stay possible |
 | 503 | `dependency_unavailable` | The state cannot be read or the request not be written. Nothing was changed |
 
-Audit: `postgres.access`, target `open` or `closed`, metadata `address` and `sources`; `started` with the request, then `success` or `failure` when the job answered.
+Audit: `postgres.access`. The target says what was asked for: `closed`, `open to 10.0.0.0/8 and 2 more` (the widest network first), or `open to every address`. The metadata holds `address` and `sources`. A request is recorded as `started` and then once as `success` or `failure`, whenever the job answers, also after a restart of Redgres. When two minutes are over, or another request took its place, and nobody knows how it ended, `no_answer` stands in between. A wrong owner password is a `failure` without `started`.
 
 **GET `/api/v1/postgres/security`** requires a session cookie and the `postgres.read` capability, and does not require CSRF. There are no query parameters. The path is exact. Other methods are `405` `method_not_allowed`. Missing session is `401` `unauthorized` with no `summary`, `databases`, `connections`, `saved_credential`, or `truncated` keys. Nil adapter or catalog/query failure is `503` `dependency_unavailable` (same operator copy as other PostgreSQL GETs) and is never a `200` with empty arrays. Responses are `Cache-Control: no-store`. This GET is not a mutation and does not write an audit event. Responses never include passwords, URLs, hashes, role OIDs, raw `datacl`, SQL, `err.Error()`, `connection_limit`, `size`, `size_bytes`, `has_saved_password`, `can_rotate`, or URL templates. `summary.missing_password_count` is present only when the vault existence query succeeded (see below).
 

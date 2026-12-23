@@ -12,6 +12,7 @@
 | `/etc/redgres/secrets` | Root-protected token/admin credential files | Application logs or backups without encryption |
 | `/var/lib/redgres/backups` | Backup sets: all application data, PostgreSQL and Redis password hashes, encrypted vault rows, SQLite control state, manifests (0700/0600; `redgres` owns the manifests and the dumps of databases that `redgres_admin` may drop, `root` the rest) | The vault key, configuration, off-host credentials, plaintext passwords |
 | `/var/lib/redgres-tls` | Root-owned TLS result/cooldown, active request, cleanup acknowledgement, and Certbot renewal credential snapshot | Application-writable state or raw diagnostic output |
+| `/var/lib/redgres/postgres-access.request`, `/var/lib/redgres-access` | What the console asked for and what is in force: open or closed, the address of the server, which addresses may connect. Everybody on the server may read the result. The audit log holds the same addresses | Passwords or anything else that is secret |
 | `/var/lib/redgres-terminal` | Root-only (0700): the helper's own Argon2id hash of the owner password, the count of wrong passwords | The password, what was typed or printed, anything `redgres` can read |
 
 ## Secret classes
