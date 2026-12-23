@@ -25,6 +25,8 @@ The console shows whether PostgreSQL and Redis answer, but not how the server un
 - Whoever takes over the web process can ask for these actions without the password: install genuine updates, clean up, restart services or the server, install a genuine release of Redgres. They get no command, no package of their own choice and no older version. The job refuses a second restart of the server within ten minutes, so that it stays reachable over SSH.
 - A request that is older than two minutes is ignored, so nothing happens again after a restart.
 - `unattended-upgrades` of Ubuntu and Debian and `dnf-automatic` of AlmaLinux stay as they are. The console shows whether they are on.
+- On AlmaLinux `dnf` would by itself remove a package that a newer one replaces, and the oldest kernel when a new one comes. Neither happens here: the first is shown as held back, and old kernels go with the clean-up, which keeps the running one and the two newest.
+- Only AlmaLinux and EPEL say which of their updates are about security. Those of PostgreSQL, Docker and Cloudflare carry no such mark, so "security only" does not install them.
 
 ## Alternatives
 
