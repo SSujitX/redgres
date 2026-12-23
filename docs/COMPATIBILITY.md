@@ -28,7 +28,9 @@ PostgreSQL patch releases and Redis patch releases must be updated to an approve
 
 ### Operating systems
 
-The full installation accepts these systems on amd64 and refuses every other one before the first change, relatives with an `ID_LIKE` included ([ADR-021](decisions/ADR-021-systems-redgres-runs-on.md)). `deploy/lib/platform.sh` holds the list and everything that differs. A system is added only after the rehearsal in [TESTING.md](TESTING.md#rehearsal-of-a-system).
+The full installation accepts these systems on amd64 and refuses every other one before the first change, relatives with an `ID_LIKE` included ([ADR-021](decisions/ADR-021-systems-redgres-runs-on.md)). `deploy/lib/platform.sh` holds the list and everything that differs. A system is released only after the rehearsal in [TESTING.md](TESTING.md#rehearsal-of-a-system).
+
+**Open:** Ubuntu 22.04, Debian 12 and Debian 13 are in the installer, but their rehearsal has not passed yet. No release before it has.
 
 | System | systemd | Docker Engine and Compose | Key of the PostgreSQL repository |
 |---|---|---|---|
@@ -42,8 +44,8 @@ PostgreSQL 17 and 18 and PgBouncer come from `apt.postgresql.org` on all of them
 
 What is different on one of them:
 
-- Units may use only what systemd 249 knows. Two settings of `redgres-logs.socket` (`PollLimitIntervalSec`, `PollLimitBurst`) are newer; an older systemd ignores them, and `MaxConnections=16` still limits the socket.
-- A minimal Debian has no `sudo`, `ufw`, `rsyslog`, `python3` or `curl`. The installer brings the last two. Without UFW it adds no firewall rule and says so. Without rsyslog the logs come from the journal alone.
+- Units may use only what systemd 249 knows. Two settings of `redgres-logs.socket` (`PollLimitIntervalSec`, `PollLimitBurst`) are newer; an older systemd ignores them, and `MaxConnections=16` still limits the socket. The units for access from other computers, updates, the size of the logs and the journal of Redgres were started on systemd 249, 252 and 257.
+- A minimal Debian has no `sudo`, `ufw`, `rsyslog`, `python3` or `curl`. The installer brings the last two. Without UFW it adds no firewall rule and says so. Without rsyslog the logs come from the journal alone. Without `unattended-upgrades` nothing on Debian records that a restart is needed, so the updates page cannot say it.
 
 ## 3. Selection and detection behavior
 

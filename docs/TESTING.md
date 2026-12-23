@@ -84,7 +84,7 @@ The installer accepts a system only after this cycle passed on a host with syste
 4. Update to a release whose program does not start: the version before comes back by itself and is healthy.
 5. Rollback to the first version, and update again.
 6. A backup with its restore test, and the hourly shortening of the logs.
-7. The API of the console against the running services: databases, roles, rows, keys, users, backups, logs, terminal. Data from before the first step is still there.
+7. The API of the console against the running services: databases, roles, rows, keys, users, backups, logs, terminal, access from other computers, updates and clean-up. Data from before the first step is still there.
 8. Uninstall: no unit, file, account, or package of Redgres is left. Then a second fresh install.
 - Every read-only server command of the in-app documentation runs on an installed host.
 - API keys and MCP on an installed host: every tool once over HTTP and once over MCP, each answer compared with its description in `/api/v1/openapi.json`, every console-only route refused, no key or password in the audit log or the journal, and one real assistant connected.

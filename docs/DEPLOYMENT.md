@@ -4,7 +4,7 @@ Status: target and provisional until verified against the live VPS.
 
 ## 1. Supported production profile
 
-- Ubuntu Server 24.04 LTS (production profile). The installer also accepts Ubuntu 22.04 and 26.04 and Debian 12 and 13, each after its rehearsal ([COMPATIBILITY.md](COMPATIBILITY.md#operating-systems)); none of these is production-supported until §6 there.
+- Ubuntu Server 24.04 LTS (production profile). The installer also accepts Ubuntu 22.04 and 26.04 and Debian 12 and 13; which of them passed the rehearsal is in [COMPATIBILITY.md](COMPATIBILITY.md#operating-systems); none of these is production-supported until §6 there.
 - systemd for Redgres, a selected supported PostgreSQL 17/18 release, PgBouncer, cloudflared, timers, and log lifecycle.
 - Docker Engine + Compose plugin for a selected supported Redis 8.2/8.8 release and optional Redis Insight.
 - PostgreSQL and PgBouncer host-native to preserve existing cluster integration and simplify direct backup/recovery.
