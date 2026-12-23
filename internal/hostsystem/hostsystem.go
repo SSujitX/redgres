@@ -46,6 +46,14 @@ func (f Family) PostgresUnit(version, cluster string) string {
 	return "postgresql@" + version + "-" + cluster + ".service"
 }
 
+// PostgresData is the directory with the databases of a cluster.
+func (f Family) PostgresData(version, cluster string) string {
+	if f == RHEL {
+		return "/var/lib/pgsql/" + version + "/data"
+	}
+	return "/var/lib/postgresql/" + version + "/" + cluster
+}
+
 // PostgresBin is the directory with the programs of one version.
 func (f Family) PostgresBin(version string) string {
 	if f == RHEL {

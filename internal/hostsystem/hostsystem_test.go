@@ -42,6 +42,8 @@ func TestPostgresPaths(t *testing.T) {
 	for got, want := range map[string]string{
 		Debian.PostgresUnit("18", "main"): "postgresql@18-main.service",
 		RHEL.PostgresUnit("18", "main"):   "postgresql-18.service",
+		Debian.PostgresData("18", "main"): "/var/lib/postgresql/18/main",
+		RHEL.PostgresData("18", "main"):   "/var/lib/pgsql/18/data",
 		Debian.PostgresBin("18"):          "/usr/lib/postgresql/18/bin",
 		RHEL.PostgresBin("18"):            "/usr/pgsql-18/bin",
 	} {
