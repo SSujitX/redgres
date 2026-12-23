@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/SSujitX/redgres/internal/hostlogs"
 )
@@ -126,6 +127,32 @@ func TestLogRead(t *testing.T) {
 	helper.set(`{"entries":[],"older":"","newest":"","partial":false}` + "\n")
 	if rec := get("/api/v1/logs/redis"); rec.Code != http.StatusOK || !strings.HasPrefix(rec.Body.String(), `{"entries":[],"older":"","newest":"","partial":false,`) {
 		t.Fatalf("empty: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestFollowingALogDoesNotKeepTheSession(t *testing.T) {
+	srv, helper, _, get := logsSession(t)
+	helper.set(`{"entries":[],"older":"","newest":"f9.0011223344556677","partial":false}` + "\n")
+	idle := func() (at string) {
+		t.Helper()
+		if err := srv.db.QueryRow(`SELECT idle_expires_at FROM sessions`).Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	before := idle()
+	time.Sleep(20 * time.Millisecond)
+	if rec := get("/api/v1/logs/redis?after=f9.0011223344556677"); rec.Code != http.StatusOK || idle() != before {
+		t.Fatalf("a page that only watches keeps the session alive: %d", rec.Code)
+	}
+	if get("/api/v1/logs/redis"); idle() == before {
+		t.Fatal("reading a log does not keep the session alive")
+	}
+	if _, err := srv.db.Exec(`UPDATE sessions SET idle_expires_at = ?`, time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano)); err != nil {
+		t.Fatal(err)
+	}
+	if rec := get("/api/v1/logs/redis?after=f9.0011223344556677"); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("an expired session follows a log: %d", rec.Code)
 	}
 }
 

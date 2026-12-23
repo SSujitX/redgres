@@ -381,11 +381,11 @@ A root shell on this server. The rules behind it are in [ADR-016](decisions/ADR-
 
 ## Logs
 
-- The sources stand in a list, grouped as Redgres, PostgreSQL, Redis, Tools and Server, each with its own log. A source that does not exist on this server is listed last and says **Not on this server**. On a phone the list is a field to choose from.
-- A log opens at its newest lines and is **live**: new lines appear every two seconds. Scrolling up holds the view still and counts what arrived; **Newest** goes back down. Live stops while the tab is hidden.
+- The sources stand in a list, grouped as Redgres, PostgreSQL, Redis, Tools and Server, each with its own log. A source that does not exist on this server is listed last and says **Not on this server**. Below 1024px the list is a field to choose from.
+- A log opens at its newest lines and is **live**: new lines appear every two seconds. Scrolling up or marking text holds the view still and counts what arrived; **Newest** goes back down. The button **Live** pauses it, and it rests while the tab is hidden. New lines that appear by themselves do not count as use of the session, so an open page is signed out like an idle one.
 - Each line has its time, a word and mark for warnings and errors, where it came from, and its text in the fixed-width face. A long line is cut to one row until it is opened. A day line stands between two days. Times are in the time zone of the reader; the full UTC time is in the title.
 - Filters: **All**, **Warnings**, **Errors**; a time (15 minutes, 1 hour, 24 hours, 7 days, everything); a text. Matching text is marked. The filter in use is said in the empty state: "No errors in the last hour."
-- Scrolling to the top loads older lines. When a search stopped early, the page says how far it looked and offers **Look further back**.
+- Scrolling to the top loads older lines. When the server stopped a long search early, the page says so and offers **Look further back**.
 - **Copy** takes the lines on the page, **Save** writes them to a file.
 - Hidden secrets read `[hidden]`. The page says once, under the list, that a log can still hold project data.
 

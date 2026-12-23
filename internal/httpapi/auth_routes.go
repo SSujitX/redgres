@@ -35,6 +35,17 @@ var defaultCapabilities = []string{
 }
 
 func (s *Server) requireSession(next http.Handler) http.Handler {
+	return s.withSession(next, func(*http.Request) bool { return true })
+}
+
+// requireLogsSession: an open page asks for new lines every two seconds.
+func (s *Server) requireLogsSession(next http.Handler) http.Handler {
+	return s.withSession(next, func(r *http.Request) bool { return !r.URL.Query().Has("after") })
+}
+
+// withSession lets signed-in requests through. A request the owner did not cause,
+// because a page repeats it by itself, does not count as use of the session.
+func (s *Server) withSession(next http.Handler, isUse func(*http.Request) bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, err := r.Cookie(sessionCookieName)
 		if err != nil || c.Value == "" {
@@ -50,9 +61,11 @@ func (s *Server) requireSession(next http.Handler) http.Handler {
 			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 			return
 		}
-		if err := auth.TouchSession(s.db, sess.ID, s.cfg.SessionTTL, time.Now().UTC()); err != nil {
-			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
-			return
+		if isUse(r) {
+			if err := auth.TouchSession(s.db, sess.ID, s.cfg.SessionTTL, time.Now().UTC()); err != nil {
+				s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
+				return
+			}
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxSessionKey{}, sess)))
 	})

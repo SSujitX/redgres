@@ -166,7 +166,7 @@ func (s *Server) Handler() http.Handler {
 	r.With(s.longRequest, s.requireSession, s.requireCapability("platform.terminal"), s.requireMutation).Post("/api/v1/terminal/end", s.handleTerminalEnd)
 	r.With(s.requireSession, s.requireCapability("platform.read")).Get("/api/v1/operations/{id}", s.handleGetOperation)
 	r.With(s.requireSession, s.requireCapability("platform.logs")).Get("/api/v1/logs", s.handleLogSources)
-	r.With(s.requireSession, s.requireCapability("platform.logs")).Get("/api/v1/logs/{source}", s.handleLogRead)
+	r.With(s.requireLogsSession, s.requireCapability("platform.logs")).Get("/api/v1/logs/{source}", s.handleLogRead)
 	r.With(s.requireSession, s.requireCapability("platform.network")).Get("/api/v1/domain", s.handleDomainGet)
 	r.With(s.longRequest, s.requireSession, s.requireCapability("platform.network"), s.requireMutation, s.serializeDomainMutation).Post("/api/v1/domain/token", s.handleDomainTokenSet)
 	r.With(s.longRequest, s.requireSession, s.requireCapability("platform.network"), s.requireMutation, s.serializeDomainMutation).Post("/api/v1/domain/apply", s.handleDomainApply)
