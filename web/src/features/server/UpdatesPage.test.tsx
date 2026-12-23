@@ -366,7 +366,7 @@ it("still upgrades Redgres and restarts on a system whose packages it does not k
 it("says how to add the helper where it is missing, and offers nothing that cannot work", async () => {
   care = { available: false, state: null, run: null };
   await open();
-  expect(screen.getByText(/upgrade\.sh/)).toHaveTextContent("--repair");
+  expect(screen.getByText(/upgrade\.sh/).closest("code")).toHaveTextContent("--repair");
   expect(screen.queryByRole("button", { name: /Restart|Install|Look/ })).toBeNull();
   press("with commands on the server");
   expect(onSelectArticle).toHaveBeenCalledWith("updates", "doc-the-same-with-commands");
