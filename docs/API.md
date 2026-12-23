@@ -357,9 +357,10 @@ PUT takes `{"allowed":true,"owner_password":"…"}`. The password is needed only
 | to page | `{"type":"ready","offset":0,"replay":4096,"reset":false,"started_at":"…","ends_at":"…"}` | The next `replay` bytes are earlier output. The page must not answer terminal queries in them. `offset` is the position of the first byte sent; `reset` says that bytes between `after` and `offset` are gone and the page must clear its screen |
 | to page | binary | Output. Each byte moves the position by one |
 | to page | `{"type":"skip","offset":5000000}` | Output was left out, because the page drew slower than the shell printed for more than five seconds. The position moves to `offset`. The page confirms it with an `ack` like output |
+| to page | `{"type":"alive"}` | Every 20 seconds. The page connects again after 45 seconds without any message |
 | to page | `{"type":"closed","reason":"exit","code":0}` | Last message |
 
-Reasons: `exit` (the shell ended, with its `code`), `ended` (the owner ended it, or the helper was stopped on the server), `limit` (24 hours), `locked` (30 minutes without typing; the shell goes on), `replaced` (opened on another page; the shell goes on), `signed_out` (the console session is over; the shell goes on), `denied` (the key is not good any more). A stream that closes without this message was lost: attach again with the same key and `after`. The server sends a ping every 20 seconds.
+Reasons: `exit` (the shell ended, with its `code`), `ended` (the owner ended it, or the helper was stopped on the server), `limit` (24 hours), `locked` (30 minutes without typing; the shell goes on), `replaced` (opened on another page; the shell goes on), `signed_out` (the console session is over; the shell goes on), `denied` (the key is not good any more). A stream that closes without this message was lost: attach again with the same key and `after`. The server sends a ping every 20 seconds and ends a stream that does not answer it. The page gives a new connection 8 seconds to answer before it tries another one.
 
 **POST end** takes no body and answers `{"request_id":"…"}`, also when no shell runs. It hangs up the shell and what runs in its foreground. Audit event `terminal.end`.
 

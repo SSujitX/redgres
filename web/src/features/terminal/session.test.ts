@@ -187,6 +187,35 @@ it("goes on by itself after a lost connection, from the place it had reached", a
   expect(screen.written).toMatch(/hello$/);
 });
 
+it("does not wait for a connection that never answers", async () => {
+  const { session, socket } = await openShell();
+  socket.breakOff();
+  await settle(300);
+  // This one neither opens nor fails.
+  const silent = FakeSocket.last;
+  await settle(8000 + 1000);
+  const next = FakeSocket.last;
+  expect(next).not.toBe(silent);
+  expect(silent.readyState).toBe(3);
+  next.accept();
+  next.say(ready);
+  expect(session.snapshot().phase).toBe("open");
+});
+
+it("notices a connection that died without a word", async () => {
+  const { session, socket } = await openShell();
+  for (let round = 0; round < 5; round += 1) {
+    await settle(20_000);
+    socket.say({ type: "alive" });
+  }
+  expect(session.snapshot().phase).toBe("open");
+  expect(FakeSocket.all).toHaveLength(1);
+  await settle(45_000);
+  expect(session.snapshot().phase).toBe("lost");
+  await settle(300);
+  expect(FakeSocket.last).not.toBe(socket);
+});
+
 it("asks for the password again when nothing answers for two minutes", async () => {
   const { session, socket } = await openShell();
   socket.breakOff();

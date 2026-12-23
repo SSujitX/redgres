@@ -46,6 +46,7 @@ export type TerminalState = {
 type StreamMessage =
   | { type: "ready"; offset: number; replay: number; reset: boolean; started_at: string; ends_at: string }
   | { type: "skip"; offset: number }
+  | { type: "alive" }
   | { type: "closed"; reason: Reason; code?: number };
 
 export type SoftKey = "escape" | "tab" | "left" | "up" | "right" | "down" | "pipe";
@@ -56,6 +57,10 @@ const protocol = "redgres.terminal.v1";
 /** The server keeps the key this long after a lost connection. */
 const keyLives = 120_000;
 const retryAfter = [300, 1000, 2000, 4000];
+/** Some networks take a connection and never answer. */
+const answersWithin = 8000;
+/** The server says something every 20 seconds. After this much silence nobody is there. */
+const silentFor = 45_000;
 /** The server takes 16 KiB in one message. */
 const largestMessage = 8 * 1024;
 const confirmEvery = 64 * 1024;
@@ -126,6 +131,7 @@ export class TerminalSession {
   private confirmTimer = 0;
   private replayLeft = 0;
   private replaying = false;
+  private silenceTimer = 0;
   private lostSince = 0;
   private tries = 0;
   private retryTimer = 0;
@@ -270,6 +276,7 @@ export class TerminalSession {
   private disconnect() {
     window.clearTimeout(this.retryTimer);
     window.clearTimeout(this.confirmTimer);
+    window.clearTimeout(this.silenceTimer);
     window.removeEventListener("online", this.retryNow);
     const { socket } = this;
     this.socket = null;
@@ -285,6 +292,17 @@ export class TerminalSession {
     socket.binaryType = "arraybuffer";
     this.socket = socket;
     let answered = false;
+    const gone = () => {
+      if (this.socket === socket) {
+        this.disconnect();
+        this.lose(answered);
+      }
+    };
+    const expect = (within: number) => {
+      window.clearTimeout(this.silenceTimer);
+      this.silenceTimer = window.setTimeout(gone, within);
+    };
+    expect(answersWithin);
     socket.addEventListener("open", () => {
       if (this.socket === socket && this.screen) {
         socket.send(
@@ -297,18 +315,14 @@ export class TerminalSession {
         return;
       }
       answered = true;
+      expect(silentFor);
       if (typeof event.data === "string") {
         this.take(JSON.parse(event.data) as StreamMessage);
       } else {
         this.takeOutput(new Uint8Array(event.data));
       }
     });
-    socket.addEventListener("close", () => {
-      if (this.socket === socket) {
-        this.socket = null;
-        this.lose(answered);
-      }
-    });
+    socket.addEventListener("close", gone);
   }
 
   private take(message: StreamMessage) {
@@ -335,6 +349,8 @@ export class TerminalSession {
         // A cut sequence ends first. A program that fills the screen draws it again by itself.
         this.screen?.write(cancelSequence);
         this.screen?.write(this.screen.showsPrompt ? outputLeftOut : "", this.whenDrawn(message.offset, true));
+        return;
+      case "alive":
         return;
       case "closed":
         this.finish(message.reason, message.code ?? 0);

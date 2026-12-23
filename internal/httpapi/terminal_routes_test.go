@@ -582,6 +582,17 @@ func TestTerminalStreamNoticesADeadPage(t *testing.T) {
 	}
 }
 
+func TestTerminalStreamSaysThatItIsAlive(t *testing.T) {
+	f := newTerminalFixture(t)
+	f.srv.terminalTimes.ping = 50 * time.Millisecond
+	conn, _ := f.attach(f.open(), 0)
+	for range 3 {
+		if message := f.message(conn); message["type"] != "alive" {
+			t.Fatalf("message = %v", message)
+		}
+	}
+}
+
 func TestTerminalStreamsAreFew(t *testing.T) {
 	f := newTerminalFixture(t)
 	for range terminalMaxStreams {

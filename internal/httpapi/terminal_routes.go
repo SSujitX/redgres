@@ -381,7 +381,8 @@ func (p *terminalPage) watch(ctx context.Context, stream *hostterm.Stream) {
 			answer, stop := context.WithTimeout(ctx, p.times.ping)
 			err := p.conn.Ping(answer)
 			stop()
-			if err != nil {
+			// A page cannot see a ping, and has to notice as well when the other side is gone.
+			if err != nil || !p.sendJSON(ctx, map[string]any{"type": "alive"}) {
 				return
 			}
 		case now := <-session.C:
