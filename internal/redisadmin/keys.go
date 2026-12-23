@@ -38,8 +38,10 @@ const (
 	keyScanBudget  = 2 * time.Second
 	scanStep       = 1000
 	// A Redis with few keys can have a much larger key table after a deletion.
-	maxSortedSteps  = 4 * maxScannedKeys / scanStep
-	maxSortedBytes  = 4 << 20
+	maxSortedSteps = 4 * maxScannedKeys / scanStep
+	maxSortedBytes = 4 << 20
+	// The names of one page or of all groups. A step that passes this is the last.
+	maxNameBytes    = 16 << 20
 	maxKeyGroups    = 200
 	maxPreviewRunes = 120
 	maxStringBytes  = 256 << 10
@@ -237,17 +239,20 @@ func (s *Service) KeyGroups(ctx context.Context, prefix string) (KeyGroups, erro
 	groups := map[string]*KeyGroup{}
 	seen := map[string]struct{}{}
 	var cursor uint64
+	step, bytes := int64(scanStep), 0
 	for {
-		names, next, err := s.client.ScanKeys(ctx, cursor, filter.pattern(), "", scanStep)
+		names, next, used, err := s.scanNames(ctx, cursor, filter, step)
 		if err != nil {
-			return KeyGroups{}, classifyScanError(err)
+			return KeyGroups{}, err
 		}
-		out.Scanned += scanStep
+		step = used
+		out.Scanned += used
 		for _, name := range names {
 			if _, dup := seen[name]; dup || !filter.matches(name) {
 				continue
 			}
 			seen[name] = struct{}{}
+			bytes += len(name)
 			part, rest, found := strings.Cut(name[len(prefix):], ":")
 			if !found {
 				out.Single++
@@ -268,7 +273,7 @@ func (s *Service) KeyGroups(ctx context.Context, prefix string) (KeyGroups, erro
 			out.Scanned = size
 			break
 		}
-		if out.Scanned >= maxScannedKeys || time.Since(start) >= keyScanBudget {
+		if out.Scanned >= maxScannedKeys || bytes >= maxNameBytes || time.Since(start) >= keyScanBudget {
 			break
 		}
 	}
@@ -290,6 +295,22 @@ func (s *Service) KeyGroups(ctx context.Context, prefix string) (KeyGroups, erro
 		out.Complete = false
 	}
 	return out, nil
+}
+
+// scanNames asks for one step of names. Only the answer tells how long they are,
+// so a step that does not fit is asked again in a smaller size. It returns the
+// size that did fit.
+func (s *Service) scanNames(ctx context.Context, cursor uint64, filter KeyFilter, step int64) ([]string, uint64, int64, error) {
+	for {
+		names, next, err := s.client.ScanKeys(ctx, cursor, filter.pattern(), filter.Type, step)
+		if err == nil {
+			return names, next, step, nil
+		}
+		if !errors.Is(err, ErrTooLarge) || step == 1 {
+			return nil, 0, step, classifyScanError(err)
+		}
+		step = max(step/4, 1)
+	}
 }
 
 // ListKeys returns one page: in the order of the names while the database has at
@@ -387,17 +408,20 @@ func (s *Service) scannedPage(ctx context.Context, pos keyCursor, filter KeyFilt
 	// Steps grow from the page size, so that a filter that matches most keys does
 	// not read far more than the page holds.
 	step := int64(limit)
-	scanned := int64(0)
+	scanned, bytes := int64(0), 0
 	names := make([]string, 0, limit)
 	seen := map[string]struct{}{}
 	for done := false; !done && len(names) < limit; {
-		if scanned > 0 && (scanned >= maxScannedKeys || time.Since(start) >= keyScanBudget) {
+		if scanned > 0 && (scanned >= maxScannedKeys || bytes >= maxNameBytes || time.Since(start) >= keyScanBudget) {
 			break
 		}
 		step = min(step, max(maxScannedKeys-scanned, 1))
-		found, next, err := s.client.ScanKeys(ctx, pos.scan, filter.pattern(), filter.Type, step)
+		found, next, used, err := s.scanNames(ctx, pos.scan, filter, step)
 		if err != nil {
-			return KeyPage{}, classifyScanError(err)
+			return KeyPage{}, err
+		}
+		if used < step {
+			step, largest = used, used
 		}
 		scanned += step
 		fresh := found[:0:0]
@@ -427,6 +451,7 @@ func (s *Service) scannedPage(ctx context.Context, pos keyCursor, filter KeyFilt
 		}
 		for _, name := range fresh {
 			seen[name] = struct{}{}
+			bytes += len(name)
 		}
 		names = append(names, fresh...)
 		pos.advance(next)

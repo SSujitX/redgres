@@ -229,8 +229,22 @@ CREATE OPERATOR public.= (LEFTARG = name, RIGHTARG = text, FUNCTION = public.nev
 CREATE FUNCTION never(oid, oid) RETURNS boolean LANGUAGE sql AS 'SELECT false';
 CREATE OPERATOR public.= (LEFTARG = oid, RIGHTARG = oid, FUNCTION = public.never);
 CREATE FUNCTION never("char", "char") RETURNS boolean LANGUAGE sql AS 'SELECT false';
-CREATE OPERATOR public.= (LEFTARG = "char", RIGHTARG = "char", FUNCTION = public.never)`)
+CREATE OPERATOR public.= (LEFTARG = "char", RIGHTARG = "char", FUNCTION = public.never);
+CREATE FUNCTION always(int, int) RETURNS boolean LANGUAGE sql AS 'SELECT true';
+CREATE OPERATOR public.= (LEFTARG = int, RIGHTARG = int, FUNCTION = public.always);
+CREATE FUNCTION always(text, text) RETURNS boolean LANGUAGE sql AS 'SELECT true';
+CREATE OPERATOR public.~~* (LEFTARG = text, RIGHTARG = text, FUNCTION = public.always);
+CREATE TABLE keys (id int PRIMARY KEY);
+INSERT INTO keys VALUES (1), (2), (3)`)
 	l.superuser(t, "ALTER ROLE "+l.owner+" SET search_path = public, pg_catalog")
+
+	if found := l.page(t, "t", "?q=nothing+has+this"); len(found.Rows) != 0 {
+		t.Errorf("a search for something else found %d rows", len(found.Rows))
+	}
+	want(t, "delete by key", l.call(t, http.MethodDelete, "keys", "/rows", `{"owner_password":"`+liveOwnerPassword+`","table_confirmation":"keys","primary_key_values":["2"]}`), http.StatusOK)
+	if got := l.one(t, "SELECT string_agg(id::text, ',' ORDER BY id) FROM keys"); got != "1,3" {
+		t.Errorf("keys = %s", got)
+	}
 
 	wantConflict(t, "delete with an old version", l.remove(t, "t", refs[0]), "No rows were deleted.")
 	wantConflict(t, "read with an old version", l.call(t, http.MethodGet, "t", "/row?ref="+refs[0], ""), "changed or was deleted")
@@ -303,6 +317,16 @@ func TestLiveProjectMessagesAreBounded(t *testing.T) {
 CREATE TYPE loud AS (v text);
 CREATE FUNCTION loud_text(loud) RETURNS text LANGUAGE plpgsql AS $$ BEGIN RAISE NOTICE '%', repeat('x', 200000000); RETURN 'ok'; END $$;
 CREATE CAST (loud AS text) WITH FUNCTION loud_text(loud);
+CREATE TYPE louder AS (v text);
+CREATE FUNCTION louder_text(louder) RETURNS text LANGUAGE plpgsql AS $$ BEGIN
+	PERFORM set_config('client_min_messages', 'notice', false); RAISE NOTICE '%', repeat('x', 30000000); RETURN 'ok'; END $$;
+CREATE CAST (louder AS text) WITH FUNCTION louder_text(louder);
+CREATE TABLE nn (id int PRIMARY KEY, x louder);
+INSERT INTO nn SELECT g, ROW('a')::louder FROM generate_series(1, 20) g;
+CREATE FUNCTION remark() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+	PERFORM set_config('client_min_messages', 'notice', false); RAISE NOTICE 'saved %', NEW.id; RETURN NEW; END $$;
+CREATE TABLE r (id int PRIMARY KEY);
+CREATE TRIGGER remark BEFORE INSERT ON r FOR EACH ROW EXECUTE FUNCTION remark();
 CREATE TABLE n (id int PRIMARY KEY, x loud);
 INSERT INTO n VALUES (1, ROW('a')), (2, ROW('a'));
 CREATE FUNCTION fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION '%', repeat('x', 200000000); END $$;
@@ -315,6 +339,15 @@ CREATE TRIGGER fail BEFORE INSERT ON e FOR EACH ROW EXECUTE FUNCTION fail()`)
 	}); got > 32<<20 {
 		t.Errorf("reading beside notices took %d MiB", got>>20)
 	}
+	// Project code can turn notices on again. The first large one ends the session.
+	if got := allocated(func() {
+		if rec := l.call(t, http.MethodGet, "nn", "/rows", ""); rec.Code != http.StatusServiceUnavailable {
+			t.Errorf("twenty large notices = %d", rec.Code)
+		}
+	}); got > 192<<20 {
+		t.Errorf("notices that were turned on took %d MiB", got>>20)
+	}
+	want(t, "a short notice", l.insert(t, "r", map[string]*string{"id": str("1")}), http.StatusCreated)
 	if got := allocated(func() {
 		if rec := l.insert(t, "e", map[string]*string{"id": str("1")}); rec.Code == http.StatusCreated {
 			t.Error("the row was inserted")
@@ -332,13 +365,16 @@ func TestLiveSettingsOfTheProject(t *testing.T) {
 	l := openLiveTables(t, "settings")
 	mustExec(t, l.app, "CREATE TABLE t (id int PRIMARY KEY, v text); INSERT INTO t VALUES (1, 'a')")
 	for _, target := range []string{"ROLE " + l.owner, "DATABASE " + l.database} {
-		for _, setting := range []string{"statement_timeout = 1", "transaction_timeout = 1", "lock_timeout = 1", "search_path = nowhere", "client_min_messages = debug5"} {
+		for _, setting := range []string{"statement_timeout = 1", "transaction_timeout = 1", "lock_timeout = 1", "search_path = nowhere", "client_min_messages = debug5",
+			"idle_session_timeout = 1", "idle_in_transaction_session_timeout = 1", "role = " + l.owner, "quote_all_identifiers = on", "local_preload_libraries = nowhere"} {
 			l.superuser(t, "ALTER "+target+" SET "+setting)
 			list := liveAuthed(t, l.h, http.MethodGet, "/api/v1/postgres/databases/"+l.database+"/tables", l.cookie, l.csrf, "")
 			want(t, setting+": tables", list, http.StatusOK)
 			ref := l.page(t, "t", "").Refs[0]
 			want(t, setting+": change", l.patch(t, "t", liveChange{ref, map[string]*string{"v": str("b")}}), http.StatusOK)
-			l.superuser(t, "ALTER "+target+" RESET ALL")
+			admin := livePGConn(t, l.host, l.port, "postgres", "postgres", livePGPassword(t, livePasswordFile(t)))
+			mustExec(t, admin, "ALTER "+target+" RESET ALL")
+			_ = admin.Close(context.Background())
 		}
 		l.superuser(t, "ALTER "+target+" SET default_transaction_read_only = on")
 		ref := l.page(t, "t", "").Refs[0]

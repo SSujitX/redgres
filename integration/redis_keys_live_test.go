@@ -546,7 +546,7 @@ func TestLiveRedisKeysOneHugeEntry(t *testing.T) {
 	}
 	for name, cursor := range map[string]string{"kx:list": first.Cursor, "kx:alone": "", "kx:stream": ""} {
 		status, out := k.call(http.MethodGet, "/value?"+url.Values{"id": {liveKeyID(name)}, "cursor": {cursor}}.Encode(), "")
-		if status != http.StatusConflict || out.Error.Message != "The next entry of this key is larger than 16 MB. Redgres does not load it." {
+		if status != http.StatusConflict || out.Error.Message != "The next entry of this key is too large: over 16 MB or 200,000 fields. Redgres does not load it." {
 			t.Errorf("%s: %d %+v", name, status, out.Error)
 		}
 	}
@@ -571,6 +571,50 @@ func TestLiveRedisKeysOneHugeEntry(t *testing.T) {
 	k.saved("kx:hash", remove("huge"))
 	if got := k.read("kx:hash", ""); len(got.Entries) != 1 {
 		t.Errorf("hash after removing the huge field: %+v", got.Entries)
+	}
+}
+
+// An entry of a stream can have millions of fields that are tiny on their own.
+func TestLiveRedisKeysOneEntryWithManyFields(t *testing.T) {
+	k := openLiveKeys(t, "kf:")
+	ctx, rdb := context.Background(), k.rdb
+	fields := make([]string, 0, 600_000)
+	for range 300_000 {
+		fields = append(fields, "f", "v")
+	}
+	must(t, rdb.XAdd(ctx, &redis.XAddArgs{Stream: "kf:s", ID: "1-0", Values: []string{"n", "1"}}).Err())
+	must(t, rdb.XAdd(ctx, &redis.XAddArgs{Stream: "kf:s", ID: "2-0", Values: fields}).Err())
+	fields = nil
+
+	first := k.read("kf:s", "")
+	if len(first.Entries) != 1 || first.Cursor == "" {
+		t.Fatalf("%d entries, cursor %q", len(first.Entries), first.Cursor)
+	}
+	if got := allocated(func() {
+		status, out := k.call(http.MethodGet, "/value?"+url.Values{"id": {liveKeyID("kf:s")}, "cursor": {first.Cursor}}.Encode(), "")
+		if status != http.StatusConflict || !strings.Contains(out.Error.Message, "200,000 fields") {
+			t.Errorf("the entry: %d %+v", status, out.Error)
+		}
+	}); got > 24<<20 {
+		t.Errorf("refusing the entry took %d MiB", got>>20)
+	}
+}
+
+// Names that fit one by one, but not all at once.
+func TestLiveRedisKeysManyLongNames(t *testing.T) {
+	k := openLiveKeys(t, "km:")
+	ctx, rdb := context.Background(), k.rdb
+	pipe := rdb.Pipeline()
+	for i := range 1200 {
+		pipe.Set(ctx, fmt.Sprintf("km:%04d%s", i, strings.Repeat("n", 20_000)), "x", 0)
+	}
+	_, err := pipe.Exec(ctx)
+	must(t, err)
+	if status, out := k.call(http.MethodGet, "/groups?prefix=km:", ""); status != http.StatusOK {
+		t.Errorf("groups: %d %+v", status, out.Error)
+	}
+	if found := k.pages(url.Values{"prefix": {"km:"}}, 200); len(found) != 1200 {
+		t.Errorf("the list has %d of 1200 keys", len(found))
 	}
 }
 

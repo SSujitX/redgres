@@ -377,7 +377,7 @@ const extensionMemberSQL = `EXISTS (
 
 func (c PoolCatalog) targetConfig(database string) *pgx.ConnConfig {
 	connCfg := c.pool.Config().ConnConfig.Copy()
-	params := make(map[string]string, len(connCfg.RuntimeParams)+6)
+	params := make(map[string]string, len(connCfg.RuntimeParams)+16)
 	for key, value := range connCfg.RuntimeParams {
 		params[key] = value
 	}
@@ -387,8 +387,26 @@ func (c PoolCatalog) targetConfig(database string) *pgx.ConnConfig {
 	params["bytea_output"] = "hex"
 	params["extra_float_digits"] = "1"
 	params["client_encoding"] = "UTF8"
+	// Whoever owns the database can give it defaults that would stop a session.
+	params["local_preload_libraries"] = ""
+	params["transaction_timeout"] = "0"
+	params["idle_session_timeout"] = "0"
+	params["idle_in_transaction_session_timeout"] = "0"
 	connCfg.RuntimeParams = params
 	connCfg.Database = database
+	return connCfg
+}
+
+// administratorConfig also keeps the defaults of the database from taking the
+// rights of the administrator away or changing how names are written.
+func (c PoolCatalog) administratorConfig(database string) *pgx.ConnConfig {
+	connCfg := c.targetConfig(database)
+	connCfg.RuntimeParams["search_path"] = tableSearchPath
+	connCfg.RuntimeParams["role"] = "none"
+	connCfg.RuntimeParams["quote_all_identifiers"] = "off"
+	connCfg.RuntimeParams["statement_timeout"] = "0"
+	connCfg.RuntimeParams["lock_timeout"] = "0"
+	connCfg.RuntimeParams["default_transaction_read_only"] = "off"
 	return connCfg
 }
 
@@ -400,16 +418,9 @@ func (c PoolCatalog) connectTarget(ctx context.Context, database string) (*pgx.C
 	if c.pool == nil {
 		return nil, ErrUnavailable
 	}
-	connCfg := c.targetConfig(database)
-	connCfg.RuntimeParams["search_path"] = tableSearchPath
-	// Whoever owns the database can give it defaults that would stop this session.
-	connCfg.RuntimeParams["statement_timeout"] = "0"
-	connCfg.RuntimeParams["lock_timeout"] = "0"
-	connCfg.RuntimeParams["transaction_timeout"] = "0"
-	connCfg.RuntimeParams["default_transaction_read_only"] = "off"
 	connectCtx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
-	conn, err := pgx.ConnectConfig(connectCtx, connCfg)
+	conn, err := pgx.ConnectConfig(connectCtx, c.administratorConfig(database))
 	if err != nil {
 		return nil, ErrUnavailable
 	}

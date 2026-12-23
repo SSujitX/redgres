@@ -297,7 +297,8 @@ func rowOrderClause(relation string, columns []ColumnDetail, query RowQuery) (st
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
 // rowSearchClause looks for the text in every column except bytea. The default
-// collation replaces the one of the column, because ILIKE refuses some.
+// collation replaces the one of the column, because ILIKE refuses some. ILIKE is
+// written as its operator, so that it cannot be one of the project.
 func rowSearchClause(columns []ColumnDetail, query RowQuery) (string, []any, error) {
 	searched := make([]ColumnDetail, 0, len(columns))
 	for _, col := range columns {
@@ -316,7 +317,7 @@ func rowSearchClause(columns []ColumnDetail, query RowQuery) (string, []any, err
 	}
 	ors := make([]string, len(searched))
 	for i, col := range searched {
-		ors[i] = "(" + col.textExpression() + ` COLLATE pg_catalog."default") ILIKE $1`
+		ors[i] = "(" + col.textExpression() + ` COLLATE pg_catalog."default") OPERATOR(pg_catalog.~~*) $1`
 	}
 	return " WHERE (" + strings.Join(ors, " OR ") + ")", []any{"%" + likeEscaper.Replace(query.Search) + "%"}, nil
 }
@@ -385,16 +386,32 @@ func (c PoolCatalog) PrimaryKey(ctx context.Context, database, schema, table str
 	return out, nil
 }
 
+// keyOperatorSQL finds the operator with which the primary key itself compares.
+// Written as "=", it could be one that the project put in front.
+const keyOperatorSQL = `
+SELECT pg_catalog.format('OPERATOR(%I.%s)', op.nspname, o.oprname)
+FROM pg_catalog.pg_index i
+JOIN pg_catalog.pg_opclass k ON k.oid = i.indclass[0]
+JOIN pg_catalog.pg_amop a ON a.amopfamily = k.opcfamily AND a.amopstrategy = 3
+  AND a.amoplefttype = k.opcintype AND a.amoprighttype = k.opcintype
+JOIN pg_catalog.pg_operator o ON o.oid = a.amopopr
+JOIN pg_catalog.pg_namespace op ON op.oid = o.oprnamespace
+WHERE i.indisprimary AND i.indrelid = (SELECT c.oid ` + oneTableSQL + `)`
+
 func (c PoolCatalog) DeleteRows(ctx context.Context, login ProjectLogin, schema, table, pkColumn string, values []any) (int64, error) {
-	sql, err := formatDeleteRowsSQL(schema, table, pkColumn, len(values))
-	if err != nil {
-		return 0, err
-	}
 	conn, err := c.openChangeTable(ctx, login, schema, table)
 	if err != nil {
 		return 0, err
 	}
 	defer conn.close()
+	var equals string
+	if err := conn.QueryRow(ctx, keyOperatorSQL, schema, table).Scan(&equals); err != nil {
+		return 0, ErrUnavailable
+	}
+	sql, err := formatDeleteRowsSQL(schema, table, pkColumn, equals, len(values))
+	if err != nil {
+		return 0, err
+	}
 	var deleted int64
 	err = conn.change(ctx, changeLockTimeout, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, sql, values...)
@@ -444,7 +461,7 @@ func mapDeleteRowsError(err error) error {
 	return ErrUnavailable
 }
 
-func formatDeleteRowsSQL(schema, table, pkColumn string, n int) (string, error) {
+func formatDeleteRowsSQL(schema, table, pkColumn, equals string, n int) (string, error) {
 	if n < 1 || n > MaxRowDeleteValues {
 		return "", FieldError{Field: "primary_key_values", Message: "Select between 1 and 500 primary key values."}
 	}
@@ -452,10 +469,10 @@ func formatDeleteRowsSQL(schema, table, pkColumn string, n int) (string, error) 
 	if err != nil {
 		return "", ErrUnavailable
 	}
-	placeholders := make([]string, n)
-	for i := 0; i < n; i++ {
-		placeholders[i] = "$" + strconv.Itoa(i+1)
+	matches := make([]string, n)
+	for i := range matches {
+		matches[i] = quotedPK + " " + equals + " $" + strconv.Itoa(i+1)
 	}
 	relation := pgx.Identifier{schema, table}.Sanitize()
-	return "DELETE FROM " + relation + " WHERE " + quotedPK + " IN (" + strings.Join(placeholders, ", ") + ")", nil
+	return "DELETE FROM " + relation + " WHERE " + strings.Join(matches, " OR "), nil
 }

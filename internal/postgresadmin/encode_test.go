@@ -78,11 +78,11 @@ func TestRowSearchClause(t *testing.T) {
 	if err != nil || len(args) != 1 || args[0] != `%50\%\_\\%` {
 		t.Fatalf("args = %#v %v", args, err)
 	}
-	if strings.Count(where, "ILIKE $1") != 3 || !strings.Contains(where, `"na""me"::pg_catalog.text`) || strings.Contains(where, `"raw"`) || !strings.Contains(where, `"at" AT TIME ZONE 'UTC'`) {
+	if strings.Count(where, "OPERATOR(pg_catalog.~~*) $1") != 3 || !strings.Contains(where, `"na""me"::pg_catalog.text`) || strings.Contains(where, `"raw"`) || !strings.Contains(where, `"at" AT TIME ZONE 'UTC'`) {
 		t.Fatalf("where = %s", where)
 	}
 	where, _, err = rowSearchClause(columns, RowQuery{Search: "a", Column: "id"})
-	if err != nil || strings.Count(where, "ILIKE") != 1 || !strings.Contains(where, `"id"`) {
+	if err != nil || strings.Count(where, "~~*") != 1 || !strings.Contains(where, `"id"`) {
 		t.Fatalf("one column = %s %v", where, err)
 	}
 	for _, column := range []string{"raw", "missing"} {

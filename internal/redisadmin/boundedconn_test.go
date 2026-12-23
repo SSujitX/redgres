@@ -76,6 +76,7 @@ func TestBoundRepliesKeepsTheSocketVisible(t *testing.T) {
 
 func TestReplyFollowerStopsAtTheAnnouncedLength(t *testing.T) {
 	huge := strconv.Itoa(maxReplyBytes)
+	items, more, half := strconv.Itoa(maxReplyItems), strconv.Itoa(maxReplyItems+1), strconv.Itoa(maxReplyItems/2+1)
 	for reply, visible := range map[string]string{
 		"$5\r\nhello\r\n:12\r\n":               "",
 		"*2\r\n$-1\r\n$0\r\n\r\n+OK\r\n":       "",
@@ -84,6 +85,18 @@ func TestReplyFollowerStopsAtTheAnnouncedLength(t *testing.T) {
 		"$" + huge + "\r\nxx":                  "$" + huge + "\r",
 		"*2\r\n$1\r\na\r\n$" + huge + "0\r\nx": "*2\r\n$1\r\na\r\n$" + huge + "0\r",
 		"!" + huge + huge + huge + "\r\nx":     "!" + huge + huge + huge + "\r",
+		// A value that does not exist has no payload: the next line is a header.
+		"$-1\r\n$" + huge + "\r\nx":  "$-1\r\n$" + huge + "\r",
+		"*-1\r\n$" + huge + "\r\nx":  "*-1\r\n$" + huge + "\r",
+		"*" + items + "\r\n:1\r\n":   "",
+		"*" + more + "\r\n:1\r\n":    "*" + more + "\r",
+		"~" + more + "\r\n:1\r\n":    "~" + more + "\r",
+		">" + more + "\r\n:1\r\n":    ">" + more + "\r",
+		"%" + half + "\r\n:1\r\n":    "%" + half + "\r",
+		"|" + half + "\r\n:1\r\n":    "|" + half + "\r",
+		"*" + huge + huge + "\r\n:1": "*" + huge + huge + "\r",
+		// Lists inside lists count together.
+		"*2\r\n*" + items + "\r\n:1\r\n": "*2\r\n*" + items + "\r",
 	} {
 		if visible == "" {
 			visible = reply
@@ -117,7 +130,8 @@ func TestReplyFollowerStopsAtTheAnnouncedLength(t *testing.T) {
 	}
 }
 
-// The client reserves the memory for a string as soon as it knows its length.
+// The client reserves the memory for a string or a list as soon as it knows its
+// length.
 func TestLargeRepliesAreNotAllocated(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -139,8 +153,11 @@ func TestLargeRepliesAreNotAllocated(t *testing.T) {
 						return
 					}
 					answer := "-ERR unknown command\r\n"
-					if strings.Contains(string(buf[:n]), "huge") {
+					switch request := string(buf[:n]); {
+					case strings.Contains(request, "huge"):
 						answer = "$400000000\r\nxxxx"
+					case strings.Contains(request, "many"):
+						answer = "*100000000\r\n:1\r\n"
 					}
 					if _, err := io.WriteString(conn, answer); err != nil {
 						return
@@ -153,14 +170,16 @@ func TestLargeRepliesAreNotAllocated(t *testing.T) {
 	boundReplies(opts)
 	client := redis.NewClient(opts)
 	defer client.Close()
-	var before, after runtime.MemStats
-	runtime.ReadMemStats(&before)
-	err = client.Get(context.Background(), "huge").Err()
-	runtime.ReadMemStats(&after)
-	if !errors.Is(err, ErrTooLarge) {
-		t.Fatalf("err = %v", err)
-	}
-	if got := after.TotalAlloc - before.TotalAlloc; got > 8<<20 {
-		t.Fatalf("%d bytes were allocated", got)
+	for _, args := range [][]any{{"GET", "huge"}, {"LRANGE", "many", 0, -1}} {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		err = client.Do(context.Background(), args...).Err()
+		runtime.ReadMemStats(&after)
+		if !errors.Is(err, ErrTooLarge) {
+			t.Fatalf("%v: err = %v", args, err)
+		}
+		if got := after.TotalAlloc - before.TotalAlloc; got > 8<<20 {
+			t.Fatalf("%v: %d bytes were allocated", args, got)
+		}
 	}
 }

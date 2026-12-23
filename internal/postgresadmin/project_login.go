@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
+	"sync"
 
 	"github.com/SSujitX/redgres/internal/secrets"
 	"github.com/jackc/pgx/v5"
@@ -101,6 +103,9 @@ const (
 	// maxMessageBytes holds the largest row Redgres asks for. Errors and notices
 	// that project code raises can be far larger.
 	maxMessageBytes = 4*maxRowBytes + 1<<20
+	// maxNoticeBytes ends a session that talks. Notices are off, but project code
+	// can turn them on again and send a large one for each value it casts.
+	maxNoticeBytes = 1 << 20
 )
 
 // projectConn is a session as the role of a project database. It starts with
@@ -130,12 +135,18 @@ func (c PoolCatalog) connectProject(ctx context.Context, login ProjectLogin) (*p
 	connCfg.User, connCfg.Password = login.Role, login.Password
 	connCfg.RuntimeParams["lock_timeout"] = readLockTimeout
 	connCfg.RuntimeParams["statement_timeout"] = readStatementTimeout
-	connCfg.RuntimeParams["transaction_timeout"] = "0"
 	connCfg.RuntimeParams["client_min_messages"] = "error"
 	connCfg.BuildFrontend = func(r io.Reader, w io.Writer) *pgproto3.Frontend {
 		frontend := pgproto3.NewFrontend(r, w)
 		frontend.SetMaxBodyLen(maxMessageBytes)
 		return frontend
+	}
+	heard := 0
+	connCfg.OnNotice = func(conn *pgconn.PgConn, notice *pgconn.Notice) {
+		heard += len(notice.Message) + len(notice.Detail) + len(notice.Hint) + len(notice.Where)
+		if heard > maxNoticeBytes {
+			_ = conn.Conn().Close()
+		}
 	}
 	connectCtx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
@@ -178,9 +189,13 @@ SELECT pg_catalog.pg_terminate_backend(pid)
 FROM pg_catalog.pg_stat_activity
 WHERE pid = $1 AND usename = $2 AND datname = $3`
 
+var sessionLeftOnce sync.Once
+
 // close also ends the server side of a session that was given up in the middle
 // of a statement. Project code can catch a cancellation and go on, and would
-// keep one of the few connections of its role.
+// keep one of the few connections of its role. PostgreSQL allows this to a
+// superuser and to a member of the role, which the administrator is for every
+// role Redgres created.
 func (p *projectConn) close() {
 	abandoned := p.IsClosed()
 	pid := p.PgConn().PID()
@@ -190,5 +205,9 @@ func (p *projectConn) close() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
 	defer cancel()
-	_, _ = p.catalog.pool.Exec(ctx, endProjectSessionSQL, int32(pid), p.login.Role, p.login.Database)
+	if _, err := p.catalog.pool.Exec(ctx, endProjectSessionSQL, int32(pid), p.login.Role, p.login.Database); err != nil {
+		sessionLeftOnce.Do(func() {
+			slog.Warn("postgres.project_session_left", slog.String("role", p.login.Role), slog.String("database", p.login.Database))
+		})
+	}
 }

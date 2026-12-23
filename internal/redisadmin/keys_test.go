@@ -562,6 +562,43 @@ func TestKeyGroupName(t *testing.T) {
 	}
 }
 
+// Many long names that fit one by one, but not all in one answer.
+func TestManyLongNames(t *testing.T) {
+	keys := map[string]*MemoryKey{}
+	for i := range 60 {
+		keys[fmt.Sprintf("long:%02d%s", i, strings.Repeat("x", 100))] = &MemoryKey{Type: TypeString, Text: "x"}
+	}
+	svc, mem := keyService(keys)
+	mem.ReplyLimit = 400
+	ctx := context.Background()
+	groups, err := svc.KeyGroups(ctx, "")
+	if err != nil || !groups.Complete || !slices.Equal(groups.Groups, []KeyGroup{{"long:", 60, false}}) {
+		t.Fatalf("groups = %+v %v", groups, err)
+	}
+	for _, filter := range []KeyFilter{{}, {Prefix: "long:"}} {
+		seen := map[string]bool{}
+		cursor := ""
+		for range 60 {
+			page, err := svc.ListKeys(ctx, filter, cursor, 50)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range page.Keys {
+				if seen[key.Name] {
+					t.Fatalf("%s came twice", key.Name)
+				}
+				seen[key.Name] = true
+			}
+			if cursor = page.Cursor; cursor == "" {
+				break
+			}
+		}
+		if len(seen) != 60 {
+			t.Fatalf("%+v showed %d of 60 keys", filter, len(seen))
+		}
+	}
+}
+
 func TestNamesThatAreTooLarge(t *testing.T) {
 	svc, mem := keyService(map[string]*MemoryKey{
 		"a:1":                           {Type: TypeString, Text: "x"},
