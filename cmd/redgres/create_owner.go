@@ -10,8 +10,6 @@ import (
 
 	"github.com/SSujitX/redgres/internal/auth"
 	"github.com/SSujitX/redgres/internal/config"
-	"github.com/SSujitX/redgres/internal/database"
-	"github.com/SSujitX/redgres/migrations"
 	"golang.org/x/term"
 )
 
@@ -24,6 +22,9 @@ var openOwnerTTY = func() (*os.File, error) {
 }
 
 func createOwner(args []string) error {
+	if len(args) == 4 && args[0] == storeOwnerCommand {
+		return storeOwnerFromInput(args[1], args[2], args[3] == storeOwnerReplace, os.Stdin, os.Stdout)
+	}
 	if err := config.LoadDevelopmentDotEnv(args); err != nil {
 		return err
 	}
@@ -72,16 +73,11 @@ func createOwner(args []string) error {
 		password = pw1
 	}
 
-	db, err := database.Open(*sqlitePath)
+	hash, err := auth.HashOwnerPassword(*username, password)
 	if err != nil {
 		return err
 	}
-	defer db.Close()
-	if err := database.Migrate(db, migrations.FS); err != nil {
-		return err
-	}
-
-	if _, err := auth.CreateOrReplaceOwner(db, *username, password, *replace); err != nil {
+	if err := storeOwner(context.Background(), *sqlitePath, *username, hash, *replace); err != nil {
 		return err
 	}
 	if *passwordFifo != "" {
