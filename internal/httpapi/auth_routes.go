@@ -29,18 +29,9 @@ const (
 type ctxSessionKey struct{}
 
 var defaultCapabilities = []string{
-	"platform.read", "platform.network", "platform.settings", "platform.terminal", "platform.logs", "audit.read",
+	"platform.read", "platform.network", "platform.settings", "platform.terminal", "platform.logs", "platform.keys", "audit.read",
 	"postgres.read", "postgres.provision", "postgres.credentials", "postgres.destructive",
 	"redis.read", "redis.provision", "redis.credentials", "redis.destructive",
-}
-
-func (s *Server) requireSession(next http.Handler) http.Handler {
-	return s.withSession(next, func(*http.Request) bool { return true })
-}
-
-// requireLogsSession: an open page asks for new lines every two seconds.
-func (s *Server) requireLogsSession(next http.Handler) http.Handler {
-	return s.withSession(next, func(r *http.Request) bool { return !r.URL.Query().Has("after") })
 }
 
 // withSession lets signed-in requests through. A request the owner did not cause,
@@ -92,8 +83,14 @@ func (s *Server) requireCapability(name string) func(http.Handler) http.Handler 
 	}
 }
 
+// requireMutation stops requests that another page made the owner's browser
+// send. A browser never adds the header of an API key by itself.
 func (s *Server) requireMutation(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, byKey := keyFrom(r); byKey {
+			next.ServeHTTP(w, r)
+			return
+		}
 		if !s.originAllowed(r) {
 			s.writeError(w, r, http.StatusForbidden, CodeCSRFInvalid, originFailedMessage)
 			return

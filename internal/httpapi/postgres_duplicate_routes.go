@@ -11,8 +11,8 @@ import (
 )
 
 type postgresDuplicateRequest struct {
-	Database string `json:"database"`
-	Owner    string `json:"owner"`
+	Database string `json:"database" jsonschema:"Name of the copy: letters, digits and underscores"`
+	Owner    string `json:"owner" jsonschema:"Name of the new role that owns the copy"`
 }
 
 type postgresDuplicateAcceptedBody struct {
@@ -65,10 +65,10 @@ func (s *Server) handlePostgresDatabasesDuplicate(w http.ResponseWriter, r *http
 		s.writeError(w, r, http.StatusForbidden, CodeProtectedResource, "This PostgreSQL name is protected")
 		return
 	}
-	sess := sessionFrom(r)
+	actor := actorFrom(r)
 	meta := map[string]any{"database": body.Database, "owner": body.Owner, "source": source}
 	if s.postgres == nil {
-		_ = s.audit.Record(sess.Username, "postgres.database.duplicate", body.Database, "failure", requestID(r), requestClientIP(r), meta)
+		_ = s.audit.Record(actor, "postgres.database.duplicate", body.Database, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
 		return
 	}
@@ -95,7 +95,7 @@ func (s *Server) handlePostgresDatabasesDuplicate(w http.ResponseWriter, r *http
 	op := operations.Operation{
 		ID:                id,
 		Action:            operations.ActionDuplicate,
-		Actor:             sess.Username,
+		Actor:             actor,
 		Target:            body.Database,
 		AcceptedRequestID: requestID(r),
 		Result: &operations.DuplicateResult{

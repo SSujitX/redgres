@@ -47,15 +47,14 @@ func (e *echoShell) exit(code int) {
 }
 
 type terminalFixture struct {
-	t       *testing.T
-	srv     *Server
-	web     *httptest.Server
-	host    string
-	cookie  string
-	csrf    string
-	shells  chan *echoShell
-	journal *bytes.Buffer
-	helper  *hostterm.Server
+	t      *testing.T
+	srv    *Server
+	web    *httptest.Server
+	host   string
+	cookie string
+	csrf   string
+	shells chan *echoShell
+	helper *hostterm.Server
 }
 
 func newTerminalFixture(t *testing.T) *terminalFixture {
@@ -446,7 +445,7 @@ func TestTerminalWayIsEncrypted(t *testing.T) {
 		srv.cfg.BaseURL = test.base
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/terminal", nil)
 		req.Host = test.host
-		if got := srv.terminalWaySecure(req); got != test.want {
+		if got := srv.waySecure(req); got != test.want {
 			t.Errorf("base %s, host %q: secure = %v", test.base, test.host, got)
 		}
 	}

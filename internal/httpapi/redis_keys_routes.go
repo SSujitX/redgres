@@ -85,28 +85,44 @@ type redisKeyValueBody struct {
 }
 
 type redisKeyChange struct {
-	Op       string  `json:"op"`
-	Field    *string `json:"field"`
-	Value    *string `json:"value"`
-	Expected *string `json:"expected"`
+	Op       string  `json:"op" jsonschema:"set writes a value, remove takes an entry away"`
+	Field    *string `json:"field,omitempty" jsonschema:"Field of a hash, member of a set or sorted set, or position in a list. Leave it out for a string"`
+	Value    *string `json:"value,omitempty" jsonschema:"The new value. For a sorted set it is the score"`
+	Expected *string `json:"expected,omitempty" jsonschema:"The value you read. If it is another one now, nothing is saved. Without it, set only adds and never replaces"`
 }
 
 type redisKeyEditRequest struct {
-	ID            *string          `json:"id"`
-	Type          string           `json:"type"`
+	ID            *string          `json:"id" jsonschema:"The id of the key from the list of keys"`
+	Type          string           `json:"type" jsonschema:"The type of the key as you read it"`
 	OwnerPassword string           `json:"owner_password"`
-	Changes       []redisKeyChange `json:"changes"`
+	Changes       []redisKeyChange `json:"changes" jsonschema:"1 to 100 changes. All of them are saved, or none"`
 }
 
 type redisKeyExpiryRequest struct {
-	ID            *string         `json:"id"`
+	ID            *string         `json:"id" jsonschema:"The id of the key from the list of keys"`
 	OwnerPassword string          `json:"owner_password"`
-	TTLSeconds    json.RawMessage `json:"ttl_seconds"`
+	TTLSeconds    json.RawMessage `json:"ttl_seconds" jsonschema:"Seconds until Redis deletes the key. null keeps it for good"`
 }
 
 type redisKeysDeleteRequest struct {
-	IDs           []string `json:"ids"`
+	IDs           []string `json:"ids" jsonschema:"The ids of the keys from the list of keys, 1 to 500"`
 	OwnerPassword string   `json:"owner_password"`
+}
+
+type redisKeyEditResponse struct {
+	Changed   int    `json:"changed"`
+	Exists    bool   `json:"exists"`
+	RequestID string `json:"request_id"`
+}
+
+type redisKeyExpiryResponse struct {
+	TTLMS     *int64 `json:"ttl_ms"`
+	RequestID string `json:"request_id"`
+}
+
+type redisKeysDeleteResponse struct {
+	Deleted   int64  `json:"deleted"`
+	RequestID string `json:"request_id"`
 }
 
 func toRedisKeyItem(key redisadmin.KeyInfo) redisKeyItem {
@@ -298,7 +314,7 @@ func (s *Server) changeRedisKeys(w http.ResponseWriter, r *http.Request, passwor
 	if err != nil {
 		outcome = "failure"
 	}
-	recorded := s.audit.Record(sessionFrom(r).Username, action, target, outcome, requestID(r), requestClientIP(r), meta)
+	recorded := s.audit.Record(actorFrom(r), action, target, outcome, requestID(r), requestClientIP(r), meta)
 	if err != nil {
 		s.writeRedisKeyChangeError(w, r, err)
 		return false
@@ -352,11 +368,7 @@ func (s *Server) handleRedisKeyEdit(w http.ResponseWriter, r *http.Request) {
 	}) {
 		return
 	}
-	s.writeJSON(w, r, http.StatusOK, map[string]any{
-		"changed":    edit.Set + edit.Removed,
-		"exists":     edit.Exists,
-		"request_id": requestID(r),
-	})
+	s.writeJSON(w, r, http.StatusOK, redisKeyEditResponse{Changed: edit.Set + edit.Removed, Exists: edit.Exists, RequestID: requestID(r)})
 }
 
 func (s *Server) handleRedisKeyExpiry(w http.ResponseWriter, r *http.Request) {
@@ -394,7 +406,7 @@ func (s *Server) handleRedisKeyExpiry(w http.ResponseWriter, r *http.Request) {
 	}) {
 		return
 	}
-	s.writeJSON(w, r, http.StatusOK, map[string]any{"ttl_ms": ttl, "request_id": requestID(r)})
+	s.writeJSON(w, r, http.StatusOK, redisKeyExpiryResponse{TTLMS: ttl, RequestID: requestID(r)})
 }
 
 func (s *Server) handleRedisKeysDelete(w http.ResponseWriter, r *http.Request) {
@@ -438,7 +450,7 @@ func (s *Server) handleRedisKeysDelete(w http.ResponseWriter, r *http.Request) {
 	}) {
 		return
 	}
-	s.writeJSON(w, r, http.StatusOK, map[string]any{"deleted": deleted, "request_id": requestID(r)})
+	s.writeJSON(w, r, http.StatusOK, redisKeysDeleteResponse{Deleted: deleted, RequestID: requestID(r)})
 }
 
 func requiredRedisKeyID(id *string) (string, bool) {

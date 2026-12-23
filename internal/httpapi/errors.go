@@ -20,6 +20,8 @@ const (
 	CodeDependencyUnavailable = "dependency_unavailable"
 	CodeOutcomeUnknown        = "outcome_unknown"
 	CodeOperationInProgress   = "operation_in_progress"
+	CodeInsecureTransport     = "insecure_transport"
+	CodeConsoleOnly           = "console_only"
 	CodeInternal              = "internal"
 )
 

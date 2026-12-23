@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/apikeys"
 	"github.com/SSujitX/redgres/internal/audit"
 )
 
@@ -52,6 +53,9 @@ func CreateOrReplaceOwner(db *sql.DB, username, password string, replace bool) (
 			return Owner{}, err
 		}
 		if _, err := tx.Exec(`DELETE FROM sessions WHERE owner_id = ?`, existing.ID); err != nil {
+			return Owner{}, err
+		}
+		if err := apikeys.DeleteAllTx(tx); err != nil {
 			return Owner{}, err
 		}
 		requestID, err := ownerAuditRequestID()

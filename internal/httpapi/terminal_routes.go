@@ -60,11 +60,11 @@ func (s *Server) terminalClient() hostterm.Client {
 	return hostterm.Client{Path: s.cfg.TerminalSocket}
 }
 
-// terminalWaySecure reports whether what the owner types arrives encrypted: the
+// waySecure reports whether what the owner types arrives encrypted: the
 // console was opened under its HTTPS address, or on a loopback address, which
 // is this server itself or an SSH port forward. The first-run address on port
 // 8989 is neither.
-func (s *Server) terminalWaySecure(r *http.Request) bool {
+func (s *Server) waySecure(r *http.Request) bool {
 	host, err := url.Parse("//" + r.Host)
 	if err != nil || host.Host == "" {
 		return false
@@ -93,7 +93,7 @@ func terminalCaller(r *http.Request) hostterm.Caller {
 
 func (s *Server) handleTerminal(w http.ResponseWriter, r *http.Request) {
 	body := map[string]any{"state": terminalStateInsecure}
-	if s.terminalWaySecure(r) {
+	if s.waySecure(r) {
 		status, err := s.terminalClient().Status(r.Context())
 		switch {
 		case errors.Is(err, roothelper.ErrUnavailable):
@@ -139,7 +139,7 @@ func (s *Server) handleTerminalOpen(w http.ResponseWriter, r *http.Request) {
 	record := func(outcome string, resumed bool) error {
 		return s.audit.Record(caller.Actor, "terminal.open", terminalTarget, outcome, requestID(r), caller.Client, map[string]any{"resumed": resumed})
 	}
-	if !s.terminalWaySecure(r) {
+	if !s.waySecure(r) {
 		_ = record("failure", false)
 		s.writeError(w, r, http.StatusForbidden, CodeForbidden, terminalInsecureMessage)
 		return
@@ -209,7 +209,7 @@ func (s *Server) handleTerminalEnd(w http.ResponseWriter, r *http.Request) {
 // Origin header is the check that counts here. The key is asked for as well.
 func (s *Server) handleTerminalStream(w http.ResponseWriter, r *http.Request) {
 	origin, err := url.Parse(r.Header.Get("Origin"))
-	if err != nil || origin.Host == "" || !strings.EqualFold(origin.Host, r.Host) || !s.originAllowed(r) || !s.terminalWaySecure(r) {
+	if err != nil || origin.Host == "" || !strings.EqualFold(origin.Host, r.Host) || !s.originAllowed(r) || !s.waySecure(r) {
 		s.writeError(w, r, http.StatusForbidden, CodeForbidden, originFailedMessage)
 		return
 	}
