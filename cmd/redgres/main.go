@@ -117,6 +117,8 @@ func run(args []string) error {
 	api.WriteLogLimit()
 	go api.KeepAuditLogShort(ctx)
 	go api.KeepAccessAudited(ctx)
+	go api.KeepServerHistory(ctx)
+	go api.WatchServerCare(ctx)
 	startToolGates(cfg, api.ToolStore(), api.ConsoleOrigin(), log)
 
 	srv := &http.Server{

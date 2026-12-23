@@ -19,6 +19,7 @@ import (
 	"github.com/SSujitX/redgres/internal/cloudflare"
 	"github.com/SSujitX/redgres/internal/config"
 	"github.com/SSujitX/redgres/internal/hostlogs"
+	"github.com/SSujitX/redgres/internal/hoststats"
 	"github.com/SSujitX/redgres/internal/hostterm"
 	"github.com/SSujitX/redgres/internal/operations"
 	"github.com/SSujitX/redgres/internal/pgaccess"
@@ -81,6 +82,13 @@ type Server struct {
 	accessRequestFile    string
 	accessResultFile     string
 	accessTimes          accessTimes
+	stats                statsSource
+	statsFailure         logsFailure
+	care                 careHost
+	careTimes            careTimes
+	careFailures         map[string]*logsFailure // one for every file, so that two do not take turns
+	careMu               sync.Mutex
+	careWake             chan struct{}
 	retentionMu          sync.Mutex
 	pruneNow             chan struct{}
 	openAPI              object
@@ -117,6 +125,8 @@ func New(cfg config.Config, db *sql.DB, assets fs.FS, logger *slog.Logger, postg
 	s := &Server{cfg: cfg, db: db, assets: assets, log: logger, audit: audit.Store{DB: db}, operations: ops, postgres: postgres, redis: redis, console: toolgate.NewOrigin(""), domainTimeouts: defaultDomainTimeouts, terminalTimes: defaultTerminalTimes, terminalDir: hostterm.DefaultDir}
 	s.logs, s.logsSlots = hostlogs.Client{Socket: cfg.LogsSocket}, make(chan struct{}, maxLogsReads)
 	s.accessRequestFile, s.accessResultFile, s.accessTimes = pgaccess.RequestFile, pgaccess.ResultFile, defaultAccessTimes
+	s.stats, s.care, s.careTimes, s.careWake = hoststats.New(), defaultCareHost(), defaultCareTimes, make(chan struct{}, 1)
+	s.careFailures = map[string]*logsFailure{"state": {}, "run": {}, "output": {}, "request": {}}
 	s.pruneNow = make(chan struct{}, 1)
 	s.tools = toolgate.NewMemory(func(console string) bool {
 		live, err := auth.SessionActive(db, []byte(console), time.Now())
@@ -132,6 +142,9 @@ func New(cfg config.Config, db *sql.DB, assets fs.FS, logger *slog.Logger, postg
 		}
 		if err := (retention.Store{DB: db}).Ensure(); err != nil {
 			logger.Error("retention.store", "error", err)
+		}
+		if err := ensureCareStore(db); err != nil {
+			logger.Error("server_care.store", "error", err)
 		}
 	}
 	return s
