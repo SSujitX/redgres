@@ -5,14 +5,15 @@ import Icon from "../../components/icons";
 import { displayText } from "../../text/displayText";
 import LockoutText from "../auth/LockoutText";
 import { useLockout } from "../auth/useLockout";
+import { turnTerminalOn } from "./commands";
 import { terminalSession, type Reason, type TerminalState } from "./session";
 import { clock } from "./time";
 
-const turnOn = "sudo /opt/redgres/current/redgres terminal on";
 const startHelper = "sudo systemctl enable --now redgres-terminal.socket";
 
 type TerminalGateProps = {
   csrf: string;
+  username: string;
   info: TerminalInfo | null;
   error: string;
   loading: boolean;
@@ -22,7 +23,7 @@ type TerminalGateProps = {
 };
 
 /** What stands in the frame of the terminal until a shell does. */
-export default function TerminalGate({ csrf, info, error, loading, shell, onReload, onOpenDomain }: TerminalGateProps) {
+export default function TerminalGate({ csrf, username, info, error, loading, shell, onReload, onOpenDomain }: TerminalGateProps) {
   const ready = info?.state === "ready";
   const name = ready ? `${displayText(info.user ?? "root")}@${displayText(info.host ?? "")}` : "";
   return (
@@ -55,15 +56,15 @@ export default function TerminalGate({ csrf, info, error, loading, shell, onRelo
             </div>
           )
         ) : info.state === "ready" ? (
-          <PasswordForm csrf={csrf} info={info} name={name} shell={shell} onReload={onReload} />
+          <PasswordForm csrf={csrf} username={username} info={info} name={name} shell={shell} onReload={onReload} />
         ) : info.state === "off" ? (
           <>
             <h2>Turn it on from the server</h2>
             <p>
-              Run this command there once. It asks for a password that only the terminal uses, so that a way into this
-              console is not yet a way to root.
+              Run this command there once and type your Redgres password. From then on the same password opens a root
+              shell here, so whoever knows it has the whole server.
             </p>
-            <CopyCommand text={turnOn} label="Copy the command that turns the terminal on" />
+            <CopyCommand text={turnTerminalOn} label="Copy the command that turns the terminal on" />
             <CheckAgain loading={loading} onReload={onReload} />
           </>
         ) : info.state === "insecure" ? (
@@ -121,14 +122,16 @@ function CheckAgain({ loading, onReload }: { loading: boolean; onReload: () => v
 
 /** Why the shell is not on this page any more: a name for the state, and what happened. */
 const reasons: Partial<Record<Reason, { title: string; text: string }>> = {
-  locked: { title: "Locked", text: "Nobody typed for 30 minutes, or the terminal password was changed." },
+  locked: { title: "Locked", text: "Nobody typed for 30 minutes, or the password was changed." },
   replaced: { title: "Opened elsewhere", text: "The terminal was opened in another tab or on another computer." },
   signed_out: { title: "Signed out", text: "The console session ended." },
-  denied: { title: "Password needed", text: "This page cannot go on without the terminal password." },
+  denied: { title: "Password needed", text: "This page cannot go on without your password." },
   lost: { title: "Connection lost", text: "There was no connection for more than two minutes." },
 };
 
 const tooMany = "Too many wrong passwords.";
+const stillOlder =
+  "This is your Redgres password, but the terminal still has an older one. This command on the server gives it the new one.";
 
 function sentence(info: TerminalInfo, name: string): ReactNode {
   const running: RunningShell | null = info.session ?? null;
@@ -154,12 +157,14 @@ function sentence(info: TerminalInfo, name: string): ReactNode {
 
 function PasswordForm({
   csrf,
+  username,
   info,
   name,
   shell,
   onReload,
 }: {
   csrf: string;
+  username: string;
   info: TerminalInfo;
   name: string;
   shell: TerminalState;
@@ -168,6 +173,8 @@ function PasswordForm({
   const [password, setPassword] = useState("");
   const [shown, setShown] = useState(false);
   const [error, setError] = useState("");
+  /** The terminal still has the password from before a change. */
+  const [older, setOlder] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const alive = useRef(true);
@@ -202,6 +209,7 @@ function PasswordForm({
     }
     setConnecting(true);
     setError("");
+    setOlder(false);
     lockout.clear();
     try {
       const result = await terminalSession.open(password, csrf);
@@ -211,7 +219,9 @@ function PasswordForm({
       setPassword("");
       // The wrong password that is one too many comes back as wrong, and with the wait it began.
       const locked = result.status === 429 || (result.status === 403 && result.retryAfter !== null);
-      setError(locked ? tooMany : errorMessage(result.body, "The terminal could not be opened. Try again."));
+      const behind = !locked && result.body.error?.fields?.password === "older";
+      setOlder(behind);
+      setError(locked ? tooMany : behind ? stillOlder : errorMessage(result.body, "The terminal could not be opened. Try again."));
       if (locked) {
         lockout.start(result.retryAfter);
       } else if (result.status !== 403) {
@@ -243,16 +253,17 @@ function PasswordForm({
         </p>
       ) : null}
       <LockoutText id={`${id}-error`} message={error} lockout={lockout} />
+      {older ? <CopyCommand text={turnTerminalOn} label="Copy the command for the server" /> : null}
       <div className="field-stack">
-        <label htmlFor={id}>Terminal password</label>
-        {/* Tells a password manager that this is not the password of the console. */}
-        <input type="text" name="username" autoComplete="username" value={`terminal ${name}`} readOnly hidden />
+        <label htmlFor={id}>Your Redgres password</label>
+        {/* Tells a password manager which sign-in to fill in: the one of the console. */}
+        <input type="text" name="username" autoComplete="username" value={username} readOnly hidden />
         <div className="terminal-form-row">
           <div className="password-row">
             <input
               ref={field}
               id={id}
-              name="terminal_password"
+              name="owner_password"
               type={shown ? "text" : "password"}
               autoComplete="current-password"
               autoCapitalize="none"

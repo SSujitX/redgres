@@ -6,19 +6,29 @@ import {
   parseExpertTools,
   parseToolLinks,
   type ExpertToolsStatus,
+  type TerminalAfterChange,
   type ToolLinks,
 } from "./api/auth";
 import { subscribeCsrf, subscribeSessionExpired } from "./api/client";
 import AppShell, { type OAuthResult } from "./components/shell/AppShell";
+import { turnTerminalOn } from "./features/terminal/commands";
 import LoginPage from "./features/auth/LoginPage";
 import { useSignOutEverywhere } from "./hooks/useSignOutEverywhere";
 
 const sessionExpired = "Your session has expired. Sign in again to continue.";
 const signedOutElsewhere = "You signed out in another tab.";
 
+/** For a terminal that did not take the new password over. It is the owner who has to act then. */
+const terminalNotices: Partial<Record<TerminalAfterChange, string>> = {
+  unchanged:
+    "Your password is changed, but the terminal still asks for the old one. This command on the server gives it the new one.",
+  unknown:
+    "Your password is changed, but the terminal did not answer. If you use it, it may still ask for the old password. This command on the server gives it the new one.",
+};
+
 type View =
   | { kind: "loading" }
-  | { kind: "login"; notice?: string }
+  | { kind: "login"; notice?: string; command?: string }
   | { kind: "shell"; username: string; csrf: string; toolLinks: ToolLinks; expertTools: ExpertToolsStatus; version?: string };
 
 function shellFromSession(body: {
@@ -128,11 +138,11 @@ export default function App() {
     return () => document.removeEventListener("visibilitychange", check);
   }, [inShell, leaveShell]);
 
-  function showSignedOut() {
+  function showSignedOut(notice?: string) {
     tellOtherTabs();
     setOAuthResult(null);
     window.history.replaceState(window.history.state, "", "/");
-    setView({ kind: "login" });
+    setView(notice ? { kind: "login", notice, command: turnTerminalOn } : { kind: "login" });
   }
 
   async function handleLogout() {
@@ -165,6 +175,7 @@ export default function App() {
     return (
       <LoginPage
         notice={view.notice}
+        command={view.command}
         onSuccess={() => {
           setSessionError("");
           setView({ kind: "loading" });
@@ -202,7 +213,7 @@ export default function App() {
         version={view.version}
         onLogout={() => void handleLogout()}
         oauthResult={oauthResult}
-        onPasswordChanged={showSignedOut}
+        onPasswordChanged={(terminal) => showSignedOut(terminal && terminalNotices[terminal])}
         loggingOut={loggingOut}
       />
     </>

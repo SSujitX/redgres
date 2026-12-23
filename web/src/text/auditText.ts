@@ -72,6 +72,7 @@ const actions: Record<string, string> = {
   "tools.launch": "Open tool",
   "terminal.open": "Open the terminal",
   "terminal.end": "End the shell",
+  "terminal.password": "Give the terminal the new password",
   "tools.pgadmin.reveal": "Reveal pgAdmin login",
 };
 

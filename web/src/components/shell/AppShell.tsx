@@ -8,7 +8,7 @@ import {
 import { lookupDoc, navEntries, serviceOf, type SectionId, type ServiceId } from "../../nav";
 import { pageFromPath, pagePath, type PageId } from "../../route";
 import { openBeside, useFocusTrap } from "../../hooks/useFocusTrap";
-import type { ExpertToolsStatus, ToolLinks } from "../../api/auth";
+import type { ExpertToolsStatus, TerminalAfterChange, ToolLinks } from "../../api/auth";
 import { errorMessage, fetchStatus, isStatusPayload, type StatusComponent } from "../../api/status";
 import Icon from "../icons";
 import BrandLogo from "../BrandLogo";
@@ -35,7 +35,7 @@ type AppShellProps = {
   version?: string;
   oauthResult?: OAuthResult | null;
   onLogout: () => void;
-  onPasswordChanged: () => void;
+  onPasswordChanged: (terminal?: TerminalAfterChange) => void;
   loggingOut: boolean;
 };
 
@@ -591,6 +591,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
               />
             ) : (
               <SectionPage
+              username={username}
                 key={`${section} ${visit}`}
                 section={section}
                 csrf={csrf}

@@ -12,17 +12,18 @@ export function Terminal() {
       </Lead>
       <H2>Turn it on</H2>
       <p>
-        This works only on the server, so that nobody who breaks into the console can do it. Connect with SSH once and
-        run this. If you did not sign in as root, type <code>sudo -i</code> first.
+        This works only on the server, so that nobody who breaks into the console can do it. Connect with SSH once, run
+        this and type your Redgres password. If you did not sign in as root, type <code>sudo -i</code> first.
       </p>
       <Cmd id="terminal-on" />
       <p>
-        Then open <Ui>Terminal</Ui> and choose <Ui>Check again</Ui>. The same command changes the password later.
+        Then open <Ui>Terminal</Ui> and choose <Ui>Check again</Ui>. The full installer asks whether you want the
+        terminal, so it may be on already.
       </p>
       <H2>Open it</H2>
       <ol>
         <li>
-          Open <Ui>Terminal</Ui>, enter the <Ui>Terminal password</Ui> and choose <Ui>Connect</Ui>.
+          Open <Ui>Terminal</Ui>, enter your Redgres password and choose <Ui>Connect</Ui>.
         </li>
         <li>
           Type a command and press <kbd>Enter</kbd>. The line ending with <code>#</code> means that the server waits for
@@ -33,8 +34,12 @@ export function Terminal() {
         </li>
       </ol>
       <p>
-        The terminal password is its own. It is not your Redgres password and not the password of the server. Five wrong
-        attempts lock the terminal, for one minute at first and up to 15.
+        It is the password you sign in to Redgres with, not the password of the server. Five wrong attempts lock the
+        terminal, for one minute at first and up to 15.
+      </p>
+      <p>
+        When you change your Redgres password, the terminal gets the new one at the same moment. If it could not take it
+        over, for example because it was locked, the sign-in page says so. Then run the command above again.
       </p>
       <H2>Use the commands of this documentation</H2>
       <p>
@@ -64,8 +69,13 @@ export function Terminal() {
           The terminal works only on your domain, or through an SSH port forward. The setup address on port 8989 never
           gets one. See <DocLink to="connect-domain" />.
         </Term>
-        <Term name="It says that it is off">No terminal password is set. Run the command above.</Term>
-        <Term name="You forgot the terminal password">Run the command above again and set a new one.</Term>
+        <Term name="It says that it is off">Run the command that turns it on, above.</Term>
+        <Term name="It says that it still has an older password">
+          It did not take over your last change. Run the command that turns it on again, with your present password.
+        </Term>
+        <Term name="You forgot your password">
+          Set a new one on the server. The terminal gets it too. See <DocLink to="your-account" />.
+        </Term>
         <Term name="Nothing answers">Look at the helper that runs the shell, and at its log.</Term>
       </Terms>
       <Cmd id="terminal-status" />
@@ -73,9 +83,13 @@ export function Terminal() {
       <Cmd id="logs-terminal" />
       <H2>Is it safe?</H2>
       <p>
-        Whoever can pass Cloudflare Access, knows your Redgres password and knows the terminal password has full control
-        of this server. That is the same as an SSH login, but it is one more way in. If you do not need it, leave it off
-        or turn it off again.
+        While the terminal is on, whoever can pass Cloudflare Access and knows your Redgres password has full control of
+        this server. That is the same as an SSH login, but it is one more way in. If you do not need it, leave it off or
+        turn it off again.
+      </p>
+      <p>
+        The password from the installation was typed over the setup address, which is not encrypted. Change it once your
+        domain works.
       </p>
       <p>
         <Ui>Audit</Ui> records when the terminal was opened, taken over and ended. What you type and what the server
@@ -987,7 +1001,7 @@ export function Audit() {
         <li>
           Look at who may sign in, under <Ui>Domain &amp; Network</Ui>.
         </li>
-        <li>Turn the terminal off, or give it a new password.</li>
+        <li>Turn the terminal off. The new password alone does not end a shell that is open.</li>
         <li>Look at the SSH sign-ins.</li>
         <li>Rotate the passwords that were shown.</li>
       </ol>

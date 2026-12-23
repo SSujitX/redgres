@@ -35,7 +35,7 @@ describe("ChangePasswordDialog", () => {
         current_password: "old-secret-password",
         new_password: "new-secret-password",
       });
-      return jsonResponse(200, { ok: true, request_id: "r1" });
+      return jsonResponse(200, { ok: true, terminal: "unchanged", request_id: "r1" });
     });
     vi.stubGlobal("fetch", fetchMock);
 
@@ -45,6 +45,7 @@ describe("ChangePasswordDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Change password" }));
 
     await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(onSuccess).toHaveBeenCalledWith("unchanged");
   });
 
   it("shows current-password error on reauth_required", async () => {

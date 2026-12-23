@@ -12,6 +12,7 @@ import { clock } from "./time";
 
 type TerminalPageProps = {
   csrf: string;
+  username: string;
   onOpenDomain: () => void;
 };
 
@@ -20,16 +21,16 @@ const unavailable = "The state of the terminal is unavailable. Try again.";
 const warnBefore = 15 * 60_000;
 
 /** A root shell on this server. While it is open it has the whole page. */
-export default function TerminalPage({ csrf, onOpenDomain }: TerminalPageProps) {
+export default function TerminalPage({ csrf, username, onOpenDomain }: TerminalPageProps) {
   const shell = useTerminal();
   return shell.phase === "closed" ? (
-    <ClosedTerminal csrf={csrf} shell={shell} onOpenDomain={onOpenDomain} />
+    <ClosedTerminal csrf={csrf} username={username} shell={shell} onOpenDomain={onOpenDomain} />
   ) : (
     <OpenTerminal csrf={csrf} shell={shell} />
   );
 }
 
-function ClosedTerminal({ csrf, shell, onOpenDomain }: TerminalPageProps & { shell: TerminalState }) {
+function ClosedTerminal({ csrf, username, shell, onOpenDomain }: TerminalPageProps & { shell: TerminalState }) {
   const [info, setInfo] = useState<TerminalInfo | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -72,6 +73,7 @@ function ClosedTerminal({ csrf, shell, onOpenDomain }: TerminalPageProps & { she
       </header>
       <TerminalGate
         csrf={csrf}
+        username={username}
         info={info}
         error={error}
         loading={loading}
