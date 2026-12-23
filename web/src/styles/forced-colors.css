@@ -43,9 +43,23 @@
 
   /* What would be a card or a bar without a line around it. */
   :is(.form-warning, .form-error, .success-note):not(.form-actions > *),
-  .topbar-health .aggregate-health-copy,
-  .storage-bar {
+  .storage-bar,
+  .owner-initial {
     outline: 1px solid;
+  }
+
+  /* What floats is told from the page by its shadow alone. */
+  :is(.search-dialog, .search-dialog:focus),
+  .owner-dropdown,
+  .nav-drawer {
+    outline: 1px solid CanvasText;
+  }
+
+  /* Under 1024px the word beside the health mark is a tooltip. */
+  @media (max-width: 1023px) {
+    .topbar-health .aggregate-health-copy {
+      outline: 1px solid;
+    }
   }
 
   .storage-bar > span {

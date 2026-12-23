@@ -193,6 +193,21 @@ test.describe("in the colours of the system", () => {
     expect(knobOn).not.toBe(ground);
   });
 
+  test("what floats has an edge, and the word beside the mark has none", async ({ shellPage: page }) => {
+    const edge = (panel: Locator) => panel.evaluate((node) => getComputedStyle(node).outlineStyle);
+    await page.goto("/settings");
+    expect(await edge(page.locator(".aggregate-health-copy"))).toBe("none");
+    await page.getByRole("button", { name: "owner" }).click();
+    expect(await edge(page.locator(".owner-dropdown"))).toBe("solid");
+    expect(await edge(page.locator(".owner-initial"))).toBe("solid");
+    await page.getByRole("menuitem", { name: "Change password" }).click();
+    expect(await edge(page.getByRole("dialog"))).toBe("solid");
+    await page.keyboard.press("Escape");
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.getByRole("button", { name: "Open menu" }).click();
+    expect(await edge(page.locator(".nav-drawer"))).toBe("solid");
+  });
+
   test("a chosen segment differs from the others", async ({ shellPage: page }) => {
     await mockLogs(page);
     await page.goto("/logs");
@@ -238,6 +253,31 @@ test.describe("in the colours of the system", () => {
     expect(empty).toBe(false);
   });
 });
+
+for (const forcedColors of ["none", "active"] as const) {
+  test(`the filters of a log are readable on a phone, forced colours ${forcedColors}`, async ({ shellPage: page }) => {
+    await page.emulateMedia({ forcedColors });
+    await page.setViewportSize({ width: 360, height: 800 });
+    await mockLogs(page);
+    await page.goto("/logs");
+    const search = page.getByPlaceholder("Find in this log");
+    await expect(search).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    // The room a control has for its words, less their width. A list that the system draws keeps some for its arrow.
+    const spare = (control: Locator) =>
+      control.evaluate((node: HTMLInputElement | HTMLSelectElement) => {
+        const style = getComputedStyle(node);
+        const pen = document.createElement("canvas").getContext("2d")!;
+        pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        const words = node instanceof HTMLSelectElement ? node.selectedOptions[0].text : node.placeholder;
+        const arrow = style.appearance === "auto" && node instanceof HTMLSelectElement ? 20 : 0;
+        const sides = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 2 * parseFloat(style.borderLeftWidth);
+        return node.getBoundingClientRect().width - sides - arrow - pen.measureText(words).width;
+      });
+    expect(await spare(search)).toBeGreaterThanOrEqual(0);
+    expect(await spare(page.locator(".log-filters select"))).toBeGreaterThanOrEqual(0);
+  });
+}
 
 /** The last sign of every line but the last one, as the browser has broken the text. */
 async function lineEnds(text: Locator): Promise<string[]> {

@@ -459,6 +459,7 @@ select {
 @media (forced-colors: active) {
   select {
     appearance: auto;
+    padding-right: var(--space-1);
     background-image: none;
   }
 }
@@ -481,6 +482,10 @@ select {
   .readonly-field {
     font-size: var(--text-md);
   }
+}
+
+input:placeholder-shown {
+  text-overflow: ellipsis;
 }
 
 input::placeholder {
