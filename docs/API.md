@@ -70,7 +70,7 @@ Generic failure is `401` `unauthorized` with message `Invalid username or passwo
   "owner": {"username": "admin"},
   "csrf_token": "<rotated 64 hex>",
   "capabilities": [
-    "platform.read", "platform.network", "platform.terminal", "platform.logs", "platform.settings", "audit.read",
+    "platform.read", "platform.network", "platform.terminal", "platform.logs", "platform.settings", "platform.keys", "audit.read",
     "postgres.read", "postgres.provision", "postgres.credentials", "postgres.destructive",
     "redis.read", "redis.provision", "redis.credentials", "redis.destructive"
   ],
@@ -407,6 +407,85 @@ Reasons: `exit` (the shell ended, with its `code`), `ended` (the owner ended it,
 `older` continues backwards as `before` and is empty at the start of the log. `newest` continues forwards as `after`: the page asks again every two seconds while it is live. A request with `after` does not count as use of the session, so an open page is signed out like an idle one. It moves on even when nothing matched. `partial` says that Redgres stopped looking (50,000 lines, 32 MiB or 8 seconds) before it had `limit` matches, or that the answer reached 1 MiB; `older` goes on from there, or `newest` when the request had `after`. What was written in the last quarter of a second comes with the next request. A line longer than 8 KiB is `cut`. A record of several lines is one entry. Positions are opaque and hold no text of the log.
 
 Unknown source `404`; bad parameter `400`; helper missing or not answering `503` `dependency_unavailable`; a position whose file is gone starts at the oldest line that is left. Known secret shapes are replaced by `[hidden]`. Reading is not audited.
+
+### API keys ([ADR-017](decisions/ADR-017-api-keys-and-mcp.md))
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/v1/api-keys` | The keys, never their secret (`platform.keys`, console only) |
+| POST | `/api/v1/api-keys` | Make a key (`platform.keys` + CSRF + owner password, console only) |
+| DELETE | `/api/v1/api-keys/{id}` | Delete a key; it stops working at once (`platform.keys` + CSRF, console only) |
+| GET | `/api/v1/openapi.json` | The description of this API, OpenAPI 3.1 (`platform.read`) |
+
+**Signing in with a key.** `Authorization: Bearer rgk_…`. The session cookie of such a request is ignored, and no CSRF token is needed. Answers are `Cache-Control: no-store`.
+
+| Answer | When |
+|---|---|
+| `401` `unauthorized` | The key is unknown, deleted, expired or malformed. The answer does not say which |
+| `403` `insecure_transport` | The request came neither to the HTTPS address of the console nor to a loopback address |
+| `403` `csrf_invalid` | The request carries an `Origin` that is not the console's |
+| `403` `console_only` | No key may use this route. `message` gives the reason |
+| `403` `forbidden` | The key does not have the capability. `fields.capability` names it |
+| `400` `validation_error` | A field `owner_password` was sent with a key |
+| `429` `rate_limited` | More than 240 requests in a minute or 8 at a time for one key, or 20 wrong keys in 15 minutes from one address. `Retry-After` is set. Wrong keys never block a valid one |
+
+A key can have these capabilities. `platform.read` is part of every key.
+
+| Capability | A key with it can |
+|---|---|
+| `platform.read` | See the health of the services, backups, change switches, operations, and this description |
+| `platform.logs` | Read the logs of the server |
+| `audit.read` | Read the audit log |
+| `postgres.read` | List databases, tables and security findings, and read rows |
+| `postgres.provision` | Create and duplicate databases. Creating returns the new password |
+| `postgres.credentials` | Show and rotate passwords of databases |
+| `postgres.destructive` | Change, add and delete rows, empty tables, drop databases, as far as the change switches allow it |
+| `redis.read` | See Redis, its ACL users, and read keys |
+| `redis.provision` | Create ACL users, change them, turn them on and off. Creating returns the new password |
+| `redis.credentials` | Rotate passwords of ACL users |
+| `redis.destructive` | Change and delete keys as far as the change switches allow it, and delete ACL users |
+
+Search needs `postgres.read` and `redis.read` with a key, because it names both.
+
+GET answers, newest key first:
+
+```json
+{
+  "keys": [
+    {
+      "id": "0123456789abcdef0123456789abcdef",
+      "name": "claude laptop",
+      "prefix": "rgk_Ab12Cd34",
+      "capabilities": ["platform.read", "postgres.read"],
+      "created_at": "2026-12-23T10:00:00Z",
+      "expires_at": "2027-03-23T10:00:00Z",
+      "last_used_at": null,
+      "last_used_from": null,
+      "expired": false
+    }
+  ],
+  "limit": 50,
+  "endpoint": { "https": "https://panel.example.com", "loopback": "http://127.0.0.1:8790", "access": true },
+  "request_id": "…"
+}
+```
+
+`endpoint.https` is `null` until a domain is connected. `endpoint.access` says whether Cloudflare Access stands in front of it. A key that expired stays in the list for 30 days.
+
+POST takes `{"name":"claude laptop","capabilities":["postgres.read"],"expires_in_days":90,"owner_password":"…"}`. A name has 1 to 60 characters, letters, digits, space, `.`, `_` and `-`, starts and ends with a letter or digit, and is used once. `expires_in_days` is a whole number from 1 to 365. Errors: `400` `validation_error` with `fields`, `403` `reauth_required`, `409` `conflict` for a name in use or at 50 keys, `429`. Success is `201` with `{"key":{…as above…},"secret":"rgk_…","request_id":"…"}`. The secret is in this answer and nowhere else.
+
+DELETE answers `200` with `{"deleted":true,"request_id":"…"}`, or `404`. It needs no password: it only takes rights away.
+
+**OpenAPI.** Each operation carries `x-redgres`: `{"capabilities":["postgres.read"],"effect":"read","tool":"redgres_list_databases","console_only":null,"switch":null}`. `effect` is `read`, `change`, `destroy` or `secret` (returns a password). `console_only` is the reason, in one sentence, when no key may use the route; `tool` is then `null`. `switch` names the change switch that must be on.
+
+### MCP
+
+`POST /mcp` speaks the Model Context Protocol over Streamable HTTP, without sessions, with JSON answers. `GET` and `DELETE` are `405`. It takes a key only, never the console session. The rules above apply before the message is read.
+
+- `tools/list` holds the tools whose capabilities the key has, made from the catalogue. Names begin with `redgres_`. `readOnlyHint` and `destructiveHint` follow `effect`; `openWorldHint` is `false`.
+- The arguments of a tool are the path, query and body fields of its route under the same names. `owner_password` is not among them. Unknown arguments are refused.
+- A result is the JSON answer of the route as text. An error of the API is a result with `isError` and holds `code`, `message` and `fields`. An answer over 256 KB is not cut: the result is an error that says how to ask for less.
+- Every call is a request of its own through the router, with its own request ID, the same key and the same client address.
 
 ## Static asset delivery
 
