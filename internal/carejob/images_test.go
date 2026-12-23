@@ -26,6 +26,7 @@ func TestOldImages(t *testing.T) {
 	add("9", `"registry.example/redis:7"`, ``)       // the same name elsewhere
 	add("c", `"redis:7.0; reboot"`, ``)              // not a name
 	add("d", ``, `"redis@`+id("d")+`"`)              // a container names its digest
+	add("e", `"redis:7.1.0"`, ``)                    // a container names it
 	s := newServer(t)
 	s.sys.files[composeFiles[1]] = "    image: redis/redisinsight:3@" + id("b") + "\n"
 	before := s.sys.program
@@ -34,7 +35,8 @@ func TestOldImages(t *testing.T) {
 		case strings.HasPrefix(line, "docker image ls"), strings.HasPrefix(line, "docker container ls"):
 			fmt.Fprintln(out, "x")
 		case strings.HasPrefix(line, "docker container inspect --format {{.Image}}"):
-			fmt.Fprintln(out, id("3"), "redis:7.2.0")
+			fmt.Fprintln(out, id("3"), "redis:latest") // the name has moved on
+			fmt.Fprintln(out, "none", "redis:7.1.0")
 			fmt.Fprintln(out, "none", "redis:7@"+id("d"))
 		case strings.HasPrefix(line, "docker image inspect"):
 			fmt.Fprintln(out, strings.Join(images, "\n"))
