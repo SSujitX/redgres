@@ -1027,6 +1027,7 @@ label {
   position: sticky;
   bottom: calc(var(--space-5) * -1);
   z-index: 1;
+  align-items: center;
   justify-content: flex-end;
   margin: 0 calc(var(--space-5) * -1) calc(var(--space-5) * -1);
   padding: calc(var(--space-4) - 1px) var(--space-5) var(--space-5);
@@ -1058,7 +1059,7 @@ label {
 
 /* What went wrong stands beside the actions: always in view, and nothing moves for it. */
 .search-dialog .form-actions > .form-error {
-  flex: 1 1 14rem;
+  flex: 1 1 10rem;
   align-self: center;
   margin-right: var(--space-2);
   padding: 0 0 0 26px;

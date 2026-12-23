@@ -97,6 +97,7 @@ export default function Dialog({
 }: DialogProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
+  const actionsRef = useRef<HTMLDivElement | null>(null);
   const leaving = useRef(false);
   const [asking, setAsking] = useState(false);
   const titleId = useId();
@@ -132,6 +133,17 @@ export default function Dialog({
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [submitting, onCancel, unsaved]);
+
+  /** The message can make the actions taller. The field to type in again stays clear of them. */
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    const actions = actionsRef.current;
+    const field = document.activeElement;
+    if (error && dialog && actions && field && dialog.contains(field) && !actions.contains(field)) {
+      const covered = field.getBoundingClientRect().bottom + 8 - actions.getBoundingClientRect().top;
+      dialog.scrollTop += Math.max(0, covered);
+    }
+  }, [error]);
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -174,7 +186,7 @@ export default function Dialog({
         {intro ? <p>{intro}</p> : null}
         <form onSubmit={handleSubmit} onKeyDown={onFormKeyDown}>
           <DialogError value={{ id: messageId, text: error }}>{children}</DialogError>
-          <div className="form-actions">
+          <div ref={actionsRef} className="form-actions">
             {error === "" ? null : (
               <p id={messageId} className="form-error" role="alert">
                 {error}
