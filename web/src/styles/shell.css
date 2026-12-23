@@ -811,15 +811,15 @@
   }
 }
 
-@media (min-width: 768px) and (max-width: 1023px) and (max-height: 767px) and (pointer: fine) {
+@media (min-width: 768px) and (max-width: 1023px) and (max-height: 799px) and (pointer: fine) {
   .app-sidebar .app-nav {
-    --nav-row: 36px;
+    --nav-row: 34px;
   }
 }
 
 /* Too low for the whole rail: it scrolls. The names beside the icons are given up for that, the pages are not. */
 @media (min-width: 768px) and (max-width: 1023px) and (max-height: 639px),
-  (min-width: 768px) and (max-width: 1023px) and (max-height: 767px) and (pointer: coarse) {
+  (min-width: 768px) and (max-width: 1023px) and (max-height: 799px) and (pointer: coarse) {
   .app-sidebar .app-nav {
     overflow: hidden auto;
     padding-inline: 2px;

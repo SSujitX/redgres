@@ -334,7 +334,7 @@ test.describe("logs", () => {
 
 test("every page stays within reach in a low window", async ({ shellPage: page }) => {
   // The sidebar holds them all from 640px of height, the rail as well. Below, both scroll.
-  for (const [width, height] of [[1280, 640], [900, 640], [1280, 480], [900, 480]]) {
+  for (const [width, height] of [[1280, 640], [900, 640], [900, 768], [900, 800], [1280, 480], [900, 480]]) {
     await page.setViewportSize({ width, height });
     await page.goto("/");
     const last = page.locator(".app-sidebar").getByRole("link", { name: "Documentation", exact: true });
