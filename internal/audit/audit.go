@@ -51,6 +51,7 @@ var allowedMetadataKeys = map[string]map[string]struct{}{
 	"domain.manual.apply":         keySet("instruction_count"),
 	"domain.manual.access":        keySet("confirmed"),
 	"settings.change":             keySet("allowed"),
+	"settings.storage":            keySet("from", "to"),
 	"terminal.open":               keySet("resumed"),
 	"terminal.end":                keySet(),
 	"apikey.create":               keySet("name", "capabilities", "expires_at"),

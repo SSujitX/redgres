@@ -112,10 +112,10 @@ func run(args []string) error {
 	defer stop()
 	go pollQueuedDuplicates(ctx, ops, pg, audit.Store{DB: db}, log)
 
-	go pruneAudit(ctx, audit.Store{DB: db}, log)
-
 	api := httpapi.New(cfg, db, assets, log, pg, rd)
 	handler := api.Handler()
+	api.WriteLogLimit()
+	go api.KeepAuditLogShort(ctx)
 	startToolGates(cfg, api.ToolStore(), api.ConsoleOrigin(), log)
 
 	srv := &http.Server{
@@ -202,24 +202,6 @@ func pollQueuedDuplicates(ctx context.Context, store operations.Store, pg *postg
 			return
 		case <-ticker.C:
 			run()
-		}
-	}
-}
-
-func pruneAudit(ctx context.Context, store audit.Store, log *slog.Logger) {
-	ticker := time.NewTicker(24 * time.Hour)
-	defer ticker.Stop()
-	for {
-		removed, err := store.Prune(ctx, time.Now())
-		if err != nil && ctx.Err() == nil {
-			log.Error("audit retention did not finish")
-		} else if removed > 0 {
-			log.Info("audit retention", slog.Int64("removed", removed))
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
 		}
 	}
 }

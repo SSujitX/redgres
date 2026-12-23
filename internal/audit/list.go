@@ -109,3 +109,11 @@ func (s Store) List(ctx context.Context, before int64, limit int) (Page, error) 
 	}
 	return page, nil
 }
+
+// Extent says how many events there are and when the oldest was written. The
+// time is nil when there are none.
+func (s Store) Extent(ctx context.Context) (events int64, oldest *string, err error) {
+	// Two selects: only a lone min() is answered from the end of the index.
+	err = s.DB.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM audit_events), (SELECT min(created_at) FROM audit_events)`).Scan(&events, &oldest)
+	return events, oldest, err
+}

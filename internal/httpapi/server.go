@@ -22,6 +22,7 @@ import (
 	"github.com/SSujitX/redgres/internal/operations"
 	"github.com/SSujitX/redgres/internal/postgresadmin"
 	"github.com/SSujitX/redgres/internal/redisadmin"
+	"github.com/SSujitX/redgres/internal/retention"
 	"github.com/SSujitX/redgres/internal/toolgate"
 
 	"github.com/go-chi/chi/v5"
@@ -73,6 +74,8 @@ type Server struct {
 	logs                 logsReader
 	logsSlots            chan struct{}
 	logsFailure          logsFailure
+	retentionMu          sync.Mutex
+	pruneNow             chan struct{}
 	openAPI              object
 	keyUse               keyLimiter
 	keyFailures          countWindow
@@ -106,6 +109,7 @@ func New(cfg config.Config, db *sql.DB, assets fs.FS, logger *slog.Logger, postg
 	}
 	s := &Server{cfg: cfg, db: db, assets: assets, log: logger, audit: audit.Store{DB: db}, operations: ops, postgres: postgres, redis: redis, console: toolgate.NewOrigin(""), domainTimeouts: defaultDomainTimeouts, terminalTimes: defaultTerminalTimes}
 	s.logs, s.logsSlots = hostlogs.Client{Socket: cfg.LogsSocket}, make(chan struct{}, maxLogsReads)
+	s.pruneNow = make(chan struct{}, 1)
 	s.tools = toolgate.NewMemory(func(console string) bool {
 		live, err := auth.SessionActive(db, []byte(console), time.Now())
 		return err == nil && live
@@ -117,6 +121,9 @@ func New(cfg config.Config, db *sql.DB, assets fs.FS, logger *slog.Logger, postg
 		}
 		if err := (apikeys.Store{DB: db}).Ensure(); err != nil {
 			logger.Error("apikeys.store", "error", err)
+		}
+		if err := (retention.Store{DB: db}).Ensure(); err != nil {
+			logger.Error("retention.store", "error", err)
 		}
 	}
 	return s

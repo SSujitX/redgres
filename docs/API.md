@@ -321,6 +321,37 @@ GET answers `{"switches":[{"name":"postgres_row_edit","allowed":false,"set_by":"
 
 PUT takes `{"allowed":true,"owner_password":"…"}`. The password is needed only to allow. Wrong password `403` `reauth_required`; too many attempts `429`; fixed by the server `409` `conflict`; unknown name `404`. Success answers `{"switch":{…},"request_id":"…"}` and writes the audit event `settings.change` in the same transaction.
 
+### Storage
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/v1/storage` | Free disk space, and the limits of the logs and the audit log (`platform.read`) |
+| PUT | `/api/v1/storage/logs` | Set how much space the logs of the server may take (`platform.settings` + CSRF, console only) |
+| PUT | `/api/v1/storage/audit` | Set how long the audit log is kept (`platform.settings` + CSRF, console only) |
+
+GET answers:
+
+```json
+{
+  "disk": { "total_bytes": 84280717312, "free_bytes": 51539607552 },
+  "logs": {
+    "limit_mb": 1024, "choices_mb": [256, 512, 1024, 2048, 5120],
+    "used": { "system_bytes": 314572800, "database_bytes": 7340032 }
+  },
+  "audit": {
+    "keep_days": 365, "choices_days": [30, 90, 180, 365], "max_events": 100000,
+    "events": 1234, "oldest_at": "2026-08-01T10:00:00.123456789Z"
+  },
+  "request_id": "…"
+}
+```
+
+`disk` is the file system that holds the state database; `free_bytes` is what ordinary programs can still write. It is `null` where it cannot be told. `system_bytes` is the systemd journal with the files that rsyslog keeps, `database_bytes` is what PostgreSQL and PgBouncer wrote. `used` is `null` when the logs helper does not answer within 5 seconds; the rest still comes. `oldest_at` is `null` when there are no events. The audit log never keeps more than about `max_events`: a daily run removes what is over it.
+
+PUT logs takes `{"limit_mb":512,"owner_password":"…"}` and answers `{"limit_mb":512,"request_id":"…"}`. PUT audit takes `{"keep_days":90,"owner_password":"…"}` and answers `{"keep_days":90,"request_id":"…"}`. The password is needed only for a lower value than the current one, because that deletes records. Fewer days take effect at once, in the background.
+
+Errors: a value that is not in the list `400` `validation_error` with `fields.limit_mb` or `fields.keep_days` `invalid`; wrong or missing password `403` `reauth_required`; too many attempts `429`; an API key `403` `console_only`, whatever its capabilities. `503` `dependency_unavailable` means that nothing was changed, also when the limit could not be handed to the job that shortens the logs. Audit event `settings.storage` with the target `logs` or `audit` and `from` and `to`, in the same transaction as the change; a refused password and a limit that could not be handed over are recorded as `failure`.
+
 ### Terminal ([ADR-016](decisions/ADR-016-terminal-and-logs.md))
 
 | Method | Path | Purpose |
@@ -433,7 +464,7 @@ A key can have these capabilities. `platform.read` is part of every key.
 
 | Capability | A key with it can |
 |---|---|
-| `platform.read` | See the health of the services, backups, change switches, operations, and this description |
+| `platform.read` | See the health of the services, backups, change switches, operations, disk space with the limits of the logs and the audit log, and this description |
 | `platform.logs` | Read the logs of the server |
 | `audit.read` | Read the audit log |
 | `postgres.read` | List databases, tables and security findings, and read rows |
