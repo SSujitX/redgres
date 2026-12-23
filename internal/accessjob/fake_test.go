@@ -66,6 +66,9 @@ type fakeServer struct {
 	settings   string // answers checkSettings
 	own        []netip.Addr
 	clients    map[string]string // connections to PgBouncer: ID and address
+	direct     []netip.AddrPort  // connections to PostgreSQL
+	logins     int               // so many tries to end them come before they are logged in
+	login      time.Duration     // how long the job tries
 
 	ran            []string // every change, in order
 	step           int
@@ -94,6 +97,7 @@ func newFake(t *testing.T) *fakeServer {
 		settings:  "5432|" + hbaPath + "|" + listenPath,
 		own:       []netip.Addr{netip.MustParseAddr("198.51.100.9"), netip.MustParseAddr("2001:db8::9")},
 		clients:   map[string]string{},
+		login:     time.Minute,
 	}
 	f.boot()
 	return f
@@ -101,7 +105,7 @@ func newFake(t *testing.T) *fakeServer {
 
 func (f *fakeServer) job() *Job {
 	job := New(f, slog.New(slog.DiscardHandler))
-	job.poll, job.patience = time.Microsecond, 200*time.Microsecond
+	job.poll, job.patience, job.login = time.Microsecond, 200*time.Microsecond, f.login
 	return job
 }
 
@@ -115,11 +119,13 @@ func (f *fakeServer) startPostgres() {
 	f.postgres.open = f.files[listenPath] == listenOpen
 	f.postgres.hba = f.files[hbaPath]
 	f.loads++
+	f.direct = nil
 }
 
 func (f *fakeServer) startBouncer() {
 	f.bouncer.up = true
 	f.bouncer.open = strings.Contains(f.files[bouncerINI], "listen_addr = *\n")
+	clear(f.clients)
 	f.reloadBouncer()
 }
 
@@ -241,6 +247,19 @@ func (f *fakeServer) Listening(_ string, port int) ([]netip.Addr, error) {
 	return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
 }
 
+func (f *fakeServer) Connected(port int) ([]netip.AddrPort, error) {
+	if port == directPort {
+		return slices.Clone(f.direct), nil
+	}
+	var found []netip.AddrPort
+	for id, addr := range f.clients {
+		if a, err := netip.ParseAddrPort(addr + ":" + id); err == nil {
+			found = append(found, a)
+		}
+	}
+	return found, nil
+}
+
 func (f *fakeServer) Run(ctx context.Context, account, program string, args ...string) (string, error) {
 	if ctx.Err() != nil {
 		return "", ctx.Err()
@@ -295,7 +314,16 @@ func (f *fakeServer) runPSQL(query string) (string, error) {
 	case strings.Contains(query, "pg_reload_conf"):
 		return "t\x00", f.change("reload postgres", func() error { f.postgres.hba = f.files[hbaPath]; f.loads++; return nil })
 	case strings.Contains(query, "pg_terminate_backend"):
-		return "", f.change("end connections", func() error { return nil })
+		return "", f.change("end connections", func() error {
+			if f.logins--; f.logins >= 0 {
+				return nil
+			}
+			list := strings.Split(query[strings.Index(query, "{")+1:strings.Index(query, "}")], ",")
+			f.direct = slices.DeleteFunc(f.direct, func(a netip.AddrPort) bool {
+				return !slices.ContainsFunc(list, func(p string) bool { return netip.MustParsePrefix(p).Contains(a.Addr()) })
+			})
+			return nil
+		})
 	}
 	return "", errors.New("unknown query " + query)
 }

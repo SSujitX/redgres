@@ -206,7 +206,49 @@ func (Host) Listening(account string, port int) ([]netip.Addr, error) {
 	if err != nil {
 		return nil, err
 	}
+	all, err := sockets()
+	if err != nil {
+		return nil, err
+	}
 	var found []netip.Addr
+	for _, one := range all {
+		if one.state == tcpListen && one.uid == uid && int(one.local.Port()) == port {
+			found = append(found, one.local.Addr())
+		}
+	}
+	return found, nil
+}
+
+func (Host) Connected(port int) ([]netip.AddrPort, error) {
+	all, err := sockets()
+	if err != nil {
+		return nil, err
+	}
+	var found []netip.AddrPort
+	for _, one := range all {
+		if (one.state == tcpEstablished || one.state == tcpCloseWait) && int(one.local.Port()) == port {
+			found = append(found, one.remote)
+		}
+	}
+	return found, nil
+}
+
+// States of a socket as the kernel writes them. In CLOSE_WAIT the other side sends
+// no more, but what it sent is still answered.
+const (
+	tcpEstablished = "01"
+	tcpCloseWait   = "08"
+	tcpListen      = "0A"
+)
+
+type socket struct {
+	local, remote netip.AddrPort
+	state         string
+	uid           uint32
+}
+
+func sockets() ([]socket, error) {
+	var found []socket
 	for _, table := range []string{"/proc/self/net/tcp", "/proc/self/net/tcp6"} {
 		body, err := os.ReadFile(table)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -215,39 +257,45 @@ func (Host) Listening(account string, port int) ([]netip.Addr, error) {
 		if err != nil {
 			return nil, err
 		}
-		found = append(found, listeners(string(body), uid, port)...)
+		found = append(found, readSockets(string(body))...)
 	}
 	return found, nil
 }
 
-// listeners reads a table such as
+// readSockets reads a table such as
 //
 //	sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid ...
 //	0: 0100007F:1538 00000000:0000 0A 00000000:00000000 00:00000000 00000000   112 ...
-func listeners(table string, uid uint32, port int) []netip.Addr {
-	var found []netip.Addr
+func readSockets(table string) []socket {
+	var found []socket
 	for line := range strings.Lines(table) {
 		f := strings.Fields(line)
-		if len(f) < 8 || f[3] != "0A" || f[7] != strconv.FormatUint(uint64(uid), 10) {
+		if len(f) < 8 {
 			continue
 		}
-		host, at, _ := strings.Cut(f[1], ":")
-		if n, err := strconv.ParseUint(at, 16, 16); err != nil || int(n) != port {
-			continue
-		}
-		raw, err := hex.DecodeString(host)
-		if err != nil {
-			continue
-		}
-		// The kernel writes each group of four bytes as one number.
-		for word := range slices.Chunk(raw, 4) {
-			slices.Reverse(word)
-		}
-		if addr, ok := netip.AddrFromSlice(raw); ok {
-			found = append(found, addr.Unmap())
+		local, ok1 := readAddress(f[1])
+		remote, ok2 := readAddress(f[2])
+		uid, err := strconv.ParseUint(f[7], 10, 32)
+		if ok1 && ok2 && err == nil {
+			found = append(found, socket{local: local, remote: remote, state: f[3], uid: uint32(uid)})
 		}
 	}
 	return found
+}
+
+func readAddress(text string) (netip.AddrPort, bool) {
+	host, port, _ := strings.Cut(text, ":")
+	n, err := strconv.ParseUint(port, 16, 16)
+	raw, err2 := hex.DecodeString(host)
+	if err != nil || err2 != nil {
+		return netip.AddrPort{}, false
+	}
+	// The kernel writes each group of four bytes as one number.
+	for word := range slices.Chunk(raw, 4) {
+		slices.Reverse(word)
+	}
+	addr, ok := netip.AddrFromSlice(raw)
+	return netip.AddrPortFrom(addr.Unmap(), uint16(n)), ok
 }
 
 func (Host) Addresses() ([]netip.Addr, error) {

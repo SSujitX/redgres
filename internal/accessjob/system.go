@@ -31,6 +31,8 @@ type System interface {
 	Run(ctx context.Context, account, program string, args ...string) (string, error)
 	// Listening returns the addresses on which programs of the account listen.
 	Listening(account string, port int) ([]netip.Addr, error)
+	// Connected returns the other ends of the connections to a port of this server.
+	Connected(port int) ([]netip.AddrPort, error)
 	// Addresses returns the addresses of this server except loopback.
 	Addresses() ([]netip.Addr, error)
 }

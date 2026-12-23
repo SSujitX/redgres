@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/SSujitX/redgres/internal/pgaccess"
 )
@@ -111,6 +112,70 @@ func TestOtherSourcesNeedNoRestart(t *testing.T) {
 	}
 	if _, ok := f.clients["1"]; ok || len(f.clients) != 4 || !slices.Contains(f.ran, "end connections") {
 		t.Errorf("connections after the change: %v", f.clients)
+	}
+}
+
+// PostgreSQL lets a connection that was open before the change log in by the old
+// rules, and shows it only then.
+func TestLoginDuringTheChange(t *testing.T) {
+	old, stays := netip.MustParseAddrPort("203.0.113.7:4000"), netip.MustParseAddrPort("192.0.2.4:4000")
+	for name, tc := range map[string]struct {
+		logins  int
+		login   time.Duration
+		restart bool
+	}{
+		"soon":  {3, time.Minute, false},
+		"never": {1 << 30, time.Millisecond, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t)
+			f.ask(true, home, office)
+			f.mustApply()
+			f.direct, f.logins, f.login = []netip.AddrPort{old, stays}, tc.logins, tc.login
+			done := len(f.ran)
+			f.ask(true, office)
+			f.mustApply()
+			f.wantOpen(true)
+			if slices.Contains(f.direct, old) {
+				t.Error("the removed address is still connected")
+			}
+			if slices.Contains(f.ran[done:], "systemctl restart postgresql@18-main.service") != tc.restart {
+				t.Errorf("ran %q", f.ran[done:])
+			}
+		})
+	}
+}
+
+func TestPgBouncerWithoutTheCommandToEndAClient(t *testing.T) {
+	f := newFake(t)
+	f.ask(true, home, office)
+	f.mustApply()
+	f.clients = map[string]string{"1": "203.0.113.7"}
+	f.refuse = "KILL_CLIENT"
+	f.ask(true, office)
+	f.mustApply()
+	f.wantOpen(true)
+	if len(f.clients) != 0 || !slices.Contains(f.ran, "systemctl restart pgbouncer.service") {
+		t.Errorf("connections %v after %q", f.clients, f.ran)
+	}
+}
+
+// An address that a failed change let in for a moment does not stay connected.
+func TestFailedChangeKeepsNoNewConnection(t *testing.T) {
+	f := newFake(t)
+	f.ask(true, office)
+	f.mustApply()
+	f.may = map[string]bool{home: true, office: true}
+	f.after = func(change string) {
+		if change == "reload postgres" && strings.Contains(f.postgres.hba, home) {
+			f.direct = []netip.AddrPort{netip.MustParseAddrPort("203.0.113.7:4000")}
+		}
+	}
+	f.refuse = "reload pgbouncer"
+	f.ask(true, home, office)
+	f.apply()
+	if f.result.Failed != pgaccess.ReasonPgBouncer || len(f.direct) != 0 {
+		t.Errorf("failed %q, connections %v", f.result.Failed, f.direct)
 	}
 }
 

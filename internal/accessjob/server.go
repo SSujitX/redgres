@@ -444,40 +444,103 @@ func (j *Job) endOthers(ctx context.Context, c *cluster, sources []string) error
 		}
 		allowed = append(allowed, prefix)
 	}
-	list := make([]string, len(allowed))
-	for i, prefix := range allowed {
-		list[i] = prefix.String()
-	}
-	if _, err := j.psql(ctx, c, `SELECT pg_catalog.pg_terminate_backend(pid) FROM pg_catalog.pg_stat_activity
-		WHERE client_addr IS NOT NULL AND NOT client_addr <<= ANY ('{`+strings.Join(list, ",")+`}'::inet[])`); err != nil {
+	if err := j.endOn(ctx, c, c.unit(), postgresAccount, directPort, allowed, j.endDirect); err != nil {
 		return fail(pgaccess.ReasonPostgres, err)
 	}
 	if !c.bouncer {
 		return nil
 	}
-	return fail(pgaccess.ReasonPgBouncer, j.endPooled(ctx, c, allowed))
+	return fail(pgaccess.ReasonPgBouncer, j.endOn(ctx, c, bouncerUnit, c.bouncerAccount, pooledPort, allowed, j.endPooled))
 }
 
-func (j *Job) endPooled(ctx context.Context, c *cluster, allowed []netip.Prefix) error {
-	clients, err := j.bouncerAdmin(ctx, c, "SHOW CLIENTS")
+type endFunc func(ctx context.Context, c *cluster, allowed []netip.Prefix) error
+
+var errStays = errors.New("a connection does not end")
+
+// endOn repeats end until every connection that is there now is gone. One that is
+// still logging in cannot be ended yet, and PostgreSQL lets it in by the rules from
+// before the change. Newer connections meet the new rules.
+func (j *Job) endOn(ctx context.Context, c *cluster, unit, account string, port int, allowed []netip.Prefix, end endFunc) error {
+	there, err := j.strangers(port, allowed)
 	if err != nil {
 		return err
 	}
-	for _, client := range clients {
-		addr, err := netip.ParseAddr(client["addr"])
-		if err != nil || slices.ContainsFunc(allowed, func(p netip.Prefix) bool { return p.Contains(addr.Unmap()) }) {
-			continue // not over the network, or allowed
+	var failed error
+	err = j.wait(ctx, j.login, func() error {
+		if failed = end(ctx, c, allowed); failed != nil {
+			return nil
 		}
-		if _, err := j.bouncerAdmin(ctx, c, "KILL_CLIENT "+client["id"]); err != nil {
-			// It can have left by itself, or PgBouncer is too old for the command.
-			j.Log.Warn("PgBouncer did not end a connection, restarting it", "error", err)
-			if err := j.restart(ctx, bouncerUnit); err != nil {
-				return err
-			}
-			return j.ready(ctx, c, c.bouncerAccount, pooledPort, true)
+		now, err := j.strangers(port, allowed)
+		if err == nil && slices.ContainsFunc(now, func(a netip.AddrPort) bool { return slices.Contains(there, a) }) {
+			err = errStays
+		}
+		return err
+	})
+	if err = errors.Join(err, failed); !errors.Is(err, errStays) {
+		return err
+	}
+	j.Log.Warn("restarting to end the connections of computers that may no longer connect", "unit", unit)
+	if err := j.restart(ctx, unit); err != nil {
+		return err
+	}
+	return j.ready(ctx, c, account, port, true)
+}
+
+func (j *Job) strangers(port int, allowed []netip.Prefix) ([]netip.AddrPort, error) {
+	found, err := j.System.Connected(port)
+	return slices.DeleteFunc(found, func(a netip.AddrPort) bool { return within(allowed, a.Addr()) }), err
+}
+
+func within(allowed []netip.Prefix, addr netip.Addr) bool {
+	return slices.ContainsFunc(allowed, func(p netip.Prefix) bool { return p.Contains(addr) })
+}
+
+func (j *Job) endDirect(ctx context.Context, c *cluster, allowed []netip.Prefix) error {
+	list := make([]string, len(allowed))
+	for i, prefix := range allowed {
+		list[i] = prefix.String()
+	}
+	_, err := j.psql(ctx, c, `SELECT pg_catalog.pg_terminate_backend(pid) FROM pg_catalog.pg_stat_activity
+		WHERE client_addr IS NOT NULL AND NOT client_addr <<= ANY ('{`+strings.Join(list, ",")+`}'::inet[])`)
+	return err
+}
+
+func (j *Job) endPooled(ctx context.Context, c *cluster, allowed []netip.Prefix) error {
+	others, err := j.pooled(ctx, c, allowed)
+	if err != nil {
+		return err
+	}
+	for _, id := range others {
+		_, killed := j.bouncerAdmin(ctx, c, "KILL_CLIENT "+id)
+		if killed == nil {
+			continue
+		}
+		// It can have left by itself. If not, PgBouncer is too old for the command.
+		now, err := j.pooled(ctx, c, allowed)
+		if err != nil {
+			return err
+		}
+		if slices.Contains(now, id) {
+			return fmt.Errorf("%w: %w", errStays, killed)
 		}
 	}
 	return nil
+}
+
+// pooled returns the IDs of the clients of PgBouncer that may not connect.
+func (j *Job) pooled(ctx context.Context, c *cluster, allowed []netip.Prefix) ([]string, error) {
+	clients, err := j.bouncerAdmin(ctx, c, "SHOW CLIENTS")
+	if err != nil {
+		return nil, err
+	}
+	var others []string
+	for _, client := range clients {
+		// A client on this server's socket has no address.
+		if addr, err := netip.ParseAddr(client["addr"]); err == nil && !within(allowed, addr.Unmap()) {
+			others = append(others, client["id"])
+		}
+	}
+	return others, nil
 }
 
 // checkBouncer makes sure that PgBouncer took the rules: with a bad file it goes

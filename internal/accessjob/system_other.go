@@ -22,6 +22,7 @@ func (Host) Remove(string) error                         { return errLinux }
 func (Host) Result() (pgaccess.Result, error)            { return pgaccess.Result{}, errLinux }
 func (Host) Publish(pgaccess.Result) error               { return errLinux }
 func (Host) Listening(string, int) ([]netip.Addr, error) { return nil, errLinux }
+func (Host) Connected(int) ([]netip.AddrPort, error)     { return nil, errLinux }
 func (Host) Addresses() ([]netip.Addr, error)            { return nil, errLinux }
 func (Host) Run(context.Context, string, string, ...string) (string, error) {
 	return "", errLinux

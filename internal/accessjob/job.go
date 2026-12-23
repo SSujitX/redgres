@@ -33,10 +33,11 @@ type Job struct {
 	Log    *slog.Logger
 
 	poll, patience time.Duration
+	login          time.Duration // longer than both servers wait for a login: 60 s
 }
 
 func New(system System, log *slog.Logger) *Job {
-	return &Job{System: system, Log: log, poll: 250 * time.Millisecond, patience: 30 * time.Second}
+	return &Job{System: system, Log: log, poll: 250 * time.Millisecond, patience: 30 * time.Second, login: 70 * time.Second}
 }
 
 // failure is an error with the reason that the console shows.
@@ -230,10 +231,20 @@ func (j *Job) change(ctx context.Context, c *cluster, req pgaccess.Request) erro
 	j.Log.Warn("taking the change back", "request", req.ID, "error", err)
 	back, stop := context.WithTimeout(context.WithoutCancel(ctx), rollbackTime)
 	defer stop()
-	if err := j.put(back, c, before, true); err != nil {
+	if err := j.putBack(back, c, before); err != nil {
 		j.Log.Error("the state from before is not fully back", "error", err)
 	}
 	return err
+}
+
+func (j *Job) putBack(ctx context.Context, c *cluster, before state) error {
+	err := j.put(ctx, c, before, true)
+	if !before.Postgres && !before.Bouncer {
+		return err
+	}
+	// The change can have let in others for a moment.
+	_, sources := readBlock(before.HBA)
+	return errors.Join(err, j.endOthers(ctx, c, sources))
 }
 
 // settle runs without a new request: at every start of the server and after
@@ -243,7 +254,7 @@ func (j *Job) settle(ctx context.Context, last pgaccess.Result) error {
 	if err == nil {
 		if pending, ok := j.pending(); ok && pending.ID != last.ID {
 			j.Log.Warn("the request that was being applied is gone, taking it back", "request", pending.ID)
-			if err := j.put(ctx, c, pending.Before, true); err != nil {
+			if err := j.putBack(ctx, c, pending.Before); err != nil {
 				return err
 			}
 		}
