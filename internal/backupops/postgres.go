@@ -179,6 +179,9 @@ func (p *postgresSource) checkPort(ctx context.Context) error {
 	return failuref(backup.FailureNotSupported, "REDGRES_POSTGRES_PORT is %s, but the PostgreSQL cluster %s of this install uses port %s", p.port, name, port)
 }
 
+// RecordedCluster names the PostgreSQL cluster of this install, like 18/main.
+func RecordedCluster() (string, error) { return recordedCluster(clusterRecord) }
+
 func recordedCluster(path string) (string, error) {
 	file, err := os.OpenFile(path, os.O_RDONLY|openNoFollow, 0)
 	if err != nil {
