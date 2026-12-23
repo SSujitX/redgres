@@ -4,7 +4,8 @@ export function clock(value: string, now = new Date()): string {
   if (Number.isNaN(at.getTime())) {
     return "";
   }
-  const time = at.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  // 04:00 PM stays on one line.
+  const time = at.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }).replace(/\s/g, "\u00a0");
   return at.toDateString() === now.toDateString()
     ? time
     : `${time} on ${at.toLocaleDateString(undefined, { day: "numeric", month: "long" })}`;

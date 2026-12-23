@@ -6,6 +6,7 @@ const sources = [
   { id: "redgres", available: true, origin: "redgres.service" },
   { id: "postgres", available: true, origin: "/var/log/postgresql/postgresql-18-main.log" },
   { id: "redis", available: true, origin: "redgres-redis" },
+  { id: "sign-ins", available: true, origin: "journal" },
   { id: "firewall", available: false, origin: "journal" },
 ];
 
@@ -55,6 +56,7 @@ it("lists the logs in groups, and those that this server does not have at the en
     "Redgres",
     "PostgreSQL",
     "Redis",
+    "Server",
     "Not on this server",
   ]);
   expect(within(list).queryByRole("button", { name: "Firewall" })).toBeNull();
@@ -107,6 +109,40 @@ it("asks with the filter, marks the text, and names the filter when nothing is t
   expect(screen.getByRole("searchbox", { name: "Find in this log" })).toHaveValue("");
 });
 
+it("shows only on a cut line that there is more", async () => {
+  // jsdom has no layout: here every text with the word "duplicate" is wider than its column.
+  const width = vi.spyOn(Element.prototype, "scrollWidth", "get").mockImplementation(function (this: Element) {
+    return this.matches(".log-text") && this.textContent?.includes("duplicate") ? 900 : 0;
+  });
+  render(<LogsPage />);
+  const region = await screen.findByRole("region", { name: "Lines" });
+  const [short, long] = [...region.querySelectorAll(".log-line")];
+  expect(short).not.toHaveAttribute("data-cut");
+  expect(long).toHaveAttribute("data-cut");
+  // The whole line stays the target, also of one that is not cut.
+  fireEvent.click(within(short as HTMLElement).getByText("database system is ready"));
+  expect(within(short as HTMLElement).getByRole("button", { name: "Whole line" })).toHaveAttribute("aria-expanded", "true");
+  width.mockRestore();
+});
+
+it("keeps user and database on every line of the database server, and says one origin of another log once", async () => {
+  const from = (origin: string) => () =>
+    Response.json({ entries: [{ ...line("1", "info", "a line"), origin }], older: "", newest: "p1", partial: false });
+  const columnHidden = () => document.querySelector(".log-lines")?.classList.contains("log-lines-one-origin");
+  answer = from("app@storefront");
+  render(<LogsPage />);
+  const list = await screen.findByRole("navigation", { name: "Logs" });
+  fireEvent.click(within(list).getByRole("button", { name: "Database server" }));
+  await screen.findByText("a line");
+  expect(columnHidden()).toBe(false);
+
+  answer = from("sshd");
+  fireEvent.click(within(list).getByRole("button", { name: "Sign-ins" }));
+  await waitFor(() => expect(document.querySelector(".log-origin")).toHaveTextContent(/^sshd$/));
+  expect(columnHidden()).toBe(true);
+  expect(screen.queryByText("journal")).toBeNull();
+});
+
 it("copies the lines with their whole time and origin", async () => {
   const writeText = vi.fn(async () => {});
   vi.stubGlobal("navigator", { ...window.navigator, clipboard: { writeText } });
@@ -130,6 +166,7 @@ it("says how to start the service that reads the logs, and tries again", async (
   render(<LogsPage />);
   expect(await screen.findByRole("alert")).toHaveTextContent("The logs of this server are unavailable");
   expect(screen.getByText("sudo systemctl enable --now redgres-logs.socket")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Copy the command that starts the service" })).toBeInTheDocument();
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Try again" })));
   expect(fetch).toHaveBeenCalledTimes(2);
 });

@@ -1,3 +1,4 @@
+import { logNames } from "../../logs/sources";
 import { Cmd, DocLink, Example, H2, Lead, Term, Terms, Ui } from "../articleParts";
 
 const restoreGuide = "https://github.com/SSujitX/redgres/blob/master/docs/BACKUP_RECOVERY.md";
@@ -47,7 +48,7 @@ export function Terminal() {
         <Term name="The connection breaks">
           Redgres connects again by itself for two minutes. After that it asks for the password. The shell goes on.
         </Term>
-        <Term name="You reload the page or open another tab">It asks for the password and goes on with the same shell.</Term>
+        <Term name="You reload the page or open another tab">It asks for the password, and <Ui>Reconnect</Ui> goes on with the same shell.</Term>
         <Term name="You type nothing for 30 minutes">The screen is covered. The password opens it, and the shell goes on.</Term>
         <Term name="You sign out">The terminal is disconnected. A command that is running goes on.</Term>
         <Term name="Nobody looks at it for an hour">A shell that does nothing ends.</Term>
@@ -91,6 +92,11 @@ export function Terminal() {
   );
 }
 
+/** A log under the name it has on the page Logs. */
+function LogName({ id }: { id: string }) {
+  return <Ui>{logNames.get(id)}</Ui>;
+}
+
 export function Logs() {
   return (
     <>
@@ -100,7 +106,9 @@ export function Logs() {
       </Lead>
       <H2>Read a log</H2>
       <ol>
-        <li>Choose the source, for example PostgreSQL.</li>
+        <li>
+          Choose the log, for example <LogName id="postgres" />.
+        </li>
         <li>
           Choose a time, and <Ui>Errors</Ui> or <Ui>Warnings</Ui>.
         </li>
@@ -113,50 +121,53 @@ export function Logs() {
       </p>
       <H2>What each log tells you</H2>
       <Terms>
-        <Term name="Redgres">
+        <Term name={<LogName id="redgres" />}>
           The console: its start, requests that failed, changes of the domain. The request ID from an error message or
           from <Ui>Audit</Ui> leads to the right line.
         </Term>
-        <Term name="Backup">
+        <Term name={<LogName id="backup" />}>
           The steps of each night. The last line says that the backup succeeded, or names the step that failed.
         </Term>
-        <Term name="Terminal">When the terminal was opened, refused and ended.</Term>
-        <Term name="Tunnel">
+        <Term name={<LogName id="terminal" />}>When the terminal was opened, refused and ended.</Term>
+        <Term name={<LogName id="tunnel" />}>
           The connection to Cloudflare. “Registered tunnel connection” is good. Single lines about a lost connection that
           is made again are normal.
         </Term>
-        <Term name="Certificates">
+        <Term name={<LogName id="certificates" />}>
           Quiet for weeks. A line that a certificate is not due for renewal is good. Errors matter only if they repeat.
         </Term>
-        <Term name="PostgreSQL">
+        <Term name={<LogName id="postgres" />}>
           “checkpoint starting” and “checkpoint complete” are normal. ERROR is a statement of an application that failed,
           such as a duplicate value; the application has to deal with it. FATAL is a connection that was refused, often a
           wrong password. PANIC is a serious fault of the server.
         </Term>
-        <Term name="PgBouncer">
+        <Term name={<LogName id="pgbouncer" />}>
           A line of statistics every minute is normal. “closing because: client close request” is normal too. Look for
           “login failed” and “no more connections allowed”.
         </Term>
-        <Term name="Redis">
+        <Term name={<LogName id="redis" />}>
           Lines about a background save or a rewrite of the append only file are normal. Look for “Can&apos;t save”, “No
           space left” and “OOM”.
         </Term>
-        <Term name="pgAdmin and Redis Insight">One line for each request. Interesting only when the tool does not open.</Term>
-        <Term name="System">Everything together. Use it when you do not know where to look, with a short time.</Term>
-        <Term name="Kernel">
+        <Term name={<LogName id="pgadmin" />}>One line for each request. Read it when pgAdmin does not open.</Term>
+        <Term name={<LogName id="redisinsight" />}>One line for each request. Read it when Redis Insight does not open.</Term>
+        <Term name={<LogName id="system" />}>
+          All services of this server in one log. Use it when you do not know where to look, with a short time.
+        </Term>
+        <Term name={<LogName id="kernel" />}>
           Disks, memory, network. “Out of memory: Killed process” means that Linux ended a program. “I/O error” means that
           a disk may be failing.
         </Term>
-        <Term name="Sign-ins">
+        <Term name={<LogName id="sign-ins" />}>
           SSH. Failed attempts from strange addresses come all day on every server. An “Accepted” line you cannot explain
           is an alarm.
         </Term>
-        <Term name="Firewall">What UFW blocked. Many lines are normal. Empty when the firewall is off.</Term>
-        <Term name="Packages">What was installed and updated, and when. Compare it with the time a problem began.</Term>
-        <Term name="Docker">The program that runs the containers.</Term>
+        <Term name={<LogName id="firewall" />}>What UFW blocked. Many lines are normal. Empty when the firewall is off.</Term>
+        <Term name={<LogName id="packages" />}>What was installed and updated, and when. Compare it with the time a problem began.</Term>
+        <Term name={<LogName id="docker" />}>The program that runs the containers.</Term>
       </Terms>
       <p>
-        A source marked <Ui>Not on this server</Ui> belongs to something you did not install.
+        A log listed under <Ui>Not on this server</Ui> belongs to something you did not install.
       </p>
       <H2>What logs can reveal</H2>
       <p>
@@ -174,7 +185,7 @@ export function Logs() {
         <DocLink to="commands" at="Logs">
           All commands
         </DocLink>{" "}
-        has one for each source.
+        has one for each log.
       </p>
       <H2>If you need more detail</H2>
       <p>The console can write more for a while. Turn it off afterwards, because it makes the log long.</p>
@@ -334,8 +345,12 @@ export function Backups() {
       <Cmd id="backup-offhost-restic" />
       <Cmd id="backup-offhost-prepare" />
       <p>
-        Put one line into each file, with <code>editor</code>. The first says where the copy goes, the second is a long
-        password you make up. Keep that password away from this server too: without it nobody can read the copy.
+        Put one line into each file. The first says where the copy goes, the second is a long password you make up. Keep
+        that password away from this server too: without it nobody can read the copy.
+      </p>
+      <p>
+        <code>editor</code> opens nano, unless you chose another editor. In nano, <kbd>Ctrl</kbd> <kbd>O</kbd> and{" "}
+        <kbd>Enter</kbd> save, and <kbd>Ctrl</kbd> <kbd>X</kbd> leaves.
       </p>
       <Example title="Edit both files">
         {"editor /etc/redgres-offhost/repository\neditor /etc/redgres-offhost/password"}
@@ -954,8 +969,8 @@ export function Audit() {
       </ul>
       <H2>Find the reason of a failure</H2>
       <p>
-        <Ui>Copy request ID</Ui> copies a number that also stands in the log of the console. Open <Ui>Logs</Ui>, choose
-        Redgres, and search for it.
+        <Ui>Copy request ID</Ui> copies a number that also stands in the log of the console. Open <Ui>Logs</Ui>, choose{" "}
+        <LogName id="redgres" />, and search for it.
       </p>
       <Cmd id="logs-redgres" />
       <H2>If you see something you did not do</H2>

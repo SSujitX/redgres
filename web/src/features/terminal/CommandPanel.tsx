@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import CommandText from "../../components/CommandText";
 import Icon from "../../components/icons";
 import { commandGroups, serverCommands, type ServerCommand } from "../docs/commands";
 import { effectText } from "../docs/CommandLine";
@@ -16,7 +17,9 @@ function matches(command: ServerCommand, words: string[]): boolean {
   return words.every((word) => text.includes(word));
 }
 
-/** Every command of the documentation. Choosing one puts it at the prompt and does not run it. */
+const commandsHere = serverCommands.filter((command) => !command.overSsh);
+
+/** The commands of the documentation that work in here. Choosing one puts it at the prompt and does not run it. */
 export default function CommandPanel({ disabled, onClose, onChoose }: CommandPanelProps) {
   const [filter, setFilter] = useState("");
   const field = useRef<HTMLInputElement>(null);
@@ -26,7 +29,7 @@ export default function CommandPanel({ disabled, onClose, onChoose }: CommandPan
       commandGroups
         .map((group) => ({
           ...group,
-          commands: serverCommands.filter((command) => command.group === group.id && matches(command, words)),
+          commands: commandsHere.filter((command) => command.group === group.id && matches(command, words)),
         }))
         .filter((group) => group.commands.length > 0),
     [filter],
@@ -83,11 +86,11 @@ export default function CommandPanel({ disabled, onClose, onChoose }: CommandPan
                   >
                     <span className="terminal-command-title">{command.title}</span>
                     {command.effect ? (
-                      <span className={`terminal-command-effect terminal-command-${command.effect}`}>
+                      <span className={`command-effect command-effect-${command.effect}`}>
                         {effectText[command.effect]}
                       </span>
                     ) : null}
-                    <code>{command.text}</code>
+                    <CommandText text={command.text} />
                   </button>
                 </li>
               ))}
@@ -96,7 +99,7 @@ export default function CommandPanel({ disabled, onClose, onChoose }: CommandPan
         ))}
       </div>
       <p className="terminal-commands-foot">
-        A command is put at the prompt. It runs when you press Enter.
+        Choosing a command puts it at the prompt. Nothing runs until you press Enter.
         <span className="terminal-leave-hint"> {leaveHint}</span>
       </p>
     </aside>

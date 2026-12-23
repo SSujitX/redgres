@@ -181,7 +181,7 @@ describe("session", () => {
         return unauthorized();
       }
       if (url === "/api/v1/auth/login") {
-        return json(429, { error: { code: "rate_limited", message: "Too many attempts." } }, { "Retry-After": "12" });
+        return json(429, { error: { code: "rate_limited", message: "Too many attempts. Try again later." } }, { "Retry-After": "12" });
       }
       return undefined;
     });
@@ -199,14 +199,15 @@ describe("session", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(4_000);
     });
-    expect(screen.getByText("Try again in 8 seconds.")).toBeInTheDocument();
+    // One message says both, and does not say "later" beside the seconds.
+    expect(screen.getByRole("alert")).toHaveTextContent(/^Too many attempts\. Try again in 8 seconds\.$/);
     // Announced once, not every second.
     expect(screen.getByRole("status")).toHaveTextContent("Try again in 12 seconds.");
     await act(async () => {
       await vi.advanceTimersByTimeAsync(8_000);
     });
     expect(screen.getByRole("status")).toHaveTextContent("You can try again now.");
-    expect(screen.queryByText("Too many attempts.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
   });
 });

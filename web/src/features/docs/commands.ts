@@ -30,6 +30,8 @@ export type ServerCommand = {
   note?: string;
   /** Missing for a command that only reads. */
   effect?: CommandEffect;
+  /** Typed over SSH: it turns the terminal on, or removes what the terminal runs in. */
+  overSsh?: true;
 };
 
 export const commandGroups: readonly { id: CommandGroupId; title: string }[] = [
@@ -930,6 +932,7 @@ export const serverCommands: readonly ServerCommand[] = [
     text: `curl -fsSL ${raw}/uninstall.sh | bash -s -- --app-only`,
     effect: "stops",
     note: "Deletes the program. PostgreSQL, Redis, settings, state and the tunnel stay. It asks before it starts. Run it over SSH, not in the terminal of the console.",
+    overSsh: true,
   },
   {
     id: "remove-everything",
@@ -938,6 +941,7 @@ export const serverCommands: readonly ServerCommand[] = [
     text: `curl -fsSL ${raw}/uninstall.sh | bash`,
     effect: "stops",
     note: "Deletes all databases Redgres installed, Redis, the backups on this server, the settings and the entries in Cloudflare. There is no way back. It lists what goes and asks before it starts. Run it over SSH.",
+    overSsh: true,
   },
   {
     id: "remove-keep-remote",
@@ -946,6 +950,7 @@ export const serverCommands: readonly ServerCommand[] = [
     text: `curl -fsSL ${raw}/uninstall.sh | bash -s -- --keep-remote`,
     effect: "stops",
     note: "As above, but DNS records, tunnel and Access stay in your Cloudflare account. There is no way back. Run it over SSH.",
+    overSsh: true,
   },
 
   /* ------------------------------------------- Sign-in and passwords */
@@ -1001,6 +1006,7 @@ export const serverCommands: readonly ServerCommand[] = [
     text: "/opt/redgres/current/redgres terminal on",
     effect: "changes",
     note: "Asks for a terminal password. Press Enter alone to get a generated one. Whoever knows it and can sign in to the console has root on this server.",
+    overSsh: true,
   },
   {
     id: "terminal-off",

@@ -169,13 +169,18 @@ func (s *Server) refuseTerminal(w http.ResponseWriter, r *http.Request, err erro
 	var locked hostterm.LockedError
 	if errors.As(err, &locked) {
 		_ = record("rate_limited", false)
-		w.Header().Set("Retry-After", strconv.Itoa(max(1, int(locked.Wait.Seconds()))))
+		retryAfter(w, locked.Wait)
 		s.writeError(w, r, http.StatusTooManyRequests, CodeRateLimited, terminalLockedMessage)
 		return
 	}
 	_ = record("failure", false)
+	var wrong hostterm.PasswordError
 	switch {
-	case errors.Is(err, hostterm.ErrPassword):
+	case errors.As(err, &wrong):
+		if wrong.Wait > 0 {
+			// This attempt was one too many: the terminal is locked from now on.
+			retryAfter(w, wrong.Wait)
+		}
 		s.writeError(w, r, http.StatusForbidden, CodeReauthRequired, terminalPasswordMessage)
 	case errors.Is(err, hostterm.ErrOff):
 		s.writeError(w, r, http.StatusConflict, CodeConflict, terminalOffMessage)
@@ -183,6 +188,10 @@ func (s *Server) refuseTerminal(w http.ResponseWriter, r *http.Request, err erro
 		s.terminalFailed(r, "open", err)
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, terminalMissingMessage)
 	}
+}
+
+func retryAfter(w http.ResponseWriter, wait time.Duration) {
+	w.Header().Set("Retry-After", strconv.Itoa(max(1, int(wait.Seconds()))))
 }
 
 func (s *Server) handleTerminalEnd(w http.ResponseWriter, r *http.Request) {

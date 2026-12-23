@@ -46,6 +46,18 @@ export function splitMatches(text: string, query: string): string[] {
   return [...parts, text.slice(from)];
 }
 
+/**
+ * What stands beside the name of a log: the file, unit or container it comes from. The journal is
+ * the store of many logs and says nothing about this one. `shared` is the origin of all lines when
+ * they have the same one; it is said here instead of on every line.
+ */
+export function originBeside(source: string, shared: string): string {
+  if (source === "journal" || (shared && source.includes(", "))) {
+    return shared;
+  }
+  return shared && !source.includes(shared) ? `${source}, ${shared}` : source;
+}
+
 /** Lines as a file: one entry after the other, each with its full time. */
 export function asFile(entries: LogEntry[]): string {
   return entries

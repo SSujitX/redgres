@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { fetchTerminal, errorMessage, type TerminalInfo } from "../../api/terminal";
 import Dialog from "../../components/Dialog";
 import Icon from "../../components/icons";
@@ -82,10 +83,10 @@ function ClosedTerminal({ csrf, shell, onOpenDomain }: TerminalPageProps & { she
   );
 }
 
-const phaseText = {
+const phaseText: Record<Exclude<TerminalState["phase"], "closed">, { text: string; short?: string; mark: string }> = {
   connecting: { text: "Connecting", mark: "not-connected" },
   open: { text: "Connected", mark: "status-ok" },
-  lost: { text: "Connection lost, trying again", mark: "terminal-lost" },
+  lost: { text: "Connection lost, trying again", short: "Reconnecting", mark: "terminal-lost" },
   ended: { text: "Ended", mark: "not-connected" },
 };
 
@@ -153,18 +154,25 @@ function OpenTerminal({ csrf, shell }: { csrf: string; shell: TerminalState }) {
   }
 
   const state = phaseText[phase === "closed" ? "ended" : phase];
+  /** The list may cover the terminal, which takes the keys only once it is in view again. */
+  function closeCommands() {
+    flushSync(() => setCommandsOpen(false));
+    terminalSession.focus();
+  }
+
   const name = `${displayText(shell.user)}@${displayText(shell.host)}`;
 
   return (
     <article ref={page} className="terminal-page terminal-page-open">
       <h1 className="visually-hidden">Terminal</h1>
-      <section className="terminal-frame" aria-label={name}>
+      <section className={`terminal-frame terminal-frame-${phase}`} aria-label={name}>
         <div className="terminal-bar">
           <p className="terminal-name identifier" title={name}>
             {name}
           </p>
           <p className={`terminal-state ${state.mark}`} role="status" title={state.text}>
-            <span>{state.text}</span>
+            <span className={state.short ? "terminal-state-long" : undefined}>{state.text}</span>
+            {state.short ? <span className="terminal-state-short">{state.short}</span> : null}
           </p>
           <button type="button" className="terminal-aloud text-button" aria-pressed={aloud} onClick={() => setAloud(!aloud)}>
             Read the output aloud
@@ -174,12 +182,13 @@ function OpenTerminal({ csrf, shell }: { csrf: string; shell: TerminalState }) {
             <button
               ref={commandsButton}
               type="button"
-              className="text-button quiet-button terminal-commands-button"
+              className="text-button terminal-commands-button"
               aria-expanded={commandsOpen}
               onClick={() => {
-                setCommandsOpen(!commandsOpen);
                 if (commandsOpen) {
-                  terminalSession.focus();
+                  closeCommands();
+                } else {
+                  setCommandsOpen(true);
                 }
               }}
             >
@@ -237,14 +246,14 @@ function OpenTerminal({ csrf, shell }: { csrf: string; shell: TerminalState }) {
         {phase === "open" && waiting?.for === "command" ? (
           <div className="terminal-line" role="alert">
             <p>
-              A program is running in the terminal, so this was not put in: <code>{waiting.text}</code>
+              A program is running, so this was not inserted: <code>{waiting.text}</code>
             </p>
             <div className="form-actions">
               <button type="button" className="text-button" onClick={() => terminalSession.answer(false)}>
-                Leave it out
+                Discard
               </button>
               <button type="button" className="text-button" onClick={() => terminalSession.answer(true)}>
-                Put it in anyway
+                Insert anyway
               </button>
             </div>
           </div>
@@ -255,13 +264,10 @@ function OpenTerminal({ csrf, shell }: { csrf: string; shell: TerminalState }) {
           {commandsOpen ? (
             <CommandPanel
               disabled={phase !== "open"}
-              onClose={() => {
-                setCommandsOpen(false);
-                terminalSession.focus();
-              }}
+              onClose={closeCommands}
               onChoose={(text, close) => {
                 if (close) {
-                  setCommandsOpen(false);
+                  closeCommands();
                 }
                 terminalSession.put(text);
                 terminalSession.focus();

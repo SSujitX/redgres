@@ -45,6 +45,11 @@ const groups: { title: string; sources: Record<string, SourceText> }[] = [
   },
 ];
 
+/** Every log by its name, in the order of the list. The documentation explains them under the same names. */
+export const logNames: ReadonlyMap<string, string> = new Map(
+  groups.flatMap((group) => Object.entries(group.sources).map(([id, source]) => [id, source.name] as const)),
+);
+
 export type NamedSource = LogSource & SourceText;
 export type SourceGroup = { title: string; sources: NamedSource[] };
 

@@ -6,6 +6,7 @@ const sizes = [
   { width: 360, height: 800 },
   { width: 640, height: 400 },
   { width: 768, height: 1024 },
+  { width: 1024, height: 768 },
   { width: 1280, height: 800 },
   { width: 1600, height: 1000 },
 ];
@@ -44,7 +45,7 @@ const pageWidth = (page: Page) => page.evaluate(() => document.documentElement.s
 
 /** A shell that repeats what is typed and knows no command. */
 async function mockTerminal(page: Page) {
-  const shell = { busy: false, streams: [] as WebSocketRoute[], typed: "", keys: [] as string[] };
+  const shell = { busy: false, gone: false, streams: [] as WebSocketRoute[], typed: "", keys: [] as string[] };
   const session = () => (shell.streams.length > 0 ? { started_at: started, attached: true, busy: shell.busy } : null);
   await page.route("**/api/v1/terminal", (route) =>
     route.fulfill({ json: { terminal: { state: "ready", user: "root", host: "db1", wait_seconds: 0, session: session() } } }),
@@ -74,7 +75,9 @@ async function mockTerminal(page: Page) {
         return;
       }
       const note = JSON.parse(message) as { type: string; key: string; after: number };
-      if (note.type === "attach") {
+      if (note.type === "attach" && shell.gone) {
+        void stream.close();
+      } else if (note.type === "attach") {
         shell.keys.push(note.key);
         shell.streams.push(stream);
         offset = note.after;
@@ -145,12 +148,38 @@ test.describe("terminal", () => {
     expect(shell.keys).toEqual(["stream-key", "stream-key"]);
   });
 
+  test("says in words that the connection is lost, also where there is little room", async ({ shellPage: page }) => {
+    const shell = await mockTerminal(page);
+    for (const [width, words] of [[360, "Reconnecting"], [1280, "Connection lost, trying again"]] as const) {
+      await page.setViewportSize({ width, height: 800 });
+      shell.gone = false;
+      await openTerminal(page);
+      shell.gone = true;
+      await shell.streams.at(-1)?.close();
+      await expect(page.getByText(words, { exact: true })).toBeVisible();
+      expect(await pageWidth(page), `${width}`).toBeLessThanOrEqual(width);
+    }
+  });
+
+  test("shows the commands in place of the terminal in a low window", async ({ shellPage: page }) => {
+    await mockTerminal(page);
+    await page.setViewportSize({ width: 640, height: 400 });
+    await openTerminal(page);
+    await page.getByRole("button", { name: "Commands" }).click();
+    const panel = await page.locator(".terminal-commands").boundingBox();
+    const body = await page.locator(".terminal-body").boundingBox();
+    expect(panel).toEqual(body);
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".terminal-commands")).toHaveCount(0);
+    await expect(page.locator(".xterm-helper-textarea")).toBeFocused();
+  });
+
   test("takes a command from the documentation to the prompt and does not run it", async ({ shellPage: page }) => {
     const shell = await mockTerminal(page);
     await page.goto("/docs");
     await page.locator('[data-article="commands"]').click();
     await page.getByRole("button", { name: /^Put into terminal/ }).first().click();
-    await expect(page.getByText("After that, this stands at the prompt:")).toBeVisible();
+    await expect(page.getByText("After you connect, this will be at the prompt:")).toBeVisible();
     await page.getByLabel("Terminal password").fill(password);
     await page.keyboard.press("Enter");
     await expect.poll(() => shell.typed, { timeout: 10_000 }).toMatch(/^\u001b\[200~.+\u001b\[201~$/);
@@ -290,9 +319,9 @@ test.describe("logs", () => {
       expect(await pageWidth(page), `${size.width}`).toBeLessThanOrEqual(size.width);
       const list = page.getByRole("navigation", { name: "Logs" });
       const field = page.getByRole("combobox", { name: "Log" });
-      await expect(size.width >= 1024 ? list : field).toBeVisible();
-      await expect(size.width >= 1024 ? field : list).toBeHidden();
-      if (size.width >= 1024) {
+      await expect(size.width >= 1280 ? list : field).toBeVisible();
+      await expect(size.width >= 1280 ? field : list).toBeHidden();
+      if (size.width >= 1280) {
         await list.getByRole("button", { name: "PgBouncer" }).click();
         await expect(page.getByRole("heading", { name: "PgBouncer" })).toBeVisible();
       } else {
@@ -301,4 +330,19 @@ test.describe("logs", () => {
       }
     }
   });
+});
+
+test("every page stays within reach in a low window", async ({ shellPage: page }) => {
+  // The sidebar holds them all from 640px of height, the rail as well. Below, both scroll.
+  for (const [width, height] of [[1280, 640], [900, 640], [1280, 480], [900, 480]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto("/");
+    const last = page.locator(".app-sidebar").getByRole("link", { name: "Documentation", exact: true });
+    if (height < 640) {
+      await last.scrollIntoViewIfNeeded();
+    }
+    await expect(last, `${width}x${height}`).toBeInViewport({ ratio: 1 });
+    await last.click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Documentation");
+  }
 });

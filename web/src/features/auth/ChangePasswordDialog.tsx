@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type RefObject, type KeyboardEvent } from "react";
 import { changePassword, errorMessage } from "../../api/auth";
 import Dialog from "../../components/Dialog";
-import LockoutText from "./LockoutText";
+import { lockoutMessage } from "./LockoutText";
 import { useLockout } from "./useLockout";
 
 type ChangePasswordDialogProps = {
@@ -33,7 +33,6 @@ export default function ChangePasswordDialog({
   const errorId = useId();
   const nextId = useId();
   const confirmId = useId();
-  const lockoutId = useId();
 
   // Clear secrets on unmount so they never linger in component state.
   useEffect(() => {
@@ -106,7 +105,8 @@ export default function ChangePasswordDialog({
       confirmLabel="Change password"
       incomplete={lockout.locked || current === "" || tooShort || confirm !== next}
       submitting={submitting}
-      error={error}
+      error={lockout.locked ? lockoutMessage(error) : error}
+      errorWait={lockout.locked ? lockout.text : ""}
       errorId={errorId}
       returnFocusRef={returnFocusRef}
       onCancel={close}
@@ -123,7 +123,7 @@ export default function ChangePasswordDialog({
           onChange={(event) => setCurrent(event.target.value)}
           required
           readOnly={submitting}
-          aria-invalid={error ? true : undefined}
+          aria-invalid={error && !lockout.locked ? true : undefined}
           aria-describedby={error ? errorId : undefined}
         />
       </div>
@@ -178,7 +178,15 @@ export default function ChangePasswordDialog({
           </p>
         ) : null}
       </div>
-      <LockoutText id={lockoutId} lockout={lockout} />
+      {/* The wait stands in the message beside the buttons. This is its voice, and what it says at the end. */}
+      <p className="visually-hidden" role="status">
+        {lockout.announcement}
+      </p>
+      {!lockout.locked && !error && lockout.text ? (
+        <p className="muted-copy" aria-hidden="true">
+          {lockout.text}
+        </p>
+      ) : null}
     </Dialog>
   );
 }

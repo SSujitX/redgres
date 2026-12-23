@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
+import CommandText from "../../components/CommandText";
 import CopyButton from "../../components/CopyButton";
 import { copyText } from "../../text/copyText";
 import type { CommandEffect, ServerCommand } from "./commands";
@@ -28,27 +29,15 @@ export default function CommandLine({ command, onTry, asHeading = false }: Comma
         <p className="doc-command-note">
           {command.effect ? (
             <>
-              <strong className={`doc-effect doc-effect-${command.effect}`}>{effectText[command.effect]}</strong>{" "}
+              <strong className={`command-effect command-effect-${command.effect}`}>{effectText[command.effect]}</strong>{" "}
             </>
           ) : null}
           {command.note}
         </p>
       ) : null}
-      <CopyBlock text={command.text} name={command.title} onTry={onTry} />
+      <CopyBlock text={command.text} name={command.title} onTry={command.overSsh ? undefined : onTry} />
     </div>
   );
-}
-
-/** Longer words may break, because they do not fit on a line of a phone. */
-const longestWhole = 30;
-
-/** Keeps an option such as --no-pager in one piece. */
-function wholeWords(line: string): ReactNode[] {
-  return line
-    .split(/(\s+)/)
-    .map((word, index) =>
-      word.includes("-") && word.length <= longestWhole ? <span key={index}>{word}</span> : word,
-    );
 }
 
 type CopyBlockProps = {
@@ -79,14 +68,7 @@ export function CopyBlock({ text, name, secret, onTry }: CopyBlockProps) {
 
   return (
     <div className="doc-copy-block">
-      <code className="command-line">
-        {text.split("\n").map((line, index, lines) => (
-          <span key={index}>
-            {wholeWords(line)}
-            {index < lines.length - 1 ? "\n" : null}
-          </span>
-        ))}
-      </code>
+      <CommandText text={text} className="command-line" />
       <div className="doc-copy-actions">
         <CopyButton
           label={`${secret?.action ?? "Copy"}: ${name}`}

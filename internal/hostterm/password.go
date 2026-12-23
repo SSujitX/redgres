@@ -33,6 +33,13 @@ var (
 	ErrPassword = errors.New("terminal password is not correct")
 )
 
+// PasswordError is ErrPassword together with the lock this attempt began. Wait
+// is zero while attempts are left.
+type PasswordError struct{ Wait time.Duration }
+
+func (e PasswordError) Error() string        { return ErrPassword.Error() }
+func (e PasswordError) Is(target error) bool { return target == ErrPassword }
+
 // LockedError says how long wrong passwords keep the terminal closed.
 type LockedError struct{ Wait time.Duration }
 
@@ -114,12 +121,13 @@ func (p Passwords) Check(password string, now time.Time) error {
 	if err := p.write(attemptsName, attempts); err != nil {
 		return err
 	}
+	wrong := PasswordError{Wait: attempts.wait(now)}
 	if len(password) > auth.MaxPasswordBytes {
-		return ErrPassword
+		return wrong
 	}
 	if err := auth.Verify(stored.Hash, password); err != nil {
 		if errors.Is(err, auth.ErrMismatchedHash) {
-			return ErrPassword
+			return wrong
 		}
 		return err
 	}

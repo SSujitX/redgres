@@ -19,7 +19,6 @@ export default function LoginPage({ onSuccess, notice }: LoginPageProps) {
   const lockout = useLockout(() => setError(""));
   const [submitting, setSubmitting] = useState(false);
   const errorId = useId();
-  const retryId = useId();
   const usernameRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
 
@@ -59,7 +58,7 @@ export default function LoginPage({ onSuccess, notice }: LoginPageProps) {
     passwordRef.current?.focus();
   }
 
-  const describedBy = [error ? errorId : null, lockout.text ? retryId : null].filter(Boolean).join(" ") || undefined;
+  const describedBy = error || lockout.text ? errorId : undefined;
 
   return (
     <div className="login-page">
@@ -82,12 +81,7 @@ export default function LoginPage({ onSuccess, notice }: LoginPageProps) {
                 {notice}
               </p>
             ) : null}
-            {error ? (
-              <p id={errorId} className="form-error" role="alert">
-                {error}
-              </p>
-            ) : null}
-            <LockoutText id={retryId} lockout={lockout} />
+            <LockoutText id={errorId} message={error} lockout={lockout} />
             <div className="login-field">
               <label htmlFor="username">Username</label>
               <input
@@ -100,7 +94,7 @@ export default function LoginPage({ onSuccess, notice }: LoginPageProps) {
                 value={username}
                 onChange={(event) => setUsername(event.target.value)}
                 required
-                aria-invalid={error ? true : undefined}
+                aria-invalid={error && !lockout.locked ? true : undefined}
                 aria-describedby={describedBy}
               />
             </div>
@@ -116,7 +110,7 @@ export default function LoginPage({ onSuccess, notice }: LoginPageProps) {
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
                   required
-                  aria-invalid={error ? true : undefined}
+                  aria-invalid={error && !lockout.locked ? true : undefined}
                   aria-describedby={describedBy}
                 />
                 <button

@@ -244,19 +244,15 @@
   margin-top: 0;
 }
 
-.doc-effect {
-  color: var(--ink);
-  font-weight: 600;
+/* Search led here. The ground reaches past the text, so nothing moves. */
+.doc-command[data-found] {
+  background: var(--surface-sunken);
+  box-shadow: 0 0 0 var(--space-3) var(--surface-sunken);
 }
 
-.doc-effect-stops {
-  color: var(--warning);
-}
-
+/* The command has the whole width, so that few of them break. Its buttons stand below. */
 .doc-copy-block {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
+  display: grid;
   gap: var(--space-2);
   margin-top: 6px;
 }
@@ -264,7 +260,6 @@
 .doc-copy-block .command-line {
   display: grid;
   align-content: center;
-  flex: 1 1 24rem;
   width: auto;
   min-width: 0;
   min-height: var(--control);
@@ -272,29 +267,17 @@
   padding: 7px var(--space-3);
   font-size: var(--text-sm);
   --leading: 1.6;
-  white-space: pre-wrap;
   tab-size: 2;
-}
-
-/* The rest of a line that is too long stands a little to the right, so that the start of the next command shows. */
-.command-line > span {
-  display: block;
-  padding-left: 2ch;
-  text-indent: -2ch;
-}
-
-.command-line > span > span {
-  white-space: nowrap;
 }
 
 .doc-copy-actions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--space-2);
 }
 
 .doc-copy-status {
-  flex-basis: 100%;
   color: var(--danger);
 }
 
