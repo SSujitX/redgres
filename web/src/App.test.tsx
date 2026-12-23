@@ -749,12 +749,17 @@ async function goToDatabases() {
 
 function goToSystem() {
   fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "System" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Health and backups" }));
 }
 
-function goToExpertTools() {
+function goToTool(name: "pgAdmin" | "Redis Insight") {
   fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Expert tools" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name }));
+}
+
+/** The menu has links with the names of the tools as well. */
+function inPage() {
+  return within(screen.getByRole("main"));
 }
 
 function fillTruncateDialog(dialog: HTMLElement, database = "project_a", password = "owner-secret-15") {
@@ -1166,8 +1171,8 @@ describe("App session and login", () => {
     expect(fetch.mock.calls.every((call) => !isPostgresDatabaseTruncate(String(call[0]), undefined, call[1]))).toBe(
       true,
     );
-    expect(screen.queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
   });
 
   it("shows the shell when the session is valid", async () => {
@@ -7002,8 +7007,8 @@ describe("App session and login", () => {
     expect(screen.queryByLabelText("PgBouncer: Not set up")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("PgBouncer: Not connected")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Tool links: Not set up")).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
   });
 
   it("does not persist Overview status in localStorage or sessionStorage", async () => {
@@ -7296,8 +7301,8 @@ describe("App session and login", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again to continue.");
     expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Username")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
     expect(screen.queryByRole("complementary", { name: "Redgres" })).not.toBeInTheDocument();
   });
 
@@ -7840,7 +7845,7 @@ describe("App session and login", () => {
     localSet.mockRestore();
   });
 
-  it("GETs compact audit on Expert tools but not from System, Documentation, Permission presets, Databases, or ACL users", async () => {
+  it("GETs the audit log on pgAdmin but not from Health and backups, Documentation, Permission presets, Databases, or ACL users", async () => {
     const fetch = stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "ov-audit-leave".padEnd(64, "0") });
@@ -7866,8 +7871,8 @@ describe("App session and login", () => {
       expect(screen.queryByText("Loading component status.")).not.toBeInTheDocument();
     });
     expect(fetch.mock.calls.filter((call) => isAuditUrl(String(call[0]))).length).toBe(countAfterOverview);
-    goToExpertTools();
-    expect(await screen.findByRole("heading", { name: "Expert tools" })).toBeInTheDocument();
+    goToTool("pgAdmin");
+    expect(await screen.findByRole("heading", { name: "pgAdmin", level: 1 })).toBeInTheDocument();
     await waitFor(() => {
       expect(fetch.mock.calls.filter((call) => isAuditUrl(String(call[0]))).length).toBe(countAfterOverview + 1);
     });
@@ -7884,9 +7889,10 @@ describe("App session and login", () => {
     goToAclUsers();
     expect(await screen.findByRole("heading", { name: "ACL users" })).toBeInTheDocument();
     expect(fetch.mock.calls.filter((call) => isAuditUrl(String(call[0]))).length).toBe(countAfterTools);
-    expect(fetch.mock.calls.filter((call) => isAuditUrl(String(call[0]))).every((call) => isCompactAuditUrl(String(call[0])))).toBe(
-      true,
-    );
+    expect(fetch.mock.calls.map((call) => String(call[0])).filter(isAuditUrl)).toEqual([
+      "/api/v1/audit?limit=8",
+      "/api/v1/audit?limit=100",
+    ]);
   });
 
   it("paints no tool link anchors when session omits tool_links and status is not_configured", async () => {
@@ -7898,8 +7904,8 @@ describe("App session and login", () => {
     });
     render(<App />);
     expect(await screen.findByLabelText("Tool links: Not set up")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
   });
 
   it("paints no tool link anchors when session tool_links is empty", async () => {
@@ -7915,8 +7921,8 @@ describe("App session and login", () => {
     });
     render(<App />);
     expect(await screen.findByLabelText("Tool links: Not set up")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
   });
 
   it("renders a pgAdmin anchor when only that href is configured", async () => {
@@ -7994,8 +8000,8 @@ describe("App session and login", () => {
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open pgAdmin" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open Redis Insight" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
     expect(localSet).not.toHaveBeenCalled();
     localSet.mockRestore();
   });
@@ -8079,7 +8085,7 @@ describe("App session and login", () => {
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
   });
 
   it("rejects an unknown Overview component state as a malformed envelope", async () => {
@@ -12209,16 +12215,19 @@ describe("System status page", () => {
     expect(screen.queryByText("This view is not available yet.")).not.toBeInTheDocument();
     expect(await screen.findByLabelText("Tool links: Reachable")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open pgAdmin" })).not.toBeInTheDocument();
-    goToExpertTools();
-    expect(await screen.findByRole("heading", { name: "Expert tools" })).toBeInTheDocument();
+    goToTool("pgAdmin");
+    expect(await screen.findByRole("heading", { name: "pgAdmin", level: 1 })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open pgAdmin" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Reveal pgAdmin login" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open Redis Insight" })).not.toBeInTheDocument();
+    goToTool("Redis Insight");
+    expect(await screen.findByRole("heading", { name: "Redis Insight", level: 1 })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open Redis Insight" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open pgAdmin" })).not.toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
   });
 
-  it("opens Expert tools from the System group with Reveal", async () => {
+  it("offers the login on the page of pgAdmin only", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, {
@@ -12241,11 +12250,12 @@ describe("System status page", () => {
     });
     render(<App />);
     await landOnOverview();
-    goToExpertTools();
-    expect(await screen.findByRole("heading", { name: "Expert tools", level: 1 })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Reveal pgAdmin login" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Open pgAdmin" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open Redis Insight" })).toBeInTheDocument();
+    goToTool("pgAdmin");
+    expect(await screen.findByRole("heading", { name: "pgAdmin", level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reveal login" })).toBeEnabled();
+    goToTool("Redis Insight");
+    expect(await screen.findByRole("heading", { name: "Redis Insight", level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reveal login" })).not.toBeInTheDocument();
   });
 
   it("GETs one additional /api/v1/status with no CSRF or query and no extra Redis metrics", async () => {
@@ -12299,14 +12309,16 @@ describe("System status page", () => {
     expect(cards[1].querySelector(".engine-mark-postgres")).not.toBeNull();
     expect(cards[3].querySelector(".engine-mark-redis")).not.toBeNull();
     expect(document.querySelectorAll(".service-row .engine-mark")).toHaveLength(2);
-    expect(screen.queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
-    goToExpertTools();
-    expect(await screen.findByRole("heading", { name: "Expert tools" })).toBeInTheDocument();
-    expect(screen.getAllByText(/Set up Domain & Network first/)).toHaveLength(2);
-    expect(screen.getByRole("button", { name: "Open pgAdmin" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Open Redis Insight" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Reveal pgAdmin login" })).toBeDisabled();
+    expect(inPage().queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
+    for (const name of ["pgAdmin", "Redis Insight"] as const) {
+      goToTool(name);
+      expect(await screen.findByRole("heading", { name: `${name} has no address yet` })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: `Open ${name}` })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Reveal login" })).not.toBeInTheDocument();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Set up Domain & Network" }));
+    expect(await screen.findByRole("heading", { name: "Domain & Network", level: 1 })).toBeInTheDocument();
   });
 
   it("keeps all five System rows when one component is Unavailable", async () => {
