@@ -257,6 +257,9 @@ redgres_snapshot_rollback_runtime() {
   local release_dir="$1" snapshot tmp name path
   [[ -n "${release_dir}" && -d "${release_dir}" ]] || return 0
   snapshot="${release_dir}/.rollback-runtime"
+  # The date of the directory says when this release was last left, also when its
+  # snapshot is older. redgres_prune_releases goes by it.
+  /usr/bin/touch -c -- "${release_dir}" || return 1
   [[ ! -e "${snapshot}" ]] || return 0
   tmp="$(/usr/bin/mktemp -d "${release_dir}/.rollback-runtime.XXXXXX")" || return 1
   while IFS='|' read -r name path; do
@@ -467,6 +470,43 @@ redgres_restore_previous_release() {
   fi
 }
 
+# After a successful update the running release and two before it stay: the one
+# that was just left, then the ones a rollback can go to, newest first. Only
+# directories that hold a release are touched. ARGS: [PREVIOUS]
+redgres_prune_releases() {
+  local previous="${1:-}" releases_dir running dir name rank mtime trash left=2 removed=''
+  releases_dir="$(/usr/bin/readlink -e "$(redgres_opt_releases_dir)")" || return 1
+  running="$(/usr/bin/readlink -e "$(redgres_opt_current_link)")" || return 1
+  [[ "${running%/*}" == "${releases_dir}" ]] || return 1
+  while IFS=' ' read -r rank mtime name; do
+    [[ -n "${name}" ]] || continue
+    if [[ "${left}" -gt 0 ]]; then
+      left=$((left - 1))
+      continue
+    fi
+    dir="${releases_dir}/${name}"
+    # Renamed first: half a release must never look like one.
+    trash="$(/usr/bin/mktemp -u "${releases_dir}/.incoming.XXXXXX")" || return 1
+    /usr/bin/mv -T -- "${dir}" "${trash}" || return 1
+    /usr/bin/rm -rf --one-file-system -- "${trash}" || return 1
+    removed+=" ${name}"
+  done < <(
+    for dir in "${releases_dir}"/*; do
+      name="${dir##*/}"
+      [[ "${name}" =~ ^[A-Za-z0-9._+-]+$ && -d "${dir}" && ! -L "${dir}" && "${dir}" != "${running}" ]] || continue
+      [[ -f "${dir}/redgres" && ! -L "${dir}/redgres" && -f "${dir}/VERSION" ]] || continue
+      # This very run can come from the installer kept with a release.
+      [[ "${script_dir:-}/" != "${dir}/"* ]] || continue
+      rank=2
+      [[ ! -d "${dir}/.rollback-runtime" ]] || rank=1
+      [[ "${dir}" != "${previous}" ]] || rank=0
+      mtime="$(redgres_stat -c '%Y' -- "${dir}")" || continue
+      printf '%s %s %s\n' "${rank}" "${mtime}" "${name}"
+    done | LC_ALL=C /usr/bin/sort -k1,1n -k2,2nr
+  )
+  [[ -z "${removed}" ]] || redgres_log "old releases: removed${removed}; the running one and two before it stay"
+}
+
 redgres_systemctl_try() {
   if command -v systemctl >/dev/null 2>&1; then
     systemctl "$@" || true
@@ -672,6 +712,12 @@ UNCHANGED
     redgres_sync_helper_units "${REDGRES_OPT_ROOT}/current/redgres" ||
       redgres_log 'Terminal and Logs of the console: NOT set up. The application itself is updated; run the same command with --repair to try again'
   fi
+  # A subshell, because the update is done: nothing in here may end the run.
+  ( redgres_prune_releases "${previous}" ) ||
+    redgres_log "old releases: NOT removed; see ${releases_dir}"
+  if declare -F redgres_prune_release_downloads >/dev/null 2>&1; then
+    redgres_prune_release_downloads || redgres_log "old downloads: NOT removed; see $(redgres_release_download_root)"
+  fi
   cat <<EOF
 Update applied:
 release: extracted
@@ -686,6 +732,9 @@ result=applied
 EOF
   if declare -F redgres_redis_acl_notice >/dev/null 2>&1; then
     redgres_redis_acl_notice "${dest}/installer/install.sh"
+  fi
+  if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_redis_log_limit >/dev/null 2>&1; then
+    redgres_redis_log_limit
   fi
 }
 

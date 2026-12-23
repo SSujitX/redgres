@@ -85,6 +85,14 @@ archive 1.0.0 one-rebuilt v1b
 update v1b 1.0.0
 check 'a former release is never deleted when its version is reinstalled' test "${rc}:$(runs):$(cat "${opt}"/releases/1.0.0.replaced.*/redgres | tail -n1)" == '0:one-rebuilt:echo one'
 
+archive 1.2.0 three v3
+archive 1.3.0 four v4
+update v3 1.2.0
+update v4 1.3.0
+check 'updates keep the running release and two before it' test "${rc}:$(current):$(find "${opt}/releases" -mindepth 1 -maxdepth 1 -printf '%f\n' | wc -l)" == '0:1.3.0:3'
+check 'one of them is the release a rollback goes to' test -x "${opt}/releases/1.2.0/redgres"
+case "${out}" in *'old releases: removed '*) check 'and the update names what it removed' true ;; *) check 'and the update names what it removed' false ;; esac
+
 check 'the packaged installer is kept with the release' test -x "${opt}/current/installer/install.sh"
 
 printf 'release_retry_failures=%s\n' "${failures}"

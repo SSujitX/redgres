@@ -775,6 +775,9 @@ UNINSTALL_LOCAL_PATHS=(
   /etc/systemd/system/redgres-terminal.service
   /etc/systemd/system/redgres-logs.socket
   /etc/systemd/system/redgres-logs@.service
+  /etc/systemd/system/redgres-logs-tidy.service
+  /etc/systemd/system/redgres-logs-tidy.timer
+  /etc/systemd/system/redgres-logs-tidy.path
 )
 printf '%b\n' ""
 printf '%b\n' "  ${CYAN}${BOLD}Redgres uninstaller${NC}"
@@ -1986,6 +1989,9 @@ if command -v systemctl >/dev/null 2>&1; then
   stop_systemd_unit redgres-terminal.socket
   stop_systemd_unit redgres-terminal.service
   stop_systemd_unit redgres-logs.socket
+  stop_systemd_unit redgres-logs-tidy.timer
+  stop_systemd_unit redgres-logs-tidy.path
+  stop_systemd_unit redgres-logs-tidy.service
   stop_systemd_unit redgres.service
   stop_systemd_unit redgres-bootstrap-ufw-remove.path
   stop_systemd_unit redgres-bootstrap-ufw-remove.service
@@ -2093,6 +2099,9 @@ rm -f "${UNIT_PATH}" \
   /etc/systemd/system/redgres-terminal.service \
   /etc/systemd/system/redgres-logs.socket \
   /etc/systemd/system/redgres-logs@.service \
+  /etc/systemd/system/redgres-logs-tidy.service \
+  /etc/systemd/system/redgres-logs-tidy.timer \
+  /etc/systemd/system/redgres-logs-tidy.path \
   "${LIBEXEC_ROOT}/bootstrap-ufw-remove.sh" \
   2>/dev/null || true
 if [[ "${REMOVE_DOMAIN_RUNTIME}" -eq 1 ]]; then
