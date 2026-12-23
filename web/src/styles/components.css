@@ -397,25 +397,25 @@ button:disabled {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .primary-button:hover:not(:disabled) {
+  .primary-button:hover:not(:disabled, [aria-disabled="true"]) {
     background: var(--accent-hover);
   }
 
-  .text-button:hover:not(:disabled) {
+  .text-button:hover:not(:disabled, [aria-disabled="true"]) {
     background: var(--surface-hover);
   }
 
-  .danger-button:hover:not(:disabled) {
+  .danger-button:hover:not(:disabled, [aria-disabled="true"]) {
     background: var(--danger-hover);
   }
 
-  .danger-button.danger-button-quiet:hover:not(:disabled),
-  .danger-zone .danger-button:hover:not(:disabled) {
+  .danger-button.danger-button-quiet:hover:not(:disabled, [aria-disabled="true"]),
+  .danger-zone .danger-button:hover:not(:disabled, [aria-disabled="true"]) {
     border-color: var(--danger);
     background: var(--danger-soft);
   }
 
-  .icon-button:hover:not(:disabled) {
+  .icon-button:hover:not(:disabled, [aria-disabled="true"]) {
     background: var(--surface-active);
     color: var(--ink);
   }
@@ -464,7 +464,8 @@ select {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  :where(.field-stack, .value-field, .domain-page, .login-form) :where(input:not([type="checkbox"], [type="radio"], [readonly]), select, textarea):hover {
+  :where(.field-stack, .value-field, .domain-page, .login-form) :where(input:not([type="checkbox"], [type="radio"], [readonly]), textarea):hover,
+  :root select:hover:not(:disabled, :focus-visible, [aria-disabled="true"]) {
     border-color: var(--faint);
   }
 }
@@ -473,7 +474,11 @@ select {
   :where(.field-stack, .value-field, .domain-page, .login-form) :where(input:not([type="checkbox"], [type="radio"]), select, textarea),
   .readonly-field {
     min-height: 44px;
-    /* Smaller text makes iOS zoom the page on focus. */
+  }
+
+  /* With smaller letters iOS zooms into the page on focus. The weight is on purpose: no page makes them smaller again. */
+  :root :is(input:not([type="checkbox"], [type="radio"]), select, textarea),
+  .readonly-field {
     font-size: var(--text-md);
   }
 }
@@ -1002,8 +1007,9 @@ label {
   outline: none;
 }
 
+/* Dialog.tsx measures the bar with the actions, which lies over the end of what scrolls. */
 .search-dialog:has(> form) {
-  scroll-padding-bottom: calc(var(--control) + var(--space-4) + var(--space-5) + var(--space-2));
+  scroll-padding-bottom: calc(var(--actions-height, 0px) + var(--space-2));
 }
 
 @starting-style {
@@ -1063,9 +1069,17 @@ label {
   }
 }
 
+/* The buttons belong together: the message goes to a line of its own before they part. */
+.form-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
 /* What went wrong stands beside the actions: always in view, and nothing moves for it. */
 .search-dialog .form-actions > .form-error {
-  flex: 1 1 14rem;
+  flex: 1 1 12rem;
   align-self: center;
   margin-right: var(--space-2);
   padding: 0 0 0 26px;
@@ -1180,7 +1194,8 @@ label {
     padding-bottom: max(var(--space-5), env(safe-area-inset-bottom, 0px));
   }
 
-  .search-dialog .form-actions > button {
+  .form-buttons,
+  .form-buttons > button {
     flex: 1 1 auto;
   }
 

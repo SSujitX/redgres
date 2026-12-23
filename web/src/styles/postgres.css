@@ -580,6 +580,7 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   margin-top: 2px;
+  border-block: 1px solid var(--line);
   transition: opacity var(--motion-base) ease;
 }
 
@@ -588,7 +589,7 @@
 }
 
 .access-facts > div {
-  padding: 4px var(--space-5);
+  padding: 14px var(--space-5) 16px;
 }
 
 .access-facts > div:first-child {

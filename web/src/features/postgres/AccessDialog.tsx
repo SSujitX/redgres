@@ -2,6 +2,7 @@ import { useId, useRef, useState, type RefObject } from "react";
 import { errorMessage } from "../../api/client";
 import { parsePostgresAccess, setPostgresAccess, type PostgresAccess } from "../../api/postgresAccess";
 import { wrongOwnerPassword } from "../../components/DestructiveDialog";
+import BreakAfter from "../../components/BreakAfter";
 import Dialog from "../../components/Dialog";
 import Icon from "../../components/icons";
 import NameField from "../../components/NameField";
@@ -240,7 +241,10 @@ export default function AccessDialog({ csrf, state, draft, returnFocusRef, onSen
                   >
                     <Icon name="add" size={16} />
                     <span>
-                      {offer.label} <span className="identifier">{displayText(offer.source)}</span>
+                      {offer.label}{" "}
+                      <span className="identifier">
+                        <BreakAfter mark=":" text={displayText(offer.source)} />
+                      </span>
                     </span>
                   </button>
                 ))}

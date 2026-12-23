@@ -27,6 +27,8 @@ export default function LoginPage({ onSuccess, notice, command }: LoginPageProps
 
   useEffect(() => {
     document.title = "Sign in — Redgres";
+    // The page before it may have been scrolled.
+    window.scrollTo(0, 0);
     usernameRef.current?.focus();
     return () => {
       setPassword("");

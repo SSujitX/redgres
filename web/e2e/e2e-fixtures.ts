@@ -224,7 +224,7 @@ async function interceptShellAPIs(page: Page) {
   );
 
   // Platform status
-  await page.route("**/api/v1/status", (route) =>
+  await page.route(/\/api\/v1\/status(\?.*)?$/, (route) =>
     jsonRoute(route, "GET", STATUS_BODY),
   );
 
