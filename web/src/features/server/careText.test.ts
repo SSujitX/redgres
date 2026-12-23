@@ -107,6 +107,7 @@ it("has its own words and a next step for every reason, whatever the action was"
     }
   }
   expect(runFailure(run({ failed: "no_space" })).next).toBe("clean");
+  expect(runFailure(run({ action: "clean", failed: "too_soon" })).text).toMatch(/^The memory was freed less than ten minutes ago/);
   expect(runFailure(run({ failed: "not_started" })).next).toBe("helper");
   expect(runFailure(run({ action: "restart", service: "postgresql", failed: "service_failed" }))).toEqual({
     text: "PostgreSQL did not come back. Its log says why.",

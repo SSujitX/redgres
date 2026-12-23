@@ -852,6 +852,12 @@
   font-weight: 600;
 }
 
+.care-size small {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
 .care-part-empty :is(label, .care-size) {
   color: var(--muted);
 }

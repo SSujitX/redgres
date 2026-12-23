@@ -670,7 +670,8 @@ export function Updates() {
       <H2>Update the system</H2>
       <p>
         Security updates matter most. Install them soon after they appear. They are marked in the list, and{" "}
-        <Ui>Security only</Ui> leaves out the rest.
+        <Ui>Security only</Ui> leaves out the rest. PostgreSQL, PgBouncer, Docker and cloudflared do not say which of their
+        updates are for security, so those are never marked. Install them soon as well.
       </p>
       <p>
         Updates of PostgreSQL, PgBouncer and Docker restart what they update. They stand apart and are not chosen, so that a
@@ -686,7 +687,7 @@ export function Updates() {
       <Terms>
         <Term name="Downloaded packages">Installation files that are not needed any more. Often the largest part.</Term>
         <Term name="Unused packages">Old kernels and what came along with a program that is gone. The kernel that runs stays.</Term>
-        <Term name="Old images">Earlier versions of Redis, pgAdmin and Redis Insight. Images of your own programs stay.</Term>
+        <Term name="Old images">Earlier versions of Redis, pgAdmin and Redis Insight. An image of these three that you loaded yourself counts too, if no container uses it. All others stay.</Term>
         <Term name="Crash reports">What the system wrote down about programs that crashed.</Term>
       </Terms>
       <p>
