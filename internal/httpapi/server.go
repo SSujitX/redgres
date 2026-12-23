@@ -17,6 +17,7 @@ import (
 	"github.com/SSujitX/redgres/internal/changes"
 	"github.com/SSujitX/redgres/internal/cloudflare"
 	"github.com/SSujitX/redgres/internal/config"
+	"github.com/SSujitX/redgres/internal/hostlogs"
 	"github.com/SSujitX/redgres/internal/operations"
 	"github.com/SSujitX/redgres/internal/postgresadmin"
 	"github.com/SSujitX/redgres/internal/redisadmin"
@@ -68,6 +69,9 @@ type Server struct {
 	oauth                oauthFlows
 	terminalStreams      atomic.Int32
 	terminalTimes        terminalTimes
+	logs                 logsReader
+	logsSlots            chan struct{}
+	logsFailure          logsFailure
 }
 
 // bootstrapCloser is the optional first-run public listener (OPS-008).
@@ -95,6 +99,7 @@ func New(cfg config.Config, db *sql.DB, assets fs.FS, logger *slog.Logger, postg
 		ops = operations.NewStore(db)
 	}
 	s := &Server{cfg: cfg, db: db, assets: assets, log: logger, audit: audit.Store{DB: db}, operations: ops, postgres: postgres, redis: redis, console: toolgate.NewOrigin(""), domainTimeouts: defaultDomainTimeouts, terminalTimes: defaultTerminalTimes}
+	s.logs, s.logsSlots = hostlogs.Client{Socket: cfg.LogsSocket}, make(chan struct{}, maxLogsReads)
 	s.tools = toolgate.NewMemory(func(console string) bool {
 		live, err := auth.SessionActive(db, []byte(console), time.Now())
 		return err == nil && live
@@ -160,6 +165,8 @@ func (s *Server) Handler() http.Handler {
 	r.With(s.requireSession, s.requireCapability("platform.terminal")).Get("/api/v1/terminal/stream", s.handleTerminalStream)
 	r.With(s.longRequest, s.requireSession, s.requireCapability("platform.terminal"), s.requireMutation).Post("/api/v1/terminal/end", s.handleTerminalEnd)
 	r.With(s.requireSession, s.requireCapability("platform.read")).Get("/api/v1/operations/{id}", s.handleGetOperation)
+	r.With(s.requireSession, s.requireCapability("platform.logs")).Get("/api/v1/logs", s.handleLogSources)
+	r.With(s.requireSession, s.requireCapability("platform.logs")).Get("/api/v1/logs/{source}", s.handleLogRead)
 	r.With(s.requireSession, s.requireCapability("platform.network")).Get("/api/v1/domain", s.handleDomainGet)
 	r.With(s.longRequest, s.requireSession, s.requireCapability("platform.network"), s.requireMutation, s.serializeDomainMutation).Post("/api/v1/domain/token", s.handleDomainTokenSet)
 	r.With(s.longRequest, s.requireSession, s.requireCapability("platform.network"), s.requireMutation, s.serializeDomainMutation).Post("/api/v1/domain/apply", s.handleDomainApply)

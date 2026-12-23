@@ -597,3 +597,19 @@ func TestLoadBackupCatalogProductionJail(t *testing.T) {
 		t.Fatalf("error echoed path: %q", msg)
 	}
 }
+
+func TestLogsSocket(t *testing.T) {
+	t.Setenv("REDGRES_LOGS_SOCKET", "")
+	cfg, err := Load(nil)
+	if err != nil || cfg.LogsSocket != "/run/redgres-logs.sock" {
+		t.Fatalf("default = %q, %v", cfg.LogsSocket, err)
+	}
+	t.Setenv("REDGRES_LOGS_SOCKET", "/tmp/logs.sock")
+	if cfg, err = Load(nil); err != nil || cfg.LogsSocket != "/tmp/logs.sock" {
+		t.Fatalf("set = %q, %v", cfg.LogsSocket, err)
+	}
+	t.Setenv("REDGRES_LOGS_SOCKET", "logs.sock")
+	if _, err = Load(nil); err == nil || !strings.Contains(err.Error(), "REDGRES_LOGS_SOCKET") {
+		t.Fatalf("relative path: %v", err)
+	}
+}

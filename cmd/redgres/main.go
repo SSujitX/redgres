@@ -46,13 +46,20 @@ func main() {
 		}
 		return
 	}
+	if len(args) > 0 && args[0] == "logs" {
+		if err := runLogs(args[1:]); err != nil {
+			os.Stderr.WriteString(err.Error() + "\n")
+			os.Exit(1)
+		}
+		return
+	}
 	if len(args) > 0 && (args[0] == "version" || args[0] == "--version" || args[0] == "-V") {
 		os.Stdout.WriteString(buildinfo.Version + "\n")
 		return
 	}
 	if len(args) > 0 && (args[0] == "serve" || args[0] == "help" || args[0] == "-h" || args[0] == "--help") {
 		if args[0] != "serve" {
-			os.Stderr.WriteString("usage: redgres [serve | create-owner | backup run | backup status | terminal on | terminal off | terminal status | version] [flags]\n")
+			os.Stderr.WriteString("usage: redgres [serve | create-owner | backup run | backup status | terminal on | terminal off | terminal status | logs serve | version] [flags]\n")
 			os.Exit(2)
 		}
 		args = args[1:]

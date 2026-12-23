@@ -62,3 +62,25 @@ func TestDummyHashVerifiesWithoutErrorPath(t *testing.T) {
 	}
 	VerifyUnknown("anything")
 }
+
+// An unknown user name must cost exactly what a known one costs.
+func TestDummyHashHasTheCostOfARealOne(t *testing.T) {
+	real, err := Hash("a password for this test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, salt, sum, err := decode(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dummy, dummySalt, dummySum, err := decode(DummyHash())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dummy != p || len(dummySalt) != len(salt) || len(dummySum) != len(sum) {
+		t.Fatalf("dummy %+v with %d and %d bytes, real %+v with %d and %d", dummy, len(dummySalt), len(dummySum), p, len(salt), len(sum))
+	}
+	if err := Verify(DummyHash(), "anything"); err != ErrMismatchedHash {
+		t.Fatalf("verify = %v", err)
+	}
+}

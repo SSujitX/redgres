@@ -1,0 +1,22 @@
+[Unit]
+Description=Logs of this server for the Redgres console
+Documentation=https://github.com/SSujitX/redgres
+
+[Socket]
+ListenStream=/run/redgres-logs.sock
+SocketUser=root
+SocketGroup=redgres
+SocketMode=0660
+RemoveOnStop=true
+Accept=yes
+
+# The console asks for at most 8 pages at a time.
+MaxConnections=16
+# Above this rate systemd waits a moment. The other limit would turn the socket
+# off for good, so it is not used: only the console can connect anyway.
+PollLimitIntervalSec=2s
+PollLimitBurst=100
+TriggerLimitIntervalSec=0
+
+[Install]
+WantedBy=sockets.target
