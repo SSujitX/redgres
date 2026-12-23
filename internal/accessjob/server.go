@@ -212,10 +212,10 @@ func (j *Job) roles(ctx context.Context, c *cluster) (refused, others []string, 
 		// PostgreSQL writes true and false in full when it joins them to a text.
 		if name, ok := strings.CutPrefix(row, "true"); ok {
 			refused = append(refused, name)
-		} else if name, ok := strings.CutPrefix(row, "false"); !ok {
-			return nil, nil, errors.New("PostgreSQL lists its roles in another way")
-		} else if !slices.Contains(ownRoles, name) {
+		} else if name, ok := strings.CutPrefix(row, "false"); ok {
 			others = append(others, name)
+		} else {
+			return nil, nil, errors.New("PostgreSQL lists its roles in another way")
 		}
 	}
 	slices.Sort(refused)
