@@ -283,7 +283,7 @@ func TestFilePollWhileWriting(t *testing.T) {
 	h := testHelper(time.Now)
 	l.write(20)
 	done := make(chan struct{})
-	go func() {
+	writes := func() {
 		defer close(done)
 		for range 5 {
 			l.write(60)
@@ -294,10 +294,10 @@ func TestFilePollWhileWriting(t *testing.T) {
 			l.write(60)
 			time.Sleep(40 * time.Millisecond)
 		}
-	}()
+	}
 	var got []Entry
 	q := Query{Limit: 50}
-	for finished := false; ; {
+	for writing, finished := false, false; ; {
 		page, err := h.readFile(context.Background(), l.path, postgresFormat, q)
 		if err != nil {
 			t.Fatal(err)
@@ -311,6 +311,10 @@ func TestFilePollWhileWriting(t *testing.T) {
 		}
 		if q.After = page.Newest; q.After == "" {
 			got = nil
+		}
+		if !writing { // not before the first page, which has to reach the start
+			writing = true
+			go writes()
 		}
 		select {
 		case <-done:
