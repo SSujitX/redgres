@@ -202,20 +202,27 @@
   }
 }
 
-/* All 19 rows stay in view as long as they can: they need 855px of window at 34px, 779px at 30px and 725px at 28px.
-   Even numbers, so that the icons stand on whole pixels. What does not fit then fades out at the lower edge. */
-@media (max-height: 854px) and (pointer: fine) {
+/* All 21 rows stay in view as long as they can. They need 927px of window at 34px, 843px at 30px and 777px at 28px
+   with the least room between the groups. Even numbers, so that the icons stand on whole pixels. What does not fit
+   then fades out at the lower edge. */
+@media (max-height: 926px) and (pointer: fine) {
   .app-sidebar .app-nav {
     --nav-row: 30px;
     --nav-action: 26px;
   }
 }
 
-@media (max-height: 778px) and (pointer: fine) {
+@media (max-height: 842px) and (pointer: fine) {
   .app-sidebar .app-nav {
-    --nav-gap: 8px;
+    --nav-gap: 10px;
     --nav-row: 28px;
     --nav-action: 24px;
+  }
+}
+
+@media (max-height: 792px) and (pointer: fine) {
+  .app-sidebar .app-nav {
+    --nav-gap: 6px;
   }
 }
 
@@ -951,15 +958,15 @@
 }
 
 /* The icons are squares where the window is high enough for that, and as low as the rows of the sidebar elsewhere. */
-@media (min-width: 768px) and (max-width: 1023px) and (min-height: 924px) {
+@media (min-width: 768px) and (max-width: 1023px) and (min-height: 1016px) {
   .app-sidebar .app-nav {
     --nav-row: 44px;
   }
 }
 
 /* Too low for the whole rail: it scrolls. The names beside the icons are given up for that, the pages are not. */
-@media (min-width: 768px) and (max-width: 1023px) and (max-height: 651px),
-  (min-width: 768px) and (max-width: 1023px) and (max-height: 923px) and (pointer: coarse) {
+@media (min-width: 768px) and (max-width: 1023px) and (max-height: 703px),
+  (min-width: 768px) and (max-width: 1023px) and (max-height: 1015px) and (pointer: coarse) {
   .app-sidebar .app-nav {
     overflow: hidden auto;
     scrollbar-width: none;

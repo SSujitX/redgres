@@ -12,6 +12,8 @@ import SecurityOverview from "../postgres/SecurityOverview";
 import AclUsersPage from "../redis/AclUsersPage";
 import KeysPage from "../redis/KeysPage";
 import PresetsPage from "../redis/PresetsPage";
+import StatsPage from "../server/StatsPage";
+import UpdatesPage from "../server/UpdatesPage";
 import SettingsPage from "../settings/SettingsPage";
 import ExpertToolsPage from "../system/ExpertToolsPage";
 import SystemPage from "../system/SystemPage";
@@ -94,6 +96,14 @@ export function SectionPage({
 
   if (section === "system") {
     return <SystemPage csrf={csrf} onStatus={onStatus} onSelectArticle={onSelectArticle} />;
+  }
+
+  if (section === "stats") {
+    return <StatsPage onNavigate={onNavigate} onSelectArticle={onSelectArticle} />;
+  }
+
+  if (section === "updates") {
+    return <UpdatesPage csrf={csrf} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />;
   }
 
   if (section === "domain") {

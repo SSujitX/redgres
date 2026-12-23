@@ -32,6 +32,7 @@ Tagline: **One secure control plane for PostgreSQL and Redis.**
 - Audit event viewer, system health, and links to protected expert tools.
 - A terminal on this server that opens with the owner password and is off until root turns it on, the logs of its services, and complete documentation in the console ([ADR-016](decisions/ADR-016-terminal-and-logs.md)).
 - API keys with chosen rights and an MCP server, so that scripts and AI assistants can do what the console does ([ADR-017](decisions/ADR-017-api-keys-and-mcp.md)).
+- How the server under them is doing, live, and its updates, clean-up and restarts from a fixed list of actions ([ADR-020](decisions/ADR-020-live-stats-and-server-care.md)).
 - One-server deployment automation and runbooks.
 
 ## Explicit non-goals
