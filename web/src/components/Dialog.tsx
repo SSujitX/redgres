@@ -35,6 +35,8 @@ type DialogProps = {
   loading?: boolean;
   /** What went wrong with the last attempt. It stands beside the actions. */
   error?: string;
+  /** Counts down after the error, for the eyes only. */
+  errorWait?: string;
   errorId?: string;
   /** What closing would lose, as a sentence. Closing and leaving the page then ask first. */
   unsaved?: string;
@@ -85,6 +87,7 @@ export default function Dialog({
   submitting,
   loading = false,
   error = "",
+  errorWait = "",
   errorId,
   unsaved = "",
   question = false,
@@ -175,6 +178,12 @@ export default function Dialog({
             {error === "" ? null : (
               <p id={messageId} className="form-error" role="alert">
                 {error}
+                {errorWait ? (
+                  <span className="metric" aria-hidden="true">
+                    {" "}
+                    {errorWait}
+                  </span>
+                ) : null}
               </p>
             )}
             <button

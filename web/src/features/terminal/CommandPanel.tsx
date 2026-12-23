@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import CommandText from "../../components/CommandText";
 import Icon from "../../components/icons";
 import { commandGroups, serverCommands, type ServerCommand } from "../docs/commands";
 import { effectText } from "../docs/CommandLine";
@@ -83,11 +84,11 @@ export default function CommandPanel({ disabled, onClose, onChoose }: CommandPan
                   >
                     <span className="terminal-command-title">{command.title}</span>
                     {command.effect ? (
-                      <span className={`terminal-command-effect terminal-command-${command.effect}`}>
+                      <span className={`command-effect command-effect-${command.effect}`}>
                         {effectText[command.effect]}
                       </span>
                     ) : null}
-                    <code>{command.text}</code>
+                    <CommandText text={command.text} />
                   </button>
                 </li>
               ))}
@@ -96,7 +97,7 @@ export default function CommandPanel({ disabled, onClose, onChoose }: CommandPan
         ))}
       </div>
       <p className="terminal-commands-foot">
-        A command is put at the prompt. It runs when you press Enter.
+        Choosing a command puts it at the prompt. Nothing runs until you press Enter.
         <span className="terminal-leave-hint"> {leaveHint}</span>
       </p>
     </aside>

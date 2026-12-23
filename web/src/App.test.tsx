@@ -1210,7 +1210,7 @@ describe("App session and login", () => {
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "wrong-password-x" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Too many login attempts. Try again later.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Too many login attempts. Try again in 12 seconds.");
     expect(screen.getByRole("status")).toHaveTextContent("Try again in 12 seconds.");
   });
 
