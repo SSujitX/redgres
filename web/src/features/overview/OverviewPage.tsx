@@ -11,6 +11,7 @@ import Icon from "../../components/icons";
 import RecentAudit, { RecentAuditSkeleton } from "../../components/RecentAudit";
 import { ServiceMarkIcon } from "../../components/ServiceRow";
 import { indexById, presentation, SERVICES, StateText, type Tone } from "../../components/serviceStatus";
+import ServerLine from "../server/ServerLine";
 import ExpertToolsSection from "../system/ExpertToolsSection";
 import Wiring, { type WireState } from "./Wiring";
 
@@ -221,6 +222,7 @@ export default function OverviewPage({
   const [auditError, setAuditError] = useState("");
   const [auditLoading, setAuditLoading] = useState(true);
   const [redisLoading, setRedisLoading] = useState(true);
+  const [serverAsked, setServerAsked] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -297,6 +299,7 @@ export default function OverviewPage({
 
   function refresh() {
     onRefreshStatus?.();
+    setServerAsked((count) => count + 1);
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -377,6 +380,7 @@ export default function OverviewPage({
           </ul>
         </Wiring>
       ) : null}
+      {onNavigate && (waiting || showCards) ? <ServerLine asked={serverAsked} onNavigate={onNavigate} /> : null}
       <div className="overview-lower">
         {showRecentAudit ? (
           <section className="overview-recent-audit">
