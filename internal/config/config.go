@@ -35,6 +35,7 @@ const (
 	ProductionCertbotDNSFile  = "/var/lib/redgres/secrets/certbot-dns.ini"
 	ProductionTLSRequestFile  = "/var/lib/redgres/tls-issue.request"
 	ProductionTLSResultFile   = "/var/lib/redgres-tls/issue.result"
+	DefaultLogsSocket         = "/run/redgres-logs.sock"
 
 	MinSessionTTL     = 5 * time.Minute
 	MaxSessionTTL     = 24 * time.Hour
@@ -67,6 +68,7 @@ type Config struct {
 	AbsoluteSessionTTL        time.Duration
 	CookieSecure              bool
 	LogLevel                  string
+	LogsSocket                string
 	DevAssetDir               string
 
 	PostgresHost               string
@@ -149,6 +151,7 @@ func Load(args []string) (Config, error) {
 		AbsoluteSessionTTL:        DefaultAbsoluteSessionTTL,
 		CookieSecure:              envBoolDefaultFalse("REDGRES_COOKIE_SECURE"),
 		LogLevel:                  strings.ToLower(envOr("REDGRES_LOG_LEVEL", DefaultLogLevel)),
+		LogsSocket:                envOr("REDGRES_LOGS_SOCKET", DefaultLogsSocket),
 	}
 
 	var err error
@@ -411,6 +414,9 @@ func (c Config) validate() error {
 				return err
 			}
 		}
+	}
+	if !pathpkg.IsAbs(c.LogsSocket) || strings.ContainsRune(c.LogsSocket, 0) {
+		return errors.New("REDGRES_LOGS_SOCKET: must be an absolute path")
 	}
 	if c.BootstrapUFWRemoveCmd != "" {
 		if err := validateOptionalScriptPath(c.BootstrapUFWRemoveCmd); err != nil {

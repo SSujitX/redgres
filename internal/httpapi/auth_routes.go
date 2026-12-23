@@ -29,7 +29,7 @@ const (
 type ctxSessionKey struct{}
 
 var defaultCapabilities = []string{
-	"platform.read", "platform.network", "platform.settings", "audit.read",
+	"platform.read", "platform.network", "platform.settings", "platform.logs", "audit.read",
 	"postgres.read", "postgres.provision", "postgres.credentials", "postgres.destructive",
 	"redis.read", "redis.provision", "redis.credentials", "redis.destructive",
 }

@@ -381,7 +381,7 @@ Reasons: `exit` (the shell ended, with its `code`), `ended` (the owner ended it)
 | `packages` | Installed, updated and removed packages | file `/var/log/dpkg.log` |
 | `docker` | The container engine | unit `docker.service` |
 
-`available` is false when the service or file does not exist on this server.
+`available` is false when the service or file does not exist on this server, or when PostgreSQL writes its log elsewhere. `origin` names the file, the units, the container or `journal`. Reading a source that is not available answers an empty page; with `after`, `newest` stays where it was.
 
 **GET one source** takes `limit` (1 to 500, 200 unless given), `level` (`error`, `warning`, `info`, `debug`: this one and worse), `q` (at most 200 characters, plain text, any case), `since` (`15m`, `1h`, `24h`, `7d`), and either `before` or `after`, a position from an earlier answer.
 
@@ -394,7 +394,7 @@ Reasons: `exit` (the shell ended, with its `code`), `ended` (the owner ended it)
 }
 ```
 
-`older` continues backwards as `before` and is empty at the start of the log. `newest` continues forwards as `after`: the page asks again every two seconds while it is live. It moves on even when nothing matched. `partial` says that Redgres stopped looking (50,000 lines, 32 MiB or 8 seconds) before it had `limit` matches; `older` goes on from there. A line longer than 8 KiB is `cut`. A record of several lines is one entry. Positions are opaque and hold no text of the log.
+`older` continues backwards as `before` and is empty at the start of the log. `newest` continues forwards as `after`: the page asks again every two seconds while it is live. It moves on even when nothing matched. `partial` says that Redgres stopped looking (50,000 lines, 32 MiB or 8 seconds) before it had `limit` matches, or that the answer reached 1 MiB; `older` goes on from there, or `newest` when the request had `after`. What was written in the last quarter of a second comes with the next request. A line longer than 8 KiB is `cut`. A record of several lines is one entry. Positions are opaque and hold no text of the log.
 
 Unknown source `404`; bad parameter `400`; helper missing or not answering `503` `dependency_unavailable`; a position whose file is gone starts at the oldest line that is left. Known secret shapes are replaced by `[hidden]`. Reading is not audited.
 
