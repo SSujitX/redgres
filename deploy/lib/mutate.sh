@@ -597,7 +597,7 @@ redgres_ensure_identity() {
   /usr/bin/getent group redgres >/dev/null || /usr/sbin/groupadd --system redgres
   /usr/bin/getent passwd redgres >/dev/null || /usr/sbin/useradd --system --gid redgres --home-dir /var/lib/redgres --shell /usr/sbin/nologin redgres
   /usr/bin/mkdir -p /var/lib/redgres /var/lib/redgres/secrets /var/lib/redgres/redis/data /etc/redgres
-  /usr/bin/chown redgres:redgres /var/lib/redgres/secrets
+  /usr/bin/chown -h redgres:redgres /var/lib/redgres/secrets
   /usr/bin/chmod 700 /var/lib/redgres/secrets
   /usr/bin/chown redgres:redgres /var/lib/redgres
   /usr/bin/chmod 750 /var/lib/redgres
@@ -814,14 +814,14 @@ redgres_write_pgadmin_secret_file() {
   local passfile="$1" owner="${2:-redgres:redgres}" mode="${3:-600}"
   redgres_ensure_secrets_dir
   if [[ -f "${passfile}" && ! -L "${passfile}" ]]; then
-    /usr/bin/chown "${owner}" "${passfile}"
+    /usr/bin/chown -h "${owner}" "${passfile}"
     /usr/bin/chmod "${mode}" "${passfile}"
     return 0
   fi
   umask 077
   /usr/bin/dd if=/dev/urandom bs=24 count=1 status=none | /usr/bin/base64 | /usr/bin/tr -d '\n' >"${passfile}"
   printf '\n' >>"${passfile}"
-  /usr/bin/chown "${owner}" "${passfile}"
+  /usr/bin/chown -h "${owner}" "${passfile}"
   /usr/bin/chmod "${mode}" "${passfile}"
 }
 
@@ -837,11 +837,11 @@ redgres_restore_pgadmin_master_ownership() {
   local master='/var/lib/redgres/secrets/pgadmin.master'
   local hook='/var/lib/redgres/secrets/pgadmin-master-hook'
   if [[ -f "${master}" && ! -L "${master}" ]]; then
-    /usr/bin/chown 5050:redgres "${master}"
+    /usr/bin/chown -h 5050:redgres "${master}"
     /usr/bin/chmod 640 "${master}"
   fi
   if [[ -f "${hook}" && ! -L "${hook}" ]]; then
-    /usr/bin/chown 5050:redgres "${hook}"
+    /usr/bin/chown -h 5050:redgres "${hook}"
     /usr/bin/chmod 750 "${hook}"
   fi
 }
@@ -860,7 +860,7 @@ IFS= read -r key <"$f" || true
 [ -n "$key" ] || exit 1
 printf '%s' "$key"
 EOF
-  /usr/bin/chown 5050:redgres "${hook}"
+  /usr/bin/chown -h 5050:redgres "${hook}"
   /usr/bin/chmod 750 "${hook}"
 }
 
@@ -873,7 +873,7 @@ redgres_write_pgadmin_compose_env() {
   [[ -n "${pass}" ]] || redgres_die 'pgadmin passfile is empty'
   umask 077
   printf 'PGADMIN_DEFAULT_EMAIL=admin@redgres.com\nPGADMIN_DEFAULT_PASSWORD=%s\n' "${pass}" >"${envfile}"
-  /usr/bin/chown redgres:redgres "${envfile}"
+  /usr/bin/chown -h redgres:redgres "${envfile}"
   /usr/bin/chmod 600 "${envfile}"
 }
 

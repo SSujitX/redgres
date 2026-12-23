@@ -13,11 +13,25 @@ import (
 
 	"github.com/SSujitX/redgres/internal/auth"
 	"github.com/SSujitX/redgres/internal/database"
+	"github.com/SSujitX/redgres/migrations"
 )
 
 // readOwnerCommand is `redgres terminal read-owner PATH`. The command starts it
 // as the account of the service; nobody types it.
 const readOwnerCommand = "read-owner"
+
+// storeOwnerCommand is `redgres create-owner store PATH USERNAME create|replace`,
+// with the hash of the password on standard input. create-owner starts it as the
+// account of the service; nobody types it.
+const (
+	storeOwnerCommand = "store"
+	storeOwnerReplace = "replace"
+
+	ownerStored = "stored"
+	ownerExists = "exists"
+
+	maxOwnerHash = 1 << 10
+)
 
 var errNoOwner = errors.New("there is no owner yet")
 
@@ -52,7 +66,7 @@ func installedOwnerHash(ctx context.Context, path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	out, err := runAsService(ctx, "terminal", readOwnerCommand, path)
+	out, err := runAsService(ctx, nil, "terminal", readOwnerCommand, path)
 	if err != nil {
 		return "", fmt.Errorf("%s could not be read: %w", path, err)
 	}
@@ -61,4 +75,68 @@ func installedOwnerHash(ctx context.Context, path string) (string, error) {
 		return "", errNoOwner
 	}
 	return hash, nil
+}
+
+// storeOwner creates or replaces the owner. Where the service can write to the
+// folder of the database, root must not open it: SQLite opens its journal files by
+// path, and the content is the service's too. The service gets the hash, which it
+// can read there anyway, and never the password.
+func storeOwner(ctx context.Context, path, username, hash string, replace bool) error {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	controlled, err := serviceControls(path)
+	if err != nil {
+		return err
+	}
+	if !controlled {
+		return writeOwner(path, username, hash, replace)
+	}
+	mode := "create"
+	if replace {
+		mode = storeOwnerReplace
+	}
+	out, err := runAsService(ctx, strings.NewReader(hash), "create-owner", storeOwnerCommand, path, username, mode)
+	if err != nil {
+		return fmt.Errorf("the owner was not stored. The user %s controls the folder of %s, so it has to be able to write there: %w", serviceAccount, path, err)
+	}
+	switch strings.TrimSpace(string(out)) {
+	case ownerStored:
+		return nil
+	case ownerExists:
+		return auth.ErrOwnerExists
+	}
+	return fmt.Errorf("the owner was not stored in %s", path)
+}
+
+func storeOwnerFromInput(path, username string, replace bool, in io.Reader, out io.Writer) error {
+	hash, err := io.ReadAll(io.LimitReader(in, maxOwnerHash))
+	if err != nil {
+		return err
+	}
+	if len(hash) == 0 {
+		return errors.New("no password hash was given")
+	}
+	result := ownerStored
+	if err := writeOwner(path, username, string(hash), replace); errors.Is(err, auth.ErrOwnerExists) {
+		result = ownerExists
+	} else if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(out, result)
+	return err
+}
+
+func writeOwner(path, username, hash string, replace bool) error {
+	db, err := database.Open(path)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	if err := database.Migrate(db, migrations.FS); err != nil {
+		return err
+	}
+	_, err = auth.StoreOwner(db, username, hash, replace)
+	return err
 }

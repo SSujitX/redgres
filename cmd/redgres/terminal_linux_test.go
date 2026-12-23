@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -25,6 +26,13 @@ import (
 
 // The command starts itself again as the service, and here it is this test.
 func TestMain(m *testing.M) {
+	if len(os.Args) > 2 && os.Args[1] == "create-owner" && os.Args[2] == storeOwnerCommand {
+		if err := createOwner(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	if len(os.Args) > 2 && os.Args[1] == "terminal" && os.Args[2] == readOwnerCommand {
 		if err := runTerminal(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -79,13 +87,16 @@ func serviceState(t *testing.T) (path string, uid, gid int) {
 	return path, uid, gid
 }
 
-func nothingOfRoot(t *testing.T, path string, uid int) {
+func nothingOfRoot(t *testing.T, path string, uid int, except ...string) {
 	t.Helper()
 	entries, err := os.ReadDir(filepath.Dir(path))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, entry := range entries {
+		if slices.Contains(except, filepath.Join(filepath.Dir(path), entry.Name())) {
+			continue
+		}
 		info, err := entry.Info()
 		if err != nil {
 			t.Fatal(err)
