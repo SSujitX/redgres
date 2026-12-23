@@ -1,0 +1,300 @@
+import { useId, useRef, useState, type ReactNode } from "react";
+import type { PostgresAccess } from "../../api/postgresAccess";
+import Icon from "../../components/icons";
+import NameText from "../../components/NameText";
+import type { SectionId } from "../../nav";
+import { displayText } from "../../text/displayText";
+import { headingPlace } from "../docs/places";
+import AccessDialog, { type AccessDraft } from "./AccessDialog";
+import { containerNetwork, isEveryAddress, shortSource } from "./addresses";
+import CloseAccessDialog from "./CloseAccessDialog";
+import type { ServerAccess } from "./useServerAccess";
+
+/** So many addresses show before the rest is asked for. */
+const shownSources = 6;
+
+type AccessSectionProps = {
+  csrf: string;
+  access: ServerAccess;
+  onNavigate: (id: SectionId) => void;
+  onSelectArticle: (id: string, place?: string) => void;
+};
+
+/** Whether other computers may connect to PostgreSQL, and the way to change it. */
+export default function AccessSection({ csrf, access, onNavigate, onSelectArticle }: AccessSectionProps) {
+  const { state, silent } = access;
+  const titleId = useId();
+  const openerRef = useRef<HTMLElement | null>(null);
+  const [dialog, setDialog] = useState<"open" | "close" | null>(null);
+  /** What was asked for last, without the password. After a failure the form starts from it. */
+  const [sent, setSent] = useState<AccessDraft | null>(null);
+  const settled = state !== null && state.available && !state.applying;
+
+  function ask(which: "open" | "close", opener: HTMLElement) {
+    openerRef.current = opener;
+    setDialog(which);
+  }
+
+  return (
+    <section className="access" aria-labelledby={titleId} tabIndex={-1}>
+      <div className="access-head">
+        <h2 id={titleId}>Access from other computers</h2>
+        {settled ? (
+          <div className="form-actions">
+            {state.open ? (
+              <>
+                <button type="button" className="text-button" onClick={(event) => ask("open", event.currentTarget)}>
+                  Change
+                </button>
+                <button type="button" className="text-button" onClick={(event) => ask("close", event.currentTarget)}>
+                  Close access
+                </button>
+              </>
+            ) : (
+              <button type="button" className="text-button" onClick={(event) => ask("open", event.currentTarget)}>
+                Open access
+              </button>
+            )}
+          </div>
+        ) : null}
+      </div>
+      {state?.available && !state.applying && state.failed ? (
+        <Failure reason={state.failed} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />
+      ) : null}
+      {state === null ? (
+        silent ? (
+          <p className="form-warning" role="alert">
+            Redgres could not find out whether other computers may connect. This page keeps asking.
+          </p>
+        ) : (
+          <>
+            <p className="visually-hidden">Loading who may connect.</p>
+            <span className="loading-line access-loading" aria-hidden="true" />
+          </>
+        )
+      ) : state.available ? (
+        <>
+          <p className="access-state" role="status">
+            <StateSentence state={state} silent={silent} />
+          </p>
+          {state.open ? <Facts state={state} onNavigate={onNavigate} /> : null}
+        </>
+      ) : (
+        <p className="access-state">
+          {state.failed === "not_managed"
+            ? "The network settings of this PostgreSQL are not the ones Redgres wrote, so it leaves them alone."
+            : "Redgres does not manage the network settings of this PostgreSQL, so it cannot open or close it."}{" "}
+          <button
+            type="button"
+            className="doc-link"
+            onClick={() => onSelectArticle("postgres-connect", headingPlace("Open it by hand"))}
+          >
+            How to open it by hand
+          </button>
+        </p>
+      )}
+      {dialog === "open" && state ? (
+        <AccessDialog
+          csrf={csrf}
+          state={state}
+          draft={state.failed ? sent : null}
+          returnFocusRef={openerRef}
+          onSent={(next, draft) => {
+            setSent(draft);
+            setDialog(null);
+            access.accept(next);
+          }}
+          onCancel={() => setDialog(null)}
+        />
+      ) : null}
+      {dialog === "close" && state ? (
+        <CloseAccessDialog
+          csrf={csrf}
+          state={state}
+          returnFocusRef={openerRef}
+          onSent={(next) => {
+            setSent(null);
+            setDialog(null);
+            access.accept(next);
+          }}
+          onCancel={() => setDialog(null)}
+        />
+      ) : null}
+    </section>
+  );
+}
+
+function StateSentence({ state, silent }: { state: PostgresAccess; silent: boolean }) {
+  if (state.applying) {
+    return (
+      <>
+        <span className="access-applying">
+          <Icon name="spinner" size={16} className="spinner" />
+          Applying the change
+        </span>{" "}
+        {silent
+          ? "The server does not answer yet. This page keeps asking."
+          : "PostgreSQL restarts, and open connections break for some seconds."}
+      </>
+    );
+  }
+  if (!state.open) {
+    return (
+      <>
+        <span className="not-connected">Closed</span> PostgreSQL answers programs on this server only.
+      </>
+    );
+  }
+  if (isEveryAddress(state.sources)) {
+    return (
+      <>
+        <span className="answer-risk">Open to every address</span> Anyone on the internet can try to sign in as a project
+        user.
+      </>
+    );
+  }
+  return (
+    <>
+      <span className="status-ok">Open</span> Project users can connect from the addresses below, always encrypted.
+    </>
+  );
+}
+
+function Facts({ state, onNavigate }: { state: PostgresAccess; onNavigate: (id: SectionId) => void }) {
+  const ports = [state.direct_port, state.pooled_port].filter(Boolean);
+  return (
+    <>
+      <dl className="access-facts" aria-busy={state.applying}>
+        <div>
+          <dt>Who may connect</dt>
+          <dd>{isEveryAddress(state.sources) ? "Every address" : <Sources sources={state.sources} yours={state.your_address} />}</dd>
+        </div>
+        <div>
+          <dt>Address of this server</dt>
+          <dd>
+            <span className="bidi-isolate identifier">
+              <NameText value={state.address} />
+            </span>
+            <span className="access-detail">
+              {state.pooled_port
+                ? `Port ${state.direct_port} direct, ${state.pooled_port} pooled`
+                : `Port ${state.direct_port}`}
+            </span>
+          </dd>
+        </div>
+        <div>
+          <dt>Certificate</dt>
+          <dd>
+            {state.certificate === "trusted" ? (
+              <>
+                Trusted
+                <span className="access-detail">
+                  Programs can check that they reached this server, with <code>sslmode=verify-full</code>.
+                </span>
+              </>
+            ) : (
+              <>
+                Self-signed
+                <span className="access-detail">
+                  Encrypts, but a program cannot tell this server from a false one.{" "}
+                  <button type="button" className="doc-link" onClick={() => onNavigate("domain")}>
+                    Connect a domain
+                  </button>{" "}
+                  for a trusted one.
+                </span>
+              </>
+            )}
+          </dd>
+        </div>
+      </dl>
+      <p className="muted-copy access-hint">
+        A computer on the list does not get through? The firewall of your hosting provider has to let{" "}
+        {ports.length > 1 ? `ports ${ports.join(" and ")}` : `port ${ports[0]}`} pass as well.
+      </p>
+    </>
+  );
+}
+
+function Sources({ sources, yours }: { sources: string[]; yours: string }) {
+  const [all, setAll] = useState(false);
+  const listRef = useRef<HTMLUListElement | null>(null);
+  const shown = all || sources.length <= shownSources + 1 ? sources : sources.slice(0, shownSources);
+  return (
+    <>
+      <ul ref={listRef} className="access-sources" tabIndex={-1}>
+        {shown.map(shortSource).map((source) => (
+          <li key={source}>
+            <span className="bidi-isolate identifier">{displayText(source)}</span>
+            {source === yours ? <span className="muted-copy"> your address</span> : null}
+            {source === containerNetwork ? <span className="muted-copy"> containers on this server</span> : null}
+          </li>
+        ))}
+      </ul>
+      {shown.length < sources.length ? (
+        <button
+          type="button"
+          className="doc-link access-more"
+          onClick={() => {
+            setAll(true);
+            // The button is gone afterwards.
+            listRef.current?.focus({ preventScroll: true });
+          }}
+        >
+          Show {sources.length - shown.length} more
+        </button>
+      ) : null}
+    </>
+  );
+}
+
+/** What happened to the last request, and what to do. What is in force stands below it. */
+function Failure({
+  reason,
+  onNavigate,
+  onSelectArticle,
+}: {
+  reason: string;
+  onNavigate: (id: SectionId) => void;
+  onSelectArticle: (id: string, place?: string) => void;
+}) {
+  const logs = (name: string) => (
+    <>
+      The log <b>{name}</b> under{" "}
+      <button type="button" className="doc-link" onClick={() => onNavigate("logs")}>
+        Logs
+      </button>{" "}
+      says why.
+    </>
+  );
+  const texts: Record<string, ReactNode> = {
+    invalid_request: "The server did not accept the addresses. Nothing was changed. Check them and try again.",
+    postgres_failed: <>PostgreSQL did not start with the new settings, so the former ones are back. {logs("Database server")}</>,
+    pgbouncer_failed: <>PgBouncer did not start with the new settings, so the former ones are back. {logs("PgBouncer")}</>,
+    firewall_failed: (
+      <>
+        The firewall of this server did not take the new rules, so everything is as it was.{" "}
+        <button
+          type="button"
+          className="doc-link"
+          onClick={() => onSelectArticle("firewall-ports", headingPlace("Check what is open"))}
+        >
+          Look at the firewall
+        </button>
+        , then try again.
+      </>
+    ),
+    no_answer: (
+      <>
+        The server did not answer the last request, so it was probably not carried out. What stands below is what was in
+        force last. {logs("Everything")}
+      </>
+    ),
+  };
+  return (
+    <p className="form-warning" role="alert">
+      {texts[reason] ?? (
+        <>The change did not work on the server, so everything is as it was. Try again. {logs("Everything")}</>
+      )}
+    </p>
+  );
+}

@@ -472,11 +472,11 @@ textarea:focus-visible {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 18%, transparent);
 }
 
-input[aria-invalid="true"] {
+:is(input, textarea)[aria-invalid="true"] {
   border-color: var(--danger);
 }
 
-input[aria-invalid="true"]:focus-visible {
+:is(input, textarea)[aria-invalid="true"]:focus-visible {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 16%, transparent);
 }
 
@@ -512,6 +512,15 @@ label {
 
 .field-stack > input:has(+ :is(.field-hint, .field-problem)) {
   margin-bottom: 0;
+}
+
+/* Grows with what is entered. */
+.field-stack > textarea {
+  max-height: 40dvh;
+  padding-block: 9px;
+  field-sizing: content;
+  resize: none;
+  --leading: 1.45;
 }
 
 .field-hint,

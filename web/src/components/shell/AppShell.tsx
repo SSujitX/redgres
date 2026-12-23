@@ -588,6 +588,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                 focusNonce={focusNonce}
                 openCreate={postgresCreateIntent}
                 onCreateIntentConsumed={() => setPostgresCreateIntent(false)}
+                onNavigate={go}
               />
             ) : (
               <SectionPage

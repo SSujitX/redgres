@@ -2663,7 +2663,7 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Reveal" }));
-    const ticket = await screen.findByRole("alertdialog", { name: /^Password for / });
+    const ticket = await screen.findByRole("alertdialog", { name: /^Connect as / });
     expect(ticket).toHaveTextContent("Redgres can show this password again from the encrypted vault.");
     expect(ticket).not.toHaveTextContent(/shown once/i);
     expect(ticket).not.toHaveTextContent(/cannot show the password again/i);
@@ -2722,7 +2722,7 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Reveal" }));
-    const ticket = await screen.findByRole("alertdialog", { name: /^Password for / });
+    const ticket = await screen.findByRole("alertdialog", { name: /^Connect as / });
     expect(within(ticket).getByRole("button", { name: "Copy Direct URL" })).toBeInTheDocument();
     expect(within(ticket).queryByRole("button", { name: "Copy Pooled URL" })).not.toBeInTheDocument();
     expect(ticket).toHaveTextContent(revealedDirectUrl);
@@ -2963,7 +2963,7 @@ describe("App session and login", () => {
     expectBusyWithFocus(reveal);
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     releaseReveal();
-    expect(await screen.findByRole("alertdialog", { name: /^Password for / })).toBeInTheDocument();
+    expect(await screen.findByRole("alertdialog", { name: /^Connect as / })).toBeInTheDocument();
   });
 
   it("shows inspector Rotate when security flags are eligible", async () => {
@@ -3189,9 +3189,9 @@ describe("App session and login", () => {
     const dialog = await screen.findByRole("dialog", { name: "Rotate password?" });
     fireEvent.change(within(dialog).getByLabelText("Confirm database name"), { target: { value: "project_a" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Rotate now" }));
-    expect(await screen.findByRole("alertdialog", { name: /^Password for / })).toBeInTheDocument();
+    expect(await screen.findByRole("alertdialog", { name: /^Connect as / })).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Rotate password?" })).not.toBeInTheDocument();
-    const ticket = screen.getByRole("alertdialog", { name: /^Password for / });
+    const ticket = screen.getByRole("alertdialog", { name: /^Connect as / });
     expect(ticket).toHaveTextContent("Redgres can show this password again from the encrypted vault.");
     expect(ticket).not.toHaveTextContent(/shown once/i);
     expect(ticket).not.toHaveTextContent(/cannot show the password again/i);
@@ -3350,7 +3350,7 @@ describe("App session and login", () => {
       expect(within(details).getByRole("button", { name: "Reveal" })).toBeDisabled();
     });
     releaseRotate();
-    expect(await screen.findByRole("alertdialog", { name: /^Password for / })).toBeInTheDocument();
+    expect(await screen.findByRole("alertdialog", { name: /^Connect as / })).toBeInTheDocument();
   });
 
   it("never POSTs postgres rotate from the login route", async () => {
@@ -3630,9 +3630,9 @@ describe("App session and login", () => {
     const dialog = await openDuplicateDatabaseDialog();
     fillDuplicateForm(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Duplicate" }));
-    expect(await screen.findByRole("alertdialog", { name: /^Password for / })).toBeInTheDocument();
+    expect(await screen.findByRole("alertdialog", { name: /^Connect as / })).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Duplicate database" })).not.toBeInTheDocument();
-    const ticket = screen.getByRole("alertdialog", { name: /^Password for / });
+    const ticket = screen.getByRole("alertdialog", { name: /^Connect as / });
     expect(ticket).toHaveTextContent("Redgres can show this password again from the encrypted vault.");
     expect(ticket).not.toHaveTextContent(/shown once/i);
     expect(ticket).not.toHaveTextContent(/cannot show the password again/i);
@@ -4122,7 +4122,7 @@ describe("App session and login", () => {
       expect(within(databasesHeader()).getByRole("button", { name: "Create database" })).toBeDisabled();
     });
     releaseDuplicate();
-    expect(await screen.findByRole("alertdialog", { name: /^Password for / })).toBeInTheDocument();
+    expect(await screen.findByRole("alertdialog", { name: /^Connect as / })).toBeInTheDocument();
   });
 
   it("never POSTs postgres duplicate from the login route", async () => {
@@ -4370,7 +4370,7 @@ describe("App session and login", () => {
     expect(body).not.toHaveProperty("role_password");
     expect(body).not.toHaveProperty("create_role");
     expect(screen.queryByRole("dialog", { name: "Create database" })).not.toBeInTheDocument();
-    const ticket = await screen.findByRole("alertdialog", { name: /^Password for / });
+    const ticket = await screen.findByRole("alertdialog", { name: /^Connect as / });
     expect(ticket).toHaveTextContent("Redgres can show this password again from the encrypted vault.");
     expect(ticket).not.toHaveTextContent(/shown once/i);
     expect(ticket).not.toHaveTextContent(
@@ -4413,14 +4413,14 @@ describe("App session and login", () => {
     const dialog = await openCreateDatabaseDialog();
     fireEvent.change(within(dialog).getByLabelText("Database name"), { target: { value: "project_a" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
-    expect(await screen.findByRole("alertdialog", { name: /^Password for / })).toBeInTheDocument();
+    expect(await screen.findByRole("alertdialog", { name: /^Connect as / })).toBeInTheDocument();
     const postsBeforeNav = fetch.mock.calls.filter((call) => isPostgresDatabasesCreate(String(call[0]), call[1])).length;
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
     fireEvent.click(
       within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Create database" }),
     );
     expect(screen.queryByRole("dialog", { name: "Create database" })).not.toBeInTheDocument();
-    expect(screen.getByRole("alertdialog", { name: /^Password for / })).toBeInTheDocument();
+    expect(screen.getByRole("alertdialog", { name: /^Connect as / })).toBeInTheDocument();
     expect(screen.getByText("canary-pg-create-password-32chars!!")).toBeInTheDocument();
     expect(fetch.mock.calls.filter((call) => isPostgresDatabasesCreate(String(call[0]), call[1])).length).toBe(
       postsBeforeNav,
@@ -4618,7 +4618,7 @@ describe("App session and login", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
     const ticket = await screen.findByRole("alertdialog", { name: /shown once/i });
     expect(ticket).toHaveTextContent(/shown once/i);
-    expect(ticket).not.toHaveTextContent("Password for");
+    expect(ticket).not.toHaveTextContent("Connect as");
   });
 
   it("clears previous details and ignores a slower first selection", async () => {
@@ -5229,7 +5229,7 @@ describe("App session and login", () => {
       expect(screen.queryByRole("dialog", { name: "Truncate project data" })).not.toBeInTheDocument();
     });
     fireEvent.click(await within(details).findByRole("button", { name: "Reveal" }));
-    expect(await screen.findByRole("alertdialog", { name: /^Password for / })).toBeInTheDocument();
+    expect(await screen.findByRole("alertdialog", { name: /^Connect as / })).toBeInTheDocument();
     expect(within(details).getByRole("button", { name: "Truncate" })).toBeDisabled();
   });
 
@@ -5702,7 +5702,7 @@ describe("App session and login", () => {
       expect(screen.queryByRole("dialog", { name: "Truncate project data" })).not.toBeInTheDocument();
     });
     fireEvent.click(await within(details).findByRole("button", { name: "Reveal" }));
-    expect(await screen.findByRole("alertdialog", { name: /^Password for / })).toBeInTheDocument();
+    expect(await screen.findByRole("alertdialog", { name: /^Connect as / })).toBeInTheDocument();
     expect(within(details).getByRole("button", { name: "Drop" })).toBeDisabled();
     expect(within(details).getByRole("button", { name: "Truncate" })).toBeDisabled();
   });
