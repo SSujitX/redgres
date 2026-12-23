@@ -206,7 +206,7 @@ test.describe("live stats", () => {
     await expect(page.locator(".service-use tbody tr")).toHaveCount(8);
     const cells = page.locator(".service-use td, .processes thead th, .track-reading, .log-live");
     const before = await edges(cells);
-    await mockStats(page, {
+    const later = await mockStats(page, {
       ...calmStats,
       cpu: { ...calmStats.cpu, percent: 100 },
       network: { ...calmStats.network, received_bytes_per_second: 812 * 1024 ** 2 },
@@ -214,8 +214,14 @@ test.describe("live stats", () => {
     });
     await expect(page.locator(".track-value").first()).toHaveText("100%");
     expect(await edges(cells)).toEqual(before);
-    expect(asked[0]).toBe("/api/v1/server/stats");
-    expect(asked.slice(2).every((url) => url.endsWith("?live=1"))).toBe(true);
+    // The first question is the owner's, and so is that for the last hour. The line on Overview,
+    // where every test begins, may still have asked before them.
+    const hour = asked.indexOf("/api/v1/server/stats/history");
+    expect(asked[hour - 1]).toBe("/api/v1/server/stats");
+    // From then on the page asks by itself, which keeps no session alive.
+    const byItself = [...asked.slice(hour + 1), ...later];
+    expect(byItself.length).toBeGreaterThan(0);
+    expect(new Set(byItself)).toEqual(new Set(["/api/v1/server/stats?live=1"]));
 
     await page.getByRole("button", { name: /^Live/ }).click();
     const paused = await mockStats(page);
