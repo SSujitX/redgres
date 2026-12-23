@@ -85,7 +85,7 @@ redgres_migrate_tls_result_path() {
 redgres_ensure_secrets_dir() {
   local dir="${REDGRES_SECRETS_DIR:-/var/lib/redgres/secrets}" account
   if [[ -L "${dir}" ]]; then
-    printf '{'b': '/usr/bin/'}\n' "${dir} is a link, and Redgres does not make one. Nothing was changed there." >&2
+    printf '%s\n' "${dir} is a link, and Redgres does not make one. Nothing was changed there." >&2
     return 1
   fi
   /usr/bin/mkdir -p "${dir%/*}"
@@ -511,8 +511,9 @@ redgres_set_state_folder() {
     /usr/bin/chmod 750 "${dir}"
     return 0
   fi
-  /usr/bin/chmod 1770 "${dir}"
+  # In this order: until it belongs to root, the web process can change the mode.
   /usr/bin/chown root:redgres "${dir}" 2>/dev/null || true
+  /usr/bin/chmod 1770 "${dir}"
   # From here on nobody can exchange them, so this look is not too early.
   for name in redis pgadmin redisinsight; do
     [[ -e "${dir}/${name}" || -L "${dir}/${name}" ]] || continue

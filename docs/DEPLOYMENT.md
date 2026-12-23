@@ -54,7 +54,8 @@ Recommended permissions, adjusted for the selected systemd credential mechanism:
 | `/etc/postgresql/*/main/redgres-*.pem` | `postgres:postgres` `0644`/`0600` | Files PostgreSQL reload can re-read |
 | `redgres.env` | `root:redgres 0660` | Mutable non-secret application settings only; never a trust source for privileged credential selection |
 | secret source files | `root:root 0600` | Inject via systemd credentials; group-readable `0640` is not accepted by the production reader |
-| `/var/lib/redgres` | `redgres:redgres 0750` | SQLite/application state |
+| `/etc/redgres/pgadmin` | `root:root 0700` | What root and Docker read for pgAdmin: its two passwords, the hook that prints the master password, the environment file for Docker Compose |
+| `/var/lib/redgres` | `root:redgres 1770` next to containers, `redgres:redgres 0700` without | SQLite/application state. The sticky bit keeps the web process from exchanging the folders of the containers |
 | `/var/lib/redgres/log-limit` | `redgres:redgres 0600` | Limit for the server logs in MB, written by Redgres. The root job accepts only the values of the console |
 | `/var/lib/redgres/backups` | `redgres:redgres 0700` | Backup sets; files `0600` |
 | `/var/lib/redgres-terminal` | `root:root 0700` | The terminal helper's own hash of the owner password; exists once the terminal was turned on |
