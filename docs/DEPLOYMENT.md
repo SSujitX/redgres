@@ -63,7 +63,7 @@ Recommended permissions, adjusted for the selected systemd credential mechanism:
 | `/var/lib/redgres-care` | `root:root 0755` | What the job for updates found and did (`state.json`, `run.json`, readable by everybody) and what the programs said (`run.log`, `root:redgres 0640`). The console asks through `/var/lib/redgres/server-care.request` |
 | `/run/redgres-terminal.sock`, `/run/redgres-logs.sock` | `root:redgres 0660` | Made by systemd; the only way from Redgres to its two root helpers |
 | `/var/lib/redgres/postgres-access.request` | `redgres:redgres 0600` | Who may reach PostgreSQL, as the console asks for it; the root job checks it again |
-| `/var/lib/redgres-access` | `root:root 0755` | `postgres.result`: what is in force, readable for the console, no secret. `postgres.undo` exists only while a change is made and holds the state from before |
+| `/var/lib/redgres-access` | `root:root 0755` | `postgres.result`: what is in force, readable for the console, no secret. `postgres.undo` exists only while a change is made and holds the state that a run after a power cut goes to: the one from before, or closed |
 | `/run/redgres-access/lock` | `root:root 0600` | Held by whoever changes the settings of PostgreSQL and PgBouncer: the access job and both certificate scripts |
 
 Redis data ownership follows the container UID/GID and must be explicitly validated; do not recursively chown it to `redgres`.
@@ -76,7 +76,7 @@ Redis data ownership follows the container UID/GID and must be explicitly valida
 | Terminal and Logs helpers | systemd, started on demand as root | Unix sockets in `/run`, no network port |
 | Limit for the server logs (`redgres-logs-tidy`) | systemd timer and path unit, as root | none |
 | Updates, clean-up and restarts from the console (`redgres-care`) | systemd path unit, timer and start of the server, as root | none; asks the package servers and `api.github.com` |
-| Access job (`redgres-access`) | systemd, root, started by a request of the console and once at every start of the server | none |
+| Access job (`redgres-access`) | systemd, root, started by a request of the console, every hour by a timer, and at every start of the server | none |
 | Legacy database app | existing systemd/container | `127.0.0.1:6969` |
 | Legacy Redact | existing systemd | `127.0.0.1:8787` |
 | Selected PostgreSQL 17/18 | systemd | local + required external interface on 5432 |
@@ -141,7 +141,7 @@ Default deny inbound. Permit only expected listeners. Where application egress a
 
 Verification checks both firewall policy and actual socket bindings; a firewall rule alone does not prove a service is private.
 
-Where UFW is active, opening PostgreSQL adds one rule per address for 5432 and 6432, with the comment `redgres-database`. Closing removes exactly those. A rule of the owner that says the same is left alone, and UFW is never turned on. If UFW is turned on later, run `systemctl start redgres-access` to add the rules. A rule of the owner that denies and stands earlier wins. The firewall of a hosting provider is outside of what Redgres sees.
+Where UFW is active, opening PostgreSQL adds one rule per address for 5432 and 6432, with the comment `redgres-database`. Closing removes exactly those. A rule of the owner that says the same is left alone, and UFW is never turned on. If UFW is turned on later, the next hourly run adds the rules; `systemctl start redgres-access` does it at once. While UFW is off, the rules that are there stay. A rule of the owner that denies and stands earlier wins. The firewall of a hosting provider is outside of what Redgres sees.
 
 ## 8. Host resource guidance
 

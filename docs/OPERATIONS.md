@@ -269,7 +269,11 @@ done
 
 Then run `systemctl start redgres-access` if the job is installed, so that the console shows it.
 
-**When it fails**, everything is as it was before. The console shows one of these reasons:
+**When opening fails**, everything is as it was before. **When closing fails**, nothing opens again: what could be closed is closed, and the console says what still lets others in. Close it again, there or with the command above. What a failed closing left behind without letting anybody in, such as a rule of the firewall, the next hourly run removes.
+
+With a **full disk** neither the settings nor the answer can be written: a service can stay open, and the console may show an older state. Make room first ([Disk space](#disk-space)), then close it again.
+
+The console shows one of these reasons:
 
 | Reason | Look at |
 |---|---|
@@ -277,11 +281,14 @@ Then run `systemctl start redgres-access` if the job is installed, so that the c
 | `postgres_failed` | `journalctl -u postgresql@18-main` (AlmaLinux: `postgresql-18`) and `/var/log/postgresql`. Often another program already uses port 5432 on one address, or `pg_hba.conf` has a line that PostgreSQL does not accept (`SELECT * FROM pg_hba_file_rules WHERE error IS NOT NULL`). |
 | `pgbouncer_failed` | `journalctl -u pgbouncer` and `/var/log/postgresql/pgbouncer.log` |
 | `firewall_failed` | `ufw status`, on AlmaLinux `firewall-cmd --state` and `journalctl -u firewalld`. After closing, PostgreSQL is closed all the same; only a rule stayed behind. |
+| `too_late` | The job saw the request to open only after four minutes and did nothing. `systemctl status redgres-access.path` shows whether the trigger runs; `systemctl start redgres-access` starts it again. |
 | `internal` | `journalctl -u redgres-access`, for example a full disk |
 
 A computer that is listed and still cannot connect is most often stopped by the firewall of the hosting provider.
 
-Superusers and other powerful roles are refused by name, and PgBouncer knows the addresses of the server by number. After creating such a role with another tool, or after the server got another address, run `systemctl start redgres-access`; it renews both lists. It also runs at every start of the server.
+Superusers and other powerful roles are refused by name, and PgBouncer knows the addresses of the server by number. `redgres-access.timer` renews both lists every hour, and so does every start of the server. After creating such a role with another tool, or after the server got another address, run `systemctl start redgres-access` to do it at once. A run that finds nothing new changes nothing and writes nothing to the log.
+
+To turn all of it off: `systemctl disable --now redgres-access.timer redgres-access.path redgres-access.service`. Updates respect that. It closes nothing.
 
 Before you open it:
 

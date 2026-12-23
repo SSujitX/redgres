@@ -1007,9 +1007,9 @@ Dialog and result in the interface: [UX.md, Truncate and drop](UX.md#truncate-an
 ```json
 {
   "access": {
-    "available": true, "open": false, "applying": false, "failed": "",
+    "available": true, "open": false, "applying": false, "asked": "", "failed": "",
     "address": "", "suggested_address": "203.0.113.7", "sources": [],
-    "direct_port": "5432", "pooled_port": "6432",
+    "direct_port": "5432", "pooled_port": "6432", "firewall": "on",
     "certificate": "self_signed", "your_address": "198.51.100.4"
   },
   "request_id": "..."
@@ -1018,11 +1018,14 @@ Dialog and result in the interface: [UX.md, Truncate and drop](UX.md#truncate-an
 
 | Field | Meaning |
 |---|---|
-| `available` | Redgres installed this cluster and its root job is there. When false, the owner opens it by hand |
+| `available` | Redgres installed this cluster and its root job is there. When false, the owner opens and closes it by hand |
+| `open` | Whether something listens for other computers, on either port. True until both are closed, also after a closing that failed halfway, and for a cluster that Redgres does not manage |
 | `applying` | The job owes an answer to the last request. `open`, `address` and `sources` say what is in force until then |
-| `failed` | Why the last request was not carried out: `not_managed`, `invalid_request`, `postgres_failed`, `pgbouncer_failed`, `firewall_failed`, `internal`, or `no_answer` when the job said nothing for four minutes |
+| `asked` | What the last request wanted, `open` or `close`, also while it is applied. Empty when there was none |
+| `failed` | Why the last request was not carried out: `not_managed`, `invalid_request`, `too_late`, `postgres_failed`, `pgbouncer_failed`, `firewall_failed`, `internal`, or `no_answer` when the job said nothing for four minutes. After `asked` `open` the state from before is back. After `close` nothing opens again; `open` says whether it is closed all the same |
 | `address` | What the URLs name while it is open: the host name of the database with a certificate, otherwise the address the owner confirmed |
 | `suggested_address` | What to offer the owner: that host name, the address given for the domain, or the address of the first setup. Can be empty |
+| `firewall` | Whether the firewall of the server (UFW, on AlmaLinux firewalld) backs the list of addresses: `on`, `off`, or `none` when it is not installed. Without it other addresses reach the ports and are turned away by PostgreSQL and PgBouncer alone. Empty when it did not answer |
 | `certificate` | `trusted` once PostgreSQL shows the certificate of the domain, otherwise `self_signed` |
 | `your_address` | Where this request came from. Empty for the server itself |
 
