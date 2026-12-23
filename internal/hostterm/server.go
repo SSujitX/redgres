@@ -195,12 +195,13 @@ func (h *Server) status() answer {
 // refusal turns an error into what the web process may know. The rest goes to
 // the journal.
 func (h *Server) refusal(err error) answer {
+	var wrong PasswordError
 	var locked LockedError
 	switch {
 	case errors.Is(err, ErrOff):
 		return answer{State: StateOff, Refused: refusedOff}
-	case errors.Is(err, ErrPassword):
-		return answer{Refused: refusedPassword}
+	case errors.As(err, &wrong):
+		return answer{Refused: refusedPassword, WaitSeconds: seconds(wrong.Wait)}
 	case errors.As(err, &locked):
 		return answer{Refused: refusedLocked, WaitSeconds: seconds(locked.Wait)}
 	case errors.Is(err, errKey):

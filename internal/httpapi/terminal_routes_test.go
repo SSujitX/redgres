@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -376,8 +377,13 @@ func TestTerminalOpenRefusals(t *testing.T) {
 			t.Fatalf("%s: %d %s", test.name, reply.code, reply.raw)
 		}
 	}
-	for range 4 { // the owner password was the first wrong one
-		f.do(http.MethodPost, "/api/v1/terminal/open", `{"password":"wrong","cols":80,"rows":24}`, nil)
+	for attempt := 2; attempt <= 5; attempt++ { // the owner password was the first wrong one
+		reply := f.do(http.MethodPost, "/api/v1/terminal/open", `{"password":"wrong","cols":80,"rows":24}`, nil)
+		// The fifth one locks the terminal, and its answer says so.
+		wait, _ := strconv.Atoi(reply.header.Get("Retry-After"))
+		if locks := attempt == 5; reply.code != http.StatusForbidden || locks != (wait > 0) || wait > 60 {
+			t.Fatalf("attempt %d: %d, Retry-After %q", attempt, reply.code, reply.header.Get("Retry-After"))
+		}
 	}
 	reply := f.do(http.MethodPost, "/api/v1/terminal/open", good, nil)
 	if reply.code != http.StatusTooManyRequests || reply.header.Get("Retry-After") == "" {

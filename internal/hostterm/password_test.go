@@ -61,11 +61,18 @@ func TestWrongPasswordsLock(t *testing.T) {
 	t.Parallel()
 	p := newPasswords(t)
 	now := time.Now()
-	for range freeAttempts {
-		if err := p.Check("wrong password", now); !errors.Is(err, ErrPassword) {
-			t.Fatalf("err = %v", err)
+	// The answer to a wrong password says how long the lock lasts that it began.
+	wrong := func(want time.Duration) {
+		t.Helper()
+		var wrong PasswordError
+		if err := p.Check("wrong password", now); !errors.Is(err, ErrPassword) || !errors.As(err, &wrong) || wrong.Wait != want {
+			t.Fatalf("err = %v, wait %v, want %v", err, wrong.Wait, want)
 		}
 	}
+	for range freeAttempts - 1 {
+		wrong(0)
+	}
+	wrong(time.Minute)
 	for _, want := range []time.Duration{1, 2, 4, 8, 15, 15, 15} {
 		want *= time.Minute
 		// The right password does not help while it is locked, and a new
@@ -78,9 +85,7 @@ func TestWrongPasswordsLock(t *testing.T) {
 		if wait, err := p.Wait(now); err != nil || wait != 0 {
 			t.Fatalf("wait = %v, %v after the lock", wait, err)
 		}
-		if err := p.Check("wrong password", now); !errors.Is(err, ErrPassword) {
-			t.Fatalf("err = %v", err)
-		}
+		wrong(min(2*want, longestWait))
 	}
 	// A clock that goes back a year does not lock the terminal for a year.
 	if wait, _ := p.Wait(now.AddDate(-1, 0, 0)); wait > longestWait {

@@ -131,7 +131,7 @@ func exchange(conn net.Conn, r *bufio.Reader, req request) (answer, error) {
 	case refusedOff:
 		return answer{}, ErrOff
 	case refusedPassword:
-		return answer{}, ErrPassword
+		return answer{}, PasswordError{Wait: time.Duration(reply.WaitSeconds) * time.Second}
 	case refusedLocked:
 		return answer{}, LockedError{Wait: time.Duration(reply.WaitSeconds) * time.Second}
 	case refusedKey:
