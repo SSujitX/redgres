@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -35,6 +36,19 @@ func TestOnlyNamesOfKnownLogs(t *testing.T) {
 	for _, name := range []string{"syslog.old", "syslog.0", "syslog.01", "syslog.1.gz.1", "syslog.1234567", "syslog.1.xz", "syslog.1\n", "mysyslog", "syslog2", "dpkg.log", "dpkg.log.1", "auth_log", "wtmp", "journal"} {
 		if systemLogs.names.MatchString(name) {
 			t.Errorf("%q counts as a system log", name)
+		}
+	}
+	for name, want := range map[string][]string{
+		"messages": {"messages", "", "", "", "", ""}, "secure.1": {"secure", "1", "", "", "", ""}, "cron.2.gz": {"cron", "2", ".gz", "", "", ""},
+		"maillog-20261220": {"maillog", "", "", "", "20261220", ""}, "messages-20261220.gz": {"messages", "", "", "", "20261220", ".gz"},
+	} {
+		if m := systemLogsRHEL.names.FindStringSubmatch(name); m == nil || !slices.Equal(m[1:], want) {
+			t.Errorf("%s: %q", name, m)
+		}
+	}
+	for _, name := range []string{"syslog", "spooler", "messages-2026122", "messages-20261220.1", "messages-20261220-1", "messages-10261220", "messages-20261220.xz", "messages-20261220\n"} {
+		if systemLogsRHEL.names.MatchString(name) {
+			t.Errorf("%q counts as a system log of AlmaLinux", name)
 		}
 	}
 	for _, name := range []string{".log", "a.log.gz", "a.log-20261220", "a.log.-1", "a\n<3>b.log", "a b.log", "\x1b[2J.log", "ä.log", "a.LOG", "a.csv", "a.log.redgres-new.1"} {

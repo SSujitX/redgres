@@ -15,6 +15,8 @@ import (
 	"io/fs"
 	"os"
 	"regexp"
+
+	"github.com/SSujitX/redgres/internal/hostsystem"
 )
 
 // group is a set of logs in one directory that share a budget.
@@ -29,12 +31,24 @@ type group struct {
 const (
 	unfinished = ".redgres-new"
 	afterLog   = `(?:\.([1-9][0-9]{0,5})(\.gz)?|(\.redgres-new))?$`
+	// logrotate of AlmaLinux names an archive after its day.
+	afterLogDated = `(?:\.([1-9][0-9]{0,5})(\.gz)?|(\.redgres-new)|-(2[0-9]{7})(\.gz)?)?$`
 )
 
 var (
 	systemLogs   = group{label: "system logs", names: regexp.MustCompile(`^(syslog|auth\.log|kern\.log)` + afterLog)}
 	databaseLogs = group{label: "database logs", sub: "postgresql", names: regexp.MustCompile(`^([!-~]+\.log)` + afterLog)}
+
+	systemLogsRHEL   = group{label: systemLogs.label, names: regexp.MustCompile(`^(messages|secure|cron|maillog)` + afterLogDated)}
+	databaseLogsRHEL = group{label: databaseLogs.label, sub: databaseLogs.sub, names: regexp.MustCompile(`^([!-~]+\.log)` + afterLogDated)}
 )
+
+func groups(root string) (system, database group) {
+	if hostsystem.Read(root) == hostsystem.RHEL {
+		return systemLogsRHEL, databaseLogsRHEL
+	}
+	return systemLogs, databaseLogs
+}
 
 // Namespace is the journal that only redgres.service writes to. A web process
 // under foreign control cannot push out the lines of others with it.
@@ -61,12 +75,13 @@ func Run(ctx context.Context, root string, limit int64, out io.Writer) error {
 }
 
 func (t *tidier) run(ctx context.Context, limit int64) error {
+	system, database := groups(t.root)
 	// The database logs come last: postgres can fill that directory with names
 	// until the time is up.
 	return errors.Join(
 		named("journal", t.journal(ctx, max(limit/2-ownJournal, 0))),
-		named(systemLogs.label, t.files(ctx, systemLogs, limit/4)),
-		named(databaseLogs.label, t.files(ctx, databaseLogs, limit/4)),
+		named(system.label, t.files(ctx, system, limit/4)),
+		named(database.label, t.files(ctx, database, limit/4)),
 	)
 }
 
@@ -80,6 +95,7 @@ func named(what string, err error) error {
 // Usage says how much space the logs take that Run looks after. root is ""
 // outside tests. A directory that is not there takes none.
 func Usage(ctx context.Context, root string) (system, database int64, err error) {
+	systemLogs, databaseLogs := groups(root)
 	dirs, journalErr := journals(ctx, root)
 	system, systemErr := systemLogs.usage(ctx, root)
 	database, databaseErr := databaseLogs.usage(ctx, root)
