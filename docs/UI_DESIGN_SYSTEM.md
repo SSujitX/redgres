@@ -77,7 +77,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `Dialog`, `DialogError` | Every dialog: title, intro, body, actions. It keeps focus, locks its fields while a request runs, returns focus, shows its error beside its buttons, and asks before it drops what was typed (`unsaved`). See section 6 |
 | `DestructiveDialog` | A `Dialog` that takes the typed name and the owner's Redgres password |
 | `RotateDialog` | A `Dialog` that takes the typed name, for both engines |
-| `CopyButton` | Copy with an icon. It becomes "Copied" in the same place and at the same size |
+| `CopyButton` | Copy with an icon. It becomes "Copied" in the same place and at the same size, also when longer words stood there. When the browser refuses, the text beside it begins with "The browser did not allow copying." (`copyRefused`) and says what to do |
 | `UrlText` | A URL in the page. It wraps after a separator, not inside a name |
 | `NameText` | A database, role, user or key name that may be long. It wraps after `_`, `.`, `-` or `:`, not inside a word |
 | `.command-line` | A command the owner runs in a terminal, on its own line |
@@ -110,7 +110,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `.open-more` | What is needed rarely, closed under its name: the settings and data removal of a database |
 | `.loading-line` and the page skeletons | The first load. A skeleton has the shape of the content it stands for, and it does not move. What is known before the answer (service names, labels) is already real text |
 
-`.table-wrap`, `.row-grid-wrap` and `.ticket-url` fade at the edge while there is more to scroll to, and so do the navigation, the list of logs and the contents beside an article at their lower edge, in browsers that support scroll-driven animation.
+`.table-wrap`, `.row-grid-wrap` and `.ticket-url` fade at the edge while there is more to scroll to, and so do the navigation, the list of logs and the contents beside an article at their lower edge, in browsers that support scroll-driven animation. The fade is as wide as what is out of sight, at most 40px, so nothing that ends there looks turned off.
 
 ## 3. Authenticated application shell
 
@@ -137,7 +137,7 @@ Breakpoints describe behavior, not device brands:
 | 320–599px | top bar and drawer | One column, 16px gutters. Dialogs are bottom sheets, and their actions share the width |
 | 600–767px | top bar and drawer | One column, 16px gutters. Dialogs float again |
 | 768–1023px | 69px rail and top bar | 28px gutters |
-| 1024px and above | 248px sidebar and top bar | 40px gutters. Logs shows its list beside the lines only from 1280px |
+| 1024px and above | 248px sidebar and top bar | 40px gutters. Logs shows its list beside the lines, and Documentation its contents beside the article, only from 1280px |
 
 Required responsive invariants:
 

@@ -32,11 +32,11 @@ The user is the owner of one server. The main tasks: see whether everything is r
 - The sidebar, 1024px and wider, holds the wordmark (opens Overview), the navigation, the health word and the version.
 - Navigation entries are links. Ctrl/Cmd-click or a middle click opens the page in a new tab; a plain click stays in the console.
 - The rail, 768 to 1023px, holds icons only. A label appears on hover and on keyboard focus. In a window too low for all icons the rail scrolls, and the labels are left to screen readers.
-- Every page stays reachable in a low window: entries and gaps get smaller first, and what still does not fit scrolls, with a fade at the lower edge.
+- Every page stays reachable in a low window: entries and gaps get smaller first, and what still does not fit scrolls, with a fade at the lower edge that is never larger than what is out of sight.
 - The drawer, below 768px, opens with **Open menu** and starts on the current page. It closes on selection, Escape, **Close menu** or a press on the backdrop.
 - **Create database** is a plus on the Databases row of the sidebar and the drawer. It is there only while a PostgreSQL page is open.
 - The top bar holds **Search**, **Help** (opens Documentation), the theme button and the owner menu. Phones leave out Help.
-- The theme follows the operating system until the owner chooses. The choice is the only thing Redgres keeps in browser storage.
+- The theme follows the operating system, also while the page is open, until the owner chooses. The choice is the only thing Redgres keeps in browser storage.
 
 ### Health mark
 
@@ -76,7 +76,7 @@ The user is the owner of one server. The main tasks: see whether everything is r
 - After too many attempts the button is disabled, and one message says what happened and counts down, for example "Too many login attempts. Try again in 1:30 minutes." **Change password** and **Terminal** do the same.
 - **Change password** says what is wrong before anything is sent: fewer than 15 characters, or two entries that differ. The button waits until both are right.
 - Screen readers hear the countdown at its start and end only.
-- **Sign out** closes the console and drops every ticket, dialog and typed value with it.
+- **Sign out** closes the console and drops every ticket, dialog and typed value with it, in the other tabs of this browser too: they say "You signed out in another tab." A tab that comes back into view asks whether its session still stands.
 - If signing out fails, the console stays open and says **Sign-out failed**. It never claims that the session ended.
 - If the session ends on the server, the next request closes the console, clears the same things, and shows **Your session has expired. Sign in again to continue.**
 - Changing the password asks for the current one and the new one twice, with at least 15 characters. It ends all sessions, so the owner signs in again.
@@ -404,12 +404,12 @@ What each part of the server writes down, one log at a time.
 Lets a script or an AI assistant work with the server. The rules behind it are in [ADR-017](decisions/ADR-017-api-keys-and-mcp.md); requests and messages in [API.md](API.md). Two views with an address each: **Keys and connection** and **Reference**.
 
 - **Keys** is a ruled list: name and first characters, what the key may do in words, last use (when, and from where), when it ends, **Delete**. In its last 14 days a key says **Ends soon**. An expired one stays and says **Expired**. Ten are shown, and a button shows the rest.
-- **New key** asks for a name, the rights, the days (90 at first) and the owner password. The rights stand in one grid: Read, Create, Show and renew passwords, Change and delete, each for PostgreSQL and Redis; Logs and Audit log below it. Read is ticked at the start. One text follows the ticks and says what comes of them: what an assistant reads goes to the company that runs it, passwords reach it in plain text, which switches are on now, and that no switch guards Redis users.
-- The new key is shown once, between the list and **Connect**, with the rules of a one-time password: leaving asks first until the key, or a setting that holds it, was copied, and it is gone from the page after every way out. While it is shown, settings are copied with the whole key and the button says **Copy with key**; on the page the key stays short there. Without it the settings hold `YOUR_KEY`.
+- **New key** asks for a name, the rights, the days (90 at first) and the owner password. The rights stand in one grid: Read, Create and set up, Show and renew passwords, Change and delete, each for PostgreSQL and Redis; Logs and Audit log below it. Read is ticked at the start. A list follows the ticks and says what comes of them, one line for each, the gravest first: that passwords reach it in plain text and open the data past the other rights and the switches, what it can change and which switches are on now, that no switch guards Redis users, and that what an assistant reads goes to the company that runs it.
+- The new key is shown once, between the list and **Connect**, with the rules of a one-time password: leaving asks first until the key, or a setting that holds it, was copied, and it is gone from the page after every way out. While it is shown, the settings of Claude Desktop and the headers are copied with the whole key and the button says **Copy with key**; on the page the key stays short there. Without it they hold `YOUR_KEY`.
 - On an address without encryption no key can be made. The page says why, shows the SSH command and links to **Domain & Network**. Deleting works there too.
 - Deleting asks once and without a password, because whoever finds a key in the wrong hands must be fast.
-- **Connect** has two choices, the way (**Through the domain**, **Through SSH**) and the client, and answers with a short numbered list. Secrets go into environment variables where the client reads them; only Claude Desktop keeps the key in its own file. Through the domain the first step is the service token of Cloudflare Access. Without a domain that way says what is missing.
-- **Reference** is made from `/api/v1/openapi.json`, so it cannot disagree with the server. A row has the method, what the call does, its path and the right it needs; opened, it has the details, the switch that must be on, the MCP tool, the fields and an example for the shell of this computer (PowerShell on Windows). Search looks for every word in all of that. Calls that no key may use stand last, below the reason. The arrow keys, Home and End move between the rows.
+- **Connect** has two choices, the way (**Through the domain**, **Through SSH**) and the client, and answers with a short numbered list. Secrets go into environment variables where the client reads them: one command asks for them, so they do not stay in the history of the shell, and on macOS and Linux keeps them in `~/.redgres-env` with mode 600. Only Claude Desktop keeps the key in its own file. Files are named as the chosen system names them. Through the domain the first step is the service token of Cloudflare Access. Without a domain that way says what is missing.
+- **Reference** is made from `/api/v1/openapi.json`, so it cannot disagree with the server. A row has the method, what the call does, its path and the right it needs; opened, it has the details, the switch that must be on, the MCP tool, the fields and an example for the shell of this computer (PowerShell on Windows). Search looks for every word in all of that; calls that have the words in their name stand first. An example for PowerShell that sends something begins with a line that sets UTF-8: without it PowerShell 5.1 sends `?` for a letter such as ü, or bytes before the text that make it no JSON, depending on the code page of the window. Calls that no key may use stand last, below the reason. The arrow keys, Home and End move between the rows.
 
 The settings were compared with these pages on 23 December 2026. Compare again before changing one:
 
@@ -431,7 +431,7 @@ The settings were compared with these pages on 23 December 2026. Compare again b
 - **All commands** lists every command on one page, by subject, with the field **Filter commands** at the top. While something is typed there, the list of subjects is hidden. The contents have no filter: five groups are quick to read, and Search finds the rest.
 - An article with four headings or more lists them under **In this article**, from 1540px beside the text. **Previous** and **Next** at the end follow the order of the contents.
 - Articles name buttons, pages and logs exactly as the console does, and commands exactly as the installed release does.
-- From 1024px the article stands beside the contents, which stay in view and scroll on their own. Below, it replaces them and **Back to documentation** returns.
+- From 1280px the article stands beside the contents, which stay in view and scroll on their own. Below, it replaces them and **Back to documentation** returns.
 - An article is a step in the browser history: Back returns to the list, on the article it came from, and a reload keeps the article open.
 - Articles and commands are part of the application. The commands are data (`web/src/features/docs/commands.ts`), so that the articles, **All commands** and the terminal show the same.
 

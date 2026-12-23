@@ -130,7 +130,7 @@ Reset only through local root/CLI workflow, revoke all sessions, review login/au
 
 ### API key
 
-Delete the key under **API and MCP** in the console; it stops working at once. If the console cannot be reached or several keys may be known, set a new owner password on the server with `redgres create-owner --replace`: that ends every key and every session. Then read the audit log for the actor `key NAME`: it holds each change, each password shown, and the first use from each address, for at most 20 addresses a day. What a key only read is not listed. Rotate the passwords of databases and Redis users that it showed or made. If the key went through Cloudflare Access, delete its service token there as well.
+Delete the key under **API and MCP** in the console; it stops working at once. If the console cannot be reached or several keys may be known, set a new owner password on the server with `redgres create-owner --replace`: that ends every key and every session. Then read the audit log for the actor `key NAME`: it holds each change, each password shown, and the first use from each address, for at most 20 addresses a day. The action `apikey.many_addresses` means that there were more. What a key only read is not listed. Rotate the passwords of databases and Redis users that it showed or made. If the key went through Cloudflare Access, delete its service token there as well.
 
 ### PostgreSQL project
 
