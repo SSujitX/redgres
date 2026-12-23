@@ -51,7 +51,7 @@ What is different on one of them:
 - AlmaLinux has its own names for many things. The installer gives PostgreSQL the layout of Debian, so that the rest of Redgres finds it in one place ([DEPLOYMENT.md](DEPLOYMENT.md#almalinux)).
 - AlmaLinux 10 has a `postgresql18-server` of its own, with other paths. The repository of the PostgreSQL project goes first (`priority=1`). AlmaLinux 9 has PostgreSQL as a module, which is switched off.
 - On AlmaLinux SELinux stays on. A Docker engine that was there first and labels its containers for SELinux (`selinux-enabled` in `/etc/docker/daemon.json`, off by default) is refused before the first change.
-- A test host in a container has no SELinux. Before a release `selinux-check.sh` of the test kit has to find no denial on a real AlmaLinux server.
+- **SELinux in enforcing mode has not been tried on a real kernel yet.** The test hosts are containers, which have no SELinux. What the policy of 9 and 10 says about the files and programs of Redgres was read from the policy itself. Before AlmaLinux is called supported, step 9 of the [rehearsal](TESTING.md#rehearsal-of-a-system) has to pass on a real server.
 
 ## 3. Selection and detection behavior
 
