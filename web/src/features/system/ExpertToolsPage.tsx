@@ -25,7 +25,6 @@ type ToolText = {
   name: string;
   about: string;
   /** What the owner enters there the first time. */
-  start: string;
   facts: (onNavigate: (id: SectionId) => void) => Fact[];
   /** The heading in the documentation that has every step. */
   steps: string;
@@ -36,7 +35,6 @@ const texts: Record<ExpertTool, ToolText> = {
     name: "pgAdmin",
     about:
       "For your own SQL and the structure of tables. What you do there passes none of the checks of this console, and Audit does not record it.",
-    start: "pgAdmin starts empty. Add a server there once with these values, and it keeps them.",
     facts: (onNavigate) => [
       { label: "Host", value: <span className="identifier">127.0.0.1</span>, detail: "pgAdmin runs on this server too." },
       { label: "Port", value: <span className="identifier">5432</span>, detail: "PostgreSQL itself, not the pooled port." },
@@ -52,7 +50,6 @@ const texts: Record<ExpertTool, ToolText> = {
     name: "Redis Insight",
     about:
       "For commands of your own, a live view of what reaches Redis, and special types of values. What you do there passes none of the checks of this console, and Audit does not record it.",
-    start: "Redis Insight starts empty. Add a database there once with these values, and it keeps them.",
     facts: (onNavigate) => [
       { label: "Host", value: <span className="identifier">redgres-redis</span>, detail: "The name of Redis among the containers." },
       { label: "Port", value: <span className="identifier">6379</span>, detail: "Without TLS, because both run on this server." },
@@ -212,18 +209,29 @@ export default function ExpertToolsPage({
           {canReveal || hasAddress ? (
             <div className="form-actions">
               {canReveal ? (
-                <button ref={revealRef} type="button" className="text-button" disabled={busy} onClick={() => void reveal()}>
-                  <span className="steady-label" data-longest="Revealing login">
-                    {revealing ? "Revealing login" : "Reveal login"}
+                <button
+                  ref={revealRef}
+                  type="button"
+                  className="text-button"
+                  disabled={busy}
+                  aria-busy={revealing}
+                  onClick={() => void reveal()}
+                >
+                  <span className="steady-label" data-longest="Reveal login">
+                    {revealing ? "Revealing" : "Reveal login"}
                   </span>
                 </button>
               ) : null}
               {hasAddress ? (
-                <button type="button" className="primary-button" disabled={busy} onClick={() => void open(tool)}>
-                  <span className="steady-label" data-longest={`Opening ${text.name}`}>
-                    {opening ? `Opening ${text.name}` : `Open ${text.name}`}
-                  </span>
-                  <Icon name="external" size={16} />
+                <button
+                  type="button"
+                  className="primary-button"
+                  disabled={busy}
+                  aria-busy={opening !== null}
+                  onClick={() => void open(tool)}
+                >
+                  Open {text.name}
+                  {opening ? <Icon name="spinner" size={16} className="spinner" /> : <Icon name="external" size={16} />}
                 </button>
               ) : null}
             </div>
@@ -252,7 +260,7 @@ export default function ExpertToolsPage({
       <section className="tool-section" aria-labelledby="tool-start">
         <h2 id="tool-start">The first time</h2>
         <p className="muted-copy">
-          {text.start}{" "}
+          {text.name} starts empty. Enter these values there once.{" "}
           <button type="button" className="doc-link" onClick={() => onSelectArticle("expert-tools", headingPlace(text.steps))}>
             See every step
           </button>
@@ -289,7 +297,7 @@ export default function ExpertToolsPage({
               <li key={event.id} className="recent-audit-item">
                 <ActionText value={event.action ?? ""} />
                 <span className="recent-audit-target">
-                  from <RecordedText value={event.client_ip ?? ""} identifier />
+                  <span className="tool-event-from">from</span> <RecordedText value={event.client_ip ?? ""} identifier />
                 </span>
                 <WhenStamp value={event.created_at ?? ""} />
               </li>
