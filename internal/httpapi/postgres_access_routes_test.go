@@ -116,7 +116,7 @@ func TestPostgresAccessOpensAndCloses(t *testing.T) {
 
 	start := readAccess(t, h, cookie)
 	if !start.Available || start.Open || start.Applying || start.Failed != "" || start.Address != "" || start.SuggestedAddress != "" ||
-		start.Sources == nil || start.DirectPort != "5432" || start.PooledPort != "6432" || start.Certificate != certificateSelfSigned {
+		start.Asked != "" || start.Sources == nil || start.DirectPort != "5432" || start.PooledPort != "6432" || start.Certificate != certificateSelfSigned {
 		t.Fatalf("start: %+v", start)
 	}
 
@@ -127,34 +127,37 @@ func TestPostgresAccessOpensAndCloses(t *testing.T) {
 	if _, err := os.Stat(srv.accessRequestFile); !os.IsNotExist(err) {
 		t.Fatalf("a request was written without the owner password: %v", err)
 	}
-	if got := accessIn(t, putAccess(h, cookie, csrf, open+ownerPassword+`"}`), http.StatusAccepted); !got.Applying || got.Open {
+	if got := accessIn(t, putAccess(h, cookie, csrf, open+ownerPassword+`"}`), http.StatusAccepted); !got.Applying || got.Open || got.Asked != askedOpen {
 		t.Fatalf("asked to open: %+v", got)
 	}
 	asked, err := pgaccess.ReadRequest(srv.accessRequestFile)
 	if err != nil || !asked.Open || asked.Host != "203.0.113.7" || !slices.Equal(asked.Sources, []string{"10.0.0.0/8", "198.51.100.4/32"}) {
 		t.Fatalf("request = %+v, %v", asked, err)
 	}
-	if got := readAccess(t, h, cookie); !got.Applying || got.Open {
+	if got := readAccess(t, h, cookie); !got.Applying || got.Open || got.Asked != askedOpen {
 		t.Fatalf("while the job runs: %+v", got)
 	}
 	if rec := putAccess(h, cookie, csrf, `{"open":false}`); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), CodeOperationInProgress) {
 		t.Fatalf("a second change: %d %s", rec.Code, rec.Body.String())
 	}
 
-	jobSays(t, srv, pgaccess.Result{ID: asked.ID, Open: true, Host: asked.Host, Sources: asked.Sources})
-	if got := readAccess(t, h, cookie); got.Applying || !got.Open || got.Address != "203.0.113.7" || !slices.Equal(got.Sources, asked.Sources) {
+	jobSays(t, srv, pgaccess.Result{ID: asked.ID, Open: true, Host: asked.Host, Sources: asked.Sources, Firewall: pgaccess.FirewallOff})
+	if got := readAccess(t, h, cookie); got.Applying || !got.Open || got.Address != "203.0.113.7" || !slices.Equal(got.Sources, asked.Sources) || got.Asked != askedOpen || got.Firewall != "off" {
 		t.Fatalf("open: %+v", got)
 	}
 	const meta = `{"address":"203.0.113.7","sources":"10.0.0.0/8 198.51.100.4/32"}`
 	const opened = "open to 10.0.0.0/8 and 1 more "
 	waitForAudit(t, srv, opened+"failure "+meta, opened+"started "+meta, opened+"success "+meta)
 
-	if got := accessIn(t, putAccess(h, cookie, csrf, `{"open":false}`), http.StatusAccepted); !got.Applying || !got.Open {
+	if got := accessIn(t, putAccess(h, cookie, csrf, `{"open":false}`), http.StatusAccepted); !got.Applying || !got.Open || got.Asked != askedClose {
 		t.Fatalf("asked to close: %+v", got)
 	}
+	if got := readAccess(t, h, cookie); !got.Applying || got.Asked != askedClose {
+		t.Fatalf("while the job closes: %+v", got)
+	}
 	asked, _ = pgaccess.ReadRequest(srv.accessRequestFile)
-	jobSays(t, srv, pgaccess.Result{ID: asked.ID, Open: true, Host: "203.0.113.7", Sources: []string{"10.0.0.0/8"}, Failed: pgaccess.ReasonPostgres})
-	if got := readAccess(t, h, cookie); got.Applying || !got.Open || got.Failed != pgaccess.ReasonPostgres {
+	jobSays(t, srv, pgaccess.Result{ID: asked.ID, Open: true, Host: "203.0.113.7", Sources: []string{"10.0.0.0/8"}, Failed: pgaccess.ReasonPostgres, Closing: true})
+	if got := readAccess(t, h, cookie); got.Applying || !got.Open || got.Failed != pgaccess.ReasonPostgres || got.Asked != askedClose {
 		t.Fatalf("closing failed: %+v", got)
 	}
 	waitForAudit(t, srv, opened+"failure "+meta, opened+"started "+meta, opened+"success "+meta, "closed started {}", "closed failure {}")
@@ -216,7 +219,7 @@ func TestPostgresAccessSaysWhenTheJobDoesNotAnswer(t *testing.T) {
 	cookie, csrf := login(t, h)
 	accessIn(t, putAccess(h, cookie, csrf, `{"open":false}`), http.StatusAccepted)
 	waitForAudit(t, srv, "closed started {}", "closed no_answer {}")
-	if got := readAccess(t, h, cookie); got.Applying || got.Failed != accessNoAnswer {
+	if got := readAccess(t, h, cookie); got.Applying || got.Failed != accessNoAnswer || got.Asked != askedClose {
 		t.Fatalf("%+v", got)
 	}
 	// The next attempt must not be locked out by the one before.
