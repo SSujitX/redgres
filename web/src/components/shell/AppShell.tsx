@@ -4,8 +4,6 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
-  type ReactNode,
 } from "react";
 import { lookupDoc, navEntries, visibleNavEntries, type SectionId } from "../../nav";
 import { pageFromPath, pagePath, type PageId } from "../../route";
@@ -24,6 +22,7 @@ import { SectionPage } from "../../features/pages/Placeholders";
 import ChangePasswordDialog from "../../features/auth/ChangePasswordDialog";
 import { displayText } from "../../text/displayText";
 import ThemeToggle from "../ThemeToggle";
+import PageLink from "./PageLink";
 
 export type OAuthResult = "connected" | "failed";
 
@@ -57,11 +56,6 @@ function entryIndex(state: unknown): number | null {
 function entryArticle(state: unknown): string | null {
   const article = (state as { article?: unknown } | null)?.article;
   return typeof article === "string" ? (lookupDoc(article)?.id ?? null) : null;
-}
-
-/** A click that asks for a new tab or window belongs to the browser. */
-function opensElsewhere(event: ReactMouseEvent): boolean {
-  return event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
 }
 
 /** Pages that show a list and what was opened from it. Their own entry leads back to the list. */
@@ -699,42 +693,6 @@ function AggregateHealth({ state }: { state: AggregateHealthState }) {
   );
 }
 
-/** A page is a link, so it can also be opened in a new tab. */
-function PageLink({
-  id,
-  className,
-  label,
-  current = false,
-  onSelect,
-  children,
-}: {
-  id: PageId;
-  className: string;
-  label?: string;
-  current?: boolean;
-  onSelect: (id: SectionId) => void;
-  children: ReactNode;
-}) {
-  return (
-    <a
-      href={pagePath(id)}
-      className={className}
-      draggable={false}
-      aria-label={label}
-      title={label}
-      aria-current={current ? "page" : undefined}
-      onClick={(event) => {
-        if (!opensElsewhere(event)) {
-          event.preventDefault();
-          onSelect(id);
-        }
-      }}
-    >
-      {children}
-    </a>
-  );
-}
-
 function PrimaryNav({
   section,
   onSelect,
@@ -758,7 +716,7 @@ function PrimaryNav({
               </p>
             ) : null}
             {items.map((entry) => {
-              const current = section === entry.id;
+              const current = section === entry.id || (entry.id === "api-keys" && section === "api-reference");
               const content = (
                 <>
                   <Icon name={entry.icon} solid={current} />

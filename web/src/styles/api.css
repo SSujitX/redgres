@@ -1,0 +1,654 @@
+/* API and MCP: the keys, how a client connects, and the reference of every call. */
+
+/* Two addresses of one page. The line below the current one is the only mark that is not a word. */
+.view-links {
+  display: flex;
+  gap: var(--space-5);
+  margin-top: var(--space-4);
+  border-bottom: 1px solid var(--line);
+}
+
+.view-link {
+  display: flex;
+  align-items: center;
+  min-height: var(--control);
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-weight: 550;
+  text-decoration: none;
+}
+
+.view-link[aria-current] {
+  border-bottom-color: var(--ink);
+  color: var(--ink);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .view-link:hover {
+    color: var(--ink);
+  }
+}
+
+.api-page {
+  max-width: 1120px;
+}
+
+.api-section + .api-section {
+  margin-top: var(--space-8);
+}
+
+.api-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--control);
+  margin-bottom: var(--space-2);
+}
+
+.api-problem {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.api-problem > .form-warning {
+  width: 100%;
+}
+
+.api-problem + :is(.key-list-head, .muted-copy) {
+  margin-top: var(--space-4);
+}
+
+.api-not-secure {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  max-width: 44rem;
+}
+
+.api-not-secure > .doc-copy-block {
+  width: 100%;
+  margin-top: 0;
+}
+
+.api-empty {
+  max-width: 52ch;
+}
+
+.api-empty > .primary-button {
+  margin-top: var(--space-3);
+}
+
+/* ---------------------------------------------------------------- Keys */
+
+.key-list {
+  margin: 0;
+  padding: 0;
+  border-bottom: 1px solid var(--line);
+  list-style: none;
+}
+
+[aria-busy="true"] > .key-list {
+  opacity: 0.5;
+  transition: opacity var(--motion-base) ease 120ms;
+}
+
+.key-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.5fr) minmax(0, 1.1fr) 9.5rem auto;
+  align-items: start;
+  gap: 2px var(--space-5);
+  padding: 13px 0;
+  border-top: 1px solid var(--line);
+}
+
+/* As wide as the button below it, so that the columns meet. */
+.key-list-head {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.5fr) minmax(0, 1.1fr) 9.5rem 4.75rem;
+  padding: 0 0 6px;
+  border: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.key-row > .danger-button {
+  width: 4.75rem;
+}
+
+.key-name h3 {
+  font-family: var(--font-ui);
+  font-size: var(--text-base);
+  --leading: 1.52;
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+}
+
+.key-name > .identifier,
+.key-note {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.key-row > :is(.key-used, .key-ends) {
+  font-variant-numeric: tabular-nums;
+}
+
+.key-label {
+  display: none;
+  color: var(--muted);
+}
+
+.key-soon {
+  color: var(--warning);
+  font-weight: 550;
+}
+
+.key-expired {
+  color: var(--danger);
+  font-weight: 550;
+}
+
+.key-more {
+  margin-top: var(--space-4);
+}
+
+.key-row > .loading-line {
+  width: 70%;
+  margin: 8px 0;
+}
+
+.key-named {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.key-ticket {
+  max-width: 720px;
+  margin-block: var(--space-6) 0;
+  scroll-margin-block: calc(var(--topbar-height) + var(--space-4)) var(--space-4);
+}
+
+/* ------------------------------------------------------------- New key */
+
+.key-rights,
+.key-span {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+:is(.key-rights, .key-span) > legend {
+  padding: 0;
+  font-weight: 550;
+}
+
+.key-rights table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.key-rights :is(th, td) {
+  padding: 0;
+  border-bottom: 1px solid var(--line);
+  font-weight: 400;
+  text-align: center;
+}
+
+.key-rights thead :is(th, td) {
+  height: 32px;
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.key-rights :is(th[scope="col"], td:not(:first-child)) {
+  width: 6.25rem;
+}
+
+.key-rights th .engine-mark-postgres,
+.key-rights th .engine-mark-redis {
+  display: inline-block;
+  margin-right: 5px;
+  vertical-align: -2px;
+}
+
+.key-rights th[scope="row"] {
+  padding: 6px 0;
+  text-align: left;
+}
+
+.key-rights th[scope="row"] > span {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/* The whole cell can be pressed. */
+.key-rights td > label {
+  display: grid;
+  place-items: center;
+  min-height: 52px;
+  cursor: pointer;
+}
+
+.key-rights-server {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-5);
+  padding-top: var(--space-2);
+}
+
+.key-rights-server > label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control);
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.key-span > .segmented {
+  margin: 6px 0;
+}
+
+/* Long and short texts take the same place, so the fields below do not jump at every tick. */
+.key-consequence {
+  min-height: 7.5rem;
+}
+
+/* ------------------------------------------------------------- Connect */
+
+.connect-intro {
+  max-width: 68ch;
+  margin-top: 4px;
+  color: var(--muted);
+}
+
+.connect-choices {
+  display: grid;
+  grid-template-columns: 22rem minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2) var(--space-5);
+  margin-block: var(--space-4) var(--space-5);
+}
+
+.connect .segmented {
+  min-width: 0;
+  margin: 0;
+  border: 0;
+}
+
+.connect-missing {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.connect-layout {
+  display: grid;
+  grid-template-columns: 176px minmax(0, 1fr);
+  gap: var(--space-6);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--line);
+}
+
+.connect-clients {
+  margin: 0 0 0 -10px;
+  padding: 0;
+  list-style: none;
+}
+
+.connect-client {
+  display: none;
+}
+
+.connect-steps {
+  min-width: 0;
+  max-width: 46rem;
+}
+
+.connect-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-5);
+  min-height: var(--control);
+}
+
+.connect-head > .segmented {
+  flex: 0 1 17rem;
+}
+
+.connect-steps > ol {
+  margin: var(--space-3) 0 var(--space-5);
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+/* The number stands in its own column, so the settings keep one edge. */
+.connect-steps > ol > li {
+  position: relative;
+  padding-left: 28px;
+  counter-increment: step;
+}
+
+.connect-steps > ol > li + li {
+  margin-top: var(--space-5);
+}
+
+.connect-steps > ol > li::before {
+  content: counter(step) ".";
+  position: absolute;
+  left: 0;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.connect-steps h4 {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.connect-steps li > p {
+  max-width: 66ch;
+  margin-top: 2px;
+  color: var(--ink-soft);
+}
+
+.connect-steps .doc-copy-block {
+  margin-block: var(--space-2);
+}
+
+.connect-substeps {
+  max-width: 66ch;
+  margin: var(--space-2) 0 0;
+  padding-left: 1.4em;
+  color: var(--ink-soft);
+  list-style: lower-alpha;
+}
+
+.connect-substeps > li + li {
+  margin-top: 6px;
+}
+
+/* ----------------------------------------------------------- Reference */
+
+.reference-tools {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1fr) minmax(0, 27rem) 5rem;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-6);
+}
+
+.reference-tools > .segmented {
+  min-width: 0;
+  margin: 0;
+  border: 0;
+}
+
+.reference-tools > p {
+  text-align: right;
+}
+
+.reference-list ul {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  border-bottom: 1px solid var(--line);
+  list-style: none;
+}
+
+.operation-group + .operation-group {
+  margin-top: var(--space-5);
+}
+
+.operation-group > p {
+  max-width: 68ch;
+  margin-top: var(--space-2);
+}
+
+/* Far away rows are not laid out until they come near. */
+.operation-group li {
+  border-top: 1px solid var(--line);
+  content-visibility: auto;
+  contain-intrinsic-height: auto 65px;
+}
+
+.operation-row {
+  --press: 0.995;
+  display: grid;
+  grid-template-columns: 4.25rem minmax(0, 1fr) minmax(0, 14rem) 14px;
+  align-items: center;
+  gap: 2px var(--space-4);
+  width: 100%;
+  min-height: 64px;
+  padding: 9px 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.operation-row:focus-visible {
+  outline-offset: -2px;
+}
+
+.operation-method {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.operation-what > :first-child {
+  display: block;
+  font-weight: 550;
+}
+
+.operation-what > .identifier {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.operation-right {
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+}
+
+.operation-row > .ui-icon {
+  color: var(--faint);
+  transition: transform var(--motion-fast) ease;
+}
+
+.operation-row[aria-expanded="true"] > .ui-icon {
+  color: var(--ink);
+  transform: rotate(90deg);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .operation-row:hover {
+    background: var(--surface-hover);
+  }
+}
+
+/* The details begin below the summary. */
+.operation-body {
+  max-width: 52rem;
+  padding: 0 0 var(--space-5) calc(4.25rem + var(--space-4));
+}
+
+.operation-body > p {
+  max-width: 68ch;
+}
+
+.operation-body > * + * {
+  margin-top: var(--space-3);
+}
+
+.operation-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+}
+
+.operation-facts dt {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.operation-fields > div {
+  display: grid;
+  grid-template-columns: minmax(0, 13rem) minmax(0, 1fr);
+  gap: 2px var(--space-5);
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+}
+
+.operation-fields :is(dt, dd) > span {
+  display: block;
+}
+
+.operation-fields :is(dt > :last-child, .muted-copy) {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.operation-example {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.operation-example + .doc-copy-block {
+  margin-top: 4px;
+}
+
+.operation-skeleton {
+  display: grid;
+  gap: 34px;
+  padding-top: var(--space-5);
+}
+
+.operation-skeleton > :nth-child(even) {
+  width: 72%;
+}
+
+/* ------------------------------------------------------ Smaller screens */
+
+@media (max-width: 1023px) {
+  .connect-choices {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .connect-choices > .segmented {
+    max-width: 24rem;
+  }
+
+  .connect-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+  }
+
+  .connect-clients {
+    display: none;
+  }
+
+  .connect-client {
+    display: flex;
+    max-width: 24rem;
+  }
+
+  .reference-tools {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .reference-tools > .segmented {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  /* Name and rights first, then the two times beside them. */
+  .key-list-head {
+    display: none;
+  }
+
+  .key-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .key-row > .danger-button {
+    grid-row: 1;
+    grid-column: 2;
+  }
+
+  .key-row > p {
+    grid-column: 1 / -1;
+  }
+
+  .key-row > .key-may {
+    margin-top: 4px;
+  }
+
+  .key-label {
+    display: inline;
+  }
+
+  .key-row > p > .key-note {
+    display: inline;
+    margin-left: 6px;
+  }
+}
+
+@media (max-width: 767px) {
+  .operation-row {
+    grid-template-columns: minmax(0, 1fr) 14px;
+    padding-block: 11px;
+  }
+
+  .operation-row > .ui-icon {
+    grid-area: 1 / 2 / span 3;
+  }
+
+  .operation-row > span {
+    grid-column: 1;
+  }
+
+  .operation-method {
+    color: var(--muted);
+  }
+
+  .operation-body {
+    padding-left: 0;
+  }
+
+  .operation-fields > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .reference-tools .segmented label {
+    padding-inline: 2px;
+    font-size: var(--text-sm);
+  }
+
+  .connect-head > .segmented {
+    flex-basis: 100%;
+  }
+
+  .view-link,
+  .segmented label {
+    min-height: 44px;
+  }
+
+  .key-rights :is(th[scope="col"], td:not(:first-child)) {
+    width: 4.75rem;
+  }
+
+  .key-consequence {
+    min-height: 11rem;
+  }
+}

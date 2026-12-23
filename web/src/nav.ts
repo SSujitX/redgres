@@ -30,6 +30,8 @@ export type SectionId =
   | "domain"
   | "logs"
   | "terminal"
+  | "api-keys"
+  | "api-reference"
   | "tools"
   | "docs";
 
@@ -48,6 +50,7 @@ export type NavIconId =
   | "globe"
   | "logs"
   | "terminal"
+  | "plugs"
   | "tools"
   | "docs";
 
@@ -57,6 +60,7 @@ export type NavEntry = {
   group: string;
   service: ServiceId | null;
   icon: NavIconId;
+  /** Belongs to the page above it: Search finds it, and the menu shows it only beside that page or not at all. */
   nested: boolean;
 };
 
@@ -73,6 +77,8 @@ export const navEntries: NavEntry[] = [
   { id: "domain", label: "Domain & Network", group: "System", service: null, icon: "globe", nested: false },
   { id: "logs", label: "Logs", group: "System", service: null, icon: "logs", nested: false },
   { id: "terminal", label: "Terminal", group: "System", service: null, icon: "terminal", nested: false },
+  { id: "api-keys", label: "API and MCP", group: "System", service: null, icon: "plugs", nested: false },
+  { id: "api-reference", label: "API reference", group: "System", service: null, icon: "plugs", nested: true },
   { id: "tools", label: "Expert tools", group: "System", service: null, icon: "tools", nested: false },
   { id: "docs", label: "Documentation", group: "Documentation", service: null, icon: "docs", nested: false },
 ];
@@ -86,10 +92,10 @@ export function serviceActive(section: SectionId, service: ServiceId): boolean {
 
 export function visibleNavEntries(section: SectionId): NavEntry[] {
   return navEntries.filter((entry) => {
-    if (!entry.nested || !entry.service) {
+    if (!entry.nested) {
       return true;
     }
-    return serviceActive(section, entry.service);
+    return entry.service !== null && serviceActive(section, entry.service);
   });
 }
 

@@ -16,6 +16,8 @@ const PAGE_PATHS: Record<PageId, string> = {
   domain: "/domain",
   logs: "/logs",
   terminal: "/terminal",
+  "api-keys": "/api-keys",
+  "api-reference": "/api-keys/reference",
   tools: "/tools",
   docs: "/docs",
 };

@@ -55,21 +55,24 @@ type CopyBlockProps = {
   text: string;
   /** What it is, for the names of the buttons. */
   name: string;
+  /** What is copied, when it is not what is shown: a key stays short on the page. `action` then says so. */
+  secret?: { text: string; action: string; onCopied: () => void };
   onTry?: (text: string) => void;
 };
 
 /** Lines to copy whole. A line that is too long goes on below, a little to the right. */
-export function CopyBlock({ text, name, onTry }: CopyBlockProps) {
+export function CopyBlock({ text, name, secret, onTry }: CopyBlockProps) {
   const [result, setResult] = useState<"copied" | "failed" | null>(null);
   const timer = useRef(0);
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
   async function copy() {
-    const ok = await copyText(text);
+    const ok = await copyText(secret?.text ?? text);
     window.clearTimeout(timer.current);
     setResult(ok ? "copied" : "failed");
     if (ok) {
+      secret?.onCopied();
       timer.current = window.setTimeout(() => setResult(null), copiedFor);
     }
   }
@@ -85,7 +88,12 @@ export function CopyBlock({ text, name, onTry }: CopyBlockProps) {
         ))}
       </code>
       <div className="doc-copy-actions">
-        <CopyButton label={`Copy: ${name}`} copied={result === "copied"} onClick={() => void copy()} />
+        <CopyButton
+          label={`${secret?.action ?? "Copy"}: ${name}`}
+          action={secret?.action}
+          copied={result === "copied"}
+          onClick={() => void copy()}
+        />
         {onTry ? (
           <button
             type="button"
@@ -98,7 +106,11 @@ export function CopyBlock({ text, name, onTry }: CopyBlockProps) {
         ) : null}
       </div>
       <p className={result === "failed" ? "doc-copy-status" : "visually-hidden"} role="status">
-        {result === "failed" ? "The browser did not allow copying. Select the text and copy it." : result === "copied" ? "Copied" : ""}
+        {result === "failed"
+          ? `The browser did not allow copying. ${secret ? "Copy the text, and put the whole key into it yourself." : "Select the text and copy it."}`
+          : result === "copied"
+            ? "Copied"
+            : ""}
       </p>
     </div>
   );

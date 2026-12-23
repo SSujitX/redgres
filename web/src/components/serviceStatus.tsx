@@ -12,7 +12,7 @@ export type ServiceSpec = {
 export const SERVICES: readonly ServiceSpec[] = [
   { id: "redgres_state", title: "Redgres state", about: "This console and its own records", mark: "redgres" },
   { id: "postgres_direct", title: "PostgreSQL direct", about: "The databases themselves", mark: "postgres" },
-  { id: "pgbouncer", title: "PgBouncer", about: "Pooled connections for busy apps", mark: "pooler" },
+  { id: "pgbouncer", title: "PgBouncer", about: "Pooled connections for busy apps", mark: "plugs" },
   { id: "redis", title: "Redis", about: "Caches, sessions and queues", mark: "redis" },
   { id: "tool_links", title: "Tool links", about: "pgAdmin and Redis Insight", mark: "tools" },
 ];

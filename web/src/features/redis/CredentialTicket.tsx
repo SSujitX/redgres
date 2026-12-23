@@ -3,7 +3,7 @@ import { displayText } from "../../text/displayText";
 import { copyText } from "../../text/copyText";
 import CopyButton from "../../components/CopyButton";
 import NameText from "../../components/NameText";
-import { useLeaveGuard } from "../../components/leaveGuard";
+import { LeaveQuestion, useOneTime } from "../../components/OneTime";
 
 export type ShownCredential = {
   username: string;
@@ -37,31 +37,12 @@ export default function CredentialTicket({
   const titleRef = useRef<HTMLHeadingElement>(null);
   const [copyNotice, setCopyNotice] = useState<{ ok: boolean; label: string } | null>(null);
   const [passwordCopied, setPasswordCopied] = useState(false);
-  const stayRef = useRef<HTMLButtonElement>(null);
   const oneTime = kind === "redis";
-  const { question, stay, leave } = useLeaveGuard(oneTime, passwordCopied, onLeave);
-
-  useEffect(() => {
-    if (question) {
-      stayRef.current?.focus();
-    }
-  }, [question]);
+  const { question, stay, leave } = useOneTime(oneTime, passwordCopied, onLeave);
 
   useEffect(() => {
     titleRef.current?.focus();
   }, []);
-
-  // Closing the tab would lose the only copy of a one-time password.
-  useEffect(() => {
-    if (!oneTime || passwordCopied) {
-      return;
-    }
-    function onBeforeUnload(event: BeforeUnloadEvent) {
-      event.preventDefault();
-    }
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [oneTime, passwordCopied]);
 
   async function copy(label: string, value: string) {
     const ok = await copyText(value);
@@ -166,35 +147,7 @@ export default function CredentialTicket({
         </p>
       ) : null}
       {question ? (
-        <div
-          className="ticket-leave"
-          role="group"
-          aria-labelledby={`${titleId}-leave`}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              stay();
-              titleRef.current?.focus();
-            }
-          }}
-        >
-          <p id={`${titleId}-leave`}>This password is shown only once. Leave without copying it?</p>
-          <div className="form-actions">
-            <button
-              ref={stayRef}
-              type="button"
-              className="primary-button"
-              onClick={() => {
-                stay();
-                titleRef.current?.focus();
-              }}
-            >
-              Stay
-            </button>
-            <button type="button" className="text-button" onClick={leave}>
-              Leave
-            </button>
-          </div>
-        </div>
+        <LeaveQuestion id={`${titleId}-leave`} what="password" titleRef={titleRef} onStay={stay} onLeave={leave} />
       ) : null}
       <div className="ticket-foot" hidden={question !== null}>
         <button type="button" className="primary-button" onClick={onDismiss}>
