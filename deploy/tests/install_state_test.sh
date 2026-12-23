@@ -920,7 +920,8 @@ t 'an update adds the log limit to an older Redis compose file and names the res
   [[ "$(diff "${W}/before" "${W}/etc/redis-compose.yml" | grep "^[<>]")" == "$(redgres_compose_log_limit | sed "s/^/> /")" ]]
   [[ "$(stat -c %a "${W}/etc/redis-compose.yml")" == 640 && "$(ls "${W}/etc" | wc -l)" -eq 2 ]]
   grep -Fqx "  sudo docker compose -f ${W}/etc/redis-compose.yml up -d redis" "${W}/out"
-  if grep -Eq "up|restart" "${W}/log"; then exit 1; fi
+  # Whole words: the log names a temporary file too.
+  if grep -Eq " (up|restart)( |$)" "${W}/log"; then exit 1; fi
   echo "json-file <no value>" >"${W}/driver"; prints "up -d redis" redgres_redis_log_limit
   echo "local <no value>" >"${W}/driver"; [[ -z "$(redgres_redis_log_limit)" ]]
   # The next update changes nothing, and is silent once the container has the limit.
