@@ -111,6 +111,12 @@ export const navEntries: NavEntry[] = [
 /** A part of the Settings page. Others lead straight to it. */
 export type SettingsPart = "postgres" | "redis" | "records" | "account";
 
+/** A part of Updates and clean-up. Live stats leads straight to it. */
+export type UpdatesPart = "clean" | "restart";
+
+/** A page and the part of it to show first. */
+export type PagePart = { page: "settings"; part: SettingsPart } | { page: "updates"; part: UpdatesPart };
+
 /** The engine a page belongs to. */
 export function serviceOf(section: SectionId): ServiceId | null {
   return navEntries.find((entry) => entry.id === section)?.service ?? null;

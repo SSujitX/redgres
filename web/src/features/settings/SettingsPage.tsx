@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import LoadProblem from "../../components/LoadProblem";
+import { useShownPart } from "../../components/useShownPart";
 import type { SectionId, SettingsPart } from "../../nav";
 import { useChangeSwitches } from "../data/useChangeSwitches";
 import AccessSection from "../postgres/AccessSection";
@@ -34,7 +35,7 @@ export default function SettingsPage({
   const storage = useStorage();
   const pageRef = useRef<HTMLElement | null>(null);
   const arrived = [access.state, changes.switches, storage.storage].filter((answer) => answer !== null).length;
-  useShownPart(pageRef, part, focusNonce, arrived);
+  useShownPart(pageRef, part && partId(part), focusNonce, arrived);
   const missing = {
     switches: changes.failed,
     records: storage.storage === null && storage.error !== "",
@@ -143,36 +144,4 @@ function Part({ id, title, children }: { id: SettingsPart; title: string; childr
       <div>{children}</div>
     </section>
   );
-}
-
-/**
- * Brings the part that another page led to under the top bar and gives its heading the focus.
- * What loads above it later must not push it away, unless the owner has scrolled on.
- */
-function useShownPart(
-  pageRef: RefObject<HTMLElement | null>,
-  part: SettingsPart | null,
-  focusNonce: number,
-  arrived: number,
-) {
-  const leftAt = useRef<number | null>(null);
-
-  useEffect(() => {
-    const heading = part ? pageRef.current?.querySelector<HTMLElement>(`#${partId(part)}`) : null;
-    if (!heading) {
-      leftAt.current = null;
-      return;
-    }
-    heading.focus({ preventScroll: true });
-    heading.scrollIntoView?.({ block: "start" });
-    leftAt.current = window.scrollY;
-  }, [pageRef, part, focusNonce]);
-
-  useLayoutEffect(() => {
-    if (part && leftAt.current === window.scrollY) {
-      pageRef.current?.querySelector(`#${partId(part)}`)?.scrollIntoView?.({ block: "start" });
-      leftAt.current = window.scrollY;
-    }
-    // Only an answer that arrives moves what is below it.
-  }, [arrived]);
 }

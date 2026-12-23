@@ -6,7 +6,7 @@ import {
   useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { lookupDoc, navEntries, treeOf, type SectionId, type SettingsPart, type TreeId } from "../../nav";
+import { lookupDoc, navEntries, treeOf, type PagePart, type SectionId, type SettingsPart, type TreeId } from "../../nav";
 import { pageFromPath, pagePath, type PageId } from "../../route";
 import { openBeside, useFocusTrap } from "../../hooks/useFocusTrap";
 import type { ExpertToolsStatus, TerminalAfterChange, ToolLinks } from "../../api/auth";
@@ -81,7 +81,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
   );
   const [focusPlace, setFocusPlace] = useState<string | null>(null);
   const [focusKeys, setFocusKeys] = useState<KeysPlace>(allKeys);
-  const [settingsPart, setSettingsPart] = useState<SettingsPart | null>(null);
+  const [shownPart, setShownPart] = useState<PagePart | null>(null);
   const [visit, setVisit] = useState(0);
   const [focusNonce, setFocusNonce] = useState(0);
   const [postgresCreateIntent, setPostgresCreateIntent] = useState(false);
@@ -127,8 +127,8 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
       return;
     }
     shownSection.current = section;
-    // A chosen database, user, article or part of Settings takes focus itself, and so do Create and the terminal.
-    if (focusDatabase || focusUsername || focusArticle || settingsPart || postgresCreateIntent) {
+    // A chosen database, user, article or part of a page takes focus itself, and so do Create and the terminal.
+    if (focusDatabase || focusUsername || focusArticle || shownPart || postgresCreateIntent) {
       return;
     }
     if (section === "terminal" && mainRef.current?.contains(document.activeElement)) {
@@ -189,7 +189,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
       setFocusNonce((n) => n + 1);
       setFocusArticle(entryArticle(event.state));
       setFocusPlace(null);
-      setSettingsPart(null);
+      setShownPart(null);
       setOAuthNotice(null);
       closeOverlays();
       setPasswordOpen(null);
@@ -334,17 +334,21 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
       setFocusUsername(null);
     }
     setFocusKeys(allKeys);
-    setSettingsPart(null);
+    setShownPart(null);
     showPage(nextSection);
   }
 
-  /** Opens Settings at one of its parts. */
-  function openSettings(part: SettingsPart) {
+  /** Opens a page at one of its parts. */
+  function openPart(target: PagePart) {
     leave(() => {
-      openSection("settings", "settings");
-      setSettingsPart(part);
+      openSection(target.page, target.page);
+      setShownPart(target);
       setFocusNonce((n) => n + 1);
     });
+  }
+
+  function openSettings(part: SettingsPart) {
+    openPart({ page: "settings", part });
   }
 
   function selectDatabase(name: string) {
@@ -601,8 +605,9 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                 focusNonce={focusNonce}
                 onSelectArticle={selectArticle}
                 onNavigate={go}
-                settingsPart={settingsPart}
+                shownPart={shownPart}
                 onOpenSettings={openSettings}
+                onOpenUpdates={(part) => openPart({ page: "updates", part })}
                 onChangePassword={() => setPasswordOpen("page")}
                 onTryCommand={tryCommand}
                 onBackToDocs={() => {

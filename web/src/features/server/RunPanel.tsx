@@ -4,10 +4,10 @@ import CopyCommand from "../../components/CopyCommand";
 import Icon from "../../components/icons";
 import type { SectionId } from "../../nav";
 import { formatMinute } from "../../text/auditText";
-import { isBusy, runFailure, runResult, runStep, runTitle, takesConsoleAway } from "./careText";
+import { headingPlace } from "../docs/places";
+import { isBusy, runFailure, runNote, runResult, runStep, runTitle, startHelper, takesConsoleAway, type RunPlace } from "./careText";
 import { duration, stopwatch } from "./words";
 
-const startHelper = "sudo systemctl enable --now redgres-care.path redgres-care.timer redgres-care.service";
 /** After this the owner should not only wait. */
 const longSilence = 300_000;
 
@@ -17,12 +17,24 @@ type RunPanelProps = {
   /** The result is new. Otherwise one quiet line is enough. */
   news: boolean;
   rebootNeeded: boolean;
+  /** The page it stands on. */
+  place?: RunPlace;
   onNavigate: (id: SectionId) => void;
-  onCleanUp: () => void;
+  onSelectArticle: (id: string, place?: string) => void;
+  onCleanUp: (from: HTMLElement) => void;
 };
 
 /** What the server does right now, or how the last action ended. */
-export default function RunPanel({ run, silentSince, news, rebootNeeded, onNavigate, onCleanUp }: RunPanelProps) {
+export default function RunPanel({
+  run,
+  silentSince,
+  news,
+  rebootNeeded,
+  place = "updates",
+  onNavigate,
+  onSelectArticle,
+  onCleanUp,
+}: RunPanelProps) {
   if (isBusy(run)) {
     return <Running run={run} silentSince={silentSince} />;
   }
@@ -38,12 +50,13 @@ export default function RunPanel({ run, silentSince, news, rebootNeeded, onNavig
           {news ? <Icon name="ok" size={18} /> : null}
           {runResult(run, rebootNeeded)}
         </p>
+        {news && runNote(run) ? <p className="care-run-step">{runNote(run)}</p> : null}
         <p className="care-run-step">{when}</p>
         <Output run={run} />
       </section>
     );
   }
-  const { text, next } = runFailure(run);
+  const { text, next } = runFailure(run, place);
   return (
     <section className={news ? "care-run care-run-failed" : "care-section care-run-past"} aria-label="Last action">
       {news ? null : <h2>Last action</h2>}
@@ -64,8 +77,20 @@ export default function RunPanel({ run, silentSince, news, rebootNeeded, onNavig
         {next === "clean" ? (
           <>
             {" "}
-            <button type="button" className="link-button" onClick={onCleanUp}>
-              Go to clean-up
+            <button type="button" className="link-button" onClick={(event) => onCleanUp(event.currentTarget)}>
+              {place === "stats" ? "Free up space" : "Go to clean-up"}
+            </button>
+          </>
+        ) : null}
+        {next === "disk" ? (
+          <>
+            {" "}
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => onSelectArticle("disk-space", headingPlace("If the disk is full"))}
+            >
+              What to do
             </button>
           </>
         ) : null}

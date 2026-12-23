@@ -226,7 +226,10 @@ export function LiveStats() {
       <Terms>
         <Term name="Processor">How much of all cores together is in use.</Term>
         <Term name="Memory">What programs need. What Linux only borrows for files does not count, because it gives it back.</Term>
-        <Term name="Network">What this server received stands above the line, what it sent below.</Term>
+        <Term name="Network">
+          What this server received stands above the line, what it sent below. <Ui>This server</Ui> has the total since it
+          started.
+        </Term>
         <Term name="Disk activity">What was read stands above the line, what was written below.</Term>
       </Terms>
       <p>
@@ -257,7 +260,7 @@ export function LiveStats() {
       <p>
         Linux also uses memory that is left over: it keeps copies of files there, because reading them again is faster. The
         chart does not count these copies, because every program gets their place as soon as it needs it.{" "}
-        <Ui>Free up</Ui> gives it back at once.
+        <Ui>Free up space</Ui> gives it back at once, and the chart stays the same.
       </p>
       <p>
         PostgreSQL shares a part of its memory between its processes. The row counts that part once, the list of processes
@@ -266,8 +269,8 @@ export function LiveStats() {
       <H2>Free up memory and disk</H2>
       <ol>
         <li>
-          Choose <Ui>Free up</Ui> at the top of the page. The window shows the memory that holds copies of files, and what
-          nothing needs on the disk, each with its size.
+          Choose <Ui>Free up space</Ui> at the top of the page. The window shows the memory that holds copies of files, and
+          what nothing needs on the disk, each with its size. If there is nothing to choose, it says why.
         </li>
         <li>Remove the check from what should stay, and enter your Redgres password.</li>
         <li>
@@ -277,7 +280,8 @@ export function LiveStats() {
       <p>
         No program is stopped, and databases, backups, logs and settings are not touched. After you freed memory, databases
         read from the disk and are slower for a while, until Linux has its copies again. So do this when you need it, not
-        every day. If programs themselves fill the memory, it does not help: the list above shows which one it is.{" "}
+        every day. <Ui>Make room</Ui> in the warning about a full disk leaves the memory out, because it makes no room there.
+        If programs themselves fill the memory, it does not help: the list above shows which one it is.{" "}
         <DocLink to="updates" /> explains each part on the disk.
       </p>
       <H2>Load and waiting</H2>
