@@ -291,7 +291,7 @@ func (j *Job) settle(ctx context.Context, last pgaccess.Result) error {
 			// interrupts nobody.
 			return j.answer(ctx, pgaccess.Request{ID: last.ID}, nil, last)
 		}
-		if err := j.refresh(ctx, c); err != nil {
+		if err := j.refresh(ctx, c, last.Closing); err != nil {
 			j.Log.Warn("the lists of roles and addresses were not renewed", "error", err)
 		}
 	}
@@ -319,7 +319,7 @@ func (j *Job) settle(ctx context.Context, last pgaccess.Result) error {
 
 // refresh writes the rules again while the server is open: there can be new
 // superusers, and the server can have new addresses.
-func (j *Job) refresh(ctx context.Context, c *cluster) error {
+func (j *Job) refresh(ctx context.Context, c *cluster, closing bool) error {
 	// Most servers are closed. This looks at their files alone.
 	if now, err := j.settings(c); err != nil || !now.Postgres || now.Bouncer != c.bouncer {
 		return err
@@ -340,8 +340,9 @@ func (j *Job) refresh(ctx context.Context, c *cluster) error {
 	if err != nil {
 		return err
 	}
-	if len(want.Rules) == 0 {
-		// The firewall is off. Its rules wait until the owner turns it on again.
+	// While the firewall is off, its rules wait until the owner turns it on again.
+	// Those that a closing removed stay away, also when the rest did not close.
+	if len(want.Rules) == 0 || closing {
 		want.Rules = now.Rules
 	}
 	if want.equal(now) {

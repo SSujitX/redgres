@@ -236,6 +236,9 @@ func (f *fakeServer) guard(what string) {
 		}
 	}
 	f.wasOpen = now
+	if f.closing && (strings.Contains(what, "ufw allow") || strings.Contains(what, "--add-rich-rule")) {
+		f.t.Fatalf("closing opened the firewall: %q", what)
+	}
 	check := func(name string, open bool, rules string) {
 		if !open {
 			return

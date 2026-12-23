@@ -464,6 +464,12 @@ func TestCloseWithAFullDisk(t *testing.T) {
 		if !f.result.Open || f.result.Failed != pgaccess.ReasonPostgres || f.files[userRules] != newFakeOn(t, f.family).files[userRules] {
 			t.Errorf("result %+v, rules %s", f.result, f.files[userRules])
 		}
+		// Later runs still renew the lists, but open nothing.
+		f.refuse, f.roles = "", append(f.roles, "newboss")
+		f.mustApply()
+		if !f.result.Open || !strings.Contains(f.postgres.hba, "newboss") {
+			t.Errorf("result %+v, rules %s", f.result, f.postgres.hba)
+		}
 		// Only the record of the change finds no room.
 		f.refuse = "write " + undoFile
 		f.ask(false)
