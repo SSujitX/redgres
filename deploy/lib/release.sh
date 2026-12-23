@@ -296,14 +296,19 @@ redgres_keep_settings() {
   [[ ! -f "${file}" ]] || /usr/bin/install -m 0600 -- "${file}" "${REDGRES_OPT_ROOT}/.last-settings" || true
 }
 
-# What the installer itself writes on a full server. Its secrets are files of root.
+# What the installer itself writes on a full server, with what root's own record says
+# about it. Nobody is asked for an address: the update would wait for the answer.
 redgres_installer_settings() (
+  targets="${REDGRES_ETC_DIR:-/etc/redgres}/tls-targets"
   [[ -s "${REDGRES_ETC_DIR:-/etc/redgres}/postgres.pass" && -s "${REDGRES_ETC_DIR:-/etc/redgres}/redis.url" ]] || exit 1
   declare -F redgres_write_default_env >/dev/null 2>&1 || exit 1
   dir="$(/usr/bin/mktemp -d "${REDGRES_OPT_ROOT}/.settings.XXXXXX")" || exit 1
   trap '/usr/bin/rm -rf -- "${dir}"' EXIT
-  # Without the two versions the service takes any that it supports.
-  postgres_version='' redis_version='' REDGRES_ENV_FILE="${dir}/env"
+  # Where a version is not known the service takes any that it supports.
+  postgres_version="$(/usr/bin/sed -n 's#^postgres_cluster=\([0-9]*\)/main$#\1#p' "${targets}" 2>/dev/null || true)"
+  redis_version='' REDGRES_ENV_FILE="${dir}/env"
+  ! /usr/bin/grep -qsx 'pgbouncer=1' "${targets}" || redgres_pgbouncer_listen=1
+  redgres_prompt_bootstrap_allow_ip() { return 1; }
   redgres_write_default_env >/dev/null
   # Empty would let everybody reach port 8989.
   /usr/bin/sed 's/^REDGRES_BOOTSTRAP_ALLOW_FROM=$/&127.0.0.1/' "${dir}/env"
@@ -336,6 +341,9 @@ redgres_probe_or_former_settings() {
     fi
     if declare -F redgres_ensure_domain_secret_env >/dev/null 2>&1; then
       redgres_ensure_domain_secret_env "${file}" || true
+    fi
+    if declare -F redgres_ensure_backup_env >/dev/null 2>&1; then
+      redgres_ensure_backup_env "${file}" || true
     fi
     systemctl restart redgres.service >/dev/null 2>&1 || true
     if redgres_probe_healthz; then

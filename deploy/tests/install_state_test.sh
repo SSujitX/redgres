@@ -1178,7 +1178,7 @@ t 'nothing in redgres.env that the web process can write stops an update or a ro
     case "${kind}" in doubled|vault|binary|huge) [[ "$(grep -a "^${result}=" "${env}")" == "${result}=/good" ]] || { echo "value: ${kind}"; exit 1; } ;; esac
     grep -aqx "REDGRES_CLOUDFLARE_TOKEN_FILE=.*" "${env}" || { echo "not on a line of its own: ${kind}"; exit 1; }
     [[ "$(stat -c %s "${env}")" -lt 270000 && "$(tr -d "\0" <"${env}" | wc -c)" -eq "$(stat -c %s "${env}")" ]]
-    ! grep -a "inary file" "${env}"
+    if grep -a "inary file" "${env}"; then exit 1; fi
   done
   # A server from before the unit set it: there the line is in use.
   echo "ExecStart=/opt/redgres/current/redgres serve" >"${W}/unit"; poison vault >"${env}"
@@ -1265,7 +1265,14 @@ t 'without settings that started, those of the installer are tried' "${env_stubs
   unset postgres_version redis_version
   echo garbage >"${env}"; fails redgres_probe_or_former_settings; [[ "$(cat "${env}")" == garbage ]]
   echo x >"${W}/etc/postgres.pass"; echo x >"${W}/etc/redis.url"
-  REDGRES_BOOTSTRAP_SOURCE_RESOLVED=1 REDGRES_BOOTSTRAP_ALLOW_FROM="" redgres_probe_or_former_settings >/dev/null
+  # What root wrote down about this server counts. Nobody is asked: an update would wait.
+  printf "postgres_cluster=18/main\npgbouncer=1\npgbouncer_user=postgres\n" >"${W}/etc/tls-targets"
+  redgres_backup_host_supported() { :; }; echo 203.0.113.50 >"${W}/typed"; unset SSH_CONNECTION SSH_CLIENT
+  REDGRES_BOOTSTRAP_ALLOW_TTY="${W}/typed" REDGRES_BOOTSTRAP_PROC_ENVIRON="" REDGRES_BOOTSTRAP_WHO_LINE="" redgres_probe_or_former_settings >"${W}/out" 2>&1
+  if grep "Public IP" "${W}/out"; then exit 1; fi
+  for line in REDGRES_POSTGRES_EXPECTED_MAJOR=18 REDGRES_POSTGRES_POOLED_PORT=6432 REDGRES_BACKUP_CATALOG=/var/lib/redgres/backups; do
+    grep -qx "${line}" "${env}" || { echo "missing: ${line}"; exit 1; }
+  done
   grep -qx "REDGRES_REDIS_ADMIN_URL_FILE=/etc/redgres/redis.url" "${env}"; [[ "$(cat "${env}.refused")" == garbage ]]
   # Nobody is known who may reach port 8989, so nobody may.
   [[ "$(grep "^REDGRES_BOOTSTRAP_ALLOW_FROM=" "${env}")" == "REDGRES_BOOTSTRAP_ALLOW_FROM=127.0.0.1" ]]'

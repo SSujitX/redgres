@@ -1096,7 +1096,7 @@ redgres_assert_fresh_vault_env_path() {
   local configured
   [[ -e "${env_file}" || -L "${env_file}" ]] || return 0
   [[ -f "${env_file}" && ! -L "${env_file}" ]] || return 1
-  configured="$(/usr/bin/grep '^REDGRES_LEGACY_VAULT_SECRET_FILE=' "${env_file}" || true)"
+  configured="$(/usr/bin/grep -a '^REDGRES_LEGACY_VAULT_SECRET_FILE=' "${env_file}" || true)"
   [[ -z "${configured}" ]]
 }
 
