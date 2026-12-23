@@ -69,11 +69,6 @@
   max-width: 44rem;
 }
 
-.api-not-secure > .doc-copy-block {
-  width: 100%;
-  margin-top: 0;
-}
-
 .api-empty {
   max-width: 52ch;
 }
@@ -98,24 +93,28 @@
 
 .key-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.5fr) minmax(0, 1.1fr) 9.5rem auto;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.5fr) minmax(0, 1.1fr) 9.5rem 4.75rem;
   align-items: start;
   gap: 2px var(--space-5);
   padding: 13px 0;
   border-top: 1px solid var(--line);
 }
 
-/* As wide as the button below it, so that the columns meet. */
 .key-list-head {
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.5fr) minmax(0, 1.1fr) 9.5rem 4.75rem;
   padding: 0 0 6px;
   border: 0;
   color: var(--muted);
   font-size: var(--text-sm);
 }
 
-.key-row > .danger-button {
-  width: 4.75rem;
+/* Its text ends where the lines do. */
+.key-row > .quiet-button {
+  justify-self: end;
+  margin: -7px -14px 0 0;
+}
+
+.api-section-head > .quiet-button {
+  margin-right: -14px;
 }
 
 .key-name h3 {
@@ -134,6 +133,7 @@
 }
 
 .key-row > :is(.key-used, .key-ends) {
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 
@@ -172,7 +172,25 @@
   scroll-margin-block: calc(var(--topbar-height) + var(--space-4)) var(--space-4);
 }
 
+.key-ticket + .api-section {
+  margin-top: var(--space-8);
+}
+
 /* ------------------------------------------------------------- New key */
+
+/* What it may do on the left, what follows from it on the right. */
+.key-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: var(--space-5) var(--space-6);
+}
+
+.key-form > div {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
 
 .key-rights,
 .key-span {
@@ -207,7 +225,7 @@
 }
 
 .key-rights :is(th[scope="col"], td:not(:first-child)) {
-  width: 6.25rem;
+  width: 5.75rem;
 }
 
 .key-rights th .engine-mark-postgres,
@@ -253,12 +271,13 @@
 }
 
 .key-span > .segmented {
+  grid-auto-columns: auto;
   margin: 6px 0;
+  font-size: var(--text-sm);
 }
 
-/* Long and short texts take the same place, so the fields below do not jump at every tick. */
 .key-consequence {
-  min-height: 7.5rem;
+  font-size: var(--text-sm);
 }
 
 /* ------------------------------------------------------------- Connect */
@@ -364,7 +383,7 @@
   color: var(--ink-soft);
 }
 
-.connect-steps .doc-copy-block {
+.connect-steps :is(.doc-copy-block, .copy-command) {
   margin-block: var(--space-2);
 }
 
@@ -391,6 +410,7 @@
 }
 
 .reference-tools > .segmented {
+  grid-auto-columns: auto;
   min-width: 0;
   margin: 0;
   border: 0;
@@ -416,11 +436,8 @@
   margin-top: var(--space-2);
 }
 
-/* Far away rows are not laid out until they come near. */
 .operation-group li {
   border-top: 1px solid var(--line);
-  content-visibility: auto;
-  contain-intrinsic-height: auto 65px;
 }
 
 .operation-row {
@@ -429,10 +446,13 @@
   grid-template-columns: 4.25rem minmax(0, 1fr) minmax(0, 14rem) 14px;
   align-items: center;
   gap: 2px var(--space-4);
-  width: 100%;
+  /* The hover surface reaches past the text, so the text keeps the page edge. */
+  width: calc(100% + var(--space-3) * 2);
   min-height: 64px;
-  padding: 9px 0;
+  margin: 0 calc(var(--space-3) * -1);
+  padding: 9px var(--space-3);
   border: 0;
+  border-radius: var(--radius-control);
   background: none;
   text-align: left;
 }
@@ -581,7 +601,7 @@
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  .key-row > .danger-button {
+  .key-row > .quiet-button {
     grid-row: 1;
     grid-column: 2;
   }
@@ -596,6 +616,15 @@
 
   .key-label {
     display: inline;
+  }
+
+  .key-used > time {
+    white-space: nowrap;
+  }
+
+  /* The field above says it. */
+  .connect-head > h3 {
+    display: none;
   }
 
   .key-row > p > .key-note {
@@ -648,7 +677,7 @@
     width: 4.75rem;
   }
 
-  .key-consequence {
-    min-height: 11rem;
+  .key-form {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

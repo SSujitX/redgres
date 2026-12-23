@@ -130,6 +130,9 @@ function exampleBody(schema: Schema): Record<string, unknown> {
   return Object.fromEntries((required.length > 0 ? required : all).map(([name, field]) => [name, example(name, field)]));
 }
 
+/** The page names the switch as System does, in a place of its own. */
+const switchSentence = /It works only while the change switch \S+ is on\. Only the owner can turn it on, in the console under System\.\s*/;
+
 const methods = ["get", "post", "put", "patch", "delete"];
 
 function operation(method: string, path: string, raw: RawOperation): Operation {
@@ -147,7 +150,7 @@ function operation(method: string, path: string, raw: RawOperation): Operation {
     path,
     area: raw.tags?.[0] ?? "Server",
     summary: raw.summary ?? "",
-    description: raw.description ?? "",
+    description: (raw.description ?? "").replace(switchSentence, "").trim(),
     capabilities: about.capabilities ?? [],
     secret: about.secret === true,
     tool: about.tool ?? "",

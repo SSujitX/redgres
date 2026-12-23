@@ -166,7 +166,8 @@ export type Call = { method: string; path: string; body?: unknown };
 export function curl(system: System, way: Way, base: string, { method, path, body }: Call): string {
   const windows = system === "windows";
   return onLines(system, [
-    `${windows ? "curl.exe" : "curl"} -sS ${method === "GET" ? "" : `-X ${method} `}"${base}${path}"`,
+    `${windows ? "curl.exe" : "curl"} -sS${method === "GET" ? "" : ` -X ${method}`}`,
+    `"${base}${path}"`,
     ...headers(way, (name) => (windows ? "$env:" : "$") + name).map(([name, value]) => `-H "${name}: ${value}"`),
     ...(body === undefined ? [] : [`-H "Content-Type: application/json"`, `-d '${JSON.stringify(body)}'`]),
   ]);

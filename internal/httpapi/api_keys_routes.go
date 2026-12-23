@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -50,7 +51,12 @@ type apiAddress struct {
 }
 
 func (s *Server) apiAddress(r *http.Request) apiAddress {
-	out := apiAddress{Loopback: "http://" + s.cfg.Address}
+	address := s.cfg.Address
+	// A listener on every interface is reached at the server itself too, but 0.0.0.0 is no address to open.
+	if host, port, err := net.SplitHostPort(address); err == nil && (host == "" || net.ParseIP(host).IsUnspecified()) {
+		address = net.JoinHostPort("127.0.0.1", port)
+	}
+	out := apiAddress{Loopback: "http://" + address}
 	for _, base := range []string{s.configuredConsoleOrigin(r.Context()), s.liveConfig().BaseURL} {
 		if strings.HasPrefix(base, "https://") {
 			base = strings.TrimSuffix(base, "/")

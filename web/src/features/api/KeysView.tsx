@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { deleteApiKey, errorMessage, fetchApiKeys, type ApiKey, type ApiKeyList } from "../../api/apiKeys";
 import { WhenStamp } from "../../components/AuditText";
+import CopyCommand from "../../components/CopyCommand";
 import Dialog from "../../components/Dialog";
 import Icon from "../../components/icons";
 import NameText from "../../components/NameText";
@@ -8,7 +9,6 @@ import type { SectionId } from "../../nav";
 import { formatDay } from "../../text/auditText";
 import { displayText } from "../../text/displayText";
 import { countOf } from "../../text/formatCount";
-import { CopyBlock } from "../docs/CommandLine";
 import ApiFrame from "./ApiFrame";
 import Connect from "./Connect";
 import { sshCommand } from "./clientSettings";
@@ -201,17 +201,21 @@ function NotSecure({ list, onNavigate }: { list: ApiKeyList; onNavigate: (id: Se
     <section className="api-section api-not-secure" aria-labelledby="not-secure-heading">
       <h2 id="not-secure-heading">No key can be made on this address</h2>
       <p>
-        This page was opened without encryption, so somebody on the way could read the new key. Open the console through SSH,
-        or connect a domain. Keys that exist can still be deleted here.
+        This page was opened without encryption, so somebody on the way could read the new key. Open the console through SSH
+        first. Keys that exist can still be deleted here.
       </p>
       <p>On your own computer, run this and leave it open:</p>
-      <CopyBlock name="Open the console through SSH" text={sshCommand(list.endpoint, window.location.hostname)} />
+      <CopyCommand label="Copy the SSH command" text={sshCommand(list.endpoint, window.location.hostname)} />
       <p>
         Then open <code>{list.endpoint.loopback}</code> in your browser.
       </p>
-      <button type="button" className="text-button" onClick={() => onNavigate("domain")}>
-        Go to Domain &amp; Network
-      </button>
+      <p>
+        With a domain you need no SSH for this. Connect one in{" "}
+        <button type="button" className="doc-link" onClick={() => onNavigate("domain")}>
+          Domain &amp; Network
+        </button>
+        .
+      </p>
     </section>
   );
 }
@@ -242,7 +246,7 @@ function KeyList({ keys, onDelete }: { keys: ApiKey[]; onDelete: (key: ApiKey, b
     <>
       <div className="key-row key-list-head" aria-hidden="true">
         <span>Name</span>
-        <span>May</span>
+        <span>What it may do</span>
         <span>Last use</span>
         <span>Ends</span>
       </div>
@@ -260,7 +264,7 @@ function KeyList({ keys, onDelete }: { keys: ApiKey[]; onDelete: (key: ApiKey, b
             <Ends apiKey={key} />
             <button
               type="button"
-              className="danger-button danger-button-quiet"
+              className="text-button quiet-button"
               aria-label={`Delete ${displayText(key.name)}`}
               onClick={(event) => onDelete(key, event.currentTarget)}
             >

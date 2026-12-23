@@ -1,4 +1,5 @@
 import {
+  Fragment,
   memo,
   useCallback,
   useDeferredValue,
@@ -27,18 +28,18 @@ const areas = [
   { id: "PostgreSQL", label: "PostgreSQL", title: "PostgreSQL" },
   { id: "Redis", label: "Redis", title: "Redis" },
   { id: "Server", label: "Server", title: "Server" },
-  { id: "Console", label: "No key", title: "Only in the console, with no key" },
+  { id: "Console", label: "Console", title: "Only in the console" },
 ];
 
 const places: Record<Field["place"], string> = {
   path: "in the path",
-  address: "after ? in the address",
+  address: "after the ? in the address",
   body: "in the body",
 };
 
 function rightOf(operation: Operation): string {
   if (operation.consoleOnly) {
-    return "No key";
+    return "Console only";
   }
   if (operation.capabilities.length === 0) {
     return "Needs no key";
@@ -217,6 +218,20 @@ export default function Reference({ onNavigate }: { onNavigate: (id: SectionId) 
   );
 }
 
+/** Breaks after a slash, when it must. */
+function PathText({ path }: { path: string }) {
+  return path.split("/").map((part, index) => (
+    <Fragment key={index}>
+      {index > 0 ? (
+        <>
+          /<wbr />
+        </>
+      ) : null}
+      {part}
+    </Fragment>
+  ));
+}
+
 type OperationRowProps = {
   operation: Operation;
   base: string;
@@ -237,7 +252,9 @@ const OperationRow = memo(function OperationRow({ operation, base, open, onToggl
       >
         <span className="operation-method">{operation.method}</span>
         <span className="operation-what">
-          <span>{operation.summary}</span> <span className="identifier">{operation.path}</span>
+          <span>{operation.summary}</span> <span className="identifier">
+            <PathText path={operation.path} />
+          </span>
         </span>{" "}
         <span className="operation-right">{rightOf(operation)}</span>
         <Icon name="chevron-right" size={14} />
@@ -263,7 +280,7 @@ function OperationDetails({ operation, base }: { operation: Operation; base: str
           {changeSwitch ? (
             <div>
               <dt>Switch</dt>
-              <dd>{label} must be on in System</dd>
+              <dd>{label}, under System, must be on</dd>
             </div>
           ) : null}
           {tool ? (

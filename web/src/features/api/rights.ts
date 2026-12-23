@@ -3,10 +3,10 @@ import { permissions } from "../data/useChangeSwitches";
 
 /** The rows of the grid. `about` says what the word means for each service. */
 export const actions = [
-  { id: "read", label: "Read", about: "Databases, tables, rows. Redis users, keys, values." },
-  { id: "provision", label: "Create", about: "Databases. Redis users, and what they may do." },
-  { id: "credentials", label: "Show and renew passwords", about: "Those of Redis can only be renewed." },
-  { id: "destructive", label: "Change and delete", about: "Rows, tables, databases. Redis keys and users." },
+  { id: "read", label: "Read", about: "Rows. Redis keys, values, users." },
+  { id: "provision", label: "Create", about: "Databases. Redis users, their rights." },
+  { id: "credentials", label: "Show and renew passwords", about: "Redis passwords: renew only." },
+  { id: "destructive", label: "Change and delete", about: "Rows, databases. Redis keys, users." },
 ] as const;
 
 export const services = [

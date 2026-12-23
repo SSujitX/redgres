@@ -6,7 +6,7 @@ import Dialog from "../../components/Dialog";
 import { EngineMark } from "../../components/icons";
 import PasswordField from "../../components/PasswordField";
 import { formatDay } from "../../text/auditText";
-import LockoutText from "../auth/LockoutText";
+import { lockoutMessage } from "../auth/LockoutText";
 import { useLockout } from "../auth/useLockout";
 import { actions, consequences, serverRights, services } from "./rights";
 
@@ -99,7 +99,6 @@ export default function NewKeyDialog({ csrf, taken, returnFocusRef, onCancel, on
       } else {
         setError(errorMessage(result.body, notMade));
         if (result.status === 429) {
-          setPassword("");
           lockout.start(result.retryAfter);
         }
       }
@@ -112,122 +111,132 @@ export default function NewKeyDialog({ csrf, taken, returnFocusRef, onCancel, on
   return (
     <Dialog
       title="New key"
+      wide
       intro="For one script or one assistant. Its rights cannot be changed later; make another key instead."
       confirmLabel="Make the key"
       incomplete={lockout.locked || !nameShape.test(typed) || problem !== "" || password === ""}
       submitting={submitting}
-      error={error}
+      error={lockout.locked ? lockoutMessage(error) : error}
+      errorWait={lockout.locked ? lockout.text : ""}
       returnFocusRef={returnFocusRef}
       onCancel={onCancel}
       onConfirm={() => void make()}
     >
-      <div className="field-stack">
-        <label htmlFor={`${id}-name`}>Name</label>
-        <input
-          ref={nameRef}
-          id={`${id}-name`}
-          name="key_name"
-          autoComplete="off"
-          spellCheck={false}
-          value={name}
-          readOnly={submitting}
-          aria-invalid={problem !== "" || undefined}
-          aria-describedby={`${id}-name-hint`}
-          onChange={(event) => setName(event.target.value)}
-        />
-        {problem ? (
-          <p id={`${id}-name-hint`} className="field-problem" role="alert">
-            {problem}
-          </p>
-        ) : (
-          <p id={`${id}-name-hint`} className="field-hint">
-            Who uses it and where, such as claude laptop. Everything it does stands in Audit under this name.
-          </p>
-        )}
-      </div>
+      <div className="key-form dialog-scroll">
+        <div>
+          <div className="field-stack">
+            <label htmlFor={`${id}-name`}>Name</label>
+            <input
+              ref={nameRef}
+              id={`${id}-name`}
+              name="key_name"
+              autoComplete="off"
+              spellCheck={false}
+              value={name}
+              readOnly={submitting}
+              aria-invalid={problem !== "" || undefined}
+              aria-describedby={`${id}-name-hint`}
+              onChange={(event) => setName(event.target.value)}
+            />
+            {problem ? (
+              <p id={`${id}-name-hint`} className="field-problem" role="alert">
+                {problem}
+              </p>
+            ) : (
+              <p id={`${id}-name-hint`} className="field-hint">
+                Who uses it and where, such as claude laptop. Audit names it beside every change it makes.
+              </p>
+            )}
+          </div>
 
-      <fieldset className="key-rights" disabled={submitting}>
-        <legend>What it may do</legend>
-        <table>
-          <thead>
-            <tr>
-              <td />
-              {services.map((service) => (
-                <th key={service.id} scope="col">
-                  <EngineMark service={service.id} size={14} />
-                  {service.label}
-                </th>
+          <fieldset className="key-rights" disabled={submitting}>
+            <legend>What it may do</legend>
+            <table>
+              <thead>
+                <tr>
+                  <td />
+                  {services.map((service) => (
+                    <th key={service.id} scope="col">
+                      <EngineMark service={service.id} size={14} />
+                      {service.label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {actions.map((action) => (
+                  <tr key={action.id}>
+                    <th scope="row">
+                      {action.label}
+                      <span id={`${id}-${action.id}`}>{action.about}</span>
+                    </th>
+                    {services.map((service) => {
+                      const capability = `${service.id}.${action.id}`;
+                      return (
+                        <td key={service.id}>
+                          <label>
+                            <input
+                              type="checkbox"
+                              aria-label={`${action.label}, ${service.label}`}
+                              aria-describedby={`${id}-${action.id}`}
+                              checked={chosen.includes(capability)}
+                              onChange={() => toggle(capability)}
+                            />
+                          </label>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="key-rights-server">
+              {serverRights.map((right) => (
+                <label key={right.capability}>
+                  <input
+                    type="checkbox"
+                    checked={chosen.includes(right.capability)}
+                    onChange={() => toggle(right.capability)}
+                  />
+                  {right.label}
+                </label>
               ))}
-            </tr>
-          </thead>
-          <tbody>
-            {actions.map((action) => (
-              <tr key={action.id}>
-                <th scope="row">
-                  {action.label}
-                  <span id={`${id}-${action.id}`}>{action.about}</span>
-                </th>
-                {services.map((service) => {
-                  const capability = `${service.id}.${action.id}`;
-                  return (
-                    <td key={service.id}>
-                      <label>
-                        <input
-                          type="checkbox"
-                          aria-label={`${action.label}, ${service.label}`}
-                          aria-describedby={`${id}-${action.id}`}
-                          checked={chosen.includes(capability)}
-                          onChange={() => toggle(capability)}
-                        />
-                      </label>
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <div className="key-rights-server">
-          {serverRights.map((right) => (
-            <label key={right.capability}>
-              <input
-                type="checkbox"
-                checked={chosen.includes(right.capability)}
-                onChange={() => toggle(right.capability)}
-              />
-              {right.label}
-            </label>
-          ))}
+            </div>
+            <p className="field-hint">Every key can also see the state of the services, the backups and the switches.</p>
+          </fieldset>
         </div>
-        <p className="field-hint">Every key can also see the state of the services, the backups and the switches.</p>
-      </fieldset>
+        <div>
+          <fieldset className="key-span" disabled={submitting}>
+            <legend>Ends after this many days</legend>
+            <div className="segmented">
+              {spans.map((span) => (
+                <label key={span}>
+                  <input
+                    type="radio"
+                    name={`${id}-days`}
+                    checked={days === span}
+                    aria-describedby={`${id}-ends`}
+                    onChange={() => setDays(span)}
+                  />
+                  {span}
+                  <span className="visually-hidden"> days</span>
+                </label>
+              ))}
+            </div>
+            <p id={`${id}-ends`} className="field-hint">
+              On {ends}. You can delete it at any time before.
+            </p>
+          </fieldset>
 
-      <fieldset className="key-span" disabled={submitting}>
-        <legend>Ends after</legend>
-        <div className="segmented">
-          {spans.map((span) => (
-            <label key={span}>
-              <input
-                type="radio"
-                name={`${id}-days`}
-                checked={days === span}
-                aria-describedby={`${id}-ends`}
-                onChange={() => setDays(span)}
-              />
-              {span} days
-            </label>
-          ))}
+          <p className="form-warning key-consequence" aria-live="polite">
+            {consequences(chosen, switches)}
+          </p>
+          <PasswordField value={password} submitting={submitting} onChange={setPassword} />
         </div>
-        <p id={`${id}-ends`} className="field-hint">
-          On {ends}. You can delete it at any time before.
-        </p>
-      </fieldset>
-
-      <p className="form-warning key-consequence" aria-live="polite">
-        {consequences(chosen, switches)}
+      </div>
+      <p className="visually-hidden" role="status">
+        {lockout.announcement}
       </p>
-      <PasswordField value={password} submitting={submitting} onChange={setPassword} />
-      <LockoutText id={`${id}-wait`} lockout={lockout} />
     </Dialog>
   );
 }

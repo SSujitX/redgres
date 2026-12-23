@@ -1,5 +1,6 @@
 import { useId, useState, type ReactNode } from "react";
 import type { ApiEndpoint } from "../../api/apiKeys";
+import CopyCommand from "../../components/CopyCommand";
 import type { SectionId } from "../../nav";
 import { CopyBlock } from "../docs/CommandLine";
 import {
@@ -78,6 +79,7 @@ export default function Connect({ endpoint, made, onCopied, onNavigate, onSelect
     );
   }
 
+  const inTerminal = client === "claude-code" || client === "codex";
   const fill = [
     ...(made ? [] : ["your key"]),
     ...(way === "domain" ? ["the two values of the service token"] : []),
@@ -94,11 +96,11 @@ export default function Connect({ endpoint, made, onCopied, onNavigate, onSelect
       {withKey("Values for this computer", (key) => environment(system, way, key))}
       <p>
         {system === "windows"
-          ? client === "script"
-            ? "Then open a new PowerShell window."
+          ? client === "script" || inTerminal
+            ? "Then open a new PowerShell window and go on there."
             : `Then close ${label} and open it again.`
-          : client === "script"
-            ? "Then open a new terminal."
+          : client === "script" || inTerminal
+            ? "Then open a new terminal and go on there."
             : `Then open a new terminal and start ${label} from it.`}
       </p>
     </Step>
@@ -358,7 +360,7 @@ function Ssh({ endpoint }: { endpoint: ApiEndpoint }) {
         Run this on the computer of the client, with the IP address of your server for SERVER. It prints nothing. Leave it
         open. If you opened this console through SSH on that computer, the connection is there already.
       </p>
-      <CopyBlock name="Open the SSH connection" text={sshCommand(endpoint)} />
+      <CopyCommand label="Copy the SSH command" text={sshCommand(endpoint)} />
     </Step>
   );
 }

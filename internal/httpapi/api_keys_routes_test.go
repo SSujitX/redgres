@@ -655,3 +655,19 @@ func TestOpenAPIDescribesEveryRoute(t *testing.T) {
 		t.Errorf("%d operations for %d routes", total, described)
 	}
 }
+
+func TestAPIAddressIsOneThatOpens(t *testing.T) {
+	f := newKeyFixture(t)
+	for listen, want := range map[string]string{
+		"127.0.0.1:8790": "http://127.0.0.1:8790",
+		"0.0.0.0:8791":   "http://127.0.0.1:8791",
+		"[::]:8790":      "http://127.0.0.1:8790",
+		":8790":          "http://127.0.0.1:8790",
+		"[::1]:8790":     "http://[::1]:8790",
+	} {
+		f.srv.cfg.Address = listen
+		if got := f.srv.apiAddress(httptest.NewRequest("GET", "/", nil)).Loopback; got != want {
+			t.Errorf("%s: got %s, want %s", listen, got, want)
+		}
+	}
+}
