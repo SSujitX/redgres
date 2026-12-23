@@ -1673,6 +1673,8 @@ expect_status 'rollback --to .. exits 1' 1
 
 # --- S2 OS gate + Redis digest pins (no host mutation) ---
 s2_lib_src() {
+  # What most of these tests expect, also when they run on AlmaLinux.
+  REDGRES_OS_FAMILY="${REDGRES_OS_FAMILY:-debian}"
   # shellcheck disable=SC1091
   source "${deploy_dir}/lib/common.sh"
   # shellcheck disable=SC1091
@@ -1683,6 +1685,8 @@ s2_lib_src() {
   source "${deploy_dir}/lib/redis_acl.sh"
   # shellcheck disable=SC1091
   source "${deploy_dir}/lib/platform.sh"
+  # shellcheck disable=SC1091
+  source "${deploy_dir}/lib/platform_rhel.sh"
   # shellcheck disable=SC1091
   source "${deploy_dir}/lib/mutate.sh"
   source "${deploy_dir}/lib/app_install.sh"
@@ -1978,7 +1982,7 @@ uninstall_purge_err="$(
   grep -q 'leaving /var/lib/postgresql for retry' "${deploy_dir%/*}/uninstall.sh"
   grep -q 'redgres_uninstall_postgres_packages_present' "${deploy_dir%/*}/uninstall.sh"
   # Must not wipe datadir before purge while packages can remain.
-  ! awk '/^purge_postgresql\(\)/,/^}/ { if ($0 ~ /remove_postgres_leftovers/ && !seen_purge) early=1; if ($0 ~ /purge_postgresql_packages|dnf remove -y postgresql|yum remove -y postgresql/) seen_purge=1 } END { exit early ? 0 : 1 }' "${deploy_dir%/*}/uninstall.sh"
+  ! awk '/^purge_postgresql\(\)/,/^}/ { if ($0 ~ /remove_postgres_leftovers/ && !seen_purge) early=1; if ($0 ~ /purge_postgresql_packages/) seen_purge=1 } END { exit early ? 0 : 1 }' "${deploy_dir%/*}/uninstall.sh"
   (
     dpkg-query() { return 0; }
     redgres_uninstall_list_installed_target_packages() { printf '%s\n' 'postgresql-18' 'pgbouncer'; }
@@ -2071,6 +2075,10 @@ os_gate_err="$(
   for system in 'ubuntu 22.04 jammy' 'ubuntu 24.04 noble' 'ubuntu 26.04 resolute' 'debian 12 bookworm' 'debian 13 trixie'; do
     [[ "$(redgres_system_family ${system})" == debian ]] || { echo "refused: ${system}"; exit 1; }
   done
+  # A minor version counts as its major, and there is no codename.
+  for system in 9 9.0 9.9 9.10 10 10.0 10.3; do
+    [[ "$(redgres_system_family almalinux "${system}" '')" == rhel ]] || { echo "refused: almalinux ${system}"; exit 1; }
+  done
   pin82="$(redgres_redis_image_pin 8.2)"
   pin88="$(redgres_redis_image_pin 8.8)"
   [[ "${pin82}" == 'redis:8.2.9@sha256:7d1e4ce8b9395088377ab382d1f6cfdbd13b3690795198a0399ab8d683064d6d' ]]
@@ -2087,7 +2095,7 @@ expect_os_rejected() {
   local name="$1" rc=0 out
   shift
   out="$( ( s2_lib_src; redgres_system_family "$@" "${name}" ) 2>&1)" || rc=$?
-  if [[ "${rc}" -eq 1 && "${out}" == *"(${name})"*'Ubuntu 22.04, 24.04 or 26.04, or Debian 12 or 13'*'Nothing was changed'* ]]; then
+  if [[ "${rc}" -eq 1 && "${out}" == *"(${name})"*'Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, or AlmaLinux 9 or 10'*'Nothing was changed'* ]]; then
     pass "the system check refuses ${name}"
   else
     fail "the system check refuses ${name} (rc=${rc}): ${out}"
@@ -2101,7 +2109,9 @@ expect_os_rejected 'Debian GNU/Linux forky/sid' debian '' forky
 expect_os_rejected 'Linux Mint 22' linuxmint 22 wilma
 expect_os_rejected 'Rocky Linux 9.4 (Blue Onyx)' rocky 9.4 ''
 expect_os_rejected 'Red Hat Enterprise Linux 9.4 (Plow)' rhel 9.4 ''
-expect_os_rejected 'AlmaLinux 9.4 (Seafoam Ocelot)' almalinux 9.4 ''
+expect_os_rejected 'AlmaLinux 8.10 (Cerulean Leopard)' almalinux 8.10 ''
+expect_os_rejected 'AlmaLinux 11.0' almalinux 11.0 ''
+expect_os_rejected 'AlmaLinux Kitten 10' almalinux 10- ''
 expect_os_rejected 'Fedora Linux 43 (Server Edition)' fedora 43 ''
 expect_os_rejected 'a system that claims another version' debian 12 trixie
 
@@ -2114,7 +2124,13 @@ os_read_err="$(
   printf '%s\n' 'PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"' 'VERSION_ID="12"' 'VERSION_CODENAME=bookworm' 'ID=debian' >"${osr}"
   redgres_read_os
   [[ "${REDGRES_OS_FAMILY} ${REDGRES_OS_ID} ${REDGRES_OS_VERSION_ID} ${REDGRES_OS_CODENAME}" == 'debian debian 12 bookworm' ]] || exit 1
+  printf '%s\n' 'PRETTY_NAME="AlmaLinux 9.9 (Moss Jungle Cat)"' 'VERSION_ID="9.9"' 'ID="almalinux"' 'ID_LIKE="rhel centos fedora"' >"${osr}"
+  ( unset ID VERSION_ID VERSION_CODENAME PRETTY_NAME; redgres_read_os
+    [[ "${REDGRES_OS_FAMILY} ${REDGRES_OS_ID} ${REDGRES_OS_VERSION_ID} ${REDGRES_OS_CODENAME}" == 'rhel almalinux 9.9 el9' ]] ) || exit 1
+  # An update asks only for the family, also where the system is not in the list.
+  ( unset REDGRES_OS_FAMILY; redgres_is_rhel ) || exit 1
   printf '%s\n' 'PRETTY_NAME="Rocky Linux 9.4 (Blue Onyx)"' 'VERSION_ID="9.4"' 'ID="rocky"' 'ID_LIKE="rhel centos fedora"' >"${osr}"
+  if ( unset REDGRES_OS_FAMILY; redgres_is_rhel ); then exit 1; fi
   # Codename and version of the read before must not stand in for missing ones.
   if ( unset ID VERSION_ID VERSION_CODENAME PRETTY_NAME; redgres_read_os ) 2>&1; then exit 1; fi
 ) 2>&1" || os_read_rc=$?
@@ -2206,12 +2222,12 @@ progress_err="$(
   package_sec="$(/usr/bin/awk '/redgres_section 2 8 .Packages./,/redgres_section 3 8 .Redis./' "${deploy_dir}/lib/mutate.sh")"
   redis_sec="$(/usr/bin/awk '/redgres_section 3 8 .Redis./,/redgres_section 4 8 .PostgreSQL./' "${deploy_dir}/lib/mutate.sh")"
   pg_sec="$(/usr/bin/awk '/redgres_section 4 8 .PostgreSQL./,/redgres_section 5 8 .PgBouncer./' "${deploy_dir}/lib/mutate.sh")"
-  /usr/bin/grep -Fq 'redgres_apt_candidate python3' <<<"${package_sec}" || exit 1
-  /usr/bin/grep -Fq 'redgres_apt_install python3' <<<"${package_sec}" || exit 1
+  /usr/bin/grep -Fq 'redgres_package_candidate python3' <<<"${package_sec}" || exit 1
+  /usr/bin/grep -Fq 'redgres_package_install python3' <<<"${package_sec}" || exit 1
   /usr/bin/grep -Fq '[[ -x /usr/bin/python3 ]]' <<<"${package_sec}" || exit 1
-  python_candidate_line="$(printf '%s\n' "${package_sec}" | /usr/bin/awk '/redgres_apt_candidate python3/ { print NR; exit }')" || exit 1
-  python_install_line="$(printf '%s\n' "${package_sec}" | /usr/bin/awk '/redgres_apt_install python3/ { print NR; exit }')" || exit 1
-  ca_install_line="$(printf '%s\n' "${package_sec}" | /usr/bin/awk '/redgres_apt_install ca-certificates/ { print NR; exit }')" || exit 1
+  python_candidate_line="$(printf '%s\n' "${package_sec}" | /usr/bin/awk '/redgres_package_candidate python3/ { print NR; exit }')" || exit 1
+  python_install_line="$(printf '%s\n' "${package_sec}" | /usr/bin/awk '/redgres_package_install python3/ { print NR; exit }')" || exit 1
+  ca_install_line="$(printf '%s\n' "${package_sec}" | /usr/bin/awk '/redgres_install_base_packages/ { print NR; exit }')" || exit 1
   [[ -n "${python_candidate_line}" && -n "${python_install_line}" && -n "${ca_install_line}" ]] || exit 1
   (( python_candidate_line < python_install_line && python_install_line < ca_install_line )) || exit 1
   /usr/bin/grep -q redgres_ensure_redisinsight <<<"${redis_sec}"

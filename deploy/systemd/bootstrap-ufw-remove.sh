@@ -1,6 +1,6 @@
 #!/bin/bash
-# Removes every UFW rule for the first-run console port 8989, then proves none
-# remain. Root only: redgres-bootstrap-ufw-remove.path starts it when the app
+# Removes every UFW or firewalld rule for the first-run console port 8989, then proves
+# none remain. Root only: redgres-bootstrap-ufw-remove.path starts it when the app
 # writes the request file. Rules for other ports are never touched.
 set -euo pipefail
 umask 077
@@ -86,6 +86,36 @@ if command -v ufw >/dev/null 2>&1; then
     (( round < 200 )) || fail 'port 8989 rules remain after 200 deletions'
     ufw --force "${delete[@]}" >/dev/null 2>&1 || fail 'ufw refused to delete a port 8989 rule'
   done
+fi
+
+# Every open port and rich rule for 8989 as "ZONE<tab>OPTION<tab>VALUE".
+firewalld_rules() {
+  awk '
+    /^[^ \t]/ { zone = $1 }
+    $1 == "ports:" { for (i = 2; i <= NF; i++) if ($i ~ /^8989\//) print zone "\t--remove-port\t" $i }
+    $1 == "rule" && / port port="8989" protocol=/ { sub(/^[ \t]+/, ""); print zone "\t--remove-rich-rule\t" $0 }'
+}
+
+# ARGS: COMMAND [OPTION]
+close_in_firewalld() {
+  local all rules zone option value
+  all="$("$@" --list-all-zones 2>/dev/null)" || fail 'firewalld did not list its zones'
+  rules="$(firewalld_rules <<<"${all}")"
+  [[ -n "${rules}" ]] || return 0
+  while IFS=$'\t' read -r zone option value; do
+    "$@" --zone="${zone}" "${option}=${value}" >/dev/null 2>&1 || fail 'firewalld refused to delete a port 8989 rule'
+  done <<<"${rules}"
+  all="$("$@" --list-all-zones 2>/dev/null)" || fail 'firewalld did not list its zones'
+  [[ -z "$(firewalld_rules <<<"${all}")" ]] || fail 'port 8989 rules remain in firewalld'
+}
+
+if command -v firewall-cmd >/dev/null 2>&1; then
+  if firewall-cmd --state >/dev/null 2>&1; then
+    close_in_firewalld firewall-cmd
+    close_in_firewalld firewall-cmd --permanent
+  else
+    close_in_firewalld firewall-offline-cmd
+  fi
 fi
 
 rm -rf -- "${request}" "${failed}"

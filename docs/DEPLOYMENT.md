@@ -4,17 +4,17 @@ Status: target and provisional until verified against the live VPS.
 
 ## 1. Supported production profile
 
-- Ubuntu Server 24.04 LTS (production profile). The installer also accepts Ubuntu 22.04 and 26.04 and Debian 12 and 13; which of them passed the rehearsal is in [COMPATIBILITY.md](COMPATIBILITY.md#operating-systems); none of these is production-supported until §6 there.
+- Ubuntu Server 24.04 LTS (production profile). The installer also accepts Ubuntu 22.04 and 26.04, Debian 12 and 13 and AlmaLinux 9 and 10; which of them passed the rehearsal is in [COMPATIBILITY.md](COMPATIBILITY.md#operating-systems); none of these is production-supported until §6 there.
 - systemd for Redgres, a selected supported PostgreSQL 17/18 release, PgBouncer, cloudflared, timers, and log lifecycle.
 - Docker Engine + Compose plugin for a selected supported Redis 8.2/8.8 release and optional Redis Insight.
 - PostgreSQL and PgBouncer host-native to preserve existing cluster integration and simplify direct backup/recovery.
 - Cloudflare Tunnel + Access for browser consoles.
 - Certbot DNS challenge for raw database TLS certificates.
-- UFW where the system has it (Ubuntu; on Debian after `apt-get install ufw`), plus provider firewall/security group where available.
+- UFW where the system has it (Ubuntu; on Debian after `apt-get install ufw`), on AlmaLinux firewalld, plus provider firewall/security group where available.
 
 Kubernetes is out of scope. A fully containerized alternative may be documented later, but production should have one supported path, not two half-tested paths.
 
-The authoritative choices, defaults, detection rules, and required test combinations are in [COMPATIBILITY.md](COMPATIBILITY.md). Exact patch versions, package repositories, image tags, and image digests are pinned by each Redgres release; deployment never follows an upstream `latest` tag. The live installer path installs **named** packages: `postgresql-17|18` from PGDG and the Docker packages of the system or, on Debian 12, of Docker itself ([the table](COMPATIBILITY.md#operating-systems)). It records the resolved versions. A working Docker engine that is already on the host is used, and no Docker package is installed ([INSTALLER_SPEC.md](INSTALLER_SPEC.md)). That is not a COMPATIBILITY.md §6 widening of production support.
+The authoritative choices, defaults, detection rules, and required test combinations are in [COMPATIBILITY.md](COMPATIBILITY.md). Exact patch versions, package repositories, image tags, and image digests are pinned by each Redgres release; deployment never follows an upstream `latest` tag. The live installer path installs **named** packages: `postgresql-17|18` (AlmaLinux: `postgresql17|18-server`) from PGDG and the Docker packages of the system or, on Debian 12 and AlmaLinux, of Docker itself ([the table](COMPATIBILITY.md#operating-systems)). It records the resolved versions. A working Docker engine that is already on the host is used, and no Docker package is installed ([INSTALLER_SPEC.md](INSTALLER_SPEC.md)). That is not a COMPATIBILITY.md §6 widening of production support.
 
 PostgreSQL may be safely adopted when already installed or provisioned fresh on this host. PostgreSQL packages, optional extension packages, per-database extension state, preload/restart changes and PgBouncer are separate lifecycles governed by [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md); no production profile installs every optional capability.
 
@@ -68,6 +68,24 @@ Recommended permissions, adjusted for the selected systemd credential mechanism:
 
 Redis data ownership follows the container UID/GID and must be explicitly validated; do not recursively chown it to `redgres`.
 
+### AlmaLinux
+
+The files of Redgres are where they are on Ubuntu and Debian. This differs:
+
+| What | Where |
+|---|---|
+| Data of PostgreSQL | `/var/lib/pgsql/18/data` |
+| Settings of PostgreSQL | `/etc/postgresql/18/main/`: `postgresql.conf`, `pg_hba.conf`, `pg_ident.conf`, `conf.d/`. The `postgresql.conf` in the data folder ends with four lines that point there. The `pg_hba.conf` in the data folder is not read. |
+| Programs of PostgreSQL | `/usr/pgsql-18/bin`; `psql` and `pg_dump` also in `/usr/bin` |
+| Services | `postgresql-18.service`, `pgbouncer.service` |
+| Logs of the databases | `/var/log/postgresql/postgresql-18-main.log` and `pgbouncer.log`, kept short by `/etc/logrotate.d/redgres-postgresql` |
+| PgBouncer | runs as `pgbouncer`, its socket is in `/run/pgbouncer` |
+| First certificate of the databases | `/etc/pki/tls/private/ssl-cert-snakeoil.pem` and `.key`, made by the installer |
+| Package sources | `/etc/yum.repos.d/redgres-postgresql.repo`, `docker-ce.repo`, `cloudflared.repo`; EPEL for certbot. Packages are checked against their key; those of PostgreSQL and Docker are pinned by fingerprint. |
+| Firewall | firewalld |
+
+SELinux stays enforcing. Redgres sets no rule and no exception: its files have the labels of their folders, and PostgreSQL, PgBouncer and Redgres run as `unconfined_service_t`, as the packages of PostgreSQL do without Redgres. This follows from the policy of AlmaLinux 9 and 10; it has not been tried on a server with SELinux on yet ([COMPATIBILITY.md](COMPATIBILITY.md#operating-systems)).
+
 ## 3. Services and bindings
 
 | Service | Manager | Bind/listener |
@@ -120,7 +138,7 @@ Rollback flips the symlink to a prior binary after restoring that release's runt
 
 ## 5. Cloudflare
 
-- `cloudflared` comes from Cloudflare's apt repository. The signing key is trusted because it is downloaded over HTTPS from `pkg.cloudflare.com`. Its fingerprint is not pinned: Cloudflare publishes none to compare with, and replaced the key in October 2025, so a pinned value would add no independent trust and would break installs at the next change. The key is refreshed on every run.
+- `cloudflared` comes from Cloudflare's apt or rpm repository. The signing key is trusted because it is downloaded over HTTPS from `pkg.cloudflare.com`. Its fingerprint is not pinned: Cloudflare publishes none to compare with, and replaced the key in October 2025, so a pinned value would add no independent trust and would break installs at the next change. The key is refreshed on every run.
 - One remotely managed tunnel may publish all browser hostnames.
 - Store the tunnel token as a bearer secret, not in shell history, unit command text, repository, or general environment dumps.
 - Cloudflare Access policies should use least privilege, MFA/identity requirements, short sessions, and deny-by-default.
@@ -142,6 +160,8 @@ Default deny inbound. Permit only expected listeners. Where application egress a
 Verification checks both firewall policy and actual socket bindings; a firewall rule alone does not prove a service is private.
 
 Where UFW is active, opening PostgreSQL adds one rule per address for 5432 and 6432, with the comment `redgres-database`. Closing removes exactly those. A rule of the owner that says the same is left alone, and UFW is never turned on. If UFW is turned on later, the next hourly run adds the rules; `systemctl start redgres-access` does it at once. While UFW is off, the rules that are there stay. A rule of the owner that denies and stands earlier wins. The firewall of a hosting provider is outside of what Redgres sees.
+
+During the first setup port 8989 is open for the address of the owner only. On Ubuntu and Debian that is a UFW rule with the comment `redgres-bootstrap`. On AlmaLinux it is a rich rule of firewalld with the priority 8989, in the zone of the network interface, both saved and in force. When the console has its own address, a root helper removes every rule for 8989, in all zones.
 
 ## 8. Host resource guidance
 
