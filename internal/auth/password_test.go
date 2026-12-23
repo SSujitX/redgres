@@ -3,6 +3,7 @@ package auth
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestHashAndVerify(t *testing.T) {
@@ -60,7 +61,21 @@ func TestDummyHashVerifiesWithoutErrorPath(t *testing.T) {
 	if DummyHash() == "" {
 		t.Fatal("dummy hash missing")
 	}
-	VerifyUnknown("anything")
+	// The answer must not come faster than for a known name: a check takes many
+	// milliseconds, no check takes none.
+	fastest := func(check func()) time.Duration {
+		best := time.Hour
+		for range 3 {
+			start := time.Now()
+			check()
+			best = min(best, time.Since(start))
+		}
+		return best
+	}
+	known := fastest(func() { _ = Verify(DummyHash(), "anything") })
+	if unknown := fastest(func() { VerifyUnknown("anything") }); unknown < known/4 {
+		t.Fatalf("an unknown name answers in %v, a known one in %v", unknown, known)
+	}
 }
 
 // An unknown user name must cost exactly what a known one costs.
