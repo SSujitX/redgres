@@ -2,7 +2,8 @@
 # The two root helpers behind Terminal and Logs in the console (ADR-016). systemd
 # listens on their sockets and starts them on demand, so nothing runs while nobody
 # uses them. The terminal stays off until `redgres terminal on` sets its password.
-# Also the root job that keeps the logs of this server within their limit.
+# Also the root job that keeps the logs of this server within their limit, and the
+# limit for the journal that only redgres.service writes to (ADR-018).
 # Needs common.sh and app_install.sh to be sourced first.
 set -euo pipefail
 
@@ -16,7 +17,31 @@ redgres_sync_helper_units() {
   # Said here, because the callers only speak of Terminal and Logs.
   redgres_sync_log_tidy_units "${usage}" ||
     redgres_log 'limit for the server logs: NOT set up, so they can still grow. Run upgrade.sh with --repair to try again'
+  redgres_sync_own_journal "${usage}" ||
+    redgres_log 'limit for the journal of Redgres: NOT set up, so it can still grow. Run upgrade.sh with --repair to try again'
   return "${failed}"
+}
+
+# ARGS: USAGE. The unit of the running version is in place already, so journald is
+# only told the limit, or that nobody writes to that journal any more. Its lines
+# stay for the next update.
+redgres_sync_own_journal() {
+  local usage="$1" src conf
+  src="$(redgres_domain_unit_src)/journald@redgres.conf"
+  conf="${REDGRES_JOURNALD_CONF_DIR:-/etc/systemd}/journald@redgres.conf"
+  if [[ "${usage}" != *'logs tidy'* ]]; then
+    [[ -f "${conf}" ]] || return 0
+    /usr/bin/rm -f "${conf}"
+    systemctl stop systemd-journald@redgres.socket systemd-journald-varlink@redgres.socket systemd-journald@redgres.service >/dev/null 2>&1 || true
+    redgres_log 'log of Redgres: in the journal of the system again. What the version before wrote: journalctl --namespace=redgres'
+    return 0
+  fi
+  [[ -f "${src}" ]] || return 1
+  if ! /usr/bin/cmp -s "${src}" "${conf}"; then
+    redgres_install_file "${src}" "${conf}" 0644 || return 1
+    # It keeps the connections of its writers over a restart.
+    systemctl try-restart systemd-journald@redgres.service >/dev/null 2>&1 || true
+  fi
 }
 
 # ARGS: USAGE. The timer runs the job every hour, the path unit when the owner

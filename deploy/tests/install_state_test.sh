@@ -553,6 +553,51 @@ t 'the log limit follows the installed version, and what the owner disabled stay
   # A release without the unit files must not end the run either.
   rm "${W}/src/redgres-logs-tidy.path"
   redgres_sync_helper_units "${W}/new" | grep -q "NOT set up"'
+t 'redgres.service has a journal of its own as long as its version reads it' '
+  export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_DOMAIN_UNIT_SRC="${W}/src" REDGRES_JOURNALD_CONF_DIR="${W}/systemd"
+  export REDGRES_UNIT_PATH="${W}/units/redgres.service"
+  mkdir -p "${W}/units" "${W}/src"
+  cp "${REPO}/deploy/systemd/journald@redgres.conf" "${W}/src/"
+  systemctl() { printf "%s\n" "$*" >>"${W}/calls"; }
+  redgres_app_unit_runtime_lines() { echo "ExecStart=$1"; }
+  printf "#!/bin/sh\necho usage: redgres [serve, logs tidy] >&2; exit 2\n" >"${W}/new"
+  printf "#!/bin/sh\necho usage: redgres [serve] >&2; exit 2\n" >"${W}/old"; chmod +x "${W}/new" "${W}/old"
+  conf="${W}/systemd/journald@redgres.conf"
+  has() { grep -qx "LogNamespace=redgres" "${W}/units/redgres.service"; }
+  # Install of an older version: nothing of it.
+  redgres_write_unit_file "${W}/old"; redgres_sync_own_journal "$("${W}/old" 2>&1 || true)"
+  fails has
+  [[ ! -e "${conf}" && ! -e "${W}/calls" ]]
+  # Update, then the same version again.
+  redgres_write_unit_file "${W}/new"; redgres_sync_own_journal "$("${W}/new" 2>&1 || true)"
+  has
+  cmp "${conf}" "${W}/src/journald@redgres.conf"
+  grep -qx "try-restart systemd-journald@redgres.service" "${W}/calls"
+  : >"${W}/calls"; redgres_sync_own_journal "logs tidy"
+  [[ ! -s "${W}/calls" ]]
+  # A limit that somebody changed comes back, as the units do.
+  echo SystemMaxUse=4G >"${conf}"; redgres_sync_own_journal "logs tidy"
+  cmp "${conf}" "${W}/src/journald@redgres.conf"
+  # Rollback, also one that puts the previous release back after a failed update.
+  redgres_write_unit_file "${W}/old"
+  redgres_sync_own_journal "$("${W}/old" 2>&1 || true)" | grep -q "journalctl --namespace=redgres"
+  fails has
+  [[ ! -e "${conf}" ]]
+  grep -q "^stop systemd-journald@redgres.socket" "${W}/calls"
+  # A release without the file: said by the caller, and nothing else happens.
+  rm "${W}/src/journald@redgres.conf"
+  fails redgres_sync_own_journal "logs tidy"
+  redgres_sync_helper_units "${W}/new" | grep -q "limit for the journal of Redgres: NOT set up"'
+t 'every installer writes the same journal line, and the job sets the same limit aside' '
+  printf "#!/bin/sh\necho logs tidy >&2; exit 2\n" >"${W}/new"; chmod +x "${W}/new"
+  for script in install.sh install-dev.sh upgrade.sh scripts/install-summary.sh deploy/lib/app_install.sh; do
+    body="$(sed -n "/^redgres_app_unit_journal_line()/,/^}/p; /^redgres_app_unit_body()/,/^}/p" "${REPO}/${script}")"
+    [[ "$(bash -c "redgres_public_vault_source_ready() { return 1; }; redgres_app_unit_runtime_lines() { :; }; ${body}
+      redgres_app_unit_body \"\$1\"" - "${W}/new" | grep -cx "LogNamespace=redgres")" -eq 1 ]] || { echo "${script}"; exit 1; }
+  done
+  grep -qx "LogNamespace=redgres" "${REPO}/deploy/systemd/redgres.service"
+  grep -qx "SystemMaxUse=32M" "${REPO}/deploy/systemd/journald@redgres.conf"
+  [[ ! -d "${REPO}/internal" ]] || grep -q "ownJournal = 32 << 20" "${REPO}/internal/logtidy/logtidy.go"'
 t 'uninstall stops and removes every unit that the installer brings' '
   for file in "${REPO}"/deploy/systemd/*.{service,socket,timer,path}; do
     unit="${file##*/}"

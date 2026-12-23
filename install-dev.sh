@@ -819,6 +819,13 @@ redgres_public_adopt_legacy_vault_secret() {
   /usr/bin/rm -f "${manifest}" || return 1
 }
 
+# A journal of its own for redgres.service (ADR-018), for a version that reads it.
+# No release has the one without the other. ARGS: BINARY
+redgres_app_unit_journal_line() {
+  [[ -x "$1" && "$("$1" help 2>&1 || true)" == *'logs tidy'* ]] || return 0
+  printf 'LogNamespace=redgres\n'
+}
+
 redgres_app_unit_body() {
   local binary_path="$1"
   local vault_credential='' runtime_prelude='' exec_start="ExecStart=/usr/bin/env REDGRES_ENVIRONMENT=production REDGRES_LEGACY_VAULT_SECRET_FILE= ${binary_path} serve"
@@ -844,6 +851,7 @@ Type=simple
 User=redgres
 Group=redgres
 UMask=0077
+$(redgres_app_unit_journal_line "${binary_path}")
 EnvironmentFile=-/etc/redgres/redgres.env
 ${vault_credential}
 ${runtime_prelude}
@@ -1286,7 +1294,7 @@ REDGRES_INSTALL_SUMMARY
 _redgres_load_install_summary
 
 wait_for_healthz() {
-  redgres_wait_for_healthz "${HEALTHZ}" 20 || die "API check failed after install (check journalctl -u redgres)"
+  redgres_wait_for_healthz "${HEALTHZ}" 20 || die "API check failed after install (check journalctl --namespace=+redgres -u redgres)"
 }
 
 print_summary() {
