@@ -17,7 +17,9 @@ function matches(command: ServerCommand, words: string[]): boolean {
   return words.every((word) => text.includes(word));
 }
 
-/** Every command of the documentation. Choosing one puts it at the prompt and does not run it. */
+const commandsHere = serverCommands.filter((command) => !command.overSsh);
+
+/** The commands of the documentation that work in here. Choosing one puts it at the prompt and does not run it. */
 export default function CommandPanel({ disabled, onClose, onChoose }: CommandPanelProps) {
   const [filter, setFilter] = useState("");
   const field = useRef<HTMLInputElement>(null);
@@ -27,7 +29,7 @@ export default function CommandPanel({ disabled, onClose, onChoose }: CommandPan
       commandGroups
         .map((group) => ({
           ...group,
-          commands: serverCommands.filter((command) => command.group === group.id && matches(command, words)),
+          commands: commandsHere.filter((command) => command.group === group.id && matches(command, words)),
         }))
         .filter((group) => group.commands.length > 0),
     [filter],
