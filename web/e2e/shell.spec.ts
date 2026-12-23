@@ -718,6 +718,7 @@ test.describe("with a finger", () => {
       await expect(last).toBeInViewport({ ratio: 1 });
       if (width < 768) {
         await shellPage.keyboard.press("Escape");
+        await expect(nav).toBeHidden();
       }
     }
   });
