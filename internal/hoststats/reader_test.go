@@ -349,6 +349,29 @@ func TestDisks(t *testing.T) {
 	}
 }
 
+// The root of a container is a part of a disk that can also be mounted in it.
+func TestDisksInAContainer(t *testing.T) {
+	t.Parallel()
+	f := newFakeServer(t)
+	f.write("proc/self/mountinfo", `22 1 0:70 / / rw - overlay overlay rw
+23 22 8:48 /volumes/a /var/lib/docker rw - ext4 /dev/sdd rw
+24 22 8:64 /b /backup rw - ext4 /dev/sde rw
+`)
+	f.r.space = func(path string) (space, bool) {
+		rel, _ := filepath.Rel(f.r.root, path)
+		s, ok := map[string]space{
+			".":              {"0:70", 4096, 1000, 400, 350, 200, 150},
+			"var/lib/docker": {"8:48", 4096, 1000, 399, 349, 200, 149}, // somebody wrote in between
+			"backup":         {"8:64", 4096, 1000, 400, 350, 300, 150},
+		}[filepath.ToSlash(rel)]
+		return s, ok
+	}
+	got := f.after(func() {}).Disks
+	if len(got) != 2 || got[0].Mount != "/" || got[0].Type != "overlay" || got[1].Mount != "/backup" {
+		t.Fatalf("disks: %+v", got)
+	}
+}
+
 func TestCountersThatGoBack(t *testing.T) {
 	t.Parallel()
 	f := newFakeServer(t)

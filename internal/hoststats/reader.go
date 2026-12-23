@@ -309,6 +309,7 @@ func (r *reader) disks() []Disk {
 	var disks []Disk
 	done := map[string]bool{}
 	mounts := parseMounts(r.read("proc/self/mountinfo"))
+	var container space // whose / lies on one of the other disks
 	for _, m := range mounts[:min(len(mounts), maxMounts)] {
 		if done[m.device] || len(disks) == maxDisks {
 			continue
@@ -317,8 +318,12 @@ func (r *reader) disks() []Disk {
 		// Something else can stand on top of a mount: systemd hides /home from
 		// redgres.service. Devices with the number 0 have another one inside.
 		covered := s.device != m.device && !strings.HasPrefix(m.device, "0:") && m.kind != "zfs"
-		if !ok || s.total == 0 || covered {
+		again := container.total != 0 && s.block == container.block && s.total == container.total && s.files == container.files
+		if !ok || s.total == 0 || covered || again {
 			continue
+		}
+		if m.kind == "overlay" {
+			container = s
 		}
 		done[m.device] = true
 		disks = append(disks, Disk{

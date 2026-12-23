@@ -185,7 +185,7 @@ type careAsked struct {
 
 // careNow puts together what the console asked for and what the job says.
 // asked is how the last request of the console stands, last is the newest
-// action, which can also be a look that the timer started.
+// action, also one that this console did not ask for.
 func (s *Server) careNow(ask *careAsked, now time.Time) (asked, last *careRun) {
 	// In this order: a job that has gone before its file is read cannot write an
 	// end into it any more.
