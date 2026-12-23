@@ -146,3 +146,15 @@ export function nearest(points: Point[], t: number): number {
 export function withinWindow(points: Point[], end: number): Point[] {
   return points.filter((point) => point.t >= end - windowMs && point.t <= end);
 }
+
+/**
+ * Whether the label of the moment lies on the label of a time. It is 64 pixels wide, has a
+ * clear edge, and stays inside the ruler. The first time begins at the left end, and the
+ * others stand in the middle of their line, a quarter of the width apart.
+ */
+export function covers(moment: number, tick: number, width: number): boolean {
+  const half = tick === 0 ? 29 : 18;
+  const middle = tick === 0 ? half : (tick * width) / 4;
+  const at = Math.min(Math.max(moment * width, 32), width - 32);
+  return Math.abs(at - middle) < 32 + half + 6;
+}

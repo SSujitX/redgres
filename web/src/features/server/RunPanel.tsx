@@ -28,7 +28,8 @@ export default function RunPanel({ run, silentSince, news, rebootNeeded, onNavig
   }
   const at = run.ended_at ? `${formatMinute(run.ended_at)} UTC` : "";
   const took = run.ended_at && run.started_at ? Date.parse(run.ended_at) - Date.parse(run.started_at) : NaN;
-  const when = [at, took >= 1000 ? `took ${duration(took)}` : ""].filter(Boolean).join(", ");
+  const began = run.failed !== "not_started";
+  const when = [at, began && took >= 1000 ? `took ${duration(took)}` : ""].filter(Boolean).join(", ");
   if (!run.failed) {
     return (
       <section className={news ? "care-run care-run-done" : "care-section care-run-past"} aria-label="Last action">
@@ -71,7 +72,7 @@ export default function RunPanel({ run, silentSince, news, rebootNeeded, onNavig
       </p>
       {next === "helper" ? <CopyCommand text={startHelper} label="Copy the command that starts the helper" /> : null}
       <p className="care-run-step">{when}</p>
-      <Output run={run} />
+      {began ? <Output run={run} /> : null}
     </section>
   );
 }

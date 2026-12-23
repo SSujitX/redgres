@@ -39,9 +39,9 @@ it("says how the server is doing before anything else, and what uses it", async 
   await open();
   expect(screen.getByText("db-1 has been running for 41 days. Nothing is running out.")).toBeInTheDocument();
   expect(screen.queryByText(/form-warning/)).toBeNull();
-  expect(row(/^PostgreSQL/)).toHaveTextContent("PostgreSQL27 processes6.8%1.2\u00a0GB");
+  expect(row(/^PostgreSQL/)).toHaveTextContent("PostgreSQL27 processes6.8%1.2 GB");
   expect(row(/^Everything else/)).toHaveTextContent("The system and other programs");
-  expect(screen.getByText("41.3\u00a0GB free").parentElement).toHaveTextContent("of 78.2\u00a0GB");
+  expect(screen.getByText("41.3 GB free").parentElement).toHaveTextContent("of 78.2 GB");
   expect(screen.queryByRole("button", { name: "Clean up" })).toBeNull();
   expect(screen.getByText("0.42, 0.31, 0.20")).toBeInTheDocument();
 });
@@ -55,7 +55,7 @@ it("shows one moment in all charts with the arrow keys, says it in words, and go
   fireEvent.keyDown(slider, { key: "PageDown" });
   expect(slider).toHaveAttribute("aria-valuenow", "-5");
   expect(slider.getAttribute("aria-valuetext")).toMatch(
-    /^10:37:0\d UTC\. Processor \d+% busy\. Memory \d+% used\. Network \d+ KB\/s received, [\d.]+ MB\/s sent\. Disk activity \d+ KB\/s read, [\d.]+ [KM]B\/s written\.$/,
+    /^10:37:0\d UTC\. Processor \d+% busy\. Memory \d+% used\. Network [\d.]+ KB\/s received, [\d.]+ MB\/s sent\. Disk activity [\d.]+ KB\/s read, [\d.]+ [KM]B\/s written\.$/,
   );
   expect(container.querySelectorAll(".track-moment")).toHaveLength(4);
   expect(screen.getByText("5 minutes ago")).toBeInTheDocument();
@@ -143,7 +143,7 @@ it("says that something is not measured instead of 0", async () => {
   expect(screen.getByText("Not measured")).toBeInTheDocument();
   expect(within(row(/^PostgreSQL/)).getAllByLabelText("Not measured")).toHaveLength(2);
   expect(within(row("postgres")).getAllByLabelText("Not measured")).toHaveLength(1);
-  expect(screen.getByText(/^Redgres measures while it runs\. It started to at \d\d:\d\d UTC\.$/)).toBeInTheDocument();
+  expect(screen.getByText(/^Redgres measures while it runs, and began at \d\d:\d\d UTC\.$/)).toBeInTheDocument();
 });
 
 it("stays a page on a server that hides everything", async () => {
@@ -162,7 +162,7 @@ it("says for each part what a server hides while it shows the rest", async () =>
   expect(screen.getByText("This server does not let Redgres tell its services apart.")).toBeInTheDocument();
   expect(screen.getByText("This server does not let Redgres see its processes.")).toBeInTheDocument();
   expect(screen.getByText("It does not say what it is.")).toBeInTheDocument();
-  expect(screen.getByText("41.3\u00a0GB free")).toBeInTheDocument();
+  expect(screen.getByText("41.3 GB free")).toBeInTheDocument();
 });
 
 it("orders the processes by processor or by memory", async () => {

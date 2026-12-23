@@ -97,6 +97,11 @@
   transform: translateX(-50%);
 }
 
+/* Half a word beside the moment would look broken. */
+.timeline-ruler > .timeline-under {
+  visibility: hidden;
+}
+
 /* The one loud thing on the page: the moment that all numbers belong to. */
 .timeline-playhead {
   position: absolute;
@@ -337,6 +342,8 @@
 
 .service-use tbody th {
   width: 100%;
+  /* Two lines fill the row. A third one makes it higher. */
+  padding-block: 7px;
   text-align: left;
 }
 
@@ -752,6 +759,10 @@
   color: var(--muted);
 }
 
+.care-version > span:not(.care-arrow) {
+  display: inline-block;
+}
+
 .care-version b {
   color: var(--ink);
   font-weight: 600;
@@ -927,7 +938,7 @@
 }
 
 .care-run > .copy-command {
-  margin-top: var(--space-3);
+  margin-block: var(--space-3);
 }
 
 .care-run .command-line {
@@ -982,6 +993,19 @@
   max-width: 68ch;
 }
 
+@media (max-width: 1179px) {
+  /* The name and what it is for, and the versions below. */
+  .care-packages > li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .care-version {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    font-size: var(--text-sm);
+  }
+}
+
 @media (max-width: 767px) {
   .care-page > .care-section ~ .care-section {
     margin-top: var(--space-7);
@@ -994,17 +1018,6 @@
 
   .care-scope {
     width: 100%;
-  }
-
-  /* The name and what it is for, and the versions below. */
-  .care-packages > li {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .care-version {
-    grid-row: 2;
-    grid-column: 1 / -1;
-    font-size: var(--text-sm);
   }
 
   .care-run {

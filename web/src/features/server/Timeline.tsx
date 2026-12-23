@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { Stats } from "../../api/server";
-import { draw, fromStats, highest, nearest, roof, stretches, windowMs, type Measure, type Point } from "./series";
+import { covers, draw, fromStats, highest, nearest, roof, stretches, windowMs, type Measure, type Point } from "./series";
 import { clock, duration, notMeasured, rate, roundRate, share, sizeOf } from "./words";
 
 /** `up` grows from the base, `down` hangs below it, so that two lines are told apart by their place. */
@@ -118,7 +118,11 @@ export default function Timeline({ stats, points, everyMs, complete, strained, s
           onPointerDown={point}
         >
           {ticks.map((tick, index) => (
-            <span key={tick} style={{ left: `${index * 25}%` }}>
+            <span
+              key={tick}
+              className={moment && covers((moment.t - from) / windowMs, index, ruler.current?.clientWidth ?? 0) ? "timeline-under" : undefined}
+              style={{ left: `${index * 25}%` }}
+            >
               {tick}
             </span>
           ))}
@@ -184,7 +188,7 @@ export default function Timeline({ stats, points, everyMs, complete, strained, s
         );
       })}
       {since ? (
-        <p className="timeline-since">Redgres measures while it runs. It started to at {clock(since).slice(0, 5)} UTC.</p>
+        <p className="timeline-since">Redgres measures while it runs, and began at {clock(since).slice(0, 5)} UTC.</p>
       ) : null}
     </section>
   );

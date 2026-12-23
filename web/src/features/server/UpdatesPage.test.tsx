@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { careRun, calmStats, foreignState, quietState, running, serverNow, unseenState, waitingPackages, waitingState } from "../../../e2e/server-data";
 import UpdatesPage from "./UpdatesPage";
@@ -222,6 +222,9 @@ it("leads on from a failure", async () => {
   care.run = careRun({ failed: "not_started" });
   await open();
   expect(screen.getByRole("button", { name: "Copy the command that starts the helper" })).toBeInTheDocument();
+  // Nothing ran, so there is no output and no duration.
+  expect(screen.queryByRole("button", { name: "Show the output" })).toBeNull();
+  expect(section("Last action")).not.toHaveTextContent("took");
 });
 
 it("keeps an old result small, at the end of the page", async () => {
@@ -327,7 +330,8 @@ it("keeps the dialog open with the reason when the server refuses", async () => 
   asked = [];
   await agree("Restart Redis");
   expect(within(dialog).getByRole("alert")).toHaveTextContent("Something changed since you opened this page.");
-  await waitFor(() => expect(asked.length).toBeGreaterThan(0));
+  await settle();
+  expect(asked).toEqual(["care"]);
   fireEvent.change(within(dialog).getByLabelText(/password/i), { target: { value: "again" } });
   expect(within(dialog).getByRole("button", { name: "Restart Redis" })).toBeDisabled();
 });

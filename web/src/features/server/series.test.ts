@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { Stats } from "../../api/server";
-import { draw, fromHistory, fromStats, highest, lately, nearest, roof, stretches, together, windowMs, withinWindow, type Point } from "./series";
+import { covers, draw, fromHistory, fromStats, highest, lately, nearest, roof, stretches, together, windowMs, withinWindow, type Point } from "./series";
 
 const point = (t: number, more: Partial<Point> = {}): Point => ({
   t,
@@ -89,4 +89,14 @@ it("finds the point closest to a time", () => {
 it("keeps one hour", () => {
   const points = [point(-1), point(0), point(windowMs), point(windowMs + 1)];
   expect(withinWindow(points, windowMs).map(({ t }) => t)).toEqual([0, windowMs]);
+});
+
+it("clears a time that the moment lies on, and only that one", () => {
+  const under = (moment: number, width: number) => [0, 1, 2, 3].filter((tick) => covers(moment, tick, width));
+  expect(under(0.58, 608)).toEqual([2]);
+  expect(under(0.62, 608)).toEqual([]);
+  expect(under(0.5, 1040)).toEqual([2]);
+  // At the left end the label is kept inside.
+  expect(under(0, 734)).toEqual([0]);
+  expect(under(1, 734)).toEqual([]);
 });
