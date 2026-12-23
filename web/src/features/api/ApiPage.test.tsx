@@ -232,7 +232,6 @@ describe("deleting a key", () => {
   it("closes the ticket of the key it deletes", async () => {
     const state = server();
     await open();
-    await screen.findByText("claude laptop"); // or the first list has the name already, and it counts as taken
     state.list = { ...state.list, keys: [key("new laptop")] };
     await makeKey();
     fireEvent.click(await screen.findByRole("button", { name: "Delete new laptop" }));
