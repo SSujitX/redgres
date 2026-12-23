@@ -30,6 +30,14 @@ t() {
     fails() { local rc=0; ( set -e; "$@" ) >"${W}/fails.out" 2>&1 || rc=$?; [[ "${rc}" -ne 0 ]]; }
     # Not "COMMAND | grep -q": grep leaves at the first match, and what comes after it ends COMMAND.
     prints() { local want="$1" text; shift; text="$("$@")"; grep -q -- "${want}" <<<"${text}"; }
+    # Root cannot give a file to an account that this host does not have.
+    accounts=1; { id redgres && id postgres; } >/dev/null 2>&1 || accounts=0
+    if [[ "${EUID}" -eq 0 && "${accounts}" -eq 0 ]]; then
+      eval "as_installed_$(declare -f redgres_write_file)"
+      redgres_write_file() { as_installed_redgres_write_file "$1" "$2" root; }
+    fi
+    belongs() { [[ "${EUID}" -ne 0 || "${accounts}" -eq 0 || "$(stat -c %U:%G "$2")" == "$1" ]]; }
+    trap "echo \"failed: \${BASH_COMMAND}\"" ERR
     said() { grep -Fq -- "$1" "${W}/fails.out" || { cat "${W}/fails.out"; return 1; }; }
     '"${body}" 2>&1)" || rc=$?
   if [[ "${rc}" -eq 0 ]]; then
@@ -542,6 +550,7 @@ t 'what root and Docker read for pgAdmin never comes from the web process' '
   pass="$(cat "${dir}/pgadmin.pass")"; master="$(cat "${dir}/pgadmin.master")"
   [[ "${#pass}" -eq 32 && "${#master}" -eq 32 && "$(cat "${copies}/pgadmin.pass") $(cat "${copies}/pgadmin.master")" == "${pass} ${master}" ]]
   [[ "$(stat -c %a "${dir}") $(stat -c %a "${dir}/pgadmin-compose.env")" == "700 600" ]]
+  belongs redgres:redgres "${copies}/pgadmin.pass"; belongs root:root "${dir}/pgadmin.pass"
   echo "x; touch /tmp/ran" >"${copies}/pgadmin.pass"; ln -sf "${W}/victim" "${copies}/pgadmin.master"
   redgres_write_pgadmin_files
   [[ "$(cat "${dir}/pgadmin-compose.env")" == "PGADMIN_DEFAULT_EMAIL=admin@redgres.com"$'"'\n'"'"PGADMIN_DEFAULT_PASSWORD=${pass}" ]]
@@ -711,6 +720,7 @@ t 'a repeated install leaves an open PostgreSQL open, and a closed one closed' '
   run() { redgres_write_postgres_listen "${W}/listen.conf"; redgres_configure_fresh_pgbouncer >/dev/null; }
   run
   [[ "$(cat "${W}/listen.conf")" == "listen_addresses = '"'127.0.0.1'"'" ]]
+  belongs postgres:postgres "${W}/listen.conf"
   grep -qx "listen_addr = 127.0.0.1" "${W}/pgbouncer.ini"; grep -qx "auth_type = scram-sha-256" "${W}/pgbouncer.ini"
   cp "${W}/pgbouncer.ini" "${W}/closed.ini"
   run; cmp "${W}/pgbouncer.ini" "${W}/closed.ini"
@@ -808,14 +818,23 @@ t 'the job for updates follows the installed version, and what the owner disable
 t 'only one update or rollback runs at a time' '
   export REDGRES_OPT_ROOT="${W}/opt"
   mkdir -p "${W}/opt/releases/1.0.0"; printf "#!/bin/sh\n" >"${W}/opt/releases/1.0.0/redgres"; chmod +x "${W}/opt/releases/1.0.0/redgres"
-  ( exec 8<"${W}/opt"; flock 8; : >"${W}/held"; sleep 5 ) &
+  # Every account can lock a folder that it can open, so that must not count.
+  exec 7<"${W}/opt"; flock --shared 7; ( redgres_lock_releases )
+  ( redgres_lock_releases; : >"${W}/held"; sleep 5 ) &
   until [[ -e "${W}/held" ]]; do sleep 0.05; done
   before="$(ls -lR "${W}/opt")"
-  fails redgres_rollback_apply 1.0.0; said "another update or rollback of Redgres is running"
+  fails redgres_rollback_apply 1.0.0; said "is running on this server (process $$), so nothing"
   fails redgres_update_apply "${W}/any.tar.gz"; said "another update or rollback of Redgres is running"
   [[ "$(ls -lR "${W}/opt")" == "${before}" ]]
   wait
-  ( redgres_lock_releases; redgres_lock_releases )'
+  ( redgres_lock_releases; redgres_lock_releases )
+  lock="$(redgres_release_lock_dir)"; [[ "$(stat -c %a "${lock}")" == 700 ]]
+  mkdir "${W}/victim"; chmod 755 "${W}/victim"; rm -r "${lock}"; ln -s "${W}/victim" "${lock}"
+  fails redgres_lock_releases; said "not the folder"; [[ "$(stat -c %a "${W}/victim")" == 755 && -z "$(ls "${W}/victim")" ]]
+  # The console job asks the same file before a restart.
+  file="$(REDGRES_OPT_ROOT=/opt/redgres; redgres_release_lock_dir)/lock"
+  [[ "${file}" == /run/redgres-release/lock ]]
+  [[ ! -d "${REPO}/internal" ]] || grep -Fq "releaseLock = \"${file}\"" "${REPO}/internal/carejob/services.go"'
 t 'a release brings the upgrade script for the console, and it takes the agreed version only' '
   grep -Eq "^cp -a .* upgrade.sh .*installer/\"$" "${REPO}/deploy/build-release.sh"
   body="$(sed -n "/^REPAIR=0$/,/^done$/p;/^\[\[ -z ..{EXPECT}/p" "${REPO}/upgrade.sh")"
@@ -851,7 +870,7 @@ t 'redgres.service has a journal of its own as long as its version reads it' '
   cmp "${conf}" "${W}/src/journald@redgres.conf"
   # Rollback, also one that puts the previous release back after a failed update.
   redgres_write_unit_file "${W}/old"
-  redgres_sync_own_journal "$("${W}/old" 2>&1 || true)" | grep -q "journalctl --namespace=redgres"
+  prints "journalctl --namespace=redgres" redgres_sync_own_journal "$("${W}/old" 2>&1 || true)"
   fails has
   [[ ! -e "${conf}" ]]
   grep -q "^stop systemd-journald@redgres.socket" "${W}/calls"
@@ -917,7 +936,7 @@ t 'a Redis compose file that Docker or Redgres does not understand is left alone
   prints "was not changed" redgres_redis_log_limit
   cmp "${W}/before" "${W}/etc/redis-compose.yml"; rm "${W}/refuse"
   sed -i "s/redgres-redis/my-redis/" "${W}/etc/redis-compose.yml"; cp "${W}/etc/redis-compose.yml" "${W}/before"
-  redgres_redis_log_limit | grep -Fqx "        max-size: \"10m\""
+  prints "^        max-size: \"10m\"$" redgres_redis_log_limit
   cmp "${W}/before" "${W}/etc/redis-compose.yml"
   mv "${W}/before" "${W}/real"; ln -sf "${W}/real" "${W}/etc/redis-compose.yml"
   redgres_redis_log_limit >/dev/null; [[ -L "${W}/etc/redis-compose.yml" ]]
