@@ -81,10 +81,15 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `UrlText` | A URL in the page. It wraps after a separator, not inside a name |
 | `NameText` | A database, role, user or key name that may be long. It wraps after `_`, `.`, `-` or `:`, not inside a word |
 | `.command-line` | A command the owner runs in a terminal, on its own line |
-| `CommandLine`, `CopyBlock` | A server command of the documentation: title, what it changes or stops, the command, **Copy** and **Put into terminal**. `CopyBlock` is the part below the title, for any text to copy whole |
+| `CommandText` | The text of a command that may wrap: each line on its own, the rest of a long line indented, options and paths in one piece |
+| `CopyCommand` | One command with **Copy** beside it, for a page that waits until the owner has run it |
+| `.command-effect`, `.command-effect-stops` | What a command does to the server, in words: ink for a change, `warning` for an interruption |
+| `CommandLine`, `CopyBlock` | A server command of the documentation: title, what it changes or stops, the command in the full width, and **Copy** and **Put into terminal** below it at the right. `CopyBlock` is the part below the title, for any text to copy whole |
 | `.ticket-url` | A URL in a credential ticket: one line that scrolls sideways |
 | `.terminal-frame`, `.terminal-bar` | The one frame of the terminal page. It holds the question for the password, the shell and every state between, so nothing jumps when the state changes |
-| `.log-lines` | Lines of a log in shared columns: time, level, origin, text. No zebra, no boxes; only a warning or an error has a mark, and its word |
+| `LockoutText` | What went wrong and, after too many attempts, the countdown, as one message. Sign-in, Terminal and, through `Dialog`, Change password |
+| `.steady-label` | The label of a button that changes while it works. `data-longest` holds the width |
+| `.log-lines` | Lines of a log in shared columns: time, level, origin, text. No zebra, no boxes; only a warning or an error has a mark, and its word, and only a line that is cut has a chevron |
 | `confirmLeave`, `useLeaveGuard` (`leaveGuard.ts`) | Everything that leaves a page asks here first, so a one-time password can stop it |
 | `ServiceLead` with `.service-row`, `StateText` | One service or tool: mark, name, purpose, state. Overview, System and Expert tools share it |
 | `.browse` and `.browse-row` | A full-width list of things to open, for databases and ACL users |
@@ -103,12 +108,13 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `.open-more` | What is needed rarely, closed under its name: the settings and data removal of a database |
 | `.loading-line` and the page skeletons | The first load. A skeleton has the shape of the content it stands for, and it does not move. What is known before the answer (service names, labels) is already real text |
 
-`.table-wrap`, `.row-grid-wrap` and `.ticket-url` fade at the edge while there is more to scroll to, in browsers that support scroll-driven animation.
+`.table-wrap`, `.row-grid-wrap` and `.ticket-url` fade at the edge while there is more to scroll to, and so do the navigation, the list of logs and the contents beside an article at their lower edge, in browsers that support scroll-driven animation.
 
 ## 3. Authenticated application shell
 
 - **Sidebar**, 248px on `canvas`: wordmark, navigation, then health and version. Overview stands alone; the PostgreSQL and Redis groups carry their mark; the pages about the server follow after a gap. The set of pages never changes while navigating, so nothing jumps. Entries and wordmark are links (`PageLink`), so a page can be opened in a new tab. "Create database" is an action and a button: it appears as a plus on the Databases row while a PostgreSQL page is open.
 - **Rail**, 69px between 768 and 1023px: icons with a label on hover and focus.
+- **Low windows**: under 720px of height (800px for touch) the gaps between the groups go from 18 to 8px, and for a mouse the rows from 34 to 30px. The rail has 36px rows under 768px of height for a mouse; under 640px, or 768px for touch, it scrolls and its labels are for screen readers only. Touch rows stay 44px.
 - **Drawer** under 768px, opened from the top bar, 300px wide and at most 86% of the screen. It traps focus, closes on selection and Escape, and restores focus.
 - **Top bar**, 60px (56px on phones), white; a rule appears only when content scrolls under it. Search at the left edge of the page content; help, theme and the owner menu at its right edge. The page names itself in its title, not in the bar. On phones search becomes an icon, and Help leaves: Documentation is in the drawer.
 - Health in the sidebar comes from the shell-owned status request. Below 1024px it is a mark in the top bar that opens System. No shell surface shows hostnames, URLs or DSNs.
@@ -129,7 +135,7 @@ Breakpoints describe behavior, not device brands:
 | 320–599px | top bar and drawer | One column, 16px gutters. Dialogs are bottom sheets, and their actions share the width |
 | 600–767px | top bar and drawer | One column, 16px gutters. Dialogs float again |
 | 768–1023px | 69px rail and top bar | 28px gutters |
-| 1024px and above | 248px sidebar and top bar | 40px gutters |
+| 1024px and above | 248px sidebar and top bar | 40px gutters. Logs shows its list beside the lines only from 1280px |
 
 Required responsive invariants:
 

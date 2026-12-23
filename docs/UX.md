@@ -30,7 +30,8 @@ The user is the owner of one server. The main tasks: see whether everything is r
 
 - The sidebar, 1024px and wider, holds the wordmark (opens Overview), the navigation, the health word and the version.
 - Navigation entries are links. Ctrl/Cmd-click or a middle click opens the page in a new tab; a plain click stays in the console.
-- The rail, 768 to 1023px, holds icons only. A label appears on hover and on keyboard focus.
+- The rail, 768 to 1023px, holds icons only. A label appears on hover and on keyboard focus. In a window too low for all icons the rail scrolls, and the labels are left to screen readers.
+- Every page stays reachable in a low window: entries and gaps get smaller first, and what still does not fit scrolls, with a fade at the lower edge.
 - The drawer, below 768px, opens with **Open menu** and starts on the current page. It closes on selection, Escape, **Close menu** or a press on the backdrop.
 - **Create database** is a plus on the Databases row of the sidebar and the drawer. It is there only while a PostgreSQL page is open.
 - The top bar holds **Search**, **Help** (opens Documentation), the theme button and the owner menu. Phones leave out Help.
@@ -71,7 +72,7 @@ The user is the owner of one server. The main tasks: see whether everything is r
 - The sign-in page shows no service state, host, version or counts.
 - **Username** has the focus when the page opens.
 - A wrong user name and a wrong password give the same answer: **Invalid username or password.** The password is then focused and selected.
-- After too many attempts the button is disabled and a countdown shows, for example "Try again in 1:30 minutes." **Change password** does the same.
+- After too many attempts the button is disabled, and one message says what happened and counts down, for example "Too many login attempts. Try again in 1:30 minutes." **Change password** and **Terminal** do the same.
 - **Change password** says what is wrong before anything is sent: fewer than 15 characters, or two entries that differ. The button waits until both are right.
 - Screen readers hear the countdown at its start and end only.
 - **Sign out** closes the console and drops every ticket, dialog and typed value with it.
@@ -367,16 +368,17 @@ The server side of each step is in [DOMAIN_AND_NETWORK.md](DOMAIN_AND_NETWORK.md
 
 A root shell on this server. The rules behind it are in [ADR-016](decisions/ADR-016-terminal-and-logs.md); the messages in [API.md](API.md).
 
-- **Off**: the page says what the terminal is and shows the one command that turns it on, with **Copy** and **Check again**. The console cannot turn it on by itself.
+- **Off**: the page says what the password is for and shows the one command that turns it on, with **Copy** and **Check again**. The console cannot turn it on by itself.
 - **Not encrypted**: the console was opened over plain HTTP. The page says to connect a domain first and links to Domain & Network, or to use the SSH port forward, whose command it shows.
-- **Ready**: one password field, **Terminal password**, and **Connect**. Above it one sentence says what follows: every command runs as root on the named server. If a shell is still running, the sentence says since when, and the button reads **Go on with it**. After too many wrong passwords the button waits with a countdown, as on the sign-in page.
+- **Ready**: one password field, **Terminal password**, and **Connect**. Above it one sentence says what follows: every command runs as root on the named server. If a shell is still running, the sentence says since when, and the button reads **Reconnect**. The attempt that is one too many locks the button at once, with the same message as on the sign-in page. The name `root@host` stands in the frame only once it is known.
 - **Open**: the terminal takes the whole workspace. One line above it holds the name `root@host`, the state, **Commands**, the text size and **End**. The theme follows the console, light or dark.
-- **Commands** opens a list beside the terminal, below it on a phone: every command of the documentation, grouped and filtered by typing. Choosing one puts it at the prompt and does not run it. Placeholders such as `NAME` are selected in words, not filled in.
+- **Commands** opens a list beside the terminal, below it on a phone: every command of the documentation, grouped and filtered by typing, each shown whole. In a window narrower than 1024px or lower than 560px the list covers the terminal until it is closed or a command is chosen. Choosing one puts it at the prompt and does not run it. Placeholders such as `NAME` are selected in words, not filled in.
 - The connection survives a change of page: Terminal can be left and opened again without the password. Its entry in the navigation then carries a mark. A reload or a new tab asks again.
-- **Connection lost**: the screen stays, a line says that Redgres is trying again. After two minutes it asks for the password.
-- **Locked** after 30 minutes without typing, and when the password was changed on the server: the screen is covered, the shell goes on, the password opens it.
+- **Connection lost**: the screen stays, and the state says that Redgres is trying again, on a phone in one word, **Reconnecting**. After two minutes it asks for the password.
+- **Locked** after 30 minutes without typing, and when the password was changed on the server: the screen is covered, the shell goes on, the password opens it. The heading names the state (**Locked**, **Opened elsewhere**, **Connection lost**), and the sentence below says why.
 - **Ended**: the last output stays readable, a line says why it ended, and **New shell** starts over.
 - **End** asks only when a command is running. Sign-out disconnects; a command that is running goes on, and the page says so when it is opened again.
+- A command chosen while a program runs is not inserted: the page shows it with **Discard** and **Insert anyway**.
 - Pasting several lines asks first when the program in the terminal would run them at once.
 - All keys go to the shell, Tab as well. Ctrl+Shift+Up (⌘⇧↑ on a Mac) leaves the terminal for the line above it; the name of the terminal says so to a screen reader. Ctrl+C copies when text is marked and interrupts when none is. Ctrl+W closes the tab in every browser, so while the shell has the keys the browser asks first.
 - The first Tab stop of the line above is **Read the output aloud**, visible only when it has the focus. It turns on announcements for screen readers, which would be noise for everyone else.
@@ -385,9 +387,12 @@ A root shell on this server. The rules behind it are in [ADR-016](decisions/ADR-
 
 ## Logs
 
-- The sources stand in a list, grouped as Redgres, PostgreSQL, Redis, Tools and Server, each with its own log. A source that does not exist on this server is listed last and says **Not on this server**. Below 1024px the list is a field to choose from.
+What each part of the server writes down, one log at a time.
+
+- The sources stand in a list, grouped as Redgres, PostgreSQL, Redis, Tools and Server, each with its own log. A source that does not exist on this server is listed last and says **Not on this server**. Below 1280px the list is a field to choose from, so that the lines keep the width.
 - A log opens at its newest lines and is **live**: new lines appear every two seconds. Scrolling up or marking text holds the view still and counts what arrived; **Newest** goes back down. The button **Live** pauses it, and it rests while the tab is hidden. New lines that appear by themselves do not count as use of the session, so an open page is signed out like an idle one.
-- Each line has its time, a word and mark for warnings and errors, where it came from, and its text in the fixed-width face. The DETAIL, HINT and STATEMENT lines that PostgreSQL writes after an error stand under it, without a mark of their own. A long line is cut to one row until it is opened. A day line stands between two days. Times are in the time zone of the reader; the full UTC time is in the title.
+- Each line has its time, a word and mark for warnings and errors, where it came from, and its text in the fixed-width face. The DETAIL, HINT and STATEMENT lines that PostgreSQL writes after an error stand under it, without a mark of their own. A long line is cut to one row until it is opened; only a line that is cut, or under the pointer or the focus, has a chevron. A day line stands between two days. Times are in the time zone of the reader; the full UTC time is in the title.
+- Where a line came from has its own column when the lines differ, and always in **Database server**, where it is the role and the database. When all lines share one origin it stands once, beside the name of the log. The journal is a store, not an origin, and is not named.
 - Filters: **All**, **Warnings**, **Errors**; a time (15 minutes, 1 hour, 24 hours, 7 days, everything); a text. Matching text is marked. The filter in use is said in the empty state: "No errors in the last hour."
 - Scrolling to the top loads older lines. When the server stopped a long search early, the page says so and offers **Look further back**.
 - **Copy** takes the lines on the page, **Save** writes them to a file.
@@ -396,11 +401,12 @@ A root shell on this server. The rules behind it are in [ADR-016](decisions/ADR-
 ## Documentation
 
 - The contents are grouped: **Start**, **PostgreSQL**, **Redis**, **Server**, **Help**. An article is complete: what the thing is, what to do step by step, what can go wrong.
-- A server command stands below its title with **Copy** and **Put into terminal**, which opens the terminal with the command at the prompt, not run. One that alters the server says **Makes a change.** before the command, one that stops a service or ends connections **Causes an interruption.** All others only read. A long command wraps, and the rest of the line stands a little to the right. What is copied is the command itself.
-- Program code and commands for another computer have **Copy** only.
+- A server command stands below its title in the full width of the text, with **Copy** and **Put into terminal** under it. The second opens the terminal with the command at the prompt, not run. One that alters the server says **Makes a change.** before the command, one that stops a service or ends connections **Causes an interruption.** All others only read. The list of commands in the terminal uses the same words and colours. A long command wraps between words, never inside a path, unless the path alone is longer than the line, and the rest of the line stands a little to the right. What is copied is the command itself.
+- Program code, commands for another computer, and commands that turn the terminal on or remove Redgres have **Copy** only.
+- A command opened from Search has a quiet ground until the next press, so that it can be found in the list.
 - **All commands** lists every command on one page, by subject, with the field **Filter commands** at the top. While something is typed there, the list of subjects is hidden. The contents have no filter: five groups are quick to read, and Search finds the rest.
 - An article with four headings or more lists them under **In this article**, from 1540px beside the text. **Previous** and **Next** at the end follow the order of the contents.
-- Articles name buttons and pages exactly as the console does, and commands exactly as the installed release does.
+- Articles name buttons, pages and logs exactly as the console does, and commands exactly as the installed release does.
 - From 1024px the article stands beside the contents, which stay in view and scroll on their own. Below, it replaces them and **Back to documentation** returns.
 - An article is a step in the browser history: Back returns to the list, on the article it came from, and a reload keeps the article open.
 - Articles and commands are part of the application. The commands are data (`web/src/features/docs/commands.ts`), so that the articles, **All commands** and the terminal show the same.
