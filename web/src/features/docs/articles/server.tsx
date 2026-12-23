@@ -13,7 +13,8 @@ export function Terminal() {
       <H2>Turn it on</H2>
       <p>
         This works only on the server, so that nobody who breaks into the console can do it. Connect with SSH once, run
-        this and type your Redgres password. If you did not sign in as root, type <code>sudo -i</code> first.
+        this and type your Redgres password. If you did not sign in as root, type <code>sudo -i</code> first, or{" "}
+        <code>su -</code> on a Debian without it.
       </p>
       <Cmd id="terminal-on" />
       <p>
@@ -525,8 +526,8 @@ export function Updates() {
   return (
     <>
       <Lead>
-        Redgres updates itself with one command. Ubuntu, PostgreSQL, PgBouncer and Docker are updated separately, with the
-        tools of Ubuntu. Make a backup before both.
+        Redgres updates itself with one command. The system, PostgreSQL, PgBouncer and Docker are updated separately, with
+        the tools of Ubuntu or Debian. Make a backup before both.
       </Lead>
       <H2>Update Redgres</H2>
       <ol>
@@ -549,7 +550,7 @@ export function Updates() {
         Read what it printed, remove the cause and run it again.
       </p>
       <Cmd id="update-repair" />
-      <H2>Update Ubuntu, PostgreSQL and Docker</H2>
+      <H2>Update the system, PostgreSQL and Docker</H2>
       <p>
         Security updates matter most here. Choose a quiet hour: PostgreSQL and the containers can restart. The update
         stays within your PostgreSQL version. It never goes from 17 to 18.
@@ -712,7 +713,8 @@ export function FirewallPorts() {
     <>
       <Lead>
         Redgres needs no open port of its own once a domain is connected. Only SSH has to be reachable from outside, and
-        PostgreSQL if you open it to other computers. This article shows how to check that, and how to use the firewall of Ubuntu, called UFW.
+        PostgreSQL if you open it to other computers. This article shows how to check that, and how to use the firewall UFW.
+        Ubuntu has it. On Debian you install it first, with <code>apt-get install ufw</code>.
       </Lead>
       <H2>Which port is for whom</H2>
       <div className="doc-table-wrap">
@@ -861,7 +863,7 @@ export function ServerHealth() {
       </p>
       <H2>Clock</H2>
       <p>
-        A wrong clock breaks certificates, the sign-in and the order of backups. Ubuntu sets it by itself.
+        A wrong clock breaks certificates, the sign-in and the order of backups. The system sets it by itself.
       </p>
       <Cmd id="health-time" />
       <H2>Once a month</H2>
@@ -926,7 +928,7 @@ export function DiskSpace() {
       <p>
         A job looks at them every hour, and right after you change the limit. Half of the limit is for the journal of the
         system, a quarter for PostgreSQL and PgBouncer, and a quarter for the files <code>syslog</code>,{" "}
-        <code>auth.log</code> and <code>kern.log</code>. When one of the three is over its share, its oldest lines go, also
+        <code>auth.log</code> and <code>kern.log</code>. Debian writes these three only if <code>rsyslog</code> is installed. When one of the three is over its share, its oldest lines go, also
         while the others have room.
       </p>
       <p>
@@ -939,7 +941,7 @@ export function DiskSpace() {
       </p>
       <ol>
         <li>Look how full the disk is, and what takes the space.</li>
-        <li>Delete the packages Ubuntu keeps, and shorten the logs. Both are safe.</li>
+        <li>Delete the downloaded packages, and shorten the logs. Both are safe.</li>
         <li>
           If the backups are the largest part, keep fewer of them, and copy them to another server:{" "}
           <DocLink to="backups" at="Copy the backups off this server">
