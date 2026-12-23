@@ -1787,9 +1787,8 @@ vault_adoption_err="$(
   redgres_chown_legacy_vault_secret_dir() { :; }
   redgres_chown_legacy_vault_secret() { :; }
   redgres_vault_source_metadata() { printf '%s\n' '0:0:600'; }
-  printf 'REDGRES_LEGACY_VAULT_SECRET_FILE=%s\nREDGRES_LEGACY_VAULT_SECRET_FILE=%s\n' "${candidate}" "${candidate}" >"${env_file}"
-  if redgres_adopt_legacy_vault_secret "${env_file}" "${canonical_dir}" "${adoption_manifest}"; then exit 1; fi
-  printf 'REDGRES_LEGACY_VAULT_SECRET_FILE=%s\n' "${candidate}" >"${env_file}"
+  # The last line counts, as for the service.
+  printf 'REDGRES_LEGACY_VAULT_SECRET_FILE=%s\nREDGRES_LEGACY_VAULT_SECRET_FILE=%s\n' /nowhere "${candidate}" >"${env_file}"
   printf '%s\n' 'different-staged-source' >"${staged}"
   if redgres_adopt_legacy_vault_secret "${env_file}" "${canonical_dir}" "${adoption_manifest}"; then exit 1; fi
   cp "${candidate}" "${staged}"

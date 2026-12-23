@@ -79,11 +79,11 @@ redgres_run_as() {
     /usr/bin/env -i PATH=/usr/bin:/bin "$@")
 }
 
-# ARGS: FILE. Prints a regular file. Does not wait for the other end of a pipe.
+# ARGS: FILE. Prints a regular file, 1 MB at most. Does not wait for the other end of a pipe.
 redgres_read_file() {
   local account
   account="$(redgres_folder_account "${1%/*}")" || return 1
-  redgres_run_as "${account}" /usr/bin/dd "if=$1" iflag=nofollow,nonblock status=none </dev/null 2>/dev/null
+  redgres_run_as "${account}" /usr/bin/dd "if=$1" bs=64K count=16 iflag=nofollow,nonblock,fullblock status=none </dev/null 2>/dev/null
 }
 
 # ARGS: FILE MODE OWNER[:GROUP]. Stdin becomes FILE, whole or not at all. The owner
@@ -103,10 +103,33 @@ redgres_write_file() {
       /usr/bin/chmod "$2" "${next}" && /usr/bin/mv -fT -- "${next}" "$1" && exit 0
     /usr/bin/rm -f -- "${next}"
     exit 1' redgres-write "${file}" "${mode}" "${owner}" 2>&1)" && return 0
-  printf '%s\n' "${file} was not written: ${why}" >&2
+  # In a folder of the web process, it can also write to this output.
+  printf '%s\n' "${file} was not written: $(redgres_plain "${why}")" >&2
   [[ "${account}" == root ]] ||
     printf '%s\n' "Its folder is in the hands of ${account}: look there for a folder or a link that does not belong." >&2
   return 1
+}
+
+# ARGS: TEXT. For everything that another account wrote and root's terminal shows: no
+# control characters, nothing that turns the direction of the text, 300 letters.
+redgres_plain() {
+  printf '%s' "${1:0:300}" | /usr/bin/iconv -c -f UTF-8 -t UTF-8 2>/dev/null | LC_ALL=C /usr/bin/tr -d '\000-\037\177' |
+    LC_ALL=C /usr/bin/sed 's/\xc2[\x80-\x9f]//g; s/\xe2\x80[\xa8-\xae]//g; s/\xe2\x81[\xa6-\xa9]//g' || true
+}
+
+# ARGS: KEY [FILE]. A setting as the service gets it: the last line counts. The web
+# process can write to the file.
+redgres_env_value() {
+  local file="${2:-${REDGRES_ENV_FILE:-/etc/redgres/redgres.env}}" value
+  [[ -f "${file}" ]] || return 0
+  value="$(/usr/bin/head -c 262144 -- "${file}" | /usr/bin/tr -d '\000' | LC_ALL=C grep -a "^$1=" | /usr/bin/tail -n1 || true)"
+  value="$(redgres_plain "${value#*=}")"
+  value="${value#"${value%%[! ]*}"}"
+  value="${value%"${value##*[! ]}"}"
+  if [[ "${value}" == \"*\" || "${value}" == \'*\' ]] && [[ "${#value}" -gt 1 ]]; then
+    value="${value:1:${#value}-2}"
+  fi
+  printf '%s' "${value}"
 }
 # REDGRES_FOREIGN_FOLDER_END
 

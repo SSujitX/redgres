@@ -126,6 +126,8 @@ docker ps --filter name=redgres-
 8. Monitor logs/audit/latency/errors through observation window.
 9. Nothing to clean up: the update keeps the running release and the two before it.
 
+An update or rollback does not fail because of a line in `/etc/redgres/redgres.env`. Of a setting that stands there twice, the last counts. Zero bytes, lines above 8 KB and everything after 256 KB are removed before the other steps, and the installer says so. If Redgres then does not answer, the installer tries the settings it ran with after the last update (`/opt/redgres/.last-settings`), or, on a full installation without that copy, those of the installer. An active domain stays. What did not work is in `/etc/redgres/redgres.env.refused`: compare the two files, add what you miss, restart `redgres`, and delete it. If nothing helps, the settings are left as they were and the former release comes back.
+
 PostgreSQL/PgBouncer/extension packages are not part of an ordinary Redgres application update. Apply those only through a separately approved plan from [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md), with exact package and extension release notes, database backups, preload/config diff, capacity review, maintenance window and restore evidence.
 
 ## Updates and restarts of the server
