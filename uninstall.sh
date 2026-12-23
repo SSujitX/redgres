@@ -721,7 +721,7 @@ Usage: uninstall.sh [-y|--force] [--keep-remote] [--purge-all-databases]
 Default (no --app-only): full purge of what Redgres created — application, config,
 SQLite state, Cloudflare DNS/tunnel/Access (via stored API token + domain inventory,
 or reconstructible local Redgres evidence when SQLite is missing), certbot db/rs
-certificates, tunnel units, bootstrap firewall rule, Redgres Docker workloads, the
+certificates, tunnel units, its firewall rules, Redgres Docker workloads, the
 PostgreSQL cluster and PgBouncer Redgres installed, and git checkouts that look like
 this repository (/root/redgres, ~/redgres, or the tree that contains this script).
 The clusters and databases to be deleted are listed before the question.

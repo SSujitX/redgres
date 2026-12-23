@@ -598,8 +598,9 @@ t 'a repeated install leaves an open PostgreSQL open, and a closed one closed' '
   [[ "$(cat "${W}/listen.conf")" == "listen_addresses = '"'*'"'" ]]
   cmp "${W}/pgbouncer.ini" "${W}/open.ini"'
 t 'the certificate scripts and the access job share one lock' '
-  lock="$(sed -n "s/^const lockFile = \"\(.*\)\"$/\1/p" "${REPO}/internal/accessjob/system_linux.go")"
-  [[ -n "${lock}" ]]
+  lock=/run/redgres-access/lock job="${REPO}/internal/accessjob/system_linux.go"
+  # A copy of the installer alone has no Go files.
+  [[ ! -d "${REPO}/internal" ]] || grep -Fqx "const lockFile = \"${lock}\"" "${job}"
   for script in issue-tls.sh redgres-copy-certs.sh; do
     grep -Fq "exec 9>${lock}" "${REPO}/deploy/systemd/${script}"
     grep -Eq "flock -w [0-9]+ 9$" "${REPO}/deploy/systemd/${script}"
