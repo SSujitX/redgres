@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { formatCount } from "../../text/formatCount";
+import { indexLengths } from "./indexLengths";
 
 export type IndexItem = {
   key: string;
@@ -15,8 +16,6 @@ export type IndexItem = {
 
 const collapsedLength = 60;
 const filterFrom = 13;
-/** How many lines an index had when it was last shown, so that nothing moves when it is shown again. */
-const lastLengths = new Map<string, number>();
 
 /**
  * Names in ruled columns, read downwards like the index of a book, each with its
@@ -53,7 +52,7 @@ export default function IndexList({
   const place = `${title} ${of}`;
   useEffect(() => {
     if (items) {
-      lastLengths.set(place, Math.min(items.length, collapsedLength));
+      indexLengths.set(place, Math.min(items.length, collapsedLength));
     }
   }, [items, place]);
 
@@ -89,7 +88,7 @@ export default function IndexList({
       </header>
       {items === null ? (
         <div className="data-index-list data-index-loading" aria-hidden="true">
-          {Array.from({ length: Math.max(1, lastLengths.get(place) ?? 4) }, (_, index) => (
+          {Array.from({ length: Math.max(1, indexLengths.get(place) ?? 4) }, (_, index) => (
             <span key={index} className="loading-line" />
           ))}
         </div>

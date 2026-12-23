@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { apiRequest, subscribeCsrf } from "./client";
+import { apiRequest, errorMessage, subscribeCsrf } from "./client";
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -127,5 +127,15 @@ describe("apiRequest CSRF recovery", () => {
 
     expect(result.status).toBe(403);
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("errorMessage", () => {
+  it("shows no invisible characters of a name in a refusal", () => {
+    const message = "The value for na\u202eme\u0007 does not fit its type, integer. Nothing was saved.";
+    expect(errorMessage({ error: { code: "validation_error", message } }, "Failed")).toBe(
+      "The value for na\uFFFDme\uFFFD does not fit its type, integer. Nothing was saved.",
+    );
+    expect(errorMessage({}, "Failed")).toBe("Failed.");
   });
 });

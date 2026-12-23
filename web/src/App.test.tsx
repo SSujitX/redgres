@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { indexLengths } from "./features/data/indexLengths";
 import globalsCss from "./styles/globals.css?raw";
 
 afterEach(() => {
@@ -1286,10 +1287,12 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "admin" }));
+    indexLengths.set("Groups session:token:", 3);
     fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "admin" })).not.toBeInTheDocument();
     expect(fetch.mock.calls.some((call) => String(call[0]).includes("/api/v1/auth/logout"))).toBe(true);
+    expect(indexLengths.size).toBe(0);
   });
 
   it("filters navigation locally and still calls bounded search", async () => {

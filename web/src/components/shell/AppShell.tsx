@@ -16,6 +16,7 @@ import Icon, { EngineMark } from "../icons";
 import BrandLogo from "../BrandLogo";
 import { confirmLeave, leaveNeedsAnswer, oneTimeTicketOpen } from "../leaveGuard";
 import NavigationSearch from "../search/NavigationSearch";
+import { indexLengths } from "../../features/data/indexLengths";
 import OverviewPage from "../../features/overview/OverviewPage";
 import DatabasesPage from "../../features/postgres/DatabasesPage";
 import { SectionPage } from "../../features/pages/Placeholders";
@@ -103,6 +104,8 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
   const statusAbortRef = useRef<AbortController | null>(null);
 
   useFocusTrap(drawerRef, drawerOpen, menuButtonRef);
+
+  useEffect(() => () => indexLengths.clear(), []);
 
   useEffect(() => {
     const article = focusArticle ? lookupDoc(focusArticle) : undefined;

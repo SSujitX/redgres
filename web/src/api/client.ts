@@ -1,3 +1,5 @@
+import { displayText } from "../text/displayText";
+
 export type ApiErrorBody = {
   error?: { code?: string; message?: string; fields?: Record<string, string> };
   request_id?: string;
@@ -132,6 +134,7 @@ export async function apiRequest<T>(
 
 export function errorMessage(body: ApiErrorBody, fallback: string): string {
   const message = body.error?.message;
-  const text = typeof message === "string" && message !== "" ? message : fallback;
+  // A refusal can carry the name of a column or a key.
+  const text = typeof message === "string" && message !== "" ? displayText(message) : fallback;
   return /[.!?…]$/.test(text) ? text : `${text}.`;
 }
