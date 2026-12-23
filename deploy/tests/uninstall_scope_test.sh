@@ -73,9 +73,11 @@ esac
 exit 0
 FAKE
 chmod +x "${fake}/fake"
-for name in pg_lsclusters pg_dropcluster pg_ctlcluster runuser dpkg-query dpkg apt-get rpm dnf docker systemctl id getent userdel groupdel ufw ss curl certbot; do
+for name in pg_lsclusters pg_dropcluster pg_ctlcluster runuser dpkg-query dpkg apt-get docker systemctl id getent userdel groupdel ufw ss curl certbot; do
   ln -s fake "${fake}/${name}"
 done
+ln -s fake "${fake}/rpm"
+ln -s fake "${fake}/dnf"
 
 # App-only host unless the caller adds more. R is the fake root.
 new_host() {
