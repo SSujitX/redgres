@@ -346,7 +346,7 @@ GET answers:
 }
 ```
 
-`disk` is the file system that holds the state database; `free_bytes` is what ordinary programs can still write. It is `null` where it cannot be told. `system_bytes` is the systemd journal with the files that rsyslog keeps, `database_bytes` is what PostgreSQL and PgBouncer wrote. `used` is `null` when the logs helper does not answer within 5 seconds; the rest still comes. `oldest_at` is `null` when there are no events. The audit log never keeps more than about `max_events`: an hourly run removes what is over it.
+`disk` is the file system that holds the state database; `free_bytes` is what ordinary programs can still write. It is `null` where it cannot be told. `system_bytes` is the systemd journal, the one of Redgres included, with the files that rsyslog keeps, `database_bytes` is what PostgreSQL and PgBouncer wrote. `used` is `null` when the logs helper does not answer within 5 seconds; the rest still comes. `oldest_at` is `null` when there are no events. The audit log never keeps more than about `max_events`: an hourly run removes what is over it.
 
 PUT logs takes `{"limit_mb":512,"owner_password":"…"}` and answers `{"limit_mb":512,"request_id":"…"}`. PUT audit takes `{"keep_days":90,"owner_password":"…"}` and answers `{"keep_days":90,"request_id":"…"}`. The password is needed only for a lower value than the current one, because that deletes records. Fewer days take effect at once, in the background.
 
@@ -406,7 +406,7 @@ Reasons: `exit` (the shell ended, with its `code`), `ended` (the owner ended it,
 
 | `id` | What it holds | From |
 |---|---|---|
-| `redgres` | The console and its API | unit `redgres.service` |
+| `redgres` | The console and its API | unit `redgres.service`, in its own journal and that of the system |
 | `backup` | Daily backups and restore tests | unit `redgres-backup.service` |
 | `terminal` | Openings of the terminal | unit `redgres-terminal.service` |
 | `tunnel` | Cloudflare Tunnel | unit `cloudflared-redgres.service` |
@@ -415,7 +415,7 @@ Reasons: `exit` (the shell ended, with its `code`), `ended` (the owner ended it,
 | `pgbouncer` | The connection pooler | file `/var/log/postgresql/pgbouncer.log` |
 | `redis` | The Redis server | container `redgres-redis` |
 | `pgadmin`, `redisinsight` | The expert tools | their containers |
-| `system` | Everything in the journal | journal |
+| `system` | Everything in both journals | journal |
 | `kernel` | Kernel messages | journal |
 | `sign-ins` | SSH sign-ins, `sudo`, sessions | journal |
 | `firewall` | Connections the firewall blocked | journal |
@@ -595,7 +595,7 @@ A read-only preflight runs before any change. If an A, AAAA, CNAME or NS record,
 {"error":{"code":"conflict","message":"Existing Cloudflare resources use these hostnames","fields":{"hostnames.console":"exists"}},"request_id":"…"}
 ```
 
-Field keys are `hostnames.<console|db|rs|pgadmin|redisinsight>`. With `"replace_existing": true` those records and apps are deleted just before their replacement is created. Redgres does not keep them: right before each delete the server log (`journalctl -u redgres.service`, event `domain.replaced`, same `request_id`) gets the kind, id and name, and for a DNS record also type, content, proxied and TTL (`1` is automatic), so the owner can restore it by hand in Cloudflare. Other record types (TXT, MX, …) are never touched. An Access app that also protects a hostname outside this request is never deleted: the call stays `409` with `An existing Access application also protects other hostnames; change it in Cloudflare first`. Redgres marks what it creates (DNS record comment `Managed by Redgres (tunnel <id>)`, Access app name `Redgres: <hostname>`). A marked record, or a CNAME to a `redgres-*` tunnel, is replaced without asking when that tunnel is disconnected; so is a CNAME to a tunnel that no longer exists in the account. Records of another Redgres whose tunnel is still connected count as conflicts.
+Field keys are `hostnames.<console|db|rs|pgadmin|redisinsight>`. With `"replace_existing": true` those records and apps are deleted just before their replacement is created. Redgres does not keep them: right before each delete the server log (`journalctl --namespace=+redgres -u redgres`, event `domain.replaced`, same `request_id`) gets the kind, id and name, and for a DNS record also type, content, proxied and TTL (`1` is automatic), so the owner can restore it by hand in Cloudflare. Other record types (TXT, MX, …) are never touched. An Access app that also protects a hostname outside this request is never deleted: the call stays `409` with `An existing Access application also protects other hostnames; change it in Cloudflare first`. Redgres marks what it creates (DNS record comment `Managed by Redgres (tunnel <id>)`, Access app name `Redgres: <hostname>`). A marked record, or a CNAME to a `redgres-*` tunnel, is replaced without asking when that tunnel is disconnected; so is a CNAME to a tunnel that no longer exists in the account. Records of another Redgres whose tunnel is still connected count as conflicts.
 
 The work continues when the browser disconnects. After a failure Redgres removes what it created on a separate time budget; if something could not be removed, the error message says that Cloudflare resources may remain, the ids are in the server log (`domain.leftovers`), and the failure audit carries `leftover_count`.
 
@@ -617,7 +617,7 @@ GET `/api/v1/domain` may include `activity` while a Domain mutation is running a
 
 `operation`, `id`, `label`, and `state` are allow-listed (`pending` / `running` / `done` / `failed`). A failed `issue_tls` step may also contain allow-listed `failure_code` (`rate_limited`, `busy`, `dns`, `credentials`, or `dependency`) and an RFC 3339 UTC `retry_after` only for `rate_limited`. Activity never includes tokens, emails, hostnames, zone names, request IDs, or raw Cloudflare/certbot errors. Unconfigured GET still returns `activity` when apply is in flight. This is a compact safe operation log, not journald or an automated reachability probe.
 
-Apply, TLS issue, and disconnect reserve a durable secret-safe audit event with outcome `started` before external mutation. Terminal `success` or `failure` events use the same request ID; if the initial audit insert fails, mutation does not start. Operator diagnostics remain in `journalctl -u redgres.service`, `journalctl -u redgres-tls-issue.service`, and `/var/log/letsencrypt/letsencrypt.log`; raw server diagnostics are never copied into API activity.
+Apply, TLS issue, and disconnect reserve a durable secret-safe audit event with outcome `started` before external mutation. Terminal `success` or `failure` events use the same request ID; if the initial audit insert fails, mutation does not start. Operator diagnostics remain in `journalctl --namespace=+redgres -u redgres`, `journalctl -u redgres-tls-issue.service`, and `/var/log/letsencrypt/letsencrypt.log`; raw server diagnostics are never copied into API activity.
 
 Domain mutations are serialized in-process. A second mutation while one is active, including an asynchronous TLS issue and including disconnect, returns `409 operation_in_progress`. While a disconnect is pending only disconnect and `POST /domain/token` are accepted, so a revoked token can be replaced. Disconnect may supersede a TLS request that only the root helper is still working on, and waits for acknowledged privileged credential cleanup before deleting the durable deployment.
 
