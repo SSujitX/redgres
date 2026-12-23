@@ -444,41 +444,56 @@ func (j *Job) endOthers(ctx context.Context, c *cluster, sources []string) error
 		}
 		allowed = append(allowed, prefix)
 	}
-	if err := j.endOn(ctx, c, c.unit(), postgresAccount, directPort, allowed, j.endDirect); err != nil {
-		return fail(pgaccess.ReasonPostgres, err)
-	}
-	if !c.bouncer {
-		return nil
-	}
-	return fail(pgaccess.ReasonPgBouncer, j.endOn(ctx, c, bouncerUnit, c.bouncerAccount, pooledPort, allowed, j.endPooled))
-}
-
-type endFunc func(ctx context.Context, c *cluster, allowed []netip.Prefix) error
-
-var errStays = errors.New("a connection does not end")
-
-// endOn repeats end until every connection that is there now is gone. One that is
-// still logging in cannot be ended yet, and PostgreSQL lets it in by the rules from
-// before the change. Newer connections meet the new rules.
-func (j *Job) endOn(ctx context.Context, c *cluster, unit, account string, port int, allowed []netip.Prefix, end endFunc) error {
-	there, err := j.strangers(port, allowed)
+	// Both lists now: waiting for the one then counts for the other.
+	direct, err := j.strangers(directPort, allowed)
 	if err != nil {
 		return err
 	}
+	pooled, err := j.strangers(pooledPort, allowed)
+	if err != nil {
+		return err
+	}
+	// Those that are logged in go at once, also when a login keeps the first wait busy.
+	if c.bouncer {
+		if err := j.endPooled(ctx, c, allowed); err != nil && !errors.Is(err, errStays) {
+			return fail(pgaccess.ReasonPgBouncer, err)
+		}
+	}
+	err = j.endOn(ctx, directPort, direct, func() error { return j.endDirect(ctx, c, allowed) })
+	if errors.Is(err, errStays) {
+		err = j.endByRestart(ctx, c, c.unit(), postgresAccount, directPort)
+	}
+	if err != nil || !c.bouncer {
+		return fail(pgaccess.ReasonPostgres, err)
+	}
+	err = j.endOn(ctx, pooledPort, pooled, func() error { return j.endPooled(ctx, c, allowed) })
+	if errors.Is(err, errStays) {
+		err = j.endByRestart(ctx, c, bouncerUnit, c.bouncerAccount, pooledPort)
+	}
+	return fail(pgaccess.ReasonPgBouncer, err)
+}
+
+var errStays = errors.New("a connection does not end")
+
+// endOn repeats end until every connection of the list is gone. One that is still
+// logging in cannot be ended yet, and PostgreSQL lets it in by the rules from before
+// the change. Newer connections meet the new rules.
+func (j *Job) endOn(ctx context.Context, port int, list []netip.AddrPort, end func() error) error {
 	var failed error
-	err = j.wait(ctx, j.login, func() error {
-		if failed = end(ctx, c, allowed); failed != nil {
+	err := j.wait(ctx, j.login, func() error {
+		if failed = end(); failed != nil {
 			return nil
 		}
-		now, err := j.strangers(port, allowed)
-		if err == nil && slices.ContainsFunc(now, func(a netip.AddrPort) bool { return slices.Contains(there, a) }) {
+		now, err := j.System.Connected(port)
+		if err == nil && slices.ContainsFunc(now, func(a netip.AddrPort) bool { return slices.Contains(list, a) }) {
 			err = errStays
 		}
 		return err
 	})
-	if err = errors.Join(err, failed); !errors.Is(err, errStays) {
-		return err
-	}
+	return errors.Join(err, failed)
+}
+
+func (j *Job) endByRestart(ctx context.Context, c *cluster, unit, account string, port int) error {
 	j.Log.Warn("restarting to end the connections of computers that may no longer connect", "unit", unit)
 	if err := j.restart(ctx, unit); err != nil {
 		return err
@@ -486,6 +501,7 @@ func (j *Job) endOn(ctx context.Context, c *cluster, unit, account string, port 
 	return j.ready(ctx, c, account, port, true)
 }
 
+// strangers returns the connections of computers that may not connect.
 func (j *Job) strangers(port int, allowed []netip.Prefix) ([]netip.AddrPort, error) {
 	found, err := j.System.Connected(port)
 	return slices.DeleteFunc(found, func(a netip.AddrPort) bool { return within(allowed, a.Addr()) }), err

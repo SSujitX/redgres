@@ -73,6 +73,7 @@ type fakeServer struct {
 	ran            []string // every change, in order
 	step           int
 	breakAt, cutAt int
+	broken         string // the step that breakAt chose
 	refuse         string // a command that contains this fails
 	portTaken      bool   // another program has the port on one IPv4 address
 	after          func(change string)
@@ -157,6 +158,7 @@ func (f *fakeServer) change(what string, do func() error) error {
 		panic(cut{})
 	}
 	if f.step == f.breakAt {
+		f.broken = what
 		return errors.New("broken on purpose: " + what)
 	}
 	if f.refuse != "" && strings.Contains(what, f.refuse) {

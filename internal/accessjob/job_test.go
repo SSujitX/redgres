@@ -131,6 +131,12 @@ func TestLoginDuringTheChange(t *testing.T) {
 			f := newFake(t)
 			f.ask(true, home, office)
 			f.mustApply()
+			f.clients = map[string]string{"1": "203.0.113.7"}
+			f.after = func(change string) {
+				if change == "end connections" && len(f.clients) != 0 {
+					t.Error("PgBouncer waits for a login at PostgreSQL")
+				}
+			}
 			f.direct, f.logins, f.login = []netip.AddrPort{old, stays}, tc.logins, tc.login
 			done := len(f.ran)
 			f.ask(true, office)
@@ -199,8 +205,8 @@ func TestEveryStepCanFail(t *testing.T) {
 			t.Fatalf("result %+v", f.result)
 		}
 		if f.result.Failed == "" {
-			// A connection that PgBouncer does not end ends with a restart.
-			if last := f.ran[len(f.ran)-3]; last != "systemctl restart pgbouncer.service" {
+			// Ending a connection is tried again.
+			if f.broken != "KILL_CLIENT 1" || len(f.clients) != 0 {
 				t.Fatalf("the failure was not reported: %q", f.ran)
 			}
 			return
