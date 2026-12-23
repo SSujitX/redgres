@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The two root helpers behind Terminal and Logs in the console (ADR-016). systemd
 # listens on their sockets and starts them on demand, so nothing runs while nobody
-# uses them. The terminal stays off until `redgres terminal on` sets its password.
+# uses them. The terminal stays off until `redgres terminal on` turns it on.
 # Also the root job that keeps the logs of this server within their limit.
 # Needs common.sh and app_install.sh to be sourced first.
 set -euo pipefail
