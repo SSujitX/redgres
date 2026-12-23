@@ -23,8 +23,8 @@ const liveLines = 500;
 const every = 2000;
 const everyWhenFailing = 5000;
 /** Beyond this the oldest lines leave the page. They can be loaded again. */
-const mostLines = 3000;
-const keepLines = 2000;
+const mostLines = 1500;
+const keepLines = 1000;
 /** The page stops following when nobody looks at the end. */
 const mostArrived = 2000;
 

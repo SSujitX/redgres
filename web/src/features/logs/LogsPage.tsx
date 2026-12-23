@@ -6,7 +6,7 @@ import { copyText } from "../../text/copyText";
 import { displayText } from "../../text/displayText";
 import { countOf } from "../../text/formatCount";
 import { LogReader, type LogView as LogViewState } from "./LogReader";
-import { asFile, isFiltered, logText, nothingFound, spans, splitMatches } from "./lines";
+import { asFile, belongsTo, isFiltered, logText, nothingFound, spans, splitMatches } from "./lines";
 import { arrangeSources, type NamedSource, type SourceGroup } from "./sources";
 
 const unavailable = "The logs of this server are unavailable.";
@@ -219,109 +219,112 @@ function LogView({ source, groups, missing, onChoose }: LogViewProps) {
   const liveAction = live ? "Stop showing new lines" : "Show new lines as they come";
   return (
     <section className="log-frame" aria-labelledby="log-name">
-      <div className="log-head">
-        <div className="log-title">
-          <h2 id="log-name">{source.name}</h2>
-          <p className="log-origin identifier" title={displayText(source.origin)}>
-            {displayText(source.origin)}
-          </p>
-        </div>
-        <label className="log-choice">
-          <span className="visually-hidden">Log</span>
-          <select value={source.id} onChange={(event) => onChoose(event.target.value)}>
-            {groups.map((group) => (
-              <optgroup key={group.title} label={group.title}>
-                {group.sources.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-            {missing.length > 0 ? (
-              <optgroup label="Not on this server" disabled>
-                {missing.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </optgroup>
-            ) : null}
-          </select>
-        </label>
-        <div className="log-actions">
-          <button
-            type="button"
-            className={`text-button log-live log-live-${view.live}`}
-            aria-label={`${liveWord}. ${liveAction}`}
-            title={liveAction}
-            onClick={() => reader.follow(!live)}
-          >
-            {liveWord}
-          </button>
-          <CopyButton
-            label="Copy the lines on this page"
-            copied={copied}
-            disabled={view.entries.length === 0}
-            onClick={() => void copyText(asFile(view.entries)).then(setCopied)}
-          />
-          <button
-            type="button"
-            className="text-button"
-            aria-label="Save the lines on this page to a file"
-            disabled={view.entries.length === 0}
-            onClick={save}
-          >
-            <Icon name="save" size={16} />
-            Save
-          </button>
-        </div>
-      </div>
-
-      <div className="log-filters">
-        <fieldset className="segmented log-levels">
-          <legend className="visually-hidden">Show</legend>
-          {levels.map((item) => (
-            <label key={item.label}>
-              <input
-                type="radio"
-                name="log-level"
-                checked={level === item.value}
-                onChange={() => setLevel(item.value)}
-              />
-              {item.label}
-            </label>
-          ))}
-        </fieldset>
-        <label>
-          <span className="visually-hidden">Time</span>
-          <select value={since} onChange={(event) => setSince(event.target.value as LogQuery["since"])}>
-            <option value="">Any time</option>
-            {Object.entries(spans).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label.replace("last", "Last")}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="log-search">
-          <Icon name="search" size={16} />
-          <input
-            type="search"
-            aria-label="Find in this log"
-            placeholder="Find in this log"
-            autoComplete="off"
-            spellCheck={false}
-            maxLength={200}
-            value={typed}
-            onChange={(event) => setTyped(event.target.value)}
-          />
-          {typed ? (
-            <button type="button" className="icon-button" aria-label="Clear the text" title="Clear" onClick={() => setTyped("")}>
-              <Icon name="clear" size={16} />
+      <div className="log-controls">
+        <div className="log-head">
+          <div className="log-title">
+            <h2 id="log-name">{source.name}</h2>
+            <p className="log-origin identifier" title={displayText(source.origin)}>
+              {displayText(source.origin)}
+            </p>
+          </div>
+          <label className="log-choice">
+            <span className="visually-hidden">Log</span>
+            <select value={source.id} onChange={(event) => onChoose(event.target.value)}>
+              {groups.map((group) => (
+                <optgroup key={group.title} label={group.title}>
+                  {group.sources.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+              {missing.length > 0 ? (
+                <optgroup label="Not on this server" disabled>
+                  {missing.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null}
+            </select>
+          </label>
+          <div className="log-actions">
+            <CopyButton
+              label="Copy the lines on this page"
+              copied={copied}
+              disabled={view.entries.length === 0}
+              onClick={() => void copyText(asFile(view.entries)).then(setCopied)}
+            />
+            <button
+              type="button"
+              className="text-button"
+              aria-label="Save the lines on this page to a file"
+              disabled={view.entries.length === 0}
+              onClick={save}
+            >
+              <Icon name="save" size={16} />
+              Save
             </button>
-          ) : null}
+            <button
+              type="button"
+              className={`text-button log-live log-live-${view.live}`}
+              aria-label={`${liveWord}. ${liveAction}`}
+              title={liveAction}
+              onClick={() => reader.follow(!live)}
+            >
+              {liveWord}
+            </button>
+          </div>
         </div>
+
+        <div className="log-filters">
+          <fieldset className="segmented log-levels">
+            <legend className="visually-hidden">Show</legend>
+            {levels.map((item) => (
+              <label key={item.label}>
+                <input
+                  type="radio"
+                  name="log-level"
+                  checked={level === item.value}
+                  onChange={() => setLevel(item.value)}
+                />
+                {item.label}
+              </label>
+            ))}
+          </fieldset>
+          <label>
+            <span className="visually-hidden">Time</span>
+            <select value={since} onChange={(event) => setSince(event.target.value as LogQuery["since"])}>
+              <option value="">Any time</option>
+              {Object.entries(spans).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label === "hour" ? "1 hour" : label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="log-search">
+            <Icon name="search" size={16} />
+            <input
+              type="search"
+              aria-label="Find in this log"
+              placeholder="Find in this log"
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={200}
+              value={typed}
+              onChange={(event) => setTyped(event.target.value)}
+            />
+            {typed ? (
+              <button type="button" className="icon-button" aria-label="Clear the text" title="Clear" onClick={() => setTyped("")}>
+                <Icon name="clear" size={16} />
+              </button>
+            ) : null}
+          </div>
+        </div>
+
       </div>
 
       {view.phase === "failed" ? (
@@ -491,7 +494,7 @@ function Lines({ reader, shown }: LinesProps) {
       >
         <Above older={older} since={shown.since} onLoad={() => void reader.loadOlder()} />
         <ol>
-          {entries.map((entry) => {
+          {entries.map((entry, index) => {
             const its = new Date(entry.time).toDateString();
             const starts = its !== day;
             day = its;
@@ -500,6 +503,7 @@ function Lines({ reader, shown }: LinesProps) {
                 key={entry.id}
                 entry={entry}
                 startsDay={starts}
+                follows={belongsTo(entry, entries[index - 1])}
                 text={shown.text}
                 open={openLines.has(entry.id)}
                 reachable={entry.id === reachable}
@@ -534,7 +538,7 @@ function Above({ older, since, onLoad }: AboveProps) {
   }
   return (
     <p className="log-above">
-      {older === "none" ? (since ? `Nothing older in the ${spans[since]}` : "Start of this log") : "Loading older lines"}
+      {older === "none" ? (since ? `Nothing older in the last ${spans[since]}` : "Start of this log") : "Loading older lines"}
     </p>
   );
 }
@@ -542,6 +546,8 @@ function Above({ older, since, onLoad }: AboveProps) {
 type LogLineProps = {
   entry: LogEntry;
   startsDay: boolean;
+  /** Belongs to the line before it. */
+  follows: boolean;
   text: string;
   open: boolean;
   reachable: boolean;
@@ -550,14 +556,14 @@ type LogLineProps = {
 
 const levelWord = { error: "Error", warning: "Warning", info: "", debug: "" };
 
-const LogLine = memo(function LogLine({ entry, startsDay, text, open, reachable, onToggle }: LogLineProps) {
+const LogLine = memo(function LogLine({ entry, startsDay, follows, text, open, reachable, onToggle }: LogLineProps) {
   const at = new Date(entry.time);
   const parts = splitMatches(open ? logText(entry.text) : logText(entry.text).replaceAll("\n", " "), text);
   return (
     <>
       {startsDay ? <li className="log-day">{dayFormat.format(at)}</li> : null}
       <li
-        className={`log-line log-line-${entry.level}${open ? " log-line-open" : ""}`}
+        className={`log-line log-line-${follows ? "part" : entry.level}${open ? " log-line-open" : ""}`}
         onClick={() => {
           // The end of selecting text is a click as well.
           if (window.getSelection()?.isCollapsed !== false) {
@@ -568,7 +574,7 @@ const LogLine = memo(function LogLine({ entry, startsDay, text, open, reachable,
         <time dateTime={entry.time} title={`${entry.time.replace("T", " ").replace("Z", "")} UTC`}>
           {timeFormat.format(at)}
         </time>
-        <span className="log-level">{levelWord[entry.level]}</span>
+        <span className="log-level">{follows ? "" : levelWord[entry.level]}</span>
         <span className="log-from" title={displayText(entry.origin)}>
           {displayText(entry.origin)}
         </span>

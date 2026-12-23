@@ -1,0 +1,90 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { TerminalInfo } from "../../api/terminal";
+import TerminalPage from "./TerminalPage";
+import { terminalSession } from "./session";
+
+let info: TerminalInfo = { state: "ready", user: "root", host: "db1" };
+let openAnswer = () => Response.json({});
+let opened: unknown[] = [];
+
+function stubFetch() {
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith("/open")) {
+      opened.push(JSON.parse(String(init?.body)));
+      return openAnswer();
+    }
+    return Response.json({ terminal: info });
+  });
+}
+
+vi.mock("./screen", () => ({
+  Screen: {
+    load: async () => ({ size: { cols: 80, rows: 24 }, write() {}, mount() {}, unmount() {}, focus() {}, dispose() {} }),
+  },
+}));
+
+beforeEach(() => {
+  info = { state: "ready", user: "root", host: "db1" };
+  opened = [];
+  stubFetch();
+});
+afterEach(() => {
+  terminalSession.forget();
+  vi.unstubAllGlobals();
+});
+
+const show = () => render(<TerminalPage csrf="csrf" onOpenDomain={vi.fn()} />);
+
+it.each<[TerminalInfo["state"], string, string]>([
+  ["off", "The terminal is off", "sudo /opt/redgres/current/redgres terminal on"],
+  ["missing", "The terminal does not answer", "sudo systemctl enable --now redgres-terminal.socket"],
+  ["insecure", "This connection is not encrypted", "ssh -L 8790:127.0.0.1:8790 root@localhost"],
+])("asks for no password while it is %s, and gives the command that helps", async (state, heading, command) => {
+  info = { state };
+  show();
+  expect(await screen.findByRole("heading", { name: heading })).toBeInTheDocument();
+  expect(screen.getByText(command)).toBeInTheDocument();
+  expect(screen.queryByLabelText("Terminal password")).toBeNull();
+});
+
+it("says what the password opens, and clears a wrong one", async () => {
+  openAnswer = () => Response.json({ error: { code: "forbidden", message: "The terminal password is wrong" } }, { status: 403 });
+  show();
+  const field = await screen.findByLabelText("Terminal password");
+  expect(field).toHaveFocus();
+  expect(field).toHaveAccessibleDescription("Every command runs as root on db1.");
+  fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+  expect(opened).toEqual([]);
+  fireEvent.change(field, { target: { value: "wrong one" } });
+  fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("The terminal password is wrong");
+  expect(opened).toEqual([{ password: "wrong one", cols: 80, rows: 24 }]);
+  expect(field).toHaveValue("");
+  expect(field).toHaveFocus();
+});
+
+it("lets nobody try again before the wait is over", async () => {
+  openAnswer = () =>
+    Response.json({ error: { code: "rate_limited", message: "Too many wrong passwords" } }, { status: 429, headers: { "Retry-After": "30" } });
+  show();
+  const field = await screen.findByLabelText("Terminal password");
+  fireEvent.change(field, { target: { value: "wrong one" } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Connect" })));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled());
+  fireEvent.submit(field);
+  expect(opened).toHaveLength(1);
+});
+
+it("tells about a shell that is still there", async () => {
+  info = { ...info, session: { started_at: "2026-12-23T10:00:00Z", attached: true, busy: true } };
+  show();
+  expect(await screen.findByText(/is still running a command\. Another page shows it now and will be disconnected\./)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Go on with it" })).toBeInTheDocument();
+});
+
+it("shows the command that waits for the prompt", async () => {
+  terminalSession.put("systemctl status redgres");
+  show();
+  expect(await screen.findByText("systemctl status redgres")).toBeInTheDocument();
+});

@@ -2,15 +2,28 @@ import type { LogEntry, LogQuery, LogSpan } from "../../api/logs";
 import { displayText } from "../../text/displayText";
 
 export const spans: Record<LogSpan, string> = {
-  "15m": "last 15 minutes",
-  "1h": "last hour",
-  "24h": "last 24 hours",
-  "7d": "last 7 days",
+  "15m": "15 minutes",
+  "1h": "hour",
+  "24h": "24 hours",
+  "7d": "7 days",
 };
 
 /** Control characters become visible. Line ends and tabs stay what they are. */
 export function logText(text: string): string {
   return text.split("\n").map((line) => displayText(line.replace(/\r$/, "").replaceAll("\t", "    "))).join("\n");
+}
+
+const addition = /^(DETAIL|HINT|QUERY|CONTEXT|LOCATION|BACKTRACE|STATEMENT): /;
+
+/** PostgreSQL writes what belongs to an error on lines of its own, right after it. */
+export function belongsTo(entry: LogEntry, before: LogEntry | undefined): boolean {
+  return (
+    before !== undefined &&
+    addition.test(entry.text) &&
+    entry.origin === before.origin &&
+    entry.level === before.level &&
+    Date.parse(entry.time) - Date.parse(before.time) < 1000
+  );
 }
 
 /** The parts of a text, every second one a place where `query` was found. */
@@ -48,6 +61,6 @@ export function isFiltered({ level, since, text }: LogQuery): boolean {
 export function nothingFound({ level, since, text }: LogQuery): string {
   const what = level === "error" ? "errors" : level === "warning" ? "warnings or errors" : "lines";
   const having = text ? ` with “${text}”` : "";
-  const when = since ? ` in the ${spans[since]}` : " in this log";
+  const when = since ? ` in the last ${spans[since]}` : " in this log";
   return `No ${what}${having}${when}.`;
 }

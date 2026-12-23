@@ -18,6 +18,9 @@ const SESSION_BODY = {
   capabilities: [
     "platform.read",
     "platform.network",
+    "platform.settings",
+    "platform.terminal",
+    "platform.logs",
     "audit.read",
     "postgres.read",
     "postgres.provision",
