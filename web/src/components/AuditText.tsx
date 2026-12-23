@@ -1,4 +1,4 @@
-import { auditActionName, formatUtc, keyOfActor } from "../text/auditText";
+import { auditActionName, formatMinute, formatUtc, keyOfActor } from "../text/auditText";
 import { displayText } from "../text/displayText";
 import NameText from "./NameText";
 
@@ -23,14 +23,15 @@ export function RecordedText({ value, identifier }: { value: string; identifier?
   return <IsolatedText value={value} identifier={identifier} />;
 }
 
-export function WhenStamp({ value }: { value: string }) {
+/** `brief` leaves out the seconds. The whole time is in the title. */
+export function WhenStamp({ value, brief = false }: { value: string; brief?: boolean }) {
   if (value.trim() === "") {
     return <RecordedText value="" />;
   }
   const raw = displayText(value);
   return (
     <time className="bidi-isolate when" dateTime={raw} title={raw}>
-      {formatUtc(raw)} UTC
+      {brief ? formatMinute(raw) : formatUtc(raw)} UTC
     </time>
   );
 }

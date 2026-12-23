@@ -723,7 +723,7 @@ func localConsoleOrigin(r *http.Request) string {
 // the tunnel, which is one too.
 func localPeer(r *http.Request) bool {
 	peer, _, err := net.SplitHostPort(r.RemoteAddr)
-	return err == nil && loopbackHost(peer) && r.Header.Get("CF-Connecting-IP") == ""
+	return err == nil && loopbackHost(peer) && len(r.Header.Values("CF-Connecting-IP")) == 0
 }
 
 func loopbackHost(host string) bool {

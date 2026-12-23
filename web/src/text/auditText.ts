@@ -11,6 +11,11 @@ export function formatUtc(value: string): string {
   return match && month ? `${Number(match[3])} ${month} ${match[1]}, ${match[4]}` : value;
 }
 
+/** Without the seconds: "22 Dec 2026, 15:29". */
+export function formatMinute(value: string): string {
+  return formatUtc(value).replace(/(, \d{2}:\d{2}):\d{2}$/, "$1");
+}
+
 /** Only the day: "22 Dec 2026". */
 export function formatDay(value: string): string {
   return formatUtc(value).split(",")[0];
@@ -62,6 +67,7 @@ const actions: Record<string, string> = {
   "apikey.create": "Make an API key",
   "apikey.delete": "Delete an API key",
   "apikey.use": "Use an API key",
+  "apikey.many_addresses": "Use an API key from many addresses",
   "apikey.refused": "Refuse an API key",
   "tools.launch": "Open tool",
   "terminal.open": "Open the terminal",

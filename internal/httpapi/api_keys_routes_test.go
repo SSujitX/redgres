@@ -587,14 +587,40 @@ func TestManyAddressesOfOneKeyAreNotAllNoted(t *testing.T) {
 			f.expect(f.send(req), 200, "")
 		}
 	}
-	got := f.audited("apikey.use")
-	if len(got) != keyUseAddresses {
+	if got := f.audited("apikey.use"); len(got) != keyUseAddresses {
 		t.Fatalf("%d rows", len(got))
 	}
-	for i, row := range got {
-		if last := i == len(got)-1; strings.Contains(row, `"later_addresses_not_recorded":true`) != last {
-			t.Fatalf("row %d = %s", i+1, row)
+	// One more row, which the owner sees, says that later addresses are not noted.
+	if got := f.audited("apikey.many_addresses"); len(got) != 1 {
+		t.Fatalf("rows about too many addresses = %q", got)
+	}
+}
+
+func TestKeyAddressBook(t *testing.T) {
+	var book keyAddressBook
+	now := time.Now()
+	expect := func(id, address string, at time.Time, want addressNote) {
+		t.Helper()
+		if got := book.note(id, address, at); got != want {
+			t.Fatalf("%s from %s = %d, want %d", id, address, got, want)
 		}
+	}
+	expect("a", "2001:db8:1:2::1", now, addressNew)
+	expect("a", "2001:db8:1:2:ffff::9", now, addressSeen) // the same network at home
+	expect("a", "2001:db8:1:3::1", now, addressNew)
+	expect("a", "::ffff:192.0.2.1", now, addressNew)
+	expect("a", "::ffff:192.0.2.2", now, addressNew)
+	expect("a", "", now, addressNew)
+	for i := range keyUseAddresses - 5 {
+		expect("a", fmt.Sprintf("198.51.100.%d", i), now, addressNew)
+	}
+	expect("a", "2001:db8:1:2::1", now, addressSeen)
+	expect("a", "203.0.113.1", now, addressTooMany)
+	expect("a", "203.0.113.2", now, addressSeen)
+	expect("b", "203.0.113.2", now, addressNew)
+	expect("a", "203.0.113.2", now.Add(keyUseNotice), addressNew)
+	if len(book.keys) != 1 {
+		t.Fatalf("%d keys kept", len(book.keys))
 	}
 }
 

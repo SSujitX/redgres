@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -113,20 +114,15 @@ func (s *Server) authenticateKey(w http.ResponseWriter, r *http.Request, token s
 
 // noteKeyUse records the first use of a key from each address once a day. A key
 // that comes from very many addresses must not fill the control database, so
-// there is a last row that says so.
+// the last row is one that says so: whoever holds the key could otherwise use up
+// the rows and then come from an address that nobody sees.
 func (s *Server) noteKeyUse(r *http.Request, key apikeys.Key, clientIP string, now time.Time) {
-	if !s.keyNotices.first(key.ID+"|"+clientIP, now, keyUseNotice) {
-		return
+	switch s.keyAddresses.note(key.ID, clientIP, now) {
+	case addressNew:
+		_ = s.audit.Record(key.Actor(), "apikey.use", key.Name, "success", requestID(r), clientIP, map[string]any{"name": key.Name})
+	case addressTooMany:
+		_ = s.audit.Record(key.Actor(), "apikey.many_addresses", key.Name, "success", requestID(r), clientIP, map[string]any{"name": key.Name})
 	}
-	more, _ := s.keyAddresses.add(key.ID, now, keyUseNotice)
-	if more > keyUseAddresses {
-		return
-	}
-	details := map[string]any{"name": key.Name}
-	if more == keyUseAddresses {
-		details["later_addresses_not_recorded"] = true
-	}
-	_ = s.audit.Record(key.Actor(), "apikey.use", key.Name, "success", requestID(r), clientIP, details)
 }
 
 func (s *Server) writeKeyUnknown(w http.ResponseWriter, r *http.Request, clientIP string, now time.Time) {
@@ -196,6 +192,69 @@ func (s *Server) keyRefused(r *http.Request, key apikeys.Key, capability string)
 	if s.keyNotices.first(key.ID+"|refused|"+capability, time.Now(), keyRefusedNotice) {
 		_ = s.audit.Record(key.Actor(), "apikey.refused", key.Name, "failure", requestID(r), requestClientIP(r), map[string]any{"name": key.Name, "capability": capability})
 	}
+}
+
+type addressNote int
+
+const (
+	addressSeen addressNote = iota
+	addressNew
+	addressTooMany
+)
+
+// keyAddressBook knows from where each key was used in the last day. A restart
+// forgets it.
+type keyAddressBook struct {
+	mu   sync.Mutex
+	keys map[string]*keyAddressDay
+}
+
+type keyAddressDay struct {
+	start   time.Time
+	seen    map[string]bool
+	tooMany bool
+}
+
+func (b *keyAddressBook) note(id, address string, now time.Time) addressNote {
+	address = addressOwner(address)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	day := b.keys[id]
+	if day == nil || now.Sub(day.start) >= keyUseNotice {
+		for other, old := range b.keys {
+			if now.Sub(old.start) >= keyUseNotice {
+				delete(b.keys, other)
+			}
+		}
+		if b.keys == nil {
+			b.keys = map[string]*keyAddressDay{}
+		}
+		day = &keyAddressDay{start: now, seen: map[string]bool{}}
+		b.keys[id] = day
+	}
+	switch {
+	case day.seen[address] || day.tooMany:
+		return addressSeen
+	case len(day.seen) >= keyUseAddresses:
+		day.tooMany = true
+		return addressTooMany
+	}
+	day.seen[address] = true
+	return addressNew
+}
+
+// addressOwner is what one customer of a provider has: an IPv4 address, or the
+// first half of an IPv6 address, whose second half anyone can change at will.
+func addressOwner(address string) string {
+	ip, err := netip.ParseAddr(address)
+	if err != nil || ip.Is4() || ip.Is4In6() {
+		return address
+	}
+	network, err := ip.Prefix(64)
+	if err != nil {
+		return address
+	}
+	return network.String()
 }
 
 // keyLimiter counts what each key does. A restart forgets it.

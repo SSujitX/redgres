@@ -23,7 +23,7 @@ const (
 	csrfInvalidMessage   = "CSRF token is invalid"
 	storageUnavailable   = "Control-plane storage is unavailable"
 	rateLimitedMessage   = "Too many login attempts. Try again later."
-	reauthLimitedMessage = "Too many reauthentication attempts. Try again later."
+	reauthLimitedMessage = "Too many wrong passwords. Try again later."
 )
 
 type ctxSessionKey struct{}

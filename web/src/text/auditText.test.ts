@@ -53,6 +53,7 @@ const recorded = [
   "apikey.create",
   "apikey.delete",
   "apikey.use",
+  "apikey.many_addresses",
   "apikey.refused",
   "tools.launch",
   "tools.pgadmin.reveal",

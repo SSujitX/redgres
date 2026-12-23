@@ -466,6 +466,18 @@ func TestTerminalWayIsEncrypted(t *testing.T) {
 	if srv.waySecure(req) {
 		t.Error("the tunnel is taken for this server")
 	}
+	req.Header.Set("CF-Connecting-IP", "")
+	if srv.waySecure(req) {
+		t.Error("an empty address of the tunnel is taken for no tunnel")
+	}
+	// The tunnel says when the visitor came to it over http.
+	req.Host = "console.example.com"
+	for way, want := range map[string]bool{"https": true, "HTTPS": true, "http": false, "https, http": false} {
+		req.Header.Set("X-Forwarded-Proto", way)
+		if got := srv.waySecure(req); got != want {
+			t.Errorf("a visitor over %q: secure = %v", way, got)
+		}
+	}
 }
 
 func TestTerminalStreamRefusesOtherPages(t *testing.T) {

@@ -76,7 +76,7 @@ type Server struct {
 	openAPI              object
 	keyUse               keyLimiter
 	keyFailures          countWindow
-	keyAddresses         countWindow
+	keyAddresses         keyAddressBook
 	keyNotices           lockoutNotices
 }
 

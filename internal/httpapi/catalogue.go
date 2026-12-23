@@ -142,7 +142,7 @@ func (s *Server) endpoints() []endpoint {
 		{method: "GET", path: tablePathPrefix + "/primary-key", handler: s.handlePostgresPrimaryKey, keys: true, tool: "redgres_table_primary_key", effect: effectRead, capabilities: []string{"postgres.read"},
 			summary: "The columns of a table's primary key", answer: answers[postgresPrimaryKeyBody]()},
 		{method: "GET", path: tablePathPrefix + "/rows", handler: s.handlePostgresRows, keys: true, tool: "redgres_read_rows", effect: effectRead, stored: true, capabilities: []string{"postgres.read"},
-			summary: "Read the rows of a table", detail: "Each row has a reference in refs that is needed to change or delete it. Long values are shortened and named in cut; read the row alone to see more of them.", answer: answers[postgresRowsBody](),
+			summary: "Read the rows of a table", detail: "Each row has a reference, listed in the field refs, that is needed to change or delete it. Long values are shortened, and the field cut lists them. Read the row alone to see more of them.", answer: answers[postgresRowsBody](),
 			query: []queryParam{
 				{"q", false, text("Only rows with this text, at most 128 characters")},
 				{"column", false, text("Look for q in this column only")},
