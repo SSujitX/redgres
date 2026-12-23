@@ -465,24 +465,25 @@ GET answers, newest key first:
     }
   ],
   "limit": 50,
-  "endpoint": { "https": "https://panel.example.com", "loopback": "http://127.0.0.1:8790", "access": true },
+  "endpoint": { "https": "https://panel.example.com", "loopback": "http://127.0.0.1:8790" },
+  "secure": true,
   "request_id": "…"
 }
 ```
 
-`endpoint.https` is `null` until a domain is connected. `endpoint.access` says whether Cloudflare Access stands in front of it. A key that expired stays in the list for 30 days.
+`endpoint.https` is `null` until a domain is connected. `secure` is `false` when the console was opened over the first-run address; keys can then be deleted but not made. A key that expired stays in the list for 30 days and gives its name free.
 
-POST takes `{"name":"claude laptop","capabilities":["postgres.read"],"expires_in_days":90,"owner_password":"…"}`. A name has 1 to 60 characters, letters, digits, space, `.`, `_` and `-`, starts and ends with a letter or digit, and is used once. `expires_in_days` is a whole number from 1 to 365. Errors: `400` `validation_error` with `fields`, `403` `reauth_required`, `409` `conflict` for a name in use or at 50 keys, `429`. Success is `201` with `{"key":{…as above…},"secret":"rgk_…","request_id":"…"}`. The secret is in this answer and nowhere else.
+POST takes `{"name":"claude laptop","capabilities":["postgres.read"],"expires_in_days":90,"owner_password":"…"}`. A name has 1 to 60 characters, letters, digits, space, `.`, `_` and `-`, starts and ends with a letter or digit, and is used once. `expires_in_days` is a whole number from 1 to 365. Errors: `400` `validation_error` with `fields`, `403` `insecure_transport`, `403` `reauth_required`, `409` `conflict` for a name in use (`fields.name` `taken`) or at 50 working keys, `429`. Success is `201` with `{"key":{…as above…},"secret":"rgk_…","request_id":"…"}`. The secret is in this answer and nowhere else.
 
 DELETE answers `200` with `{"deleted":true,"request_id":"…"}`, or `404`. It needs no password: it only takes rights away.
 
-**OpenAPI.** Each operation carries `x-redgres`: `{"capabilities":["postgres.read"],"effect":"read","tool":"redgres_list_databases","console_only":null,"switch":null}`. `effect` is `read`, `change`, `destroy` or `secret` (returns a password). `console_only` is the reason, in one sentence, when no key may use the route; `tool` is then `null`. `switch` names the change switch that must be on.
+**OpenAPI.** Every route is in it, also those for the console alone. `tags` holds one group: `Server`, `PostgreSQL`, `Redis` or `Console`. Each operation carries `x-redgres`: `{"capabilities":["postgres.read"],"effect":"read","secret":false,"tool":"redgres_list_databases","console_only":null,"switch":null}`. `effect` is `read`, `add`, `change` or `destroy`. `secret` is `true` when the answer holds a password. `console_only` is the reason, in one sentence, when no key may use the route; `tool` is then `null`. `switch` names the change switch that must be on. `owner_password` is not described, because a key never sends it.
 
 ### MCP
 
 `POST /mcp` speaks the Model Context Protocol over Streamable HTTP, without sessions, with JSON answers. `GET` and `DELETE` are `405`. It takes a key only, never the console session. The rules above apply before the message is read.
 
-- `tools/list` holds the tools whose capabilities the key has, made from the catalogue. Names begin with `redgres_`. `readOnlyHint` and `destructiveHint` follow `effect`; `openWorldHint` is `false`.
+- `tools/list` holds the tools whose capabilities the key has, made from the catalogue. Names begin with `redgres_`. `readOnlyHint` is `true` for `read` without `secret`, `destructiveHint` for `change` and `destroy`; `openWorldHint` is `false`. One request holds one message; a list of messages is `400`.
 - The arguments of a tool are the path, query and body fields of its route under the same names. `owner_password` is not among them. Unknown arguments are refused.
 - A result is the JSON answer of the route as text. An error of the API is a result with `isError` and holds `code`, `message` and `fields`. An answer over 256 KB is not cut: the result is an error that says how to ask for less.
 - Every call is a request of its own through the router, with its own request ID, the same key and the same client address.
