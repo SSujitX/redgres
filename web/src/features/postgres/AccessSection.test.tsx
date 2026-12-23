@@ -60,7 +60,7 @@ function Page() {
 async function show(access: PostgresAccess, puts: Answer[] = []) {
   const api = stubApi([answer(access)], puts);
   render(<Page />);
-  await screen.findByText(/^(Closed|Open|Open to every address|Applying the change)$/);
+  await screen.findByText(/^(Closed|Open to .+|Applying the change)$/);
   return api;
 }
 
@@ -99,7 +99,7 @@ afterEach(() => {
 describe("closed", () => {
   it("says so and offers one action", async () => {
     await show(closed);
-    const section = screen.getByRole("region", { name: "Access from other computers" });
+    const section = screen.getByRole("group", { name: "Access from other computers" });
     expect(section).toHaveTextContent("Closed PostgreSQL answers programs on this server only.");
     expect(within(section).getAllByRole("button").map((button) => button.textContent)).toEqual(["Open access"]);
   });
@@ -280,7 +280,7 @@ describe("while the change is being made", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await pass(2_000);
     expect(screen.getByRole("status")).toBe(status);
-    expect(status).toHaveTextContent("Open Project users can connect");
+    expect(status).toHaveTextContent("Open to 1 address and 1 network Project users can connect from there, always encrypted.");
     await pass(20_000);
     expect(fetch).toHaveBeenCalledTimes(4);
   });
@@ -331,7 +331,7 @@ describe("open", () => {
     ]);
     expect(shown["Address of this server"]).toHaveTextContent("203.0.113.7Port 5432 direct, 6432 pooled");
     expect(shown["Certificate"]).toHaveTextContent("Self-signed");
-    expect(screen.getByRole("region")).toHaveTextContent(
+    expect(screen.getByRole("group", { name: "Access from other computers" })).toHaveTextContent(
       "The firewall of your hosting provider has to let ports 5432 and 6432 pass as well.",
     );
     press("Connect a domain");
@@ -343,7 +343,7 @@ describe("open", () => {
     expect(facts()["Address of this server"]).toHaveTextContent(/^db\.example\.comPort 5432$/);
     expect(facts()["Certificate"]).toHaveTextContent("Trusted");
     expect(screen.queryByRole("button", { name: "Connect a domain" })).not.toBeInTheDocument();
-    expect(screen.getByRole("region")).toHaveTextContent("has to let port 5432 pass as well.");
+    expect(screen.getByRole("group", { name: "Access from other computers" })).toHaveTextContent("has to let port 5432 pass as well.");
   });
 
   it("does not hide what every address means", async () => {

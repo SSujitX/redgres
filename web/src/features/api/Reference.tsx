@@ -63,7 +63,7 @@ function textOf(operation: Operation): string {
     operation.description,
     operation.consoleOnly,
     ...(operation.secret && !operation.consoleOnly ? [holdsPassword] : []),
-    ...(operation.changeSwitch ? [`Switch ${switchLabel(operation)}, under System, must be on`] : []),
+    ...(operation.changeSwitch ? [`Switch ${switchLabel(operation)}, in Settings, must be on`] : []),
     ...(operation.tool ? [`MCP tool ${operation.tool}`] : []),
     ...operation.fields.flatMap((field) => [field.name, field.about, field.accepts, places[field.place]]),
     ...(operation.consoleOnly ? [] : [operation.call.path, JSON.stringify(operation.call.body) ?? ""]),
@@ -299,7 +299,7 @@ function OperationDetails({ operation, base }: { operation: Operation; base: str
           {changeSwitch ? (
             <div>
               <dt>Switch</dt>
-              <dd>{switchLabel(operation)}, under System, must be on</dd>
+              <dd>{switchLabel(operation)}, in Settings, must be on</dd>
             </div>
           ) : null}
           {tool ? (

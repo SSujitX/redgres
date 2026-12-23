@@ -3,6 +3,7 @@ import { errorMessage, fetchLogSources, type LogEntry, type LogQuery, type LogSo
 import CopyButton from "../../components/CopyButton";
 import CopyCommand from "../../components/CopyCommand";
 import Icon from "../../components/icons";
+import type { SettingsPart } from "../../nav";
 import { copyText } from "../../text/copyText";
 import { displayText } from "../../text/displayText";
 import { countOf } from "../../text/formatCount";
@@ -21,7 +22,7 @@ const loadOlderWithin = 600;
 let lastSource = "";
 
 /** Every log of this server, one at a time. */
-export default function LogsPage() {
+export default function LogsPage({ onOpenSettings = () => {} }: { onOpenSettings?: (part: SettingsPart) => void }) {
   const [sources, setSources] = useState<LogSource[] | null>(null);
   const [error, setError] = useState("");
   const [chosen, setChosen] = useState(lastSource);
@@ -75,7 +76,11 @@ export default function LogsPage() {
           <SourceList groups={groups} missing={missing} current={source.id} onChoose={choose} />
           <LogView key={source.id} source={source} groups={groups} missing={missing} onChoose={choose} />
           <p className="logs-note">
-            Passwords and tokens that Redgres recognises are hidden. A log can still hold data of your projects.
+            Passwords and tokens that Redgres recognises are hidden. A log can still hold data of your projects. The oldest
+            lines are deleted when the logs take too much space.{" "}
+            <button type="button" className="doc-link" onClick={() => onOpenSettings("records")}>
+              Change the limit
+            </button>
           </p>
         </div>
       )}

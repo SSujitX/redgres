@@ -10,6 +10,16 @@ export function formatBytes(bytes: number): string {
   return unit === 0 ? `${bytes} B` : `${value.toFixed(1)} ${units[unit]}`;
 }
 
+/** As one word that does not break, without a ".0" that says nothing. */
+export function formatSize(bytes: number): string {
+  return formatBytes(bytes).replace(".0 ", " ").replace(" ", "\u00a0");
+}
+
+/** Limits are kept in megabytes. */
+export function formatLimit(mb: number): string {
+  return formatSize(mb * 1024 * 1024);
+}
+
 const prettyUnits = ["bytes", "kB", "MB", "GB", "TB", "PB"];
 
 /**

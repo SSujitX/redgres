@@ -1,3 +1,5 @@
+import { countOf } from "../../text/formatCount";
+
 /** Addresses as the owner types them. The server checks them again and brings them to one form. */
 
 export const everyAddress = ["0.0.0.0/0", "::/0"];
@@ -76,4 +78,16 @@ export function isEveryAddress(sources: string[]): boolean {
 /** 203.0.113.7/32 is the one address 203.0.113.7. */
 export function shortSource(source: string): string {
   return source.replace(source.includes(":") ? /\/128$/ : /\/32$/, "");
+}
+
+/** How many computers and networks a list stands for, as in "2 addresses and 1 network". */
+export function countSources(sources: string[]): string {
+  const networks = sources.filter((source) => shortSource(source).includes("/")).length;
+  const addresses = sources.length - networks;
+  return [
+    addresses > 0 ? countOf(addresses, "address", "addresses") : "",
+    networks > 0 ? countOf(networks, "network", "networks") : "",
+  ]
+    .filter(Boolean)
+    .join(" and ");
 }

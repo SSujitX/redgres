@@ -218,7 +218,7 @@ export function Services() {
       </Lead>
       <H2>See everything at once</H2>
       <p>
-        <Ui>System</Ui> shows the services with a word for each. <Ui>Reachable</Ui> is good. <Ui>Unavailable</Ui> means
+        <Ui>Health and backups</Ui> shows the services with a word for each. <Ui>Reachable</Ui> is good. <Ui>Unavailable</Ui> means
         that Redgres got no answer. <Ui>Not set up</Ui> means that it was never installed, which is no fault. On the
         server, these two commands show the same.
       </p>
@@ -322,7 +322,7 @@ export function Backups() {
       </p>
       <H2>See whether it worked</H2>
       <p>
-        <Ui>System</Ui> shows <Ui>Last backup</Ui>, <Ui>Last restore test</Ui> and <Ui>Copy on another server</Ui>. A
+        <Ui>Health and backups</Ui> shows <Ui>Last backup</Ui>, <Ui>Last restore test</Ui> and <Ui>Copy on another server</Ui>. A
         warning appears when a run failed, when there is no backup from the last 36 hours, and when no restore test has
         passed for 30 days.
       </p>
@@ -775,8 +775,8 @@ export function FirewallPorts() {
       <Cmd id="ports-redgres" />
       <p>
         Every line should show <code>127.0.0.1</code>, except 8989 during the setup, and 5432 and 6432 while access from
-        other computers is open. If they show <code>0.0.0.0</code> or <code>*</code> while <Ui>Security overview</Ui> says
-        closed, somebody changed the settings by hand.
+        other computers is open. If they show <code>0.0.0.0</code> or <code>*</code> while <Ui>Settings</Ui> says closed,
+        somebody changed the settings by hand.
       </p>
       <Cmd id="ports-list" />
       <Cmd id="firewall-status" />
@@ -831,7 +831,7 @@ export function ServerHealth() {
       <Cmd id="postgres-databases-list" />
       <p>
         PostgreSQL stops when the disk is full, and a restore test needs room too. Act early: lower the limit of the logs
-        under <Ui>System</Ui>, keep fewer backups, or get a bigger disk. <DocLink to="disk-space" /> shows each step.
+        in <Ui>Settings</Ui>, keep fewer backups, or get a bigger disk. <DocLink to="disk-space" /> shows each step.
       </p>
       <Cmd id="logs-size" />
       <Cmd id="backup-size" />
@@ -867,7 +867,7 @@ export function ServerHealth() {
       <H2>Once a month</H2>
       <ol>
         <li>
-          Look at <Ui>System</Ui>: all services, last backup, last restore test, copy on another server.
+          Look at <Ui>Health and backups</Ui>: all services, last backup, last restore test, copy on another server.
         </li>
         <li>Look at the disk and install the updates.</li>
         <li>
@@ -910,7 +910,7 @@ export function DiskSpace() {
       <H2>Change a limit</H2>
       <Terms>
         <Term name="Server logs and audit log">
-          Go to <Ui>System</Ui>, <Ui>Disk space</Ui>, and choose. More is saved at once. Less deletes the oldest records
+          Go to <Ui>Settings</Ui>, <Ui>Logs and records</Ui>, and choose. More is saved at once. Less deletes the oldest records
           for good, so it asks for your Redgres password.
         </Term>
         <Term name="Backups">

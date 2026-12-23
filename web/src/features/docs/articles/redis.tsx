@@ -33,7 +33,7 @@ export function RedisKeys() {
       </Terms>
       <p>
         Changes start turned off. The first time you try, Redgres asks for your password to turn them on. The switches{" "}
-        <Ui>Change Redis values</Ui> and <Ui>Delete Redis keys</Ui> stand under <Ui>System</Ui>.
+        <Ui>Change Redis values</Ui> and <Ui>Delete Redis keys</Ui> stand in <Ui>Settings</Ui>.
       </p>
       <H2>What cannot be changed here</H2>
       <ul>

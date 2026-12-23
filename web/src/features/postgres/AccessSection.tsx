@@ -1,11 +1,12 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import type { PostgresAccess } from "../../api/postgresAccess";
-import Icon from "../../components/icons";
 import NameText from "../../components/NameText";
 import type { SectionId } from "../../nav";
 import { displayText } from "../../text/displayText";
 import { headingPlace } from "../docs/places";
+import SettingRow from "../settings/SettingRow";
 import AccessDialog, { type AccessDraft } from "./AccessDialog";
+import AccessMark from "./AccessMark";
 import { containerNetwork, isEveryAddress, shortSource } from "./addresses";
 import CloseAccessDialog from "./CloseAccessDialog";
 import type { ServerAccess } from "./useServerAccess";
@@ -23,7 +24,7 @@ type AccessSectionProps = {
 /** Whether other computers may connect to PostgreSQL, and the way to change it. */
 export default function AccessSection({ csrf, access, onNavigate, onSelectArticle }: AccessSectionProps) {
   const { state, silent } = access;
-  const titleId = useId();
+  const id = useId();
   const openerRef = useRef<HTMLElement | null>(null);
   const openRef = useRef<HTMLButtonElement | null>(null);
   const [dialog, setDialog] = useState<"open" | "close" | null>(null);
@@ -37,60 +38,59 @@ export default function AccessSection({ csrf, access, onNavigate, onSelectArticl
     }
   }
 
+  const about =
+    state === null ? (
+      <>
+        <span className="visually-hidden">Loading who may connect.</span>
+        <span className="loading-line" aria-hidden="true" />
+      </>
+    ) : state.available ? (
+      <span className="access-state" role="status">
+        <AccessMark state={state} /> <StateMeaning state={state} silent={silent} />
+      </span>
+    ) : (
+      <>
+        {state.failed === "not_managed"
+          ? "The network settings of this PostgreSQL are not the ones Redgres wrote, so it leaves them alone."
+          : "Redgres does not manage the network settings of this PostgreSQL, so it cannot open or close it."}{" "}
+        <button
+          type="button"
+          className="doc-link"
+          onClick={() => onSelectArticle("postgres-connect", headingPlace("Open it by hand"))}
+        >
+          How to open it by hand
+        </button>
+      </>
+    );
+
   return (
-    <section className="access" aria-labelledby={titleId} tabIndex={-1}>
-      <div className="access-head">
-        <h2 id={titleId}>Access from other computers</h2>
-        {state === null ? (
-          silent ? null : (
-            <div className="access-state">
-              <p className="visually-hidden">Loading who may connect.</p>
-              <span className="loading-line" aria-hidden="true" />
-            </div>
-          )
-        ) : state.available ? (
-          <>
-            <p className="access-state" role="status">
-              <StateSentence state={state} silent={silent} />
-            </p>
-            {/* They stay while a change is made, so that nothing jumps and the focus has its place. */}
-            <div className="form-actions">
+    <div className="access" role="group" aria-labelledby={`${id}-name`}>
+      <SettingRow id={id} name="Access from other computers" about={about} wide>
+        {state?.available ? (
+          // They stay while a change is made, so that nothing jumps and the focus has its place.
+          <div className="form-actions">
+            <button
+              ref={openRef}
+              type="button"
+              className="text-button"
+              aria-disabled={state.applying || undefined}
+              onClick={(event) => ask("open", event.currentTarget)}
+            >
+              {state.open ? "Change" : "Open access"}
+            </button>
+            {state.open ? (
               <button
-                ref={openRef}
                 type="button"
                 className="text-button"
                 aria-disabled={state.applying || undefined}
-                onClick={(event) => ask("open", event.currentTarget)}
+                onClick={(event) => ask("close", event.currentTarget)}
               >
-                {state.open ? "Change" : "Open access"}
+                Close access
               </button>
-              {state.open ? (
-                <button
-                  type="button"
-                  className="text-button"
-                  aria-disabled={state.applying || undefined}
-                  onClick={(event) => ask("close", event.currentTarget)}
-                >
-                  Close access
-                </button>
-              ) : null}
-            </div>
-          </>
-        ) : (
-          <p className="access-state">
-            {state.failed === "not_managed"
-              ? "The network settings of this PostgreSQL are not the ones Redgres wrote, so it leaves them alone."
-              : "Redgres does not manage the network settings of this PostgreSQL, so it cannot open or close it."}{" "}
-            <button
-              type="button"
-              className="doc-link"
-              onClick={() => onSelectArticle("postgres-connect", headingPlace("Open it by hand"))}
-            >
-              How to open it by hand
-            </button>
-          </p>
-        )}
-      </div>
+            ) : null}
+          </div>
+        ) : null}
+      </SettingRow>
       {state === null && silent ? (
         <p className="form-warning" role="alert">
           Redgres could not find out whether other computers may connect. This page keeps asking.
@@ -129,44 +129,22 @@ export default function AccessSection({ csrf, access, onNavigate, onSelectArticl
           onCancel={() => setDialog(null)}
         />
       ) : null}
-    </section>
+    </div>
   );
 }
 
-function StateSentence({ state, silent }: { state: PostgresAccess; silent: boolean }) {
+function StateMeaning({ state, silent }: { state: PostgresAccess; silent: boolean }) {
   if (state.applying) {
-    return (
-      <>
-        <span className="access-applying">
-          <Icon name="spinner" size={16} className="spinner" />
-          Applying the change
-        </span>{" "}
-        {silent
-          ? "The server does not answer yet. This page keeps asking."
-          : "PostgreSQL restarts, and open connections break for some seconds."}
-      </>
-    );
+    return silent
+      ? "The server does not answer yet. This page keeps asking."
+      : "PostgreSQL restarts, and open connections break for some seconds.";
   }
   if (!state.open) {
-    return (
-      <>
-        <span className="not-connected">Closed</span> PostgreSQL answers programs on this server only.
-      </>
-    );
+    return "PostgreSQL answers programs on this server only.";
   }
-  if (isEveryAddress(state.sources)) {
-    return (
-      <>
-        <span className="answer-risk">Open to every address</span> Anyone on the internet can try to sign in as a project
-        user.
-      </>
-    );
-  }
-  return (
-    <>
-      <span className="status-ok">Open</span> Project users can connect from the addresses below, always encrypted.
-    </>
-  );
+  return isEveryAddress(state.sources)
+    ? "Anyone on the internet can try to sign in as a project user."
+    : "Project users can connect from there, always encrypted.";
 }
 
 function Facts({ state, onNavigate }: { state: PostgresAccess; onNavigate: (id: SectionId) => void }) {

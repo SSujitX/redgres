@@ -542,50 +542,25 @@
 
 /* ---------------------------------------- Access from other computers */
 
-.access {
-  margin-bottom: var(--space-7);
+.access-line {
+  margin-bottom: var(--space-5);
 }
 
-/* It takes the focus when the control that had it is gone. */
-.access:focus,
+.access-line > .loading-line {
+  width: min(320px, 80%);
+  margin: 5px 0;
+}
+
 .access-sources:focus {
   outline: none;
 }
 
-.access-head {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-1) var(--space-5);
-}
-
-.access-head > h2 {
-  min-height: var(--control);
-  align-content: center;
-}
-
-.access-head > .form-actions {
-  grid-area: 1 / 2;
-}
-
-.access > .form-warning {
-  max-width: 84ch;
-  margin-top: var(--space-4);
-}
-
-.access-state {
-  grid-area: 2 / 1 / auto / -1;
-  max-width: 84ch;
-  text-wrap: pretty;
-}
-
-/* The word stands on the line of the sentence it begins, and its mark in the middle of the word. */
-.access-state > :is(.not-connected, .answer-risk, .status-ok, .access-applying) {
+:is(.access, .access-line) :is(.not-connected, .answer-risk, .status-ok, .access-applying) {
   align-items: baseline;
   margin-right: 6px;
 }
 
-.access-state > :is(.not-connected, .answer-risk, .status-ok)::before,
+:is(.access, .access-line) :is(.not-connected, .answer-risk, .status-ok)::before,
 .access-applying > .ui-icon {
   align-self: center;
 }
@@ -597,17 +572,14 @@
   white-space: nowrap;
 }
 
-.access-state > .loading-line {
-  width: min(340px, 80%);
-  margin: 5px 0;
+.access > .form-warning {
+  margin-bottom: var(--space-4);
 }
 
 .access-facts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin-top: var(--space-4);
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
+  margin-top: 2px;
   transition: opacity var(--motion-base) ease;
 }
 
@@ -616,7 +588,7 @@
 }
 
 .access-facts > div {
-  padding: 18px var(--space-5) 20px;
+  padding: 4px var(--space-5);
 }
 
 .access-facts > div:first-child {
@@ -662,7 +634,7 @@
 
 .access-hint {
   max-width: 110ch;
-  margin-top: var(--space-3);
+  margin-block: var(--space-4) 18px;
   font-size: var(--text-sm);
 }
 
@@ -709,20 +681,6 @@
 }
 
 @media (max-width: 767px) {
-  /* What is in force comes before what can be done about it. */
-  .access-head {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .access-head > h2 {
-    min-height: 0;
-  }
-
-  .access-head > .form-actions {
-    grid-area: 3 / 1;
-    margin-top: var(--space-3);
-  }
-
   .access-facts {
     grid-template-columns: minmax(0, 1fr);
   }

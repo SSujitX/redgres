@@ -282,7 +282,7 @@ export const serverCommands: readonly ServerCommand[] = [
     title: "Shorten the logs to their limit now",
     text: "systemctl start redgres-logs-tidy.service",
     effect: "changes",
-    note: "Deletes the oldest logs over the limit chosen under System. It runs every hour by itself.",
+    note: "Deletes the oldest logs over the limit chosen in Settings. It runs every hour by itself.",
   },
   {
     id: "logs-debug-on",
