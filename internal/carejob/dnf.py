@@ -132,6 +132,10 @@ def label(base, p):
     return p.name if p.arch in native(base) else p.name + "." + p.arch
 
 
+def maker(p):
+    return "" if p.vendor in (None, "<NULL>") else p.vendor
+
+
 def native(base):
     return (base.conf.substitutions["arch"], base.conf.substitutions["basearch"], "noarch")
 
@@ -233,8 +237,8 @@ def updates(base, *services):
                           "restarts": [s.partition("=")[0] for s in services if re.fullmatch(s.partition("=")[2], pair[-1].name)]})
             names.add(found[-1]["name"])
     query = base.sack.query(flags=hawkey.IGNORE_REGULAR_EXCLUDES)
-    makers = {(label(base, p), p.vendor or "") for p in query.installed()}
-    held = {label(base, p) for p in query.upgrades() if (label(base, p), p.vendor or "") in makers}
+    makers = {(label(base, p), maker(p)) for p in query.installed()}
+    held = {label(base, p) for p in query.upgrades() if (label(base, p), maker(p)) in makers}
     return {"packages": sorted(found, key=lambda r: r["name"]), "held": sorted(held - names)}
 
 
