@@ -6,6 +6,9 @@ import { chosenPackages, downWith, namesOf, restartedBy, restartsSomething, same
 import type { Ask } from "./UpdatesPage";
 import { someOf } from "./words";
 
+/** Their package servers, unlike those of the system, have no list of security updates. */
+const unmarked = /^(postgresql|libpq|pgbouncer|docker|containerd|cloudflared)/;
+
 /** So many packages show before the rest is asked for. */
 const shownPackages = 8;
 
@@ -98,6 +101,12 @@ export default function SystemUpdates({ state, os, busy, onAsk }: SystemUpdatesP
               </label>
               <Packages key={scope} packages={restarting} label={`Updates that restart ${namesOf(down)}`} waiting={!databases} />
             </div>
+          ) : null}
+          {packages.some((item) => !item.security && unmarked.test(item.name)) ? (
+            <p className="care-note">
+              PostgreSQL, PgBouncer, Docker and cloudflared do not say which of their updates are for security, so those are
+              not marked. Install them soon as well.
+            </p>
           ) : null}
           {cut ? <p className="care-note">The list shows the first {packages.length} of {package_count} updates.</p> : null}
         </>

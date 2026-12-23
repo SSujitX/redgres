@@ -13,6 +13,8 @@ export type CareQuestion = {
   confirm: string;
   request: CareRequest;
   children?: ReactNode;
+  /** What was chosen so far cannot be sent. */
+  incomplete?: boolean;
 };
 
 type CareDialogProps = {
@@ -75,7 +77,7 @@ export default function CareDialog({ csrf, question, returnFocusRef, onStarted, 
       title={question.title}
       intro={question.intro}
       confirmLabel={question.confirm}
-      incomplete={lockout.locked || outdated || password === ""}
+      incomplete={lockout.locked || outdated || password === "" || question.incomplete}
       submitting={submitting}
       error={lockout.locked ? lockoutMessage(error) : error}
       errorWait={lockout.locked ? lockout.text : ""}

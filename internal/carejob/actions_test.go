@@ -119,7 +119,7 @@ func TestUpdateWithAServiceThatWasOff(t *testing.T) {
 func TestClean(t *testing.T) {
 	s, plan := looked(t)
 	run := s.do(servercare.Request{Action: servercare.Clean, Plan: plan, Parts: servercare.Parts})
-	if run.Failed != "" || run.Removed != 4 || run.Freed != 50+5+700+1000 {
+	if run.Failed != "" || run.Removed != 4 || run.Freed != 50+5+700+1000 || run.FreedMemory != 3000-200 {
 		t.Errorf("%+v", run)
 	}
 	if got := strings.Join(s.pkgs.removed, " "); got != "nano_7.1_amd64.deb linux-image-6.8.0-40-generic" {
@@ -135,8 +135,27 @@ func TestClean(t *testing.T) {
 	// Only what was asked for.
 	s, plan = looked(t)
 	run = s.do(servercare.Request{Action: servercare.Clean, Plan: plan, Parts: []servercare.Part{servercare.PartCrashes}})
-	if run.Failed != "" || run.Removed != 1 || run.Freed != 5 || len(s.pkgs.removed) > 0 || s.sys.did("image rm") {
+	if run.Failed != "" || run.Removed != 1 || run.Freed != 5 || len(s.pkgs.removed) > 0 || s.sys.did("image rm") || s.sys.dropped > 0 {
 		t.Errorf("%+v", run)
+	}
+
+	// The memory alone. What it holds has changed since the look, and may.
+	memory := []servercare.Part{servercare.PartMemory}
+	s, plan = looked(t)
+	s.sys.cache = 9000
+	run = s.do(servercare.Request{Action: servercare.Clean, Plan: plan, Parts: memory})
+	if run.Failed != "" || run.Removed != 0 || run.Freed != 0 || run.FreedMemory != 9000-200 || len(s.pkgs.removed) > 0 {
+		t.Errorf("%+v", run)
+	}
+	// In a container the kernel is not ours to ask.
+	s, plan = looked(t)
+	s.sys.cache = -1
+	run = s.do(servercare.Request{Action: servercare.Clean, Plan: plan, Parts: memory})
+	if run.Failed != "" || run.FreedMemory != 0 || s.sys.dropped > 0 {
+		t.Errorf("%+v", run)
+	}
+	if entry := s.lastState().Clean[4]; entry.Part != servercare.PartMemory || entry.Count != 0 || entry.Bytes != 0 {
+		t.Errorf("%+v", entry)
 	}
 }
 
@@ -173,7 +192,7 @@ func TestRestart(t *testing.T) {
 		if run.Failed != "" || !s.sys.did(want) {
 			t.Errorf("%s: %+v, %q", service, run, s.sys.ran)
 		}
-		if got := strings.Join(s.sys.steps, " "); got != "- restarting checking looking -" {
+		if got := strings.Join(s.sys.steps, " "); got != "- restarting checking -" {
 			t.Errorf("%s: steps %s", service, got)
 		}
 	}
@@ -224,8 +243,10 @@ func TestReboot(t *testing.T) {
 	}
 	s.pkgs.idle = nil
 	answer := s.sys.program
+	s.sys.files["/run/redgres-release/lock"] = ""
 	s.sys.program = func(ctx context.Context, out io.Writer, line string) error {
-		if strings.HasPrefix(line, "flock ") {
+		// Every account can lock /opt/redgres, so that must not count.
+		if line == "flock --nonblock /run/redgres-release/lock /bin/true" {
 			return errors.New("exit status 1")
 		}
 		return answer(ctx, out, line)
@@ -233,8 +254,14 @@ func TestReboot(t *testing.T) {
 	if run := s.do(servercare.Request{Action: servercare.Reboot}); run.Failed != servercare.FailedBusy || s.sys.did("reboot") {
 		t.Errorf("during an update of Redgres: %+v, %q", run, s.sys.ran)
 	}
+	// Free, and before the first update there is nothing to lock.
 	s.sys.program = answer
-	if run := s.do(servercare.Request{Action: servercare.Reboot}); run.Failed != servercare.FailedInternal || !s.sys.did("systemctl reboot") {
+	if run := s.do(servercare.Request{Action: servercare.Reboot}); run.Failed != servercare.FailedInternal || !s.sys.did("flock --nonblock /run/redgres-release/lock") {
+		t.Errorf("%+v, %q", run, s.sys.ran)
+	}
+	delete(s.sys.files, "/run/redgres-release/lock")
+	s.sys.ran = nil
+	if run := s.do(servercare.Request{Action: servercare.Reboot}); run.Failed != servercare.FailedInternal || s.sys.did("flock") || !s.sys.did("systemctl reboot") {
 		t.Errorf("the server did not go down: %+v, %q", run, s.sys.ran)
 	}
 

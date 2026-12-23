@@ -49,7 +49,7 @@ An operator may submit an explicit extension plan later. Before applying it, Red
 
 Fresh mode performs these stages:
 
-1. verify Ubuntu/architecture and confirm that no existing data-bearing cluster or conflicting data directory will be touched;
+1. verify the system and architecture and confirm that no existing data-bearing cluster or conflicting data directory will be touched;
 2. configure a reviewed package source and key only when needed;
 3. resolve the selected supported major to exact release-pinned PostgreSQL server, client, and contrib packages;
 4. create one named cluster with explicit data/config paths and record its system identifier;
@@ -64,7 +64,7 @@ Fresh does not mean “install everything.” The default extension selection is
 
 ## 4. Declarative extension plan
 
-Installer configuration carries the lifecycle mode and a path to a non-secret, machine-validated JSON plan. Package names and versions are not accepted from the operator; Redgres resolves capability IDs through the signed/reviewed release manifest for the detected PostgreSQL major and Ubuntu architecture.
+Installer configuration carries the lifecycle mode and a path to a non-secret, machine-validated JSON plan. Package names and versions are not accepted from the operator; Redgres resolves capability IDs through the signed/reviewed release manifest for the detected PostgreSQL major, system, and architecture.
 
 Example target shape:
 

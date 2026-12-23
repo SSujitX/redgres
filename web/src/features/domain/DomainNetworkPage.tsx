@@ -1356,7 +1356,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
       {tokenCopyLeft ? (
         <p className="form-warning" role="alert">
           The domain is disconnected, but a copy of its Cloudflare token may still be on the server. Revoke the token at
-          Cloudflare, or delete the file that <code>journalctl -u redgres</code> names.
+          Cloudflare, or delete the file that <code>journalctl --namespace=+redgres -u redgres</code> names.
         </p>
       ) : null}
       {statusError ? (

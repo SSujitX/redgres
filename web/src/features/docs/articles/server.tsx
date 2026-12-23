@@ -265,8 +265,30 @@ export function LiveStats() {
         that is PostgreSQL. More memory from your hosting company helps for good. Swap helps with short peaks only.
       </p>
       <p>
+        Linux also uses memory that is left over: it keeps copies of files there, because reading them again is faster. The
+        chart does not count these copies, because every program gets their place as soon as it needs it.{" "}
+        <Ui>Free up</Ui> gives it back at once.
+      </p>
+      <p>
         PostgreSQL shares a part of its memory between its processes. The row counts that part once, the list of processes
         counts it for each of them, so the two do not add up.
+      </p>
+      <H2>Free up memory and disk</H2>
+      <ol>
+        <li>
+          Choose <Ui>Free up</Ui> at the top of the page. The window shows the memory that holds copies of files, and what
+          nothing needs on the disk, each with its size.
+        </li>
+        <li>Remove the check from what should stay, and enter your Redgres password.</li>
+        <li>
+          Choose <Ui>Free up</Ui>. The page shows how it goes on, and then how much was freed.
+        </li>
+      </ol>
+      <p>
+        No program is stopped, and databases, backups, logs and settings are not touched. After you freed memory, databases
+        read from the disk and are slower for a while, until Linux has its copies again. So do this when you need it, not
+        every day. If programs themselves fill the memory, it does not help: the list above shows which one it is.{" "}
+        <DocLink to="updates" /> explains each part on the disk.
       </p>
       <H2>Load and waiting</H2>
       <p>
@@ -658,7 +680,8 @@ export function Updates() {
       <H2>Update the system</H2>
       <p>
         Security updates matter most. Install them soon after they appear. They are marked in the list, and{" "}
-        <Ui>Security only</Ui> leaves out the rest.
+        <Ui>Security only</Ui> leaves out the rest. PostgreSQL, PgBouncer, Docker and cloudflared do not say which of their
+        updates are for security, so those are never marked. Install them soon as well.
       </p>
       <p>
         Updates of PostgreSQL, PgBouncer and Docker restart what they update. They stand apart and are not chosen, so that a
@@ -674,7 +697,7 @@ export function Updates() {
       <Terms>
         <Term name="Downloaded packages">Installation files that are not needed any more. Often the largest part.</Term>
         <Term name="Unused packages">Old kernels and what came along with a program that is gone. The kernel that runs stays.</Term>
-        <Term name="Old images">Earlier versions of Redis, pgAdmin and Redis Insight. Images of your own programs stay.</Term>
+        <Term name="Old images">Earlier versions of Redis, pgAdmin and Redis Insight. An image of these three that you loaded yourself counts too, if no container uses it. All others stay.</Term>
         <Term name="Crash reports">What the system wrote down about programs that crashed.</Term>
       </Terms>
       <p>
@@ -1111,14 +1134,15 @@ export function DiskSpace() {
       <H2>How the server logs are shortened</H2>
       <p>
         A job looks at them every hour, and right after you change the limit. Half of the limit is for the journal of the
-        system, a quarter for PostgreSQL and PgBouncer, and a quarter for the files{" "}
+        system, 32 MB of it for what Redgres itself writes, a quarter for PostgreSQL and PgBouncer, and a quarter for the
+        files{" "}
         <On system="debian">
           <code>syslog</code>, <code>auth.log</code> and <code>kern.log</code>
         </On>
         <On system="rhel">
           <code>messages</code>, <code>secure</code>, <code>cron</code> and <code>maillog</code>
         </On>
-        . The system writes these files only if <code>rsyslog</code> is installed. When one of the three shares is used up,
+        . The system writes these files only if <code>rsyslog</code> is installed. When one of the three is over its share,
         its oldest lines go, also while the others have room.
       </p>
       <p>

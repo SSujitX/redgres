@@ -88,7 +88,7 @@ export const navEntries: NavEntry[] = [
   { id: "redis", label: "ACL users", group: "Redis", service: "redis", icon: "users", nested: false, also: "passwords, permissions" },
   { id: "redis-presets", label: "Permission presets", group: "Redis", service: "redis", icon: "sliders", nested: false },
   { id: "redis-insight", label: "Redis Insight", group: "Redis", service: "redis", icon: "insight", nested: false, also: "expert tools, live commands" },
-  { id: "stats", label: "Live stats", group: "Server", service: null, icon: "stats", nested: false, also: "cpu, processor, memory, ram, disk space, network, load, processes, uptime, system information, monitor" },
+  { id: "stats", label: "Live stats", group: "Server", service: null, icon: "stats", nested: false, also: "cpu, processor, memory, ram, disk space, network, load, processes, uptime, system information, monitor, free up, purge, clear cache" },
   { id: "system", label: "Health and backups", group: "Server", service: null, icon: "system", nested: false, also: "system, restore" },
   { id: "updates", label: "Updates and clean-up", group: "Server", service: null, icon: "updates", nested: false, also: "upgrade, version, packages, ubuntu, apt, dnf, purge, remove unused, free space, restart, reboot" },
   { id: "logs", label: "Logs", group: "Server", service: null, icon: "logs", nested: false, also: "errors" },

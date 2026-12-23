@@ -45,8 +45,9 @@ func newCareFixture(t *testing.T) *careFixture {
 	srv.care = careHost{
 		unitFile: filepath.Join(dir, "redgres-care.path"), request: filepath.Join(dir, "request"),
 		state: filepath.Join(dir, "state.json"), run: filepath.Join(dir, "run.json"), output: filepath.Join(dir, "run.log"),
-		boot: func() (string, time.Time) { return thisBoot, time.Now().Add(-24 * time.Hour) },
-		job:  func() (bool, bool) { return f.jobRuns.Load(), true },
+		boot:  func() (string, time.Time) { return thisBoot, time.Now().Add(-24 * time.Hour) },
+		job:   func() (bool, bool) { return f.jobRuns.Load(), true },
+		cache: func() int64 { return 4242 },
 	}
 	srv.careTimes.poll = 5 * time.Millisecond
 	f.write(srv.care.unitFile, "[Path]\n")
@@ -252,6 +253,7 @@ func TestServerCareRequests(t *testing.T) {
 	f := newCareFixture(t)
 	for _, tc := range []struct{ action, fields, target, meta string }{
 		{"clean", `"plan":"` + carePlan + `","parts":["packages","crashes"]`, "packages crashes", `{"freed":4096,"removed":3}`},
+		{"clean", `"plan":"` + carePlan + `","parts":["crashes","memory"]`, "crashes memory", `{"freed":4096,"freed_memory":8192,"removed":3}`},
 		{"restart", `"service":"pgbouncer"`, "pgbouncer", `{}`},
 		{"upgrade", `"version":"1.1.0"`, "1.1.0", `{}`},
 		{"reboot", ``, "server", `{}`},
@@ -261,7 +263,7 @@ func TestServerCareRequests(t *testing.T) {
 			t.Fatalf("%s asks for %s", tc.action, asked.Action)
 		}
 		ended := time.Now()
-		f.say(f.srv.care.run, servercare.Run{Request: asked, StartedAt: ended, EndedAt: &ended, BootID: thisBoot, Removed: 3, Freed: 4096})
+		f.say(f.srv.care.run, servercare.Run{Request: asked, StartedAt: ended, EndedAt: &ended, BootID: thisBoot, Removed: 3, Freed: 4096, FreedMemory: 8192})
 		if _, open, err := f.srv.settleCare(time.Now()); open || err != nil {
 			t.Fatalf("%s: %v %v", tc.action, open, err)
 		}
@@ -279,6 +281,21 @@ func TestServerCareRequests(t *testing.T) {
 		t.Fatalf("a look is in the audit log: %v %v %q", open, err, f.audited())
 	}
 	f.accepted(f.call(http.MethodPost, carePath+"/check", "{}"))
+}
+
+// How much memory can go changes by the second, so it is measured for each answer.
+func TestServerCareMeasuresTheMemory(t *testing.T) {
+	f := newCareFixture(t)
+	f.say(f.srv.care.state, servercare.State{At: time.Now(), Plan: carePlan, Clean: []servercare.Unused{
+		{Part: servercare.PartCrashes, Bytes: 5, Count: 1}, {Part: servercare.PartMemory, Bytes: 7, Count: 1}}})
+	if got := f.read().State.Clean; len(got) != 2 || got[0].Bytes != 5 || got[1].Bytes != 4242 {
+		t.Fatalf("clean = %+v", got)
+	}
+	// Where the job cannot do it, nothing is on offer.
+	f.say(f.srv.care.state, servercare.State{At: time.Now(), Plan: carePlan, Clean: []servercare.Unused{{Part: servercare.PartMemory}}})
+	if got := f.read().State.Clean; len(got) != 1 || got[0].Bytes != 0 {
+		t.Fatalf("clean = %+v", got)
+	}
 }
 
 func TestServerCareRefusals(t *testing.T) {
@@ -381,7 +398,7 @@ func TestServerCareShowsWhatTheJobWrote(t *testing.T) {
 	f.write(f.srv.care.run, `{"id":"`+carePlan+`","at":"2026-12-24T09:59:00Z","action":"clean","parts":["images"],"started_at":"2026-12-24T09:59:01Z","ended_at":"2026-12-24T09:59:30+00:00","failed":"no_space","boot_id":"`+thisBoot+`","removed":2,"freed":5}`)
 	want := `{"available":true,"state":{"at":"2026-12-24T10:00:00Z","plan":"` + carePlan + `","packages":[],"package_count":0,"security_count":0,"held_back":[],"automatic":false,"reboot_needed":false,"reboot_for":[],"restart_needed":[],"services":[],` +
 		`"clean":[{"part":"images","bytes":7,"count":1,"items":[]}],"release":{"installed":"1.0.0","newer":false}},` +
-		`"run":{"id":"` + carePlan + `","action":"clean","running":false,"waiting":false,"step":"","failed":"no_space","started_at":"2026-12-24T09:59:01Z","ended_at":"2026-12-24T09:59:30Z","scope":"","databases":false,"parts":["images"],"service":"","version":"","updated":0,"removed":2,"freed":5},"request_id":"`
+		`"run":{"id":"` + carePlan + `","action":"clean","running":false,"waiting":false,"step":"","failed":"no_space","started_at":"2026-12-24T09:59:01Z","ended_at":"2026-12-24T09:59:30Z","scope":"","databases":false,"parts":["images"],"service":"","version":"","updated":0,"removed":2,"freed":5,"freed_memory":0},"request_id":"`
 	if rec := f.call(http.MethodGet, carePath, ""); rec.Code != http.StatusOK || !strings.HasPrefix(rec.Body.String(), want) {
 		t.Fatalf("%d %s\nwant %s", rec.Code, rec.Body, want)
 	}

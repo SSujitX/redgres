@@ -71,6 +71,21 @@ func TestParseLoadAndMemory(t *testing.T) {
 	}
 }
 
+func TestParseFileCache(t *testing.T) {
+	for data, want := range map[string]int64{
+		string(sample(t, "noble-meminfo")):                        (1280924 + 3288852 - 206520) * 1024,
+		string(sample(t, "resolute-meminfo")):                     (1287928 + 3409852 - 24200 - 36) * 1024,
+		"Active(file): 5 kB\nInactive(file): 1 kB\nDirty: 9 kB\n": 0,
+		"Active(file): 5 kB\n":                                    -1,
+		"MemTotal: 9 kB\nMemAvailable: 9 kB\n":                    -1,
+		"":                                                        -1,
+	} {
+		if got := parseFileCache([]byte(data)); got != want {
+			t.Errorf("%.40q: %d, want %d", data, got, want)
+		}
+	}
+}
+
 func TestParseDevices(t *testing.T) {
 	links := parseNetwork(sample(t, "noble-netdev"))
 	if len(links) != 6 || links["eth0"] != (flow{156312546, 4149680}) || links["docker0"] != (flow{252, 526}) {

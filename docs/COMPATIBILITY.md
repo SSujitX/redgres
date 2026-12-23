@@ -22,9 +22,30 @@ This document is the authoritative Redgres service-version matrix. Other documen
 
 PostgreSQL 17 remains supported for existing deployments and compatibility testing; a fresh installation defaults to PostgreSQL 18. Redis 8.2 is the conservative production default because it has a published long support window. Redis 8.8 is the Redgres local latest-tested default ([ADR-008](decisions/ADR-008-service-version-policy.md)); it is not Hub `redis:latest`. On 2026-08-26 the official Redis image grouped `latest` with **8.10.1**, a series this matrix does not include. Discovery of a newer upstream series is not support (see §7). These are initial targets, not implementation evidence.
 
-PostgreSQL extension support is a second release-owned matrix keyed by PostgreSQL major, Ubuntu architecture and capability. The candidate registry and lifecycle are in [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md). A server major may be supported while a particular optional capability is unavailable; installer input cannot turn missing/unverified extension packaging into support. PgBouncer remains a separately pinned service, not an extension row.
+PostgreSQL extension support is a second release-owned matrix keyed by PostgreSQL major, architecture and capability. The candidate registry and lifecycle are in [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md). A server major may be supported while a particular optional capability is unavailable; installer input cannot turn missing/unverified extension packaging into support. PgBouncer remains a separately pinned service, not an extension row.
 
 PostgreSQL patch releases and Redis patch releases must be updated to an approved security/current patch within their selected major or series. Automation must pin the exact resolved package version and, for containers, the immutable image digest. Floating `postgres:latest`, `redis:latest`, unbounded package upgrades, prereleases, and unsupported repositories are forbidden.
+
+### Operating systems
+
+The full installation accepts these systems on amd64 and refuses every other one before the first change, relatives with an `ID_LIKE` included ([ADR-021](decisions/ADR-021-systems-redgres-runs-on.md)). `deploy/lib/platform.sh` holds the list and everything that differs. A system is released only after the rehearsal in [TESTING.md](TESTING.md#rehearsal-of-a-system).
+
+**Open:** Ubuntu 22.04, Debian 12 and Debian 13 are in the installer, but their rehearsal has not passed yet. No release before it has.
+
+| System | systemd | Docker Engine and Compose | Key of the PostgreSQL repository |
+|---|---|---|---|
+| Ubuntu 22.04 (jammy) | 249 | `docker.io`, `docker-compose-v2` | inside a script of `postgresql-common` |
+| Ubuntu 24.04 (noble) | 255 | `docker.io`, `docker-compose-v2` | file of `postgresql-common` |
+| Ubuntu 26.04 (resolute) | 259 | `docker.io`, `docker-compose-v2` | file of `postgresql-common` |
+| Debian 12 (bookworm) | 252 | `docker-ce`, `docker-ce-cli`, `containerd.io`, `docker-compose-plugin` from Docker's own repository | file of `postgresql-common` |
+| Debian 13 (trixie) | 257 | `docker.io`, `docker-cli`, `docker-compose` | file of `postgresql-common` |
+
+PostgreSQL 17 and 18 and PgBouncer come from `apt.postgresql.org` on all of them, cloudflared from `pkg.cloudflare.com`, certbot from the system. AlmaLinux 9 and 10 are decided in ADR-021 and not accepted yet.
+
+What is different on one of them:
+
+- Units may use only what systemd 249 knows. Two settings of `redgres-logs.socket` (`PollLimitIntervalSec`, `PollLimitBurst`) are newer; an older systemd ignores them, and `MaxConnections=16` still limits the socket. The units for access from other computers, updates, the size of the logs and the journal of Redgres were started on systemd 249, 252 and 257.
+- A minimal Debian has no `sudo`, `ufw`, `rsyslog`, `python3` or `curl`. The installer brings the last two. Without UFW it adds no firewall rule and says so. Without rsyslog the logs come from the journal alone. Without `unattended-upgrades` nothing on Debian records that a restart is needed, so the updates page cannot say it.
 
 ## 3. Selection and detection behavior
 

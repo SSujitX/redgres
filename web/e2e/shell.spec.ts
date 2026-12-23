@@ -189,25 +189,29 @@ test.describe("responsive navigation", () => {
     expect(page).toBe(1720);
   });
 
-  test("aggregate health moves between the desktop footer and responsive topbar", async ({ shellPage }) => {
-    const sidebarHealth = shellPage.locator(".app-sidebar").getByLabel("Aggregate health: Healthy");
+  test("the status stays in the top bar, with its word where there is room", async ({ shellPage }) => {
     const topbarHealth = shellPage.locator(".topbar-health").getByLabel("Aggregate health: Healthy");
+    const word = topbarHealth.getByText("Healthy");
+    await expect(shellPage.locator(".app-sidebar").getByText("Healthy")).toHaveCount(0);
 
     await shellPage.setViewportSize({ width: 1280, height: 800 });
-    await expect(sidebarHealth).toBeVisible();
-    await expect(topbarHealth).not.toBeVisible();
-    const desktopHealthBox = await sidebarHealth.boundingBox();
-    expect(desktopHealthBox).not.toBeNull();
-    expect(desktopHealthBox?.y).toBeGreaterThanOrEqual(0);
-    expect((desktopHealthBox?.y ?? 800) + (desktopHealthBox?.height ?? 1)).toBeLessThanOrEqual(800);
+    await expect(topbarHealth).toBeVisible();
+    await expect(word).toHaveCSS("opacity", "1");
+
+    // The ground of the sidebar reaches the end of the page, also where the page is longer than the window.
+    const ground = await shellPage.locator(".shell-content").evaluate((shell) => ({
+      painted: getComputedStyle(shell).backgroundImage.startsWith("linear-gradient"),
+      rest: document.documentElement.scrollHeight - shell.getBoundingClientRect().height,
+    }));
+    expect(ground).toEqual({ painted: true, rest: 0 });
 
     await shellPage.setViewportSize({ width: 768, height: 1024 });
-    await expect(sidebarHealth).not.toBeVisible();
     await expect(topbarHealth).toBeVisible();
+    await expect(word).toHaveCSS("opacity", "0");
 
     await shellPage.setViewportSize({ width: 360, height: 800 });
-    await expect(sidebarHealth).not.toBeVisible();
     await expect(topbarHealth).toBeVisible();
+    await expect(word).toHaveCSS("opacity", "0");
     await expect(topbarHealth).toHaveAttribute("aria-label", "Aggregate health: Healthy");
     await expect(shellPage.locator(".help-button")).not.toBeVisible();
     await expect(shellPage.getByRole("button", { name: "Search" })).toBeVisible();
@@ -434,8 +438,8 @@ test.describe("page navigation", () => {
     await expect(redis).toHaveAttribute("aria-expanded", "false");
     await expect(keys).toBeHidden();
     await expect(nav.getByRole("link", { name: "Databases" })).toBeVisible();
-    // Four rows of 28px, each with 2px above it.
-    await expect.poll(async () => before!.y - (await server.boundingBox())!.y).toBe(120);
+    // Four rows of 30px, each with 2px above it.
+    await expect.poll(async () => before!.y - (await server.boundingBox())!.y).toBe(128);
     // What is folded away is no stop for the keyboard.
     await redis.press("Tab");
     await expect(server).toBeFocused();
@@ -522,7 +526,7 @@ test.describe("page navigation", () => {
 
   test("the whole menu stands in the window, every row on one line", async ({ shellPage }) => {
     const nav = shellPage.getByRole("navigation", { name: "Primary" });
-    for (const [width, height, row] of [[1600, 1000, 34], [1440, 860, 30], [1280, 800, 28], [1280, 780, 28]]) {
+    for (const [width, height, row] of [[1600, 1000, 34], [1440, 860, 30], [1280, 800, 30], [1280, 780, 28], [1280, 700, 26], [1280, 640, 24]]) {
       await shellPage.setViewportSize({ width, height });
       expect(await overflowing(shellPage), `${width}x${height}`).toBe(0);
       const rows = await nav.locator("a, .nav-tree-name").evaluateAll((all) => all.map((one) => (one as HTMLElement).offsetHeight));
@@ -531,11 +535,11 @@ test.describe("page navigation", () => {
     }
     // The name of the open page is bold, and the longest one still fits.
     await nav.getByRole("link", { name: "Updates and clean-up" }).click();
-    await expect(nav.getByRole("link", { name: "Updates and clean-up" })).toHaveCSS("height", "28px");
+    await expect(nav.getByRole("link", { name: "Updates and clean-up" })).toHaveCSS("height", "24px");
   });
 
   test("a menu that is higher than the window scrolls to its end, and the health stays in view", async ({ shellPage }) => {
-    await shellPage.setViewportSize({ width: 1280, height: 640 });
+    await shellPage.setViewportSize({ width: 1280, height: 560 });
     const nav = shellPage.getByRole("navigation", { name: "Primary" });
     expect(await overflowing(shellPage)).toBeGreaterThan(0);
     const last = nav.getByRole("link", { name: "Documentation" });
@@ -543,7 +547,7 @@ test.describe("page navigation", () => {
     await nav.hover();
     await shellPage.mouse.wheel(0, 600);
     await expect(last).toBeInViewport({ ratio: 1 });
-    await expect(shellPage.locator(".app-sidebar").getByLabel("Aggregate health: Healthy")).toBeInViewport({ ratio: 1 });
+    await expect(shellPage.locator("header").getByLabel("Aggregate health: Healthy")).toBeInViewport({ ratio: 1 });
     expect(await shellPage.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   });
 

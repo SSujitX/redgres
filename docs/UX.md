@@ -35,28 +35,28 @@ A dash marks a page that stands alone in the menu.
 
 ## Shell
 
-- The sidebar, 1024px and wider, holds the wordmark (opens Overview), the navigation, the health word and the version.
+- The sidebar, 1024px and wider, holds the wordmark (opens Overview) and the navigation, and nothing below it. Its ground reaches the end of every page.
 - PostgreSQL, Redis and Server hold their pages like the branches of a tree. Pressing the name folds the pages away and brings them back. All three start open, and one opens by itself when one of its pages is opened from anywhere: Overview, Search, Back. Folded around the open page, its name takes the place of that page in the menu and is marked as current. A fold lasts until the next reload and is stored nowhere.
 - A green dot at **Terminal** says that a shell is open. While Terminal is folded away, the dot stands at **Server**.
 - The title in the browser tab is the group and the page as the menu names them, or the title of the open article.
 - Navigation entries are links. Ctrl/Cmd-click or a middle click opens the page in a new tab; a plain click stays in the console.
 - The rail, 768 to 1023px, holds icons only and always shows every page. A label appears on hover and on keyboard focus. In a window too low for all icons the rail scrolls, and the labels are left to screen readers.
-- Every page stays reachable in a low window: entries and gaps get smaller first, and what still does not fit scrolls, with a fade at the lower edge that is never larger than what is out of sight. For a mouse, the whole menu fits at 1280×800 with everything unfolded.
+- Every page stays reachable in a low window: entries and gaps get smaller first, and what still does not fit scrolls, with a fade at the lower edge that is never larger than what is out of sight. For a mouse, the whole menu fits with everything unfolded from 640px of height on, which is a small laptop.
 - The drawer, below 768px, opens with **Open menu** and starts on the current page, or on the name of its group while that is folded. It closes on selection, Escape, **Close menu** or a press on the backdrop.
 - **Create database** is a plus on the Databases row of the sidebar and the drawer. It is there only while a PostgreSQL page is open.
-- The top bar holds **Search**, **Help** (opens Documentation), the theme button and the owner menu. Phones leave out Help.
+- The top bar holds **Search**, the health mark, **Help** (opens Documentation), the theme button and the owner menu. Phones leave out Help.
 - The theme follows the operating system, also while the page is open, until the owner chooses. The choice is the only thing Redgres keeps in browser storage.
 
 ### Health mark
 
 - The words are **Healthy**, **Degraded**, **Health unavailable** and **Checking health**.
 - Healthy means that Redgres state, PostgreSQL direct, PgBouncer and Redis each report reachable or are not set up. Tool links do not count.
-- Below 1024px the mark sits in the top bar, shows its word on hover and focus, and opens Health and backups.
+- It stands in the top bar on every page and opens Health and backups. The word stands beside the mark from 1024px on; below that it shows on hover and focus.
 - The state is read when the console opens and whenever Overview or Health and backups reads it. It is not polled.
 
 ### Owner menu
 
-- It contains **Change password** and **Sign out**.
+- It contains **Change password** and **Sign out**, and below them the version of Redgres.
 - Down opens it at the first item, Up at the last.
 - Arrow keys move and wrap; Home and End jump.
 - Escape closes it and returns focus to its button. Tab closes it and moves on. A click outside closes it too.
@@ -357,7 +357,8 @@ It answers three questions: is this server fine, what uses it, and is something 
 - **The last hour** is four charts with one time: processor, memory, network, disk activity. Pointing at any of them shows the same moment in all four, and the numbers beside them are then those of that moment. A finger holds the moment until **Back to now**. The row of times is a slider for the keyboard: arrows move by one point, Page Up and Page Down by five minutes, Home and End to the ends, Escape back to now.
 - Processor and memory always reach to 100%. The rates end at a round number that fits the hour, never below 100 KB/s, so a quiet hour looks quiet. What was received and read stands above its line, what was sent and written below. A time without measurements is a gap, not a line.
 - **What uses the server** lists the services with their share of the whole processor and their memory. **Everything else** is the system and other programs, so that nothing is hidden.
-- **Disk** says what is free, and offers **Clean up** when little is. **This server** says what it is.
+- **Disk** says what is free. **This server** says what it is.
+- **Free up** gives back memory and room on the disk in one step. Its window lists the memory that only holds copies of files and each part of the clean-up that is not empty, with the size of now and what it is; all of it is chosen, and each can be left out. It says that no program is stopped, takes the Redgres password, and the page then shows how it goes on and how much was freed. Where nothing can be freed or the helper is missing, the button leads to **Updates and clean-up**, which says why. **Make room** in the warning about a full disk opens the same window.
 - **Busiest processes** shows ten, by processor or by memory: the name and the account, never the command line. Processes that look equal keep their places, and nothing changes places while the pointer is on the list.
 - The numbers are new every two seconds. **Live** pauses them, and they rest while the tab is hidden. These questions do not count as use of the session. When the server does not answer, the page says since when, steps back and goes on by itself.
 - What cannot be measured says **Not measured**, never 0. A server that hides everything still gets a page that says so.
@@ -370,7 +371,7 @@ It answers whether everything is up to date, what would happen, and what is happ
 - The sentence below the title says how many updates wait, how many of them are for security, whether the server needs a restart, and how long ago Redgres looked. **Look again** needs no password.
 - **Redgres**: what is installed, the newest release, what is new, **Upgrade to** that version.
 - **System updates**: each package with the version it has and the one it gets; the part that differs stands out. **All updates** or **Security only**. The list is exactly what would be installed. What restarts PostgreSQL, PgBouncer or Redis stands apart below a box that is not checked and names what goes down. The page takes the name of the system from the server.
-- **Clean-up**: four parts with their size and what they are. A part with nothing in it cannot be chosen.
+- **Clean-up**: the four parts on the disk with their size and what they are. A part with nothing in it cannot be chosen. The memory is only on **Live stats**.
 - **Restart**: one service, or the server, each with what is away meanwhile. One that still runs the version from before an update says so.
 - Every action asks in a dialog that says in one or two sentences what happens and what goes down, takes the Redgres password, and has a button named after the action.
 - While an action runs, its step and its time stand at the top, the output on demand, and the other actions wait. If the console goes away with the action, the page says that this is expected, keeps asking and shows the result when it is back. After five minutes it says where else to look. After an upgrade of Redgres it loads itself again.
