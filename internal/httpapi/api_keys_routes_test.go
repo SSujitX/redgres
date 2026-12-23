@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -117,7 +118,7 @@ func TestAPIKeyFromTheConsole(t *testing.T) {
 	cookie, csrf := login(t, f.h)
 	console := func(method, path, body string) *http.Request {
 		req := authed(method, path, cookie, csrf, body)
-		req.Host = "127.0.0.1:8790"
+		req.Host, req.RemoteAddr = "127.0.0.1:8790", "127.0.0.1:12345"
 		return req
 	}
 	rec := f.send(console("POST", "/api/v1/api-keys", `{"name":"claude laptop","capabilities":["postgres.read","postgres.read"],"expires_in_days":90,"owner_password":"`+ownerPassword+`"}`))
@@ -207,7 +208,7 @@ func TestAPIKeyMakingIsRefused(t *testing.T) {
 		"under a public name": {good, func(r *http.Request) { r.Host = "evil.example" }, 403, CodeInsecureTransport, ""},
 	} {
 		req := authed("POST", "/api/v1/api-keys", cookie, csrf, tc.body)
-		req.Host = "127.0.0.1:8790"
+		req.Host, req.RemoteAddr = "127.0.0.1:8790", "127.0.0.1:12345"
 		if tc.change != nil {
 			tc.change(req)
 		}
@@ -465,6 +466,14 @@ func TestNewOwnerPasswordEndsTheKeys(t *testing.T) {
 	rec := f.send(authed("POST", "/api/v1/auth/password", cookie, csrf, `{"current_password":"`+ownerPassword+`","new_password":"another-owner-secret"}`))
 	f.expect(rec, 200, "")
 	f.expect(f.send(keyRequest("GET", "/api/v1/status", token, "")), 401, CodeUnauthorized)
+	noneLeft := func() {
+		t.Helper()
+		var left int
+		if err := f.srv.db.QueryRow(`SELECT count(*) FROM api_keys`).Scan(&left); err != nil || left != 0 {
+			t.Fatalf("%d keys are left, %v", left, err)
+		}
+	}
+	noneLeft()
 
 	// Set anew on the server, even to the same password.
 	token = f.key("newer")
@@ -472,10 +481,7 @@ func TestNewOwnerPasswordEndsTheKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.expect(f.send(keyRequest("GET", "/api/v1/status", token, "")), 401, CodeUnauthorized)
-	var left int
-	if err := f.srv.db.QueryRow(`SELECT count(*) FROM api_keys`).Scan(&left); err != nil || left != 0 {
-		t.Fatalf("%d keys are left, %v", left, err)
-	}
+	noneLeft()
 }
 
 func TestWrongKeysAreSlowedDown(t *testing.T) {
@@ -499,7 +505,9 @@ func TestWrongKeysAreSlowedDown(t *testing.T) {
 	}
 	// Someone who guesses must not be able to lock the owner's programs out.
 	f.expect(f.send(keyRequest("GET", "/api/v1/status", token, "")), 200, "")
+	f.srv.cfg.BaseURL = "https://console.example.com"
 	other := keyRequest("GET", "/api/v1/status", wrong, "")
+	other.Host = "console.example.com"
 	other.Header.Set("CF-Connecting-IP", "198.51.100.9")
 	f.expect(f.send(other), 401, CodeUnauthorized)
 }
@@ -564,6 +572,29 @@ func TestRefusedKeyIsNotedOnce(t *testing.T) {
 	}
 	if got := f.audited("apikey.refused"); len(got) != 2 || !strings.Contains(got[0], `"capability":"postgres.read"`) || !strings.Contains(got[1], `"capability":"console"`) {
 		t.Fatalf("audit = %q", got)
+	}
+}
+
+func TestManyAddressesOfOneKeyAreNotAllNoted(t *testing.T) {
+	f := newKeyFixture(t)
+	f.srv.cfg.BaseURL = "https://console.example.com"
+	token := f.key("travels")
+	for i := range keyUseAddresses + 5 {
+		for range 2 {
+			req := keyRequest("GET", "/api/v1/settings/changes", token, "")
+			req.Host = "console.example.com"
+			req.Header.Set("CF-Connecting-IP", fmt.Sprintf("198.51.100.%d", i+1))
+			f.expect(f.send(req), 200, "")
+		}
+	}
+	got := f.audited("apikey.use")
+	if len(got) != keyUseAddresses {
+		t.Fatalf("%d rows", len(got))
+	}
+	for i, row := range got {
+		if last := i == len(got)-1; strings.Contains(row, `"later_addresses_not_recorded":true`) != last {
+			t.Fatalf("row %d = %s", i+1, row)
+		}
 	}
 }
 

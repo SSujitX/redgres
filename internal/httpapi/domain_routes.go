@@ -712,15 +712,18 @@ func (s *Server) originAllowed(r *http.Request) bool {
 // gone, for example after a disconnect. The Host must be loopback too, so a page
 // that rebinds its DNS name to 127.0.0.1 does not match.
 func localConsoleOrigin(r *http.Request) string {
-	peer, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil || !loopbackHost(peer) || r.Header.Get("CF-Connecting-IP") != "" {
-		return ""
-	}
 	host, _, err := net.SplitHostPort(r.Host)
-	if err != nil || !loopbackHost(host) {
+	if err != nil || !loopbackHost(host) || !localPeer(r) {
 		return ""
 	}
 	return "http://" + r.Host
+}
+
+// localPeer reports whether a program on this server sent the request, and not
+// the tunnel, which is one too.
+func localPeer(r *http.Request) bool {
+	peer, _, err := net.SplitHostPort(r.RemoteAddr)
+	return err == nil && loopbackHost(peer) && r.Header.Get("CF-Connecting-IP") == ""
 }
 
 func loopbackHost(host string) bool {

@@ -29,6 +29,7 @@ const (
 	keyConcurrent = 8
 
 	keyUseNotice     = 24 * time.Hour
+	keyUseAddresses  = 20
 	keyRefusedNotice = time.Hour
 )
 
@@ -106,14 +107,30 @@ func (s *Server) authenticateKey(w http.ResponseWriter, r *http.Request, token s
 	if err := store.Touch(key, clientIP, now); err != nil {
 		s.log.Error("apikey.touch", slog.String("error", err.Error()), slog.String("request_id", requestID(r)))
 	}
-	if s.keyNotices.first(key.ID+"|"+clientIP, now, keyUseNotice) {
-		_ = s.audit.Record(key.Actor(), "apikey.use", key.Name, "success", requestID(r), clientIP, map[string]any{"name": key.Name})
-	}
+	s.noteKeyUse(r, key, clientIP, now)
 	return key, release, true
 }
 
+// noteKeyUse records the first use of a key from each address once a day. A key
+// that comes from very many addresses must not fill the control database, so
+// there is a last row that says so.
+func (s *Server) noteKeyUse(r *http.Request, key apikeys.Key, clientIP string, now time.Time) {
+	if !s.keyNotices.first(key.ID+"|"+clientIP, now, keyUseNotice) {
+		return
+	}
+	more, _ := s.keyAddresses.add(key.ID, now, keyUseNotice)
+	if more > keyUseAddresses {
+		return
+	}
+	details := map[string]any{"name": key.Name}
+	if more == keyUseAddresses {
+		details["later_addresses_not_recorded"] = true
+	}
+	_ = s.audit.Record(key.Actor(), "apikey.use", key.Name, "success", requestID(r), clientIP, details)
+}
+
 func (s *Server) writeKeyUnknown(w http.ResponseWriter, r *http.Request, clientIP string, now time.Time) {
-	if wait := s.keyFailures.add(clientIP, now); wait > 0 {
+	if wrong, wait := s.keyFailures.add(clientIP, now, keyFailWindow); wrong > keyFailLimit {
 		if s.keyNotices.first("wrong|"+clientIP, now, wait) {
 			_ = s.audit.Record("", "apikey.refused", "", "rate_limited", requestID(r), clientIP, nil)
 		}
@@ -228,39 +245,38 @@ func (l *keyLimiter) take(id string, now time.Time) (release func(), wait time.D
 	}, 0
 }
 
-const maxKeyFailureAddresses = 4096
+const maxCounted = 4096
 
-// failureWindow counts wrong keys for each client address.
-type failureWindow struct {
+// countWindow counts events for each name, such as wrong keys for each client
+// address, and starts again when the window is over.
+type countWindow struct {
 	mu   sync.Mutex
-	from map[string]*keyWindow
+	seen map[string]*keyWindow
 }
 
-// add counts one wrong key and returns how long the address has to wait.
-func (f *failureWindow) add(clientIP string, now time.Time) time.Duration {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.from == nil {
-		f.from = map[string]*keyWindow{}
+// add counts one event. It returns how many there are in this window, and how
+// long the window goes on.
+func (c *countWindow) add(name string, now time.Time, window time.Duration) (count int, left time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.seen == nil {
+		c.seen = map[string]*keyWindow{}
 	}
-	seen := f.from[clientIP]
-	if seen == nil || now.Sub(seen.start) >= keyFailWindow {
-		if len(f.from) >= maxKeyFailureAddresses {
-			for address, old := range f.from {
-				if now.Sub(old.start) >= keyFailWindow {
-					delete(f.from, address)
+	seen := c.seen[name]
+	if seen == nil || now.Sub(seen.start) >= window {
+		if len(c.seen) >= maxCounted {
+			for other, old := range c.seen {
+				if now.Sub(old.start) >= window {
+					delete(c.seen, other)
 				}
 			}
-			if len(f.from) >= maxKeyFailureAddresses {
-				clear(f.from)
+			if len(c.seen) >= maxCounted {
+				clear(c.seen)
 			}
 		}
 		seen = &keyWindow{start: now}
-		f.from[clientIP] = seen
+		c.seen[name] = seen
 	}
 	seen.count++
-	if seen.count <= keyFailLimit {
-		return 0
-	}
-	return seen.start.Add(keyFailWindow).Sub(now)
+	return seen.count, seen.start.Add(window).Sub(now)
 }

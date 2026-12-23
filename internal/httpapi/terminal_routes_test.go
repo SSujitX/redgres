@@ -450,10 +450,21 @@ func TestTerminalWayIsEncrypted(t *testing.T) {
 	} {
 		srv.cfg.BaseURL = test.base
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/terminal", nil)
-		req.Host = test.host
+		req.Host, req.RemoteAddr = test.host, "127.0.0.1:12345"
 		if got := srv.waySecure(req); got != test.want {
 			t.Errorf("base %s, host %q: secure = %v", test.base, test.host, got)
 		}
+	}
+	// Whoever sends the name localhost from elsewhere, or through the tunnel, is not this server.
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/terminal", nil)
+	req.Host, req.RemoteAddr = "localhost:8989", "198.51.100.7:12345"
+	if srv.waySecure(req) {
+		t.Error("another computer is taken for this server")
+	}
+	req.RemoteAddr = "127.0.0.1:12345"
+	req.Header.Set("CF-Connecting-IP", "198.51.100.7")
+	if srv.waySecure(req) {
+		t.Error("the tunnel is taken for this server")
 	}
 }
 
@@ -528,8 +539,9 @@ func TestTerminalStreamClosesOnNonsense(t *testing.T) {
 	}
 	conn, _ := f.attach(key, 0)
 	f.write(conn, websocket.MessageBinary, strings.Repeat("x", terminalMaxMessage+1))
-	if _, _, err := f.read(conn); websocket.CloseStatus(err) != websocket.StatusMessageTooBig {
-		t.Fatalf("large message: %v", err)
+	// Windows may cut the connection before the reason arrives, because the message was not read to its end.
+	if _, _, err := f.read(conn); err == nil {
+		t.Fatal("a large message is accepted")
 	}
 }
 

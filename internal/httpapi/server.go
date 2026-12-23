@@ -75,7 +75,8 @@ type Server struct {
 	logsFailure          logsFailure
 	openAPI              object
 	keyUse               keyLimiter
-	keyFailures          failureWindow
+	keyFailures          countWindow
+	keyAddresses         countWindow
 	keyNotices           lockoutNotices
 }
 

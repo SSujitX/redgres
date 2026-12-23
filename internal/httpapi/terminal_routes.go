@@ -61,16 +61,16 @@ func (s *Server) terminalClient() hostterm.Client {
 }
 
 // waySecure reports whether what the owner types arrives encrypted: the
-// console was opened under its HTTPS address, or on a loopback address, which
-// is this server itself or an SSH port forward. The first-run address on port
-// 8989 is neither.
+// console was opened under its HTTPS address, or on a loopback address by this
+// server itself or an SSH port forward. The first-run address on port 8989 is
+// neither.
 func (s *Server) waySecure(r *http.Request) bool {
 	host, err := url.Parse("//" + r.Host)
 	if err != nil || host.Host == "" {
 		return false
 	}
 	if loopbackHost(host.Hostname()) {
-		return true
+		return localPeer(r) // anyone can send the name localhost
 	}
 	for _, base := range []string{s.liveConfig().BaseURL, s.configuredConsoleOrigin(r.Context())} {
 		if origin, err := url.Parse(base); err == nil && origin.Scheme == "https" && strings.EqualFold(origin.Host, r.Host) {

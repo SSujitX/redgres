@@ -136,7 +136,7 @@ func (s *Server) endpoints() []endpoint {
 		{method: "POST", path: "/api/v1/postgres/databases/{db}/connection/reveal", handler: s.handlePostgresConnectionReveal, keys: true, tool: "redgres_reveal_database_password", effect: effectRead, secret: true, capabilities: []string{"postgres.credentials"},
 			summary: "Show the password of a database", answer: answers[postgresRevealResponse]()},
 		{method: "POST", path: "/api/v1/postgres/databases/{db}/credentials/rotate", handler: s.handlePostgresCredentialsRotate, keys: true, tool: "redgres_rotate_database_password", effect: effectChange, secret: true, long: true, capabilities: []string{"postgres.credentials"},
-			summary: "Give a database a new password", detail: "The old one stops working at once, so every program that uses it needs the new one.", body: answers[postgresRotateRequest](), answer: answers[postgresRevealResponse]()},
+			summary: "Give a database a new password", detail: "The answer holds the new one. The old one stops working at once, so every program that uses it needs the new one.", body: answers[postgresRotateRequest](), answer: answers[postgresRevealResponse]()},
 		{method: "GET", path: "/api/v1/postgres/databases/{db}/tables", handler: s.handlePostgresTables, keys: true, tool: "redgres_list_tables", effect: effectRead, capabilities: []string{"postgres.read"},
 			summary: "List the tables of a database", answer: answers[postgresTablesBody]()},
 		{method: "GET", path: tablePathPrefix + "/primary-key", handler: s.handlePostgresPrimaryKey, keys: true, tool: "redgres_table_primary_key", effect: effectRead, capabilities: []string{"postgres.read"},
