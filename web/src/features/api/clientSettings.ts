@@ -48,7 +48,8 @@ export const valuesFile = "~/.redgres-env";
 /**
  * Puts the key where the settings look for it, so that no settings file holds it. The command asks for each value: what
  * is typed into a command stays in the history of the shell. It is one command, or the last one, because what is pasted
- * after it would be taken for the answer.
+ * after it would be taken for the answer. On a Mac and on Linux every new shell runs the file, so only the characters of a
+ * key get into it.
  */
 export function environment(system: System, way: Way): string {
   const names = way === "domain" ? [vars.key, vars.id, vars.secret] : [vars.key];
@@ -60,7 +61,7 @@ export function environment(system: System, way: Way): string {
   const start = "~/.${SHELL##*/}rc";
   return [
     `grep -qs redgres-env ${start} || echo '[ -r ${valuesFile} ] && . ${valuesFile}' >> ${start}`,
-    `(umask 077; rm -f ${valuesFile}; for name in ${names.join(" ")}; do printf '%s: ' "$name" >&2; read -r value; echo "export $name='$value'"; done > ${valuesFile})`,
+    `(umask 077; rm -f ${valuesFile}; for name in ${names.join(" ")}; do printf '%s: ' "$name" >&2; read -r value; echo "export $name='$(printf %s "$value" | tr -cd A-Za-z0-9._-)'"; done > ${valuesFile})`,
   ].join("\n");
 }
 

@@ -168,6 +168,29 @@ describe("session", () => {
     expect(await screen.findByText(expired)).toBeInTheDocument();
   });
 
+  it("goes on with the token of that answer", async () => {
+    const sent: (string | null)[] = [];
+    let token = 0;
+    stubServer((url, init) => {
+      if (url === "/api/v1/session") {
+        token += 1;
+        return json(200, { owner: { username: "admin" }, csrf_token: `token-${token}` });
+      }
+      if (url === "/api/v1/auth/logout") {
+        sent.push(new Headers(init?.headers).get("X-CSRF-Token"));
+        return json(200, { ok: true });
+      }
+      return undefined;
+    });
+    render(<App />);
+    await screen.findByRole("navigation", { name: "Primary" });
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    fireEvent.click(screen.getByRole("button", { name: "admin" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Sign out" }));
+    await screen.findByLabelText("Username");
+    expect(sent).toEqual(["token-2"]);
+  });
+
   it("does not report a wrong password as an expired session", async () => {
     stubServer((url) => {
       if (url === "/api/v1/session") {

@@ -37,6 +37,8 @@ describe("the settings of the clients", () => {
       expect(environment(system, "domain")).toMatch(/REDGRES_API_KEY.*REDGRES_ACCESS_ID.*REDGRES_ACCESS_SECRET/);
       expect(environment(system, "ssh") + environment(system, "domain")).not.toMatch(/YOUR_/);
     }
+    // Every new shell runs the file, so a quote in the answer must not end the value.
+    expect(environment("unix", "ssh")).toContain("tr -cd A-Za-z0-9._-");
     // What is pasted after the question would be taken for the answer.
     expect(environment("windows", "ssh")).toBe('[Environment]::SetEnvironmentVariable("REDGRES_API_KEY", (Read-Host "Key"), "User")');
     expect(environment("windows", "domain")).not.toContain("\n");

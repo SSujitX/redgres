@@ -12,3 +12,11 @@ it("may break a call of PowerShell before its first argument, and adds nothing t
   ]);
   expect([...container.querySelectorAll("span > span")].map((part) => part.textContent)).toContain('"REDGRES_API_KEY",');
 });
+
+it.each(["\\", "`"])("keeps the %s at the end of a line with the word before it", (sign) => {
+  const text = `claude mcp add ${sign}\n  --header 'Bearer KEY' ${sign}\n  --header 'Id: ID'`;
+  const { container } = render(<CommandText text={text} />);
+  expect(container.textContent).toBe(text);
+  const kept = [...container.querySelectorAll("span > span")].map((part) => part.textContent);
+  expect(kept).toEqual(expect.arrayContaining([`add ${sign}`, `KEY' ${sign}`]));
+});

@@ -2,17 +2,18 @@ import { Fragment, type ReactNode } from "react";
 
 /**
  * Keeps an option, a path or a quoted name in one piece: a word goes to the next line whole, if it fits there. A call
- * of PowerShell has no spaces, so it may also break before its first argument and after the name of a class.
+ * of PowerShell has no spaces, so it may also break before its first argument and after the name of a class. The sign that the command goes on in the next
+ * line stays with the word before it.
  */
 function wholeWords(line: string, indented: boolean): ReactNode[] {
   return line
     .replace(/\((?=")|\]::/g, "$&\0")
-    .split(/(\s+|\0)/)
+    .split(/(\s+(?![\\`]$)|\0)/)
     .map((word, index) => (
       <Fragment key={index}>
         {word === "\0" ? (
           <wbr />
-        ) : /["/-]/.test(word) || (indented && index === 0) ? (
+        ) : /["/-]|\S\s+\S/.test(word) || (indented && index === 0) ? (
           <span>{word}</span>
         ) : (
           word

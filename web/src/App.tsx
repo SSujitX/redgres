@@ -111,7 +111,15 @@ export default function App() {
     function check() {
       if (document.visibilityState === "visible") {
         fetchSession().then(
-          ({ status }) => status === 401 && leaveShell(sessionExpired),
+          ({ status, body }) => {
+            if (status === 401) {
+              leaveShell(sessionExpired);
+            } else if (status === 200 && body.csrf_token) {
+              // Every answer carries a new token, and the one before it no longer counts.
+              const csrf = body.csrf_token;
+              setView((current) => (current.kind === "shell" ? { ...current, csrf } : current));
+            }
+          },
           () => {},
         );
       }

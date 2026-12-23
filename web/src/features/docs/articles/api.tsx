@@ -194,7 +194,7 @@ export function ApiScripts() {
       <Example title="The state of the services, on macOS or Linux">{curl("unix", "ssh", local, firstCall)}</Example>
       <Example title="The same in PowerShell on Windows">{curl("windows", "ssh", local, firstCall)}</Example>
       <p>
-        PowerShell on Windows damages letters such as \u00fc in what it sends, unless it is told not to. The examples of the
+        PowerShell on Windows damages letters such as ü in what it sends, unless it is told not to. The examples of the
         Reference that send something therefore begin with a line for that.
       </p>
       <H2>Find a call</H2>
