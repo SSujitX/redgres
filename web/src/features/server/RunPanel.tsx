@@ -7,7 +7,7 @@ import { formatMinute } from "../../text/auditText";
 import { isBusy, runFailure, runResult, runStep, runTitle, takesConsoleAway } from "./careText";
 import { duration, stopwatch } from "./words";
 
-const startHelper = "sudo systemctl enable --now redgres-care.path redgres-care.timer";
+const startHelper = "sudo systemctl enable --now redgres-care.path redgres-care.timer redgres-care.service";
 /** After this the owner should not only wait. */
 const longSilence = 300_000;
 
@@ -131,8 +131,8 @@ function Output({ run }: { run: CareRun }) {
     }
     const controller = new AbortController();
     let timer = 0;
-    async function read() {
-      const result = await fetchCareOutput(controller.signal).catch(() => null);
+    async function read(live: boolean) {
+      const result = await fetchCareOutput(live, controller.signal).catch(() => null);
       if (controller.signal.aborted) {
         return;
       }
@@ -143,10 +143,10 @@ function Output({ run }: { run: CareRun }) {
         setError(noOutput);
       }
       if (busy) {
-        timer = window.setTimeout(() => void read(), outputEvery);
+        timer = window.setTimeout(() => void read(true), outputEvery);
       }
     }
-    void read();
+    void read(false);
     return () => {
       controller.abort();
       window.clearTimeout(timer);

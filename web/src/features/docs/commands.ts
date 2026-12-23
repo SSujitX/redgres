@@ -930,7 +930,7 @@ export const serverCommands: readonly ServerCommand[] = [
     id: "care-start",
     group: "updates",
     title: "Start the helper for updates and clean-up",
-    text: "systemctl enable --now redgres-care.path redgres-care.timer",
+    text: "systemctl enable --now redgres-care.path redgres-care.timer redgres-care.service",
     effect: "changes",
     note: "It waits for what the console asks for, and looks for updates once a day. It installs nothing by itself.",
   },

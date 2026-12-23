@@ -84,9 +84,10 @@ export default function UpdatesPage({ csrf, onNavigate, onSelectArticle }: Updat
       {state ? "Look again" : "Look now"}
     </button>
   );
-  const unsupported = state?.failed === "not_supported";
-  // The result of a look is the page itself, and a failed one is told beside it.
-  const shownRun = run && run.action !== "check" ? run : run?.failed === "not_started" ? run : null;
+  const lookFailed = care?.lookFailed ?? "";
+  const unsupported = lookFailed === "not_supported";
+  // The result of a look is the page itself, and why one failed is mostly told beside it.
+  const shownRun = run && (run.action !== "check" || (run.failed && !lookFailed && news)) ? run : null;
 
   return (
     <article ref={pageRef} className="care-page" tabIndex={-1}>
@@ -102,7 +103,9 @@ export default function UpdatesPage({ csrf, onNavigate, onSelectArticle }: Updat
                     ? "Redgres can be upgraded here, and services restarted."
                     : `${updatesSentence(state)}${state.reboot_needed ? " The server needs a restart." : ""}`
                   : care?.available
-                    ? "Nobody has looked for updates yet. Redgres does it once a day."
+                    ? lookFailed
+                      ? "What this server needs is not known yet."
+                      : "Nobody has looked for updates yet. Redgres does it once a day."
                     : care
                       ? "This page needs a small helper on the server."
                       : "Is everything up to date, and is there something to remove?"}{" "}
@@ -118,9 +121,10 @@ export default function UpdatesPage({ csrf, onNavigate, onSelectArticle }: Updat
           {error || lookError}
         </p>
       ) : null}
-      {state?.failed && !unsupported && !busy ? (
+      {lookFailed && !unsupported && !busy ? (
         <p className="form-warning" role="alert">
-          {lookFailure(state.failed)} What stands below is from {formatMinute(state.at)} UTC.
+          {lookFailure(lookFailed)}
+          {state ? ` What stands below is from ${formatMinute(state.at)} UTC.` : ""}
         </p>
       ) : null}
 

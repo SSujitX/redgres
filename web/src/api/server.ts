@@ -10,13 +10,13 @@ export type Measured = number | null;
 export type Stats = {
   at: string;
   system: {
-    hostname: string;
-    os: string;
-    kernel: string;
+    hostname: string | null;
+    os: string | null;
+    kernel: string | null;
     arch: string;
-    cpu_model: string;
-    started_at: string;
-    timezone: string;
+    cpu_model: string | null;
+    started_at: string | null;
+    timezone: string | null;
   } | null;
   cpu: { percent: Measured; cores: Measured; load: number[]; waiting_percent: Measured; stolen_percent: Measured } | null;
   memory: { total_bytes: number; used_bytes: number; available_bytes: number; swap_total_bytes: number; swap_used_bytes: number } | null;
@@ -51,10 +51,11 @@ function parseStats(body: Partial<Stats>): Stats | null {
   if (!isTime(body.at)) {
     return null;
   }
-  const { cpu, memory } = body;
+  const { cpu, memory, system } = body;
   return {
     at: body.at,
-    system: body.system ?? null,
+    // The server always names its architecture. That alone says nothing.
+    system: system && (system.os || system.kernel || system.started_at) ? system : null,
     cpu: cpu
       ? {
           percent: number(cpu.percent),
@@ -143,11 +144,18 @@ export type CareRun = {
   freed?: number;
 };
 
-export type Care = { available: boolean; state: CareState | null; run: CareRun | null };
+export type Care = {
+  available: boolean;
+  /** Null until a look has come to its end once. */
+  state: CareState | null;
+  /** Why the newest look did not come to its end, or empty. */
+  lookFailed: string;
+  run: CareRun | null;
+};
 
-/** Go writes an empty list as null. */
+/** Go writes an empty list as null, and no time as the year 1: then no look has ended yet, and nothing is known. */
 function parseState(state: CareState | null | undefined): CareState | null {
-  return state
+  return state && Date.parse(state.at) > 0
     ? {
         ...state,
         packages: state.packages ?? [],
@@ -165,16 +173,18 @@ export type CareAnswer = { care: Care } | { care: null; error: string };
 
 const careUnavailable = "Redgres could not find out what is waiting on this server.";
 
-export async function fetchCare(signal?: AbortSignal): Promise<CareAnswer> {
-  const { status, body } = await apiRequest<Partial<Care> & ApiErrorBody>("/api/v1/server/care", { signal });
+export async function fetchCare(live: boolean, signal?: AbortSignal): Promise<CareAnswer> {
+  const { status, body } = await apiRequest<Partial<Care> & ApiErrorBody>(`/api/v1/server/care${live ? "?live=1" : ""}`, { signal });
   if (status !== 200 || typeof body.available !== "boolean") {
     return { care: null, error: errorMessage(body, careUnavailable) };
   }
-  return { care: { available: body.available, state: parseState(body.state), run: body.run ?? null } };
+  return {
+    care: { available: body.available, state: parseState(body.state), lookFailed: body.state?.failed ?? "", run: body.run ?? null },
+  };
 }
 
-export async function fetchCareOutput(signal?: AbortSignal) {
-  return apiRequest<{ text?: string; cut?: boolean } & ApiErrorBody>("/api/v1/server/care/output", { signal });
+export async function fetchCareOutput(live: boolean, signal?: AbortSignal) {
+  return apiRequest<{ text?: string; cut?: boolean } & ApiErrorBody>(`/api/v1/server/care/output${live ? "?live=1" : ""}`, { signal });
 }
 
 /** What each action takes beside the password. A look takes neither. */

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { careRun, calmStats, foreignState, quietState, running, serverNow, waitingPackages, waitingState } from "../../../e2e/server-data";
+import { careRun, calmStats, foreignState, quietState, running, serverNow, unseenState, waitingPackages, waitingState } from "../../../e2e/server-data";
 import UpdatesPage from "./UpdatesPage";
 
 type Sent = { action: string; body: Record<string, unknown> | null; csrf: string | null };
@@ -8,7 +8,7 @@ let care: { available: boolean; state: object | null; run: object | null };
 let away: boolean;
 let answer: () => Response;
 let sent: Sent[];
-let asked: number;
+let asked: string[];
 const reload = vi.fn();
 const onNavigate = vi.fn();
 const onSelectArticle = vi.fn();
@@ -19,7 +19,7 @@ beforeEach(() => {
   care = { available: true, state: waitingState, run: null };
   away = false;
   sent = [];
-  asked = 0;
+  asked = [];
   answer = () => Response.json({ id }, { status: 202 });
   vi.stubGlobal("location", { ...window.location, reload });
   vi.stubGlobal("scrollTo", vi.fn());
@@ -31,7 +31,7 @@ beforeEach(() => {
     if (away) {
       throw new TypeError("Failed to fetch");
     }
-    const action = url.split("/server/care")[1]?.slice(1);
+    const action = url.split("?")[0].split("/server/care")[1]?.slice(1);
     if (init?.method === "POST") {
       const response = answer();
       sent.push({ action, body: init.body ? JSON.parse(String(init.body)) : null, csrf: new Headers(init.headers).get("X-CSRF-Token") });
@@ -40,7 +40,7 @@ beforeEach(() => {
     if (action === "output") {
       return Response.json({ text: "Setting up curl", cut: true });
     }
-    asked += 1;
+    asked.push(url.split("/server/")[1]);
     return Response.json(care);
   });
 });
@@ -170,9 +170,13 @@ it("follows an action to its end, with the output, and offers nothing else meanw
   expect(within(last).getByRole("status")).toHaveTextContent("11 updates installed.");
   expect(last).toHaveTextContent("24 Dec 2026, 10:41 UTC, took 1 minute");
   expect(screen.getByText("Every package is up to date.")).toBeInTheDocument();
-  asked = 0;
+  // Only the first question was the owner's. The others do not keep the session alive.
+  expect(asked[0]).toBe("care");
+  expect(asked.slice(1).length).toBeGreaterThan(0);
+  expect(asked.slice(1).every((url) => url === "care?live=1")).toBe(true);
+  asked = [];
   await settle(20_000);
-  expect(asked).toBeLessThan(2);
+  expect(asked.length).toBeLessThan(2);
 });
 
 it("waits while the server restarts, says so, and shows the result when it is back", async () => {
@@ -253,6 +257,26 @@ it("tells a look that failed, with what the look before it found", async () => {
   expect(screen.getByRole("button", { name: "Install 11 updates" })).toBeEnabled();
 });
 
+it("does not call a server up to date that could never be looked at", async () => {
+  care.state = unseenState;
+  await open();
+  expect(screen.getAllByRole("status")[0]).toHaveTextContent(/^What this server needs is not known yet\.$/);
+  expect(screen.getByRole("alert")).toHaveTextContent(/^The last look got no answer from the package servers\. Check the internet connection of this server\.$/);
+  expect(screen.queryByRole("region", { name: /System updates/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "Look now" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Restart the server" })).toBeEnabled();
+});
+
+it("tells a look that was cut off, for as long as it is news", async () => {
+  care.run = careRun({ action: "check", failed: "interrupted" });
+  const { unmount } = await open();
+  expect(section("Last action")).toHaveTextContent("Looking for updates did not work");
+  unmount();
+  care.run = careRun({ action: "check", failed: "interrupted", ended_at: "2026-12-20T08:00:00Z" });
+  await open();
+  expect(screen.queryByRole("region", { name: "Last action" })).toBeNull();
+});
+
 it("still upgrades Redgres and restarts on a system whose packages it does not know", async () => {
   care.state = foreignState;
   await open();
@@ -300,10 +324,10 @@ it("keeps the dialog open with the reason when the server refuses", async () => 
   expect(within(dialog).getByRole("alert")).toHaveTextContent("No.");
 
   refuse(409, "conflict");
-  asked = 0;
+  asked = [];
   await agree("Restart Redis");
   expect(within(dialog).getByRole("alert")).toHaveTextContent("Something changed since you opened this page.");
-  await waitFor(() => expect(asked).toBeGreaterThan(0));
+  await waitFor(() => expect(asked.length).toBeGreaterThan(0));
   fireEvent.change(within(dialog).getByLabelText(/password/i), { target: { value: "again" } });
   expect(within(dialog).getByRole("button", { name: "Restart Redis" })).toBeDisabled();
 });

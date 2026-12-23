@@ -66,6 +66,8 @@ it("tells how an action went", () => {
   expect(runResult(run({ updated: 12 }), true)).toBe("12 updates installed. The server needs a restart to use all of them.");
   expect(runResult(run({ updated: 0 }), false)).toBe("There was nothing left to install.");
   expect(runResult(run({ action: "clean", freed: 1.5 * 1024 ** 3 }), false)).toBe("1.5\u00a0GB freed.");
+  expect(runResult(run({ action: "clean", removed: 1 }), false)).toBe("The clean-up is done.");
+  expect(runResult(run({ action: "clean" }), false)).toBe("There was nothing left to remove.");
   expect(runResult(run({ action: "restart", service: "redis" }), false)).toBe("Redis was restarted and answers again.");
   expect(runResult(run({ action: "reboot" }), false)).toBe("The server was restarted and is back.");
   expect(runResult(run({ action: "upgrade", version: "1.4.0" }), false)).toBe("Redgres 1.4.0 is installed.");

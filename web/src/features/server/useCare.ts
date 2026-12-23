@@ -37,6 +37,8 @@ export function useCare(onEnd: (run: CareRun) => void): ServerCare {
   const end = useRef(onEnd);
   end.current = onEnd;
   const busy = isBusy(care?.run ?? null);
+  /** Somebody opened the page, came back to it or pressed a button. What the page asks by itself keeps no session alive. */
+  const byOwner = useRef(true);
 
   useEffect(() => {
     let over = false;
@@ -45,9 +47,11 @@ export function useCare(onEnd: (run: CareRun) => void): ServerCare {
     let quietFrom = 0;
 
     async function ask() {
+      const live = !byOwner.current;
+      byOwner.current = false;
       request = new AbortController();
       const limit = window.setTimeout(() => request?.abort(), answerWithin);
-      const answer = await fetchCare(request.signal).catch(() => ({ care: null, error: "" }));
+      const answer = await fetchCare(live, request.signal).catch(() => ({ care: null, error: "" }));
       window.clearTimeout(limit);
       if (over) {
         return;
@@ -85,16 +89,21 @@ export function useCare(onEnd: (run: CareRun) => void): ServerCare {
     };
   }, [busy, asked]);
 
+  const askNow = useCallback(() => {
+    byOwner.current = true;
+    setAsked((count) => count + 1);
+  }, []);
+
   // Somebody can have done something else meanwhile, or the daily look was made.
   useEffect(() => {
     function onVisibility() {
       if (!document.hidden) {
-        setAsked((count) => count + 1);
+        askNow();
       }
     }
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
-  }, []);
+  }, [askNow]);
 
   const run = care?.run ?? null;
   const ended = run?.ended_at ? Date.parse(run.ended_at) : NaN;
@@ -103,7 +112,7 @@ export function useCare(onEnd: (run: CareRun) => void): ServerCare {
     error,
     silentSince,
     news: run !== null && (run.id === endedHere || Math.abs(Date.now() - ended) < newsFor),
-    look: useCallback(() => setAsked((count) => count + 1), []),
+    look: askNow,
     accept: useCallback((id: string, asking: CareRequest) => {
       setCare(
         (now) =>

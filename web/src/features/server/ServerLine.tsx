@@ -26,7 +26,7 @@ export default function ServerLine({ asked, onNavigate }: ServerLineProps) {
       answer.then((value) => signal.aborted || take(value)).catch(() => {});
     }
     show(fetchStats(false, signal), setStats);
-    show(fetchCare(signal), ({ care }) => setState(care?.state ?? null));
+    show(fetchCare(false, signal), ({ care }) => setState(care?.state ?? null));
     return () => controller.abort();
   }, [asked]);
 

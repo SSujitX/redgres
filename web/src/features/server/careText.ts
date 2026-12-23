@@ -138,7 +138,7 @@ export function runResult(run: CareRun, rebootNeeded: boolean): string {
         rebootNeeded ? " The server needs a restart to use all of them." : ""
       }`;
     case "clean":
-      return run.freed ? `${plainSize(run.freed)} freed.` : "There was nothing left to remove.";
+      return run.freed ? `${plainSize(run.freed)} freed.` : run.removed ? "The clean-up is done." : "There was nothing left to remove.";
     case "restart":
       return `${serviceName(run.service ?? "")} was restarted and answers again.`;
     case "reboot":
@@ -163,7 +163,7 @@ export function runFailure({ action, failed, service }: CareRun): { text: string
       return { text: `The server did not accept the request, and nothing was ${what}. Load this page again and try once more.`, next: null };
     case "packages_busy":
       return {
-        text: `Another program was installing packages the whole time, so nothing was ${what}. Wait some minutes and try again.`,
+        text: `Something else was being installed on the server the whole time, so nothing was ${what}. Wait some minutes and try again.`,
         next: null,
       };
     case "changed":

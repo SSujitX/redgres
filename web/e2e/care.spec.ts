@@ -16,6 +16,7 @@ import {
   serverNow,
   smallHistory,
   smallStats,
+  unseenState,
   waitingState,
 } from "./server-data";
 
@@ -221,6 +222,7 @@ test.describe("updates and clean-up", () => {
     ["waiting", waitingState, null, true],
     ["quiet", quietState, careRun({ action: "clean", freed: 5e8 }), true],
     ["never", null, null, true],
+    ["unseen", unseenState, null, true],
     ["missing", null, null, false],
     ["foreign", foreignState, null, true],
     ["running", waitingState, running({ action: "update" }), true],

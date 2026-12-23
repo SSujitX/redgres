@@ -286,7 +286,7 @@ async function interceptShellAPIs(page: Page) {
   // The server itself: calm, and with nothing to install
   await page.route("**/api/v1/server/stats**", (route) => jsonRoute(route, "GET", calmStats));
   await page.route("**/api/v1/server/stats/history", (route) => jsonRoute(route, "GET", calmHistory));
-  await page.route("**/api/v1/server/care", (route) => jsonRoute(route, "GET", { available: true, state: quietState, run: null }));
+  await page.route(/\/api\/v1\/server\/care(\?.*)?$/, (route) => jsonRoute(route, "GET", { available: true, state: quietState, run: null }));
 
   // Redis keys
   await page.route("**/api/v1/redis/keys**", (route) => jsonRoute(route, "GET", REDIS_KEYS_BODY));

@@ -148,10 +148,10 @@ export const freshHistory = hour((i) =>
     : { cpu_percent: 9 + 9 * wave(i, 1), memory_percent: 39 + 2 * wave(i, 2), received: null, sent: null, read: 0, written: 90 * wave(i, 6) * KIB },
 );
 
-/** A server that hides everything, as some containers do. */
+/** A server that hides everything, as some containers do. Its architecture is always known. */
 export const hiddenStats = {
   at: iso(serverNow),
-  system: null,
+  system: { hostname: null, os: null, kernel: null, arch: "x86_64", cpu_model: null, started_at: null, timezone: null },
   cpu: null,
   memory: null,
   disks: [],
@@ -256,6 +256,17 @@ export const quietState = {
   release: { installed: "1.4.0", latest: "1.4.0", newer: false },
 };
 
+/** The first look at the server failed, so nothing is known. Go writes no time as the year 1. */
+export const unseenState = {
+  ...quietState,
+  at: "0001-01-01T00:00:00Z",
+  failed: "offline",
+  plan: "",
+  automatic: false,
+  services: null,
+  release: { installed: "", newer: false },
+};
+
 export const foreignState = {
   ...quietState,
   failed: "not_supported",
@@ -307,18 +318,19 @@ export type CareMock = {
   refuse: { status: number; json: object; headers?: Record<string, string> } | null;
   /** Every request for an action, as it was sent. */
   sent: { action: string; body: Record<string, unknown> | null }[];
-  asked: number;
+  /** Every question for the state, as it was asked. */
+  asked: string[];
 };
 
 /** The job of the server, moved on by the test. */
 export async function mockCare(page: Page, state: object | null = waitingState, run: object | null = null, available = true): Promise<CareMock> {
-  const mock: CareMock = { care: { available, state, run }, away: false, refuse: null, sent: [], asked: 0 };
-  await page.route("**/api/v1/server/care", (route) => {
-    mock.asked += 1;
+  const mock: CareMock = { care: { available, state, run }, away: false, refuse: null, sent: [], asked: [] };
+  await page.route(/\/api\/v1\/server\/care(\?.*)?$/, (route) => {
+    mock.asked.push(route.request().url().split("/server/")[1]);
     return mock.away ? route.abort("connectionrefused") : route.fulfill({ json: { ...mock.care, request_id: "e".repeat(32) } });
   });
   await page.route("**/api/v1/server/care/*", (route) => {
-    const action = route.request().url().split("/").pop() ?? "";
+    const action = new URL(route.request().url()).pathname.split("/").pop() ?? "";
     if (action === "output") {
       return route.fulfill({ json: { text: aptOutput, cut: false, request_id: "f".repeat(32) } });
     }

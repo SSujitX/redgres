@@ -385,7 +385,7 @@ It answers whether everything is up to date, what would happen, and what is happ
 - **Restart**: one service, or the server, each with what is away meanwhile. One that still runs the version from before an update says so.
 - Every action asks in a dialog that says in one or two sentences what happens and what goes down, takes the Redgres password, and has a button named after the action.
 - While an action runs, its step and its time stand at the top, the output on demand, and the other actions wait. If the console goes away with the action, the page says that this is expected, keeps asking and shows the result when it is back. After five minutes it says where else to look. After an upgrade of Redgres it loads itself again.
-- A result is news for ten minutes and then one quiet line at the end of the page. A failure says what that means for the server and what to do next. When the last look failed, the page says why and keeps showing what the look before it found.
+- A result is news for ten minutes and then one quiet line at the end of the page. A failure says what that means for the server and what to do next. When the last look failed, the page says why and keeps showing what the look before it found. When no look has ever come to its end, it does not call anything up to date.
 - Where the helper is missing, the page has the command that adds it. On a system whose packages Redgres does not know, one sentence says so, and restarts and the upgrade of Redgres still work.
 
 ## Expert tools
