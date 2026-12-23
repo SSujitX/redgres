@@ -77,6 +77,9 @@ const (
 var rules = []rule{
 	{[]string{"private key"}, replace(`(?s)-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY( BLOCK)?-----.*?(?:-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----|\z)`, hidden)},
 	{[]string{"insert"}, hideInsert},
+	{[]string{"set"}, hideSetColumns},
+	// PostgreSQL writes the values of $1, $2 without their names.
+	{[]string{"parameters: $1"}, replace(`(?is)(\bparameters: )\$1 = .*`, "${1}"+hidden)},
 	{[]string{"key ("}, hideKeyDetail},
 	{[]string{"password", "identified"}, hideSQLPassword},
 	{[]string{"authorization", "cookie", "x-api-key", "x-auth-", "x-csrf-token", "cf-access-"}, replace(
@@ -86,15 +89,13 @@ var rules = []rule{
 	{[]string{"redis-cli"}, replace(`(?i)(redis-cli\b[^\n]*?\s-a\s*)(?:`+anyLiteral+`|\S+)`, "${1}"+hidden)},
 	{[]string{"requirepass", "masterauth", "auth-pass"}, replace(`(?i)((?:\b(?:requirepass|masterauth)|\bauth-pass["']?\s+["']?[^\s"']+)["']?\s+)(?:`+anyLiteral+`|\S+)`, "${1}"+hidden)},
 	{[]string{"auth"}, replace(`((?i:"auth"|'auth')|\bAUTH)((?:\s+(?:"(?:[^"\\]|\\.)*(?:"|\z)|'(?:[^'\\]|\\.)*(?:'|\z)|[^\s"']+)){1,2})`, "${1} "+hidden)},
-	{[]string{">", "<", "#"}, hideRedisRules},
+	{[]string{"#", "!"}, replace(`([#!])[0-9a-fA-F]{64}\b`, "${1}"+hidden)},
 	{[]string{"scram-sha-"}, replace(`(?i)(SCRAM-SHA-\d+)\$[^\s'"]*`, "${1}$$"+hidden)},
 	{[]string{"md5"}, replace(`(?i)\bmd5[0-9a-f]{32}\b`, hidden)},
 	// JSON web tokens, and the tokens of a Cloudflare tunnel: base64 of `{"`.
 	{[]string{"eyj"}, replace(`eyJ[A-Za-z0-9_+/=-]{13,}(?:\.[A-Za-z0-9_+/=-]*)*`, hidden)},
 	{[]string{"bearer"}, replace(`(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{8,}`, "${1}"+hidden)},
 	{[]string{"cf", "gh", "sk-", "glpat"}, replace(`\b(?:cf(?:ut|at|k)_[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|glpat-[\w-]{16,}|sk-[\w-]{20,})`, hidden)},
-	// This one hides the rest of the text, and with it what tells the others where to look.
-	{[]string{"/*", "--"}, hideSQLComment},
 }
 
 // hideSecrets replaces every known shape of a secret. It must work in time linear
@@ -104,6 +105,9 @@ var rules = []rule{
 func hideSecrets(text string) string { return hideSecretsUntil(text, time.Now().Add(maxHiding)) }
 
 func hideSecretsUntil(text string, until time.Time) string {
+	// Asked before anything is cut away, because one word anywhere can tell it.
+	acl := strings.ContainsAny(text, "><") && redisUser.MatchString(text)
+	text = cutAtSQLComment(text)
 	lower := strings.ToLower(text)
 	for _, r := range rules {
 		for _, word := range r.words {
@@ -112,6 +116,9 @@ func hideSecretsUntil(text string, until time.Time) string {
 				break
 			}
 		}
+	}
+	if acl {
+		text = redisRule(text, until)
 	}
 	return hideKeyLines(text)
 }
@@ -156,7 +163,7 @@ type named struct {
 
 var (
 	assignment = named{
-		regexp.MustCompile(`(?i)((?:--)?[\w.\-]*(?:pass|pwd|secret|token|key|credential|psk)[\w\-]*)` +
+		regexp.MustCompile(`(?i)((?:--|\bapi )?[\w.\-]*(?:pass|pwd|secret|token|key|credential|psk)[\w\-]*)` +
 			`(\\*["'\x60]?\s*(?:=>|:=|=|:|\bto\b)\s*)`),
 		regexp.MustCompile(`(?i)^(?:\\"(?s:.*?)(?:\\"|\z)|` + anyLiteral + `|[\[{(][^\n]*|` + bare + `)`),
 	}
@@ -248,7 +255,7 @@ var (
 	sqlRoleBare = regexp.MustCompile(`(?i)(\b(?:alter|create)` + sqlSpace + `+(?:role|user|group)\b[^;]*?\bpassword` + sqlSpace + `+)([^\s'"$;\[][^\s;]*)`)
 	// A comment where the password should follow. Nobody writes one, so all that
 	// comes after it is hidden.
-	sqlComment = regexp.MustCompile(`(?i)(?:\b(?:password|identified)\s*(/\*|--[^\n]*\n)|\b(?:alter|create)\s*(/\*|--[^\n]*\n)(?s:.*?)\bpassword\b)`)
+	sqlComment = regexp.MustCompile(`(?i)(?:\b(?:password|identified(?:\s+by)?)\s*(/\*|--[^\n]*\n)|\b(?:alter|create)\s*(/\*|--[^\n]*\n)(?s:.*?)\bpassword\b)`)
 )
 
 func hideSQLPassword(text string, until time.Time) string {
@@ -274,10 +281,14 @@ func hideSQLPassword(text string, until time.Time) string {
 	})
 }
 
-func hideSQLComment(text string, until time.Time) string {
-	return each(sqlComment, text, until, func(rest string, at []int) (string, int) {
-		return rest[at[0]:max(at[2], at[4])] + hidden, len(rest)
-	})
+// cutAtSQLComment runs before the rules, which would hide the word that leads to
+// the comment.
+func cutAtSQLComment(text string) string {
+	at := sqlComment.FindStringSubmatchIndex(text)
+	if at == nil {
+		return text
+	}
+	return text[:max(at[2], at[4])] + hidden
 }
 
 var insert = regexp.MustCompile(`(?i)\binsert\s*(?:into\s[^();]*)?\(([^)]*)\)\s*(?:values\b\s*)?`)
@@ -286,6 +297,18 @@ var insert = regexp.MustCompile(`(?i)\binsert\s*(?:into\s[^();]*)?\(([^)]*)\)\s*
 // holds secrets: which value belongs to which column takes a real parser.
 func hideInsert(text string, until time.Time) string {
 	return each(insert, text, until, func(rest string, at []int) (string, int) {
+		if slices.ContainsFunc(strings.Split(rest[at[2]:at[3]], ","), secretName) {
+			return rest[at[0]:at[1]] + hidden, len(rest)
+		}
+		return rest[at[0]:at[1]], at[1]
+	})
+}
+
+var setColumns = regexp.MustCompile(`(?i)\bset\s*\(([^)]*)\)\s*=\s*`)
+
+// hideSetColumns does the same for UPDATE users SET (email, password) = (...).
+func hideSetColumns(text string, until time.Time) string {
+	return each(setColumns, text, until, func(rest string, at []int) (string, int) {
 		if slices.ContainsFunc(strings.Split(rest[at[2]:at[3]], ","), secretName) {
 			return rest[at[0]:at[1]] + hidden, len(rest)
 		}
@@ -309,21 +332,12 @@ func hideKeyDetail(text string, until time.Time) string {
 	})
 }
 
+// Redis: >password, <password. These are ordinary characters elsewhere, so the
+// text must look like an ACL rule.
 var (
-	redisHash = replace(`([#!])[0-9a-fA-F]{64}\b`, "${1}"+hidden)
 	redisUser = regexp.MustCompile(`(?i)setuser\b|(?:^|\s)user\s+\S+\s+(?:on|off|reset|nopass|sanitize-payload|skip-sanitize-payload|[>#])|\s[+-]@[a-z]|\sresetkeys\b|\snopass\b`)
 	redisRule = replace(`(^|[\s"'])([><])(?:[^\s"']|["'][^\s,)\]])+`, "${1}${2}"+hidden)
 )
-
-// hideRedisRules hides >password, <password and #hash. The first two are
-// ordinary characters elsewhere, so the text must look like an ACL rule.
-func hideRedisRules(text string, until time.Time) string {
-	text = redisHash(text, until)
-	if redisUser.MatchString(text) {
-		text = redisRule(text, until)
-	}
-	return text
-}
 
 // hideKeyLines hides lines that are nothing but base64, as in the middle of a
 // key that a program printed line by line.
