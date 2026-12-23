@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/SSujitX/redgres/internal/backup"
+	"github.com/SSujitX/redgres/internal/hostsystem"
 	"github.com/SSujitX/redgres/internal/release"
 )
 
@@ -24,8 +25,7 @@ const (
 	postgresOSUser    = "postgres"
 	restoreOSUser     = "redgres-restore"
 	postgresSocketDir = "/var/run/postgresql"
-	postgresBinRoot   = "/usr/lib/postgresql"
-	listClusters      = "/usr/bin/pg_lsclusters"
+	listClusters      = "/usr/bin/pg_lsclusters" // not on AlmaLinux
 	// Written by the installer, for root only. Installs older than 1.1.6 get it
 	// with their next update.
 	clusterRecord = "/etc/redgres/tls-targets"
@@ -52,6 +52,7 @@ type postgresSource struct {
 	restoreAs func() (*account, error)
 	box       sandbox
 	port      string // as configured; prepare checks it
+	family    hostsystem.Family
 	adminDB   string
 	bin       string
 	cluster   clusterInfo
@@ -141,8 +142,9 @@ SET lock_timeout = '` + lockWait + `';`
 
 func (p *postgresSource) prepare(ctx context.Context) (space, error) {
 	for _, major := range []string{"18", "17"} {
-		if info, err := os.Stat(filepath.Join(postgresBinRoot, major, "bin", "psql")); err == nil && !info.IsDir() {
-			p.bin = filepath.Join(postgresBinRoot, major, "bin")
+		bin := p.family.PostgresBin(major)
+		if info, err := os.Stat(filepath.Join(bin, "psql")); err == nil && !info.IsDir() {
+			p.bin = bin
 			break
 		}
 	}
@@ -163,7 +165,7 @@ func (p *postgresSource) prepare(ctx context.Context) (space, error) {
 	if !release.SupportedPostgreSQLMajor(major) {
 		return space{}, failuref(backup.FailureNotSupported, "PostgreSQL major %d is not supported", major)
 	}
-	p.bin = filepath.Join(postgresBinRoot, strconv.Itoa(major), "bin")
+	p.bin = p.family.PostgresBin(strconv.Itoa(major))
 	for _, name := range []string{"pg_dump", "pg_dumpall", "pg_restore", "initdb", "postgres"} {
 		if _, err := os.Stat(filepath.Join(p.bin, name)); err != nil {
 			return space{}, failuref(backup.FailureNotSupported, "%s for PostgreSQL %d is not installed", name, major)
@@ -189,11 +191,10 @@ func (p *postgresSource) checkPort(ctx context.Context) error {
 	if err != nil {
 		return failuref(backup.FailureNotSupported, "%w; %s", err, scopeNote)
 	}
-	var clusters bytes.Buffer
-	if err := (tool{as: p.as, path: listClusters, args: []string{"--no-header"}, stdout: &clusters}).run(ctx); err != nil {
-		return failuref(backup.FailurePostgresUnavailable, "list PostgreSQL clusters: %w", err)
+	port, err := p.runningPort(ctx, name)
+	if err != nil {
+		return failuref(backup.FailurePostgresUnavailable, "find the port of PostgreSQL: %w", err)
 	}
-	port := clusterPort(clusters.String(), name)
 	switch port {
 	case "":
 		return failuref(backup.FailurePostgresUnavailable, "the PostgreSQL cluster %s is not running", name)
@@ -201,6 +202,42 @@ func (p *postgresSource) checkPort(ctx context.Context) error {
 		return nil
 	}
 	return failuref(backup.FailureNotSupported, "REDGRES_POSTGRES_PORT is %s, but the PostgreSQL cluster %s of this install uses port %s", p.port, name, port)
+}
+
+// runningPort returns the port of a cluster named like 18/main, or "" when it does
+// not run.
+func (p *postgresSource) runningPort(ctx context.Context, name string) (string, error) {
+	if p.family == hostsystem.RHEL {
+		version, cluster, _ := strings.Cut(name, "/")
+		return serverPort(filepath.Join(p.family.PostgresData(version, cluster), "postmaster.pid"))
+	}
+	var clusters bytes.Buffer
+	if err := (tool{as: p.as, path: listClusters, args: []string{"--no-header"}, stdout: &clusters}).run(ctx); err != nil {
+		return "", err
+	}
+	return clusterPort(clusters.String(), name), nil
+}
+
+// serverPort reads the port from the file that a running server keeps in its data
+// directory. It stands in the fourth line.
+func serverPort(path string) (string, error) {
+	file, err := os.OpenFile(path, os.O_RDONLY|openNoFollow, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(io.LimitReader(file, 4096))
+	if err != nil {
+		return "", err
+	}
+	lines := strings.Split(string(raw), "\n")
+	if len(lines) < 4 {
+		return "", nil // it is just starting
+	}
+	return strings.TrimSpace(lines[3]), nil
 }
 
 // RecordedCluster names the PostgreSQL cluster of this install, like 18/main.

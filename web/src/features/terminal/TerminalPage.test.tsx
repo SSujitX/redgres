@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { TerminalInfo } from "../../api/terminal";
-import { serverCommands } from "../docs/commands";
+import { commandsFor } from "../docs/commands";
 import CommandPanel from "./CommandPanel";
 import TerminalPage from "./TerminalPage";
 import { terminalSession } from "./session";
@@ -133,6 +133,7 @@ it("tells about a shell that is still there", async () => {
 it("lists the commands that work in the terminal, and none that needs SSH", () => {
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
   render(<CommandPanel disabled={false} onClose={vi.fn()} onChoose={vi.fn()} />);
+  const serverCommands = commandsFor("debian");
   const here = serverCommands.filter((command) => !command.overSsh);
   expect(here.length).toBeLessThan(serverCommands.length);
   expect(screen.getAllByRole("listitem")).toHaveLength(here.length);

@@ -4,6 +4,7 @@ import { filterDocs, filterNav, type SectionId } from "../../nav";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
 import Icon, { EngineMark } from "../icons";
 import { displayText } from "../../text/displayText";
+import { useServerSystem } from "../../serverSystem";
 
 type NavigationSearchProps = {
   open: boolean;
@@ -75,6 +76,7 @@ export default function NavigationSearch({
   onSelectArticle,
   restoreFocusRef,
 }: NavigationSearchProps) {
+  const system = useServerSystem();
   const [query, setQuery] = useState("");
   const [groups, setGroups] = useState<SearchGroup[] | null>(null);
   const [resourceError, setResourceError] = useState("");
@@ -155,7 +157,7 @@ export default function NavigationSearch({
   const tooLong = runes > maxQueryRunes;
   const navResults = tooLong ? [] : filterNav(query).filter((entry) => entry.group !== "Documentation");
   const docNavHits = tooLong ? [] : filterNav(query).filter((entry) => entry.group === "Documentation");
-  const docArticleHits = tooLong ? [] : filterDocs(query);
+  const docArticleHits = tooLong ? [] : filterDocs(query, system);
   const postgres = groupById(groups, "postgres_databases");
   const postgresHits = (postgres?.hits ?? []).filter(
     (hit) => hit.type === "postgres_database" && typeof hit.label === "string" && hit.label !== "",

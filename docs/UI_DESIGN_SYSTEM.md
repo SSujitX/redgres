@@ -104,6 +104,9 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `ServiceLead` with `.service-row`, `StateText` | One service or tool: mark, name, purpose, state. **Health and backups** and **Domain & Network** share it |
 | `Timeline` (`features/server`) | Charts of the same hour below each other, with one row of times and one moment for all. See section 6 |
 | `.share-bar` | How much of the whole something is, below its number. `.share-bar-low` when little is left |
+| `useShownPart`, `showPart` | The one way to a part of a page, from another page or the same one: the heading stands below the top bar (`scroll-margin-top`) and has the focus. Settings and Updates and clean-up use it |
+| `CareDialog` | The window of every action on the server: what happens, the password, the button named after the action. Without a request it only says why there is nothing to do. With `follows` it shows what the server says now, and a change is confirmed again in place |
+| `.care-more-open` | The way to fold a long list again. It stays at the lower edge of the window while the list is in view |
 | `.care-run` | What the server does now, or how it ended, with a ground of its own; `.care-run-past` is the quiet line it becomes |
 | `.browse` and `.browse-row` | A full-width list of things to open, for databases and ACL users |
 | `ItemStrip` | Stands above an opened thing: the way back, and its neighbours in the list. One Tab stop, arrow keys between the neighbours |

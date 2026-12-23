@@ -14,6 +14,7 @@ import AppShell, { type OAuthResult } from "./components/shell/AppShell";
 import { turnTerminalOn } from "./features/terminal/commands";
 import LoginPage from "./features/auth/LoginPage";
 import { useSignOutEverywhere } from "./hooks/useSignOutEverywhere";
+import { parseServerSystem, ServerSystemContext, type ServerSystem } from "./serverSystem";
 
 const sessionExpired = "Your session has expired. Sign in again to continue.";
 const signedOutElsewhere = "You signed out in another tab.";
@@ -29,7 +30,7 @@ const terminalNotices: Partial<Record<TerminalAfterChange, string>> = {
 type View =
   | { kind: "loading" }
   | { kind: "login"; notice?: string; command?: string }
-  | { kind: "shell"; username: string; csrf: string; toolLinks: ToolLinks; expertTools: ExpertToolsStatus; version?: string };
+  | { kind: "shell"; username: string; csrf: string; toolLinks: ToolLinks; expertTools: ExpertToolsStatus; version?: string; system: ServerSystem };
 
 function shellFromSession(body: {
   owner?: { username?: string };
@@ -37,6 +38,7 @@ function shellFromSession(body: {
   tool_links?: unknown;
   expert_tools?: unknown;
   version?: unknown;
+  system?: unknown;
 }): View | null {
   if (!body.owner?.username || !body.csrf_token) {
     return null;
@@ -48,6 +50,7 @@ function shellFromSession(body: {
     toolLinks: parseToolLinks(body.tool_links),
     expertTools: parseExpertTools(body.expert_tools),
     version: typeof body.version === "string" && body.version !== "" ? body.version : undefined,
+    system: parseServerSystem(body.system),
   };
 }
 
@@ -205,17 +208,19 @@ export default function App() {
           {sessionError}
         </p>
       ) : null}
-      <AppShell
-        username={view.username}
-        csrf={view.csrf}
-        toolLinks={view.toolLinks}
-        expertTools={view.expertTools}
-        version={view.version}
-        onLogout={() => void handleLogout()}
-        oauthResult={oauthResult}
-        onPasswordChanged={(terminal) => showSignedOut(terminal && terminalNotices[terminal])}
-        loggingOut={loggingOut}
-      />
+      <ServerSystemContext.Provider value={view.system}>
+        <AppShell
+          username={view.username}
+          csrf={view.csrf}
+          toolLinks={view.toolLinks}
+          expertTools={view.expertTools}
+          version={view.version}
+          onLogout={() => void handleLogout()}
+          oauthResult={oauthResult}
+          onPasswordChanged={(terminal) => showSignedOut(terminal && terminalNotices[terminal])}
+          loggingOut={loggingOut}
+        />
+      </ServerSystemContext.Provider>
     </>
   );
 }

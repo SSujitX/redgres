@@ -16,7 +16,7 @@ This runbook defines operator intent. Exact commands must be generated/validated
 
 - First-run console may listen on `:8989` until the operator completes Domain & Network steps ([ADR-012](decisions/ADR-012-ui-bootstrap.md)).
 - **Close the setup address** is operator attestation only; Redgres does not HTTP-probe the console hostname.
-- On confirm, Redgres closes bootstrap gracefully and asks the root helper (`redgres-bootstrap-ufw-remove.path`) to remove every UFW rule for port 8989. If that fails the API returns `bootstrap_ufw_removed: false` and `/var/lib/redgres/bootstrap-ufw-remove.failed` exists: read `journalctl -u redgres-bootstrap-ufw-remove.service`, then run `sudo /usr/libexec/redgres/bootstrap-ufw-remove.sh`.
+- On confirm, Redgres closes bootstrap gracefully and asks the root helper (`redgres-bootstrap-ufw-remove.path`) to remove every firewall rule for port 8989. If that fails the API returns `bootstrap_ufw_removed: false` and `/var/lib/redgres/bootstrap-ufw-remove.failed` exists: read `journalctl -u redgres-bootstrap-ufw-remove.service`, then run `sudo /usr/libexec/redgres/bootstrap-ufw-remove.sh`.
 - db/rs certificate flow: apply saves deployment state before queueing. The root helper snapshots the DNS token into `/var/lib/redgres-tls`, reuses an exact valid lineage before ACME, enforces host-bound cooldown, validates cert↔key, and transactionally updates only `/etc/redgres/tls-targets`. Reload failure or served-leaf mismatch restores every cert/config copy. `/etc/redgres/tls-lineage` gates renewals; unrelated certificates are ignored. Disconnect waits for root cleanup acknowledgement, deletes the renewal token snapshot, and preserves lineage/cooldown for reconnect. Redis public TLS enablement is not part of this Partial (`rs` is `certificate_prepared`; loopback `6380` stays plaintext).
 - Domain & Network shows the steps of the current operation, without secrets. Apply/TLS/disconnect also write durable `started` then terminal `success`/`failure` audit events before/after side effects. Server logs: `journalctl --namespace=+redgres -u redgres --no-pager` for the app, `journalctl -u redgres-tls-issue.service --no-pager` for the privileged helper, and `/var/log/letsencrypt/letsencrypt.log` for Certbot. Redact before sharing; raw diagnostics are never returned to the browser.
 
@@ -68,7 +68,7 @@ The settings are `REDGRES_BACKUP_*` in `/etc/redgres/redgres.env` ([CONFIGURATIO
 
 | What | Where | Kept | Change it |
 |---|---|---|---|
-| Logs of the server | systemd journal, `/var/log/syslog`, `auth.log`, `kern.log` | with the next two rows together 1 GB | console, **Settings**: 256 MB to 5 GB |
+| Logs of the server | systemd journal, `/var/log/syslog`, `auth.log`, `kern.log`; on AlmaLinux `messages`, `secure`, `cron`, `maillog` | with the next two rows together 1 GB | console, **Settings**: 256 MB to 5 GB |
 | Log of Redgres itself | its own journal, `journalctl --namespace=+redgres -u redgres` | 32 MB of that limit | not adjustable |
 | Logs of PostgreSQL and PgBouncer | `/var/log/postgresql` | a quarter of that limit | same setting |
 | Logs of the containers | Docker, `docker logs redgres-redis` | 30 MB for each container | not adjustable |
@@ -103,14 +103,14 @@ Then free some of it:
 ```bash
 systemctl start redgres-logs-tidy.service                    # logs down to the limit
 journalctl --vacuum-size=100M                                # the journal further, once
-apt-get clean                                                # downloaded packages
+apt-get clean                                                # downloaded packages; AlmaLinux: dnf clean packages
 ```
 
-If the backups are the largest part, make sure that they are also off this server, then lower `REDGRES_BACKUP_KEEP`; the next backup removes the older sets ([BACKUP_RECOVERY.md](BACKUP_RECOVERY.md)). If it is a database, delete data there or enlarge the disk. Never delete files in `/var/lib/postgresql`, also not in `pg_wal`, nor in `/var/lib/redgres/redis`: that destroys the database. Afterwards check the services:
+If the backups are the largest part, make sure that they are also off this server, then lower `REDGRES_BACKUP_KEEP`; the next backup removes the older sets ([BACKUP_RECOVERY.md](BACKUP_RECOVERY.md)). If it is a database, delete data there or enlarge the disk. Never delete files in `/var/lib/postgresql` (AlmaLinux: `/var/lib/pgsql`), also not in `pg_wal`, nor in `/var/lib/redgres/redis`: that destroys the database. Afterwards check the services:
 
 ```bash
 systemctl restart redgres
-pg_lsclusters
+pg_lsclusters                                                # AlmaLinux: systemctl status 'postgresql-*'
 docker ps --filter name=redgres-
 ```
 
@@ -135,15 +135,15 @@ PostgreSQL/PgBouncer/extension packages are not part of an ordinary Redgres appl
 The page **Updates and clean-up** of the console installs the updates of the system, removes what nothing needs any more, restarts one service or the whole server, and installs a new release of Redgres. The root job `redgres-care` does the work ([ADR-020](decisions/ADR-020-live-stats-and-server-care.md)). It looks once a day, and it changes nothing that nobody asked for.
 
 - **An update installs exactly the versions of the list.** When the package servers offer something else by then, nothing is changed and the page shows the new list. Changed settings files are kept as they are.
-- **What restarts PostgreSQL, PgBouncer or Redis is a choice of its own.** Those packages come last, so the databases are down for their installation only. When the packages do not restart their service themselves (`/usr/sbin/policy-rc.d`), the job does. Not offered here: a new major version of PostgreSQL, packages that are held (`apt-mark hold`), updates that would remove other packages, and updates that the system still rolls out in steps.
-- **Free up** on **Live stats** does the same clean-up and can also give back the memory that holds copies of files. Nothing is lost by that, but databases read from the disk until the copies are back, so do not make a habit of it; a second time within ten minutes is refused. Memory that programs use is not freed this way.
+- **What restarts PostgreSQL, PgBouncer or Redis is a choice of its own.** Those packages come last, so the databases are down for their installation only. When the packages do not restart their service themselves (`/usr/sbin/policy-rc.d`), the job does. Not offered here: a new major version of PostgreSQL, packages that are held (`apt-mark hold`, on AlmaLinux `dnf versionlock`), updates that would remove other packages, and updates that the system still rolls out in steps.
+- **Free up space** on **Live stats** does the same clean-up and can also give back the memory that holds copies of files. Nothing is lost by that, but databases read from the disk until the copies are back, so do not make a habit of it; a second time within ten minutes is refused. Memory that programs use is not freed this way.
 - **No service is restarted because of a library.** The page names the services that still run the old version, and whether the server itself needs a restart.
 - **A restart of the server is refused in the first ten minutes after its start**, while packages are being installed, and while Redgres is being updated.
 
 ```bash
 systemctl list-timers redgres-care.timer                     # next look
 journalctl -u redgres-care.service -n 30 --no-pager          # what it did
-cat /var/lib/redgres-care/run.log                            # what apt, docker or upgrade.sh said during the last action
+cat /var/lib/redgres-care/run.log                            # what apt, dnf, docker or upgrade.sh said during the last action
 cat /var/lib/redgres-care/state.json                         # what the last look found
 systemctl disable --now redgres-care.path redgres-care.timer redgres-care.service   # turn it off; updates respect that
 ```
@@ -152,12 +152,12 @@ When an action failed:
 
 | The page says | Look at |
 |---|---|
-| Another program installs packages | `unattended-upgrades` is usually done after some minutes: `ps -ef \| grep -E 'apt\|dpkg'` |
-| The package servers do not answer | `apt-get update`; a dead address in `/etc/apt/sources.list.d/` that is not of the system or of PostgreSQL does not stop an update |
-| Installing failed | the end of `run.log`; then `dpkg --audit`. An installation that was cut short appears in the list again, and the next update finishes it |
+| Another program installs packages | `unattended-upgrades` or `dnf-automatic` is usually done after some minutes: `ps -ef \| grep -E 'apt\|dpkg\|dnf'` |
+| The package servers do not answer | `apt-get update`; a dead address in `/etc/apt/sources.list.d/` that is not of the system or of PostgreSQL does not stop an update. AlmaLinux: `dnf makecache --refresh` and `/etc/yum.repos.d/` |
+| Installing failed | the end of `run.log`; then `dpkg --audit`. An installation that was cut short appears in the list again, and the next update finishes it. AlmaLinux: `dnf check`; if it names packages that are there twice, `dnf history redo last` finishes the installation |
 | A service did not come back | `systemctl --failed`, then `journalctl -u UNIT -n 50` |
 
-On a system without `apt` the page can look, restart and upgrade Redgres, but it neither installs updates nor cleans up.
+On a system without `apt` or `dnf` the page can look, restart and upgrade Redgres, but it neither installs updates nor cleans up.
 
 ## PostgreSQL capability change
 
@@ -245,7 +245,7 @@ sudo /opt/redgres/current/redgres access close
 
 It closes the firewall rules, PostgreSQL and PgBouncer, and prints `Closed` only after both answer on `127.0.0.1` and on no other address.
 
-**Close it by hand**, when the application is not installed any more or an older release runs. As root, with `18` as the version of PostgreSQL:
+**Close it by hand**, when the application is not installed any more or an older release runs. As root, with `18` as the version of PostgreSQL. On AlmaLinux the service is `postgresql-18` instead of `postgresql@18-main`:
 
 ```bash
 echo "listen_addresses = '127.0.0.1'" >/etc/postgresql/18/main/conf.d/redgres-listen.conf
@@ -258,21 +258,37 @@ ss -Hlnt | grep -E ':(5432|6432) '    # only 127.0.0.1
 ufw status numbered                   # delete the rules with the comment redgres-database
 ```
 
+On AlmaLinux the last step is this, for the rules of Redgres in firewalld. Without `--permanent` it changes what is in force, with it what holds after the next start, so run it both ways, for each zone that `firewall-cmd --get-active-zones` names:
+
+```bash
+for list in "" --permanent; do
+  firewall-cmd $list --zone=public --list-rich-rules | grep '^rule priority="15432" ' |
+    while read -r rule; do firewall-cmd $list --zone=public --remove-rich-rule="$rule"; done
+done
+```
+
 Then run `systemctl start redgres-access` if the job is installed, so that the console shows it.
 
-**When it fails**, everything is as it was before. The console shows one of these reasons:
+**When opening fails**, everything is as it was before. **When closing fails**, nothing opens again: what could be closed is closed, and the console says what still lets others in. Close it again, there or with the command above. What a failed closing left behind without letting anybody in, such as a rule of the firewall, the next hourly run removes.
+
+With a **full disk** neither the settings nor the answer can be written: a service can stay open, and the console may show an older state. Make room first ([Disk space](#disk-space)), then close it again.
+
+The console shows one of these reasons:
 
 | Reason | Look at |
 |---|---|
 | `not_managed` | Somebody changed one of the settings in [DEPLOYMENT.md](DEPLOYMENT.md#3-services-and-bindings), or Redgres did not install this PostgreSQL. The journal of `redgres-access` names the setting. |
-| `postgres_failed` | `journalctl -u postgresql@18-main` and `/var/log/postgresql`. Often another program already uses port 5432 on one address, or `pg_hba.conf` has a line that PostgreSQL does not accept (`SELECT * FROM pg_hba_file_rules WHERE error IS NOT NULL`). |
+| `postgres_failed` | `journalctl -u postgresql@18-main` (AlmaLinux: `postgresql-18`) and `/var/log/postgresql`. Often another program already uses port 5432 on one address, or `pg_hba.conf` has a line that PostgreSQL does not accept (`SELECT * FROM pg_hba_file_rules WHERE error IS NOT NULL`). |
 | `pgbouncer_failed` | `journalctl -u pgbouncer` and `/var/log/postgresql/pgbouncer.log` |
-| `firewall_failed` | `ufw status`. After closing, PostgreSQL is closed all the same; only a rule stayed behind. |
+| `firewall_failed` | `ufw status`, on AlmaLinux `firewall-cmd --state` and `journalctl -u firewalld`. After closing, PostgreSQL is closed all the same; only a rule stayed behind. |
+| `too_late` | The job saw the request to open only after four minutes and did nothing. `systemctl status redgres-access.path` shows whether the trigger runs; `systemctl start redgres-access` starts it again. |
 | `internal` | `journalctl -u redgres-access`, for example a full disk |
 
 A computer that is listed and still cannot connect is most often stopped by the firewall of the hosting provider.
 
-Superusers and other powerful roles are refused by name, and PgBouncer knows the addresses of the server by number. After creating such a role with another tool, or after the server got another address, run `systemctl start redgres-access`; it renews both lists. It also runs at every start of the server.
+Superusers and other powerful roles are refused by name, and PgBouncer knows the addresses of the server by number. `redgres-access.timer` renews both lists every hour, and so does every start of the server. After creating such a role with another tool, or after the server got another address, run `systemctl start redgres-access` to do it at once. A run that finds nothing new changes nothing and writes nothing to the log.
+
+To turn all of it off: `systemctl disable --now redgres-access.timer redgres-access.path redgres-access.service`. Updates respect that. It closes nothing.
 
 Before you open it:
 

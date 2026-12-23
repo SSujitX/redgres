@@ -23,27 +23,31 @@ const (
 	accessRunning     = "The last change is still being made. Try again in a moment."
 	accessUnwritten   = "The change could not be given to the server. Nothing was changed."
 
+	askedOpen  = "open"
+	askedClose = "close"
+
 	certificateSelfSigned = "self_signed"
 	certificateTrusted    = "trusted"
 )
 
 // accessTimes bounds how long the root job may take before the console says that
-// it did not answer. It waits up to a minute for logins that began before the
-// change, beside the restarts.
+// it did not answer.
 type accessTimes struct{ answer, poll time.Duration }
 
-var defaultAccessTimes = accessTimes{answer: 4 * time.Minute, poll: time.Second}
+var defaultAccessTimes = accessTimes{answer: pgaccess.RequestLife, poll: time.Second}
 
 type postgresAccess struct {
 	Available        bool     `json:"available"`
 	Open             bool     `json:"open"`
 	Applying         bool     `json:"applying"`
+	Asked            string   `json:"asked"` // what the last request wanted; empty when there was none
 	Failed           string   `json:"failed"`
 	Address          string   `json:"address"`
 	SuggestedAddress string   `json:"suggested_address"`
 	Sources          []string `json:"sources"`
 	DirectPort       string   `json:"direct_port"`
 	PooledPort       string   `json:"pooled_port"`
+	Firewall         string   `json:"firewall"`
 	Certificate      string   `json:"certificate"`
 	YourAddress      string   `json:"your_address"`
 }
@@ -65,13 +69,18 @@ func (s *Server) postgresAccessState(r *http.Request) (postgresAccess, error) {
 		// The installer lets the job write a first result.
 		Available:        !result.At.IsZero() && result.Failed != pgaccess.ReasonNotManaged,
 		Open:             result.Open,
+		Asked:            accessAsked(!result.Closing),
 		Failed:           result.Failed,
 		SuggestedAddress: s.suggestedAddress(r.Context()),
 		Sources:          result.Sources,
 		DirectPort:       cfg.PostgresPort,
 		PooledPort:       cfg.PostgresPooledPort,
+		Firewall:         result.Firewall,
 		Certificate:      certificateSelfSigned,
 		YourAddress:      visitorAddress(r),
+	}
+	if result.ID == "" {
+		state.Asked = ""
 	}
 	if state.Sources == nil {
 		state.Sources = []string{}
@@ -82,13 +91,14 @@ func (s *Server) postgresAccessState(r *http.Request) (postgresAccess, error) {
 	if s.databaseHostname(r.Context()) != "" {
 		state.Certificate = certificateTrusted
 	}
-	asked, at, err := pgaccess.ReadRequest(s.accessRequestFile)
+	asked, err := pgaccess.ReadRequest(s.accessRequestFile)
 	if err != nil {
 		// The job ignores it too, and it must not stand in the way of closing.
 		s.log.Warn("postgres access request", slog.String("error", err.Error()), slog.String("request_id", requestID(r)))
 	}
 	if asked.ID != "" && asked.ID != result.ID {
-		state.Applying = s.accessWaits(at)
+		state.Asked = accessAsked(asked.Open)
+		state.Applying = asked.Waits(s.accessTimes.answer)
 		state.Failed = ""
 		if !state.Applying {
 			state.Failed = accessNoAnswer
@@ -97,12 +107,11 @@ func (s *Server) postgresAccessState(r *http.Request) (postgresAccess, error) {
 	return state, nil
 }
 
-// accessWaits says whether the job still has time to answer a request from then. A
-// time in the future comes from a clock that was put back and counts as over; the
-// second is for a file system whose clock is not quite the one of this program.
-func (s *Server) accessWaits(at time.Time) bool {
-	age := time.Since(at)
-	return age > -time.Second && age < s.accessTimes.answer
+func accessAsked(open bool) string {
+	if open {
+		return askedOpen
+	}
+	return askedClose
 }
 
 // suggestedAddress is what other computers most likely call this server.
@@ -203,7 +212,7 @@ func (s *Server) handlePostgresAccessSet(w http.ResponseWriter, r *http.Request)
 		s.writeAccessError(w, r, err, accessUnwritten)
 		return
 	}
-	state.Applying, state.Failed = true, ""
+	state.Applying, state.Asked, state.Failed = true, accessAsked(asked.Open), ""
 	s.writeJSON(w, r, http.StatusAccepted, postgresAccessBody{Access: state, RequestID: requestID(r)})
 }
 
@@ -280,8 +289,8 @@ func (s *Server) accessEnds() (ends accessEnds, ok bool) {
 	if result.Failed != "" {
 		ends.outcome = "failure"
 	}
-	if asked, at, err := pgaccess.ReadRequest(s.accessRequestFile); err == nil {
-		ends.asked, ends.waits = asked.ID, asked.ID != result.ID && s.accessWaits(at)
+	if asked, err := pgaccess.ReadRequest(s.accessRequestFile); err == nil {
+		ends.asked, ends.waits = asked.ID, asked.ID != result.ID && asked.Waits(s.accessTimes.answer)
 	}
 	return ends, true
 }

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/SSujitX/redgres/internal/hoststats"
+	"github.com/SSujitX/redgres/internal/hostsystem"
 	"github.com/SSujitX/redgres/internal/servercare"
 )
 
@@ -216,14 +217,34 @@ func (Host) Output() (OutputFile, error) {
 	return file, nil
 }
 
-func (Host) Files(path string) ([]File, error) {
+func entries(path string) ([]fs.DirEntry, error) {
 	dir, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_DIRECTORY, 0)
 	if err != nil {
 		return nil, err
 	}
 	defer dir.Close()
-	entries, err := dir.ReadDir(maxListed)
-	if err != nil && !errors.Is(err, io.EOF) {
+	list, err := dir.ReadDir(maxListed)
+	if errors.Is(err, io.EOF) {
+		err = nil
+	}
+	return list, err
+}
+
+func (Host) Folders(path string) ([]string, error) {
+	list, err := entries(path)
+	var names []string
+	for _, entry := range list {
+		if entry.IsDir() {
+			names = append(names, entry.Name())
+		}
+	}
+	slices.Sort(names)
+	return names, err
+}
+
+func (Host) Files(path string) ([]File, error) {
+	entries, err := entries(path)
+	if err != nil {
 		return nil, err
 	}
 	var files []File
@@ -321,6 +342,8 @@ func (Host) Run(ctx context.Context, out io.Writer, env []string, program string
 	}
 	return err
 }
+
+func (Host) Family() hostsystem.Family { return hostsystem.Read("") }
 
 func (Host) Kernel() string {
 	release, _ := os.ReadFile("/proc/sys/kernel/osrelease")

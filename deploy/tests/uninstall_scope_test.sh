@@ -52,19 +52,36 @@ case "${me}" in
       for word in "$@"; do grep -Fxv -- "${word}" "${R}/packages" >"${R}/packages.next"; mv "${R}/packages.next" "${R}/packages"; done
     fi
     ;;
+  rpm)
+    case "$*" in
+      -qa*) cat "${R}/packages" ;;
+      *) grep -Fxq -- "${!#}" "${R}/packages" || exit 1 ;;
+    esac
+    ;;
+  dnf)
+    if [[ " $* " == *' remove '* ]]; then
+      for word in "$@"; do grep -Fxv -- "${word}" "${R}/packages" >"${R}/packages.next"; mv "${R}/packages.next" "${R}/packages"; done
+    fi
+    ;;
   docker) [[ "$1 $2" != 'ps -a' ]] || cat "${R}/containers" ;;
   systemctl) [[ "$1" != is-active ]] || exit 3 ;;
   id | getent) [[ -e "${R}/user" ]] || exit 2 ;;
   userdel) rm -f "${R}/user" ;;
   ufw) echo 'Status: inactive' ;;
+  firewall-cmd | firewall-offline-cmd)
+    [[ "${me}" == firewall-offline-cmd || ! -e "${R}/firewalld-stopped" ]] || exit 252
+    [[ "$*" != *--list-all-zones ]] || cat "${R}/zones"
+    ;;
   curl) exit 1 ;;
 esac
 exit 0
 FAKE
 chmod +x "${fake}/fake"
-for name in pg_lsclusters pg_dropcluster pg_ctlcluster runuser dpkg-query dpkg apt-get docker systemctl id getent userdel groupdel ufw ss curl certbot; do
+for name in pg_lsclusters pg_dropcluster pg_ctlcluster runuser dpkg-query dpkg apt-get docker systemctl id getent userdel groupdel ufw firewall-cmd firewall-offline-cmd ss curl certbot; do
   ln -s fake "${fake}/${name}"
 done
+ln -s fake "${fake}/rpm"
+ln -s fake "${fake}/dnf"
 
 # App-only host unless the caller adds more. R is the fake root.
 new_host() {
@@ -75,6 +92,7 @@ new_host() {
   : >"${R}/clusters"
   : >"${R}/packages"
   : >"${R}/user"
+  : >"${R}/zones"
   printf 'c1|redisinsight|\nc2|redgres-redis|redgres\n' >"${R}/containers"
   echo 'REDGRES_ENVIRONMENT=production' >"${R}/etc/redgres/redgres.env"
   local name
@@ -82,7 +100,7 @@ new_host() {
     echo secret >"${R}/var/lib/redgres/secrets/${name}"
   done
   echo db >"${R}/var/lib/redgres/redgres.db"
-  for name in redgres.service cloudflared-redgres.service cloudflared-redgres.path redgres-tls-issue.path redgres-bootstrap-ufw-remove.path redgres-backup.service redgres-backup.timer redgres-terminal.socket redgres-terminal.service redgres-logs.socket redgres-logs@.service redgres-logs-tidy.service redgres-logs-tidy.timer redgres-logs-tidy.path redgres-care.service redgres-care.timer redgres-care.path redgres-access.path redgres-access.service redgres-access-again.service; do
+  for name in redgres.service cloudflared-redgres.service cloudflared-redgres.path redgres-tls-issue.path redgres-bootstrap-ufw-remove.path redgres-backup.service redgres-backup.timer redgres-terminal.socket redgres-terminal.service redgres-logs.socket redgres-logs@.service redgres-logs-tidy.service redgres-logs-tidy.timer redgres-logs-tidy.path redgres-care.service redgres-care.timer redgres-care.path redgres-access.path redgres-access.timer redgres-access.service redgres-access-again.service; do
     : >"${R}/etc/systemd/system/${name}"
   done
   mkdir -p "${R}/var/lib/redgres-terminal" "${R}/var/lib/redgres-care"
@@ -144,6 +162,7 @@ prepare() {
     -e "s#\([\"' ]\|^\|}\)/\(opt\|etc\|var\|root\)/#\1${R}/\2/#g" \
     -e "s#\([\"' ]\|=\)/usr/\(libexec/redgres\|local/bin/redgres\)#\1${R}/usr/\2#g" \
     "${repo}/uninstall.sh" >"${R}/uninstall.sh"
+  [[ -z "${alma:-}" ]] || sed -i '/^redgres_uninstall_is_rhel() {/,/^}/s/^  .*/  true/' "${R}/uninstall.sh"
 }
 uninstall() {
   prepare
@@ -354,8 +373,8 @@ check 'and the rules of PgBouncer' kept /etc/pgbouncer/redgres-hba.conf
 check 'and says so, before and after' test "$(grep -c 'Other computers can' "${R}/out")" -eq 2
 check 'and says how to close it first' printed '/opt/redgres/current/redgres access close'
 check 'a later install finds no old request and no old answer' gone /var/lib/redgres/postgres-access.request /var/lib/redgres-access
-check 'the job behind it is gone' gone /etc/systemd/system/redgres-access.path /etc/systemd/system/redgres-access.service /etc/systemd/system/redgres-access-again.service
-check 'and was stopped, its trigger first' test "$(grep -E '^systemctl stop redgres-access' "${R}/calls" | head -1)" = 'systemctl stop redgres-access.path'
+check 'the job behind it is gone' gone /etc/systemd/system/redgres-access{.path,.timer,.service,-again.service}
+check 'and was stopped, its timer and path first' test "$(grep -E '^systemctl stop redgres-access' "${R}/calls" | head -2 | grep -c service)" -eq 0
 
 new_host full-open
 full_stack_files 18
@@ -366,8 +385,33 @@ uninstall -y
 check 'a full uninstall removes the firewall rules for PostgreSQL' test "$(grep '^ufw delete' "${R}/calls")" = 'ufw delete allow from 203.0.113.7 to any port 5432,6432 proto tcp
 ufw delete allow from 192.0.2.0/24 to any port 5432,6432 proto tcp
 ufw delete allow from 2001:db8::/48 to any port 5432,6432 proto tcp'
+check 'and stops at no rule of firewalld' not_called '^firewall.*rich-rule'
 check 'and says nothing about an open PostgreSQL' test "$(grep -c 'Other computers can' "${R}/out")" -eq 0
 check 'and removes its answer and the rules of PgBouncer' gone /var/lib/redgres-access /etc/pgbouncer/redgres-hba.conf
+
+# firewalld: the rules of Redgres have the priority 15432, the others stay.
+ours() { echo "rule priority=\"15432\" family=\"ipv4\" source address=\"$1\" port port=\"5432\" protocol=\"tcp\" accept"; }
+for state in running stopped; do
+  new_host "full-open-firewalld-${state}"
+  full_stack_files 18
+  cluster 18 main 5432
+  printf '%s\n' 'drop' '  target: DROP' '  rich rules: ' '' \
+    'internal (active)' '  target: default' '  rich rules: ' $'\t'"$(ours 192.0.2.0/24)" '' \
+    'public (default, active)' '  target: default' '  ports: 22/tcp' '  rich rules: ' \
+    $'\t''rule priority="7" family="ipv4" source address="192.0.2.8/32" port port="5432" protocol="tcp" accept' \
+    $'\t'"$(ours 203.0.113.7/32)" $'\t'"$(ours 192.0.2.0/24)" >"${R}/zones"
+  [[ "${state}" == running ]] || : >"${R}/firewalld-stopped"
+  uninstall -y
+  want="--zone=internal --remove-rich-rule=$(ours 192.0.2.0/24)
+--zone=public --remove-rich-rule=$(ours 203.0.113.7/32) --remove-rich-rule=$(ours 192.0.2.0/24)"
+  if [[ "${state}" == running ]]; then
+    want="$(sed 's/^/firewall-cmd /' <<<"${want}")
+$(sed 's/^/firewall-cmd --permanent /' <<<"${want}")"
+  else
+    want="$(sed 's/^/firewall-offline-cmd /' <<<"${want}")"
+  fi
+  check "a full uninstall removes the rules from firewalld, ${state}" test "$(grep 'rich-rule' "${R}/calls")" = "${want}"
+done
 
 new_host app-only-purge
 full_stack_files 18
@@ -394,6 +438,54 @@ check 'and keeps the journal and the logs of the system' kept /var/log/journal/0
 new_host app-only-purge-app-host
 uninstall -y --app-only --purge-config --purge-state
 check 'app-only purge on an app-only host leaves nothing, so the user goes too' gone /etc/redgres /var/lib/redgres /user
+
+# --- AlmaLinux ---
+alma=1
+alma_cluster() { # VERSION
+  mkdir -p "${R}/var/lib/pgsql/$1/"{data/base,backups} "${R}/etc/postgresql/$1/main/conf.d"
+  echo "$1" >"${R}/var/lib/pgsql/$1/data/PG_VERSION"
+  : >"${R}/var/lib/pgsql/$1/data/postgresql.conf"
+  : >"${R}/etc/postgresql/$1/main/postgresql.conf"
+  printf 'postgresql%s\n' "$1" "$1-server" "$1-libs" >>"${R}/packages"
+}
+alma_files() {
+  mkdir -p "${R}"/etc/{yum.repos.d,pki/rpm-gpg,logrotate.d,pgbouncer} "${R}/var/log/pgbouncer"
+  touch "${R}"/etc/yum.repos.d/{redgres-postgresql,docker-ce,almalinux}.repo "${R}/etc/pki/rpm-gpg/redgres-pgdg.asc" "${R}/etc/logrotate.d/redgres-postgresql" "${R}/var/log/pgbouncer/x.log"
+  echo 'auth_user = redgres_admin' >"${R}/etc/pgbouncer/pgbouncer.ini.rpmsave"
+  echo pgbouncer >>"${R}/packages"
+}
+
+new_host alma-full
+full_stack_files 18
+manifest postgres_cluster=18/main postgres_packages=installed pgbouncer=1
+alma_cluster 18
+alma_files
+uninstall -y
+check 'AlmaLinux: the packages of Redgres go, and nothing that came with them' called '^dnf -y --setopt=clean_requirements_on_remove=False remove .*postgresql18-server'
+check 'AlmaLinux: apt removes nothing' not_called '^(apt-get .*(purge|remove)|pg_dropcluster|pg_ctlcluster)'
+check 'AlmaLinux: cluster, settings and PgBouncer are gone' gone /var/lib/pgsql /etc/postgresql /etc/pgbouncer /var/log/postgresql /var/log/pgbouncer /var/lib/redgres-install
+check 'AlmaLinux: so are the files that no package owns' gone /etc/yum.repos.d/redgres-postgresql.repo /etc/pki/rpm-gpg/redgres-pgdg.asc /etc/logrotate.d/redgres-postgresql
+check 'AlmaLinux: the other repositories stay' kept /etc/yum.repos.d/docker-ce.repo /etc/yum.repos.d/almalinux.repo
+
+new_host alma-with-foreign
+full_stack_files 18
+manifest postgres_cluster=18/main postgres_packages=installed pgbouncer=1
+alma_cluster 18
+alma_cluster 17
+alma_files
+uninstall -y
+check 'AlmaLinux: the cluster of somebody else keeps its data' kept /var/lib/pgsql/17/data/PG_VERSION /etc/postgresql/17/main/postgresql.conf
+check 'AlmaLinux: and the packages stay with it' not_called '^dnf .*remove.*postgresql'
+check 'AlmaLinux: the cluster of Redgres is gone' gone /var/lib/pgsql/18/data/PG_VERSION /etc/postgresql/18
+check 'AlmaLinux: its unit was turned off first' called '^systemctl disable --now postgresql-18.service'
+
+new_host alma-app-only
+alma_cluster 18
+alma_files
+uninstall -y
+check 'AlmaLinux: a host without the database part of Redgres keeps all of it' kept /var/lib/pgsql/18/data/PG_VERSION /etc/postgresql/18/main/postgresql.conf /etc/pgbouncer/pgbouncer.ini.rpmsave
+check 'AlmaLinux: and its packages' not_called '^dnf .*remove'
+alma=''
 
 printf 'uninstall_scope_failures=%s\n' "${failures}"
 [[ "${failures}" -eq 0 ]]

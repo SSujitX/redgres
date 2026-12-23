@@ -8,12 +8,14 @@ const closed: PostgresAccess = {
   available: true,
   open: false,
   applying: false,
+  asked: "",
   failed: "",
   address: "",
   suggested_address: "203.0.113.7",
   sources: [],
   direct_port: "5432",
   pooled_port: "6432",
+  firewall: "on",
   certificate: "self_signed",
   your_address: "198.51.100.4",
 };
@@ -115,7 +117,7 @@ describe("closed", () => {
     expect(list()).toHaveValue("198.51.100.4");
     expect(list()).toHaveFocus();
     expect(inside.queryByRole("button", { name: /^Your address/ })).not.toBeInTheDocument();
-    press(/^Containers here 172\.16\.0\.0\/12$/, dialog);
+    press(/^Containers on this server 172\.16\.0\.0\/12$/, dialog);
     expect(list()).toHaveValue("198.51.100.4\n172.16.0.0/12");
     expect(inside.getByRole("button", { name: /^Open access/ })).toBeDisabled();
     type(password, "owner-password");
@@ -195,6 +197,26 @@ describe("closed", () => {
     expect(form().inside.queryByRole("button", { name: /^Your address/ })).not.toBeInTheDocument();
   });
 
+  it("asks before typed addresses are lost, and only then", async () => {
+    await show(closed);
+    press("Open access");
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    press("Open access");
+    const { list, dialog } = form();
+    type(list(), "198.51.100.9");
+    fireEvent.keyDown(document, { key: "Escape" });
+    const question = screen.getByRole("dialog", { name: "Close without keeping it?" });
+    expect(question).toHaveTextContent("The addresses you entered would be lost.");
+    press("Keep editing", question);
+    await waitFor(() => expect(question).not.toBeInTheDocument());
+    expect(list()).toHaveValue("198.51.100.9");
+    press("Cancel", dialog);
+    press("Discard", screen.getByRole("dialog", { name: "Close without keeping it?" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
   it("leaves the address to the domain when there is one", async () => {
     await show({ ...closed, certificate: "trusted", suggested_address: "db.example.com" });
     press("Open access");
@@ -270,13 +292,13 @@ describe("while the change is being made", () => {
     render(<Page />);
     await pass(0);
     const status = screen.getByRole("status");
-    expect(status).toHaveTextContent("Applying the change PostgreSQL restarts");
+    expect(status).toHaveTextContent("Applying the change PostgreSQL and PgBouncer restart");
     await pass(1_999);
     expect(fetch).toHaveBeenCalledTimes(1);
     await pass(1);
     expect(fetch).toHaveBeenCalledTimes(2);
     await pass(2_000);
-    expect(status).toHaveTextContent("Applying the change PostgreSQL restarts");
+    expect(status).toHaveTextContent("Applying the change PostgreSQL and PgBouncer restart");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await pass(2_000);
     expect(screen.getByRole("status")).toBe(status);
@@ -315,10 +337,46 @@ describe("while the change is being made", () => {
 });
 
 it("does not speak of a restart while only the list changes", async () => {
-  await show({ ...open, applying: true });
+  await show({ ...open, applying: true, asked: "open" });
   expect(screen.getByRole("status")).toHaveTextContent(
     "Applying the change Connections from computers that may no longer connect end. This can take a minute.",
   );
+});
+
+it("says that everything restarts while it closes, also after a reload", async () => {
+  await show({ ...open, applying: true, asked: "close" });
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Applying the change PostgreSQL and PgBouncer restart, and open connections break for some seconds.",
+  );
+});
+
+describe("the firewall of the server", () => {
+  const hint = /Redgres found no active firewall on this server/;
+
+  it.each(["off", "none"] as const)("is named where it does not back the list: %s", async (firewall) => {
+    await show({ ...open, firewall });
+    expect(screen.getByText(hint)).toHaveTextContent(
+      "PostgreSQL itself turns away every other address, but they can reach the ports.",
+    );
+    cleanup();
+    await show({ ...closed, firewall });
+    expect(screen.queryByText(hint)).not.toBeInTheDocument();
+    press("Open access");
+    const { inside } = form();
+    expect(inside.getByText(hint)).toBeInTheDocument();
+    // There is no list that it could back.
+    fireEvent.click(inside.getByRole("radio", { name: "Every address" }));
+    expect(inside.queryByText(hint)).not.toBeInTheDocument();
+    cleanup();
+    await show({ ...everyone, firewall });
+    expect(screen.queryByText(hint)).not.toBeInTheDocument();
+  });
+
+  it.each(["on", ""] as const)("is no topic otherwise: %s", async (firewall) => {
+    await show({ ...open, firewall });
+    press("Change");
+    expect(screen.queryByText(hint)).not.toBeInTheDocument();
+  });
 });
 
 describe("open", () => {
@@ -421,6 +479,7 @@ describe("open", () => {
 describe("a change that failed", () => {
   it.each([
     ["invalid_request", "The server did not accept the addresses."],
+    ["too_late", "The server got to the last request too late, so it changed nothing."],
     ["postgres_failed", "PostgreSQL did not start with the new settings, so the former ones are back."],
     ["pgbouncer_failed", "PgBouncer did not start with the new settings, so the former ones are back."],
     ["firewall_failed", "The firewall of this server did not take the new rules, so everything is as it was."],
@@ -428,10 +487,36 @@ describe("a change that failed", () => {
     ["no_answer", "The server did not answer the last request"],
     ["something_new", "The change did not work on the server"],
   ])("%s: says what happened, beside what is in force", async (failed, text) => {
-    await show({ ...closed, failed });
+    await show({ ...closed, failed, asked: "open" });
     expect(screen.getByRole("alert")).toHaveTextContent(text);
     expect(screen.getByRole("status")).toHaveTextContent("Closed");
     expect(screen.getByRole("button", { name: "Open access" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["postgres_failed", "PostgreSQL did not close. Other computers can still connect. Close access again."],
+    ["pgbouncer_failed", "PostgreSQL is closed, but PgBouncer is not. Other computers can still connect. Close access again."],
+    ["internal", "Not everything closed. Other computers can still connect. Close access again."],
+    ["no_answer", "The server did not answer the last request"],
+  ])("closing, %s: says that it is still open, and offers to close it again", async (failed, text) => {
+    const { sent } = await show({ ...open, failed, asked: "close" }, [answer({ ...open, applying: true, asked: "close" }, 202)]);
+    expect(screen.getByRole("alert")).toHaveTextContent(text);
+    expect(screen.getByRole("alert")).not.toHaveTextContent(/as it was|former/);
+    press("Close access");
+    press("Close access", screen.getByRole("dialog"));
+    await screen.findByText("Applying the change");
+    expect(sent).toEqual([{ open: false }]);
+  });
+
+  it.each([
+    ["postgres_failed", "Access is closed, but PostgreSQL reported an error."],
+    ["pgbouncer_failed", "Access is closed, but PgBouncer reported an error."],
+    ["firewall_failed", "Access is closed, but the firewall of this server still has the rules for it."],
+    ["internal", "Access is closed, but the server reported an error."],
+  ])("closing, %s: says that it is closed all the same", async (failed, text) => {
+    await show({ ...closed, failed, asked: "close" });
+    expect(screen.getByRole("status")).toHaveTextContent("Closed");
+    expect(screen.getByRole("alert")).toHaveTextContent(text);
   });
 
   it("leads to the log, and to the firewall article", async () => {
@@ -479,5 +564,13 @@ describe("a PostgreSQL that Redgres does not manage", () => {
     expect(screen.getAllByRole("button")).toHaveLength(1);
     press("How to open it by hand");
     expect(onSelectArticle).toHaveBeenCalledWith("postgres-connect", "doc-open-it-by-hand");
+  });
+
+  it("says that it is open, and how to close it by hand", async () => {
+    stubApi([answer({ ...closed, available: false, open: true, failed: "not_managed" })]);
+    render(<Page />);
+    expect(await screen.findByText(/Other computers can reach it now\./)).toBeInTheDocument();
+    press("How to close it by hand");
+    expect(onSelectArticle).toHaveBeenCalledWith("postgres-connect", "doc-close-it-by-hand");
   });
 });

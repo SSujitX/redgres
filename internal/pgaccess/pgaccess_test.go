@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 const testID = "0123456789abcdef0123456789abcdef"
@@ -122,10 +123,29 @@ func TestRequestAndResultFiles(t *testing.T) {
 	if err := WriteRequest(request, Request{ID: testID, Host: "left over", Sources: []string{"nonsense"}}); err != nil {
 		t.Fatal(err)
 	}
-	if raw, err := os.ReadFile(request); err != nil || string(raw) != `{"id":"`+testID+`","open":false}`+"\n" {
+	if raw, err := os.ReadFile(request); err != nil || !strings.HasPrefix(string(raw), `{"id":"`+testID+`","open":false,"at":"`) {
 		t.Fatalf("closing request: %s, %v", raw, err)
+	}
+	if req, err := ReadRequest(request); err != nil || !req.Waits(time.Minute) {
+		t.Fatalf("a new request does not wait: %+v, %v", req, err)
 	}
 	if left, _ := filepath.Glob(filepath.Join(dir, ".*")); len(left) != 0 {
 		t.Fatalf("left behind: %v", left)
+	}
+}
+
+func TestRequestWaitsOnlyForItsTime(t *testing.T) {
+	for age, want := range map[time.Duration]bool{
+		0:                         true,
+		RequestLife - time.Minute: true,
+		RequestLife + time.Second: false,
+		-time.Hour:                false,
+	} {
+		if got := (Request{At: time.Now().Add(-age)}).Waits(RequestLife); got != want {
+			t.Errorf("asked %v ago: %v", age, got)
+		}
+	}
+	if (Request{}).Waits(RequestLife) {
+		t.Error("a request without a time waits")
 	}
 }

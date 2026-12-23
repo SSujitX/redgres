@@ -202,9 +202,12 @@ func lookup(account string) (uid, gid uint32, err error) {
 }
 
 func (Host) Listening(account string, port int) ([]netip.Addr, error) {
-	uid, _, err := lookup(account)
-	if err != nil {
-		return nil, err
+	var uid uint32
+	if account != "" {
+		var err error
+		if uid, _, err = lookup(account); err != nil {
+			return nil, err
+		}
 	}
 	all, err := sockets()
 	if err != nil {
@@ -212,7 +215,7 @@ func (Host) Listening(account string, port int) ([]netip.Addr, error) {
 	}
 	var found []netip.Addr
 	for _, one := range all {
-		if one.state == tcpListen && one.uid == uid && int(one.local.Port()) == port {
+		if one.state == tcpListen && (account == "" || one.uid == uid) && int(one.local.Port()) == port {
 			found = append(found, one.local.Addr())
 		}
 	}

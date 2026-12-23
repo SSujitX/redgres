@@ -1,7 +1,7 @@
 import type { ExpertToolsStatus, ToolLinks } from "../../api/auth";
 import type { OAuthResult } from "../../components/shell/AppShell";
 import type { HealthView } from "../../components/shell/HealthReader";
-import type { SectionId, SettingsPart } from "../../nav";
+import type { PagePart, SectionId, SettingsPart, UpdatesPart } from "../../nav";
 import type { PageId } from "../../route";
 import ApiPage from "../api/ApiPage";
 import AuditPage from "../audit/AuditPage";
@@ -45,8 +45,10 @@ type PageProps = {
   onSelectArticle?: (id: string, place?: string) => void;
   onBackToDocs?: () => void;
   onNavigate?: (id: SectionId) => void;
-  settingsPart?: SettingsPart | null;
+  /** The part of a page to show first, when another page led there. */
+  shownPart?: PagePart | null;
   onOpenSettings?: (part: SettingsPart) => void;
+  onOpenUpdates?: (part: UpdatesPart) => void;
   onChangePassword?: () => void;
   onTryCommand?: (text: string) => void;
 };
@@ -72,8 +74,9 @@ export function SectionPage({
   onSelectArticle = () => {},
   onBackToDocs = () => {},
   onNavigate = () => {},
-  settingsPart = null,
+  shownPart = null,
   onOpenSettings = () => {},
+  onOpenUpdates = () => {},
   onChangePassword = () => {},
   onTryCommand,
 }: PageProps) {
@@ -111,11 +114,28 @@ export function SectionPage({
   }
 
   if (section === "stats") {
-    return <StatsPage csrf={csrf} onServicesChanged={onServicesChanged} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />;
+    return (
+      <StatsPage
+        csrf={csrf}
+        onServicesChanged={onServicesChanged}
+        onNavigate={onNavigate}
+        onOpenUpdates={onOpenUpdates}
+        onSelectArticle={onSelectArticle}
+      />
+    );
   }
 
   if (section === "updates") {
-    return <UpdatesPage csrf={csrf} onServicesChanged={onServicesChanged} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />;
+    return (
+      <UpdatesPage
+        csrf={csrf}
+        part={shownPart?.page === "updates" ? shownPart.part : null}
+        focusNonce={focusNonce}
+        onServicesChanged={onServicesChanged}
+        onNavigate={onNavigate}
+        onSelectArticle={onSelectArticle}
+      />
+    );
   }
 
   if (section === "domain") {
@@ -151,7 +171,7 @@ export function SectionPage({
     return (
       <SettingsPage
         csrf={csrf}
-        part={settingsPart}
+        part={shownPart?.page === "settings" ? shownPart.part : null}
         focusNonce={focusNonce}
         onNavigate={onNavigate}
         onSelectArticle={onSelectArticle}

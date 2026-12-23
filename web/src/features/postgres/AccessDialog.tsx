@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type RefObject } from "react";
 import { errorMessage } from "../../api/client";
-import { parsePostgresAccess, setPostgresAccess, type PostgresAccess } from "../../api/postgresAccess";
+import { parsePostgresAccess, setPostgresAccess, withoutFirewall, type PostgresAccess } from "../../api/postgresAccess";
 import { wrongOwnerPassword } from "../../components/DestructiveDialog";
 import BreakAfter from "../../components/BreakAfter";
 import Dialog from "../../components/Dialog";
@@ -33,6 +33,16 @@ type AccessDialogProps = {
   onCancel: () => void;
 };
 
+/** What the list of addresses does not do on this server. */
+export function NoFirewall() {
+  return (
+    <>
+      Redgres found no active firewall on this server. PostgreSQL itself turns away every other address, but they can reach
+      the ports.
+    </>
+  );
+}
+
 /** The fact to know before confirming: it interrupts every application for a moment. */
 export function RestartNote({ pooled }: { pooled: boolean }) {
   return (
@@ -57,7 +67,8 @@ export default function AccessDialog({ csrf, state, draft, returnFocusRef, onSen
   );
   // "Every address" is never chosen already, also when it is what applies now.
   const [everyone, setEveryone] = useState(false);
-  const [list, setList] = useState(draft?.list ?? firstList(state));
+  const [first] = useState(draft?.list ?? firstList(state));
+  const [list, setList] = useState(first);
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -76,7 +87,7 @@ export default function AccessDialog({ csrf, state, draft, returnFocusRef, onSen
   const listShown = judged.list ? problems.list : "";
   const offers = [
     { label: "Your address", source: state.your_address },
-    { label: "Containers here", source: containerNetwork },
+    { label: "Containers on this server", source: containerNetwork },
   ].filter((offer) => offer.source !== "" && !sources.includes(offer.source));
   const otherFamily = isIpv6(state.your_address) && !isIpv6(address.trim());
 
@@ -155,6 +166,7 @@ export default function AccessDialog({ csrf, state, draft, returnFocusRef, onSen
       incomplete={password === "" || address.trim() === "" || (!everyone && sources.length === 0)}
       submitting={submitting}
       error={error}
+      unsaved={readSources(list).join() === readSources(first).join() ? "" : "The addresses you entered would be lost."}
       returnFocusRef={returnFocusRef}
       onCancel={onCancel}
       onConfirm={() => void send()}
@@ -253,6 +265,11 @@ export default function AccessDialog({ csrf, state, draft, returnFocusRef, onSen
             {otherFamily ? (
               <p className="field-hint">
                 Your browser came over IPv6. Programs that reach this server over IPv4 have another address; add that one too.
+              </p>
+            ) : null}
+            {withoutFirewall(state) ? (
+              <p className="field-hint">
+                <NoFirewall />
               </p>
             ) : null}
           </div>

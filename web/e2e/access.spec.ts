@@ -17,12 +17,15 @@ const closed = {
   available: true,
   open: false,
   applying: false,
+  asked: "",
   failed: "",
   address: "",
   suggested_address: "203.0.113.7",
   sources: [] as string[],
   direct_port: "5432",
   pooled_port: "6432",
+  // The longest form of the page: the sentence about it needs room too.
+  firewall: "none",
   certificate: "self_signed",
   your_address: "198.51.100.4",
 };
@@ -171,6 +174,41 @@ test.describe("access from other computers", () => {
     const stored = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
     expect(stored).not.toContain("owner-password");
   });
+
+  for (const viewport of viewports) {
+    test(`keeps the password and the buttons in view after a wrong one at ${viewport.width}x${viewport.height}`, async ({
+      shellPage: page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await mockAccess(page, [closed]);
+      const section = await openSettings(page);
+      await page.route("**/api/v1/postgres/access", (route) =>
+        route.request().method() === "PUT"
+          ? json(route, { error: { code: "reauth_required", message: "no" } }, 403)
+          : route.fallback(),
+      );
+      await section.getByRole("button", { name: "Open access" }).click();
+      const dialog = page.getByRole("dialog");
+      const field = dialog.getByLabel("Your Redgres password");
+      const actions = dialog.locator(".form-actions");
+      const covered = async () => {
+        const [entry, bar] = [await field.boundingBox(), await actions.boundingBox()];
+        return entry!.y + entry!.height - bar!.y;
+      };
+      await page.keyboard.type("198.51.100.4");
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Tab");
+      await expect(field).toBeFocused();
+      expect(await covered()).toBeLessThanOrEqual(0);
+      await page.keyboard.type("wrong");
+      await page.keyboard.press("Enter");
+      await expect(dialog.getByRole("alert")).toHaveText("Your Redgres password is incorrect.");
+      await expect(field).toBeFocused();
+      expect(await covered()).toBeLessThanOrEqual(0);
+      const tops = await actions.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().top));
+      expect(new Set(tops).size).toBe(1);
+    });
+  }
 
   test("tells its states apart without colors, and stands still without motion", async ({ shellPage: page }) => {
     await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });

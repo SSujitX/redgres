@@ -153,13 +153,18 @@ const (
 	listenOpen   = "listen_addresses = '*'\n"
 )
 
-// bouncerLines are the lines of pgbouncer.ini that open and close it. Closed are
-// the ones that the installer writes.
-func bouncerLines(open bool) []string {
+// bouncerLines are the lines of pgbouncer.ini that open and close it: where it
+// listens, and by which rules it lets in. Without rules they are the ones that the
+// installer writes.
+func bouncerLines(open, rules bool) []string {
+	lines := []string{"listen_addr = 127.0.0.1", "auth_type = scram-sha-256"}
 	if open {
-		return []string{"listen_addr = *", "auth_type = hba", "auth_hba_file = " + bouncerHBA}
+		lines[0] = "listen_addr = *"
 	}
-	return []string{"listen_addr = 127.0.0.1", "auth_type = scram-sha-256"}
+	if rules {
+		lines = append(lines[:1], "auth_type = hba", "auth_hba_file = "+bouncerHBA)
+	}
+	return lines
 }
 
 // bouncerOpen reads pgbouncer.ini. An error says that somebody else set who may
@@ -177,27 +182,30 @@ func bouncerOpen(ini string) (bool, error) {
 			return false, errors.New("pgbouncer.ini includes another file")
 		}
 	}
-	for _, open := range []bool{false, true} {
-		if slices.Equal(found, bouncerLines(open)) {
-			return open, nil
-		}
+	switch {
+	case slices.Equal(found, bouncerLines(true, true)):
+		return true, nil
+	// With rules it was closing and did not restart.
+	case slices.Equal(found, bouncerLines(false, false)), slices.Equal(found, bouncerLines(false, true)):
+		return false, nil
 	}
 	return false, errors.New("listen_addr, auth_type or auth_hba_file in pgbouncer.ini is not what Redgres wrote")
 }
 
 // setBouncer changes only the lines of bouncerLines, in the file as it is now:
-// the paths of the certificate in it change over time.
-func setBouncer(ini string, open bool) string {
-	lines := bouncerLines(open)
+// the paths of the certificate in it change over time. Without rules it changes
+// where PgBouncer listens and nothing else.
+func setBouncer(ini string, open, rules bool) string {
+	lines := bouncerLines(open, open)
 	var b strings.Builder
 	for line := range strings.Lines(ini) {
 		key, _, _ := strings.Cut(line, "=")
-		switch strings.TrimSpace(key) {
-		case "listen_addr":
+		switch key = strings.TrimSpace(key); {
+		case key == "listen_addr":
 			line = lines[0] + "\n"
-		case "auth_type":
+		case key == "auth_type" && rules:
 			line = strings.Join(lines[1:], "\n") + "\n"
-		case "auth_hba_file":
+		case key == "auth_hba_file" && rules:
 			continue
 		}
 		b.WriteString(line)

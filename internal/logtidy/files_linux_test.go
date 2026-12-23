@@ -39,6 +39,15 @@ func newServer(t *testing.T) *server {
 	return s
 }
 
+// onAlma makes it a server with AlmaLinux.
+func (s *server) onAlma() *server {
+	s.t.Helper()
+	if err := errors.Join(os.MkdirAll(filepath.Join(s.root, "etc"), 0o755), os.WriteFile(filepath.Join(s.root, "etc/os-release"), []byte("ID=\"almalinux\"\nVERSION_ID=\"10.0\"\n"), 0o644)); err != nil {
+		s.t.Fatal(err)
+	}
+	return s
+}
+
 func (s *server) path(name string) string {
 	return filepath.Join(s.root, "var/log/postgresql", name)
 }
@@ -172,6 +181,59 @@ func TestOldestArchivesGoFirst(t *testing.T) {
 	}
 	if n := strings.Count(s.out.String(), "removed "); n != 3 {
 		t.Errorf("printed %s", &s.out)
+	}
+}
+
+// logrotate of AlmaLinux names an archive after its day. This job still puts the
+// end of a log where the console looks for it.
+func TestArchivesWithADay(t *testing.T) {
+	s := newServer(t).onAlma()
+	part := lines("x", testLimit/4/4)
+	same := time.Now().Add(-90 * time.Hour)
+	live := lines("now", 5*testShare)
+	s.put("../messages", live, 0)
+	s.put("../messages-20261220", part, 0)
+	s.put("../messages-20261213", part, 0)
+	s.put("../messages-20261206.gz", append(part, part...), 0)
+	s.put("../secure-20261129", part, 200*time.Hour)
+	s.put("../syslog", live, 0) // not a log of this system
+	for _, name := range []string{"../messages-20261220", "../messages-20261213", "../messages-20261206.gz"} {
+		if err := os.Chtimes(s.path(name), same, same); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.tidy(); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	entries, err := os.ReadDir(s.path(".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			got = append(got, e.Name())
+		}
+	}
+	if !slices.Equal(got, []string{"messages", "messages-20261213", "messages-20261220", "messages.1", "syslog"}) {
+		t.Fatalf("left: %q\n%s", got, &s.out)
+	}
+	if first := s.read("../messages.1"); len(s.read("../messages")) != 0 || len(first) < testShare-100 || !bytes.HasSuffix(live, first) {
+		t.Errorf("kept %d bytes", len(first))
+	}
+}
+
+func TestLockOfLogrotateOnAlmaLinux(t *testing.T) {
+	s := newServer(t).onAlma()
+	if got := strings.TrimPrefix(rotationState(s.root), s.root); got != "/var/lib/logrotate/logrotate.status" {
+		t.Fatal(got)
+	}
+	if free, err := tryLock(s.rotationState()); !free || err != nil {
+		t.Fatal(free, err)
+	}
+	s.put("pg.log", lines("p", 3*testShare), 0)
+	if err := s.tidy(); err != nil || !strings.HasPrefix(s.out.String(), "left the database logs alone") {
+		t.Fatalf("while logrotate runs: %v %s", err, &s.out)
 	}
 }
 
@@ -312,7 +374,7 @@ func TestOwnerAndModeOfTheLog(t *testing.T) {
 
 func (s *server) rotationState() *os.File {
 	s.t.Helper()
-	path := filepath.Join(s.root, rotationState)
+	path := rotationState(s.root)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		s.t.Fatal(err)
 	}

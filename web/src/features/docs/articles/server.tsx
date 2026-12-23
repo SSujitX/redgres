@@ -1,5 +1,5 @@
 import { logNames } from "../../logs/sources";
-import { Cmd, DocLink, Example, H2, Lead, Term, Terms, Ui } from "../articleParts";
+import { Cmd, DatabaseFiles, DocLink, Example, H2, Lead, On, Term, Terms, Ui } from "../articleParts";
 
 const restoreGuide = "https://github.com/SSujitX/redgres/blob/master/docs/BACKUP_RECOVERY.md";
 
@@ -13,8 +13,11 @@ export function Terminal() {
       <H2>Turn it on</H2>
       <p>
         This works only on the server, so that nobody who breaks into the console can do it. Connect with SSH once, run
-        this and type your Redgres password. If you did not sign in as root, type <code>sudo -i</code> first, or{" "}
-        <code>su -</code> on a Debian without it.
+        this and type your Redgres password. If you did not sign in as root, type <code>sudo -i</code> first
+        <On system="debian">
+          , or <code>su -</code> on a Debian without it
+        </On>
+        .
       </p>
       <Cmd id="terminal-on" />
       <p>
@@ -177,7 +180,14 @@ export function Logs() {
           SSH. Failed attempts from strange addresses come all day on every server. An “Accepted” line you cannot explain
           is an alarm.
         </Term>
-        <Term name={<LogName id="firewall" />}>What UFW blocked. Many lines are normal. Empty when the firewall is off.</Term>
+        <Term name={<LogName id="firewall" />}>
+          What the firewall blocked. Many lines are normal. Empty when the firewall is off.
+          <On system="rhel">
+            {" "}
+            firewalld writes these lines only after you tell it to, see{" "}
+            <DocLink to="firewall-ports" at="Turn the firewall on" />.
+          </On>
+        </Term>
         <Term name={<LogName id="packages" />}>What was installed and updated, and when. Compare it with the time a problem began.</Term>
         <Term name={<LogName id="docker" />}>The program that runs the containers.</Term>
       </Terms>
@@ -226,7 +236,10 @@ export function LiveStats() {
       <Terms>
         <Term name="Processor">How much of all cores together is in use.</Term>
         <Term name="Memory">What programs need. What Linux only borrows for files does not count, because it gives it back.</Term>
-        <Term name="Network">What this server received stands above the line, what it sent below.</Term>
+        <Term name="Network">
+          What this server received stands above the line, what it sent below. <Ui>This server</Ui> has the total since it
+          started.
+        </Term>
         <Term name="Disk activity">What was read stands above the line, what was written below.</Term>
       </Terms>
       <p>
@@ -257,7 +270,7 @@ export function LiveStats() {
       <p>
         Linux also uses memory that is left over: it keeps copies of files there, because reading them again is faster. The
         chart does not count these copies, because every program gets their place as soon as it needs it.{" "}
-        <Ui>Free up</Ui> gives it back at once.
+        <Ui>Free up space</Ui> gives it back at once, and the chart stays the same.
       </p>
       <p>
         PostgreSQL shares a part of its memory between its processes. The row counts that part once, the list of processes
@@ -266,8 +279,8 @@ export function LiveStats() {
       <H2>Free up memory and disk</H2>
       <ol>
         <li>
-          Choose <Ui>Free up</Ui> at the top of the page. The window shows the memory that holds copies of files, and what
-          nothing needs on the disk, each with its size.
+          Choose <Ui>Free up space</Ui> at the top of the page. The window shows the memory that holds copies of files, and
+          what nothing needs on the disk, each with its size. If there is nothing to choose, it says why.
         </li>
         <li>Remove the check from what should stay, and enter your Redgres password.</li>
         <li>
@@ -277,7 +290,8 @@ export function LiveStats() {
       <p>
         No program is stopped, and databases, backups, logs and settings are not touched. After you freed memory, databases
         read from the disk and are slower for a while, until Linux has its copies again. So do this when you need it, not
-        every day. If programs themselves fill the memory, it does not help: the list above shows which one it is.{" "}
+        every day. <Ui>Make room</Ui> in the warning about a full disk leaves the memory out, because it makes no room there.
+        If programs themselves fill the memory, it does not help: the list above shows which one it is.{" "}
         <DocLink to="updates" /> explains each part on the disk.
       </p>
       <H2>Load and waiting</H2>
@@ -704,7 +718,9 @@ export function Updates() {
       <Terms>
         <Term name="Something had changed">Look at the new list and start again. Nothing was installed.</Term>
         <Term name="Another program installs packages">
-          Often the system itself, which installs security updates in the morning. Try again some minutes later.
+          <On system="debian">Often the system itself, which installs security updates in the morning. </On>
+          <On system="rhel">Somebody runs dnf in a terminal, or the system does it by itself. </On>
+          Try again some minutes later.
         </Term>
         <Term name="The package manager reported an error">
           Choose <Ui>Show the output</Ui>. The last lines name the package. If an earlier installation was cut off, this
@@ -805,7 +821,7 @@ export function FilesSettings() {
       </Terms>
       <H2>The data</H2>
       <Terms>
-        <Term name={<code>/var/lib/postgresql</code>}>All databases. Never change anything there by hand.</Term>
+        <Term name={<DatabaseFiles />}>All databases. Never change anything there by hand.</Term>
         <Term name={<code>/var/lib/redgres/redis/data</code>}>The data and the users of Redis.</Term>
         <Term name={<code>/var/lib/redgres/redgres.db</code>}>
           The state of the console: owner account, sessions, domain and audit list. It holds no project passwords.
@@ -895,8 +911,13 @@ export function FirewallPorts() {
     <>
       <Lead>
         Redgres needs no open port of its own once a domain is connected. Only SSH has to be reachable from outside, and
-        PostgreSQL if you open it to other computers. This article shows how to check that, and how to use the firewall UFW.
-        Ubuntu has it. On Debian you install it first, with <code>apt-get install ufw</code>.
+        PostgreSQL if you open it to other computers. This article shows how to check that, and how to use the firewall{" "}
+        <On system="debian">
+          UFW. Ubuntu has it. On Debian you install it first, with <code>apt-get install ufw</code>.
+        </On>
+        <On system="rhel">
+          firewalld. Where it is missing, you install it first, with <code>dnf install firewalld</code>.
+        </On>
       </Lead>
       <H2>Which port is for whom</H2>
       <div className="doc-table-wrap">
@@ -966,11 +987,15 @@ export function FirewallPorts() {
       <Cmd id="firewall-status" />
       <H2>Turn the firewall on</H2>
       <p>
+        <On system="rhel">It may be on already. </On>
         The installation does not turn it on, because that could lock you out. Do it yourself, in this order. Keep the
         present SSH window open and test with a second one before you close it.
       </p>
       <Cmd id="firewall-allow-ssh" />
       <Cmd id="firewall-enable" />
+      <On system="rhel">
+        <Cmd id="firewall-log" />
+      </On>
       <p>
         Many hosting companies have a firewall of their own in their control panel. It works as well, and both can be on.
         Then a port must be allowed in both.
@@ -1114,9 +1139,15 @@ export function DiskSpace() {
       <p>
         A job looks at them every hour, and right after you change the limit. Half of the limit is for the journal of the
         system, 32 MB of it for what Redgres itself writes, a quarter for PostgreSQL and PgBouncer, and a quarter for the
-        files <code>syslog</code>, <code>auth.log</code> and <code>kern.log</code>. Debian writes these three only if{" "}
-        <code>rsyslog</code> is installed. When one of the three is over its share, its oldest lines go, also while the
-        others have room.
+        files{" "}
+        <On system="debian">
+          <code>syslog</code>, <code>auth.log</code> and <code>kern.log</code>
+        </On>
+        <On system="rhel">
+          <code>messages</code>, <code>secure</code>, <code>cron</code> and <code>maillog</code>
+        </On>
+        . The system writes these files only if <code>rsyslog</code> is installed. When one of the three is over its share,
+        its oldest lines go, also while the others have room.
       </p>
       <p>
         Between two runs the logs can grow past the limit. If they do that every day, find out who writes so much:{" "}
@@ -1143,7 +1174,7 @@ export function DiskSpace() {
         <li>When there is room again, start PostgreSQL if it stopped.</li>
       </ol>
       <p>
-        Never delete files below <code>/var/lib/postgresql</code>, whatever their names say. <code>pg_wal</code> is not a
+        Never delete files below <DatabaseFiles />, whatever their names say. <code>pg_wal</code> is not a
         log to read: without it the databases do not start.
       </p>
       <Cmd id="health-disk" />

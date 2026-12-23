@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # What differs between the systems Redgres installs on (ADR-021). The rest of the
-# installer asks here and never looks at the name of a system. Needs common.sh, and
-# mutate.sh for installing packages.
+# installer asks here and never looks at the name of a system. What AlmaLinux needs
+# is in platform_rhel.sh. Needs common.sh, and mutate.sh for installing packages.
 set -euo pipefail
 
 # Only systems that passed the rehearsal of ADR-021.
-REDGRES_SYSTEMS='Ubuntu 22.04, 24.04 or 26.04, or Debian 12 or 13'
+REDGRES_SYSTEMS='Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, or AlmaLinux 9 or 10'
 
 redgres_resolve_os_release() {
   local etc="${1:-/etc/os-release}"
@@ -24,11 +24,15 @@ redgres_resolve_os_release() {
 }
 
 # Prints the family of a system Redgres installs on and stops on any other, also on
-# relatives that only claim to be alike (ID_LIKE). ARGS: ID VERSION_ID CODENAME [NAME]
+# relatives that only claim to be alike (ID_LIKE). AlmaLinux has no codename, and its
+# minor versions count as their major. ARGS: ID VERSION_ID CODENAME [NAME]
 redgres_system_family() {
   case "$1 $2 $3" in
     'ubuntu 22.04 jammy' | 'ubuntu 24.04 noble' | 'ubuntu 26.04 resolute' | 'debian 12 bookworm' | 'debian 13 trixie')
       printf '%s' debian
+      ;;
+    'almalinux 9 ' | 'almalinux 9.'[0-9]*' ' | 'almalinux 10 ' | 'almalinux 10.'[0-9]*' ')
+      printf '%s' rhel
       ;;
     *) redgres_die "Redgres does not install on this system (${4:-${1:-unknown} ${2}}). It needs ${REDGRES_SYSTEMS}. Nothing was changed" ;;
   esac
@@ -43,7 +47,202 @@ redgres_read_os() {
   REDGRES_OS_FAMILY="$(redgres_system_family "${ID:-}" "${VERSION_ID:-}" "${VERSION_CODENAME:-}" "${PRETTY_NAME:-}")" || exit 1
   REDGRES_OS_ID="${ID}"
   REDGRES_OS_VERSION_ID="${VERSION_ID}"
-  REDGRES_OS_CODENAME="${VERSION_CODENAME}"
+  REDGRES_OS_CODENAME="${VERSION_CODENAME:-el${VERSION_ID%%.*}}"
+}
+
+# Whether this is AlmaLinux. An update asks this too and must not stop on a system
+# that is not in the list above any more, so everything unknown counts as Debian.
+redgres_is_rhel() {
+  local os_file
+  if [[ -z "${REDGRES_OS_FAMILY:-}" ]]; then
+    REDGRES_OS_FAMILY=debian
+    # shellcheck disable=SC1090
+    if os_file="$(redgres_resolve_os_release)" && [[ "$(. "${os_file}" && printf '%s' "${ID:-}")" == almalinux ]]; then
+      REDGRES_OS_FAMILY=rhel
+    fi
+  fi
+  [[ "${REDGRES_OS_FAMILY}" == rhel ]]
+}
+
+redgres_os_architecture() {
+  if redgres_is_rhel; then
+    # What the system was built for: AlmaLinux 10 has one for older processors too,
+    # which has no packages of the PostgreSQL project.
+    /usr/bin/rpm -q --qf '%{ARCH}' rpm
+  else
+    /usr/bin/dpkg --print-architecture
+  fi
+}
+
+# --- packages ---
+
+# The program that installs packages, for messages.
+redgres_package_tool() {
+  redgres_is_rhel && printf 'dnf' || printf 'apt-get'
+}
+
+redgres_package_refresh_command() {
+  redgres_is_rhel && printf 'dnf makecache' || printf 'apt-get update'
+}
+
+redgres_package_refresh() {
+  if redgres_is_rhel; then redgres_dnf makecache; else redgres_apt_get update; fi
+}
+
+# Prints the version that would be installed; fails when there is none.
+redgres_package_candidate() {
+  if redgres_is_rhel; then redgres_dnf_candidate "$1"; else redgres_apt_candidate "$1"; fi
+}
+
+redgres_package_install() {
+  if redgres_is_rhel; then redgres_dnf_install "$1"; else redgres_apt_install "$1"; fi
+}
+
+redgres_package_installed() {
+  if redgres_is_rhel; then
+    /usr/bin/rpm -q --quiet "$1" 2>/dev/null
+  else
+    [[ "$(/usr/bin/dpkg-query -W -f '${Status}' "$1" 2>/dev/null || true)" == *'install ok installed'* ]]
+  fi
+}
+
+# Fails when the package is not installed.
+redgres_package_version() {
+  if redgres_is_rhel; then
+    redgres_rpm_version "$1"
+  else
+    /usr/bin/dpkg-query -W -f '${Version}' "$1"
+  fi
+}
+
+# dnf has nothing like it: rpm finishes or takes back what was interrupted by itself.
+redgres_package_finish_interrupted() {
+  redgres_is_rhel || redgres_dpkg_finish_interrupted
+}
+
+# The programs the installer itself needs, before it can add a repository.
+redgres_install_base_packages() {
+  if redgres_is_rhel; then
+    redgres_rhel_base_packages
+  else
+    redgres_package_install ca-certificates && redgres_package_install curl
+  fi
+}
+
+# --- PostgreSQL and PgBouncer ---
+
+# The server first. ARGS: MAJOR
+redgres_postgres_packages() {
+  if redgres_is_rhel; then
+    printf '%s\n' "postgresql$1-server" "postgresql$1"
+  else
+    printf '%s\n' "postgresql-$1" "postgresql-client-$1"
+  fi
+}
+
+# The repository of the PostgreSQL project. No package may start a cluster of its own.
+redgres_enable_postgres_repository() {
+  if redgres_is_rhel; then
+    redgres_rhel_enable_pgdg
+  else
+    redgres_package_install postgresql-common || return 1
+    redgres_disable_auto_cluster
+    redgres_enable_pgdg
+  fi
+}
+
+# ARGS: MAJOR
+redgres_postgres_datadir() {
+  if redgres_is_rhel; then
+    printf '%s/var/lib/pgsql/%s/data' "${REDGRES_PG_ROOT:-}" "$1"
+  else
+    printf '%s/var/lib/postgresql/%s/main' "${REDGRES_PG_ROOT:-}" "$1"
+  fi
+}
+
+# Whether something is in it. The package of PGDG makes the folder, but leaves it empty.
+redgres_postgres_datadir_used() {
+  local dir
+  dir="$(redgres_postgres_datadir "$1")"
+  [[ -e "${dir}" ]] || return 1
+  ! redgres_is_rhel || [[ ! -d "${dir}" || -n "$(/usr/bin/ls -A "${dir}")" ]]
+}
+
+# Whether the server programs of any version are on this host.
+redgres_postgres_programs_present() {
+  if redgres_is_rhel; then
+    compgen -G "${REDGRES_POSTGRES_BIN_ROOT:-/usr}/pgsql-*/bin/postgres" >/dev/null
+  else
+    [[ -d "${REDGRES_POSTGRES_BIN_ROOT:-/usr/lib/postgresql}" ]]
+  fi
+}
+
+# For a message. ARGS: MAJOR
+redgres_postgres_drop_command() {
+  if redgres_is_rhel; then
+    printf 'systemctl disable --now postgresql-%s; rm -r /var/lib/pgsql/%s/data /etc/postgresql/%s' "$1" "$1" "$1"
+  else
+    printf 'pg_dropcluster --stop %s main' "$1"
+  fi
+}
+
+# ARGS: MAJOR ACTION (restart)
+redgres_postgres_ctl() {
+  if redgres_is_rhel; then
+    /usr/bin/systemctl "$2" "postgresql-$1.service"
+  else
+    /usr/bin/pg_ctlcluster "$1" main "$2"
+  fi
+}
+
+redgres_pg_isready() {
+  if redgres_is_rhel; then
+    "/usr/pgsql-${postgres_version}/bin/pg_isready" "$@"
+  else
+    /usr/bin/pg_isready "$@"
+  fi
+}
+
+# The account PgBouncer runs as, as its package made it.
+redgres_pgbouncer_account() {
+  redgres_is_rhel && printf 'pgbouncer' || printf 'postgres'
+}
+
+# Where it can write its socket and its number.
+redgres_pgbouncer_run_dir() {
+  redgres_is_rhel && printf '/var/run/pgbouncer' || printf '/var/run/postgresql'
+}
+
+# PgBouncer writes its log beside the one of PostgreSQL, where on Debian it is at home.
+redgres_prepare_pgbouncer_log() {
+  local log=/var/log/postgresql/pgbouncer.log
+  redgres_is_rhel || return 0
+  [[ -e "${log}" ]] || /usr/bin/install -m 0640 -o pgbouncer -g postgres /dev/null "${log}"
+}
+
+# The certificate the databases start with. Debian makes it with ssl-cert.
+redgres_snakeoil_cert() {
+  redgres_is_rhel && printf '/etc/pki/tls/private/ssl-cert-snakeoil.pem' || printf '/etc/ssl/certs/ssl-cert-snakeoil.pem'
+}
+
+redgres_snakeoil_key() {
+  redgres_is_rhel && printf '/etc/pki/tls/private/ssl-cert-snakeoil.key' || printf '/etc/ssl/private/ssl-cert-snakeoil.key'
+}
+
+redgres_make_snakeoil() {
+  if redgres_is_rhel; then
+    redgres_rhel_make_snakeoil "$(redgres_snakeoil_cert)" "$(redgres_snakeoil_key)"
+  else
+    redgres_package_install ssl-cert || return 1
+    /usr/sbin/make-ssl-cert generate-default-snakeoil --force-overwrite >/dev/null
+  fi
+}
+
+# --- certificates of the domain ---
+
+# The timer that renews them.
+redgres_certbot_timer() {
+  redgres_is_rhel && printf 'certbot-renew.timer' || printf 'certbot.timer'
 }
 
 # For commands that are printed: a minimal Debian has no sudo, and root needs none.
@@ -52,8 +251,13 @@ redgres_sudo() {
 }
 
 # The packages of the Docker engine, first the one whose version is reported.
-# Debian 12 has an engine from 2023 and no Compose plugin, so Docker's own are used.
+# Debian 12 has an engine from 2023 and no Compose plugin, and AlmaLinux has none at
+# all, so Docker's own are used.
 redgres_docker_packages() {
+  if redgres_is_rhel; then
+    printf '%s\n' docker-ce docker-ce-cli containerd.io
+    return
+  fi
   case "${REDGRES_OS_ID:-} ${REDGRES_OS_VERSION_ID:-}" in
     'debian 12') printf '%s\n' docker-ce docker-ce-cli containerd.io ;;
     'debian 13') printf '%s\n' docker.io docker-cli ;;
@@ -62,6 +266,10 @@ redgres_docker_packages() {
 }
 
 redgres_docker_compose_package() {
+  if redgres_is_rhel; then
+    printf '%s\n' docker-compose-plugin
+    return
+  fi
   case "${REDGRES_OS_ID:-} ${REDGRES_OS_VERSION_ID:-}" in
     'debian 12') printf '%s\n' docker-compose-plugin ;;
     'debian 13') printf '%s\n' docker-compose ;;
@@ -74,7 +282,11 @@ redgres_docker_compose_package() {
 redgres_enable_docker_repository() {
   local key='/etc/apt/keyrings/docker.asc' src='/etc/apt/sources.list.d/docker.sources'
   [[ "$(redgres_docker_compose_package)" == docker-compose-plugin ]] || return 0
-  ! redgres_apt_candidate docker-compose-plugin >/dev/null || return 0
+  ! redgres_package_candidate docker-compose-plugin >/dev/null || return 0
+  if redgres_is_rhel; then
+    redgres_rhel_enable_docker
+    return
+  fi
   # https://docs.docker.com/engine/install/debian/
   redgres_install_signing_key https://download.docker.com/linux/debian/gpg 9DC858229FC7DD38854AE2D88D81803C0EBFCD88 "${key}" || return 1
   /usr/bin/cat >"${src}" <<EOF_SOURCE
@@ -119,7 +331,7 @@ redgres_key_fingerprints() {
 # nothing else. ARGS: URL FINGERPRINT FILE
 redgres_install_signing_key() {
   local url="$1" fingerprint="$2" file="$3" tmp
-  redgres_apt_install gpg || return 1
+  if redgres_is_rhel; then redgres_package_install gnupg2 || return 1; else redgres_package_install gpg || return 1; fi
   [[ ! -f "${file}" || "$(redgres_key_fingerprints "${file}")" != "${fingerprint}" ]] || return 0
   /usr/bin/install -d -m 0755 "$(/usr/bin/dirname "${file}")" || return 1
   tmp="$(/usr/bin/mktemp "${file}.XXXXXX")" || return 1

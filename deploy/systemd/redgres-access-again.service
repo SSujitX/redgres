@@ -1,6 +1,9 @@
 [Unit]
 Description=Look for a request that came while redgres-access was busy
 Documentation=https://github.com/SSujitX/redgres
+# The console could put something into its directory that ends the path unit. The
+# run before this one removed it.
+Wants=redgres-access.path
 # It runs after every run of redgres-access, however many there are.
 StartLimitIntervalSec=0
 
@@ -22,8 +25,8 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 TemporaryFileSystem=/etc/redgres:ro
-InaccessiblePaths=-/etc/shadow -/etc/gshadow -/etc/ssl/private -/etc/letsencrypt -/etc/ssh -/etc/cloudflared
-InaccessiblePaths=-/var/lib/redgres/secrets -/var/lib/redgres/backups -/var/lib/postgresql -/var/lib/docker -/var/backups -/boot
+InaccessiblePaths=-/etc/shadow -/etc/gshadow -/etc/ssl/private -/etc/pki/tls/private -/etc/letsencrypt -/etc/ssh -/etc/cloudflared
+InaccessiblePaths=-/var/lib/redgres/secrets -/var/lib/redgres/backups -/var/lib/postgresql -/var/lib/pgsql -/var/lib/docker -/var/backups -/boot
 PrivateTmp=true
 PrivateDevices=true
 PrivateNetwork=true

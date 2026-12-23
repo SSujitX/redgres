@@ -200,11 +200,12 @@ export const waitingPackages = [
   pack("openssl", "3.0.13-0ubuntu3.5", "3.0.13-0ubuntu3.6", true),
   pack("postgresql-client-18", "18.0-1.pgdg24.04+3", "18.1-1.pgdg24.04+2"),
   pack("snapd", "2.66.1+24.04", "2.67.1+24.04"),
-  pack("systemd", "255.4-1ubuntu8.4", "255.4-1ubuntu8.5"),
+  pack("systemd", "255.4-1ubuntu8.4", "255.4-1ubuntu8.5", true),
   pack("tzdata", "2024a-3ubuntu1.1", "2024b-0ubuntu0.24.04"),
   pack("containerd.io", "1.7.24-1", "1.7.25-1", false, ["redis"]),
   pack("docker-ce", "5:27.4.0-1~ubuntu.24.04~noble", "5:27.4.1-1~ubuntu.24.04~noble", false, ["redis"]),
-  pack("postgresql-18", "18.0-1.pgdg24.04+3", "18.1-1.pgdg24.04+2", true, ["postgresql"]),
+  // Its server has no list of security updates, so it is never marked.
+  pack("postgresql-18", "18.0-1.pgdg24.04+3", "18.1-1.pgdg24.04+2", false, ["postgresql"]),
 ];
 
 export const waitingState = {
@@ -239,6 +240,20 @@ export const waitingState = {
     { part: "memory", bytes: 2.3 * GIB, count: 1, items: null },
   ],
   release: { installed: "1.3.0", latest: "1.4.0", newer: true },
+};
+
+/** The same server a moment later: the downloads are gone, and there is more of the rest. */
+export const changedState = {
+  ...waitingState,
+  at: iso(serverNow),
+  plan: "9".repeat(32),
+  clean: [
+    { part: "downloads", bytes: 0, count: 0, items: null },
+    { ...waitingState.clean[1], bytes: 2.1 * GIB },
+    { part: "images", bytes: 0, count: 0, items: null },
+    { part: "crashes", bytes: 5 * MIB, count: 2, items: ["_usr_bin_python3.12.0.crash", "_usr_sbin_php-fpm8.3.33.crash"] },
+    { part: "memory", bytes: 2.2 * GIB, count: 1, items: null },
+  ],
 };
 
 /** Nothing waits, nothing to remove. A list without anything is null, as Go writes it. */

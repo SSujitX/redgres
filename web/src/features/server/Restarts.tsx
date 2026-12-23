@@ -24,7 +24,9 @@ export default function Restarts({ state, busy, onAsk }: { state: CareState | nu
   return (
     <section className="care-section" aria-labelledby="care-restart">
       <div className="care-head">
-        <h2 id="care-restart">Restart</h2>
+        <h2 id="care-restart" tabIndex={-1}>
+          Restart
+        </h2>
       </div>
       <ul className="service-list">
         {here.map((service) => (
