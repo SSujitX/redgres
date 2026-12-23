@@ -42,10 +42,7 @@ _redgres_load_install_summary() {
 # Public scripts embed this block between REDGRES_INSTALL_SUMMARY_BEGIN/END markers.
 
 redgres_summary_env_value() {
-  local key="$1" file="${2:-/etc/redgres/redgres.env}" line
-  [[ -f "${file}" ]] || return 0
-  line="$(grep -E "^${key}=" "${file}" 2>/dev/null | tail -n1 || true)"
-  printf '%s' "${line#*=}"
+  redgres_env_value "$1" "${2:-/etc/redgres/redgres.env}"
 }
 
 # REDGRES_FOREIGN_FOLDER_BEGIN
@@ -102,11 +99,11 @@ redgres_run_as() {
     /usr/bin/env -i PATH=/usr/bin:/bin "$@")
 }
 
-# ARGS: FILE. Prints a regular file. Does not wait for the other end of a pipe.
+# ARGS: FILE. Prints a regular file, 1 MB at most. Does not wait for the other end of a pipe.
 redgres_read_file() {
   local account
   account="$(redgres_folder_account "${1%/*}")" || return 1
-  redgres_run_as "${account}" /usr/bin/dd "if=$1" iflag=nofollow,nonblock status=none </dev/null 2>/dev/null
+  redgres_run_as "${account}" /usr/bin/dd "if=$1" bs=64K count=16 iflag=nofollow,nonblock,fullblock status=none </dev/null 2>/dev/null
 }
 
 # ARGS: FILE MODE OWNER[:GROUP]. Stdin becomes FILE, whole or not at all. The owner
@@ -126,10 +123,33 @@ redgres_write_file() {
       /usr/bin/chmod "$2" "${next}" && /usr/bin/mv -fT -- "${next}" "$1" && exit 0
     /usr/bin/rm -f -- "${next}"
     exit 1' redgres-write "${file}" "${mode}" "${owner}" 2>&1)" && return 0
-  printf '%s\n' "${file} was not written: ${why}" >&2
+  # In a folder of the web process, it can also write to this output.
+  printf '%s\n' "${file} was not written: $(redgres_plain "${why}")" >&2
   [[ "${account}" == root ]] ||
     printf '%s\n' "Its folder is in the hands of ${account}: look there for a folder or a link that does not belong." >&2
   return 1
+}
+
+# ARGS: TEXT. For everything that another account wrote and root's terminal shows: no
+# control characters, nothing that turns the direction of the text, 300 letters.
+redgres_plain() {
+  printf '%s' "${1:0:300}" | /usr/bin/iconv -c -f UTF-8 -t UTF-8 2>/dev/null | LC_ALL=C /usr/bin/tr -d '\000-\037\177' |
+    LC_ALL=C /usr/bin/sed 's/\xc2[\x80-\x9f]//g; s/\xe2\x80[\xa8-\xae]//g; s/\xe2\x81[\xa6-\xa9]//g' || true
+}
+
+# ARGS: KEY [FILE]. A setting as the service gets it: the last line counts. The web
+# process can write to the file.
+redgres_env_value() {
+  local file="${2:-${REDGRES_ENV_FILE:-/etc/redgres/redgres.env}}" value
+  [[ -f "${file}" ]] || return 0
+  value="$(/usr/bin/head -c 262144 -- "${file}" | /usr/bin/tr -d '\000' | LC_ALL=C grep -a "^$1=" | /usr/bin/tail -n1 || true)"
+  value="$(redgres_plain "${value#*=}")"
+  value="${value#"${value%%[! ]*}"}"
+  value="${value%"${value##*[! ]}"}"
+  if [[ "${value}" == \"*\" || "${value}" == \'*\' ]] && [[ "${#value}" -gt 1 ]]; then
+    value="${value:1:${#value}-2}"
+  fi
+  printf '%s' "${value}"
 }
 # REDGRES_FOREIGN_FOLDER_END
 
@@ -165,9 +185,9 @@ redgres_tls_helper_installed() {
 redgres_drop_tls_helper_env() {
   local env_file="$1" tmp
   ! redgres_tls_helper_installed || return 1
-  redgres_tls_helper_env_lines | grep -Fxqf - "${env_file}" || return 1
+  redgres_tls_helper_env_lines | grep -aFxqf - "${env_file}" || return 1
   tmp="$(/usr/bin/mktemp "${env_file}.XXXXXX")" || return 1
-  redgres_tls_helper_env_lines | grep -Fxvf - "${env_file}" >"${tmp}" || true
+  redgres_tls_helper_env_lines | grep -aFxvf - "${env_file}" >"${tmp}" || true
   /usr/bin/chmod --reference="${env_file}" "${tmp}" 2>/dev/null || /usr/bin/chmod 600 "${tmp}"
   /usr/bin/chown --reference="${env_file}" "${tmp}" 2>/dev/null || true
   /usr/bin/mv -fT "${tmp}" "${env_file}"
@@ -177,14 +197,14 @@ redgres_env_ensure_lines() {
   local env_file="$1"
   local line key added=0
   [[ -f "${env_file}" ]] || return 1
-  if [[ -s "${env_file}" && -n "$(tail -c 1 "${env_file}")" ]]; then
+  if [[ -s "${env_file}" && "$(tail -c 1 "${env_file}" | wc -l)" -eq 0 ]]; then
     printf '\n' >>"${env_file}"
   fi
   while IFS= read -r line || [[ -n "${line}" ]]; do
     [[ -n "${line}" ]] || continue
     key="${line%%=*}"
     [[ -n "${key}" && "${key}" != "${line}" ]] || continue
-    if grep -qE "^${key}=" "${env_file}"; then
+    if grep -aqE "^${key}=" "${env_file}"; then
       continue
     fi
     printf '%s\n' "${line}" >>"${env_file}"
@@ -195,7 +215,7 @@ redgres_env_ensure_lines() {
 
 redgres_migrate_tls_result_path() {
   local env_file="$1" tmp
-  grep -q '^REDGRES_TLS_ISSUE_RESULT_FILE=/var/lib/redgres/tls-issue.result$' "${env_file}" || return 1
+  grep -aq '^REDGRES_TLS_ISSUE_RESULT_FILE=/var/lib/redgres/tls-issue.result$' "${env_file}" || return 1
   tmp="$(mktemp "${env_file}.XXXXXX")" || return 1
   awk '{
     if ($0 == "REDGRES_TLS_ISSUE_RESULT_FILE=/var/lib/redgres/tls-issue.result") {
@@ -231,7 +251,7 @@ redgres_ensure_secrets_dir() {
 
 redgres_ensure_domain_secret_env() {
   local env_file="${1:-/etc/redgres/redgres.env}" changed=0
-  redgres_ensure_secrets_dir
+  redgres_ensure_secrets_dir || true
   [[ -f "${env_file}" ]] || return 1
   redgres_migrate_tls_result_path "${env_file}" && changed=1
   redgres_drop_tls_helper_env "${env_file}" && changed=1
@@ -363,7 +383,7 @@ redgres_state_value() {
   local account
   [[ -x /usr/bin/python3 ]] || return 1
   account="$(redgres_folder_account "${1%/*}")" || return 1
-  redgres_run_as "${account}" /usr/bin/python3 -I - "$1" "$2" 2>/dev/null <<'PY'
+  redgres_run_as "${account}" /usr/bin/timeout 20 /usr/bin/python3 -I - "$1" "$2" 2>/dev/null <<'PY'
 import sqlite3, sys
 
 row = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True).execute(sys.argv[2]).fetchone()
@@ -708,7 +728,7 @@ redgres_ensure_app_identity() {
   "${getent}" passwd redgres >/dev/null || "${useradd}" --system --gid redgres --home-dir /var/lib/redgres --shell /usr/sbin/nologin redgres
   mkdir -p /var/lib/redgres /etc/redgres
   redgres_set_state_folder /opt/redgres/current/redgres
-  redgres_ensure_secrets_dir
+  redgres_ensure_secrets_dir || true
   chown root:redgres /etc/redgres
   chmod 750 /etc/redgres
 }
@@ -855,9 +875,10 @@ redgres_public_adopt_legacy_vault_secret() {
   configured=''
   if [[ -e "${env_file}" || -L "${env_file}" ]]; then
     [[ -f "${env_file}" && ! -L "${env_file}" ]] || return 1
-    configured="$(/usr/bin/grep '^REDGRES_LEGACY_VAULT_SECRET_FILE=' "${env_file}" 2>/dev/null || true)"
+    configured="$(/usr/bin/grep -a '^REDGRES_LEGACY_VAULT_SECRET_FILE=' "${env_file}" 2>/dev/null | /usr/bin/tail -n1 || true)"
+    # The unit of a newer version sets it itself, so the line does nothing.
+    ! /usr/bin/grep -qs 'REDGRES_LEGACY_VAULT_SECRET_FILE=' "${REDGRES_UNIT_PATH:-/etc/systemd/system/redgres.service}" || configured=''
   fi
-  [[ "${configured}" != *$'\n'* ]] || return 1
   if [[ ! -e "${manifest}" && ! -L "${manifest}" ]]; then
     [[ -z "${configured}" ]] && return 0
     return 1
@@ -969,7 +990,7 @@ EOF
 
 redgres_write_app_unit() {
   local binary_path="$1" unit_path="${2:-/etc/systemd/system/redgres.service}"
-  redgres_public_adopt_legacy_vault_secret || die 'legacy vault migration requires root authorization: stage the exact existing bytes as root:root 0600 under trusted ancestors, point legacy-vault-secret.adopt at that copy, and retry (docs/CONFIGURATION.md)'
+  redgres_public_adopt_legacy_vault_secret || die 'legacy vault migration requires root authorization: stage the exact existing bytes as root:root 0600 under trusted ancestors, point legacy-vault-secret.adopt at that copy, and retry (docs/CONFIGURATION.md). If this server never had one, delete the line REDGRES_LEGACY_VAULT_SECRET_FILE from /etc/redgres/redgres.env instead'
   mkdir -p "$(dirname "${unit_path}")"
   redgres_app_unit_body "${binary_path}" >"${unit_path}"
 }
