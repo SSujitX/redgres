@@ -13,6 +13,7 @@ All notable changes to Redgres will be documented here. The project intends to f
 - The terminal of the console is off after an update. To use it, run `sudo /opt/redgres/current/redgres terminal on` once on the server and type your Redgres password. It works over HTTPS or an SSH port forward, never on port 8989.
 - The logs of the server are now kept below 1 GB together: the journal, PostgreSQL, PgBouncer, and the copies `rsyslog` makes. The oldest go first. If you need more, choose it in Settings right after the update; the first run follows within an hour.
 - Updating restarts the Cloudflare Tunnel connector once, because it no longer runs as root.
+- API keys that may read the platform, also those you made before, now see the live stats, with the names and accounts of the busiest processes, and which updates of the system wait. If you gave such a key to somebody else, decide whether that is fine.
 - TLS issuance answers `202` and continues in the background; read the result from `GET /api/v1/domain`.
 
 ### Added
