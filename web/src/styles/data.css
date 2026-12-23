@@ -363,6 +363,7 @@
 /* One control: what to look for, and where. */
 .sheet-search {
   position: relative;
+  isolation: isolate;
   display: flex;
   flex: 1 1 22rem;
   min-width: 0;
@@ -671,12 +672,13 @@
   overflow: visible;
 }
 
-/* On screens scaled to 150% the cells below would show through the seam. */
+/* On screens scaled to 125% the cells below would show through the seam. The strip
+   reaches into its own cell, so half a pixel of it never stands alone. */
 .sheet .row-grid .grid-lead::before {
   content: "";
   position: absolute;
   inset: 0 auto 0 -1px;
-  width: 1px;
+  width: 2px;
   background: var(--row);
 }
 
@@ -828,7 +830,7 @@ ol.strip-names {
 
 /* What it holds stands below the name, whether that is short or long. */
 .key-title {
-  flex: 1 1 24rem;
+  flex: 1 1 16rem;
   flex-direction: column;
   gap: 2px;
 }

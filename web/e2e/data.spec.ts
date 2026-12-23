@@ -339,6 +339,48 @@ test("what was typed in a dialog survives Back and the search key", async ({ she
   await expect(page).toHaveURL(/\/audit$/);
 });
 
+for (const [width, height] of [[1280, 800], [360, 800]] as const) {
+  test(`the question about leaving lies above an open dialog at ${width}x${height}`, async ({ shellPage: page }) => {
+    await stubData(page);
+    await page.setViewportSize({ width, height });
+    await page.goto("/audit");
+    if (width < 768) {
+      await page.getByRole("button", { name: "Open menu" }).click();
+    }
+    await page.getByRole("link", { name: "Databases" }).click();
+    await page.locator(".browse-row").first().click();
+    await page.getByRole("button", { name: /^customers/ }).click();
+    await page.locator("td", { hasText: "person.2@example.com" }).dblclick();
+    await page.keyboard.type("new@example.com");
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Review and save" }).click();
+    const review = page.getByRole("dialog", { name: "Save 1 change?" });
+    await expect(review).toBeVisible();
+    await page.goBack();
+    // A click only succeeds on what is really on top.
+    await page.getByRole("dialog", { name: "Leave without saving?" }).getByRole("button", { name: "Stay" }).click();
+    await review.getByLabel("Your Redgres password").click();
+    await page.keyboard.type("typed after Stay");
+    await expect(review.getByLabel("Your Redgres password")).toHaveValue("typed after Stay");
+  });
+}
+
+test("the search icon goes under the top bar with its field", async ({ shellPage: page }) => {
+  await stubData(page);
+  await page.setViewportSize({ width: 360, height: 640 });
+  const sheet = await openRows(page);
+  const icon = sheet.locator(".sheet-search > .ui-icon");
+  await icon.evaluate((node) => window.scrollBy(0, node.getBoundingClientRect().top - 30));
+  const covered = await icon.evaluate((node) => {
+    const box = node.getBoundingClientRect();
+    (node as SVGElement).style.pointerEvents = "auto";
+    const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    return { y: box.y, by: top?.closest(".topbar")?.className ?? top?.outerHTML.slice(0, 80) };
+  });
+  expect(covered.y).toBeLessThan(56);
+  expect(covered.by).toBe("topbar");
+});
+
 test("stored values never reach the address or browser storage", async ({ shellPage: page }) => {
   await stubData(page);
   await page.setViewportSize({ width: 1280, height: 800 });

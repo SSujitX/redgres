@@ -78,6 +78,7 @@ export default function NewDatabaseDialog({
         <NameField
           label="Project user"
           name="owner"
+          hint="Follows the database name until you change it."
           value={owner}
           onChange={(value) => {
             ownerEdited.current = true;

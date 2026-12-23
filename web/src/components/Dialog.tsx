@@ -38,6 +38,8 @@ type DialogProps = {
   errorId?: string;
   /** What closing would lose, as a sentence. Closing and leaving the page then ask first. */
   unsaved?: string;
+  /** Asks about leaving, so it lies above every other dialog. */
+  question?: boolean;
   returnFocusRef?: RefObject<HTMLElement | null>;
   onCancel: () => void;
   onConfirm?: () => void;
@@ -85,6 +87,7 @@ export default function Dialog({
   error = "",
   errorId,
   unsaved = "",
+  question = false,
   returnFocusRef,
   onCancel,
   onConfirm,
@@ -96,7 +99,7 @@ export default function Dialog({
   const titleId = useId();
   const messageId = errorId ?? `${titleId}-error`;
   useFocusTrap(dialogRef, true, returnFocusRef);
-  const exit = useUnsavedGuard(unsaved !== "", onCancel);
+  const exit = useUnsavedGuard(unsaved, onCancel);
 
   function close() {
     if (!leaving.current) {
@@ -150,7 +153,11 @@ export default function Dialog({
   }
 
   return (
-    <div ref={backdropRef} className="search-backdrop" onMouseDown={onBackdropMouseDown}>
+    <div
+      ref={backdropRef}
+      className={question ? "search-backdrop question-backdrop" : "search-backdrop"}
+      onMouseDown={onBackdropMouseDown}
+    >
       <div
         ref={dialogRef}
         className={wide ? "search-dialog dialog-wide" : "search-dialog"}
@@ -199,8 +206,9 @@ export default function Dialog({
       </div>
       {asking || exit.question ? (
         <Dialog
+          question
           title={exit.question ? "Leave without keeping it?" : "Close without keeping it?"}
-          intro={unsaved}
+          intro={exit.question ?? unsaved}
           cancelLabel="Keep editing"
           confirmLabel="Discard"
           danger

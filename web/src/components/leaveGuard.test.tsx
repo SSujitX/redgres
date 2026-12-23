@@ -29,9 +29,10 @@ describe("useLeaveGuard", () => {
 
 describe("two things to lose", () => {
   function Unsaved({ name, onLeave }: { name: string; onLeave: () => void }) {
-    const { question, stay, leave } = useUnsavedGuard(true, onLeave);
+    const { question, stay, leave } = useUnsavedGuard(`The ${name} are lost.`, onLeave);
     return question ? (
       <>
+        <p>{question}</p>
         <button type="button" onClick={leave}>
           Leave {name}
         </button>
@@ -42,12 +43,7 @@ describe("two things to lose", () => {
     ) : null;
   }
 
-  function askToLeave(proceed: () => void) {
-    fireEvent.click(screen.getByRole("button", { name: "Away" }));
-    expect(proceed).not.toHaveBeenCalled();
-  }
-
-  it("ask one after the other before the way out goes on, what lies on top first", () => {
+  it("ask once and name both, so that staying loses neither", () => {
     const proceed = vi.fn();
     const first = vi.fn();
     const second = vi.fn();
@@ -60,15 +56,18 @@ describe("two things to lose", () => {
         <Unsaved name="keys" onLeave={second} />
       </>,
     );
-    askToLeave(proceed);
+    fireEvent.click(screen.getByRole("button", { name: "Away" }));
+    // What was opened last lies on top, so its question is the one on screen.
+    screen.getByText("The keys are lost. The rows are lost.");
     fireEvent.click(screen.getByRole("button", { name: "Stay with keys" }));
+    expect(first).not.toHaveBeenCalled();
     expect(second).not.toHaveBeenCalled();
-    askToLeave(proceed);
-    fireEvent.click(screen.getByRole("button", { name: "Leave keys" }));
-    expect(second).toHaveBeenCalledOnce();
     expect(proceed).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Leave rows" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Away" }));
+    fireEvent.click(screen.getByRole("button", { name: "Leave keys" }));
     expect(first).toHaveBeenCalledOnce();
+    expect(second).toHaveBeenCalledOnce();
     expect(proceed).toHaveBeenCalledOnce();
     view.unmount();
     expect(leaveNeedsAnswer()).toBe(false);

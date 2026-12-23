@@ -868,6 +868,11 @@ label {
   transition: opacity var(--motion-base) ease;
 }
 
+/* A question about leaving can come from the page below an open dialog. */
+.question-backdrop {
+  z-index: 30;
+}
+
 .search-dialog {
   display: flex;
   flex-direction: column;
