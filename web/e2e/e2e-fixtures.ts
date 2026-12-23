@@ -123,6 +123,23 @@ const POSTGRES_SECURITY_BODY = {
   request_id: "00000000000000000000000000000008",
 };
 
+const POSTGRES_ACCESS_BODY = {
+  access: {
+    available: true,
+    open: false,
+    applying: false,
+    failed: "",
+    address: "",
+    suggested_address: "203.0.113.7",
+    sources: [],
+    direct_port: "5432",
+    pooled_port: "6432",
+    certificate: "self_signed",
+    your_address: "198.51.100.4",
+  },
+  request_id: "00000000000000000000000000000010",
+};
+
 const REDIS_USERS_BODY = {
   state: "ok",
   users: [],
@@ -215,6 +232,9 @@ async function interceptShellAPIs(page: Page) {
   await page.route("**/api/v1/postgres/security", (route) =>
     jsonRoute(route, "GET", POSTGRES_SECURITY_BODY),
   );
+
+  // Access to PostgreSQL from other computers: closed, as on a new install
+  await page.route("**/api/v1/postgres/access", (route) => jsonRoute(route, "GET", POSTGRES_ACCESS_BODY));
 
   // Redis users
   await page.route("**/api/v1/redis/users**", (route) =>

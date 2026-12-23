@@ -169,11 +169,12 @@ It answers one question: is everything on this server reachable?
 
 ### Connection URLs
 
-- **Direct URL** is for migrations and long sessions, **Pooled URL** for the many short requests of a web app. Each shows only when the server has an endpoint for it.
+- **Direct URL** is for migrations and long sessions, **Pooled URL** for the many short requests of a web app. The pooled one is missing only without PgBouncer.
+- A URL works from where the page says it does. While access from other computers is closed, one sentence says that the URLs work for programs on this server only, and leads to the section that opens it. Once it is open there is nothing to say, and nothing is said.
 - The password in the URL on screen is masked.
 - **Copy** fetches the real URL and puts it in the clipboard without showing it. The button then says **Copied**.
 - If the browser refuses the clipboard, a credential ticket opens so that the owner can copy there.
-- Copy and **Reveal** need a saved credential.
+- Copy and **Reveal** need a saved credential. Without one there are no URLs: the page says that Redgres has no saved password, and that **Rotate** makes one if the project user may be rotated.
 
 ### Create
 
@@ -225,7 +226,24 @@ It answers one question: is everything on this server reachable?
 
 ## Security overview
 
-It answers who can reach each database, and which project users can do more than they need. It is read only.
+It answers who can reach each database, and which project users can do more than they need. Its first section also lets the owner change who reaches PostgreSQL at all. The rest is read only.
+
+### Access from other computers
+
+- The section stands first, before the numbers, and says in one sentence what is in force: **Closed**, **Open**, or **Open to every address** with the mark of a risk.
+- Open, it shows who may connect, the address and ports, and what the certificate is worth. A self-signed one encrypts but proves nothing, and the text leads to **Domain & Network**. One line says that a firewall of the hosting provider has to let the ports pass as well, because Redgres cannot see it. More than seven addresses are cut to six until the owner asks for the rest.
+- **Open access** and **Change** ask for the address of this server, for who may connect, and for the Redgres password. With a domain the address is decided and the field cannot be changed.
+- "Only these addresses" is always the preselected choice, also when every address may connect now. "Every address" says that only the passwords then keep strangers out. Typing `0.0.0.0/0` into the list is refused and points at that choice.
+- One press adds the address the browser comes from, and one the network of the containers on this server. A browser that came over IPv6 gets a hint, because a program can come over IPv4.
+- A field is judged after it was left or sent, not while it is typed. A refusal of the server stands at the field it is about.
+- Before the owner confirms, the dialog says that PostgreSQL and PgBouncer restart and every open connection breaks for some seconds.
+- **Close access** asks once and takes no password, because it only makes the server safer.
+- While the change is made, the section says so and asks the server every two seconds, also after the page is loaded again. No answer and 503 are expected then and are not shown as an error; after ten seconds the text says that the server does not answer yet. The rest of the page waits for PostgreSQL for the same reason.
+- A change that failed is reported above what is in force, with the reason and what to do. The next attempt starts from what was entered, without the password.
+- A PostgreSQL that Redgres did not install has no switch. The section says why and opens the documentation at **Open it by hand**.
+- The password is dropped from the page with every answer.
+
+### Rights and connections
 
 - If the vault did not answer, the count of missing entries reads **Not available**.
 - **Owner privileges** is one column. It names **Log in**, **Superuser**, **Create databases**, **Create roles** and **Replicate**, whichever apply.
@@ -290,7 +308,9 @@ It answers what the applications store in Redis, and lets the owner correct it.
 
 A ticket shows a real password. It opens after a create, a reveal or a rotation.
 
-- The PostgreSQL heading names the project user, and the text below says that the password is **still saved** and can be revealed again. The same holds for the pgAdmin login. The Redis heading says that the password is **shown once**.
+- The PostgreSQL heading, **Connect as** and the project user, says what the ticket is for, and the text below says that the password can be **shown again**. The same holds for the pgAdmin login. The Redis heading says that the password is **shown once**.
+- The connection URLs come first, because one of them is all an application needs. Username and password follow, for programs that ask for them one by one.
+- URLs that work on this server only say so below them. PostgreSQL leads to **Security overview**, where access can be opened; Redis leads to the documentation about SSH tunnels, because its port stays closed.
 - Each value has its own **Copy**. If the browser blocks it, the ticket asks the owner to select the text and copy it.
 - Nothing is copied, downloaded or sent on its own.
 - The credential lives only in the memory of the open page. It never enters browser storage, the URL, search, the audit or any log, and the response is `no-store`.
