@@ -62,7 +62,7 @@ test.describe("live stats", () => {
         await page.setViewportSize(sizes[0]);
         await page.goto("/stats");
         await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-        await expect(page.getByRole("button", { name: /^Live/ })).toBeEnabled();
+        await expect(page.locator(".page-header")).toContainText(/running for|does not let/);
         for (const size of sizes) {
           await page.setViewportSize(size);
           const label = `${size.width} ${stats.system?.hostname}`;
@@ -288,7 +288,7 @@ test.describe("updates and clean-up", () => {
     await expect(page.locator(".care-page")).toBeFocused();
     await expect(page.getByRole("button", { name: "Restart the server" })).toBeDisabled();
     mock.care.run = running({ action: "update", step: "installing" });
-    await expect(now).toContainText("Installing.");
+    await expect(now).toContainText("Leave the server on.");
     await now.getByRole("button", { name: "Show the output" }).click();
     await expect(now.getByLabel("Output")).toContainText("Setting up libssl3t64");
     mock.care = { available: true, state: quietState, run: careRun({ updated: 14, ended_at: new Date().toISOString() }) };
@@ -328,7 +328,7 @@ test.describe("updates and clean-up", () => {
     mock.care = { available: true, state: quietState, run: careRun({ action: "upgrade", version: "1.4.0", ended_at: new Date().toISOString() }) };
     await expect.poll(() => page.evaluate(() => "before" in window).catch(() => true)).toBe(false);
     await expect(page.getByRole("region", { name: "Last action" })).toContainText("Redgres 1.4.0 is installed.");
-    await expect(page.getByText("1.4.0 is the newest version.")).toBeVisible();
+    await expect(page.getByText("1.4.0 is installed, the newest version.")).toBeVisible();
   });
 
   test("say the exact article for the commands", async ({ shellPage: page }) => {

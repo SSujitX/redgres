@@ -112,11 +112,24 @@ export const smallStats = {
     { mount: "/", type: "ext4", total_bytes: 24.1 * GIB, used_bytes: 23.2 * GIB, free_bytes: 0.92 * GIB, files_percent: 21 },
     { mount: "/mnt/volume_fra1_customer_backups", type: "xfs", total_bytes: 98.2 * GIB, used_bytes: 50 * GIB, free_bytes: 48.2 * GIB, files_percent: 1 },
   ],
-  services: calmStats.services
-    .filter(({ id }) => id !== "pgadmin" && id !== "redis_insight")
-    .map((service) =>
-      service.id === "redis" ? { ...service, running: false, cpu_percent: null, memory_bytes: null, processes: 0 } : service,
-    ),
+  services: [
+    { id: "postgresql", running: true, cpu_percent: 71.6, memory_bytes: 402 * MIB, processes: 34 },
+    { id: "pgbouncer", running: true, cpu_percent: 1.2, memory_bytes: 8.1 * MIB, processes: 1 },
+    { id: "redis", running: false, cpu_percent: null, memory_bytes: null, processes: 0 },
+    { id: "redgres", running: true, cpu_percent: 2.1, memory_bytes: 38.4 * MIB, processes: 1 },
+    { id: "tunnel", running: true, cpu_percent: 0.6, memory_bytes: 29.7 * MIB, processes: 1 },
+    { id: "other", running: true, cpu_percent: 21.7, memory_bytes: 412 * MIB, processes: 96 },
+  ],
+  processes: [
+    process(9120, "postgres", "postgres", 48.3, 121, "postgresql"),
+    process(9133, "postgres", "postgres", 21.9, 96, "postgresql"),
+    process(77, "kswapd0", "root", 12.4, 0, "other"),
+    process(3301, "php-fpm8.3", "www-data", 6.8, 148, "other"),
+    process(990, "redgres", "redgres", 2.1, 38.4, "redgres"),
+    process(1204, "pgbouncer", "postgres", 1.2, 8.1, "pgbouncer"),
+    process(1011, "cloudflared", "cloudflared", 0.6, 29.7, "tunnel"),
+    process(418, "systemd-journald", "root", 0.4, 21, "other"),
+  ],
 };
 
 export const smallHistory = hour((i) => ({
