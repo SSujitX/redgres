@@ -1,0 +1,215 @@
+// Package pgaccess lets the owner open PostgreSQL and PgBouncer to other
+// computers and close them again. The console only writes what the owner wants;
+// a root job checks it once more, applies it and writes what is in force
+// (docs/decisions/ADR-019-database-access-from-other-computers.md).
+package pgaccess
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+const (
+	// RequestFile belongs to the console, ResultFile to root.
+	RequestFile = "/var/lib/redgres/postgres-access.request"
+	ResultFile  = "/var/lib/redgres-access/postgres.result"
+
+	// MaxSources is how many addresses and networks may be let in.
+	MaxSources = 32
+
+	maxFileBytes = 16 << 10
+)
+
+// Reasons a job gives when it did not do what was asked. In each of these cases
+// the server is back in the state it had before.
+const (
+	ReasonNotManaged = "not_managed" // the settings of PostgreSQL are not the ones Redgres wrote
+	ReasonInvalid    = "invalid_request"
+	ReasonPostgres   = "postgres_failed"  // PostgreSQL did not start with the new settings
+	ReasonPgBouncer  = "pgbouncer_failed" // the same for PgBouncer
+	ReasonFirewall   = "firewall_failed"
+	ReasonInternal   = "internal"
+)
+
+var (
+	ErrInvalidID      = errors.New("the request has no valid number")
+	ErrInvalidHost    = errors.New("the address of the server is not a host name or an IP address")
+	ErrNoSources      = errors.New("no address is let in")
+	ErrInvalidSource  = errors.New("an address is not an IP address or a network")
+	ErrTooManySources = errors.New("too many addresses")
+)
+
+var requestID = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// Request is what the owner asked for. A closing request has no Host and no
+// Sources.
+type Request struct {
+	ID      string   `json:"id"`
+	Open    bool     `json:"open"`
+	Host    string   `json:"host,omitempty"`    // what other computers call this server
+	Sources []string `json:"sources,omitempty"` // networks that may connect, such as 203.0.113.7/32
+}
+
+// Result is what is in force after the job with this ID.
+type Result struct {
+	ID      string    `json:"id"`
+	Open    bool      `json:"open"`
+	Host    string    `json:"host,omitempty"`
+	Sources []string  `json:"sources,omitempty"`
+	Failed  string    `json:"failed,omitempty"` // a Reason constant; empty when the job did what was asked
+	At      time.Time `json:"at"`
+}
+
+// Normalize checks a request and brings its addresses to one form. Console and
+// root job both call it: the job trusts nothing it reads.
+func (r Request) Normalize() (Request, error) {
+	if !requestID.MatchString(r.ID) {
+		return Request{}, ErrInvalidID
+	}
+	if !r.Open {
+		return Request{ID: r.ID}, nil
+	}
+	host, err := NormalizeHost(r.Host)
+	if err != nil {
+		return Request{}, err
+	}
+	sources, err := NormalizeSources(r.Sources)
+	if err != nil {
+		return Request{}, err
+	}
+	return Request{ID: r.ID, Open: true, Host: host, Sources: sources}, nil
+}
+
+// NormalizeSources turns addresses and networks into sorted networks without
+// doubles. 203.0.113.7 becomes 203.0.113.7/32 and 10.0.0.9/8 becomes 10.0.0.0/8.
+func NormalizeSources(in []string) ([]string, error) {
+	out := make([]string, 0, len(in))
+	for _, raw := range in {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		prefix, err := parseSource(raw)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, prefix.String())
+	}
+	slices.Sort(out)
+	out = slices.Compact(out)
+	switch {
+	case len(out) == 0:
+		return nil, ErrNoSources
+	case len(out) > MaxSources:
+		return nil, ErrTooManySources
+	}
+	return out, nil
+}
+
+func parseSource(raw string) (netip.Prefix, error) {
+	if !strings.Contains(raw, "/") {
+		addr, err := netip.ParseAddr(raw)
+		if err != nil || addr.Zone() != "" {
+			return netip.Prefix{}, ErrInvalidSource
+		}
+		addr = addr.Unmap()
+		return netip.PrefixFrom(addr, addr.BitLen()), nil
+	}
+	prefix, err := netip.ParsePrefix(raw)
+	if err != nil || prefix.Addr().Is4In6() {
+		return netip.Prefix{}, ErrInvalidSource
+	}
+	return prefix.Masked(), nil
+}
+
+var hostLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// NormalizeHost accepts a host name or an IP address that other computers can
+// use. Loopback and the unspecified address are none.
+func NormalizeHost(host string) (string, error) {
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	if addr, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
+		addr = addr.Unmap()
+		if addr.Zone() != "" || addr.IsLoopback() || addr.IsUnspecified() || addr.IsMulticast() {
+			return "", ErrInvalidHost
+		}
+		return addr.String(), nil
+	}
+	labels := strings.Split(host, ".")
+	if len(host) > 253 || len(labels) < 2 || net.ParseIP(host) != nil {
+		return "", ErrInvalidHost
+	}
+	for _, label := range labels {
+		if !hostLabel.MatchString(label) {
+			return "", ErrInvalidHost
+		}
+	}
+	// The last label of a name is never a number; 1.2.3 and 300.1.1.1 are typing errors.
+	if last := labels[len(labels)-1]; strings.Trim(last, "0123456789") == "" {
+		return "", ErrInvalidHost
+	}
+	return host, nil
+}
+
+// WriteRequest replaces the request of the console in one step. The path unit
+// starts the job.
+func WriteRequest(path string, req Request) error {
+	req, err := req.Normalize()
+	if err != nil {
+		return err
+	}
+	return writeJSON(path, req, 0o600)
+}
+
+// WriteResult is for the root job. Everybody on the server may read the result;
+// it holds no secret.
+func WriteResult(path string, res Result) error {
+	return writeJSON(path, res, 0o644)
+}
+
+// ReadResult returns the zero Result, which says closed, when no job ran yet.
+func ReadResult(path string) (Result, error) {
+	var res Result
+	f, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return Result{}, nil
+	}
+	if err != nil {
+		return Result{}, err
+	}
+	defer f.Close()
+	if err := json.NewDecoder(io.LimitReader(f, maxFileBytes)).Decode(&res); err != nil {
+		return Result{}, err
+	}
+	return res, nil
+}
+
+func writeJSON(path string, value any, mode os.FileMode) error {
+	body, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if err := errors.Join(tmp.Chmod(mode), write(tmp, append(body, '\n')), tmp.Sync(), tmp.Close()); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+func write(f *os.File, body []byte) error {
+	_, err := f.Write(body)
+	return err
+}
