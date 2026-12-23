@@ -243,8 +243,10 @@ func TestReboot(t *testing.T) {
 	}
 	s.pkgs.idle = nil
 	answer := s.sys.program
+	s.sys.files["/run/redgres-release/lock"] = ""
 	s.sys.program = func(ctx context.Context, out io.Writer, line string) error {
-		if strings.HasPrefix(line, "flock ") {
+		// Every account can lock /opt/redgres, so that must not count.
+		if line == "flock --nonblock /run/redgres-release/lock /bin/true" {
 			return errors.New("exit status 1")
 		}
 		return answer(ctx, out, line)
@@ -252,8 +254,14 @@ func TestReboot(t *testing.T) {
 	if run := s.do(servercare.Request{Action: servercare.Reboot}); run.Failed != servercare.FailedBusy || s.sys.did("reboot") {
 		t.Errorf("during an update of Redgres: %+v, %q", run, s.sys.ran)
 	}
+	// Free, and before the first update there is nothing to lock.
 	s.sys.program = answer
-	if run := s.do(servercare.Request{Action: servercare.Reboot}); run.Failed != servercare.FailedInternal || !s.sys.did("systemctl reboot") {
+	if run := s.do(servercare.Request{Action: servercare.Reboot}); run.Failed != servercare.FailedInternal || !s.sys.did("flock --nonblock /run/redgres-release/lock") {
+		t.Errorf("%+v, %q", run, s.sys.ran)
+	}
+	delete(s.sys.files, "/run/redgres-release/lock")
+	s.sys.ran = nil
+	if run := s.do(servercare.Request{Action: servercare.Reboot}); run.Failed != servercare.FailedInternal || s.sys.did("flock") || !s.sys.did("systemctl reboot") {
 		t.Errorf("the server did not go down: %+v, %q", run, s.sys.ran)
 	}
 

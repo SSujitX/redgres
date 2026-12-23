@@ -813,14 +813,23 @@ t 'the job for updates follows the installed version, and what the owner disable
 t 'only one update or rollback runs at a time' '
   export REDGRES_OPT_ROOT="${W}/opt"
   mkdir -p "${W}/opt/releases/1.0.0"; printf "#!/bin/sh\n" >"${W}/opt/releases/1.0.0/redgres"; chmod +x "${W}/opt/releases/1.0.0/redgres"
-  ( exec 8<"${W}/opt"; flock 8; : >"${W}/held"; sleep 5 ) &
+  # Every account can lock a folder that it can open, so that must not count.
+  exec 7<"${W}/opt"; flock --shared 7; ( redgres_lock_releases )
+  ( redgres_lock_releases; : >"${W}/held"; sleep 5 ) &
   until [[ -e "${W}/held" ]]; do sleep 0.05; done
   before="$(ls -lR "${W}/opt")"
-  fails redgres_rollback_apply 1.0.0; said "another update or rollback of Redgres is running"
+  fails redgres_rollback_apply 1.0.0; said "is running on this server (process $$), so nothing"
   fails redgres_update_apply "${W}/any.tar.gz"; said "another update or rollback of Redgres is running"
   [[ "$(ls -lR "${W}/opt")" == "${before}" ]]
   wait
-  ( redgres_lock_releases; redgres_lock_releases )'
+  ( redgres_lock_releases; redgres_lock_releases )
+  lock="$(redgres_release_lock_dir)"; [[ "$(stat -c %a "${lock}")" == 700 ]]
+  mkdir "${W}/victim"; chmod 755 "${W}/victim"; rm -r "${lock}"; ln -s "${W}/victim" "${lock}"
+  fails redgres_lock_releases; said "not the folder"; [[ "$(stat -c %a "${W}/victim")" == 755 && -z "$(ls "${W}/victim")" ]]
+  # The console job asks the same file before a restart.
+  file="$(REDGRES_OPT_ROOT=/opt/redgres; redgres_release_lock_dir)/lock"
+  [[ "${file}" == /run/redgres-release/lock ]]
+  [[ ! -d "${REPO}/internal" ]] || grep -Fq "releaseLock = \"${file}\"" "${REPO}/internal/carejob/services.go"'
 t 'a release brings the upgrade script for the console, and it takes the agreed version only' '
   grep -Eq "^cp -a .* upgrade.sh .*installer/\"$" "${REPO}/deploy/build-release.sh"
   body="$(sed -n "/^REPAIR=0$/,/^done$/p;/^\[\[ -z ..{EXPECT}/p" "${REPO}/upgrade.sh")"

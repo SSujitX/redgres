@@ -551,11 +551,29 @@ redgres_update_release_traps() {
 # second one would take the half-done state of the first for the version to go back
 # to. The lock lasts until this process ends.
 redgres_lock_releases() {
+  local dir holder=''
   [[ -z "${REDGRES_RELEASES_LOCK:-}" ]] || return 0
-  /usr/bin/mkdir -p "${REDGRES_OPT_ROOT}"
-  exec {REDGRES_RELEASES_LOCK}<"${REDGRES_OPT_ROOT}"
-  /usr/bin/flock --nonblock "${REDGRES_RELEASES_LOCK}" ||
-    redgres_die 'another update or rollback of Redgres is running on this server, so nothing was changed. Try again when it is done'
+  dir="$(redgres_release_lock_dir)"
+  /usr/bin/mkdir -p -m 0700 "${dir}"
+  [[ ! -L "${dir}" && -O "${dir}" ]] || redgres_die "${dir} is not the folder the installer made, so nothing was changed. Look at it, then remove it"
+  /usr/bin/chmod 700 "${dir}"
+  exec {REDGRES_RELEASES_LOCK}<>"${dir}/lock"
+  if ! /usr/bin/flock --nonblock "${REDGRES_RELEASES_LOCK}"; then
+    IFS= read -r holder <"${dir}/lock" || true
+    [[ "${holder}" =~ ^[0-9]+$ && -d "/proc/${holder}" ]] && holder=" (process ${holder})" || holder=''
+    redgres_die "another update or rollback of Redgres is running on this server${holder}, so nothing was changed. Try again when it is done"
+  fi
+  printf '%s\n' "$$" >"${dir}/lock"
+}
+
+# Whoever can open a file can lock it, so this one is in a folder that only root can
+# enter. The console job looks at it before a restart (internal/carejob/services.go).
+redgres_release_lock_dir() {
+  if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]]; then
+    printf '/run/redgres-release'
+  else
+    printf '%s/.lock' "${REDGRES_OPT_ROOT}"
+  fi
 }
 
 # Live application update: checksum → extract → /opt/redgres/releases/<ver> → current → unit → restart → healthz.
