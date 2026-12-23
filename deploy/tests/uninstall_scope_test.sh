@@ -119,6 +119,7 @@ full_stack_files() {
 open_database() {
   mkdir -p "${R}/etc/postgresql/18/main/conf.d" "${R}/etc/pgbouncer" "${R}/etc/ufw"
   echo "listen_addresses = '*'" >"${R}/etc/postgresql/18/main/conf.d/redgres-listen.conf"
+  echo 'local all all scram-sha-256' >"${R}/etc/pgbouncer/redgres-hba.conf"
   printf '%s\n' '### tuple ### allow tcp 22 0.0.0.0/0 any 0.0.0.0/0 in' \
     '### tuple ### allow tcp 5432 0.0.0.0/0 any 192.0.2.8 in comment=6d696e65' \
     '### tuple ### allow tcp 5432,6432 0.0.0.0/0 any 203.0.113.7 in comment=726564677265732d6461746162617365' \
@@ -341,6 +342,7 @@ open_database
 uninstall -y --app-only
 check '--app-only leaves an open PostgreSQL open' grep -q "'\*'" "${R}/etc/postgresql/18/main/conf.d/redgres-listen.conf"
 check 'and its firewall rules' not_called '^ufw delete'
+check 'and the rules of PgBouncer' kept /etc/pgbouncer/redgres-hba.conf
 check 'and says so, before and after' test "$(grep -c 'Other computers can' "${R}/out")" -eq 2
 check 'and says how to close it first' printed '/opt/redgres/current/redgres access close'
 check 'a later install finds no old request and no old answer' gone /var/lib/redgres/postgres-access.request /var/lib/redgres-access
@@ -351,12 +353,13 @@ new_host full-open
 full_stack_files 18
 cluster 18 main 5432
 open_database
+echo 'auth_user = redgres_admin' >"${R}/etc/pgbouncer/pgbouncer.ini"
 uninstall -y
 check 'a full uninstall removes the firewall rules for PostgreSQL' test "$(grep '^ufw delete' "${R}/calls")" = 'ufw delete allow from 203.0.113.7 to any port 5432,6432 proto tcp
 ufw delete allow from 192.0.2.0/24 to any port 5432,6432 proto tcp
 ufw delete allow from 2001:db8::/48 to any port 5432,6432 proto tcp'
 check 'and says nothing about an open PostgreSQL' test "$(grep -c 'Other computers can' "${R}/out")" -eq 0
-check 'and removes its answer' gone /var/lib/redgres-access
+check 'and removes its answer and the rules of PgBouncer' gone /var/lib/redgres-access /etc/pgbouncer/redgres-hba.conf
 
 new_host app-only-purge
 full_stack_files 18

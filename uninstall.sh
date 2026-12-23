@@ -1981,6 +1981,9 @@ purge_pgbouncer() {
   elif command -v yum >/dev/null 2>&1; then
     yum remove -y pgbouncer 2>/dev/null || true
   fi
+  # The packages leave what they did not bring, and then the directory as well.
+  rm -f /etc/pgbouncer/redgres-hba.conf 2>/dev/null || true
+  rmdir /etc/pgbouncer 2>/dev/null || true
 }
 
 redgres_quiesce_domain_tls() {
