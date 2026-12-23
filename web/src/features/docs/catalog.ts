@@ -35,6 +35,7 @@ export const docArticleIds = [
   "files-settings",
   "firewall-ports",
   "server-health",
+  "disk-space",
   "expert-tools",
   "api-keys",
   "api-assistants",
@@ -394,6 +395,14 @@ export const docArticles: readonly DocArticle[] = [
     summary: "Disk, memory, updates and a short monthly check.",
     keywords: ["disk", "memory", "load", "cpu", "full", "maintenance"],
     headings: ["Disk", "Memory", "Processor", "Updates", "Clock", "Once a month"],
+  },
+  {
+    id: "disk-space",
+    group: "server",
+    title: "What is kept, and for how long",
+    summary: "Logs, audit log and backups: their limits, and what to do when the disk is full.",
+    keywords: ["disk", "space", "full", "retention", "limit", "logs", "audit", "backups", "containers", "delete old"],
+    headings: ["What is kept where", "Change a limit", "How the server logs are shortened", "If the disk is full"],
   },
   {
     id: "expert-tools",

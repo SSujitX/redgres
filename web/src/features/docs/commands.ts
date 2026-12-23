@@ -277,6 +277,14 @@ export const serverCommands: readonly ServerCommand[] = [
     note: "Deletes journal files older than 14 days. They cannot be brought back.",
   },
   {
+    id: "logs-tidy",
+    group: "logs",
+    title: "Shorten the logs to their limit now",
+    text: "systemctl start redgres-logs-tidy.service",
+    effect: "changes",
+    note: "Deletes the oldest logs over the limit chosen under System. It runs every hour by itself.",
+  },
+  {
     id: "logs-debug-on",
     group: "logs",
     title: "Make the console log more",
@@ -1124,6 +1132,14 @@ export const serverCommands: readonly ServerCommand[] = [
     text: "apt-get upgrade",
     effect: "stops",
     note: "Can restart PostgreSQL, PgBouncer and Docker, so applications lose their connections for a moment. It lists the packages and asks first. Make a backup before.",
+  },
+  {
+    id: "health-packages-clean",
+    group: "health",
+    title: "Delete downloaded packages",
+    text: "apt-get clean",
+    effect: "changes",
+    note: "Deletes the installation files of packages. What is installed stays, and Ubuntu downloads a file again if it needs it.",
   },
   {
     id: "health-restart-needed",
