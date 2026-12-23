@@ -62,24 +62,26 @@ export type NavEntry = {
   icon: NavIconId;
   /** Belongs to the page above it: Search finds it, and the menu shows it only beside that page or not at all. */
   nested: boolean;
+  /** What somebody may call it who does not know the name in the menu. Search finds it by the start of any word. */
+  also?: string;
 };
 
 export const navEntries: NavEntry[] = [
   { id: "overview", label: "Overview", group: "Overview", service: null, icon: "overview", nested: false },
-  { id: "postgres", label: "Databases", group: "PostgreSQL", service: "postgres", icon: "database", nested: false },
+  { id: "postgres", label: "Databases", group: "PostgreSQL", service: "postgres", icon: "database", nested: false, also: "tables, rows" },
   { id: "postgres-create", label: "Create database", group: "PostgreSQL", service: "postgres", icon: "plus", nested: true },
   { id: "postgres-security", label: "Security overview", group: "PostgreSQL", service: "postgres", icon: "shield", nested: false },
-  { id: "redis-keys", label: "Keys", group: "Redis", service: "redis", icon: "key", nested: false },
-  { id: "redis", label: "ACL users", group: "Redis", service: "redis", icon: "users", nested: false },
+  { id: "redis-keys", label: "Keys", group: "Redis", service: "redis", icon: "key", nested: false, also: "values" },
+  { id: "redis", label: "ACL users", group: "Redis", service: "redis", icon: "users", nested: false, also: "passwords, permissions" },
   { id: "redis-presets", label: "Permission presets", group: "Redis", service: "redis", icon: "sliders", nested: false },
-  { id: "audit", label: "Audit", group: "Audit", service: null, icon: "audit", nested: false },
-  { id: "system", label: "System", group: "System", service: null, icon: "system", nested: false },
-  { id: "domain", label: "Domain & Network", group: "System", service: null, icon: "globe", nested: false },
-  { id: "logs", label: "Logs", group: "System", service: null, icon: "logs", nested: false },
-  { id: "terminal", label: "Terminal", group: "System", service: null, icon: "terminal", nested: false },
-  { id: "api-keys", label: "API and MCP", group: "System", service: null, icon: "plugs", nested: false },
+  { id: "audit", label: "Audit", group: "Audit", service: null, icon: "audit", nested: false, also: "history" },
+  { id: "system", label: "System", group: "System", service: null, icon: "system", nested: false, also: "backups, switches, version, updates" },
+  { id: "domain", label: "Domain & Network", group: "System", service: null, icon: "globe", nested: false, also: "https, certificates, cloudflare" },
+  { id: "logs", label: "Logs", group: "System", service: null, icon: "logs", nested: false, also: "errors" },
+  { id: "terminal", label: "Terminal", group: "System", service: null, icon: "terminal", nested: false, also: "shell, ssh, console, commands" },
+  { id: "api-keys", label: "API and MCP", group: "System", service: null, icon: "plugs", nested: false, also: "new api keys, tokens, assistants, claude" },
   { id: "api-reference", label: "API reference", group: "System", service: null, icon: "plugs", nested: true },
-  { id: "tools", label: "Expert tools", group: "System", service: null, icon: "tools", nested: false },
+  { id: "tools", label: "Expert tools", group: "System", service: null, icon: "tools", nested: false, also: "pgadmin, redis insight" },
   { id: "docs", label: "Documentation", group: "Documentation", service: null, icon: "docs", nested: false },
 ];
 
@@ -104,11 +106,21 @@ export function filterNav(query: string): NavEntry[] {
   if (q.length < 1) {
     return [];
   }
-  return navEntries.filter(
-    (entry) =>
-      entry.label.toLowerCase().includes(q) ||
-      entry.group.toLowerCase().includes(q),
+  const named = navEntries.filter((entry) => entry.label.toLowerCase().includes(q) || entry.group.toLowerCase().includes(q));
+  const starts = wordStarts(q);
+  const called = navEntries.filter(
+    (entry) => entry.also && !named.includes(entry) && starts.every((start) => start.test(entry.also ?? "")),
   );
+  return [...named, ...called];
+}
+
+/** For each word of the query, a test for a word that begins with it, so that "app" does not find "happens". */
+function wordStarts(query: string): RegExp[] {
+  return query
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRegExp(word)}`, "iu"));
 }
 
 export function filterDocs(query: string): DocSearchHit[] {
@@ -116,8 +128,7 @@ export function filterDocs(query: string): DocSearchHit[] {
   if (words.length === 0) {
     return [];
   }
-  const starts = words.map((word) => new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRegExp(word)}`, "iu"));
-  /** Every word begins a word of the text, so that "app" does not find "happens". */
+  const starts = wordStarts(query);
   const matches = (...texts: string[]) => {
     const text = texts.join("\n");
     return starts.every((start) => start.test(text));

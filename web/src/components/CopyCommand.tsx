@@ -1,23 +1,23 @@
 import { useEffect, useState } from "react";
-import { copyText } from "../text/copyText";
+import { copyRefused, copyText } from "../text/copyText";
 import CopyButton from "./CopyButton";
 
 /** One command for the server, with Copy beside it. For a page that waits until the owner has run it. */
 export default function CopyCommand({ text, label }: { text: string; label: string }) {
-  const [copied, setCopied] = useState(false);
+  const [result, setResult] = useState<"copied" | "failed" | null>(null);
   useEffect(() => {
-    if (!copied) {
+    if (result !== "copied") {
       return;
     }
-    const timer = window.setTimeout(() => setCopied(false), 2500);
+    const timer = window.setTimeout(() => setResult(null), 2500);
     return () => window.clearTimeout(timer);
-  }, [copied]);
+  }, [result]);
   return (
     <div className="copy-command">
       <code className="command-line">{text}</code>
-      <CopyButton label={label} copied={copied} onClick={() => void copyText(text).then(setCopied)} />
-      <span className="visually-hidden" role="status">
-        {copied ? "Copied" : ""}
+      <CopyButton label={label} copied={result === "copied"} onClick={() => void copyText(text).then((ok) => setResult(ok ? "copied" : "failed"))} />
+      <span className={result === "failed" ? "copy-refused" : "visually-hidden"} role="status">
+        {result === "failed" ? `${copyRefused} Select the text and copy it.` : result === "copied" ? "Copied" : ""}
       </span>
     </div>
   );

@@ -971,7 +971,7 @@ export function Audit() {
       <H2>What it does not hold</H2>
       <ul>
         <li>Passwords, values of rows, and values of Redis keys.</li>
-        <li>What an API key only read. Its first use from each address is listed.</li>
+        <li>What an API key only read. Its first use from each address is listed, up to 20 addresses in a day.</li>
         <li>What you type in the terminal. Only that it was opened and ended.</li>
         <li>What somebody does with psql, pgAdmin, Redis Insight or in an application.</li>
       </ul>

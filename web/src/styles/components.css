@@ -173,6 +173,11 @@ code {
   margin: 0;
 }
 
+.copy-refused {
+  flex-basis: 100%;
+  color: var(--danger);
+}
+
 /* What a command does to the server, in words. The same two everywhere. */
 .command-effect {
   color: var(--ink);
@@ -289,7 +294,7 @@ button {
   transition: none !important;
 }
 
-:where(button, .nav-item, .brand-home) {
+:where(button, .nav-item, .brand-home, .text-button) {
   -webkit-tap-highlight-color: transparent;
   transition:
     background-color var(--motion-fast) ease,
@@ -882,6 +887,7 @@ label {
     mask-image: linear-gradient(to left, transparent, black var(--edge));
     animation: more-to-the-side linear both;
     animation-timeline: scroll(self inline);
+    animation-range: calc(100% - 40px) 100%;
   }
 }
 
@@ -891,12 +897,13 @@ label {
     mask-image: linear-gradient(to top, transparent, black var(--edge));
     animation: more-to-the-side linear both;
     animation-timeline: scroll(self block);
+    animation-range: calc(100% - 40px) 100%;
   }
 }
 
+/* Over the last 40px the edge is as wide as what is still out of sight, so it never dims what ends there. */
 @keyframes more-to-the-side {
-  0%,
-  85% {
+  0% {
     --edge: 40px;
   }
 

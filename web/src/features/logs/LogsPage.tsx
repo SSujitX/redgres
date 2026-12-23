@@ -7,7 +7,7 @@ import { copyText } from "../../text/copyText";
 import { displayText } from "../../text/displayText";
 import { countOf } from "../../text/formatCount";
 import { LogReader, type LogView as LogViewState } from "./LogReader";
-import { asFile, belongsTo, isFiltered, logText, nothingFound, originBeside, spans, splitMatches } from "./lines";
+import { asFile, belongsTo, isFiltered, logText, nothingFound, originBeside, spans, splitMatches, folderAndFile } from "./lines";
 import { arrangeSources, type NamedSource, type SourceGroup } from "./sources";
 
 const unavailable = "The logs of this server are unavailable.";
@@ -235,7 +235,9 @@ function LogView({ source, groups, missing, onChoose }: LogViewProps) {
             <h2 id="log-name">{source.name}</h2>
             {beside ? (
               <p className="log-origin identifier" title={beside}>
-                {beside}
+                {folderAndFile(beside).map((part, index) => (
+                  <span key={index}>{part}</span>
+                ))}
               </p>
             ) : null}
           </div>

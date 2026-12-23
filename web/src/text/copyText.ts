@@ -1,3 +1,6 @@
+/** What a page says then. What to do instead follows it. */
+export const copyRefused = "The browser did not allow copying.";
+
 /** Resolves to false when the browser refused the copy. */
 export async function copyText(value: string): Promise<boolean> {
   if (value === "") {

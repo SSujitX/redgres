@@ -120,6 +120,18 @@
   min-width: 104px;
 }
 
+/* "Copied" stands where the longer words stood, and the button keeps their width. */
+.copy-done {
+  display: inline-grid;
+  justify-items: start;
+}
+
+.copy-done::after {
+  content: attr(data-was);
+  height: 0;
+  visibility: hidden;
+}
+
 .copy-button .ui-icon {
   transition:
     opacity var(--motion-fast) ease,

@@ -196,8 +196,9 @@
   }
 }
 
-/* A low window: the pages stay in view as long as they can. What does not fit fades out at the lower edge. */
-@media (max-height: 719px) and (pointer: fine) {
+/* A window too low for rows of 34px: the pages stay in view as long as they can. What does not fit fades out at the
+   lower edge. */
+@media (max-height: 728px) and (pointer: fine) {
   .app-sidebar .app-nav {
     --nav-gap: 8px;
     --nav-row: 30px;
@@ -813,7 +814,7 @@
 
 @media (min-width: 768px) and (max-width: 1023px) and (max-height: 799px) and (pointer: fine) {
   .app-sidebar .app-nav {
-    --nav-row: 34px;
+    --nav-row: 33px;
   }
 }
 
@@ -827,6 +828,7 @@
     mask-image: linear-gradient(to top, transparent, black var(--edge));
     animation: more-to-the-side linear both;
     animation-timeline: scroll(self block);
+    animation-range: calc(100% - 40px) 100%;
   }
 
   /* Out of sight, but still the name of the link. */

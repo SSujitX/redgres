@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { LogEntry, LogQuery } from "../../api/logs";
-import { asFile, logText, nothingFound, originBeside, splitMatches } from "./lines";
+import { asFile, folderAndFile, logText, nothingFound, originBeside, splitMatches } from "./lines";
 import { arrangeSources } from "./sources";
 
 const entry: LogEntry = {
@@ -56,6 +56,12 @@ it("groups what can be read, and keeps apart what this server does not have", ()
     ["Other", ["something-new"]],
   ]);
   expect(missing.map((source) => source.name)).toEqual(["Docker"]);
+});
+
+it("parts a path into the folder and the file, and nothing else", () => {
+  expect(folderAndFile("/var/log/postgresql/postgresql-18-main.log")).toEqual(["/var/log/postgresql/", "postgresql-18-main.log"]);
+  expect(folderAndFile("redgres.service, systemd")).toEqual(["redgres.service, systemd"]);
+  expect(folderAndFile("a/b, c")).toEqual(["a/b, c"]);
 });
 
 it("says where a log comes from, and its one origin when that says more", () => {

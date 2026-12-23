@@ -333,8 +333,9 @@ test.describe("logs", () => {
 });
 
 test("every page stays within reach in a low window", async ({ shellPage: page }) => {
-  // The sidebar holds them all from 640px of height, the rail as well. Below, both scroll.
-  for (const [width, height] of [[1280, 640], [900, 640], [900, 768], [900, 800], [1280, 480], [900, 480]]) {
+  // The sidebar holds them all from 640px of height, the rail as well. Below, both scroll. The rows of the sidebar are
+  // lower under 729px: at 720 and 728px the fade once lay on the last page, which then looked turned off.
+  for (const [width, height] of [[1280, 640], [1280, 720], [1280, 728], [1280, 729], [900, 640], [900, 768], [900, 800], [1280, 480], [900, 480]]) {
     await page.setViewportSize({ width, height });
     await page.goto("/");
     const last = page.locator(".app-sidebar").getByRole("link", { name: "Documentation", exact: true });
@@ -342,6 +343,13 @@ test("every page stays within reach in a low window", async ({ shellPage: page }
       await last.scrollIntoViewIfNeeded();
     }
     await expect(last, `${width}x${height}`).toBeInViewport({ ratio: 1 });
+    const { over, edge } = await page.locator(".app-sidebar .app-nav").evaluate((nav) => ({
+      over: nav.scrollHeight - nav.clientHeight - nav.scrollTop,
+      edge: parseFloat(getComputedStyle(nav).getPropertyValue("--edge")),
+    }));
+    // The list ends with 8px of space, so what is out of sight or faded is at most that.
+    expect(over, `${width}x${height}`).toBeLessThanOrEqual(8);
+    expect(edge, `${width}x${height}`).toBeLessThanOrEqual(8);
     await last.click();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Documentation");
   }

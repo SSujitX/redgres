@@ -47,19 +47,31 @@ export function applyTheme(theme: Theme): void {
 
 export function useTheme() {
   const [theme, setTheme] = useState<Theme>(initialTheme);
+  const [chosen, setChosen] = useState(() => readStoredTheme() !== null);
 
+  useEffect(() => applyTheme(theme), [theme]);
+
+  // Until the owner chooses, the page changes along with the system.
   useEffect(() => {
-    applyTheme(theme);
+    if (chosen || typeof window.matchMedia !== "function") {
+      return;
+    }
+    const dark = window.matchMedia("(prefers-color-scheme: dark)");
+    const follow = () => setTheme(systemTheme());
+    dark.addEventListener("change", follow);
+    return () => dark.removeEventListener("change", follow);
+  }, [chosen]);
+
+  const toggle = useCallback(() => {
+    const next = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    setChosen(true);
     try {
-      window.localStorage.setItem(STORAGE_KEY, theme);
+      window.localStorage.setItem(STORAGE_KEY, next);
     } catch {
       // Storage may be unavailable; the theme still applies for this session.
     }
   }, [theme]);
-
-  const toggle = useCallback(() => {
-    setTheme((current) => (current === "dark" ? "light" : "dark"));
-  }, []);
 
   return { theme, toggle };
 }

@@ -46,6 +46,12 @@ export function splitMatches(text: string, query: string): string[] {
   return [...parts, text.slice(from)];
 }
 
+/** A path in two parts, so that a narrow window cuts the folder and keeps the name of the file. */
+export function folderAndFile(origin: string): string[] {
+  const parts = /^(\/\S*\/)([^/]+)$/.exec(origin);
+  return parts ? [parts[1], parts[2]] : [origin];
+}
+
 /**
  * What stands beside the name of a log: the file, unit or container it comes from. The journal is
  * the store of many logs and says nothing about this one. `shared` is the origin of all lines when

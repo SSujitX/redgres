@@ -151,11 +151,23 @@
 }
 
 .log-origin {
-  overflow: hidden;
+  display: flex;
+  min-width: 0;
   color: var(--muted);
   font-size: var(--text-sm);
+}
+
+.log-origin > span {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The folder gives way first. */
+.log-origin > :last-child:not(:only-child) {
+  flex: none;
+  max-width: 100%;
 }
 
 .log-choice {

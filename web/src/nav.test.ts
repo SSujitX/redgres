@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterDocs, lookupDoc, visibleNavEntries } from "./nav";
+import { filterDocs, filterNav, lookupDoc, visibleNavEntries } from "./nav";
 
 describe("visibleNavEntries", () => {
   it("shows the same pages everywhere, so nothing moves while navigating", () => {
@@ -25,6 +25,24 @@ describe("visibleNavEntries", () => {
     expect(ids).toContain("system");
     expect(ids).toContain("domain");
     expect(ids).toContain("tools");
+  });
+});
+
+describe("filterNav", () => {
+  it.each([
+    ["key", ["redis-keys", "api-keys"]],
+    ["api key", ["api-keys"]],
+    ["new key", ["api-keys"]],
+    ["token", ["api-keys"]],
+    ["backup", ["system"]],
+    ["pgadmin", ["tools"]],
+    ["ssh", ["terminal"]],
+  ])("finds a page by another word for it: %s", (query, ids) => {
+    expect(filterNav(query).map((entry) => entry.id)).toEqual(ids);
+  });
+
+  it("finds nothing by the middle of such a word", () => {
+    expect(filterNav("oken")).toEqual([]);
   });
 });
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import CommandText from "../../components/CommandText";
 import CopyButton from "../../components/CopyButton";
-import { copyText } from "../../text/copyText";
+import { copyRefused, copyText } from "../../text/copyText";
 import type { CommandEffect, ServerCommand } from "./commands";
 import { commandPlace } from "./places";
 
@@ -87,9 +87,9 @@ export function CopyBlock({ text, name, secret, onTry }: CopyBlockProps) {
           </button>
         ) : null}
       </div>
-      <p className={result === "failed" ? "doc-copy-status" : "visually-hidden"} role="status">
+      <p className={result === "failed" ? "copy-refused" : "visually-hidden"} role="status">
         {result === "failed"
-          ? `The browser did not allow copying. ${secret ? "Copy the text, and put the whole key into it yourself." : "Select the text and copy it."}`
+          ? `${copyRefused} ${secret ? "Copy the text, and put the whole key into it yourself." : "Select the text and copy it."}`
           : result === "copied"
             ? "Copied"
             : ""}

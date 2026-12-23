@@ -277,10 +277,6 @@
   gap: var(--space-2);
 }
 
-.doc-copy-status {
-  color: var(--danger);
-}
-
 .doc-case {
   margin-top: var(--space-6);
 }
@@ -409,11 +405,14 @@
   }
 }
 
-@media (max-width: 1023px) {
+/* Beside the contents a command would have too little room here, and break inside its paths. */
+@media (max-width: 1279px) {
   .docs-page-reading .docs-index {
     display: none;
   }
+}
 
+@media (max-width: 1023px) {
   .doc-article {
     margin: 0 auto;
   }
@@ -446,8 +445,10 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: var(--space-7);
   }
+}
 
-  /* Reading: the contents become a narrow table of contents beside the article. */
+/* Reading: the contents become a narrow table of contents beside the article. */
+@media (min-width: 1280px) {
   .docs-page-reading {
     display: grid;
     grid-template-columns: 232px minmax(0, 1fr);
@@ -511,7 +512,7 @@
 }
 
 /* Touch needs the height also where the contents stand beside the article. */
-@media (min-width: 1024px) and (pointer: coarse) {
+@media (min-width: 1280px) and (pointer: coarse) {
   .docs-page-reading .docs-link {
     min-height: 44px;
   }
