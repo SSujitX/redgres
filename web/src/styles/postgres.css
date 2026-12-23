@@ -166,6 +166,11 @@
     gap: 4px 41px;
   }
 
+  /* A server without PgBouncer has only one. */
+  .db-connect dl:has(> .db-connect-row:only-child) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .db-connect-row {
     grid-row: span 2;
     grid-template-rows: subgrid;

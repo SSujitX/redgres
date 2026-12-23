@@ -1206,19 +1206,11 @@ ol.strip-names {
 
   .sheet-search {
     flex: 1 1 100%;
+    max-width: none;
   }
 
   .sheet-search > select {
     flex-basis: 7.5rem;
-  }
-
-  .sheet-search > .text-button {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    min-height: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
   }
 
   /* The range beside it says what the number is. */
@@ -1236,6 +1228,19 @@ ol.strip-names {
 
   .change-bar.has-changes > button {
     flex: 1 1 auto;
+  }
+}
+
+/* The search key of the phone does the same. The button shows itself to a keyboard. */
+@media (max-width: 479px) {
+  .sheet-search > .text-button:not(:focus-visible) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
 
