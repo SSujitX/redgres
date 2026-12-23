@@ -486,7 +486,9 @@
     font-weight: 500;
     opacity: 0;
     pointer-events: none;
-    transform: translate(-50%, -3px);
+    /* Not part of what moves, or the word would cross the edge while a window gets narrower. */
+    translate: -50%;
+    transform: translateY(-3px);
     transition:
       opacity var(--motion-fast) ease,
       transform var(--motion-fast) var(--ease-out);
@@ -494,7 +496,7 @@
 
   .topbar-health:focus-visible .aggregate-health-copy {
     opacity: 1;
-    transform: translate(-50%, 0);
+    transform: none;
   }
 }
 
@@ -507,7 +509,7 @@
 @media (hover: hover) and (pointer: fine) and (max-width: 1023px) {
   .topbar-health:hover .aggregate-health-copy {
     opacity: 1;
-    transform: translate(-50%, 0);
+    transform: none;
   }
 }
 
