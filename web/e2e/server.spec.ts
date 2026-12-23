@@ -54,7 +54,7 @@ async function mockTerminal(page: Page) {
     const body = route.request().postDataJSON() as { password: string };
     return body.password === password
       ? route.fulfill({ json: { terminal: { key: "stream-key", resumed: false, user: "root", host: "db1", started_at: started } } })
-      : route.fulfill({ status: 403, json: { error: { code: "forbidden", message: "The terminal password is wrong" } } });
+      : route.fulfill({ status: 403, json: { error: { code: "reauth_required", message: "This is not your Redgres password" } } });
   });
   await page.route("**/api/v1/terminal/end", (route) => {
     shell.streams.at(-1)?.send(JSON.stringify({ type: "closed", reason: "ended" }));
@@ -95,22 +95,22 @@ async function mockTerminal(page: Page) {
 
 async function openTerminal(page: Page) {
   await page.goto("/terminal");
-  await page.getByLabel("Terminal password").fill(password);
+  await page.getByLabel("Your Redgres password").fill(password);
   await page.keyboard.press("Enter");
   await expect(page.getByText("Connected", { exact: true })).toBeAttached();
 }
 
 test.describe("terminal", () => {
-  test("asks for its password, and opens a shell under the policy of the console", async ({ shellPage: page }) => {
+  test("asks for the Redgres password, and opens a shell under the policy of the console", async ({ shellPage: page }) => {
     const shell = await mockTerminal(page);
     await underPolicy(page, "/terminal");
     await page.goto("/terminal");
-    const field = page.getByLabel("Terminal password");
+    const field = page.getByLabel("Your Redgres password");
     await expect(field).toBeFocused();
     await expect(field).toHaveAttribute("type", "password");
     await field.fill("wrong");
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("alert")).toHaveText("The terminal password is wrong.");
+    await expect(page.getByRole("alert")).toHaveText("This is not your Redgres password.");
     await expect(field).toHaveValue("");
     expect(shell.streams).toHaveLength(0);
 
@@ -180,7 +180,7 @@ test.describe("terminal", () => {
     await page.locator('[data-article="commands"]').click();
     await page.getByRole("button", { name: /^Put into terminal/ }).first().click();
     await expect(page.getByText("After you connect, this will be at the prompt:")).toBeVisible();
-    await page.getByLabel("Terminal password").fill(password);
+    await page.getByLabel("Your Redgres password").fill(password);
     await page.keyboard.press("Enter");
     await expect.poll(() => shell.typed, { timeout: 10_000 }).toMatch(/^\u001b\[200~.+\u001b\[201~$/);
     expect(shell.typed).not.toContain("\r");
@@ -196,7 +196,7 @@ test.describe("terminal", () => {
     await dialog.getByRole("button", { name: "End shell" }).click();
     await expect(page.getByText("The shell ended.")).toBeVisible();
     await page.getByRole("button", { name: "New shell" }).click();
-    await expect(page.getByLabel("Terminal password")).toBeFocused();
+    await expect(page.getByLabel("Your Redgres password")).toBeFocused();
   });
 
   test("nothing is lost sideways at any size, and the last line stays in view", async ({ shellPage: page }) => {

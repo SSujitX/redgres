@@ -13,8 +13,9 @@ import (
 	"github.com/SSujitX/redgres/internal/securefile"
 )
 
-// DefaultDir holds the terminal password. Only root can open it, which is the
-// point: the web process must not be able to read or replace the hash.
+// DefaultDir holds a hash of the owner password that belongs to the terminal
+// alone. Only root can open it, which is the point: the web process can rewrite
+// the hash in its own database, and must not get a root shell by that.
 const DefaultDir = "/var/lib/redgres-terminal"
 
 const (
@@ -29,8 +30,8 @@ const (
 )
 
 var (
-	ErrOff      = errors.New("no terminal password is set")
-	ErrPassword = errors.New("terminal password is not correct")
+	ErrOff      = errors.New("the terminal is off")
+	ErrPassword = errors.New("the password is not the one the terminal knows")
 )
 
 // PasswordError is ErrPassword together with the lock this attempt began. Wait
@@ -43,9 +44,9 @@ func (e PasswordError) Is(target error) bool { return target == ErrPassword }
 // LockedError says how long wrong passwords keep the terminal closed.
 type LockedError struct{ Wait time.Duration }
 
-func (e LockedError) Error() string { return "too many wrong terminal passwords" }
+func (e LockedError) Error() string { return "too many wrong passwords for the terminal" }
 
-// Passwords keeps the hash of the terminal password and the wrong attempts.
+// Passwords keeps the hash the terminal checks and the wrong attempts.
 // Its methods are not safe for use at the same time; the helper serializes them.
 type Passwords struct{ Dir string }
 
@@ -75,6 +76,15 @@ func (p Passwords) Set(password string, now time.Time) error {
 		return err
 	}
 	return p.write(attemptsName, storedAttempts{})
+}
+
+// Change replaces the password for a caller who knows the current one. A wrong one
+// counts as it does at the opening, so this is no second way to guess.
+func (p Passwords) Change(current, next string, now time.Time) error {
+	if err := p.Check(current, now); err != nil {
+		return err
+	}
+	return p.Set(next, now)
 }
 
 // Remove turns the terminal off. It is no error when it is off already.
@@ -154,7 +164,7 @@ func (p Passwords) password() (storedPassword, error) {
 		return stored, ErrOff
 	}
 	if err == nil && stored.Hash == "" {
-		err = errors.New("the stored terminal password is empty")
+		err = errors.New("the stored hash of the terminal is empty")
 	}
 	return stored, err
 }

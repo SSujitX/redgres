@@ -6,9 +6,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,12 +36,23 @@ const (
 	terminalReasonSignedOut = "signed_out"
 	terminalReasonDenied    = "denied"
 
-	terminalPasswordMessage = "The terminal password is not correct"
-	terminalLockedMessage   = "Too many wrong terminal passwords. Try again later."
+	terminalPasswordMessage = "This is not your Redgres password"
+	terminalOlderMessage    = "This is your Redgres password, but the terminal still has an older one. Give it this one on the server: sudo /opt/redgres/current/redgres terminal on"
+	terminalLockedMessage   = "Too many wrong passwords for the terminal. Try again later."
 	terminalOffMessage      = "The terminal is off. Turn it on on the server: sudo /opt/redgres/current/redgres terminal on"
 	terminalInsecureMessage = "The terminal opens over HTTPS only, or from the server itself"
 	terminalMissingMessage  = "The terminal helper on the server does not answer"
 	terminalSizeMessage     = "The size of the terminal is not valid"
+)
+
+// What a change of the owner password did to the terminal, as API.md names it.
+const (
+	terminalFollowed  = "changed"
+	terminalNotOn     = "off"
+	terminalUnchanged = "unchanged"
+	terminalUnknown   = "unknown"
+
+	terminalChangeTimeout = 10 * time.Second
 )
 
 // terminalTimes are the intervals of one stream. Tests shorten them.
@@ -138,7 +151,7 @@ func (s *Server) handleTerminalOpen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.Password == "" || len(body.Password) > auth.MaxPasswordBytes {
-		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "Enter the terminal password", map[string]string{"password": "required"})
+		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "Enter your Redgres password", map[string]string{"password": "required"})
 		return
 	}
 	caller := terminalCaller(r)
@@ -152,7 +165,7 @@ func (s *Server) handleTerminalOpen(w http.ResponseWriter, r *http.Request) {
 	}
 	opened, err := s.terminalClient().Open(r.Context(), caller, terminalOwner(sessionFrom(r)), body.Password, body.Cols, body.Rows)
 	if err != nil {
-		s.refuseTerminal(w, r, err, record)
+		s.refuseTerminal(w, r, err, body.Password, record)
 		return
 	}
 	if err := record("success", opened.Resumed); err != nil {
@@ -171,7 +184,7 @@ func (s *Server) handleTerminalOpen(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) refuseTerminal(w http.ResponseWriter, r *http.Request, err error, record func(string, bool) error) {
+func (s *Server) refuseTerminal(w http.ResponseWriter, r *http.Request, err error, password string, record func(string, bool) error) {
 	var locked hostterm.LockedError
 	if errors.As(err, &locked) {
 		_ = record("rate_limited", false)
@@ -186,6 +199,10 @@ func (s *Server) refuseTerminal(w http.ResponseWriter, r *http.Request, err erro
 		if wrong.Wait > 0 {
 			// This attempt was one too many: the terminal is locked from now on.
 			retryAfter(w, wrong.Wait)
+		} else if s.isOwnerPassword(r, password) {
+			// The one case in which trying again never helps.
+			s.writeErrorFields(w, r, http.StatusForbidden, CodeReauthRequired, terminalOlderMessage, map[string]string{"password": "older"})
+			return
 		}
 		s.writeError(w, r, http.StatusForbidden, CodeReauthRequired, terminalPasswordMessage)
 	case errors.Is(err, hostterm.ErrOff):
@@ -194,6 +211,49 @@ func (s *Server) refuseTerminal(w http.ResponseWriter, r *http.Request, err erro
 		s.terminalFailed(r, "open", err)
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, terminalMissingMessage)
 	}
+}
+
+// isOwnerPassword is asked only after the helper has counted the same password as
+// wrong, so it gives nobody more attempts than the helper does.
+func (s *Server) isOwnerPassword(r *http.Request, password string) bool {
+	owner, err := auth.LookupOwnerByUsername(s.db, sessionFrom(r).Username)
+	return err == nil && auth.Verify(owner.PasswordHash, password) == nil
+}
+
+// changeTerminalPassword gives the terminal the password the owner has just
+// chosen. The owner password is changed already and stays so, whatever happens here.
+func (s *Server) changeTerminalPassword(r *http.Request, current, next string) string {
+	// The owner may close the page, and the change still has to arrive.
+	ctx, stop := context.WithTimeout(context.WithoutCancel(r.Context()), terminalChangeTimeout)
+	defer stop()
+	caller := terminalCaller(r)
+	err := s.terminalClient().ChangePassword(ctx, caller, current, next)
+	state, outcome := terminalUnchanged, "failure"
+	var locked hostterm.LockedError
+	switch {
+	case err == nil:
+		state, outcome = terminalFollowed, "success"
+	case errors.Is(err, hostterm.ErrOff), errors.Is(err, roothelper.ErrUnavailable) && !s.terminalInstalled():
+		return terminalNotOn
+	case errors.As(err, &locked):
+		outcome = "rate_limited"
+	case errors.Is(err, roothelper.ErrUnavailable):
+		state = terminalUnknown
+	}
+	if err != nil {
+		s.terminalFailed(r, "password", err)
+	}
+	if err := s.audit.Record(caller.Actor, "terminal.password", terminalTarget, outcome, requestID(r), caller.Client, nil); err != nil {
+		s.terminalFailed(r, "password", err)
+	}
+	return state
+}
+
+// terminalInstalled reports whether the helper ever ran here. When it is silent,
+// that is all the web process can tell: the directory is for root alone.
+func (s *Server) terminalInstalled() bool {
+	_, err := os.Lstat(s.terminalDir)
+	return !errors.Is(err, fs.ErrNotExist)
 }
 
 func retryAfter(w http.ResponseWriter, wait time.Duration) {

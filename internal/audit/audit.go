@@ -55,6 +55,7 @@ var allowedMetadataKeys = map[string]map[string]struct{}{
 	"settings.storage":            keySet("from", "to"),
 	"terminal.open":               keySet("resumed"),
 	"terminal.end":                keySet(),
+	"terminal.password":           keySet(),
 	"apikey.create":               keySet("name", "capabilities", "expires_at"),
 	"apikey.delete":               keySet("name"),
 	"apikey.use":                  keySet("name"),

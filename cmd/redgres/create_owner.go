@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -93,7 +94,24 @@ func createOwner(args []string) error {
 		}
 	}
 	fmt.Fprintln(os.Stderr, "owner created")
-	return nil
+	return terminalFollows(*sqlitePath, password)
+}
+
+// terminalFollows keeps the password of the terminal the same as the owner
+// password. Tests replace it.
+var terminalFollows = func(database, password string) error {
+	root := os.Geteuid() == 0
+	command, err := newTerminalCommand()
+	if err != nil {
+		// Only root and the service can read the environment file, and nobody else
+		// can write the state of the service.
+		if root {
+			return fmt.Errorf("the owner has the new password. If the terminal is on, give it the same one: %s: %w", turnTerminalOn, err)
+		}
+		return nil
+	}
+	command.out = os.Stderr
+	return command.follow(context.Background(), root, database, password)
 }
 
 func writeOwnerPasswordFifo(path, password string) error {

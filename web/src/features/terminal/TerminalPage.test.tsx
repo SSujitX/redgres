@@ -36,7 +36,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const show = () => render(<TerminalPage csrf="csrf" onOpenDomain={vi.fn()} />);
+const show = () => render(<TerminalPage csrf="csrf" username="admin" onOpenDomain={vi.fn()} />);
 
 it.each<[TerminalInfo["state"], string, string]>([
   ["off", "Turn it on from the server", "sudo /opt/redgres/current/redgres terminal on"],
@@ -47,30 +47,49 @@ it.each<[TerminalInfo["state"], string, string]>([
   show();
   expect(await screen.findByRole("heading", { name: heading })).toBeInTheDocument();
   expect(screen.getByText(command)).toBeInTheDocument();
-  expect(screen.queryByLabelText("Terminal password")).toBeNull();
+  expect(screen.queryByLabelText("Your Redgres password")).toBeNull();
 });
 
 it("says what the password opens, and clears a wrong one", async () => {
-  openAnswer = () => Response.json({ error: { code: "forbidden", message: "The terminal password is wrong" } }, { status: 403 });
+  openAnswer = () => Response.json({ error: { code: "reauth_required", message: "This is not your Redgres password" } }, { status: 403 });
   show();
-  const field = await screen.findByLabelText("Terminal password");
+  const field = await screen.findByLabelText("Your Redgres password");
   expect(field).toHaveFocus();
+  // A password manager fills in the sign-in of the console.
+  expect(field).toHaveAttribute("autocomplete", "current-password");
+  expect(document.querySelector('input[autocomplete="username"]')).toHaveValue("admin");
   expect(field).toHaveAccessibleDescription("Every command runs as root on db1.");
   fireEvent.click(screen.getByRole("button", { name: "Connect" }));
   expect(opened).toEqual([]);
   fireEvent.change(field, { target: { value: "wrong one" } });
   fireEvent.click(screen.getByRole("button", { name: "Connect" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("The terminal password is wrong");
+  expect(await screen.findByRole("alert")).toHaveTextContent("This is not your Redgres password");
   expect(opened).toEqual([{ password: "wrong one", cols: 80, rows: 24 }]);
   expect(field).toHaveValue("");
   expect(field).toHaveFocus();
+});
+
+it("gives the command when the terminal still has an older password", async () => {
+  const older = { code: "reauth_required", message: "older", fields: { password: "older" } };
+  openAnswer = () => Response.json({ error: older }, { status: 403 });
+  show();
+  const field = await screen.findByLabelText("Your Redgres password");
+  fireEvent.change(field, { target: { value: "the right one" } });
+  fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("the terminal still has an older one");
+  expect(screen.getByText("sudo /opt/redgres/current/redgres terminal on")).toBeInTheDocument();
+  openAnswer = () => Response.json({ error: { code: "reauth_required", message: "This is not your Redgres password" } }, { status: 403 });
+  fireEvent.change(field, { target: { value: "wrong one" } });
+  fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("This is not your Redgres password"));
+  expect(screen.queryByText("sudo /opt/redgres/current/redgres terminal on")).toBeNull();
 });
 
 it("lets nobody try again before the wait is over", async () => {
   openAnswer = () =>
     Response.json({ error: { code: "rate_limited", message: "Too many wrong passwords" } }, { status: 429, headers: { "Retry-After": "30" } });
   show();
-  const field = await screen.findByLabelText("Terminal password");
+  const field = await screen.findByLabelText("Your Redgres password");
   fireEvent.change(field, { target: { value: "wrong one" } });
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Connect" })));
   await waitFor(() => expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled());
@@ -80,9 +99,9 @@ it("lets nobody try again before the wait is over", async () => {
 
 it("says that the fifth wrong password locked it, and how long, in one message", async () => {
   openAnswer = () =>
-    Response.json({ error: { code: "reauth_required", message: "The terminal password is not correct" } }, { status: 403, headers: { "Retry-After": "60" } });
+    Response.json({ error: { code: "reauth_required", message: "This is not your Redgres password" } }, { status: 403, headers: { "Retry-After": "60" } });
   show();
-  fireEvent.change(await screen.findByLabelText("Terminal password"), { target: { value: "wrong one" } });
+  fireEvent.change(await screen.findByLabelText("Your Redgres password"), { target: { value: "wrong one" } });
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Connect" })));
   await waitFor(() => expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled());
   expect(screen.getAllByRole("alert")).toHaveLength(1);

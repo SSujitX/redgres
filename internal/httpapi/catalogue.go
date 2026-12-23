@@ -72,7 +72,7 @@ const (
 	consoleSwitches = "The switches are the owner's second lock. A key works within them and cannot turn them."
 	consoleAccess   = "It opens a port of this server to others. Only the owner decides that."
 	consoleStorage  = "A key that could shorten the logs and the audit log could hide what it did."
-	consoleTerminal = "The terminal is a root shell. It opens only for the owner, with its own password."
+	consoleTerminal = "The terminal is a root shell. It opens only for the owner, who types the owner password for it."
 	consoleDomain   = "The domain and its access rules are the door to this console. A mistake there locks the owner out."
 	consoleTools    = "It opens pgAdmin or Redis Insight in the owner's browser. They have no limits of their own."
 

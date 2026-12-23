@@ -1281,6 +1281,48 @@ describe("App session and login", () => {
     expect(screen.getByLabelText("Current password")).toHaveValue("");
   });
 
+  it.each([
+    ["unchanged", "the terminal still asks for the old one"],
+    ["unknown", "the terminal did not answer"],
+    ["changed", ""],
+    ["off", ""],
+  ])("says at the sign-in what a new password did to the terminal: %s", async (terminal, words) => {
+    stubFetch((url) => {
+      if (url.includes("/api/v1/session")) {
+        return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "c".repeat(64) });
+      }
+      if (url.includes("/api/v1/auth/password")) {
+        return jsonResponse(200, { ok: true, terminal });
+      }
+      if (url.includes("/api/v1/auth/login")) {
+        return jsonResponse(401, { error: { code: "unauthorized", message: "Invalid username or password" } });
+      }
+      return unknownApi(url);
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "admin" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Change password" }));
+    fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "owner-secret-15" } });
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "owner-secret-16" } });
+    fireEvent.change(screen.getByLabelText("Confirm new password"), { target: { value: "owner-secret-16" } });
+    fireEvent.click(screen.getByRole("button", { name: "Change password" }));
+    const username = await screen.findByLabelText("Username");
+    const command = "sudo /opt/redgres/current/redgres terminal on";
+    if (words === "") {
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.queryByText(command)).toBeNull();
+      return;
+    }
+    expect(screen.getByRole("alert")).toHaveTextContent(words);
+    expect(screen.getByText(command)).toBeInTheDocument();
+    // A mistyped password must not take the command away.
+    fireEvent.change(username, { target: { value: "admin" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("Invalid username or password.")).toBeInTheDocument();
+    expect(screen.getByText(command)).toBeInTheDocument();
+  });
+
   it("logs out with the CSRF header and returns to login", async () => {
     const fetch = stubFetch((url, init) => {
       if (url.includes("/api/v1/session")) {

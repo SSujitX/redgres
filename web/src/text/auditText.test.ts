@@ -56,6 +56,7 @@ const recorded = [
   "apikey.use",
   "apikey.many_addresses",
   "apikey.refused",
+  "terminal.password",
   "tools.launch",
   "tools.pgadmin.reveal",
 ];

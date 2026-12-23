@@ -5,7 +5,7 @@ Documentation=https://github.com/SSujitX/redgres
 [Socket]
 ListenStream=/run/redgres-terminal.sock
 # Only root and redgres.service can ask for a shell. The helper checks the
-# caller as well, and it opens nothing without the terminal password.
+# caller as well, and it opens nothing without the password.
 SocketUser=root
 SocketGroup=redgres
 SocketMode=0660

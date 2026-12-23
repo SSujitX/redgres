@@ -19,6 +19,7 @@ import TerminalPage from "../terminal/TerminalPage";
 type PageProps = {
   section: Exclude<PageId, "overview" | "postgres">;
   csrf?: string;
+  username?: string;
   toolLinks?: ToolLinks;
   expertTools?: ExpertToolsStatus;
   oauthResult?: OAuthResult | null;
@@ -40,6 +41,7 @@ type PageProps = {
 export function SectionPage({
   section,
   csrf = "",
+  username = "",
   toolLinks = {},
   expertTools = {},
   oauthResult = null,
@@ -88,7 +90,7 @@ export function SectionPage({
   }
 
   if (section === "terminal") {
-    return <TerminalPage csrf={csrf} onOpenDomain={() => onNavigate("domain")} />;
+    return <TerminalPage csrf={csrf} username={username} onOpenDomain={() => onNavigate("domain")} />;
   }
 
   if (section === "api-keys" || section === "api-reference") {

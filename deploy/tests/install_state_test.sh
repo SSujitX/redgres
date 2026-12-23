@@ -694,7 +694,38 @@ t 'the report says how to turn the terminal on, and never that it is on by itsel
   : >"${W}/units/redgres-terminal.socket"
   [[ "$(redgres_finish_terminal_line)" == "off."*"redgres terminal on" ]]
   : >"${W}/terminal/password.json"
-  [[ "$(redgres_finish_terminal_line)" == "on "* ]]'
+  [[ "$(redgres_finish_terminal_line)" == "on."*"your Redgres password" ]]'
+t 'the terminal goes on only when chosen, and its password only through a pipe' '
+  redgres_opt_current_link() { printf "%s/current" "${W}"; }
+  mkdir -p "${W}/current"
+  printf "%s\n" "#!/bin/bash" "printf \"%s\n\" \"\$*\" >>${W}/args; env >>${W}/env; cat >>${W}/stdin; [[ ! -e ${W}/broken ]]" >"${W}/current/redgres"
+  chmod +x "${W}/current/redgres"
+  REDGRES_FINISH_OWNER_PASSWORD=terminal-canary
+  redgres_finish_turn_terminal_on >"${W}/out"
+  terminal_choice=no redgres_finish_turn_terminal_on >>"${W}/out"
+  [[ ! -e "${W}/args" && ! -s "${W}/out" ]]
+  terminal_choice=yes
+  redgres_finish_turn_terminal_on >>"${W}/out" 2>&1
+  [[ "$(cat "${W}/args")" == "terminal on --password-stdin" && "$(cat "${W}/stdin")" == terminal-canary && ! -s "${W}/out" ]]
+  : >"${W}/broken"
+  redgres_finish_turn_terminal_on >>"${W}/out" 2>&1
+  grep -q "could not be turned on" "${W}/out"
+  # A kept owner has a password that nobody here knows.
+  rm "${W}/args"; REDGRES_FINISH_OWNER_PASSWORD=""
+  redgres_finish_turn_terminal_on >>"${W}/out" 2>&1
+  [[ ! -e "${W}/args" ]] && grep -q "was not turned on" "${W}/out"
+  ! grep -q terminal-canary "${W}/out" "${W}/env"'
+t 'the summary of every public script says whether the terminal is on, and what is missing' '
+  export REDGRES_TERMINAL_DIR="${W}/terminal"; mkdir -p "${W}/terminal"
+  for script in install.sh install-dev.sh upgrade.sh scripts/install-summary.sh; do
+    rm -f "${W}/terminal/password.json"
+    eval "$(sed -n "/^redgres_summary_terminal() {/,/^}/p" "${REPO}/${script}")"
+    [[ "$(redgres_summary_terminal /opt/redgres 1)" == "off. To use it in the console: sudo /opt/redgres/current/redgres terminal on" ]]
+    [[ "$(redgres_summary_terminal /opt/redgres 0)" == *"create the owner first"*"redgres terminal on" ]]
+    : >"${W}/terminal/password.json"
+    [[ "$(redgres_summary_terminal /opt/redgres 1)" == "on."*"your Redgres password."* ]]
+    unset -f redgres_summary_terminal
+  done'
 t 'both units of the terminal say what the helper relies on' '
   units="${REPO}/deploy/systemd"
   grep -qx "ListenStream=/run/redgres-terminal.sock" "${units}/redgres-terminal.socket"

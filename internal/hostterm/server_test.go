@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/auth"
 	"github.com/SSujitX/redgres/internal/roothelper"
 )
 
@@ -272,12 +273,14 @@ func TestHelperIgnoresNonsense(t *testing.T) {
 	t.Parallel()
 	h := startHelper(t, nil)
 	for name, line := range map[string]string{
-		"unknown call":  `{"op":"exec","password":"x"}`,
-		"no call":       `{}`,
-		"unknown field": `{"op":"status","command":"id"}`,
-		"no session":    `{"op":"open","password":"` + goodPassword + `","cols":80,"rows":24}`,
-		"no size":       `{"op":"open","password":"` + goodPassword + `","owner":"x"}`,
-		"not JSON":      `GET / HTTP/1.1`,
+		"unknown call":        `{"op":"exec","password":"x"}`,
+		"no call":             `{}`,
+		"unknown field":       `{"op":"status","command":"id"}`,
+		"no session":          `{"op":"open","password":"` + goodPassword + `","cols":80,"rows":24}`,
+		"no size":             `{"op":"open","password":"` + goodPassword + `","owner":"x"}`,
+		"not JSON":            `GET / HTTP/1.1`,
+		"no new password":     `{"op":"password","password":"` + goodPassword + `"}`,
+		"a weak new password": `{"op":"password","password":"` + goodPassword + `","new_password":"short"}`,
 	} {
 		conn, err := roothelper.Dial(context.Background(), h.Path)
 		if err != nil {
@@ -292,6 +295,9 @@ func TestHelperIgnoresNonsense(t *testing.T) {
 	}
 	if len(h.shells) != 0 {
 		t.Fatal("nonsense started a shell")
+	}
+	if err := h.Passwords.Check(goodPassword, time.Now()); err != nil {
+		t.Fatalf("nonsense changed the password: %v", err)
 	}
 
 	opened := h.mustOpen(t)
@@ -320,6 +326,12 @@ func TestHelperChecksTheCaller(t *testing.T) {
 	if _, err := h.Status(context.Background()); !errors.Is(err, roothelper.ErrUnavailable) {
 		t.Fatalf("err = %v", err)
 	}
+	if err := h.ChangePassword(context.Background(), caller, goodPassword, "the next long password"); !errors.Is(err, roothelper.ErrUnavailable) {
+		t.Fatalf("err = %v", err)
+	}
+	if err := h.Passwords.Check(goodPassword, time.Now()); err != nil {
+		t.Fatalf("a stranger changed the password: %v", err)
+	}
 	eventually(t, "the journal entry", func() bool { return strings.Contains(h.log.String(), "terminal caller refused") })
 }
 
@@ -339,6 +351,79 @@ func TestLockSendsThePageAway(t *testing.T) {
 	}
 	if !h.mustOpen(t).Resumed {
 		t.Fatal("the shell did not go on")
+	}
+}
+
+func TestChangePassword(t *testing.T) {
+	t.Parallel()
+	const next = "the next long password"
+	h := startHelper(t, nil)
+	ctx := context.Background()
+	opened := h.mustOpen(t)
+	stream := h.mustAttach(t, opened.Key, 0)
+
+	if err := h.ChangePassword(ctx, caller, "wrong password", next); !errors.Is(err, ErrPassword) {
+		t.Fatalf("err = %v", err)
+	}
+	if err := h.Passwords.Check(goodPassword, time.Now()); err != nil {
+		t.Fatalf("a wrong password changed it: %v", err)
+	}
+	if err := h.ChangePassword(ctx, caller, goodPassword, next); err != nil {
+		t.Fatal(err)
+	}
+	if event, err := stream.Next(); err != nil || event.Closed == nil || event.Closed.Reason != ReasonLocked {
+		t.Fatalf("event = %+v, %v", event, err)
+	}
+	if _, err := h.Open(ctx, caller, owner, goodPassword, 80, 24); !errors.Is(err, ErrPassword) {
+		t.Fatalf("the old password: %v", err)
+	}
+	if again, err := h.Open(ctx, caller, owner, next, 80, 24); err != nil || !again.Resumed {
+		t.Fatalf("the shell did not go on: %+v, %v", again, err)
+	}
+
+	for range freeAttempts {
+		if err := h.ChangePassword(ctx, caller, "wrong password", goodPassword); !errors.Is(err, ErrPassword) {
+			t.Fatal(err)
+		}
+	}
+	var locked LockedError
+	if err := h.ChangePassword(ctx, caller, next, goodPassword); !errors.As(err, &locked) || locked.Wait <= 0 {
+		t.Fatalf("after five wrong ones: %v", err)
+	}
+	if _, err := h.Open(ctx, caller, owner, next, 80, 24); !errors.As(err, &locked) {
+		t.Fatalf("the opening has a count of its own: %v", err)
+	}
+
+	if err := h.Passwords.Remove(); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.ChangePassword(ctx, caller, next, goodPassword); !errors.Is(err, ErrOff) {
+		t.Fatalf("while it is off: %v", err)
+	}
+	if _, err := h.Passwords.On(); !errors.Is(err, ErrOff) {
+		t.Fatal("a change turned the terminal on")
+	}
+	journal := h.log.String()
+	for _, want := range []string{"terminal password changed", "terminal password change refused", `"reason":"locked"`} {
+		if !strings.Contains(journal, want) {
+			t.Fatalf("the journal lacks %s:\n%s", want, journal)
+		}
+	}
+	if strings.Contains(journal, goodPassword) || strings.Contains(journal, next) {
+		t.Fatal("the journal holds a password")
+	}
+}
+
+// Written as JSON, such a password is six times as long.
+func TestLongestPasswordsFitIntoACall(t *testing.T) {
+	t.Parallel()
+	h := startHelper(t, nil)
+	first, second := strings.Repeat("<", auth.MaxPasswordBytes), strings.Repeat(">", auth.MaxPasswordBytes)
+	if err := h.Passwords.Set(first, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.ChangePassword(context.Background(), caller, first, second); err != nil {
+		t.Fatal(err)
 	}
 }
 
