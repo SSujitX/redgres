@@ -25,6 +25,10 @@ StandardError=journal
 # end is less than that and stays out.
 SyslogLevel=notice
 LogLevelMax=notice
+# The account of the console can start this job all the time. Its lines must not
+# push older entries, such as sign-ins, out of the journal.
+LogRateLimitIntervalSec=10min
+LogRateLimitBurst=60
 
 # After a kill it comes back and says that the action was cut off.
 Restart=on-abnormal
