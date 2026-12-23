@@ -1,0 +1,111 @@
+import { expect, it } from "vitest";
+import type { CareAction, CarePackage, CareRun, CareService, CareState } from "../../api/server";
+import {
+  chosenPackages,
+  lookFailure,
+  restartedBy,
+  runFailure,
+  runResult,
+  runStep,
+  runTitle,
+  sameStart,
+  takesConsoleAway,
+  updatesSentence,
+} from "./careText";
+
+const run = (more: Partial<CareRun>): CareRun => ({
+  id: "1",
+  action: "update",
+  running: false,
+  waiting: false,
+  step: "",
+  failed: "",
+  started_at: null,
+  ended_at: null,
+  ...more,
+});
+const pack = (name: string, security: boolean, ...restarts: CareService[]): CarePackage => ({ name, from: "1", to: "2", security, restarts });
+
+it("finds what is different in a new version, from the start of the number that changed", () => {
+  const changed = (from: string, to: string) => to.slice(sameStart(from, to));
+  expect(changed("3.0.13-0ubuntu3.5", "3.0.13-0ubuntu3.6")).toBe("6");
+  expect(changed("18.0-1.pgdg24.04+3", "18.1-1.pgdg24.04+2")).toBe("1-1.pgdg24.04+2");
+  expect(changed("2.9", "2.10")).toBe("10");
+  expect(changed("2.10", "2.11")).toBe("11");
+  expect(changed("2024a-3", "2024b-0")).toBe("2024b-0");
+  expect(changed("1:2.3", "1:2.3.1")).toBe("3.1");
+  expect(changed("9", "10")).toBe("10");
+});
+
+it("leaves out what was not chosen, and names what would go down in the order of the console", () => {
+  const packages = [pack("curl", true), pack("tzdata", false), pack("containerd.io", false, "redis"), pack("postgresql-18", true, "postgresql")];
+  const names = (...choice: ["all" | "security", boolean]) => chosenPackages(packages, ...choice).map(({ name }) => name);
+  expect(names("all", false)).toEqual(["curl", "tzdata"]);
+  expect(names("security", false)).toEqual(["curl"]);
+  expect(names("security", true)).toEqual(["curl", "postgresql-18"]);
+  expect(names("all", true)).toHaveLength(4);
+  expect(restartedBy(packages)).toEqual(["postgresql", "redis"]);
+  expect(restartedBy([{ ...packages[0], restarts: null }])).toEqual([]);
+});
+
+it("counts the updates in one sentence", () => {
+  const say = (package_count: number, security_count: number) => updatesSentence({ package_count, security_count } as CareState);
+  expect(say(0, 0)).toBe("Everything is up to date.");
+  expect(say(1, 1)).toBe("1 update is waiting, for security.");
+  expect(say(1, 0)).toBe("1 update is waiting, not for security.");
+  expect(say(14, 7)).toBe("14 updates are waiting, 7 of them for security.");
+  expect(say(4, 4)).toBe("4 updates are waiting, all for security.");
+});
+
+it("knows when silence is what everybody expects", () => {
+  expect([run({ action: "reboot" }), run({ action: "upgrade" }), run({ action: "restart", service: "tunnel" })].map(takesConsoleAway)).toEqual([true, true, true]);
+  expect([run({}), run({ action: "restart", service: "redis" })].map(takesConsoleAway)).toEqual([false, false]);
+});
+
+it("tells how an action went", () => {
+  expect(runResult(run({ updated: 12 }), true)).toBe("12 updates installed. The server needs a restart to use all of them.");
+  expect(runResult(run({ updated: 0 }), false)).toBe("There was nothing left to install.");
+  expect(runResult(run({ action: "clean", freed: 1.5 * 1024 ** 3 }), false)).toBe("1.5\u00a0GB freed.");
+  expect(runResult(run({ action: "restart", service: "redis" }), false)).toBe("Redis was restarted and answers again.");
+  expect(runResult(run({ action: "reboot" }), false)).toBe("The server was restarted and is back.");
+  expect(runResult(run({ action: "upgrade", version: "1.4.0" }), false)).toBe("Redgres 1.4.0 is installed.");
+  expect(runStep(run({ waiting: true }))).toBe("The server begins within some seconds.");
+  expect(runStep(run({ running: true, step: "a step of tomorrow" }))).toBe("The server is at work.");
+  expect(runTitle(run({ action: "a thing of tomorrow" as CareAction }))).toBe("Working");
+});
+
+const reasons = [
+  "invalid_request",
+  "packages_busy",
+  "changed",
+  "offline",
+  "no_space",
+  "packages_failed",
+  "service_failed",
+  "upgrade_failed",
+  "too_soon",
+  "interrupted",
+  "not_supported",
+  "internal",
+  "not_started",
+];
+
+it("has its own words and a next step for every reason, whatever the action was", () => {
+  const actions: CareAction[] = ["check", "update", "clean", "restart", "reboot", "upgrade"];
+  for (const action of actions) {
+    const texts = reasons.map((failed) => runFailure(run({ action, failed, service: action === "restart" ? "redis" : "" })).text);
+    expect(new Set(texts).size).toBe(reasons.length);
+    for (const text of texts) {
+      expect(text).not.toMatch(/undefined|_|  /);
+      expect(text).toMatch(/[.:]$/);
+    }
+  }
+  expect(runFailure(run({ failed: "no_space" })).next).toBe("clean");
+  expect(runFailure(run({ failed: "not_started" })).next).toBe("helper");
+  expect(runFailure(run({ action: "restart", service: "postgresql", failed: "service_failed" }))).toEqual({
+    text: "PostgreSQL did not come back. Its log says why.",
+    next: "logs",
+  });
+  expect(runFailure(run({ failed: "a reason of tomorrow" })).text).toContain("gave no reason");
+  expect(new Set(["offline", "packages_busy", "no_space", "packages_failed", "internal"].map(lookFailure)).size).toBe(5);
+});
