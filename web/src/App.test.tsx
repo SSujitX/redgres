@@ -8210,7 +8210,7 @@ describe("App session and login", () => {
     expect(within(redis).getByText("Clients")).toBeInTheDocument();
     expect(within(redis).getByText("4")).toHaveClass("metric");
     expect(within(redis).getByText("Used / max memory")).toBeInTheDocument();
-    expect(within(redis).getByText("1.0 MiB / Unlimited")).toHaveClass("metric");
+    expect(within(redis).getByText("1.0 MB / Unlimited")).toHaveClass("metric");
     expect(within(redis).getByText("Ops/s")).toBeInTheDocument();
     expect(within(redis).getByText("12")).toHaveClass("metric");
     expect(within(redis).getByText("DB size")).toBeInTheDocument();
@@ -8431,7 +8431,7 @@ describe("App session and login", () => {
     expect(within(postgres).queryByText("Ops/s")).not.toBeInTheDocument();
     expect(within(postgres).queryByText("8.2.1")).not.toBeInTheDocument();
     expect(within(redis).getByText("8.2.1")).toBeInTheDocument();
-    expect(within(redis).getByText("1.0 MiB / Unlimited")).toBeInTheDocument();
+    expect(within(redis).getByText("1.0 MB / Unlimited")).toBeInTheDocument();
     expect(redis).toHaveClass("status-card-redis");
     expect(postgres).not.toHaveClass("status-card-redis");
   });

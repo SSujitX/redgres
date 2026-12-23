@@ -218,11 +218,9 @@
 
 :is(.log-filters, .log-choice) select {
   min-height: var(--control);
-  padding: 0 var(--space-2);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-control);
-  background: var(--surface);
-  text-overflow: ellipsis;
+  background-color: var(--surface);
 }
 
 .log-search {

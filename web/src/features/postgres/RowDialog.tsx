@@ -127,7 +127,7 @@ export function OpenRowDialog({
                   readOnly={!editable || !column.editable || partial}
                   hint={
                     partial
-                      ? "This value is longer than 256 KiB. Only its start is shown, so it cannot be changed here."
+                      ? "This value is longer than 256 KB. Only its start is shown, so it cannot be changed here."
                       : editable && !column.editable
                         ? "PostgreSQL fills this column itself."
                         : ""

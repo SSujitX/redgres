@@ -440,7 +440,7 @@ describe("changing rows", () => {
     const meta = await within(row).findByLabelText(/^meta/);
     expect(calls.at(-1)?.url.searchParams.get("ref")).toBe("ref-1");
     expect(within(row).getByLabelText(/^email/)).toHaveAttribute("readonly");
-    expect(within(row).getByText(/longer than 256 KiB/)).toBeInTheDocument();
+    expect(within(row).getByText(/longer than 256 KB/)).toBeInTheDocument();
     expect(within(row).getByLabelText(/^full_name/)).toHaveAttribute("readonly");
     expect(within(row).getByRole("button", { name: "Review changes" })).toBeDisabled();
     fireEvent.change(meta, { target: { value: '{"a": 2}' } });

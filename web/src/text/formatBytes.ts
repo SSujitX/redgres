@@ -1,4 +1,4 @@
-const units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
+const units = ["B", "KB", "MB", "GB", "TB", "PB"];
 
 export function formatBytes(bytes: number): string {
   let value = bytes;
@@ -13,8 +13,8 @@ export function formatBytes(bytes: number): string {
 const prettyUnits = ["bytes", "kB", "MB", "GB", "TB", "PB"];
 
 /**
- * PostgreSQL's pg_size_pretty counts in steps of 1024 but writes "MB", so its
- * "7894 MB" is the "7.7 GiB" used elsewhere. Anything else is returned unchanged.
+ * PostgreSQL's pg_size_pretty writes "7894 MB" where the console says "7.7 GB".
+ * Anything else is returned unchanged.
  */
 export function formatPostgresSize(value: string): string {
   const match = /^(\d+) (\w+)$/.exec(value);

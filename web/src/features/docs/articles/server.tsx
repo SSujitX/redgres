@@ -585,7 +585,7 @@ export function FilesSettings() {
       <H2>The program</H2>
       <Terms>
         <Term name={<code>/opt/redgres/current</code>}>The version in use. Points to one of the releases.</Term>
-        <Term name={<code>/opt/redgres/releases</code>}>All installed versions.</Term>
+        <Term name={<code>/opt/redgres/releases</code>}>The version that runs, and the two before it.</Term>
         <Term name={<code>/etc/systemd/system/redgres.service</code>}>
           How Linux starts Redgres. Updates write it again, so do not edit it.
         </Term>

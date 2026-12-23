@@ -444,6 +444,25 @@ button:disabled {
     box-shadow var(--motion-fast) ease;
 }
 
+/* One arrow for every list, as far from the edge as the text is on the other side. */
+select {
+  appearance: none;
+  padding: 0 calc(var(--select-inset, var(--space-3)) + 18px) 0 var(--select-inset, var(--space-3));
+  background-image: var(--select-mark);
+  background-position: right var(--select-inset, var(--space-3)) center;
+  background-repeat: no-repeat;
+  background-size: 12px 12px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+@media (forced-colors: active) {
+  select {
+    appearance: auto;
+    background-image: none;
+  }
+}
+
 @media (hover: hover) and (pointer: fine) {
   :where(.field-stack, .value-field, .domain-page, .login-form) :where(input:not([type="checkbox"], [type="radio"], [readonly]), select, textarea):hover {
     border-color: var(--faint);

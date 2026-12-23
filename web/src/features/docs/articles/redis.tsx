@@ -38,7 +38,7 @@ export function RedisKeys() {
       <H2>What cannot be changed here</H2>
       <ul>
         <li>Values that are not plain text can be read but not changed.</li>
-        <li>A text is shown up to 256 KiB and can be changed up to 28 KiB.</li>
+        <li>A text is shown up to 256 KB and can be changed up to 28 KB.</li>
         <li>One save holds at most 100 changes.</li>
         <li>Items cannot be added to a list or removed from it.</li>
         <li>New keys come from your applications, not from this page.</li>

@@ -16,9 +16,9 @@ const unavailable = "These sizes could not be loaded. Try again.";
 const notSaved = "This setting could not be saved. Try again.";
 const lowShare = 0.1;
 
-/** The choices are named in MB and GB, so what they are compared with is as well. A number stays with its unit. */
+/** A number stays with its unit. */
 function sizeText(bytes: number): string {
-  return formatBytes(bytes).replace(".0 ", " ").replace("iB", "B").replace(" ", "\u00a0");
+  return formatBytes(bytes).replace(".0 ", " ").replace(" ", "\u00a0");
 }
 
 function limitText(mb: number): string {
