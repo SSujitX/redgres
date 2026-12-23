@@ -320,7 +320,7 @@ A ticket shows a real password. It opens after a create, a reveal or a rotation.
 
 ## System
 
-It answers whether everything is running, and whether the owner could get it back after a loss.
+It answers whether everything is running, whether the owner could get it back after a loss, and whether the disk has room.
 
 - The same five services as Overview, with **Refresh**. It shows no addresses, ports or error text.
 - **Backups** shows **Last backup**, **Last restore test** and **Copy on another server**.
@@ -330,6 +330,10 @@ It answers whether everything is running, and whether the owner could get it bac
 - Without a copy on another server the page says that losing this server also loses its backups.
 - If the backup state cannot be read, the page says so and the services stay.
 - Backups are read only here. [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md) describes how they run.
+- **Disk space** shows how much of the disk is free, what the server logs take (system, and PostgreSQL with PgBouncer), and how many audit entries there are since when. The owner chooses the most the server logs may take (256 MB to 5 GB) and how long the audit log is kept (30 days to 1 year, never more than 100,000 entries).
+- More is saved at once. Less deletes records, so a dialog says what goes and asks for the Redgres password; **Cancel** puts the old choice back. While one choice is being saved, that field takes no other.
+- The logs are checked every hour and can pass the limit in between, so the page does not promise a hard limit.
+- Under 10% of free space a warning says that a full disk stops PostgreSQL, and **What to do** opens the documentation there. A disk whose size cannot be told is left out; if the size of the logs cannot be read, the page says so and the choice still works. If reading again fails, the last answer stays below the message.
 - **Changes to your data** holds the six permissions of [Changing stored data](#changing-stored-data) as switches. Turning one on asks for the Redgres password; turning one off does not. A switch that the server configuration sets says so and cannot be moved.
 
 ## Expert tools

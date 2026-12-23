@@ -76,7 +76,7 @@ export function SectionPage({
   }
 
   if (section === "system") {
-    return <SystemPage csrf={csrf} onStatus={onStatus} />;
+    return <SystemPage csrf={csrf} onStatus={onStatus} onSelectArticle={onSelectArticle} />;
   }
 
   if (section === "domain") {

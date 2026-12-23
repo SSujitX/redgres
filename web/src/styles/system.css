@@ -1,4 +1,4 @@
-/* System: services and backups. Expert tools: two doors and who used them. */
+/* System: services, backups and disk space. Expert tools: two doors and who used them. */
 
 .service-list {
   margin: 0;
@@ -105,6 +105,96 @@
 .backup-facts .loading-line + .loading-line {
   width: 44%;
   margin: 10px 0 5px;
+}
+
+.storage-panel {
+  margin-top: var(--space-8);
+}
+
+.storage-panel > h2 {
+  margin-bottom: var(--space-3);
+}
+
+.storage-panel > :is(.form-warning, .storage-problem) {
+  margin-bottom: var(--space-5);
+}
+
+.storage-problem {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.storage-problem > .form-warning {
+  width: 100%;
+}
+
+.storage-rows {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+
+/* What is on the right has one width, so the bar and the choices share both edges. */
+.storage-rows > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 208px;
+  align-items: center;
+  gap: var(--space-2) var(--space-5);
+  min-height: 69px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.storage-rows p {
+  font-size: var(--text-sm);
+}
+
+.storage-rows select {
+  width: 100%;
+  min-height: var(--control);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  transition: opacity var(--motion-fast) ease 120ms;
+}
+
+.storage-rows select[aria-disabled="true"] {
+  opacity: 0.45;
+}
+
+.storage-rows .loading-line {
+  width: 100%;
+}
+
+.storage-rows h3 + .loading-line {
+  width: min(62%, 320px);
+  margin: 4px 0;
+}
+
+.storage-bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--surface-active);
+}
+
+.storage-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--muted);
+}
+
+.storage-bar-low > span {
+  background: var(--warning-mark);
+}
+
+.storage-note {
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
 }
 
 .change-switches {
@@ -217,6 +307,16 @@
 }
 
 @media (max-width: 767px) {
+  .storage-rows > li {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 10px;
+    padding: 14px 0;
+  }
+
+  .storage-rows select {
+    font-size: var(--text-md);
+  }
+
   .change-switch-groups {
     grid-template-columns: minmax(0, 1fr);
   }

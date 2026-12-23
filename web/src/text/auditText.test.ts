@@ -30,6 +30,7 @@ const recorded = [
   "redis.keys.expire",
   "redis.keys.delete",
   "settings.change",
+  "settings.storage",
   "postgres.database.create",
   "postgres.credential.reveal",
   "postgres.credential.rotate",

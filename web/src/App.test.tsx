@@ -1081,6 +1081,13 @@ function unknownApi(url: string) {
   if (url === "/api/v1/backup") {
     return jsonResponse(200, { configured: false });
   }
+  if (url === "/api/v1/storage") {
+    return jsonResponse(200, {
+      disk: null,
+      logs: { limit_mb: 1024, choices_mb: [512, 1024], used: null },
+      audit: { keep_days: 365, choices_days: [90, 365], max_events: 100000, events: 0, oldest_at: null },
+    });
+  }
   if (isConnectionUrl(url)) {
     return postgresConnectionAbsent();
   }
@@ -1382,8 +1389,8 @@ describe("App session and login", () => {
     fireEvent.click(search);
     fireEvent.change(screen.getByLabelText("Search pages, databases, and ACL users"), { target: { value: "audit" } });
     const searchDialog = screen.getByRole("dialog", { name: "Search" });
-    // The page and the article about it.
-    expect(within(searchDialog).getByRole("status")).toHaveTextContent("2 matching pages.");
+    // The page, the article about it, and the one about how long it is kept.
+    expect(within(searchDialog).getByRole("status")).toHaveTextContent("3 matching pages.");
     fireEvent.click(screen.getByRole("button", { name: "Close search" }));
     await waitFor(() => {
       expect(search).toHaveFocus();

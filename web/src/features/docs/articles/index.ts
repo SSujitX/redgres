@@ -22,6 +22,7 @@ import {
 import {
   Audit,
   Backups,
+  DiskSpace,
   ExpertTools,
   FilesSettings,
   FirewallPorts,
@@ -64,6 +65,7 @@ export const articleBodies: Record<DocArticleId, ComponentType> = {
   "files-settings": FilesSettings,
   "firewall-ports": FirewallPorts,
   "server-health": ServerHealth,
+  "disk-space": DiskSpace,
   "expert-tools": ExpertTools,
   "api-keys": ApiKeys,
   "api-assistants": ApiAssistants,
