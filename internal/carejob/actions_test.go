@@ -72,7 +72,7 @@ func TestUpdateThatFails(t *testing.T) {
 		"not all of it":  {func(s *server) { s.pkgs.done = 1 }, all, servercare.FailedPackages, true},
 		"service is off": {func(s *server) { s.pkgs.onInstall = func() { s.down = []string{"pgbouncer.service"} } }, all, servercare.FailedService, true},
 		"both failed": {func(s *server) {
-			s.pkgs.install = errors.New("exit 100")
+			s.pkgs.install = fail(servercare.FailedPackages, errors.New("exit 100"))
 			s.pkgs.onInstall = func() { s.down = []string{redisContainer} }
 		}, all, servercare.FailedService, true},
 	} {
@@ -90,6 +90,19 @@ func TestUpdateThatFails(t *testing.T) {
 		s.pkgs.extra, s.pkgs.fits, s.pkgs.download, s.pkgs.install, s.pkgs.done, s.down, s.pkgs.onInstall = nil, nil, nil, nil, -1, nil, nil
 		if run := s.do(servercare.Request{Action: servercare.Update, Plan: s.lastState().Plan, Scope: servercare.AllUpdates, Databases: true}); run.Failed != "" {
 			t.Errorf("%s: the next one: %+v", name, run)
+		}
+	}
+}
+
+func TestAnotherPlanIsNotThePlan(t *testing.T) {
+	for _, req := range []servercare.Request{
+		{Action: servercare.Update, Scope: servercare.AllUpdates},
+		{Action: servercare.Clean, Parts: servercare.Parts},
+	} {
+		s, _ := looked(t)
+		req.Plan = strings.Repeat("0", 32)
+		if run := s.do(req); run.Failed != servercare.FailedChanged || len(s.pkgs.installed)+len(s.pkgs.removed) > 0 {
+			t.Errorf("%s: %+v", req.Action, run)
 		}
 	}
 }
