@@ -85,6 +85,21 @@ func TestParseRealSimulations(t *testing.T) {
 	if !slices.IsSortedFunc(list, func(a, b servercare.Package) int { return strings.Compare(a.Name, b.Name) }) {
 		t.Error("not sorted")
 	}
+
+	// A server with PostgreSQL of PGDG and Docker of Ubuntu, all of them old.
+	text := fixture(t, "upgrade-ubuntu-24.04.txt")
+	list, removed, err = parse(text)
+	if err != nil || len(removed) > 0 || names(list) != "containerd docker.io libjansson4 libnftables1 pgbouncer postgresql-18 postgresql-client-18 postgresql-client-common postgresql-common" {
+		t.Fatalf("%s, %d removed, %v", names(list), len(removed), err)
+	}
+	for _, p := range list {
+		if p.Security != (p.Name == "docker.io") {
+			t.Errorf("%+v", p)
+		}
+	}
+	if got := keptBack(text); !slices.Equal(got, []string{"dpkg"}) {
+		t.Errorf("kept back: %q", got)
+	}
 }
 
 func TestParse(t *testing.T) {
