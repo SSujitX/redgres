@@ -30,7 +30,7 @@ Raw package install — not a hosted DBaaS, not an ORM.</p>
 
 Redgres is a self-hosted Go and React administration console for **one PostgreSQL cluster** and **one Redis instance** on a server you control. A raw installation uses Ubuntu packages (`postgresql-17` or `postgresql-18`), Docker Redis, optional PgBouncer, and the Redgres systemd unit — then you connect with `psql`, Prisma, Drizzle, or any PostgreSQL driver.
 
-In the console you create databases, roles and Redis users, read and change rows and keys, see the daily backups, read every log of the server, and open a terminal on it. Changing stored data is off until you turn it on, and every change asks for your password.
+In the console you create databases, roles and Redis users, read and change rows and keys, see the daily backups, read every log of the server, open a terminal on it, and make API keys for scripts and AI assistants. Changing stored data is off until you turn it on, and every change asks for your password.
 
 **Site:** [redgres.com](https://redgres.com/) · [Raw install](https://redgres.com/install/) · [vs Supabase / Neon / Prisma](https://redgres.com/compare/)
 
@@ -230,6 +230,16 @@ sudo /opt/redgres/current/redgres terminal on
 ```
 
 It works over HTTPS or an SSH port forward. `terminal off` removes the password and ends the open shell.
+
+## API and AI assistants
+
+Everything the console does with PostgreSQL, Redis, backups and logs is also an HTTP API, described at `/api/v1/openapi.json`, and an [MCP](https://modelcontextprotocol.io) server at `/mcp` for assistants such as Claude, Cursor or Codex. Make a key under **API and MCP**, choose what it may do, and copy the settings for your client from the same page:
+
+```bash
+claude mcp add --transport http redgres https://CONSOLE/mcp --header "Authorization: Bearer rgk_…"
+```
+
+A key only reads unless you tick more, ends after the time you choose, and can never open the terminal, make keys or turn on data changes. Through a domain it also needs a service token of Cloudflare Access; through `ssh -L 8790:127.0.0.1:8790` it does not. What an assistant reads goes to the company that runs it.
 
 ## Logs
 

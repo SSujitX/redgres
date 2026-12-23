@@ -30,6 +30,7 @@
 12. Backup encryption/off-host credentials: isolated from application runtime where practical.
 13. Expert-tool launch tickets and tool-session cookies: process-local SHA-256 hashes only; raw ticket is one-time (60s) in `launch_url` query and is not logged or audited. pgAdmin login password lives in `REDGRES_PGADMIN_PASSWORD_FILE`. The generated master-password key lives in `REDGRES_PGADMIN_MASTER_PASSWORD_FILE` and is supplied to pgAdmin only through official `MASTER_PASSWORD_HOOK`. Both are revealed only by POST reveal (`no-store`); never on GET `/session`. The install finish box prints them once on a TTY (or test TTY sink) and never to installer logs.
 14. Terminal password: known only to the operator, set as root with `redgres terminal on`, stored as an Argon2id hash that only root can read. It passes through the web process when it is typed and is never logged, audited, stored or returned there. The key that reconnects a page is random, lives in the memory of that page, and is never in an address.
+15. API keys (`rgk_…`): shown once when they are made. SQLite stores the SHA-256, the first 12 characters, name, capabilities, times and the address of the last use, and a hash that ties the key to the owner password of that time. A key is never logged, audited or returned again. The holder keeps it; what a key reads goes to the program or assistant that uses it.
 
 ## Credential response policy
 
