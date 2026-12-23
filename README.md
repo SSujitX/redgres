@@ -4,7 +4,7 @@
 
 <h1>Redgres</h1>
 
-<p><strong>Self-hosted PostgreSQL + Redis control plane</strong> on your own Ubuntu or Debian server.<br>
+<p><strong>Self-hosted PostgreSQL + Redis control plane</strong> on your own Ubuntu, Debian or AlmaLinux server.<br>
 Raw package install — not a hosted DBaaS, not an ORM.</p>
 
 <p>
@@ -25,6 +25,7 @@ Raw package install — not a hosted DBaaS, not an ORM.</p>
   <img src="https://img.shields.io/badge/Redis-8.2%20%7C%208.8-DC382D?style=for-the-badge&logo=redis&logoColor=white" alt="Redis 8.2 and 8.8">
   <img src="https://img.shields.io/badge/Ubuntu-22.04%20%7C%2024.04%20%7C%2026.04-E95420?style=for-the-badge&logo=ubuntu&logoColor=white" alt="Ubuntu 22.04, 24.04 and 26.04">
   <img src="https://img.shields.io/badge/Debian-12%20%7C%2013-A81D33?style=for-the-badge&logo=debian&logoColor=white" alt="Debian 12 and 13">
+  <img src="https://img.shields.io/badge/AlmaLinux-9%20%7C%2010-0F4266?style=for-the-badge&logo=almalinux&logoColor=white" alt="AlmaLinux 9 and 10">
 </p>
 
 </div>
@@ -46,7 +47,7 @@ Redgres installs and administers **raw PostgreSQL and Redis on your VPS**. It is
 
 | | Redgres | Supabase | Neon | Prisma / Drizzle |
 |---|---|---|---|---|
-| Where it runs | Your Ubuntu or Debian server | Their cloud (or their stack) | Their cloud | Inside your app |
+| Where it runs | Your Ubuntu, Debian or AlmaLinux server | Their cloud (or their stack) | Their cloud | Inside your app |
 | What you get | One Postgres + one Redis + operator console | Postgres + Auth + Storage + API | Serverless Postgres | ORM / query builder |
 | Install | `git clone` + `sudo ./deploy/install.sh` | Platform project | Platform project | `npm` package |
 | Client apps | Any: `psql`, pgx, Prisma, Drizzle, `node-postgres` | Their SDKs + Postgres | Their driver + Postgres | Talks to *your* Postgres |
@@ -58,7 +59,7 @@ Pick **one** install path. Full stack already installs the Redgres app — do no
 
 # Full stack (PostgreSQL + Redis + app)
 
-Ubuntu 22.04, 24.04 or 26.04, or Debian 12 or 13, on amd64. Clone **as root**: the installer refuses a copy that another user could change. `sudo -i` opens a root shell (`su -` on a Debian without sudo), so the commands below create `/root/redgres`. If `git` is missing, install it with `apt-get update && apt-get install -y git`. The server must not already have a PostgreSQL cluster. The running binary still lands in `/opt/redgres`.
+Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, or AlmaLinux 9 or 10, on amd64. Clone **as root**: the installer refuses a copy that another user could change. `sudo -i` opens a root shell (`su -` on a Debian without sudo), so the commands below create `/root/redgres`. If `git` is missing, install it with `apt-get update && apt-get install -y git`, on AlmaLinux with `dnf install -y git`. The server must not already have a PostgreSQL cluster. The running binary still lands in `/opt/redgres`.
 
 ## One command
 
@@ -412,6 +413,6 @@ No. Prisma and Drizzle are application ORMs. Redgres talks to PostgreSQL with pa
 The full-stack path installs named packages of your system and of the PostgreSQL project (`postgresql-17` or `postgresql-18`), Docker Redis, optional `pgbouncer`, and the `redgres.service` unit. It does not wrap Postgres in a proprietary cloud API.
 
 **Which versions are in scope?**
-PostgreSQL 17 or 18, Redis 8.2 or 8.8, on Ubuntu 22.04, 24.04 or 26.04 or Debian 12 or 13. See [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). Upstream `latest` tags are rejected.
+PostgreSQL 17 or 18, Redis 8.2 or 8.8, on Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, or AlmaLinux 9 or 10. See [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). Upstream `latest` tags are rejected.
 
 Apache-2.0. [docs/INSTALLER_SPEC.md](docs/INSTALLER_SPEC.md) · [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) · [docs/CONFIGURATION.md](docs/CONFIGURATION.md)

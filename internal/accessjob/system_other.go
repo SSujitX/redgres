@@ -19,6 +19,7 @@ func (Host) Lock(context.Context) (func(), error)        { return nil, errLinux 
 func (Host) Read(string, int64) ([]byte, error)          { return nil, errLinux }
 func (Host) Write(string, []byte, string) error          { return errLinux }
 func (Host) Remove(string) error                         { return errLinux }
+func (Host) Discard(string) (string, error)              { return "", errLinux }
 func (Host) Result() (pgaccess.Result, error)            { return pgaccess.Result{}, errLinux }
 func (Host) Publish(pgaccess.Result) error               { return errLinux }
 func (Host) Listening(string, int) ([]netip.Addr, error) { return nil, errLinux }

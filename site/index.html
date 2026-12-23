@@ -3,10 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Redgres — Self-hosted PostgreSQL and Redis on your Ubuntu VPS</title>
+    <title>Redgres — Self-hosted PostgreSQL and Redis on your Linux server</title>
     <meta
       name="description"
-      content="Redgres is a self-hosted control plane for one PostgreSQL cluster and one Redis instance. Raw Ubuntu install with deploy/install.sh — not Supabase, Neon, Prisma, or Drizzle."
+      content="Redgres is a self-hosted control plane for one PostgreSQL cluster and one Redis instance. Raw install on Ubuntu, Debian or AlmaLinux with deploy/install.sh — not Supabase, Neon, Prisma, or Drizzle."
     />
     <link rel="canonical" href="https://redgres.com/" />
     <meta name="robots" content="index, follow, max-image-preview:large" />
@@ -16,7 +16,7 @@
     <meta property="og:title" content="Redgres — Self-hosted PostgreSQL and Redis" />
     <meta
       property="og:description"
-      content="Raw Ubuntu VPS install of one PostgreSQL cluster and one Redis instance, plus an operator console. Not a hosted DBaaS. Not an ORM."
+      content="Raw install on Ubuntu, Debian or AlmaLinux of one PostgreSQL cluster and one Redis instance, plus an operator console. Not a hosted DBaaS. Not an ORM."
     />
     <meta property="og:url" content="https://redgres.com/" />
     <meta property="og:image" content="https://redgres.com/assets/og.svg" />
@@ -24,7 +24,7 @@
     <meta name="twitter:title" content="Redgres — Self-hosted PostgreSQL and Redis" />
     <meta
       name="twitter:description"
-      content="Raw Ubuntu install for PostgreSQL 17/18 and Redis 8.2/8.8. Connect with psql, Prisma, Drizzle, or any driver."
+      content="Raw install on Ubuntu, Debian or AlmaLinux for PostgreSQL 17/18 and Redis 8.2/8.8. Connect with psql, Prisma, Drizzle, or any driver."
     />
     <link rel="icon" type="image/png" sizes="128x128" href="assets/redgres-favicon-light.png" />
     <link
@@ -43,11 +43,11 @@
         "@type": "SoftwareApplication",
         "name": "Redgres",
         "applicationCategory": "DeveloperApplication",
-        "operatingSystem": "Ubuntu 24.04, Ubuntu 26.04",
+        "operatingSystem": "Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04, Debian 12, Debian 13, AlmaLinux 9, AlmaLinux 10",
         "license": "https://www.apache.org/licenses/LICENSE-2.0",
         "url": "https://redgres.com/",
         "downloadUrl": "https://github.com/SSujitX/redgres",
-        "description": "Self-hosted control plane for one PostgreSQL cluster and one Redis instance. Raw package install on an Ubuntu VPS.",
+        "description": "Self-hosted control plane for one PostgreSQL cluster and one Redis instance. Raw package install on an Ubuntu, Debian or AlmaLinux server.",
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
         "author": {
           "@type": "Person",
@@ -77,7 +77,7 @@
             "name": "Is Redgres a self-hosted Supabase or Neon alternative?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "No. Supabase and Neon are hosted or platform Postgres products. Redgres installs raw PostgreSQL and Redis on your Ubuntu VPS and gives you an operator console. You keep the data directory, roles, and network."
+              "text": "No. Supabase and Neon are hosted or platform Postgres products. Redgres installs raw PostgreSQL and Redis on your own Linux server and gives you an operator console. You keep the data directory, roles, and network."
             }
           },
           {
@@ -93,7 +93,7 @@
             "name": "What does a raw Redgres installation include?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Named Ubuntu/PGDG packages postgresql-17 or postgresql-18, Docker Redis 8.2 or 8.8, optional PgBouncer, and the redgres.service unit. Upstream latest tags are rejected."
+              "text": "Named packages of PostgreSQL 17 or 18 from the PostgreSQL project (PGDG), Docker Redis 8.2 or 8.8, optional PgBouncer, and the redgres.service unit. Upstream latest tags are rejected."
             }
           }
         ]
@@ -123,11 +123,11 @@
           <span class="chip chip-pg">PostgreSQL 17 | 18</span>
           <span class="chip chip-redis">Redis 8.2 | 8.8</span>
         </p>
-        <h1>Self-hosted PostgreSQL and Redis on your Ubuntu VPS</h1>
+        <h1>Self-hosted PostgreSQL and Redis on your Linux server</h1>
         <p class="lede">
           Redgres is a control plane for <strong>one PostgreSQL cluster</strong> and
           <strong>one Redis instance</strong>. The full-stack path is a raw installation:
-          Ubuntu packages, Docker Redis, optional PgBouncer, and a systemd unit. It is not a
+          packages of the PostgreSQL project, Docker Redis, optional PgBouncer, and a systemd unit. It is not a
           hosted DBaaS and not an ORM.
         </p>
         <p class="actions">
@@ -137,7 +137,7 @@
 
         <section class="panel" aria-labelledby="install-heading">
           <div class="term-head">
-            <span id="install-heading">Full stack on Ubuntu 24.04 or 26.04</span>
+            <span id="install-heading">Full stack on Ubuntu, Debian or AlmaLinux</span>
             <button type="button" class="copy" data-copy="home-install">Copy</button>
           </div>
           <pre id="home-install"><code>sudo -i
@@ -188,7 +188,7 @@ umask 022; cd &amp;&amp; git clone https://github.com/SSujitX/redgres.git &amp;&
           </details>
           <details>
             <summary>Which versions are in scope?</summary>
-            <p>PostgreSQL 17 or 18, Redis 8.2 or 8.8, Ubuntu 24.04 or 26.04. No upstream latest.</p>
+            <p>PostgreSQL 17 or 18, Redis 8.2 or 8.8, on Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, or AlmaLinux 9 or 10. No upstream latest.</p>
           </details>
         </section>
       </div>

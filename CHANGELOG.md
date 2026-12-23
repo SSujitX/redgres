@@ -29,7 +29,7 @@ All notable changes to Redgres will be documented here. The project intends to f
 - Updates and clean-up: the console shows which updates of the system wait, which of them restart the databases, and what can go to make room. It installs exactly what you saw, restarts a service or the server, and updates Redgres. Each action asks for your password; updates that restart the databases are a separate choice.
 - **Free up space** on Live stats gives back memory and room on the disk in one step, shows the size of each part before, and what was freed after. No program is stopped. If nothing can be freed, it says why.
 - The whole menu is in view from 640px of window height on. The health of the server moved from its lower end to the top bar, and the version to the owner menu.
-- The full installation also runs on Ubuntu 22.04 and on Debian 12 and 13.
+- The full installation also runs on Ubuntu 22.04, Debian 12 and 13, and AlmaLinux 9 and 10.
 - API keys: scripts can use the same API as the console, with the rights you choose for each key and an end date. A key only reads unless you allow more, and can never open the terminal, make keys or turn on data changes. The audit log names the key behind every change, and says when one key is used from many addresses. The API describes itself at `/api/v1/openapi.json`.
 - An MCP server at `/mcp`: Claude, Cursor, Codex and other AI assistants can work with the server through 47 tools, as far as their key allows. The API and MCP page has the settings for each client.
 - Complete documentation inside the console: 33 articles and 177 server commands, each with what it does and whether it changes or interrupts something. A command can be copied or put into the terminal.
@@ -48,7 +48,9 @@ All notable changes to Redgres will be documented here. The project intends to f
 - Code stored in a project database, such as a cast, an operator or a trigger, could run with the rights of the PostgreSQL administrator when its rows were read or changed in the console. It now runs only as the user of that database. When a backup is tested, each dump is restored in a throwaway cluster of its own.
 - Text that code in a project database sends along with an error counts toward the size limit in every field.
 - Someone who had taken over the web process could write lines into `redgres.env` that made every later update and rollback fail, or that sent control characters to root's terminal. Neither works any more: an update goes on with the last settings that worked, and says so.
+- Someone who had taken over the web process could also stop every update and rollback with a link in the place of one of its request files. Both remove it now, and a trigger that does not start no longer ends them.
 - Someone who had taken over the web process could plant a link in its folder and, at the next update, installation or `create-owner` on the server, be given a file or folder of root, and with it the server. Root no longer opens the state of the web process or follows links at these places. The same is closed for the files of pgAdmin, for the folders of the containers, and for the user `postgres` when a certificate is installed or renewed.
+- Someone who had taken over the web process could keep the job that opens and closes PostgreSQL from running, or make it say "closed" while PostgreSQL was open, with a link, a folder or a role with a strange name. None of it works any more. A pipe in place of the tunnel token no longer stops an update.
 
 ### Fixed
 

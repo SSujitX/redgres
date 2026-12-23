@@ -263,8 +263,16 @@ def want(base, wanted):
     return plan(base)
 
 
+def inside(p):
+    """What the downloaded file itself says it is."""
+    h = p._header
+    return h["name"], h["epoch"] or 0, h["version"], h["release"], "src" if h.isSource() else h["arch"]
+
+
 def check(base, keys):
-    """Every package must be here and signed with a key that this server trusts. With
+    """Every package must be here, signed with a key that this server trusts, and be what
+    the list of the package server says. dnf believes that list, signed or not, and a
+    signature only tells who made a file, not whether it is the one that was agreed. With
     keys it learns those that root put here for a package server."""
     for p in base.transaction.install_set:
         if not p.verifyLocalPkg():
@@ -275,6 +283,9 @@ def check(base, keys):
             result, text = base.package_signature_check(p)
         if result:
             raise Stop(text)
+        name, epoch, version, release, arch = inside(p)
+        if (name, epoch, version, release, arch) != (p.name, p.epoch, p.version, p.release, p.arch):
+            raise Stop("the package server sent %s-%s%s-%s.%s in place of %s" % (name, "%s:" % epoch if epoch else "", version, release, arch, p))
 
 
 def run(base):

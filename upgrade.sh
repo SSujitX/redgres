@@ -1168,7 +1168,8 @@ WantedBy=multi-user.target
 EOF
   if command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload || true
-    systemctl enable --now redgres-bootstrap-ufw-remove.path >/dev/null 2>&1 || true
+    systemctl enable --now redgres-bootstrap-ufw-remove.path >/dev/null 2>&1 ||
+      printf '%s\n' 'redgres-bootstrap-ufw-remove.path did not start; see: systemctl status redgres-bootstrap-ufw-remove.path' >&2
   fi
 }
 

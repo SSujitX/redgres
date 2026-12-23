@@ -212,6 +212,31 @@ func TestRequestsThatAreNotAnswered(t *testing.T) {
 	}
 }
 
+// Whoever has taken over the console can put a folder in the place of the request,
+// and the console could never write one again. The journal says where the folder
+// went, also right after another refusal, but not every time.
+func TestFolderInPlaceOfTheRequest(t *testing.T) {
+	s, _ := looked(t)
+	journal := &strings.Builder{}
+	s.log = slog.New(slog.NewTextHandler(journal, nil))
+	s.sys.request = "nonsense"
+	if err := s.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		s.sys.refused, s.sys.folder = errors.New("the request is not a regular file"), true
+		if err := s.Run(t.Context()); err != nil || s.sys.folder || s.stuck {
+			t.Fatalf("%v, still there: %v", err, s.sys.folder)
+		}
+	}
+	if text := journal.String(); strings.Count(text, servercare.RequestFile+".aside-x") != 1 || strings.Count(text, "\n") != 2 {
+		t.Error(text)
+	}
+	if run := s.do(servercare.Request{Action: servercare.Check}); run.Failed != "" {
+		t.Errorf("%+v", run)
+	}
+}
+
 // The console withdraws a request at the moment when the job has read it, and
 // writes down that nothing was done.
 func TestWithdrawnRequest(t *testing.T) {

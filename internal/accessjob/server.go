@@ -167,17 +167,17 @@ func (j *Job) opened(ctx context.Context, c *cluster, host string, sources []str
 	if err := j.checkSettings(ctx, c); err != nil {
 		return state{}, err
 	}
-	roles, err := j.refusedRoles(ctx, c)
+	refused, others, err := j.roles(ctx, c)
 	if err != nil {
 		return state{}, fail(pgaccess.ReasonPostgres, err)
 	}
-	want := state{Postgres: true, HBA: postgresBlock(host, sources, roles), Bouncer: c.bouncer}
+	want := state{Postgres: true, HBA: postgresBlock(host, sources, refused), Bouncer: c.bouncer}
 	if c.bouncer {
 		own, err := j.System.Addresses()
 		if err != nil {
 			return state{}, err
 		}
-		want.BouncerHBA = bouncerRules(sources, roles, own)
+		want.BouncerHBA = bouncerRules(sources, refused, others, own)
 	}
 	want.Rules, err = j.firewall().wanted(ctx, c.ports(), sources)
 	return want, fail(pgaccess.ReasonFirewall, err)
@@ -197,25 +197,30 @@ func (j *Job) checkSettings(ctx context.Context, c *cluster) error {
 	return nil
 }
 
-// refusedRoles are the roles that may do more than use a project database.
-func (j *Job) refusedRoles(ctx context.Context, c *cluster) ([]string, error) {
-	found, err := j.psql(ctx, c, `SELECT r.rolname FROM pg_catalog.pg_roles r
-		WHERE r.rolname !~ '^pg_' AND (r.rolsuper OR r.rolcreaterole OR r.rolreplication OR EXISTS (
+// roles returns those that may do more than use a project database, and the others.
+func (j *Job) roles(ctx context.Context, c *cluster) (refused, others []string, err error) {
+	found, err := j.psql(ctx, c, `SELECT (r.rolsuper OR r.rolcreaterole OR r.rolreplication OR EXISTS (
 			SELECT FROM pg_catalog.pg_roles p
 			WHERE (p.rolsuper OR p.rolname IN ('redgres_admin', 'pg_execute_server_program', 'pg_read_server_files', 'pg_write_server_files'))
-			AND pg_catalog.pg_has_role(r.oid, p.oid, 'MEMBER')))`)
+			AND pg_catalog.pg_has_role(r.oid, p.oid, 'MEMBER'))) || r.rolname::text
+		FROM pg_catalog.pg_roles r WHERE r.rolname !~ '^pg_'`)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	roles := append(slices.Clone(ownRoles), found...)
-	slices.Sort(roles)
-	roles = slices.Compact(roles)
-	for _, role := range roles {
-		if err := checkRole(role); err != nil {
-			return nil, err
+	refused = slices.Clone(ownRoles)
+	for _, row := range found {
+		// PostgreSQL writes true and false in full when it joins them to a text.
+		if name, ok := strings.CutPrefix(row, "true"); ok {
+			refused = append(refused, name)
+		} else if name, ok := strings.CutPrefix(row, "false"); ok {
+			others = append(others, name)
+		} else {
+			return nil, nil, errors.New("PostgreSQL lists its roles in another way")
 		}
 	}
-	return roles, nil
+	slices.Sort(refused)
+	slices.Sort(others)
+	return slices.Compact(refused), others, nil
 }
 
 // put brings the server into a state, from any other one. Rules that refuse are
@@ -329,6 +334,10 @@ func (j *Job) writeBouncer(open, rules bool) error {
 
 // write leaves a file alone that says the same already.
 func (j *Job) write(path, text, like string) error {
+	// Closing reads these files first. The number of roles is not up to this job.
+	if len(text) > maxConfigBytes {
+		return fmt.Errorf("%s would get larger than %d bytes", path, maxConfigBytes)
+	}
 	now, err := j.System.Read(path, maxConfigBytes)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -620,8 +629,12 @@ func (j *Job) psql(ctx context.Context, c *cluster, query string) ([]string, err
 func (j *Job) bouncerAdmin(ctx context.Context, c *cluster, command string) ([]map[string]string, error) {
 	ctx, stop := context.WithTimeout(ctx, commandTime)
 	defer stop()
+	dir := socketDir
+	if c.family == hostsystem.RHEL {
+		dir = "/run/pgbouncer" // where its package lets it write
+	}
 	out, err := j.System.Run(ctx, c.bouncerAccount, c.bin()+"psql", "-X", "-q", "-A", "-F", "\t", "-P", "footer=off", "-v", "ON_ERROR_STOP=1",
-		"-d", "host="+socketDir+" port="+strconv.Itoa(pooledPort)+" user=pgbouncer dbname=pgbouncer", "-c", command)
+		"-d", "host="+dir+" port="+strconv.Itoa(pooledPort)+" user=pgbouncer dbname=pgbouncer", "-c", command)
 	if err != nil {
 		return nil, err
 	}

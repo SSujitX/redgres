@@ -45,6 +45,24 @@ test.describe("authenticated shell viewports", () => {
     });
   }
 
+  test("nothing crosses the edge while the window gets narrower", async ({ shellPage: page }) => {
+    // The words beside the health mark become a tooltip. Without an answer they are the longest.
+    await page.route("**/api/v1/status**", () => {});
+    await page.reload();
+    await expect(page.locator(".aggregate-health-copy")).toHaveText("Checking health");
+    await page.addStyleTag({ content: ".aggregate-health-copy { transition-duration: 20s !important; }" });
+    for (const width of [640, 1280, 360, 1280, 1000]) {
+      await page.setViewportSize({ width, height: 720 });
+      await page.waitForTimeout(100);
+      const outside = await page.evaluate(() =>
+        document.documentElement.scrollWidth > window.innerWidth
+          ? [...document.querySelectorAll("body *")].filter((node) => node.getBoundingClientRect().right > window.innerWidth).map((node) => node.className)
+          : [],
+      );
+      expect(outside, `${width}px`).toEqual([]);
+    }
+  });
+
   test("shell fits a 640x400 CSS viewport proxy without horizontal overflow", async ({ shellPage }) => {
     await shellPage.setViewportSize({ width: 640, height: 400 });
     const overflow = await shellPage.evaluate(() => {

@@ -14,6 +14,7 @@ const title = (page: Page) => page.getByRole("heading", { level: 1 });
 
 /** Below 1024px the contents and an article alternate. */
 async function openArticle(page: Page, id: string) {
+  await expect(title(page).first()).toBeVisible();
   if (!(await entry(page, id).isVisible())) {
     await page.getByRole("button", { name: "Back to documentation" }).click();
   }

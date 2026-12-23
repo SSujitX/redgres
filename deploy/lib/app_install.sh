@@ -575,7 +575,7 @@ redgres_install_bootstrap_ufw_helper() {
   redgres_install_file "${src}/redgres-bootstrap-ufw-remove.path" "${units}/redgres-bootstrap-ufw-remove.path" 0644 || return 1
   if command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload || true
-    redgres_enable_start redgres-bootstrap-ufw-remove.path || return 1
+    redgres_start_trigger redgres-bootstrap-ufw-remove.path || true
   fi
 }
 
@@ -794,17 +794,19 @@ redgres_install_domain_runtime() {
     if systemctl is-active --quiet cloudflared.service; then
       redgres_log 'another Cloudflare tunnel (cloudflared.service) runs on this host; it was left alone'
     fi
-    systemctl enable cloudflared-redgres.service >/dev/null 2>&1 || return 1
+    systemctl enable cloudflared-redgres.service >/dev/null 2>&1 ||
+      redgres_log 'cloudflared-redgres.service could not be enabled, so the tunnel does not start with the server; see: systemctl status cloudflared-redgres.service'
     # Bounded, because the unit is only "started" once Cloudflare answers.
     if [[ "${REDGRES_TUNNEL_UNIT_CHANGED:-0}" -eq 1 ]] && systemctl is-active --quiet cloudflared-redgres.service; then
       redgres_log 'cloudflared: restarting the Redgres tunnel connector with its new unit'
       /usr/bin/timeout 60 systemctl restart cloudflared-redgres.service >/dev/null 2>&1 ||
         redgres_log 'cloudflared: the connector is not connected yet; see: journalctl -u cloudflared-redgres.service'
     fi
-    # ConditionPathExists skips this when the token is not written yet.
-    systemctl start cloudflared-redgres.service >/dev/null 2>&1 || true
-    redgres_enable_start cloudflared-redgres.path || return 1
-    redgres_enable_start redgres-tls-issue.path || return 1
+    # ConditionPathExists skips this when the token is not written yet. Without a limit
+    # it would wait for ever for a token that is a pipe.
+    /usr/bin/timeout 60 systemctl start cloudflared-redgres.service >/dev/null 2>&1 || true
+    redgres_start_trigger cloudflared-redgres.path || true
+    redgres_start_trigger redgres-tls-issue.path || true
     redgres_enable_start "$(redgres_certbot_timer)" || true
   fi
 }

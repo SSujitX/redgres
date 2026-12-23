@@ -229,7 +229,9 @@ redgres_record_postgres_packages() {
   if redgres_manifest_get postgres_packages >/dev/null; then
     return 0
   fi
-  pkg="$(redgres_postgres_packages "${postgres_version}" | /usr/bin/head -n1)"
+  # Not through `head`: it can end the pipe early, and with it the installation.
+  pkg="$(redgres_postgres_packages "${postgres_version}")"
+  pkg="${pkg%%$'\n'*}"
   if redgres_package_installed "${pkg}" || redgres_package_installed postgresql-common; then
     origin='preexisting'
   fi
