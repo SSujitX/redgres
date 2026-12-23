@@ -1,0 +1,76 @@
+[Unit]
+Description=Keep the logs of this server within their limit
+Documentation=https://github.com/SSujitX/redgres
+# Both work on the same files. This waits while logrotate runs.
+After=logrotate.service
+# The console could put something into its directory that ends the path unit. The
+# timer brings it back.
+Wants=redgres-logs-tidy.path
+# The path unit gives up for good when a start is refused, and the owner may
+# change the limit several times in a row.
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+# Runs as root. Do not write User=root, for the reason in redgres-backup.service.
+UMask=0077
+ExecStart=/opt/redgres/current/redgres logs tidy
+StandardOutput=journal
+StandardError=journal
+# What the command prints is a notice. What systemd says about every start and
+# end is less than that and stays out: this job must not fill the journal.
+SyslogLevel=notice
+LogLevelMax=notice
+TimeoutStartSec=15min
+TimeoutStopSec=30s
+KillMode=control-group
+
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+CPUWeight=20
+IOWeight=20
+OOMScoreAdjust=500
+MemoryMax=256M
+MemorySwapMax=0
+TasksMax=64
+
+# The logs belong to postgres and syslog. Root opens them without being their
+# owner, and gives the archives it makes the owner of the log.
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE
+NoNewPrivileges=true
+ProtectSystem=strict
+# Archives of syslog stand in /var/log itself. The journal and the logs of
+# PostgreSQL are below it.
+ReadWritePaths=/var/log -/run/log/journal
+ProtectHome=true
+# The right to open files of others would also open every secret on this server,
+# so those are not there. The whole state directory and not only log-limit: the
+# console could put a link in its place that keeps this unit from starting.
+TemporaryFileSystem=/etc/redgres:ro /var/lib:ro
+BindReadOnlyPaths=-/var/lib/redgres
+InaccessiblePaths=-/etc/shadow -/etc/gshadow -/etc/ssl/private -/etc/letsencrypt -/etc/ssh -/etc/cloudflared -/var/backups -/boot
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+PrivateIPC=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectProc=invisible
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+# journalctl asks journald over its socket to begin a new file.
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallFilter=fchown
+SystemCallErrorNumber=EPERM
