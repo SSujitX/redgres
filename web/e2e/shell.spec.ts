@@ -5,6 +5,7 @@
  * topbar, search, owner menu) at all documented viewports from
  * UI_DESIGN_SYSTEM.md §4/§8 without requiring a real Go backend.
  */
+import type { Locator } from "@playwright/test";
 import { CSRF_CANARY, test, expect } from "./e2e-fixtures";
 
 // ---------------------------------------------------------------------------
@@ -428,8 +429,8 @@ test.describe("page navigation", () => {
     await expect(redis).toHaveAttribute("aria-expanded", "false");
     await expect(keys).toBeHidden();
     await expect(nav.getByRole("link", { name: "Databases" })).toBeVisible();
-    // Three rows of 34px with 2px between them.
-    await expect.poll(async () => before!.y - (await audit.boundingBox())!.y).toBe(106);
+    // Three rows of 34px, each with 2px above it.
+    await expect.poll(async () => before!.y - (await audit.boundingBox())!.y).toBe(108);
     // What is folded away is no stop for the keyboard.
     await redis.press("Tab");
     await expect(audit).toBeFocused();
@@ -461,6 +462,28 @@ test.describe("page navigation", () => {
     await expect(drawer.getByRole("link", { name: "Keys" })).toBeHidden();
     await shellPage.keyboard.press("Enter");
     await expect(drawer.getByRole("link", { name: "Keys" })).toBeVisible();
+  });
+
+  test("the arrows of the engines and the plus of Databases stand below each other", async ({ shellPage }) => {
+    const middle = async (locator: Locator) => {
+      const box = await locator.boundingBox();
+      return box!.x + box!.width / 2;
+    };
+    for (const [width, height] of [[1280, 800], [1280, 700], [360, 800]]) {
+      await shellPage.setViewportSize({ width, height });
+      await shellPage.goto("/postgres");
+      if (width < 768) {
+        await shellPage.getByRole("button", { name: "Open menu" }).click();
+      }
+      const nav = shellPage.getByRole("navigation", { name: "Primary" });
+      const plus = nav.getByRole("button", { name: "Create database" });
+      const row = nav.getByRole("link", { name: "Databases" });
+      // The drawer slides in first.
+      await expect.poll(async () => (await middle(plus)) - (await middle(nav.getByRole("button", { name: "Redis" }).locator("svg").last())), `${width}x${height}`).toBe(0);
+      const [button, link] = [await plus.boundingBox(), await row.boundingBox()];
+      expect(button!.y, `${width}x${height}`).toBeGreaterThanOrEqual(link!.y);
+      expect(button!.y + button!.height, `${width}x${height}`).toBeLessThanOrEqual(link!.y + link!.height);
+    }
   });
 
   test("the ring of a focused row in the menu is drawn in full", async ({ shellPage }) => {

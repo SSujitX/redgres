@@ -114,8 +114,8 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 
 ## 3. Authenticated application shell
 
-- **Sidebar**, 248px on `canvas`: wordmark, navigation, then health and version. Overview stands alone; PostgreSQL and Redis are trees; the pages about the server follow after a gap. The set of pages never changes while navigating, so nothing jumps. Entries and wordmark are links (`PageLink`), so a page can be opened in a new tab. "Create database" is an action and a button: it appears as a plus on the Databases row while a PostgreSQL page is open.
-- **Tree** (`PrimaryNav`): the name of the engine is a full row and a button, with its mark in its own colour, weight 600, and a chevron on the same axis as the plus of Databases. Its pages stand 30px further in, on a 1px line that starts below the mark and bends to each row. The line belongs to the rows, so it ends at the last one without a rule for it. Room for the focus ring (5px) is part of what the fold cuts off.
+- **Sidebar**, 248px on `canvas`: wordmark, navigation, then health and version. Overview stands alone; PostgreSQL and Redis are trees; the pages about the server follow after a gap. The set of pages never changes while navigating, so nothing jumps; only a folded engine opens for the page that was asked for. Entries and wordmark are links (`PageLink`), so a page can be opened in a new tab. "Create database" is an action and a button: it appears as a plus on the Databases row while a PostgreSQL page is open.
+- **Tree** (`PrimaryNav`): the name of the engine is a full row and a button, with its mark in its own colour, weight 600, and a chevron on the same axis as the plus of Databases. The icons of its pages begin where the name does. A 1px line starts below the mark and bends to each page; every page draws its own piece, so the line fits rows of any height and stays still while a page is pressed. Room for the focus ring (5px) is part of what the fold cuts off.
 - **Rail**, 69px between 768 and 1023px: icons with a label on hover and focus. Small marks stand above the pages of each engine; nothing folds there.
 - **Low windows**: from 734px of height down the gaps between the groups go from 12 to 6px and the rows from 34 to 29px; for touch only the gaps change, to 8px, under 800px. The rail has 33px rows under 800px of height for a mouse; under 640px, or 800px for touch, it scrolls and its labels are for screen readers only. Touch rows stay 44px.
 - **Drawer** under 768px, opened from the top bar, 300px wide and at most 86% of the screen. It traps focus, closes on selection and Escape, and restores focus.
@@ -217,7 +217,7 @@ Motion explains where something came from or confirms a press. It is never decor
 | Menu | fades and scales from 0.96 at its trigger, `--motion-base` |
 | Dialog | fades, rises 6px and scales from 0.98, `--motion-base`; a phone sheet rises 24px. Cancel and Escape fade it out in `--motion-fast` |
 | Drawer | slides, `--motion-base`, `--ease-drawer` |
-| Engine in the menu | its pages fold behind its name and the chevron turns, `--motion-base` |
+| Engine in the menu | the rows below close over its pages or make room for them, and the chevron turns, `--motion-base` |
 | Wiring | draws once when Overview or sign-in opens, `--motion-draw` |
 | Choosing a table | the page scrolls to its rows; at once under reduced motion |
 | Search, page changes, selection, theme | none: they happen too often, many by keyboard. The theme changes everywhere in one frame |

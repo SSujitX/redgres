@@ -122,6 +122,13 @@
   margin-top: var(--nav-gap);
 }
 
+/* The fade says that there is more. A scroll bar beside it would come and go with a fold and move every row. */
+@supports (animation-timeline: scroll()) {
+  .app-nav {
+    scrollbar-width: none;
+  }
+}
+
 .nav-item {
   position: relative;
   display: flex;
@@ -167,12 +174,19 @@
   color: var(--redis);
 }
 
+/* The system leaves no surface to see the open page by, and the name of an engine is always bold. */
+@media (forced-colors: active) {
+  .nav-item-active {
+    border: 1px solid;
+  }
+}
+
 @media (hover: hover) and (pointer: fine) {
   .nav-item:hover:not(.nav-item-active) {
     background: var(--surface-active);
   }
 
-  .nav-item:hover .ui-icon:where(:not(.engine-mark)) {
+  .nav-item:hover:not(.nav-item-active) .ui-icon:where(:not(.engine-mark)) {
     color: var(--ink);
   }
 }
@@ -190,6 +204,7 @@
   .app-sidebar .app-nav {
     --nav-gap: 6px;
     --nav-row: 29px;
+    --nav-action: 27px;
   }
 }
 
@@ -208,6 +223,8 @@
 
 .nav-tree-name > .ui-icon:last-child {
   margin-left: auto;
+  /* Below each other: the chevron and the plus of "Create database", which is wider for a finger. */
+  margin-right: calc((34px - min(var(--nav-action), 34px)) / 2 + var(--nav-action) / 2 - 17px);
   transition:
     color var(--motion-fast) ease,
     transform var(--motion-base) var(--ease-out);
@@ -226,11 +243,14 @@
   grid-template-rows: 1fr;
   transition:
     grid-template-rows var(--motion-base) var(--ease-out),
+    margin-top var(--motion-base) var(--ease-out),
     visibility var(--motion-base);
 }
 
 .nav-tree-folded .nav-tree-pages {
   grid-template-rows: 0fr;
+  /* The gap before them goes as well. */
+  margin-top: -2px;
   visibility: hidden;
 }
 
@@ -243,27 +263,43 @@
   gap: 2px;
   min-height: 0;
   margin-block: calc(var(--ring) * -1);
-  padding: var(--ring) 0 var(--ring) 30px;
+  /* The icons of the pages begin where the name of the engine does. */
+  padding: var(--ring) 0 var(--ring) 28px;
   overflow-y: clip;
 }
 
-/* From the middle of the row above, below the mark of the engine, to the page. */
-.nav-tree-pages a::before {
+/* Below the middle of the mark. Every page draws its own piece: the bend from above to its middle, and unless it is
+   the last, the way down to the next. A press must not move the line, so the page shrinks towards it. */
+.nav-tree-pages a {
   --bend: 5px;
+  transform-origin: -9px 50%;
+}
+
+.nav-tree-pages a::before,
+.nav-tree-pages a:not(:last-child)::after {
   position: absolute;
-  bottom: 50%;
-  left: -11px;
-  width: 9px;
-  height: calc(var(--nav-row) + 2px + var(--bend));
+  left: -9px;
   border: solid color-mix(in srgb, var(--faint) 55%, var(--line-strong));
-  border-width: 0 0 1px 1px;
-  border-bottom-left-radius: var(--bend);
+  border-width: 0 0 0 1px;
   content: "";
   pointer-events: none;
 }
 
+.nav-tree-pages a::before {
+  top: -2px;
+  bottom: 50%;
+  width: 7px;
+  border-bottom-width: 1px;
+  border-bottom-left-radius: var(--bend);
+}
+
 .nav-tree-pages a:first-child::before {
-  height: calc(var(--nav-row) / 2 + var(--ring));
+  top: calc(var(--ring) * -1);
+}
+
+.nav-tree-pages a::after {
+  top: calc(50% - var(--bend));
+  bottom: 0;
 }
 
 /* A shell is open and stays open while another page is shown. */
@@ -815,8 +851,13 @@
 
   /* No room for names and lines: every page has its icon here, below the mark of its engine. */
   .nav-tree-name,
-  .nav-tree-pages a::before {
+  .nav-tree-pages a::before,
+  .nav-tree-pages a:not(:last-child)::after {
     display: none;
+  }
+
+  .nav-tree-pages a {
+    transform-origin: center;
   }
 
   .nav-tree-mark {
@@ -829,6 +870,7 @@
   .nav-tree-pages,
   .nav-tree-folded .nav-tree-pages {
     display: block;
+    margin-top: 0;
     visibility: visible;
   }
 
