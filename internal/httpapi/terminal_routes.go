@@ -73,8 +73,10 @@ func (s *Server) waySecure(r *http.Request) bool {
 		return localPeer(r) // anyone can send the name localhost
 	}
 	// The tunnel says how the visitor came. With http the first part of the way was open.
-	if way := r.Header.Get("X-Forwarded-Proto"); way != "" && !strings.EqualFold(way, "https") {
-		return false
+	for _, way := range r.Header.Values("X-Forwarded-Proto") {
+		if !strings.EqualFold(way, "https") {
+			return false
+		}
 	}
 	for _, base := range []string{s.liveConfig().BaseURL, s.configuredConsoleOrigin(r.Context())} {
 		if origin, err := url.Parse(base); err == nil && origin.Scheme == "https" && strings.EqualFold(origin.Host, r.Host) {

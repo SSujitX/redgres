@@ -472,10 +472,13 @@ func TestTerminalWayIsEncrypted(t *testing.T) {
 	}
 	// The tunnel says when the visitor came to it over http.
 	req.Host = "console.example.com"
-	for way, want := range map[string]bool{"https": true, "HTTPS": true, "http": false, "https, http": false} {
-		req.Header.Set("X-Forwarded-Proto", way)
-		if got := srv.waySecure(req); got != want {
-			t.Errorf("a visitor over %q: secure = %v", way, got)
+	for _, test := range []struct {
+		ways []string
+		want bool
+	}{{nil, true}, {[]string{"https"}, true}, {[]string{"HTTPS"}, true}, {[]string{"http"}, false}, {[]string{"https, http"}, false}, {[]string{"https", "http"}, false}, {[]string{"", "http"}, false}} {
+		req.Header["X-Forwarded-Proto"] = test.ways
+		if got := srv.waySecure(req); got != test.want {
+			t.Errorf("a visitor over %q: secure = %v", test.ways, got)
 		}
 	}
 }
