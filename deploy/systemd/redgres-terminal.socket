@@ -9,6 +9,8 @@ ListenStream=/run/redgres-terminal.sock
 SocketUser=root
 SocketGroup=redgres
 SocketMode=0660
+# Turning the socket off also cuts off a helper that still runs.
+RemoveOnStop=true
 
 [Install]
 WantedBy=sockets.target

@@ -56,6 +56,8 @@ Recommended permissions, adjusted for the selected systemd credential mechanism:
 | secret source files | `root:root 0600` | Inject via systemd credentials; group-readable `0640` is not accepted by the production reader |
 | `/var/lib/redgres` | `redgres:redgres 0750` | SQLite/application state |
 | `/var/lib/redgres/backups` | `redgres:redgres 0700` | Backup sets; files `0600` |
+| `/var/lib/redgres-terminal` | `root:root 0700` | Hash of the terminal password; exists once the terminal was turned on |
+| `/run/redgres-terminal.sock`, `/run/redgres-logs.sock` | `root:redgres 0660` | Made by systemd; the only way from Redgres to its two root helpers |
 
 Redis data ownership follows the container UID/GID and must be explicitly validated; do not recursively chown it to `redgres`.
 
@@ -64,6 +66,7 @@ Redis data ownership follows the container UID/GID and must be explicitly valida
 | Service | Manager | Bind/listener |
 |---|---|---|
 | Redgres | systemd | `127.0.0.1:8790` during migration |
+| Terminal and Logs helpers | systemd, started on demand as root | Unix sockets in `/run`, no network port |
 | Legacy database app | existing systemd/container | `127.0.0.1:6969` |
 | Legacy Redact | existing systemd | `127.0.0.1:8787` |
 | Selected PostgreSQL 17/18 | systemd | local + required external interface on 5432 |

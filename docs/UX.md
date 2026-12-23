@@ -374,17 +374,20 @@ A root shell on this server. The rules behind it are in [ADR-016](decisions/ADR-
 - **Commands** opens a list beside the terminal, below it on a phone: every command of the documentation, grouped and filtered by typing. Choosing one puts it at the prompt and does not run it. Placeholders such as `NAME` are selected in words, not filled in.
 - The connection survives a change of page: Terminal can be left and opened again without the password. Its entry in the navigation then carries a mark. A reload or a new tab asks again.
 - **Connection lost**: the screen stays, a line says that Redgres is trying again. After two minutes it asks for the password.
-- **Locked** after 30 minutes without typing: the screen is covered, the shell goes on, the password opens it.
+- **Locked** after 30 minutes without typing, and when the password was changed on the server: the screen is covered, the shell goes on, the password opens it.
 - **Ended**: the last output stays readable, a line says why it ended, and **New shell** starts over.
 - **End** asks only when a command is running. Sign-out disconnects; a command that is running goes on, and the page says so when it is opened again.
 - Pasting several lines asks first when the program in the terminal would run them at once.
+- All keys go to the shell, Tab as well. Ctrl+Shift+Up (⌘⇧↑ on a Mac) leaves the terminal for the line above it; the name of the terminal says so to a screen reader. Ctrl+C copies when text is marked and interrupts when none is. Ctrl+W closes the tab in every browser, so while the shell has the keys the browser asks first.
+- The first Tab stop of the line above is **Read the output aloud**, visible only when it has the focus. It turns on announcements for screen readers, which would be noise for everyone else.
+- When more was printed during a lost connection than the server keeps, a line says that output was left out, and the newest part follows.
 - On a phone a row of keys stands above the keyboard: Esc, Tab, Ctrl, the arrows, and a pipe.
 
 ## Logs
 
 - The sources stand in a list, grouped as Redgres, PostgreSQL, Redis, Tools and Server, each with its own log. A source that does not exist on this server is listed last and says **Not on this server**. Below 1024px the list is a field to choose from.
 - A log opens at its newest lines and is **live**: new lines appear every two seconds. Scrolling up or marking text holds the view still and counts what arrived; **Newest** goes back down. The button **Live** pauses it, and it rests while the tab is hidden. New lines that appear by themselves do not count as use of the session, so an open page is signed out like an idle one.
-- Each line has its time, a word and mark for warnings and errors, where it came from, and its text in the fixed-width face. A long line is cut to one row until it is opened. A day line stands between two days. Times are in the time zone of the reader; the full UTC time is in the title.
+- Each line has its time, a word and mark for warnings and errors, where it came from, and its text in the fixed-width face. The DETAIL, HINT and STATEMENT lines that PostgreSQL writes after an error stand under it, without a mark of their own. A long line is cut to one row until it is opened. A day line stands between two days. Times are in the time zone of the reader; the full UTC time is in the title.
 - Filters: **All**, **Warnings**, **Errors**; a time (15 minutes, 1 hour, 24 hours, 7 days, everything); a text. Matching text is marked. The filter in use is said in the empty state: "No errors in the last hour."
 - Scrolling to the top loads older lines. When the server stopped a long search early, the page says so and offers **Look further back**.
 - **Copy** takes the lines on the page, **Save** writes them to a file.

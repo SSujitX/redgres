@@ -12,6 +12,7 @@
 | `/etc/redgres/secrets` | Root-protected token/admin credential files | Application logs or backups without encryption |
 | `/var/lib/redgres/backups` | Backup sets: all application data, PostgreSQL and Redis password hashes, encrypted vault rows, SQLite control state, manifests (0700/0600; `redgres` owns the manifests and the dumps of databases that `redgres_admin` may drop, `root` the rest) | The vault key, configuration, off-host credentials, plaintext passwords |
 | `/var/lib/redgres-tls` | Root-owned TLS result/cooldown, active request, cleanup acknowledgement, and Certbot renewal credential snapshot | Application-writable state or raw diagnostic output |
+| `/var/lib/redgres-terminal` | Root-only (0700): the Argon2id hash of the terminal password, the count of wrong passwords | The password, what was typed or printed, anything `redgres` can read |
 
 ## Secret classes
 
@@ -28,6 +29,7 @@
 11. TLS private keys: readable only by root and the exact service group where necessary.
 12. Backup encryption/off-host credentials: isolated from application runtime where practical.
 13. Expert-tool launch tickets and tool-session cookies: process-local SHA-256 hashes only; raw ticket is one-time (60s) in `launch_url` query and is not logged or audited. pgAdmin login password lives in `REDGRES_PGADMIN_PASSWORD_FILE`. The generated master-password key lives in `REDGRES_PGADMIN_MASTER_PASSWORD_FILE` and is supplied to pgAdmin only through official `MASTER_PASSWORD_HOOK`. Both are revealed only by POST reveal (`no-store`); never on GET `/session`. The install finish box prints them once on a TTY (or test TTY sink) and never to installer logs.
+14. Terminal password: known only to the operator, set as root with `redgres terminal on`, stored as an Argon2id hash that only root can read. It passes through the web process when it is typed and is never logged, audited, stored or returned there. The key that reconnects a page is random, lives in the memory of that page, and is never in an address.
 
 ## Credential response policy
 

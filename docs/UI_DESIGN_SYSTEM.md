@@ -35,6 +35,7 @@ Tokens live in `web/src/styles/tokens.css`; feature code never uses raw color va
 | `success`, `warning`, `danger` | `#13754C`, `#865400`, `#B3261E` | `#66CF9E`, `#ECB552`, `#F58A80` | State. `-soft` is the background of a message; `success-mark` and `warning-mark` color the marks |
 | `focus` | `#2F6FED` | `#6D9BFF` | Keyboard focus only |
 | `overlay-ink`, `overlay-strength` | `#17202A`, 28% | black, 55% | The page behind a dialog. The strip beside the scrollbar takes the same mix, so no light edge remains |
+| `terminal-ground`, `terminal-0` … `terminal-15`, `terminal-selection`, `terminal-slider` | | | The terminal. The sixteen colors are the ones programs ask for by number, tuned per theme so that each reads on the ground. A terminal in the light theme is light |
 
 Every text pair passes WCAG 2.2 AA in both themes. State is never color alone: reachable is a dot, a failure is a diamond, not set up is a ring, each next to a word. Redis red is identity; a failure is `danger`.
 
@@ -82,6 +83,8 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `.command-line` | A command the owner runs in a terminal, on its own line |
 | `CommandLine`, `CopyBlock` | A server command of the documentation: title, what it changes or stops, the command, **Copy** and **Put into terminal**. `CopyBlock` is the part below the title, for any text to copy whole |
 | `.ticket-url` | A URL in a credential ticket: one line that scrolls sideways |
+| `.terminal-frame`, `.terminal-bar` | The one frame of the terminal page. It holds the question for the password, the shell and every state between, so nothing jumps when the state changes |
+| `.log-lines` | Lines of a log in shared columns: time, level, origin, text. No zebra, no boxes; only a warning or an error has a mark, and its word |
 | `confirmLeave`, `useLeaveGuard` (`leaveGuard.ts`) | Everything that leaves a page asks here first, so a one-time password can stop it |
 | `ServiceLead` with `.service-row`, `StateText` | One service or tool: mark, name, purpose, state. Overview, System and Expert tools share it |
 | `.browse` and `.browse-row` | A full-width list of things to open, for databases and ACL users |

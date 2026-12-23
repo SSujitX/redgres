@@ -70,7 +70,7 @@ Generic failure is `401` `unauthorized` with message `Invalid username or passwo
   "owner": {"username": "admin"},
   "csrf_token": "<rotated 64 hex>",
   "capabilities": [
-    "platform.read", "platform.network", "audit.read",
+    "platform.read", "platform.network", "platform.terminal", "platform.logs", "platform.settings", "audit.read",
     "postgres.read", "postgres.provision", "postgres.credentials", "postgres.destructive",
     "redis.read", "redis.provision", "redis.credentials", "redis.destructive"
   ],

@@ -124,6 +124,10 @@ It verifies every user before and after, and puts the old configuration and user
 
 Reset only through local root/CLI workflow, revoke all sessions, review login/audit/tunnel logs, and rotate downstream administrator secrets if control-plane access may have occurred.
 
+### Terminal of the console
+
+`redgres terminal off` on the server ends the open shell at once and removes the password; `redgres terminal on` sets a new one. The same applies when the password may be known to someone else, or when the owner password or a session was exposed: a session alone opens no shell, but the terminal password was typed into the same console. Then read `journalctl -u redgres-terminal`: openings, refusals and ends stand there with the client address, where the web process cannot change them. To take the terminal off the server for good, also run `systemctl disable --now redgres-terminal.socket`; updates respect that.
+
 ### PostgreSQL project
 
 Identify all consumers, rotate through guarded workflow, update secret stores/deployments, verify direct+pooled clients, revoke old connections as policy allows, review audit/database logs.

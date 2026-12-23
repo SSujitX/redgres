@@ -531,6 +531,7 @@ t 'both units of the terminal say what the helper relies on' '
   grep -qx "ListenStream=/run/redgres-terminal.sock" "${units}/redgres-terminal.socket"
   grep -qx "SocketGroup=redgres" "${units}/redgres-terminal.socket"
   grep -qx "SocketMode=0660" "${units}/redgres-terminal.socket"
+  grep -qx "RemoveOnStop=true" "${units}/redgres-terminal.socket"
   grep -qx "ExecStart=/opt/redgres/current/redgres terminal serve" "${units}/redgres-terminal.service"
   grep -qx "StateDirectoryMode=0700" "${units}/redgres-terminal.service"
   grep -qx "KillMode=process" "${units}/redgres-terminal.service"
