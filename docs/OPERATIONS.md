@@ -1,6 +1,6 @@
 # Operations runbook
 
-This runbook defines operator intent. Exact commands must be generated/validated by deployment automation and checked against the live host; never assume service names, paths, or ports without inventory.
+What the owner does on a server that `deploy/install.sh` set up, with the commands. On an app-only host, or where PostgreSQL and Redis were there first, check names, paths and ports before you use one.
 
 ## Daily automated checks
 
@@ -12,12 +12,12 @@ This runbook defines operator intent. Exact commands must be generated/validated
 - Redis memory, eviction, persistence errors, fragmentation, and rejected connections.
 - Failed Redgres logins and destructive/credential audit events.
 
-## Domain wizard bootstrap (OPS-009 Partial)
+## First setup of the domain
 
 - First-run console may listen on `:8989` until the operator completes Domain & Network steps ([ADR-012](decisions/ADR-012-ui-bootstrap.md)).
 - **Close the setup address** is operator attestation only; Redgres does not HTTP-probe the console hostname.
 - On confirm, Redgres closes bootstrap gracefully and asks the root helper (`redgres-bootstrap-ufw-remove.path`) to remove every firewall rule for port 8989. If that fails the API returns `bootstrap_ufw_removed: false` and `/var/lib/redgres/bootstrap-ufw-remove.failed` exists: read `journalctl -u redgres-bootstrap-ufw-remove.service`, then run `sudo /usr/libexec/redgres/bootstrap-ufw-remove.sh`.
-- db/rs certificate flow: apply saves deployment state before queueing. The root helper snapshots the DNS token into `/var/lib/redgres-tls`, reuses an exact valid lineage before ACME, enforces host-bound cooldown, validates cert↔key, and transactionally updates only `/etc/redgres/tls-targets`. Reload failure or served-leaf mismatch restores every cert/config copy. `/etc/redgres/tls-lineage` gates renewals; unrelated certificates are ignored. Disconnect waits for root cleanup acknowledgement, deletes the renewal token snapshot, and preserves lineage/cooldown for reconnect. Redis public TLS enablement is not part of this Partial (`rs` is `certificate_prepared`; loopback `6380` stays plaintext).
+- db/rs certificate flow: apply saves deployment state before queueing. The root helper snapshots the DNS token into `/var/lib/redgres-tls`, reuses an exact valid lineage before ACME, enforces host-bound cooldown, validates cert↔key, and transactionally updates only `/etc/redgres/tls-targets`. Reload failure or served-leaf mismatch restores every cert/config copy. `/etc/redgres/tls-lineage` gates renewals; unrelated certificates are ignored. Disconnect waits for root cleanup acknowledgement, deletes the renewal token snapshot, and preserves lineage/cooldown for reconnect. Redis gets no public TLS in this release: `rs` stays at `certificate_prepared`, and Redis answers on `127.0.0.1:6380` only, without TLS.
 - Domain & Network shows the steps of the current operation, without secrets. Apply/TLS/disconnect also write durable `started` then terminal `success`/`failure` audit events before/after side effects. Server logs: `journalctl --namespace=+redgres -u redgres --no-pager` for the app, `journalctl -u redgres-tls-issue.service --no-pager` for the privileged helper, and `/var/log/letsencrypt/letsencrypt.log` for Certbot. Redact before sharing; raw diagnostics are never returned to the browser.
 
 ## Weekly operator checks
@@ -25,7 +25,7 @@ This runbook defines operator intent. Exact commands must be generated/validated
 - Review failed audit events and unexpected source IPs.
 - Verify Cloudflare Access membership and tunnel health.
 - Test direct and pooled PostgreSQL using a non-production test role.
-- Test Redis TLS and a scoped test ACL user, including denied commands/key prefixes.
+- Test a Redis ACL user made for that, including denied commands and key prefixes.
 - Confirm package/container/release vulnerability status.
 - Review disk/inode growth and backup retention.
 
@@ -116,15 +116,12 @@ docker ps --filter name=redgres-
 
 ## Release/update procedure
 
-1. Read release notes and schema compatibility.
-2. Run `systemctl start redgres-backup.service` and check that it succeeded.
-3. Run preflight and configuration diff.
-4. Install immutable release and verify checksum/signature.
-5. Run migrations and local health on staging/new port.
-6. Run integration smoke tests.
-7. Switch `current`/route according to migration state.
-8. Monitor logs/audit/latency/errors through observation window.
-9. Nothing to clean up: the update keeps the running release and the two before it.
+1. Read the release notes.
+2. Run `sudo systemctl start redgres-backup.service` and check that it succeeded.
+3. Start the update: **Upgrade to** with the new version, on the page **Updates and clean-up**, or `upgrade.sh` over SSH (the command is in the [README](../README.md)). It checks the archive against `SHA256SUMS`, keeps settings and data, switches `current`, and waits until the new version answers. Releases are not signed.
+4. Sign in and look at the health mark in the top bar and at the audit log.
+
+If the new version does not answer, the update puts the release before it back; fix the cause and run the same command again. When the version is already installed nothing changes; `--repair` installs it again. There is nothing to clean up: the running release and the two before it stay.
 
 An update or rollback does not fail because of a line in `/etc/redgres/redgres.env`. Of a setting that stands there twice, the last counts. Zero bytes, lines above 8 KB and everything after 256 KB are removed before the other steps, and the installer says so. If Redgres then does not answer, the installer tries the settings it ran with after the last update (`/opt/redgres/.last-settings`), or, on a full installation without that copy, those of the installer. An active domain stays. What did not work is in `/etc/redgres/redgres.env.refused`: compare the two files, add what you miss, restart `redgres`, and delete it. If nothing helps, the settings are left as they were and the former release comes back.
 
@@ -174,14 +171,60 @@ On a system without `apt` or `dnf` the page can look, restart and upgrade Redgre
 
 Running pg_repack, creating TimescaleDB hypertables/jobs, configuring pg_partman/pg_cron jobs, or broadening pgAudit classes are separate operational/database changes after installation; package/extension availability does not authorize those actions.
 
-A failed `upgrade.sh` or `deploy/install.sh update` restores the previous release; fix the cause and run the same command again. When the version is already installed nothing changes; `--repair` reinstalls it.
+## Databases without a text encoding
+
+On Ubuntu and Debian the installer before 1.3.0 made PostgreSQL without a text encoding (`SQL_ASCII`). Such a database keeps every byte as it comes: a letter like `ü` counts as two characters, `upper()` leaves it as it is, and broken text is accepted. New installations have UTF-8, and a new project database has it on every server. Redgres changes nothing by itself: a database that exists stays as it is until you move it into a new one.
+
+This lists the databases without an encoding. `postgres` and `database_console_vault` can stay that way:
+
+```bash
+sudo -u postgres psql -Atc "SELECT datname FROM pg_database WHERE pg_encoding_to_char(encoding) = 'SQL_ASCII' AND NOT datistemplate"
+```
+
+To move the database `shop` of the user `app_shop`:
+
+1. Stop the programs that write to it.
+2. Create a project database in the console, here `shop_utf8` with the user `app_shop_utf8`, and keep its password at hand. Extensions that only a superuser may create: create them there now, as `postgres`.
+3. On the server, dump the old database and restore it into the new one. `pg_dump` asks for the password of `app_shop`, which the console shows; the other two ask for the new one:
+
+   ```bash
+   umask 077
+   pg_dump --host=127.0.0.1 --username=app_shop --format=custom --encoding=UTF8 --file=shop.dump shop
+   pg_restore --host=127.0.0.1 --username=app_shop_utf8 --no-owner --no-privileges --single-transaction --dbname=shop_utf8 shop.dump
+   psql --host=127.0.0.1 --username=app_shop_utf8 --dbname=shop_utf8 --command='ANALYZE'
+   ```
+
+   The restore is one transaction: after an error the new database is as empty as before. When the error is about the comment of an extension from step 2, add `--no-comments`. Rights that you gave to other roles are not copied.
+4. Give the programs the URL of the new database and start them. Look at some texts with special letters.
+5. Delete `shop.dump`, and drop the old database when you do not need it any more.
+
+**When the dump stops with `invalid byte sequence for encoding "UTF8"`**, the table it names holds text that is not UTF-8. The old database is unchanged.
+
+- If all text of the database is in one other encoding, name that one in the dump, for example `--encoding=WIN1252`. The restore then converts it.
+- If only some rows are wrong, repair them in the old database and dump again. For the column `name` of the table `city`, with Windows-1252 as the encoding these rows came in. Look at the result of the `SELECT` before you run the `UPDATE`, in the same session of `psql`:
+
+  ```sql
+  CREATE FUNCTION pg_temp.is_utf8(t text) RETURNS boolean LANGUAGE plpgsql AS $$
+  BEGIN
+    PERFORM convert_from(convert_to(t, 'SQL_ASCII'), 'UTF8');
+    RETURN true;
+  EXCEPTION WHEN character_not_in_repertoire THEN
+    RETURN false;
+  END $$;
+
+  SELECT id, convert_from(convert(convert_to(name, 'SQL_ASCII'), 'WIN1252', 'UTF8'), 'SQL_ASCII') AS repaired
+  FROM city WHERE NOT pg_temp.is_utf8(name);
+
+  UPDATE city SET name = convert_from(convert(convert_to(name, 'SQL_ASCII'), 'WIN1252', 'UTF8'), 'SQL_ASCII')
+  WHERE NOT pg_temp.is_utf8(name);
+  ```
 
 ## Redis users after a restart
 
 Hosts installed before Redis users were kept in a file lose every ACL user when Redis or the server restarts. An update prints a notice on such hosts. Run once, in a quiet moment (Redis restarts for a few seconds and the console is stopped meanwhile):
 
 ```bash
-sudo /opt/redgres/releases/VERSION/installer/install.sh redis-acl-persist
+sudo "$(readlink -f /opt/redgres/current)/installer/install.sh" redis-acl-persist
 ```
 
 It verifies every user before and after, and puts the old configuration and users back if anything fails. Running it again changes nothing.
@@ -190,7 +233,12 @@ It verifies every user before and after, and puts the old configuration and user
 
 1. Confirm failure is application/configuration related, not data corruption or external dependency failure.
 2. Verify in the release notes that the prior release supports the current SQLite schema; the rollback command does not check it. Use the installer of the newest release you have, not that of the older one: only the newest knows how `/var/lib/redgres` has to look for each release. With an older one the older release does not start, and the newer one is put back.
-3. Switch `current` to exact prior release, restore compatible config if required, restart.
+3. Roll back to one of the releases in `/opt/redgres/releases`. The command switches `current`, writes the unit of that release, and waits until it answers:
+
+   ```bash
+   sudo "$(readlink -f /opt/redgres/current)/installer/install.sh" rollback --non-interactive --to VERSION
+   ```
+
 4. Verify login, PostgreSQL read-only status, Redis read-only status, and audit.
 5. Do not reverse credentials, PostgreSQL/Redis state, or schema automatically.
 6. Record incident and rollback evidence.
@@ -207,19 +255,25 @@ It verifies every user before and after, and puts the old configuration and user
 
 ### Redgres owner
 
-Reset only through local root/CLI workflow, revoke all sessions, review login/audit/tunnel logs, and rotate downstream administrator secrets if control-plane access may have occurred.
+Set a new owner password on the server. The command asks for it twice; with `--generate` it makes one and shows it once:
+
+```bash
+sudo /opt/redgres/current/redgres create-owner --replace --username admin --sqlite-path /var/lib/redgres/redgres.db
+```
+
+It ends every session and every API key. Then review the audit log and the log of the tunnel, and rotate the administrator secrets below if somebody may have been inside the console.
 
 ### Terminal of the console
 
-`redgres terminal off` on the server ends the open shell and turns the terminal off. When the helper does not answer, it stops the service `redgres-terminal`, and if that fails too it says so instead of reporting success; `redgres terminal on` asks for the owner password and turns it on again.
+`sudo /opt/redgres/current/redgres terminal off` ends the open shell and turns the terminal off. When the helper does not answer, it stops the service `redgres-terminal`, and if that fails too it says so instead of reporting success; `terminal on` asks for the owner password and turns it on again.
 
-The terminal opens with the owner password. If someone else may know it, or a session was exposed, first run `terminal off`, then set a new owner password with `redgres create-owner --replace`, and only then turn the terminal on again. Then read `journalctl -u redgres-terminal`: openings, refusals and ends stand there with the client address. That is the journal of the system, where the web process cannot write.
+The terminal opens with the owner password. If someone else may know it, or a session was exposed, first run `terminal off`, then set a [new owner password](#redgres-owner), and only then turn the terminal on again. Then read `journalctl -u redgres-terminal`: openings, refusals and ends stand there with the client address. That is the journal of the system, where the web process cannot write.
 
 If the terminal refuses the new owner password after a change or after a restore of the control state, it still has the older one: run `sudo /opt/redgres/current/redgres terminal on` and type the present password. To take the terminal off the server for good, also run `systemctl disable --now redgres-terminal.socket`; updates respect that.
 
 ### API key
 
-Delete the key under **API and MCP** in the console; it stops working at once. If the console cannot be reached or several keys may be known, set a new owner password on the server with `redgres create-owner --replace`: that ends every key and every session. Then read the audit log for the actor `key NAME`: it holds each change, each password shown, and the first use from each address, for at most 20 addresses a day. The action `apikey.many_addresses` means that there were more. What a key only read is not listed. Rotate the passwords of databases and Redis users that it showed or made. If the key went through Cloudflare Access, delete its service token there as well.
+Delete the key under **API and MCP** in the console; it stops working at once. If the console cannot be reached or several keys may be known, set a [new owner password](#redgres-owner) on the server: that ends every key and every session. Then read the audit log for the actor `key NAME`: it holds each change, each password shown, and the first use from each address, for at most 20 addresses a day. The action `apikey.many_addresses` means that there were more. What a key only read is not listed. Rotate the passwords of databases and Redis users that it showed or made. If the key went through Cloudflare Access, delete its service token there as well.
 
 ### PostgreSQL project
 
