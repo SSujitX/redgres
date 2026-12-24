@@ -55,7 +55,7 @@ A dash marks a page that stands alone in the menu.
 - The words are **Healthy**, **Degraded**, **No answer** and **Checking health**.
 - It is never green when nobody knows. Without an answer of the server the word is **No answer**, on every page.
 - Healthy means that Redgres state, PostgreSQL direct, PgBouncer and Redis each report reachable or are not set up. Tool links do not count.
-- It stands in the top bar on every page and opens Health and backups. The word stands beside the mark from 1024px on; below that it shows on hover and focus.
+- It stands in the top bar on every page and opens Health and backups. The word stands beside the mark at every width, and each word has a mark of its own shape. A screen reader hears "Health: Healthy. Open Health and backups", and every change by itself.
 - One part of the shell reads the state, and every page shows that same answer. It reads when the console opens, when Overview or Health and backups asks, when Live stats sees a service stop or come back, when the server falls silent or answers again, after every run on Updates and clean-up, and when the window comes back into view after a minute or more.
 - Between these it asks by itself, only in a window that is in view: every 5 minutes while all is well, because on most pages nothing else would notice a stop, and every 15 seconds while it is not, because a service that starts needs seconds.
 - What it asks by itself does not count as use of the session, and it waits while something typed or a password shown once would be lost.

@@ -158,7 +158,7 @@ describe("leaving a one-time password", () => {
     ["a page of the other engine", () => open("Databases"), () => page("Databases")],
     ["the brand link", () => fireEvent.click(screen.getByRole("link", { name: "Redgres home" })), () => page("Overview")],
     ["Help", () => fireEvent.click(button("Help")), () => page("Documentation")],
-    ["the health mark", () => fireEvent.click(button(/^Aggregate health/)), () => titled("Server · Health and backups")],
+    ["the health mark", () => fireEvent.click(button(/Open Health and backups$/)), () => titled("Server · Health and backups")],
     ["Back", () => act(() => window.history.back()), () => page("Audit")],
     ["a page found by search", () => searchHit("overview", /^Overview/), () => page("Overview")],
     ["an article found by search", () => searchHit("tickets", /^Passwords and tickets/), () => page("Passwords and tickets")],
@@ -450,7 +450,7 @@ describe("refresh", () => {
     fireEvent.click(button("Refresh"));
     expect(screen.getByLabelText("PgBouncer: Reachable")).toBe(row);
     expect(row.closest("ul")).toHaveAttribute("aria-busy", "true");
-    expect(screen.queryByLabelText("Aggregate health: Checking health")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Checking health. Open Health and backups")).not.toBeInTheDocument();
     await act(async () => answer(json(200, statusBody("unavailable"))));
     expect(await screen.findByLabelText("PgBouncer: Unavailable")).toBeInTheDocument();
     await waitFor(() => expect(row.closest("ul") ?? document.querySelector("ul[aria-busy]")).toHaveAttribute("aria-busy", "false"));
@@ -465,8 +465,19 @@ describe("refresh", () => {
     fireEvent.click(button("Refresh"));
     expect(await screen.findByText("Storage is gone.")).toBeInTheDocument();
     expect(screen.queryByLabelText("PgBouncer: Reachable")).not.toBeInTheDocument();
-    expect(screen.getAllByLabelText("Aggregate health: No answer").length).toBeGreaterThan(0);
+    expect(screen.getAllByLabelText("Health: No answer. Open Health and backups").length).toBeGreaterThan(0);
   });
+});
+
+it("says the health in words, where its button leads, and every change by itself", async () => {
+  stubServer((url) => (url === "/api/v1/status" ? json(200, statusBody("unavailable")) : undefined));
+  render(<App />);
+  const mark = await screen.findByRole("button", { name: "Health: Degraded. Open Health and backups" });
+  expect(mark).toHaveTextContent(/^Degraded$/);
+  // Outside the button: inside, it would be a part of its name.
+  const spoken = mark.parentElement!.querySelector("[aria-live]");
+  expect(spoken).toHaveTextContent(/^Health: Degraded$/);
+  expect(mark).not.toContainElement(spoken as HTMLElement);
 });
 
 describe("the menu of the owner", () => {

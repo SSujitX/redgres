@@ -218,14 +218,14 @@ test.describe("responsive navigation", () => {
     expect(page).toBe(1720);
   });
 
-  test("the status stays in the top bar, with its word where there is room", async ({ shellPage }) => {
-    const topbarHealth = shellPage.locator(".topbar-health").getByLabel("Aggregate health: Healthy");
+  test("the status stays in the top bar, with its word at every width", async ({ shellPage }) => {
+    const topbarHealth = shellPage.locator("header").getByRole("button", { name: "Health: Healthy. Open Health and backups" });
     const word = topbarHealth.getByText("Healthy");
     await expect(shellPage.locator(".app-sidebar").getByText("Healthy")).toHaveCount(0);
 
     await shellPage.setViewportSize({ width: 1280, height: 800 });
     await expect(topbarHealth).toBeVisible();
-    await expect(word).toHaveCSS("opacity", "1");
+    await expect(word).toBeInViewport({ ratio: 1 });
 
     // The ground of the sidebar reaches the end of the page, also where the page is longer than the window.
     const ground = await shellPage.locator(".shell-content").evaluate((shell) => ({
@@ -236,16 +236,69 @@ test.describe("responsive navigation", () => {
 
     await shellPage.setViewportSize({ width: 768, height: 1024 });
     await expect(topbarHealth).toBeVisible();
-    await expect(word).toHaveCSS("opacity", "0");
+    await expect(word).toBeInViewport({ ratio: 1 });
 
     await shellPage.setViewportSize({ width: 360, height: 800 });
     await expect(topbarHealth).toBeVisible();
-    await expect(word).toHaveCSS("opacity", "0");
-    await expect(topbarHealth).toHaveAttribute("aria-label", "Aggregate health: Healthy");
+    await expect(word).toBeInViewport({ ratio: 1 });
     await expect(shellPage.locator(".help-button")).not.toBeVisible();
     await expect(shellPage.getByRole("button", { name: "Search" })).toBeVisible();
     await expect(shellPage.getByRole("button", { name: "owner" })).toBeVisible();
   });
+});
+
+test("the word of the health fits beside everything in the bar, and each state has a mark of its own shape", async ({ shellPage: page }) => {
+  await page.route("**/api/v1/session", (route) =>
+    route.fulfill({ json: { owner: { username: "owner-of-the-whole-console" }, csrf_token: CSRF_CANARY, request_id: "a".repeat(32), tool_links: {} } }),
+  );
+  const shapes: string[] = [];
+  for (const state of ["ok", "unavailable", "silent", "asked"]) {
+    await page.route(/\/api\/v1\/status(\?.*)?$/, (route) => {
+      if (state === "asked") {
+        return;
+      }
+      return state === "silent"
+        ? route.abort("connectionrefused")
+        : route.fulfill({
+            json: {
+              components: ["redgres_state", "postgres_direct", "pgbouncer", "redis", "tool_links"].map((id) =>
+                id === "redis" && state !== "ok" ? { id, state, reason: "unreachable" } : { id, state: "ok" },
+              ),
+              request_id: "a".repeat(32),
+            },
+          });
+    });
+    await page.goto("/audit");
+    const button = page.getByRole("button", { name: /Open Health and backups$/ });
+    await expect(button).toHaveText({ ok: "Healthy", unavailable: "Degraded", silent: "No answer", asked: "Checking health" }[state]!);
+    shapes.push(
+      await button.locator(".health-mark").evaluate((mark) => {
+        const { borderRadius, transform, backgroundColor } = getComputedStyle(mark);
+        return [borderRadius, transform === "none" ? "straight" : "turned", backgroundColor === "rgba(0, 0, 0, 0)" ? "open" : "full"].join(" ");
+      }),
+    );
+    // From wide to narrow, as a window is dragged.
+    for (const width of [1280, 1024, 1023, 768, 767, 600, 480, 414, 360, 320]) {
+      await page.setViewportSize({ width, height: 700 });
+      const bar = await page.evaluate(() => {
+        const items = [...document.querySelectorAll<HTMLElement>(".topbar > button, .topbar-end > :not(.visually-hidden)")]
+          .map((item) => item.getBoundingClientRect())
+          .filter((box) => box.width > 0);
+        const word = document.querySelector<HTMLElement>(".aggregate-health-copy")!;
+        return {
+          page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          right: Math.max(...items.map((box) => box.right)) - document.documentElement.clientWidth,
+          over: Math.max(...items.slice(1).map((box, index) => items[index].right - box.left)),
+          cut: word.scrollWidth - word.clientWidth,
+        };
+      });
+      expect(bar.page, `${state} at ${width}px`).toBeLessThanOrEqual(0);
+      expect(bar.right, `${state} at ${width}px`).toBeLessThanOrEqual(0);
+      expect(bar.over, `${state} at ${width}px`).toBeLessThanOrEqual(0);
+      expect(bar.cut, `${state} at ${width}px`).toBeLessThanOrEqual(0);
+    }
+  }
+  expect(new Set(shapes).size, shapes.join(", ")).toBe(4);
 });
 
 test("the mark follows what Live stats sees, and is not green when the server is silent", async ({ shellPage: page }) => {
@@ -720,7 +773,7 @@ test.describe("page navigation", () => {
     await nav.hover();
     await shellPage.mouse.wheel(0, 600);
     await expect(last).toBeInViewport({ ratio: 1 });
-    await expect(shellPage.locator("header").getByLabel("Aggregate health: Healthy")).toBeInViewport({ ratio: 1 });
+    await expect(shellPage.locator("header").getByRole("button", { name: /^Health: Healthy/ })).toBeInViewport({ ratio: 1 });
     expect(await shellPage.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   });
 

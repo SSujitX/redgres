@@ -484,9 +484,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
               <kbd aria-hidden="true">/</kbd>
             </button>
             <div className="topbar-end">
-              <button type="button" className="topbar-health" onClick={() => go("system")}>
-                <AggregateHealth state={health.state} />
-              </button>
+              <HealthButton state={health.state} onOpen={() => go("system")} />
               <button
                 type="button"
                 className="icon-button help-button"
@@ -674,18 +672,26 @@ const healthWords: Record<HealthState, string> = {
   unavailable: "No answer",
 };
 
-function AggregateHealth({ state }: { state: HealthState }) {
-  const copy = healthWords[state];
+/** Its word is always there, because a finger gets no tooltip. */
+function HealthButton({ state, onOpen }: { state: HealthState; onOpen: () => void }) {
+  const word = healthWords[state];
+  const spoken = state === "loading" ? word : `Health: ${word}`;
   return (
-    <span
-      className={`aggregate-health aggregate-health-${state}`}
-      aria-live="polite"
-      aria-atomic="true"
-      aria-label={`Aggregate health: ${copy}`}
-    >
-      <span className="health-mark" aria-hidden="true" />
-      <span className="aggregate-health-copy">{copy}</span>
-    </span>
+    <>
+      <button
+        type="button"
+        className={`topbar-health aggregate-health-${state}`}
+        aria-label={`${spoken}. Open Health and backups`}
+        onClick={onOpen}
+      >
+        <span className="health-mark" aria-hidden="true" />
+        <span className="aggregate-health-copy">{word}</span>
+      </button>
+      {/* A change is read aloud wherever the reader is. Inside the button it would be a part of its name. */}
+      <span className="visually-hidden" aria-live="polite">
+        {spoken}
+      </span>
+    </>
   );
 }
 
