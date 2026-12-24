@@ -369,24 +369,17 @@
             Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, or AlmaLinux 9 or 10, on amd64, without a PostgreSQL on it yet.
           </p>
           <p>
-            The installer asks for the versions, sets everything up, and prints the address of the console and your
-            password. <a href="install/">All steps</a>
+            You choose the versions with the arrow keys, watch one screen, and create your account in the browser.
+            <a href="install/">All steps</a>
           </p>
         </div>
         <div class="about">
           <div class="command">
             <div class="command-head">
-              <span id="run-root-name">On the server: a root shell</span>
-              <button type="button" class="copy" data-copy="run-root" aria-describedby="run-root-name" hidden>Copy</button>
-            </div>
-            <pre><code id="run-root">sudo <span>-i</span></code></pre>
-          </div>
-          <div class="command">
-            <div class="command-head">
-              <span id="run-install-name">Clone Redgres and start the installer</span>
+              <span id="run-install-name">On the server</span>
               <button type="button" class="copy" data-copy="run-install" aria-describedby="run-install-name" hidden>Copy</button>
             </div>
-            <pre><code id="run-install">umask 022; cd &amp;&amp; git clone https://github.com/<wbr />SSujitX/<wbr />redgres.git &amp;&amp; cd redgres &amp;&amp; ./deploy/install.sh</code></pre>
+            <pre><code id="run-install">curl <span>-fsSL</span> https://raw.githubusercontent.com/<wbr />SSujitX/<wbr />redgres/<wbr />master/<wbr />install.sh | sudo bash</code></pre>
           </div>
         </div>
       </section>

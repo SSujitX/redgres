@@ -4,6 +4,17 @@ All notable changes to Redgres will be documented here. The project intends to f
 
 ## Unreleased
 
+### Upgrade notes
+
+- For scripts: `install.sh` now installs PostgreSQL, Redis, PgBouncer and the console. It installed the application alone before; that is `--app-only` now. On a server that has a PostgreSQL it changes nothing and says so.
+
+### Added
+
+- One command installs everything: `curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash`. No clone and no root shell first. You choose the release, PostgreSQL, Redis, PgBouncer and the terminal with the arrow keys, from the versions that were tested, or take the recommended ones with `--yes`.
+- One screen shows the installation: each step on one line and a percentage that comes from what `apt`, `dnf` and Docker report. All other output is in `/var/log/redgres-install.log`. When a step fails you see the reason, and the same command continues where it stopped.
+- The installer can install the waiting updates of the system first and removes the downloaded package files afterwards. It never restarts the server.
+- You create your account in the browser, with a link that works once and for 30 minutes. `redgres setup-link` makes another one. No generated password has to be copied any more; `redgres create-owner` stays for a lost password.
+
 ### Fixed
 
 - `upgrade.sh` completes an installation that was made with an older clone of this repository. Its installer takes the newest program, but not the helpers of the console, and the upgrade then said "Already up to date".

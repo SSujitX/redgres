@@ -31,7 +31,7 @@ Read-only parity sources are `D:\code\github\database-app` (PostgreSQL) and `D:\
 | Rows, Redis keys, switches | ADR-015; `docs/API.md` |
 | Server features and root helpers | ADR-016 terminal, logs; ADR-018 space for logs; ADR-019 PostgreSQL for other computers; ADR-020 live stats, updates; `docs/SECURITY.md` section 8; `docs/OPERATIONS.md` |
 | React/UI | `.agents/skills/redgres-ui-design/SKILL.md`; `docs/UX.md`; `docs/UI_DESIGN_SYSTEM.md`; affected API |
-| Installer/runtime/network/systems | ADR-021; `docs/INSTALLER_SPEC.md`; `docs/DEPLOYMENT.md`; `docs/CONFIGURATION.md`; `docs/DOMAIN_AND_NETWORK.md`; `docs/COMPATIBILITY.md`; `docs/CLOUDFLARED.md` for tunnel units |
+| Installer/runtime/network/systems | ADR-021; ADR-022 one command, first account; `docs/INSTALLER_SPEC.md`; `docs/DEPLOYMENT.md`; `docs/CONFIGURATION.md`; `docs/DOMAIN_AND_NETWORK.md`; `docs/COMPATIBILITY.md`; `docs/CLOUDFLARED.md` for tunnel units |
 | PostgreSQL lifecycle/extensions | `docs/POSTGRESQL_PROVISIONING.md`; ADR-009 |
 | Backup/recovery | `docs/BACKUP_RECOVERY.md`; `docs/OPERATIONS.md`; ADR-011/ADR-005 |
 | Migration/cutover | `docs/MIGRATION.md`; `docs/ROADMAP.md`; `docs/TESTING.md`; affected ADRs |
@@ -62,6 +62,7 @@ Read-only parity sources are `D:\code\github\database-app` (PostgreSQL) and `D:\
 18. PostgreSQL is closed to other computers until the owner opens it, then TLS, SCRAM, project roles, and listed addresses only. Closing never goes back. Redis stays on loopback (ADR-019).
 19. Updates and clean-up do exactly the plan the owner saw, never touching databases, backups, logs, or settings (ADR-020).
 20. Differences between the seven systems belong in `deploy/lib/platform*.sh` and `internal/hostsystem`. Other systems are refused; no firewall is turned on, no SELinux off (ADR-021).
+21. The first account is created only with a link that root made: 256 random bits, once, 30 minutes, and only while there is no owner. The installer shows the link on the terminal, never in a log (ADR-022).
 
 ## Engineering
 
@@ -91,6 +92,6 @@ Precedence: security invariants, accepted ADRs, PRD, architecture/deployment doc
 - Installer commits contain only installer, deploy, and related auth work; exclude unrelated UI/theme changes. Keep `.github/workflows/ci.yml`, leave full CI off push until ready, and use a separate installer workflow gate (`install.yml`). `release.yml` runs its own gate before it publishes.
 - Finish application code before host verification. GitHub Actions service containers are development evidence, not production acceptance.
 - Atlanta VPS `45.76.250.202` (`root`) is the authorized Redgres test host. SSH, installer uninstall/reinstall, and Cloudflare test-token use there need no further approval. Keep its password/API token only in the operator home env file; never commit them.
-- Root `install.sh` is application-only (`curl | bash`); full-stack PostgreSQL/Redis/PgBouncer uses `git clone` then `sudo ./deploy/install.sh`.
+- Root `install.sh` installs everything (`curl | sudo bash`): it fetches a release and runs the installer inside it (ADR-022). `--app-only` installs the application alone. A clone with `./deploy/install.sh` still works.
 - Windows live-installer checks use `C:\Program Files\Git\bin\bash.exe`; WSL lacks `/bin/bash`.
 - The live gate is the rehearsal in `docs/TESTING.md` on every system of `docs/COMPATIBILITY.md` ("Operating systems"). Its packages come by name; that is not exact pinning and does not widen section 6.

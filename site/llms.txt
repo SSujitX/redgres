@@ -6,6 +6,11 @@ Redgres is a Go program with a React console in it. It creates PostgreSQL databa
 
 Applications connect to PostgreSQL and Redis directly, with any driver or ORM, Prisma and Drizzle included. They do not go through Redgres.
 
+## Install
+
+- Everything on a new server: `curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash`. It asks for the versions; `--yes` takes the recommended ones. At the end it prints a link to create the account.
+- The application alone, for existing databases: the same with `-s -- --app-only` after `bash`.
+
 ## What it runs on
 
 - System: Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, AlmaLinux 9 or 10, on amd64. Every other system is refused.
