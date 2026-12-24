@@ -3,152 +3,396 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Raw PostgreSQL and Redis install on Ubuntu, Debian or AlmaLinux — Redgres</title>
-    <meta
-      name="description"
-      content="Raw installation of PostgreSQL 17 or 18 and Redis 8.2 or 8.8 with Redgres on Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, or AlmaLinux 9 or 10. Clone the repo and run sudo ./deploy/install.sh. Not a hosted DBaaS."
-    />
+    <title>Install Redgres: PostgreSQL and Redis on Ubuntu, Debian or AlmaLinux</title>
+    <meta name="description" content="Install PostgreSQL 17 or 18, Redis 8.2 or 8.8 and the Redgres console on Ubuntu, Debian or AlmaLinux with one command. Then sign in, update, go back or remove it." />
     <link rel="canonical" href="https://redgres.com/install/" />
-    <meta name="robots" content="index, follow, max-image-preview:large" />
-    <meta name="theme-color" content="#f4f6f8" />
-    <meta property="og:type" content="article" />
-    <meta property="og:title" content="Raw PostgreSQL and Redis install on Ubuntu, Debian or AlmaLinux" />
-    <meta
-      property="og:description"
-      content="Named PGDG packages, Docker Redis, optional PgBouncer, and redgres.service. One VPS. No latest tags."
-    />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Redgres" />
+    <meta property="og:title" content="Install Redgres on a new server" />
+    <meta property="og:description" content="One command for PostgreSQL, Redis and the console on Ubuntu, Debian or AlmaLinux." />
     <meta property="og:url" content="https://redgres.com/install/" />
-    <meta property="og:image" content="https://redgres.com/assets/og.svg" />
+    <meta property="og:image" content="https://redgres.com/assets/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Redgres, one console for PostgreSQL and Redis on your own server" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#14181d" media="(prefers-color-scheme: dark)" />
     <link rel="icon" type="image/png" sizes="128x128" href="../assets/redgres-favicon-light.png" />
-    <link
-      rel="icon"
-      type="image/png"
-      sizes="128x128"
-      media="(prefers-color-scheme: dark)"
-      href="../assets/redgres-favicon-dark.png"
-    />
-    <link rel="apple-touch-icon" href="../assets/redgres-logo-light.png" />
+    <link rel="icon" type="image/png" sizes="128x128" media="(prefers-color-scheme: dark)" href="../assets/redgres-favicon-dark.png" />
+    <link rel="apple-touch-icon" href="../assets/redgres-favicon-light.png" />
+    <link rel="preload" href="../assets/fonts/red-hat-display-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="../assets/fonts/red-hat-text-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="../assets/site.css" />
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "HowTo",
-        "name": "Raw-install PostgreSQL and Redis with Redgres",
-        "description": "Clone Redgres on Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, or AlmaLinux 9 or 10 and run the full-stack installer for one new PostgreSQL cluster and one new Redis instance.",
-        "totalTime": "PT20M",
-        "tool": [{ "@type": "HowToTool", "name": "A server with Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, or AlmaLinux 9 or 10, and root on it" }],
-        "step": [
-          {
-            "@type": "HowToStep",
-            "name": "Clone",
-            "text": "sudo -i, then: umask 022; cd && git clone https://github.com/SSujitX/redgres.git && cd redgres"
-          },
-          {
-            "@type": "HowToStep",
-            "name": "Install",
-            "text": "./deploy/install.sh"
-          },
-          {
-            "@type": "HowToStep",
-            "name": "Sign in",
-            "text": "Copy the owner password printed once on the TTY and open the printed :8989 URL."
-          }
-        ]
-      }
-    </script>
   </head>
   <body>
-    <a class="skip" href="#content">Skip to content</a>
+    <a class="skip" href="#content">Skip to the content</a>
     <header class="site-header">
-      <div class="wrap">
-        <a class="brand" href="../" aria-label="Redgres home">
-          <img class="brand-logo" src="../assets/redgres-logo-light.png" width="164" alt="Redgres" />
+      <div class="page">
+        <a class="brand" href="../">
+          <picture>
+            <source media="(prefers-color-scheme: dark)" srcset="../assets/redgres-logo-dark.png" />
+            <img src="../assets/redgres-logo-light.png" width="122" height="45" alt="Redgres, home" />
+          </picture>
         </a>
-        <nav aria-label="Primary">
-          <a href="../">Home</a>
-          <a href="./" aria-current="page">Raw install</a>
-          <a href="../compare/">Compare</a>
-          <a href="../sponsor/">Sponsor</a>
-          <a href="https://github.com/SSujitX/redgres">GitHub</a>
+        <nav class="site-nav" aria-label="Pages">
+          <ul>
+            <li><a href="./" aria-current="page">Install</a></li>
+            <li><a href="../compare/">Compare</a></li>
+            <li class="wide"><a href="../sponsor/">Sponsor</a></li>
+            <li><a href="https://github.com/SSujitX/redgres">GitHub</a></li>
+          </ul>
         </nav>
       </div>
     </header>
-    <p class="banner"><span class="wrap">Live install creates a new PostgreSQL cluster and a new Redis only.</span></p>
     <main id="content">
-      <div class="wrap">
-        <p class="engines">
-          <span class="chip chip-pg">postgresql-17 | 18</span>
-          <span class="chip chip-redis">Redis 8.2 | 8.8</span>
-        </p>
-        <h1>Raw install on your Linux server</h1>
-        <p class="lede">
-          For Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, and AlmaLinux 9 or 10, on amd64. A raw
-          installation means named packages of the PostgreSQL project, Docker Redis, optional
-          <code>pgbouncer</code>, and <code>redgres.service</code>. It does not wrap Postgres in a
-          proprietary cloud API. Pick <strong>one</strong> path. Full stack already installs the
-          app — do not also run <code>curl …/install.sh</code>.
-        </p>
-
-        <h2>1. Clone</h2>
-        <section class="panel">
-          <div class="term-head">
-            <span>As root; creates /root/redgres</span>
-            <button type="button" class="copy" data-copy="clone">Copy</button>
-          </div>
-          <pre id="clone"><code>sudo -i
-umask 022; cd &amp;&amp; git clone https://github.com/SSujitX/redgres.git &amp;&amp; cd redgres</code></pre>
-        </section>
-
-        <h2>2. Ask on the terminal</h2>
-        <p>Defaults: PostgreSQL 18, Redis 8.2, PgBouncer fresh.</p>
-        <section class="panel">
-          <div class="term-head">
-            <span>Interactive</span>
-            <button type="button" class="copy" data-copy="ask">Copy</button>
-          </div>
-          <pre id="ask"><code>./deploy/install.sh</code></pre>
-        </section>
-
-        <h2>3. Or pin versions (no prompts)</h2>
-        <p>Swap <code>17</code>/<code>18</code>, <code>8.2</code>/<code>8.8</code>, <code>disabled</code>/<code>fresh</code>. Add <code>--dry-run</code> to preview.</p>
-        <section class="panel">
-          <div class="term-head">
-            <span>PostgreSQL 18 + Redis 8.2</span>
-            <button type="button" class="copy" data-copy="pin">Copy</button>
-          </div>
-          <pre id="pin"><code>./deploy/install.sh --non-interactive --mode fresh-postgres --postgres-version 18 --redis-mode fresh --redis-version 8.2 --pgbouncer-mode disabled</code></pre>
-        </section>
-
-        <h2>After install</h2>
-        <p>
-          The owner password prints once on your TTY. Open the printed <code>:8989</code> URL.
-          Loopback health is <code>curl -fsS http://127.0.0.1:8790/api/v1/healthz</code>. Debug,
-          logs, owner reset, and rollback live on the
-          <a href="https://github.com/SSujitX/redgres#debug-logs-and-fixes-on-the-server">GitHub README</a>.
-        </p>
-
-        <h2>App only</h2>
-        <p>You already have PostgreSQL and Redis. This does not install databases.</p>
-        <section class="panel">
-          <div class="term-head">
-            <span>Latest app</span>
-            <button type="button" class="copy" data-copy="app">Copy</button>
-          </div>
-          <pre id="app"><code>curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash</code></pre>
-        </section>
+      <div class="lead page">
+        <h1>Install Redgres on a new server</h1>
+        <div class="lead-words">
+          <p>
+            One command installs PostgreSQL, Redis and the console. It asks a few questions first, and the end of it prints
+            the address of the console and your password.
+          </p>
+        </div>
       </div>
+
+      <section class="row page" aria-labelledby="need">
+        <div class="words">
+          <h2 id="need">What you need</h2>
+          <p>
+            A server with root access and one of these systems, on amd64. Every other system is refused before anything is
+            changed, relatives of these included.
+          </p>
+          <p>
+            Everything runs on this one server. For both databases and the tools, 4 processors and 8 GB of memory are a
+            careful start.
+          </p>
+        </div>
+        <div class="about">
+          <table class="versions">
+            <thead>
+              <tr>
+                <th scope="col">Part</th>
+                <th scope="col">Versions</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Ubuntu</th>
+                <td>22.04, 24.04 or 26.04</td>
+              </tr>
+              <tr>
+                <th scope="row">Debian</th>
+                <td>12 or 13</td>
+              </tr>
+              <tr>
+                <th scope="row">AlmaLinux</th>
+                <td>9 or 10</td>
+              </tr>
+              <tr>
+                <th scope="row">PostgreSQL</th>
+                <td>17 or 18, a new cluster. The server must not have one yet</td>
+              </tr>
+              <tr>
+                <th scope="row">Redis</th>
+                <td>8.2 or 8.8, a new one in a container</td>
+              </tr>
+              <tr>
+                <th scope="row">Domain</th>
+                <td>Not needed to begin. For the console on your own domain, one at Cloudflare is the short way</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="row page" aria-labelledby="start">
+        <div class="words">
+          <h2 id="start">1. Start the installer</h2>
+          <p>
+            Clone as root: the installer refuses a copy that another user could change. On a Debian without
+            <code>sudo</code>, <code>su -</code> opens the root shell.
+          </p>
+          <p>
+            If a step fails, correct the cause and run the command that the installer prints. It goes on where it stopped.
+          </p>
+        </div>
+        <div class="about">
+          <div class="command">
+            <div class="command-head">
+              <span id="root-name">A root shell</span>
+              <button type="button" class="copy" data-copy="root" aria-describedby="root-name" hidden>Copy</button>
+            </div>
+            <pre tabindex="0" aria-labelledby="root-name"><code id="root">sudo -i</code></pre>
+          </div>
+          <div class="command">
+            <div class="command-head">
+              <span id="clone-name">Clone into /root/redgres and start</span>
+              <button type="button" class="copy" data-copy="clone" aria-describedby="clone-name" hidden>Copy</button>
+            </div>
+            <pre tabindex="0" aria-labelledby="clone-name"><code id="clone">umask 022; cd &amp;&amp; git clone https://github.com/SSujitX/redgres.git &amp;&amp; cd redgres &amp;&amp; ./deploy/install.sh</code></pre>
+          </div>
+          <div class="command">
+            <div class="command-head">
+              <span id="git-name">Only if git is missing, on Ubuntu or Debian</span>
+              <button type="button" class="copy" data-copy="git" aria-describedby="git-name" hidden>Copy</button>
+            </div>
+            <pre tabindex="0" aria-labelledby="git-name"><code id="git">apt-get update &amp;&amp; apt-get install -y git</code></pre>
+          </div>
+          <div class="command">
+            <div class="command-head">
+              <span id="git-alma-name">The same on AlmaLinux</span>
+              <button type="button" class="copy" data-copy="git-alma" aria-describedby="git-alma-name" hidden>Copy</button>
+            </div>
+            <pre tabindex="0" aria-labelledby="git-alma-name"><code id="git-alma">dnf install -y git</code></pre>
+          </div>
+        </div>
+      </section>
+
+      <section class="row page" aria-labelledby="answer">
+        <div class="words">
+          <h2 id="answer">2. Answer the questions</h2>
+          <p>Press Enter to take the default.</p>
+        </div>
+        <div class="about">
+          <table class="versions">
+            <thead>
+              <tr>
+                <th scope="col">Question</th>
+                <th scope="col">Default</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">PostgreSQL mode</th>
+                <td><code>fresh-postgres</code>, a new cluster. Taking over an existing one works only as a dry run</td>
+              </tr>
+              <tr>
+                <th scope="row">PostgreSQL major</th>
+                <td><code>18</code>, or <code>17</code></td>
+              </tr>
+              <tr>
+                <th scope="row">PgBouncer mode</th>
+                <td><code>fresh</code>, or <code>disabled</code> to leave it out</td>
+              </tr>
+              <tr>
+                <th scope="row">Redis mode and series</th>
+                <td><code>fresh</code> and <code>8.2</code>, or <code>8.8</code></td>
+              </tr>
+              <tr>
+                <th scope="row">Terminal</th>
+                <td><code>no</code>. You can turn it on later</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="row page" aria-labelledby="sign-in">
+        <div class="words">
+          <h2 id="sign-in">3. Sign in</h2>
+          <p>
+            Open the address that the installer printed, <code>http://ADDRESS:8989</code>, and sign in as
+            <code>admin</code>. The password is shown once.
+          </p>
+          <p>
+            This address is not encrypted. It answers only the address you installed from, and it closes for good after 30
+            minutes. Use it for the setup and nothing else.
+          </p>
+        </div>
+        <div class="about">
+          <p>
+            <strong>If the address does not open,</strong> the time is over or your own address has changed. The way through
+            SSH always works, also later. Run this on your own computer, with the address of your server in place of
+            <code>SERVER</code>:
+          </p>
+          <div class="command">
+            <div class="command-head">
+              <span id="ssh-name">On your own computer</span>
+              <button type="button" class="copy" data-copy="ssh" aria-describedby="ssh-name" hidden>Copy</button>
+            </div>
+            <pre tabindex="0" aria-labelledby="ssh-name"><code id="ssh">ssh -L 8790:127.0.0.1:8790 root@SERVER</code></pre>
+          </div>
+          <p>
+            Leave it open and go to <code>http://127.0.0.1:8790</code> in Chrome, Edge or Firefox. Safari does not keep you
+            signed in there.
+          </p>
+        </div>
+      </section>
+
+      <section class="row page" aria-labelledby="then">
+        <div class="words">
+          <h2 id="then">4. Finish the setup</h2>
+          <p>In this order. The documentation in the console has each step in detail.</p>
+        </div>
+        <div class="about">
+          <ul>
+            <li><strong>Change your password</strong> in the menu with your name.</li>
+            <li>
+              <strong>Connect your domain</strong> under Domain &amp; Network. With a domain at Cloudflare the console sets
+              up the tunnel, the DNS records, the certificates and who may enter. For DNS elsewhere it lists what to enter.
+            </li>
+            <li><strong>Create a database</strong> and copy its connection URL.</li>
+            <li>
+              <strong>Copy the backups away.</strong> They run every night, but stay on this server until you
+              <a href="https://github.com/SSujitX/redgres/blob/master/docs/BACKUP_RECOVERY.md#5-off-host-copy">name a command that copies them</a>.
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="row page" aria-labelledby="no-questions">
+        <div class="words">
+          <h2 id="no-questions">Without questions</h2>
+          <p>
+            Name every version yourself. Use <code>17</code> or <code>18</code>, <code>8.2</code> or <code>8.8</code>, and
+            <code>fresh</code> or <code>disabled</code>.
+          </p>
+        </div>
+        <div class="about">
+          <div class="command">
+            <div class="command-head">
+              <span id="pin-name">In /root/redgres: PostgreSQL 18, Redis 8.2 and PgBouncer</span>
+              <button type="button" class="copy" data-copy="pin" aria-describedby="pin-name" hidden>Copy</button>
+            </div>
+            <pre tabindex="0" aria-labelledby="pin-name"><code id="pin">./deploy/install.sh --non-interactive --mode fresh-postgres --postgres-version 18 --redis-mode fresh --redis-version 8.2 --pgbouncer-mode fresh</code></pre>
+          </div>
+          <div class="command">
+            <div class="command-head">
+              <span id="dry-name">The same as a preview, which changes nothing</span>
+              <button type="button" class="copy" data-copy="dry" aria-describedby="dry-name" hidden>Copy</button>
+            </div>
+            <pre tabindex="0" aria-labelledby="dry-name"><code id="dry">./deploy/install.sh --non-interactive --dry-run --mode fresh-postgres --postgres-version 18 --redis-mode fresh --redis-version 8.2 --pgbouncer-mode fresh</code></pre>
+          </div>
+        </div>
+      </section>
+
+      <section class="row page" aria-labelledby="app-only">
+        <div class="words">
+          <h2 id="app-only">The application alone</h2>
+          <p>
+            You already have PostgreSQL and Redis. This does not install databases. It ends by naming the settings for both
+            connections and the command that starts Redgres.
+          </p>
+          <p>
+            It needs a PostgreSQL 17 or 18 that accepts TLS and a Redis 8.2 or 8.8. Do not run it after the full
+            installation, which has the application in it.
+          </p>
+        </div>
+        <div class="about">
+          <div class="command">
+            <div class="command-head">
+              <span id="app-name">The latest release, without cloning</span>
+              <button type="button" class="copy" data-copy="app" aria-describedby="app-name" hidden>Copy</button>
+            </div>
+            <pre tabindex="0" aria-labelledby="app-name"><code id="app">curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash</code></pre>
+          </div>
+        </div>
+      </section>
+
+      <section class="row page" aria-labelledby="update">
+        <div class="words">
+          <h2 id="update">Update, and go back</h2>
+          <p>
+            In the console, under Updates and clean-up, or with this command. Databases, passwords and settings stay. If the
+            new version does not start, the one before comes back by itself.
+          </p>
+        </div>
+        <div class="about">
+          <div class="command">
+            <div class="command-head">
+              <span id="upgrade-name">Update Redgres</span>
+              <button type="button" class="copy" data-copy="upgrade" aria-describedby="upgrade-name" hidden>Copy</button>
+            </div>
+            <pre tabindex="0" aria-labelledby="upgrade-name"><code id="upgrade">curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/upgrade.sh | sudo bash</code></pre>
+          </div>
+          <div class="command">
+            <div class="command-head">
+              <span id="releases-name">The versions you can go back to</span>
+              <button type="button" class="copy" data-copy="releases" aria-describedby="releases-name" hidden>Copy</button>
+            </div>
+            <pre tabindex="0" aria-labelledby="releases-name"><code id="releases">ls /opt/redgres/releases</code></pre>
+          </div>
+          <div class="command">
+            <div class="command-head">
+              <span id="rollback-name">Go back to one of them, as root</span>
+              <button type="button" class="copy" data-copy="rollback" aria-describedby="rollback-name" hidden>Copy</button>
+            </div>
+            <pre tabindex="0" aria-labelledby="rollback-name"><code id="rollback">"$(readlink -f /opt/redgres/current)/installer/install.sh" rollback --non-interactive --to VERSION</code></pre>
+          </div>
+          <p>
+            Going back changes the program and nothing else. It does not check whether the older version can read what the
+            newer one has written.
+          </p>
+        </div>
+      </section>
+
+      <section class="row page" aria-labelledby="remove">
+        <div class="words">
+          <h2 id="remove">Remove it</h2>
+          <p>
+            Use SSH for this, not the terminal of the console. PostgreSQL clusters that Redgres did not create are kept in
+            both cases.
+          </p>
+        </div>
+        <div class="about">
+          <div class="command">
+            <div class="command-head">
+              <span id="remove-app-name">Only the application. Databases, settings and backups stay</span>
+              <button type="button" class="copy" data-copy="remove-app" aria-describedby="remove-app-name" hidden>Copy</button>
+            </div>
+            <pre tabindex="0" aria-labelledby="remove-app-name"><code id="remove-app">curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/uninstall.sh | sudo bash -s -- -y --app-only</code></pre>
+          </div>
+          <div class="command">
+            <div class="command-head">
+              <span id="remove-all-name">Everything Redgres created, with its data and backups. It lists them and asks first</span>
+              <button type="button" class="copy" data-copy="remove-all" aria-describedby="remove-all-name" hidden>Copy</button>
+            </div>
+            <pre tabindex="0" aria-labelledby="remove-all-name"><code id="remove-all">curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/uninstall.sh | sudo bash</code></pre>
+          </div>
+        </div>
+      </section>
+
+      <section class="row page" aria-labelledby="help">
+        <div class="words">
+          <h2 id="help">If something goes wrong</h2>
+          <p>These two commands say whether the service runs and what it wrote last.</p>
+        </div>
+        <div class="about">
+          <div class="command">
+            <div class="command-head">
+              <span id="status-name">Is it running?</span>
+              <button type="button" class="copy" data-copy="status" aria-describedby="status-name" hidden>Copy</button>
+            </div>
+            <pre tabindex="0" aria-labelledby="status-name"><code id="status">systemctl status redgres.service --no-pager</code></pre>
+          </div>
+          <div class="command">
+            <div class="command-head">
+              <span id="journal-name">Its last 200 lines</span>
+              <button type="button" class="copy" data-copy="journal" aria-describedby="journal-name" hidden>Copy</button>
+            </div>
+            <pre tabindex="0" aria-labelledby="journal-name"><code id="journal">journalctl --namespace=+redgres -u redgres -n 200 --no-pager</code></pre>
+          </div>
+          <p>
+            The <a href="https://github.com/SSujitX/redgres#if-something-goes-wrong">README</a> has the commands for PostgreSQL, Redis, PgBouncer, the
+            firewall and a lost password.
+          </p>
+        </div>
+      </section>
     </main>
     <footer class="site-footer">
-      <div class="wrap">
-        <nav aria-label="Footer">
-          <a href="../">Home</a>
-          <a href="../compare/">Compare</a>
-          <a href="../sponsor/">Sponsor</a>
-          <a href="https://github.com/SSujitX/redgres">Source</a>
+      <div class="page">
+        <p>Redgres is open source under the <a href="https://github.com/SSujitX/redgres/blob/master/LICENSE">Apache License 2.0</a>.</p>
+        <nav aria-label="More">
+          <ul>
+            <li><a href="https://github.com/SSujitX/redgres/releases">Releases</a></li>
+            <li><a href="https://github.com/SSujitX/redgres/blob/master/docs/SECURITY.md">Security</a></li>
+            <li><a href="https://github.com/SSujitX/redgres/issues">Issues</a></li>
+            <li><a href="../sponsor/">Sponsor</a></li>
+          </ul>
         </nav>
-        <p>Looking for sponsorship — <a class="mail" href="mailto:ssujitxx@gmail.com">ssujitxx@gmail.com</a></p>
       </div>
     </footer>
-    <script src="../assets/copy.js"></script>
+    <script src="../assets/site.js" defer></script>
   </body>
 </html>

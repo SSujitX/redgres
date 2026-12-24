@@ -3,190 +3,204 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Redgres vs Supabase, Neon, Prisma, and Drizzle</title>
-    <meta
-      name="description"
-      content="Redgres vs Supabase vs Neon vs Prisma vs Drizzle: Redgres is a raw self-hosted PostgreSQL and Redis install plus operator console. Use Prisma or Drizzle against the Postgres you own."
-    />
+    <title>Redgres compared with Supabase, Neon, Prisma and Drizzle</title>
+    <meta name="description" content="What Redgres, Supabase, Neon, Prisma and Drizzle each do, where they run and who looks after them, from the documentation of each project, with links and the date." />
     <link rel="canonical" href="https://redgres.com/compare/" />
-    <meta name="robots" content="index, follow, max-image-preview:large" />
-    <meta name="theme-color" content="#f4f6f8" />
-    <meta property="og:type" content="article" />
-    <meta property="og:title" content="Redgres vs Supabase, Neon, Prisma, and Drizzle" />
-    <meta
-      property="og:description"
-      content="Honest comparison: hosted DBaaS vs serverless Postgres vs ORMs vs a single-server raw install."
-    />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Redgres" />
+    <meta property="og:title" content="Redgres beside Supabase, Neon, Prisma and Drizzle" />
+    <meta property="og:description" content="What each of them does, where it runs and who looks after it, with links to the sources." />
     <meta property="og:url" content="https://redgres.com/compare/" />
-    <meta property="og:image" content="https://redgres.com/assets/og.svg" />
+    <meta property="og:image" content="https://redgres.com/assets/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Redgres, one console for PostgreSQL and Redis on your own server" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#14181d" media="(prefers-color-scheme: dark)" />
     <link rel="icon" type="image/png" sizes="128x128" href="../assets/redgres-favicon-light.png" />
-    <link
-      rel="icon"
-      type="image/png"
-      sizes="128x128"
-      media="(prefers-color-scheme: dark)"
-      href="../assets/redgres-favicon-dark.png"
-    />
-    <link rel="apple-touch-icon" href="../assets/redgres-logo-light.png" />
+    <link rel="icon" type="image/png" sizes="128x128" media="(prefers-color-scheme: dark)" href="../assets/redgres-favicon-dark.png" />
+    <link rel="apple-touch-icon" href="../assets/redgres-favicon-light.png" />
+    <link rel="preload" href="../assets/fonts/red-hat-display-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="../assets/fonts/red-hat-text-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="../assets/site.css" />
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "FAQPage",
-        "mainEntity": [
-          {
-            "@type": "Question",
-            "name": "Is Redgres a Supabase alternative?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Only if you want self-hosted raw PostgreSQL and Redis on one VPS, not Auth, Storage, Realtime, or a generated API. Supabase is a hosted backend platform."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Is Redgres a Neon alternative?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "No. Neon is serverless Postgres in their cloud. Redgres installs a conventional PostgreSQL cluster on your own server with PGDG packages."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Does Redgres replace Prisma or Drizzle?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "No. Prisma and Drizzle are application ORMs. Redgres talks to PostgreSQL with parameterized pgx. Use Prisma or Drizzle in your app against the project database URLs Redgres issues."
-            }
-          }
-        ]
-      }
-    </script>
   </head>
   <body>
-    <a class="skip" href="#content">Skip to content</a>
+    <a class="skip" href="#content">Skip to the content</a>
     <header class="site-header">
-      <div class="wrap">
-        <a class="brand" href="../" aria-label="Redgres home">
-          <img class="brand-logo" src="../assets/redgres-logo-light.png" width="164" alt="Redgres" />
+      <div class="page">
+        <a class="brand" href="../">
+          <picture>
+            <source media="(prefers-color-scheme: dark)" srcset="../assets/redgres-logo-dark.png" />
+            <img src="../assets/redgres-logo-light.png" width="122" height="45" alt="Redgres, home" />
+          </picture>
         </a>
-        <nav aria-label="Primary">
-          <a href="../">Home</a>
-          <a href="../install/">Raw install</a>
-          <a href="./" aria-current="page">Compare</a>
-          <a href="../sponsor/">Sponsor</a>
-          <a href="https://github.com/SSujitX/redgres">GitHub</a>
+        <nav class="site-nav" aria-label="Pages">
+          <ul>
+            <li><a href="../install/">Install</a></li>
+            <li><a href="./" aria-current="page">Compare</a></li>
+            <li class="wide"><a href="../sponsor/">Sponsor</a></li>
+            <li><a href="https://github.com/SSujitX/redgres">GitHub</a></li>
+          </ul>
         </nav>
       </div>
     </header>
-    <p class="banner"><span class="wrap">Positioning only. Redgres is not production-accepted.</span></p>
     <main id="content">
-      <div class="wrap">
-        <h1>Redgres vs Supabase, Neon, Prisma, and Drizzle</h1>
-        <p class="lede">
-          People search those names when they want Postgres. Redgres answers a narrower job:
-          <strong>raw PostgreSQL and Redis on one Linux server you operate</strong>, plus a
-          console for project databases and ACL users.
-        </p>
+      <div class="lead page">
+        <h1>Redgres beside Supabase, Neon, Prisma and Drizzle</h1>
+        <div class="lead-words">
+          <p>
+            These names come up together, but they do different jobs. Redgres runs PostgreSQL and Redis on a server of
+            yours. Supabase and Neon are platforms to build an application on. Prisma ORM and Drizzle are libraries inside
+            your application, and they work with a database from any of the others.
+          </p>
+        </div>
+      </div>
 
-        <div class="panel">
+      <section class="page" aria-labelledby="table">
+        <h2 id="table">Side by side</h2>
+        <div class="table compare" tabindex="0" role="region" aria-labelledby="table">
           <table>
+            <caption>From the documentation of each project, read on 24 December 2026. The pages are listed below.</caption>
             <thead>
               <tr>
-                <th scope="col"></th>
+                <td></td>
                 <th scope="col">Redgres</th>
                 <th scope="col">Supabase</th>
                 <th scope="col">Neon</th>
-                <th scope="col">Prisma / Drizzle</th>
+                <th scope="col">Prisma</th>
+                <th scope="col">Drizzle</th>
               </tr>
             </thead>
             <tbody>
               <tr>
+                <th scope="row">What it is</th>
+                <td>An installer and a console for PostgreSQL and Redis</td>
+                <td>A backend platform built on PostgreSQL</td>
+                <td>A serverless backend platform with PostgreSQL</td>
+                <td>An ORM for Node.js and TypeScript, and a managed PostgreSQL of its own</td>
+                <td>An ORM for TypeScript</td>
+              </tr>
+              <tr>
                 <th scope="row">Where it runs</th>
-                <td>Your server with Ubuntu, Debian or AlmaLinux</td>
-                <td>Their cloud (or their stack)</td>
-                <td>Their cloud</td>
-                <td>Inside your app</td>
+                <td>On one Linux server of yours</td>
+                <td>In their cloud, or on your server with Docker</td>
+                <td>In their cloud</td>
+                <td>In your application. Prisma Postgres in their cloud</td>
+                <td>In your application</td>
               </tr>
               <tr>
-                <th scope="row">What you get</th>
-                <td>One Postgres + one Redis + operator console</td>
-                <td>Postgres + Auth + Storage + API</td>
-                <td>Serverless Postgres</td>
-                <td>ORM / query builder</td>
+                <th scope="row">Redis</th>
+                <td>One, with users limited to their keys</td>
+                <td>Not among its parts</td>
+                <td>Not among its parts</td>
+                <td>No</td>
+                <td>No</td>
               </tr>
               <tr>
-                <th scope="row">Install</th>
-                <td><code>git clone</code> + <code>sudo ./deploy/install.sh</code></td>
-                <td>Platform project</td>
-                <td>Platform project</td>
-                <td><code>npm</code> package</td>
+                <th scope="row">For your application’s users</th>
+                <td>Nothing. The API is for running the server</td>
+                <td>Sign-in, an API made from your tables, file storage, realtime and functions</td>
+                <td>Sign-in, an HTTP API for your data, file storage, functions and realtime</td>
+                <td>Queries with types, and migrations</td>
+                <td>Queries with types, and migrations</td>
               </tr>
               <tr>
-                <th scope="row">Client apps</th>
-                <td>Any: psql, pgx, Prisma, Drizzle, node-postgres</td>
-                <td>Their SDKs + Postgres</td>
-                <td>Their driver + Postgres</td>
-                <td>Talks to <em>your</em> Postgres</td>
+                <th scope="row">When nobody uses it</th>
+                <td>It keeps running, like the server</td>
+                <td>Paid projects keep running. A free one with little activity for 7 days is paused</td>
+                <td>Compute stops after 5 minutes and starts at the next query. Paid plans can turn that off</td>
+                <td>Prisma Postgres has no cold starts</td>
+                <td>Does not apply</td>
               </tr>
               <tr>
-                <th scope="row">Use when</th>
-                <td>You want a single-server control plane and credentials you hold</td>
-                <td>You want a hosted BaaS</td>
-                <td>You want serverless scale-to-zero</td>
-                <td>You want typed SQL in application code</td>
+                <th scope="row">Backups</th>
+                <td>Every night, each restored once as a test. You arrange the copy elsewhere</td>
+                <td>Daily on paid plans, to a chosen moment as an extra. On your own server they are your task</td>
+                <td>Back to any moment in the history window: 6 hours on the free plan, up to 30 days on others</td>
+                <td>Prisma Postgres: daily on paid plans, on days with activity</td>
+                <td>Does not apply</td>
+              </tr>
+              <tr>
+                <th scope="row">Who looks after it</th>
+                <td>You</td>
+                <td>They do, or you on your own server</td>
+                <td>They do</td>
+                <td>You for the library, they for Prisma Postgres</td>
+                <td>You</td>
               </tr>
             </tbody>
           </table>
         </div>
+      </section>
 
-        <h2>When to pick Redgres</h2>
-        <p>
-          You have (or will have) one VPS, you want conventional PostgreSQL data directories and
-          Redis persistence, and you need an owner console that issues project credentials
-          without the browser connecting to the engines.
-        </p>
+      <section class="row page" aria-labelledby="fits">
+        <div class="words">
+          <h2 id="fits">When Redgres fits</h2>
+        </div>
+        <div class="about">
+          <ul>
+            <li>You have one server, or want one, and several small or middle-sized applications on it.</li>
+            <li>You want plain PostgreSQL and Redis, with the data and the passwords on your own machine.</li>
+            <li>You want to see and do the daily work in a browser, and still have the shell when you need it.</li>
+          </ul>
+        </div>
+      </section>
 
-        <h2>When not to pick Redgres</h2>
-        <p>
-          You need multi-tenant SaaS, Kubernetes, serverless branching, or a generated REST/JS
-          backend. Use Supabase or Neon for those products. Keep Prisma or Drizzle in the app
-          either way.
-        </p>
+      <section class="row page" aria-labelledby="not">
+        <div class="words">
+          <h2 id="not">When something else fits better</h2>
+        </div>
+        <div class="about">
+          <ul>
+            <li>You want sign-in, storage and an API for your application: take Supabase or Neon.</li>
+            <li>You do not want to look after a server: take a managed database.</li>
+            <li>The database has to survive the loss of a machine without a break: you need replication, which Redgres does not have.</li>
+            <li>Several people need accounts with different rights: Redgres has one owner.</li>
+            <li>You want a copy of the database for every branch of your code: Neon makes these from its storage at once. Redgres can only duplicate a database in full.</li>
+          </ul>
+        </div>
+      </section>
 
-        <p class="actions">
-          <a class="btn btn-primary" href="../install/">Raw install</a>
-          <a class="btn btn-ghost" href="https://github.com/SSujitX/redgres">GitHub README</a>
-        </p>
+      <section class="row page" aria-labelledby="tools">
+        <div class="words">
+          <h2 id="tools">And pgAdmin or Redis Insight?</h2>
+        </div>
+        <div class="about">
+          <p>
+            Redgres installs both and opens them from its menu. The console covers the daily work: databases, users, rows,
+            keys, backups and the server. For SQL queries, query plans and everything else that PostgreSQL can do, pgAdmin is the
+            better tool, and Redis Insight for typing Redis commands.
+          </p>
+        </div>
+      </section>
 
-        <section class="faq" aria-labelledby="faq-heading">
-          <h2 id="faq-heading">FAQ</h2>
-          <details>
-            <summary>Is Redgres a Supabase alternative?</summary>
-            <p>
-              Only if you want self-hosted raw PostgreSQL and Redis — not Auth, Storage, Realtime,
-              or a generated API.
-            </p>
-          </details>
-          <details>
-            <summary>Is Redgres a Neon alternative?</summary>
-            <p>No. Neon is serverless Postgres in their cloud. Redgres uses PGDG packages on your own server.</p>
-          </details>
-          <details>
-            <summary>Does Redgres replace Prisma or Drizzle?</summary>
-            <p>No. Use them in your app against the project database URLs Redgres issues.</p>
-          </details>
-        </section>
-      </div>
+      <section class="row page" aria-labelledby="sources">
+        <div class="words">
+          <h2 id="sources">Where this comes from</h2>
+          <p>Read on 24 December 2026. If something has changed, <a href="https://github.com/SSujitX/redgres/issues">tell us</a>.</p>
+        </div>
+        <div class="about">
+          <ul>
+            <li>Supabase: <a href="https://supabase.com/docs/guides/getting-started/architecture">architecture</a>, <a href="https://supabase.com/docs/guides/self-hosting">self-hosting</a>, <a href="https://supabase.com/docs/guides/platform/backups">backups</a>, <a href="https://supabase.com/docs/guides/platform/free-project-pausing">pausing of free projects</a></li>
+            <li>Neon: <a href="https://neon.com/docs/introduction">introduction</a>, <a href="https://neon.com/docs/introduction/scale-to-zero">scale to zero</a>, <a href="https://neon.com/docs/introduction/branching">branching and history window</a></li>
+            <li>Prisma: <a href="https://www.prisma.io/docs/orm/overview/introduction/what-is-prisma">Prisma ORM</a>, <a href="https://www.prisma.io/docs/postgres">Prisma Postgres</a></li>
+            <li>Drizzle: <a href="https://orm.drizzle.team/docs/overview">overview</a></li>
+          </ul>
+        </div>
+      </section>
     </main>
     <footer class="site-footer">
-      <div class="wrap">
-        <nav aria-label="Footer">
-          <a href="../">Home</a>
-          <a href="../install/">Install</a>
-          <a href="../sponsor/">Sponsor</a>
-          <a href="https://github.com/SSujitX/redgres">Source</a>
+      <div class="page">
+        <p>Redgres is open source under the <a href="https://github.com/SSujitX/redgres/blob/master/LICENSE">Apache License 2.0</a>.</p>
+        <nav aria-label="More">
+          <ul>
+            <li><a href="https://github.com/SSujitX/redgres/releases">Releases</a></li>
+            <li><a href="https://github.com/SSujitX/redgres/blob/master/docs/SECURITY.md">Security</a></li>
+            <li><a href="https://github.com/SSujitX/redgres/issues">Issues</a></li>
+            <li><a href="../sponsor/">Sponsor</a></li>
+          </ul>
         </nav>
-        <p>Looking for sponsorship — <a class="mail" href="mailto:ssujitxx@gmail.com">ssujitxx@gmail.com</a></p>
       </div>
     </footer>
   </body>
