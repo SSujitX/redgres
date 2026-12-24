@@ -430,6 +430,7 @@ redgres_remember_bootstrap_source() {
   elif [[ "${assume_yes:-0}" -eq 1 || "${REDGRES_INSTALL_RESUME:-0}" -eq 1 ]]; then
     REDGRES_BOOTSTRAP_NOBODY=127.0.0.1
   elif [[ "${UI_OPEN:-0}" -eq 1 ]] && from="$(redgres_ask_address)"; then
+    REDGRES_ASKED=1
     [[ -n "${from}" ]] || REDGRES_BOOTSTRAP_NOBODY=127.0.0.1
   else
     from="$(redgres_resolve_bootstrap_allow_from || true)"
@@ -1124,21 +1125,6 @@ redgres_ufw_bootstrap_note() {
     checks=1
   fi
   redgres_bootstrap_exposure "${from}" "$(redgres_ufw_on_off)" "${checks}"
-}
-
-# Turns the terminal on with the owner password that was made in this run, when
-# the owner chose so. The password goes through a pipe from a builtin: never into
-# an argument, the environment, a file or the log.
-redgres_finish_turn_terminal_on() {
-  local bin
-  [[ "${terminal_choice:-no}" == yes ]] || return 0
-  if [[ -z "${REDGRES_FINISH_OWNER_PASSWORD}" ]]; then
-    redgres_log 'The terminal was not turned on: only a password that was made in this run is known here'
-    return 0
-  fi
-  bin="$(redgres_opt_current_link)/redgres"
-  printf '%s\n' "${REDGRES_FINISH_OWNER_PASSWORD}" | "${bin}" terminal on --password-stdin >/dev/null ||
-    redgres_log 'The terminal could not be turned on. The reason stands above; everything else is installed'
 }
 
 redgres_finish_terminal_line() {

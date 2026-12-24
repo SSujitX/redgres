@@ -1,0 +1,566 @@
+#!/usr/bin/env python3
+"""The whole live installation on a pretend server, in a real terminal: the questions, the
+screen, a failure, Ctrl+C, going on, and the end with the link (ADR-022).
+
+    python3 deploy/tests/progress_test.py [NAME...]    runs all cases, or these
+    SCREENS=DIR                                        also saves the screens as pages
+
+deploy/install.sh is a copy, but not changed. fixtures/pretend_server.sh stands behind its
+last library, so that nothing on this computer changes. Linux only.
+"""
+import multiprocessing
+import os
+import pathlib
+import re
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+
+from terminal import CTRL_C, DOWN, ENTER, UP, Terminal
+
+HERE = pathlib.Path(__file__).resolve().parent
+# Not /tmp: the installer trusts nothing below a folder that everyone can write to.
+BASE = pathlib.Path("/var/lib") if os.geteuid() == 0 else pathlib.Path.home()
+EXPLICIT = ["--non-interactive", "--mode", "fresh-postgres", "--postgres-version", "18", "--redis-mode", "fresh",
+            "--redis-version", "8.2", "--pgbouncer-mode", "fresh"]
+LINK = "http://203.0.113.10:8989/setup#" + "aB3-_xYz" * 5
+CASES = {}
+
+APT = r"""#!/bin/bash
+samples=__SAMPLES__
+case " $* " in
+  *' -s '*) [[ "${PRETEND_NEWS:-some}" == none ]] || cat "$samples/apt-simulate.txt"; exit ;;
+  *' update '*) sample=apt-update ;;
+  *' upgrade '*) sample=apt-upgrade ;;
+  *' clean '*) echo clean >>"$PRETEND/cleaned"; exit ;;
+  *) sample=apt-install ;;
+esac
+printf '%s\n' "$*" >>"$PRETEND/apt.log"
+echo "what apt-get says"; echo "the password is canary-from-apt"
+[[ " $* " == *'Status-Fd=3 '* ]] || exit 0
+nap="$(awk -v nap="${PRETEND_NAP:-0.05}" 'BEGIN { print nap / 4 }')"
+sed -n 's/^[0-9.]* //p' "$samples/$sample.txt" | awk 'NR % 30 == 1' | while IFS= read -r line; do
+  printf '%s\n' "$line" >&3; sleep "$nap"
+done
+"""
+
+PROGRAM = r"""#!/bin/bash
+[[ "$*" != *canary* ]] || exit 9
+case "$1" in
+  setup-link)
+    [[ "$*" == "setup-link --sqlite-path "*" --base-url "*" --link-fifo "* ]] || { echo "wrong arguments: $*" >&2; exit 1; }
+    [[ "$(stat -c %a "$7")" == 600 ]] || { echo 'the pipe is open to others' >&2; exit 1; }
+    printf '%s/setup#__TOKEN__\n' "$5" >"$7" ;;
+  terminal)
+    echo 'The terminal is a root shell in the console, behind the password you sign in there with.'
+    printf 'Redgres password: ' >&2
+    [[ -t 0 ]] || { echo 'no terminal to ask in' >&2; exit 1; }
+    IFS= read -rs password; echo >&2
+    [[ "$password" == right ]] || { echo 'That is not the password of the account' >&2; exit 1; }
+    echo 'The terminal is on.'; : >"$PRETEND/terminal-on" ;;
+esac
+"""
+
+OLD_PROGRAM = r"""#!/bin/bash
+[[ "$1" == create-owner || "$1" == terminal ]] || { echo "a server would start: $*" >>"$PRETEND/server"; exit 1; }
+[[ "$2" != -h ]] || { echo '  -password-fifo string' >&2; exit 0; }
+if [[ "$1" == terminal ]]; then
+  [[ "$*" == 'terminal on --password-stdin' && "$(cat)" == canary-owner-pass ]] && : >"$PRETEND/terminal-on"
+  exit
+fi
+while [[ $# -gt 1 ]]; do shift; done
+echo 'canary-owner-pass' >"$1"
+"""
+
+
+def case(function):
+    CASES[function.__name__] = function
+    return function
+
+
+class Server:
+    """One pretend server: its files, and the runs of the installer on it."""
+
+    def __init__(self, name, **env):
+        self.name = name
+        self.dir = pathlib.Path(tempfile.mkdtemp(prefix="redgres-progress-test.", dir=BASE))
+        self.dir.chmod(0o755)
+        copy, self.box = self.dir / "copy", self.dir / "box"
+        copy.mkdir()
+        self.box.mkdir(mode=0o700)
+        deploy = HERE.parent
+        shutil.copytree(deploy / "lib", copy / "lib")
+        shutil.copy(deploy / "install.sh", copy / "install.sh")
+        last = re.findall(r'^  "\$\{script_dir\}/lib/(\S+)"$', (deploy / "install.sh").read_text(), re.M)[-1]
+        with open(copy / "lib" / last, "a") as library:
+            library.write((HERE / "fixtures/pretend_server.sh").read_text())
+        for path in [copy, *copy.rglob("*")]:
+            path.chmod(0o755)
+        self.script = str(copy / "install.sh")
+        self.program("apt-get", APT.replace("__SAMPLES__", str(HERE / "fixtures/progress")))
+        self.program("redgres", OLD_PROGRAM if env.get("PRETEND_OLD") else PROGRAM.replace("__TOKEN__", LINK.split("#")[1]))
+        self.log = self.dir / "install.log"
+        self.env = {
+            "PRETEND": str(self.box), "PRETEND_NAP": "0.03", "SSH_CONNECTION": "198.51.100.24 5000 203.0.113.10 22",
+            "SSH_CLIENT": None, "NO_COLOR": None, "REDGRES_INSTALL_STATE_DIR": str(self.dir / "state"),
+            "REDGRES_INSTALL_LOG": str(self.log), "REDGRES_RUN_DIR": str(self.box), "REDGRES_ENV_FILE": str(self.box / "redgres.env"),
+            "REDGRES_TERMINAL_DIR": str(self.box), "REDGRES_SQLITE_FILE": str(self.box / "redgres.db"), **env}
+
+    def program(self, name, text):
+        (self.box / name).write_text(text)
+        (self.box / name).chmod(0o755)
+
+    def start(self, *options, cols=80, rows=24, **env):
+        screen = Terminal(["/bin/bash", "-p", self.script, *options], cols=cols, rows=rows, env={**self.env, **env})
+        screen.may_wrap = ("://", "redgres", "ssh -L")
+        return screen
+
+    def save(self, screen, name):
+        if os.environ.get("SCREENS"):
+            pathlib.Path(os.environ["SCREENS"], f"{name}.html").write_text(screen.html())
+
+    def journal(self):
+        file = self.dir / "state/journal"
+        return dict(line.split("=", 1) for line in file.read_text().splitlines()) if file.exists() else {}
+
+    def check(self, *screens):
+        """What is true after every run, whatever happened."""
+        for screen in screens:
+            assert screen.cursor, "the cursor did not come back"
+            assert "canary" not in screen.raw.replace("canary-owner-pass", ""), "a password was on the screen"
+            seen = [int(number) for number in re.findall(r"(\d+)%", screen.raw)]
+            assert seen == sorted(seen), f"the percentage went back: {seen}"
+        for log in (self.log, self.log.with_name(self.log.name + ".1")):
+            if log.exists():
+                text = log.read_text()
+                assert "canary" not in text and "setup#" not in text, f"a secret in the log:\n{text}"
+                assert stat.S_IMODE(log.stat().st_mode) == 0o600, "others can read the log"
+        assert not list(self.box.glob("redgres-progress.*")), "the folder of the progress stayed"
+        end = time.monotonic() + 3
+        while left := subprocess.run(["pgrep", "-af", str(self.dir)], capture_output=True, text=True).stdout:
+            assert time.monotonic() < end, f"still running:\n{left}"
+            time.sleep(0.1)
+
+    def remove(self):
+        shutil.rmtree(self.dir)
+
+
+def answer_all(screen):
+    for question in ("PostgreSQL", "Redis", "PgBouncer", "Terminal", "System updates", "Ready"):
+        screen.wait(f"  {question}\n  ")
+        screen.type(ENTER)
+
+
+def lines_with(screen, *wanted):
+    text = screen.text()
+    for part in wanted:
+        assert part in text, f"{part!r} is missing:\n{text}"
+
+
+@case
+def questions_progress_and_end(server):
+    server.env["PRETEND_NAP"] = "0.12"
+    screen = server.start()
+    screen.wait("Looking at this server")
+    screen.wait("the one before it")
+    lines_with(screen, "Redgres 1.4.0", "Ubuntu 24.04", "› 18   recommended, the newest", "  17   the one before it")
+    assert "Looking at" not in screen.text()
+    screen.type(DOWN + ENTER)
+    screen.wait("  Redis\n")
+    screen.type(DOWN + UP + ENTER)
+    screen.wait("clients connect to PostgreSQL directly")
+    server.save(screen, "questions")
+    screen.type(ENTER)
+    screen.wait("  Terminal\n")
+    screen.type(ENTER)
+    screen.wait("later, in the console")
+    lines_with(screen, "recommended, 6 waiting, 6 for security")
+    screen.type(ENTER)
+    screen.wait("  Ready\n")
+    screen.type(ENTER)
+    screen.wait("installing")
+    screen.wait("System updated")
+    screen.wait("Redis 8.2       downloading 38 of 53 MB")
+    server.save(screen, "running")
+    lines_with(screen, "  PostgreSQL        17\n", "  Redis             8.2\n", "✓ System updated", "    Console\n", "%")
+    assert "Ready" not in screen.text()
+    status = screen.finish()
+    server.save(screen, "end")
+    assert status == 0, screen.text()
+    lines_with(screen, "✓ Redgres 1.4.0 is ready", f"\n  {LINK}\n", "The link works once, until ", "from 198.51.100.24.",
+               "Another link", " setup-link\n", "ssh -L 8790:127.0.0.1:8790 root@203.0.113.10", f"  {server.log}")
+    assert "%" not in screen.text() and "password" not in screen.text().lower()
+    assert len(screen.text().split("\n")) <= 24 and not screen.scrolled, "more than one screen"
+    assert "99%" in screen.raw and "100%" in screen.raw
+    journal = server.journal()
+    assert journal["state"] == "complete" and journal["postgres_version"] == "17", journal
+    assert (journal["terminal"], journal["system_update"], journal["release"]) == ("no", "yes", "1.4.0"), journal
+    assert (server.box / "cleaned").exists(), "the package files were kept"
+    log = server.log.read_text()
+    for wanted in ("== PostgreSQL 17", "what apt-get says", "PgBouncer      1.0  127.0.0.1:6432", "is ready after"):
+        assert wanted in log, f"{wanted!r} is not in the log:\n{log}"
+    assert "upgrade --with-new-pkgs -y" in (server.box / "apt.log").read_text()
+    server.check(screen)
+
+
+def small_screen(server, cols, rows, **env):
+    screen = server.start("--yes", cols=cols, rows=rows, **env)
+    screen.wait("38 of 53")
+    server.save(screen, f"running-{cols}x{rows}" + ("-ascii" if env else ""))
+    assert screen.finish() == 0, screen.text()
+    server.save(screen, f"end-{cols}x{rows}" + ("-ascii" if env else ""))
+    assert LINK in screen.everything().replace("\n", ""), screen.everything()
+    server.check(screen)
+    return screen
+
+
+@case
+def sixty_columns(server):
+    small_screen(server, 60, 24)
+
+
+@case
+def forty_four_columns(server):
+    small_screen(server, 44, 24)
+
+
+@case
+def nine_rows(server):
+    small_screen(server, 80, 9)
+
+
+@case
+def ascii_without_colour(server):
+    screen = small_screen(server, 80, 24, LC_ALL="C", LANG=None, NO_COLOR="1")
+    assert screen.raw.isascii(), "marks that this terminal does not know"
+    assert not re.search(r"\x1b\[3\dm", screen.raw), "colours in spite of NO_COLOR"
+    lines_with(screen, "+ Redgres 1.4.0 is ready")
+
+
+@case
+def another_size_while_it_runs(server):
+    server.env["PRETEND_NAP"] = "0.2"
+    screen = server.start("--yes")
+    screen.wait("System updated")
+    screen.resize(50, 24)
+    screen.wait("38 of 53")
+    lines = screen.text().split("\n")
+    assert sum("Redis 8.2" in line for line in lines) == 1, screen.text()
+    assert max(map(len, lines)) <= 50 and "Redgres 1.4.0" in lines[1], screen.text()
+    assert screen.finish() == 0
+    server.check(screen)
+
+
+@case
+def a_terminal_that_only_shows_lines(server):
+    screen = server.start("--yes", TERM="dumb", cols=200)
+    assert screen.finish() == 0, screen.text()
+    assert "\x1b" not in screen.raw, "sequences for a terminal that knows none"
+    assert "[1/8] System updates" in screen.everything() and LINK in screen.everything()
+    server.check(screen)
+
+
+@case
+def failure_and_going_on(server):
+    screen = server.start(PRETEND_FAIL="tools")
+    answer_all(screen)
+    assert screen.finish() == 1
+    server.save(screen, "failure")
+    lines_with(screen, "✗ Database tools", "Redis Insight failed.", "    E: Could not resolve host: download.example.org",
+               "This command goes on from here:", "/copy/install.sh --yes\n", f"  {server.log}")
+    assert "Network tools" not in screen.text() and "%" not in screen.text()
+    assert "Reading package lists" not in screen.text() and "Reading package lists" in server.log.read_text()
+    assert server.journal()["state"] == "incomplete"
+    again = server.start("--yes")
+    assert again.finish() == 0, again.text()
+    assert "System updated" not in again.raw, "the updates came twice"
+    lines_with(again, LINK)
+    server.check(screen, again)
+
+
+@case
+def the_command_of_the_script_that_started_it(server):
+    screen = server.start("--yes", PRETEND_FAIL="redis", REDGRES_INSTALL_AGAIN="curl -fsSL https://example.org/install.sh | sudo bash")
+    assert screen.finish() == 1
+    lines_with(screen, "✗ Redis 8.2", "\n  curl -fsSL https://example.org/install.sh | sudo bash\n")
+    assert "copy/install.sh" not in screen.text()
+    # That script gives no options, and the answers are known.
+    again = server.start(REDGRES_INSTALL_TITLE_SHOWN="1")
+    assert again.finish() == 0, again.text()
+    assert "Ubuntu 24.04" not in again.raw, "the title came twice"
+    server.check(screen, again)
+
+
+@case
+def ctrl_c_and_going_on(server):
+    server.env["PRETEND_NAP"] = "0.2"
+    screen = server.start("--yes", "--postgres-version", "17")
+    screen.wait("38 of 53")
+    screen.type(CTRL_C)
+    assert screen.finish() == 130
+    server.save(screen, "ctrl-c")
+    lines_with(screen, "✗ Redis 8.2", "Stopped with Ctrl+C.", "This command goes on from here:")
+    server.env["PRETEND_NAP"] = "0.05"
+    again = server.start()
+    assert again.finish() == 0, again.text()
+    assert server.journal()["postgres_version"] == "17"
+    server.check(screen, again)
+
+
+@case
+def ctrl_c_at_a_question(server):
+    screen = server.start()
+    screen.wait("  PostgreSQL\n")
+    screen.type(ENTER)
+    screen.wait("8.8   the newest")
+    # bash can lose a signal in the instant before it waits for a key.
+    time.sleep(0.3)
+    screen.type(CTRL_C)
+    assert screen.finish() == 130
+    assert not server.journal() and "goes on from here" not in screen.text(), screen.text()
+    server.check(screen)
+
+
+def stopped_by(server, number, status):
+    server.env["PRETEND_NAP"] = "0.2"
+    screen = server.start("--yes")
+    screen.wait("38 of 53")
+    os.kill(screen.pid, number)
+    assert screen.finish() == status, screen.text()
+    assert server.journal()["state"] == "incomplete"
+    server.check(screen)
+
+
+@case
+def another_program_stops_it(server):
+    stopped_by(server, signal.SIGTERM, 143)
+
+
+@case
+def the_connection_is_lost(server):
+    stopped_by(server, signal.SIGHUP, 129)
+
+
+@case
+def killed(server):
+    server.env["PRETEND_NAP"] = "0.2"
+    screen = server.start("--yes")
+    screen.wait("38 of 53")
+    os.kill(screen.pid, signal.SIGKILL)
+    end = time.monotonic() + 3
+    while screen.read(end):
+        pass
+    assert "\x1b[?25h" in screen.raw, "the painter did not give the cursor back"
+
+
+@case
+def cancelled(server):
+    screen = server.start()
+    for question in ("PostgreSQL", "Redis", "PgBouncer", "Terminal", "System updates"):
+        screen.wait(f"  {question}\n")
+        screen.type(ENTER)
+    screen.wait("nothing is changed")
+    server.save(screen, "ready")
+    screen.type("2")
+    assert screen.finish() == 1
+    lines_with(screen, "Nothing was installed.")
+    assert not server.journal()
+    server.check(screen)
+
+
+@case
+def a_server_that_will_not_do(server):
+    screen = server.start(PRETEND_FAIL="look")
+    assert screen.finish() == 1
+    server.save(screen, "refused")
+    lines_with(screen, "✗ Looking at this server", "The disk is too full")
+    assert "goes on from here" not in screen.text() and "  PostgreSQL\n" not in screen.raw
+    server.check(screen)
+
+
+@case
+def nothing_to_update(server):
+    screen = server.start("--postgres-version", "18", "--redis-version", "8.8", "--pgbouncer-mode", "disabled",
+                          "--terminal", "no", PRETEND_NEWS="none")
+    # Every question has its answer, so there is none to start, either.
+    assert screen.finish() == 0, screen.text()
+    assert "Ready" not in screen.raw and "PgBouncer" not in screen.raw and "System upd" not in screen.raw
+    server.check(screen)
+
+
+@case
+def every_option_and_no_question(server):
+    screen = server.start(*EXPLICIT)
+    assert screen.finish() == 0, screen.text()
+    assert server.journal()["system_update"] == "no" and "System upd" not in screen.raw
+    lines_with(screen, LINK)
+    server.check(screen)
+
+
+@case
+def an_option_is_missing(server):
+    screen = server.start("--non-interactive", "--mode", "fresh-postgres", "--redis-mode", "fresh", "--pgbouncer-mode", "fresh")
+    assert screen.finish() == 1
+    lines_with(screen, "--postgres-version is required")
+    screen = server.start("--yes", "--terminal", "maybe")
+    assert screen.finish() == 1
+    lines_with(screen, "unsupported --terminal maybe")
+
+
+@case
+def without_a_terminal(server):
+    run = subprocess.run(["setsid", "-w", "/bin/bash", "-p", server.script, "--yes"], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                         env={name: value for name, value in {**os.environ, **server.env}.items() if value is not None}, timeout=60)
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert "setup#" not in run.stdout + run.stderr and "\x1b" not in run.stdout, run.stdout
+    assert "This command shows the link that creates your account:" in run.stdout and "redgres setup-link" in run.stdout, run.stdout
+    assert "[3/8] Redis 8.2" in run.stdout, run.stdout
+    server.check()
+    run = subprocess.run(["setsid", "-w", "/bin/bash", "-p", server.script], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                         env={name: value for name, value in {**os.environ, **server.env, "REDGRES_INSTALL_STATE_DIR": str(server.dir / "other")}.items()
+                              if value is not None}, timeout=60)
+    assert run.returncode == 1 and "There is no terminal to ask the questions in" in run.stderr, run.stderr
+
+
+@case
+def output_into_a_file(server):
+    file = server.dir / "out.txt"
+    server.env["REAL_SCRIPT"] = server.script
+    screen = Terminal(["/bin/bash", "-c", f'/bin/bash -p "$REAL_SCRIPT" --yes >"{file}" 2>&1'], env=server.env)
+    assert screen.finish() == 0, screen.text() + file.read_text()
+    lines_with(screen, LINK)
+    text = file.read_text()
+    assert "setup#" not in text and "\x1b" not in text and "Redgres 1.4.0 is ready" in text, text
+    server.check(screen)
+
+
+@case
+def everything_visible(server):
+    screen = server.start("--yes", "--verbose", rows=400, cols=200)
+    assert screen.finish() == 0, screen.text()
+    lines_with(screen, "[1/8] System updates", "what apt-get says", "Redgres 1.4.0 is ready", LINK)
+    assert "%" not in screen.text()
+    server.check(screen)
+
+
+@case
+def the_terminal_of_the_console(server):
+    screen = server.start("--yes", "--terminal", "yes")
+    screen.wait("Waiting for your account")
+    server.save(screen, "waiting-for-account")
+    (server.box / "owner").touch()
+    screen.wait("Redgres password:")
+    screen.type("wrong\r")
+    screen.wait("  That is not the password of the account")
+    time.sleep(0.3)
+    screen.type("right\r")
+    assert screen.finish() == 0, screen.text()
+    server.save(screen, "terminal-on")
+    lines_with(screen, LINK, "\n  Terminal          on")
+    assert "right" not in screen.raw and "wrong" not in screen.raw, "the password was visible"
+    assert (server.box / "terminal-on").exists()
+    server.check(screen)
+
+
+@case
+def ctrl_c_while_it_waits_for_the_account(server):
+    screen = server.start("--yes", "--terminal", "yes")
+    screen.wait("Waiting for your account")
+    screen.type(CTRL_C)
+    assert screen.finish() == 0, screen.text()
+    lines_with(screen, LINK, "The terminal stays off. This turns it on:", "redgres terminal on")
+    assert server.journal()["state"] == "complete"
+    server.check(screen)
+
+
+@case
+def the_account_is_there(server):
+    (server.box / "owner").touch()
+    screen = server.start("--yes")
+    assert screen.finish() == 0, screen.text()
+    server.save(screen, "account-kept")
+    lines_with(screen, "Your account was kept. Sign in:\n  http://203.0.113.10:8989\n")
+    assert "setup-link" not in screen.text()
+    server.check(screen)
+
+
+@case
+def nobody_knows_the_address(server):
+    screen = server.start("--yes", SSH_CONNECTION=None)
+    assert screen.finish() == 0, screen.text()
+    server.save(screen, "through-ssh")
+    lines_with(screen, "opens through SSH only", "  ssh -L 8790:127.0.0.1:8790 root@203.0.113.10\n", "http://127.0.0.1:8790/setup#")
+    assert server.journal()["bootstrap_from"] == "127.0.0.1"
+    server.check(screen)
+
+
+@case
+def the_address_is_asked_for(server):
+    screen = server.start("--postgres-version", "18", "--redis-version", "8.2", "--pgbouncer-mode", "fresh", "--terminal", "no",
+                          "--system-update", "no", SSH_CONNECTION=None)
+    screen.wait("Your address")
+    server.save(screen, "address")
+    screen.type("10.0.0.0/8\r")
+    screen.wait("One address, like 198.51.100.24")
+    screen.type("198.51.100.77\r")
+    screen.wait("  Ready\n")
+    screen.type(ENTER)
+    assert screen.finish() == 0, screen.text()
+    lines_with(screen, "from 198.51.100.77.")
+    server.check(screen)
+
+
+@case
+def warnings_that_apply(server):
+    (server.box / "reboot-required").touch()
+    screen = server.start(*EXPLICIT, SSH_CONNECTION="2001:db8::7 5000 2001:db8::1 22")
+    assert screen.finish() == 0, screen.text()
+    server.save(screen, "warnings")
+    lines_with(screen, "! Your address is IPv6 (2001:db8::7)", "! The updates want a restart of the server.")
+    server.check(screen)
+
+
+@case
+def a_release_without_the_link(server):
+    screen = server.start("--yes", "--terminal", "yes")
+    assert screen.finish() == 0, screen.text()
+    lines_with(screen, "Sign in:\n  http://203.0.113.10:8989\n", "Password          canary-owner-pass")
+    assert not (server.box / "server").exists(), "a server was started to ask for its options"
+    lines_with(screen, "The terminal is on, behind the same password.")
+    assert (server.box / "terminal-on").exists()
+    server.check(screen)
+
+
+def run(name):
+    env = {"PRETEND_OLD": "1"} if name == "a_release_without_the_link" else {}
+    server, began = Server(name, **env), time.monotonic()
+    try:
+        CASES[name](server)
+        return name, "", time.monotonic() - began
+    except Exception:
+        log = server.log.read_text()[-1500:] if server.log.exists() else "(no log)"
+        return name, f"{traceback.format_exc()}\nThe log ends with:\n{log}", time.monotonic() - began
+    finally:
+        server.remove()
+
+
+def main():
+    names = sys.argv[1:] or list(CASES)
+    failed = 0
+    # They mostly wait, so several at once are no load.
+    with multiprocessing.Pool(min(6, len(names))) as pool:
+        for name, problem, seconds in pool.imap(run, names, chunksize=1):
+            print(f"{'not ok' if problem else 'ok'} - {name.replace('_', ' ')} ({seconds:.0f}s)", flush=True)
+            if problem:
+                failed += 1
+                print("   " + problem.replace("\n", "\n   "), flush=True)
+    sys.exit(f"{failed} of {len(names)} failed" if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

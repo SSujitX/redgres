@@ -134,6 +134,7 @@ redgres_failure() {
   local status="$1" command="$2" reason='' line
   if [[ -n "${REDGRES_PROGRESS_DIR}" && -s "${REDGRES_PROGRESS_DIR}/reason" ]]; then
     reason="$(redgres_plain "$(/usr/bin/head -c 2000 "${REDGRES_PROGRESS_DIR}/reason" | /usr/bin/tr '\n' ' ')")"
+    reason="${reason%"${reason##*[! ]}"}"
   fi
   case "${status}" in
     129) reason='The connection was closed' ;;

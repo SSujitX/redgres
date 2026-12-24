@@ -20,7 +20,7 @@ redgres_dnf() {
     redgres_run_quiet dnf redgres_dnf_run "$@"
     return
   fi
-  log="$(/usr/bin/mktemp /tmp/redgres-cmd.XXXXXX)" || return 1
+  log="$(/usr/bin/mktemp "${REDGRES_RUN_DIR:-/tmp}/redgres-cmd.XXXXXX")" || return 1
   # shellcheck disable=SC2064
   trap "rm -f $(printf '%q' "${log}")" RETURN
   REDGRES_COMMAND_OUTPUT="${log}"

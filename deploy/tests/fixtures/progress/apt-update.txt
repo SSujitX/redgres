@@ -1,0 +1,155 @@
+0.01 dlstatus:1:0.0000:Retrieving file 1 of 4
+0.51 dlstatus:1:0.0000:Retrieving file 1 of 4
+1.01 dlstatus:1:0.0000:Retrieving file 1 of 4
+1.02 dlstatus:1:0.0000:Retrieving file 1 of 4
+1.52 dlstatus:1:0.0000:Retrieving file 1 of 4
+1.74 dlstatus:1:0.0000:Retrieving file 1 of 4
+2.00 dlstatus:1:0.0000:Retrieving file 1 of 4
+2.20 dlstatus:1:0.0000:Retrieving file 1 of 4
+2.25 dlstatus:1:0.0000:Retrieving file 1 of 4
+2.50 dlstatus:1:0.0000:Retrieving file 1 of 4
+2.75 dlstatus:1:0.0000:Retrieving file 1 of 4
+2.80 dlstatus:1:0.0000:Retrieving file 1 of 4
+2.80 dlstatus:1:0.0000:Retrieving file 1 of 4
+3.30 dlstatus:1:0.0000:Retrieving file 1 of 4
+3.34 dlstatus:1:0.0000:Retrieving file 1 of 4
+3.59 dlstatus:1:0.0000:Retrieving file 1 of 4
+3.84 dlstatus:1:0.0000:Retrieving file 1 of 4
+3.89 dlstatus:1:0.0000:Retrieving file 1 of 4
+3.89 dlstatus:1:0.0000:Retrieving file 1 of 4
+3.97 dlstatus:10:0.0000:Retrieving file 10 of 12
+3.99 dlstatus:10:0.0000:Retrieving file 10 of 12
+3.99 dlstatus:10:0.0000:Retrieving file 10 of 12
+4.49 dlstatus:10:0.0000:Retrieving file 10 of 12
+4.99 dlstatus:10:0.0000:Retrieving file 10 of 12
+5.29 dlstatus:10:0.0000:Retrieving file 10 of 12
+5.41 dlstatus:10:0.0000:Retrieving file 10 of 12
+5.91 dlstatus:10:0.0000:Retrieving file 10 of 12
+6.41 dlstatus:10:0.0000:Retrieving file 10 of 12 (47s remaining)
+6.91 dlstatus:10:0.0000:Retrieving file 10 of 12 (34s remaining)
+7.41 dlstatus:10:0.0000:Retrieving file 10 of 12 (34s remaining)
+7.91 dlstatus:10:0.0000:Retrieving file 10 of 12 (32s remaining)
+8.41 dlstatus:10:0.0000:Retrieving file 10 of 12 (27s remaining)
+8.91 dlstatus:10:0.0000:Retrieving file 10 of 12 (18s remaining)
+9.31 dlstatus:10:0.0000:Retrieving file 10 of 12 (5s remaining)
+9.31 dlstatus:10:0.0000:Retrieving file 10 of 12 (5s remaining)
+9.38 dlstatus:17:0.0000:Retrieving file 17 of 20 (14min 59s remaining)
+9.56 dlstatus:17:0.0000:Retrieving file 17 of 20 (14min 57s remaining)
+9.68 dlstatus:17:0.0000:Retrieving file 17 of 20 (14min 55s remaining)
+9.68 dlstatus:17:0.0000:Retrieving file 17 of 20 (14min 55s remaining)
+9.74 dlstatus:23:0.0000:Retrieving file 23 of 28 (35min 9s remaining)
+9.74 dlstatus:23:0.0000:Retrieving file 23 of 28 (35min 9s remaining)
+9.74 dlstatus:23:0.0000:Retrieving file 23 of 28 (35min 9s remaining)
+9.75 dlstatus:23:0.0000:Retrieving file 23 of 28 (35min 9s remaining)
+9.81 dlstatus:23:0.0000:Retrieving file 23 of 28 (35min 9s remaining)
+9.83 dlstatus:23:0.0000:Retrieving file 23 of 28 (35min 9s remaining)
+9.83 dlstatus:23:0.0000:Retrieving file 23 of 28 (35min 9s remaining)
+10.00 dlstatus:23:0.0000:Retrieving file 23 of 28 (35min 9s remaining)
+10.25 dlstatus:23:0.0000:Retrieving file 23 of 28 (35min 9s remaining)
+10.50 dlstatus:23:0.0000:Retrieving file 23 of 28 (35min 9s remaining)
+10.75 dlstatus:23:0.0000:Retrieving file 23 of 28 (35min 9s remaining)
+11.00 dlstatus:23:0.0000:Retrieving file 23 of 28 (35min 9s remaining)
+11.25 dlstatus:23:0.0000:Retrieving file 23 of 28 (35min 9s remaining)
+11.50 dlstatus:23:0.0000:Retrieving file 23 of 28 (35min 9s remaining)
+11.73 dlstatus:23:0.0000:Retrieving file 23 of 28 (35min 9s remaining)
+11.73 dlstatus:23:0.0000:Retrieving file 23 of 28 (35min 9s remaining)
+11.74 dlstatus:23:0.0000:Retrieving file 23 of 28 (35min 35s remaining)
+12.24 dlstatus:23:0.0000:Retrieving file 23 of 28 (35min 33s remaining)
+12.74 dlstatus:23:0.0000:Retrieving file 23 of 28 (4min 29s remaining)
+13.24 dlstatus:23:0.0000:Retrieving file 23 of 28 (4min 29s remaining)
+13.74 dlstatus:23:0.0000:Retrieving file 23 of 28 (4min 29s remaining)
+14.02 dlstatus:23:0.0000:Retrieving file 23 of 28 (4min 29s remaining)
+14.52 dlstatus:23:0.0000:Retrieving file 23 of 28 (4min 28s remaining)
+15.02 dlstatus:23:0.0000:Retrieving file 23 of 28 (4min 27s remaining)
+15.52 dlstatus:23:0.0000:Retrieving file 23 of 28 (4min 27s remaining)
+16.02 dlstatus:23:0.0000:Retrieving file 23 of 28 (4min 27s remaining)
+16.52 dlstatus:23:0.0000:Retrieving file 23 of 28 (4min 27s remaining)
+17.02 dlstatus:23:0.0000:Retrieving file 23 of 28 (4min 27s remaining)
+17.52 dlstatus:23:0.0000:Retrieving file 23 of 28 (4min 26s remaining)
+18.02 dlstatus:23:0.0000:Retrieving file 23 of 28 (4min 26s remaining)
+18.52 dlstatus:23:0.0000:Retrieving file 23 of 28 (4min 26s remaining)
+19.02 dlstatus:23:0.0000:Retrieving file 23 of 28 (8min 4s remaining)
+19.53 dlstatus:23:0.0000:Retrieving file 23 of 28 (8min 2s remaining)
+19.59 dlstatus:23:0.0000:Retrieving file 23 of 28 (8min 1s remaining)
+19.59 dlstatus:23:0.0000:Retrieving file 23 of 28 (8min 1s remaining)
+19.59 dlstatus:23:0.0000:Retrieving file 23 of 28 (8min 1s remaining)
+19.59 dlstatus:23:0.0000:Retrieving file 23 of 28 (8min 1s remaining)
+19.66 dlstatus:32:20.7575:Retrieving file 32 of 36 (8min 1s remaining)
+19.84 dlstatus:32:20.8228:Retrieving file 32 of 36 (8min 1s remaining)
+20.09 dlstatus:32:20.8989:Retrieving file 32 of 36 (8min 0s remaining)
+20.10 dlstatus:32:20.8989:Retrieving file 32 of 36 (8min 0s remaining)
+20.10 dlstatus:32:20.8989:Retrieving file 32 of 36 (8min 0s remaining)
+20.60 dlstatus:32:21.0076:Retrieving file 32 of 36 (7min 59s remaining)
+21.10 dlstatus:32:21.0402:Retrieving file 32 of 36 (7min 59s remaining)
+21.22 dlstatus:32:21.0492:Retrieving file 32 of 36 (7min 59s remaining)
+21.72 dlstatus:32:21.3972:Retrieving file 32 of 36 (7min 57s remaining)
+22.22 dlstatus:32:21.4624:Retrieving file 32 of 36 (7min 56s remaining)
+22.72 dlstatus:32:21.5712:Retrieving file 32 of 36 (7min 56s remaining)
+23.22 dlstatus:32:22.0170:Retrieving file 32 of 36 (7min 53s remaining)
+23.72 dlstatus:32:22.2345:Retrieving file 32 of 36 (7min 52s remaining)
+24.22 dlstatus:32:22.5607:Retrieving file 32 of 36 (7min 50s remaining)
+24.72 dlstatus:32:23.0065:Retrieving file 32 of 36 (7min 47s remaining)
+25.22 dlstatus:32:23.4523:Retrieving file 32 of 36 (2min 24s remaining)
+25.72 dlstatus:32:24.3765:Retrieving file 32 of 36 (2min 22s remaining)
+26.22 dlstatus:32:25.0507:Retrieving file 32 of 36 (2min 21s remaining)
+26.72 dlstatus:32:26.0619:Retrieving file 32 of 36 (2min 19s remaining)
+27.22 dlstatus:32:26.4316:Retrieving file 32 of 36 (2min 18s remaining)
+27.72 dlstatus:32:26.5621:Retrieving file 32 of 36 (2min 18s remaining)
+28.22 dlstatus:32:28.4215:Retrieving file 32 of 36 (2min 14s remaining)
+28.73 dlstatus:32:30.3461:Retrieving file 32 of 36 (2min 10s remaining)
+29.23 dlstatus:32:32.5099:Retrieving file 32 of 36 (2min 6s remaining)
+29.73 dlstatus:32:34.1409:Retrieving file 32 of 36 (2min 3s remaining)
+30.23 dlstatus:32:36.0220:Retrieving file 32 of 36 (1min 59s remaining)
+30.73 dlstatus:32:38.6317:Retrieving file 32 of 36 (1min 54s remaining)
+31.23 dlstatus:32:41.6219:Retrieving file 32 of 36 (18s remaining)
+31.73 dlstatus:32:44.4707:Retrieving file 32 of 36 (17s remaining)
+32.23 dlstatus:32:46.9499:Retrieving file 32 of 36 (16s remaining)
+32.73 dlstatus:32:49.2333:Retrieving file 32 of 36 (15s remaining)
+33.23 dlstatus:32:52.7128:Retrieving file 32 of 36 (14s remaining)
+33.24 dlstatus:32:52.7812:Retrieving file 32 of 36 (14s remaining)
+33.24 dlstatus:32:52.7812:Retrieving file 32 of 36 (14s remaining)
+33.24 dlstatus:32:52.7812:Retrieving file 32 of 36 (14s remaining)
+33.24 dlstatus:32:52.7812:Retrieving file 32 of 36 (14s remaining)
+33.40 dlstatus:33:53.5868:Retrieving file 33 of 36 (14s remaining)
+33.90 dlstatus:33:54.3371:Retrieving file 33 of 36 (14s remaining)
+34.07 dlstatus:33:55.0471:Retrieving file 33 of 36 (14s remaining)
+34.07 dlstatus:33:55.0471:Retrieving file 33 of 36 (14s remaining)
+34.07 dlstatus:33:55.0471:Retrieving file 33 of 36 (14s remaining)
+34.15 dlstatus:34:55.6026:Retrieving file 34 of 36 (14s remaining)
+34.21 dlstatus:34:55.6026:Retrieving file 34 of 36 (14s remaining)
+34.72 dlstatus:34:59.2543:Retrieving file 34 of 36 (12s remaining)
+34.82 dlstatus:34:59.2959:Retrieving file 34 of 36 (12s remaining)
+35.33 dlstatus:34:63.6779:Retrieving file 34 of 36 (11s remaining)
+35.83 dlstatus:34:66.1462:Retrieving file 34 of 36 (10s remaining)
+36.33 dlstatus:34:67.1683:Retrieving file 34 of 36 (10s remaining)
+36.83 dlstatus:34:70.1802:Retrieving file 34 of 36 (9s remaining)
+37.08 dlstatus:34:72.3333:Retrieving file 34 of 36 (8s remaining)
+37.08 dlstatus:34:72.3333:Retrieving file 34 of 36 (8s remaining)
+37.08 dlstatus:34:72.3550:Retrieving file 34 of 36 (8s remaining)
+37.17 dlstatus:35:72.9215:Retrieving file 35 of 36 (8s remaining)
+37.68 dlstatus:35:73.3999:Retrieving file 35 of 36 (5s remaining)
+38.18 dlstatus:35:74.8243:Retrieving file 35 of 36 (5s remaining)
+38.21 dlstatus:35:74.8768:Retrieving file 35 of 36 (5s remaining)
+38.71 dlstatus:35:76.3556:Retrieving file 35 of 36 (4s remaining)
+39.21 dlstatus:35:78.1171:Retrieving file 35 of 36 (4s remaining)
+39.71 dlstatus:35:82.0853:Retrieving file 35 of 36 (3s remaining)
+40.21 dlstatus:35:87.1312:Retrieving file 35 of 36 (2s remaining)
+40.71 dlstatus:35:87.4466:Retrieving file 35 of 36 (2s remaining)
+41.21 dlstatus:35:87.5336:Retrieving file 35 of 36 (2s remaining)
+41.71 dlstatus:35:87.5336:Retrieving file 35 of 36 (2s remaining)
+42.22 dlstatus:35:87.8489:Retrieving file 35 of 36 (2s remaining)
+42.44 dlstatus:35:90.5086:Retrieving file 35 of 36 (1s remaining)
+42.44 dlstatus:35:90.5521:Retrieving file 35 of 36 (1s remaining)
+42.44 dlstatus:35:90.5521:Retrieving file 35 of 36 (1s remaining)
+42.53 dlstatus:36:91.8253:Retrieving file 36 of 36 (1s remaining)
+43.03 dlstatus:36:93.6956:Retrieving file 36 of 36 (1s remaining)
+43.53 dlstatus:36:94.5872:Retrieving file 36 of 36 (1s remaining)
+44.03 dlstatus:36:95.7180:Retrieving file 36 of 36 (1s remaining)
+44.53 dlstatus:36:96.5879:Retrieving file 36 of 36
+45.03 dlstatus:36:97.3925:Retrieving file 36 of 36
+45.53 dlstatus:36:98.5778:Retrieving file 36 of 36
+45.89 dlstatus:36:99.4444:Retrieving file 36 of 36
+45.89 dlstatus:36:99.4444:Retrieving file 36 of 36
+45.89 dlstatus:36:99.4444:Retrieving file 36 of 36
+46.01 dlstatus:36:100.0000:Retrieving file 36 of 36
+47.55 rc=0

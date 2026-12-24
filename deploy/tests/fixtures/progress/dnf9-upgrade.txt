@@ -1,0 +1,268 @@
+26 Last metadata expiration check: 0:00:03 ago on Thu Dec 24 09:56:58 2026.
+50 Dependencies resolved.
+50 ================================================================================
+50  Package                   Arch      Version                    Repo       Size
+50 ================================================================================
+50 Upgrading:
+50  curl-minimal              x86_64    7.76.1-44.el9_9.1          baseos    127 k
+50  dbus                      x86_64    1:1.12.20-10.el9_9.1       baseos    6.7 k
+50  dbus-common               noarch    1:1.12.20-10.el9_9.1       baseos     13 k
+50  dbus-libs                 x86_64    1:1.12.20-10.el9_9.1       baseos    152 k
+50  expat                     x86_64    2.5.0-9.el9_9.11           baseos    123 k
+50  glib2                     x86_64    2.68.4-29.el9_9.2          baseos    2.6 M
+50  glibc                     x86_64    2.34-290.el9_9.3           baseos    2.0 M
+50  glibc-common              x86_64    2.34-290.el9_9.3           baseos    299 k
+50  glibc-minimal-langpack    x86_64    2.34-290.el9_9.3           baseos     26 k
+50  gnupg2                    x86_64    2.3.3-6.el9_9              baseos    2.5 M
+50  gnutls                    x86_64    3.8.10-10.el9_9            baseos    1.4 M
+50  krb5-libs                 x86_64    1.21.1-10.el9_9.2          baseos    759 k
+50  libcurl-minimal           x86_64    7.76.1-44.el9_9.1          baseos    226 k
+50  libmodulemd               x86_64    2.13.0-3.el9_9             baseos    227 k
+50  libxml2                   x86_64    2.9.13-18.el9_9.2          baseos    747 k
+50  libzstd                   x86_64    1.5.5-1.el9_9.1            baseos    294 k
+50  openssl                   x86_64    1:3.5.10-1.el9_9           baseos    1.4 M
+50  openssl-fips-provider     x86_64    1:3.5.10-1.el9_9           baseos    817 k
+50  openssl-libs              x86_64    1:3.5.10-1.el9_9           baseos    2.3 M
+50  python3                   x86_64    3.9.25-17.el9_9.1          baseos     24 k
+50  python3-libs              x86_64    3.9.25-17.el9_9.1          baseos    7.5 M
+50  python3-rpm               x86_64    4.16.1.3-45.el9_9          baseos     63 k
+50  rpm                       x86_64    4.16.1.3-45.el9_9          baseos    483 k
+50  rpm-build-libs            x86_64    4.16.1.3-45.el9_9          baseos     87 k
+50  rpm-libs                  x86_64    4.16.1.3-45.el9_9          baseos    306 k
+50  rpm-sign-libs             x86_64    4.16.1.3-45.el9_9          baseos     19 k
+50  shadow-utils              x86_64    2:4.9-17.el9_9.1           baseos    1.1 M
+50  sqlite-libs               x86_64    3.34.1-13.el9_9            baseos    645 k
+50  systemd                   x86_64    252-79.el9_9.4.alma.1      baseos    4.0 M
+50  systemd-libs              x86_64    252-79.el9_9.4.alma.1      baseos    641 k
+50  systemd-pam               x86_64    252-79.el9_9.4.alma.1      baseos    248 k
+50  systemd-rpm-macros        noarch    252-79.el9_9.4.alma.1      baseos     35 k
+50  vim-minimal               x86_64    2:8.2.2637-44.el9_9        baseos    674 k
+50 
+50 Transaction Summary
+50 ================================================================================
+50 Upgrade  33 Packages
+50 
+50 Total download size: 32 M
+50 Downloading Packages:
+438 (1/33): dbus-1.12.20-10.el9_9.1.x86_64.rpm       10 kB/s | 6.7 kB     00:00    
+444 (2/33): dbus-common-1.12.20-10.el9_9.1.noarch.r  19 kB/s |  13 kB     00:00    
+484 (3/33): curl-minimal-7.76.1-44.el9_9.1.x86_64.r 114 kB/s | 127 kB     00:01    
+490 (4/33): expat-2.5.0-9.el9_9.11.x86_64.rpm       273 kB/s | 123 kB     00:00    
+490 (5/33): dbus-libs-1.12.20-10.el9_9.1.x86_64.rpm 292 kB/s | 152 kB     00:00    
+751 (6/33): glibc-common-2.34-290.el9_9.3.x86_64.rp 114 kB/s | 299 kB     00:02    
+771 (7/33): glibc-minimal-langpack-2.34-290.el9_9.3 128 kB/s |  26 kB     00:00    
+4448 (8/33): glibc-2.34-290.el9_9.3.x86_64.rpm        51 kB/s | 2.0 MB     00:39    
+4521 (9/33): glib2-2.68.4-29.el9_9.2.x86_64.rpm       66 kB/s | 2.6 MB     00:40    
+5414 (10/33): krb5-libs-1.21.1-10.el9_9.2.x86_64.rpm  85 kB/s | 759 kB     00:08    
+5471 (11/33): libcurl-minimal-7.76.1-44.el9_9.1.x86_ 392 kB/s | 226 kB     00:00    
+5543 (12/33): libmodulemd-2.13.0-3.el9_9.x86_64.rpm  318 kB/s | 227 kB     00:00    
+5676 (13/33): gnutls-3.8.10-10.el9_9.x86_64.rpm      115 kB/s | 1.4 MB     00:12    
+5700 (14/33): gnupg2-2.3.3-6.el9_9.x86_64.rpm         51 kB/s | 2.5 MB     00:49    
+5705 (15/33): libxml2-2.9.13-18.el9_9.2.x86_64.rpm   461 kB/s | 747 kB     00:01    
+5768 (16/33): libzstd-1.5.5-1.el9_9.1.x86_64.rpm     321 kB/s | 294 kB     00:00    
+5901 (17/33): openssl-fips-provider-3.5.10-1.el9_9.x 417 kB/s | 817 kB     00:01    
+5915 (18/33): python3-3.9.25-17.el9_9.1.x86_64.rpm   178 kB/s |  24 kB     00:00    
+6349 (19/33): openssl-3.5.10-1.el9_9.x86_64.rpm      225 kB/s | 1.4 MB     00:06    
+6377 (20/33): python3-rpm-4.16.1.3-45.el9_9.x86_64.r 234 kB/s |  63 kB     00:00    
+6541 (21/33): rpm-4.16.1.3-45.el9_9.x86_64.rpm       294 kB/s | 483 kB     00:01    
+6592 (22/33): rpm-build-libs-4.16.1.3-45.el9_9.x86_6 171 kB/s |  87 kB     00:00    
+6712 (23/33): openssl-libs-3.5.10-1.el9_9.x86_64.rpm 251 kB/s | 2.3 MB     00:09    
+6743 (24/33): rpm-sign-libs-4.16.1.3-45.el9_9.x86_64  60 kB/s |  19 kB     00:00    
+6748 (25/33): rpm-libs-4.16.1.3-45.el9_9.x86_64.rpm  197 kB/s | 306 kB     00:01    
+6947 (26/33): sqlite-libs-3.34.1-13.el9_9.x86_64.rpm 324 kB/s | 645 kB     00:01    
+7175 (27/33): shadow-utils-4.9-17.el9_9.1.x86_64.rpm 263 kB/s | 1.1 MB     00:04    
+7576 (28/33): systemd-libs-252-79.el9_9.4.alma.1.x86 160 kB/s | 641 kB     00:04    
+7647 (29/33): systemd-pam-252-79.el9_9.4.alma.1.x86_ 350 kB/s | 248 kB     00:00    
+7668 (30/33): systemd-rpm-macros-252-79.el9_9.4.alma 165 kB/s |  35 kB     00:00    
+7834 (31/33): vim-minimal-8.2.2637-44.el9_9.x86_64.r 408 kB/s | 674 kB     00:01    
+8737 (32/33): python3-libs-3.9.25-17.el9_9.1.x86_64. 274 kB/s | 7.5 MB     00:28    
+8758 (33/33): systemd-252-79.el9_9.4.alma.1.x86_64.r 227 kB/s | 4.0 MB     00:18    
+8759 --------------------------------------------------------------------------------
+8759 Total                                           373 kB/s |  32 MB     01:27     
+8928 Running transaction check
+8958 Transaction check succeeded.
+8958 Running transaction test
+9094 Transaction test succeeded.
+9094 Running transaction
+9232   Preparing        :                                                        1/1 
+9233   Upgrading        : glibc-common-2.34-290.el9_9.3.x86_64                  1/66 
+9234   Upgrading        : glibc-minimal-langpack-2.34-290.el9_9.3.x86_64        2/66 
+9245   Running scriptlet: glibc-2.34-290.el9_9.3.x86_64                         3/66 
+9246   Upgrading        : glibc-2.34-290.el9_9.3.x86_64                         3/66 
+9267   Running scriptlet: glibc-2.34-290.el9_9.3.x86_64                         3/66 
+9269   Upgrading        : libzstd-1.5.5-1.el9_9.1.x86_64                        4/66 
+9274   Upgrading        : sqlite-libs-3.34.1-13.el9_9.x86_64                    5/66 
+9282   Upgrading        : gnutls-3.8.10-10.el9_9.x86_64                         6/66 
+9293   Upgrading        : glib2-2.68.4-29.el9_9.2.x86_64                        7/66 
+9295   Upgrading        : gnupg2-2.3.3-6.el9_9.x86_64                           8/66 
+9300   Upgrading        : expat-2.5.0-9.el9_9.11.x86_64                         9/66 
+9316   Upgrading        : openssl-fips-provider-1:3.5.10-1.el9_9.x86_64        10/66 
+9319   Upgrading        : openssl-libs-1:3.5.10-1.el9_9.x86_64                 11/66 
+9319   Upgrading        : systemd-libs-252-79.el9_9.4.alma.1.x86_64            12/66 
+9326   Running scriptlet: systemd-libs-252-79.el9_9.4.alma.1.x86_64            12/66 
+9327   Upgrading        : krb5-libs-1.21.1-10.el9_9.2.x86_64                   13/66 
+9328   Upgrading        : libcurl-minimal-7.76.1-44.el9_9.1.x86_64             14/66 
+9329   Upgrading        : curl-minimal-7.76.1-44.el9_9.1.x86_64                15/66 
+9338   Upgrading        : rpm-libs-4.16.1.3-45.el9_9.x86_64                    16/66 
+9339   Upgrading        : rpm-4.16.1.3-45.el9_9.x86_64                         17/66 
+9339   Upgrading        : rpm-build-libs-4.16.1.3-45.el9_9.x86_64              18/66 
+9340   Upgrading        : rpm-sign-libs-4.16.1.3-45.el9_9.x86_64               19/66 
+9419   Upgrading        : python3-3.9.25-17.el9_9.1.x86_64                     20/66 
+9426   Upgrading        : python3-libs-3.9.25-17.el9_9.1.x86_64                21/66 
+9427   Upgrading        : shadow-utils-2:4.9-17.el9_9.1.x86_64                 22/66 
+9428   Upgrading        : systemd-rpm-macros-252-79.el9_9.4.alma.1.noarch      23/66 
+9429   Upgrading        : dbus-1:1.12.20-10.el9_9.1.x86_64                     24/66 
+9429   Upgrading        : systemd-pam-252-79.el9_9.4.alma.1.x86_64             25/66 
+9459   Running scriptlet: systemd-252-79.el9_9.4.alma.1.x86_64                 26/66 
+9460   Upgrading        : systemd-252-79.el9_9.4.alma.1.x86_64                 26/66 
+9464   Running scriptlet: systemd-252-79.el9_9.4.alma.1.x86_64                 26/66 
+9465   Upgrading        : dbus-common-1:1.12.20-10.el9_9.1.noarch              27/66 
+9466   Running scriptlet: dbus-common-1:1.12.20-10.el9_9.1.noarch              27/66 
+9468   Upgrading        : python3-rpm-4.16.1.3-45.el9_9.x86_64                 28/66 
+9470   Upgrading        : libmodulemd-2.13.0-3.el9_9.x86_64                    29/66 
+9480   Upgrading        : dbus-libs-1:1.12.20-10.el9_9.1.x86_64                30/66 
+9483   Upgrading        : openssl-1:3.5.10-1.el9_9.x86_64                      31/66 
+9485   Upgrading        : libxml2-2.9.13-18.el9_9.2.x86_64                     32/66 
+9486   Upgrading        : vim-minimal-2:8.2.2637-44.el9_9.x86_64               33/66 
+9486   Running scriptlet: dbus-common-1:1.12.20-10.el9.noarch                  34/66 
+9486   Cleanup          : dbus-common-1:1.12.20-10.el9.noarch                  34/66 
+9490   Running scriptlet: dbus-common-1:1.12.20-10.el9.noarch                  34/66 
+9490   Cleanup          : systemd-252-79.el9_9.alma.1.x86_64                   35/66 
+9498   Running scriptlet: systemd-252-79.el9_9.alma.1.x86_64                   35/66 
+9499   Cleanup          : systemd-pam-252-79.el9_9.alma.1.x86_64               36/66 
+9500   Cleanup          : openssl-1:3.5.9-1.el9_9.x86_64                       37/66 
+9502   Cleanup          : libxml2-2.9.13-18.el9_9.1.x86_64                     38/66 
+9503   Cleanup          : dbus-libs-1:1.12.20-10.el9.x86_64                    39/66 
+9506   Cleanup          : systemd-libs-252-79.el9_9.alma.1.x86_64              40/66 
+9506   Cleanup          : shadow-utils-2:4.9-17.el9.x86_64                     41/66 
+9508   Cleanup          : python3-rpm-4.16.1.3-43.el9_9.x86_64                 42/66 
+9510   Cleanup          : rpm-build-libs-4.16.1.3-43.el9_9.x86_64              43/66 
+9511   Cleanup          : rpm-sign-libs-4.16.1.3-43.el9_9.x86_64               44/66 
+9512   Cleanup          : gnupg2-2.3.3-5.el9_7.x86_64                          45/66 
+9513   Cleanup          : vim-minimal-2:8.2.2637-43.el9_9.x86_64               46/66 
+9515   Cleanup          : libmodulemd-2.13.0-2.el9.x86_64                      47/66 
+9516   Cleanup          : glib2-2.68.4-29.el9_9.1.x86_64                       48/66 
+9517   Cleanup          : rpm-4.16.1.3-43.el9_9.x86_64                         49/66 
+9518   Cleanup          : rpm-libs-4.16.1.3-43.el9_9.x86_64                    50/66 
+9519   Cleanup          : gnutls-3.8.10-9.el9_8.x86_64                         51/66 
+9520   Cleanup          : curl-minimal-7.76.1-43.el9.x86_64                    52/66 
+9522   Cleanup          : libcurl-minimal-7.76.1-43.el9.x86_64                 53/66 
+9524   Cleanup          : krb5-libs-1.21.1-10.el9_8.1.x86_64                   54/66 
+9525   Cleanup          : openssl-fips-provider-1:3.5.9-1.el9_9.x86_64         55/66 
+9525   Cleanup          : dbus-1:1.12.20-10.el9.x86_64                         56/66 
+9526   Cleanup          : systemd-rpm-macros-252-79.el9_9.alma.1.noarch        57/66 
+9526   Cleanup          : libzstd-1.5.5-1.el9.x86_64                           58/66 
+9530   Cleanup          : python3-3.9.25-16.el9_9.x86_64                       59/66 
+9533   Cleanup          : python3-libs-3.9.25-16.el9_9.x86_64                  60/66 
+9534   Cleanup          : openssl-libs-1:3.5.9-1.el9_9.x86_64                  61/66 
+9535   Cleanup          : sqlite-libs-3.34.1-11.el9_8.x86_64                   62/66 
+9536   Cleanup          : expat-2.5.0-9.el9_9.4.x86_64                         63/66 
+9537   Cleanup          : glibc-2.34-290.el9_9.x86_64                          64/66 
+9538   Cleanup          : glibc-minimal-langpack-2.34-290.el9_9.x86_64         65/66 
+9538   Cleanup          : glibc-common-2.34-290.el9_9.x86_64                   66/66 
+9539   Running scriptlet: rpm-4.16.1.3-45.el9_9.x86_64                         66/66 
+9620   Running scriptlet: glibc-common-2.34-290.el9_9.x86_64                   66/66 
+9620   Verifying        : curl-minimal-7.76.1-44.el9_9.1.x86_64                 1/66 
+9620   Verifying        : curl-minimal-7.76.1-43.el9.x86_64                     2/66 
+9620   Verifying        : dbus-1:1.12.20-10.el9_9.1.x86_64                      3/66 
+9620   Verifying        : dbus-1:1.12.20-10.el9.x86_64                          4/66 
+9620   Verifying        : dbus-common-1:1.12.20-10.el9_9.1.noarch               5/66 
+9620   Verifying        : dbus-common-1:1.12.20-10.el9.noarch                   6/66 
+9620   Verifying        : dbus-libs-1:1.12.20-10.el9_9.1.x86_64                 7/66 
+9620   Verifying        : dbus-libs-1:1.12.20-10.el9.x86_64                     8/66 
+9620   Verifying        : expat-2.5.0-9.el9_9.11.x86_64                         9/66 
+9620   Verifying        : expat-2.5.0-9.el9_9.4.x86_64                         10/66 
+9620   Verifying        : glib2-2.68.4-29.el9_9.2.x86_64                       11/66 
+9620   Verifying        : glib2-2.68.4-29.el9_9.1.x86_64                       12/66 
+9620   Verifying        : glibc-2.34-290.el9_9.3.x86_64                        13/66 
+9620   Verifying        : glibc-2.34-290.el9_9.x86_64                          14/66 
+9620   Verifying        : glibc-common-2.34-290.el9_9.3.x86_64                 15/66 
+9620   Verifying        : glibc-common-2.34-290.el9_9.x86_64                   16/66 
+9620   Verifying        : glibc-minimal-langpack-2.34-290.el9_9.3.x86_64       17/66 
+9620   Verifying        : glibc-minimal-langpack-2.34-290.el9_9.x86_64         18/66 
+9620   Verifying        : gnupg2-2.3.3-6.el9_9.x86_64                          19/66 
+9620   Verifying        : gnupg2-2.3.3-5.el9_7.x86_64                          20/66 
+9620   Verifying        : gnutls-3.8.10-10.el9_9.x86_64                        21/66 
+9620   Verifying        : gnutls-3.8.10-9.el9_8.x86_64                         22/66 
+9620   Verifying        : krb5-libs-1.21.1-10.el9_9.2.x86_64                   23/66 
+9620   Verifying        : krb5-libs-1.21.1-10.el9_8.1.x86_64                   24/66 
+9620   Verifying        : libcurl-minimal-7.76.1-44.el9_9.1.x86_64             25/66 
+9620   Verifying        : libcurl-minimal-7.76.1-43.el9.x86_64                 26/66 
+9620   Verifying        : libmodulemd-2.13.0-3.el9_9.x86_64                    27/66 
+9620   Verifying        : libmodulemd-2.13.0-2.el9.x86_64                      28/66 
+9620   Verifying        : libxml2-2.9.13-18.el9_9.2.x86_64                     29/66 
+9620   Verifying        : libxml2-2.9.13-18.el9_9.1.x86_64                     30/66 
+9620   Verifying        : libzstd-1.5.5-1.el9_9.1.x86_64                       31/66 
+9620   Verifying        : libzstd-1.5.5-1.el9.x86_64                           32/66 
+9620   Verifying        : openssl-1:3.5.10-1.el9_9.x86_64                      33/66 
+9620   Verifying        : openssl-1:3.5.9-1.el9_9.x86_64                       34/66 
+9620   Verifying        : openssl-fips-provider-1:3.5.10-1.el9_9.x86_64        35/66 
+9620   Verifying        : openssl-fips-provider-1:3.5.9-1.el9_9.x86_64         36/66 
+9620   Verifying        : openssl-libs-1:3.5.10-1.el9_9.x86_64                 37/66 
+9620   Verifying        : openssl-libs-1:3.5.9-1.el9_9.x86_64                  38/66 
+9620   Verifying        : python3-3.9.25-17.el9_9.1.x86_64                     39/66 
+9620   Verifying        : python3-3.9.25-16.el9_9.x86_64                       40/66 
+9620   Verifying        : python3-libs-3.9.25-17.el9_9.1.x86_64                41/66 
+9620   Verifying        : python3-libs-3.9.25-16.el9_9.x86_64                  42/66 
+9620   Verifying        : python3-rpm-4.16.1.3-45.el9_9.x86_64                 43/66 
+9620   Verifying        : python3-rpm-4.16.1.3-43.el9_9.x86_64                 44/66 
+9620   Verifying        : rpm-4.16.1.3-45.el9_9.x86_64                         45/66 
+9620   Verifying        : rpm-4.16.1.3-43.el9_9.x86_64                         46/66 
+9620   Verifying        : rpm-build-libs-4.16.1.3-45.el9_9.x86_64              47/66 
+9620   Verifying        : rpm-build-libs-4.16.1.3-43.el9_9.x86_64              48/66 
+9620   Verifying        : rpm-libs-4.16.1.3-45.el9_9.x86_64                    49/66 
+9620   Verifying        : rpm-libs-4.16.1.3-43.el9_9.x86_64                    50/66 
+9620   Verifying        : rpm-sign-libs-4.16.1.3-45.el9_9.x86_64               51/66 
+9620   Verifying        : rpm-sign-libs-4.16.1.3-43.el9_9.x86_64               52/66 
+9620   Verifying        : shadow-utils-2:4.9-17.el9_9.1.x86_64                 53/66 
+9620   Verifying        : shadow-utils-2:4.9-17.el9.x86_64                     54/66 
+9620   Verifying        : sqlite-libs-3.34.1-13.el9_9.x86_64                   55/66 
+9620   Verifying        : sqlite-libs-3.34.1-11.el9_8.x86_64                   56/66 
+9620   Verifying        : systemd-252-79.el9_9.4.alma.1.x86_64                 57/66 
+9620   Verifying        : systemd-252-79.el9_9.alma.1.x86_64                   58/66 
+9620   Verifying        : systemd-libs-252-79.el9_9.4.alma.1.x86_64            59/66 
+9620   Verifying        : systemd-libs-252-79.el9_9.alma.1.x86_64              60/66 
+9620   Verifying        : systemd-pam-252-79.el9_9.4.alma.1.x86_64             61/66 
+9620   Verifying        : systemd-pam-252-79.el9_9.alma.1.x86_64               62/66 
+9620   Verifying        : systemd-rpm-macros-252-79.el9_9.4.alma.1.noarch      63/66 
+9620   Verifying        : systemd-rpm-macros-252-79.el9_9.alma.1.noarch        64/66 
+9620   Verifying        : vim-minimal-2:8.2.2637-44.el9_9.x86_64               65/66 
+9674   Verifying        : vim-minimal-2:8.2.2637-43.el9_9.x86_64               66/66 
+9674 
+9675 Upgraded:
+9675   curl-minimal-7.76.1-44.el9_9.1.x86_64                                         
+9675   dbus-1:1.12.20-10.el9_9.1.x86_64                                              
+9675   dbus-common-1:1.12.20-10.el9_9.1.noarch                                       
+9675   dbus-libs-1:1.12.20-10.el9_9.1.x86_64                                         
+9675   expat-2.5.0-9.el9_9.11.x86_64                                                 
+9675   glib2-2.68.4-29.el9_9.2.x86_64                                                
+9675   glibc-2.34-290.el9_9.3.x86_64                                                 
+9675   glibc-common-2.34-290.el9_9.3.x86_64                                          
+9675   glibc-minimal-langpack-2.34-290.el9_9.3.x86_64                                
+9675   gnupg2-2.3.3-6.el9_9.x86_64                                                   
+9675   gnutls-3.8.10-10.el9_9.x86_64                                                 
+9675   krb5-libs-1.21.1-10.el9_9.2.x86_64                                            
+9675   libcurl-minimal-7.76.1-44.el9_9.1.x86_64                                      
+9675   libmodulemd-2.13.0-3.el9_9.x86_64                                             
+9675   libxml2-2.9.13-18.el9_9.2.x86_64                                              
+9675   libzstd-1.5.5-1.el9_9.1.x86_64                                                
+9675   openssl-1:3.5.10-1.el9_9.x86_64                                               
+9675   openssl-fips-provider-1:3.5.10-1.el9_9.x86_64                                 
+9675   openssl-libs-1:3.5.10-1.el9_9.x86_64                                          
+9675   python3-3.9.25-17.el9_9.1.x86_64                                              
+9675   python3-libs-3.9.25-17.el9_9.1.x86_64                                         
+9675   python3-rpm-4.16.1.3-45.el9_9.x86_64                                          
+9675   rpm-4.16.1.3-45.el9_9.x86_64                                                  
+9675   rpm-build-libs-4.16.1.3-45.el9_9.x86_64                                       
+9675   rpm-libs-4.16.1.3-45.el9_9.x86_64                                             
+9675   rpm-sign-libs-4.16.1.3-45.el9_9.x86_64                                        
+9675   shadow-utils-2:4.9-17.el9_9.1.x86_64                                          
+9675   sqlite-libs-3.34.1-13.el9_9.x86_64                                            
+9675   systemd-252-79.el9_9.4.alma.1.x86_64                                          
+9675   systemd-libs-252-79.el9_9.4.alma.1.x86_64                                     
+9675   systemd-pam-252-79.el9_9.4.alma.1.x86_64                                      
+9675   systemd-rpm-macros-252-79.el9_9.4.alma.1.noarch                               
+9675   vim-minimal-2:8.2.2637-44.el9_9.x86_64                                        
+9675 
+9675 Complete!
+9708 rc=0

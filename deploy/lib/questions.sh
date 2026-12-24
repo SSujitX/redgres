@@ -164,8 +164,8 @@ redgres_address_will_do() {
 
 # Only when no address was found. Prints it, or nothing.
 redgres_ask_address() {
-  local typed=''
+  local address=''
   redgres_paragraph 'The first page of the console opens for one address only, and this connection does not show yours. Type the public address of the computer you browse with, or leave it empty: then the page opens through SSH only.' >&2
-  redgres_ui ui_ask typed 'Your address' '' redgres_address_will_do >&2 || return 1
-  printf '%s' "${typed}"
+  redgres_ui ui_ask address 'Your address' '' redgres_address_will_do >&2 || return 1
+  printf '%s' "${address}"
 }

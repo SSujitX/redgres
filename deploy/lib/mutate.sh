@@ -113,7 +113,7 @@ EOSQL
 
 redgres_apply_pgbouncer_auth_sql() {
   local log
-  log="$(/usr/bin/mktemp /tmp/redgres-cmd.XXXXXX)" || return 1
+  log="$(/usr/bin/mktemp "${REDGRES_RUN_DIR:-/tmp}/redgres-cmd.XXXXXX")" || return 1
   # shellcheck disable=SC2064
   trap "rm -f $(printf '%q' "${log}")" RETURN
   if /usr/sbin/runuser -u postgres -- /usr/bin/psql -q -d postgres -v ON_ERROR_STOP=1 >"${log}" 2>&1 <<EOSQL
@@ -422,7 +422,7 @@ redgres_apt_get() {
   local log rc attempt=0 note="${REDGRES_NOTE:-}" load=400
   # An update of the lists is nothing but downloads.
   [[ "$1" != update ]] || load=1000
-  log="$(/usr/bin/mktemp /tmp/redgres-cmd.XXXXXX)" || return 1
+  log="$(/usr/bin/mktemp "${REDGRES_RUN_DIR:-/tmp}/redgres-cmd.XXXXXX")" || return 1
   # shellcheck disable=SC2064
   trap "rm -f $(printf '%q' "${log}")" RETURN
   REDGRES_COMMAND_OUTPUT="${log}"
@@ -1424,7 +1424,8 @@ redgres_create_postgres_admin() {
   redgres_assert_fresh_vault_env_path || redgres_die 'fresh install vault secret path does not match the managed path'
   redgres_ensure_legacy_vault_secret
   local log
-  log="$(/usr/bin/mktemp /tmp/redgres-cmd.XXXXXX)" || redgres_die 'postgres admin role failed'
+  log="$(/usr/bin/mktemp "${REDGRES_RUN_DIR:-/tmp}/redgres-cmd.XXXXXX")" || redgres_die 'postgres admin role failed'
+  REDGRES_COMMAND_OUTPUT="${log}"
   # shellcheck disable=SC2064
   trap "rm -f $(printf '%q' "${log}")" RETURN
   if redgres_run_postgres_control_sql "${pass}" >"${log}" 2>&1
@@ -1438,13 +1439,12 @@ redgres_create_postgres_admin() {
   redgres_die 'postgres admin role failed'
 }
 
+# The journal has the answers, and --yes also works where nobody can be asked.
 redgres_live_resume_command() {
-  local -a words=("${script_dir}/install.sh" --non-interactive --mode "${mode}" --postgres-version "${postgres_version}"
-    --redis-mode "${redis_mode}" --redis-version "${redis_version}" --pgbouncer-mode "${pgbouncer_mode}")
-  [[ -z "${release_tarball:-}" ]] || words+=(--release-tarball "${release_tarball}")
+  local command
+  printf -v command '%q ' "${script_dir}/install.sh" --yes ${release_tarball:+--release-tarball "${release_tarball}"}
   redgres_sudo
-  [[ -z "${REDGRES_BOOTSTRAP_ALLOW_FROM:-}" ]] || printf 'REDGRES_BOOTSTRAP_ALLOW_FROM=%q ' "${REDGRES_BOOTSTRAP_ALLOW_FROM}"
-  printf '%q ' "${words[@]}"
+  printf '%s' "${command% }"
 }
 
 # The command that goes on after a failure. The script that started this one names its own,
@@ -1464,7 +1464,7 @@ redgres_live_install_on_exit() {
   trap '' HUP INT TERM
   # An interrupted command had no chance to hand over what it wrote.
   [[ ! -f "${REDGRES_COMMAND_OUTPUT:-}" ]] || redgres_file_to_log "${REDGRES_COMMAND_OUTPUT}"
-  /usr/bin/rm -f /tmp/redgres-cmd.*
+  [[ -z "${REDGRES_COMMAND_OUTPUT:-}" ]] || /usr/bin/rm -f -- "${REDGRES_COMMAND_OUTPUT}"
   [[ -z "${REDGRES_LIVE_DOWNLOAD_DIR:-}" ]] || /usr/bin/rm -rf -- "${REDGRES_LIVE_DOWNLOAD_DIR}"
   if [[ "${rc}" -ne 0 && "${REDGRES_CANCELLED:-0}" -ne 1 ]]; then
     REDGRES_LOG_PREFIX=''
@@ -1618,9 +1618,10 @@ redgres_live_install() {
   redgres_remember_bootstrap_source
   if redgres_may_ask; then
     redgres_ask_to_start
+  elif [[ "${REDGRES_ASKED:-0}" -eq 1 ]]; then
+    printf '\n' >&"${UI_OUT}"
   fi
 
-  [[ "${REDGRES_SCREEN}" != live ]] || printf '\n' >&"${UI_OUT}"
   REDGRES_LOG_PREFIX='    '
   redgres_live_steps
   redgres_to_log "os=${REDGRES_OS_ID} ${REDGRES_OS_VERSION_ID} (${REDGRES_OS_CODENAME}) postgres=${postgres_version} redis=${redis_version} pgbouncer=${pgbouncer_mode} terminal=${terminal_choice} system-update=${system_update}"

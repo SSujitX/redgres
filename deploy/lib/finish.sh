@@ -261,6 +261,25 @@ redgres_finish_terminal() {
   redgres_live_install_traps
 }
 
+# For an account that this run has made, with a release from before the link. The password
+# goes through a pipe from a builtin: never into an argument, the environment, a file or
+# the log.
+redgres_finish_turn_terminal_on() {
+  local rc=0 out
+  [[ "${terminal_choice:-no}" == yes && -n "${REDGRES_FINISH_OWNER_PASSWORD}" ]] || return 0
+  redgres_progress_dir
+  out="${REDGRES_PROGRESS_DIR}/terminal"
+  printf '%s\n' "${REDGRES_FINISH_OWNER_PASSWORD}" | "$(redgres_finish_app_binary)" terminal on --password-stdin >"${out}" 2>&1 || rc=$?
+  redgres_file_to_log "${out}"
+  if [[ "${rc}" -eq 0 ]]; then
+    redgres_paragraph 'The terminal is on, behind the same password.'
+  else
+    redgres_paragraph 'The terminal of the console could not be turned on. This tries it again:'
+    redgres_finish_copy "$(redgres_sudo)$(redgres_finish_app_binary) terminal on"
+  fi
+  redgres_finish_blank
+}
+
 # The question stands where the other texts do, so it is written here and taken out of
 # what the program writes. Its explanations go to the log.
 redgres_finish_terminal_on() {

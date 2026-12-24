@@ -12,6 +12,8 @@ be added here on purpose. Linux only, without packages.
 """
 import codecs
 import fcntl
+import html
+import itertools
 import os
 import pty
 import re
@@ -32,6 +34,8 @@ class Terminal:
         self.x = self.y = 0
         self.style, self.cursor, self.pending, self.raw = "", True, "", ""
         self.status, self.settling = None, False
+        # A line with one of these goes on below, as in a real terminal: a link, a command.
+        self.may_wrap, self.wrapped = (), False
         self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
         environment = {**os.environ, "TERM": "xterm-256color", "LC_ALL": "C.UTF-8", **(env or {})}
         environment = {name: value for name, value in environment.items() if value is not None}
@@ -111,11 +115,8 @@ class Terminal:
                 continue
             at += 1
             if letter == "\n":
-                self.y += 1
-                if self.y == self.rows:
-                    self.scrolled.append("".join(cell[0] for cell in self.screen[0]).rstrip())
-                    self.screen = self.screen[1:] + [[(" ", "")] * self.cols]
-                    self.y -= 1
+                self.wrapped = False
+                self.next_line()
             elif letter == "\r":
                 self.x = 0
             elif letter == "\b":
@@ -128,9 +129,22 @@ class Terminal:
                 self.screen[self.y][self.x] = (letter, self.style)
                 self.x += 1
 
+    def next_line(self):
+        self.y += 1
+        if self.y == self.rows:
+            self.scrolled.append("".join(cell[0] for cell in self.screen[0]).rstrip())
+            self.screen = self.screen[1:] + [[(" ", "")] * self.cols]
+            self.y -= 1
+
     def show_line_end(self):
         if self.settling:
             self.x = self.cols - 1
+            return
+        line = "".join(cell[0] for cell in self.screen[self.y])
+        if self.wrapped or any(part in line for part in self.may_wrap):
+            self.wrapped = True
+            self.next_line()
+            self.x = 0
             return
         raise AssertionError(f"a line is wider than the {self.cols} columns:\n{self.text()}")
 
@@ -171,12 +185,12 @@ class Terminal:
         lines = []
         for line in self.screen:
             parts = []
-            for letter, style in line:
+            for style, cells in itertools.groupby(line, key=lambda cell: cell[1]):
                 codes = style.split(";")
                 css = "".join(f"color:{colours[c]};" for c in codes if c in colours)
                 css += "font-weight:700;" * ("1" in codes) + "opacity:.6;" * ("2" in codes)
-                letter = {"&": "&amp;", "<": "&lt;", ">": "&gt;"}.get(letter, letter)
-                parts.append(f'<span style="{css}">{letter}</span>' if css else letter)
+                text = html.escape("".join(letter for letter, _ in cells))
+                parts.append(f'<span style="{css}">{text}</span>' if css else text)
             lines.append("".join(parts).rstrip())
         body = "\n".join(lines).rstrip()
         return f'<pre style="font:15px/1.45 Cascadia Mono,Consolas,monospace;background:#0d1117;color:#e6edf3;padding:20px;margin:0">{body}</pre>'

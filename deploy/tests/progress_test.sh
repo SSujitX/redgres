@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+# How far apt-get, dnf, Docker and a download are, read from what they really wrote
+# (fixtures/progress, recorded in December 2026), the log, and then the whole screen in a
+# terminal with progress_test.py.
+set -euo pipefail
+
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+samples="${repo}/deploy/tests/fixtures/progress"
+base="${HOME:-${repo}}"
+[[ "${EUID}" -ne 0 ]] || base=/var/lib
+work="$(mktemp -d "${base}/redgres-progress-unit.XXXXXX")"
+trap 'rm -rf -- "${work}"' EXIT
+failures=0
+
+t() {
+  local name="$1" body="$2" out rc=0
+  mkdir "${work}/case"
+  out="$(REPO="${repo}" W="${work}/case" S="${samples}" bash -c '
+    set -euo pipefail
+    export REDGRES_INSTALL_LOG="${W}/install.log" REDGRES_RUN_DIR="${W}"
+    for lib in common ui progress pins state questions redis_acl platform platform_rhel mutate app_install finish backup_units helper_units release; do
+      source "${REPO}/deploy/lib/${lib}.sh"
+    done
+    trap "echo \"failed: \${BASH_COMMAND}\"" ERR
+    fails() { local rc=0; ( set -e; "$@" ) >"${W}/fails.out" 2>&1 || rc=$?; [[ "${rc}" -ne 0 ]]; }
+    said() { grep -Fq -- "$1" "${W}/fails.out" || { cat "${W}/fails.out"; return 1; }; }
+    # Every step of the progress as "PERMILLE NOTE".
+    redgres_work() { printf "%s %s\n" "$1" "$2" >>"${W}/work"; }
+    grows() { cut -d" " -f1 "${W}/work" | sort -nc && [[ "$(tail -n1 "${W}/work" | cut -d" " -f1)" -le 1000 ]]; }
+    noted() { grep -qx -- "$1" "${W}/work" || { echo "no \"$1\" in:"; tail -n 5 "${W}/work"; return 1; }; }
+    '"${body}" 2>&1)" || rc=$?
+  if [[ "${rc}" -eq 0 ]]; then
+    printf 'ok - %s\n' "${name}"
+  else
+    printf 'not ok - %s (rc=%s)\n%s\n' "${name}" "${rc}" "$(printf '%s\n' "${out}" | tail -n 8 | sed 's/^/   /')"
+    failures=$((failures + 1))
+  fi
+  rm -rf -- "${work}/case"
+}
+
+t 'apt-get update is all download' '
+  sed "s/^[0-9.]* //" "${S}/apt-update.txt" | redgres_apt_progress 1000
+  grows; [[ "$(wc -l <"${W}/work")" -gt 5 ]]; grep -q "downloading [0-9]* of [0-9]*$" "${W}/work"; ! grep -q installing "${W}/work"'
+t 'an upgrade loads its packages first and installs them then' '
+  sed "s/^[0-9.]* //" "${S}/apt-upgrade.txt" | redgres_apt_progress 400
+  grows; grep -q "^[0-9]* downloading [1-6] of 6$" "${W}/work"; grep -q " installing libc6$" "${W}/work"
+  [[ "$(grep downloading "${W}/work" | tail -n1 | cut -d" " -f1)" -le 400 && "$(tail -n1 "${W}/work" | cut -d" " -f1)" -ge 950 ]]'
+t 'packages with a colon, triggers and what is no number are no problem' '
+  sed "s/^[0-9.]* //" "${S}/apt-install.txt" | redgres_apt_progress 400
+  grows; grep -q " installing docker.io$" "${W}/work"
+  printf "%s\n" "pmstatus:dpkg-exec:10.0:Running dpkg" "pmerror:x:5:no" "dlstatus:1:abc:x" "pmstatus:\$(id):50:x" "" "pmstatus:libc6:amd64:20.5:Unpacking" >"${W}/odd"
+  : >"${W}/work"; redgres_apt_progress 400 <"${W}/odd"; [[ ! -s "${W}/work" ]] || { cat "${W}/work"; exit 1; }'
+for system in 9 10; do
+  t "dnf of AlmaLinux ${system} counts its downloads and then its steps" '
+    cut -d" " -f2- "${S}/dnf'"${system}"'-upgrade.txt" >"${W}/in"
+    redgres_dnf_progress 400 <"${W}/in" >"${W}/out"; cmp "${W}/in" "${W}/out"
+    grows; grep -q " downloading [0-9]* of [0-9]*$" "${W}/work"; grep -q " installing [a-z]" "${W}/work"; noted "950 removing the versions before"
+    # Only the older one checks them again.
+    [[ "'"${system}"'" == 10 ]] || noted "1000 checking the packages"
+    ! grep "installing.*\.el" "${W}/work"'
+done
+t 'dnf that waits for another one says so' '
+  redgres_dnf_progress 400 <<<"Waiting for process with pid 4711 to finish." >/dev/null; noted "0 ${REDGRES_LOCK_NOTE}"'
+t 'waiting updates are counted, and which are for security' '
+  printf "#!/bin/sh\ncat %s/apt-simulate.txt\n" "${S}" >"${W}/apt"; chmod +x "${W}/apt"; REDGRES_APT_GET="${W}/apt" REDGRES_OS_FAMILY=debian
+  redgres_count_updates; [[ "${REDGRES_UPDATES}/${REDGRES_UPDATES_SECURITY}" == "$(grep -c ^Inst "${S}/apt-simulate.txt")/$(grep -c "^Inst.*-security" "${S}/apt-simulate.txt")" ]]
+  redgres_dnf_run() { case "$*" in *--security*) echo a.x86_64 ;; *) printf "a.x86_64\nb.noarch\na.x86_64\n" ;; esac; }; REDGRES_OS_FAMILY=rhel
+  redgres_count_updates; [[ "${REDGRES_UPDATES}/${REDGRES_UPDATES_SECURITY}" == 2/1 ]]'
+t 'a download is measured against the size after the last redirection' '
+  printf "HTTP/2 302\r\ncontent-length: 0\r\n\r\nHTTP/2 200\r\nContent-Length: 8000000\r\n\r\n" >"${W}/headers"
+  head -c 2000000 /dev/zero >"${W}/file"; sleep 1 & redgres_file_progress $! "${W}/file" "${W}/headers"; noted "250 downloading 2 of 8 MB"
+  : >"${W}/work"; rm "${W}/headers"; sleep 0.5 & redgres_file_progress $! "${W}/file" "${W}/headers"; [[ ! -s "${W}/work" ]]'
+t 'every pinned image has its size' '
+  for image in "$(redgres_redis_image_pin 8.2)" "$(redgres_redis_image_pin 8.8)" "$(redgres_pgadmin_image_pin)" "$(redgres_redisinsight_image_pin)"; do
+    [[ "$(redgres_image_bytes "${image}")" -gt 10000000 ]] || { echo "${image}"; exit 1; }
+  done
+  [[ "$(redgres_image_bytes redis:9@sha256:0)" == 0 ]]'
+
+# Answers like the engine, with what it once answered. FILE holds the lines of a stream.
+engine='
+  export REDGRES_DOCKER_SOCKET="${W}/docker.sock"
+  serve() { # STATUS FILE
+    python3 - "$1" "$2" "${REDGRES_DOCKER_SOCKET}" "${W}/request" <<"PY" &
+import socket, sys
+status, file, path, request = sys.argv[1:]
+server = socket.socket(socket.AF_UNIX); server.bind(path); server.listen()
+client, _ = server.accept()
+with open(request, "wb") as out: out.write(client.recv(65536))
+client.sendall(f"HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n".encode())
+for line in open(file, "rb"):
+    client.sendall(f"{len(line):x}\r\n".encode() + line + b"\r\n")
+client.sendall(b"0\r\n\r\n")
+PY
+    while [[ ! -S "${REDGRES_DOCKER_SOCKET}" ]]; do sleep 0.05; done
+  }
+  REDGRES_PROGRESS_DIR="${W}" REDGRES_PART=7
+  # The file has only the last step. A pipe in its place gives all of them.
+  pull() { rm -f "${W}/work"; mkfifo "${W}/work"; { exec 8<>"${W}/work"; } ; redgres_pull_image "$1" >"${W}/out" 2>&1 || rc=$?; }
+'
+t 'a server without Docker is no reason to stop' "${engine}"'
+  rm -f "${W}/work"; rc=0; redgres_pull_image "$(redgres_redis_image_pin 8.2)" >"${W}/out" 2>&1 || rc=$?; [[ "${rc}" -ne 0 ]]; grep -q "was not loaded" "${W}/out"
+  fails redgres_pull_image redis:8.2; fails redgres_pull_image "redis:8.2@sha256:short"'
+t 'an error of the engine is one' "${engine}"'
+  printf "%s\n" "{\"status\":\"Pulling from library/redis\",\"id\":\"x\"}" "{\"error\":\"toomanyrequests: slow down\"}" >"${W}/in"
+  serve 200 "${W}/in"; rc=0; redgres_pull_image "$(redgres_redis_image_pin 8.2)" >"${W}/out" 2>&1 || rc=$?
+  [[ "${rc}" -ne 0 ]]; grep -q "toomanyrequests: slow down" "${W}/out"
+  rm "${W}/docker.sock"; echo "{\"message\":\"no such image\"}" >"${W}/in"; serve 404 "${W}/in"; rc=0; redgres_pull_image "$(redgres_redis_image_pin 8.2)" >"${W}/out" 2>&1 || rc=$?
+  [[ "${rc}" -ne 0 ]]; grep -q "answered 404.*no such image" "${W}/out"'
+#PULL_SAMPLES#
+
+t 'the total comes from the weights and never goes over the whole' '
+  REDGRES_STEP_WEIGHTS=(60 30 10)
+  total() { redgres_total "$@"; [[ "${REDGRES_PERMILLE}" -eq "${want}" ]] || { echo "$* is ${REDGRES_PERMILLE}, not ${want}"; exit 1; }; }
+  want=0; total -1 0 0 0; total 0 0 100 0; want=300; total 0 0 100 500; want=600; total 0 0 100 1000; total 1 0 40 0
+  want=720; total 1 0 40 1000; want=1000; total 2 40 100 1000
+  REDGRES_STEP_WEIGHTS=(); want=0; total -1 0 0 0'
+t 'times read like times' '
+  for pair in "0 0s" "4199 41s" "6000 1m 00s" "24800 4m 08s" "360000 1h 00m" "446000 1h 14m"; do
+    redgres_time "${pair%% *}"; [[ "${REDGRES_TIME}" == "${pair#* }" ]] || { echo "${pair}: ${REDGRES_TIME}"; exit 1; }
+  done
+  for pair in "30m 1800" "1h30m 5400" "90s 90" "x 0" "- 0"; do [[ "$(redgres_duration_seconds "${pair%% *}")" == "${pair#* }" ]] || { echo "${pair}"; exit 1; }; done
+  [[ "$(redgres_duration_seconds "")" == 1800 ]]'
+t 'the log is new for every run, for its owner alone, and the one before stays' '
+  umask 022; redgres_log_open; redgres_log one; redgres_log_close; [[ "$(stat -c %a "${W}/install.log")" == 600 ]]
+  redgres_log_open; redgres_log "two and a password=canary"; redgres_log three; redgres_log_close
+  grep -q one "${W}/install.log.1"; grep -q three "${W}/install.log"; ! grep -q "one\|canary" "${W}/install.log"'
+t 'a link in the place of the log is moved away and never followed' '
+  echo keep >"${W}/target"; ln -s "${W}/target" "${W}/install.log"
+  redgres_log_open; redgres_log three; redgres_log_close
+  [[ "$(cat "${W}/target")" == keep && ! -L "${W}/install.log" && -L "${W}/install.log.1" ]]; grep -q three "${W}/install.log"
+  redgres_log_open; redgres_log_close; [[ "$(cat "${W}/target")" == keep && ! -L "${W}/install.log.1" ]]
+  rm -r "${W}"/install.log*; mkdir -p "${W}/install.log.1/x"; echo old >"${W}/install.log"; fails redgres_log_open; said "Nothing was changed"'
+t 'of a failed command the lines that say something are shown' '
+  printf "%s\n" "Reading package lists..." "Unpacking x" "E: Failed to fetch http://a/b  404  Not Found" "" "done" >"${W}/f"
+  [[ "$(redgres_telling_lines "${W}/f" 4)" == "E: Failed to fetch http://a/b  404  Not Found" ]]
+  printf "%s\n" a b "" c d e >"${W}/f"; [[ "$(redgres_telling_lines "${W}/f" 2)" == "$(printf "d\ne")" ]]'
+t 'the marks follow the language of the caller' '
+  export TERM=xterm; for wanted in "en_US.UTF-8 C.UTF-8" "de_DE.utf8 C.UTF-8" "C C" "POSIX C"; do [[ "$(redgres_ui_locale "${wanted% *}")" == "${wanted#* }" ]]; done
+  TERM=linux; [[ "$(redgres_ui_locale en_US.UTF-8)" == C ]]'
+t 'the pipe of the link belongs to root alone, and only a link comes out of it' '
+  REDGRES_ORIGIN=http://203.0.113.10:8989 REDGRES_SQLITE_FILE="${W}/db"; redgres_finish_app_binary() { echo "${W}/redgres"; }
+  program() { printf "%s\n" "#!/bin/bash" "[[ \"\$(stat -c %a \"\$7\")\" == 600 ]] || exit 3" "$1" >"${W}/redgres"; chmod +x "${W}/redgres"; }
+  good=http://203.0.113.10:8989/setup#abcdefghijklmnopqrstuvwxyz0123456789-_ABCDE
+  program "printf \"%s\\n\" \"${good}\" >\"\$7\""; redgres_make_setup_link; [[ "${REDGRES_SETUP_LINK}" == "${good}" && ! -e "${REDGRES_PROGRESS_DIR}/link" ]]
+  for bad in "http://evil.example/setup#abcdefghijklmnopqrstuvwxyz0123456789" "${good}\$(id)" "http://203.0.113.10:8989/setup#short"; do
+    program "printf \"%s\\n\" \"${bad//\$/\\\\\$}\" >\"\$7\""; rc=0; redgres_make_setup_link || rc=$?; [[ "${rc}" -ne 0 && -z "${REDGRES_SETUP_LINK}" ]] || { echo "${bad}"; exit 1; }
+  done
+  SECONDS=0; program "echo there is an account >&2; exit 1"; rc=0; redgres_make_setup_link 2>/dev/null || rc=$?; [[ "${rc}" -ne 0 && "${SECONDS}" -lt 5 ]]'
+t 'each warning only where it is true' '
+  redgres_env_value() { [[ "$1" != REDGRES_BOOTSTRAP_ALLOW_FROM ]] || printf "%s" "${allowed}"; }
+  redgres_firewall_name() { printf UFW; }; redgres_ufw_on_off() { printf "%s" "${firewall_is}"; }; redgres_app_checks_bootstrap_source() { return 0; }
+  redgres_restart_wanted() { return "${no_restart}"; }; redgres_service_started_at() { :; }; REDGRES_BOOTSTRAP_SOURCE_RESOLVED=1 REDGRES_BOOTSTRAP_ALLOW_FROM=""
+  says() { local out; out="$(redgres_finish_warnings)"; [[ "$(grep -c . <<<"${out}")" -eq "$1" && "${out}" == *"$2"* ]] || { echo "${allowed}/${firewall_is}/${REDGRES_WAY}: ${out}"; exit 1; }; }
+  REDGRES_WAY=public no_restart=1 firewall_is=off allowed=198.51.100.7; says 0 ""; firewall_is=on; says 0 ""
+  allowed=""; says 1 "UFW is on and was told no address"; firewall_is=off; says 1 "Port 8989 is open to everyone"
+  allowed=2001:db8::7; says 1 "Your address is IPv6"; no_restart=0; says 2 "want a restart"
+  REDGRES_WAY=ssh allowed=""; says 1 "want a restart"'
+
+python3 -B "${repo}/deploy/tests/progress_test.py" || failures=$((failures + 1))
+[[ "${failures}" -eq 0 ]] || { printf '%s failed\n' "${failures}"; exit 1; }
