@@ -358,8 +358,11 @@ check 'bash < uninstall.sh runs that file, not a download' not_called '^curl .*u
 check 'and finishes too' gone /opt/redgres /etc/redgres
 new_host from-pipe
 prepare
+copies() { compgen -G '/tmp/redgres-uninstall.*.sh' || true; }
+before="$(copies)"
 cat "${R}/uninstall.sh" | bash -s -- -y >"${R}/out" 2>&1 || true
 check 'curl | bash downloads a real file first' called '^curl .*uninstall\.sh'
+check 'and leaves nothing when that download fails' test "$(copies)" == "${before}"
 check 'and nothing is removed when that fails' kept /opt/redgres /etc/redgres
 
 new_host everything
@@ -542,7 +545,6 @@ check 'and keeps the journal and the logs of the system' kept /var/log/journal/0
 new_host from-a-pipe
 prepare
 mv "${R}/uninstall.sh" "${R}/download"
-copies() { compgen -G '/tmp/redgres-uninstall.*.sh' || true; }
 before="$(copies)"
 # More than a pipe holds must be left when it starts again, as with a slow reader.
 { head -c 200000 /dev/zero | tr '\0' '#'; echo; } >>"${R}/download"

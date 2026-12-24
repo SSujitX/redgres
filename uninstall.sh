@@ -896,6 +896,7 @@ if [[ ! -t 0 && -z "${BASH_SOURCE[0]:-}" && "${REDGRES_UNINSTALL_FROM_FILE:-}" !
     _uninstall_tmp="$(mktemp /tmp/redgres-uninstall.XXXXXX.sh)"
     if ! curl -fsSL "${REDGRES_UNINSTALL_URL}" -o "${_uninstall_tmp}"; then
       echo "Error: could not download uninstall script" >&2
+      rm -f -- "${_uninstall_tmp}"
       exit 1
     fi
     chmod 700 "${_uninstall_tmp}"
