@@ -106,6 +106,12 @@ t 'an existing 18/main without journal evidence is refused, even on resume' '
   redgres_journal_begin; redgres_journal_start; redgres_journal_begin
   fails redgres_refuse_foreign_postgres; said "18/main"
   fails redgres_ensure_postgres_cluster; said "already exists"'
+t 'a new cluster has UTF-8, whatever the language of the installer is' '
+  redgres_run_quiet() { shift; printf "%s\n" "$*" >>"${W}/log"; }
+  redgres_as_postgres() { :; }
+  redgres_rhel_startcluster() { :; }
+  for family in debian rhel; do REDGRES_OS_FAMILY="${family}" redgres_pg_createcluster; done
+  [[ "$(grep -c -- "--encoding=UTF8 --locale=C.UTF-8" "${W}/log")" == 2 ]]'
 t 'the cluster this install created is reused, never created again' '
   : >"${W}/clusters"
   redgres_pg_lsclusters() { cat "${W}/clusters"; }
