@@ -34,9 +34,10 @@ const (
 	restartTime = 150 * time.Second
 	commandTime = 30 * time.Second
 
-	// So many names do not fit in a file, however short they are. More would only cost
-	// this job its memory.
-	maxRoles = 250_000
+	// Nobody needs so many, and more would only cost this job its memory. A role has a
+	// membership for each role that it is in, and one for whoever made it.
+	maxRoles   = 250_000
+	maxMembers = 500_000
 )
 
 // cluster is what the installer recorded about this server.
@@ -202,28 +203,59 @@ func (j *Job) checkSettings(ctx context.Context, c *cluster) error {
 }
 
 // roles returns those that may do more than use a project database, by themselves or
-// as a member of another role, and the others. The question has to stay cheap: whoever
-// may create roles decides how many there are.
+// as a member of another role, and the others. PostgreSQL only lists them, in one
+// question, so that both lists are of the same moment. Whoever may create roles decides
+// how long a chain of members gets, and PostgreSQL can take minutes to follow one.
 func (j *Job) roles(ctx context.Context, c *cluster) (refused, others []string, err error) {
-	found, err := j.psql(ctx, c, `WITH RECURSIVE powerful(oid) AS (
-			SELECT oid FROM pg_catalog.pg_roles WHERE rolsuper OR rolcreaterole OR rolreplication
+	found, err := j.psql(ctx, c, `(SELECT CASE WHEN rolsuper OR rolcreaterole OR rolreplication
 				OR rolname IN ('redgres_admin', 'pg_execute_server_program', 'pg_read_server_files', 'pg_write_server_files')
-			UNION SELECT m.member FROM pg_catalog.pg_auth_members m JOIN powerful p ON m.roleid = p.oid)
-		SELECT (p.oid IS NOT NULL) || r.rolname::text
-		FROM pg_catalog.pg_roles r LEFT JOIN powerful p ON p.oid = r.oid
-		WHERE r.rolname !~ '^pg_' ORDER BY p.oid IS NULL LIMIT `+strconv.Itoa(maxRoles))
+				THEN '!' ELSE '=' END || oid || ' ' || rolname::text
+			FROM pg_catalog.pg_roles LIMIT `+strconv.Itoa(maxRoles)+`)
+		UNION ALL (SELECT '+' || roleid || ' ' || member FROM pg_catalog.pg_auth_members LIMIT `+strconv.Itoa(maxMembers)+`)`)
+	if errors.Is(err, context.DeadlineExceeded) {
+		// PostgreSQL has just answered another question, so this one is too much for it.
+		return nil, nil, fail(pgaccess.ReasonTooManyRoles, err)
+	}
 	if err != nil {
 		return nil, nil, err
 	}
-	refused = slices.Clone(ownRoles)
+	names := map[string]string{}     // by OID, like all that follows
+	members := map[string][]string{} // of a role; the same one twice when two others granted it
+	var next []string                // powerful roles whose members are still to come
 	for _, row := range found {
-		// PostgreSQL writes true and false in full when it joins them to a text.
-		if name, ok := strings.CutPrefix(row, "true"); ok {
-			refused = append(refused, name)
-		} else if name, ok := strings.CutPrefix(row, "false"); ok {
-			others = append(others, name)
-		} else {
+		oid, rest, ok := strings.Cut(row[1:], " ")
+		switch {
+		case ok && row[0] == '+':
+			members[oid] = append(members[oid], rest)
+		case ok && row[0] == '!':
+			names[oid] = rest
+			next = append(next, oid)
+		case ok && row[0] == '=':
+			names[oid] = rest
+		default:
 			return nil, nil, errors.New("PostgreSQL lists its roles in another way")
+		}
+	}
+	if grants := len(found) - len(names); len(names) >= maxRoles || grants >= maxMembers {
+		return nil, nil, fail(pgaccess.ReasonTooManyRoles, fmt.Errorf("PostgreSQL has %d roles and %d memberships, or more", len(names), grants))
+	}
+	powerful := map[string]bool{}
+	for len(next) > 0 {
+		oid := next[len(next)-1]
+		next = next[:len(next)-1]
+		if !powerful[oid] {
+			powerful[oid] = true
+			next = append(next, members[oid]...)
+		}
+	}
+	refused = slices.Clone(ownRoles)
+	for oid, name := range names {
+		switch {
+		case strings.HasPrefix(name, "pg_"): // of PostgreSQL itself, and nobody signs in as one
+		case powerful[oid]:
+			refused = append(refused, name)
+		default:
+			others = append(others, name)
 		}
 	}
 	slices.Sort(refused)

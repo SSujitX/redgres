@@ -73,8 +73,10 @@ type fakeServer struct {
 	zones      map[string]string // of firewalld: what it prints about a zone before the rules
 	roles      []string          // may do more than use a project database
 	others     []string
-	settings   string // answers checkSettings
-	badLines   int    // lines in pg_hba.conf that PostgreSQL does not accept
+	members    [][2]string              // a role and one that is in it, by name
+	noAnswer   func(query string) error // what PostgreSQL gives instead of an answer
+	settings   string                   // answers checkSettings
+	badLines   int                      // lines in pg_hba.conf that PostgreSQL does not accept
 	own        []netip.Addr
 	clients    map[string]string // connections to PgBouncer: ID and address
 	direct     []netip.AddrPort  // connections to PostgreSQL
@@ -404,18 +406,16 @@ func (f *fakeServer) runPSQL(query string) (string, error) {
 	if !f.postgres.up {
 		return "", errors.New("no server")
 	}
+	if f.noAnswer != nil {
+		if err := f.noAnswer(query); err != nil {
+			return "", err
+		}
+	}
 	switch {
 	case strings.Contains(query, "current_setting"):
 		return f.settings + "\x00", nil
 	case strings.Contains(query, "rolsuper"):
-		var out strings.Builder
-		for _, role := range f.roles {
-			out.WriteString("true" + role + "\x00")
-		}
-		for _, role := range f.others {
-			out.WriteString("false" + role + "\x00")
-		}
-		return out.String(), nil
+		return f.listRoles(query), nil
 	case strings.Contains(query, "pg_hba_file_rules"):
 		return fmt.Sprintf("%d|0\x00", f.badLines), nil
 	case strings.Contains(query, "pg_conf_load_time"):
@@ -435,6 +435,31 @@ func (f *fakeServer) runPSQL(query string) (string, error) {
 		})
 	}
 	return "", errors.New("unknown query " + query)
+}
+
+func (f *fakeServer) listRoles(query string) string {
+	f.t.Helper()
+	var roles, members strings.Builder
+	oids := map[string]int{}
+	for i, name := range slices.Concat(f.roles, f.others) {
+		kind := "="
+		if i < len(f.roles) {
+			kind = "!"
+		}
+		oids[name] = 16384 + i
+		if i < maxRoles {
+			fmt.Fprintf(&roles, "%s%d %s\x00", kind, oids[name], name)
+		}
+	}
+	for _, pair := range f.members[:min(len(f.members), maxMembers)] {
+		fmt.Fprintf(&members, "+%d %d\x00", oids[pair[0]], oids[pair[1]])
+	}
+	for _, limit := range []int{maxRoles, maxMembers} {
+		if !strings.Contains(query, fmt.Sprintf("LIMIT %d)", limit)) {
+			f.t.Errorf("asks for the roles without the limit of %d", limit)
+		}
+	}
+	return roles.String() + members.String()
 }
 
 func (f *fakeServer) runBouncerAdmin(command string) (string, error) {

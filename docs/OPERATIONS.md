@@ -359,7 +359,7 @@ Before you open it:
 
 A list that cannot be renewed lets in every superuser who comes after it. When the next run could not do better either, the job closes access, and Settings, the audit log and `/var/lib/redgres-access/postgres.result` (`because`) say why:
 
-- **`too_many_roles`**: somebody made so many roles that the rules would pass 1 MiB. With ordinary names that takes tens of thousands, with names of control characters fewer than 3,000. Nobody needs that many, so somebody who should not knows a password with `CREATEROLE`, most likely the one of `redgres_admin`. Look at the newest roles, delete them, and change that password before you open access again:
+- **`too_many_roles`**: somebody made so many roles that the rules would pass 1 MiB. With ordinary names that takes tens of thousands, with names of control characters fewer than 3,000. More than 250,000 roles or 500,000 memberships count as well, and so does a PostgreSQL that cannot list them within 30 seconds. Nobody needs that many, so somebody who should not knows a password with `CREATEROLE`, most likely the one of `redgres_admin`. Look at the newest roles, delete them, and change that password before you open access again:
 
   ```sql
   SELECT oid, rolname, rolsuper, rolcreaterole FROM pg_roles ORDER BY oid DESC LIMIT 20;
