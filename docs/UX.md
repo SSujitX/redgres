@@ -411,7 +411,7 @@ Each tool has a page of its own below its engine. It answers what the tool is fo
 
 ## Domain & Network
 
-It is a sequence. The current step is open, finished steps shrink to their title and its value, and later steps wait. The value stands beside the title, and below 768px under it, the same for every step.
+It is a sequence. The current step is open, finished steps shrink to their title and its value, and later steps wait. The value stands beside the title, and below 600px under it, the same for every step.
 
 1. **Choose who manages your DNS**: Cloudflare or manual.
 2. **Connect Cloudflare**: store an API token on the server.
