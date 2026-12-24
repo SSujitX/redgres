@@ -1,6 +1,6 @@
 # The rehearsal of docs/TESTING.md on real virtual machines: each of the seven systems with
 # its own kernel, its firewall on, SELinux enforcing on AlmaLinux, and a real restart.
-# By hand, before every release. About 25 minutes.
+# By hand, before every release. About 15 minutes.
 name: Install on virtual machines
 
 on:

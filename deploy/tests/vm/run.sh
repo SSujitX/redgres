@@ -142,12 +142,13 @@ other_computers() {
 }
 
 restart() {
-  local before kernel
+  local before kernel asked
   before="$(vm cat /proc/sys/kernel/random/boot_id)"
   kernel="$(vm uname -r)"
   step 'restart the machine from the console' ./vm/console.py reboot || return 1
+  asked="${SECONDS}"
   wait_for_vm "${before}" || return 1
-  echo "ok     the machine started again (${SECONDS} s)"
+  echo "ok     the machine is back $((SECONDS - asked)) s after the console took the restart"
   vm systemctl is-system-running --wait </dev/null || true
   echo "       kernel before: ${kernel}, now: $(vm uname -r </dev/null)"
   vm ./vm/inside.sh kernel </dev/null
