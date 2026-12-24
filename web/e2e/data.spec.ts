@@ -3,7 +3,7 @@
  * Redis, in a real browser at every documented viewport.
  */
 import type { Locator, Page, Route } from "@playwright/test";
-import { linesOf, test, expect } from "./e2e-fixtures";
+import { cutByTheBar, linesOf, test, expect } from "./e2e-fixtures";
 
 const viewports = [
   { width: 360, height: 800 },
@@ -154,12 +154,21 @@ async function stubData(page: Page): Promise<Sent[]> {
   return sent;
 }
 
+/** How far below the top bar a part of the page begins. */
+function belowTheBar(part: Locator) {
+  return part.evaluate((node) =>
+    Math.round(node.getBoundingClientRect().top - document.querySelector(".topbar")!.getBoundingClientRect().bottom),
+  );
+}
+
 async function openRows(page: Page) {
   await page.goto("/postgres");
   await page.getByRole("list", { name: "Databases" }).getByRole("button", { name: /^shop/ }).click();
   await page.getByRole("region", { name: "Tables" }).getByRole("button", { name: /^customers/ }).click();
   const sheet = page.getByRole("region", { name: "Rows for public.customers" });
   await expect(sheet.getByText(secretValue)).toBeVisible();
+  // The page goes to the sheet, and everything moves until it is there.
+  await expect.poll(() => belowTheBar(sheet)).toBe(12);
   return sheet;
 }
 
@@ -226,6 +235,130 @@ for (const { width, height } of viewports) {
     await expectBelow(view, 'nav[aria-label="Key group"]', width);
   });
 }
+
+for (const [width, height] of [[360, 800], [768, 1024], [1280, 800], [1440, 900], [1920, 1080]] as const) {
+  test(`the top bar cuts through nothing above what was opened at ${width}x${height}`, async ({ shellPage: page }) => {
+    await stubData(page);
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    /** Below the bar, with nothing above it in view; or the page is at its top, and the whole of it shows. */
+    const expectClean = async (part: Locator, atTheTop: boolean, what: string) => {
+      if (atTheTop) {
+        await expect.poll(() => page.evaluate(() => window.scrollY), { message: what }).toBe(0);
+      } else {
+        await expect.poll(() => belowTheBar(part), { message: what }).toBe(12);
+      }
+      expect(await cutByTheBar(part), what).toEqual([]);
+    };
+
+    const rows = await openRows(page);
+    await expectClean(rows, false, "a table");
+    // The next one has two rows, and the page stays where it is.
+    const small = rowsBody();
+    await page.route("**/tables/public/orders/rows**", (route) =>
+      route.fulfill({ json: { ...small, rows: small.rows.slice(1, 3), refs: ["ref-2", "ref-3"], cut: [[], []], total: 2 } }),
+    );
+    await rows.locator(".sheet-switch > select").selectOption({ label: "orders" });
+    const orders = page.getByRole("region", { name: "Rows for public.orders" });
+    await expect(orders.getByText("person.3@example.com")).toBeVisible();
+    await expectClean(orders, false, "another table in its place");
+
+    await expectClean(await openHash(page), true, "a key with four fields");
+    const many = { ...keys[0], length: 60 };
+    await page.route("**/api/v1/redis/keys**", (route) =>
+      new URL(route.request().url()).pathname.endsWith("/keys") ? route.fulfill({ json: { keys: [many, ...keys.slice(1)], cursor: "" } }) : route.fallback(),
+    );
+    await page.route("**/api/v1/redis/keys/value**", (route) =>
+      route.fulfill({
+        json: {
+          key: many,
+          text: null,
+          entries: Array.from({ length: 60 }, (_, index) => ({ field: `field_${index}`, value: "value of currency", cut: false, printable: true })),
+          cursor: "",
+        },
+      }),
+    );
+    await page.goto("/redis/keys");
+    await page.getByRole("button", { name: "storefront:config" }).click();
+    const view = page.getByRole("region", { name: "Key storefront:config" });
+    await expect(view.getByText("field_7", { exact: true })).toBeVisible();
+    await expectClean(view, false, "a key with sixty fields");
+
+    // Opened from far down a list, which is gone then.
+    const users = Array.from({ length: 40 }, (_, index) => ({ username: `app_${index}`, enabled: true, key_pattern: "*", preset: "read-only" }));
+    await page.route("**/api/v1/redis/users", (route) => route.fulfill({ json: { state: "ok", users, truncated: false } }));
+    await page.route("**/api/v1/redis/users/app_30", (route) =>
+      route.fulfill({ json: { state: "ok", user: { ...users[30], commands: ["get"], categories: [] } } }),
+    );
+    await page.goto("/redis");
+    await page.locator(".browse-row", { hasText: "app_30" }).click();
+    await expect(page.getByRole("button", { name: "Edit permissions" })).toBeVisible();
+    await expectClean(page.locator(".open-item"), true, "a Redis user");
+    await page.goto("/postgres");
+    await expect(page.locator(".browse-row").first()).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, 40));
+    await page.locator(".browse-row", { hasText: "shop" }).click();
+    await expect(page.getByRole("region", { name: "Tables" })).toBeVisible();
+    await expectClean(page.locator(".open-item"), true, "a database");
+  });
+}
+
+test("a box to choose with has the ground of the page, a line, and a mark of its own for one, some and all", async ({ shellPage: page }) => {
+  await stubData(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  /** How a box looks, and how clearly its line shows on the ground around it. */
+  const look = (box: Locator) =>
+    box.evaluate((node) => {
+      const style = getComputedStyle(node);
+      const pen = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+      const light = (color: string) => {
+        pen.fillStyle = color;
+        pen.fillRect(0, 0, 1, 1);
+        const [red, green, blue] = Array.from(pen.getImageData(0, 0, 1, 1).data, (part) => (part / 255 <= 0.04045 ? part / 3294.6 : ((part / 255 + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+      };
+      const token = (name: string) => {
+        pen.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(name);
+        return light(pen.fillStyle);
+      };
+      const drawn = (name: string) => {
+        const probe = document.body.appendChild(document.createElement("i"));
+        probe.style.backgroundImage = `var(${name})`;
+        const image = getComputedStyle(probe).backgroundImage;
+        probe.remove();
+        return image;
+      };
+      const [line, ground] = [light(style.borderTopColor), light(style.backgroundColor)];
+      const { width, height } = node.getBoundingClientRect();
+      return {
+        size: [width, height],
+        ground: ground === token("--surface") ? "page" : ground === token("--accent") ? "ink" : style.backgroundColor,
+        contrast: (Math.max(line, token("--surface")) + 0.05) / (Math.min(line, token("--surface")) + 0.05),
+        mark: ["--check-mark", "--some-mark"].find((name) => style.backgroundImage === drawn(name)) ?? style.backgroundImage,
+      };
+    });
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    const sheet = await openRows(page);
+    const [all, first, second] = [0, 1, 2].map((index) => sheet.getByRole("checkbox").nth(index));
+    const empty = await look(first);
+    expect(empty).toMatchObject({ size: [16, 16], ground: "page", mark: "none" });
+    expect(empty.contrast, colorScheme).toBeGreaterThanOrEqual(3);
+    const place = await second.boundingBox();
+    await first.check();
+    await page.mouse.move(0, 0);
+    expect(await look(first)).toMatchObject({ size: [16, 16], ground: "ink", mark: "--check-mark" });
+    expect(await look(all)).toMatchObject({ size: [16, 16], ground: "ink", mark: "--some-mark" });
+    expect(await second.boundingBox()).toEqual(place);
+    await all.click();
+    await page.mouse.move(0, 0);
+    expect(await look(all)).toMatchObject({ ground: "ink", mark: "--check-mark" });
+    expect(await look(second)).toMatchObject({ ground: "ink", mark: "--check-mark" });
+  }
+  // The system draws them itself.
+  await page.emulateMedia({ forcedColors: "active" });
+  expect(await page.getByRole("checkbox").first().evaluate((node) => getComputedStyle(node).appearance)).toBe("auto");
+});
 
 const longName = "customer_portal_reporting_archive_production_europe_west";
 

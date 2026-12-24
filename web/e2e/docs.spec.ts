@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { test, expect } from "./e2e-fixtures";
+import { cutByTheBar, test, expect } from "./e2e-fixtures";
 
 const sizes = [
   { width: 360, height: 800 },
@@ -39,6 +39,28 @@ test.describe("documentation", () => {
       }
     });
   }
+
+  test("the top bar cuts through nothing above what a link leads to", async ({ shellPage: page }) => {
+    for (const width of [360, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto("/docs");
+      for (const id of ["commands", "postgres-connect"]) {
+        await openArticle(page, id);
+        const targets = page.locator(".doc-article h2[id], .doc-command[id]");
+        expect(await targets.count(), id).toBeGreaterThan(2);
+        for (const target of await targets.all()) {
+          const reached = await target.evaluate((node) => {
+            node.scrollIntoView({ block: "start" });
+            // One of the last cannot come up to the bar.
+            return window.scrollY < document.documentElement.scrollHeight - window.innerHeight - 1;
+          });
+          if (reached) {
+            expect(await cutByTheBar(target), `${id} at ${width}px`).toEqual([]);
+          }
+        }
+      }
+    }
+  });
 
   test("contents stay beside the article from 1024px, and alternate with it below", async ({ shellPage: page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });

@@ -42,6 +42,8 @@ Every text pair passes WCAG 2.2 AA in both themes. State is never color alone: r
 
 Inputs and controls keep a light resting border (`line-strong`, under 3:1) on purpose: the label, the fill and the 2px focus ring identify the field, and a heavier border on every field would make forms loud. When the system asks for more contrast (`prefers-contrast: more`), `line-strong` rises to at least 3:1 in both themes.
 
+Checkboxes and radio buttons are drawn by one rule in `components.css`, 16px on the ground of the page. Often their line is all there is to see of them, so it has 3:1 in both themes. Chosen is ink with a mark in the ground color: a tick, a dash when only some of the rows are chosen, a dot. In high contrast the system draws them.
+
 ### Typography
 
 - **Red Hat Display** for page titles and section headings, 600–650 weight, slightly tight.
@@ -108,6 +110,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `Timeline` (`features/server`) | Charts of the same hour below each other, with one row of times and one moment for all. See section 6 |
 | `.share-bar` | How much of the whole something is, below its number. `.share-bar-low` when little is left |
 | `useShownPart`, `showPart` | The one way to a part of a page, from another page or the same one: the heading stands below the top bar (`scroll-margin-top`) and has the focus. Settings and Updates and clean-up use it |
+| `showBelowTheBar`, `showOpened` | What the page does when something opens on it. A table comes to stand right below the top bar, and nothing of what is above it shows. Where the height is known, as of a Redis key, the page goes to its top instead when all of it fits there. The top bar never cuts through a list or a button |
 | `CareDialog` | The window of every action on the server: what happens, the password, the button named after the action. Without a request it only says why there is nothing to do. With `follows` it shows what the server says now, and a change is confirmed again in place |
 | `.care-more-open` | The way to fold a long list again. It stays at the lower edge of the window while the list is in view |
 | `.care-run` | What the server does now, or how it ended, with a ground of its own; `.care-run-past` is the quiet line it becomes |

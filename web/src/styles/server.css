@@ -714,8 +714,9 @@
   scroll-margin-top: calc(var(--topbar-height) + var(--space-5));
 }
 
+/* Less than the room above it, so that nothing from there shows below the bar. */
 .care-packages {
-  scroll-margin-top: calc(var(--topbar-height) + var(--space-5));
+  scroll-margin-top: calc(var(--topbar-height) + var(--space-2));
 }
 
 .care-head > button {

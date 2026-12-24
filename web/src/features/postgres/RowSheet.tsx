@@ -13,6 +13,7 @@ import {
 import DestructiveDialog, { wrongOwnerPassword } from "../../components/DestructiveDialog";
 import Icon from "../../components/icons";
 import LoadProblem from "../../components/LoadProblem";
+import { showBelowTheBar } from "../../components/showOpened";
 import { displayText } from "../../text/displayText";
 import { countOf, formatCount } from "../../text/formatCount";
 import ChangeBar from "../data/ChangeBar";
@@ -150,10 +151,13 @@ export default function RowSheet({
 
   useEffect(() => {
     // The reader chose a table, so focus and the page go to its rows.
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     const region = regionRef.current;
     region?.focus({ preventScroll: true });
-    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    region?.scrollIntoView?.({ block: "nearest", behavior: still ? "auto" : "smooth" });
+    if (region) {
+      // PostgreSQL only estimates how many rows there are, and that is often 0 for a new table.
+      showBelowTheBar(region, still ? "auto" : "smooth");
+    }
   }, []);
 
   function applySearch() {
