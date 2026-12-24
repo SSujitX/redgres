@@ -18,7 +18,8 @@ One command installs everything, and one screen shows how far it is. You create 
 - One screen shows the installation: each step on one line and a percentage that comes from what `apt`, `dnf` and Docker report. All other output is in `/var/log/redgres-install.log`. When a step fails you see the reason, and the same command continues where it stopped.
 - The installer can install the waiting updates of the system first and removes the downloaded package files afterwards. It never restarts the server.
 - `install-dev.sh` installs code that is not released yet, directly from `master`, on a server for tests. It needs no preparation any more: it brings the tools for the build, builds, and deletes them again. `install.sh` installs releases only.
-- You create your account in the browser, with a link that works once and for 30 minutes. `redgres setup-link` makes another one. No generated password has to be copied any more; `redgres create-owner` stays for a lost password.
+- Updates and clean-up shows what a newer Redgres changes before you install it: first what you have to know, from every version between, then what is new, what the upgrade touches, and when the last good backup was. The menu, the owner menu and Overview say quietly that a version is out.
+- You create your account in the browser, with a link that works once and for 30 minutes. The server keeps only a hash of it, and `redgres setup-link` makes another one. No generated password has to be copied any more; `redgres create-owner` stays for a lost password and for servers without a browser at hand. It keeps your user name now, unless you give another.
 
 ### Fixed
 

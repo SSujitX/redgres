@@ -53,8 +53,11 @@ it("leaves out what was not chosen, and names what would go down in the order of
 });
 
 it("counts the updates in one sentence", () => {
-  const say = (package_count: number, security_count: number) => updatesSentence({ package_count, security_count } as CareState);
+  const say = (package_count: number, security_count: number) => updatesSentence({ package_count, security_count, release: { newer: false } } as CareState);
   expect(say(0, 0)).toBe("Everything is up to date.");
+  expect(updatesSentence({ package_count: 0, security_count: 0, release: { newer: true, latest: "1.4.0" } } as CareState)).toBe(
+    "The system is up to date. Redgres 1.4.0 is out.",
+  );
   expect(say(1, 1)).toBe("1 security update is waiting.");
   expect(say(1, 0)).toBe("1 update is waiting. It is not about security.");
   expect(say(3, 0)).toBe("3 updates are waiting, none of them for security.");

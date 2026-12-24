@@ -102,12 +102,14 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `AccessMark` | Whether other computers may connect, in the same words in Settings and Security overview |
 | `.access-facts` | Three facts side by side between hairlines, like those of Backups, for one state of the server. They stand below each other on phones |
 | `.terminal-frame`, `.terminal-bar` | The one frame of the terminal page. It holds the question for the password, the shell and every state between, so nothing jumps when the state changes |
-| `LockoutText` | What went wrong and, after too many attempts, the countdown, as one message. Sign-in, Terminal and, through `Dialog`, Change password |
+| `LockoutText` | What went wrong and, after too many attempts, the countdown, as one message. Sign-in, setup, Terminal and, through `Dialog`, Change password |
+| `AuthFrame`, `PasswordInput` (`features/auth`) | The page before the console, with its heading, sentence and drawing; and a password field with the button that shows it. Sign-in and setup share both |
 | `.steady-label` | The label of a button that changes while it works. `data-longest` holds the width |
 | `.log-lines` | Lines of a log in shared columns: time, level, origin, text. No zebra, no boxes; only a warning or an error has a mark, and its word, and only a line that is cut has a chevron |
 | `confirmLeave`, `useLeaveGuard` (`leaveGuard.ts`) | Everything that leaves a page asks here first, so a one-time password can stop it |
 | `ServiceLead` with `.service-row`, `StateText` | One service or tool: mark, name, purpose, state. **Health and backups** and **Domain & Network** share it |
 | `Timeline` (`features/server`) | Charts of the same hour below each other, with one row of times and one moment for all. See section 6 |
+| `ReleaseText`, `NoteText` (`features/server`) | The notes of a release: plain lists on one line with the heading, 72 characters wide, no box and no label in color. What the owner has to know is in `ink`, the changes in `ink-soft` |
 | `.share-bar` | How much of the whole something is, below its number. `.share-bar-low` when little is left |
 | `useShownPart`, `showPart` | The one way to a part of a page, from another page or the same one: the heading stands below the top bar (`scroll-margin-top`) and has the focus. Settings and Updates and clean-up use it |
 | `showBelowTheBar`, `showOpened` | What the page does when something opens on it. A table comes to stand right below the top bar, and nothing of what is above it shows. Where the height is known, as of a Redis key, the page goes to its top instead when all of it fits there. The top bar never cuts through a list or a button |
@@ -136,7 +138,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 ## 3. Authenticated application shell
 
 - **Sidebar**, 256px on `canvas`: wordmark and navigation. Its ground and line are painted by the page (`.shell-content`), so they end where the page ends. Overview stands alone; PostgreSQL, Redis and Server are trees; API and MCP, Settings and Documentation end the menu at the lower edge of the window, 12px from it as from the left one. What a high window leaves free is in one place, above them; a tree opens into it, and they stand still. The set of pages never changes while navigating, so nothing jumps; only a folded tree opens for the page that was asked for. Every name fits on one line, also in the weight of the open page. Entries and wordmark are links (`PageLink`), so a page can be opened in a new tab. "Create database" is an action and a button: it appears as a plus on the Databases row while a PostgreSQL page is open.
-- **Tree** (`PrimaryNav`): the name is a full row and a button, weight 600, with its mark and a chevron on the same axis as the plus of Databases and the dot of an open shell. The marks of the engines have their own colour, that of the server is `ink-soft`. The icons of its pages begin where the name does. A 1px line starts below the mark and bends to each page; every page draws its own piece, so the line fits rows of any height and stays still while a page is pressed. Room for the focus ring (5px) is part of what the fold cuts off.
+- **Tree** (`PrimaryNav`): the name is a full row and a button, weight 600, with its mark and a chevron on the same axis as the plus of Databases and the green dot of an open shell. The dot for a newer Redgres is `ink`, 7px, and sits on the corner of the icon, because beside the longest name there is no room; a row never grows because of a dot. With forced colors it is a ring. The marks of the engines have their own colour, that of the server is `ink-soft`. The icons of its pages begin where the name does. A 1px line starts below the mark and bends to each page; every page draws its own piece, so the line fits rows of any height and stays still while a page is pressed. Room for the focus ring (5px) is part of what the fold cuts off.
 - **Rail**, 69px between 768 and 1023px: icons with a label on hover and focus. Small marks stand above the pages of each tree; nothing folds there. It ends at the lower edge like the sidebar.
 - **Low windows**: for a mouse all 21 rows stay in view down to 640px of height. They are 34px high from 882px on, 30px from 798px, 28px from 732px, 26px from 690px and 24px below that. The gaps between the groups go from 12 to 10px under 798px, 6px under 748px and 4px under 690px. Rows have even heights, so the icons stand on whole pixels. For touch the rows stay 44px, and only the gaps change, to 8px, under 800px.
 - The rail has 44px squares from 1008px of height on. Below that its rows are 34px, 30px under 919px and 28px under 835px. Under 696px, or under 1008px for touch, it scrolls, and its labels are for screen readers only.
@@ -171,12 +173,14 @@ Required responsive invariants:
 - Hover enhancements are optional; all information and actions work with touch, keyboard, and pointer.
 - Loading skeletons preserve layout and never animate. Nothing on the page moves when the answer arrives or when the sidebar changes mode.
 
-## 5. Sign-in and session surfaces
+## 5. Sign-in, setup and session surfaces
 
 - From 1024px: the form on white at the left, the hub-and-engines drawing on `canvas` at the right, without any state. Below that, the form alone.
 - The page keeps no room for a scroll bar, unlike the console, where a page must not move when one comes. What is seen of the logo and of the theme button stands on the edges of the fields on phones.
 - One heading, one sentence, username, password with a show/hide control inside the field, and **Sign in**. Username has the focus. Messages appear above the fields they concern; after a refusal the password is focused and selected.
-- No service health, database names, dependency failures, password hints, or account creation.
+- No service health, database names, dependency failures, password hints, or account creation on the sign-in page.
+- The setup page (`/setup`) is the same page in every measure: both draw `AuthFrame`, and their fields, buttons and edges stand on the same lines. It has what only it needs: one line below the password (`.password-verdict`) that is there from the start, so nothing moves while its words change.
+- A link that does not work shows the command in `CopyCommand`, and **Sign in** as a quiet button of the full width.
 - Session expiry clears sensitive state before the form appears and says why.
 
 ## 6. Content patterns

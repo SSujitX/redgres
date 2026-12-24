@@ -258,10 +258,12 @@ It verifies every user before and after, and puts the old configuration and user
 Set a new owner password on the server. The command asks for it twice; with `--generate` it makes one and shows it once:
 
 ```bash
-sudo /opt/redgres/current/redgres create-owner --replace --username admin --sqlite-path /var/lib/redgres/redgres.db
+sudo /opt/redgres/current/redgres create-owner --replace --sqlite-path /var/lib/redgres/redgres.db
 ```
 
 It ends every session and every API key. Then review the audit log and the log of the tunnel, and rotate the administrator secrets below if somebody may have been inside the console.
+
+On a new server, `redgres setup-link` says that there is an account already. If you did not make it, somebody else used the link: run the command above at once. The event "Create the account in the browser" in the audit log names the address it came from.
 
 ### Terminal of the console
 

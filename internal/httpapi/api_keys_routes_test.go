@@ -300,7 +300,7 @@ var keyRoutes = map[string]string{
 var routesWithoutTool = []string{"GET /api/v1/openapi.json", "GET /api/v1/server/stats/history"}
 
 // Open without signing in, as before there were keys.
-var openRoutes = []string{"GET /api/v1/healthz", "POST /api/v1/auth/login", "GET /api/v1/domain/oauth/callback"}
+var openRoutes = []string{"GET /api/v1/healthz", "POST /api/v1/auth/login", "POST /api/v1/setup", "POST /api/v1/setup/check", "GET /api/v1/domain/oauth/callback"}
 
 func TestKeysOpenTheseRoutesOnly(t *testing.T) {
 	f := newKeyFixture(t)

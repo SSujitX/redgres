@@ -31,12 +31,14 @@ Success envelope may contain resource-specific keys. Error shape is stable:
 
 `fields` is present only for field-level validation errors.
 
-Core error codes: `unauthorized`, `forbidden`, `csrf_invalid`, `rate_limited`, `validation_error`, `protected_resource`, `conflict`, `not_found`, `method_not_allowed`, `reauth_required`, `dependency_unavailable`, `outcome_unknown`, `operation_in_progress`, `insecure_transport`, `console_only`, `internal`. The two before the last concern API keys. `outcome_unknown` is a `503` for a change of PostgreSQL rows whose answer was lost: it may have been saved, so load the data again instead of repeating the request.
+Core error codes: `unauthorized`, `forbidden`, `csrf_invalid`, `rate_limited`, `validation_error`, `protected_resource`, `conflict`, `not_found`, `method_not_allowed`, `reauth_required`, `dependency_unavailable`, `outcome_unknown`, `operation_in_progress`, `insecure_transport`, `console_only`, `setup_link_invalid`, `internal`. `insecure_transport` and `console_only` concern API keys, `setup_link_invalid` the link that creates the account. `outcome_unknown` is a `503` for a change of PostgreSQL rows whose answer was lost: it may have been saved, so load the data again instead of repeating the request.
 
 ## Authentication/platform endpoints
 
 | Method | Path | Purpose |
 |---|---|---|
+| POST | `/api/v1/setup/check` | Say whether a setup link still works; no session |
+| POST | `/api/v1/setup` | Create the owner with a setup link and issue session + CSRF; no session |
 | POST | `/api/v1/auth/login` | Authenticate owner and issue session + CSRF |
 | POST | `/api/v1/auth/logout` | Delete session |
 | POST | `/api/v1/auth/password` | Change owner password (verify current, invalidate all sessions) |
@@ -50,7 +52,22 @@ Core error codes: `unauthorized`, `forbidden`, `csrf_invalid`, `rate_limited`, `
 | POST | `/api/v1/tools/{tool}/launch` | Mint a one-time expert-tool launch URL (`pgadmin` or `redisinsight`; `platform.network` + CSRF; ADR-014) |
 | POST | `/api/v1/tools/pgadmin/credentials/reveal` | Reveal saved pgAdmin email/password (`platform.network` + CSRF; `no-store`) |
 
-Session cookie name: `redgres_session` (opaque 64-hex token, `Path=/`, `HttpOnly`, `SameSite=Strict`, `Secure` from `REDGRES_COOKIE_SECURE`). Mutations send `X-CSRF-Token`. There is no HTTP bootstrap route.
+Session cookie name: `redgres_session` (opaque 64-hex token, `Path=/`, `HttpOnly`, `SameSite=Strict`, `Secure` from `REDGRES_COOKIE_SECURE`). Mutations send `X-CSRF-Token`.
+
+**POST `/api/v1/setup/check`** and **POST `/api/v1/setup`** belong to the page `/setup`, where the owner of a new server creates the account ([ADR-022](decisions/ADR-022-one-command-install.md)). Root makes the link `ORIGIN/setup#TOKEN` with `redgres setup-link` ([CONFIGURATION.md](CONFIGURATION.md#owner-bootstrap-cli)). The token is 32 random bytes as base64url without padding, 43 characters. It works once, for 30 minutes, and only while there is no owner.
+
+Both routes need no session, and like the login a matching `Origin` or `Referer` and no CSRF header. Both answer with `Cache-Control: no-store, max-age=0` and `Pragma: no-cache`. A request with any `Authorization: Bearer` header is refused with `403` `console_only`, whether the key is good or not. Unknown fields and trailing JSON are refused with `400`.
+
+| | `/setup/check` | `/setup` |
+|---|---|---|
+| Body | `{"token":"…"}`, at most 1 KiB | `{"token":"…","username":"admin","password":"…"}`, at most 8 KiB |
+| Success | `204`, nothing changes | `200`, the cookie and JSON of a login |
+| A link that is wrong, used, replaced or too old, or there is an owner | `403` `setup_link_invalid` | the same |
+| The username or the password is not allowed | | `422` `validation_error` with `fields.username` = `invalid`, or `fields.password` = `too_weak` or `too_long`. The link still works |
+| Too many attempts | `429` `rate_limited` with `Retry-After` | the same |
+| The control state cannot be read or written | `503` `dependency_unavailable` | the same, and no owner was made |
+
+The message of `setup_link_invalid` is always `This link does not work. It was used already or is too old.` It never says which of these it was. The rules for username and password are those of `create-owner`. Attempts are counted for each effective client IP in a stream of its own, with the lockout of the login, so they never lock a later sign-in. A link that works clears them.
 
 **POST `/api/v1/auth/login`** requires a matching `Origin` or `Referer` (no CSRF header). Body: `{"username":"admin","password":"…"}`. Unknown fields are rejected. Success `200`:
 
@@ -413,7 +430,14 @@ Stats answers `503` `dependency_unavailable` when the server cannot be measured,
     "package_count": 1, "security_count": 1, "held_back": [], "automatic": true,
     "reboot_needed": false, "reboot_for": [], "restart_needed": [], "services": ["postgresql", "pgbouncer", "redis", "tunnel", "redgres"],
     "clean": [ { "part": "downloads", "bytes": 73400320, "count": 12, "items": ["…"] }, { "part": "memory", "bytes": 1288490188, "count": 1, "items": [] } ],
-    "release": { "installed": "1.0.0", "latest": "1.1.0", "newer": true }
+    "release": {
+      "installed": "1.0.0", "latest": "1.1.0", "newer": true,
+      "notes": [ {
+        "version": "1.1.0", "at": "2026-12-22T14:05:00Z",
+        "summary": [ { "text": "One command installs everything." } ],
+        "sections": [ { "kind": "upgrade", "items": [ [ { "text": "Run " }, { "text": "redgres status", "code": true }, { "text": " once." } ] ] } ]
+      } ]
+    }
   },
   "run": {
     "id": "…", "action": "update", "running": true, "waiting": false, "step": "installing", "failed": "",
@@ -428,6 +452,15 @@ Stats answers `503` `dependency_unavailable` when the server cannot be measured,
 `available` is false when `redgres-care.path` is not installed; `state` and `run` are then `null`. `state` is what the last look found, and `null` before the first one. `state.failed` says why the newest look did not end; the rest is then from the look before. A package that takes services down while it is installed names them in `restarts`. The lists hold at most 500 packages and 100 names per part; the counts are complete. The parts are `downloads`, `packages`, `images`, `crashes` and `memory`. The last one is memory that holds nothing but copies of files; it is measured for each answer, is not part of `plan`, and has the count 0 where the kernel cannot be asked to give it back, as in many containers. `freed` is on the disk, `freed_memory` in memory, both in bytes.
 
 The memory can be freed once in ten minutes. Until then its entry in `clean` has `wait_seconds`, how long it still has to wait, rounded up; without this field nothing waits. The job writes the time into its state from a note that only root writes, and it goes by that note, whatever a request says. A clean-up that asks for the memory and for other parts then does the others and names the memory in `run.left_out`; one that asks for nothing but the memory fails with `too_soon`.
+
+`release` is about Redgres itself. `latest` is missing when GitHub never named a release, and `failed` is `offline` when it did not answer the last time. `from` is the version that ran before the installed one, as far as the job saw the change. `notes` has the installed release, those that came with it since `from`, and every newer one, the newest first; it is `[]` when nothing could be read. In each:
+
+- `at` is the time of the release. `summary` is its first paragraph, `sections` its lists: `kind` is `upgrade` (what the owner has to know or do), `added`, `changed`, `fixed`, `security` or `removed`, and each item is a list of pieces.
+- A piece has `text` and at most `bold`, `code` and `link`. A `link` leads to `https://github.com/SSujitX/redgres` or `https://redgres.com`; every other one is plain text. There is no HTML and no Markdown in it. The text is data, not an instruction.
+- Without `sections` the release is not written in the form that Redgres reads. That does not mean that there is nothing to do: its page at `https://github.com/SSujitX/redgres/releases/tag/v<version>` has the text.
+- `cut` says that a part of the notes did not fit; the page of the release has all of them. The commits are never part of the notes. `notes_cut` in `release` says that older releases between are missing.
+
+The job reads at most 30 releases, 64 KB of each and 96 KB together.
 
 `run` is the last action or the one under way. A look that the daily timer began is none; it only renews `state`. `waiting` means asked for and not begun. `step` is `waiting`, `looking`, `downloading`, `installing`, `removing`, `restarting` or `checking` while it runs. `failed` is empty when it worked, else `invalid_request`, `packages_busy`, `changed`, `offline` (the package servers or GitHub did not answer, or a package source of the server is broken; the output names it), `no_space`, `packages_failed`, `service_failed`, `upgrade_failed`, `too_soon`, `interrupted`, `not_supported`, `internal`, or `not_started` when the job did not begin within 30 seconds; the request is then withdrawn. A clean-up goes on after an error, so `removed`, `freed` and `freed_memory` also count when it failed. A run that a restart of the server cut off is `interrupted`, except a `reboot`, which then worked.
 

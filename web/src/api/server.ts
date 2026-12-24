@@ -1,4 +1,5 @@
 import { apiRequest, errorMessage, type ApiErrorBody } from "./client";
+import { tellNewRelease } from "./newRelease";
 
 export { errorMessage };
 
@@ -106,6 +107,34 @@ export type CarePackage = {
   restarts?: CareService[] | null;
 };
 
+/** A piece of text with one look. A link leads to the repository or the website of Redgres, and nowhere else. */
+export type NoteSpan = { text: string; bold?: boolean; code?: boolean; link?: string };
+export type NoteKind = "upgrade" | "added" | "changed" | "fixed" | "security" | "removed";
+export type NoteSection = { kind: NoteKind; items: NoteSpan[][] };
+
+/** What a release says about itself. Without sections its text is not in the form that Redgres reads. */
+export type ReleaseNotes = {
+  version: string;
+  at?: string;
+  summary: NoteSpan[];
+  sections: NoteSection[];
+  /** There is more on the page of the release. */
+  cut: boolean;
+};
+
+export type Release = {
+  installed: string;
+  latest?: string;
+  newer: boolean;
+  failed?: string;
+  /** What ran before, as far as somebody saw the change. */
+  from?: string;
+  /** The installed release and all that are newer, the newest first. One that could not be read is missing. */
+  notes: ReleaseNotes[];
+  /** There are older releases between that are not in the notes. */
+  notes_cut?: boolean;
+};
+
 /** What the last look at the server found. `failed` says why the look after it did not end. */
 export type CareState = {
   at: string;
@@ -122,7 +151,7 @@ export type CareState = {
   services: CareService[];
   /** `wait_seconds` is only there while a part has to wait. That is the memory, after it was freed. */
   clean: { part: CarePart; bytes: number; count: number; items: string[]; wait_seconds?: number }[];
-  release: { installed: string; latest?: string; newer: boolean; failed?: string };
+  release: Release;
 };
 
 export type CareRun = {
@@ -159,6 +188,20 @@ export type Care = {
   run: CareRun | null;
 };
 
+function parseRelease(release: CareState["release"] | undefined): Release {
+  return {
+    installed: "",
+    newer: false,
+    ...release,
+    notes: (release?.notes ?? []).map((one) => ({
+      ...one,
+      summary: one.summary ?? [],
+      sections: (one.sections ?? []).map(({ kind, items }) => ({ kind, items: items ?? [] })),
+      cut: one.cut === true,
+    })),
+  };
+}
+
 /** Go writes an empty list as null, and no time as the year 1: then no look has ended yet, and nothing is known. */
 function parseState(state: CareState | null | undefined): CareState | null {
   return state && Date.parse(state.at) > 0
@@ -170,7 +213,7 @@ function parseState(state: CareState | null | undefined): CareState | null {
         restart_needed: state.restart_needed ?? [],
         services: state.services ?? [],
         clean: (state.clean ?? []).map((part) => ({ ...part, items: part.items ?? [] })),
-        release: state.release ?? { installed: "", newer: false },
+        release: parseRelease(state.release),
       }
     : null;
 }
@@ -185,6 +228,7 @@ export async function fetchCare(live: boolean, signal?: AbortSignal): Promise<Ca
     return { care: null, error: errorMessage(body, careUnavailable) };
   }
   const state = parseState(body.state);
+  tellNewRelease(state?.release.newer ? (state.release.latest ?? "") : "");
   const wait = state?.clean.find(({ part }) => part === "memory")?.wait_seconds;
   return {
     care: {

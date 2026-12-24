@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -23,14 +24,30 @@ func InstalledSQLitePath(envPath string) (string, error) {
 	if path := os.Getenv(key); path != "" {
 		return path, nil
 	}
-	path := ProductionStateDirectory + "/redgres.db"
+	values, err := InstalledValues(envPath, key)
+	if path := values[key]; path != "" {
+		return path, err
+	}
+	return ProductionStateDirectory + "/redgres.db", err
+}
+
+// InstalledValues reads these entries of the settings file of the service, as they
+// stand there. A variable of the same name in the environment wins. The web process
+// can write the file, so a value is text that the caller has to check.
+func InstalledValues(envPath string, keys ...string) (map[string]string, error) {
+	values := map[string]string{}
 	_, err := scanDotEnvFile(envPath, func(name, value string) error {
-		if name == key && value != "" {
-			path = value // the last one counts, as for systemd
+		if value != "" && slices.Contains(keys, name) {
+			values[name] = value // the last one counts, as for systemd
 		}
 		return nil
 	})
-	return path, err
+	for _, key := range keys {
+		if value := os.Getenv(key); value != "" {
+			values[key] = value
+		}
+	}
+	return values, err
 }
 
 func loadDotEnvFile(path string) (bool, error) {

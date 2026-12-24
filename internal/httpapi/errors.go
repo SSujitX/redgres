@@ -22,6 +22,7 @@ const (
 	CodeOperationInProgress   = "operation_in_progress"
 	CodeInsecureTransport     = "insecure_transport"
 	CodeConsoleOnly           = "console_only"
+	CodeSetupLinkInvalid      = "setup_link_invalid"
 	CodeInternal              = "internal"
 )
 

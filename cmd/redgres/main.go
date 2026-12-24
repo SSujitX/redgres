@@ -32,6 +32,13 @@ func main() {
 		}
 		return
 	}
+	if len(args) > 0 && args[0] == "setup-link" {
+		if err := setupLink(args[1:]); err != nil {
+			os.Stderr.WriteString(err.Error() + "\n")
+			os.Exit(1)
+		}
+		return
+	}
 	if len(args) > 0 && args[0] == "backup" {
 		if err := runBackup(args[1:]); err != nil {
 			os.Stderr.WriteString(err.Error() + "\n")
@@ -73,7 +80,7 @@ func main() {
 	}
 	if len(args) > 0 && (args[0] == "serve" || args[0] == "help" || args[0] == "-h" || args[0] == "--help") {
 		if args[0] != "serve" {
-			os.Stderr.WriteString("usage: redgres [serve | create-owner | backup run | backup status | terminal on | terminal off | terminal status | logs serve | logs tidy | care run | access apply | access close | version] [flags]\n")
+			os.Stderr.WriteString("usage: redgres [serve | setup-link | create-owner | backup run | backup status | terminal on | terminal off | terminal status | logs serve | logs tidy | care run | access apply | access close | version] [flags]\n")
 			os.Exit(2)
 		}
 		args = args[1:]

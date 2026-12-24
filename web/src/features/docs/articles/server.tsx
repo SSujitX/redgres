@@ -92,7 +92,7 @@ export function Terminal() {
         turn it off again.
       </p>
       <p>
-        The password from the installation was typed over the setup address, which is not encrypted. Change it once your
+        If you created your account on the setup address, your password was not encrypted on its way. Change it once your
         domain works.
       </p>
       <p>
@@ -664,11 +664,8 @@ export function Updates() {
       <H2>Update Redgres</H2>
       <ol>
         <li>
-          Read what is new:{" "}
-          <a href="https://github.com/SSujitX/redgres/releases" target="_blank" rel="noreferrer">
-            Releases on GitHub
-          </a>
-          .
+          Read <Ui>Before you upgrade</Ui>. It has what you must know or do, from every version between yours and the new
+          one. <Ui>What is new</Ui> stands below it. If the notes cannot be shown, the page links to them.
         </li>
         <li>
           Make a backup. <DocLink to="backups" /> shows how.
@@ -679,8 +676,15 @@ export function Updates() {
         </li>
       </ol>
       <p>
-        Databases, users, passwords and settings stay. PostgreSQL and Redis go on. If the new version does not start, the
-        one from before comes back by itself.
+        Databases, users, passwords and settings stay. PostgreSQL, PgBouncer and Redis go on, and applications stay
+        connected. If the new version does not start, the one from before comes back by itself.
+      </p>
+      <p>
+        A dot in the menu at <Ui>Updates and clean-up</Ui> says that a version is out. Every release is also in the{" "}
+        <a href="https://redgres.com/changelog/" target="_blank" rel="noreferrer">
+          changelog
+        </a>
+        .
       </p>
       <H2>Update the system</H2>
       <p>
@@ -780,6 +784,7 @@ export function Updates() {
       </p>
       <p>The first takes away only the program. Your databases go on, and installing again brings the console back.</p>
       <Cmd id="remove-app" />
+      <Cmd id="install-app" />
       <p>
         The second deletes everything Redgres made, with all data and all backups on this server. Copy a backup set and
         the settings to another place first.

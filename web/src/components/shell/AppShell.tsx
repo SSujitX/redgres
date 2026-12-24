@@ -24,6 +24,7 @@ import ChangePasswordDialog from "../../features/auth/ChangePasswordDialog";
 import { displayText } from "../../text/displayText";
 import ThemeToggle from "../ThemeToggle";
 import { HealthReader, type HealthState } from "./HealthReader";
+import { useNewRelease } from "./useNewRelease";
 import PageLink from "./PageLink";
 import PrimaryNav from "./PrimaryNav";
 
@@ -87,6 +88,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
   const [postgresCreateIntent, setPostgresCreateIntent] = useState(false);
   const [healthReader] = useState(() => new HealthReader());
   const health = useSyncExternalStore(healthReader.subscribe, healthReader.snapshot);
+  const newVersion = displayText(useNewRelease(section));
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const searchButtonRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
@@ -435,7 +437,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
     setSearchOpen(true);
   }
 
-  const nav = <PrimaryNav section={section} folded={folded} onFold={fold} onSelect={go} />;
+  const nav = <PrimaryNav section={section} folded={folded} newVersion={newVersion} onFold={fold} onSelect={go} />;
 
   return (
     <div className="app-shell">
@@ -552,6 +554,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                   {version ? (
                     <p id="owner-version" className="owner-version">
                       Redgres {displayText(version)}
+                      {newVersion ? `, ${newVersion} is out` : ""}
                     </p>
                   ) : null}
                 </div>

@@ -18,6 +18,8 @@ export type CareQuestion = {
   children?: ReactNode;
   /** What was chosen so far cannot be sent. */
   incomplete?: boolean;
+  /** A box to check before the button works, for what has to be read first. */
+  agree?: string;
 };
 
 type CareDialogProps = {
@@ -38,6 +40,7 @@ export default function CareDialog({ csrf, question, follows = false, returnFocu
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [agreed, setAgreed] = useState(false);
   /** Sending the same again cannot work. */
   const [outdated, setOutdated] = useState(false);
   const lockout = useLockout(() => setError(""));
@@ -105,7 +108,7 @@ export default function CareDialog({ csrf, question, follows = false, returnFocu
       intro={question.intro}
       confirmLabel={request || question.onAgain ? question.confirm : undefined}
       cancelLabel={asksPassword ? "Cancel" : "Close"}
-      incomplete={outdated || question.incomplete || (asksPassword && (lockout.locked || password === ""))}
+      incomplete={outdated || question.incomplete || (question.agree !== undefined && !agreed) || (asksPassword && (lockout.locked || password === ""))}
       submitting={submitting}
       error={lockout.locked ? lockoutMessage(error) : error}
       errorWait={lockout.locked ? lockout.text : ""}
@@ -114,7 +117,19 @@ export default function CareDialog({ csrf, question, follows = false, returnFocu
       onConfirm={() => void send()}
     >
       {question.children}
-      {asksPassword ? <PasswordField first value={password} submitting={submitting} onChange={setPassword} /> : null}
+      {question.agree ? (
+        <label className="care-agree">
+          <input
+            type="checkbox"
+            data-autofocus
+            checked={agreed}
+            aria-disabled={submitting || undefined}
+            onChange={(event) => submitting || setAgreed(event.target.checked)}
+          />
+          {question.agree}
+        </label>
+      ) : null}
+      {asksPassword ? <PasswordField first={!question.agree} value={password} submitting={submitting} onChange={setPassword} /> : null}
       <p ref={insideRef} className="visually-hidden" role="status">
         {lockout.announcement}
       </p>

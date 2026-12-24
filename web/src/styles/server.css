@@ -56,7 +56,8 @@
 
 .server-line-ways {
   display: flex;
-  gap: var(--space-5);
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
   margin-left: auto;
 }
 
@@ -744,6 +745,148 @@
   margin-top: var(--space-3);
 }
 
+/* A newer Redgres. What the owner has to read stands on the left, what the upgrade touches beside it. */
+.release {
+  display: grid;
+  gap: var(--space-6) var(--space-8);
+  margin-top: var(--space-4);
+}
+
+@media (min-width: 1180px) {
+  .release {
+    grid-template-columns: minmax(0, 1fr) 288px;
+    grid-template-rows: auto 1fr;
+  }
+
+  .release-effects {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+  }
+}
+
+:is(.release-before, .release-new, .release-came) p {
+  max-width: 72ch;
+}
+
+.release-summary {
+  margin-bottom: var(--space-5);
+}
+
+:is(.release-before, .release-came) > h3 + p {
+  margin-top: var(--space-1);
+}
+
+.release-before > * + p:not(.release-summary) {
+  margin-top: var(--space-2);
+}
+
+.release-came {
+  margin-top: var(--space-4);
+}
+
+.release-came > :not(h3) + h3 {
+  margin-top: var(--space-6);
+}
+
+.release-items {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 72ch;
+  margin: var(--space-2) 0 0;
+  padding: 0 0 0 18px;
+  overflow-wrap: anywhere;
+}
+
+.release-items > li::marker {
+  color: var(--faint);
+}
+
+.release-changes .release-items {
+  color: var(--ink-soft);
+}
+
+.release-version {
+  margin: var(--space-4) 0 0;
+  font-family: var(--font-ui);
+  font-size: var(--text-base);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.release-version > small {
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.release-kind {
+  margin: var(--space-4) 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 550;
+}
+
+.release-one + .release-one > .release-version {
+  margin-top: var(--space-5);
+}
+
+.release-changes {
+  scroll-margin-top: calc(var(--topbar-height) + var(--space-2));
+}
+
+.release-effects > dl {
+  display: grid;
+  gap: var(--space-4) var(--space-5);
+  margin: var(--space-2) 0 0;
+}
+
+.release-effects dt {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/* The answer comes a moment later, and takes the same two lines. */
+.release-backup > dd {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-height: 2lh;
+}
+
+.release-backup .loading-line {
+  width: 128px;
+  margin-block: calc((1lh - 1em) / 2);
+}
+
+@media (min-width: 600px) and (max-width: 1179px) {
+  .release-effects > dl {
+    grid-template-columns: repeat(auto-fill, minmax(208px, 1fr));
+  }
+}
+
+/* The reminder in the window. It scrolls alone, so the box and the password stay near. */
+.release-short {
+  max-height: min(264px, 36vh);
+  margin-inline: calc(var(--space-5) * -1);
+  padding: var(--space-3) var(--space-5);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-block: 1px solid var(--line);
+}
+
+.release-short:focus-visible {
+  outline-offset: -2px;
+}
+
+.care-agree {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  cursor: pointer;
+}
+
 .care-scope {
   width: 264px;
   max-width: 100%;
@@ -1087,7 +1230,8 @@
 }
 
 @media (pointer: coarse) {
-  .care-databases > label {
+  .care-databases > label,
+  .care-agree {
     min-height: 44px;
   }
 

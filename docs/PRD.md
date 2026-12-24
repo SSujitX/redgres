@@ -38,7 +38,7 @@ Requirement IDs are stable. Implementation and test evidence belongs in [TRACEAB
 
 | ID | Requirement | Acceptance criteria |
 |---|---|---|
-| AUTH-001 | Owner bootstrap is CLI-only. | No browser bootstrap route exists. CLI refuses an empty/weak password and refuses accidental overwrite of an existing owner. |
+| AUTH-001 | Only root starts the making of the owner, with a link for the browser or on the command line. | The link works once, for 30 minutes, and only while there is no owner; the control state keeps only its hash. Owner, use of the link and audit event are one transaction. A wrong, used or old link and an existing owner get the same answer. Browser and CLI refuse an empty or weak password; only `create-owner --replace` overwrites an owner. |
 | AUTH-002 | Passwords use Argon2id. | Parameters are versioned; verification uses constant-time comparison behavior supplied by the library; hashes, never passwords, are stored. |
 | AUTH-003 | Sessions are server-side and opaque. | Browser cookie contains only a random token; SQLite contains only its hash; cookie is `HttpOnly`, `Secure` in production, `SameSite=Strict`, path `/`, and has idle and absolute expiry. |
 | AUTH-004 | Mutations require CSRF and same-origin checks. | Missing/invalid CSRF or origin returns a stable 403 error; login is also origin-checked. |
