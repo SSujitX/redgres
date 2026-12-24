@@ -26,7 +26,7 @@ import NameText from "../../components/NameText";
 import UrlReachNote from "../../components/UrlReachNote";
 import UrlText from "../../components/UrlText";
 import { useInspectorFocus } from "../../components/useInspectorFocus";
-import type { SectionId, SettingsPart } from "../../nav";
+import type { SettingsPart } from "../../nav";
 import CredentialTicket, { type ShownCredential } from "../redis/CredentialTicket";
 import { useChangeSwitches } from "../data/useChangeSwitches";
 import CreateDatabaseForm from "./CreateDatabaseForm";
@@ -145,7 +145,6 @@ type DatabasesPageProps = {
   onCreateIntentConsumed?: () => void;
   /** Which database is open now, for the way back. */
   onOpened?: (name: string | null) => void;
-  onNavigate?: (id: SectionId) => void;
   onOpenSettings?: (part: SettingsPart) => void;
 };
 
