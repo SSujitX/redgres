@@ -21,6 +21,9 @@ pretend_step() {
   step="$(redgres_journal_get stage || true)"
   if [[ "${step}" == "${PRETEND_FAIL:-}" && ! -e "${PRETEND}/failed" ]]; then
     : >"${PRETEND}/failed"
+    # What Docker says when the network is gone.
+    [[ "${step}" != redis ]] || redgres_run_quiet "$1" /bin/sh -c 'echo " redis Error failed to resolve reference"; echo "Error response from daemon: failed to resolve reference \"docker.io/library/redis@sha256:7d1e4ce8b9395088377ab382d1f6cfdbd13b3690795198a0399ab8d683064d6d\": failed to do request: Head \"https://registry-1.docker.io/v2/library/redis/manifests/sha256:7d1e4ce8b9395088377ab382d1f6cfdbd13b3690795198a0399ab8d683064d6d\": dial tcp: lookup registry-1.docker.io: no such host"; exit 1' ||
+      redgres_die "$1 failed"
     redgres_run_quiet "$1" /bin/sh -c 'echo "Reading package lists"; echo "password=canary-of-a-failure"; echo "E: Could not resolve host: download.example.org"; exit 100' ||
       redgres_die "$1 failed"
   fi

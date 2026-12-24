@@ -112,7 +112,7 @@ t 'an image is counted in bytes, and then unpacked' "${engine}"'
   timeout 1 cat <&8 >"${W}/all" || true
   # Of a layer that comes in one moment the engine does not say the size.
   cut -d"|" -f2 "${W}/all" | sort -nc; [[ "$(tail -n1 "${W}/all" | cut -d"|" -f2)" -ge 950 ]] || { tail -n3 "${W}/all"; exit 1; }
-  [[ "$(grep -cx "7|[0-9]*|downloading [0-9]* of 5[25] MB|." "${W}/all")" -gt 9 ]] || { cat "${W}/all"; exit 1; }; grep -qx "7|7[0-9]*|unpacking|." "${W}/all"
+  [[ "$(grep -cx "7|[0-9]*|downloading [0-9]* of 5[25] MB|." "${W}/all")" -gt 9 ]] || { cat "${W}/all"; exit 1; }; grep -qx "7|5[0-9]*|unpacking|." "${W}/all"
   # Nothing but the lines without a layer goes into the log.
   [[ "$(wc -l <"${W}/out")" -le 5 ]] || { cat "${W}/out"; exit 1; }'
 # Written by hand from the API: engines with the store of before 29 count what they unpack, too.
@@ -122,10 +122,15 @@ t 'an engine with the older store is counted, also when a part is there already'
     "{\"status\":\"Downloading\",\"progressDetail\":{\"current\":5000000,\"total\":20000000},\"id\":\"b\"}" "{\"status\":\"Verifying Checksum\",\"progressDetail\":{},\"id\":\"b\"}" \
     "{\"status\":\"Extracting\",\"progressDetail\":{\"current\":10000000,\"total\":20000000},\"id\":\"b\"}" "{\"status\":\"Pull complete\",\"progressDetail\":{},\"id\":\"b\"}" >"${W}/in"
   serve 200 "${W}/in"; rc=0; pull "$(redgres_redis_image_pin 8.2)"; [[ "${rc}" -eq 0 ]]; timeout 1 cat <&8 >"${W}/all" || true
-  [[ "$(tr "\n" " " <"${W}/all")" == "7|175|downloading 5 of 20 MB|. 7|700|unpacking|. 7|850|unpacking|. 7|1000|unpacking|. " ]] || { cat "${W}/all"; exit 1; }'
+  [[ "$(tr "\n" " " <"${W}/all")" == "7|0|downloading 52 MB|. 7|125|downloading 5 of 20 MB|. 7|500|unpacking|. 7|750|unpacking|. 7|1000|unpacking|. " ]] || { cat "${W}/all"; exit 1; }'
 t 'after a download that broke off the engine says no bytes, and neither does the screen' "${engine}"'
   cut -d" " -f2- "${S}/docker-pull.txt" | grep -v "Download\|Extract\|complete" >"${W}/in"; serve 200 "${W}/in"; rc=0; pull "$(redgres_redis_image_pin 8.2)"; [[ "${rc}" -eq 0 ]]
   timeout 1 cat <&8 >"${W}/all" || true; [[ "$(cat "${W}/all")" == "7|0|downloading 52 MB|." ]] || { cat "${W}/all"; exit 1; }'
+t 'parts that are there do not make a small part the whole image' "${engine}"'
+  printf "{\"status\":\"%s\",\"progressDetail\":%s,\"id\":\"%s\"}\n" "Pulling fs layer" {} a "Pulling fs layer" {} b "Pulling fs layer" {} c "Already exists" {} a \
+    Downloading "{\"current\":3000000,\"total\":3000000}" b Downloading "{\"current\":1000000,\"total\":40000000}" c >"${W}/in"
+  serve 200 "${W}/in"; rc=0; pull "$(redgres_redis_image_pin 8.2)"; [[ "${rc}" -eq 0 ]]; timeout 1 cat <&8 >"${W}/all" || true
+  [[ "$(tr "\n" " " <"${W}/all")" == "7|0|downloading 52 MB|. 7|28|downloading 3 of 52 MB|. 7|46|downloading 4 of 43 MB|. " ]] || { cat "${W}/all"; exit 1; }'
 
 t 'the total comes from the weights and never goes over the whole' '
   REDGRES_STEP_WEIGHTS=(60 30 10)

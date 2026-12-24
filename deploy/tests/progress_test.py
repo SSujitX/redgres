@@ -287,12 +287,30 @@ def failure_and_going_on(server):
 def the_command_of_the_script_that_started_it(server):
     screen = server.start("--yes", PRETEND_FAIL="redis", REDGRES_INSTALL_AGAIN="curl -fsSL https://example.org/install.sh | sudo bash")
     assert screen.finish() == 1
+    server.save(screen, "failure-docker")
     lines_with(screen, "✗ Redis 8.2", "\n  curl -fsSL https://example.org/install.sh | sudo bash\n")
+    # Of a long message the end is there, because that is the cause, and in four rows at most.
+    shown = screen.text().split("failed.\n\n")[1].split("\n\n")[0].split("\n")
+    assert "lookup registry-1.docker.io: no such host" in " ".join(row.strip() for row in shown), screen.text()
+    assert 2 <= len(shown) <= 4 and len(screen.text().split("\n")) <= 24, screen.text()
     assert "copy/install.sh" not in screen.text()
     # That script gives no options, and the answers are known.
     again = server.start(REDGRES_INSTALL_TITLE_SHOWN="1")
     assert again.finish() == 0, again.text()
     assert "Ubuntu 24.04" not in again.raw, "the title came twice"
+    server.check(screen, again)
+
+
+@case
+def a_second_installation(server):
+    screen = server.start("--yes")
+    assert screen.finish() == 0, screen.text()
+    log = server.log.read_text()
+    again = server.start("--yes", cols=44)
+    assert again.finish() == 1, again.text()
+    server.save(again, "installed-already")
+    lines_with(again, "Redgres is already installed on", "uninstall.sh to remove\n  it first.")
+    assert "goes on from here" not in again.text() and server.log.read_text() == log, again.text()
     server.check(screen, again)
 
 

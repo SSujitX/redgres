@@ -1576,14 +1576,14 @@ redgres_look_at_server() {
 redgres_live_steps() {
   local -a steps=()
   if [[ "${system_update}" == yes ]] && ! redgres_journal_started packages; then
-    steps+=('system|System updates|System updated|60')
+    steps+=('system|System updates|System updated|40')
   fi
-  steps+=('packages|Packages|Packages|55'
-    "redis|Redis ${redis_version}|Redis ${redis_version}|18"
-    "postgres|PostgreSQL ${postgres_version}|PostgreSQL ${postgres_version}|30")
-  [[ "${pgbouncer_mode}" != fresh ]] || steps+=('pgbouncer|PgBouncer|PgBouncer|3')
-  steps+=('tools|Database tools|Database tools|35'
-    'network|Network tools|Network tools|30'
+  steps+=('packages|Packages|Packages|40'
+    "redis|Redis ${redis_version}|Redis ${redis_version}|12"
+    "postgres|PostgreSQL ${postgres_version}|PostgreSQL ${postgres_version}|15")
+  [[ "${pgbouncer_mode}" != fresh ]] || steps+=('pgbouncer|PgBouncer|PgBouncer|2')
+  steps+=('tools|Database tools|Database tools|55'
+    'network|Network tools|Network tools|25'
     'application|Console|Console|10')
   redgres_steps "${steps[@]}"
 }
@@ -1610,9 +1610,9 @@ redgres_live_install() {
   if [[ -n "${release_tarball:-}" ]]; then
     redgres_update_verify_checksum "${release_tarball}"
   fi
-  redgres_journal_begin
   redgres_live_install_traps
   redgres_screen_open
+  redgres_journal_begin
   redgres_log_open
   redgres_name_release
   redgres_live_title
@@ -1758,11 +1758,11 @@ redgres_live_pgbouncer() {
 redgres_live_tools() {
   redgres_step tools
   redgres_journal_stage tools
-  redgres_part 34 'Redis Insight'
+  redgres_part 42 'Redis Insight'
   redgres_live_pull "$(redgres_redisinsight_image_pin)"
-  redgres_part 40 'starting Redis Insight'
+  redgres_part 46 'starting Redis Insight'
   redgres_ensure_redisinsight
-  redgres_part 95 'pgAdmin'
+  redgres_part 97 'pgAdmin'
   redgres_live_pull "$(redgres_pgadmin_image_pin)"
   redgres_part 100 'starting pgAdmin'
   redgres_ensure_pgadmin

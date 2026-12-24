@@ -122,6 +122,34 @@ redgres_fact() {
 }
 
 # The last lines that a failed command wrote and that say something. ARGS: FILE COUNT
+# The last useful lines, four rows at most. A long last line stands there alone and whole,
+# or its end: that is where Docker says the cause. Sets REDGRES_ROWS. ARGS: WIDTH
+redgres_failure_rows() {
+  local LC_ALL="${REDGRES_UI_LOCALE:-C}" row line='' piece width="$1"
+  REDGRES_ROWS=()
+  while IFS= read -r row; do
+    line="${row//$'\t'/ }"
+    ((${#line} <= 290)) || line="${UI_DOTS}${line: -280}"
+    line="$(redgres_plain "${line}")"
+    line="${line#"${line%%[! ]*}"}"
+    ui_cut "${line}" "${width}"
+    REDGRES_ROWS+=("${UI_CUT}")
+  done < <(redgres_telling_lines "${REDGRES_PROGRESS_DIR}/tail" 4)
+  ((${#line} > width)) || return 0
+  REDGRES_ROWS=()
+  while ((${#line} > width)); do
+    piece="${line:0:width}"
+    # At a space, unless a long word would leave half of the row empty.
+    row="${piece% *}"
+    [[ "${line:width:1}" == ' ' ]] || ((2 * ${#row} <= width)) || piece="${row}"
+    REDGRES_ROWS+=("${piece}")
+    line="${line:${#piece}}"
+    line="${line# }"
+  done
+  REDGRES_ROWS+=("${line}")
+  ((${#REDGRES_ROWS[@]} <= 4)) || REDGRES_ROWS=("${REDGRES_ROWS[@]: -4}")
+}
+
 redgres_telling_lines() {
   local all telling
   all="$(/usr/bin/grep -av -e '^[[:space:]]*$' -e '^Reading ' -e '^Building ' -e '^(Reading database' -e '^Preparing to unpack' -e '^Selecting previously' "$1" || true)"
@@ -131,7 +159,7 @@ redgres_telling_lines() {
 
 # ARGS: STATUS COMMAND. Below the step that failed: why, the last lines of the output, and
 # how to go on. COMMAND is empty when nothing was changed.
-redgres_failure() {
+redgres_failure() { # STATUS COMMAND
   local status="$1" command="$2" reason='' line
   if [[ -n "${REDGRES_PROGRESS_DIR}" && -s "${REDGRES_PROGRESS_DIR}/reason" ]]; then
     reason="$(redgres_plain "$(/usr/bin/head -c 2000 "${REDGRES_PROGRESS_DIR}/reason" | /usr/bin/tr '\n' ' ')")"
@@ -148,10 +176,10 @@ redgres_failure() {
   redgres_paragraph "${reason}"
   if [[ -n "${REDGRES_PROGRESS_DIR}" && -s "${REDGRES_PROGRESS_DIR}/tail" && "${status}" -lt 129 ]]; then
     printf '\n' >&"${UI_OUT}"
-    while IFS= read -r line; do
-      redgres_ui ui_cut "$(redgres_plain "${line//$'\t'/ }")" "$((UI_COLS - 5))"
-      printf '    %s%s%s\n' "${UI_DIM}" "${UI_CUT}" "${UI_OFF}" >&"${UI_OUT}"
-    done < <(redgres_telling_lines "${REDGRES_PROGRESS_DIR}/tail" 4)
+    redgres_failure_rows "$((UI_COLS - 5))"
+    for line in "${REDGRES_ROWS[@]}"; do
+      printf '    %s%s%s\n' "${UI_DIM}" "${line}" "${UI_OFF}" >&"${UI_OUT}"
+    done
   fi
   if [[ -n "${command}" ]]; then
     printf '\n' >&"${UI_OUT}"
@@ -657,6 +685,7 @@ known, said, came, came_at, unpacking = int(known), None, 0, time.monotonic(), F
 
 class Layer:
     size = loaded = unpacked = 0
+    there = False
 
 
 class Engine(http.client.HTTPConnection):
@@ -667,7 +696,7 @@ class Engine(http.client.HTTPConnection):
 
 
 def tell(layers, total):
-    """Loading is the longer part, unpacking the rest."""
+    """Loading and unpacking take about as long as each other."""
     global said, came, came_at, unpacking
     loaded = min(sum(layer.loaded for layer in layers), total)
     unpacked = min(sum(layer.size * layer.unpacked for layer in layers), total)
@@ -684,7 +713,7 @@ def tell(layers, total):
         sys.exit("the image was not loaded: no data came for 10 minutes")
     elif loaded and time.monotonic() - came_at > 60:
         note = f"waiting for data, {loaded // mb} of {max(1, total // mb)} MB"
-    now = f"{part}|{int(700 * loaded / total + 300 * unpacked / total)}|{note}|."
+    now = f"{part}|{int(500 * loaded / total + 500 * unpacked / total)}|{note}|."
     if now != said:
         said = now
         with open(work, "w") as file:
@@ -717,9 +746,12 @@ try:
         elif status == "Pull complete":
             layer.loaded, layer.unpacked = layer.size, 1
         elif status == "Already exists":
-            # Then less than the whole image comes.
-            known = 0
-        total = max(known, sum(layer.size for layer in layers.values()))
+            layer.there = True
+        # A part that is there already does not come again. How much that leaves is clear
+        # once each of the others has said its size.
+        total = sum(layer.size for layer in layers.values())
+        if not any(layer.there for layer in layers.values()) or not all(layer.there or layer.size for layer in layers.values()):
+            total = max(known, total)
         if total:
             tell(layers.values(), total)
 except (OSError, http.client.HTTPException, ValueError) as error:
