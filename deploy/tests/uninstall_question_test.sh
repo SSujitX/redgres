@@ -34,6 +34,11 @@ for name in cancel wrong-name no-name interrupt-list interrupt-name everything c
   server "${name}"
 done
 : >"${work}/cut/slow"
+# A clone of the repository in the home of whoever runs it.
+for name in everything console; do
+  mkdir -p "${work}/${name}/home/redgres/.git" "${work}/${name}/home/redgres/deploy"
+  touch "${work}/${name}/home/redgres/"{uninstall.sh,deploy/install.sh}
+done
 printf '%s\n' 'postgresql://postgres:secret-canary@127.0.0.1/ is closed' 'E: Sub-process /usr/bin/dpkg returned an error code (1)' >"${work}/fails/purge-fails"
 empty_host nothing
 prepare

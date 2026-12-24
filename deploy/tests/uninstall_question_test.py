@@ -61,7 +61,7 @@ check("the question fits a screen of 24 lines", not screen.scrolled, screen)
 check("no line is longer than the screen", max(map(len, text.splitlines())) < 80, screen)
 for wanted in ("Remove Redgres", "web1", "A full removal deletes:", "PostgreSQL 18     15 databases, ", "and 1",
                "1,204 keys", "2 sets, ", "newest 20", "pgAdmin, Redis Insight", "Docker, PostgreSQL 18, PgBouncer",
-               "Stays ", "PostgreSQL 16/main (not from Redgres)", "No backup is known outside of this server",
+               "Stays ", "PostgreSQL 16/main (not from Redgres)", "No copy of the backups is known outside this server",
                "/var/lib/redgres/backups", "There is no way back.", "› Cancel", "Only the console, keep the databases", "Everything"):
     check(f"the question shows: {wanted.strip()}", wanted in text, screen)
 check("the vault of the console is not named", "database_console_vault" not in text, screen)
@@ -103,6 +103,7 @@ for case, keys in (("interrupt-list", ""), ("interrupt-name", UP + ENTER)):
 # Everything, with the whole way to the end.
 root, screen = run("everything")
 screen.wait("Everything")
+check("a clone of the repository is named before it goes", "clone " + root + "/home/redgres" in re.sub(r"\s+", " ", screen.text()), screen)
 screen.type(ESCAPE)
 time.sleep(0.2)
 screen.type("3")
@@ -115,6 +116,8 @@ check("the right name removes everything", status == 0 and not os.path.exists(ro
 for wanted in ("✓ Console stopped", "✓ Services and firewall", "✓ Redis and the other containers", "✓ PostgreSQL", "✓ Programs",
                "✓ Files, accounts and settings", "Redgres is gone from this server.", "Stays "):
     check(f"the end shows: {wanted.strip()}", wanted in text, screen)
+check("and the clone is gone", not os.path.exists(root + "/home/redgres"), screen)
+check("the times end where the title ends", len({len(line) for line in text.splitlines() if re.match("  ✓ ", line)} | {len(text.splitlines()[1])}) == 1, screen)
 check("a mark turned while it worked", any(mark in screen.raw for mark in "⠋⠙⠹⠸"), screen)
 check("and none is left", not any(mark in screen.text() for mark in "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"), screen)
 
@@ -126,7 +129,7 @@ status = screen.finish(120)
 save(screen, "only-the-console")
 text = screen.text()
 check("only the console: it goes, and the data stays", status == 0 and not os.path.exists(root + "/opt/redgres") and
-      os.path.exists(root + "/var/lib/redgres/redgres.db") and os.path.exists(root + "/var/lib/postgresql/18/main/PG_VERSION"), screen)
+      os.path.exists(root + "/home/redgres") and os.path.exists(root + "/var/lib/redgres/redgres.db") and os.path.exists(root + "/var/lib/postgresql/18/main/PG_VERSION"), screen)
 flat = re.sub(r"\s+", " ", text)
 for wanted in ("The databases still run:", "PostgreSQL 18 127.0.0.1:5432", "PostgreSQL 16 127.0.0.1:5433", "Redis 127.0.0.1:6380",
                "No backup is made any more.", "| sudo bash -s -- --app-only"):

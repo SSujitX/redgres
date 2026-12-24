@@ -1728,7 +1728,14 @@ redgres_uninstall_note() {
 }
 
 redgres_uninstall_seconds() {
-  if (($1 < 1)); then printf '<1 s'; elif (($1 < 60)); then printf '%s s' "$1"; else printf '%s min %s s' "$(($1 / 60))" "$(($1 % 60))"; fi
+  if (($1 < 60)); then printf '%ss' "$1"; else printf '%sm %02ds' "$(($1 / 60))" "$(($1 % 60))"; fi
+}
+
+# The line of a step, as wide as the title. Sets UNINSTALL_LINE. ARGS: MARK COLOUR LABEL TIME
+redgres_uninstall_line() {
+  local width=$((UI_COLS < 62 ? UI_COLS - 4 : 58))
+  ui_cut "$3" "$((width - 4 - ${#4}))"
+  printf -v UNINSTALL_LINE '  %s%s%s %-*s%s%s%s' "$2" "$1" "${UI_OFF}" "$((width - 2 - ${#4}))" "${UI_CUT}" "${UI_DIM}" "$4" "${UI_OFF}"
 }
 
 # A process of its own moves the mark, because the step itself keeps this shell busy.
@@ -1736,15 +1743,14 @@ redgres_uninstall_spin() {
   UNINSTALL_SPIN=''
   [[ "${UI_OPEN}" -eq 1 ]] || return 0
   ui_size
-  ui_cut "$1" "$((UI_COLS - 16))"
   printf '\033[?25l' >&"${UI_OUT}"
   (
     trap 'exit 0' TERM
     trap '' INT HUP
     i=0 start="${SECONDS}"
     while kill -0 "$$" 2>/dev/null; do
-      printf '\r  %s%s%s %-*s%s%s%s\033[K' "${UI_ACCENT}" "${UI_SPIN[i]}" "${UI_OFF}" "$((UI_COLS < 62 ? UI_COLS - 16 : 46))" "${UI_CUT}" \
-        "${UI_DIM}" "$(redgres_uninstall_seconds "$((SECONDS - start))")" "${UI_OFF}" >&"${UI_OUT}"
+      redgres_uninstall_line "${UI_SPIN[i]}" "${UI_ACCENT}" "$1" "$(redgres_uninstall_seconds "$((SECONDS - start))")"
+      printf '\r%s\033[K' "${UNINSTALL_LINE}" >&"${UI_OUT}"
       i=$(((i + 1) % ${#UI_SPIN[@]}))
       sleep 0.12
     done
@@ -1774,8 +1780,8 @@ redgres_uninstall_step() {
   if [[ "${UI_OPEN}" -eq 1 ]]; then
     mark="${UI_OK}" colour="${UI_GOOD}"
     [[ "${rc}" -eq 0 ]] || mark="${UI_NO}" colour="${UI_BAD}"
-    ui_cut "${label}" "$((UI_COLS - 16))"
-    printf '  %s%s%s %-*s%s%s%s\n' "${colour}" "${mark}" "${UI_OFF}" "$((UI_COLS < 62 ? UI_COLS - 16 : 46))" "${UI_CUT}" "${UI_DIM}" "${took}" "${UI_OFF}" >&"${UI_OUT}"
+    redgres_uninstall_line "${mark}" "${colour}" "${label}" "${took}"
+    printf '%s\n' "${UNINSTALL_LINE}" >&"${UI_OUT}"
   else
     mark='done'
     [[ "${rc}" -eq 0 ]] || mark='failed'
@@ -1853,7 +1859,7 @@ EOF
 # Looks at everything the question names. Changes nothing. Sets UNINSTALL_ROWS, what goes,
 # and UNINSTALL_STAYS, what does not.
 redgres_uninstall_look() {
-  local cluster label width=200 text names why
+  local cluster label width=200 text names why clone
   [[ "${UI_OPEN}" -eq 0 ]] || width=$((UI_COLS - UI_LABEL_WIDTH - 3))
   UNINSTALL_ROWS=()
   UNINSTALL_STAYS=()
@@ -1874,9 +1880,15 @@ redgres_uninstall_look() {
   text="$(redgres_uninstall_backup_text "${VAR_ROOT}/backups")"
   UNINSTALL_HAS_BACKUPS="${text:+1}"
   [[ -z "${text}" ]] || UNINSTALL_ROWS+=("Backups|${text}")
-  text='settings, accounts'
-  [[ "${#UNINSTALL_DROP_CLUSTERS[@]}" -eq 0 ]] || text+=', saved passwords'
-  [[ ! -e "${VAR_ROOT}" && ! -e "${ETC_ROOT}" && ! -e "${OPT_ROOT}" ]] || UNINSTALL_ROWS+=("Console|${text}")
+  text=''
+  if [[ -e "${VAR_ROOT}" || -e "${ETC_ROOT}" || -e "${OPT_ROOT}" ]]; then
+    text='settings, accounts'
+    [[ "${#UNINSTALL_DROP_CLUSTERS[@]}" -eq 0 ]] || text+=', saved passwords'
+  fi
+  while IFS= read -r clone; do
+    text+="${text:+, }clone ${clone}"
+  done < <(redgres_uninstall_collect_git_checkouts | redgres_uninstall_plain)
+  [[ -z "${text}" ]] || UNINSTALL_ROWS+=("Console|${text}")
   text=''
   [[ ! $'\n'"${names}"$'\n' =~ $'\n'(redgres-pgadmin|pgadmin-redgres)$'\n' ]] || text='pgAdmin'
   [[ $'\n'"${names}"$'\n' != *$'\nredgres-redisinsight\n'* ]] || text+="${text:+, }Redis Insight"
@@ -1950,9 +1962,10 @@ redgres_uninstall_show_everything() {
   elif redgres_uninstall_backup_is_elsewhere "${VAR_ROOT}/backups"; then
     redgres_uninstall_say 'The last backup was also copied to another server.'
   else
-    redgres_uninstall_say 'No backup is known outside of this server. To keep the backups, copy this folder first:'
+    redgres_uninstall_say 'No copy of the backups is known outside this server. To keep them, copy:'
     redgres_uninstall_say_command "${VAR_ROOT}/backups"
   fi
+  redgres_uninstall_say
   redgres_uninstall_say 'There is no way back.' "${UI_BOLD:-}"
   redgres_uninstall_say
 }
