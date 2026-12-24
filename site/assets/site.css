@@ -401,12 +401,12 @@ main {
 }
 
 .row .shot-keys {
-  --tall: 804;
+  --tall: 806;
   --tall-phone: 680;
 }
 
 .row .shot-stats {
-  --tall: 818;
+  --tall: 760;
   --tall-phone: 735;
 }
 
@@ -424,7 +424,7 @@ main {
 
 @media (min-width: 600px) {
   .shot-overview {
-    aspect-ratio: 1440 / 890;
+    aspect-ratio: 1440 / 758;
   }
 
   .row .shot {
@@ -707,7 +707,7 @@ thead th {
   white-space: nowrap;
 }
 
-.versions th {
+.versions th:first-child {
   width: 40%;
 }
 
