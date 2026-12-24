@@ -235,7 +235,7 @@ describe("session", () => {
     open("ACL users");
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Disable" }));
-    await screen.findByText("Redis is unavailable.");
+    await screen.findByText("Redis did not answer.");
     expect(sent).toEqual([csrf, rotated]);
     fireEvent.click(screen.getByRole("button", { name: "Disable" }));
     await waitFor(() => expect(sent).toHaveLength(3));

@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import { errorMessage } from "../../api/client";
+import { loadMessage } from "../../api/client";
 import { fetchKeyGroups, type KeyGroups } from "../../api/redisKeys";
 import Icon, { EngineMark } from "../../components/icons";
+import LoadProblem from "../../components/LoadProblem";
 import { confirmLeave } from "../../components/leaveGuard";
 import { displayText } from "../../text/displayText";
 import { countOf, formatCount } from "../../text/formatCount";
 import IndexList from "../data/IndexList";
 import { useChangeSwitches } from "../data/useChangeSwitches";
 import { allKeys, type KeysPlace } from "./keysPlace";
-import KeyList, { redisUnavailable, sessionExpired } from "./KeyList";
+import KeyList from "./KeyList";
 import KeyView from "./KeyView";
+
+const missing = "your keys cannot be shown";
 
 /** `storefront:session:` → `storefront:`, `storefront:session:`. */
 function steps(prefix: string): Array<{ prefix: string; label: string }> {
@@ -73,11 +76,11 @@ export default function KeysPage({
         return;
       }
       setGroups(null);
-      setError(result.status === 401 ? sessionExpired : errorMessage(result.body, redisUnavailable));
+      setError(loadMessage(result, missing));
     } catch {
       if (!controller.signal.aborted) {
         setGroups(null);
-        setError(redisUnavailable);
+        setError(loadMessage(null, missing));
       }
     }
   }
@@ -170,9 +173,7 @@ export default function KeysPage({
       </header>
       {permissions.dialog}
       {error ? (
-        <p className="form-warning" role="alert">
-          {error}
-        </p>
+        <LoadProblem text={error} onRetry={() => void loadGroups(level)} />
       ) : empty ? (
         <div className="empty-state">
           <EngineMark service="redis" size={32} />

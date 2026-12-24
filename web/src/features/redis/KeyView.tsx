@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { errorMessage, type ApiErrorBody, type ApiResult } from "../../api/client";
+import { errorMessage, loadMessage, noAnswer, sessionExpired, type ApiErrorBody, type ApiResult } from "../../api/client";
 import {
   changeKeyExpiry,
   changeKeyValue,
@@ -12,6 +12,7 @@ import {
 import { wrongOwnerPassword } from "../../components/DestructiveDialog";
 import Dialog from "../../components/Dialog";
 import Icon from "../../components/icons";
+import LoadProblem from "../../components/LoadProblem";
 import PasswordField from "../../components/PasswordField";
 import { displayText } from "../../text/displayText";
 import { formatBytes } from "../../text/formatBytes";
@@ -24,7 +25,6 @@ import ReviewDialog, { type ReviewItem } from "../data/ReviewDialog";
 import UnsavedQuestion from "../data/UnsavedQuestion";
 import ValueField from "../data/ValueField";
 import type { ChangePermissions } from "../data/useChangeSwitches";
-import { redisUnavailable, sessionExpired } from "./KeyList";
 import { holdsText, typeName } from "./keyText";
 import { cannotBeUndone } from "../../text/cannotBeUndone";
 
@@ -59,6 +59,8 @@ const shapes: Record<string, { name: string; value: string | null; one: string; 
 };
 
 const textName = "value";
+const missing = "this value cannot be shown";
+const gone = "This key no longer exists. It was deleted or it expired.";
 
 type Ask = { kind: "review" } | { kind: "delete" } | { kind: "expiry" } | { kind: "add" } | { kind: "entry"; name: string };
 
@@ -96,6 +98,8 @@ export default function KeyView({
   const [submitting, setSubmitting] = useState(false);
   const [note, setNote] = useState("");
   const loadAbort = useRef<AbortController | null>(null);
+  /** From where the last answer was asked for. */
+  const asked = useRef("");
   const regionRef = useRef<HTMLElement | null>(null);
   const reviewRef = useRef<HTMLButtonElement | null>(null);
   const openerRef = useRef<HTMLElement | null>(null);
@@ -108,6 +112,7 @@ export default function KeyView({
     loadAbort.current?.abort();
     const controller = new AbortController();
     loadAbort.current = controller;
+    asked.current = at;
     setLoading(true);
     setError("");
     try {
@@ -132,19 +137,13 @@ export default function KeyView({
         setCursor(result.body.cursor ?? "");
         setLoaded(true);
       } else {
-        setError(
-          result.status === 401
-            ? sessionExpired
-            : result.status === 404
-              ? "This key no longer exists. It was deleted or it expired."
-              : errorMessage(result.body, redisUnavailable),
-        );
+        setError(result.status === 404 ? gone : loadMessage(result, missing));
       }
     } catch {
       if (controller.signal.aborted) {
         return;
       }
-      setError(redisUnavailable);
+      setError(loadMessage(null, missing));
     }
     setLoading(false);
   }
@@ -244,7 +243,7 @@ export default function KeyView({
         setAskError(result.status === 401 ? sessionExpired : errorMessage(result.body, fallback));
       }
     } catch {
-      setAskError(redisUnavailable);
+      setAskError(noAnswer);
     }
     setSubmitting(false);
   }
@@ -407,10 +406,12 @@ export default function KeyView({
           Loading the value.
         </p>
       ) : null}
-      {error ? (
+      {error === gone ? (
         <p className="form-warning sheet-message" role="alert">
           {error}
         </p>
+      ) : error ? (
+        <LoadProblem text={error} onRetry={() => void load(asked.current)} />
       ) : null}
       {!loaded && !error ? (
         <div className="sheet-loading" aria-hidden="true">

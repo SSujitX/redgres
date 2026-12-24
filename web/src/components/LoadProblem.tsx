@@ -14,7 +14,7 @@ export default function LoadProblem({ text, onRetry }: { text: string; onRetry: 
       if (button === null || document.activeElement !== button) {
         return;
       }
-      const part = button.closest<HTMLElement>('section, article, [role="dialog"]');
+      const part = button.closest<HTMLElement>("[tabindex], section, article");
       const target = part?.matches("[tabindex]") ? part : part?.querySelector<HTMLElement>("h1, h2, h3");
       if (target) {
         target.tabIndex = -1;
@@ -28,7 +28,16 @@ export default function LoadProblem({ text, onRetry }: { text: string; onRetry: 
       <p className="form-warning" role="alert">
         {text}
       </p>
-      <button ref={buttonRef} type="button" className="text-button" onClick={onRetry}>
+      <button
+        ref={buttonRef}
+        type="button"
+        className="text-button"
+        onClick={(event) => {
+          // Safari does not focus a button that is pressed.
+          event.currentTarget.focus({ preventScroll: true });
+          onRetry();
+        }}
+      >
         Try again
       </button>
     </div>

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { errorMessage } from "../../api/client";
+import { loadMessage } from "../../api/client";
 import { fetchStorage, type Storage } from "../../api/storage";
 
-const unavailable = "The sizes on the disk could not be loaded.";
+const missing = "the sizes on the disk cannot be shown";
 
 export type StorageAnswer = {
   /** The last answer. It stays when reading it again fails. */
@@ -21,6 +21,7 @@ export function useStorage(refreshNonce = 0): StorageAnswer {
 
   useEffect(() => {
     const controller = new AbortController();
+    setError("");
     fetchStorage({ signal: controller.signal })
       .then((result) => {
         if (controller.signal.aborted) {
@@ -31,26 +32,21 @@ export function useStorage(refreshNonce = 0): StorageAnswer {
           setStorage({ disk, logs, audit });
           setError("");
         } else {
-          setError(errorMessage(result.body, unavailable));
+          setError(loadMessage(result, missing));
         }
       })
       .catch(() => {
         if (!controller.signal.aborted) {
-          setError(unavailable);
+          setError(loadMessage(null, missing));
         }
       });
     return () => controller.abort();
   }, [refreshNonce, reads]);
 
-  function readAgain() {
-    setError("");
-    setReads((count) => count + 1);
-  }
-
   return {
     storage,
     error,
-    readAgain,
+    readAgain: () => setReads((count) => count + 1),
     saved: (change) => {
       setStorage((now) => {
         if (!now) {

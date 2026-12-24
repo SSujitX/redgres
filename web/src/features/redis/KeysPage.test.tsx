@@ -242,7 +242,7 @@ describe("finding keys", () => {
       call.url.pathname.startsWith(base) ? problem(503, "dependency_unavailable", "Redis is unavailable.") : undefined,
     );
     render(<KeysPage csrf="c" />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Redis is unavailable.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redis did not answer, so your keys cannot be shown.");
     expect(screen.queryByText("Redis holds no keys yet.")).not.toBeInTheDocument();
   });
 
@@ -268,6 +268,25 @@ describe("finding keys", () => {
     await waitFor(() => expect(values()).toBe(2));
     expect(view).toBeInTheDocument();
     expect(refresh).toHaveFocus();
+  });
+
+  it("asks for a value again that did not load, and says when the key is gone instead", async () => {
+    let status = 503;
+    stubApi((call) =>
+      call.url.pathname === `${base}/value` && status !== 200
+        ? problem(status, "x", status === 404 ? "This key no longer exists" : "Redis is unavailable")
+        : undefined,
+    );
+    fireEvent.click(within(await openPage()).getByRole("button", { name: "shop:config" }));
+    const view = await screen.findByRole("region", { name: "Key shop:config" });
+    expect(await within(view).findByRole("alert")).toHaveTextContent(
+      /^Redis did not answer, so this value cannot be shown\.$/,
+    );
+    status = 404;
+    fireEvent.click(within(view).getByRole("button", { name: "Try again" }));
+    expect(view).toHaveFocus();
+    expect(await within(view).findByRole("alert")).toHaveTextContent(/^This key no longer exists\./);
+    expect(within(view).queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 
   it("goes back from a key to its row", async () => {

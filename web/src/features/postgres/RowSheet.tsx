@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { loadMessage, noAnswer, sessionExpired } from "../../api/client";
 import {
   deletePostgresRows,
   errorMessage,
@@ -11,6 +12,7 @@ import {
 } from "../../api/postgres";
 import DestructiveDialog, { wrongOwnerPassword } from "../../components/DestructiveDialog";
 import Icon from "../../components/icons";
+import LoadProblem from "../../components/LoadProblem";
 import { displayText } from "../../text/displayText";
 import { countOf, formatCount } from "../../text/formatCount";
 import ChangeBar from "../data/ChangeBar";
@@ -23,8 +25,7 @@ import { AddRowDialog, OpenRowDialog, type RowValues } from "./RowDialog";
 import { columnDetails, gridColumns, gridRows, refusalsByField } from "./rows";
 import { cannotBeUndone } from "../../text/cannotBeUndone";
 
-const unavailable = "PostgreSQL is unavailable.";
-const sessionExpired = "Your session has expired. Sign in again to continue.";
+const missing = "the rows cannot be shown";
 const queryLimit = 128;
 const rowsPerSave = 100;
 const pageSizes = [25, 50, 100, 200];
@@ -127,14 +128,14 @@ export default function RowSheet({
         setSearchError(errorMessage(result.body, "This search is too long."));
       } else {
         setPage(null);
-        setError(result.status === 401 ? sessionExpired : errorMessage(result.body, unavailable));
+        setError(loadMessage(result, missing));
       }
     } catch {
       if (controller.signal.aborted) {
         return;
       }
       setPage(null);
-      setError(unavailable);
+      setError(loadMessage(null, missing));
     }
     setLoading(false);
   }
@@ -271,7 +272,7 @@ export default function RowSheet({
       if (controller.signal.aborted) {
         return;
       }
-      setAskError(unsure ? `${unavailable} ${unsure}` : unavailable);
+      setAskError(unsure ? `${noAnswer} ${unsure}` : noAnswer);
       if (unsure) {
         void load(query);
       }
@@ -494,20 +495,7 @@ export default function RowSheet({
         </p>
       ) : null}
       {error ? (
-        <p className="form-warning sheet-message" role="alert">
-          {error}{" "}
-          <button
-            type="button"
-            className="link-button"
-            onClick={() => {
-              // The button goes away, so focus goes to where the rows will be.
-              regionRef.current?.focus({ preventScroll: true });
-              void load(query);
-            }}
-          >
-            Try again
-          </button>
-        </p>
+        <LoadProblem text={error} onRetry={() => void load(query)} />
       ) : page === null ? (
         <SheetPlaceholder rows={Math.min(expectedRows, query.limit ?? 50)} />
       ) : (

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
-import { errorMessage, fetchSearch, type SearchGroup } from "../../api/search";
+import { loadMessage } from "../../api/client";
+import { fetchSearch, type SearchGroup } from "../../api/search";
 import { filterDocs, filterNav, type SectionId } from "../../nav";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
 import Icon, { EngineMark } from "../icons";
@@ -18,8 +19,7 @@ type NavigationSearchProps = {
 
 const debounceMs = 200;
 const maxQueryRunes = 128;
-const sessionExpired = "Your session has expired. Sign in again to continue.";
-const searchUnavailable = "Search is unavailable. Navigation results are still shown.";
+const missing = "only pages of this console are found";
 
 function queryRuneCount(value: string): number {
   return Array.from(value).length;
@@ -123,18 +123,14 @@ export default function NavigationSearch({
             return;
           }
           setGroups(null);
-          if (result.status === 401) {
-            setResourceError(sessionExpired);
-            return;
-          }
-          setResourceError(errorMessage(result.body, searchUnavailable));
+          setResourceError(loadMessage(result, missing));
         })
         .catch((err) => {
           if (controller.signal.aborted || isAbortError(err)) {
             return;
           }
           setGroups(null);
-          setResourceError(searchUnavailable);
+          setResourceError(loadMessage(null, missing));
         })
         .finally(() => {
           if (!controller.signal.aborted) {
@@ -270,7 +266,7 @@ export default function NavigationSearch({
             <section className="search-group" aria-label="PostgreSQL databases">
               <p className="search-group-name">PostgreSQL databases</p>
               {postgres?.status === "unavailable" ? (
-                <p className="form-warning">Unavailable</p>
+                <p className="form-warning">PostgreSQL did not answer.</p>
               ) : null}
               {postgres?.status === "not_configured" ? (
                 <p className="not-connected">
@@ -306,7 +302,7 @@ export default function NavigationSearch({
             <section className="search-group" aria-label="Redis ACL users">
               <p className="search-group-name">Redis ACL users</p>
               {redis?.status === "unavailable" ? (
-                <p className="form-warning">Unavailable</p>
+                <p className="form-warning">Redis did not answer.</p>
               ) : null}
               {isNotConfiguredStatus(redis?.status) ? (
                 <p className="not-connected">

@@ -70,24 +70,18 @@
 
 /* What is missing on the whole page is said before its first part. */
 .settings-page > .load-problem {
-  padding-block: 0 var(--space-6);
+  margin-bottom: var(--space-6);
+}
+
+/* In the rhythm of the rows it stands with. */
+.settings-part .load-problem {
+  margin: 0;
+  padding-block: var(--space-4);
 }
 
 .settings-note {
   margin-top: var(--space-3);
   font-size: var(--text-sm);
-}
-
-.load-problem {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-3);
-  padding-block: var(--space-4);
-}
-
-.load-problem > .form-warning {
-  width: 100%;
 }
 
 .switch {

@@ -169,6 +169,8 @@ const causes: Record<string, string> = {
   "PostgreSQL is unavailable.": "PostgreSQL did not answer.",
   "Redis is unavailable.": "Redis did not answer.",
   "Control-plane storage is unavailable.": "Redgres could not reach its own data.",
+  "Backup status is unavailable.": "Redgres could not read the result of the last backup.",
+  "The logs of this server are unavailable.": "Redgres could not read the logs.",
 };
 
 export function errorMessage(body: ApiErrorBody, fallback: string): string {

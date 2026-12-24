@@ -274,7 +274,7 @@ describe("a request that is refused", () => {
 
   it("says so when nobody answers", async () => {
     const { inside, password } = await refused([() => Promise.reject(new TypeError("network"))]);
-    expect(await inside.findByRole("alert")).toHaveTextContent("Redgres did not answer. Try again.");
+    expect(await inside.findByRole("alert")).toHaveTextContent("Redgres did not answer, so the request may not have arrived.");
     expect(password).toHaveValue("");
   });
 });
@@ -478,7 +478,7 @@ describe("open", () => {
 
 describe("a change that failed", () => {
   it.each([
-    ["invalid_request", "The server did not accept the addresses."],
+    ["invalid_request", "The server did not accept the addresses, so nothing was changed."],
     ["too_late", "The server got to the last request too late, so it changed nothing."],
     ["postgres_failed", "PostgreSQL did not start with the new settings, so the former ones are back."],
     ["pgbouncer_failed", "PgBouncer did not start with the new settings, so the former ones are back."],

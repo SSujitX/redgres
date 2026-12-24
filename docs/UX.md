@@ -78,7 +78,7 @@ A dash marks a page that stands alone in the menu.
 - It only opens things. It never runs an action or shows a credential.
 - Articles, headings and commands are found by the start of their words, all of which must fit. At most 8 articles, 5 headings and 6 commands show, so that databases and pages stay in sight. A heading opens its article there; a command opens **All commands** at that command.
 - Pages and articles are matched in the browser. The server is asked shortly after typing stops, and an older request is cancelled.
-- If the server search fails, page and article results stay. If only one service fails, its group says **Unavailable** or **Not set up** and the others stay.
+- If the server search fails, page and article results stay. If only one service fails, its group says that it did not answer or **Not set up**, and the others stay.
 - Arrow keys move through the results; Up from the first returns to the field. Escape, **Close search** or the backdrop closes it.
 - Closing clears the text and returns focus to the button that opened it.
 
@@ -113,6 +113,9 @@ A dash marks a page that stands alone in the menu.
 - A failure is never painted as an empty list, a zero, "No" or "Healthy".
 - An unavailable dependency affects its own section. The other sections keep their content.
 - Messages are the server's own safe texts or fixed ones. Hosts, ports, paths, SQL and raw errors are not shown.
+- What could not be loaded is told in one sentence, with what that means: "PostgreSQL did not answer, so the databases cannot be listed." Beside it stands one **Try again**. It takes the message away, shows the page as while loading, and asks again. The focus goes to the part the message was in, and the page does not scroll.
+- No other text says "Try again": in a dialog the button that sends is that button, and a page that goes on asking says so.
+- Where several parts of a page fail together, one message at the top with one **Try again** stands for all of them, and each part names in one muted line what is missing. This holds for **Settings**, **Health and backups** and an open database.
 
 ### Loading and refresh
 
@@ -165,7 +168,7 @@ It answers one question: is everything on this server reachable?
 - **Wiring**: one wire for each service leaves Redgres. Solid is reachable, broken is unavailable, dotted is not set up.
 - The drawing is hidden from screen readers. The list beside it says the same in words.
 - The five services are Redgres state, PostgreSQL direct, PgBouncer, Redis and Tool links. Tool links says whether an address is configured, not whether the tool answers.
-- If the service state cannot be read, the page says so and shows no wiring, no recent audit and no quick create.
+- If the service state cannot be read, the page says so with **Try again** for all of it, and shows no wiring, no recent audit and no quick create.
 - Redis figures come from their own request. If it fails, **Metrics unavailable** and the reason stand in their place, never zeros.
 - If Redis has no ACL file, the page warns that users created here are lost when Redis restarts.
 - **Recent audit** lists the eight newest events. Its failure leaves the rest of the page alone.
@@ -275,7 +278,7 @@ It answers what the applications store in Redis, and lets the owner correct it.
 ### List and open user
 
 - The list shows each user's preset, key prefix and states: **Disabled**, **Protected**, **Limited**.
-- Not set up, unreachable, authentication failed and permission denied have their own messages. None of them looks like an empty list.
+- Not set up, no answer, a refused password and a refused right have their own messages. None of them looks like an empty list.
 - An open user shows whether it is enabled, what its key prefix reaches in words, and its commands and categories. **Show these keys** opens the Keys page at that prefix.
 - **Limited** means that Redgres cannot model the user's rules exactly. Saving new permissions replaces all of them.
 - Protected users can be read, not changed. The page says why.
@@ -350,7 +353,7 @@ It answers whether everything is running, whether the owner could get it back af
 - When single databases have no good backup, that warning lists each by name, with the reason and the time of its last good backup.
 - A backup counts as too old after 36 hours, a restore test after 30 days.
 - Without a copy on another server the page says that losing this server also loses its backups.
-- If the backup state cannot be read, the page says so with **Try again**, and the services stay.
+- If the backup state cannot be read, that part says so with **Try again**, and the services stay. If the services cannot be read either, one message at the top speaks for both.
 - Backups are read only here. [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md) describes how they run.
 - **Disk space** shows how much of the disk is free, and what the server logs may take of it, with a way to that limit in **Settings**.
 - Under 10% of free space a warning says that a full disk stops PostgreSQL, and **What to do** opens the documentation there. If the size of the disk cannot be read, the page says so. If reading again fails, the last answer stays below the message.

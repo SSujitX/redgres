@@ -577,7 +577,7 @@ describe("the reference", () => {
     const state = server();
     state.openapi = { status: 500, body: {} };
     await open("/api-keys/reference");
-    expect(await screen.findByRole("alert")).toHaveTextContent("The reference could not be loaded.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so the reference cannot be shown.");
     state.openapi = { status: 200, body: openapi };
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("5 calls")).toBeInTheDocument();

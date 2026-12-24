@@ -30,7 +30,7 @@ type UpdatesPageProps = {
 /** What each section gets to ask for something. The button that was pressed gets the focus back. */
 export type Ask = (question: CareQuestion, opener: HTMLElement) => void;
 
-const notLooked = "The server did not take the request. Try again.";
+const notLooked = "The server did not take the request, so it did not look.";
 
 /** What waits on this server, what each action would do, and what happens now. */
 export default function UpdatesPage({ csrf, part = null, focusNonce = 0, onServicesChanged, onNavigate, onSelectArticle }: UpdatesPageProps) {

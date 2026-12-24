@@ -121,8 +121,12 @@ describe("BackupPanel", () => {
 
   it.each([
     [200, { configured: false }, "Backups are not set up on this server."],
-    [503, { error: { code: "dependency_unavailable", message: "x" } }, "Backup status is unavailable."],
-    [200, {}, "Backup status is unavailable."],
+    [
+      503,
+      { error: { code: "dependency_unavailable", message: "Backup status is unavailable" } },
+      "Redgres could not read the result of the last backup, so it is not known whether the backups work.",
+    ],
+    [200, {}, "Redgres did not answer, so it is not known whether the backups work."],
   ])("explains status %s with body %o", async (status, body, copy) => {
     serve(status, body);
     render(<BackupPanel />);

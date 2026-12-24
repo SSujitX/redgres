@@ -120,7 +120,7 @@ describe("SecurityOverview", () => {
     expect(screen.getByRole("table", { name: "Database security" })).toBeInTheDocument();
   });
 
-  it("says that PostgreSQL is unavailable when it stays away after the restart", async () => {
+  it("says that PostgreSQL does not answer when it stays away after the restart", async () => {
     vi.useFakeTimers();
     let applying = true;
     vi.stubGlobal(
@@ -137,7 +137,9 @@ describe("SecurityOverview", () => {
     await act(() => vi.advanceTimersByTimeAsync(2_000));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(10_000));
-    expect(screen.getByRole("alert")).toHaveTextContent("PostgreSQL is unavailable.");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "PostgreSQL did not answer, so it is not known who can reach the databases.",
+    );
   });
 
   const access = (state: Record<string, unknown>) => {

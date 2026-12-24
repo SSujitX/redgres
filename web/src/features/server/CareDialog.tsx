@@ -30,7 +30,7 @@ type CareDialogProps = {
   onCancel: () => void;
 };
 
-const notStarted = "The server did not take the request. Nothing was changed. Try again.";
+const notStarted = "The server did not take the request. Nothing was changed.";
 
 export default function CareDialog({ csrf, question, follows = false, returnFocusRef, onStarted, onOutdated, onCancel }: CareDialogProps) {
   const [password, setPassword] = useState("");

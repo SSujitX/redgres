@@ -52,7 +52,7 @@ export const permissions: Record<ChangeKind, Permission> = {
   },
 };
 
-const notSaved = "This setting could not be saved. Try again.";
+const notSaved = "This setting could not be saved.";
 
 /** `unknown` while loading or without an answer: then the server's refusal decides. */
 export type PermissionState = "on" | "off" | "server-off" | "unknown";

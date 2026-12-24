@@ -42,21 +42,6 @@
   margin-bottom: var(--space-2);
 }
 
-.api-problem {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-3);
-}
-
-.api-problem > .form-warning {
-  width: 100%;
-}
-
-.api-problem + :is(.key-list-head, .muted-copy) {
-  margin-top: var(--space-4);
-}
-
 .api-not-secure {
   display: flex;
   flex-direction: column;
