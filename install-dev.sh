@@ -12,7 +12,7 @@
 # shellcheck disable=SC2034 # the blocks have more in them than this script uses
 set -euo pipefail
 
-SCRIPT=install-dev.sh
+SCRIPT='install-dev.sh'
 SCRIPT_FILE="${BASH_SOURCE[0]:-}"
 WANTED_OPTION=--commit
 
