@@ -198,6 +198,16 @@ This way also sets up no password vault. The console shows your databases, but i
 
 It also installs no `cloudflared` and no certificate helper. **Domain & Network** can then create the DNS records, tunnel, and Access apps at Cloudflare, but the hostnames do not reach this server and it cannot issue certificates. Use the full installation for a working domain, or the way in through SSH that [First sign-in](#first-sign-in) describes.
 
+### Unreleased code
+
+`install.sh` installs releases only, never code from the branch. To try what is on `master` and not released yet, on a server for tests:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install-dev.sh | sudo bash
+```
+
+It builds the newest commit on the server, which takes some minutes and about 2 GB of memory, and then asks and installs like the other command. On a server that has Redgres it moves the application to that commit and keeps the databases. `upgrade.sh` leads back to the newest release.
+
 ### From a clone
 
 To read everything first, or to see the plan without changing anything. Work as root: the installer refuses a copy that another user could change.
