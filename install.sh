@@ -1713,6 +1713,8 @@ VERSION_PATTERN='^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$
 REDGRES_SYSTEMS='Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, or AlmaLinux 9 or 10'
 
 WORKDIR='' WORKER='' UNIT='' HANDED_OVER=0 SCREEN=0 SYSTEM=''
+# 1 while the title is the last thing on the screen: it brought the empty line along.
+TITLED=0
 
 # --- messages ---
 
@@ -1726,7 +1728,8 @@ redgres_say() {
   fi
   if [[ -t 2 && -z "${NO_COLOR:-}" && "${TERM:-dumb}" != dumb ]]; then off=$'\033[0m'; else colour=''; fi
   {
-    printf '\n  %s%s%s\n' "${colour}" "$1" "${off}"
+    [[ "${TITLED}" -eq 1 && -t 2 ]] || printf '\n'
+    printf '  %s%s%s\n' "${colour}" "$1" "${off}"
     for line in "${@:2}"; do printf '%s\n' "${line:+  ${line}}"; done
     printf '\n'
   } >&2 2>/dev/null || true
@@ -1745,9 +1748,11 @@ log() { printf '%b\n' "$*"; }
 
 # A line that stays: on the screen, or in the plain output.
 redgres_settled() {
+  TITLED=0
   if [[ "${SCREEN}" -eq 1 ]]; then ui_answer "$1" "$2"; else printf '  %-18s%s\n' "$1" "$2"; fi
 }
 redgres_line() {
+  TITLED=0
   if [[ "${SCREEN}" -eq 1 ]]; then ui_line "$1"; else printf '  %s\n' "$1"; fi
 }
 
@@ -2037,6 +2042,7 @@ redgres_open_screen() {
 }
 
 redgres_title() {
+  TITLED=1
   if [[ "${SCREEN}" -eq 1 ]]; then ui_title "$1" "$2"; else printf '\n  %s on %s\n\n' "$1" "$2"; fi
 }
 
@@ -2431,6 +2437,7 @@ redgres_choose_release() {
     ((${#rows[@]} > 0)) || die 'GitHub names no release that can be installed.' "What there is: https://github.com/${REPO}/releases" 'Nothing was changed.'
     VERSION="${rows[0]%%|*}"
     if [[ "${YES}" -eq 0 && "${#rows[@]}" -gt 1 ]]; then
+      TITLED=0
       ui_select VERSION Redgres "${VERSION}" "${rows[@]}" || exit 1
       return 0
     fi

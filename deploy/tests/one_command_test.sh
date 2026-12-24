@@ -593,6 +593,12 @@ def _():
     is_(left(root), NOTHING)
     is_(os.path.exists(f"{root}/unit"), False)
 
+@test("a message right after the title has one empty line above it")
+def _():
+    t = start(server("dev-nothing"), "--commit " + "1" * 40, script=DEV)
+    t.finish()
+    is_(t.text().split("\n")[:4], ["", "  Redgres, unreleased                           Ubuntu 24.04", "", "  GitHub has no commit 11111111."])
+
 @test("unreleased code: --verbose shows what the build says, without its colours")
 def _():
     root = server("dev-verbose", build_slow="1.2")
