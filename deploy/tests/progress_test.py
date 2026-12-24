@@ -115,8 +115,8 @@ class Server:
         (self.box / name).write_text(text)
         (self.box / name).chmod(0o755)
 
-    def start(self, *options, cols=80, rows=24, **env):
-        screen = Terminal(["/bin/bash", "-p", self.script, *options], cols=cols, rows=rows, env={**self.env, **env})
+    def start(self, *options, cols=80, rows=24, starter=(), **env):
+        screen = Terminal([*starter, "/bin/bash", "-p", self.script, *options], cols=cols, rows=rows, env={**self.env, **env})
         screen.may_wrap = ("://", "redgres", "ssh -L")
         return screen
 
@@ -299,6 +299,34 @@ def the_command_of_the_script_that_started_it(server):
     again = server.start(REDGRES_INSTALL_TITLE_SHOWN="1")
     assert again.finish() == 0, again.text()
     assert "Ubuntu 24.04" not in again.raw, "the title came twice"
+    server.check(screen, again)
+
+
+@case
+def started_as_the_root_script_does(server):
+    """In the background, without an input: with the function of install.sh itself."""
+    text = (HERE.parent.parent / "install.sh").read_text()
+    function = re.search(r"^redgres_run_program\(\) \{\n.*?^\}\n", text, re.M | re.S)[0]
+    script = server.dir / "starter.sh"
+    script.write_text(f'set -euo pipefail\nredgres_traps() {{ trap - HUP INT TERM; }}\n{function}rc=0; redgres_run_program "$@" || rc=$?; exit "$rc"\n')
+    server.env.update(REDGRES_INSTALL_AGAIN="curl -fsSL https://example.org/install.sh | sudo bash", REDGRES_INSTALL_TITLE_SHOWN="1", PRETEND_NAP="0.1")
+    starter = ("/bin/bash", "-p", str(script))
+    screen = server.start("--terminal", "yes", starter=starter)
+    for question in ("PostgreSQL", "Redis", "PgBouncer", "System updates", "Ready"):
+        screen.wait(f"  {question}\n  ")
+        screen.type(ENTER)
+    screen.wait("38 of 53")
+    screen.type(CTRL_C)
+    status = screen.finish()
+    lines_with(screen, "✗ Redis 8.2", "Stopped with Ctrl+C.", "\n  curl -fsSL https://example.org/install.sh | sudo bash\n")
+    assert status == 130, status
+    again = server.start(starter=starter)
+    again.wait("Waiting for your account")
+    (server.box / "owner").touch()
+    again.wait("Redgres password:")
+    again.type("right\r")
+    assert again.finish() == 0, again.text()
+    lines_with(again, LINK, "\n  Terminal          on")
     server.check(screen, again)
 
 
