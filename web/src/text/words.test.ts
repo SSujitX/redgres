@@ -35,7 +35,9 @@ it("says who did not answer, not that something is unavailable", () => {
 
 it("empties tables and deletes databases, and leaves the word of SQL to one sentence at each place", () => {
   const old = /\b(Truncat(e[sd]?|ing)|Drop(s|ped|ping)?|TRUNCATE|DROP)\b|\b(be|is|was|were|still|to|never|list) (truncat|dropp?(ed|ing)?\b)/;
-  expect(linesWith(old, ["features/docs/commands"]).map((line) => line.replace(/^.*\/(\w+\.tsx?): .*?(TRUNCATE|DROP DATABASE).*$/, "$1 $2"))).toEqual([
+  // A command to copy is SQL as it is.
+  const found = linesWith(old, ["features/docs/commands"]).filter((line) => !line.includes(": {`"));
+  expect(found.map((line) => line.replace(/^.*\/(\w+\.tsx?): .*?(TRUNCATE|DROP DATABASE).*$/, "$1 $2"))).toEqual([
     "help.tsx TRUNCATE",
     "postgres.tsx TRUNCATE",
     "postgres.tsx DROP DATABASE",
