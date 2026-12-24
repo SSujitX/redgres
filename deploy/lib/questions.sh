@@ -3,6 +3,8 @@
 # the journal of an unfinished installation, then from the owner, or with --yes from what
 # is recommended here. docs/COMPATIBILITY.md owns the versions and which one is the
 # default. Needs common.sh, state.sh, ui.sh and progress.sh.
+# The libraries share variables, which this check cannot see in one file.
+# shellcheck disable=SC2034,SC2154
 set -euo pipefail
 
 is_pg_major() {

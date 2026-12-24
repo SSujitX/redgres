@@ -2,6 +2,8 @@
 # Which answers a run of the installer ends up with: from the options, from the journal of
 # an unfinished installation, from the questions, or the recommended ones. The questions
 # themselves, in a terminal, are in progress_test.py.
+# The libraries share variables, which this check cannot see in one file.
+# shellcheck disable=SC2034,SC2154
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

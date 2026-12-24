@@ -6,6 +6,7 @@
 #   PRETEND_FAIL   the step whose command fails, once
 #   PRETEND_OLD    1 for a release that does not know setup-link
 #   PRETEND_NEWS   how many updates wait: some (default) or none
+# shellcheck disable=SC2034,SC2154
 
 pretend() { # TEXT [PERMILLE NOTE]
   # What some program could write by mistake. All of it goes through redgres_run_quiet

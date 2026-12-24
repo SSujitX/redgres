@@ -2,6 +2,8 @@
 # The application of the live fresh install: its settings, its release, and for a release
 # without setup-link the first account (OPS-005 Partial). The end is in finish.sh.
 # Secrets stay in files and never get into the log.
+# The libraries share variables, which this check cannot see in one file.
+# shellcheck disable=SC2034,SC2154
 set -euo pipefail
 
 # Domain wizard secret *paths* only. Files are created later by the UI/API

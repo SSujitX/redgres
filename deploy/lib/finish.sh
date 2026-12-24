@@ -4,6 +4,8 @@
 # password until the account exists: it goes through a pipe of root to the terminal, and
 # never into the log, an argument, a file or an output that is no terminal.
 # Needs common.sh, platform.sh, mutate.sh, app_install.sh, ui.sh and progress.sh.
+# The libraries share variables, which this check cannot see in one file.
+# shellcheck disable=SC2034,SC2154
 set -euo pipefail
 
 # --- the way to the console ---

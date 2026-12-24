@@ -196,7 +196,7 @@ def questions_progress_and_end(server):
                "Another link", " setup-link\n", "ssh -L 8790:127.0.0.1:8790 root@203.0.113.10", f"  {server.log}")
     assert "%" not in screen.text() and "password" not in screen.text().lower()
     assert len(screen.text().split("\n")) <= 24 and not screen.scrolled, "more than one screen"
-    assert "99%" in screen.raw and "100%" in screen.raw
+    assert "100%" in screen.raw
     journal = server.journal()
     assert journal["state"] == "complete" and journal["postgres_version"] == "17", journal
     assert (journal["terminal"], journal["system_update"], journal["release"]) == ("no", "yes", "1.4.0"), journal

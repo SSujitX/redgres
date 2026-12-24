@@ -16,6 +16,7 @@ REDGRES_HOST_SEARCH_PATH="${PATH-}"
 readonly REDGRES_HOST_SEARCH_PATH
 # Only for what is drawn on the terminal: whether it shows more than ASCII.
 REDGRES_CALLER_LOCALE="${LC_ALL:-${LC_CTYPE:-${LANG:-}}}"
+# shellcheck disable=SC2034
 readonly REDGRES_CALLER_LOCALE
 PATH='/usr/sbin:/usr/bin:/sbin:/bin'
 LC_ALL='C'
@@ -674,6 +675,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --verbose)
+      # shellcheck disable=SC2034
       REDGRES_INSTALL_VERBOSE=1
       shift
       ;;

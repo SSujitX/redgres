@@ -2,6 +2,8 @@
 # What only AlmaLinux 9 and 10 need (ADR-021): dnf and rpm, the repositories, a
 # PostgreSQL that is laid out like the one of Debian, and the labels of SELinux.
 # Only platform.sh calls this. Needs common.sh and mutate.sh.
+# The libraries share variables, which this check cannot see in one file.
+# shellcheck disable=SC2034,SC2154
 set -euo pipefail
 
 # --- dnf and rpm ---

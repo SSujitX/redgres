@@ -28,7 +28,7 @@ t() {
     export REDGRES_INSTALL_LOG="${W}/install.log" REDGRES_RUN_DIR="${W}/run"
     mkdir -p "${W}/etc" "${W}/var/redis/data" "${W}/pg" "${W}/run"
     REDGRES_OS_FAMILY=debian mode=fresh-postgres postgres_version=18 redis_mode=fresh redis_version=8.2 pgbouncer_mode=fresh
-    terminal_choice=no system_update=no non_interactive=1 assume_yes=0
+    expect_postgres_major= expect_redis_series= terminal_choice=no system_update=no non_interactive=1 assume_yes=0
     fails() { local rc=0; ( set -e; "$@" ) >"${W}/fails.out" 2>&1 || rc=$?; [[ "${rc}" -ne 0 ]]; }
     # Not "COMMAND | grep -q": grep leaves at the first match, and what comes after it ends COMMAND.
     prints() { local want="$1" text; shift; text="$("$@")"; grep -q -- "${want}" <<<"${text}"; }

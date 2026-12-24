@@ -74,6 +74,7 @@ redgres_run_quiet() {
   log="$(/usr/bin/mktemp "${REDGRES_RUN_DIR:-/tmp}/redgres-cmd.XXXXXX")" || return 1
   # shellcheck disable=SC2064
   trap "rm -f $(printf '%q' "${log}")" RETURN
+  # shellcheck disable=SC2034
   REDGRES_COMMAND_OUTPUT="${log}"
   # Not `if cmd; then ... fi; rc=$?`: after a false `if` with no else, $? is 0.
   if [[ "${REDGRES_INSTALL_VERBOSE:-}" == '1' ]]; then

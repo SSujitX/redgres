@@ -447,7 +447,7 @@ redgres_painter() {
   local LC_ALL="${REDGRES_UI_LOCALE:-C}"
   trap '' INT HUP TERM QUIT TTOU
   trap 'resized=1' WINCH
-  local boss=$$ nap resized=0 frame=0 most=0 line state=running at=-1 part=0 from=0 to=0 spent='' note='' end
+  local boss=$$ nap resized=0 frame=0 most=0 line state=running at=-1 part=0 from=0 to=0 spent='' note=''
   local wpart work=0 wnote='' percent width='' full_width rows=24 wanted i text
   local -a shown=() entry=()
   exec {nap}<> <(:)
@@ -455,11 +455,11 @@ redgres_painter() {
   printf '\033[?25l' >&"${UI_OUT}"
   while :; do
     if IFS= read -r line <"${REDGRES_PROGRESS_DIR}/now" && [[ "${line}" == *'|.' ]]; then
-      IFS='|' read -r state at part from to spent note end <<<"${line}"
+      IFS='|' read -r state at part from to spent note _ <<<"${line}"
     fi
     wpart='' wnote='' work=0
     if IFS= read -r line <"${REDGRES_PROGRESS_DIR}/work" && [[ "${line}" == *'|.' ]]; then
-      IFS='|' read -r wpart work wnote end <<<"${line}"
+      IFS='|' read -r wpart work wnote _ <<<"${line}"
       if [[ "${wpart}" != "${part}" || ! "${work}" =~ ^[0-9]{1,4}$ ]]; then
         work=0 wnote=''
       fi
@@ -662,7 +662,9 @@ def tell(layers, total):
     loaded = min(sum(layer.loaded for layer in layers), total)
     unpacked = min(sum(layer.size * layer.unpacked for layer in layers), total)
     mb = 1000000
-    note = f"downloading {loaded // mb} of {max(1, total // mb)} MB" if loaded < total * 0.995 else "unpacking"
+    # Not every engine says for every image how much has come.
+    note = f"downloading {loaded // mb} of" if loaded >= mb else "downloading"
+    note = f"{note} {max(1, total // mb)} MB" if loaded < total * 0.995 else "unpacking"
     now = f"{part}|{int(700 * loaded / total + 300 * unpacked / total)}|{note}|."
     if now != said:
         said = now

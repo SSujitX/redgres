@@ -2,6 +2,8 @@
 # What differs between the systems Redgres installs on (ADR-021). The rest of the
 # installer asks here and never looks at the name of a system. What AlmaLinux needs
 # is in platform_rhel.sh. Needs common.sh, and mutate.sh for installing packages.
+# The libraries share variables, which this check cannot see in one file.
+# shellcheck disable=SC2034,SC2154
 set -euo pipefail
 
 # Only systems that passed the rehearsal of ADR-021.

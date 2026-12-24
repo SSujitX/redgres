@@ -3,6 +3,8 @@
 # What differs between the systems stands in platform.sh.
 # Does not source operator --config. Does not print secrets. Updates the system only when
 # the owner agreed, and never to another release of it.
+# The libraries share variables, which this check cannot see in one file.
+# shellcheck disable=SC2034,SC2154
 set -euo pipefail
 
 redgres_require_root() {
