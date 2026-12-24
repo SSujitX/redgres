@@ -440,6 +440,40 @@ export type PostgresSecurityPayload = {
   request_id?: string;
 };
 
+export type PostgresServerMetrics = {
+  version: string;
+  uptime_seconds: number;
+  connections: number;
+  max_connections: number;
+  latency_ms: number;
+  cache_hit_percent?: number;
+  databases?: number;
+  size_bytes?: number;
+};
+
+export type PgBouncerMetrics = {
+  version: string;
+  pool_mode: string;
+  clients: number;
+  max_clients: number;
+  server_connections: number;
+  waiting_clients: number;
+  queries_per_second: number;
+  latency_ms: number;
+};
+
+export type PostgresStatusPayload = {
+  state?: string;
+  reason?: string;
+  metrics?: PostgresServerMetrics;
+  pooled?: { state?: string; reason?: string; metrics?: PgBouncerMetrics };
+  request_id?: string;
+};
+
+export async function fetchPostgresStatus(init: RequestInit = {}) {
+  return apiRequest<PostgresStatusPayload & ApiErrorBody>("/api/v1/postgres/status", init);
+}
+
 export async function fetchPostgresSecurity(init: RequestInit = {}) {
   return apiRequest<PostgresSecurityPayload & ApiErrorBody>("/api/v1/postgres/security", init);
 }

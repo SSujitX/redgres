@@ -22,9 +22,11 @@ One command installs everything, and one screen shows how far it is. You create 
 - You create your account in the browser, with a link that works once and for 30 minutes. The server keeps only a hash of it, and `redgres setup-link` makes another one. No generated password has to be copied any more; `redgres create-owner` stays for a lost password and for servers without a browser at hand. It keeps your user name now, unless you give another.
 - `uninstall.sh` shows what is on the server, with sizes and numbers, and lets you choose: cancel, only the console, or everything, which needs the name of the server typed. `--list` shows it and changes nothing. In a script, add `-y`; without a terminal and without `-y` it changes nothing.
 - After removing everything the server is what it was before: Docker, PostgreSQL and every package that came with Redgres go, too, unless something else needs them. The installer writes down what was there first, so this holds for new installations. On older ones Docker stays, and the end shows the commands that remove it.
+- Overview shows the version of PostgreSQL and PgBouncer and how they do: uptime, connections, databases, size and cache hits; pool mode, clients, waiting clients and queries per second. Until now only Redis had this. Also for API keys and assistants: `GET /api/v1/postgres/status`.
 
 ### Fixed
 
+- After a crash or a power failure, Redgres could lose what it had recorded since its last backup or the last `redgres` command on the server: its settings, API keys, a new password of the console, the audit log. Every version so far had this fault. It touched only the records of Redgres, never PostgreSQL or Redis. A normal restart and the upgrade keep everything.
 - `upgrade.sh` completes an installation that was made with an older clone of this repository. Its installer takes the newest program, but not the helpers of the console, and the upgrade then said "Already up to date".
 - After an upgrade, the summary no longer says that port 8989 is open when it is closed for good. It names the way in that works, and the rollback command that needs no clone.
 

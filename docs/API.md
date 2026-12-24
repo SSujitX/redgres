@@ -809,11 +809,50 @@ Missing/invalid token or tunnel-token file config → `400` `validation_error`. 
 | DELETE | `/api/v1/postgres/databases/{db}/tables/{schema}/{table}/rows` | Selected rows by `refs` or primary key values; typed table confirmation + owner reauth (`postgres.destructive` + CSRF + switch `postgres_row_delete`) |
 | POST | `/api/v1/postgres/databases/{db}/tables/{schema}/{table}/truncate` | Empty one table; typed table confirmation + owner reauth (`postgres.destructive` + CSRF + switch `postgres_truncate`) |
 | POST | `/api/v1/postgres/databases/{db}/truncate` | Truncate all listed BASE TABLEs; typed database confirmation + owner reauth (`postgres.destructive` + CSRF + switch `postgres_truncate`) |
+| GET | `/api/v1/postgres/status` | Version, uptime and connections of PostgreSQL and PgBouncer (`postgres.read`) |
 | GET | `/api/v1/postgres/security` | Cluster security overview |
 | GET | `/api/v1/postgres/access` | Whether other computers may connect to PostgreSQL, and which (`postgres.read`) |
 | PUT | `/api/v1/postgres/access` | Open it to chosen addresses or close it (`platform.network`, owner password, console only) |
 
 Database/role names in URL segments are decoded then validated. Transport validation never replaces PostgreSQL identifier quoting.
+
+**GET `/api/v1/postgres/status`** needs `postgres.read` and no CSRF. Like `GET /api/v1/redis/status` it always answers `200` when it runs, with `Cache-Control: no-store`, and writes no audit event. PostgreSQL and PgBouncer are asked side by side with 2 seconds for both, and each can fail alone:
+
+```json
+{
+  "state": "ok",
+  "metrics": {
+    "version": "18.7",
+    "uptime_seconds": 1674,
+    "connections": 3,
+    "max_connections": 100,
+    "latency_ms": 0.298,
+    "cache_hit_percent": 96.84,
+    "databases": 6,
+    "size_bytes": 47623258
+  },
+  "pooled": {
+    "state": "ok",
+    "metrics": {
+      "version": "1.26.2",
+      "pool_mode": "transaction",
+      "clients": 0,
+      "max_clients": 200,
+      "server_connections": 0,
+      "waiting_clients": 0,
+      "queries_per_second": 0,
+      "latency_ms": 0.152
+    }
+  },
+  "request_id": "<32 lowercase hex>"
+}
+```
+
+- `state` is `ok`, `not_configured` or `unavailable`; only `unavailable` has a `reason`, always `unreachable`, and only `ok` has `metrics`. An answer that cannot be read in full is `unavailable`, never a zero.
+- `connections` counts every session that takes one of `max_connections`, the ones of Redgres and of `postgres` too. `cache_hit_percent` is over all databases since the statistics were reset, and missing when nothing was read yet.
+- `databases` and `size_bytes` are of the project databases, the same as in `GET /api/v1/postgres/databases`. Both are missing when PostgreSQL could not add up the files in time.
+- `pooled` comes from `SHOW VERSION`, `SHOW CONFIG`, `SHOW POOLS` and `SHOW STATS`. The console of PgBouncer itself is not counted. `clients` includes `waiting_clients`; `queries_per_second` is the average of the last period of its statistics (`stats_period`, one minute).
+- `latency_ms` is the time of one empty question on a connection that is already open.
 
 List and table list are unpaginated and hard-capped at 500 (`truncated: true` if more rows exist). Details include owner, size, collation/ctype, locale fields, connection count, and security flags. Details `saved_credential` is a vault **existence** result for the database owner (`present` / `missing` / `not_available` with reason `vault_unavailable`). Ciphertext is never selected or returned. `vault_not_implemented` is not used. Table list returns `{schema,name,estimated_rows,size_bytes}` for `information_schema` `BASE TABLE` rows outside `pg_catalog` and `information_schema`. Schema/table names on the table list are result columns. Row browse quotes schema, table, and column names with `pgx.Identifier` and parameterizes values. Query `q` is optional (no minimum); more than 128 Unicode code points returns `400` `validation_error` with `fields.q` and does not query. `q` is plain text and is searched in every column except `bytea`. Default `limit` is 50; `limit<=0` or `limit>500` clamps to 50; `offset<0` clamps to 0; non-integer `limit`/`offset` is `400`. Response is `{columns,column_details,rows,refs,cut,total,total_exact,offset,limit,request_id}`. A missing or non-`BASE TABLE` schema/table, `pg_catalog`/`information_schema`, or a table with no columns is `404` `not_found` (same message as a missing database). An existing table with columns and zero matching rows is `200` with `rows: []` and `total: 0`. Cell values use JSON-safe encoding: `null`, booleans and finite numbers as such, `bytea` as `\x` hex text, `timestamp with time zone` as RFC 3339 in UTC, `timestamp without time zone` in the same shape without a `Z`, `json`/`jsonb` as their exact text. Integers outside ±(2^53−1), `-0`, `NaN`, `Infinity` and `-Infinity` are strings. Dates outside the years 1 to 9999 and every other type (`numeric`, `uuid`, `date`, `time`, `interval`, enums, arrays, network types, …) are PostgreSQL's own text. A shown key can be sent back unchanged to row delete and matches exactly that value. Without `sort`, rows are ordered by the first column that has a default ordering; equal values follow the place of the row. Reads are bounded at 20 seconds and wait at most 3 seconds for a lock; connecting has its own 5 second bound. Encode/connect/query failure is `503` `dependency_unavailable` and never a healthy empty page. Protected names, protected owners, templates of a superuser, and `datallowconn=false` are omitted from the list and return the same `404` `not_found` as a missing database (not `protected_resource`); table list and rows do not open a per-database connection for those names. A project database that its owner marked as a template stays in the list and can be used like any other: the mark must not hide it. Invalid identifiers return `400` `validation_error` without querying. `GET /api/v1/healthz` does not ping PostgreSQL.
 

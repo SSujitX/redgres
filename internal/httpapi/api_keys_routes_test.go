@@ -273,6 +273,7 @@ var keyRoutes = map[string]string{
 	"PATCH /api/v1/postgres/databases/{db}/tables/{schema}/{table}/rows":      "postgres.destructive",
 	"DELETE /api/v1/postgres/databases/{db}/tables/{schema}/{table}/rows":     "postgres.destructive",
 	"POST /api/v1/postgres/databases/{db}/tables/{schema}/{table}/truncate":   "postgres.destructive",
+	"GET /api/v1/postgres/status":                                             "postgres.read",
 	"GET /api/v1/postgres/security":                                           "postgres.read",
 	"GET /api/v1/postgres/access":                                             "postgres.read",
 
