@@ -111,7 +111,7 @@ def release(version, date):
         return
     check()
     text = FILE.read_text(encoding="utf-8")
-    FILE.write_text(text.replace("## Unreleased\n", f"## Unreleased\n\n## {version} ({date})\n", 1), encoding="utf-8", newline="\n")
+    FILE.write_bytes(text.replace("## Unreleased\n", f"## Unreleased\n\n## {version} ({date})\n", 1).encode())
 
 
 def commits(since, until="HEAD"):
@@ -226,7 +226,7 @@ def page(file):
     if not out:
         stop("there is no release yet")
     before, rest = text.split(begin)
-    Path(file).write_text(before + begin + "\n" + "\n".join(out) + "\n" + end + rest.split(end)[1], encoding="utf-8", newline="\n")
+    Path(file).write_bytes((before + begin + "\n" + "\n".join(out) + "\n" + end + rest.split(end)[1]).encode())
 
 
 def show_commits():

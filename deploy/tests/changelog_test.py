@@ -50,7 +50,7 @@ class Changelog(unittest.TestCase):
         self.git("tag", "v9.8.6")
 
     def write(self, text):
-        self.file.write_text(text, encoding="utf-8", newline="\n")
+        self.file.write_bytes(text.encode())
 
     def git(self, *args):
         subprocess.run(["git", "-C", self.root, "-c", "user.name=t", "-c", "user.email=t@example.com", *args], check=True, capture_output=True)

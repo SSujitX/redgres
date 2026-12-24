@@ -938,6 +938,7 @@ t 'the root helpers of the console follow the installed version' '
   ! grep -q "^stop" "${W}/calls"'
 t 'the job that opens PostgreSQL runs once after every install, and follows the version' '
   export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_DOMAIN_UNIT_SRC="${REPO}/deploy/systemd" REDGRES_ACCESS_RESULT="${W}/result"
+  export REDGRES_SELINUX_ENABLED="${W}/none"
   mkdir -p "${W}/units" "${W}/on"; : >"${W}/calls"
   systemctl() {
     printf "%s\n" "$*" >>"${W}/calls"

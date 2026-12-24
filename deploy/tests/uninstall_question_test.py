@@ -18,11 +18,9 @@ failures = 0
 class Screen(Terminal):
     """A command or a path is in one piece, to copy it. The terminal wraps it."""
 
-    def show_line_end(self):
-        line = "".join(cell[0] for cell in self.screen[self.y])
-        if not line.startswith(("    /", "    curl ")):
-            super().show_line_end()
-        Terminal.show(self, "\n")
+    def __init__(self, *args, **options):
+        super().__init__(*args, **options)
+        self.may_wrap = ("    /", "    curl ")
 
 
 def check(name, good, screen=None):
