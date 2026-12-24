@@ -14,7 +14,7 @@ import { useLockout } from "../auth/useLockout";
 import type { StorageAnswer } from "../system/useStorage";
 import SettingRow from "./SettingRow";
 
-const notSaved = "This setting could not be saved. Try again.";
+const notSaved = "This setting could not be saved.";
 
 const longSpans: Record<number, string> = { 180: "6 months", 365: "1 year" };
 

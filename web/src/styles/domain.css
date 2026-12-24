@@ -1,6 +1,6 @@
 /* Domain & Network: addresses first, then the wired sequence that leads there */
 
-.domain-page > :where(.form-warning, .form-error, .success-note) {
+.domain-page > :where(.form-warning, .form-error, .success-note, .load-problem) {
   margin-bottom: var(--space-5);
 }
 

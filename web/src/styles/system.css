@@ -119,10 +119,6 @@
   margin-bottom: var(--space-5);
 }
 
-.storage-panel > .load-problem {
-  padding-block: 0;
-}
-
 /* The figure and its picture are one row, as the services above are. */
 .storage-disk {
   display: grid;

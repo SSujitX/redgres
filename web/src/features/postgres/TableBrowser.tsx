@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { errorMessage, fetchPostgresTables, type TableItem } from "../../api/postgres";
+import { loadMessage } from "../../api/client";
+import { fetchPostgresTables, type TableItem } from "../../api/postgres";
+import LoadProblem from "../../components/LoadProblem";
 import { confirmLeave } from "../../components/leaveGuard";
 import { displayText } from "../../text/displayText";
 import IndexList from "../data/IndexList";
 import type { ChangePermissions } from "../data/useChangeSwitches";
+import Missing from "../settings/Missing";
 import RowSheet, { type ChosenTable } from "./RowSheet";
 
-const unavailable = "Tables are unavailable.";
+const missing = "the tables cannot be shown";
 
 function keyOf(table: ChosenTable): string {
   return JSON.stringify([table.schema, table.name]);
@@ -18,6 +21,7 @@ export default function TableBrowser({
   db,
   busy,
   refreshKey,
+  toldAbove = false,
   permissions,
 }: {
   csrf: string;
@@ -25,6 +29,8 @@ export default function TableBrowser({
   busy: boolean;
   /** Grows when something outside changed the data. */
   refreshKey: number;
+  /** The page already says above that this database did not load, with the button for all of it. */
+  toldAbove?: boolean;
   permissions: ChangePermissions;
 }) {
   const [tables, setTables] = useState<TableItem[] | null>(null);
@@ -37,6 +43,7 @@ export default function TableBrowser({
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
+    setError("");
     try {
       const result = await fetchPostgresTables(db, { signal: controller.signal });
       if (controller.signal.aborted) {
@@ -49,11 +56,11 @@ export default function TableBrowser({
         return;
       }
       setTables(null);
-      setError(errorMessage(result.body, unavailable));
+      setError(loadMessage(result, missing));
     } catch {
       if (!controller.signal.aborted) {
         setTables(null);
-        setError(unavailable);
+        setError(loadMessage(null, missing));
       }
     }
   }
@@ -69,10 +76,10 @@ export default function TableBrowser({
 
   return (
     <div className="data-browser">
-      {error ? (
-        <p className="form-warning" role="alert">
-          {error}
-        </p>
+      {error && toldAbove ? (
+        <Missing>The tables are not loaded.</Missing>
+      ) : error ? (
+        <LoadProblem text={error} onRetry={() => void load()} />
       ) : (
         <>
           {tables === null ? (

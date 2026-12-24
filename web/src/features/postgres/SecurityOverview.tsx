@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { loadMessage } from "../../api/client";
 import {
-  errorMessage,
   fetchPostgresSecurity,
   type PostgresSecurityConnection,
   type PostgresSecurityDatabase,
@@ -8,14 +8,14 @@ import {
 } from "../../api/postgres";
 import { IsolatedText } from "../../components/AuditText";
 import Icon from "../../components/icons";
+import LoadProblem from "../../components/LoadProblem";
 import NameText from "../../components/NameText";
 import type { SectionId, SettingsPart } from "../../nav";
 import { displayText } from "../../text/displayText";
 import AccessLine from "./AccessLine";
 import { useServerAccess } from "./useServerAccess";
 
-const sessionExpired = "Your session has expired. Sign in again to continue.";
-const postgresUnavailable = "PostgreSQL is unavailable.";
+const missing = "it is not known who can reach the databases";
 const retryEvery = 2_000;
 /** After a restart PostgreSQL may need a moment more. A refusal then is no news. */
 const retriesAfterRestart = 5;
@@ -31,7 +31,6 @@ type OverviewData = {
 
 type View =
   | { kind: "loading" }
-  | { kind: "session_expired" }
   | { kind: "unavailable"; copy: string }
   | { kind: "ok"; data: OverviewData };
 
@@ -150,10 +149,13 @@ export default function SecurityOverview({
   const [view, setView] = useState<View>({ kind: "loading" });
   const access = useServerAccess();
   const { settled } = access;
+  const [attempt, setAttempt] = useState(0);
+  const restarts = useRef(0);
 
   useEffect(() => {
     const controller = new AbortController();
-    let retries = settled > 0 ? retriesAfterRestart : 0;
+    let retries = settled > restarts.current ? retriesAfterRestart : 0;
+    restarts.current = settled;
     let timer = 0;
     // What was shown stays until the new answer. An error from before the restart does not.
     setView((now) => (now.kind === "unavailable" ? { kind: "loading" } : now));
@@ -171,10 +173,6 @@ export default function SecurityOverview({
       fetchPostgresSecurity({ signal: controller.signal })
         .then((result) => {
           if (controller.signal.aborted) {
-            return;
-          }
-          if (result.status === 401) {
-            setView({ kind: "session_expired" });
             return;
           }
           if (result.status === 200 && Array.isArray(result.body.databases) && Array.isArray(result.body.connections)) {
@@ -196,11 +194,11 @@ export default function SecurityOverview({
             });
             return;
           }
-          fail(errorMessage(result.body, postgresUnavailable));
+          fail(loadMessage(result, missing));
         })
         .catch((err) => {
           if (!controller.signal.aborted && !isAbortError(err)) {
-            fail(postgresUnavailable);
+            fail(loadMessage(null, missing));
           }
         });
     }
@@ -210,12 +208,11 @@ export default function SecurityOverview({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [settled]);
+  }, [settled, attempt]);
 
   // While PostgreSQL restarts it cannot answer, which the line above says already.
   const restarting = access.state?.applying === true && view.kind === "unavailable";
-  const alertCopy =
-    view.kind === "session_expired" ? sessionExpired : view.kind === "unavailable" && !restarting ? view.copy : "";
+  const problem = view.kind === "unavailable" && !restarting ? view.copy : "";
 
   return (
     <article>
@@ -226,12 +223,11 @@ export default function SecurityOverview({
           look.
         </p>
       </header>
-      <AccessLine access={access} onOpenSettings={onOpenSettings} onSelectArticle={onSelectArticle} />
-      {alertCopy ? (
-        <p className="form-warning" role="alert">
-          {alertCopy}
-        </p>
-      ) : null}
+      {/* Below a page that did not load, a line that still loads or did not either says nothing more. */}
+      {problem && access.state === null ? null : (
+        <AccessLine access={access} onOpenSettings={onOpenSettings} onSelectArticle={onSelectArticle} />
+      )}
+      {problem ? <LoadProblem text={problem} onRetry={() => setAttempt((count) => count + 1)} /> : null}
       {view.kind === "loading" || restarting ? (
         <>
           <p className="visually-hidden" role="status">

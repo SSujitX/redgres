@@ -66,7 +66,7 @@ export default function EditPermissionsDialog({
       confirmLabel="Save"
       incomplete={preset === "custom" && !catalog.ready}
       submitting={submitting}
-      error={error || catalog.error}
+      error={error}
       errorId={errorId}
       loading={catalog.loading}
       returnFocusRef={returnFocusRef}

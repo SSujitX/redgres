@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { deleteApiKey, errorMessage, fetchApiKeys, type ApiKey, type ApiKeyList } from "../../api/apiKeys";
+import { loadMessage } from "../../api/client";
 import { WhenStamp } from "../../components/AuditText";
 import BreakAfter from "../../components/BreakAfter";
 import CopyCommand from "../../components/CopyCommand";
 import Dialog from "../../components/Dialog";
 import Icon from "../../components/icons";
+import LoadProblem from "../../components/LoadProblem";
 import NameText from "../../components/NameText";
 import type { SectionId } from "../../nav";
 import { formatDay } from "../../text/auditText";
@@ -17,8 +19,8 @@ import KeyTicket from "./KeyTicket";
 import NewKeyDialog from "./NewKeyDialog";
 import { rightsText } from "./rights";
 
-const notLoaded = "The keys could not be loaded. Try again.";
-const notDeleted = "The key could not be deleted. Try again.";
+const missing = "the keys cannot be shown";
+const notDeleted = "Redgres did not answer, so the key may still work.";
 const shownFirst = 10;
 const day = 24 * 60 * 60 * 1000;
 const soon = 14;
@@ -46,22 +48,23 @@ export default function KeysView({ csrf, onNavigate, onSelectArticle }: KeysView
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
+    setError("");
     fetchApiKeys(controller.signal).then(
-      ({ status, body }) => {
+      (result) => {
         if (controller.signal.aborted) {
           return;
         }
+        const { status, body } = result;
         if (status === 200 && body.keys && body.endpoint) {
           setList({ keys: body.keys, endpoint: body.endpoint, limit: body.limit ?? 0, secure: body.secure === true });
-          setError("");
         } else {
-          setError(errorMessage(body, notLoaded));
+          setError(loadMessage(result, missing));
         }
         setLoading(false);
       },
       () => {
         if (!controller.signal.aborted) {
-          setError(notLoaded);
+          setError(loadMessage(null, missing));
           setLoading(false);
         }
       },
@@ -104,18 +107,7 @@ export default function KeysView({ csrf, onNavigate, onSelectArticle }: KeysView
             </button>
           ) : null}
         </div>
-        {error ? (
-          <div className="api-problem">
-            <p className="form-warning" role="alert">
-              {error}
-            </p>
-            {list ? null : (
-              <button type="button" className="text-button" onClick={refresh}>
-                Try again
-              </button>
-            )}
-          </div>
-        ) : null}
+        {error ? <LoadProblem text={error} onRetry={refresh} /> : null}
         {list === null && !error ? <KeysSkeleton /> : null}
         {full ? (
           <p className="muted-copy keys-full">

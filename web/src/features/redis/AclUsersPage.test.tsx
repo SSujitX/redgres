@@ -144,7 +144,7 @@ describe("the list", () => {
     let down = true;
     stubApi(() => (down ? Response.json({ state: "unavailable", reason: "unreachable" }) : undefined));
     render(<AclUsersPage csrf="c" />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Redis is unreachable.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redis did not answer, so the ACL users cannot be listed.");
     down = false;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("button", { name: /app_a/ })).toBeInTheDocument();
@@ -166,6 +166,30 @@ describe("the list", () => {
     expect(screen.getByText(/cannot model these rules exactly/)).toBeInTheDocument();
     expect(screen.queryByText("No commands.")).not.toBeInTheDocument();
   });
+});
+
+it("asks for the commands again inside the dialog, and offers no request before they are there", async () => {
+  let down = true;
+  stubApi((url) =>
+    url !== "/api/v1/redis/commands"
+      ? undefined
+      : down
+        ? Response.json({ error: { message: "Redis is unavailable" } }, { status: 503 })
+        : Response.json({ commands: ["get", "set"] }),
+  );
+  render(<AclUsersPage csrf="c" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Create ACL user" }));
+  const dialog = screen.getByRole("dialog", { name: "Create ACL user" });
+  fireEvent.click(within(dialog).getByRole("radio", { name: "Custom" }));
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+    /^Redis did not answer, so the commands cannot be listed\.$/,
+  );
+  expect(within(dialog).queryByText("Loading commands.")).not.toBeInTheDocument();
+  down = false;
+  fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
+  expect(dialog).toHaveFocus();
+  expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+  expect(await within(dialog).findByRole("checkbox", { name: "get" })).toBeInTheDocument();
 });
 
 describe("the username field", () => {

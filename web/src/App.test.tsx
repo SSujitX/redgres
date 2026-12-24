@@ -1723,7 +1723,7 @@ describe("App session and login", () => {
     const dialog = screen.getByRole("dialog", { name: "Search" });
     expect(within(dialog).getByRole("button", { name: /Audit/ })).toBeInTheDocument();
     await waitFor(() => {
-      expect(within(dialog).getByText("Unavailable")).toBeInTheDocument();
+      expect(within(dialog).getByText("PostgreSQL did not answer.")).toBeInTheDocument();
     });
   });
 
@@ -1845,7 +1845,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Search" }));
     fireEvent.change(screen.getByLabelText("Search pages, databases, and ACL users"), { target: { value: "audit" } });
     const dialog = screen.getByRole("dialog", { name: "Search" });
-    expect(await within(dialog).findByText("Unavailable")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Redis did not answer.")).toBeInTheDocument();
     expect(within(dialog).queryByText(/Redis ACL user search is not available yet/)).not.toBeInTheDocument();
     expect(within(dialog).queryByText(/No matching Redis ACL users/i)).not.toBeInTheDocument();
   });
@@ -1885,7 +1885,7 @@ describe("App session and login", () => {
     fireEvent.change(screen.getByLabelText("Search pages, databases, and ACL users"), { target: { value: "project" } });
     const dialog = await screen.findByRole("dialog", { name: "Search" });
     expect(await within(dialog).findByRole("button", { name: /project_a/ })).toBeInTheDocument();
-    expect(within(dialog).getByText("Unavailable")).toBeInTheDocument();
+    expect(within(dialog).getByText("PostgreSQL did not answer.")).toBeInTheDocument();
     expect(within(dialog).getByRole("status")).toHaveTextContent("1 matching ACL user.");
     expect(within(dialog).queryByText(/Redis ACL user search is not available yet/)).not.toBeInTheDocument();
   });
@@ -1998,7 +1998,7 @@ describe("App session and login", () => {
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Sign-in is unavailable. Try again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so you are not signed in.");
     expect(screen.queryByText(/control-plane/i)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Username")).toHaveAttribute("aria-invalid", "true");
   });
@@ -2425,7 +2425,7 @@ describe("App session and login", () => {
     render(<App />);
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL is unavailable");
+    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL did not answer, so the connection URLs cannot be shown.");
     expect(screen.queryByText("Direct URL")).not.toBeInTheDocument();
     expect(screen.queryByText("Pooled URL")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /reveal/i })).not.toBeInTheDocument();
@@ -2854,7 +2854,7 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Reveal" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Not found");
+    expect(await screen.findByRole("alert")).toHaveTextContent("This database or its saved password no longer exists.");
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("should-not-render-404");
   });
@@ -2890,7 +2890,7 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Reveal" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL is unavailable");
+    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL did not answer.");
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("should-not-render-503");
   });
@@ -3324,7 +3324,7 @@ describe("App session and login", () => {
     const dialog = await screen.findByRole("dialog", { name: "Rotate password?" });
     fireEvent.change(within(dialog).getByLabelText("Confirm database name"), { target: { value: "project_a" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Rotate now" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Not found");
+    expect(await screen.findByRole("alert")).toHaveTextContent("This database no longer exists.");
     expect(screen.queryByRole("dialog", { name: "Rotate password?" })).not.toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("should-not-render-rotate-404");
@@ -3347,7 +3347,7 @@ describe("App session and login", () => {
     const dialog = await screen.findByRole("dialog", { name: "Rotate password?" });
     fireEvent.change(within(dialog).getByLabelText("Confirm database name"), { target: { value: "project_a" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Rotate now" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL is unavailable");
+    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL did not answer.");
     expect(screen.queryByRole("dialog", { name: "Rotate password?" })).not.toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("should-not-render-rotate-503");
@@ -3990,7 +3990,7 @@ describe("App session and login", () => {
     const dialog = await openDuplicateDatabaseDialog();
     fillDuplicateForm(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Duplicate" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL is unavailable");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer.");
     expect(screen.queryByText(/Duplicating database/)).not.toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
@@ -4100,7 +4100,7 @@ describe("App session and login", () => {
     const dialog = await openDuplicateDatabaseDialog();
     fillDuplicateForm(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Duplicate" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Not found");
+    expect(await screen.findByRole("alert")).toHaveTextContent("This database no longer exists.");
     expect(screen.queryByRole("dialog", { name: "Duplicate database" })).not.toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("should-not-render-duplicate-404");
@@ -4120,7 +4120,7 @@ describe("App session and login", () => {
     const dialog = await openDuplicateDatabaseDialog();
     fillDuplicateForm(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Duplicate" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL is unavailable");
+    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL did not answer.");
     expect(screen.queryByRole("dialog", { name: "Duplicate database" })).not.toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("should-not-render-duplicate-503");
@@ -4534,11 +4534,11 @@ describe("App session and login", () => {
   });
 
   it.each([
-    [409, "A PostgreSQL database with this name already exists"],
-    [403, "This PostgreSQL name is protected"],
-    [400, "Invalid database name"],
-    [503, "PostgreSQL is unavailable"],
-  ] as const)("stays on the create dialog for HTTP %s", async (status, message) => {
+    [409, "A PostgreSQL database with this name already exists", "A PostgreSQL database with this name already exists."],
+    [403, "This PostgreSQL name is protected", "This PostgreSQL name is protected."],
+    [400, "Invalid database name", "Invalid database name."],
+    [503, "PostgreSQL is unavailable", "PostgreSQL did not answer."],
+  ] as const)("stays on the create dialog for HTTP %s", async (status, message, shown) => {
     stubFetch((url, init) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: `pg-create-${status}`.padEnd(64, "0") });
@@ -4555,7 +4555,7 @@ describe("App session and login", () => {
     const dialog = await openCreateDatabaseDialog();
     fireEvent.change(within(dialog).getByLabelText("Database name"), { target: { value: "project_a" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(shown);
     expect(screen.getByRole("dialog", { name: "Create database" })).toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
@@ -4763,7 +4763,7 @@ describe("App session and login", () => {
     fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     expect(await screen.findByText(/^This database has no tables yet\./)).toBeInTheDocument();
-    expect(screen.queryByText("Tables are unavailable")).not.toBeInTheDocument();
+    expect(screen.queryByText(/tables cannot be shown/)).not.toBeInTheDocument();
     expect(within(screen.getByRole("main")).queryByText(/healthy/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/reachable/i)).not.toBeInTheDocument();
   });
@@ -4791,7 +4791,7 @@ describe("App session and login", () => {
     fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     expect(await screen.findByText("owner_a")).toBeInTheDocument();
-    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL is unavailable");
+    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL did not answer, so the tables cannot be shown.");
     expect(screen.queryByText(/has no tables yet/)).not.toBeInTheDocument();
   });
 
@@ -4903,7 +4903,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
     fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL is unavailable");
+    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL did not answer, so the databases cannot be listed.");
     expect(screen.queryByText("No project databases yet.")).not.toBeInTheDocument();
     expect(within(databasesHeader()).getByRole("button", { name: "Create database" })).toBeDisabled();
   });
@@ -6263,7 +6263,7 @@ describe("App session and login", () => {
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     goToSecurityOverview();
-    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL is unavailable");
+    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL did not answer, so it is not known who can reach the databases.");
     expect(screen.queryByText("No databases.")).not.toBeInTheDocument();
     expect(screen.queryByText("No connection groups.")).not.toBeInTheDocument();
     expect(screen.queryByRole("table", { name: "Database security" })).not.toBeInTheDocument();
@@ -6340,7 +6340,7 @@ describe("App session and login", () => {
     expect(screen.queryByText("Saved credential")).not.toBeInTheDocument();
     expect(screen.queryByText("Not available")).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(screen.queryByText("PostgreSQL is unavailable")).not.toBeInTheDocument();
+    expect(screen.queryByText(/did not answer/)).not.toBeInTheDocument();
     expect(screen.queryByRole("table", { name: "Database security" })).not.toBeInTheDocument();
     expect(screen.queryByRole("table", { name: "Connection groups" })).not.toBeInTheDocument();
   });
@@ -6501,7 +6501,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
     fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Audit history is unavailable. Try again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so the audit log cannot be shown.");
     expect(screen.getByRole("button", { name: "Older" })).toBeDisabled();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
@@ -6524,7 +6524,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
     fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Audit history is unavailable. Try again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so the audit log cannot be shown.");
     expect(screen.getByRole("button", { name: "Older" })).toBeDisabled();
   });
 
@@ -6785,7 +6785,7 @@ describe("App session and login", () => {
     fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     expect(await screen.findAllByText("page-one")).not.toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Older" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("This audit page could not be loaded. Return to the newest events.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("This page of the audit log is not there any more. Go back to the newest events.");
     expect(screen.getByRole("button", { name: "Newest" })).toBeEnabled();
     expect(document.body.textContent ?? "").not.toContain(submitted);
     expect(screen.queryByText("No audit events.")).not.toBeInTheDocument();
@@ -6806,7 +6806,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
     fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Control-plane storage is unavailable");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres could not reach its own data, so the audit log cannot be shown.");
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.queryByText("No audit events.")).not.toBeInTheDocument();
   });
@@ -6824,9 +6824,9 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
     fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Audit history is unavailable. Try again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so the audit log cannot be shown.");
     expect(screen.queryByText("No audit events.")).not.toBeInTheDocument();
-    expect(screen.queryByText("Control-plane storage is unavailable")).not.toBeInTheDocument();
+    expect(screen.queryByText(/could not reach its own data/)).not.toBeInTheDocument();
   });
 
   it("shows empty audit history only after a successful empty page (AC-11)", async () => {
@@ -7274,7 +7274,7 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Component status is unavailable. Try again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so it is not known what is running.");
     expect(await screen.findByLabelText("Aggregate health: No answer")).toHaveClass(
       "aggregate-health-unavailable",
     );
@@ -7313,7 +7313,7 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Component status is unavailable. Try again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so it is not known what is running.");
     expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Redis" })).not.toBeInTheDocument();
   });
@@ -7337,7 +7337,7 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Component status is unavailable. Try again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so it is not known what is running.");
     expect(screen.queryByRole("heading", { name: "Redis" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Recent audit" })).not.toBeInTheDocument();
   });
@@ -7621,7 +7621,7 @@ describe("App session and login", () => {
     expect(screen.getByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
     expect(screen.getByLabelText("Redis: Reachable")).toBeInTheDocument();
     expect(screen.getByLabelText("Tool links: Not set up")).toBeInTheDocument();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Control-plane storage is unavailable");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres could not reach its own data, so the last events cannot be shown.");
     expect(screen.queryByText("No audit events.")).not.toBeInTheDocument();
   });
 
@@ -7644,9 +7644,9 @@ describe("App session and login", () => {
     expect(screen.getByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
     expect(screen.getByLabelText("Redis: Reachable")).toBeInTheDocument();
     expect(screen.getByLabelText("Tool links: Not set up")).toBeInTheDocument();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Audit history is unavailable. Try again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so the last events cannot be shown.");
     expect(screen.queryByText("No audit events.")).not.toBeInTheDocument();
-    expect(screen.queryByText("Control-plane storage is unavailable")).not.toBeInTheDocument();
+    expect(screen.queryByText(/could not reach its own data/)).not.toBeInTheDocument();
   });
 
   it("hides compact audit when Overview status is 401", async () => {
@@ -7688,7 +7688,7 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Component status is unavailable. Try again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so it is not known what is running.");
     expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Recent audit" })).not.toBeInTheDocument();
     expect(screen.queryByText("must-not-paint-audit")).not.toBeInTheDocument();
@@ -7717,7 +7717,7 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Component status is unavailable. Try again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so it is not known what is running.");
     expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Recent audit" })).not.toBeInTheDocument();
     expect(screen.queryByText("must-not-paint-audit")).not.toBeInTheDocument();
@@ -8103,7 +8103,7 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Component status is unavailable. Try again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so it is not known what is running.");
     expect(screen.queryByLabelText("Redgres state: Unavailable")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "PgBouncer" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Recent audit" })).not.toBeInTheDocument();
@@ -8148,7 +8148,7 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Component status is unavailable. Try again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so it is not known what is running.");
     expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();
   });
 
@@ -8616,9 +8616,9 @@ describe("App session and login", () => {
   });
 
   it.each([
-    ["unreachable", "Redis is unreachable."],
-    ["auth_failed", "Redis authentication failed."],
-    ["permission_denied", "Redis permission denied."],
+    ["unreachable", "Redis did not answer, so the ACL users cannot be listed."],
+    ["auth_failed", "Redis did not accept the password of Redgres, so the ACL users cannot be listed."],
+    ["permission_denied", "Redis does not let Redgres read its users, so the ACL users cannot be listed."],
   ] as const)("shows unavailable %s without an empty ACL user list", async (reason, copy) => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
@@ -8766,7 +8766,7 @@ describe("App session and login", () => {
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Redis authentication failed.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redis did not accept the password of Redgres, so this user cannot be shown.");
     expect(screen.queryByText("No commands.")).not.toBeInTheDocument();
   });
 
@@ -8805,7 +8805,7 @@ describe("App session and login", () => {
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Not found");
+    expect(await screen.findByRole("alert")).toHaveTextContent("This user no longer exists in Redis.");
     expect(screen.queryByText("No commands.")).not.toBeInTheDocument();
     expect(screen.queryByText("No categories.")).not.toBeInTheDocument();
   });
@@ -9247,7 +9247,7 @@ describe("App session and login", () => {
     {
       status: 503,
       body: { error: { code: "dependency_unavailable", message: "Redis is unavailable." } },
-      copy: "Redis is unavailable.",
+      copy: "Redis did not answer, so the commands cannot be listed.",
     },
   ] as const)(
     "disables Create and invents no commands when create GET /commands is $status",
@@ -9916,7 +9916,7 @@ describe("App session and login", () => {
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Disable" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Not found");
+    expect(await screen.findByRole("alert")).toHaveTextContent("This user no longer exists in Redis.");
     expect(screen.queryByText("No commands.")).not.toBeInTheDocument();
   });
 
@@ -9941,7 +9941,7 @@ describe("App session and login", () => {
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Disable" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Redis is unavailable.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redis did not answer.");
   });
 
   it("disables the inspector action while enable or disable is in flight", async () => {
@@ -10023,12 +10023,12 @@ describe("App session and login", () => {
     expect(disableCalls).toBe(1);
     fireEvent.click(screen.getByRole("link", { name: "Overview" }));
     expect(screen.queryByRole("button", { name: "Disable" })).not.toBeInTheDocument();
-    expect(screen.queryByText("Redis is unavailable.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Redis did not answer.")).not.toBeInTheDocument();
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     const again = await screen.findByRole("button", { name: "Disable" });
     expect(again).not.toHaveAttribute("aria-disabled");
-    expect(screen.queryByText("Redis is unavailable.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Redis did not answer.")).not.toBeInTheDocument();
     fireEvent.click(again);
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Disable" })).toHaveAttribute("aria-disabled", "true");
@@ -10038,7 +10038,7 @@ describe("App session and login", () => {
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Enable" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Disable" })).not.toBeInTheDocument();
-    expect(screen.queryByText("Redis is unavailable.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Redis did not answer.")).not.toBeInTheDocument();
     expect(setItem).not.toHaveBeenCalled();
     releaseDisable();
     setItem.mockRestore();
@@ -10422,7 +10422,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Rotate" }));
     confirmRedisRotate(await screen.findByRole("dialog", { name: "Rotate password?" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Not found");
+    expect(await screen.findByRole("alert")).toHaveTextContent("This user no longer exists in Redis.");
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.queryByText("No commands.")).not.toBeInTheDocument();
   });
@@ -10478,7 +10478,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Rotate" }));
     const dialog = await screen.findByRole("dialog", { name: "Rotate password?" });
     confirmRedisRotate(dialog);
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Redis is unavailable.");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Redis did not answer.");
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
@@ -10957,7 +10957,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Edit permissions" }));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Edit permissions" })).getByRole("button", { name: "Save" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Not found");
+    expect(await screen.findByRole("alert")).toHaveTextContent("This user no longer exists in Redis.");
     expect(screen.queryByRole("dialog", { name: "Edit permissions" })).not.toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.queryByText("No commands.")).not.toBeInTheDocument();
@@ -11013,7 +11013,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Edit permissions" }));
     const dialog = await screen.findByRole("dialog", { name: "Edit permissions" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Redis is unavailable.");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Redis did not answer.");
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
@@ -11140,15 +11140,15 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Edit permissions" }));
     const first = await screen.findByRole("dialog", { name: "Edit permissions" });
     fireEvent.click(within(first).getByRole("button", { name: "Save" }));
-    expect(await within(first).findByRole("alert")).toHaveTextContent("Redis is unavailable.");
+    expect(await within(first).findByRole("alert")).toHaveTextContent("Redis did not answer.");
     fireEvent.click(screen.getByRole("button", { name: /project_b/ }));
     expect(screen.queryByRole("dialog", { name: "Edit permissions" })).not.toBeInTheDocument();
-    expect(screen.queryByText("Redis is unavailable.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Redis did not answer.")).not.toBeInTheDocument();
     expect(await screen.findByText("fresh-command")).toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Edit permissions" }));
     const again = await screen.findByRole("dialog", { name: "Edit permissions" });
-    expect(within(again).queryByText("Redis is unavailable.")).not.toBeInTheDocument();
+    expect(within(again).queryByText("Redis did not answer.")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("link", { name: "Overview" }));
     expect(screen.queryByRole("dialog", { name: "Edit permissions" })).not.toBeInTheDocument();
     goToAclUsers();
@@ -11282,7 +11282,7 @@ describe("App session and login", () => {
     {
       status: 503,
       body: { error: { code: "dependency_unavailable", message: "Redis is unavailable." } },
-      copy: "Redis is unavailable.",
+      copy: "Redis did not answer, so the commands cannot be listed.",
     },
   ] as const)("disables Save and invents no commands when GET /commands is $status", async ({ status, body, copy }) => {
     const fetch = stubFetch((url) => {
@@ -11643,7 +11643,7 @@ describe("App session and login", () => {
     const dialog = await screen.findByRole("dialog", { name: "Delete Redis user" });
     fillDeleteDialog(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Not found");
+    expect(await screen.findByRole("alert")).toHaveTextContent("This user no longer exists in Redis.");
     expect(screen.queryByRole("dialog", { name: "Delete Redis user" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Your Redgres password")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
@@ -11674,7 +11674,7 @@ describe("App session and login", () => {
     const dialog = await screen.findByRole("dialog", { name: "Delete Redis user" });
     fillDeleteDialog(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Redis is unavailable.");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Redis did not answer.");
     expect(screen.getByRole("dialog", { name: "Delete Redis user" })).toBeInTheDocument();
   });
 
@@ -12021,8 +12021,8 @@ describe("App session and login", () => {
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     goToPermissionPresets();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Permission presets are unavailable.");
-    expect(screen.queryByText("Redis is unavailable.")).not.toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so the presets cannot be shown.");
+    expect(screen.queryByText(/Redis did not answer/)).not.toBeInTheDocument();
     expect(screen.queryByText("Redis is not set up.")).not.toBeInTheDocument();
     expect(screen.queryByText("No ACL users.")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Cache read/write" })).not.toBeInTheDocument();
@@ -12389,7 +12389,7 @@ describe("System status page", () => {
     render(<App />);
     await landOnOverview();
     goToSystem();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Component status is unavailable. Try again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so it is not known what is running.");
     expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();
   });
 
@@ -12589,7 +12589,7 @@ describe("System status page", () => {
     await landOnOverview();
     goToSystem();
     expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Component status is unavailable. Try again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so it is not known what is running.");
     expect(screen.queryByLabelText("Redgres state: Reachable")).not.toBeInTheDocument();
     const body = document.body.textContent ?? "";
     expect(body).not.toContain("status-canary-host.example");
@@ -12654,7 +12654,7 @@ describe("System status page", () => {
     await landOnOverview();
     goToSystem();
     expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Component status is unavailable. Try again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so it is not known what is running.");
     expect(screen.queryByLabelText("PgBouncer: Not connected")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Redis: Not connected")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Redgres state: Reachable")).not.toBeInTheDocument();

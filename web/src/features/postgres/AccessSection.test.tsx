@@ -276,7 +276,7 @@ describe("a request that is refused", () => {
 
   it("says so when nobody answers", async () => {
     const { inside, password } = await refused([() => Promise.reject(new TypeError("network"))]);
-    expect(await inside.findByRole("alert")).toHaveTextContent("Redgres did not answer. Try again.");
+    expect(await inside.findByRole("alert")).toHaveTextContent("Redgres did not answer, so the request may not have arrived.");
     expect(password).toHaveValue("");
   });
 });
@@ -480,7 +480,7 @@ describe("open", () => {
 
 describe("a change that failed", () => {
   it.each([
-    ["invalid_request", "The server did not accept the addresses."],
+    ["invalid_request", "The server did not accept the addresses, so nothing was changed."],
     ["too_late", "The server got to the last request too late, so it changed nothing."],
     ["postgres_failed", "PostgreSQL did not start with the new settings, so the former ones are back."],
     ["pgbouncer_failed", "PgBouncer did not start with the new settings, so the former ones are back."],
@@ -585,7 +585,7 @@ describe("what Redgres did or could not do by itself", () => {
   });
 
   it.each([
-    [closed, /So everything is as it was\. Delete the roles you did not make, then try again\./],
+    [closed, /So everything is as it was\. Delete the roles you did not make, then ask for the change again\./],
     [open, /While that is so, Redgres closes access within the hour\. Delete the roles/],
   ])("too many roles for a request: %#", async (state, text) => {
     await show({ ...state, asked: "open", failed: "too_many_roles" });

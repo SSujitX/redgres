@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { errorMessage, fetchPostgresRow, type ColumnDetail } from "../../api/postgres";
+import { loadMessage } from "../../api/client";
+import { fetchPostgresRow, type ColumnDetail } from "../../api/postgres";
 import Dialog from "../../components/Dialog";
+import LoadProblem from "../../components/LoadProblem";
 import { displayText } from "../../text/displayText";
 import { countOf } from "../../text/formatCount";
 import ValueField from "../data/ValueField";
 import { cellValue } from "./rows";
+
+const missing = "this row cannot be shown";
 
 export type RowValues = Record<string, string | null>;
 
@@ -41,9 +45,11 @@ export function OpenRowDialog({
   const [before] = useState<RowValues>(() => Object.fromEntries(drafts ?? []));
   const [values, setValues] = useState(before);
   const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
+    setError("");
     fetchPostgresRow(db, schema, table, rowRef, { signal: controller.signal }).then(
       (result) => {
         if (controller.signal.aborted) {
@@ -51,7 +57,7 @@ export function OpenRowDialog({
         }
         const { row, column_details: details } = result.body;
         if (result.status !== 200 || !row || !details) {
-          setError(errorMessage(result.body, "This row could not be loaded. Try again."));
+          setError(loadMessage(result, missing));
           return;
         }
         setStored(Object.fromEntries(details.map((column) => [column.name, cellValue(row[column.name])])));
@@ -60,12 +66,12 @@ export function OpenRowDialog({
       },
       () => {
         if (!controller.signal.aborted) {
-          setError("This row could not be loaded. Try again.");
+          setError(loadMessage(null, missing));
         }
       },
     );
     return () => controller.abort();
-  }, [db, schema, table, rowRef]);
+  }, [db, schema, table, rowRef, attempt]);
 
   // The value the reader came for, once it is there.
   useEffect(() => {
@@ -102,11 +108,7 @@ export function OpenRowDialog({
       onCancel={onClose}
       onConfirm={() => onKeep(Object.fromEntries(changed), stored)}
     >
-      {error ? (
-        <p className="form-warning" role="alert">
-          {error}
-        </p>
-      ) : null}
+      {error ? <LoadProblem text={error} onRetry={() => setAttempt((count) => count + 1)} /> : null}
       {columns === null && error === "" ? (
         <p className="muted-copy" role="status">
           Loading the row.

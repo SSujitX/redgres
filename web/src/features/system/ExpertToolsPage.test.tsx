@@ -203,7 +203,7 @@ describe("the page of a tool", () => {
   it("says when the list cannot be read, and never calls that empty", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => answer(503, {})));
     show("pgadmin");
-    expect(await recent().findByRole("alert")).toHaveTextContent("Recent activity is unavailable.");
+    expect(await recent().findByRole("alert")).toHaveTextContent("Redgres did not answer, so it is not known who opened this tool.");
     expect(screen.queryByText(/not opened recently/)).not.toBeInTheDocument();
     expect(button("Open pgAdmin")).toBeEnabled();
   });

@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
+import { loadMessage } from "../../api/client";
 import { fetchBackupStatus, type BackupStatus, type FailedDatabase } from "../../api/backup";
 import { IsolatedText, WhenStamp } from "../../components/AuditText";
 import LoadProblem from "../../components/LoadProblem";
 import { formatBytes } from "../../text/formatBytes";
 import { countOf } from "../../text/formatCount";
+import Missing from "../settings/Missing";
 
 // The timer runs daily, so a healthy server never gets this old.
 const staleAfterMs = 36 * 60 * 60 * 1000;
-const unavailable = "Backup status is unavailable.";
+const missing = "it is not known whether the backups work";
 
 function parseTime(value: string | undefined): Date | null {
   const date = new Date(value ?? "");
@@ -18,7 +20,13 @@ function Stamp({ value }: { value: Date }) {
   return <WhenStamp value={value.toISOString()} />;
 }
 
-export default function BackupPanel({ refreshNonce = 0 }: { refreshNonce?: number }) {
+type BackupPanelProps = {
+  refreshNonce?: number;
+  /** The page already says at its top that something did not load, with the button for all of it. */
+  toldAbove?: boolean;
+};
+
+export default function BackupPanel({ refreshNonce = 0, toldAbove = false }: BackupPanelProps) {
   const [status, setStatus] = useState<BackupStatus | null>(null);
   const [error, setError] = useState("");
   const [reads, setReads] = useState(0);
@@ -36,12 +44,12 @@ export default function BackupPanel({ refreshNonce = 0 }: { refreshNonce?: numbe
           return;
         }
         setStatus(null);
-        setError(unavailable);
+        setError(loadMessage(result, missing));
       })
       .catch(() => {
         if (!controller.signal.aborted) {
           setStatus(null);
-          setError(unavailable);
+          setError(loadMessage(null, missing));
         }
       });
     return () => controller.abort();
@@ -52,7 +60,8 @@ export default function BackupPanel({ refreshNonce = 0 }: { refreshNonce?: numbe
       <h2 id="backup-heading" tabIndex={-1}>
         Backups
       </h2>
-      {error ? <LoadProblem text={error} onRetry={() => setReads((count) => count + 1)} /> : null}
+      {error && toldAbove ? <Missing>The backups are not loaded.</Missing> : null}
+      {error && !toldAbove ? <LoadProblem text={error} onRetry={() => setReads((count) => count + 1)} /> : null}
       {!status && !error ? (
         <>
           <p className="visually-hidden" role="status">

@@ -12,7 +12,7 @@ import { actions, consequences, serverRights, services } from "./rights";
 
 const spans = [7, 30, 90, 180, 365];
 const day = 24 * 60 * 60 * 1000;
-const notMade = "The key could not be made. Try again.";
+const notMade = "The key could not be made.";
 const nameShape = /^[A-Za-z0-9](?:[A-Za-z0-9 ._-]{0,58}[A-Za-z0-9])?$/;
 const nameTaken = "Another key has this name.";
 

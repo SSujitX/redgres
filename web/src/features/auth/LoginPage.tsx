@@ -54,7 +54,7 @@ export default function LoginPage({ onSuccess, notice, command }: LoginPageProps
         lockout.start(result.retryAfter);
       }
     } catch {
-      setError("Sign-in is unavailable. Try again.");
+      setError("Redgres did not answer, so you are not signed in.");
     } finally {
       setSubmitting(false);
     }

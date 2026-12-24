@@ -245,7 +245,7 @@ describe("reading a table", () => {
   });
 
   it.each([
-    [503, "PostgreSQL is unavailable."],
+    [503, "PostgreSQL did not answer, so the rows cannot be shown."],
     [401, "Your session has expired. Sign in again to continue."],
   ])("says why there are no rows after a %d", async (status, text) => {
     stubApi((call) => (call.url.pathname === rowsPath ? problem(status, "x", "PostgreSQL is unavailable.") : undefined));
@@ -423,6 +423,28 @@ describe("changing rows", () => {
     expect(screen.getByRole("region", { name: "Rows for public.customers" })).toHaveFocus();
   });
 
+  it("asks for an open row again, and the dialog keeps the focus", async () => {
+    let down = true;
+    stubApi((call) =>
+      call.url.pathname !== `${base}/public/customers/row`
+        ? undefined
+        : down
+          ? problem(503, "unavailable", "PostgreSQL is unavailable")
+          : Response.json({ column_details: details, row: { ...(rowsAnswer().rows ?? [])[0] }, ref: "ref-1", cut: [] }),
+    );
+    const { sheet } = await openCustomers();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Open id 1" }));
+    const row = await screen.findByRole("dialog", { name: "id 1" });
+    expect(await within(row).findByRole("alert")).toHaveTextContent(
+      /^PostgreSQL did not answer, so this row cannot be shown\.$/,
+    );
+    down = false;
+    fireEvent.click(within(row).getByRole("button", { name: "Try again" }));
+    expect(within(row).queryByRole("alert")).not.toBeInTheDocument();
+    expect(row).toContainElement(document.activeElement as HTMLElement);
+    expect(await within(row).findByLabelText(/^email/)).toBeInTheDocument();
+  });
+
   it("opens a row for its long values and leads from there to the review", async () => {
     stubApi((call) =>
       call.url.pathname === `${base}/public/customers/row`
@@ -539,7 +561,7 @@ describe("adding a row", () => {
     fireEvent.change(within(dialog).getByLabelText(/^email/), { target: { value: "new@example.com" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Add row" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "PostgreSQL is unavailable. It may have been saved. Look at the rows before you add it again.",
+      "Redgres did not answer. It may have been saved. Look at the rows before you add it again.",
     );
     await waitFor(() => expect(reads()).toHaveLength(2));
   });

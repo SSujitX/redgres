@@ -165,7 +165,7 @@ it("says how to start the service that reads the logs, and tries again", async (
   );
   vi.stubGlobal("fetch", fetch);
   render(<LogsPage />);
-  expect(await screen.findByRole("alert")).toHaveTextContent("The logs of this server are unavailable");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Redgres could not read the logs, so there is nothing to show here.");
   expect(screen.getByText(wholeCommand("sudo systemctl enable --now redgres-logs.socket"))).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Copy the command that starts the service" })).toBeInTheDocument();
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Try again" })));

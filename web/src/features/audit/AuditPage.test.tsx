@@ -66,3 +66,31 @@ it("leads to how long the entries stay", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Change how long they stay" }));
   expect(onOpenSettings).toHaveBeenCalledExactlyOnceWith("records");
 });
+
+it("asks again for the page that did not load, without the message beside the loading rows", async () => {
+  let away = false;
+  const asked: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+    asked.push(String(input));
+    if (away) {
+      return Response.json({ error: { message: "Control-plane storage is unavailable" } }, { status: 503 });
+    }
+    return String(input).includes("cursor=")
+      ? Response.json({ events: [{ ...event, id: 1, target: "app_older" }], has_more: false })
+      : Response.json({ events: [event], has_more: true, next_cursor: "next" });
+  }));
+  render(<AuditPage />);
+  await screen.findByRole("table", { name: "Audit events" });
+  away = true;
+  fireEvent.click(screen.getByRole("button", { name: "Older" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /^Redgres could not reach its own data, so the audit log cannot be shown\.$/,
+  );
+  away = false;
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.getByText("Loading audit events.")).toBeInTheDocument();
+  expect(document.activeElement).toHaveClass("audit-results");
+  expect(await screen.findAllByText("app_older")).not.toHaveLength(0);
+  expect(asked.at(-1)).toContain("cursor=next");
+});

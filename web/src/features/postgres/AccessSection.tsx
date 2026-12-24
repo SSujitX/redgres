@@ -309,11 +309,11 @@ function Failure({
       <>
         {tooManyRoles} So everything is as it was.{" "}
         {state.open ? "While that is so, Redgres closes access within the hour. " : ""}
-        {deleteRoles("try again")}
+        {deleteRoles("ask for the change again")}
       </>
     ),
-    invalid_request: "The server did not accept the addresses. Nothing was changed. Check them and try again.",
-    too_late: "The server got to the last request too late, so it changed nothing. Try again.",
+    invalid_request: "The server did not accept the addresses, so nothing was changed. Check them before the next attempt.",
+    too_late: "The server got to the last request too late, so it changed nothing. You can ask for it again.",
     postgres_failed: <>PostgreSQL did not start with the new settings, so the former ones are back. {logs("Database server")}</>,
     pgbouncer_failed: <>PgBouncer did not start with the new settings, so the former ones are back. {logs("PgBouncer")}</>,
     firewall_failed: (
@@ -325,8 +325,8 @@ function Failure({
           onClick={() => onSelectArticle("firewall-ports", headingPlace("Check what is open"))}
         >
           Look at the firewall
-        </button>
-        , then try again.
+        </button>{" "}
+        before the next attempt.
       </>
     ),
     no_answer: (
@@ -335,11 +335,11 @@ function Failure({
         before it. Look at the log <b>Everything</b> under{" "}
         <button type="button" className="doc-link" onClick={() => onNavigate("logs")}>
           Logs
-        </button>
-        , then try again.
+        </button>{" "}
+        before the next attempt.
       </>
     ),
-    other: <>The change did not work on the server, so everything is as it was. Try again. {logs("Everything")}</>,
+    other: <>The change did not work on the server, so everything is as it was. {logs("Everything")}</>,
   };
   const because: Record<string, ReactNode> = {
     too_many_roles: (
