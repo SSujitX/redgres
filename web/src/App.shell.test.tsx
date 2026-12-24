@@ -616,6 +616,63 @@ describe("trees in the menu", () => {
   });
 });
 
+describe("a newer Redgres", () => {
+  const care = (newer: boolean) => ({
+    available: true,
+    state: { at: "2026-12-24T07:30:00Z", plan: "1".repeat(32), package_count: 0, security_count: 0, release: { installed: "1.3.0", latest: "1.4.0", newer, notes: [] } },
+    run: null,
+  });
+  const menu = () => within(screen.getByRole("navigation", { name: "Primary" }));
+  const entry = () => menu().getByRole("link", { name: /^Updates and clean-up/ });
+
+  it("is told quietly in the menu, below the owner menu and on Overview", async () => {
+    const asked: string[] = [];
+    stubServer((url) => {
+      if (url === "/api/v1/session") {
+        return json(200, { owner: { username: "admin" }, csrf_token: "c".repeat(64), version: "1.3.0", request_id: requestId });
+      }
+      if (url.startsWith("/api/v1/server/care")) {
+        asked.push(url);
+        return json(200, care(true));
+      }
+      return undefined;
+    });
+    window.history.replaceState(null, "", "/audit");
+    render(<App />);
+    await page("Audit");
+    await waitFor(() => expect(entry()).toHaveAccessibleName("Updates and clean-up, Redgres 1.4.0 is out"));
+    // Asked by the shell itself, so it does not count as use of the session.
+    expect(asked).toEqual(["/api/v1/server/care?live=1"]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(menu().getByRole("button", { name: "Server" }));
+    expect(menu().getByRole("button", { name: "Server, Redgres 1.4.0 is out" })).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(button("admin"));
+    expect(screen.getByRole("menu", { name: "admin" })).toHaveAccessibleDescription("Redgres 1.3.0, 1.4.0 is out");
+
+    fireEvent.click(menu().getByRole("link", { name: "Overview" }));
+    await page("Overview");
+    fireEvent.click(await screen.findByRole("button", { name: "Redgres 1.4.0 is out" }));
+    await page("Updates and clean-up");
+  });
+
+  it("is not told when it is installed, or when nobody knows", async () => {
+    for (const answer of [json(200, care(false)), json(200, { available: false, state: null, run: null }), json(503, {})]) {
+      let answered = false;
+      stubServer((url) => {
+        answered ||= url.startsWith("/api/v1/server/care");
+        return url.startsWith("/api/v1/server/care") ? answer.clone() : undefined;
+      });
+      window.history.replaceState(null, "", "/audit");
+      const view = render(<App />);
+      await page("Audit");
+      await waitFor(() => expect(answered).toBe(true));
+      await act(async () => {});
+      expect(entry()).toHaveAccessibleName("Updates and clean-up");
+      view.unmount();
+    }
+  });
+});
+
 describe("the title in the browser tab", () => {
   it.each([
     ["/postgres/pgadmin", "PostgreSQL · pgAdmin", "pgAdmin"],

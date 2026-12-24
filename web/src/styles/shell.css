@@ -138,6 +138,8 @@
 }
 
 .nav-item {
+  /* The surface of the row, for the ring around a dot on its icon. */
+  --row: var(--canvas);
   position: relative;
   display: flex;
   align-items: center;
@@ -164,6 +166,7 @@
 }
 
 .nav-item-active {
+  --row: var(--surface);
   background: var(--surface);
   box-shadow: 0 0 0 1px var(--line), var(--shadow-control);
   color: var(--ink);
@@ -171,6 +174,7 @@
 }
 
 :root[data-theme="dark"] .nav-item-active {
+  --row: var(--surface-active);
   background: var(--surface-active);
 }
 
@@ -195,6 +199,7 @@
 
 @media (hover: hover) and (pointer: fine) {
   .nav-item:hover:not(.nav-item-active) {
+    --row: var(--canvas-hover);
     background: var(--canvas-hover);
     color: var(--ink);
   }
@@ -345,21 +350,43 @@
 }
 
 /* A shell is open and stays open while another page is shown. */
-.nav-item-open {
+.nav-item-mark {
   width: 8px;
   height: 8px;
   flex: none;
   /* On the axis of the chevrons. */
   margin: 0 3px 0 auto;
   border-radius: 50%;
+}
+
+.nav-item-open {
   background: var(--success-mark);
 }
 
-.nav-tree-name > .nav-item-open {
+/* News, and nothing that is wrong. On a row it sits on the icon: beside the longest label there is no room. */
+.nav-item-new {
+  background: var(--ink);
+}
+
+.nav-item:not(.nav-tree-name) > .nav-item-new {
+  position: absolute;
+  top: calc(50% - 11px);
+  left: 21px;
+  width: 7px;
+  height: 7px;
+  margin: 0;
+  box-shadow: 0 0 0 2px var(--row);
+}
+
+.nav-item-mark + .nav-item-mark {
+  margin-left: 6px;
+}
+
+.nav-tree-name > .nav-item-mark {
   margin-right: 0;
 }
 
-.nav-tree-name > .nav-item-open + .ui-icon {
+.nav-tree-name > .nav-item-mark + .ui-icon {
   margin-left: 0;
 }
 
@@ -930,15 +957,17 @@
     transform: none;
   }
 
-  .nav-item-open {
+  .nav-item-mark {
     position: absolute;
     top: 9px;
     right: 9px;
-    box-shadow: 0 0 0 2px var(--canvas);
+    box-shadow: 0 0 0 2px var(--row);
   }
 
-  .nav-item-active .nav-item-open {
-    box-shadow: 0 0 0 2px var(--surface);
+  .nav-item:not(.nav-tree-name) > .nav-item-new {
+    top: calc(50% - 11px);
+    right: auto;
+    left: 25px;
   }
 }
 

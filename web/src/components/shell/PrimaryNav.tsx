@@ -10,13 +10,23 @@ type PrimaryNavProps = {
   section: SectionId;
   /** The trees whose pages are folded away. */
   folded: readonly TreeId[];
+  /** The version of Redgres that is out and not installed, or empty. */
+  newVersion?: string;
   onFold: (tree: TreeId, fold: boolean) => void;
   onSelect: (id: SectionId) => void;
 };
 
-export default function PrimaryNav({ section, folded, onFold, onSelect }: PrimaryNavProps) {
+export default function PrimaryNav({ section, folded, newVersion = "", onFold, onSelect }: PrimaryNavProps) {
   const shellPhase = useTerminal().phase;
   const shellOpen = shellPhase === "open" || shellPhase === "connecting" || shellPhase === "lost";
+
+  /** What a page has to tell from the menu. While its tree is folded away, the name of the tree tells it. */
+  function mark(id: SectionId) {
+    if (id === "terminal" && shellOpen) {
+      return <NavMark key={id} kind="open" text="a shell is open" />;
+    }
+    return id === "updates" && newVersion ? <NavMark key={id} kind="new" text={`Redgres ${newVersion} is out`} /> : null;
+  }
 
   function link(entry: NavEntry) {
     const current = section === entry.id || (entry.id === "api-keys" && section === "api-reference");
@@ -24,7 +34,7 @@ export default function PrimaryNav({ section, folded, onFold, onSelect }: Primar
       <>
         <Icon name={entry.icon} solid={current} />
         <span className="nav-item-label">{entry.label}</span>
-        {entry.id === "terminal" && shellOpen ? <ShellMark /> : null}
+        {mark(entry.id)}
       </>
     );
     if (entry.id === "postgres-create") {
@@ -75,7 +85,7 @@ export default function PrimaryNav({ section, folded, onFold, onSelect }: Primar
             name={group}
             open={open}
             current={treeOf(section) === tree}
-            shell={shellOpen && entries.some((entry) => entry.id === "terminal")}
+            marks={open ? null : entries.map((entry) => mark(entry.id))}
             onToggle={() => onFold(tree, open)}
           >
             {entries.map(link)}
@@ -86,11 +96,11 @@ export default function PrimaryNav({ section, folded, onFold, onSelect }: Primar
   );
 }
 
-/** A shell is open and stays open while another page is shown. */
-function ShellMark() {
+/** `open`: a shell stays open while another page is shown. `new`: a release is out. Its text is for the pointer and the screen reader. */
+function NavMark({ kind, text }: { kind: "open" | "new"; text: string }) {
   return (
-    <span className="nav-item-open" title="A shell is open">
-      <span className="visually-hidden">, a shell is open</span>
+    <span className={`nav-item-mark nav-item-${kind}`} title={text.charAt(0).toUpperCase() + text.slice(1)}>
+      <span className="visually-hidden">, {text}</span>
     </span>
   );
 }
@@ -101,14 +111,14 @@ type NavTreeProps = {
   open: boolean;
   /** One of its pages is shown. While they are folded away, the name stands for that page. */
   current: boolean;
-  /** One of its pages holds an open shell. The name says so while that page is folded away. */
-  shell: boolean;
+  /** The marks of its pages, while they are folded away. */
+  marks: ReactNode;
   onToggle: () => void;
   children: ReactNode;
 };
 
 /** A name with its pages on branches below it. The rail has no room for names, so there it shows them all. */
-function NavTree({ tree, name, open, current, shell, onToggle, children }: NavTreeProps) {
+function NavTree({ tree, name, open, current, marks, onToggle, children }: NavTreeProps) {
   const id = useId();
   const standsIn = current && !open;
   return (
@@ -123,7 +133,7 @@ function NavTree({ tree, name, open, current, shell, onToggle, children }: NavTr
       >
         <TreeMark tree={tree} />
         {name}
-        {shell && !open ? <ShellMark /> : null}
+        {marks}
         <Icon name="chevron-right" size={14} />
       </button>
       <span className="nav-tree-mark" aria-hidden="true">

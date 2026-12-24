@@ -187,7 +187,7 @@ test.describe("live stats", () => {
   test("nothing moves when the first answer arrives, here and on Updates and clean-up", async ({ shellPage: page }) => {
     const pages = [
       ["/stats", ".timeline, .timeline-when, .track h2, .track-plot, .stats-columns", ".track-value"],
-      ["/updates", ".care-section:nth-of-type(-n + 2), .care-section:first-of-type h2", ".care-scope"],
+      ["/updates", ".care-page > .page-header, .care-section:first-of-type, .care-section:first-of-type h2", ".care-scope"],
     ] as const;
     for (const size of sizes) {
       await page.setViewportSize(size);
@@ -206,6 +206,10 @@ test.describe("live stats", () => {
         await page.evaluate(() => document.fonts.ready);
         const before = await tops();
         expect(before.length).toBeGreaterThan(1);
+        if (path === "/updates") {
+          // How long the notes of a newer Redgres are is not known yet, so nothing stands below them that would move.
+          await expect(page.locator(".care-section")).toHaveCount(1);
+        }
         answer();
         await expect(page.locator(known).first()).toBeVisible();
         expect(await tops(), `${path} ${size.width}`).toEqual(before);

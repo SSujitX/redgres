@@ -101,9 +101,9 @@ export function namesOf(services: readonly string[]): string {
 
 /* ------------------------------------------------------- The page in words */
 
-export function updatesSentence({ package_count, security_count, packages }: CareState): string {
+export function updatesSentence({ package_count, security_count, packages, release }: CareState): string {
   if (package_count === 0) {
-    return "Everything is up to date.";
+    return release.newer && release.latest ? `The system is up to date. Redgres ${release.latest} is out.` : "Everything is up to date.";
   }
   const unknown = unmarkedNames(packages ?? []).length > 0;
   if (package_count === 1) {
