@@ -12,6 +12,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,7 +24,8 @@ import (
 type fakeSystem struct {
 	files   map[string]string
 	modes   map[string]fs.FileMode
-	full    bool // nothing can be written
+	full    bool       // nothing can be written
+	asking  sync.Mutex // the job looks for a request while it looks at the server
 	request string
 	refused error
 	stuck   error // why the request cannot be removed
@@ -73,6 +75,8 @@ func (f *fakeSystem) Lock(context.Context) (func(), error) { return func() {}, n
 func (f *fakeSystem) Boot() (Boot, error)                  { return f.boot, nil }
 
 func (f *fakeSystem) Request() ([]byte, error) {
+	f.asking.Lock()
+	defer f.asking.Unlock()
 	if f.refused != nil {
 		return nil, f.refused
 	}
@@ -83,6 +87,8 @@ func (f *fakeSystem) Request() ([]byte, error) {
 }
 
 func (f *fakeSystem) DropRequest() (string, error) {
+	f.asking.Lock()
+	defer f.asking.Unlock()
 	if f.stuck != nil {
 		return "", f.stuck
 	}
@@ -382,7 +388,10 @@ func (s *server) ask(req servercare.Request) string {
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	s.sys.request, s.sys.steps, s.sys.ran = string(body), nil, nil
+	s.sys.asking.Lock()
+	s.sys.request = string(body)
+	s.sys.asking.Unlock()
+	s.sys.steps, s.sys.ran = nil, nil
 	return req.ID
 }
 
