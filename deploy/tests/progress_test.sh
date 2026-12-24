@@ -32,7 +32,7 @@ t() {
   if [[ "${rc}" -eq 0 ]]; then
     printf 'ok - %s\n' "${name}"
   else
-    printf 'not ok - %s (rc=%s)\n%s\n' "${name}" "${rc}" "$(printf '%s\n' "${out}" | tail -n 8 | sed 's/^/   /')"
+    printf 'not ok - %s (rc=%s)\n%s\n' "${name}" "${rc}" "$(printf '%s\n' "${out}" | tail -n 60 | sed 's/^/   /')"
     failures=$((failures + 1))
   fi
   rm -rf -- "${work}/case"
@@ -106,7 +106,18 @@ t 'an error of the engine is one' "${engine}"'
   [[ "${rc}" -ne 0 ]]; grep -q "toomanyrequests: slow down" "${W}/out"
   rm "${W}/docker.sock"; echo "{\"message\":\"no such image\"}" >"${W}/in"; serve 404 "${W}/in"; rc=0; redgres_pull_image "$(redgres_redis_image_pin 8.2)" >"${W}/out" 2>&1 || rc=$?
   [[ "${rc}" -ne 0 ]]; grep -q "answered 404.*no such image" "${W}/out"'
-#PULL_SAMPLES#
+t 'an image is counted in bytes, and then unpacked' "${engine}"'
+  cut -d" " -f2- "${S}/docker-pull.txt" >"${W}/in"; serve 200 "${W}/in"; rc=0; pull "$(redgres_redis_image_pin 8.2)"; [[ "${rc}" -eq 0 ]] || { cat "${W}/out"; exit 1; }
+  grep -aq "^POST /images/create?fromImage=redis&tag=sha256%3A$(redgres_redis_image_pin 8.2 | sed "s/.*://") " "${W}/request"
+  timeout 1 cat <&8 >"${W}/all" || true
+  # Of a layer that comes in one moment the engine does not say the size.
+  cut -d"|" -f2 "${W}/all" | sort -nc; [[ "$(tail -n1 "${W}/all" | cut -d"|" -f2)" -ge 950 ]] || { tail -n3 "${W}/all"; exit 1; }
+  [[ "$(grep -cx "7|[0-9]*|downloading [0-9]* of 5[25] MB|." "${W}/all")" -gt 9 ]] || { cat "${W}/all"; exit 1; }; grep -qx "7|7[0-9]*|unpacking|." "${W}/all"
+  # Nothing but the lines without a layer goes into the log.
+  [[ "$(wc -l <"${W}/out")" -le 5 ]] || { cat "${W}/out"; exit 1; }'
+t 'after a download that broke off the engine says no bytes, and neither does the screen' "${engine}"'
+  cut -d" " -f2- "${S}/docker-pull.txt" | grep -v "Download\|Extract\|complete" >"${W}/in"; serve 200 "${W}/in"; rc=0; pull "$(redgres_redis_image_pin 8.2)"; [[ "${rc}" -eq 0 ]]
+  timeout 1 cat <&8 >"${W}/all" || true; [[ "$(cat "${W}/all")" == "7|0|downloading 52 MB|." ]] || { cat "${W}/all"; exit 1; }'
 
 t 'the total comes from the weights and never goes over the whole' '
   REDGRES_STEP_WEIGHTS=(60 30 10)
