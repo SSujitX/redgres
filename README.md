@@ -42,6 +42,7 @@
   <a href="#install">Install</a> ·
   <a href="#documentation">Documentation</a> ·
   <a href="https://redgres.com/changelog/">Changelog</a> ·
+  <a href="https://github.com/SSujitX/redgres/releases">Releases</a> ·
   <a href="https://redgres.com/compare/">Comparison</a>
 </p>
 
