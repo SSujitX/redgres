@@ -22,9 +22,9 @@ GO_VERSION=1.27.5
 GO_SHA256=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
 NODE_VERSION=24.19.0
 NODE_SHA256=f625d97cd707df4ff96254916fbc5ff014f09c09effe5a1e0ca8f6d41a8789d4
-# In MB, for the time of the build.
-BUILD_MEMORY=1500
-BUILD_DISK=3000
+# In MB, for the time of the build. Measured with two processors: 1800 and 3300.
+BUILD_MEMORY=2000
+BUILD_DISK=4000
 
 # REDGRES_INSTALL_SUMMARY_BEGIN
 # Shared install/upgrade finish summary.
