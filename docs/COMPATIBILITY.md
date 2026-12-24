@@ -79,7 +79,7 @@ Version strings are necessary but insufficient. Startup/preflight also checks re
 - Redgres application updates never perform a PostgreSQL major upgrade implicitly.
 - Moving PostgreSQL 17 to 18 requires a separate operator-approved workflow using an appropriate method such as `pg_upgrade`, dump/restore, or logical replication, with current backups and rollback planning.
 - Redis series upgrades require release-note review, verified RDB/AOF/ACL backups, isolated restore/load testing, and explicit operator approval.
-- Patch updates may be automated only by a separately tested maintenance policy; they remain visible in the operation report and release manifest. The page **Updates** of the console is not that automation: it installs patch versions of PostgreSQL, PgBouncer and Docker only when the owner chooses them, with the exact versions shown before ([ADR-020](decisions/ADR-020-live-stats-and-server-care.md)). A new major version of PostgreSQL that the package `postgresql` would bring is not offered.
+- Patch updates may be automated only by a separately tested maintenance policy; they remain visible in the operation report and release manifest. The page **Updates and clean-up** of the console is not that automation: it installs patch versions of PostgreSQL, PgBouncer and Docker only when the owner chooses them, with the exact versions shown before ([ADR-020](decisions/ADR-020-live-stats-and-server-care.md)). A new major version of PostgreSQL that the package `postgresql` would bring is not offered.
 - Application rollback never rolls back PostgreSQL, Redis, or PgBouncer binaries or data formats automatically.
 
 ## 5. Installer and configuration ownership
@@ -145,7 +145,7 @@ Discovery that an upstream version exists is not enough to claim support.
 
 ## 8. Local skippable live-test pins (not §6 evidence)
 
-This section freezes artifacts for **skippable** local live tests when Docker is available. It does **not** make any version production-supported. It does **not** pass §6 (four jobs, PgBouncer, TLS, backup, restore). [TESTING.md](TESTING.md) already treats skippable live tests as distinct from that matrix. Redis CI matrix jobs stay blocked until `redis-ui` has Git provenance. The disposable GHA `integration` job consumes all four Hub index snapshot pins (`18.6`×`8.8.2`, `18.6`×`8.2.9`, `17.11`×`8.8.2`, `17.11`×`8.2.9`). That YAML is not §6, not production support, and not a `RepoDigests` freeze. A local-only skippable PgBouncer console probe (`TestLivePgBouncerConsole`, enabled by `REDGRES_TEST_PGBOUNCER_PORT`) uses the container pin below; it is not part of the four-cell CI job.
+This section freezes artifacts for **skippable** local live tests when Docker is available. It does **not** make any version production-supported. It does **not** pass §6 (four jobs, PgBouncer, TLS, backup, restore). [TESTING.md](TESTING.md) already treats skippable live tests as distinct from that matrix. The `integration` jobs of `ci.yml` and `release.yml` consume all four Hub index snapshot pins (`18.6`×`8.8.2`, `18.6`×`8.2.9`, `17.11`×`8.8.2`, `17.11`×`8.2.9`). They are not §6, not production support, and not a `RepoDigests` freeze. A local-only skippable PgBouncer console probe (`TestLivePgBouncerConsole`, enabled by `REDGRES_TEST_PGBOUNCER_PORT`) uses the container pin below; it is not part of the four-cell CI job.
 
 First cell (local defaults: PostgreSQL 18 × Redis 8.8):
 
