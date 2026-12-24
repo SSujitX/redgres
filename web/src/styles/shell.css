@@ -992,8 +992,10 @@
     min-width: 0;
   }
 
+  /* The longest word, Checking health, fits beside the four buttons on a screen of 320px. */
   .topbar-health {
-    padding: 0 8px;
+    gap: 6px;
+    padding: 0 5px;
   }
 
   .search-trigger {
