@@ -30,12 +30,12 @@ function wholeNames(word: string): ReactNode {
  * Keeps an option, a path or a quoted name in one piece: a word goes to the next line whole, if it fits there. One that
  * is longer than a line goes on after one of its joints, so that no name in it is cut and two of them can be compared. A
  * call of PowerShell has no spaces, so it may also break before its first argument and after the name of a class. The
- * sign that the command goes on in the next line stays with the word before it.
+ * sign that the command goes on in the next line stays with the word before it, and so does a quote that stands alone.
  */
 function wholeWords(line: string, indented: boolean): ReactNode[] {
   return line
     .replace(/\((?=")|\]::/g, "$&\0")
-    .split(/(\s+(?![\\`]$)|\0)/)
+    .split(/(\s+(?![\\`]$|["'](?:\s|$))|\0)/)
     .map((word, index) => (
       <Fragment key={index}>
         {word === "\0" ? (
