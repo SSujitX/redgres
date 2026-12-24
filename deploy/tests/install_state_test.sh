@@ -152,7 +152,7 @@ t 'a failed live install keeps its place and prints the exact resume command' '
   redgres_maybe_set_hostname() { :; }; redgres_refuse_small_server() { :; }; redgres_package_candidate() { echo 1; }
   redgres_apt_get() { [[ "$1" == update ]]; }; redgres_sudo() { printf "sudo "; }
   fails redgres_live_install
-  said "apt-get failed"
+  said "the repository of the PostgreSQL project could not be set up"
   said "sudo ${script_dir}/install.sh --yes --release-tarball ${release_tarball}"
   [[ "$(redgres_journal_get state)/$(redgres_journal_get stage)" == incomplete/packages ]]
   # That command has no answers, because the journal has them.
