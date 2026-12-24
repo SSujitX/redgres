@@ -27,6 +27,7 @@ Put a rule in a shared file only if two pages need it.
 - Its database and ACL user lists are empty. In your own spec, call `shellPage.route(...)` with fuller answers before you open the page. A later route wins over the fixture's.
 - Use long names, a failed service and a truncated list, not only the good case.
 - Take a picture with `page.screenshot()` and keep it out of the repository.
+- The pictures in `README.md` and on the website come from one script: [web/e2e/screenshots](../web/e2e/screenshots/README.md). Run it after a visible change of a page that it shows.
 - In `web/`, `npx playwright test e2e/shell.spec.ts` runs one file. It builds the application first and serves it on `127.0.0.1:8791`.
 
 ## What to check
