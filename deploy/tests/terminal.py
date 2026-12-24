@@ -18,6 +18,7 @@ import os
 import pty
 import re
 import select
+import signal
 import struct
 import termios
 import time
@@ -41,6 +42,10 @@ class Terminal:
         environment = {name: value for name, value in environment.items() if value is not None}
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
+            # Tests that a shell started with "&" have these switched off, and so would
+            # everything below them. A real terminal starts nothing like that.
+            for name in (signal.SIGINT, signal.SIGQUIT):
+                signal.signal(name, signal.SIG_DFL)
             os.execvpe(command[0], command, environment)
         self.resize(cols, rows)
 

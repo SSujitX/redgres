@@ -330,9 +330,6 @@ from terminal import CTRL_C, DOWN, ENTER, UP, Terminal
 
 work = os.environ["work"]
 failed = 0
-# Nobody stops a question in the millisecond in which it appears. Bash sees a signal that
-# comes right before it begins to read only with the next key.
-ASKED = 0.2
 
 def server(name, **files):
     """A new server; R is its root."""
@@ -427,7 +424,6 @@ def _():
     t = start(root)
     t.wait("1.3.1")
     is_(re.findall(r"\d+\.\d+\.\d+", t.text()), ["1.10.0", "1.9.0", "1.8.0", "1.7.0", "1.6.0", "1.3.1"])
-    time.sleep(ASKED)
     t.type(CTRL_C)
     t.finish()
 
@@ -474,7 +470,6 @@ for where in ("question", "download", "installer"):
             root = server(f"stop-{where}-{how}".replace(" ", "").replace("+", ""), **files)
             t = start(root)
             t.wait("1.3.0")
-            time.sleep(ASKED)
             if where != "question":
                 t.type(ENTER)
                 t.wait("%" if where == "download" else "checked")
@@ -614,7 +609,6 @@ for where in ("question", "build"):
             root = server(f"dev-stop-{where}-{how}".replace(" ", "").replace("+", ""), build_slow="60")
             t = start(root, script=DEV)
             t.wait("Cancel")
-            time.sleep(ASKED)
             if where == "build":
                 t.type(ENTER)
                 t.wait("the web pages")

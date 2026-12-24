@@ -367,8 +367,6 @@ def ctrl_c_at_a_question(server):
     screen.wait("  PostgreSQL\n")
     screen.type(ENTER)
     screen.wait("8.8   the newest")
-    # bash can lose a signal in the instant before it waits for a key.
-    time.sleep(0.3)
     screen.type(CTRL_C)
     assert screen.finish() == 130
     assert not server.journal() and "goes on from here" not in screen.text(), screen.text()

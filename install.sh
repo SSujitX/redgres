@@ -2225,7 +2225,9 @@ redgres_run_program() {
   while :; do
     last=0
     wait "${program}" || last="$?"
-    [[ "${last}" -eq 127 ]] || rc="${last}"
+    # bash says -1 when the program ended in the moment the signal came: it told the status
+    # already.
+    [[ "${last}" -eq 127 || "${last}" -eq -1 ]] || rc="${last}"
     [[ -n "${signal}" ]] || break
     if [[ "${signal}" != INT ]]; then
       # Most send it to all, and then it knows already.
