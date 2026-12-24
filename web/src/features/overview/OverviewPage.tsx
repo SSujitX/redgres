@@ -121,7 +121,7 @@ export default function OverviewPage({
     }
     setDetails((before) => ({ ...before, ...found }));
     if (found.postgres_direct.kind === "ok") {
-      await loadTotals(controller);
+      void loadTotals(controller);
     }
   }
 

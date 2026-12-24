@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { StatusComponent } from "../../api/status";
 import OverviewPage from "./OverviewPage";
@@ -137,6 +137,7 @@ it("does not let the other figures wait for the size of the databases", async ()
   render(<OverviewPage statusComponents={components} statusLoading={false} />);
   await screen.findByText("18.7");
   expect(facts("PostgreSQL direct: Reachable")).toMatchObject({ Uptime: "1h 2m", Databases: "", Size: "" });
+  await waitFor(() => expect(document.querySelector(".status-map")).toHaveAttribute("aria-busy", "false"));
   arrive(Response.json({ ...databaseList, truncated: true }));
   expect(await screen.findByText("2+")).toBeInTheDocument();
   expect(facts("PostgreSQL direct: Reachable")).toMatchObject({ Databases: "2+", Size: "24.0\u00a0MB+" });
