@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import SettingsPage from "./SettingsPage";
 
 const answers: Record<string, unknown> = {
@@ -37,14 +37,17 @@ function open() {
   render(<SettingsPage csrf="c" onNavigate={() => {}} onSelectArticle={() => {}} onChangePassword={() => {}} />);
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 it("says once that the server does not answer, and one button asks for everything that is missing", async () => {
   const away = Object.keys(answers);
   const asked = stubServer(away);
   open();
   await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(1));
-  expect(screen.getByRole("alert")).toHaveTextContent(/^The settings could not be loaded\.$/);
+  expect(screen.getByRole("alert")).toHaveTextContent(/^Redgres did not answer, so the settings cannot be shown\.$/);
   expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
   // Every part says what is missing in it, and nothing looks as if it were turned off.
   for (const name of ["PostgreSQL", "Redis", "Logs and records"]) {
@@ -66,8 +69,102 @@ it("says once that the server does not answer, and one button asks for everythin
 it("keeps what was loaded, and names the rest as missing", async () => {
   stubServer(["/api/v1/settings/changes"]);
   open();
-  expect(await screen.findByRole("alert")).toHaveTextContent(/^Some settings could not be loaded\.$/);
+  expect(await screen.findByRole("alert")).toHaveTextContent(/^Redgres did not answer, so some settings cannot be shown\.$/);
   expect(await screen.findByRole("button", { name: "Open access" })).toBeEnabled();
   expect(await screen.findAllByRole("combobox")).toHaveLength(2);
   expect(screen.getAllByText("The switches are not loaded.")).toHaveLength(2);
+});
+
+it("says it at the part itself when only the records did not load, because a message above would move the switches", async () => {
+  const away = ["/api/v1/storage"];
+  stubServer(away);
+  open();
+  const records = screen.getByRole("region", { name: "Logs and records" });
+  expect(await within(records).findByRole("alert")).toHaveTextContent(
+    /^Redgres did not answer, so the sizes on the disk cannot be shown\.$/,
+  );
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
+  away.length = 0;
+  fireEvent.click(within(records).getByRole("button", { name: "Try again" }));
+  expect(within(records).getByRole("heading", { name: "Logs and records" })).toHaveFocus();
+  expect(await within(records).findAllByRole("combobox")).toHaveLength(2);
+});
+
+describe("a switch below who may connect", () => {
+  const pass = (milliseconds: number) => act(() => vi.advanceTimersByTimeAsync(milliseconds));
+  const usable = () => screen.getAllByRole("switch").filter((item) => !item.hasAttribute("disabled")).length;
+
+  /** The switches have their answer from the start; `state` answers who may connect. */
+  function stubAccess(state: { access: () => Promise<Response> }) {
+    const asked = { access: 0 };
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url !== "/api/v1/postgres/access") {
+        return Response.json(answers[url]);
+      }
+      asked.access += 1;
+      return Promise.race([
+        state.access(),
+        new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(new TypeError("aborted")))),
+      ]);
+    }));
+    return asked;
+  }
+
+  const answer = (more = {}) => {
+    const { access } = answers["/api/v1/postgres/access"] as { access: object };
+    return Response.json({ access: { ...access, ...more } });
+  };
+
+  it("cannot be used before that has its answer", async () => {
+    let arrive = (_: Response) => {};
+    stubAccess({ access: () => new Promise((done) => (arrive = done)) });
+    open();
+    expect(await screen.findByRole("combobox", { name: "Server logs" })).toBeInTheDocument();
+    expect(screen.getAllByRole("switch")).toHaveLength(6);
+    expect(usable()).toBe(0);
+    arrive(answer({ open: true }));
+    await waitFor(() => expect(usable()).toBe(6));
+    expect(screen.getByRole("button", { name: "Close access" })).toBeInTheDocument();
+  });
+
+  it("can be used after ten seconds without an answer, and a later answer then waits for the owner", async () => {
+    vi.useFakeTimers();
+    const state = { access: () => new Promise<Response>(() => {}) };
+    const asked = stubAccess(state);
+    open();
+    await pass(9_900);
+    expect(usable()).toBe(0);
+    await pass(200);
+    expect(usable()).toBe(6);
+    expect(screen.getByRole("alert")).toHaveTextContent(/^Redgres could not find out whether other computers may connect\.$/);
+    const before = asked.access;
+    state.access = async () => answer({ open: true });
+    await pass(60_000);
+    expect(asked.access).toBe(before);
+    expect(screen.queryByRole("button", { name: "Close access" })).not.toBeInTheDocument();
+
+    let arrive = (_: Response) => {};
+    state.access = () => new Promise((done) => (arrive = done));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "PostgreSQL" })).toHaveFocus();
+    expect(usable()).toBe(0);
+    arrive(answer({ open: true }));
+    await pass(0);
+    expect(usable()).toBe(6);
+    expect(screen.getByRole("button", { name: "Close access" })).toBeInTheDocument();
+  });
+
+  it("cannot be used while access is being changed, because its row grows when that is done", async () => {
+    vi.useFakeTimers();
+    let applying = true;
+    stubAccess({ access: async () => answer({ applying, open: !applying }) });
+    open();
+    await pass(0);
+    expect(screen.getAllByRole("switch")).toHaveLength(6);
+    expect(usable()).toBe(0);
+    applying = false;
+    await pass(2_000);
+    expect(usable()).toBe(6);
+  });
 });

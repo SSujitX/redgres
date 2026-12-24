@@ -34,7 +34,7 @@ function Switches() {
       <h2 tabIndex={-1}>PostgreSQL</h2>
       {changes.dialog}
       <ul>
-        <SwitchRows kinds={kinds} changes={changes} />
+        <SwitchRows kinds={kinds} changes={changes} still />
       </ul>
     </section>
   );

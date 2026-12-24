@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { withoutFirewall, type PostgresAccess } from "../../api/postgresAccess";
 import { WhenStamp } from "../../components/AuditText";
+import LoadProblem from "../../components/LoadProblem";
 import NameText from "../../components/NameText";
 import type { SectionId } from "../../nav";
 import { displayText } from "../../text/displayText";
@@ -91,9 +92,7 @@ export default function AccessSection({ csrf, access, onNavigate, onSelectArticl
         ) : null}
       </SettingRow>
       {state === null && silent ? (
-        <p className="form-warning" role="alert">
-          Redgres could not find out whether other computers may connect. This page keeps asking.
-        </p>
+        <LoadProblem text="Redgres could not find out whether other computers may connect." onRetry={access.askAgain} />
       ) : null}
       {state?.available && !state.applying && (state.failed || state.closed_because) ? (
         <Failure state={state} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />

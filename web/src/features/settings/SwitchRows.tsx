@@ -7,13 +7,15 @@ import SettingRow from "./SettingRow";
 type SwitchRowsProps = {
   kinds: ChangeKind[];
   changes: ChangePermissions;
+  /** False while something above can still grow and push the switches away. Until then none can be used. */
+  still: boolean;
 };
 
 /** What this console may do to stored data. Allowing takes the password, taking it back does not. */
-export default function SwitchRows({ kinds, changes }: SwitchRowsProps) {
+export default function SwitchRows({ kinds, changes, still }: SwitchRowsProps) {
   const [problem, setProblem] = useState<{ kind: ChangeKind; text: string } | null>(null);
 
-  if (changes.failed) {
+  if (changes.failure) {
     return (
       <li>
         <Missing>The switches are not loaded.</Missing>
@@ -45,7 +47,7 @@ export default function SwitchRows({ kinds, changes }: SwitchRowsProps) {
             aria-checked={found?.allowed === true}
             aria-labelledby={`${id}-name`}
             aria-describedby={failed ? `${id}-about ${id}-problem` : `${id}-about`}
-            disabled={!found || fixed}
+            disabled={!found || fixed || !still}
             onClick={(event) => {
               setProblem(null);
               if (found?.allowed) {

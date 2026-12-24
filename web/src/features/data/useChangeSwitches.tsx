@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { errorMessage } from "../../api/client";
+import { errorMessage, type ApiResult } from "../../api/client";
 import { fetchChangeSwitches, setChangeSwitch, type ChangeKind, type ChangeSwitch } from "../../api/settings";
 import Dialog from "../../components/Dialog";
 import { wrongOwnerPassword } from "../../components/DestructiveDialog";
@@ -63,7 +63,8 @@ export type PermissionState = "on" | "off" | "server-off" | "unknown";
  */
 export function useChangeSwitches(csrf: string) {
   const [switches, setSwitches] = useState<ChangeSwitch[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  /** What came instead of the switches. Nobody answered when it holds null. */
+  const [failure, setFailure] = useState<{ result: ApiResult<unknown> | null } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [asking, setAsking] = useState<{ kind: ChangeKind; proceed: () => void } | null>(null);
   const [password, setPassword] = useState("");
@@ -81,16 +82,16 @@ export function useChangeSwitches(csrf: string) {
         if (result.status === 200 && Array.isArray(result.body.switches)) {
           setSwitches(result.body.switches);
         } else {
-          setFailed(true);
+          setFailure({ result });
         }
       },
-      () => setFailed(!controller.signal.aborted),
+      () => setFailure(controller.signal.aborted ? null : { result: null }),
     );
     return () => controller.abort();
   }, [attempt]);
 
   function retry() {
-    setFailed(false);
+    setFailure(null);
     setAttempt((count) => count + 1);
   }
 
@@ -183,7 +184,7 @@ export function useChangeSwitches(csrf: string) {
     </Dialog>
   ) : null;
 
-  return { switches, failed, retry, state, withPermission, turnOff, dialog };
+  return { switches, failure, retry, state, withPermission, turnOff, dialog };
 }
 
 export type ChangePermissions = ReturnType<typeof useChangeSwitches>;
