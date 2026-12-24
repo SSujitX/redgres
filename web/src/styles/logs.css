@@ -39,6 +39,11 @@
   gap: var(--space-4);
 }
 
+/* The gap already keeps the parts apart. */
+.logs-unavailable > .load-problem {
+  margin: 0;
+}
+
 /* --------------------------------------------------------------- List */
 
 .log-sources {
