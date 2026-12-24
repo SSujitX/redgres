@@ -1394,12 +1394,18 @@ redgres_print_install_summary() {
   fi
 
   # Once closed, port 8989 never opens again, so nothing below may send anybody there.
-  local printed_open=0 closed=0 sign_in='sign in at bootstrap URL'
+  local printed_open=0 closed=0 ssh_only=0 way='Way back in' allow_from sign_in='sign in at bootstrap URL'
+  allow_from="$(redgres_summary_env_value REDGRES_BOOTSTRAP_ALLOW_FROM "${env_file}")"
+  # What the installers write when they do not know the address: port 8989 is for nobody.
+  if [[ "${allow_from}" == 127.0.0.1 ]]; then
+    ssh_only=1 way='Open      '
+    sign_in="sign in at ${console_url:-http://127.0.0.1:8790 through SSH}"
+  fi
   if ! redgres_bootstrap_port_open && [[ -e "$(dirname "${sqlite:-/var/lib/redgres/redgres.db}")/bootstrap.closed" ]]; then
     closed=1
     sign_in="sign in at ${console_url:-http://127.0.0.1:8790 through SSH}"
   fi
-  if redgres_bootstrap_port_open; then
+  if redgres_bootstrap_port_open && [[ "${ssh_only}" -eq 0 ]]; then
     if [[ -n "${base_url}" ]]; then
       printf '  \033[1mOpen\033[0m       %s\n' "${base_url}"
       printed_open=1
@@ -1417,7 +1423,7 @@ redgres_print_install_summary() {
     printf '  \033[1mConsole\033[0m    %s\n' "${console_url}"
   fi
 
-  if [[ "${printed_open}" -eq 0 && -n "${pub}" && ( "${baddr}" == 0.0.0.0:* || "${baddr}" == "[::]:"* ) ]]; then
+  if [[ "${printed_open}" -eq 0 && "${ssh_only}" -eq 0 && -n "${pub}" && ( "${baddr}" == 0.0.0.0:* || "${baddr}" == "[::]:"* ) ]]; then
     if redgres_bootstrap_port_open; then
       printf '  \033[1mOpen\033[0m       http://%s:%s\n' "${pub}" "${bport}"
       printed_open=1
@@ -1427,20 +1433,21 @@ redgres_print_install_summary() {
   fi
 
   if [[ "${baddr}" == 0.0.0.0:* || "${baddr}" == "[::]:"* ]]; then
-    local allow_from app_checks=0
-    allow_from="$(redgres_summary_env_value REDGRES_BOOTSTRAP_ALLOW_FROM "${env_file}")"
+    local app_checks=0
     if redgres_app_checks_bootstrap_source "${opt}/current/redgres"; then
       app_checks=1
     fi
-    if redgres_bootstrap_port_open; then
+    if [[ "${ssh_only}" -eq 1 && "${closed}" -eq 0 ]]; then
+      printf '  \033[0;33mBootstrap\033[0m  Port %s lets nobody in, because your address is not known here.\n' "${bport}"
+    elif redgres_bootstrap_port_open; then
       printf '  \033[0;33mBootstrap\033[0m  Open the printed URL now. Port %s closes for good %s.\n' "${bport}" \
         "$(redgres_bootstrap_closes "$(redgres_summary_env_value REDGRES_BOOTSTRAP_TTL "${env_file}")" "$(redgres_service_started_at)")"
     elif [[ "${closed}" -eq 1 ]]; then
       printf '  \033[0;33mBootstrap\033[0m  Port %s is closed for good.\n' "${bport}"
     fi
-    printf '  \033[0;33mWay back in\033[0m ssh -L 8790:127.0.0.1:8790 root@%s  then open http://127.0.0.1:8790 on your own computer\n' "${pub:-SERVER}"
+    printf '  \033[0;33m%s\033[0m ssh -L 8790:127.0.0.1:8790 root@%s  then open http://127.0.0.1:8790 on your own computer\n' "${way}" "${pub:-SERVER}"
     if [[ "${closed}" -eq 0 ]]; then
-      printf '  \033[0;33mAccess\033[0m     %s\n' "$(redgres_bootstrap_exposure "${allow_from}" "$(redgres_ufw_state)" "${app_checks}")"
+      [[ "${ssh_only}" -eq 1 ]] || printf '  \033[0;33mAccess\033[0m     %s\n' "$(redgres_bootstrap_exposure "${allow_from}" "$(redgres_ufw_state)" "${app_checks}")"
       printf '             Change the IP: REDGRES_BOOTSTRAP_ALLOW_FROM in %s, then systemctl restart redgres (and allow it in %s if on).\n' "${env_file}" "$(redgres_firewall_name)"
     fi
   fi
@@ -2277,11 +2284,41 @@ redgres_run_installer() {
 
 # --- the application alone ---
 
+# Sets ALLOWED to the address that may use port 8989. --yes asks for none: when it is not
+# known, the port lets nobody in, and SSH is the way.
+redgres_find_address() {
+  if [[ "${YES}" -eq 1 ]]; then
+    redgres_prompt_bootstrap_allow_ip() { return 1; }
+  fi
+  redgres_remember_bootstrap_source
+  ALLOWED="${REDGRES_BOOTSTRAP_ALLOW_FROM}"
+  [[ "${YES}" -eq 0 || -n "${ALLOWED}" ]] || ALLOWED=127.0.0.1
+}
+
+# The settings of a new installation.
+redgres_write_app_settings() {
+  local origin
+  origin="$(redgres_bootstrap_login_origin 8989)"
+  cat >"${ETC_ROOT}/redgres.env.next" <<EOF
+REDGRES_ENVIRONMENT=production
+REDGRES_ADDRESS=127.0.0.1:8790
+REDGRES_BOOTSTRAP_ADDRESS=0.0.0.0:8989
+REDGRES_BASE_URL=${origin}
+REDGRES_SQLITE_PATH=/var/lib/redgres/redgres.db
+REDGRES_COOKIE_SECURE=false
+REDGRES_BOOTSTRAP_ALLOW_FROM=${ALLOWED}
+REDGRES_BOOTSTRAP_UFW_REMOVE_CMD=/usr/libexec/redgres/bootstrap-ufw-remove.sh
+EOF
+  redgres_domain_secret_env_defaults >>"${ETC_ROOT}/redgres.env.next"
+  mv -fT "${ETC_ROOT}/redgres.env.next" "${ETC_ROOT}/redgres.env"
+}
+
 # ARGS: VERSION ARCHIVE CHANNEL. For a server that has its own databases.
 redgres_install_application() {
-  local version="$1" DEST ORIGIN MISSING
+  local version="$1" DEST MISSING ALLOWED=''
   ui_close
   HANDED_OVER=1
+  redgres_find_address
   DEST="${OPT_ROOT}/releases/${version}"
   mkdir -p "${ETC_ROOT}"
   redgres_ensure_app_identity
@@ -2291,22 +2328,7 @@ redgres_install_application() {
   install -m 0644 "${WORKDIR}/extract/VERSION" "${DEST}/VERSION"
   ln -sfn "${DEST}" "${OPT_ROOT}/current"
 
-  if [[ ! -f "${ETC_ROOT}/redgres.env" ]]; then
-    ORIGIN="$(redgres_bootstrap_login_origin 8989)"
-    redgres_remember_bootstrap_source
-    cat >"${ETC_ROOT}/redgres.env.next" <<EOF
-REDGRES_ENVIRONMENT=production
-REDGRES_ADDRESS=127.0.0.1:8790
-REDGRES_BOOTSTRAP_ADDRESS=0.0.0.0:8989
-REDGRES_BASE_URL=${ORIGIN}
-REDGRES_SQLITE_PATH=/var/lib/redgres/redgres.db
-REDGRES_COOKIE_SECURE=false
-REDGRES_BOOTSTRAP_ALLOW_FROM=${REDGRES_BOOTSTRAP_ALLOW_FROM}
-REDGRES_BOOTSTRAP_UFW_REMOVE_CMD=/usr/libexec/redgres/bootstrap-ufw-remove.sh
-EOF
-    redgres_domain_secret_env_defaults >>"${ETC_ROOT}/redgres.env.next"
-    mv -fT "${ETC_ROOT}/redgres.env.next" "${ETC_ROOT}/redgres.env"
-  fi
+  [[ -f "${ETC_ROOT}/redgres.env" ]] || redgres_write_app_settings
   redgres_ensure_domain_secret_env "${ETC_ROOT}/redgres.env" || true
   chmod 0660 "${ETC_ROOT}/redgres.env"
   chown root:redgres "${ETC_ROOT}/redgres.env"

@@ -974,6 +974,24 @@ check 'an installed application needs --force' all '[[ "${rc}" -eq 1 ]]' unchang
 install --force --yes
 check '--force replaces it through the transaction, and nothing else' all '[[ "${rc}" -eq 0 ]]' unchanged not_started 'printed "replaced 1.4.1 stable"'
 
+new_server alone-settings
+mkdir -p "${R}/etc/redgres"
+# The settings that the application alone gets, with what somebody would type at a question.
+settings() { # YES TYPED [ADDRESS]
+  rm -f "${R}/etc/redgres/redgres.env"
+  printf '%s\n' "$2" >"${R}/typed"
+  # shellcheck disable=SC2016 # for the other bash
+  env -u SSH_CONNECTION -u SSH_CLIENT PATH="${work}/bin:${PATH}" REDGRES_BOOTSTRAP_ALLOW_TTY="${R}/typed" REDGRES_BOOTSTRAP_PROC_ENVIRON='' \
+    REDGRES_BOOTSTRAP_WHO_LINE='' REDGRES_BOOTSTRAP_ALLOW_FROM="${3:-}" setsid -w bash -c 'eval "$(sed \$d "${R}/install.sh")"; YES="$1"; redgres_find_address; redgres_write_app_settings' - "$1" >"${R}/out" 2>&1
+}
+allowed() { grep -qx "REDGRES_BOOTSTRAP_ALLOW_FROM=$1" "${R}/etc/redgres/redgres.env"; }
+settings 0 203.0.113.50
+check 'the application alone asks for an address that it cannot see' allowed 203.0.113.50
+settings 1 203.0.113.50
+check 'with --yes it asks nothing, and port 8989 lets nobody in' allowed 127.0.0.1
+settings 1 '' 198.51.100.20
+check 'unless the address is known' allowed 198.51.100.20
+
 # --- install-dev.sh ---
 export dev_archive="--release-tarball WORK/redgres_0.0.0-dev.${newest:0:8}_linux_amd64.tar.gz"
 check 'Go and Node are the versions of the repository' all '[[ "$(sed -n "s/^go //p" "${repo}/go.mod")" == "${go_version}" ]]' \

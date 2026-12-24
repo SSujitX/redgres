@@ -578,11 +578,41 @@ redgres_run_installer() {
 
 # --- the application alone ---
 
+# Sets ALLOWED to the address that may use port 8989. --yes asks for none: when it is not
+# known, the port lets nobody in, and SSH is the way.
+redgres_find_address() {
+  if [[ "${YES}" -eq 1 ]]; then
+    redgres_prompt_bootstrap_allow_ip() { return 1; }
+  fi
+  redgres_remember_bootstrap_source
+  ALLOWED="${REDGRES_BOOTSTRAP_ALLOW_FROM}"
+  [[ "${YES}" -eq 0 || -n "${ALLOWED}" ]] || ALLOWED=127.0.0.1
+}
+
+# The settings of a new installation.
+redgres_write_app_settings() {
+  local origin
+  origin="$(redgres_bootstrap_login_origin 8989)"
+  cat >"${ETC_ROOT}/redgres.env.next" <<EOF
+REDGRES_ENVIRONMENT=production
+REDGRES_ADDRESS=127.0.0.1:8790
+REDGRES_BOOTSTRAP_ADDRESS=0.0.0.0:8989
+REDGRES_BASE_URL=${origin}
+REDGRES_SQLITE_PATH=/var/lib/redgres/redgres.db
+REDGRES_COOKIE_SECURE=false
+REDGRES_BOOTSTRAP_ALLOW_FROM=${ALLOWED}
+REDGRES_BOOTSTRAP_UFW_REMOVE_CMD=/usr/libexec/redgres/bootstrap-ufw-remove.sh
+EOF
+  redgres_domain_secret_env_defaults >>"${ETC_ROOT}/redgres.env.next"
+  mv -fT "${ETC_ROOT}/redgres.env.next" "${ETC_ROOT}/redgres.env"
+}
+
 # ARGS: VERSION ARCHIVE CHANNEL. For a server that has its own databases.
 redgres_install_application() {
-  local version="$1" DEST ORIGIN MISSING
+  local version="$1" DEST MISSING ALLOWED=''
   ui_close
   HANDED_OVER=1
+  redgres_find_address
   DEST="${OPT_ROOT}/releases/${version}"
   mkdir -p "${ETC_ROOT}"
   redgres_ensure_app_identity
@@ -592,22 +622,7 @@ redgres_install_application() {
   install -m 0644 "${WORKDIR}/extract/VERSION" "${DEST}/VERSION"
   ln -sfn "${DEST}" "${OPT_ROOT}/current"
 
-  if [[ ! -f "${ETC_ROOT}/redgres.env" ]]; then
-    ORIGIN="$(redgres_bootstrap_login_origin 8989)"
-    redgres_remember_bootstrap_source
-    cat >"${ETC_ROOT}/redgres.env.next" <<EOF
-REDGRES_ENVIRONMENT=production
-REDGRES_ADDRESS=127.0.0.1:8790
-REDGRES_BOOTSTRAP_ADDRESS=0.0.0.0:8989
-REDGRES_BASE_URL=${ORIGIN}
-REDGRES_SQLITE_PATH=/var/lib/redgres/redgres.db
-REDGRES_COOKIE_SECURE=false
-REDGRES_BOOTSTRAP_ALLOW_FROM=${REDGRES_BOOTSTRAP_ALLOW_FROM}
-REDGRES_BOOTSTRAP_UFW_REMOVE_CMD=/usr/libexec/redgres/bootstrap-ufw-remove.sh
-EOF
-    redgres_domain_secret_env_defaults >>"${ETC_ROOT}/redgres.env.next"
-    mv -fT "${ETC_ROOT}/redgres.env.next" "${ETC_ROOT}/redgres.env"
-  fi
+  [[ -f "${ETC_ROOT}/redgres.env" ]] || redgres_write_app_settings
   redgres_ensure_domain_secret_env "${ETC_ROOT}/redgres.env" || true
   chmod 0660 "${ETC_ROOT}/redgres.env"
   chown root:redgres "${ETC_ROOT}/redgres.env"

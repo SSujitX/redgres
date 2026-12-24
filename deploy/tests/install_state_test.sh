@@ -623,6 +623,16 @@ t 'the app-only summary says when the port closes and how to get back in' "${sum
   [[ "${out}" == *"Port 8989 is closed for good"* && "${out}" != *"16:32"* && "${out}" == *"ssh -L 8790:127.0.0.1:8790"* ]]
   [[ "${out}" != *"is OPEN"* && "${out}" != *Expected* && "${out}" != *"bootstrap URL"* && "${out}" == *"sign in at http://127.0.0.1:8790 through SSH"* ]]
   [[ "${out}" == *"\"\$(readlink -f /opt/redgres/current)/installer/install.sh\" rollback"* ]]'
+t 'when nobody may use port 8989, the app-only summary names only the way through SSH' "${summary_stubs}"'
+  eval "$(declare -f redgres_summary_env_value | sed "1s/redgres_summary_env_value/former/")"
+  redgres_summary_env_value() { if [[ "$1" == REDGRES_BOOTSTRAP_ALLOW_FROM ]]; then echo 127.0.0.1; else former "$1"; fi; }
+  for state in open closed; do
+    [[ "${state}" == open ]] || : >"${W}/bootstrap.closed"
+    out="$(redgres_print_install_summary 1.0.0 stable)"
+    [[ "${out}" != *"http://203.0.113.9"* && "${out}" != *"printed URL"* && "${out}" != *"bootstrap URL"* && "${out}" != *"8989/tcp from"* ]]
+    [[ "${out}" == *"ssh -L 8790:127.0.0.1:8790 root@203.0.113.9"* && "${out}" == *"sign in at http://127.0.0.1:8790 through SSH"* ]]
+  done
+  [[ "${out}" == *"closed for good"* ]]'
 t 'the app-only summary does not promise a working domain' "${summary_stubs}"'
   out="$(redgres_print_install_summary 1.0.0 stable)"
   [[ "${out}" == *"will not reach this server"* && "${out}" == *"cannot issue or renew certificates"* ]]
