@@ -1257,7 +1257,9 @@ export default function AclUsersPage({
             {connectionError && !detailError ? (
               <LoadProblem text={connectionError} onRetry={loadConnectionAgain} />
             ) : null}
-            {loadingConnection && !connection && shown && !shown.protected && !detailError ? <ConnectSkeleton username={selected} /> : null}
+            {loadingConnection && !connection && shown && !shown.protected && !detailError ? (
+              <ConnectSkeleton username={selected} enabled={shown.enabled} />
+            ) : null}
             {connection && detail && connection.maskedUrl !== "" ? (
               <HowToConnect
                 connection={connection}
@@ -1424,8 +1426,12 @@ function LedgerSkeleton() {
   );
 }
 
+function aboutUrl(enabled: boolean): string {
+  return enabled ? "Signs in as this user" : "This user is disabled. Redis refuses this URL until you enable it.";
+}
+
 /** Has the text that comes, unseen, so nothing below it moves when it is there. */
-function ConnectSkeleton({ username }: { username: string }) {
+function ConnectSkeleton({ username, enabled }: { username: string; enabled: boolean }) {
   return (
     <>
       <p className="visually-hidden" role="status">
@@ -1435,13 +1441,13 @@ function ConnectSkeleton({ username }: { username: string }) {
         <dl>
           <ConnectionRow
             label="URL"
-            about="Signs in as this user"
+            about={aboutUrl(enabled)}
             url={`redis://${username}:********@127.0.0.1:6380/0`}
             copy={{ disabled: true, busy: false, copied: false, onCopy: () => {} }}
           />
         </dl>
         <p className="muted-copy">The copied URL contains the real password.</p>
-        <UrlReachNote engine="redis" count={1} reach="server" onElsewhere={() => {}} />
+        {enabled ? <UrlReachNote engine="redis" count={1} reach="server" onElsewhere={() => {}} /> : null}
       </div>
     </>
   );
@@ -1503,9 +1509,7 @@ function HowToConnect({
       <dl>
         <ConnectionRow
           label="URL"
-          about={
-            enabled ? "Signs in as this user" : "This user is disabled. Redis refuses this URL until you enable it."
-          }
+          about={aboutUrl(enabled)}
           url={connection.maskedUrl}
           copy={present ? { disabled, busy, copied, onCopy } : undefined}
         />

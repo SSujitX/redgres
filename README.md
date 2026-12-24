@@ -301,7 +301,7 @@ The first removes everything, the second only the console. To delete **every** P
 
 - **The console listens on the server only.** You reach it through a Cloudflare Tunnel with Cloudflare Access, or through SSH. The one exception is port 8989: until your domain works, it is open for your own IP address, without encryption.
 - **The databases are closed.** PostgreSQL and PgBouncer let in only the addresses you name, only over TLS, and never an administrator. When Redgres can no longer renew these rules, it closes them to other computers by itself. Redis stays on the server.
-- **Passwords of databases are stored encrypted**, and shown when you ask. They never go into logs, the audit log or the address of a page.
+- **Passwords of databases and Redis users are stored encrypted**, and shown when you ask. They never go into logs, the audit log or the address of a page.
 - **Your own password is asked for** before data is changed, a database is dropped, the terminal opens or the server is updated. After repeated wrong passwords the sign-in is locked for a while.
 - **Dropping a database** also needs a backup from the last 24 hours that passed its restore test and was copied off the server.
 - **Every change is in the audit log**, without the values.

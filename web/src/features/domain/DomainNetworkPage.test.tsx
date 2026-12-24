@@ -553,7 +553,7 @@ describe("DomainNetworkPage", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
+    const { rerender } = render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
     expect(await screen.findByRole("button", { name: "Allow these people" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Close it now" })).not.toBeInTheDocument();
 
@@ -564,6 +564,12 @@ describe("DomainNetworkPage", () => {
     const step = screen.getByRole("region", { name: "Close the setup address" });
     expect(step).toHaveTextContent(
       "Open https://console.example.com and sign in there. The setup address on port 8989 then closes by itself. Go on in the new tab, because this page signs you out.",
+    );
+    // On port 8989 itself the page stops answering, and the password went there in plain text.
+    vi.stubGlobal("location", new URL("http://203.0.113.10:8989/domain"));
+    rerender(<DomainNetworkPage csrf={"csrf".padEnd(64, "1")} />);
+    expect(step).toHaveTextContent(
+      "Go on in the new tab, because this one stops working, and change your password there: here it was not encrypted.",
     );
     expect(within(step).getByRole("link", { name: "https://console.example.com" })).toHaveAttribute(
       "href",

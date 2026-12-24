@@ -2532,7 +2532,8 @@ BUILD
 
 # The name servers of the build. systemd opens an address with all its ports, so none is this
 # server itself, or the link-local address where a cloud tells a server its secrets (Azure has
-# another one for that). Prints one a line.
+# another one for that). 100.100.100.100 is Tailscale on this server,
+# and answers more than names there. Prints one a line.
 redgres_build_name_servers() {
   local file=/etc/resolv.conf server found=0
   # Behind the address of systemd-resolved are the real ones.
@@ -2541,7 +2542,7 @@ redgres_build_name_servers() {
   fi
   while read -r server; do
     case "${server,,}" in
-      169.254.* | fe[89ab]* | 168.63.129.16) continue ;;
+      169.254.* | fe[89ab]* | 168.63.129.16 | 100.100.100.100) continue ;;
     esac
     [[ "${server}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ || "${server}" =~ ^[0-9A-Fa-f]*:[0-9A-Fa-f:]+$ ]] || continue
     [[ "$(ip route get "${server}" 2>/dev/null)" =~ ^[0-9A-Fa-f] ]] || continue

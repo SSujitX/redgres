@@ -23,6 +23,7 @@ import Icon from "../../components/icons";
 import LoadProblem from "../../components/LoadProblem";
 import NameField from "../../components/NameField";
 import ServiceLead from "../../components/ServiceRow";
+import { isPrivateConnection } from "../../connection";
 import { Choice, DomainEndpointField, Step, type StepState } from "./DomainParts";
 import { DOMAIN_ENDPOINTS, type DomainEndpointDef } from "./endpoints";
 import { displayText } from "../../text/displayText";
@@ -1289,8 +1290,10 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
                       {displayText(consoleAddress)}
                     </a>{" "}
                     and sign in there. The setup address on port 8989 then closes by itself
-                    {isManual ? ", if a Cloudflare tunnel leads to the console" : ""}. Go on in the new tab, because this page
-                    signs you out.
+                    {isManual ? ", if a Cloudflare tunnel leads to the console" : ""}.{" "}
+                    {isPrivateConnection()
+                      ? "Go on in the new tab, because this page signs you out."
+                      : "Go on in the new tab, because this one stops working, and change your password there: here it was not encrypted."}
                   </>
                 )}
               </p>

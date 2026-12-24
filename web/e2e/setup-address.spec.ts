@@ -22,7 +22,7 @@ for (const width of [390, 1440]) {
 
     await openSetupAddress(page);
     await expect(note).toHaveText(
-      "This address is not encrypted, so a password you type or reveal here could be read on its way. Connect a domain: once you sign in there, this address closes by itself.",
+      "This address is not encrypted, so a password you type or reveal here could be read on its way. It closes when you sign in at your own domain.",
     );
     const title = (await page.getByRole("heading", { name: "Overview", level: 1 }).boundingBox())!;
     const box = (await note.boundingBox())!;
@@ -30,7 +30,7 @@ for (const width of [390, 1440]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 
     await page.route("**/api/v1/domain", (route) => route.fulfill({ json: { configured: false } }));
-    await note.getByRole("button", { name: "Connect a domain" }).click();
+    await note.getByRole("button", { name: "your own domain" }).click();
     await expect(page.getByRole("heading", { name: "Domain & Network", level: 1 })).toBeVisible();
     await expect(note).toHaveCount(0);
   });

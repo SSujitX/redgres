@@ -225,7 +225,8 @@ func WriteClosedState(sqlitePath string) error {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
-	for _, name := range []string{closedMarkerName, ufwRequestName} {
+	// The marker is last: when it is there, the request was written too.
+	for _, name := range []string{ufwRequestName, closedMarkerName} {
 		path := filepath.Join(dir, name)
 		if _, err := os.Lstat(path); err == nil {
 			continue

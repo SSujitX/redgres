@@ -555,6 +555,29 @@ func (s *Server) closeSetupAddress(ctx context.Context, r *http.Request, actor s
 	return s.cfg.SQLitePath != "", ""
 }
 
+// FinishSetupClose does the rest when Redgres stopped while the setup address closed:
+// the settings are changed first, and the marker and the request for the firewall rule
+// come after that. Settings that are not those of the stored domain were written by the
+// owner and stay as they are. Call it at the start, before anything is served.
+func (s *Server) FinishSetupClose(ctx context.Context) (bool, error) {
+	cfg := s.liveConfig()
+	if cfg.BootstrapAddress != "" || cfg.BootstrapUFWRemoveCmd == "" || !cfg.CookieSecure || bootstrap.MarkerPresent(cfg.SQLitePath) {
+		return false, nil
+	}
+	dep, err := (domainStore{s.db}).Get(ctx)
+	if errors.Is(err, errNoDeployment) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if origin := dep.consoleOrigin(); origin == "" || cfg.BaseURL != origin {
+		return false, nil
+	}
+	err = bootstrap.WriteClosedState(cfg.SQLitePath)
+	return err == nil, err
+}
+
 // stopSetupListener ends the listener in the background. It waits for requests that
 // the listener still answers, the one that closes it among them (force Close remains
 // the hard-cap timer path).

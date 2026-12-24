@@ -146,8 +146,7 @@ export function FirstSteps() {
       <H2>If the address does not open</H2>
       <p>
         Your internet address may have changed since the installation. Or you have signed in at your domain, and the
-        setup address is closed. On a server installed with 1.3.0 or older it closed 30 minutes after the start. Go in
-        through SSH instead. This way always works, also later.
+        setup address is closed. Go in through SSH instead. This way always works, also later.
       </p>
       <Example title="On your own computer">ssh -L 8790:127.0.0.1:8790 root@SERVER</Example>
       <p>
@@ -243,7 +242,8 @@ export function ConnectDomain() {
         </li>
         <li>
           Open the new address of the console in another tab and sign in there. The setup address on port 8989 then
-          closes by itself and never opens again. Go on in the new tab, because the old one gets no answer any more.
+          closes by itself and never opens again. Go on in the new tab, because the old one stops
+          working. If you created your account on port 8989, change your password now: there it was not encrypted.
         </li>
       </ol>
       <p>

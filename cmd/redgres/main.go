@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
@@ -119,18 +118,6 @@ func setupListener(cfg config.Config, handler http.Handler) (*bootstrap.Listener
 	return listener, nil
 }
 
-// finishSetupClose does the rest when Redgres stopped while the setup address closed:
-// the settings are changed first, and the marker and the request for the firewall rule
-// come after that.
-func finishSetupClose(cfg config.Config) (bool, error) {
-	if cfg.BootstrapAddress != "" || cfg.BootstrapUFWRemoveCmd == "" || !cfg.CookieSecure ||
-		!strings.HasPrefix(cfg.BaseURL, "https://") || bootstrap.MarkerPresent(cfg.SQLitePath) {
-		return false, nil
-	}
-	err := bootstrap.WriteClosedState(cfg.SQLitePath)
-	return err == nil, err
-}
-
 func run(args []string) error {
 	cfg, err := config.Load(args)
 	if err != nil {
@@ -219,7 +206,7 @@ func run(args []string) error {
 		}
 	} else if cfg.BootstrapAddress != "" {
 		log.Info("bootstrap skipped (already closed)")
-	} else if finished, err := finishSetupClose(cfg); err != nil {
+	} else if finished, err := api.FinishSetupClose(ctx); err != nil {
 		log.Error("the closing of the setup address could not be finished", slog.String("error", "its state could not be written"))
 	} else if finished {
 		log.Info("the closing of the setup address is finished; the firewall rule goes now")

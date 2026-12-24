@@ -529,3 +529,41 @@ func TestThePortStopsAnsweringAfterASignInOverTheDomain(t *testing.T) {
 		t.Fatal("a restart would open it again")
 	}
 }
+
+// The settings are changed first. What comes after that is done at the next start.
+func TestAClosingThatWasInterruptedIsFinishedAtTheStart(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change func(*Server)
+		want   bool
+	}{
+		"the settings are changed, the rest is missing": {func(*Server) {}, true},
+		"it is still open":                        {func(srv *Server) { srv.cfg.BootstrapAddress = "0.0.0.0:8989" }, false},
+		"no helper for the firewall":              {func(srv *Server) { srv.cfg.BootstrapUFWRemoveCmd = "" }, false},
+		"the owner's own proxy on that port":      {func(srv *Server) { srv.cfg.BaseURL = domainOrigin + ":8989" }, false},
+		"another address than that of the domain": {func(srv *Server) { srv.cfg.BaseURL = "https://other.example.com" }, false},
+		"no domain in Redgres":                    {func(srv *Server) { _ = (domainStore{srv.db}).Clear(context.Background()) }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, _, _ := setupAddressServer(t)
+			srv.cfg.BaseURL, srv.cfg.CookieSecure, srv.cfg.BootstrapAddress = domainOrigin, true, ""
+			srv.cfg.BootstrapUFWRemoveCmd = "/usr/libexec/redgres/bootstrap-ufw-remove.sh"
+			tc.change(srv)
+			request := bootstrap.UFWRemoveRequestPath(srv.cfg.SQLitePath)
+			finished, err := srv.FinishSetupClose(context.Background())
+			_, asked := os.Stat(request)
+			if err != nil || finished != tc.want || bootstrap.MarkerPresent(srv.cfg.SQLitePath) != tc.want || (asked == nil) != tc.want {
+				t.Fatalf("finished %v, err %v, firewall request %v", finished, err, asked)
+			}
+			if !tc.want {
+				return
+			}
+			// The helper took the request. It is not asked again at every start.
+			if err := os.Remove(request); err != nil {
+				t.Fatal(err)
+			}
+			if again, err := srv.FinishSetupClose(context.Background()); again || err != nil {
+				t.Fatalf("a second time: %v %v", again, err)
+			}
+		})
+	}
+}

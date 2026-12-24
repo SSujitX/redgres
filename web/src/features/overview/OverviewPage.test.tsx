@@ -42,9 +42,9 @@ it("says on the setup address that it is not encrypted, and leads to the domain"
   const onNavigate = vi.fn();
   render(<OverviewPage statusComponents={components} statusLoading={false} onNavigate={onNavigate} />);
   expect(screen.getByText(/^This address is not encrypted/)).toHaveTextContent(
-    /^This address is not encrypted, so a password you type or reveal here could be read on its way\. Connect a domain: once you sign in there, this address closes by itself\.$/,
+    /^This address is not encrypted, so a password you type or reveal here could be read on its way\. It closes when you sign in at your own domain\.$/,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Connect a domain" }));
+  fireEvent.click(screen.getByRole("button", { name: "your own domain" }));
   expect(onNavigate).toHaveBeenCalledExactlyOnceWith("domain");
 });
 

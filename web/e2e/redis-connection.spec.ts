@@ -10,10 +10,10 @@ const json = (route: Route, body: unknown, status = 200) =>
   route.fulfill({ status, contentType: "application/json", headers: { "Cache-Control": "no-store" }, body: JSON.stringify(body) });
 
 /** `saved` can change while the page is open, as after Rotate. */
-async function mockRedisUser(page: Page, state: { saved: string; reach?: string; connectionAfter?: Promise<void> }) {
+async function mockRedisUser(page: Page, state: { saved: string; enabled?: boolean; reach?: string; connectionAfter?: Promise<void> }) {
   const user = {
     username,
-    enabled: true,
+    enabled: state.enabled ?? true,
     key_pattern: "billing-queue:*",
     preset: "queue-worker",
     queue_kind: "lists",
@@ -76,11 +76,11 @@ for (const [width, height] of [[1440, 900], [1100, 800], [1024, 768], [768, 1024
   });
 }
 
-for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]] as const) {
-  test(`nothing moves when the URL arrives, at ${width} px`, async ({ shellPage: page }) => {
+for (const [width, height, enabled] of [[1440, 900, true], [1440, 900, false], [1024, 768, true], [390, 844, true], [390, 844, false]] as const) {
+  test(`nothing moves when the URL of a user that is ${enabled ? "enabled" : "disabled"} arrives, at ${width} px`, async ({ shellPage: page }) => {
     await page.setViewportSize({ width, height });
     let arrive = () => {};
-    await mockRedisUser(page, { saved: "present", connectionAfter: new Promise((resolve) => (arrive = resolve)) });
+    await mockRedisUser(page, { saved: "present", enabled, connectionAfter: new Promise((resolve) => (arrive = resolve)) });
     const details = await openRedisUser(page);
     const rotate = details.getByRole("button", { name: "Rotate" });
     await expect(details.getByText("Loading connection.")).toBeAttached();
