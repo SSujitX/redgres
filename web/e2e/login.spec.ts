@@ -42,6 +42,32 @@ test.describe("login viewports", () => {
   });
 });
 
+test("nothing stands beside the sign-in page, and the logo and the button of the theme stand on its edges", async ({ page }) => {
+  for (const [width, height] of [[768, 1024], [1024, 768], [1280, 800], [1600, 1000]]) {
+    await page.setViewportSize({ width, height });
+    await waitForLogin(page);
+    const right = await page.locator(".login-page").evaluate((node) => node.getBoundingClientRect().right);
+    expect(right, `${width}px`).toBe(width);
+  }
+  // A low window scrolls, and its bar stands on the ground of the drawing.
+  const grounds = await page.evaluate(() =>
+    [document.documentElement, document.querySelector(".login-art")!].map((node) => getComputedStyle(node).backgroundColor),
+  );
+  expect(grounds[0]).toBe(grounds[1]);
+
+  await page.setViewportSize({ width: 360, height: 800 });
+  await waitForLogin(page);
+  const edges = await page.evaluate(() => {
+    const field = document.querySelector("#username")!.getBoundingClientRect();
+    const logo = document.querySelector(".brand-logo-login")!.getBoundingClientRect();
+    const icon = document.querySelector(".theme-toggle svg")!.getBoundingClientRect();
+    // The picture begins with 6px of nothing, and the drawing of the icon ends 1px before its box.
+    return { left: logo.left + 6 - field.left, right: icon.right - 1 - field.right };
+  });
+  expect(edges).toEqual({ left: 0, right: 0 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+});
+
 test("login does not persist credentials", async ({ page }) => {
   await waitForLogin(page);
   await page.getByLabel("Username").fill("owner");

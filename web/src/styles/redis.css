@@ -192,7 +192,11 @@
   }
 }
 
+/* The ground of the chosen one is a value of the row. As a rule of its own for the dark theme it would also win in
+   high contrast, where the system has other colors. */
 .segmented {
+  --chosen: var(--surface);
+
   display: grid;
   grid-auto-columns: minmax(0, 1fr);
   grid-auto-flow: column;
@@ -226,17 +230,23 @@
 }
 
 .segmented label:has(:checked) {
-  background: var(--surface);
+  background: var(--chosen);
   box-shadow: var(--shadow-control);
   color: var(--ink);
 }
 
 :root[data-theme="dark"] .segmented {
+  --chosen: var(--surface-active);
+
   background: var(--surface-sunken);
 }
 
-:root[data-theme="dark"] .segmented label:has(:checked) {
-  background: var(--surface-active);
+/* Half of the way to the chosen one. */
+@media (hover: hover) and (pointer: fine) {
+  .segmented label:hover:not(:has(:checked, :disabled)) {
+    background: color-mix(in srgb, var(--chosen) 50%, transparent);
+    color: var(--ink);
+  }
 }
 
 .segmented label:has(:focus-visible) {

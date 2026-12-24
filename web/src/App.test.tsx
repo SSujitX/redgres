@@ -7184,13 +7184,13 @@ describe("App session and login", () => {
     const sidebar = await screen.findByRole("complementary", { name: "Redgres" });
     const topbar = document.querySelector<HTMLElement>(".topbar");
     expect(topbar).not.toBeNull();
-    expect(within(topbar as HTMLElement).getByLabelText("Aggregate health: Checking health")).toBeInTheDocument();
+    expect(within(topbar as HTMLElement).getByLabelText("Checking health. Open Health and backups")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Quick create" })).not.toBeInTheDocument();
     fireEvent.click(within(sidebar).getByRole("link", { name: "Databases" }));
     expect(await screen.findByRole("heading", { name: "Databases" })).toBeInTheDocument();
     expect(statusSignal?.aborted).toBe(false);
     releaseStatus();
-    expect(await within(topbar as HTMLElement).findByLabelText("Aggregate health: Healthy")).toBeInTheDocument();
+    expect(await within(topbar as HTMLElement).findByLabelText("Health: Healthy. Open Health and backups")).toBeInTheDocument();
     expect(fetch.mock.calls.filter((call) => isStatusUrl(String(call[0])))).toHaveLength(1);
   });
 
@@ -7232,7 +7232,7 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    const aggregate = await screen.findByLabelText("Aggregate health: Degraded");
+    const aggregate = await screen.findByLabelText("Health: Degraded. Open Health and backups");
     expect(aggregate).toHaveTextContent("Degraded");
     expect(aggregate).toHaveClass("aggregate-health-degraded");
     expect(aggregate).not.toHaveTextContent(/host|dsn|url/i);
@@ -7258,7 +7258,7 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    expect(await screen.findByLabelText("Aggregate health: Healthy")).toHaveClass(
+    expect(await screen.findByLabelText("Health: Healthy. Open Health and backups")).toHaveClass(
       "aggregate-health-healthy",
     );
   });
@@ -7275,7 +7275,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so it is not known what is running.");
-    expect(await screen.findByLabelText("Aggregate health: No answer")).toHaveClass(
+    expect(await screen.findByLabelText("Health: No answer. Open Health and backups")).toHaveClass(
       "aggregate-health-unavailable",
     );
     expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();
@@ -7373,14 +7373,14 @@ describe("App session and login", () => {
     });
     render(<App />);
     expect(await screen.findByText("Loading component status.")).toHaveAttribute("role", "status");
-    expect(screen.getByLabelText("Aggregate health: Checking health")).toBeInTheDocument();
+    expect(screen.getByLabelText("Checking health. Open Health and backups")).toBeInTheDocument();
     // The parts of the server are known; how they are is not, and the page says nothing about it.
     expect(screen.getByRole("heading", { name: "Redgres state" }).closest("[inert]")).not.toBeNull();
     expect(screen.queryByText(/^(Reachable|Unavailable|Not set up)$/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/^Redgres state:/)).not.toBeInTheDocument();
     release();
     expect(await screen.findByLabelText("Redgres state: Reachable")).toBeInTheDocument();
-    expect(screen.getByLabelText("Aggregate health: Degraded")).toBeInTheDocument();
+    expect(screen.getByLabelText("Health: Degraded. Open Health and backups")).toBeInTheDocument();
     expect(screen.queryByText("Loading component status.")).not.toBeInTheDocument();
   });
 

@@ -162,6 +162,9 @@ function markFound(root: HTMLElement | null, target: HTMLElement) {
   document.addEventListener("pointerdown", clear, { once: true, capture: true });
 }
 
+/** The list fades out over its last lines, as far as there is more below, and at most this far (components.css). */
+const fade = 40;
+
 /** Beside an article the contents scroll on their own. The page itself must not move. */
 function showInList(list: HTMLElement | null, id: string) {
   const entry = list?.querySelector<HTMLElement>(`[data-article="${id}"]`);
@@ -170,7 +173,8 @@ function showInList(list: HTMLElement | null, id: string) {
   }
   const view = list.getBoundingClientRect();
   const box = entry.getBoundingClientRect();
-  if (box.top < view.top || box.bottom > view.bottom) {
+  const below = list.scrollHeight - list.clientHeight - list.scrollTop;
+  if (box.top < view.top || box.bottom > view.bottom - Math.min(fade, below)) {
     list.scrollTop += box.top - view.top - view.height / 3;
   }
 }

@@ -20,7 +20,7 @@
     )::before,
   .log-line .log-level::before,
   .nav-item .nav-item-open,
-  .topbar-health .health-mark {
+  .topbar-health:is(.aggregate-health-healthy, .aggregate-health-unavailable) .health-mark {
     background: CanvasText;
     forced-color-adjust: none;
   }
@@ -30,15 +30,9 @@
     background: none;
   }
 
-  /* Three states and one color, so each has a shape of its own: a dot, an open diamond, a full one. */
-  .topbar-health .aggregate-health-degraded .health-mark {
-    border: 2px solid CanvasText;
-    background: none;
-  }
-
-  .topbar-health .aggregate-health-loading .health-mark {
-    border: 1px solid CanvasText;
-    background: none;
+  /* Its shapes are the same in color. */
+  .topbar-health .health-mark {
+    border-color: CanvasText;
   }
 
   /* What would be a card or a bar without a line around it. */
@@ -53,13 +47,6 @@
   .owner-dropdown,
   .nav-drawer {
     outline: 1px solid CanvasText;
-  }
-
-  /* Under 1024px the word beside the health mark is a tooltip. */
-  @media (max-width: 1023px) {
-    .topbar-health .aggregate-health-copy {
-      outline: 1px solid;
-    }
   }
 
   .storage-bar > span {

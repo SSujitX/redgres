@@ -43,6 +43,7 @@ A dash marks a page that stands alone in the menu.
 - The title in the browser tab is the group and the page as the menu names them, or the title of the open article.
 - Navigation entries are links. Ctrl/Cmd-click or a middle click opens the page in a new tab; a plain click stays in the console.
 - The rail, 768 to 1023px, holds icons only and always shows every page. A label appears on hover and on keyboard focus. In a window too low for all icons the rail scrolls, and the labels are left to screen readers.
+- The menu begins at the top and ends at the lower edge of the window in all three forms: **API and MCP**, **Settings** and **Documentation** stand there, and the room of a high window is above them. Opening or folding a tree does not move them while there is room.
 - Every page stays reachable in a low window: entries and gaps get smaller first, and what still does not fit scrolls, with a fade at the lower edge that is never larger than what is out of sight. For a mouse, the whole menu fits with everything unfolded from 640px of height on, which is a small laptop.
 - The drawer, below 768px, opens with **Open menu** and starts on the current page, or on the name of its group while that is folded. It closes on selection, Escape, **Close menu** or a press on the backdrop.
 - **Create database** is a plus on the Databases row of the sidebar and the drawer. It is there only while a PostgreSQL page is open.
@@ -54,7 +55,7 @@ A dash marks a page that stands alone in the menu.
 - The words are **Healthy**, **Degraded**, **No answer** and **Checking health**.
 - It is never green when nobody knows. Without an answer of the server the word is **No answer**, on every page.
 - Healthy means that Redgres state, PostgreSQL direct, PgBouncer and Redis each report reachable or are not set up. Tool links do not count.
-- It stands in the top bar on every page and opens Health and backups. The word stands beside the mark from 1024px on; below that it shows on hover and focus.
+- It stands in the top bar on every page and opens Health and backups. The word stands beside the mark at every width, and each word has a mark of its own shape. A screen reader hears "Health: Healthy. Open Health and backups", and every change by itself.
 - One part of the shell reads the state, and every page shows that same answer. It reads when the console opens, when Overview or Health and backups asks, when Live stats sees a service stop or come back, when the server falls silent or answers again, after every run on Updates and clean-up, and when the window comes back into view after a minute or more.
 - Between these it asks by itself, only in a window that is in view: every 5 minutes while all is well, because on most pages nothing else would notice a stop, and every 15 seconds while it is not, because a service that starts needs seconds.
 - What it asks by itself does not count as use of the session, and it waits while something typed or a password shown once would be lost.

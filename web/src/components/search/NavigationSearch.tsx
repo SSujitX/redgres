@@ -244,7 +244,7 @@ export default function NavigationSearch({
           className="search-input"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search pages, databases, and ACL users"
+          placeholder="Page, database, ACL user"
           aria-label="Search pages, databases, and ACL users"
           aria-describedby={countId}
           aria-invalid={tooLong || undefined}

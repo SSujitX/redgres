@@ -109,6 +109,13 @@ a {
   text-decoration-color: var(--line-strong);
 }
 
+/* Every underlined word to press answers in the same way: its line takes the color of the text. */
+@media (hover: hover) and (pointer: fine) {
+  :is(a, .link-button, .doc-link):hover:not(:disabled, [aria-disabled="true"]) {
+    text-decoration-color: currentcolor;
+  }
+}
+
 code,
 .identifier {
   font-family: var(--font-mono);
@@ -158,8 +165,9 @@ code {
   font-size: 0;
 }
 
-/* An option or a path moves to the next line whole. It breaks only when it is longer than the line. */
-.command-text > span > span {
+/* An option or a path moves to the next line whole. Only when it is longer than the line it breaks, between its names,
+   which move whole in the same way. */
+.command-text > span span {
   display: inline-block;
   max-width: 100%;
   text-indent: 0;
@@ -299,12 +307,13 @@ button {
   transition: none !important;
 }
 
-:where(button, .nav-item, .brand-home, .text-button) {
+:where(button, a) {
   -webkit-tap-highlight-color: transparent;
   transition:
     background-color var(--motion-fast) ease,
     border-color var(--motion-fast) ease,
     color var(--motion-fast) ease,
+    text-decoration-color var(--motion-fast) ease,
     transform var(--motion-fast) var(--ease-out);
 }
 
@@ -469,9 +478,15 @@ select {
   }
 }
 
+/* Every field and every list answers the pointer in the same way, wherever it stands. */
 @media (hover: hover) and (pointer: fine) {
-  :where(.field-stack, .value-field, .domain-page, .login-form) :where(input:not([type="checkbox"], [type="radio"], [readonly]), textarea):hover,
-  :root select:hover:not(:disabled, :focus-visible, [aria-disabled="true"]) {
+  :root
+    :is(input:not([type="checkbox"], [type="radio"], [readonly]), select, textarea):hover:not(
+      :disabled,
+      :focus-visible,
+      [aria-disabled="true"],
+      [aria-invalid="true"]
+    ) {
     border-color: var(--faint);
   }
 }
@@ -957,9 +972,11 @@ label {
   }
 }
 
-/* The same for a list that goes on below: the pages, the logs, the articles beside an open one. */
+/* The same for a list that goes on below: the pages, the logs, the articles beside an open one. What gets the focus in
+   it stands above the fade. */
 @supports (animation-timeline: scroll()) {
   :is(.app-nav, .log-sources, .docs-page-reading .docs-index) {
+    scroll-padding-bottom: 40px;
     mask-image: linear-gradient(to top, transparent, black var(--edge));
     animation: more-to-the-side linear both;
     animation-timeline: scroll(self block);

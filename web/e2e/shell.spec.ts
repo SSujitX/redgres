@@ -22,6 +22,16 @@ const pages = [
   "API and MCP", "Settings", "Documentation",
 ];
 
+/** How far two colours of the browser, written as rgb(), are apart. */
+function contrast(one: string, other: string): number {
+  const light = (color: string) => {
+    const [r, g, b] = color.match(/[\d.]+/g)!.map((part) => Number(part) / 255).map((part) => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
+  };
+  const [low, high] = [light(one), light(other)].sort((a, b) => a - b);
+  return high / low;
+}
+
 const viewports = [
   { name: "320x800", width: 320, height: 800 },
   { name: "360x800", width: 360, height: 800 },
@@ -208,14 +218,14 @@ test.describe("responsive navigation", () => {
     expect(page).toBe(1720);
   });
 
-  test("the status stays in the top bar, with its word where there is room", async ({ shellPage }) => {
-    const topbarHealth = shellPage.locator(".topbar-health").getByLabel("Aggregate health: Healthy");
+  test("the status stays in the top bar, with its word at every width", async ({ shellPage }) => {
+    const topbarHealth = shellPage.locator("header").getByRole("button", { name: "Health: Healthy. Open Health and backups" });
     const word = topbarHealth.getByText("Healthy");
     await expect(shellPage.locator(".app-sidebar").getByText("Healthy")).toHaveCount(0);
 
     await shellPage.setViewportSize({ width: 1280, height: 800 });
     await expect(topbarHealth).toBeVisible();
-    await expect(word).toHaveCSS("opacity", "1");
+    await expect(word).toBeInViewport({ ratio: 1 });
 
     // The ground of the sidebar reaches the end of the page, also where the page is longer than the window.
     const ground = await shellPage.locator(".shell-content").evaluate((shell) => ({
@@ -226,16 +236,69 @@ test.describe("responsive navigation", () => {
 
     await shellPage.setViewportSize({ width: 768, height: 1024 });
     await expect(topbarHealth).toBeVisible();
-    await expect(word).toHaveCSS("opacity", "0");
+    await expect(word).toBeInViewport({ ratio: 1 });
 
     await shellPage.setViewportSize({ width: 360, height: 800 });
     await expect(topbarHealth).toBeVisible();
-    await expect(word).toHaveCSS("opacity", "0");
-    await expect(topbarHealth).toHaveAttribute("aria-label", "Aggregate health: Healthy");
+    await expect(word).toBeInViewport({ ratio: 1 });
     await expect(shellPage.locator(".help-button")).not.toBeVisible();
     await expect(shellPage.getByRole("button", { name: "Search" })).toBeVisible();
     await expect(shellPage.getByRole("button", { name: "owner" })).toBeVisible();
   });
+});
+
+test("the word of the health fits beside everything in the bar, and each state has a mark of its own shape", async ({ shellPage: page }) => {
+  await page.route("**/api/v1/session", (route) =>
+    route.fulfill({ json: { owner: { username: "owner-of-the-whole-console" }, csrf_token: CSRF_CANARY, request_id: "a".repeat(32), tool_links: {} } }),
+  );
+  const shapes: string[] = [];
+  for (const state of ["ok", "unavailable", "silent", "asked"]) {
+    await page.route(/\/api\/v1\/status(\?.*)?$/, (route) => {
+      if (state === "asked") {
+        return;
+      }
+      return state === "silent"
+        ? route.abort("connectionrefused")
+        : route.fulfill({
+            json: {
+              components: ["redgres_state", "postgres_direct", "pgbouncer", "redis", "tool_links"].map((id) =>
+                id === "redis" && state !== "ok" ? { id, state, reason: "unreachable" } : { id, state: "ok" },
+              ),
+              request_id: "a".repeat(32),
+            },
+          });
+    });
+    await page.goto("/audit");
+    const button = page.getByRole("button", { name: /Open Health and backups$/ });
+    await expect(button).toHaveText({ ok: "Healthy", unavailable: "Degraded", silent: "No answer", asked: "Checking health" }[state]!);
+    shapes.push(
+      await button.locator(".health-mark").evaluate((mark) => {
+        const { borderRadius, transform, backgroundColor } = getComputedStyle(mark);
+        return [borderRadius, transform === "none" ? "straight" : "turned", backgroundColor === "rgba(0, 0, 0, 0)" ? "open" : "full"].join(" ");
+      }),
+    );
+    // From wide to narrow, as a window is dragged.
+    for (const width of [1280, 1024, 1023, 768, 767, 600, 480, 414, 360, 320]) {
+      await page.setViewportSize({ width, height: 700 });
+      const bar = await page.evaluate(() => {
+        const items = [...document.querySelectorAll<HTMLElement>(".topbar > button, .topbar-end > :not(.visually-hidden)")]
+          .map((item) => item.getBoundingClientRect())
+          .filter((box) => box.width > 0);
+        const word = document.querySelector<HTMLElement>(".aggregate-health-copy")!;
+        return {
+          page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          right: Math.max(...items.map((box) => box.right)) - document.documentElement.clientWidth,
+          over: Math.max(...items.slice(1).map((box, index) => items[index].right - box.left)),
+          cut: word.scrollWidth - word.clientWidth,
+        };
+      });
+      expect(bar.page, `${state} at ${width}px`).toBeLessThanOrEqual(0);
+      expect(bar.right, `${state} at ${width}px`).toBeLessThanOrEqual(0);
+      expect(bar.over, `${state} at ${width}px`).toBeLessThanOrEqual(0);
+      expect(bar.cut, `${state} at ${width}px`).toBeLessThanOrEqual(0);
+    }
+  }
+  expect(new Set(shapes).size, shapes.join(", ")).toBe(4);
 });
 
 test("the mark follows what Live stats sees, and is not green when the server is silent", async ({ shellPage: page }) => {
@@ -413,6 +476,20 @@ test.describe("global search", () => {
       expect(box!.height, `${width}px`).toBeGreaterThan(14);
       await shellPage.keyboard.press("Escape");
     }
+  });
+
+  test("the hint of the search is not cut on a phone", async ({ shellPage }) => {
+    await shellPage.setViewportSize({ width: 320, height: 700 });
+    await shellPage.getByRole("button", { name: "Search", exact: true }).click();
+    const field = shellPage.getByLabel("Search pages, databases, and ACL users");
+    await expect(field).toBeFocused();
+    const spare = await field.evaluate((node: HTMLInputElement) => {
+      const { fontWeight, fontSize, fontFamily } = getComputedStyle(node);
+      const pen = document.createElement("canvas").getContext("2d")!;
+      pen.font = `${fontWeight} ${fontSize} ${fontFamily}`;
+      return node.clientWidth - pen.measureText(node.placeholder).width;
+    });
+    expect(spare).toBeGreaterThanOrEqual(0);
   });
 
   test("mobile search opens full-screen", async ({ shellPage }) => {
@@ -602,6 +679,105 @@ test.describe("page navigation", () => {
     await expect(nav.getByRole("link", { name: "Updates and clean-up" })).toHaveCSS("height", "24px");
   });
 
+  /** Where the rows of the menu stand in the window. */
+  const rowsOf = (page: Page, menu: string) =>
+    page.locator(`${menu} .app-nav`).evaluate((nav) => {
+      const rows = [...nav.querySelectorAll<HTMLElement>("a, .nav-tree-name")].filter((row) => row.offsetHeight > 0).map((row) => row.getBoundingClientRect());
+      const own = [...nav.querySelectorAll<HTMLElement>(".nav-group:not(.nav-tree) a")].map((row) => row.getBoundingClientRect());
+      return {
+        first: rows[0].top,
+        below: window.innerHeight - rows.at(-1)!.bottom,
+        beside: rows[0].left,
+        // Between the end of the last tree and the pages that end the menu, and between those.
+        room: own[1].top - rows[rows.length - 4].bottom,
+        close: own[2].top - own[1].bottom,
+      };
+    });
+
+  test("the menu begins at the top and ends at the lower edge of every window", async ({ shellPage }) => {
+    for (const [width, height] of [
+      [1280, 640], [1280, 689], [1280, 690], [1280, 731], [1280, 747], [1280, 797], [1280, 800], [1024, 768], [1280, 881], [1600, 1000], [1920, 1080], [2560, 1440],
+      [900, 696], [900, 784], [900, 800], [900, 834], [900, 918], [768, 1008], [768, 1024], [820, 1180],
+    ]) {
+      await shellPage.setViewportSize({ width, height });
+      const at = await rowsOf(shellPage, ".app-sidebar");
+      const size = `${width}x${height}`;
+      expect(await overflowing(shellPage), size).toBe(0);
+      expect(at.first, size).toBe(68);
+      // As far from the lower edge as from the left one.
+      expect(at.below, size).toBeCloseTo(12, 1);
+      expect(at.beside, size).toBe(12);
+      expect(at.close, size).toBe(2);
+      expect(at.room, size).toBeGreaterThanOrEqual(6);
+    }
+  });
+
+  test("a tree opens into the free room, and the end of the menu stands still", async ({ shellPage }) => {
+    await shellPage.setViewportSize({ width: 1600, height: 1000 });
+    const nav = shellPage.getByRole("navigation", { name: "Primary" });
+    for (const name of ["Server", "Redis"]) {
+      for (const open of ["false", "true"]) {
+        const button = nav.getByRole("button", { name });
+        const seen = await button.evaluate(async (tree) => {
+          const nav = tree.closest(".app-nav")!;
+          const last = [...nav.querySelectorAll("a")].at(-1)!;
+          const first = nav.querySelector("a")!;
+          const pages = tree.parentElement!.querySelector(".nav-tree-pages")!;
+          const ends = [last.getBoundingClientRect().bottom];
+          const starts = [first.getBoundingClientRect().top];
+          const heights = [pages.getBoundingClientRect().height];
+          (tree as HTMLElement).click();
+          for (const start = performance.now(); performance.now() - start < 400; ) {
+            await new Promise(requestAnimationFrame);
+            ends.push(last.getBoundingClientRect().bottom);
+            starts.push(first.getBoundingClientRect().top);
+            heights.push(pages.getBoundingClientRect().height);
+          }
+          const span = (all: number[]) => Math.max(...all) - Math.min(...all);
+          return { end: span(ends), start: span(starts), moved: span(heights), between: heights.filter((height) => height > Math.min(...heights) + 1 && height < Math.max(...heights) - 1).length };
+        });
+        await expect(button).toHaveAttribute("aria-expanded", open);
+        expect(seen.end, `${name} ${open}`).toBeLessThan(0.1);
+        expect(seen.start, `${name} ${open}`).toBe(0);
+        // It moves in steps and does not jump.
+        expect(seen.moved, `${name} ${open}`).toBeGreaterThan(100);
+        expect(seen.between, `${name} ${open}`).toBeGreaterThan(1);
+      }
+    }
+  });
+
+  test("the drawer ends at the lower edge of a high window", async ({ shellPage }) => {
+    await shellPage.setViewportSize({ width: 414, height: 1300 });
+    await shellPage.getByRole("button", { name: "Open menu" }).click();
+    await expect.poll(async () => (await rowsOf(shellPage, ".nav-drawer")).beside).toBe(12);
+    const at = await rowsOf(shellPage, ".nav-drawer");
+    expect(at.below).toBeCloseTo(12, 1);
+    expect(at.room).toBeGreaterThan(100);
+  });
+
+  test("the row under the mouse is weaker than the open page, in both themes", async ({ shellPage }) => {
+    await shellPage.setViewportSize({ width: 1280, height: 800 });
+    const nav = shellPage.getByRole("navigation", { name: "Primary" });
+    for (const colorScheme of ["light", "dark"] as const) {
+      await shellPage.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      const row = nav.getByRole("link", { name: "Keys" });
+      await row.hover();
+      const [ground, hover, open] = await Promise.all([
+        shellPage.evaluate(() => {
+          const probe = document.body.appendChild(document.createElement("i"));
+          probe.style.color = "var(--canvas)";
+          const { color } = getComputedStyle(probe);
+          probe.remove();
+          return color;
+        }),
+        row.evaluate((node) => getComputedStyle(node).backgroundColor),
+        nav.getByRole("link", { name: "Overview", exact: true }).evaluate((node) => getComputedStyle(node).backgroundColor),
+      ]);
+      expect(contrast(hover, ground), colorScheme).toBeGreaterThan(1.04);
+      expect(contrast(open, ground), colorScheme).toBeGreaterThan(contrast(hover, ground));
+    }
+  });
+
   test("a menu that is higher than the window scrolls to its end, and the health stays in view", async ({ shellPage }) => {
     await shellPage.setViewportSize({ width: 1280, height: 560 });
     const nav = shellPage.getByRole("navigation", { name: "Primary" });
@@ -611,7 +787,7 @@ test.describe("page navigation", () => {
     await nav.hover();
     await shellPage.mouse.wheel(0, 600);
     await expect(last).toBeInViewport({ ratio: 1 });
-    await expect(shellPage.locator("header").getByLabel("Aggregate health: Healthy")).toBeInViewport({ ratio: 1 });
+    await expect(shellPage.locator("header").getByRole("button", { name: /^Health: Healthy/ })).toBeInViewport({ ratio: 1 });
     expect(await shellPage.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   });
 
@@ -643,6 +819,21 @@ test.describe("page navigation", () => {
         );
       });
       expect(room, `${width}x${height}`).toBeGreaterThanOrEqual(4);
+    }
+  });
+
+  test("every page ends at the same right edge", async ({ shellPage }) => {
+    for (const width of [1280, 1920]) {
+      await shellPage.setViewportSize({ width, height: 1000 });
+      for (const [path, line] of [["/audit", ".audit-grid-wrap"], ["/settings", ".setting-rows > li"], ["/docs", ".docs-group"], ["/system", ".service-row"]]) {
+        await shellPage.goto(path);
+        await expect(shellPage.locator(line).first()).toBeVisible();
+        const gap = await shellPage.locator(line).first().evaluate((node) => {
+          const main = node.closest("main")!;
+          return main.getBoundingClientRect().right - parseFloat(getComputedStyle(main).paddingRight) - node.getBoundingClientRect().right;
+        });
+        expect(gap, `${path} at ${width}px`).toBeCloseTo(0, 1);
+      }
     }
   });
 

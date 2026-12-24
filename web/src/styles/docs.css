@@ -1,7 +1,6 @@
 /* Documentation: grouped contents, and one column of text to read. */
 
 .docs-group {
-  max-width: 1120px;
   padding-block: var(--space-5) var(--space-4);
   border-top: 1px solid var(--line);
 }
@@ -155,9 +154,16 @@
   text-underline-offset: 3px;
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .doc-link:hover {
-    text-decoration-color: currentcolor;
+/* It is as high as its text. The finger gets the room around it. */
+@media (pointer: coarse) {
+  .doc-link {
+    position: relative;
+  }
+
+  .doc-link::before {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc(50% - 22px)) -8px;
   }
 }
 

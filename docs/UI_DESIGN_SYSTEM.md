@@ -27,7 +27,8 @@ Tokens live in `web/src/styles/tokens.css`; feature code never uses raw color va
 |---|---:|---:|---|
 | `surface` | `#FFFFFF` | `#14181D` | The workspace |
 | `canvas` | `#F7F8FA` | `#0F1215` | Sidebar and the rare quiet block |
-| `surface-raised`, `-sunken`, `-hover`, `-active` | | | Floating things, wells, and the hover and pressed state of a row |
+| `surface-raised`, `-sunken`, `-hover`, `-active` | | | Floating things, wells, a row under the pointer, and a row that is chosen or pressed |
+| `canvas-hover` | `#EFF2F5` | `#1B2026` | A row of the menu under the pointer |
 | `ink` / `ink-soft` / `muted` | `#17202A` / `#3A4653` / `#5A6673` | `#EDF0F3` / `#C5CCD4` / `#97A2AE` | Text, from the wordmark |
 | `line` / `line-strong` | `#E6EAEE` / `#D0D7DE` | `#252C34` / `#37414C` | Hairlines / control borders |
 | `accent` | ink | ink | Primary buttons. Ink, so that no engine or status color ever means "click me" |
@@ -57,8 +58,9 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 - Radius: 6px for a part inside a control, 8px controls, 12px surfaces, 16px dialogs.
 - Only things that float (menus, dialogs, tooltips) have a shadow.
 - Controls are 36px high for a mouse, and 44px for touch and on every screen under 768px (`--control`). Text fields in a form are 40px, those in a toolbar (search, filter) 36px, and the page-size menu 28px. All of them grow to 44px in the same cases.
+- What stands closer than 44px for touch, like a link in a text, keeps its look and gets the room around it (`.link-button`, `.doc-link`).
 - Every text field and list has letters of 16px (`--text-md`) for touch and under 768px, the sign-in included; with smaller ones iOS zooms into the page. One rule in `components.css` says so for all of them. Do not set a size of its own on a field for these cases.
-- Page content is at most 1720px wide (`--content-width`) and centred in the space beside the sidebar. The top bar uses the same two edges (`--edge-space`). The measure is the same on every page, so nothing moves sideways between them; text keeps its own shorter measure.
+- Page content is at most 1720px wide (`--content-width`) and centred in the space beside the sidebar. The top bar uses the same two edges (`--edge-space`). The measure is the same on every page, so nothing moves sideways between them, and lines, tables and controls end at the same right edge everywhere; text keeps its own shorter measure.
 - Icons: Phosphor, regular weight, solid for the current page (`Icon`). PostgreSQL and Redis use their own marks (`EngineMark`), and the server has one of the same weight for the menu (`TreeMark`). No two pages of the menu share an icon. An icon button without visible text needs an accessible name and a `title`; the rail shows its own label instead.
 
 ### Shared components
@@ -83,7 +85,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `NameText` | A database, role, table, user or key name that may be long. It wraps after `_`, `.`, `-` or `:`, not inside a word |
 | `AddressText` | An IP address or a network. An IPv4 one stays in one piece with its mask, an IPv6 one wraps only after a colon, and a host name wraps like a name |
 | `.command-line` | A command the owner runs in a terminal, on its own line |
-| `CommandText` | The text of a command that may wrap: each line on its own, the rest of a long line indented past the start of that line, options and paths in one piece. A web address that is longer than the line breaks after a `/` |
+| `CommandText` | The text of a command that may wrap: each line on its own, the rest of a long line indented past the start of that line, options and paths in one piece. A word that is longer than the line goes on after a `/`, `=`, `|` or the like, never inside a name |
 | `CopyCommand` | One command with **Copy** beside it, for a page that waits until the owner has run it |
 | `.command-effect`, `.command-effect-stops` | What a command does to the server, in words: ink for a change, `warning` for an interruption |
 | `CommandLine`, `CopyBlock` | A server command of the documentation: title, what it changes or stops, the command in the full width, and **Copy** and **Put into terminal** below it at the right. `CopyBlock` is the part below the title, for any text to copy whole; with `secret` it copies more than it shows, and its button says so |
@@ -92,7 +94,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `.ticket-url` | A URL in a credential ticket: one line that scrolls sideways |
 | `.ticket-urls` | The URLs of a ticket, before its other values: the name in ink, what it is for beside it, the URL below. On phones the URL has the whole width, and **Copy** stays beside the name |
 | `UrlReachNote` | The sentence below connection URLs that work on this server only, with the way to change that |
-| `SettingRow` in `.setting-rows` | One setting: name and explanation on the left, what changes it at the right edge. With `wide` the control gets a line of its own under 768px. `.settings-part` puts the heading of a part beside its rows from 1280px |
+| `SettingRow` in `.setting-rows` | One setting: name and explanation on the left, what changes it at the right edge. With `wide` the control gets a line of its own under 768px. `.settings-part` puts the heading of a part beside its rows from 1280px, one part of the width to three |
 | `.switch` | A `button` with `role="switch"`. It says what is in force, never what a press would do |
 | `LoadProblem` | A page or a part of it that could not be loaded, with **Try again**. The text comes from `loadMessage`: what is wrong and what that means; the button says what to do. `onRetry` clears the message first, so it never stands beside a loading line. When the message goes, the focus goes to the nearest part that can take it, or to its heading. Where several parts can fail together, the page shows one for all of them, and each part says in one muted line what is missing |
 | `AccessMark` | Whether other computers may connect, in the same words in Settings and Security overview |
@@ -126,18 +128,18 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `.open-more` | What is needed rarely, closed under its name: the settings and data removal of a database |
 | `.loading-line` and the page skeletons | The first load. A skeleton has the shape of the content it stands for, and it does not move. What is known before the answer (service names, labels) is already real text |
 
-`.table-wrap`, `.row-grid-wrap` and `.ticket-url` fade at the edge while there is more to scroll to, and so do the navigation, the list of logs and the contents beside an article at their lower edge, in browsers that support scroll-driven animation. The fade is as wide as what is out of sight, at most 40px, so nothing that ends there looks turned off.
+`.table-wrap`, `.row-grid-wrap` and `.ticket-url` fade at the edge while there is more to scroll to, and so do the navigation, the list of logs and the contents beside an article at their lower edge, in browsers that support scroll-driven animation. The fade is as wide as what is out of sight, at most 40px, so nothing that ends there looks turned off. What is opened or gets the focus in such a list stands above it.
 
 ## 3. Authenticated application shell
 
-- **Sidebar**, 256px on `canvas`: wordmark and navigation. Its ground and line are painted by the page (`.shell-content`), so they end where the page ends. Overview stands alone; PostgreSQL, Redis and Server are trees; API and MCP, Settings and Documentation follow after a gap. The set of pages never changes while navigating, so nothing jumps; only a folded tree opens for the page that was asked for. Every name fits on one line, also in the weight of the open page. Entries and wordmark are links (`PageLink`), so a page can be opened in a new tab. "Create database" is an action and a button: it appears as a plus on the Databases row while a PostgreSQL page is open.
+- **Sidebar**, 256px on `canvas`: wordmark and navigation. Its ground and line are painted by the page (`.shell-content`), so they end where the page ends. Overview stands alone; PostgreSQL, Redis and Server are trees; API and MCP, Settings and Documentation end the menu at the lower edge of the window, 12px from it as from the left one. What a high window leaves free is in one place, above them; a tree opens into it, and they stand still. The set of pages never changes while navigating, so nothing jumps; only a folded tree opens for the page that was asked for. Every name fits on one line, also in the weight of the open page. Entries and wordmark are links (`PageLink`), so a page can be opened in a new tab. "Create database" is an action and a button: it appears as a plus on the Databases row while a PostgreSQL page is open.
 - **Tree** (`PrimaryNav`): the name is a full row and a button, weight 600, with its mark and a chevron on the same axis as the plus of Databases and the dot of an open shell. The marks of the engines have their own colour, that of the server is `ink-soft`. The icons of its pages begin where the name does. A 1px line starts below the mark and bends to each page; every page draws its own piece, so the line fits rows of any height and stays still while a page is pressed. Room for the focus ring (5px) is part of what the fold cuts off.
-- **Rail**, 69px between 768 and 1023px: icons with a label on hover and focus. Small marks stand above the pages of each tree; nothing folds there.
-- **Low windows**: for a mouse all 21 rows stay in view down to 636px of height. They are 34px high from 878px on, 30px from 794px, 28px from 728px, 26px from 686px and 24px below that. The gaps between the groups go from 12 to 10px under 794px, 6px under 744px and 4px under 686px. Rows have even heights, so the icons stand on whole pixels. For touch the rows stay 44px, and only the gaps change, to 8px, under 800px.
-- The rail has 44px squares from 1016px of height on. Below that its rows are 34px, 30px under 927px and 28px under 843px. Under 704px, or under 1016px for touch, it scrolls, and its labels are for screen readers only.
+- **Rail**, 69px between 768 and 1023px: icons with a label on hover and focus. Small marks stand above the pages of each tree; nothing folds there. It ends at the lower edge like the sidebar.
+- **Low windows**: for a mouse all 21 rows stay in view down to 640px of height. They are 34px high from 882px on, 30px from 798px, 28px from 732px, 26px from 690px and 24px below that. The gaps between the groups go from 12 to 10px under 798px, 6px under 748px and 4px under 690px. Rows have even heights, so the icons stand on whole pixels. For touch the rows stay 44px, and only the gaps change, to 8px, under 800px.
+- The rail has 44px squares from 1008px of height on. Below that its rows are 34px, 30px under 919px and 28px under 835px. Under 696px, or under 1008px for touch, it scrolls, and its labels are for screen readers only.
 - **Drawer** under 768px, opened from the top bar, 300px wide and at most 86% of the screen. It traps focus, closes on selection and Escape, and restores focus.
-- **Top bar**, 60px (56px on phones), white; a rule appears only when content scrolls under it. Search at the left edge of the page content; health, help, theme and the owner menu at its right edge. The page names itself in its title, not in the bar. On phones search becomes an icon, and Help leaves: Documentation is in the drawer.
-- Health in the top bar opens Health and backups. Only `HealthReader` asks for it; a page that learns something about the services tells the shell and does not ask itself. Below 1024px it is the mark alone. No shell surface shows hostnames, URLs or DSNs.
+- **Top bar**, 60px (56px on phones), white; a rule appears only when content scrolls under it. Search at the left edge of the page content; health, help, theme and the owner menu at its right edge. The page names itself in its title, not in the bar. On phones search becomes an icon beside the one of the menu, and Help leaves: Documentation is in the drawer.
+- Health in the top bar opens Health and backups. Only `HealthReader` asks for it; a page that learns something about the services tells the shell and does not ask itself. It is the mark and its word at every width, because a finger gets no tooltip, and the first of the group at the right, so a longer word moves nothing else. Each state has a mark of its own shape: a ring while it is not known, a dot for **Healthy**, an open diamond for **Degraded**, a full one for **No answer**. No shell surface shows hostnames, URLs or DSNs.
 - Page actions belong in the page header, never in the top bar.
 
 ### Search
@@ -169,6 +171,7 @@ Required responsive invariants:
 ## 5. Sign-in and session surfaces
 
 - From 1024px: the form on white at the left, the hub-and-engines drawing on `canvas` at the right, without any state. Below that, the form alone.
+- The page keeps no room for a scroll bar, unlike the console, where a page must not move when one comes. What is seen of the logo and of the theme button stands on the edges of the fields on phones.
 - One heading, one sentence, username, password with a show/hide control inside the field, and **Sign in**. Username has the focus. Messages appear above the fields they concern; after a refusal the password is focused and selected.
 - No service health, database names, dependency failures, password hints, or account creation.
 - Session expiry clears sensitive state before the form appears and says why.
@@ -215,7 +218,7 @@ One title, at most one sentence that helps the owner, at most one primary action
 ### High contrast
 
 - With `forced-colors: active` the system removes grounds and shadows and paints text, borders and icons by itself. What only a ground or a shadow shows is drawn again in `forced-colors.css`, the last stylesheet: marks, switches, segments, the open entry of a list, the storage bar, messages, the focus ring of fields, and an edge around dialogs, menus and the drawer.
-- Use system colors there (`CanvasText`, `Highlight`, `ButtonText`), and `forced-color-adjust: none` only on the mark itself. States that differ by color alone need a shape: the health mark is a dot, an open diamond and a full diamond.
+- Use system colors there (`CanvasText`, `Highlight`, `ButtonText`), and `forced-color-adjust: none` only on the mark itself. A theme sets its own ground through a token or a custom property, not through a stronger rule: that one would win here too (`.segmented` and `--chosen`).
 - A new mark or control that is made of a ground gets its line there. The menu and the charts have theirs in their own files.
 
 ### Status and metrics
@@ -246,7 +249,7 @@ Motion explains where something came from or confirms a press. It is never decor
 | What | How |
 |---|---|
 | Press | scale 0.975, `--motion-fast`. Wide rows (navigation, results, list rows, choices) use 0.99, because the same scale moves their edges further |
-| Hover | color only, `--motion-fast`, only for a real pointer |
+| Hover | color only, `--motion-fast`, only for a real pointer. It is always weaker than what is chosen or open: a row takes `surface-hover` and `surface-active`, a choice in a row of choices half of the ground of the chosen one. The line below a word to press takes the color of the text, the border of a field or list gets darker |
 | Menu | fades and scales from 0.96 at its trigger, `--motion-base` |
 | Dialog | fades, rises 6px and scales from 0.98, `--motion-base`; a phone sheet rises 24px. Cancel and Escape fade it out in `--motion-fast` |
 | Drawer | slides, `--motion-base`, `--ease-drawer` |

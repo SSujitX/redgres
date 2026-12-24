@@ -1,11 +1,36 @@
 import { Fragment, type ReactNode } from "react";
-import BreakAfter from "./BreakAfter";
+import { splitAfter } from "../text/splitAfter";
+
+/** A line has room for so many signs also on a small phone, after the spaces of an indented line. */
+const fitsAnyLine = 24;
 
 /**
- * Keeps an option, a path or a quoted name in one piece: a word goes to the next line whole, if it fits there. An address
- * that is longer than a line goes on after a slash, so that no name in it is cut and two of them can be compared. A call
- * of PowerShell has no spaces, so it may also break before its first argument and after the name of a class. The sign that the command goes on in the next
- * line stays with the word before it.
+ * Where a word that is longer than the line goes on: after a slash, an equals sign, a bar and the like. Not between a
+ * path and its first slash, not inside `://`, and not where only closing signs would be left.
+ */
+const joints = /(?:[\w.*})]\/(?!\/)|[@?&:](?![/:-])|[=|,;(])(?!["')\]},;]*$)/g;
+
+/** Only a name that is itself longer than the line breaks, and then after `_` or `.`. */
+function longName(name: string): ReactNode {
+  return name.length <= fitsAnyLine
+    ? name
+    : splitAfter(name, /[_.](?![_.])/g).map((part, index) => (
+        <Fragment key={index}>
+          {index > 0 ? <wbr /> : null}
+          {part}
+        </Fragment>
+      ));
+}
+
+function wholeNames(word: string): ReactNode {
+  return word.length <= fitsAnyLine ? word : splitAfter(word, joints).map((name, index) => <span key={index}>{longName(name)}</span>);
+}
+
+/**
+ * Keeps an option, a path or a quoted name in one piece: a word goes to the next line whole, if it fits there. One that
+ * is longer than a line goes on after one of its joints, so that no name in it is cut and two of them can be compared. A
+ * call of PowerShell has no spaces, so it may also break before its first argument and after the name of a class. The
+ * sign that the command goes on in the next line stays with the word before it.
  */
 function wholeWords(line: string, indented: boolean): ReactNode[] {
   return line
@@ -15,8 +40,8 @@ function wholeWords(line: string, indented: boolean): ReactNode[] {
       <Fragment key={index}>
         {word === "\0" ? (
           <wbr />
-        ) : /["/-]|\S\s+\S/.test(word) || (indented && index === 0) ? (
-          <span>{word.includes("/") ? <BreakAfter mark="/" text={word} /> : word}</span>
+        ) : word.trim() !== "" && (/[^\w.]/.test(word) || (indented && index === 0)) ? (
+          <span>{wholeNames(word)}</span>
         ) : (
           word
         )}

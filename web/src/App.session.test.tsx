@@ -362,11 +362,11 @@ describe("health and persistence notices", () => {
     await screen.findByRole("heading", { name: "Overview" });
     open("Health and backups");
     await waitFor(() => expect(document.title).toBe("Server · Health and backups \u2014 Redgres"));
-    await waitFor(() => expect(screen.getAllByLabelText("Aggregate health: Healthy").length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.getAllByLabelText("Health: Healthy. Open Health and backups").length).toBeGreaterThan(0));
     postgres = "unavailable";
     fireEvent.click(await screen.findByRole("button", { name: "Refresh" }));
-    await waitFor(() => expect(screen.getAllByLabelText("Aggregate health: Degraded").length).toBeGreaterThan(0));
-    expect(screen.queryByLabelText("Aggregate health: Healthy")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByLabelText("Health: Degraded. Open Health and backups").length).toBeGreaterThan(0));
+    expect(screen.queryByLabelText("Health: Healthy. Open Health and backups")).not.toBeInTheDocument();
   });
 
   it("warns on Overview when Redis keeps users in memory only", async () => {
