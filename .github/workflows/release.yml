@@ -14,7 +14,7 @@
 #   4. Builds linux/amd64 tarball + SHA256SUMS from that commit
 #   5. Pushes the commit and tag, so a failed build leaves neither behind. The push
 #      is rejected if the branch moved since the gate ran; run the workflow again.
-#   6. Creates the GitHub Release with auto-generated commit notes + assets
+#   6. Creates the GitHub Release with the section of this version in CHANGELOG.md + assets
 #      (install.sh / upgrade.sh download those assets)
 #
 # Actions are pinned to commit SHAs. The first three match ci.yml; softprops is
