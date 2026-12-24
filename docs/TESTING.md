@@ -90,7 +90,7 @@ The installer accepts a system only after this cycle passed on a host with syste
 6. A backup with its restore test, and the hourly shortening of the logs.
 7. The API of the console against the running services: databases, roles, rows, keys, users, backups, logs, terminal, access from other computers, updates and clean-up. Data from before the first step is still there.
 8. Uninstall: no unit, file, account, or package of Redgres is left. Then a second fresh install.
-9. AlmaLinux only: steps 1 to 8 run in containers, which have no SELinux. On a real server with SELinux enforcing, install, use the console once, and run `selinux-check.sh` of the test kit. It lists every denial (`ausearch -m avc`) since the start of the install and every file of Redgres whose label is not the one of the policy. Both lists must be empty.
+9. Steps 1 to 8 run in containers, which share the kernel of their host and have no SELinux. So [`systems.yml`](../.github/workflows/systems.yml) repeats the cycle on a virtual machine for every system, on GitHub, with the official cloud image, a kernel and a firewall of its own. `deploy/tests/vm/run.sh` installs, uses the console, opens PostgreSQL for one other computer, installs the updates of the system, restarts the machine from the console, updates Redgres, goes back, and uninstalls. On AlmaLinux SELinux is enforcing: no denial (`ausearch`) since the start of the machine, and no file of Redgres whose label is not the one of the policy. Not part of it: steps 2 and 4, the second fresh install, a public address, a domain, and a rented server.
 
 ## Required commands
 
@@ -109,6 +109,7 @@ The `Makefile` has a target for each. A build with the embedded page is `npm run
 |---|---|---|
 | [`install.yml`](../.github/workflows/install.yml) | push to `master` and pull request | a dry run of the installer, the check that the embedded copies in the scripts are the same, the test of the questions |
 | [`ci.yml`](../.github/workflows/ci.yml) | by hand | `backend`, `cross-compile` (`linux/amd64`, `linux/arm64`), `frontend` with `npm audit`, `embedded-build`, `secret-scan` (gitleaks), `vulnerability` (`govulncheck`), `installer`, `integration`, `playwright` |
+| [`systems.yml`](../.github/workflows/systems.yml) | by hand, before a release | the [rehearsal](#rehearsal-of-a-system) on seven virtual machines, one for each system, with two releases built from the commit |
 | [`release.yml`](../.github/workflows/release.yml) | by hand, from the default branch only | before anything is published, with a read-only token: `gate` (web tests and build, `go vet`, `go test ./...`, all installer tests, embedded copies) and `integration`, which fails when the live tests were skipped |
 
 `integration` runs four cells, PostgreSQL 17 and 18 with Redis 8.2 and 8.8, on the images that [COMPATIBILITY.md](COMPATIBILITY.md) section 8 pins. `deploy/tests/run.sh` checks that both files name the same digests, and that npm runs with `--ignore-scripts` in the job that can write. The cells have no PgBouncer and no TLS, so they are not the whole matrix of section 6.
