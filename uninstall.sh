@@ -1495,6 +1495,29 @@ redgres_uninstall_stop_docker() {
   fi
 }
 
+# Zones and policies of firewalld, without those of Docker and without what is only true at
+# the moment. ARGS: [--permanent]
+redgres_uninstall_firewalld_rules() {
+  { firewall-cmd "$@" --list-all-zones && firewall-cmd "$@" --list-all-policies; } 2>/dev/null |
+    awk '/^[^ ]/ { skip = ($1 == "docker" || $1 == "docker-forwarding"); sub(/ \(.*\)$/, "") } !skip && !/^  interfaces:/'
+}
+
+# Docker gives firewalld a zone and a policy of its own, and never takes them back.
+redgres_uninstall_forget_docker_zone() {
+  local file
+  for file in /etc/firewalld/policies/docker-forwarding.xml /etc/firewalld/zones/docker.xml; do
+    if redgres_uninstall_is_new "${file}"; then rm -f "${file}" "${file}.old"; fi
+  done
+  [[ ! -e /etc/firewalld/zones/docker.xml ]] && command -v firewall-cmd >/dev/null 2>&1 || return 0
+  [[ " $(firewall-cmd --get-zones 2>/dev/null) " == *' docker '* ]] || return 0
+  # Reading its settings again makes firewalld forget what is not saved.
+  if [[ "$(redgres_uninstall_firewalld_rules)" == "$(redgres_uninstall_firewalld_rules --permanent)" ]]; then
+    firewall-cmd --reload >/dev/null 2>&1 || true
+  else
+    redgres_uninstall_note "firewalld has rules that are not saved, so it was left alone. It forgets the empty zone of Docker when it starts again."
+  fi
+}
+
 # Files, repositories and keys that came with the packages and that no package removes. Only
 # where the installer wrote down that they were not here before.
 redgres_uninstall_clean_after_packages() {
@@ -1505,6 +1528,11 @@ redgres_uninstall_clean_after_packages() {
     redgres_uninstall_take_back /var/lib/docker /var/lib/containerd /etc/docker
     # containerd makes these for plugins that others would bring.
     find /opt/containerd /etc/cni -depth -type d -empty -delete 2>/dev/null || true
+    # Folders that rpm leaves, because no package says that they are its own.
+    ! redgres_uninstall_is_rhel || for path in /usr/libexec/docker /usr/share/docker-ce /usr/share/containers /usr/share/zsh/vendor-completions; do
+      rpm -qf "${path}" >/dev/null 2>&1 || find "${path}" -depth -type d -empty -delete 2>/dev/null || true
+    done
+    redgres_uninstall_forget_docker_zone
     rm -rf /run/docker /run/containerd /run/docker.sock 2>/dev/null || true
     ! redgres_uninstall_is_new /etc/apt/sources.list.d/docker.sources ||
       redgres_uninstall_remove_repository /etc/apt/sources.list.d/docker.sources /etc/apt/keyrings/docker.asc
@@ -1553,6 +1581,8 @@ redgres_uninstall_remove_accounts() {
       *) ! redgres_uninstall_pkg_installed "${name}" || continue ;;
     esac
     if ! redgres_uninstall_was_here "user ${name}" && id "${name}" >/dev/null 2>&1; then
+      # AlmaLinux gives PgBouncer a folder there, and never uses it.
+      rmdir "/home/${name}" 2>/dev/null || true
       if path="$(redgres_uninstall_owned_file -user "${name}")" && [[ -z "${path}" ]]; then
         userdel "${name}" 2>/dev/null || true
       else

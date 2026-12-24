@@ -89,6 +89,7 @@ case "${me}" in
   rpm)
     case "$*" in
       *INSTALLTID* | *VENDOR*) ;;
+      '-qf '*) exit 1 ;;
       '-qa --qf %{NAME} %{VERSION}'*) sed 's/$/ 1.0-1/' "${R}/packages" ;;
       '-e --test '*)
         rc=0
@@ -172,7 +173,12 @@ case "${me}" in
   ufw) echo 'Status: inactive' ;;
   firewall-cmd | firewall-offline-cmd)
     [[ "${me}" == firewall-offline-cmd || ! -e "${R}/firewalld-stopped" ]] || exit 252
-    [[ "$*" != *--list-all-zones ]] || cat "${R}/zones"
+    case "$*" in
+      --reload) : >"${R}/zones-now" ;;
+      --get-zones) echo "public $(sed -n 's/^\([a-z]*\) .*/\1/p' "${R}/zones-now" 2>/dev/null | tr '\n' ' ')" ;;
+      --list-all-zones) cat "${R}/zones" "${R}/zones-now" 2>/dev/null ;;
+      *--list-all-zones) cat "${R}/zones" ;;
+    esac
     ;;
   curl) cp "${R}/download" "${!#}" 2>/dev/null || exit 1 ;;
 esac
@@ -277,8 +283,8 @@ prepare() {
     -e "s#0:600#$(id -u):600#g" \
     -e 's#\[\[ "${EUID}" -eq 0 \]\]#true#' -e 's#"${EUID}" -ne 0#1 -ne 1#' \
     -e "s#/usr/bin/certbot#${fake}/certbot#g" \
-    -e "s#\([<>\"' ]\|^\|}\)/\(opt\|etc\|var\|root\|run\)/#\1${R}/\2/#g" -e "s#\"/proc/\\\${pid}/#\"${R}/proc/\\\${pid}/#g" \
-    -e "s#\([\"' ]\|=\)/usr/\(libexec/redgres\|local/bin/redgres\|local/etc/cloudflared\|share/postgresql-common\|share/keyrings\)#\1${R}/usr/\2#g" \
+    -e "s#\([<>\"' ]\|^\|}\)/\(opt\|etc\|var\|root\|run\|home\)/#\1${R}/\2/#g" -e "s#\"/proc/\\\${pid}/#\"${R}/proc/\\\${pid}/#g" \
+    -e "s#\([\"' ]\|=\)/usr/\(libexec/redgres\|libexec/docker\|share/docker-ce\|share/containers\|share/zsh\|local/bin/redgres\|local/etc/cloudflared\|share/postgresql-common\|share/keyrings\)#\1${R}/usr/\2#g" \
     -e "s#\([<>]\)/proc/sys/#\1${R}/proc/sys/#g" -e "s#find / #find ${R}/ #" -e "s#/tmp/redgres-\(cmd\|dev\|uninstall-log\)#${R}/tmp/redgres-\1#g" \
     "${repo}/uninstall.sh" >"${R}/uninstall.sh"
   [[ -z "${alma:-}" ]] || sed -i '/^redgres_uninstall_is_rhel() {/,/^}/s/^  .*/  true/' "${R}/uninstall.sh"

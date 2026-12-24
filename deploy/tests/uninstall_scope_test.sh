@@ -804,6 +804,30 @@ printf '%s\n' bash docker-ce containerd.io docker-ce-cli python3 epel-release ce
 uninstall -y
 check 'AlmaLinux: with the list of the installer only what was here before is left, and what came since' left bash shop
 check 'AlmaLinux: and the repository of Docker is gone' gone /etc/yum.repos.d/docker-ce.repo
+
+# Docker gives firewalld a zone, and rpm leaves folders and the home of an account.
+for case in alone unsaved; do
+  alma_host "alma-traces-${case}"
+  record "$(printf 'package bash\nuser root\ngroup root')" docker-ce containerd.io pgbouncer 'asked docker-ce' 'asked pgbouncer'
+  printf '%s\n' bash docker-ce containerd.io >>"${R}/packages"
+  : >"${R}/containers"
+  mkdir -p "${R}/etc/firewalld/"{zones,policies} "${R}/usr/libexec/docker/cli-plugins" "${R}/usr/share/"{docker-ce/selinux,zsh/vendor-completions} "${R}/home/pgbouncer"
+  touch "${R}/etc/firewalld/"{zones/docker,zones/public,policies/docker-forwarding}.xml "${R}/usr/share/zsh/vendor-completions/_mine"
+  echo pgbouncer >>"${R}/accounts"
+  printf 'docker (active)\n  target: ACCEPT\n  interfaces: docker0\n' >"${R}/zones-now"
+  [[ "${case}" == alone ]] || printf 'home (active)\n  ports: 7000/tcp\n' >>"${R}/zones-now"
+  uninstall -y
+  check "AlmaLinux: the zone of Docker goes, and no other (${case})" eval 'gone /etc/firewalld/zones/docker.xml /etc/firewalld/policies/docker-forwarding.xml && kept /etc/firewalld/zones/public.xml'
+  if [[ "${case}" == alone ]]; then
+    check 'AlmaLinux: and firewalld forgets it' called '^firewall-cmd --reload'
+    check 'AlmaLinux: empty folders of the packages go, one with a file of somebody else stays' eval 'gone /usr/libexec/docker /usr/share/docker-ce && kept /usr/share/zsh/vendor-completions/_mine'
+    check 'AlmaLinux: the account of PgBouncer goes with its empty home' eval 'gone /home/pgbouncer && ! grep -qx pgbouncer "${R}/accounts"'
+  else
+    check 'AlmaLinux: firewalld with rules that are not saved is left alone' not_called '^firewall-cmd --reload'
+    check 'AlmaLinux: and that is told' printed 'firewalld has rules that are not saved'
+  fi
+done
+
 alma_host alma-record-needed
 record "$(printf 'package bash')" docker-ce containerd.io python3 'asked docker-ce'
 printf '%s\n' bash docker-ce containerd.io python3 shop >>"${R}/packages"

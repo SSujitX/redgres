@@ -38,7 +38,7 @@ save_owners() {
   if have dpkg-query; then
     awk '{ name = FILENAME; sub(/.*\//, "", name); sub(/\.list$/, "", name); print $0 "\t" name }' /var/lib/dpkg/info/*.list
   else
-    rpm -qa --qf '[%{FILENAMES}\t%{NAME}\n]'
+    rpm -qa --qf '[%{FILENAMES}\t%{=NAME}\n]'
   fi | sed -E 's#^/(bin|sbin|lib|lib32|lib64|libx32)(/|\t)#/usr/\1\2#' | sort -u
 }
 
@@ -76,7 +76,8 @@ save_firewall() {
   done
   if have nft; then
     nft list ruleset 2>/dev/null | sed -E 's/ counter packets [0-9]+ bytes [0-9]+//' |
-      awk '/^table/ { table = $0; next } /^\t(chain|set|map)/ { chain = $2; next } /^\t\ttype .* policy accept;/ { next } /^\t\t/ { print table, chain, $0 }'
+      awk '/^table/ { table = $2 " " $3; next } /^\t(chain|set|map)/ { chain = $2; next } /^\t\ttype .* policy accept;/ { next }
+        /^\t\t/ { gsub(/\t+/, " "); print "nft", table, chain $0 }'
   fi
   return 0
 }
@@ -107,6 +108,7 @@ save_settings() {
 
 save_kernel() {
   hostname
+  ! have semodule || semodule -lfull 2>/dev/null | awk '{ print "selinux module", $1, $2 }'
   ip -o link 2>/dev/null | awk -F ': ' '{ sub(/@.*/, "", $2); print "network", $2 }'
   findmnt -rn -o TARGET,FSTYPE 2>/dev/null | grep -Ev '^/(proc|sys|dev|run)(/| )' | sed 's/^/mount /'
   find /var/log/journal /run/log/journal -mindepth 1 -maxdepth 1 -name '*.*' -printf 'journal %f\n' 2>/dev/null
@@ -148,9 +150,10 @@ files /usr/lib/sysimage(/.*)?	lists of the package manager
 files /var/cache/(debconf|man|ldconfig|fontconfig|app-info|swcatalog|PackageKit|snapd|cracklib)(/.*)?	caches that the system makes again
 files /etc/ld\.so\.cache	caches that the system makes again
 files /etc/(passwd|shadow|group|gshadow|subuid|subgid)-	copy that the system keeps of the list before its last change
+files /etc/selinux/[a-z]+/policy/policy\.[0-9]+	policy that SELinux builds again from its modules, which are compared by name
 files /etc/\.(pwd\.lock|updated)	lock of the list of accounts
 files /var/\.updated	lock of the list of accounts
-files /var/lib/(systemd/(timers(/stamp-(apt|dpkg|man|fstrim|e2scrub|motd|update|logrotate|dnf|unbound|raid|plocate|systemd|fwupd|snapd|sysstat|ua|esm|mdadm|xfs|apport)[^/]*)?|random-seed|credential\.secret|catalog/database|coredump|linger|rfkill|timesync(/clock)?|network(/.*)?)|logrotate(/.*)?|private/systemd(/.*)?|plocate(/.*)?|chrony(/.*)?|NetworkManager(/.*)?|cloud(/.*)?|dhcp(/.*)?|dhclient(/.*)?|selinux(/.*)?|authselect(/.*)?|fwupd(/.*)?|snapd(/.*)?|sss(/.*)?|landscape(/.*)?|ubuntu-advantage(/.*)?|amazon(/.*)?|misc(/.*)?|initramfs-tools(/.*)?|shim-signed(/.*)?|grub(/.*)?|os-prober(/.*)?)	what the system notes for itself
+files /var/lib/(systemd/(timers(/stamp-(apt|dpkg|man|fstrim|e2scrub|motd|update|logrotate|dnf|unbound|raid|plocate|systemd|fwupd|snapd|sysstat|ua|esm|mdadm|xfs|apport)[^/]*)?|random-seed|credential\.secret|catalog/database|coredump|linger|rfkill|timesync(/clock)?|network(/.*)?)|logrotate(/.*)?|private/systemd(/.*)?|plocate(/.*)?|chrony(/.*)?|NetworkManager(/.*)?|cloud(/.*)?|dhcp(/.*)?|dhclient(/.*)?|selinux(/.*)?|rsyslog(/.*)?|authselect(/.*)?|fwupd(/.*)?|snapd(/.*)?|sss(/.*)?|landscape(/.*)?|ubuntu-advantage(/.*)?|amazon(/.*)?|misc(/.*)?|initramfs-tools(/.*)?|shim-signed(/.*)?|grub(/.*)?|os-prober(/.*)?)	what the system notes for itself
 files /usr/share/man/man[0-9]	empty folder of a minimal image, which the package manager removes
 files /(root|home/[^/]*)/\.(bash_history|lesshst|viminfo|cache(/.*)?|local(/.*)?|ssh(/.*)?|wget-hsts|gnupg(/.*)?)	what whoever works on the server leaves
 files /(boot(/.*)?|vmlinuz.*|initrd.*|usr/lib/modules(/.*)?)	a newer kernel of the system
