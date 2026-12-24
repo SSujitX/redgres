@@ -184,6 +184,35 @@ test.describe("live stats", () => {
     }
   });
 
+  test("nothing moves when the first answer arrives, here and on Updates and clean-up", async ({ shellPage: page }) => {
+    const pages = [
+      ["/stats", ".timeline, .timeline-when, .track h2, .track-plot, .stats-columns", ".track-value"],
+      ["/updates", ".care-section:nth-of-type(-n + 2), .care-section:first-of-type h2", ".care-scope"],
+    ] as const;
+    for (const size of sizes) {
+      await page.setViewportSize(size);
+      for (const [path, parts, known] of pages) {
+        await mockStats(page);
+        await mockCare(page, { ...waitingState, reboot_needed: false });
+        let answer = () => {};
+        const waits = new Promise<void>((resolve) => (answer = resolve));
+        await page.route("**/api/v1/server/**", async (route) => {
+          await waits;
+          await route.fallback();
+        });
+        await page.goto(path);
+        const tops = () => page.locator(parts).evaluateAll((all) => all.map((part) => Math.round(part.getBoundingClientRect().top + window.scrollY)));
+        await expect(page.locator("main h1")).toBeVisible();
+        await page.evaluate(() => document.fonts.ready);
+        const before = await tops();
+        expect(before.length).toBeGreaterThan(1);
+        answer();
+        await expect(page.locator(known).first()).toBeVisible();
+        expect(await tops(), `${path} ${size.width}`).toEqual(before);
+      }
+    }
+  });
+
   test("leads to the restart below the bar, with the focus on it, and back", async ({ shellPage: page }) => {
     await mockStats(page, smallStats, smallHistory);
     await mockCare(page);

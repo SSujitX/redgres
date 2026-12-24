@@ -1,5 +1,16 @@
 /* The server: how it is doing, and what looks after it. */
 
+/* On a phone the sentence below the title needs a second line with the first answer. The room is there from the start. */
+:is(.stats-page, .care-page) .page-header-copy {
+  container: page-lead / inline-size;
+}
+
+@container page-lead (max-width: 400px) {
+  .page-header-copy > p:first-of-type {
+    min-height: 2lh;
+  }
+}
+
 /* ------------------------------------------------------ On Overview */
 
 .server-line {
@@ -271,9 +282,10 @@
   font-weight: 600;
 }
 
-.track-reading > .loading-line {
+/* Inside a line of text, so the line is as tall as it will be. */
+:is(.track-reading, .care-state) .loading-line {
+  display: inline-block;
   width: 64px;
-  margin: 12px 0;
 }
 
 .timeline-since {
@@ -723,9 +735,8 @@
   font-size: var(--text-sm);
 }
 
-.care-section > .loading-line {
+.care-state > .loading-line {
   width: min(52%, 360px);
-  margin-top: 8px;
 }
 
 .care-section > .service-list {

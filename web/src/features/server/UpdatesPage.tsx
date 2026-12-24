@@ -61,7 +61,7 @@ export default function UpdatesPage({ csrf, part = null, focusNonce = 0, onServi
   }
 
   async function lookAgain() {
-    if (busy) {
+    if (busy || care === null) {
       return;
     }
     setAsking(true);
@@ -84,11 +84,11 @@ export default function UpdatesPage({ csrf, part = null, focusNonce = 0, onServi
     <button
       type="button"
       className={care && !state ? "primary-button" : "text-button"}
-      aria-disabled={busy || undefined}
+      aria-disabled={busy || care === null || undefined}
       onClick={() => void lookAgain()}
     >
       <Icon name={looking ? "spinner" : "refresh"} size={16} className={looking ? "spinner" : undefined} />
-      {state ? "Look again" : "Look now"}
+      {care && !state ? "Look now" : "Look again"}
     </button>
   );
   const lookFailed = care?.lookFailed ?? "";
@@ -119,7 +119,8 @@ export default function UpdatesPage({ csrf, part = null, focusNonce = 0, onServi
               {state && !looking && !unsupported ? <Looked at={state.at} /> : null}
             </p>
           </div>
-          {care?.available ? lookButton : null}
+          {/* There from the start, so that the page does not move down for it. */}
+          {(care ? care.available : !error) ? lookButton : null}
         </div>
       </header>
 
@@ -234,7 +235,9 @@ function CareSkeleton() {
           <div className="care-head">
             <h2>{title}</h2>
           </div>
-          <span className="loading-line" />
+          <p className="care-state">
+            <span className="loading-line" />
+          </p>
         </section>
       ))}
     </>
