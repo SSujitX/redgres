@@ -1932,9 +1932,8 @@ redgres_uninstall_old_name() {
 }
 
 redgres_uninstall_show_everything() {
-  local text='This is what "Everything" deletes:'
-  [[ "${FORCE}" -eq 0 ]] || text='This will be deleted:'
-  [[ "${LIST_ONLY}" -eq 0 ]] || text='A full removal deletes:'
+  local text='A full removal deletes:'
+  [[ "${FORCE}" -eq 0 || "${LIST_ONLY}" -eq 1 ]] || text='This will be deleted:'
   redgres_uninstall_say "${text}"
   redgres_uninstall_rows "${UNINSTALL_ROWS[@]+"${UNINSTALL_ROWS[@]}"}"
   text="$(redgres_uninstall_stays_text)"
