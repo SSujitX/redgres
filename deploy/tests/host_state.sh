@@ -57,7 +57,7 @@ save_marks() {
 }
 
 save_firewall() {
-  local tool table
+  local tool
   if have ufw; then ufw status verbose; ufw show added; fi
   if have firewall-cmd; then
     for tool in '' --permanent; do
@@ -115,7 +115,7 @@ save_ports() {
 
 save() {
   [[ "${EUID}" -eq 0 ]] || { echo 'host_state.sh: run it as root' >&2; exit 2; }
-  mkdir -p -m 700 "$1" && out="$(cd "$1" && pwd -P)" || exit 2
+  mkdir -p "$1" && chmod 700 "$1" && out="$(cd "$1" && pwd -P)" || exit 2
   # First, because the rest writes to logs.
   save_files
   save_owners >"${out}/owners"

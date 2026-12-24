@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Embed the block for foreign folders of deploy/lib/common.sh into the scripts that
 # run without the libraries, deploy/systemd/bootstrap-ufw-remove.sh into scripts/install-summary.sh and
-# uninstall.sh, then scripts/install-summary.sh into install.sh, upgrade.sh, and
+# uninstall.sh, deploy/lib/ui.sh into uninstall.sh, then scripts/install-summary.sh into install.sh, upgrade.sh, and
 # install-dev.sh. The public scripts run through curl | bash and need every copy inline.
 set -euo pipefail
 
@@ -14,6 +14,8 @@ HELPER_BEGIN='# REDGRES_BOOTSTRAP_UFW_HELPER_BEGIN'
 HELPER_END='# REDGRES_BOOTSTRAP_UFW_HELPER_END'
 FOREIGN_BEGIN='# REDGRES_FOREIGN_FOLDER_BEGIN'
 FOREIGN_END='# REDGRES_FOREIGN_FOLDER_END'
+UI_BEGIN='# REDGRES_UI_BEGIN'
+UI_END='# REDGRES_UI_END'
 
 [[ -f "${SRC}" ]] || { echo "missing ${SRC}" >&2; exit 1; }
 [[ -f "${HELPER_SRC}" ]] || { echo "missing ${HELPER_SRC}" >&2; exit 1; }
@@ -62,6 +64,12 @@ sync_file() {
   echo "synced ${target#${ROOT}/}"
 }
 
+embed_ui() {
+  printf '%s\n' "${UI_BEGIN}"
+  cat "${ROOT}/deploy/lib/ui.sh"
+  printf '%s\n' "${UI_END}"
+}
+
 embed_foreign() {
   awk -v b="${FOREIGN_BEGIN}" -v e="${FOREIGN_END}" '$0 == b { on = 1 } on { print } $0 == e { exit }' "${ROOT}/deploy/lib/common.sh"
 }
@@ -71,6 +79,7 @@ for name in scripts/install-summary.sh deploy/systemd/issue-tls.sh deploy/system
 done
 sync_file "${SRC}" "${HELPER_BEGIN}" "${HELPER_END}" embed_helper
 sync_file "${ROOT}/uninstall.sh" "${HELPER_BEGIN}" "${HELPER_END}" embed_helper
+sync_file "${ROOT}/uninstall.sh" "${UI_BEGIN}" "${UI_END}" embed_ui
 
 for name in install.sh upgrade.sh install-dev.sh; do
   target="${ROOT}/${name}"

@@ -151,7 +151,8 @@ redgres_record_before() {
     printf 'ip_forward %s\n' "$(/usr/bin/cat /proc/sys/net/ipv4/ip_forward 2>/dev/null || true)"
     if /usr/bin/grep -qxF '127.0.1.1 redgres' /etc/hosts; then printf 'hosts-line\n'; fi
     for path in /etc/docker /var/lib/docker /var/lib/containerd /etc/letsencrypt /var/lib/letsencrypt \
-      /var/log/letsencrypt /etc/apt/keyrings /etc/postgresql-common /etc/dnf/modules.d/postgresql.module; do
+      /var/log/letsencrypt /etc/apt/keyrings /etc/apt/sources.list.d/docker.sources /etc/yum.repos.d/docker-ce.repo \
+      /etc/dnf/modules.d/postgresql.module; do
       if [[ -e "${path}" || -L "${path}" ]]; then printf 'path %s\n' "${path}"; fi
     done
   } | redgres_record_write "${file}"

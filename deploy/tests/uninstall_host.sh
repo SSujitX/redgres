@@ -1,0 +1,278 @@
+#!/usr/bin/env bash
+# A server for the tests of uninstall.sh: the whole real script with every absolute path
+# moved below a temporary root, and system commands replaced by fakes that keep a small
+# model of the host (clusters, packages, containers, accounts). Loaded by
+# uninstall_scope_test.sh and uninstall_question_test.sh.
+set -euo pipefail
+
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+work="$(mktemp -d "${TMPDIR:-/tmp}/redgres-uninstall-host.XXXXXX")"
+trap 'rm -rf -- "${work}"' EXIT
+failures=0
+check() {
+  local name="$1"
+  shift
+  if "$@"; then
+    printf 'ok - %s\n' "${name}"
+  else
+    printf 'not ok - %s\n%s\n' "${name}" "$(tail -n 12 "${R}/out" | sed 's/^/   /')"
+    failures=$((failures + 1))
+  fi
+}
+gone() { local p; for p in "$@"; do [[ ! -e "${R}${p}" ]] || return 1; done; }
+kept() { local p; for p in "$@"; do [[ -e "${R}${p}" ]] || return 1; done; }
+called() { grep -Eq -- "$1" "${R}/calls"; }
+not_called() { ! grep -Eq -- "$1" "${R}/calls"; }
+printed() { grep -Fq -- "$1" "${R}/out"; }
+not_printed() { ! printed "$1"; }
+
+fake="${work}/bin"
+mkdir -p "${fake}"
+cat >"${fake}/fake" <<'FAKE'
+#!/usr/bin/env bash
+me="$(basename "$0")"
+echo "${me} $*" >>"${R}/calls"
+case "${me}" in
+  pg_lsclusters) cat "${R}/clusters" ;;
+  pg_dropcluster)
+    [[ ! -e "${R}/drop-fails" ]] || exit 1
+    [[ "$1" != --stop ]] || shift
+    awk -v v="$1" -v n="$2" '!($1 == v && $2 == n)' "${R}/clusters" >"${R}/clusters.next"
+    mv "${R}/clusters.next" "${R}/clusters"
+    rm -rf "${R}/var/lib/postgresql/$1/$2" "${R}/etc/postgresql/$1/$2"
+    ;;
+  setsid) exec "${@:2}" ;;
+  setpriv)
+    while [[ "$1" == --* ]]; do shift; done
+    [[ " $* " != *' psql '* ]] || { cat "${R}/databases" 2>/dev/null || printf '9000000 orders\0007500000 postgres\0'; exit 0; }
+    # A folder of root is closed to the account.
+    for word in "$@"; do [[ ! -e "${word%/*}/.root-only" ]] || exit 1; done
+    exec "$@"
+    ;;
+  pgrep)
+    [[ "$*" != *postgres* || ! -e "${R}/running" ]] || cat "${R}/running"
+    [[ ! -e "${R}/ends" ]] || rm -f "${R}/running"
+    ;;
+  dpkg-query)
+    case "$*" in
+      *'${Recommends}'*) awk 'NR == FNR { likes[$1] = $2; next } { print $1 "\tinstall ok installed\t" likes[$1] }' "${R}/recommends" "${R}/packages" ;;
+      *'${Package}'*) awk '{ print $1 "\tinstall ok installed" }' "${R}/packages" ;;
+      *'binary:Package'*) awk '{ print $1 " installed" }' "${R}/packages" ;;
+      *) grep -Fxq -- "${!#}" "${R}/packages" && printf 'install ok installed' ;;
+    esac
+    ;;
+  dpkg)
+    if [[ "$*" == *--no-act* ]]; then
+      rc=0
+      while read -r who what; do
+        [[ " $* " != *" ${what} "* || " $* " == *" ${who} "* ]] || ! grep -Fxq -- "${who}" "${R}/packages" || {
+          printf 'dpkg: dependency problems prevent removal of %s:\n %s depends on %s.\n\ndpkg: error processing package %s (--purge):\n dependency problems - not removing\n' "${what}" "${who}" "${what}" "${what}" >&2
+          rc=1
+        }
+      done <"${R}/needs"
+      exit "${rc}"
+    fi
+    ;;
+  apt-mark) cat "${R}/by-hand" ;;
+  apt-get)
+    if [[ " $* " == *' -s '* ]]; then
+      for word in "${@:4}"; do printf 'Purg %s [1.0]\n' "${word}"; done
+      cat "${R}/more-goes" 2>/dev/null
+    elif [[ " $* " == *' purge '* ]]; then
+      [[ ! -e "${R}/purge-fails" ]] || { echo 'E: Sub-process /usr/bin/dpkg returned an error code (1)'; exit 100; }
+      for word in "$@"; do grep -Fxv -- "${word}" "${R}/packages" >"${R}/packages.next"; mv "${R}/packages.next" "${R}/packages"; done
+      [[ " $* " != *' postgresql-common '* ]] || rm -rf "${R}/usr/share/postgresql-common"
+    fi
+    ;;
+  rpm)
+    case "$*" in
+      *INSTALLTID* | *VENDOR*) ;;
+      '-qa --qf %{NAME} %{VERSION}'*) sed 's/$/ 1.0-1/' "${R}/packages" ;;
+      '-e --test '*)
+        rc=0
+        while read -r who what; do
+          [[ " $* " != *" ${what} "* || " $* " == *" ${who} "* ]] || ! grep -Fxq -- "${who}" "${R}/packages" || {
+            [[ "${rc}" -ne 0 ]] || echo 'error: Failed dependencies:' >&2
+            printf '\tlib-of-%s >= 1 is needed by (installed) %s-1.0-1.x86_64\n' "${what}" "${who}" >&2
+            rc=1
+          }
+        done <"${R}/needs"
+        exit "${rc}"
+        ;;
+      *--whatprovides*) [[ "${!#}" == lib-of-* && "${!#}" != *' '* ]] && echo "${5#lib-of-}" || exit 1 ;;
+      -qa*)
+        while IFS= read -r pkg; do
+          # shellcheck disable=SC2053 # names with a star, as rpm takes them
+          for word in "${@:4}"; do [[ "${pkg}" != ${word} ]] || { echo "${pkg}"; break; }; done
+        done <"${R}/packages"
+        ;;
+      *) grep -Fxq -- "${!#}" "${R}/packages" || exit 1 ;;
+    esac
+    ;;
+  dnf)
+    [[ "$*" != *--whatrequires* ]] || cat "${R}/needs-libpq" 2>/dev/null
+    [[ "$*" != *--userinstalled* ]] || cat "${R}/user-installed" 2>/dev/null
+    if [[ " $* " == *' remove '* ]]; then
+      for word in "$@"; do grep -Fxv -- "${word}" "${R}/packages" >"${R}/packages.next"; mv "${R}/packages.next" "${R}/packages"; done
+    fi
+    ;;
+  docker)
+    [[ ! -e "${R}/docker-silent" ]] || exit 1
+    case "$*" in
+      'ps -a --format {{.ID}}'*) cat "${R}/containers" ;;
+      'ps -a --format {{.Names}}|'*) cut -d'|' -f2- "${R}/containers" ;;
+      'ps -a --format {{.Names}}') cut -d'|' -f2 "${R}/containers" ;;
+      'images --format {{.ID}}'*) tr '|' ' ' <"${R}/images" ;;
+      'images --format'*) cut -d'|' -f2- "${R}/images" ;;
+      'volume ls'*) cat "${R}/volumes" ;;
+      'network ls'*) printf 'bridge|\nhost|\nnone|\n'; cat "${R}/networks" ;;
+      'info --format'*) echo inactive ;;
+      'inspect -f {{.State.Running}}'*) grep -q "|${!#}|" "${R}/containers" && echo true ;;
+      'exec -i redgres-redis'*) cat >"${R}/redis-in"; printf 'OK\r\n# Keyspace\r\ndb0:keys=1200,expires=0\r\ndb3:keys=4,expires=0\r\n' ;;
+      'rm -f -v '*) for word in "${@:4}"; do sed -i "/^${word}|/d" "${R}/containers"; done ;;
+      'rmi '*) for word in "${@:2}"; do sed -i "/^${word}|/d" "${R}/images"; done ;;
+    esac
+    ;;
+  systemctl)
+    unit="${!#}"
+    case "$1" in
+      show) cat "${R}/show/${unit}" 2>/dev/null ;;
+      disable)
+        rm -f "${R}/enabled/${unit}" "${R}/active/${unit}"
+        [[ ! -e "${R}/on-disable" ]] || bash "${R}/on-disable"
+        ;;
+      is-enabled) [[ -e "${R}/enabled/${unit}" ]] || exit 1 ;;
+      is-active) [[ -e "${R}/active/${unit}" ]] || exit 3 ;;
+    esac
+    ;;
+  id | getent)
+    case "${!#}" in
+      redgres*) [[ -e "${R}/user" ]] || exit 2 ;;
+      *) grep -Fxq -- "${!#}" "${R}/accounts" || exit 2 ;;
+    esac
+    ;;
+  userdel | groupdel)
+    case "$1" in
+      redgres*) [[ "${me}" == groupdel ]] || rm -f "${R}/user" ;;
+      *) sed -i "/^$1\$/d" "${R}/accounts" ;;
+    esac
+    ;;
+  hostnamectl) echo "$2" >"${R}/proc/sys/kernel/hostname" ;;
+  iptables) [[ "$*" != *'-t nat -S' ]] || printf '%s\n' '-P PREROUTING ACCEPT' '-N DOCKER' '-N MINE' '-A PREROUTING -m addrtype --dst-type LOCAL -j DOCKER' '-A PREROUTING -j MINE' ;;
+  ufw) echo 'Status: inactive' ;;
+  firewall-cmd | firewall-offline-cmd)
+    [[ "${me}" == firewall-offline-cmd || ! -e "${R}/firewalld-stopped" ]] || exit 252
+    [[ "$*" != *--list-all-zones ]] || cat "${R}/zones"
+    ;;
+  curl) cp "${R}/download" "${!#}" 2>/dev/null || exit 1 ;;
+esac
+exit 0
+FAKE
+chmod +x "${fake}/fake"
+for name in pg_lsclusters pg_dropcluster pg_ctlcluster setsid setpriv pgrep dpkg-query dpkg apt-get docker systemctl id getent userdel groupdel hostnamectl ip iptables ip6tables ctr apt-mark ufw firewall-cmd firewall-offline-cmd ss curl certbot; do
+  ln -s fake "${fake}/${name}"
+done
+ln -s fake "${fake}/rpm"
+ln -s fake "${fake}/dnf"
+
+# App-only host unless the caller adds more. R is the fake root.
+new_host() {
+  R="${work}/$1"
+  export R
+  mkdir -p "${R}"/{opt/redgres/releases,etc/redgres/secrets,var/lib/redgres/secrets,var/lib/redgres-tls,usr/libexec/redgres,etc/systemd/system,root}
+  : >"${R}/calls"
+  : >"${R}/clusters"
+  : >"${R}/packages"
+  : >"${R}/user"
+  : >"${R}/zones"
+  touch "${R}/"{needs,recommends,by-hand,images,volumes,networks,accounts}
+  mkdir -p "${R}/proc/sys/"{kernel,net/ipv4} "${R}/tmp"
+  echo web1 >"${R}/proc/sys/kernel/hostname"
+  echo 1 >"${R}/proc/sys/net/ipv4/ip_forward"
+  printf '127.0.0.1 localhost\n' >"${R}/etc/hosts"
+  printf 'c1|redisinsight|\nc2|redgres-redis|redgres\n' >"${R}/containers"
+  echo 'REDGRES_ENVIRONMENT=production' >"${R}/etc/redgres/redgres.env"
+  local name
+  for name in cloudflare-api-token cloudflared-tunnel-token certbot-dns.ini cloudflare-oauth-token.json; do
+    echo secret >"${R}/var/lib/redgres/secrets/${name}"
+  done
+  echo db >"${R}/var/lib/redgres/redgres.db"
+  for name in redgres.service cloudflared-redgres.service cloudflared-redgres.path redgres-tls-issue.path redgres-bootstrap-ufw-remove.path redgres-backup.service redgres-backup.timer redgres-terminal.socket redgres-terminal.service redgres-logs.socket redgres-logs@.service redgres-logs-tidy.service redgres-logs-tidy.timer redgres-logs-tidy.path redgres-care.service redgres-care.timer redgres-care.path redgres-access.path redgres-access.timer redgres-access.service redgres-access-again.service; do
+    : >"${R}/etc/systemd/system/${name}"
+  done
+  mkdir -p "${R}/var/lib/redgres-terminal" "${R}/var/lib/redgres-care"
+  echo '{}' | tee "${R}/var/lib/redgres-care/state.json" >"${R}/var/lib/redgres/server-care.request"
+  mkdir -p "${R}/var/lib/redgres-access"
+  echo '{"open":false}' >"${R}/var/lib/redgres-access/postgres.result"
+  : >"${R}/var/lib/redgres/postgres-access.request"
+  echo hash >"${R}/var/lib/redgres-terminal/password.json"
+  mkdir -p "${R}/var/log/postgresql" "${R}/var/log/journal/0123456789abcdef0123456789abcdef.redgres" "${R}/var/log/journal/0123456789abcdef0123456789abcdef.other"
+  : >"${R}/etc/systemd/journald@redgres.conf"
+  mkdir -p "${R}/var/lib/systemd/timers"
+  : | tee "${R}/var/lib/systemd/timers/stamp-redgres-care.timer" >"${R}/var/lib/systemd/timers/stamp-certbot.timer"
+  echo line | tee "${R}/var/log/syslog" "${R}/var/log/syslog.1" "${R}/var/log/postgresql/postgresql.log" >"${R}/var/log/journal/system.journal"
+  : >"${R}/usr/libexec/redgres/cloudflared-run.sh"
+  : >"${R}/usr/libexec/redgres/bootstrap-ufw-remove.sh"
+}
+cluster() { # VERSION NAME PORT
+  echo "$1 $2 $3 online postgres" >>"${R}/clusters"
+  mkdir -p "${R}/var/lib/postgresql/$1/$2" "${R}/etc/postgresql/$1/$2"
+  echo "$1" >"${R}/var/lib/postgresql/$1/$2/PG_VERSION"
+  : >"${R}/etc/postgresql/$1/$2/postgresql.conf"
+  printf 'postgresql-%s\npostgresql-common\n' "$1" >>"${R}/packages"
+}
+# What an install from before the manifest leaves behind.
+full_stack_files() {
+  local name
+  for name in postgres.pass redis.pass redis.conf redis-compose.yml expert-tools-compose.yml tls-lineage secrets/legacy-vault-secret; do
+    echo x >"${R}/etc/redgres/${name}"
+  done
+  echo "REDGRES_POSTGRES_EXPECTED_MAJOR=$1" >>"${R}/etc/redgres/redgres.env"
+  printf 'postgres_cluster=%s/main\npgbouncer=1\n' "$1" >"${R}/etc/redgres/tls-targets"
+  chmod 600 "${R}/etc/redgres/tls-targets"
+  mkdir -p "${R}/var/lib/redgres/redis/data" "${R}/var/lib/redgres/pgadmin"
+  echo aof >"${R}/var/lib/redgres/redis/data/users.acl"
+  echo p >"${R}/var/lib/redgres/secrets/pgadmin.master"
+  mkdir -p "${R}/etc/redgres/pgadmin"
+  echo p >"${R}/etc/redgres/pgadmin/pgadmin.master"
+}
+# As the console left it: PostgreSQL is open, next to a rule of the owner.
+open_database() {
+  mkdir -p "${R}/etc/postgresql/18/main/conf.d" "${R}/etc/pgbouncer" "${R}/etc/ufw"
+  echo "listen_addresses = '*'" >"${R}/etc/postgresql/18/main/conf.d/redgres-listen.conf"
+  echo 'local all all scram-sha-256' >"${R}/etc/pgbouncer/redgres-hba.conf"
+  printf '%s\n' '### tuple ### allow tcp 22 0.0.0.0/0 any 0.0.0.0/0 in' \
+    '### tuple ### allow tcp 5432 0.0.0.0/0 any 192.0.2.8 in comment=6d696e65' \
+    '### tuple ### allow tcp 5432,6432 0.0.0.0/0 any 203.0.113.7 in comment=726564677265732d6461746162617365' \
+    '### tuple ### allow tcp 5432,6432 0.0.0.0/0 any 192.0.2.0/24 in comment=726564677265732d6461746162617365' >"${R}/etc/ufw/user.rules"
+  echo '### tuple ### allow tcp 5432,6432 ::/0 any 2001:db8::/48 in comment=726564677265732d6461746162617365' >"${R}/etc/ufw/user6.rules"
+}
+manifest() {
+  mkdir -p "${R}/var/lib/redgres-install"
+  printf '%s\n' "$@" >"${R}/var/lib/redgres-install/manifest"
+  chmod 600 "${R}/var/lib/redgres-install/manifest"
+}
+# What the installer writes down since 1.4. BEFORE is a list of lines, the rest came with us.
+record() { # BEFORE PACKAGE...
+  mkdir -p "${R}/var/lib/redgres-install"
+  printf '%s\n' "$1" >"${R}/var/lib/redgres-install/before"
+  printf '%s\n' "${@:2}" >"${R}/var/lib/redgres-install/brought"
+  chmod 600 "${R}/var/lib/redgres-install/"{before,brought}
+}
+# Set by a case that needs another way to start the script.
+prepare() {
+  sed -e "s#^PATH=.*#PATH=${fake}:/usr/bin:/bin#" \
+    -e "s#0:600#$(id -u):600#g" \
+    -e 's#\[\[ "${EUID}" -eq 0 \]\]#true#' -e 's#"${EUID}" -ne 0#1 -ne 1#' \
+    -e "s#/usr/bin/certbot#${fake}/certbot#g" \
+    -e "s#\([\"' ]\|^\|}\)/\(opt\|etc\|var\|root\|run\)/#\1${R}/\2/#g" -e "s#\"/proc/\\\${pid}/#\"${R}/proc/\\\${pid}/#g" \
+    -e "s#\([\"' ]\|=\)/usr/\(libexec/redgres\|local/bin/redgres\|share/postgresql-common\|share/keyrings\)#\1${R}/usr/\2#g" \
+    -e "s#\([<>]\)/proc/sys/#\1${R}/proc/sys/#g" -e "s#find / #find ${R}/ #" -e "s#/tmp/redgres-\(cmd\|dev\)#${R}/tmp/redgres-\1#g" \
+    "${repo}/uninstall.sh" >"${R}/uninstall.sh"
+  [[ -z "${alma:-}" ]] || sed -i '/^redgres_uninstall_is_rhel() {/,/^}/s/^  .*/  true/' "${R}/uninstall.sh"
+}
+uninstall() {
+  prepare
+  rc=0
+  HOME="${R}/home" SUDO_USER='' REDGRES_UNINSTALL_FROM_FILE=1 bash "${R}/uninstall.sh" "$@" </dev/null >"${R}/out" 2>&1 || rc=$?
+}
