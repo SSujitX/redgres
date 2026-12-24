@@ -1,0 +1,37 @@
+# ADR-022: One command installs everything, and the account is created in the browser
+
+Status: Accepted
+Date: 2026-12-24
+Changes: AUTH-001 (the owner is no longer created on the command line only)
+
+## Context
+
+The full installation takes a root shell, `umask`, `git clone` and a script inside the clone. The one command in the README, `curl … | sudo bash`, installs the application alone, and that does not run without databases. Most people expect the opposite: one command that asks a few questions, shows how far it is, and ends with an address to open. The installer printed about 150 lines, and a box of 25 lines at the end with three passwords in it.
+
+Every release archive already carries the whole installer (`installer/`), covered by `SHA256SUMS`. A clone adds nothing to it but Git.
+
+## Decision
+
+1. **`install.sh` at the root of the repository installs everything.** It checks the server, lets the owner choose a release, downloads its archive, checks it against `SHA256SUMS`, and starts the installer inside it from a folder only root can enter. `--app-only` installs the application alone, as before. The clone keeps working.
+2. **The installer of the chosen release asks the other questions**, because it knows which versions it was tested with: PostgreSQL, Redis, PgBouncer, the terminal, waiting updates of the system. Only tested versions are offered. "Newest" means the newest tested one; `latest` of another project is never installed (invariant 11). `--yes` takes the recommended answers.
+3. **One screen that is redrawn.** Each step is one line. The percentage comes from what `apt-get`, `dnf`, Docker and `curl` report, never goes back, and reaches 100 only at the end. Everything else goes to `/var/log/redgres-install.log` (`root`, 0600) through the filter that removes secrets. Without a terminal, with `TERM=dumb` or with `--verbose` there are plain lines instead.
+4. **Waiting updates of the system are installed first**, if the owner agrees: `apt-get upgrade` or `dnf upgrade`, keeping changed configuration files. Never a new release of the system, never a restart. Afterwards the downloaded package files are removed. Packages nobody needs any more stay: removing them shows its plan first, in the console (ADR-020).
+5. **The account is created in the browser, with a link that works once.** Root makes the link with `redgres setup-link`. It holds 256 random bits behind a `#`, so a browser never sends them in an address, a log or a `Referer`. The control state keeps their SHA-256 and the time they end, 30 minutes later. The route works only while there is no owner, accepts the bits once, and makes the owner, removes the link and writes the audit event in one transaction. A new link replaces the one before.
+6. **The way in stays as narrow as it was:** port 8989 for the one address, or SSH (ADR-012, OPS-008). Whoever has the link and reaches the console becomes the owner, exactly like whoever had the printed password.
+7. **`redgres create-owner` stays**, for a lost password and for servers without a browser at hand. Without a terminal the installer prints neither a link nor a password, only the command that makes a link.
+8. **The terminal of the console still needs the password typed on the server** (invariant 15): the web process could otherwise set it. If the owner chose the terminal, the installer waits for the account and then asks for its password once.
+9. **A failed run is continued with the same command.** The journal keeps the release and the answers, so nothing is asked twice.
+
+## Consequences
+
+- Nobody has to copy a generated password, and none is on the screen. The passwords of pgAdmin are in the console, where they were already.
+- There is an HTTP route that creates the owner. It is closed by the first of three things: the owner exists, the link was used, 30 minutes are over.
+- `install.sh --non-interactive` without another option now installs everything, where it installed the application alone. On a server that has a PostgreSQL it stops before the first change and names `--app-only`.
+- An older release keeps the look of its own installer.
+
+## Alternatives
+
+- **A registration page that is open until somebody uses it.** Whoever comes first owns the server. Port 8989 is limited to one address, but not when that address is unknown.
+- **A code to type in** instead of a link. The same protection, with one more thing to copy, and a short code can be guessed.
+- **A program with a graphical terminal library** (Go, `whiptail`, `gum`). One more file to download and to trust before anything has been checked. Bash is on all seven systems.
+- **Asking for the password in the terminal.** No new route, but it is typed blind, and a password manager cannot help.

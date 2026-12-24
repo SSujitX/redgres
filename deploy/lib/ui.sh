@@ -1,0 +1,215 @@
+#!/usr/bin/env bash
+# Questions in the terminal: a list to choose from, a line to type (ADR-022).
+# install.sh at the root of the repository carries a copy, because it runs alone:
+# after a change run ./scripts/sync-install-summary-embed.sh
+#
+#   ui_open                              finds the terminal; fails when there is none
+#   ui_title TEXT NOTE                   the first line of a screen
+#   ui_select VAR LABEL DEFAULT ROW...   ROW is VALUE|TEXT|NOTE; arrows, a number, Enter
+#   ui_ask VAR LABEL DEFAULT [CHECK]     a line to type; CHECK VALUE says whether it will do
+#   ui_answer LABEL TEXT                 the line that stays when a question is answered
+#   ui_line TEXT                         a line of plain text
+#   ui_close                             gives the terminal back; safe to call at any time.
+#                                        Whoever calls ui_open calls it in a trap, too
+#
+# Between the two, what is typed does not show and disturbs nothing.
+#
+# Everything goes to the terminal itself, so it also works in `curl … | sudo bash`,
+# where standard input is the script.
+# shellcheck disable=SC2034 # the marks and colours are for whoever loads this
+set -euo pipefail
+
+UI_OPEN=0
+UI_COLS=80
+UI_LABEL_WIDTH=18
+UI_SETTINGS=''
+
+# The size comes from bash itself, which asks again after each program that ran.
+ui_size() {
+  local cols=''
+  shopt -s checkwinsize
+  (:)
+  cols="${COLUMNS:-}"
+  [[ "${cols}" =~ ^[1-9][0-9]{0,3}$ ]] || cols="$(tput cols 2>/dev/null </dev/tty || true)"
+  [[ "${cols}" =~ ^[1-9][0-9]{0,3}$ ]] || cols=80
+  ((cols >= 40)) || cols=40
+  UI_COLS="${cols}"
+}
+
+ui_open() {
+  [[ "${UI_OPEN}" -eq 0 ]] || return 0
+  [[ "${TERM:-dumb}" != dumb ]] || return 1
+  { exec {UI_IN}</dev/tty; } 2>/dev/null || return 1
+  { exec {UI_OUT}>/dev/tty; } 2>/dev/null || return 1
+  UI_OPEN=1
+  UI_BOLD=$'\033[1m' UI_DIM=$'\033[2m' UI_OFF=$'\033[0m'
+  UI_ACCENT=$'\033[36m' UI_GOOD=$'\033[32m' UI_BAD=$'\033[31m' UI_WARN=$'\033[33m'
+  if [[ -n "${NO_COLOR:-}" ]]; then
+    UI_ACCENT='' UI_GOOD='' UI_BAD='' UI_WARN=''
+  fi
+  # A letter of several bytes counts as one only where bash knows the encoding.
+  local probe='›'
+  if [[ "${#probe}" -eq 1 ]]; then
+    UI_POINT='›' UI_OK='✓' UI_NO='✗' UI_FULL='█' UI_EMPTY='░' UI_DOTS='…'
+    UI_SPIN=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
+  else
+    UI_POINT='>' UI_OK='+' UI_NO='x' UI_FULL='#' UI_EMPTY='-' UI_DOTS='...'
+    UI_SPIN=('-' "\\" '|' '/')
+  fi
+  UI_SETTINGS="$(ui_stty -g || true)"
+  ui_stty -echo || true
+  # What was typed before the first question is no answer to it.
+  local key
+  while IFS= read -rsn1 -t 0.01 key <&"${UI_IN}"; do :; done
+  ui_size
+}
+
+# Behind `curl … | sudo` this script is a background job of its terminal, and a job
+# that changes the settings is stopped, unless it ignores the signal for that.
+ui_stty() {
+  (trap '' TTOU && exec stty "$@" <&"${UI_IN}" 2>/dev/null)
+}
+
+ui_close() {
+  [[ "${UI_OPEN}" -eq 1 ]] || return 0
+  [[ -z "${UI_SETTINGS}" ]] || ui_stty "${UI_SETTINGS}" || true
+  { printf '\033[?25h%s' "${UI_OFF}" >&"${UI_OUT}"; } 2>/dev/null || true
+}
+
+ui_put() {
+  printf '%b' "$*" >&"${UI_OUT}"
+}
+
+# ARGS: TEXT WIDTH. Sets UI_CUT, so that no line ever wraps: a wrapped line would
+# make the next redraw start one line too low.
+ui_cut() {
+  UI_CUT="$1"
+  (($2 > 0)) || { UI_CUT='' && return 0; }
+  if ((${#UI_CUT} > $2)); then
+    UI_CUT="${UI_CUT:0:$(($2 > ${#UI_DOTS} ? $2 - ${#UI_DOTS} : $2))}"
+    (($2 <= ${#UI_DOTS})) || UI_CUT+="${UI_DOTS}"
+  fi
+}
+
+ui_line() {
+  ui_cut "$1" "$((UI_COLS - 3))"
+  printf '  %s\033[K\n' "${UI_CUT}" >&"${UI_OUT}"
+}
+
+ui_title() {
+  local gap width=$((UI_COLS < 62 ? UI_COLS - 4 : 58))
+  ui_cut "$2" "$((width - ${#1} - 2))"
+  gap=$((width - ${#1} - ${#UI_CUT}))
+  printf '\n  %s%s%s%*s%s%s%s\033[K\n\n' "${UI_BOLD}" "$1" "${UI_OFF}" "${gap}" '' "${UI_DIM}" "${UI_CUT}" "${UI_OFF}" >&"${UI_OUT}"
+}
+
+ui_answer() {
+  ui_cut "$2" "$((UI_COLS - UI_LABEL_WIDTH - 3))"
+  printf '  %s%-*s%s%s\033[K\n' "${UI_DIM}" "${UI_LABEL_WIDTH}" "$1" "${UI_OFF}" "${UI_CUT}" >&"${UI_OUT}"
+}
+
+# Sets UI_KEY to up, down, enter, a digit, or nothing for every other key.
+ui_key() {
+  local key='' rest=''
+  UI_KEY=''
+  IFS= read -rsn1 key <&"${UI_IN}" || return 1
+  case "${key}" in
+    '') UI_KEY=enter ;;
+    $'\033')
+      # The rest of an arrow key follows at once; a lone Escape has none.
+      IFS= read -rsn2 -t 0.05 rest <&"${UI_IN}" || true
+      case "${rest}" in
+        '[A' | 'OA') UI_KEY=up ;;
+        '[B' | 'OB') UI_KEY=down ;;
+      esac
+      ;;
+    k) UI_KEY=up ;;
+    j) UI_KEY=down ;;
+    [1-9]) UI_KEY="${key}" ;;
+  esac
+}
+
+ui_select_rows() {
+  local -n ui_rows="$1"
+  local at="$2" i text note width=0 mark
+  for i in "${!ui_rows[@]}"; do
+    text="${ui_rows[i]#*|}"
+    text="${text%%|*}"
+    ((${#text} <= width)) || width="${#text}"
+  done
+  for i in "${!ui_rows[@]}"; do
+    text="${ui_rows[i]#*|}"
+    note="${text#*|}"
+    text="${text%%|*}"
+    ui_cut "${text}" "$((UI_COLS - 6))"
+    text="${UI_CUT}"
+    ui_cut "${note}" "$((UI_COLS - 9 - width))"
+    if [[ "${i}" -eq "${at}" ]]; then
+      mark="${UI_ACCENT}${UI_POINT} ${UI_BOLD}"
+    else
+      mark='  '
+    fi
+    printf '  %s%-*s%s   %s%s%s\033[K\n' "${mark}" "${width}" "${text}" "${UI_OFF}" "${UI_DIM}" "${UI_CUT}" "${UI_OFF}" >&"${UI_OUT}"
+  done
+}
+
+ui_select() {
+  local ui_name="$1" label="$2" default="$3" at=0 i count text
+  shift 3
+  # shellcheck disable=SC2034
+  local -a ui_choices=("$@")
+  count="$#"
+  for i in "${!ui_choices[@]}"; do
+    [[ "${ui_choices[i]%%|*}" != "${default}" ]] || at="${i}"
+  done
+  ui_size
+  printf '\033[?25l  %s%s%s\033[K\n' "${UI_BOLD}" "${label}" "${UI_OFF}" >&"${UI_OUT}"
+  ui_select_rows ui_choices "${at}"
+  while :; do
+    ui_key || { ui_close && return 1; }
+    case "${UI_KEY}" in
+      up) at=$(((at + count - 1) % count)) ;;
+      down) at=$(((at + 1) % count)) ;;
+      enter) break ;;
+      [1-9]) ((UI_KEY <= count)) || continue && at=$((UI_KEY - 1)) ;;
+      *) continue ;;
+    esac
+    printf '\033[%dA' "${count}" >&"${UI_OUT}"
+    ui_select_rows ui_choices "${at}"
+    [[ "${UI_KEY}" != [1-9] ]] || break
+  done
+  printf '\033[%dA\033[J\033[?25h' "$((count + 1))" >&"${UI_OUT}"
+  text="${ui_choices[at]#*|}"
+  ui_answer "${label}" "${text%%|*}"
+  printf -v "${ui_name}" '%s' "${ui_choices[at]%%|*}"
+}
+
+ui_ask() {
+  local ui_name="$1" label="$2" default="$3" check="${4:-}" typed key room
+  ui_size
+  room=$((UI_COLS - ${#label} - ${#default} - 10))
+  while :; do
+    typed=''
+    printf '\033[?25h' >&"${UI_OUT}"
+    while :; do
+      # The end of a long line is what somebody who types wants to see.
+      printf '\r  %s%s%s%s  %s\033[K' "${UI_BOLD}" "${label}" "${UI_OFF}" "${default:+ ${UI_DIM}[${default}]${UI_OFF}}" \
+        "${typed:$((${#typed} > room ? ${#typed} - room : 0))}" >&"${UI_OUT}"
+      IFS= read -rsn1 key <&"${UI_IN}" || return 1
+      case "${key}" in
+        '') break ;;
+        $'\177' | $'\b') typed="${typed%?}" ;;
+        $'\033') IFS= read -rsn2 -t 0.05 key <&"${UI_IN}" || true ;;
+        [[:graph:]]) typed+="${key}" ;;
+      esac
+    done
+    printf '\r\033[J' >&"${UI_OUT}"
+    typed="${typed:-${default}}"
+    if [[ -z "${check}" ]] || "${check}" "${typed}"; then
+      break
+    fi
+    ui_line "${UI_CHECK_SAYS:-That will not do.}"
+  done
+  ui_answer "${label}" "${typed:-none}"
+  printf -v "${ui_name}" '%s' "${typed}"
+}
