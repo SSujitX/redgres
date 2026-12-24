@@ -183,6 +183,11 @@
   line-height: 28px;
 }
 
+.step-head > .muted-copy {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .step-todo .step-head h2 {
   color: var(--muted);
 }
@@ -385,16 +390,18 @@
     gap: 0 14px;
   }
 
-  .step-head {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
   .step-actions .primary-button {
     width: 100%;
   }
 
   .domain-facts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 599px) {
+  .step-head {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }

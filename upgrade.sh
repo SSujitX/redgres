@@ -1008,7 +1008,9 @@ redgres_write_app_unit() {
   local binary_path="$1" unit_path="${2:-/etc/systemd/system/redgres.service}"
   redgres_public_adopt_legacy_vault_secret || die 'legacy vault migration requires root authorization: stage the exact existing bytes as root:root 0600 under trusted ancestors, point legacy-vault-secret.adopt at that copy, and retry (docs/CONFIGURATION.md). If this server never had one, delete the line REDGRES_LEGACY_VAULT_SECRET_FILE from /etc/redgres/redgres.env instead'
   mkdir -p "$(dirname "${unit_path}")"
-  redgres_app_unit_body "${binary_path}" >"${unit_path}"
+  # Beside, then renamed: a power failure must not leave an empty unit.
+  redgres_app_unit_body "${binary_path}" >"${unit_path}.next" &&
+    /usr/bin/sync "${unit_path}.next" && /usr/bin/mv -fT -- "${unit_path}.next" "${unit_path}"
 }
 
 # REDGRES_BOOTSTRAP_UFW_HELPER_BEGIN
@@ -1285,11 +1287,16 @@ redgres_print_missing_connections() {
 
     umask 022; cd && git clone https://github.com/SSujitX/redgres.git && cd redgres && ./deploy/install.sh
 
-  You have both? PostgreSQL must accept TLS, and the user must be an administrator.
+  You have both? PostgreSQL must accept TLS.
   This way has a limit: only the command above sets up the password vault. Without it the console shows
   your databases, but cannot create or copy one, nor show or change its password.
 
-  1. Two files that only Redgres can read. The first holds the password, the second one line
+  1. A PostgreSQL user for the console. It may create databases and users, and is not a superuser.
+     This asks for its new password:
+
+    sudo -u postgres createuser --pwprompt --createdb --createrole redgres_admin
+
+  2. Two files that only Redgres can read. The first holds that password, the second one line
      like redis://default:PASSWORD@127.0.0.1:6379/0 (rediss:// when Redis is on another server):
 
     sudo install -o redgres -g redgres -m 600 /dev/null /etc/redgres/postgres.pass
@@ -1297,16 +1304,16 @@ redgres_print_missing_connections() {
     sudo nano /etc/redgres/postgres.pass
     sudo nano /etc/redgres/redis.url
 
-  2. These lines in ${env_file}, with your values:
+  3. These lines in ${env_file}, with your values:
 
     REDGRES_POSTGRES_HOST=127.0.0.1
     REDGRES_POSTGRES_PORT=5432
     REDGRES_POSTGRES_DATABASE=postgres
-    REDGRES_POSTGRES_USER=postgres
+    REDGRES_POSTGRES_USER=redgres_admin
     REDGRES_POSTGRES_PASSWORD_FILE=/etc/redgres/postgres.pass
     REDGRES_REDIS_ADMIN_URL_FILE=/etc/redgres/redis.url
 
-  3. The owner of the console, then the start. The last command answers "status":"ok" when it runs:
+  4. The owner of the console, then the start. The last command answers "status":"ok" when it runs:
 
     sudo /opt/redgres/current/redgres create-owner --username admin --sqlite-path /var/lib/redgres/redgres.db
     sudo systemctl enable --now redgres

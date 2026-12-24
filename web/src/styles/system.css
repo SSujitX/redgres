@@ -28,6 +28,11 @@
   margin-top: var(--space-2);
 }
 
+/* No row of settings here, whose padding this line has. */
+:is(.backup-panel, .storage-panel) > .setting-missing {
+  padding: 0;
+}
+
 .backup-panel > .form-warning {
   margin-bottom: var(--space-5);
 }

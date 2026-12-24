@@ -202,10 +202,11 @@ redgres_write_unit_file() {
   local unit_path="${REDGRES_UNIT_PATH}"
   /usr/bin/mkdir -p "$(/usr/bin/dirname "${unit_path}")"
   if declare -F redgres_app_unit_body >/dev/null 2>&1; then
-    redgres_app_unit_body "${binary_path}" >"${unit_path}"
-    return 0
+    redgres_app_unit_body "${binary_path}" >"${unit_path}.next" || return 1
+    redgres_unit_file_ready "${unit_path}"
+    return
   fi
-  cat >"${unit_path}" <<EOF
+  cat >"${unit_path}.next" <<EOF || return 1
 [Unit]
 Description=Redgres control plane
 After=network-online.target
@@ -229,6 +230,12 @@ ReadWritePaths=/var/lib/redgres /etc/redgres
 [Install]
 WantedBy=multi-user.target
 EOF
+  redgres_unit_file_ready "${unit_path}"
+}
+
+# Beside, then renamed: a power failure must not leave an empty unit.
+redgres_unit_file_ready() {
+  /usr/bin/sync "$1.next" && /usr/bin/mv -fT -- "$1.next" "$1"
 }
 
 redgres_probe_healthz() {
