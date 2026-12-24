@@ -712,16 +712,16 @@ redgres_systemctl_try() {
 # own EXIT handler (the live full-stack install) still gets it afterwards.
 redgres_update_on_exit() {
   local rc="$1"
-  # A second Ctrl+C must not stop this half-way.
-  trap '' HUP INT TERM
+  # Neither a second Ctrl+C nor a terminal that is gone may stop this half-way.
+  trap '' HUP INT TERM PIPE
   trap - EXIT
   if [[ "${REDGRES_UPDATE_GUARD:-0}" == "1" ]]; then
-    redgres_log 'update did not finish; restoring the previous release'
+    redgres_log 'update did not finish; restoring the previous release' || true
     redgres_restore_repaired_release || true
     if redgres_restore_previous_release "${REDGRES_UPDATE_PREVIOUS}" "${REDGRES_UPDATE_CURRENT_LINK}"; then
       redgres_forget_unfinished
     else
-      redgres_log 'no working previous release could be restored'
+      redgres_log 'no working previous release could be restored' || true
     fi
   fi
   rm -rf -- "${REDGRES_UPDATE_STAGING}"

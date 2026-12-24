@@ -39,6 +39,8 @@ sed_probe() { sed -i 's/for ((i = 0; i < ${1:-30}; i++)); do/for ((i = 0; i < 1;
 cp -r "${repo}/deploy" "${work}/deploy"
 chmod -R go-w "${work}/deploy"
 sed_probe "${work}/deploy/lib/release.sh"
+sed -i "s|^  redgres_log 'health_gate: GET .*failed'\$|  [[ ! -e '${work}/gone' ]] \|\| . '${work}/gone'\n&|" "${work}/deploy/lib/release.sh"
+grep -q "gone'$" "${work}/deploy/lib/release.sh"
 repo="${work}"
 
 archive 1.0.0 one v1
@@ -72,6 +74,21 @@ case "${out}" in *--repair*) check 'and the message names --repair' true ;; *) c
 update v2b 1.1.0 --repair
 check '--repair reinstalls the running version' test "${rc}:$(current):$(runs)" == '0:1.1.0:two-rebuilt'
 check '--repair leaves no extra directories' test "$(find "${opt}/releases" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | tr '\n' ' ')" == '1.0.0 1.1.0 '
+
+# The terminal is gone when the health check has failed. Writing to it is an error then, and
+# writing to a pipe that nobody reads is a signal.
+for how in terminal pipe; do
+  archive 1.1.1 never "gone-${how}"
+  echo 'exec >/dev/full 2>&1' >"${work}/gone"
+  if [[ "${how}" == pipe ]]; then
+    mkfifo "${work}/pipe"
+    echo "exec 9<>'${work}/pipe' 8>'${work}/pipe'; exec 9>&- >&8 2>&8" >"${work}/gone"
+  fi
+  rm -f "${health}"
+  update "gone-${how}" 1.1.1
+  rm -rf -- "${work}/gone" "${opt}/releases/1.1.1"
+  check "an update without its ${how} goes back to the previous release" test "$((rc != 0)):$(current):$(runs)" == '1:1.1.0:two-rebuilt'
+done
 
 rm -f "${health}"
 update v2 1.1.0 --repair
