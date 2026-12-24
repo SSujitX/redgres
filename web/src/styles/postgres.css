@@ -54,6 +54,17 @@
   max-width: 66ch;
 }
 
+/* The text is there for its height; what shows is a line in the place of the URL. */
+.db-connect-loading > * {
+  visibility: hidden;
+}
+
+.db-connect-loading .masked-connection-url {
+  visibility: visible;
+  background: linear-gradient(var(--surface-active) 0 0) 0 50% / min(100%, 420px) 12px no-repeat;
+  color: transparent;
+}
+
 /* From where the URLs above it work. */
 .url-reach {
   max-width: 84ch;
@@ -100,6 +111,10 @@
 }
 
 .credential-ticket > :where(.form-warning, .form-error) {
+  margin-top: var(--space-4);
+}
+
+.credential-ticket > .form-error + .ticket-foot {
   margin-top: var(--space-4);
 }
 

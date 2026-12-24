@@ -26,7 +26,8 @@ import { confirmLeave } from "../../components/leaveGuard";
 import ItemStrip from "../../components/ItemStrip";
 import UrlReachNote from "../../components/UrlReachNote";
 import { useInspectorFocus } from "../../components/useInspectorFocus";
-import { copyText, copyTextFromPromise } from "../../text/copyText";
+import { returnFocus } from "../../hooks/useFocusTrap";
+import { copyRefused, copyText, copyTextFromPromise } from "../../text/copyText";
 import { headingPlace } from "../docs/places";
 import CreateAclUserForm from "./CreateAclUserForm";
 import CredentialTicket, { type ShownCredential } from "./CredentialTicket";
@@ -42,7 +43,7 @@ const gone = "This user no longer exists in Redis.";
 const listMissing = "the ACL users cannot be listed";
 const detailMissing = "this user cannot be shown";
 const urlMissing = "the connection URL cannot be shown";
-const copyBlocked = "The browser blocked the copy. Use the copy buttons below.";
+const copyBlocked = `${copyRefused} Use the copy buttons below.`;
 const protectedCopy = "This Redis user is protected.";
 const notSavedCopy = "Redis has no ACL file, so this change is lost when Redis restarts.";
 const limitedCopy = "Redgres cannot model these rules exactly, so this page may not show everything this user can do.";
@@ -70,6 +71,8 @@ type Connection = {
   noVault: boolean;
   maskedUrl: string;
   reach: UrlReach | undefined;
+  /** It said present, and then Redis refused the password. */
+  lost?: boolean;
 };
 
 type ListView =
@@ -216,11 +219,13 @@ export default function AclUsersPage({
   const [createError, setCreateError] = useState("");
   const [connection, setConnection] = useState<Connection | null>(null);
   const [connectionError, setConnectionError] = useState("");
+  const [loadingConnection, setLoadingConnection] = useState(false);
   const [revealing, setRevealing] = useState(false);
   const [copying, setCopying] = useState(false);
   const [copied, setCopied] = useState(false);
   const [revealError, setRevealError] = useState("");
   const [ticket, setTicket] = useState<ShownCredential | null>(null);
+  const [ticketRotated, setTicketRotated] = useState(false);
   const [pendingInspect, setPendingInspect] = useState<string | null>(null);
   const [toggling, setToggling] = useState(false);
   const [actionError, setActionError] = useState("");
@@ -249,9 +254,19 @@ export default function AclUsersPage({
   const createRef = useRef<HTMLButtonElement | null>(null);
   /** What opened the question about a new password: the button, or the word in the note. */
   const rotateOpener = useRef<HTMLButtonElement | null>(null);
+  /** What opened the ticket, which gets the focus back. */
+  const ticketOpener = useRef<HTMLButtonElement | null>(null);
+  const focusAfterTicket = useRef(false);
   const editRef = useRef<HTMLButtonElement | null>(null);
   const deleteRef = useRef<HTMLButtonElement | null>(null);
   const returnToRow = useInspectorFocus(selected, browserRef, inspectorRef);
+
+  useEffect(() => {
+    if (ticket === null && focusAfterTicket.current) {
+      focusAfterTicket.current = false;
+      returnFocus(ticketOpener.current?.isConnected ? ticketOpener.current : inspectorRef.current);
+    }
+  }, [ticket]);
 
   // A result that removes the focused control must not leave focus on <body>.
   useEffect(() => {
@@ -328,6 +343,7 @@ export default function AclUsersPage({
 
   function clearTicket() {
     setTicket(null);
+    setTicketRotated(false);
     setPendingInspect(null);
   }
 
@@ -336,6 +352,7 @@ export default function AclUsersPage({
     revealAbort.current?.abort();
     setConnection(null);
     setConnectionError("");
+    setLoadingConnection(false);
     setRevealing(false);
     setCopying(false);
     setCopied(false);
@@ -370,8 +387,18 @@ export default function AclUsersPage({
     setDeleteConfirmation("");
     setDeletePassword("");
     setLoadingDetail(true);
+    setLoadingConnection(true);
     void loadDetail(username, controller);
     void loadConnection(username, controller);
+  }
+
+  /** The user that is open stays as it is meanwhile. */
+  function loadConnectionAgain() {
+    if (selected && selectionAbort.current) {
+      setConnectionError("");
+      setLoadingConnection(true);
+      void loadConnection(selected, selectionAbort.current);
+    }
   }
 
   useEffect(() => {
@@ -493,6 +520,10 @@ export default function AclUsersPage({
       }
       setConnection(null);
       setConnectionError(loadMessage(null, urlMissing));
+    } finally {
+      if (!controller.signal.aborted) {
+        setLoadingConnection(false);
+      }
     }
   }
 
@@ -508,7 +539,7 @@ export default function AclUsersPage({
     }
     if (result.status === 404) {
       // The user is gone, or has another password by now, which the block says itself.
-      setConnection((current) => current && { ...current, saved: "missing" });
+      setConnection((current) => current && { ...current, saved: "missing", lost: true });
       void loadDetail(username, controller);
       return null;
     }
@@ -601,24 +632,12 @@ export default function AclUsersPage({
 
   function dismissTicket() {
     const name = pendingInspect;
-    setTicket(null);
-    setPendingInspect(null);
+    // A new user takes the focus itself.
+    focusAfterTicket.current = name === null;
+    clearTicket();
     setRevealError("");
     if (name) {
       openDetails(name);
-      return;
-    }
-    if (selected) {
-      const username = selected;
-      void requestList();
-      selectionAbort.current?.abort();
-      const controller = new AbortController();
-      selectionAbort.current = controller;
-      setLoadingDetail(true);
-      setActionError("");
-      inspectorRef.current?.focus();
-      void loadDetail(username, controller);
-      void loadConnection(username, controller);
     }
   }
 
@@ -792,9 +811,13 @@ export default function AclUsersPage({
         }
         setRotateOpen(false);
         setRotateError("");
+        ticketOpener.current = rotateOpener.current;
         setTicket(shown);
-        setCopied(false);
+        setTicketRotated(true);
         setNotSaved(result.body.acl_persisted === false ? username : null);
+        if (selectionAbort.current) {
+          void loadConnection(username, selectionAbort.current);
+        }
         return;
       }
       setRotateError(errorMessage(result.body, noAnswer));
@@ -1015,6 +1038,7 @@ export default function AclUsersPage({
       {notSavedAlert}
       <CredentialTicket
         credential={ticket}
+        rotateWarning={ticketRotated}
         notice={revealError}
         onDismiss={dismissTicket}
         onLeave={clearTicket}
@@ -1081,7 +1105,7 @@ export default function AclUsersPage({
       {rotateOpen && detail ? (
         <RotatePasswordDialog
           username={detail.username}
-          saved={connection?.saved !== "not_available"}
+          saved={connection ? connection.saved !== "not_available" : null}
           error={rotateError}
           submitting={rotating}
           returnFocusRef={rotateOpener}
@@ -1141,12 +1165,11 @@ export default function AclUsersPage({
       ) : null}
       {selected ? (
         <>
-          {createdTicket ? null : ticketCard}
           <section
             ref={inspectorRef}
             className="open-item"
             aria-label="ACL user details"
-            aria-busy={loadingDetail}
+            aria-busy={loadingDetail || loadingConnection}
             tabIndex={-1}
           >
             <div className="open-head">
@@ -1167,13 +1190,16 @@ export default function AclUsersPage({
               </div>
               {detail && list.kind === "ok" && !detail.protected ? (
                 <div className="form-actions">
-                  {connection?.saved === "present" ? (
+                  {loadingConnection || connection?.saved === "present" ? (
                     <button
                       type="button"
                       className="text-button"
-                      disabled={loadingDetail || busyElsewhere || ticket !== null}
+                      disabled={loadingDetail || busyElsewhere || ticket !== null || connection?.saved !== "present"}
                       aria-disabled={revealing || undefined}
-                      onClick={() => void handleReveal()}
+                      onClick={(event) => {
+                        ticketOpener.current = event.currentTarget;
+                        void handleReveal();
+                      }}
                     >
                       <Icon name="eye" size={16} />
                       Reveal
@@ -1226,17 +1252,24 @@ export default function AclUsersPage({
                 {actionError}
               </p>
             ) : null}
+            {createdTicket ? null : ticketCard}
             {detail && !ticket && notSaved === selected ? <NotSavedWarning /> : null}
             {connectionError && !detailError ? (
-              <LoadProblem text={connectionError} onRetry={() => openDetails(selected)} />
+              <LoadProblem text={connectionError} onRetry={loadConnectionAgain} />
             ) : null}
+            {loadingConnection && !connection && shown && !shown.protected && !detailError ? <ConnectSkeleton username={selected} /> : null}
             {connection && detail && connection.maskedUrl !== "" ? (
               <HowToConnect
                 connection={connection}
+                enabled={detail.enabled}
                 disabled={loadingDetail || busyElsewhere}
                 busy={copying || revealing}
                 copied={copied}
-                onCopy={() => void handleCopyUrl()}
+                onCopy={(button) => {
+                  ticketOpener.current = button;
+                  void handleCopyUrl();
+                }}
+                onRetry={loadConnectionAgain}
                 onRotate={list.kind === "ok" && ticket === null && !loadingDetail && !busyElsewhere ? askToRotate : undefined}
                 onElsewhere={showTunnel}
               />
@@ -1391,6 +1424,29 @@ function LedgerSkeleton() {
   );
 }
 
+/** Has the text that comes, unseen, so nothing below it moves when it is there. */
+function ConnectSkeleton({ username }: { username: string }) {
+  return (
+    <>
+      <p className="visually-hidden" role="status">
+        Loading connection.
+      </p>
+      <div className="db-connect db-connect-loading" aria-hidden="true">
+        <dl>
+          <ConnectionRow
+            label="URL"
+            about="Signs in as this user"
+            url={`redis://${username}:********@127.0.0.1:6380/0`}
+            copy={{ disabled: true, busy: false, copied: false, onCopy: () => {} }}
+          />
+        </dl>
+        <p className="muted-copy">The copied URL contains the real password.</p>
+        <UrlReachNote engine="redis" count={1} reach="server" onElsewhere={() => {}} />
+      </div>
+    </>
+  );
+}
+
 function RulesSkeleton() {
   return (
     <>
@@ -1409,30 +1465,47 @@ function RulesSkeleton() {
 
 function HowToConnect({
   connection,
+  enabled,
   disabled,
   busy,
   copied,
   onCopy,
+  onRetry,
   onRotate,
   onElsewhere,
 }: {
   connection: Connection;
+  /** Redis lets the user in. */
+  enabled: boolean;
   disabled: boolean;
   busy: boolean;
   copied: boolean;
-  onCopy: () => void;
+  onCopy: (button: HTMLButtonElement) => void;
+  onRetry: () => void;
   /** Left out while a new password cannot be made. */
   onRotate?: (button: HTMLButtonElement) => void;
   onElsewhere: () => void;
 }) {
   const present = connection.saved === "present";
   const missing = connection.saved === "missing";
+  const lost = connection.lost === true;
+  const rotateRef = useRef<HTMLButtonElement | null>(null);
+
+  // The button that was pressed went away with the password that does not work.
+  useEffect(() => {
+    if (lost && document.activeElement === document.body) {
+      rotateRef.current?.focus();
+    }
+  }, [lost]);
+
   return (
     <div className="db-connect">
       <dl>
         <ConnectionRow
           label="URL"
-          about="Signs in as this user"
+          about={
+            enabled ? "Signs in as this user" : "This user is disabled. Redis refuses this URL until you enable it."
+          }
           url={connection.maskedUrl}
           copy={present ? { disabled, busy, copied, onCopy } : undefined}
         />
@@ -1440,11 +1513,12 @@ function HowToConnect({
       {present ? (
         <p className="muted-copy">The copied URL contains the real password.</p>
       ) : missing || connection.noVault ? (
-        <p className="db-connect-why">
+        <p className="db-connect-why" role={lost ? "alert" : undefined}>
           {missing
             ? "Redgres has no password for this user that works, so it cannot copy the whole URL."
             : "Redgres has no vault here to save passwords in, so it cannot copy the whole URL."}{" "}
           <button
+            ref={rotateRef}
             type="button"
             className="doc-link"
             disabled={!onRotate}
@@ -1456,10 +1530,15 @@ function HowToConnect({
         </p>
       ) : (
         <p className="db-connect-why">
-          Redgres keeps passwords in its vault in PostgreSQL and cannot reach it now, so it cannot copy the whole URL.
+          Redgres keeps passwords in its vault in PostgreSQL and cannot reach it now, so it cannot copy the whole URL.{" "}
+          <button type="button" className="doc-link" onClick={onRetry}>
+            Try again
+          </button>
         </p>
       )}
-      <UrlReachNote engine="redis" count={1} reach={connection.reach} onElsewhere={onElsewhere} />
+      {present && enabled ? (
+        <UrlReachNote engine="redis" count={1} reach={connection.reach} onElsewhere={onElsewhere} />
+      ) : null}
       {copied ? (
         <p className="visually-hidden" role="status">
           URL copied.

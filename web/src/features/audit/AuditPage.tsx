@@ -5,7 +5,7 @@ import { ActionText, ActorText, OutcomeText, RecordedText, WhenStamp } from "../
 import Icon from "../../components/icons";
 import LoadProblem from "../../components/LoadProblem";
 import type { SettingsPart } from "../../nav";
-import { copyText } from "../../text/copyText";
+import { copyRefused, copyText } from "../../text/copyText";
 import { displayText } from "../../text/displayText";
 
 function isAbortError(err: unknown): boolean {
@@ -406,7 +406,7 @@ function RequestId({ value, onCopied }: { value: string; onCopied: (copied: bool
       </button>
       {result === "blocked" ? (
         <span className="request-id-blocked" role="alert">
-          The browser blocked the copy.
+          {copyRefused}
         </span>
       ) : null}
     </span>

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { UrlReach } from "../../api/postgresAccess";
 import { displayText } from "../../text/displayText";
-import { copyText } from "../../text/copyText";
+import { copyRefused, copyText } from "../../text/copyText";
 import CopyButton from "../../components/CopyButton";
 import NameText from "../../components/NameText";
 import { LeaveQuestion, useOneTime } from "../../components/OneTime";
@@ -137,7 +137,7 @@ export default function CredentialTicket({
       <p className="muted-copy">{semantics}</p>
       {rotateWarning ? (
         <p className="form-warning">
-          Update every application using this project user. The previous password stops working.
+          Update every application using this {postgres ? "project" : "ACL"} user. The previous password stops working.
         </p>
       ) : null}
       {notice ? (
@@ -187,7 +187,8 @@ export default function CredentialTicket({
       ) : null}
       {copyNotice && !copyNotice.ok ? (
         <p className="form-error" role="alert">
-          The browser blocked the copy. Select the {copyNotice.label.toLowerCase()} above and copy it yourself.
+          {copyRefused} Select the {copyNotice.label.replace(/^[A-Z](?=[a-z])/, (first) => first.toLowerCase())} above and
+          copy it yourself.
         </p>
       ) : null}
       {question ? (

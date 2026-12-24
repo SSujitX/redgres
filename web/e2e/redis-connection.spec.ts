@@ -10,7 +10,7 @@ const json = (route: Route, body: unknown, status = 200) =>
   route.fulfill({ status, contentType: "application/json", headers: { "Cache-Control": "no-store" }, body: JSON.stringify(body) });
 
 /** `saved` can change while the page is open, as after Rotate. */
-async function mockRedisUser(page: Page, state: { saved: string; reach?: string }) {
+async function mockRedisUser(page: Page, state: { saved: string; reach?: string; connectionAfter?: Promise<void> }) {
   const user = {
     username,
     enabled: true,
@@ -26,14 +26,15 @@ async function mockRedisUser(page: Page, state: { saved: string; reach?: string 
   const credential = { username, password, one_time: false, urls: { primary: url, reach: state.reach ?? "server" } };
   await page.route(base, (route) => json(route, { state: "ok", users: [user], truncated: false }));
   await page.route(`${base}/${username}`, (route) => json(route, { state: "ok", user }));
-  await page.route(`${base}/${username}/connection`, (route) =>
-    json(route, {
+  await page.route(`${base}/${username}/connection`, async (route) => {
+    await state.connectionAfter;
+    await json(route, {
       username,
       saved_credential: { status: state.saved },
       masked_url: url.replace(password, "********"),
       reach: state.reach ?? "server",
-    }),
-  );
+    });
+  });
   await page.route(`${base}/${username}/connection/reveal`, (route) => json(route, { credential }));
   await page.route(`${base}/${username}/credentials/rotate`, (route) => {
     state.saved = "present";
@@ -74,6 +75,37 @@ for (const [width, height] of [[1440, 900], [1100, 800], [1024, 768], [768, 1024
     expect(new Set(tops.map(Math.round)).size).toBeLessThanOrEqual(width < 400 ? 2 : 1);
   });
 }
+
+for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]] as const) {
+  test(`nothing moves when the URL arrives, at ${width} px`, async ({ shellPage: page }) => {
+    await page.setViewportSize({ width, height });
+    let arrive = () => {};
+    await mockRedisUser(page, { saved: "present", connectionAfter: new Promise((resolve) => (arrive = resolve)) });
+    const details = await openRedisUser(page);
+    const rotate = details.getByRole("button", { name: "Rotate" });
+    await expect(details.getByText("Loading connection.")).toBeAttached();
+    await expect(details.getByRole("button", { name: "Reveal" })).toBeDisabled();
+    await expect(details).toHaveAttribute("aria-busy", "true");
+    const places = async () => [await rotate.boundingBox(), await details.getByRole("button", { name: "Show these keys" }).boundingBox()];
+    const before = await places();
+    arrive();
+    await expect(details.getByRole("button", { name: "Copy URL" })).toBeEnabled();
+    await expect(details).toHaveAttribute("aria-busy", "false");
+    expect(await places()).toEqual(before);
+  });
+}
+
+test("the ticket stands below the name, and closing it goes back to Reveal", async ({ shellPage: page }) => {
+  await mockRedisUser(page, { saved: "present" });
+  const details = await openRedisUser(page);
+  const reveal = details.getByRole("button", { name: "Reveal" });
+  await reveal.click();
+  const ticket = details.getByRole("alertdialog");
+  const name = details.getByRole("heading", { level: 2 }).first();
+  expect((await ticket.boundingBox())!.y).toBeGreaterThan((await name.boundingBox())!.y);
+  await ticket.getByRole("button", { name: "Done" }).click();
+  await expect(reveal).toBeFocused();
+});
 
 test("copies the URL with the password, and shows it nowhere", async ({ shellPage: page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);

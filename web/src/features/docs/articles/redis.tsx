@@ -96,6 +96,10 @@ export function RedisAclUsers() {
           saved in the encrypted vault, so you can see it again.
         </li>
       </ol>
+      <p>
+        The vault is in PostgreSQL. Where Redgres has no PostgreSQL, or cannot reach it, the ticket says that the password
+        is shown once. Then copy it before you close the ticket.
+      </p>
       <H2>Open and connect</H2>
       <p>
         Choose a user in the list. Its <Ui>URL</Ui> stands below the name. It shows stars in place of the password, and{" "}

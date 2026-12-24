@@ -37,14 +37,14 @@ import TruncateProjectDataDialog from "./TruncateProjectDataDialog";
 import { returnFocus } from "../../hooks/useFocusTrap";
 import { displayText } from "../../text/displayText";
 import { formatPostgresSize } from "../../text/formatBytes";
-import { copyText, copyTextFromPromise } from "../../text/copyText";
+import { copyRefused, copyText, copyTextFromPromise } from "../../text/copyText";
 
 const gone = "This database no longer exists.";
 const passwordGone = "This database or its saved password no longer exists.";
 const listMissing = "the databases cannot be listed";
 const detailsMissing = "this database cannot be shown";
 const urlsMissing = "the connection URLs cannot be shown";
-const copyBlocked = "The browser blocked the copy. Use the copy buttons below.";
+const copyBlocked = `${copyRefused} Use the copy buttons below.`;
 const vaultOutOfSyncCopy =
   "The PostgreSQL password was changed but the vault could not be saved. Rotate again.";
 const isolationRollbackCopy =

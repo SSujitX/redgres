@@ -221,6 +221,10 @@
   margin-bottom: var(--space-3);
 }
 
+.browse-ticket > .credential-ticket {
+  margin-bottom: 0;
+}
+
 /* -------------------------------------------------------- Danger zone */
 
 /* Actions that destroy data: last, apart, each with what is lost. */

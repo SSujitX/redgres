@@ -54,7 +54,7 @@ describe("CredentialTicket", () => {
     Object.defineProperty(document, "execCommand", { configurable: true, value: () => false });
     render(<CredentialTicket credential={credential} onDismiss={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "Copy password" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("The browser blocked the copy.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("The browser did not allow copying. Select the");
     expect(screen.getByText("canary-ticket-password")).toBeInTheDocument();
   });
 

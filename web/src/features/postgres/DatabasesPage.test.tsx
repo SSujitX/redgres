@@ -213,7 +213,7 @@ describe("copying a connection URL", () => {
     const ticket = await screen.findByRole("alertdialog");
     expect(ticket).toHaveTextContent(directUrl);
     expect(copy).not.toHaveTextContent("Copied");
-    expect(screen.getByText("The browser blocked the copy. Use the copy buttons below.")).toBeInTheDocument();
+    expect(screen.getByText("The browser did not allow copying. Use the copy buttons below.")).toBeInTheDocument();
   });
 
   it("goes back to the button that opened the ticket when it is closed", async () => {
