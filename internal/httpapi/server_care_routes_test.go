@@ -17,6 +17,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/buildinfo"
 	"github.com/SSujitX/redgres/internal/servercare"
 )
 
@@ -399,7 +400,7 @@ func TestServerCareShowsWhatTheJobWrote(t *testing.T) {
 	f.write(f.srv.care.state, `{"at":"2026-12-24T10:00:00Z","plan":"`+carePlan+`","clean":[{"part":"images","bytes":7,"count":1}],"release":{"installed":"1.0.0"}}`)
 	f.write(f.srv.care.run, `{"id":"`+carePlan+`","at":"2026-12-24T09:59:00Z","action":"clean","parts":["images"],"started_at":"2026-12-24T09:59:01Z","ended_at":"2026-12-24T09:59:30+00:00","failed":"no_space","boot_id":"`+thisBoot+`","removed":2,"freed":5}`)
 	want := `{"available":true,"state":{"at":"2026-12-24T10:00:00Z","plan":"` + carePlan + `","packages":[],"package_count":0,"security_count":0,"held_back":[],"automatic":false,"reboot_needed":false,"reboot_for":[],"restart_needed":[],"services":[],` +
-		`"clean":[{"part":"images","bytes":7,"count":1,"items":[]}],"release":{"installed":"1.0.0","newer":false}},` +
+		`"clean":[{"part":"images","bytes":7,"count":1,"items":[]}],"release":{"installed":"1.0.0","newer":false,"notes":[]}},` +
 		`"run":{"id":"` + carePlan + `","action":"clean","running":false,"waiting":false,"step":"","failed":"no_space","started_at":"2026-12-24T09:59:01Z","ended_at":"2026-12-24T09:59:30Z","scope":"","databases":false,"parts":["images"],"service":"","version":"","updated":0,"removed":2,"freed":5,"freed_memory":0,"left_out":null},"request_id":"`
 	if rec := f.call(http.MethodGet, carePath, ""); rec.Code != http.StatusOK || !strings.HasPrefix(rec.Body.String(), want) {
 		t.Fatalf("%d %s\nwant %s", rec.Code, rec.Body, want)
@@ -419,6 +420,44 @@ func TestServerCareShowsWhatTheJobWrote(t *testing.T) {
 		t.Fatalf("%d lines: %s", n, f.log.String())
 	}
 	f.accepted(f.call(http.MethodPost, carePath+"/check", ""))
+}
+
+// The state is from before an upgrade by hand. The console knows which version it is,
+// so it does not offer the one that already runs.
+func TestServerCareKnowsItsOwnVersion(t *testing.T) {
+	f := newCareFixture(t)
+	old := buildinfo.Version
+	t.Cleanup(func() { buildinfo.Version = old })
+	notes := []servercare.ReleaseNotes{
+		{Version: "1.2.0", At: time.Date(2027, 1, 20, 8, 0, 0, 0, time.UTC), Summary: []servercare.Span{{Text: "Two."}}, Cut: true,
+			Sections: []servercare.NoteSection{{Kind: servercare.NoteUpgrade, Items: [][]servercare.Span{{{Text: "Run "}, {Text: "it", Code: true}, {Text: "now", Bold: true, Link: "https://redgres.com/changelog/"}}}}}},
+		{Version: "1.1.0"}, {Version: "1.0.0"},
+	}
+	f.say(f.srv.care.state, servercare.State{At: time.Now(), Plan: carePlan, Release: servercare.Release{Installed: "1.0.0", Latest: "1.2.0", Newer: true, Notes: notes}})
+	for _, tc := range []struct{ runs, from, versions, answer string }{
+		{"dev", "", "1.2.0 1.1.0 1.0.0", ""},
+		{"1.0.0", "", "1.2.0 1.1.0 1.0.0", `"release":{"installed":"1.0.0","latest":"1.2.0","newer":true,"notes":[{"version":"1.2.0","at":"2027-01-20T08:00:00Z","summary":[{"text":"Two."}],"sections":[{"kind":"upgrade","items":[[{"text":"Run "},{"text":"it","code":true},{"text":"now","bold":true,"link":"https://redgres.com/changelog/"}]]}],"cut":true},{"version":"1.1.0"},{"version":"1.0.0"}]}`},
+		{"1.1.0", "1.0.0", "1.2.0 1.1.0", `"newer":true,"from":"1.0.0"`},
+		{"1.2.0", "1.0.0", "1.2.0 1.1.0", `"newer":false,"from":"1.0.0"`},
+	} {
+		buildinfo.Version = tc.runs
+		if body := f.call(http.MethodGet, carePath, "").Body.String(); !strings.Contains(body, tc.answer) {
+			t.Errorf("%s: %s", tc.runs, body)
+		}
+		var got []string
+		release := f.read().State.Release
+		for _, n := range release.Notes {
+			got = append(got, n.Version)
+		}
+		if strings.Join(got, " ") != tc.versions || release.From != tc.from {
+			t.Errorf("%s: %+v", tc.runs, release)
+		}
+	}
+	f.refused(f.ask("upgrade", `"version":"1.2.0"`), http.StatusConflict, CodeConflict)
+	buildinfo.Version = "1.1.0"
+	if q := f.accepted(f.ask("upgrade", `"version":"1.2.0"`)); q.Version != "1.2.0" {
+		t.Errorf("%+v", q)
+	}
 }
 
 // The browser gets seconds, because its clock can be wrong. A wait that is over, or

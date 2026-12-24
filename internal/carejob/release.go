@@ -24,13 +24,14 @@ var plainVersion = regexp.MustCompile(`^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$`)
 
 // newest asks GitHub, as upgrade.sh does. The version that is installed here is
 // not part of the question.
-func (j *Job) newest(ctx context.Context) servercare.Release {
+func (j *Job) newest(ctx context.Context, known servercare.Release) servercare.Release {
 	version, err := j.latest(ctx)
 	if err != nil {
 		j.log.Warn("the newest release is not known", "error", err)
-		return servercare.Release{Failed: servercare.FailedOffline}
+		known.Latest, known.Newer, known.Failed = "", false, servercare.FailedOffline
+		return known
 	}
-	return servercare.Release{Latest: version}
+	return j.withNotes(ctx, known, version)
 }
 
 func (j *Job) latest(ctx context.Context) (string, error) {
@@ -54,7 +55,7 @@ func (j *Job) latest(ctx context.Context) (string, error) {
 func (j *Job) installedRelease() string {
 	body, err := j.sys.Read(currentDir + "/VERSION")
 	version := strings.TrimSpace(string(body))
-	if _, ok := numbers(version); err != nil || !ok {
+	if err != nil || !servercare.IsVersion(version) {
 		return ""
 	}
 	return version
@@ -67,9 +68,9 @@ func (j *Job) upgrade(ctx context.Context, boot Boot) error {
 	if err != nil {
 		return err
 	}
-	if latest != want || !newer(want, j.installedRelease()) {
+	if latest != want || !servercare.Newer(want, j.installedRelease()) {
 		state := j.lastState()
-		state.Release = servercare.Release{Latest: latest}
+		state.Release = j.withNotes(ctx, state.Release, latest)
 		if err := j.write(servercare.StateFile, filled(state)); err != nil {
 			return err
 		}

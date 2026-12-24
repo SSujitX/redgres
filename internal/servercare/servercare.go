@@ -207,13 +207,6 @@ type Unused struct {
 	WaitSeconds int `json:"wait_seconds,omitempty"`
 }
 
-type Release struct {
-	Installed string `json:"installed"`
-	Latest    string `json:"latest,omitempty"` // empty when GitHub did not say
-	Newer     bool   `json:"newer"`            // Latest is newer than Installed
-	Failed    string `json:"failed,omitempty"` // a Failed constant
-}
-
 // Run is the last action, or the one under way.
 type Run struct {
 	Request

@@ -45,8 +45,8 @@ func TestLook(t *testing.T) {
 	if !reflect.DeepEqual(state.Clean, want) {
 		t.Errorf("clean: %+v", state.Clean)
 	}
-	if state.Release != (servercare.Release{Installed: "1.4.0", Latest: "1.5.0", Newer: true}) {
-		t.Errorf("release: %+v", state.Release)
+	if r := state.Release; r.Installed != "1.4.0" || r.Latest != "1.5.0" || !r.Newer || r.From != "" || versions(r) != "1.5.0 1.4.0" || r.NotesCut {
+		t.Errorf("release: %+v", r)
 	}
 	if got := strings.Join(s.sys.steps, " "); got != "- looking -" {
 		t.Errorf("steps: %s", got)

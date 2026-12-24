@@ -40,6 +40,7 @@ type fakeSystem struct {
 	held      int // how many locks of it the job has
 	old       []string
 	latest    string
+	releases  string // the list of releases; empty when GitHub does not send it
 	online    bool
 	family    hostsystem.Family
 	kernel    string
@@ -67,6 +68,9 @@ func newFakeSystem() *fakeSystem {
 		free:   10 << 30,
 		cache:  3000,
 		latest: `{"tag_name":"v1.5.0"}`,
+		releases: `[{"tag_name":"v1.5.0","published_at":"2027-01-20T08:00:00Z","body":"### Upgrade notes\n- Read this.\n### Fixed\n- A mistake."},
+			{"tag_name":"v1.4.0","published_at":"2027-01-10T08:00:00Z","body":"### Added\n- A page."},
+			{"tag_name":"v1.3.0","published_at":"2026-12-24T03:24:25Z","body":"### Added\n- Something old."}]`,
 		online: true,
 	}
 }
@@ -208,9 +212,12 @@ func (f *fakeSystem) Family() hostsystem.Family { return cmp.Or(f.family, hostsy
 
 func (f *fakeSystem) Outdated(cgroup string) bool { return slices.Contains(f.old, cgroup) }
 
-func (f *fakeSystem) Get(context.Context, string) ([]byte, error) {
-	if !f.online {
+func (f *fakeSystem) Get(_ context.Context, url string) ([]byte, error) {
+	if !f.online || url == releaseList && f.releases == "" {
 		return nil, errors.New("no route to host")
+	}
+	if url == releaseList {
+		return []byte(f.releases), nil
 	}
 	return []byte(f.latest), nil
 }

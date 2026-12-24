@@ -140,7 +140,7 @@ func (j *Job) serve(ctx context.Context) error {
 			continue
 		}
 		switch state := j.lastState(); {
-		case !looked && time.Since(state.At).Abs() > lookEvery:
+		case !looked && (time.Since(state.At).Abs() > lookEvery || j.behind(state.Release)):
 			looked = j.lookUnasked(ctx, boot, last.ID, true)
 		case !looked && j.details().Boot != boot.Mark:
 			looked = j.lookUnasked(ctx, boot, last.ID, false)
@@ -149,6 +149,12 @@ func (j *Job) serve(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// behind says that Redgres was updated without this job, or by one that did not ask
+// for the notes of the releases yet.
+func (j *Job) behind(r servercare.Release) bool {
+	return r.Installed != j.installedRelease() || r.Notes == nil && r.Latest != ""
 }
 
 // settle ends the record of a run that did not do it itself.

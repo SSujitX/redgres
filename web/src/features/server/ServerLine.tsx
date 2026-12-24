@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { fetchCare, fetchStats, type CareState, type Stats } from "../../api/server";
 import type { SectionId } from "../../nav";
+import { displayText } from "../../text/displayText";
 import { countOf } from "../../text/formatCount";
 import { fromStats } from "./series";
 import { freeShare, lowDisk, share, size } from "./words";
@@ -55,6 +56,11 @@ export default function ServerLine({ asked, onNavigate }: ServerLineProps) {
         </dl>
       ) : null}
       <div className="server-line-ways">
+        {state?.release.newer && state.release.latest ? (
+          <button type="button" className="link-button" onClick={() => onNavigate("updates")}>
+            Redgres {displayText(state.release.latest)} is out
+          </button>
+        ) : null}
         {updates ? (
           <button type="button" className="link-button" onClick={() => onNavigate("updates")}>
             {updates}
