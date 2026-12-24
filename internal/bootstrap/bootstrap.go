@@ -91,7 +91,7 @@ func (l *Listener) Start() error {
 	// systemd restart cannot reopen :8989 (process SIGTERM Close does not).
 	if limit := l.limit(); limit > 0 {
 		l.timer = time.AfterFunc(limit, func() {
-			_ = WriteClosedState(sqlitePath)
+			_ = closeByTime(sqlitePath)
 			_ = l.Close()
 		})
 	}
@@ -215,9 +215,28 @@ func MarkerPresent(sqlitePath string) bool {
 	return err == nil
 }
 
-// WriteClosedState writes the closed sentinel and UFW-remove request. Empty
-// sqlitePath is a no-op. Existing files are left in place (idempotent).
+// WriteClosedState writes the UFW-remove request and the closed sentinel. Empty
+// sqlitePath is a no-op. Existing files are left in place (idempotent). The settings
+// have no address any more when it is called, so they keep the port closed. The
+// marker is last: when it is there, the request was written too, and without it the
+// next start tries again.
 func WriteClosedState(sqlitePath string) error {
+	if err := writeState(sqlitePath, ufwRequestName); err != nil {
+		return err
+	}
+	return writeState(sqlitePath, closedMarkerName)
+}
+
+// closeByTime writes the same two files when the time is over. The settings still name
+// the address then, so the marker alone keeps the port closed after a restart: it comes
+// first, and whatever becomes of the request.
+func closeByTime(sqlitePath string) error {
+	return errors.Join(writeState(sqlitePath, closedMarkerName), writeState(sqlitePath, ufwRequestName))
+}
+
+var writeFile = os.WriteFile // a test puts a full disk here
+
+func writeState(sqlitePath, name string) error {
 	if sqlitePath == "" {
 		return nil
 	}
@@ -225,17 +244,11 @@ func WriteClosedState(sqlitePath string) error {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
-	// The marker is last: when it is there, the request was written too.
-	for _, name := range []string{ufwRequestName, closedMarkerName} {
-		path := filepath.Join(dir, name)
-		if _, err := os.Lstat(path); err == nil {
-			continue
-		}
-		if err := os.WriteFile(path, []byte("1\n"), 0o600); err != nil {
-			return err
-		}
+	path := filepath.Join(dir, name)
+	if _, err := os.Lstat(path); err == nil {
+		return nil
 	}
-	return nil
+	return writeFile(path, []byte("1\n"), 0o600)
 }
 
 // Addr returns the bound address after Start. A ":0" address resolves to the

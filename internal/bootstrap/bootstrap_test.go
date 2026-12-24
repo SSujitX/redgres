@@ -281,6 +281,44 @@ func TestWriteClosedStateAndMarkerPresent(t *testing.T) {
 	}
 }
 
+// The marker says that the firewall was asked. When the time is over it is also the only
+// thing that keeps the port closed, so there it must not wait for the request.
+func TestClosingWhenAFileCannotBeWritten(t *testing.T) {
+	defer func() { writeFile = os.WriteFile }()
+	for _, tc := range []struct {
+		name, refused string
+		close         func(string) error
+		marker, asked bool
+	}{
+		{"by hand, no request", ufwRequestName, WriteClosedState, false, false},
+		{"by hand, no marker", closedMarkerName, WriteClosedState, false, true},
+		{"by time, no request", ufwRequestName, closeByTime, true, false},
+		{"by time, no marker", closedMarkerName, closeByTime, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sqlitePath := filepath.Join(t.TempDir(), "redgres.db")
+			writeFile = func(path string, data []byte, mode os.FileMode) error {
+				if filepath.Base(path) == tc.refused {
+					return errors.New("no space left on device")
+				}
+				return os.WriteFile(path, data, mode)
+			}
+			if err := tc.close(sqlitePath); err == nil {
+				t.Error("no error")
+			}
+			_, err := os.Lstat(UFWRemoveRequestPath(sqlitePath))
+			if MarkerPresent(sqlitePath) != tc.marker || (err == nil) != tc.asked {
+				t.Errorf("marker %v, request %v", MarkerPresent(sqlitePath), err == nil)
+			}
+			// The next start, with room on the disk again.
+			writeFile = os.WriteFile
+			if err := tc.close(sqlitePath); err != nil || !MarkerPresent(sqlitePath) {
+				t.Errorf("again: %v, marker %v", err, MarkerPresent(sqlitePath))
+			}
+		})
+	}
+}
+
 func TestTimerPersistsClosedState(t *testing.T) {
 	dir := t.TempDir()
 	sqlitePath := filepath.Join(dir, "redgres.db")
