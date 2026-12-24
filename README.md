@@ -41,6 +41,7 @@
   <a href="#screenshots">Screenshots</a> ·
   <a href="#install">Install</a> ·
   <a href="#documentation">Documentation</a> ·
+  <a href="https://redgres.com/changelog/">Changelog</a> ·
   <a href="https://github.com/SSujitX/redgres/releases">Releases</a> ·
   <a href="https://redgres.com/compare/">Comparison</a>
 </p>
@@ -141,78 +142,55 @@ The console, the API and the installer have automated tests, and PostgreSQL 17 a
 
 ## Install
 
-There are two ways. Take one of them. The full installation has the application in it, so do not run `curl …/install.sh` after it.
-
-- **Full installation:** PostgreSQL, Redis, PgBouncer and the console on a new server. This is the usual way.
-- [**The application alone:**](#the-application-alone) for a server that has PostgreSQL and Redis already.
-
-### Full installation
-
-The server must not have a PostgreSQL cluster yet. Work as root: the installer refuses a copy that another user could change. `sudo -i` opens a root shell, on a Debian without sudo `su -`.
-
-```bash
-sudo -i
-```
-
-```bash
-umask 022; cd && git clone https://github.com/SSujitX/redgres.git && cd redgres && ./deploy/install.sh
-```
-
-This creates `/root/redgres` and starts the installer. If the folder is there already, remove or rename it first. If `git` is missing, install it with `apt-get update && apt-get install -y git`, on AlmaLinux with `dnf install -y git`. The program itself goes to `/opt/redgres`.
-
-The installer asks for the versions of PostgreSQL and Redis, for PgBouncer, and whether to turn on the terminal of the console. Enter takes the default: PostgreSQL 18, Redis 8.2, PgBouncer on `127.0.0.1:6432`, no terminal.
-
-If a step fails, fix the cause and run the exact command that the installer prints. It continues where it stopped and keeps the passwords and the cluster it has created.
-
-### Without questions
-
-In the clone, `cd ~/redgres`. Name every version: `17` or `18`, `8.2` or `8.8`, PgBouncer `fresh` or `disabled`.
-
-```bash
-sudo ./deploy/install.sh --non-interactive --mode fresh-postgres --postgres-version 18 --redis-mode fresh --redis-version 8.2 --pgbouncer-mode fresh
-```
-
-Add `--dry-run` for a preview that changes nothing:
-
-```bash
-sudo ./deploy/install.sh --non-interactive --dry-run --mode fresh-postgres --postgres-version 18 --redis-mode fresh --redis-version 8.2 --pgbouncer-mode fresh
-```
-
-<details>
-<summary>The other combinations, to copy</summary>
-
-PostgreSQL 17 and Redis 8.2:
-
-```bash
-sudo ./deploy/install.sh --non-interactive --mode fresh-postgres --postgres-version 17 --redis-mode fresh --redis-version 8.2 --pgbouncer-mode fresh
-```
-
-PostgreSQL 18 and Redis 8.8:
-
-```bash
-sudo ./deploy/install.sh --non-interactive --mode fresh-postgres --postgres-version 18 --redis-mode fresh --redis-version 8.8 --pgbouncer-mode fresh
-```
-
-PostgreSQL 17 and Redis 8.8:
-
-```bash
-sudo ./deploy/install.sh --non-interactive --mode fresh-postgres --postgres-version 17 --redis-mode fresh --redis-version 8.8 --pgbouncer-mode fresh
-```
-
-PostgreSQL 18 and Redis 8.2, without PgBouncer:
-
-```bash
-sudo ./deploy/install.sh --non-interactive --mode fresh-postgres --postgres-version 18 --redis-mode fresh --redis-version 8.2 --pgbouncer-mode disabled
-```
-
-</details>
-
-### The application alone
-
-No clone. Does not install databases: you need a PostgreSQL 17 or 18 that accepts TLS and a Redis 8.2 or 8.8. Without them, use the full installation above.
+One command on a new server. It installs PostgreSQL, Redis, PgBouncer and the console:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash
+```
+
+Choose the versions with the arrow keys and Enter. Then one screen shows how far it is, and at the end you get a link to create your account in the browser. On a Debian without sudo, open a root shell with `su -` and leave `sudo` out.
+
+The server must not have a PostgreSQL yet. If it has one, take [the application alone](#the-application-alone).
+
+If a step fails, you see the reason. Correct it and run the same command again: it continues where it stopped, with the same answers. The whole output is in `/var/log/redgres-install.log`.
+
+### What it asks
+
+| Question | Choices |
+|---|---|
+| Redgres | The newest release, or an older one from 1.3.0 on |
+| PostgreSQL | **18** or 17 |
+| Redis | **8.2** or 8.8 |
+| PgBouncer | **Yes** or no. It lets many programs share a few connections |
+| Terminal in the console | Yes or **no**. A root shell in the browser. You can turn it on later |
+| System updates that wait | **Install them first** or not now. It never restarts the server |
+
+Only versions that were tested are in the list. The recommended answer is chosen already.
+
+### Without questions
+
+`--yes` takes the recommended answers. Each of them can be changed:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash -s -- --yes --postgres 17 --redis 8.8
+```
+
+| Option | |
+|---|---|
+| `--version 1.4.0` | This release instead of the newest |
+| `--postgres 17` | PostgreSQL 17 or 18 |
+| `--redis 8.8` | Redis 8.2 or 8.8 |
+| `--pgbouncer no` | Without PgBouncer |
+| `--terminal yes` | Turn on the terminal of the console |
+| `--system-update no` | Leave the waiting updates of the system |
+| `--verbose` | Show all output instead of the one screen |
+
+### The application alone
+
+For a server that has its own PostgreSQL 17 or 18, which accepts TLS, and a Redis 8.2 or 8.8. It installs no databases:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash -s -- --app-only
 ```
 
 **Redgres does not run right after this.** It does not know your databases yet, so the installer ends with an error code and prints what to do: create a PostgreSQL user for it, put the two passwords into files, name both connections in `/etc/redgres/redgres.env`, create the owner, and start it with `sudo systemctl enable --now redgres`.
@@ -221,23 +199,41 @@ This way also sets up no password vault. The console shows your databases, but i
 
 It also installs no `cloudflared` and no certificate helper. **Domain & Network** can then create the DNS records, tunnel, and Access apps at Cloudflare, but the hostnames do not reach this server and it cannot issue certificates. Use the full installation for a working domain, or the way in through SSH that [First sign-in](#first-sign-in) describes.
 
-A chosen version, and the latest one without questions:
+### Unreleased code
+
+`install.sh` installs releases only, never code from the branch. To try what is on `master` and not released yet, on a server for tests:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash -s -- v=1.0.0
+curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install-dev.sh | sudo bash
+```
+
+It builds the newest commit on the server, which takes some minutes and about 2 GB of memory, and then asks and installs like the other command. On a server that has Redgres it moves the application to that commit and keeps the databases. `upgrade.sh` leads back to the newest release.
+
+### From a clone
+
+To read everything first, or to see the plan without changing anything. Work as root: the installer refuses a copy that another user could change.
+
+```bash
+umask 022; git clone https://github.com/SSujitX/redgres.git /root/redgres
 ```
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash -s -- --non-interactive
+/root/redgres/deploy/install.sh --non-interactive --dry-run --mode fresh-postgres --postgres-version 18 --redis-mode fresh --redis-version 8.2 --pgbouncer-mode fresh
 ```
+
+Without any option, `/root/redgres/deploy/install.sh` asks and installs like the one command.
 
 ## First sign-in
 
-The installer ends with an address, `http://ADDRESS:8989`, the user name `admin` and a password. The password is shown once. Open the address, sign in, and change the password in the menu with your name.
+The installer ends with a link, `http://ADDRESS:8989/setup#…`. Open it, choose a user name and a password, and you are in the console. The link works once and for 30 minutes. If it is too old, make another one on the server:
 
-This address is not encrypted. It accepts only the IP address you installed from; the report at the end says so and how to change it (`REDGRES_BOOTSTRAP_ALLOW_FROM` in `/etc/redgres/redgres.env`, then `systemctl restart redgres`).
+```bash
+sudo /opt/redgres/current/redgres setup-link
+```
 
-**Port 8989 closes for good 30 minutes after the service starts**, or earlier when you confirm your domain. The report names the time. It does not open again, also not after a restart. From then on, or whenever the address does not open, go in through SSH from your own computer:
+This address is not encrypted. It accepts only the IP address you installed from; the installer says which one. To change it, edit `REDGRES_BOOTSTRAP_ALLOW_FROM` in `/etc/redgres/redgres.env` and run `systemctl restart redgres`.
+
+**Port 8989 closes for good 30 minutes after the service starts**, or earlier when you confirm your domain. It does not open again, also not after a restart. From then on, or whenever the address does not open, go in through SSH from your own computer:
 
 ```bash
 ssh -L 8790:127.0.0.1:8790 root@SERVER
@@ -382,7 +378,7 @@ sudo /opt/redgres/current/redgres create-owner --generate --replace --username a
 
 ### The terminal of the console
 
-It is a root shell and off until you turn it on. The interactive installer asks; later, run this on the server. `terminal off` turns it off and ends the open shell.
+It is a root shell and off until you turn it on. The installer asks; later, run this on the server. `terminal off` turns it off and ends the open shell.
 
 ```bash
 sudo /opt/redgres/current/redgres terminal on
@@ -431,7 +427,7 @@ sudo ufw status verbose
 - [docs/DOMAIN_AND_NETWORK.md](docs/DOMAIN_AND_NETWORK.md) and [docs/CLOUDFLARED.md](docs/CLOUDFLARED.md): names, ports, tunnel.
 - [docs/CONFIGURATION.md](docs/CONFIGURATION.md): every setting.
 - [docs/INSTALLER_SPEC.md](docs/INSTALLER_SPEC.md) and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): what the installer does and where everything lies.
-- [docs/API.md](docs/API.md): the HTTP API. [CHANGELOG.md](CHANGELOG.md): what is new.
+- [docs/API.md](docs/API.md): the HTTP API. [Changelog](https://redgres.com/changelog/): what each release brings.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to work on Redgres. It is written in Go and React.
 
 ## Sponsor

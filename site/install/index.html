@@ -38,7 +38,8 @@
         <nav class="site-nav" aria-label="Pages">
           <ul>
             <li><a href="./" aria-current="page">Install</a></li>
-            <li><a href="../compare/">Compare</a></li>
+            <li class="wide"><a href="../compare/">Compare</a></li>
+            <li><a href="../changelog/">Changelog</a></li>
             <li class="wide"><a href="../sponsor/">Sponsor</a></li>
             <li><a href="https://github.com/SSujitX/redgres">GitHub</a></li>
           </ul>
@@ -50,8 +51,8 @@
         <h1>Install Redgres on a new server</h1>
         <div class="lead-words">
           <p>
-            One command installs PostgreSQL, Redis and the console. It asks a few questions first, and at the end it prints the
-            address of the console and your password.
+            One command installs PostgreSQL, Redis and the console. You choose the versions, watch one screen, and create your
+            account in the browser.
           </p>
         </div>
       </div>
@@ -108,80 +109,67 @@
 
       <section class="row page" aria-labelledby="start">
         <div class="words">
-          <h2 id="start">1. Start the installer</h2>
+          <h2 id="start">1. Run one command</h2>
           <p>
-            Clone as root: the installer refuses a copy that another user could change. On a Debian without
-            <code>sudo</code>, <code>su -</code> opens the root shell.
+            It needs root, so it starts with <code>sudo</code>. On a Debian without it, <code>su -</code> opens a root shell;
+            leave <code>sudo</code> out there.
           </p>
           <p>
-            If a step fails, correct the cause and run the command that the installer prints. It goes on where it stopped.
+            If a step fails, you see the reason. Correct it and run the same command again. It goes on where it stopped, with
+            the same answers.
           </p>
         </div>
         <div class="about">
           <div class="command">
             <div class="command-head">
-              <span id="root-name">A root shell</span>
-              <button type="button" class="copy" data-copy="root" aria-describedby="root-name" hidden>Copy</button>
+              <span id="run-name">On the server</span>
+              <button type="button" class="copy" data-copy="run" aria-describedby="run-name" hidden>Copy</button>
             </div>
-            <pre><code id="root">sudo <span>-i</span></code></pre>
-          </div>
-          <div class="command">
-            <div class="command-head">
-              <span id="clone-name">Clone into /root/redgres and start</span>
-              <button type="button" class="copy" data-copy="clone" aria-describedby="clone-name" hidden>Copy</button>
-            </div>
-            <pre><code id="clone">umask 022; cd &amp;&amp; git clone https://github.com/<wbr />SSujitX/<wbr />redgres.git &amp;&amp; cd redgres &amp;&amp; ./deploy/install.sh</code></pre>
-          </div>
-          <div class="command">
-            <div class="command-head">
-              <span id="git-name">Only if git is missing, on Ubuntu or Debian</span>
-              <button type="button" class="copy" data-copy="git" aria-describedby="git-name" hidden>Copy</button>
-            </div>
-            <pre><code id="git"><span>apt-get</span> update &amp;&amp; <span>apt-get</span> install <span>-y</span> git</code></pre>
-          </div>
-          <div class="command">
-            <div class="command-head">
-              <span id="git-alma-name">The same on AlmaLinux</span>
-              <button type="button" class="copy" data-copy="git-alma" aria-describedby="git-alma-name" hidden>Copy</button>
-            </div>
-            <pre><code id="git-alma">dnf install <span>-y</span> git</code></pre>
+            <pre><code id="run">curl <span>-fsSL</span> https://raw.githubusercontent.com/<wbr />SSujitX/<wbr />redgres/<wbr />master/<wbr />install.sh | sudo bash</code></pre>
           </div>
         </div>
       </section>
 
       <section class="row page" aria-labelledby="answer">
         <div class="words">
-          <h2 id="answer">2. Answer the questions</h2>
-          <p>Press Enter to take the default.</p>
+          <h2 id="answer">2. Choose</h2>
+          <p>
+            With the arrow keys and Enter. Only versions that were tested are in the lists, and the recommended one is chosen
+            already.
+          </p>
         </div>
         <div class="about">
           <table class="versions">
             <thead>
               <tr>
                 <th scope="col">Question</th>
-                <th scope="col">Default</th>
+                <th scope="col">Choices</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <th scope="row">PostgreSQL mode</th>
-                <td><code>fresh-postgres</code>, a new cluster. Taking over an existing one works only as a dry run</td>
+                <th scope="row">Redgres</th>
+                <td>The newest release, or an older one</td>
               </tr>
               <tr>
-                <th scope="row">PostgreSQL major</th>
-                <td><code>18</code>, or <code>17</code></td>
+                <th scope="row">PostgreSQL</th>
+                <td>18, or 17</td>
               </tr>
               <tr>
-                <th scope="row">PgBouncer mode</th>
-                <td><code>fresh</code>, or <code>disabled</code> to leave it out</td>
+                <th scope="row">Redis</th>
+                <td>8.2, or 8.8</td>
               </tr>
               <tr>
-                <th scope="row">Redis mode and series</th>
-                <td><code>fresh</code> and <code>8.2</code>, or <code>8.8</code></td>
+                <th scope="row">PgBouncer</th>
+                <td>Yes, or no. It lets many programs share a few connections</td>
               </tr>
               <tr>
                 <th scope="row">Terminal</th>
-                <td><code>no</code>. You can turn it on later</td>
+                <td>No, or yes. A root shell in the console. You can turn it on later</td>
+              </tr>
+              <tr>
+                <th scope="row">System updates</th>
+                <td>Install those that wait first, or not now. The server is never restarted</td>
               </tr>
             </tbody>
           </table>
@@ -190,17 +178,24 @@
 
       <section class="row page" aria-labelledby="sign-in">
         <div class="words">
-          <h2 id="sign-in">3. Sign in</h2>
+          <h2 id="sign-in">3. Create your account</h2>
           <p>
-            Open the address that the installer printed, <code>http://ADDRESS:8989</code>, and sign in as
-            <code>admin</code>. The password is shown once.
+            The installer ends with a link. Open it, choose a user name and a password, and you are in the console. The link
+            works once and for 30 minutes.
           </p>
           <p>
-            This address is not encrypted. It answers only the address you installed from, and it closes for good after 30
+            The address is not encrypted. It answers only the address you installed from, and it closes for good after 30
             minutes. Use it for the setup and nothing else.
           </p>
         </div>
         <div class="about">
+          <div class="command">
+            <div class="command-head">
+              <span id="link-name">On the server: another link, if yours is too old</span>
+              <button type="button" class="copy" data-copy="link" aria-describedby="link-name" hidden>Copy</button>
+            </div>
+            <pre><code id="link">sudo /opt/<wbr />redgres/<wbr />current/<wbr />redgres setup-link</code></pre>
+          </div>
           <p>
             <strong>If the address does not open,</strong> the time is over or your own address has changed. The way through
             SSH always works, also later. Run this on your own computer, with the address of your server in place of
@@ -227,7 +222,6 @@
         </div>
         <div class="about">
           <ul>
-            <li><strong>Change your password</strong> in the menu with your name.</li>
             <li>
               <strong>Connect your domain</strong> under Domain &amp; Network. With a domain at Cloudflare the console sets
               up the tunnel, the DNS records, the certificates and who may enter. For DNS elsewhere it lists what to enter.
@@ -245,25 +239,60 @@
         <div class="words">
           <h2 id="no-questions">Without questions</h2>
           <p>
-            Name every version yourself. Use <code>17</code> or <code>18</code>, <code>8.2</code> or <code>8.8</code>, and
-            <code>fresh</code> or <code>disabled</code>.
+            For scripts, or if you know already what you want. Leave <code>--yes</code> out, and the installer asks for the
+            rest.
           </p>
         </div>
         <div class="about">
           <div class="command">
             <div class="command-head">
-              <span id="pin-name">In /root/redgres: PostgreSQL 18, Redis 8.2 and PgBouncer</span>
+              <span id="pin-name">With PostgreSQL 17 and everything else as recommended</span>
               <button type="button" class="copy" data-copy="pin" aria-describedby="pin-name" hidden>Copy</button>
             </div>
-            <pre><code id="pin">./deploy/install.sh <span>--non-interactive</span> <span>--mode</span> <span>fresh-postgres</span> <span>--postgres-version</span> 18 <span>--redis-mode</span> fresh <span>--redis-version</span> 8.2 <span>--pgbouncer-mode</span> fresh</code></pre>
+            <pre><code id="pin">curl <span>-fsSL</span> https://raw.githubusercontent.com/<wbr />SSujitX/<wbr />redgres/<wbr />master/<wbr />install.sh | sudo bash <span>-s</span> <span>--</span> <span>--yes</span> <span>--postgres</span> 17</code></pre>
           </div>
-          <div class="command">
-            <div class="command-head">
-              <span id="dry-name">The same as a preview, which changes nothing</span>
-              <button type="button" class="copy" data-copy="dry" aria-describedby="dry-name" hidden>Copy</button>
-            </div>
-            <pre><code id="dry">./deploy/install.sh <span>--non-interactive</span> <span>--dry-run</span> <span>--mode</span> <span>fresh-postgres</span> <span>--postgres-version</span> 18 <span>--redis-mode</span> fresh <span>--redis-version</span> 8.2 <span>--pgbouncer-mode</span> fresh</code></pre>
-          </div>
+          <table class="versions">
+            <thead>
+              <tr>
+                <th scope="col">Option</th>
+                <th scope="col">What it does</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row"><code>--yes</code></th>
+                <td>Take the recommended answers</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>--version 1.4.0</code></th>
+                <td>This release instead of the newest</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>--postgres 17</code></th>
+                <td>PostgreSQL 17 or 18</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>--redis 8.8</code></th>
+                <td>Redis 8.2 or 8.8</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>--pgbouncer no</code></th>
+                <td>Without PgBouncer</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>--terminal yes</code></th>
+                <td>Turn on the terminal of the console</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>--system-update no</code></th>
+                <td>Leave the updates of the system that wait</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>--verbose</code></th>
+                <td>Show all output instead of the one screen</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </section>
 
@@ -283,10 +312,10 @@
         <div class="about">
           <div class="command">
             <div class="command-head">
-              <span id="app-name">The latest release, without cloning</span>
+              <span id="app-name">The newest release</span>
               <button type="button" class="copy" data-copy="app" aria-describedby="app-name" hidden>Copy</button>
             </div>
-            <pre><code id="app">curl <span>-fsSL</span> https://raw.githubusercontent.com/<wbr />SSujitX/<wbr />redgres/<wbr />master/<wbr />install.sh | sudo bash</code></pre>
+            <pre><code id="app">curl <span>-fsSL</span> https://raw.githubusercontent.com/<wbr />SSujitX/<wbr />redgres/<wbr />master/<wbr />install.sh | sudo bash <span>-s</span> <span>--</span> <span>--app-only</span></code></pre>
           </div>
         </div>
       </section>
@@ -389,6 +418,7 @@
             <li><a href="https://github.com/SSujitX/redgres/releases">Releases</a></li>
             <li><a href="https://github.com/SSujitX/redgres/blob/master/docs/SECURITY.md">Security</a></li>
             <li><a href="https://github.com/SSujitX/redgres/issues">Issues</a></li>
+            <li><a href="../compare/">Compare</a></li>
             <li><a href="../sponsor/">Sponsor</a></li>
           </ul>
         </nav>
