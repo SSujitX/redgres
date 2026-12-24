@@ -30,7 +30,7 @@ A credential without an address is half an answer. The installer binds PostgreSQ
     - **It can pass by itself**: PostgreSQL or PgBouncer is down, the firewall does not answer, the disk is full. Access stays open, and the next run tries again. The result holds the time of the last renewal. When that is more than two hours and a quarter ago, two runs have failed, and the console says so. That also shows a job that was killed or did not start.
     - **A line in `pg_hba.conf` that PostgreSQL does not accept** counts as the second kind, although it stays. Closing restarts PostgreSQL, and with such a line it would not come back, for the programs on this server either. Only somebody with rights on the server can write one.
 
-    The job reads at most 250,000 roles and stops writing a list that is too long already, so their number cannot end it by its memory limit.
+    The job reads at most 250,000 roles and 500,000 memberships in one question, follows the memberships itself, and stops writing a list that is too long already, so their number cannot end it by its memory limit.
 
 ## Consequences
 
