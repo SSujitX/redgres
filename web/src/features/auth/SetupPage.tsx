@@ -64,7 +64,9 @@ export default function SetupPage({ link, onCreated }: SetupPageProps) {
     const controller = new AbortController();
     setState("checking");
     setError("");
-    lockout.clear();
+    if (lockout.locked) {
+      lockout.clear();
+    }
     checkSetupLink(link.token, controller.signal).then(
       (result) => {
         if (controller.signal.aborted) {
