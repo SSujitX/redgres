@@ -64,7 +64,8 @@ function expectNothingStored() {
   }
 }
 
-beforeEach(() => vi.stubGlobal("scrollTo", () => {}));
+// New browsers answer with a promise, which must not become the clean-up of an effect.
+beforeEach(() => vi.stubGlobal("scrollTo", () => Promise.resolve()));
 
 afterEach(() => {
   cleanup();

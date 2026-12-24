@@ -15,8 +15,10 @@ export default function AuthFrame({ heading, headingRef, sentence, children }: A
   useEffect(() => {
     document.title = `${heading} — Redgres`;
   }, [heading]);
-  // The page before it may have been scrolled.
-  useEffect(() => window.scrollTo(0, 0), []);
+  useEffect(() => {
+    // The page before it may have been scrolled.
+    window.scrollTo(0, 0);
+  }, []);
 
   return (
     <div className="login-page">
