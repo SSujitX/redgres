@@ -70,6 +70,22 @@ const keys = [
 
 type Sent = { method: string; path: string; body: unknown };
 
+const database = {
+  name: "shop",
+  owner: "shop_app",
+  size_pretty: "214 MB",
+  connection_count: 4,
+  security: {
+    public_can_connect: false,
+    owner_is_superuser: false,
+    owner_can_login: true,
+    owner_createdb: false,
+    owner_createrole: false,
+    owner_replication: false,
+  },
+  saved_credential: { status: "present", reason: "" },
+};
+
 /** One database with one wide table, one Redis hash, and changes allowed. */
 async function stubData(page: Page): Promise<Sent[]> {
   const sent: Sent[] = [];
@@ -81,21 +97,6 @@ async function stubData(page: Page): Promise<Sent[]> {
       return;
     }
     await route.fulfill({ json: body });
-  };
-  const database = {
-    name: "shop",
-    owner: "shop_app",
-    size_pretty: "214 MB",
-    connection_count: 4,
-    security: {
-      public_can_connect: false,
-      owner_is_superuser: false,
-      owner_can_login: true,
-      owner_createdb: false,
-      owner_createrole: false,
-      owner_replication: false,
-    },
-    saved_credential: { status: "present", reason: "" },
   };
   const names = ["shop", "crm", "wiki"];
   await page.route("**/api/v1/postgres/databases", answer({ databases: names.map((name) => ({ name, owner: `${name}_app` })), truncated: false }));
@@ -348,7 +349,7 @@ test("the buttons of a database stand beside a short name and below a long one",
     route.fulfill({ json: { databases: ["shop", longName].map((name) => ({ name, owner: `${name}_app` })), truncated: false } }),
   );
   await page.route(`**/api/v1/postgres/databases/${longName}`, (route) =>
-    route.fulfill({ json: { database: { name: longName, owner: `${longName}_app`, saved_credential: { status: "present", reason: "" } } } }),
+    route.fulfill({ json: { database: { ...database, name: longName, owner: `${longName}_app` } } }),
   );
   await page.route(`**/api/v1/postgres/databases/${longName}/tables`, (route) => route.fulfill({ json: { tables: [], truncated: false } }));
   await page.route(`**/api/v1/postgres/databases/${longName}/connection`, (route) =>
@@ -385,6 +386,8 @@ for (const { width, height } of [viewports[0], viewports[1], viewports[3]]) {
     const sheet = await openRows(page);
     await sheet.getByRole("button", { name: "Add row" }).click();
     const dialog = page.getByRole("dialog", { name: "Add a row" });
+    // While it opens it is a little smaller.
+    await dialog.evaluate((node) => Promise.all(node.getAnimations().map((animation) => animation.finished)));
     const places = () =>
       dialog.locator(".value-field :is(input, textarea, select)").evaluateAll((fields) => {
         const top = fields[0].closest(".value-fields")!.firstElementChild!.getBoundingClientRect().top;

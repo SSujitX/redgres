@@ -59,7 +59,7 @@ test.describe("authenticated shell viewports", () => {
     // The words beside the health mark become a tooltip. Without an answer they are the longest.
     await page.route("**/api/v1/status**", () => {});
     await page.reload();
-    await expect(page.locator(".aggregate-health-copy")).toHaveText("Checking health");
+    await expect(page.locator(".aggregate-health-copy")).toHaveText("Checking");
     await page.addStyleTag({ content: ".aggregate-health-copy { transition-duration: 20s !important; }" });
     for (const width of [640, 1280, 360, 1280, 1000]) {
       await page.setViewportSize({ width, height: 720 });
@@ -270,7 +270,7 @@ test("the word of the health fits beside everything in the bar, and each state h
     });
     await page.goto("/audit");
     const button = page.getByRole("button", { name: /Open Health and backups$/ });
-    await expect(button).toHaveText({ ok: "Healthy", unavailable: "Degraded", silent: "No answer", asked: "Checking health" }[state]!);
+    await expect(button).toHaveText({ ok: "Healthy", unavailable: "Degraded", silent: "No answer", asked: "Checking" }[state]!);
     shapes.push(
       await button.locator(".health-mark").evaluate((mark) => {
         const { borderRadius, transform, backgroundColor } = getComputedStyle(mark);

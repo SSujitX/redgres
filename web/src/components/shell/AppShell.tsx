@@ -665,7 +665,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
 }
 
 const healthWords: Record<HealthState, string> = {
-  loading: "Checking health",
+  loading: "Checking",
   healthy: "Healthy",
   degraded: "Degraded",
   unavailable: "No answer",
@@ -674,7 +674,7 @@ const healthWords: Record<HealthState, string> = {
 /** Its word is always there, because a finger gets no tooltip. */
 function HealthButton({ state, onOpen }: { state: HealthState; onOpen: () => void }) {
   const word = healthWords[state];
-  const spoken = state === "loading" ? word : `Health: ${word}`;
+  const spoken = state === "loading" ? "Checking health" : `Health: ${word}`;
   return (
     <>
       <button
