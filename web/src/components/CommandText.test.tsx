@@ -20,3 +20,13 @@ it.each(["\\", "`"])("keeps the %s at the end of a line with the word before it"
   const kept = [...container.querySelectorAll("span > span")].map((part) => part.textContent);
   expect(kept).toEqual(expect.arrayContaining([`add ${sign}`, `KEY' ${sign}`]));
 });
+
+it.each([
+  ["RESTIC_REPOSITORY_FILE=/etc/redgres-offhost/repository", ["RESTIC_REPOSITORY_FILE=", "/etc/", "redgres-offhost/", "repository"]],
+  ["'/^REDGRES_POSTGRES_(PUBLIC_HOST|DIRECT_PORT)=/d'", ["'/^REDGRES_POSTGRES_(", "PUBLIC_HOST|", "DIRECT_PORT)=", "/d'"]],
+  ["postgresql://USER:PASSWORD@HOST:5432/DATABASE?sslmode=require';", ["postgresql://USER:", "PASSWORD@", "HOST:", "5432/", "DATABASE?", "sslmode=", "require';"]],
+])("breaks %s only between its names", (word, names) => {
+  const { container } = render(<CommandText text={`run ${word}`} />);
+  expect(container.textContent).toBe(`run ${word}`);
+  expect([...container.querySelectorAll("span > span > span")].map((name) => name.textContent)).toEqual(names);
+});

@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "./e2e-fixtures";
 
 const sizes = [
@@ -145,6 +145,17 @@ test.describe("documentation", () => {
     expect(hidden).toEqual([]);
   });
 
+  test("no name in a command is cut at the end of a line", async ({ shellPage: page }) => {
+    for (const width of [360, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto("/docs");
+      for (const id of ["postgres-connect", "backups", "restore", "commands"]) {
+        await openArticle(page, id);
+        expect(await cutNames(page.locator(".doc-article .command-text")), `${id} at ${width}px`).toEqual([]);
+      }
+    }
+  });
+
   test.describe("on a phone", () => {
     test.use({ hasTouch: true, viewport: { width: 360, height: 800 } });
 
@@ -179,6 +190,41 @@ test.describe("documentation", () => {
     });
   });
 });
+
+/**
+ * The places where a line ends inside a name: between two letters, digits or `_`, or after a hyphen between two of them.
+ * A name after a slash, an equals sign and the like begins the next line.
+ */
+function cutNames(commands: Locator): Promise<string[]> {
+  return commands.evaluateAll((all) =>
+    all.flatMap((command) =>
+      [...command.children].flatMap((line) => {
+        const cut: string[] = [];
+        const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+        let before = "";
+        let bottom = NaN;
+        for (let part = walker.nextNode(); part; part = walker.nextNode()) {
+          for (let at = 0; at < part.textContent!.length; at++) {
+            const range = document.createRange();
+            range.setStart(part, at);
+            range.setEnd(part, at + 1);
+            const box = range.getBoundingClientRect();
+            if (box.width === 0) {
+              continue;
+            }
+            const sign = part.textContent![at];
+            if (box.top >= bottom - 2 && /\w-?$/.test(before) && /\w/.test(sign)) {
+              cut.push(`${before.slice(-20)}\u23ce${sign}`);
+            }
+            before += sign;
+            bottom = box.bottom;
+          }
+        }
+        return cut;
+      }),
+    ),
+  );
+}
 
 /** What sticks out of the page, or is cut off in its own box. */
 function outside(page: Page): Promise<string[]> {

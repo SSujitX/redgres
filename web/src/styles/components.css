@@ -160,8 +160,9 @@ code {
   font-size: 0;
 }
 
-/* An option or a path moves to the next line whole. It breaks only when it is longer than the line. */
-.command-text > span > span {
+/* An option or a path moves to the next line whole. Only when it is longer than the line it breaks, between its names,
+   which move whole in the same way. */
+.command-text > span span {
   display: inline-block;
   max-width: 100%;
   text-indent: 0;
