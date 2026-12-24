@@ -30,7 +30,7 @@ PostgreSQL patch releases and Redis patch releases must be updated to an approve
 
 The full installation accepts these systems on amd64 and refuses every other one before the first change, relatives with an `ID_LIKE` included ([ADR-021](decisions/ADR-021-systems-redgres-runs-on.md)). `deploy/lib/platform.sh` holds the list and everything that differs. A system is released only after the rehearsal in [TESTING.md](TESTING.md#rehearsal-of-a-system).
 
-**Open:** Ubuntu 22.04, Debian 12, Debian 13 and AlmaLinux 9 and 10 are in the installer, but their rehearsal has not passed yet. No release before it has.
+All seven passed it on 24 December 2026, in containers and on virtual machines. None of them has run on a rented server yet.
 
 | System | systemd | Docker Engine and Compose | Key of the PostgreSQL repository |
 |---|---|---|---|

@@ -2270,7 +2270,7 @@ purge_postgresql() {
     rm -f /etc/logrotate.d/redgres-postgresql
     [[ "${UNINSTALL_KEEP_LIBPQ}" -eq 1 ]] ||
       redgres_uninstall_remove_repository /etc/yum.repos.d/redgres-postgresql.repo /etc/pki/rpm-gpg/redgres-pgdg.asc
-      rm -rf /var/cache/dnf/redgres-postgresql-*
+    rm -rf /var/cache/dnf/redgres-postgresql-*
   else
     [[ "${UNINSTALL_REMOVE_POSTGRES_REPOSITORY}" -eq 0 ]] ||
       redgres_uninstall_remove_repository /etc/apt/sources.list.d/pgdg.sources /etc/apt/keyrings/apt.postgresql.org.asc
