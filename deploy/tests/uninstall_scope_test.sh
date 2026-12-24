@@ -48,7 +48,10 @@ case "${me}" in
     for word in "$@"; do [[ ! -e "${word%/*}/.root-only" ]] || exit 1; done
     exec "$@"
     ;;
-  pgrep) [[ "$*" != *postgres* || ! -e "${R}/running" ]] || cat "${R}/running" ;;
+  pgrep)
+    [[ "$*" != *postgres* || ! -e "${R}/running" ]] || cat "${R}/running"
+    [[ ! -e "${R}/ends" ]] || rm -f "${R}/running"
+    ;;
   dpkg-query)
     case "$*" in
       *'${Package}'*) awk '{ print $1 "\tinstall ok installed" }' "${R}/packages" ;;
@@ -639,11 +642,13 @@ alma_process "${R}"$'/srv/\e]0;x'
 uninstall -y
 check 'AlmaLinux: the name of a folder writes no commands to the terminal' printed "kept (not created by Redgres): ${R}/srv/?]0;x"
 
-# Anybody can start a program called postgres, in a folder with any name.
+# Anybody can start a program called postgres, in a folder with any name, and end it after
+# the list is made: a folder that is in use is never emptied.
 alma_host alma-chosen
 mkdir -p "${R}/tmp/a"$'\n'"${R}/srv/dumps" "${R}/srv/dumps"
 touch "${R}/srv/dumps/keep" "${R}/tmp/a"$'\n'"${R}/srv/dumps/PG_VERSION"
 alma_process "${R}/tmp/a"$'\n'"${R}/srv/dumps"
+: >"${R}/ends"
 uninstall -y --purge-all-databases
 check 'AlmaLinux: a line break in a folder names no second one' kept /srv/dumps/keep
 check 'AlmaLinux: and the list has it on one line' printed "/tmp/a?${R}/srv/dumps"
@@ -651,6 +656,7 @@ alma_host alma-no-data
 mkdir -p "${R}/srv/dumps"
 touch "${R}/srv/dumps/keep"
 alma_process "${R}/srv/dumps"
+: >"${R}/ends"
 uninstall -y --purge-all-databases
 check 'AlmaLinux: a folder without PG_VERSION is no data folder' kept /srv/dumps/keep
 check 'AlmaLinux: and holds no package back' called '^dnf .*remove.*postgresql18-server'
