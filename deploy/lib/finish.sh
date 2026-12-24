@@ -240,7 +240,9 @@ redgres_finish_terminal() {
   fi
   trap 'stopped=1' INT TERM HUP
   if ! redgres_owner_exists "${db}"; then
-    redgres_wait_line 'Waiting for your account, to turn on the terminal'
+    redgres_paragraph 'The terminal is turned on here once you have the account. Ctrl+C ends the waiting: everything stays, and the terminal can be turned on later.'
+    redgres_finish_blank
+    redgres_wait_line 'Waiting for your account'
     while [[ "${stopped}" -eq 0 ]] && ((EPOCHSECONDS < until)); do
       /usr/bin/sleep 2 || true
       ! redgres_owner_exists "${db}" || break

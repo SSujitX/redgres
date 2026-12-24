@@ -472,6 +472,7 @@ def the_terminal_of_the_console(server):
     screen = server.start("--yes", "--terminal", "yes")
     screen.wait("Waiting for your account")
     server.save(screen, "waiting-for-account")
+    lines_with(screen, "Ctrl+C ends")
     (server.box / "owner").touch()
     screen.wait("Redgres password:")
     screen.type("wrong\r")
