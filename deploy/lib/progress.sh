@@ -768,6 +768,9 @@ def tell(layers, total):
 
 
 try:
+    # The engine says nothing until the registry has answered, which can take a minute.
+    with open(work, "w") as file:
+        file.write(f"{part}|0|connecting|.\n")
     engine = Engine("localhost")
     engine.request("POST", "/images/create?" + urllib.parse.urlencode({"fromImage": name, "tag": digest}))
     answer = engine.getresponse()

@@ -113,6 +113,8 @@ PY
   REDGRES_PROGRESS_DIR="${W}" REDGRES_PART=7
   # The file has only the last step. A pipe in its place gives all of them.
   pull() { rm -f "${W}/work"; mkfifo "${W}/work"; { exec 8<>"${W}/work"; } ; redgres_pull_image "$1" >"${W}/out" 2>&1 || rc=$?; }
+  # The first one is there before the engine says a word.
+  every() { timeout 1 cat <&8 >"${W}/raw" || true; [[ "$(head -n1 "${W}/raw")" == "7|0|connecting|." ]]; tail -n +2 "${W}/raw" >"${W}/all"; }
 '
 t 'a server without Docker is no reason to stop' "${engine}"'
   rm -f "${W}/work"; rc=0; redgres_pull_image "$(redgres_redis_image_pin 8.2)" >"${W}/out" 2>&1 || rc=$?; [[ "${rc}" -ne 0 ]]; grep -q "was not loaded" "${W}/out"
@@ -123,10 +125,17 @@ t 'an error of the engine is one' "${engine}"'
   [[ "${rc}" -ne 0 ]]; grep -q "toomanyrequests: slow down" "${W}/out"
   rm "${W}/docker.sock"; echo "{\"message\":\"no such image\"}" >"${W}/in"; serve 404 "${W}/in"; rc=0; redgres_pull_image "$(redgres_redis_image_pin 8.2)" >"${W}/out" 2>&1 || rc=$?
   [[ "${rc}" -ne 0 ]]; grep -q "answered 404.*no such image" "${W}/out"'
+t 'an image that did not come is tried again before Docker Compose gets it' '
+  redgres_live() { :; }; REDGRES_PULL_RETRY_SLEEP=0; redgres_part() { echo "part $1 $2" >>"${W}/parts"; }
+  redgres_pull_image() { echo x >>"${W}/tries"; [[ "$(wc -l <"${W}/tries")" -ge "${good}" ]]; }
+  one() { good="$1"; rm -f "${W}/tries" "${W}/parts"; redgres_live_pull redis:8.2@sha256:x 46 "Redis Insight" >"${W}/out"; echo "$(wc -l <"${W}/tries") $(cat "${W}/parts")"; }
+  [[ "$(one 1)" == "1 part 46 starting Redis Insight" && "$(one 2)" == "2 part 46 starting Redis Insight" ]]
+  # What Docker Compose downloads is not called starting.
+  [[ "$(one 9)" == "2 part 46 downloading Redis Insight" ]]; grep -q "Docker Compose tries it now" "${W}/out"'
 t 'an image is counted in bytes, and then unpacked' "${engine}"'
   cut -d" " -f2- "${S}/docker-pull.txt" >"${W}/in"; serve 200 "${W}/in"; rc=0; pull "$(redgres_redis_image_pin 8.2)"; [[ "${rc}" -eq 0 ]] || { cat "${W}/out"; exit 1; }
   grep -aq "^POST /images/create?fromImage=redis&tag=sha256%3A$(redgres_redis_image_pin 8.2 | sed "s/.*://") " "${W}/request"
-  timeout 1 cat <&8 >"${W}/all" || true
+  every
   # Of a layer that comes in one moment the engine does not say the size.
   cut -d"|" -f2 "${W}/all" | sort -nc; [[ "$(tail -n1 "${W}/all" | cut -d"|" -f2)" -ge 950 ]] || { tail -n3 "${W}/all"; exit 1; }
   [[ "$(grep -cx "7|[0-9]*|downloading [0-9]* of 5[25] MB|." "${W}/all")" -gt 9 ]] || { cat "${W}/all"; exit 1; }; grep -qx "7|5[0-9]*|unpacking|." "${W}/all"
@@ -138,15 +147,15 @@ t 'an engine with the older store is counted, also when a part is there already'
     "{\"status\":\"Pulling fs layer\",\"progressDetail\":{},\"id\":\"b\"}" "{\"status\":\"Waiting\",\"progressDetail\":{},\"id\":\"b\"}" \
     "{\"status\":\"Downloading\",\"progressDetail\":{\"current\":5000000,\"total\":20000000},\"id\":\"b\"}" "{\"status\":\"Verifying Checksum\",\"progressDetail\":{},\"id\":\"b\"}" \
     "{\"status\":\"Extracting\",\"progressDetail\":{\"current\":10000000,\"total\":20000000},\"id\":\"b\"}" "{\"status\":\"Pull complete\",\"progressDetail\":{},\"id\":\"b\"}" >"${W}/in"
-  serve 200 "${W}/in"; rc=0; pull "$(redgres_redis_image_pin 8.2)"; [[ "${rc}" -eq 0 ]]; timeout 1 cat <&8 >"${W}/all" || true
+  serve 200 "${W}/in"; rc=0; pull "$(redgres_redis_image_pin 8.2)"; [[ "${rc}" -eq 0 ]]; every
   [[ "$(tr "\n" " " <"${W}/all")" == "7|0|downloading 52 MB|. 7|125|downloading 5 of 20 MB|. 7|500|unpacking|. 7|750|unpacking|. 7|1000|unpacking|. " ]] || { cat "${W}/all"; exit 1; }'
 t 'after a download that broke off the engine says no bytes, and neither does the screen' "${engine}"'
   cut -d" " -f2- "${S}/docker-pull.txt" | grep -v "Download\|Extract\|complete" >"${W}/in"; serve 200 "${W}/in"; rc=0; pull "$(redgres_redis_image_pin 8.2)"; [[ "${rc}" -eq 0 ]]
-  timeout 1 cat <&8 >"${W}/all" || true; [[ "$(cat "${W}/all")" == "7|0|downloading 52 MB|." ]] || { cat "${W}/all"; exit 1; }'
+  every; [[ "$(cat "${W}/all")" == "7|0|downloading 52 MB|." ]] || { cat "${W}/all"; exit 1; }'
 t 'parts that are there do not make a small part the whole image' "${engine}"'
   printf "{\"status\":\"%s\",\"progressDetail\":%s,\"id\":\"%s\"}\n" "Pulling fs layer" {} a "Pulling fs layer" {} b "Pulling fs layer" {} c "Already exists" {} a \
     Downloading "{\"current\":3000000,\"total\":3000000}" b Downloading "{\"current\":1000000,\"total\":40000000}" c >"${W}/in"
-  serve 200 "${W}/in"; rc=0; pull "$(redgres_redis_image_pin 8.2)"; [[ "${rc}" -eq 0 ]]; timeout 1 cat <&8 >"${W}/all" || true
+  serve 200 "${W}/in"; rc=0; pull "$(redgres_redis_image_pin 8.2)"; [[ "${rc}" -eq 0 ]]; every
   [[ "$(tr "\n" " " <"${W}/all")" == "7|0|downloading 52 MB|. 7|28|downloading 3 of 52 MB|. 7|46|downloading 4 of 43 MB|. " ]] || { cat "${W}/all"; exit 1; }'
 
 t 'the total comes from the weights and never goes over the whole' '

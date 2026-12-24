@@ -1590,10 +1590,22 @@ redgres_live_steps() {
 }
 
 # Before its container is made, so that the screen can say how far the download is. If
-# this does not work, Docker Compose downloads it as before. ARGS: IMAGE
+# this does not work twice, Docker Compose downloads it as before, and nobody can say how
+# far that is. ARGS: IMAGE PART NAME. Goes on to PART, where the container starts.
 redgres_live_pull() {
-  redgres_live || return 0
-  redgres_pull_image "$1" || redgres_log "${1%%@*} was not downloaded in the first try; Docker Compose tries again"
+  local attempt
+  if redgres_live; then
+    for attempt in 1 2; do
+      ((attempt == 1)) || /usr/bin/sleep "${REDGRES_PULL_RETRY_SLEEP:-5}"
+      if redgres_pull_image "$1"; then
+        redgres_part "$2" "starting${3:+ $3}"
+        return 0
+      fi
+      redgres_log "${1%%@*} was not downloaded, try ${attempt}"
+    done
+    redgres_log 'Docker Compose tries it now'
+  fi
+  redgres_part "$2" "downloading${3:+ $3}"
 }
 
 redgres_live_install() {
@@ -1722,8 +1734,7 @@ redgres_live_redis() {
   redgres_run_quiet 'docker start' /usr/bin/systemctl start docker || redgres_die 'docker did not start'
   redgres_wait_docker
   redgres_part 85
-  redgres_live_pull "${image}"
-  redgres_part 100 'starting'
+  redgres_live_pull "${image}" 100
   redgres_compose_up 'redis compose' /etc/redgres/redis-compose.yml || redgres_die 'The container of Redis could not be started'
   redgres_wait_redis_container
   redgres_redis_health
@@ -1760,12 +1771,10 @@ redgres_live_tools() {
   redgres_step tools
   redgres_journal_stage tools
   redgres_part 42 'Redis Insight'
-  redgres_live_pull "$(redgres_redisinsight_image_pin)"
-  redgres_part 46 'starting Redis Insight'
+  redgres_live_pull "$(redgres_redisinsight_image_pin)" 46 'Redis Insight'
   redgres_ensure_redisinsight
   redgres_part 97 'pgAdmin'
-  redgres_live_pull "$(redgres_pgadmin_image_pin)"
-  redgres_part 100 'starting pgAdmin'
+  redgres_live_pull "$(redgres_pgadmin_image_pin)" 100 'pgAdmin'
   redgres_ensure_pgadmin
 }
 
