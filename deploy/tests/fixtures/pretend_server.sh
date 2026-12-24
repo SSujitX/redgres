@@ -97,3 +97,4 @@ redgres_database_open() { return 1; }
 redgres_owner_exists() { [[ -e "${PRETEND}/owner" ]]; }
 redgres_ssh_client_ip_from_ancestors() { return 1; }
 redgres_ssh_client_ip_from_who() { return 1; }
+redgres_ssh_server_ip() { return 1; }

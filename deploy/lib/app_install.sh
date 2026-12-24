@@ -325,6 +325,25 @@ redgres_ssh_client_ip_from_ancestors() {
   return 1
 }
 
+# The address of this server that the SSH connection of the owner goes to. sudo takes
+# SSH_CONNECTION away, so the programs above this one are asked, too.
+redgres_ssh_server_ip() {
+  local connection="${SSH_CONNECTION:-}" pid="${PPID:-}" entry i address=''
+  for ((i = 0; i < 8; i++)); do
+    [[ -z "${connection}" && "${pid}" =~ ^[1-9][0-9]*$ ]] || break
+    if [[ -r "/proc/${pid}/environ" ]]; then
+      while IFS= read -r -d '' entry; do
+        [[ "${entry}" != SSH_CONNECTION=* ]] || connection="${entry#*=}"
+      done <"/proc/${pid}/environ"
+    fi
+    pid="$(redgres_proc_ppid "/proc/${pid}/status" || true)"
+  done
+  # CLIENT PORT SERVER PORT
+  read -r _ _ address _ <<<"${connection}" || true
+  redgres_assert_bootstrap_allow_ip "${address}" || return 1
+  printf '%s' "${address}"
+}
+
 redgres_ssh_client_ip_from_who() {
   local line
   if [[ -n "${REDGRES_BOOTSTRAP_WHO_LINE+x}" ]]; then
@@ -846,7 +865,7 @@ redgres_bootstrap_base_url() {
     break
   done
   if [[ ! "${ip}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    ip="$(/usr/bin/curl -fsS --max-time 3 https://api.ipify.org 2>/dev/null || true)"
+    ip="$(/usr/bin/curl -fsS --max-time 8 https://api.ipify.org 2>/dev/null || true)"
   fi
   if [[ "${ip}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     printf 'http://%s:8989\n' "${ip}"

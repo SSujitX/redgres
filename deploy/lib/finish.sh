@@ -26,11 +26,14 @@ redgres_console_way() {
   if [[ "${allowed}" == 127.0.0.1 || "${REDGRES_SERVER}" == 127.0.0.1 ]] || ! redgres_port_used 8989; then
     REDGRES_WAY=ssh REDGRES_ORIGIN=http://127.0.0.1:8790
   fi
-  [[ "${REDGRES_SERVER}" != 127.0.0.1 ]] || REDGRES_SERVER=SERVER
+  [[ "${REDGRES_SERVER}" != 127.0.0.1 ]] || REDGRES_SERVER="$(redgres_ssh_server_ip || printf 'SERVER')"
 }
 
+# Many servers let nobody sign in as root. Then the way in is the name that sudo knows.
 redgres_ssh_command() {
-  printf 'ssh -L 8790:127.0.0.1:8790 root@%s' "${REDGRES_SERVER}"
+  local name="${SUDO_USER:-root}"
+  [[ "${name}" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || name=root
+  printf 'ssh -L 8790:127.0.0.1:8790 %s@%s' "${name}" "${REDGRES_SERVER}"
 }
 
 # --- the link ---

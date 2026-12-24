@@ -606,14 +606,57 @@ redgres_apt_progress() {
   done
 }
 
-# dnf 4 counts its packages while it loads them, "(3/57): name.rpm", and its steps while
-# it installs, "  Upgrading  : name   3/114". It also checks each one at the end.
+# The bytes that dnf has loaded, with those of packages that are not complete.
+redgres_dnf_loaded() {
+  local sum
+  sum="$(/usr/bin/du -cb -- "${REDGRES_DNF_CACHE:-/var/cache/dnf}"/*/packages 2>/dev/null | /usr/bin/tail -n1 || true)"
+  sum="${sum%%[!0-9]*}"
+  printf '%s' "${sum:-0}"
+}
+
+# dnf 4 names the size of a download, "Total download size: 71 M", and counts its packages
+# when they are complete, "(3/57): name.rpm", and its steps while it installs,
+# "  Upgrading  : name   3/114". It also checks each one at the end.
 # ARGS: SHARE of the download. Passes every line on.
 redgres_dnf_progress() {
-  local load="${1:-400}" line permille last='' text
-  while IFS= read -r line || [[ -n "${line}" ]]; do
-    printf '%s\n' "${line}"
-    if [[ "${line}" =~ ^\(\ *([0-9]{1,5})/([0-9]{1,5})\):\  ]] && ((10#${BASH_REMATCH[2]} > 0)); then
+  local load="${1:-400}" line permille last='' text held='' rc total=0 before=0 loaded most=0
+  while :; do
+    rc=0
+    if ((total > 0)); then
+      IFS= read -r -t 1 line || rc=$?
+    else
+      IFS= read -r line || rc=$?
+    fi
+    line="${held}${line}" held=''
+    if ((rc > 128)); then
+      held="${line}" line='(waiting)'
+    elif ((rc > 0)) && [[ -z "${line}" ]]; then
+      break
+    else
+      printf '%s\n' "${line}"
+    fi
+    if [[ "${line}" =~ ^Total\ download\ size:\ ([0-9]+)(\.[0-9])?\ ([kMG])$ ]]; then
+      # dnf counts only the packages that are complete. So a big one is measured on the disk.
+      before="$(redgres_dnf_loaded)"
+      case "${BASH_REMATCH[3]}" in
+        M) total=$((10#${BASH_REMATCH[1]})) ;;
+        G) total=$((10#${BASH_REMATCH[1]} * 1024 + 10#0${BASH_REMATCH[2]#.} * 102)) ;;
+        *) total=0 ;;
+      esac
+      ((total >= 3)) && [[ -d "${REDGRES_DNF_CACHE:-/var/cache/dnf}" ]] || total=0
+      continue
+    elif ((total > 0)) && [[ "${line}" == '(waiting)' || "${line}" == '('*'): '* ]]; then
+      loaded=$((($(redgres_dnf_loaded) - before) / 1048576))
+      # A package that is started again does not take the bar back.
+      ((loaded >= most)) || loaded="${most}"
+      ((loaded <= total)) || loaded="${total}"
+      most="${loaded}"
+      permille=$((loaded * load / total))
+      text="downloading ${loaded} of ${total} MB"
+    elif [[ "${line}" == 'Total  '* ]]; then
+      total=0
+      continue
+    elif [[ "${line}" =~ ^\(\ *([0-9]{1,5})/([0-9]{1,5})\):\  ]] && ((10#${BASH_REMATCH[2]} > 0)); then
       permille=$((10#${BASH_REMATCH[1]} * load / 10#${BASH_REMATCH[2]}))
       text="downloading $((10#${BASH_REMATCH[1]})) of $((10#${BASH_REMATCH[2]}))"
     elif [[ "${line}" =~ ^\ +(Installing|Upgrading|Downgrading|Reinstalling|Cleanup|Erasing|Obsoleting|Verifying)\ *:\ ([^\ ]+)\ +([0-9]{1,5})/([0-9]{1,5}) ]] &&

@@ -53,12 +53,29 @@ t 'packages with a colon, triggers and what is no number are no problem' '
 for system in 9 10; do
   t "dnf of AlmaLinux ${system} counts its downloads and then its steps" '
     cut -d" " -f2- "${S}/dnf'"${system}"'-upgrade.txt" >"${W}/in"
+    REDGRES_DNF_CACHE="${W}/none"
     redgres_dnf_progress 400 <"${W}/in" >"${W}/out"; cmp "${W}/in" "${W}/out"
     grows; grep -q " downloading [0-9]* of [0-9]*$" "${W}/work"; grep -q " installing [a-z]" "${W}/work"; noted "950 removing the versions before"
     # Only the older one checks them again.
     [[ "'"${system}"'" == 10 ]] || noted "1000 checking the packages"
     ! grep "installing.*\.el" "${W}/work"'
 done
+t 'one big package of dnf is measured while it is loaded' '
+  REDGRES_DNF_CACHE="${W}/cache"; mkdir -p "${W}/cache/base-1/packages" "${W}/cache/base-1/repodata"
+  # What was there before the download does not count.
+  head -c 5000000 /dev/zero >"${W}/cache/base-1/packages/old.rpm"; head -c 9000000 /dev/zero >"${W}/cache/base-1/repodata/list"
+  feed() {
+    printf "Total download size: 40 M\nInstalled size: 90 M\nDownloading Packages:\n"; sleep 1.5
+    head -c 10485760 /dev/zero >"${W}/cache/base-1/packages/big.rpm.part"; printf "(1/2): "; sleep 2.5
+    printf "small.rpm  1.0 MB/s | 9 kB 00:01\n"; head -c 41943040 /dev/zero >"${W}/cache/base-1/packages/big.rpm.part"; sleep 1.5
+    printf -- "-----\nTotal    9 MB/s | 40 MB 00:04\nRunning transaction\n"
+    printf "  Installing       : big-1.2-3.el9.x86_64      1/2 \n  Installing       : small-1.2-3.el9.x86_64      2/2 \nComplete!"
+  }
+  feed | redgres_dnf_progress 400 >"${W}/out"
+  noted "0 downloading 0 of 40 MB"; noted "100 downloading 10 of 40 MB"; noted "400 downloading 40 of 40 MB"; noted "675 installing big"; grows
+  # A line that came in two parts is still one line.
+  grep -qx "(1/2): small.rpm  1.0 MB/s | 9 kB 00:01" "${W}/out"; [[ "$(wc -l <"${W}/out")" == 10 && "$(tail -n1 "${W}/out")" == "Complete!" ]]
+  ! grep -q waiting "${W}/out"'
 t 'dnf that waits for another one says so' '
   redgres_dnf_progress 400 <<<"Waiting for process with pid 4711 to finish." >/dev/null; noted "0 ${REDGRES_LOCK_NOTE}"'
 t 'waiting updates are counted, and which are for security' '

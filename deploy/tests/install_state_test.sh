@@ -687,6 +687,18 @@ t 'the log says when the port closes, and the end how to get in through SSH' '
   for base in https://203.0.113.9:8989 http://203.0.113.9:8989/x "http://a.example.org:8989" "http://203.0.113.9:8989;id"; do
     [[ "$(way "${base}" 198.51.100.7)" == "ssh http://127.0.0.1:8790 ssh -L 8790:127.0.0.1:8790 root@SERVER" ]] || { echo "${base}"; exit 1; }
   done
+  # Then the address that the SSH connection goes to is as good, and the name that sudo knows.
+  export SSH_CONNECTION="198.51.100.7 51000 203.0.113.44 22" SUDO_USER=ubuntu
+  [[ "$(way "" 198.51.100.7)" == "ssh http://127.0.0.1:8790 ssh -L 8790:127.0.0.1:8790 ubuntu@203.0.113.44" ]]
+  [[ "$(way http://203.0.113.9:8989 198.51.100.7)" == *" ubuntu@203.0.113.9" ]]
+  # sudo takes it away: a program above still has it.
+  [[ "$(redgres_ssh_server_ip)" == 203.0.113.44 ]]
+  { declare -f redgres_ssh_server_ip redgres_proc_ppid redgres_assert_bootstrap_allow_ip; echo redgres_ssh_server_ip; } >"${W}/ask.sh"
+  [[ "$(bash -c "env -u SSH_CONNECTION bash \"${W}/ask.sh\"; :")" == 203.0.113.44 ]]
+  for connection in "1.2.3.4 5 \$(id) 22" "1.2.3.4 5 127.0.0.1 22" "1.2.3.4" "a b c;id d"; do
+    [[ "$(SSH_CONNECTION="${connection}" way "" 198.51.100.7)" == *" ubuntu@SERVER" ]] || { echo "${connection}"; exit 1; }
+  done
+  SUDO_USER="x;id"; [[ "$(way "" 198.51.100.7)" == *" root@203.0.113.44" ]]; unset SSH_CONNECTION SUDO_USER
   out="$(redgres_finish_facts http://203.0.113.9:8989)"
   [[ "${out}" == *"Public DB      ports not opened"* ]]
   export REDGRES_ACCESS_RESULT="${W}/result"; echo "{\"open\":true}" >"${W}/result"
