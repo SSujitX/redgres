@@ -2272,7 +2272,7 @@ purge_postgresql() {
     [[ "${UNINSTALL_REMOVE_POSTGRES_REPOSITORY}" -eq 0 ]] ||
       redgres_uninstall_remove_repository /etc/apt/sources.list.d/pgdg.sources /etc/apt/keyrings/apt.postgresql.org.asc
     # Its key was in postgresql-common. For an entry of the owner it has to stay: without
-    # it every apt-get update fails.
+    # it apt-get update reports errors, or fails.
     if [[ ! -e "${keys}" ]] && grep -RqsF -- "${keys}/" /etc/apt/sources.list /etc/apt/sources.list.d; then
       install -d -m 0755 "${keys}" && cp -a "${saved}"/* "${keys}/" 2>/dev/null || true
     fi
