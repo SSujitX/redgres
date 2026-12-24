@@ -30,7 +30,7 @@ var allowedMetadataKeys = map[string]map[string]struct{}{
 	"redis.keys.update":           keySet("type", "set", "removed"),
 	"redis.keys.expire":           keySet("type"),
 	"redis.keys.delete":           keySet("requested", "deleted"),
-	"postgres.access":             keySet("address", "sources"),
+	"postgres.access":             keySet("address", "sources", "reason"),
 	"postgres.database.create":    keySet("database", "owner"),
 	"postgres.credential.reveal":  keySet("database", "owner"),
 	"postgres.credential.rotate":  keySet("database", "owner"),
@@ -92,6 +92,18 @@ func (s Store) Record(actor, action, target, outcome, requestID, clientIP string
 
 func RecordTx(tx *sql.Tx, actor, action, target, outcome, requestID, clientIP string, metadata map[string]any) error {
 	return record(tx, actor, action, target, outcome, requestID, clientIP, metadata)
+}
+
+// RecordOnce is Record for something that is found again and again: it records nothing
+// when the request has an event with this action, target and outcome already.
+func (s Store) RecordOnce(actor, action, target, outcome, requestID, clientIP string, metadata map[string]any) error {
+	var known bool
+	err := s.DB.QueryRow(`SELECT EXISTS (SELECT 1 FROM audit_events WHERE request_id IS ? AND action = ? AND target = ? AND outcome = ?)`,
+		nullIfEmpty(requestID), action, target, outcome).Scan(&known)
+	if err != nil || known {
+		return err
+	}
+	return s.Record(actor, action, target, outcome, requestID, clientIP, metadata)
 }
 
 // NoAnswer is the outcome of work that a job of root does and that nobody knows the

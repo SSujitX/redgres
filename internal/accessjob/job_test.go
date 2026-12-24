@@ -89,10 +89,10 @@ func TestSameRequestIsDoneOnce(t *testing.T) {
 	f := newFake(t)
 	f.ask(true, home)
 	f.mustApply()
-	result, done := f.result, len(f.ran)
+	f.ran = nil
 	f.mustApply()
-	if len(f.ran) != done || f.result.At != result.At {
-		t.Errorf("the second run did %q", f.ran[done:])
+	if !slices.Equal(f.ran, []string{"publish " + f.result.ID}) {
+		t.Errorf("the second run did %q", f.ran)
 	}
 }
 
@@ -471,7 +471,18 @@ func TestCloseWithAFullDisk(t *testing.T) {
 		if !f.result.Open || !strings.Contains(f.postgres.hba, "newboss") {
 			t.Errorf("result %+v, rules %s", f.result, f.postgres.hba)
 		}
+		// When that is not possible either, closing is tried again.
+		few := f.roles
+		f.roles = manyRoles()
+		f.mustApply()
+		f.wantClosed()
+		if f.result.Because != pgaccess.ReasonTooManyRoles {
+			t.Errorf("result %+v", f.result)
+		}
 		// Only the record of the change finds no room.
+		f.roles = few
+		f.ask(true, home)
+		f.mustApply()
 		f.refuse = "write " + undoFile
 		f.ask(false)
 		f.mustApply()
@@ -744,11 +755,13 @@ func TestHourlyRunIsQuiet(t *testing.T) {
 			tc.prepare(f)
 			f.mustApply()
 			f.log.Reset()
-			f.asked = nil
-			done, result := len(f.ran), f.result
+			f.asked, f.ran = nil, nil
+			f.result.Renewed = f.result.Renewed.Add(-time.Hour)
+			renewed := f.result.Renewed
 			f.mustApply()
-			if len(f.ran) != done || f.result.At != result.At {
-				t.Errorf("ran %q", f.ran[done:])
+			// While it is open, the result says when the rules were the newest.
+			if f.result.Open && (!slices.Equal(f.ran, []string{"publish " + f.result.ID}) || !f.result.Renewed.After(renewed)) || !f.result.Open && f.ran != nil {
+				t.Errorf("ran %q, result %+v", f.ran, f.result)
 			}
 			if len(f.asked) > tc.asks {
 				t.Errorf("asked %d times: %q", len(f.asked), f.asked)
@@ -877,7 +890,7 @@ func TestLaterRunsRenewTheLists(t *testing.T) {
 		t.Error("an address that the server lost is still let in")
 	}
 	for _, what := range f.ran[done:] {
-		if strings.Contains(what, "restart") || strings.Contains(what, "publish") {
+		if strings.Contains(what, "restart") {
 			t.Errorf("ran %q", what)
 		}
 	}
@@ -951,22 +964,331 @@ func TestEveryRoleCanBeRefused(t *testing.T) {
 	}
 }
 
-// A file that the job cannot read again would keep it from closing.
+// manyRoles are more than the rules can name in a file that the job can still read.
+func manyRoles() []string {
+	roles := []string{"postgres", "redgres_admin", "boss"}
+	for i := range maxConfigBytes / 40 {
+		roles = append(roles, fmt.Sprintf("another_role_with_a_long_name_%d", i))
+	}
+	return roles
+}
+
+// Whoever may create roles can make the lists too long. The rules from before would
+// let in every superuser that comes after them.
 func TestTooManyRoles(t *testing.T) {
+	for name, create := range map[string]func(f *fakeServer){
+		"refused": func(f *fakeServer) { f.roles = manyRoles() },
+		"let in by name": func(f *fakeServer) {
+			f.roles, f.others = append(f.roles, "odd\nname"), manyRoles()[3:]
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			closings(t, func(t *testing.T, f *fakeServer) {
+				id, few := f.result.ID, f.roles
+				create(f)
+				f.mustApply()
+				f.wantClosed()
+				if got := f.result; got.ID != id || !got.Closing || got.Because != pgaccess.ReasonTooManyRoles || got.Failed != "" {
+					t.Errorf("result %+v", got)
+				}
+				if !strings.Contains(f.log.String(), "would get larger than") {
+					t.Errorf("log %s", f.log.String())
+				}
+
+				done, result := len(f.ran), f.result
+				f.mustApply()
+				if len(f.ran) != done || f.result.Because != result.Because {
+					t.Errorf("ran %q, result %+v", f.ran[done:], f.result)
+				}
+
+				f.ask(true, home)
+				f.mustApply()
+				f.wantClosed()
+				if got := f.result; got.Failed != pgaccess.ReasonTooManyRoles || got.Closing || got.Because != "" {
+					t.Errorf("opened again: %+v", got)
+				}
+
+				f.roles, f.others = few, nil
+				f.ask(true, home)
+				f.mustApply()
+				f.wantOpen(true)
+				if got := f.result; got.Failed != "" || got.Because != "" {
+					t.Errorf("without the roles: %+v", got)
+				}
+			})
+		})
+	}
+}
+
+// The next run would find the same, so the server does not stay open.
+func TestSettingsChangedByHandWhileOpen(t *testing.T) {
+	for name, change := range map[string]func(f *fakeServer){
+		"ALTER SYSTEM": func(f *fakeServer) {
+			f.settings = "5432|" + hbaPath + "|/var/lib/postgresql/18/main/postgresql.auto.conf"
+		},
+		"the lines of Redgres": func(f *fakeServer) {
+			f.files[hbaPath] = strings.Replace(f.files[hbaPath], blockHost+"db.example.com\n", "", 1)
+		},
+		"PostgreSQL closed": func(f *fakeServer) {
+			f.files[listenPath] = listenClosed
+			f.startPostgres()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			closings(t, func(t *testing.T, f *fakeServer) {
+				change(f)
+				f.mustApply()
+				f.wantClosed()
+				if got := f.result; got.Because != pgaccess.ReasonNotManaged || got.Failed != "" {
+					t.Errorf("result %+v", got)
+				}
+			})
+		})
+	}
+}
+
+// What passes by itself closes nothing. The result keeps the time at which the rules
+// were the newest, and is not written again as long as they are not.
+func TestRulesThatCannotBeRenewedNow(t *testing.T) {
+	for name, trouble := range map[string]func(f *fakeServer) (over func()){
+		"PostgreSQL is down": func(f *fakeServer) func() {
+			f.postgres.up = false
+			return f.startPostgres
+		},
+		"PgBouncer is down": func(f *fakeServer) func() {
+			f.bouncer.up = false
+			return f.startBouncer
+		},
+		"full disk": func(f *fakeServer) func() {
+			f.refuse = "write "
+			return func() { f.refuse = "" }
+		},
+		"PostgreSQL does not read its files": func(f *fakeServer) func() {
+			f.refuse = "reload postgres"
+			return func() { f.refuse = "" }
+		},
+		"PgBouncer does not read its files": func(f *fakeServer) func() {
+			f.refuse = "reload pgbouncer"
+			return func() { f.refuse = "" }
+		},
+		"a line that PostgreSQL does not accept": func(f *fakeServer) func() {
+			f.badLines = 1
+			return func() { f.badLines = 0 }
+		},
+		// PostgreSQL would not start again.
+		"such a line and too many roles": func(f *fakeServer) func() {
+			few := f.roles
+			f.badLines, f.roles = 1, manyRoles()
+			return func() { f.badLines, f.roles = 0, few }
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			closings(t, func(t *testing.T, f *fakeServer) {
+				f.result.Renewed = f.result.Renewed.Add(-time.Hour)
+				opened := f.result
+				f.roles = append(f.roles, "newboss")
+				over := trouble(f)
+				f.ran = nil
+				for range 2 {
+					f.mustApply()
+					if got := f.result; got.Renewed != opened.Renewed || got.At != opened.At || !got.Open || got.Because != "" {
+						t.Fatalf("result %+v", got)
+					}
+				}
+				if slices.ContainsFunc(f.ran, func(what string) bool { return strings.Contains(what, "restart") }) {
+					t.Errorf("ran %q", f.ran)
+				}
+				over()
+				f.mustApply()
+				f.wantOpen(true)
+				if !f.result.Renewed.After(opened.Renewed) || !strings.Contains(f.postgres.hba, "newboss") || !strings.Contains(f.bouncer.hba, "newboss") {
+					t.Errorf("result %+v, rules %s", f.result, f.postgres.hba)
+				}
+				if f.files[undoFile] != "" {
+					t.Error("the record stayed")
+				}
+			})
+		})
+	}
+}
+
+// The files alone do not tell whether the services have read them.
+func TestRenewalCanBeCutShort(t *testing.T) {
+	closings(t, func(t *testing.T, f *fakeServer) {
+		f.roles, f.own, f.step = append(f.roles, "newboss"), f.own[:1], 0
+		f.mustApply()
+		steps := f.step
+		if steps < 5 {
+			t.Fatalf("only %d steps", steps)
+		}
+		for n := 1; n <= steps; n++ {
+			f := newFakeOn(t, f.family)
+			f.ask(true, home)
+			f.mustApply()
+			f.roles, f.own, f.step, f.cutAt = append(f.roles, "newboss"), f.own[:1], 0, n
+			if wasCut, _ := f.apply(); !wasCut {
+				t.Fatal("not cut")
+			}
+			f.cutAt = 0
+			f.mustApply()
+			f.wantOpen(true)
+			if f.postgres.hba != f.files[hbaPath] || f.bouncer.hba != f.files[bouncerHBA] || !strings.Contains(f.postgres.hba, "newboss") {
+				t.Errorf("step %d: a service still uses old rules", n)
+			}
+		}
+	})
+}
+
+// A closing of the job itself ends like one of the owner, and nobody forgets why.
+func TestClosingByItselfCanBeCutShort(t *testing.T) {
+	for _, boot := range []bool{false, true} {
+		closings(t, func(t *testing.T, f *fakeServer) {
+			f.roles, f.step = manyRoles(), 0
+			f.mustApply()
+			steps := f.step
+			if steps < 8 {
+				t.Fatalf("only %d steps", steps)
+			}
+			for n := 1; n <= steps; n++ {
+				f := newFakeOn(t, f.family)
+				id := f.ask(true, home)
+				f.mustApply()
+				few := f.roles
+				f.roles, f.step, f.cutAt = manyRoles(), 0, n
+				if wasCut, _ := f.apply(); !wasCut {
+					t.Fatal("not cut")
+				}
+				f.cutAt = 0
+				if strings.Contains(f.files[undoFile], pgaccess.ReasonTooManyRoles) {
+					// What made it close does not matter any more.
+					f.roles = few
+				}
+				if boot {
+					f.boot()
+					f.guard("start of the server")
+				}
+				f.mustApply()
+				f.wantClosed()
+				if got := f.result; got.ID != id || got.Because != pgaccess.ReasonTooManyRoles || got.Failed != "" {
+					t.Fatalf("step %d: result %+v", n, got)
+				}
+			}
+		})
+	}
+}
+
+// Like a closing of the owner, it is not tried again every hour.
+func TestClosingByItselfThatFails(t *testing.T) {
+	for refuse, reason := range map[string]string{"restart postgresql": pgaccess.ReasonPostgres, "restart pgbouncer": pgaccess.ReasonPgBouncer} {
+		closings(t, func(t *testing.T, f *fakeServer) {
+			f.roles, f.refuse, f.stays = manyRoles(), refuse, true
+			f.mustApply()
+			want := func() {
+				t.Helper()
+				if got := f.result; !got.Open || !got.Closing || got.Because != pgaccess.ReasonTooManyRoles || got.Failed != reason {
+					t.Errorf("result %+v", got)
+				}
+			}
+			want()
+			f.refuse = ""
+			f.mustApply()
+			done := len(f.ran)
+			f.mustApply()
+			if len(f.ran) != done {
+				t.Errorf("ran %q", f.ran[done:])
+			}
+			want()
+			f.boot()
+			f.mustApply()
+			f.wantClosed()
+			if got := f.result; got.Because != pgaccess.ReasonTooManyRoles || got.Failed != "" {
+				t.Errorf("after a start: %+v", got)
+			}
+		})
+	}
+}
+
+// The owner asks for something while a closing of the job itself is cut short.
+func TestRequestAfterAClosingByItselfWasCutShort(t *testing.T) {
+	closings(t, func(t *testing.T, f *fakeServer) {
+		few := f.roles
+		f.roles, f.stays = manyRoles(), true
+		f.after = func(what string) {
+			if strings.Contains(what, "restart postgresql") {
+				panic(cut{})
+			}
+		}
+		if wasCut, _ := f.apply(); !wasCut {
+			t.Fatal("not cut")
+		}
+		f.after = nil
+		id := f.ask(true, office)
+		f.mustApply()
+		f.wantClosed()
+		if got := f.result; got.ID != id || got.Failed != pgaccess.ReasonTooManyRoles {
+			t.Errorf("result %+v", got)
+		}
+		f.roles = few
+		f.ask(true, office)
+		f.mustApply()
+		f.wantOpen(true)
+	})
+}
+
+// JSON writes some characters as six, and any role may have them in its name.
+func TestRecordHoldsEveryName(t *testing.T) {
 	f := newFake(t)
+	for i := range 10_000 {
+		f.roles = append(f.roles, fmt.Sprintf("%s%d", strings.Repeat("&", 55), i))
+	}
 	f.ask(true, home)
 	f.mustApply()
 	before := f.config()
-	for i := range maxConfigBytes / 40 {
-		f.roles = append(f.roles, fmt.Sprintf("another_role_with_a_long_name_%d", i))
+	f.after = func(what string) {
+		if what == "reload postgres" {
+			panic(cut{})
+		}
 	}
-	f.mustApply()
-	if !maps.Equal(f.config(), before) || !strings.Contains(f.log.String(), "were not renewed") {
-		t.Errorf("result %+v, log %s", f.result, f.log.String())
+	f.ask(true, office)
+	if wasCut, _ := f.apply(); !wasCut {
+		t.Fatal("not cut")
 	}
-	f.ask(false)
+	f.after = nil
+	delete(f.files, pgaccess.RequestFile)
 	f.mustApply()
-	f.wantClosed()
+	if !maps.Equal(f.config(), before) {
+		t.Error("the state from before is not back")
+	}
+}
+
+// The rules are as old as before the change that failed.
+func TestFailedChangeRenewsNothing(t *testing.T) {
+	closings(t, func(t *testing.T, f *fakeServer) {
+		f.result.Renewed = f.result.Renewed.Add(-time.Hour)
+		renewed := f.result.Renewed
+		f.badLines = 1
+		f.ask(true, office)
+		f.mustApply()
+		if got := f.result; !got.Open || got.Failed != pgaccess.ReasonPostgres || got.Renewed != renewed {
+			t.Errorf("result %+v", got)
+		}
+	})
+}
+
+// PgBouncer came to the server after the owner had opened it. It stays closed, and the
+// rules of PostgreSQL are renewed.
+func TestPgBouncerInstalledLater(t *testing.T) {
+	f := newFake(t)
+	with := f.files[targetsFile]
+	f.files[targetsFile] = strings.Replace(with, "pgbouncer=1", "pgbouncer=0", 1)
+	f.ask(true, home)
+	f.mustApply()
+	f.files[targetsFile], f.roles = with, append(f.roles, "newboss")
+	before := f.files[userRules]
+	f.mustApply()
+	if !strings.Contains(f.postgres.hba, "newboss") || f.bouncer.open || f.files[userRules] != before {
+		t.Errorf("rules %s, firewall %s", f.postgres.hba, f.files[userRules])
+	}
 }
 
 func TestWithoutPgBouncer(t *testing.T) {
