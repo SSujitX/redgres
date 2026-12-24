@@ -284,11 +284,12 @@ The console shows one of these reasons:
 | `pgbouncer_failed` | `journalctl -u pgbouncer` and `/var/log/postgresql/pgbouncer.log` |
 | `firewall_failed` | `ufw status`, on AlmaLinux `firewall-cmd --state` and `journalctl -u firewalld`. After closing, PostgreSQL is closed all the same; only a rule stayed behind. |
 | `too_late` | The job saw the request to open only after four minutes and did nothing. `systemctl status redgres-access.path` shows whether the trigger runs; `systemctl start redgres-access` starts it again. |
+| `too_many_roles` | The rules name every powerful role, and they no longer fit into 1 MiB. Delete the roles that do not belong here, see [below](#when-redgres-closes-access-by-itself). |
 | `internal` | `journalctl -u redgres-access`, for example a full disk |
 
 A computer that is listed and still cannot connect is most often stopped by the firewall of the hosting provider.
 
-Superusers and other powerful roles are refused by name, and PgBouncer knows the addresses of the server by number. `redgres-access.timer` renews both lists every hour, and so does every start of the server. After creating such a role with another tool, or after the server got another address, run `systemctl start redgres-access` to do it at once. A run that finds nothing new changes nothing and writes nothing to the log. With more than about 10,000 such roles the file would get too large; the journal then says that the lists were not renewed. Closing still works.
+Superusers and other powerful roles are refused by name, and PgBouncer knows the addresses of the server by number. `redgres-access.timer` renews both lists every hour, and so does every start of the server. After creating such a role with another tool, or after the server got another address, run `systemctl start redgres-access` to do it at once. A run that finds nothing new changes no setting and writes nothing to the log; while access is open it notes the time in `/var/lib/redgres-access/postgres.result`.
 
 To turn all of it off: `systemctl disable --now redgres-access.timer redgres-access.path redgres-access.service`. Updates respect that. It closes nothing.
 
@@ -297,6 +298,23 @@ Before you open it:
 - **Your own lines in `pg_hba.conf`** stand above the ones of Redgres and win. A line that lets in every address was harmless while PostgreSQL listened on this server only, and counts from then on.
 - **A container on this server is another computer** for PostgreSQL, unless it uses the network of the host. List its network, for example `172.17.0.0/16`.
 - **Behind NAT**, where the public address does not belong to the server itself, list that address too when programs on this server use the public URL.
+
+### When Redgres closes access by itself
+
+A list that cannot be renewed lets in every superuser who comes after it. When the next run could not do better either, the job closes access, and Settings, the audit log and `/var/lib/redgres-access/postgres.result` (`because`) say why:
+
+- **`too_many_roles`**: somebody made so many roles that the rules would pass 1 MiB. With ordinary names that takes tens of thousands, with names of control characters fewer than 3,000. Nobody needs that many, so somebody who should not knows a password with `CREATEROLE`, most likely the one of `redgres_admin`. Look at the newest roles, delete them, and change that password before you open access again:
+
+  ```sql
+  SELECT oid, rolname, rolsuper, rolcreaterole FROM pg_roles ORDER BY oid DESC LIMIT 20;
+  -- Every role that may create roles, from the first strange one on. One that owns something stays.
+  SELECT format('DROP ROLE %I', rolname) FROM pg_roles
+  WHERE rolcreaterole AND NOT rolsuper AND oid >= FIRST_OID \gexec
+  ```
+
+- **`not_managed`**: somebody changed the settings by hand, for example `listen_addresses` with `ALTER SYSTEM`, or the lines of Redgres in `pg_hba.conf`. The journal names the setting.
+
+When the reason can pass by itself, access stays open and the job tries again every hour: PostgreSQL or PgBouncer is down, the firewall does not answer, the disk is full. After two runs that failed, the console says since when the rules are old, also when the job was killed or its timer is off. `journalctl -u redgres-access` has the error. The same goes for a line in `pg_hba.conf` that PostgreSQL does not accept, because PostgreSQL would not come back from the restart that closing needs. Correct that line first.
 
 ## Database destructive action
 

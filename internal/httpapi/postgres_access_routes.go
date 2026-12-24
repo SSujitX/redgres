@@ -287,6 +287,7 @@ func auditSources(sources []string) string {
 type accessEnds struct {
 	answered, outcome string // the request that the job answered last
 	because           string // why the job closed the server by itself after that
+	closedAt          time.Time
 	asked             string // the last request of the console
 	waits             bool   // the job may still answer it in time
 }
@@ -298,9 +299,12 @@ func (s *Server) accessEnds() (ends accessEnds, ok bool) {
 	if err != nil {
 		return ends, false
 	}
-	ends.answered, ends.outcome, ends.because = result.ID, "success", result.Because
+	ends.answered, ends.outcome = result.ID, "success"
 	if result.Failed != "" {
 		ends.outcome = "failure"
+	}
+	if result.Because != "" {
+		ends.because, ends.closedAt = result.Because, result.At
 	}
 	if asked, err := pgaccess.ReadRequest(s.accessRequestFile); err == nil {
 		ends.asked, ends.waits = asked.ID, asked.ID != result.ID && asked.Waits(s.accessTimes.answer)
@@ -321,10 +325,12 @@ func (s *Server) auditAccessEnds(ends accessEnds) error {
 	}
 	// The outcome is the one of this closing. How the request before it ended was
 	// recorded then, or nobody knows it any more.
-	return errors.Join(
-		s.audit.EndUnanswered(accessAction, waiting),
-		s.audit.RecordOnce("redgres", accessAction, accessClosedItself, ends.outcome, ends.answered, "", map[string]any{"reason": ends.because}),
-	)
+	err := s.audit.EndUnanswered(accessAction, waiting)
+	// The result can stay for longer than the audit log keeps the event.
+	if time.Since(ends.closedAt) < 24*time.Hour {
+		err = errors.Join(err, s.audit.RecordOnce("redgres", accessAction, accessClosedItself, ends.outcome, ends.answered, "", map[string]any{"reason": ends.because}))
+	}
+	return err
 }
 
 // KeepAccessAudited records how each request ended, until ctx ends. It goes by the

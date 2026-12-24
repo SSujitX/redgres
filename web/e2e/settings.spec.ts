@@ -15,6 +15,8 @@ const access = {
   open: true,
   applying: false,
   failed: "",
+  closed_because: "",
+  not_renewed_since: "",
   address: "203.0.113.7",
   suggested_address: "203.0.113.7",
   sources: ["198.51.100.4/32", "2001:db8:85a3:8d3:1319:8a2e:370:7348/128", "10.0.0.0/8", "172.16.0.0/12"],

@@ -1008,7 +1008,7 @@ Dialog and result in the interface: [UX.md, Truncate and drop](UX.md#truncate-an
 {
   "access": {
     "available": true, "open": false, "applying": false, "asked": "", "failed": "",
-    "address": "", "suggested_address": "203.0.113.7", "sources": [],
+    "closed_because": "", "not_renewed_since": "", "address": "", "suggested_address": "203.0.113.7", "sources": [],
     "direct_port": "5432", "pooled_port": "6432", "firewall": "on",
     "certificate": "self_signed", "your_address": "198.51.100.4"
   },
@@ -1022,7 +1022,9 @@ Dialog and result in the interface: [UX.md, Truncate and drop](UX.md#truncate-an
 | `open` | Whether something listens for other computers, on either port. True until both are closed, also after a closing that failed halfway, and for a cluster that Redgres does not manage |
 | `applying` | The job owes an answer to the last request. `open`, `address` and `sources` say what is in force until then |
 | `asked` | What the last request wanted, `open` or `close`, also while it is applied. Empty when there was none |
-| `failed` | Why the last request was not carried out: `not_managed`, `invalid_request`, `too_late`, `postgres_failed`, `pgbouncer_failed`, `firewall_failed`, `internal`, or `no_answer` when the job said nothing for four minutes. After `asked` `open` the state from before is back. After `close` nothing opens again; `open` says whether it is closed all the same |
+| `failed` | Why the last request was not carried out: `not_managed`, `invalid_request`, `too_late`, `postgres_failed`, `pgbouncer_failed`, `firewall_failed`, `too_many_roles`, `internal`, or `no_answer` when the job said nothing for four minutes. After `asked` `open` the state from before is back. After `close` nothing opens again; `open` says whether it is closed all the same |
+| `closed_because` | Why Redgres closed access by itself: `too_many_roles` or `not_managed`. It could no longer renew the rules that keep powerful roles out. Empty when it did not. `asked` is `close` then, and `failed` says what went wrong with this closing. The next opening clears it |
+| `not_renewed_since` | When those rules were renewed last, once that is more than two hours and a quarter ago while access is open. Empty otherwise |
 | `address` | What the URLs name while it is open: the host name of the database with a certificate, otherwise the address the owner confirmed |
 | `suggested_address` | What to offer the owner: that host name, the address given for the domain, or the address of the first setup. Can be empty |
 | `firewall` | Whether the firewall of the server (UFW, on AlmaLinux firewalld) backs the list of addresses: `on`, `off`, or `none` when it is not installed. Without it other addresses reach the ports and are turned away by PostgreSQL and PgBouncer alone. Empty when it did not answer |
@@ -1039,7 +1041,7 @@ Dialog and result in the interface: [UX.md, Truncate and drop](UX.md#truncate-an
 | 409 | `operation_in_progress` | The change before is still being made. That holds for at most four minutes, and not when its request file cannot be read or is dated in the future: closing must stay possible |
 | 503 | `dependency_unavailable` | The state cannot be read or the request not be written. Nothing was changed |
 
-Audit: `postgres.access`. The target says what was asked for: `closed`, `open to 10.0.0.0/8 and 2 more` (the widest network first), or `open to every address`. The metadata holds `address` and `sources`. A request is recorded as `started` and then once as `success` or `failure`, whenever the job answers, also after a restart of Redgres. When four minutes are over, or another request took its place, and nobody knows how it ended, `no_answer` stands in between. A wrong owner password is a `failure` without `started`.
+Audit: `postgres.access`. The target says what was asked for: `closed`, `open to 10.0.0.0/8 and 2 more` (the widest network first), or `open to every address`. The metadata holds `address` and `sources`. A request is recorded as `started` and then once as `success` or `failure`, whenever the job answers, also after a restart of Redgres. When four minutes are over, or another request took its place, and nobody knows how it ended, `no_answer` stands in between. A wrong owner password is a `failure` without `started`. When Redgres closes access by itself, the actor is `redgres`, the target `closed by Redgres itself`, the metadata holds `reason`, and the request ID is the one of the request that this ends.
 
 **GET `/api/v1/postgres/security`** requires a session cookie and the `postgres.read` capability, and does not require CSRF. There are no query parameters. The path is exact. Other methods are `405` `method_not_allowed`. Missing session is `401` `unauthorized` with no `summary`, `databases`, `connections`, `saved_credential`, or `truncated` keys. Nil adapter or catalog/query failure is `503` `dependency_unavailable` (same operator copy as other PostgreSQL GETs) and is never a `200` with empty arrays. Responses are `Cache-Control: no-store`. This GET is not a mutation and does not write an audit event. Responses never include passwords, URLs, hashes, role OIDs, raw `datacl`, SQL, `err.Error()`, `connection_limit`, `size`, `size_bytes`, `has_saved_password`, `can_rotate`, or URL templates. `summary.missing_password_count` is present only when the vault existence query succeeded (see below).
 

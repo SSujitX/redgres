@@ -1,3 +1,4 @@
+import type { PostgresAccess } from "../../api/postgresAccess";
 import type { SettingsPart } from "../../nav";
 import AccessMark from "./AccessMark";
 import ByHand from "./ByHand";
@@ -8,6 +9,14 @@ type AccessLineProps = {
   onOpenSettings: (part: SettingsPart) => void;
   onSelectArticle: (id: string, place?: string) => void;
 };
+
+/** What the owner did not ask for. Settings has the reason. */
+function note(state: PostgresAccess): string {
+  if (state.closed_because) {
+    return state.open ? ". Redgres tried to close it by itself." : ". Redgres closed it by itself.";
+  }
+  return state.not_renewed_since ? ". Its rules are out of date." : "";
+}
 
 /** Whether other computers may connect, in one line. It is changed in Settings. */
 export default function AccessLine({ access, onOpenSettings, onSelectArticle }: AccessLineProps) {
@@ -29,6 +38,7 @@ export default function AccessLine({ access, onOpenSettings, onSelectArticle }: 
       <span role="status">
         Access from other computers:{" "}
         {state.available ? <AccessMark state={state} /> : `${state.open ? "open, " : ""}not managed by Redgres.`}
+        {state.available && !state.applying ? note(state) : ""}
       </span>{" "}
       {state.available ? (
         <button type="button" className="doc-link" onClick={() => onOpenSettings("postgres")}>

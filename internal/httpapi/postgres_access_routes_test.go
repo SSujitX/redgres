@@ -327,9 +327,22 @@ func TestTheAuditLogTellsThatRedgresClosedAccess(t *testing.T) {
 			jobSays(t, srv, result)
 			waitForAudit(t, srv, tc.want...)
 			stop()
-			auditAccess(t, srv)
+			stop = auditAccess(t, srv)
 			time.Sleep(20 * srv.accessTimes.poll)
 			waitForAudit(t, srv, tc.want...)
+			stop()
+
+			// Weeks later the audit log has forgotten it, and Redgres starts again.
+			if _, err := srv.db.Exec(`DELETE FROM audit_events WHERE action = ?`, accessAction); err != nil {
+				t.Fatal(err)
+			}
+			result.At = time.Now().Add(-40 * 24 * time.Hour)
+			if err := pgaccess.WriteResult(srv.accessResultFile, result); err != nil {
+				t.Fatal(err)
+			}
+			auditAccess(t, srv)
+			time.Sleep(20 * srv.accessTimes.poll)
+			waitForAudit(t, srv)
 		})
 	}
 }
