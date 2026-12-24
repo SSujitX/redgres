@@ -131,10 +131,29 @@ export function redisDetail(payload: RedisStatusPayload): ServiceDetail {
       `${latency} ms`,
     ];
   });
-  if (detail.kind === "ok" && payload.acl_persistence === "memory") {
-    return { ...detail, warning: "Redis has no ACL file, so users created here are lost when Redis restarts." };
+  if (detail.kind !== "ok") {
+    return detail;
   }
-  return detail;
+  const warnings = [fullRedis(payload.metrics)];
+  if (payload.acl_persistence === "memory") {
+    warnings.push("Redis has no ACL file, so users created here are lost when Redis restarts.");
+  }
+  return { ...detail, warning: warnings.filter(Boolean).join(" ") || undefined };
+}
+
+/** What happens next to a Redis that is nearly full, or null. */
+function fullRedis(metrics: RedisStatusPayload["metrics"]): string | null {
+  if (!metrics || metrics.max_memory_bytes <= 0 || metrics.used_memory_bytes < metrics.max_memory_bytes * 0.9) {
+    return null;
+  }
+  const percent = Math.min(100, Math.floor((metrics.used_memory_bytes / metrics.max_memory_bytes) * 100));
+  const next =
+    metrics.max_memory_policy === "noeviction"
+      ? "When it is full, it refuses to store more."
+      : metrics.max_memory_policy
+        ? "When it is full, it deletes keys to make room."
+        : "";
+  return `Redis is ${percent}% full. ${next}`.trim();
 }
 
 /** An answer that is not complete is no answer: a missing number is never a zero. */

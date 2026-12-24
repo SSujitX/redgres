@@ -48,12 +48,19 @@ export function RedisKeys() {
       </p>
       <H2>If keys disappear</H2>
       <p>
-        A key goes away when its time is over, when an application deletes it, or when Redis has no memory left. On a
-        server with less than about 2 GB of memory, the installation limits Redis to 64 MB. When that is full, Redis
-        removes the keys that were not used for the longest time. These commands show whether that happens.
+        A key goes away when its time is over or when an application deletes it. Redis itself deletes keys only when its
+        memory is full and it may do that. Redgres 1.3.0 and older allowed it on servers with less than about 2 GB of
+        memory: Redis has 64 MB there, and then deletes the keys that were not used for the longest time. These commands
+        show whether that happens.
       </p>
       <Cmd id="redis-evicted" />
       <Cmd id="redis-memory" />
+      <H2>If Redis is full</H2>
+      <p>
+        A new installation gives Redis a quarter of the memory of the server, or an eighth below about 2 GB. When that is
+        full, Redis refuses to store more and deletes nothing. Overview warns from 90% on. This raises the limit:
+      </p>
+      <Cmd id="redis-memory-limit" />
       <H2>If a change is refused</H2>
       <p>
         “Redis refused the change. Nothing was saved.” often means that Redis cannot write to its disk or has no memory.

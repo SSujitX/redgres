@@ -267,5 +267,6 @@ NOTICE: Redis users on this host are kept in memory only. They disappear the
 next time Redis restarts, including a server reboot. To keep them, run once
 (Redis restarts for a few seconds; every user is checked before and after):
   $(redgres_sudo)${installer} redis-acl-persist
+
 EOF
 }

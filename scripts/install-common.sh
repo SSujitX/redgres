@@ -652,7 +652,7 @@ redgres_install_application() {
   redgres_wait_for_healthz "${HEALTHZ}" 30 ||
     die "Redgres ${version} is installed, but it does not answer." 'The reason: journalctl --namespace=+redgres -u redgres -n 20' \
       "Correct the setting it names in ${ETC_ROOT}/redgres.env, then:" 'systemctl restart redgres'
-  redgres_print_install_summary "${version}" "$3"
+  redgres_print_install_summary "${version}"
   exit 0
 }
 
@@ -663,6 +663,6 @@ redgres_replace_application() {
   HANDED_OVER=1
   redgres_apply_release_transaction "${WORKDIR}" "${2##*/}" 1 ||
     die 'This did not work, and the previous version was restored.' 'Correct the problem above and run the same command again.'
-  redgres_print_install_summary "$1" "$3"
+  redgres_print_install_summary "$1"
   exit 0
 }

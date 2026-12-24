@@ -500,6 +500,14 @@ const debianCommands: readonly ServerCommand[] = [
     note: "used_memory_human is what it uses now, maxmemory_human is the limit. 0B means no limit.",
   },
   {
+    id: "redis-memory-limit",
+    group: "redis",
+    title: "Give Redis more memory",
+    text: "sed -i '/^maxmemory/d' /etc/redgres/redis.conf && printf 'maxmemory 2gb\\nmaxmemory-policy noeviction\\n' >>/etc/redgres/redis.conf && docker restart redgres-redis",
+    effect: "stops",
+    note: "Here 2 GB; write what you want in its place, at most a quarter to a half of the server. When that is full, Redis refuses to store more and deletes nothing. Applications lose their connection for some seconds.",
+  },
+  {
     id: "redis-persistence",
     group: "redis",
     title: "Does Redis save its data?",

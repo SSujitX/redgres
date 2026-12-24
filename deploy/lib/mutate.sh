@@ -656,13 +656,20 @@ redgres_apply_redis_conf_perms() {
   /usr/bin/chmod 600 "${passfile}"
 }
 
-redgres_redis_lowmem_conf() {
-  local kb
-  kb="$(/usr/bin/awk '/^MemTotal:/ { print $2 }' /proc/meminfo)"
-  [[ -n "${kb}" ]] || return 0
-  if (( kb < 2000000 )); then
-    printf '%s\n' 'maxmemory 64mb' 'maxmemory-policy allkeys-lru'
-  fi
+# Sets REDGRES_MEMORY_KB, and REDGRES_MEMORY_SHARE to the MB that PostgreSQL and Redis get
+# each: a quarter of the server. Below 2 GB it is an eighth, because the console, Docker and
+# the tools need most of it there.
+redgres_memory_share() {
+  REDGRES_MEMORY_KB="$(/usr/bin/awk '/^MemTotal:/ { print $2 }' "${REDGRES_MEMINFO:-/proc/meminfo}")"
+  [[ "${REDGRES_MEMORY_KB}" =~ ^[1-9][0-9]{4,11}$ ]] || return 1
+  REDGRES_MEMORY_SHARE=$((REDGRES_MEMORY_KB / (REDGRES_MEMORY_KB < 2000000 ? 8192 : 4096)))
+}
+
+# A full Redis refuses to store more. It never deletes a key to make room: nobody told it
+# which of them can be made again.
+redgres_redis_memory_conf() {
+  redgres_memory_share || return 0
+  printf '%s\n' "maxmemory ${REDGRES_MEMORY_SHARE}mb" 'maxmemory-policy noeviction'
 }
 
 # Each file is renamed into place and created only when missing, so a run
@@ -684,7 +691,7 @@ redgres_write_redis_conf() {
     redgres_log 'redis auth files already-correct'
     return 0
   fi
-  extra="$(redgres_redis_lowmem_conf)"
+  extra="$(redgres_redis_memory_conf)"
   umask 077
   /usr/bin/cat >"${conf}.next" <<EOF
 bind 0.0.0.0
@@ -784,6 +791,7 @@ NOTICE: the log of the container redgres-redis has no size limit, and ${file}
 was not changed, because it is not the way Redgres wrote it. Add this below its
 container_name:
 $(redgres_compose_log_limit)
+
 EOF
     return 0
   fi
@@ -798,6 +806,7 @@ EOF
 NOTICE: the log of the container redgres-redis has no size limit yet. It gets one
 (30 MB) with the command redis-acl-persist above. Do not make the container again
 in another way before that: Redis would lose its users.
+
 EOF
     return 0
   fi
@@ -807,6 +816,7 @@ NOTICE: the log of the container redgres-redis has no size limit yet. The limit
 (30 MB) is in the compose file and starts when the container is made again. Redis
 restarts for a few seconds and keeps its data and users. In a quiet moment run:
   $(redgres_sudo)docker compose -f ${file} up -d redis
+
 EOF
 }
 
@@ -1055,17 +1065,22 @@ redgres_ensure_postgres_confdir() {
   redgres_run_as "$(redgres_folder_account "${1%/*}")" /usr/bin/mkdir -p "$1" </dev/null
 }
 
-redgres_low_memory_postgres() {
-  local kb confdir snippet
-  kb="$(/usr/bin/awk '/^MemTotal:/ { print $2 }' /proc/meminfo)"
-  [[ -n "${kb}" ]] || return 0
-  if (( kb < 2000000 )); then
-    confdir="/etc/postgresql/${postgres_version}/main/conf.d"
-    snippet="${confdir}/redgres-lowmem.conf"
-    redgres_ensure_postgres_confdir "${confdir}"
-    printf '%s\n' 'shared_buffers = 32MB' 'work_mem = 1MB' | redgres_write_file "${snippet}" 644 postgres:postgres
-    redgres_log 'applied low-memory PostgreSQL snippet (host has under 2GiB RAM)'
-  fi
+# PostgreSQL comes with 128 MB for its copies of data, whatever the server has. Once: the
+# owner may change the file.
+redgres_postgres_memory() {
+  local confdir="${REDGRES_POSTGRES_CONF_ROOT:-/etc/postgresql}/${postgres_version}/main/conf.d" file
+  file="${confdir}/redgres-memory.conf"
+  redgres_memory_share || return 0
+  redgres_ensure_postgres_confdir "${confdir}"
+  [[ ! -e "${file}" ]] || return 0
+  {
+    printf '# Redgres chose these when it was installed, for %d MB of memory. Change them as you like,\n' "$((REDGRES_MEMORY_KB / 1024))"
+    printf '# then restart PostgreSQL.\n'
+    printf 'shared_buffers = %dMB\n' "${REDGRES_MEMORY_SHARE}"
+    printf 'effective_cache_size = %dMB\n' "$((REDGRES_MEMORY_KB / 2048))"
+    ((REDGRES_MEMORY_KB >= 2000000)) || printf 'work_mem = 1MB\n'
+  } | redgres_write_file "${file}" 644 postgres:postgres
+  redgres_log "PostgreSQL and Redis get ${REDGRES_MEMORY_SHARE} MB each of $((REDGRES_MEMORY_KB / 1024)) MB"
 }
 
 redgres_record_resolved_packages() {
@@ -1747,7 +1762,7 @@ redgres_live_postgres() {
   redgres_journal_stage postgres
   redgres_part 65 'making the cluster'
   redgres_ensure_postgres_cluster
-  redgres_low_memory_postgres
+  redgres_postgres_memory
   redgres_part 95 'starting with TLS'
   redgres_enable_postgres_loopback_ssl
   redgres_postgres_health

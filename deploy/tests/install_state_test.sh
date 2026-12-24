@@ -186,7 +186,7 @@ t 'a refused host is not journaled and gets no resume command' '
 fixture_redis='
   redgres_apply_redis_conf_perms() { :; }
   redgres_redis_own_file() { chmod 600 "$1"; }
-  redgres_redis_lowmem_conf() { echo "maxmemory 64mb"; }
+  echo "MemTotal: 8000000 kB" >"${W}/meminfo"; REDGRES_MEMINFO="${W}/meminfo"
   REDGRES_REDIS_UID="$(id -u)" REDGRES_REDIS_GID="$(id -g)"
 '
 t 'a fresh Redis starts from an ACL file holding only the hashed default user' "${fixture_redis}"'
@@ -195,8 +195,19 @@ t 'a fresh Redis starts from an ACL file holding only the hashed default user' "
   hash="$(printf %s "${pass}" | sha256sum | cut -d" " -f1)"
   [[ "$(cat "${W}/var/redis/data/users.acl")" == "user default on #${hash} ~* &* +@all" ]]
   [[ "$(stat -c %a "${W}/var/redis/data/users.acl")" == 600 ]]
-  grep -qx "aclfile /data/users.acl" "${W}/etc/redis.conf"; grep -qx "maxmemory 64mb" "${W}/etc/redis.conf"
+  grep -qx "aclfile /data/users.acl" "${W}/etc/redis.conf"
+  grep -qx "maxmemory 1953mb" "${W}/etc/redis.conf"; grep -qx "maxmemory-policy noeviction" "${W}/etc/redis.conf"
   if grep -Fq -e requirepass -e "${pass}" "${W}/etc/redis.conf"; then exit 1; fi'
+t 'PostgreSQL and Redis get a share of the memory of the server, once' '
+  redgres_write_file() { cat >"$1"; }; postgres_version=18; export REDGRES_MEMINFO="${W}/meminfo" REDGRES_POSTGRES_CONF_ROOT="${W}/pg"
+  redgres_ensure_postgres_confdir() { mkdir -p "$1"; }; f="${W}/pg/18/main/conf.d/redgres-memory.conf"
+  shares() { echo "MemTotal: $1 kB" >"${W}/meminfo"; rm -f "${f}"; redgres_postgres_memory >/dev/null; echo "$(redgres_redis_memory_conf | tr "\n" " ")$(grep -v "^#" "${f}" | tr -d " " | tr "\n" " ")"; }
+  is() { [[ "$1" == "$2" ]] || { printf "%s\n" "$1"; exit 1; }; }
+  is "$(shares 980000)" "maxmemory 119mb maxmemory-policy noeviction shared_buffers=119MB effective_cache_size=478MB work_mem=1MB "
+  is "$(shares 2000000)" "maxmemory 488mb maxmemory-policy noeviction shared_buffers=488MB effective_cache_size=976MB "
+  is "$(shares 65800000)" "maxmemory 16064mb maxmemory-policy noeviction shared_buffers=16064MB effective_cache_size=32128MB "
+  shares 8000000 >/dev/null; echo "shared_buffers = 3GB" >"${f}"; redgres_postgres_memory; is "$(cat "${f}")" "shared_buffers = 3GB"
+  echo nothing >"${W}/meminfo"; rm "${f}"; redgres_postgres_memory; [[ ! -e "${f}" && -z "$(redgres_redis_memory_conf)" ]]'
 t 'an interrupted Redis step continues with the same password and users' "${fixture_redis}"'
   redgres_write_redis_conf; pass="$(cat "${W}/etc/redis.pass")"
   rm "${W}/etc/redis.conf"; echo "user kept off" >>"${W}/var/redis/data/users.acl"
@@ -637,39 +648,39 @@ summary_stubs='
   redgres_ufw_state() { echo off; }
   curl() { :; }
 '
-t 'the app-only summary says when the port closes and how to get back in' "${summary_stubs}"'
-  out="$(redgres_print_install_summary 1.0.0 stable)"
-  [[ "${out}" == *"closes for good at 16:32 UTC, 30 minutes after"* ]]
-  [[ "${out}" == *"ssh -L 8790:127.0.0.1:8790 root@203.0.113.9"* && "${out}" == *"http://127.0.0.1:8790 "* ]]
-  : >"${W}/bootstrap.closed"
-  out="$(redgres_print_install_summary 1.0.0 upgrade)"
-  [[ "${out}" == *"Port 8989 is closed for good"* && "${out}" != *"16:32"* && "${out}" == *"ssh -L 8790:127.0.0.1:8790"* ]]
-  [[ "${out}" != *"is OPEN"* && "${out}" != *Expected* && "${out}" != *"bootstrap URL"* && "${out}" == *"sign in at http://127.0.0.1:8790 through SSH"* ]]
-  [[ "${out}" == *"\"\$(readlink -f /opt/redgres/current)/installer/install.sh\" rollback"* ]]'
-t 'when nobody may use port 8989, the app-only summary names only the way through SSH' "${summary_stubs}"'
+t 'the end of --app-only names one way in, and what limits it' "${summary_stubs}"'
+  redgres_owner_configured() { return "${missing:-1}"; }; redgres_app_makes_setup_link() { :; }
+  end() { redgres_print_install_summary 1.0.0 >"${W}/end"; tr "\n" " " <"${W}/end" | tr -s " " >"${W}/words"; }
+  has() { grep -Fq -- "$1" "${W}/end" || grep -Fq -- "$1" "${W}/words" || { cat "${W}/end"; echo "missing: $1"; exit 1; }; }
+  hasnt() { if grep -Fq -- "$1" "${W}/end"; then cat "${W}/end"; echo "there: $1"; exit 1; fi; }
+  # No terminal, no colours. The first address answers while the port is open.
+  end >/dev/null; has "+ Redgres 1.0.0 runs"; hasnt "$(printf "\\033")"
+  has "This command shows the link that creates it:"; has "sudo /opt/redgres/current/redgres setup-link"
+  has "closes for good at 16:32 UTC, 30 minutes after"; has "is OPEN to every source"; has "ssh -L 8790:127.0.0.1:8790 root@203.0.113.9"; hasnt "through SSH only"
+  missing=0; end >/dev/null; has "Sign in:"; has "  http://203.0.113.9:8989"; hasnt setup-link
+  # Closed for good: only SSH.
+  : >"${W}/bootstrap.closed"; end >/dev/null
+  has "The console opens through SSH only."; has "ssh -L 8790:127.0.0.1:8790 root@203.0.113.9"; has "  http://127.0.0.1:8790"; hasnt "http://203.0.113.9"; hasnt "16:32"; hasnt "is OPEN"
+  # An older release makes no link.
+  missing=1; redgres_app_makes_setup_link() { return 1; }; end >/dev/null; has "redgres create-owner --username admin"; hasnt setup-link
+  [[ "$(grep -v "sudo /opt" "${W}/end" | wc -L)" -le 78 ]]'
+t 'when nobody may use port 8989, the end of --app-only names only the way through SSH' "${summary_stubs}"'
   eval "$(declare -f redgres_summary_env_value | sed "1s/redgres_summary_env_value/former/")"
   redgres_summary_env_value() { if [[ "$1" == REDGRES_BOOTSTRAP_ALLOW_FROM ]]; then echo 127.0.0.1; else former "$1"; fi; }
-  for state in open closed; do
-    [[ "${state}" == open ]] || : >"${W}/bootstrap.closed"
-    out="$(redgres_print_install_summary 1.0.0 stable)"
-    [[ "${out}" != *"http://203.0.113.9"* && "${out}" != *"printed URL"* && "${out}" != *"bootstrap URL"* && "${out}" != *"8989/tcp from"* ]]
-    [[ "${out}" == *"ssh -L 8790:127.0.0.1:8790 root@203.0.113.9"* && "${out}" == *"sign in at http://127.0.0.1:8790 through SSH"* ]]
-  done
-  [[ "${out}" == *"closed for good"* ]]'
-t 'the app-only summary does not promise a working domain' "${summary_stubs}"'
-  out="$(redgres_print_install_summary 1.0.0 stable)"
+  out="$(redgres_print_install_summary 1.0.0)"
+  [[ "${out}" != *"http://203.0.113.9"* && "${out}" != *"8989"* && "${out}" == *"ssh -L 8790:127.0.0.1:8790 root@203.0.113.9"* ]]'
+t 'the end of --app-only does not promise a working domain' "${summary_stubs}"'
+  out="$(redgres_print_install_summary 1.0.0 | tr "\n" " " | tr -s " ")"
   [[ "${out}" == *"will not reach this server"* && "${out}" == *"cannot issue or renew certificates"* ]]
-  [[ "${out}" != *"Domain & Network for hostnames"* && "${out}" != *"finish Domain & Network"* ]]
   mkdir "${W}/units"; : >"${W}/units/redgres-tls-issue.path"
-  out="$(redgres_print_install_summary 1.0.0 upgrade)"
-  [[ "${out}" != *"will not reach this server"* && "${out}" == *"Domain & Network for hostnames"* ]]'
+  out="$(redgres_print_install_summary 1.0.0)"; [[ "${out}" != *"will not reach this server"* ]]'
 t 'an app without its databases is no finished installation' '
   source "${REPO}/scripts/install-summary.sh"; env="${W}/etc/redgres.env"; echo "REDGRES_POSTGRES_HOST=" >"${env}"
   [[ "$(redgres_missing_connections "${env}")" == "REDGRES_POSTGRES_HOST REDGRES_POSTGRES_DATABASE REDGRES_POSTGRES_USER REDGRES_POSTGRES_PASSWORD_FILE REDGRES_REDIS_ADMIN_URL_FILE" ]]
   out="$(redgres_print_missing_connections 1.0.0 "${env}")"
   # The full installer sets up the password vault, this one does not: say so.
   grep -q "password vault" <<<"${out}"
-  for word in "does NOT run yet" "master/install.sh | sudo bash" REDGRES_POSTGRES_HOST= REDGRES_REDIS_ADMIN_URL_FILE= "systemctl enable --now redgres" "create-owner" "--createrole redgres_admin" REDGRES_POSTGRES_USER=redgres_admin; do
+  for word in "does NOT run yet" "master/install.sh | sudo bash" REDGRES_POSTGRES_HOST= REDGRES_REDIS_ADMIN_URL_FILE= "systemctl enable --now redgres" "redgres create-owner" "--createrole redgres_admin" REDGRES_POSTGRES_USER=redgres_admin; do
     [[ "${out}" == *"${word}"* ]] || { echo "not said: ${word}"; exit 1; }
   done
   # Port 8989 is only named when somebody may use it.
@@ -1148,14 +1159,6 @@ t 'a release brings the upgrade script for the console, and it takes the agreed 
   fails try 1.6.0 --expect 1.5.0; said "the newest release is 1.6.0, not 1.5.0"
   for bad in "" "1.5" "1.5.0; id" "latest"; do fails try 1.5.0 --expect "${bad}"; said "needs a version"; done
   fails try 1.5.0 --other; said "unknown upgrade arg"'
-t 'the upgrade completes a version that an older clone installed, and leaves a complete one alone' '
-  mkdir -p "${W}/units"
-  body="$(sed -n "/^if .. ..{INSTALLED}. == ..{VERSION}. && ..{REPAIR}. -eq 0/,/^fi$/p" "${REPO}/upgrade.sh")"
-  try() { UNIT_PATH="${W}/units/redgres.service" INSTALLED="$1" bash -c "log() { echo \"\$*\"; }; redgres_wait_for_healthz() { true; }; HEALTHZ=x VERSION=1.3.0 REPAIR=0; ${body}"$'"'"'\n'"'"'"echo repair=\${REPAIR}" 2>/dev/null; }
-  [[ "$(try 1.3.0)" == *"adding the rest"*"repair=1" ]]
-  : >"${W}/units/redgres-logs.socket"
-  [[ "$(try 1.3.0)" == *"Nothing was changed"* && "$(try 1.3.0)" != *repair=* ]]
-  [[ "$(try 1.2.3)" == "repair=0" ]]'
 t 'redgres.service has a journal of its own as long as its version reads it' '
   export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_DOMAIN_UNIT_SRC="${W}/src" REDGRES_JOURNALD_CONF_DIR="${W}/systemd"
   export REDGRES_UNIT_PATH="${W}/units/redgres.service"

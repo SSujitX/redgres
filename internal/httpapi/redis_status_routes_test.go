@@ -19,6 +19,7 @@ connected_clients:4
 # Memory
 used_memory:1048576
 maxmemory:0
+maxmemory_policy:allkeys-lru
 # Stats
 instantaneous_ops_per_sec:12
 `
@@ -127,6 +128,7 @@ func TestRedisStatusOKAllMetricKeys(t *testing.T) {
 		"connected_clients": float64(4),
 		"used_memory_bytes": float64(1048576),
 		"max_memory_bytes":  float64(0),
+		"max_memory_policy": "allkeys-lru",
 		"ops_per_sec":       float64(12),
 		"db_size":           float64(50),
 	}

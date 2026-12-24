@@ -290,6 +290,13 @@ func TestServiceStatusFullInfoAndDBSize(t *testing.T) {
 	}
 }
 
+func TestServiceStatusSaysWhatAFullRedisDoes(t *testing.T) {
+	svc := NewService(&MemoryClient{InfoText: sampleRedisInfo + "maxmemory_policy:noeviction\r\n", Size: 50})
+	if m, err := svc.Status(context.Background()); err != nil || m.MaxMemoryPolicy != "noeviction" {
+		t.Fatalf("%#v %v", m, err)
+	}
+}
+
 func TestServiceStatusMissingInfoKeyIsUnreachable(t *testing.T) {
 	svc := NewService(&MemoryClient{
 		InfoText: "# Server\nuptime_in_seconds:123\nconnected_clients:4\nused_memory:1\nmaxmemory:0\ninstantaneous_ops_per_sec:1\n",

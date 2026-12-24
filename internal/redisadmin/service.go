@@ -10,14 +10,17 @@ import (
 )
 
 type Metrics struct {
-	Version          string  `json:"version"`
-	UptimeSeconds    int64   `json:"uptime_seconds"`
-	ConnectedClients int64   `json:"connected_clients"`
-	UsedMemoryBytes  int64   `json:"used_memory_bytes"`
-	MaxMemoryBytes   int64   `json:"max_memory_bytes"`
-	OpsPerSec        int64   `json:"ops_per_sec"`
-	DBSize           int64   `json:"db_size"`
-	LatencyMS        float64 `json:"latency_ms"`
+	Version          string `json:"version"`
+	UptimeSeconds    int64  `json:"uptime_seconds"`
+	ConnectedClients int64  `json:"connected_clients"`
+	UsedMemoryBytes  int64  `json:"used_memory_bytes"`
+	MaxMemoryBytes   int64  `json:"max_memory_bytes"`
+	// MaxMemoryPolicy is what a full Redis does: noeviction refuses to store more,
+	// every other one deletes keys. Empty when Redis does not say.
+	MaxMemoryPolicy string  `json:"max_memory_policy,omitempty"`
+	OpsPerSec       int64   `json:"ops_per_sec"`
+	DBSize          int64   `json:"db_size"`
+	LatencyMS       float64 `json:"latency_ms"`
 }
 
 type Client interface {
@@ -484,6 +487,7 @@ func metricsFromInfo(info string) (Metrics, error) {
 		ConnectedClients: clients,
 		UsedMemoryBytes:  used,
 		MaxMemoryBytes:   maxMemory,
+		MaxMemoryPolicy:  fields["maxmemory_policy"],
 		OpsPerSec:        ops,
 	}, nil
 }

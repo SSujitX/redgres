@@ -163,7 +163,7 @@ During the first setup port 8989 is open for the address of the owner only. On U
 
 ## 8. Host resource guidance
 
-Redis UI is not the deciding resource cost; PostgreSQL, Redis data, backup jobs, and cache policy are. Establish sizing from live inventory. As a conservative starting point for both databases and admin tools on one host, use at least 4 vCPU, 8 GB RAM, adequate SSD/NVMe, and separate/off-host backup capacity; production data size/workload may require much more. Configure Redis `maxmemory` and eviction policy intentionally. Avoid memory overcommit between PostgreSQL, Redis, Docker, and backup compression.
+Redis UI is not the deciding resource cost; PostgreSQL, Redis data, backup jobs, and cache policy are. Establish sizing from live inventory. As a conservative starting point for both databases and admin tools on one host, use at least 4 vCPU, 8 GB RAM, adequate SSD/NVMe, and separate/off-host backup capacity; production data size/workload may require much more. A fresh installation gives PostgreSQL and Redis a quarter of the memory each and Redis no right to delete keys ([INSTALLER_SPEC.md](INSTALLER_SPEC.md)); a cache may want another limit and an eviction policy. Avoid memory overcommit between PostgreSQL, Redis, Docker, and backup compression.
 
 ## 9. Pre-production evidence
 

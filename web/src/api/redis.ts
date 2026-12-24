@@ -7,6 +7,7 @@ export type RedisStatusMetrics = {
   connected_clients: number;
   used_memory_bytes: number;
   max_memory_bytes: number;
+  max_memory_policy?: string;
   ops_per_sec: number;
   db_size: number;
   latency_ms: number;

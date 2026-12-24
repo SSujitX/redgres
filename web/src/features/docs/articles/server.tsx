@@ -273,6 +273,12 @@ export function LiveStats() {
         <Ui>Free up space</Ui> gives it back at once, and the chart stays the same.
       </p>
       <p>
+        A new installation gives PostgreSQL a quarter of the memory for its copies of data, and Redis at most another
+        quarter. Below about 2 GB it is an eighth each. What PostgreSQL gets is in <code>redgres-memory.conf</code>, in the
+        folder <code>conf.d</code> of its settings, and counts after a restart of PostgreSQL. For Redis see{" "}
+        <DocLink to="redis-keys" />.
+      </p>
+      <p>
         PostgreSQL shares a part of its memory between its processes. The row counts that part once, the list of processes
         counts it for each of them, so the two do not add up.
       </p>

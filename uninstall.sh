@@ -2170,7 +2170,7 @@ UNINSTALL_LOCAL_PATHS=(
   /etc/systemd/system/redgres-care.service
   /etc/systemd/system/redgres-care.timer
   /etc/systemd/system/redgres-care.path
-  /etc/systemd/journald@redgres.conf /var/log/redgres-install.log
+  /etc/systemd/journald@redgres.conf /var/log/redgres-install.log /var/log/redgres-upgrade.log
 )
 
 CF_API_STATUS="unknown"
@@ -3580,7 +3580,7 @@ step_files() {
   rm -rf "${ETC_ROOT}" "${VAR_ROOT}" /var/lib/redgres-tls /var/lib/redgres-release /var/lib/redgres-terminal 2>/dev/null || true
   rm -rf "${BACKUP_ROOT}" /var/log/redgres 2>/dev/null || true
   # What the installer wrote, and the folders it built in.
-  rm -f /var/log/redgres-install.log /var/log/redgres-install.log.1 /tmp/redgres-cmd.* 2>/dev/null || true
+  rm -f /var/log/redgres-{install,upgrade}.log{,.1} /tmp/redgres-cmd.* 2>/dev/null || true
   rm -rf /tmp/redgres-dev.?????? /run/redgres-progress.?????? 2>/dev/null || true
   # The journal of redgres.service. Nothing would ever shorten it.
   rm -rf /var/log/journal/????????????????????????????????.redgres 2>/dev/null || true

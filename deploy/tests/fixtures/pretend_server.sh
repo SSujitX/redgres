@@ -39,7 +39,7 @@ redgres_drop_dead_pgdg() { :; }
 for name in redgres_refuse_foreign_postgres redgres_refuse_foreign_pgbouncer redgres_docker_preflight redgres_live_preflight_ports \
   redgres_maybe_set_hostname redgres_record_postgres_packages redgres_record_cloudflared_package redgres_record_repository \
   redgres_ensure_identity redgres_write_redis_conf redgres_write_redis_compose redgres_wait_docker redgres_wait_redis_container \
-  redgres_redis_health redgres_redis_acl_save redgres_low_memory_postgres redgres_postgres_health redgres_write_redis_admin_url \
+  redgres_redis_health redgres_redis_acl_save redgres_postgres_memory redgres_postgres_health redgres_write_redis_admin_url \
   redgres_write_tls_targets redgres_record_resolved_packages redgres_chown_app_state redgres_install_domain_runtime_units; do
   eval "${name}() { :; }"
 done
