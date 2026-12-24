@@ -260,6 +260,33 @@ export function PostgresConnect() {
       <p>
         <Ui>Close access</Ui> in the same place takes all of it back. Programs on this server go on after the restart.
       </p>
+      <H2>If Redgres closed access by itself</H2>
+      <p>
+        PostgreSQL has no rule against every administrator, so its rules name each one. Redgres renews them every hour.
+        When it can no longer do that, it closes access, because a new administrator could sign in from outside. If
+        PostgreSQL is only down for a moment, access stays open and Redgres tries again. Settings says which of the two
+        it is.
+      </p>
+      <p>
+        One reason is too many roles. Nobody needs thousands of them: someone who knows a password with the right to
+        create roles has made them. Look at the newest ones first.
+      </p>
+      <Cmd id="postgres-shell" />
+      <Example title="In psql">
+        {`SELECT count(*) FROM pg_roles;
+SELECT oid, rolname, rolsuper, rolcreaterole FROM pg_roles ORDER BY oid DESC LIMIT 20;`}
+      </Example>
+      <p>
+        This deletes every role with the right to create roles from a number on. FIRST_OID is the <code>oid</code> of the
+        first one you did not make. A role that owns something stays, and psql says so.
+      </p>
+      <Example title="In psql">
+        {`SELECT format('DROP ROLE %I', rolname) FROM pg_roles
+WHERE rolcreaterole AND NOT rolsuper AND oid >= FIRST_OID \\gexec`}
+      </Example>
+      <p>
+        Then change the password that was used, and open access again.
+      </p>
       <H2>Through an SSH tunnel</H2>
       <p>
         An SSH tunnel makes the ports of the server appear on the other computer. Everything between is encrypted, and no

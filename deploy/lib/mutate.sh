@@ -238,6 +238,16 @@ redgres_record_postgres_packages() {
   redgres_manifest_set postgres_packages "${origin}"
 }
 
+# Uninstall removes only a repository that this installer added. ARGS: RECORD FILE
+redgres_record_repository() {
+  local origin='installed'
+  if redgres_manifest_get "$1" >/dev/null; then
+    return 0
+  fi
+  [[ ! -e "$2" ]] || origin='preexisting'
+  redgres_manifest_set "$1" "${origin}"
+}
+
 # Must run before anything of ours is installed. A host installed before this
 # record existed has no entry; uninstall then looks for other tunnel units.
 redgres_record_cloudflared_package() {
@@ -335,7 +345,9 @@ redgres_pg_createcluster() {
     redgres_rhel_createcluster "${postgres_version}"
     return
   fi
-  redgres_run_quiet 'PostgreSQL cluster' /usr/bin/pg_createcluster --start "${postgres_version}" main
+  # Without these it takes the language of the installer, which is C. The databases
+  # would then have no encoding (SQL_ASCII) and count and sort bytes.
+  redgres_run_quiet 'PostgreSQL cluster' /usr/bin/pg_createcluster --encoding=UTF8 --locale=C.UTF-8 --start "${postgres_version}" main
 }
 
 redgres_pg_startcluster() {
@@ -562,9 +574,17 @@ redgres_disable_auto_cluster() {
   /usr/bin/chmod 644 "${conf}"
 }
 
+# ARGS: [FILE]
 redgres_enable_pgdg() {
-  local src='/etc/apt/sources.list.d/pgdg.sources'
+  local src="${1:-/etc/apt/sources.list.d/pgdg.sources}"
   local key expected
+  if [[ "$(redgres_manifest_get postgres_repository || true)" == 'preexisting' ]] &&
+    /usr/bin/grep -q '^URIs:.*apt\.postgresql\.org/pub/repos/apt' "${src}" &&
+    /usr/bin/grep -Eq "^Suites:(.*[[:space:]])?${REDGRES_OS_CODENAME}-pgdg([[:space:]]|\$)" "${src}" &&
+    ! /usr/bin/grep -Eqi '^Enabled:[[:space:]]*(no|false)' "${src}"; then
+    redgres_log 'pgdg.sources was there before; left as it is'
+    return 0
+  fi
   key="$(redgres_pgdg_key)" || redgres_die 'postgresql-common did not provide the PGDG signing key'
   expected="$(cat <<EOF
 Types: deb
@@ -1491,6 +1511,12 @@ redgres_live_install() {
   redgres_package_refresh || redgres_die "$(redgres_package_refresh_command) failed"
   redgres_record_postgres_packages
   redgres_record_cloudflared_package
+  redgres_record_repository postgres_repository /etc/apt/sources.list.d/pgdg.sources
+  if redgres_is_rhel; then
+    redgres_record_repository cloudflared_repository /etc/yum.repos.d/cloudflared.repo
+  else
+    redgres_record_repository cloudflared_repository /etc/apt/sources.list.d/cloudflared.list
+  fi
   redgres_package_candidate python3 >/dev/null || redgres_die 'python3 package is unavailable'
   redgres_package_install python3 || redgres_die "${tool}"
   [[ -x /usr/bin/python3 ]] || redgres_die 'python3 runtime is unavailable'

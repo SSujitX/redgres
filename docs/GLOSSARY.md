@@ -7,7 +7,7 @@
 - **Direct PostgreSQL** — client connection to PostgreSQL on 5432.
 - **Pooled PostgreSQL** — client connection through PgBouncer on 6432.
 - **Project role/user** — least-privilege PostgreSQL login associated with a project database.
-- **Redis ACL user** — Redis identity with password hashes, command permissions, and key patterns. `redis-admin` means ACL administration; `redis-insight` means Redis Insight data exploration.
+- **Redis ACL user** — Redis identity with password hashes, command permissions, and key patterns. In names of the code and the API, `redis-admin` means ACL administration and `redis-insight` the program Redis Insight.
 - **Preset** — versioned explicit Redis command list for a supported workload.
 - **Protected resource** — database, role, or Redis user Redgres must never mutate through ordinary workflows.
 - **Vault** — legacy `database_console_vault` PostgreSQL database holding Fernet-encrypted project passwords.
@@ -20,7 +20,7 @@
 - **Revealable credential** — PostgreSQL project secret intentionally encrypted in the vault and returned only by explicit reveal. pgAdmin login from the server password file uses the same UI pattern.
 - **Expert tool** — optional pgAdmin or Redis Insight instance. Opened from its own page in the console, **pgAdmin** or **Redis Insight**, via a one-time launch ticket; not a standalone Redgres session.
 - **Terminal** — a root shell on this server, shown in the console. It opens with the **owner password**, not with a Linux account password, after root turned it on with `redgres terminal on`.
-- **Root helper** — a process started by systemd as root for one job the web process may not do: `redgres-terminal` runs the shell, `redgres-logs` reads the logs, `redgres-logs-tidy` shortens them, `redgres-access` opens PostgreSQL to other computers and closes it again, `redgres-care` looks after the server.
+- **Root helper** — a process started by systemd as root for one job the web process may not do: `redgres-terminal` runs the shell, `redgres-logs` reads the logs, `redgres-logs-tidy` shortens them, `redgres-access` opens PostgreSQL to other computers and closes it again, `redgres-care` looks after the server, `redgres-backup` makes the backups, `redgres-tls-issue` gets the certificates, `redgres-bootstrap-ufw-remove` closes the setup port.
 - **Live stats** — how busy this server is, measured by Redgres itself and kept for one hour in memory ([ADR-020](decisions/ADR-020-live-stats-and-server-care.md)). Not the figures of Redis on Overview.
 - **System updates** — updates of the packages of the operating system, PostgreSQL, PgBouncer and Docker included. An **upgrade** is always the one of Redgres itself.
 - **Look** — finding out what could be updated or removed. It changes nothing on the server but its lists of packages.

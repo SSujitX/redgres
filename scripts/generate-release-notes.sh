@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build categorized GitHub Release notes from conventional commits.
+# GitHub Release notes: the section of the new version in CHANGELOG.md, or the
+# commits by category when it has none.
 # Usage:
 #   ./scripts/generate-release-notes.sh [PREV_TAG] [NEW_TAG] [BUMP] [FROM_VER] [TO_VER]
 # Writes markdown to stdout.
@@ -17,6 +18,41 @@ cd "$ROOT"
 REPO_SLUG="${GITHUB_REPOSITORY:-SSujitX/redgres}"
 SERVER_URL="${GITHUB_SERVER_URL:-https://github.com}"
 COMMIT_BASE="${SERVER_URL}/${REPO_SLUG}/commit"
+
+install_section() {
+  local ver="${TO_VER:-${NEW_TAG#v}}"
+  cat <<EOF
+---
+
+### Install
+
+PostgreSQL, Redis and the console on a new server, as root:
+
+\`\`\`bash
+umask 022; cd && git clone https://github.com/SSujitX/redgres.git && cd redgres && ./deploy/install.sh
+\`\`\`
+
+Update a server that has Redgres:
+
+\`\`\`bash
+curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/upgrade.sh | sudo bash
+\`\`\`
+
+Assets: \`redgres_${ver}_linux_amd64.tar.gz\` + \`SHA256SUMS\`.
+EOF
+}
+
+# GitHub refuses notes above 125,000 characters. Hundreds of commits come close.
+written="$(awk -v ver="${TO_VER}" '/^## / { on = (ver != "" && $2 == ver); next } on' CHANGELOG.md)"
+if [[ -n "${written//[[:space:]]/}" ]]; then
+  sed -e '/./,$!d' -e "s#](docs/#](${SERVER_URL}/${REPO_SLUG}/blob/${NEW_TAG}/docs/#g" <<<"${written}"
+  if [[ -n "${PREV_TAG}" ]]; then
+    printf '\n[All commits](%s)\n' "${SERVER_URL}/${REPO_SLUG}/compare/${PREV_TAG}...${NEW_TAG}"
+  fi
+  echo
+  install_section
+  exit 0
+fi
 
 if [[ -n "$PREV_TAG" ]]; then
   RANGE="${PREV_TAG}..HEAD"
@@ -114,12 +150,4 @@ emit_section "CI" "${ci[@]+"${ci[@]}"}"
 emit_section "Maintenance" "${chore[@]+"${chore[@]}"}"
 emit_section "Other" "${other[@]+"${other[@]}"}"
 
-echo "---"
-echo
-echo "### Install"
-echo
-echo '```bash'
-echo "curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash -s -- v=${TO_VER:-${NEW_TAG#v}}"
-echo '```'
-echo
-echo "Assets: \`redgres_${TO_VER:-${NEW_TAG#v}}_linux_amd64.tar.gz\` + \`SHA256SUMS\`."
+install_section

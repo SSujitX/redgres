@@ -33,6 +33,10 @@ const (
 
 	restartTime = 150 * time.Second
 	commandTime = 30 * time.Second
+
+	// So many names do not fit in a file, however short they are. More would only cost
+	// this job its memory.
+	maxRoles = 250_000
 )
 
 // cluster is what the installer recorded about this server.
@@ -197,13 +201,17 @@ func (j *Job) checkSettings(ctx context.Context, c *cluster) error {
 	return nil
 }
 
-// roles returns those that may do more than use a project database, and the others.
+// roles returns those that may do more than use a project database, by themselves or
+// as a member of another role, and the others. The question has to stay cheap: whoever
+// may create roles decides how many there are.
 func (j *Job) roles(ctx context.Context, c *cluster) (refused, others []string, err error) {
-	found, err := j.psql(ctx, c, `SELECT (r.rolsuper OR r.rolcreaterole OR r.rolreplication OR EXISTS (
-			SELECT FROM pg_catalog.pg_roles p
-			WHERE (p.rolsuper OR p.rolname IN ('redgres_admin', 'pg_execute_server_program', 'pg_read_server_files', 'pg_write_server_files'))
-			AND pg_catalog.pg_has_role(r.oid, p.oid, 'MEMBER'))) || r.rolname::text
-		FROM pg_catalog.pg_roles r WHERE r.rolname !~ '^pg_'`)
+	found, err := j.psql(ctx, c, `WITH RECURSIVE powerful(oid) AS (
+			SELECT oid FROM pg_catalog.pg_roles WHERE rolsuper OR rolcreaterole OR rolreplication
+				OR rolname IN ('redgres_admin', 'pg_execute_server_program', 'pg_read_server_files', 'pg_write_server_files')
+			UNION SELECT m.member FROM pg_catalog.pg_auth_members m JOIN powerful p ON m.roleid = p.oid)
+		SELECT (p.oid IS NOT NULL) || r.rolname::text
+		FROM pg_catalog.pg_roles r LEFT JOIN powerful p ON p.oid = r.oid
+		WHERE r.rolname !~ '^pg_' ORDER BY p.oid IS NULL LIMIT `+strconv.Itoa(maxRoles))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -336,7 +344,7 @@ func (j *Job) writeBouncer(open, rules bool) error {
 func (j *Job) write(path, text, like string) error {
 	// Closing reads these files first. The number of roles is not up to this job.
 	if len(text) > maxConfigBytes {
-		return fmt.Errorf("%s would get larger than %d bytes", path, maxConfigBytes)
+		return fail(pgaccess.ReasonTooManyRoles, fmt.Errorf("%s would get larger than %d bytes", path, maxConfigBytes))
 	}
 	now, err := j.System.Read(path, maxConfigBytes)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {

@@ -67,14 +67,21 @@ func bouncerRules(sources, roles, others []string, own []netip.Addr) string {
 	for _, addr := range own {
 		sources = append(sources, netip.PrefixFrom(addr, addr.BitLen()).String())
 	}
+	list := strings.Join(users, ",")
 	for _, source := range sources {
-		fmt.Fprintf(&b, "hostssl all %s %s %s\n", strings.Join(users, ","), source, letIn)
+		if b.Len() > maxConfigBytes {
+			break // write refuses it
+		}
+		fmt.Fprintf(&b, "hostssl all %s %s %s\n", list, source, letIn)
 	}
 	return b.String()
 }
 
 func refuse(b *strings.Builder, roles, databases []string, written func(role string) string) {
 	for _, role := range roles {
+		if b.Len() > maxConfigBytes {
+			return // write refuses it
+		}
 		fmt.Fprintf(b, "host all %s all reject\n", written(role))
 	}
 	for _, database := range databases {

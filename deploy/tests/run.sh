@@ -2392,6 +2392,27 @@ else
   printf '%s\n' "${release_clean_err}" >&2
 fi
 
+release_notes_rc=0
+release_notes_err="$(
+  set -x
+  notes="${tmpdir}/release-notes"
+  /usr/bin/mkdir -p "${notes}/scripts" || exit 1
+  /usr/bin/cp "${deploy_dir%/*}/scripts/generate-release-notes.sh" "${notes}/scripts/" || exit 1
+  printf '%s\n' '# Changelog' '' '## Unreleased' '' '- later' '' '## 9.8.7 (2030-01-02)' '' '### Fixed' '' \
+    '- this one ([BACKUP.md](docs/BACKUP.md))' '' '## 9.8.6' '' '- before' >"${notes}/CHANGELOG.md"
+  got="$(GITHUB_REPOSITORY=SSujitX/redgres GITHUB_SERVER_URL=https://github.com bash "${notes}/scripts/generate-release-notes.sh" v9.8.6 v9.8.7 patch 9.8.6 9.8.7)" || exit 1
+  [[ "${got}" == '### Fixed'* ]] || exit 1
+  /usr/bin/grep -Fq '[BACKUP.md](https://github.com/SSujitX/redgres/blob/v9.8.7/docs/BACKUP.md)' <<<"${got}" || exit 1
+  /usr/bin/grep -Fq '/compare/v9.8.6...v9.8.7' <<<"${got}" || exit 1
+  if /usr/bin/grep -Eq 'later|before' <<<"${got}"; then exit 1; fi
+)" 2>&1 || release_notes_rc=$?
+if [[ "${release_notes_rc}" -eq 0 ]]; then
+  pass 'release notes are the section of that version in the changelog'
+else
+  fail "release notes (rc=${release_notes_rc})"
+  printf '%s\n' "${release_notes_err}" >&2
+fi
+
 release_gate_rc=0
 release_gate_err="$(
   set -x

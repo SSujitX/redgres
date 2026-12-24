@@ -149,7 +149,7 @@ Then set `REDGRES_BACKUP_OFFHOST_COMMAND=/etc/redgres-offhost/copy` in `/etc/red
 
 ## 8. Restore runbook
 
-Run everything as root in one `bash` shell. The commands use PostgreSQL 18; change the path for 17. Try a restore on an isolated host before you replace production data.
+Run everything as root in one `bash` shell. The commands use PostgreSQL 18; change the path for 17. On AlmaLinux it is `/usr/pgsql-18/bin`. Try a restore on an isolated host before you replace production data.
 
 **Warning:** the commands restore as the PostgreSQL superuser, so functions stored in the dump run with full control of the cluster and of the `postgres` OS account. That is how `pg_restore` works. If you suspect that somebody misused a project's password, do not restore its dump this way. Read it first with `pg_restore --file=- "$DUMP" | less`, looking at functions, triggers and CHECK constraints, or restore it on a throwaway machine.
 

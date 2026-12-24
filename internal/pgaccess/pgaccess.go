@@ -36,9 +36,9 @@ const (
 	maxFileBytes = 16 << 10
 )
 
-// Reasons a job gives when it did not do what was asked. After an opening that
-// failed the server is back in the state it had before. After a closing it is as
-// far closed as it could be.
+// Reasons a job gives when it did not do what was asked, or closed the server by
+// itself. After an opening that failed the server is back in the state it had before.
+// After a closing it is as far closed as it could be.
 const (
 	ReasonNotManaged = "not_managed" // the settings of PostgreSQL are not the ones Redgres wrote
 	ReasonInvalid    = "invalid_request"
@@ -46,7 +46,9 @@ const (
 	ReasonPostgres   = "postgres_failed"  // PostgreSQL did not start with the new settings
 	ReasonPgBouncer  = "pgbouncer_failed" // the same for PgBouncer
 	ReasonFirewall   = "firewall_failed"
-	ReasonInternal   = "internal"
+	// More roles must stay out, or be let in by name, than the rules can hold.
+	ReasonTooManyRoles = "too_many_roles"
+	ReasonInternal     = "internal"
 )
 
 // States of the firewall. Off and none leave the list of addresses to PostgreSQL
@@ -93,7 +95,13 @@ type Result struct {
 	Host    string   `json:"host,omitempty"`
 	Sources []string `json:"sources,omitempty"`
 	Failed  string   `json:"failed,omitempty"`  // a Reason constant; empty when the job did what was asked
-	Closing bool     `json:"closing,omitempty"` // the job was asked to close
+	Closing bool     `json:"closing,omitempty"` // the job was asked to close, or did it by itself
+	// Because is why the job closed the server by itself: a Reason constant. It could
+	// not renew the rules, and the next run would have failed as well.
+	Because string `json:"because,omitempty"`
+	// Renewed is when the rules of an open server last had all roles and addresses. A job
+	// that fails, or is killed, leaves it as it was.
+	Renewed time.Time `json:"renewed,omitzero"`
 	// Firewall is empty when it did not answer.
 	Firewall string    `json:"firewall,omitempty"`
 	At       time.Time `json:"at"`

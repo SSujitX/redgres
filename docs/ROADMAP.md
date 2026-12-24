@@ -14,7 +14,7 @@ Roadmap items are not implementation claims. Each milestone exits only through t
 - Go/React project bootstrap from reviewed Redis foundation.
 - Owner auth/session/audit/config/SQLite migration.
 - Distinctive responsive shell, login, sidebar/icon rail/mobile drawer, topbar search/owner menu, status, and versioned API.
-- Release, CI, SBOM, secret scan, exact dependency/toolchain pinning, and reviewed automated update proposals.
+- Release, CI, secret scan, exact dependency/toolchain pinning, and reviewed automated update proposals.
 
 ## M2 — Redis parity
 
@@ -40,6 +40,17 @@ Roadmap items are not implementation claims. Each milestone exits only through t
 
 - Row delete, truncate, drop with feature flags, reauth, backup policy, fault tests.
 
+## The server in the console
+
+Added to the first plan by [ADR-015](decisions/ADR-015-data-changes-from-the-console.md) to [ADR-021](decisions/ADR-021-systems-redgres-runs-on.md):
+
+- Rows and Redis keys changed from the console, after a review.
+- Terminal, logs and the documentation in the console; limits for logs and records.
+- API keys, the described API and MCP.
+- PostgreSQL opened to chosen computers and closed again.
+- Live stats, updates, clean-up and restarts.
+- Seven systems: Ubuntu, Debian and AlmaLinux.
+
 ## M6 — deployment and production cutover
 
 - Idempotent fresh/existing installer.
@@ -50,6 +61,9 @@ Roadmap items are not implementation claims. Each milestone exits only through t
 
 ## Post-v1 candidates
 
+- Redis with TLS for other computers.
+- A live install next to PostgreSQL and Redis that are there already.
+- An SBOM for each release.
 - Multiple operator accounts and scoped RBAC/MFA integration.
 - Multiple PostgreSQL/Redis targets with explicit trust boundaries.
 - WebAuthn/passkeys.
