@@ -86,6 +86,7 @@ The installer accepts a system only after this cycle passed on a host with syste
 2. A second install refuses because Redgres is there; an update to the same version changes nothing. Files, rights, units, and the cluster identifier stay the same.
 3. Update to a newer release.
 4. Update to a release whose program does not start: the version before comes back by itself and is healthy.
+   `deploy/tests/upgrade_keeps_databases_test.sh --throwaway NEW_RELEASE.tar.gz` runs steps 3 to 5 and proves that they leave the databases alone. PostgreSQL, PgBouncer, Docker and Redis stay the same processes, connections from before stay open, no write of a program that writes ten times a second fails, and rows, roles, keys, ACL users and settings are the same. It begins with an installed former release and is for a server that may be thrown away.
 5. Rollback to the first version, and update again.
 6. A backup with its restore test, and the hourly shortening of the logs.
 7. The API of the console against the running services: databases, roles, rows, keys, users, backups, logs, terminal, access from other computers, updates and clean-up. Data from before the first step is still there.
