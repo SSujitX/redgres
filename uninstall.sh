@@ -899,6 +899,9 @@ if [[ ! -t 0 && -z "${BASH_SOURCE[0]:-}" && "${REDGRES_UNINSTALL_FROM_FILE:-}" !
       exit 1
     fi
     chmod 700 "${_uninstall_tmp}"
+    # What is left of this script in the pipe, or curl says that it could not write it. Only where
+    # bash reads from there: with "bash -c" the input can be a connection that stays open.
+    [[ "$-" != *s* ]] || cat >/dev/null
   fi
   _uninstall_force=0
   for _uninstall_arg in "$@"; do

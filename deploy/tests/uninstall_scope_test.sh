@@ -542,10 +542,15 @@ check 'and keeps the journal and the logs of the system' kept /var/log/journal/0
 new_host from-a-pipe
 prepare
 mv "${R}/uninstall.sh" "${R}/download"
-before="$(ls -d /tmp/redgres-uninstall* 2>/dev/null)"
-cat "${R}/download" | HOME="${R}/home" SUDO_USER='' bash -s -- -y >"${R}/out" 2>&1
+copies() { compgen -G '/tmp/redgres-uninstall.*.sh' || true; }
+before="$(copies)"
+# More than a pipe holds must be left when it starts again, as with a slow reader.
+{ head -c 200000 /dev/zero | tr '\0' '#'; echo; } >>"${R}/download"
+written=0
+{ cat "${R}/download" || echo "$?" >"${R}/not-written"; } | HOME="${R}/home" SUDO_USER='' bash -s -- -y >"${R}/out" 2>&1 || written=$?
 check 'an uninstall that comes through a pipe runs' gone /opt/redgres /etc/redgres
-check 'and removes the copy it made of itself' test "$(ls -d /tmp/redgres-uninstall* 2>/dev/null)" == "${before}"
+check 'and reads the pipe to its end, so that curl reports no error' eval '[[ "${written}" -eq 0 ]] && gone /not-written'
+check 'and removes the copy it made of itself' test "$(copies)" == "${before}"
 
 new_host app-only-purge-app-host
 uninstall -y --app-only --purge-config --purge-state
