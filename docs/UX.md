@@ -184,7 +184,7 @@ It answers one question: is everything on this server reachable?
 - If the service state cannot be read, the page says so with **Try again** for all of it, and shows no wiring, no recent audit and no quick create.
 - PostgreSQL, PgBouncer and Redis show seven figures each, the version first and the latency last, in the same columns. PostgreSQL and PgBouncer come from one request, Redis from another. If one fails, **Metrics unavailable** and the reason stand in its place, never zeros. The number of databases and their size come from the list of the Databases page, may arrive later than the rest, and say **Unknown** when it fails. From 90% of its memory limit on, Redis says so, and what it does when it is full: refuse to store more, or delete keys.
 - If Redis has no ACL file, the page warns that users created here are lost when Redis restarts.
-- On an address that is not encrypted, one quiet note below the title says so, and that this address closes with the first sign-in at the domain, and leads to **Domain & Network**. Over HTTPS and through SSH it is not there.
+- On an address that is not encrypted, one quiet note below the title says so and leads to **Domain & Network**. Over HTTPS and through SSH it is not there.
 - **Recent audit** lists the eight newest events. Its failure leaves the rest of the page alone.
 - **Quick create** offers **Create database** only while PostgreSQL direct is reachable. Until that is known its place stays empty.
 - **This server** is one line below the services: processor, memory, the fullest disk, how many updates wait, and the way to **Live stats**. Its place is there from the start. What cannot be read is left out without a message, because the page behind the link says why.
@@ -453,7 +453,7 @@ It is a sequence. The current step is open, finished steps shrink to their title
 3. **Name the addresses**: zone, server address and five host names suggested from the zone.
 4. **Say who may sign in**: up to eight e-mail addresses.
 5. **Get the certificates**: issue them, or wait until the shown time if Let's Encrypt limits requests.
-6. **Close the setup address**: open the console at its own address and sign in there. That closes port 8989 by itself and ends this step. Closing it by hand is the second way, and asks for the console's host name.
+6. **Close the setup address**: open the console at its own address and sign in there. That closes port 8989 by itself and ends this step. Closing it by hand is the second way, and asks for the console's host name. If the page is itself open on that address, it no longer works afterwards: it then shows only that the address is closed, and the link to the console's own address.
 
 With manual DNS, step 2 falls away, and **Add the records and protect the console** replaces steps 4 and 5. If the owner chose OAuth, **Connect Cloudflare OAuth** comes before the certificates.
 

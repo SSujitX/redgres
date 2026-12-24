@@ -598,6 +598,8 @@ describe("DomainNetworkPage", () => {
 
   it("says that the address is closed when the page itself was open on it", async () => {
     vi.stubGlobal("location", new URL("http://203.0.113.10:8989/domain"));
+    // Everything in one visit, as on a new server: what adding the domain said must go too.
+    let configured = false;
     let closed = false;
     const fetchMock = vi.fn(async (input: RequestInfo) => {
       if (closed) {
@@ -607,8 +609,14 @@ describe("DomainNetworkPage", () => {
         closed = true;
         return jsonResponse(200, { ok: true, bootstrap_still_open: false, bootstrap_closed: true, request_id: "r2" });
       }
+      if (String(input) === "/api/v1/domain/apply") {
+        configured = true;
+      }
+      if (!configured) {
+        return jsonResponse(200, { configured, request_id: "r0" });
+      }
       return jsonResponse(200, {
-        configured: true,
+        configured,
         zone: "example.com",
         hostname: "console.example.com",
         credential: "api_token",
@@ -620,11 +628,16 @@ describe("DomainNetworkPage", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
+    fireEvent.change(await screen.findByLabelText("Zone"), { target: { value: "example.com" } });
+    fireEvent.change(screen.getByLabelText("Origin IP"), { target: { value: "203.0.113.10" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply domain" }));
+    expect(await screen.findByText(/is connected\. Continue with the next step/)).toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: "Close it now" }));
     fireEvent.change(screen.getByLabelText("Confirm hostname"), { target: { value: "console.example.com" } });
     fireEvent.click(screen.getByRole("button", { name: "Close address" }));
 
-    const note = await screen.findByRole("status");
+    await screen.findByText(/The setup address is closed for good/);
+    const note = screen.getByRole("status");
     expect(note).toHaveTextContent(
       "The setup address is closed for good. This page was open on it and no longer works. Go on at https://console.example.com and change your password there: here it was not encrypted.",
     );

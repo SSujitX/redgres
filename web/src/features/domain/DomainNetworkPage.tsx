@@ -1395,7 +1395,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
         </p>
       ) : null}
       {statusError && !closedHere ? <LoadProblem text={statusError} onRetry={refresh} /> : null}
-      {applyResult ? (
+      {applyResult && !closedHere ? (
         <p className="success-note" role="status">
           <Icon name="ok" />
           <span>
