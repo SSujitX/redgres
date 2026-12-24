@@ -1530,7 +1530,8 @@ redgres_live_title() {
 }
 
 # What the packages, the images and two empty databases take, with room to start with.
-REDGRES_MIN_DISK_MB=6000
+# An installation takes 2.4 GB, and the logs may have 1 GB.
+REDGRES_MIN_DISK_MB=4000
 REDGRES_MIN_MEMORY_MB=900
 
 redgres_refuse_small_server() {

@@ -64,7 +64,7 @@ The installer does not guess zones, delete records, generate publicly trusted cr
 
 [ADR-022](decisions/ADR-022-one-command-install.md). `deploy/lib/ui.sh` has the menus, `progress.sh` the screen and the log, `questions.sh` the answers, `finish.sh` the end.
 
-**Looking first.** Before any question the installer looks at the server behind one line, and refuses it there if it has to: the system, amd64, PostgreSQL, PgBouncer or a foreign Docker, ports in use, less than 900 MB of memory, less than 6 GB of free disk. It reads the package lists in the same step and counts the updates that wait, and how many of them are for security.
+**Looking first.** Before any question the installer looks at the server behind one line, and refuses it there if it has to: the system, amd64, PostgreSQL, PgBouncer or a foreign Docker, ports in use, less than 900 MB of memory, less than 4 GB of free disk (an installation takes about 2.4 GB, and the logs may grow to 1 GB). It reads the package lists in the same step and counts the updates that wait, and how many of them are for security.
 
 **Questions.** Arrow keys and Enter, one line for each answer afterwards:
 

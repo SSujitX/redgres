@@ -44,7 +44,7 @@ for name in redgres_refuse_foreign_postgres redgres_refuse_foreign_pgbouncer red
   eval "${name}() { :; }"
 done
 redgres_refuse_small_server() {
-  [[ "${PRETEND_FAIL:-}" != look ]] || redgres_die 'The disk is too full: /var/lib has 900 MB free, and Redgres needs 6 GB. Nothing was changed'
+  [[ "${PRETEND_FAIL:-}" != look ]] || redgres_die 'The disk is too full: /var/lib has 900 MB free, and Redgres needs 4 GB. Nothing was changed'
 }
 
 # The real functions for apt-get, with a program that writes what the real one wrote.

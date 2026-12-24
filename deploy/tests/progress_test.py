@@ -292,6 +292,7 @@ def the_command_of_the_script_that_started_it(server):
     # Of a long message the end is there, because that is the cause, and in four rows at most.
     shown = screen.text().split("failed.\n\n")[1].split("\n\n")[0].split("\n")
     assert "lookup registry-1.docker.io: no such host" in " ".join(row.strip() for row in shown), screen.text()
+    assert shown[0].startswith("    Error response from daemon: ") and "sha256:7d1e4ce8b939\"" in screen.text(), screen.text()
     assert 2 <= len(shown) <= 4 and len(screen.text().split("\n")) <= 24, screen.text()
     assert "copy/install.sh" not in screen.text()
     # That script gives no options, and the answers are known.

@@ -129,6 +129,10 @@ redgres_failure_rows() {
   REDGRES_ROWS=()
   while IFS= read -r row; do
     line="${row//$'\t'/ }"
+    # Nobody reads a whole digest here, and the log has it.
+    while [[ "${line}" =~ ^(.*sha256:[0-9a-f]{12})[0-9a-f]{52}(.*)$ ]]; do
+      line="${BASH_REMATCH[1]}${BASH_REMATCH[2]}"
+    done
     ((${#line} <= 290)) || line="${UI_DOTS}${line: -280}"
     line="$(redgres_plain "${line}")"
     line="${line#"${line%%[! ]*}"}"
