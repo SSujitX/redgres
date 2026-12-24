@@ -16,8 +16,66 @@ func TestLoadBootstrapDefaults(t *testing.T) {
 	if cfg.BootstrapAddress != "" {
 		t.Fatalf("BootstrapAddress = %q, want empty (disabled)", cfg.BootstrapAddress)
 	}
-	if cfg.BootstrapTTL != DefaultBootstrapTTL {
-		t.Fatalf("BootstrapTTL = %s, want %s", cfg.BootstrapTTL, DefaultBootstrapTTL)
+	if cfg.BootstrapTTL != 0 {
+		t.Fatalf("BootstrapTTL = %s, want 0 (not set)", cfg.BootstrapTTL)
+	}
+}
+
+func TestBootstrapLimit(t *testing.T) {
+	const open = DefaultBootstrapTTL
+	for from, want := range map[string]time.Duration{
+		"":                              open,
+		"203.0.113.7":                   0,
+		"2001:db8::7":                   0,
+		"203.0.113.0/24":                0,
+		"203.0.112.0/23":                open,
+		"2001:db8:0:1::/64":             0,
+		"2001:db8::/63":                 open,
+		"0.0.0.0/0":                     open,
+		"::/0":                          open,
+		"0.0.0.0/1,128.0.0.0/1":         open,
+		"203.0.113.7,2001:db8::7":       0,
+		"203.0.113.7,2001:db8::/32":     open,
+		"203.0.113.7, 198.51.0.0/16, 1": open, // Load refuses it
+		"127.0.0.1":                     0,
+		"127.0.0.1,::1":                 0,
+	} {
+		if got := (Config{BootstrapAllowFrom: from}).BootstrapLimit(); got != want {
+			t.Errorf("%q: limit = %s, want %s", from, got, want)
+		}
+		if got := (Config{BootstrapAllowFrom: from, BootstrapTTL: 45 * time.Minute}).BootstrapLimit(); got != 45*time.Minute {
+			t.Errorf("%q with a TTL of 45m: limit = %s", from, got)
+		}
+	}
+}
+
+func TestLoadBootstrapTTL(t *testing.T) {
+	for _, tc := range []struct {
+		env  string
+		args []string
+		want time.Duration
+		ok   bool
+	}{
+		{"", nil, 0, true},
+		{" ", nil, 0, true},
+		{"2h", nil, 2 * time.Hour, true},
+		{"2h", []string{"-bootstrap-ttl", "45m"}, 45 * time.Minute, true},
+		{"0s", nil, 0, false},
+		{"-5m", nil, 0, false},
+		{"soon", nil, 0, false},
+		{"", []string{"-bootstrap-ttl", "0s"}, 0, false},
+		{"2h", []string{"-bootstrap-ttl=-1m"}, 0, false},
+	} {
+		isolateConfig(t)
+		t.Setenv("REDGRES_BOOTSTRAP_TTL", tc.env)
+		t.Setenv("REDGRES_BOOTSTRAP_ALLOW_FROM", "203.0.113.7")
+		cfg, err := Load(tc.args)
+		if (err == nil) != tc.ok || cfg.BootstrapTTL != tc.want || cfg.BootstrapLimit() != tc.want && tc.ok {
+			t.Errorf("%q %v: ttl = %s, limit = %s, err = %v", tc.env, tc.args, cfg.BootstrapTTL, cfg.BootstrapLimit(), err)
+		}
+		if err != nil && !strings.Contains(err.Error(), "REDGRES_BOOTSTRAP_TTL") {
+			t.Errorf("%q %v: err = %v", tc.env, tc.args, err)
+		}
 	}
 }
 

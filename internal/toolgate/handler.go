@@ -116,7 +116,8 @@ func (g *Gate) consumeLaunch(w http.ResponseWriter, r *http.Request) {
 		Value:    token,
 		Path:     "/",
 		HttpOnly: true,
-		Secure:   g.Secure,
+		// The settings of the start may be older than the domain.
+		Secure:   g.Secure || r.Header.Get("X-Forwarded-Proto") == "https",
 		SameSite: http.SameSiteStrictMode,
 		Expires:  time.Now().UTC().Add(sessionTTL),
 	})

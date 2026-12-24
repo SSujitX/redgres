@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -197,11 +198,54 @@ func TestStartFailsClosedOnBadAddress(t *testing.T) {
 }
 
 func TestTTLDefault(t *testing.T) {
-	l := New(okHandler(), "127.0.0.1:0", 0)
-	if l.ttl != DefaultTTL {
-		t.Fatalf("ttl = %s, want default %s", l.ttl, DefaultTTL)
+	for _, ttl := range []time.Duration{0, -time.Minute} {
+		l := New(okHandler(), "127.0.0.1:0", ttl)
+		if l.ttl != DefaultTTL {
+			t.Fatalf("New with %s: ttl = %s, want default %s", ttl, l.ttl, DefaultTTL)
+		}
+		_ = l.Close()
 	}
-	_ = l.Close()
+}
+
+func TestNoLimitNeedsChosenAddresses(t *testing.T) {
+	const ttl = 200 * time.Millisecond
+	chosen := []netip.Prefix{netip.MustParsePrefix("203.0.113.7/32")}
+	for name, tc := range map[string]struct {
+		sources []netip.Prefix
+		noLimit bool
+		open    bool
+	}{
+		"chosen addresses, no limit": {chosen, true, true},
+		"chosen addresses":           {chosen, false, false},
+		"everybody, no limit":        {nil, true, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sqlitePath := filepath.Join(t.TempDir(), "redgres.db")
+			l := New(okHandler(), "127.0.0.1:0", ttl)
+			l.SetSQLitePath(sqlitePath)
+			l.Restrict(tc.sources)
+			if tc.noLimit {
+				l.NoLimit()
+			}
+			if err := l.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer l.Close()
+			if !tc.open {
+				assertRefused(t, l.Addr())
+				return
+			}
+			time.Sleep(3 * ttl)
+			dial(t, l.Addr())
+			if !l.Open() || MarkerPresent(sqlitePath) {
+				t.Fatalf("open = %v, marker = %v", l.Open(), MarkerPresent(sqlitePath))
+			}
+			if err := l.Close(); err != nil {
+				t.Fatal(err)
+			}
+			assertRefused(t, l.Addr())
+		})
+	}
 }
 
 func TestTimerNotArmedBeforeStart(t *testing.T) {

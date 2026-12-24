@@ -67,6 +67,7 @@ type Server struct {
 	redisPasswords       sync.Mutex // a password in Redis and the same in the vault
 	cloudflare           cloudflare.Client
 	bootstrapCloser      bootstrapCloser
+	setupMu              sync.Mutex // the settings file, and whether the setup address closes
 	tools                *toolgate.Memory
 	console              *toolgate.Origin
 	lockouts             lockoutNotices
@@ -109,8 +110,9 @@ type bootstrapCloser interface {
 	Shutdown(ctx context.Context) error
 }
 
-// SetBootstrapCloser wires the temporary bootstrap listener so domain confirm
-// can close it. Nil means bootstrap is not configured.
+// SetBootstrapCloser wires the temporary bootstrap listener so domain confirm and
+// a sign-in over the domain can close it. Nil means bootstrap is not configured.
+// Call it before anything is served.
 func (s *Server) SetBootstrapCloser(c bootstrapCloser) {
 	s.bootstrapCloser = c
 }

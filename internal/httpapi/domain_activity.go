@@ -37,7 +37,7 @@ var domainActivityLabels = map[string]string{
 	"access_policy":      "Adding the Access allow policy",
 	"confirm_access":     "Recording that Access is configured",
 	"issue_tls":          "Issuing certificates",
-	"close_bootstrap":    "Closing the bootstrap listener",
+	"close_bootstrap":    "Closing the setup address",
 	"disconnect":         "Removing domain resources",
 }
 

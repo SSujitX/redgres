@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -101,6 +102,35 @@ func refuseServeAsRoot(statePath string) error {
 	return err
 }
 
+// setupListener is the listener for the setup address, with who may use it and for how
+// long (ADR-024). It is not started.
+func setupListener(cfg config.Config, handler http.Handler) (*bootstrap.Listener, error) {
+	sources, err := cfg.BootstrapSources()
+	if err != nil {
+		return nil, err
+	}
+	limit := cfg.BootstrapLimit()
+	listener := bootstrap.New(handler, cfg.BootstrapAddress, limit)
+	listener.SetSQLitePath(cfg.SQLitePath)
+	listener.Restrict(sources)
+	if limit == 0 {
+		listener.NoLimit()
+	}
+	return listener, nil
+}
+
+// finishSetupClose does the rest when Redgres stopped while the setup address closed:
+// the settings are changed first, and the marker and the request for the firewall rule
+// come after that.
+func finishSetupClose(cfg config.Config) (bool, error) {
+	if cfg.BootstrapAddress != "" || cfg.BootstrapUFWRemoveCmd == "" || !cfg.CookieSecure ||
+		!strings.HasPrefix(cfg.BaseURL, "https://") || bootstrap.MarkerPresent(cfg.SQLitePath) {
+		return false, nil
+	}
+	err := bootstrap.WriteClosedState(cfg.SQLitePath)
+	return err == nil, err
+}
+
 func run(args []string) error {
 	cfg, err := config.Load(args)
 	if err != nil {
@@ -167,34 +197,39 @@ func run(args []string) error {
 		MaxHeaderBytes:    16 << 10,
 	}
 
+	if cfg.BootstrapAddress != "" && !bootstrap.MarkerPresent(cfg.SQLitePath) {
+		bootstrapLn, err := setupListener(cfg, handler)
+		if err != nil {
+			return err
+		}
+		limit := bootstrapLn.Limit()
+		if bootstrapLn.OpenToAll() {
+			log.Warn("bootstrap accepts any source address until it closes; only the host firewall limits it (set REDGRES_BOOTSTRAP_ALLOW_FROM)", slog.String("closes_after", limit.String()))
+		}
+		defer bootstrapLn.Close()
+		// Every sign-in reads it, so it is set before anything answers.
+		api.SetBootstrapCloser(bootstrapLn)
+		if err := bootstrapLn.Start(); err != nil {
+			return err
+		}
+		if limit == 0 {
+			log.Info("the setup address stays open until the console is used over its domain", slog.String("address", bootstrapLn.Addr()))
+		} else {
+			log.Info("bootstrap listening", slog.String("address", bootstrapLn.Addr()), slog.Duration("ttl", limit))
+		}
+	} else if cfg.BootstrapAddress != "" {
+		log.Info("bootstrap skipped (already closed)")
+	} else if finished, err := finishSetupClose(cfg); err != nil {
+		log.Error("the closing of the setup address could not be finished", slog.String("error", "its state could not be written"))
+	} else if finished {
+		log.Info("the closing of the setup address is finished; the firewall rule goes now")
+	}
+
 	errCh := make(chan error, 1)
 	go func() {
 		log.Info("listening", slog.String("address", cfg.Address))
 		errCh <- srv.ListenAndServe()
 	}()
-
-	if cfg.BootstrapAddress != "" && !bootstrap.MarkerPresent(cfg.SQLitePath) {
-		bootstrapLn := bootstrap.New(handler, cfg.BootstrapAddress, cfg.BootstrapTTL)
-		bootstrapLn.SetSQLitePath(cfg.SQLitePath)
-		sources, err := cfg.BootstrapSources()
-		if err != nil {
-			_ = srv.Close()
-			return err
-		}
-		bootstrapLn.Restrict(sources)
-		if len(sources) == 0 {
-			log.Warn("bootstrap accepts any source address; only the host firewall limits it (set REDGRES_BOOTSTRAP_ALLOW_FROM)")
-		}
-		defer bootstrapLn.Close()
-		if err := bootstrapLn.Start(); err != nil {
-			_ = srv.Close()
-			return err
-		}
-		api.SetBootstrapCloser(bootstrapLn)
-		log.Info("bootstrap listening", slog.String("address", bootstrapLn.Addr()), slog.Duration("ttl", cfg.BootstrapTTL))
-	} else if cfg.BootstrapAddress != "" {
-		log.Info("bootstrap skipped (already closed)")
-	}
 
 	select {
 	case err := <-errCh:

@@ -99,6 +99,15 @@ func (d deployment) consoleHostname() string {
 	return d.Hostname
 }
 
+// consoleOrigin is empty when the stored hostname is not one.
+func (d deployment) consoleOrigin() string {
+	host := strings.ToLower(strings.TrimSpace(d.consoleHostname()))
+	if !validHostname(host) {
+		return ""
+	}
+	return "https://" + host
+}
+
 type domainStore struct{ db *sql.DB }
 
 func (s domainStore) Get(ctx context.Context) (deployment, error) {
@@ -462,66 +471,29 @@ func (s *Server) handleDomainConfirmReachable(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if !dep.accessAllow() {
-		s.writeError(w, r, http.StatusConflict, CodeConflict, "Configure Access before closing bootstrap")
+		s.writeError(w, r, http.StatusConflict, CodeConflict, "Configure Access before you close the setup address")
 		return
 	}
 	ok := false
 	finish := s.beginDomainActivity("confirm", "close_bootstrap")
 	defer finish(&ok)
-	willClose := s.bootstrapOpen()
-	audited := map[string]any{"bootstrap_closed": willClose}
-	defer func() {
-		if !ok {
-			_ = s.auditDomain(r, "domain.confirm_reachable", dep.consoleHostname(), "failure", map[string]any{"bootstrap_closed": false})
-		}
-	}()
 	ctx, cancel := detached(r, s.domainTimeouts.work)
 	defer cancel()
-	if hostname := dep.consoleHostname(); hostname != "" {
-		origin := "https://" + hostname
-		rewritten, err := config.PersistBootstrapClosed(s.cfg.EnvFile, origin)
-		if err != nil || !rewritten && s.liveConfig().Production() {
-			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "Bootstrap close could not persist")
-			return
-		}
-		if rewritten {
-			s.updateConfig(func(c *config.Config) {
-				c.BaseURL = origin
-				c.CookieSecure = true
-				c.BootstrapAddress = ""
-			})
-		}
-		s.refreshConsoleOrigin(ctx)
-	}
-	if err := s.auditDomain(r, "domain.confirm_reachable", dep.consoleHostname(), "success", audited); err != nil {
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
+	s.setupMu.Lock()
+	willClose := s.bootstrapOpen()
+	ufwRequested, failure := s.closeSetupAddress(ctx, r, sessionFrom(r).Username, dep, willClose, "button")
+	s.setupMu.Unlock()
+	if failure != "" {
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, failure)
 		return
 	}
 	ufwConfigured := strings.TrimSpace(s.cfg.BootstrapUFWRemoveCmd) != ""
-	ufwRequest := bootstrap.UFWRemoveRequestPath(s.cfg.SQLitePath)
-	if ufwRequest != "" {
-		// An earlier attempt's marker must not decide this one.
-		_ = os.Remove(ufwFailedPath(ufwRequest))
-	}
-	closedErr := bootstrap.WriteClosedState(s.cfg.SQLitePath)
-	if closedErr != nil {
-		s.log.Error("domain.confirm_reachable",
-			slog.String("request_id", requestID(r)),
-			slog.String("error", "bootstrap closed state could not be written"))
-	}
 	ufwRemoved := false
-	if ufwConfigured && closedErr == nil && ufwRequest != "" {
-		ufwRemoved = waitUFWRemoved(ctx, ufwRequest, s.domainTimeouts.ufwWait)
+	if ufwConfigured && ufwRequested {
+		ufwRemoved = waitUFWRemoved(ctx, bootstrap.UFWRemoveRequestPath(s.cfg.SQLitePath), s.domainTimeouts.ufwWait)
 	}
-	// Schedule graceful shutdown after persist so a persist failure does not
-	// close :8989. Shutdown waits for this handler to finish writing the body
-	// (force Close remains the hard-cap timer path).
 	if willClose {
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			defer cancel()
-			_ = s.bootstrapCloser.Shutdown(ctx)
-		}()
+		s.stopSetupListener()
 	}
 	ok = true
 	s.writeJSON(w, r, http.StatusOK, map[string]any{
@@ -532,6 +504,108 @@ func (s *Server) handleDomainConfirmReachable(w http.ResponseWriter, r *http.Req
 		"bootstrap_ufw_attempted": ufwConfigured,
 		"request_id":              requestID(r),
 	})
+}
+
+// closeSetupAddress makes the end of the setup address durable: the settings, the
+// marker, and the request to the root helper for the firewall rule. The caller holds
+// setupMu, and calls stopSetupListener once nothing needs the listener any more. A
+// failure is a message for the client. Nothing but the settings file can have changed
+// then, so the owner can try again on the address that is still open.
+//
+// closed says whether the listener was open, and how what closed it.
+func (s *Server) closeSetupAddress(ctx context.Context, r *http.Request, actor string, dep deployment, closed bool, how string) (ufwRequested bool, failure string) {
+	hostname := dep.consoleHostname()
+	record := func(outcome string, closed bool) error {
+		return s.audit.Record(actor, "domain.confirm_reachable", hostname, outcome, requestID(r), requestClientIP(r), map[string]any{"bootstrap_closed": closed, "how": how})
+	}
+	defer func() {
+		if failure != "" {
+			_ = record("failure", false)
+		}
+	}()
+	origin, rewritten := "https://"+hostname, false
+	if hostname != "" {
+		var err error
+		rewritten, err = config.PersistBootstrapClosed(s.cfg.EnvFile, origin)
+		if err != nil || !rewritten && s.liveConfig().Production() {
+			return false, "The settings could not be saved, so the setup address stays open"
+		}
+	}
+	if err := record("success", closed); err != nil {
+		return false, storageUnavailable
+	}
+	if rewritten {
+		s.updateConfig(func(c *config.Config) {
+			c.BaseURL = origin
+			c.CookieSecure = true
+			c.BootstrapAddress = ""
+		})
+	}
+	s.refreshConsoleOrigin(ctx)
+	if request := bootstrap.UFWRemoveRequestPath(s.cfg.SQLitePath); request != "" {
+		// An earlier attempt's marker must not decide this one.
+		_ = os.Remove(ufwFailedPath(request))
+	}
+	if err := bootstrap.WriteClosedState(s.cfg.SQLitePath); err != nil {
+		s.log.Error("domain.confirm_reachable",
+			slog.String("request_id", requestID(r)),
+			slog.String("error", "bootstrap closed state could not be written"))
+		return false, ""
+	}
+	return s.cfg.SQLitePath != "", ""
+}
+
+// stopSetupListener ends the listener in the background. It waits for requests that
+// the listener still answers, the one that closes it among them (force Close remains
+// the hard-cap timer path).
+func (s *Server) stopSetupListener() {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		_ = s.bootstrapCloser.Shutdown(ctx)
+	}()
+}
+
+// closeSetupAddressAfterSignIn closes the setup address when this sign-in shows that
+// the console works over its domain (ADR-024). It takes no domain lease: a TLS issue
+// holds that for minutes and has nothing to do with it. When it fails the sign-in
+// goes on, and the button on Domain & Network is the other way.
+func (s *Server) closeSetupAddressAfterSignIn(r *http.Request, owner string) (closed bool) {
+	if !s.bootstrapOpen() || !throughTunnel(r) {
+		return false
+	}
+	s.setupMu.Lock()
+	defer s.setupMu.Unlock()
+	// Two sign-ins at once: the other one closed it.
+	if bootstrap.MarkerPresent(s.cfg.SQLitePath) {
+		return false
+	}
+	ctx, cancel := detached(r, 10*time.Second)
+	defer cancel()
+	dep, err := (domainStore{s.db}).Get(ctx)
+	if errors.Is(err, errNoDeployment) {
+		return false
+	}
+	failure := storageUnavailable
+	if err == nil {
+		origin := dep.consoleOrigin()
+		if origin == "" || r.Header.Get("Origin") != origin || !dep.accessAllow() || dep.DisconnectPending {
+			return false
+		}
+		_, failure = s.closeSetupAddress(ctx, r, owner, dep, true, "sign-in")
+	}
+	if failure != "" {
+		s.log.Error("domain.confirm_reachable",
+			slog.String("request_id", requestID(r)),
+			slog.String("error", failure),
+			slog.String("reason", "the owner signed in over the domain, but the setup address could not be closed"),
+			slog.String("action", "close it on Domain & Network"))
+		return false
+	}
+	s.log.Info("domain.confirm_reachable",
+		slog.String("request_id", requestID(r)),
+		slog.String("reason", "the owner signed in over the domain, so the setup address closes"))
+	return true
 }
 
 func ufwFailedPath(request string) string {
@@ -615,7 +689,11 @@ func (s *Server) handleDomainDisconnect(w http.ResponseWriter, r *http.Request) 
 		}
 	}()
 	dep.DisconnectPending = true
-	if err := store.Save(ctx, dep); err != nil {
+	// From here on no sign-in closes the setup address, and none is in the middle of it.
+	s.setupMu.Lock()
+	err = store.Save(ctx, dep)
+	s.setupMu.Unlock()
+	if err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
@@ -726,6 +804,12 @@ func localPeer(r *http.Request) bool {
 	return err == nil && loopbackHost(peer) && len(r.Header.Values("CF-Connecting-IP")) == 0
 }
 
+// throughTunnel reports whether the tunnel on this server sent the request.
+func throughTunnel(r *http.Request) bool {
+	peer, _, err := net.SplitHostPort(r.RemoteAddr)
+	return err == nil && loopbackHost(peer) && len(r.Header.Values("CF-Connecting-IP")) == 1
+}
+
 func loopbackHost(host string) bool {
 	if strings.EqualFold(host, "localhost") {
 		return true
@@ -742,11 +826,7 @@ func (s *Server) configuredConsoleOrigin(ctx context.Context) string {
 	if err != nil {
 		return ""
 	}
-	host := strings.ToLower(strings.TrimSpace(dep.consoleHostname()))
-	if host == "" || !validHostname(host) {
-		return ""
-	}
-	return "https://" + host
+	return dep.consoleOrigin()
 }
 
 func (s *Server) cloudflareClient(token string) cloudflare.Client {

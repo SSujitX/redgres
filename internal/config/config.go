@@ -24,7 +24,7 @@ const (
 	DefaultAddress            = "127.0.0.1:8790"
 	DefaultDevelopmentBaseURL = "http://127.0.0.1:8790"
 	DefaultBootstrapAddress   = ""
-	DefaultBootstrapTTL       = 30 * time.Minute
+	DefaultBootstrapTTL       = 30 * time.Minute // see BootstrapLimit
 	DefaultSQLitePath         = "./redgres.db"
 	DefaultSessionTTL         = 12 * time.Hour
 	DefaultAbsoluteSessionTTL = 24 * time.Hour
@@ -49,7 +49,7 @@ type Config struct {
 	Address                   string
 	BaseURL                   string
 	BootstrapAddress          string
-	BootstrapTTL              time.Duration
+	BootstrapTTL              time.Duration // 0 when it is not set; BootstrapLimit decides
 	BootstrapAllowFrom        string
 	CloudflareTokenFile       string
 	CloudflareOAuthClientFile string
@@ -134,7 +134,6 @@ func Load(args []string) (Config, error) {
 		Address:                   envOr("REDGRES_ADDRESS", DefaultAddress),
 		BaseURL:                   envOr("REDGRES_BASE_URL", DefaultDevelopmentBaseURL),
 		BootstrapAddress:          envOr("REDGRES_BOOTSTRAP_ADDRESS", DefaultBootstrapAddress),
-		BootstrapTTL:              DefaultBootstrapTTL,
 		BootstrapAllowFrom:        envOr("REDGRES_BOOTSTRAP_ALLOW_FROM", ""),
 		CloudflareTokenFile:       envOr("REDGRES_CLOUDFLARE_TOKEN_FILE", ""),
 		CloudflareOAuthClientFile: envOr("REDGRES_CLOUDFLARE_OAUTH_CLIENT_FILE", ""),
@@ -163,7 +162,7 @@ func Load(args []string) (Config, error) {
 	if cfg.AbsoluteSessionTTL, err = envDuration("REDGRES_ABSOLUTE_SESSION_TTL", DefaultAbsoluteSessionTTL); err != nil {
 		return Config{}, err
 	}
-	if cfg.BootstrapTTL, err = envDuration("REDGRES_BOOTSTRAP_TTL", DefaultBootstrapTTL); err != nil {
+	if cfg.BootstrapTTL, err = envDuration("REDGRES_BOOTSTRAP_TTL", 0); err != nil {
 		return Config{}, err
 	}
 	if v, err := envBool("REDGRES_COOKIE_SECURE"); err != nil {
@@ -179,7 +178,7 @@ func Load(args []string) (Config, error) {
 	fs.StringVar(&cfg.BaseURL, "base-url", cfg.BaseURL, "public base URL")
 	fs.StringVar(&cfg.BootstrapAddress, "bootstrap-address", cfg.BootstrapAddress, "temporary first-run bootstrap listen address (empty disables)")
 	fs.StringVar(&cfg.BootstrapAllowFrom, "bootstrap-allow-from", cfg.BootstrapAllowFrom, "comma-separated IPs or CIDRs that may reach the bootstrap listener (empty allows any)")
-	fs.DurationVar(&cfg.BootstrapTTL, "bootstrap-ttl", cfg.BootstrapTTL, "bootstrap auto-close hard cap")
+	fs.DurationVar(&cfg.BootstrapTTL, "bootstrap-ttl", cfg.BootstrapTTL, "time after which the bootstrap listener closes (default: 30m, and no limit when it answers only chosen addresses)")
 	fs.StringVar(&cfg.CloudflareTokenFile, "cloudflare-token-file", cfg.CloudflareTokenFile, "path to the per-zone Cloudflare API token file (server-side secret)")
 	fs.StringVar(&cfg.CloudflareOAuthClientFile, "cloudflare-oauth-client-file", cfg.CloudflareOAuthClientFile, "path to Cloudflare OAuth client credentials JSON")
 	fs.StringVar(&cfg.CloudflareOAuthTokenFile, "cloudflare-oauth-token-file", cfg.CloudflareOAuthTokenFile, "path to Cloudflare OAuth token JSON")
@@ -199,6 +198,11 @@ func Load(args []string) (Config, error) {
 	fs.StringVar(&cfg.LogLevel, "log-level", cfg.LogLevel, "log level")
 	if err := fs.Parse(args); err != nil {
 		return Config{}, sanitizeFlagError(err)
+	}
+	ttlSet := strings.TrimSpace(os.Getenv("REDGRES_BOOTSTRAP_TTL")) != ""
+	fs.Visit(func(f *flag.Flag) { ttlSet = ttlSet || f.Name == "bootstrap-ttl" })
+	if ttlSet && cfg.BootstrapTTL <= 0 {
+		return Config{}, errors.New("REDGRES_BOOTSTRAP_TTL: must be positive")
 	}
 
 	cfg.Environment = normalizeEnvironment(cfg.Environment)
@@ -385,9 +389,6 @@ func (c Config) validate() error {
 	if _, err := c.BootstrapSources(); err != nil {
 		return err
 	}
-	if c.BootstrapTTL <= 0 {
-		return errors.New("REDGRES_BOOTSTRAP_TTL: must be positive")
-	}
 	if err := validateSecretFilePath(c.CloudflareTokenFile, "REDGRES_CLOUDFLARE_TOKEN_FILE", c.Production()); err != nil {
 		return err
 	}
@@ -528,6 +529,29 @@ func (c Config) BootstrapSources() ([]netip.Prefix, error) {
 		out = append(out, prefix.Masked())
 	}
 	return out, nil
+}
+
+// BootstrapLimit is how long the first-run listener stays open. Zero means no
+// limit: it answers only chosen addresses, and closes when the console is used over
+// its domain (ADR-024). A list that cannot be read counts as open to everybody.
+func (c Config) BootstrapLimit() time.Duration {
+	if c.BootstrapTTL > 0 {
+		return c.BootstrapTTL
+	}
+	sources, err := c.BootstrapSources()
+	if err != nil || len(sources) == 0 {
+		return DefaultBootstrapTTL
+	}
+	for _, source := range sources {
+		small := 24
+		if source.Addr().Is6() {
+			small = 64
+		}
+		if source.Bits() < small {
+			return DefaultBootstrapTTL
+		}
+	}
+	return 0
 }
 
 func validateBaseURL(raw string, production bool, bootstrapHTTP bool) error {

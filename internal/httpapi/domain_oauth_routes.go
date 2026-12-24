@@ -96,7 +96,7 @@ func (s *Server) handleDomainOAuthStart(w http.ResponseWriter, r *http.Request) 
 		stateHash: hashOAuthValue(state), bindingHash: hashOAuthValue(binding), codeVerifier: verifier,
 		createdAt: time.Now(),
 	})
-	s.setOAuthBindingCookie(w, binding, int(oauthPendingMaxAge.Seconds()))
+	s.setOAuthBindingCookie(w, r, binding, int(oauthPendingMaxAge.Seconds()))
 	s.writeJSON(w, r, http.StatusOK, map[string]any{
 		"authorize_url": authorizeURL,
 		"redirect_uri":  redirectURI,
@@ -112,13 +112,13 @@ const (
 
 // setOAuthBindingCookie is Lax because the browser returns from another site and
 // would not send a Strict cookie, such as the session cookie, on that redirect.
-func (s *Server) setOAuthBindingCookie(w http.ResponseWriter, value string, maxAge int) {
+func (s *Server) setOAuthBindingCookie(w http.ResponseWriter, r *http.Request, value string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     oauthBindingCookieName,
 		Value:    value,
 		Path:     oauthCallbackPath,
 		HttpOnly: true,
-		Secure:   s.liveConfig().CookieSecure,
+		Secure:   s.secureCookie(r),
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   maxAge,
 	})
@@ -131,7 +131,7 @@ func (s *Server) handleDomainOAuthCallback(w http.ResponseWriter, r *http.Reques
 	if s.finishOAuth(r) {
 		result = "connected"
 	}
-	s.setOAuthBindingCookie(w, "", -1)
+	s.setOAuthBindingCookie(w, r, "", -1)
 	w.Header().Set("Cache-Control", "no-store")
 	http.Redirect(w, r, "/?oauth="+result, http.StatusFound)
 }

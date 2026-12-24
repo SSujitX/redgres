@@ -1,8 +1,7 @@
-// Package bootstrap provides a temporary, self-closing HTTP listener for the
-// first-run Redgres console bootstrap (PRD OPS-008, ADR-012). It binds a public
-// address for a bounded window and is always closed either explicitly via Close
-// (the "bootstrap complete" signal) or by its hard-cap timer, so the port can
-// never be left open.
+// Package bootstrap provides the temporary HTTP listener for the first setup of
+// the console (PRD OPS-008, ADR-012). It binds a public address until Close or
+// Shutdown ends it, or its timer. Only a listener that answers nobody but chosen
+// addresses can do without the timer (ADR-024).
 package bootstrap
 
 import (
@@ -26,10 +25,12 @@ const DefaultTTL = 30 * time.Minute
 // Start binds the configured address, arms the hard-cap timer (so the exposure
 // window is measured from bind, not construction), and serves handler. Close
 // force-closes the listener immediately (dropping active connections) and is
-// idempotent. The timer calls Close after ttl as a failsafe.
+// idempotent. The timer calls Close after ttl as a failsafe; NoLimit is the only
+// way to go without it.
 type Listener struct {
-	server *http.Server
-	ttl    time.Duration
+	server  *http.Server
+	ttl     time.Duration
+	noLimit bool
 
 	mu       sync.Mutex
 	addr     string
@@ -65,9 +66,9 @@ func New(handler http.Handler, addr string, ttl time.Duration) *Listener {
 	}
 }
 
-// Start binds addr, arms the hard-cap timer, and serves handler in a
-// goroutine. It fails closed: on a bind error it returns without arming a timer
-// or binding any fallback address.
+// Start binds addr, arms the hard-cap timer (but see NoLimit), and serves handler
+// in a goroutine. It fails closed: on a bind error it returns without arming a
+// timer or binding any fallback address.
 func (l *Listener) Start() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -88,10 +89,12 @@ func (l *Listener) Start() error {
 	// port-open window. The timer is stored under mu so the callback observes a
 	// synchronized value. TTL persist writes the closed sentinel so a later
 	// systemd restart cannot reopen :8989 (process SIGTERM Close does not).
-	l.timer = time.AfterFunc(l.ttl, func() {
-		_ = WriteClosedState(sqlitePath)
-		_ = l.Close()
-	})
+	if limit := l.limit(); limit > 0 {
+		l.timer = time.AfterFunc(limit, func() {
+			_ = WriteClosedState(sqlitePath)
+			_ = l.Close()
+		})
+	}
 	go func() { _ = l.server.Serve(ln) }()
 	return nil
 }
@@ -103,6 +106,36 @@ func (l *Listener) Restrict(sources []netip.Prefix) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.sources = sources
+}
+
+// NoLimit takes the timer away from a listener that Restrict limits to chosen
+// addresses. One that answers everybody keeps its timer all the same. Call it
+// before Start.
+func (l *Listener) NoLimit() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.noLimit = true
+}
+
+// Limit is how long Start leaves the listener open. Zero is no limit.
+func (l *Listener) Limit() time.Duration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.limit()
+}
+
+func (l *Listener) limit() time.Duration {
+	if l.noLimit && len(l.sources) > 0 {
+		return 0
+	}
+	return l.ttl
+}
+
+// OpenToAll reports whether Restrict chose nobody.
+func (l *Listener) OpenToAll() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.sources) == 0
 }
 
 // sourceFilter drops connections by TCP peer address, before any HTTP parsing

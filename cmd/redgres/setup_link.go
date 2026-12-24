@@ -142,8 +142,9 @@ func setupPlace(sqlitePath, baseURL string) (path string, way setupWay, err erro
 }
 
 // installedWay is the address of the installed console while it can be opened, and
-// otherwise the one behind an SSH port forward. The first-run port closes for good
-// after a while, and it serves nobody but this server when no address was allowed.
+// otherwise the one behind an SSH port forward. The first-run port closes for good when
+// the console is used over its domain, or after its limit (ADR-024), and it serves
+// nobody but this server when no address was allowed.
 func installedWay(settings map[string]string, firstRunClosed bool) setupWay {
 	port, server := "8790", "SERVER"
 	if _, listen, err := net.SplitHostPort(settings["REDGRES_ADDRESS"]); err == nil {

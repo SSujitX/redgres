@@ -48,8 +48,19 @@ func TestGateRequiresLaunch(t *testing.T) {
 	if cookie == nil {
 		t.Fatal("missing tool cookie")
 	}
-	if cookie.SameSite != http.SameSiteStrictMode || !cookie.HttpOnly || cookie.Domain != "" {
+	if cookie.SameSite != http.SameSiteStrictMode || !cookie.HttpOnly || cookie.Domain != "" || cookie.Secure {
 		t.Fatalf("tool cookie flags = %+v", cookie)
+	}
+	raw, err = store.Issue(ToolPgAdmin, "console")
+	if err != nil {
+		t.Fatal(err)
+	}
+	overDomain := httptest.NewRequest(http.MethodGet, LaunchPath+"?ticket="+raw, nil)
+	overDomain.Header.Set("X-Forwarded-Proto", "https")
+	launch = httptest.NewRecorder()
+	gate.ServeHTTP(launch, overDomain)
+	if set := launch.Result().Cookies(); len(set) != 1 || !set[0].Secure {
+		t.Fatalf("tool cookie over the domain = %+v", set)
 	}
 
 	ok := httptest.NewRecorder()

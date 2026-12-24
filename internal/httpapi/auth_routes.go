@@ -214,12 +214,16 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	issued.Username = owner.Username
+	// Before the cookie is set, so that it is Secure already.
+	if s.closeSetupAddressAfterSignIn(r, owner.Username) {
+		defer s.stopSetupListener()
+	}
 	s.writeSignedIn(w, r, issued)
 }
 
 // writeSignedIn hands a new session to the browser.
 func (s *Server) writeSignedIn(w http.ResponseWriter, r *http.Request, issued auth.IssuedSession) {
-	s.setSessionCookie(w, issued.RawToken, issued.AbsoluteExpiresAt)
+	s.setSessionCookie(w, r, issued.RawToken, issued.AbsoluteExpiresAt)
 	s.writeJSON(w, r, http.StatusOK, map[string]any{
 		"owner":      map[string]any{"username": issued.Username},
 		"csrf_token": issued.RawCSRF,
@@ -237,7 +241,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
-	s.clearSessionCookie(w)
+	s.clearSessionCookie(w, r)
 	s.writeJSON(w, r, http.StatusOK, map[string]any{"ok": true, "request_id": requestID(r)})
 }
 
@@ -304,7 +308,7 @@ func (s *Server) handleOwnerChangePassword(w http.ResponseWriter, r *http.Reques
 
 	// Success: the audit was recorded in the same transaction as the hash update
 	// and session deletion, so clear the cookie only after that commit succeeded.
-	s.clearSessionCookie(w)
+	s.clearSessionCookie(w, r)
 	terminal := s.changeTerminalPassword(r, body.CurrentPassword, body.NewPassword)
 	s.writeJSON(w, r, http.StatusOK, map[string]any{"ok": true, "terminal": terminal, "request_id": reqID})
 }
@@ -329,25 +333,31 @@ func (s *Server) sessionExpertTools() map[string]any {
 	return out
 }
 
-func (s *Server) setSessionCookie(w http.ResponseWriter, raw string, expires time.Time) {
+// secureCookie is true also when the settings do not know the domain yet: the setup
+// address can have closed by its time limit before a domain was there.
+func (s *Server) secureCookie(r *http.Request) bool {
+	return s.liveConfig().CookieSecure || strings.HasPrefix(r.Header.Get("Origin"), "https://")
+}
+
+func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, raw string, expires time.Time) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    raw,
 		Path:     "/",
 		HttpOnly: true,
-		Secure:   s.liveConfig().CookieSecure,
+		Secure:   s.secureCookie(r),
 		SameSite: http.SameSiteStrictMode,
 		Expires:  expires,
 	})
 }
 
-func (s *Server) clearSessionCookie(w http.ResponseWriter) {
+func (s *Server) clearSessionCookie(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    "",
 		Path:     "/",
 		HttpOnly: true,
-		Secure:   s.liveConfig().CookieSecure,
+		Secure:   s.secureCookie(r),
 		SameSite: http.SameSiteStrictMode,
 		MaxAge:   -1,
 	})
