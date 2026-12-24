@@ -15,6 +15,8 @@ All notable changes to Redgres will be documented here. The project intends to f
 - The installer can install the waiting updates of the system first and removes the downloaded package files afterwards. It never restarts the server.
 - `install-dev.sh` installs code that is not released yet, directly from `master`, on a server for tests. It needs no preparation any more: it brings the tools for the build, builds, and deletes them again. `install.sh` installs releases only.
 - You create your account in the browser, with a link that works once and for 30 minutes. `redgres setup-link` makes another one. No generated password has to be copied any more; `redgres create-owner` stays for a lost password.
+- `uninstall.sh` shows what is on the server, with sizes and numbers, and lets you choose: cancel, only the console, or everything, which needs the name of the server typed. `--list` shows it and changes nothing. In a script, add `-y`; without a terminal and without `-y` it changes nothing.
+- After removing everything the server is what it was before: Docker, PostgreSQL and every package that came with Redgres go, too, unless something else needs them. The installer writes down what was there first, so this holds for new installations. On older ones Docker stays, with the command to remove it.
 
 ### Fixed
 

@@ -971,7 +971,7 @@ const debianCommands: readonly ServerCommand[] = [
     title: "Remove Redgres and keep the databases",
     text: `curl -fsSL ${raw}/uninstall.sh | bash -s -- --app-only`,
     effect: "stops",
-    note: "Deletes the program. PostgreSQL, Redis, settings, state and the tunnel stay. It asks before it starts. Run it over SSH, not in the terminal of the console.",
+    note: "Deletes the console. PostgreSQL, Redis, settings, state and the tunnel stay. It asks before it starts. Run it over SSH, not in the terminal of the console.",
     overSsh: true,
   },
   {
@@ -980,7 +980,7 @@ const debianCommands: readonly ServerCommand[] = [
     title: "Remove everything",
     text: `curl -fsSL ${raw}/uninstall.sh | bash`,
     effect: "stops",
-    note: "Deletes all databases Redgres installed, Redis, the backups on this server, the settings and the entries in Cloudflare. There is no way back. It lists what goes and asks before it starts. Run it over SSH.",
+    note: "Shows what is on the server, then asks: cancel, only the console, or everything. Everything means the databases Redgres installed, Redis, the backups on this server, the settings, the entries in Cloudflare, and the programs that came with Redgres. For that you type the name of the server. There is no way back. Run it over SSH.",
     overSsh: true,
   },
   {
