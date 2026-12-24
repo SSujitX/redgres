@@ -106,6 +106,12 @@ t 'an existing 18/main without journal evidence is refused, even on resume' '
   redgres_journal_begin; redgres_journal_start; redgres_journal_begin
   fails redgres_refuse_foreign_postgres; said "18/main"
   fails redgres_ensure_postgres_cluster; said "already exists"'
+t 'a new cluster has UTF-8, whatever the language of the installer is' '
+  redgres_run_quiet() { shift; printf "%s\n" "$*" >>"${W}/log"; }
+  redgres_as_postgres() { :; }
+  redgres_rhel_startcluster() { :; }
+  for family in debian rhel; do REDGRES_OS_FAMILY="${family}" redgres_pg_createcluster; done
+  [[ "$(grep -c -- "--encoding=UTF8 --locale=C.UTF-8" "${W}/log")" == 2 ]]'
 t 'the cluster this install created is reused, never created again' '
   : >"${W}/clusters"
   redgres_pg_lsclusters() { cat "${W}/clusters"; }
@@ -335,6 +341,20 @@ t 'the PGDG key is the file of the package, or on Ubuntu 22.04 the one inside it
   [[ "$(tr "\n" "|" <"${W}/keys/p.asc")" == "-----BEGIN PGP PUBLIC KEY BLOCK-----||abc|-----END PGP PUBLIC KEY BLOCK-----|" ]]
   : >"${f}.asc"
   [[ "$(redgres_pgdg_key "${W}/pgdg" "${W}/keys/p.asc")" == "${f}.asc" ]]'
+t 'the entry that an older uninstall left without its key is removed, any other stays' '
+  f="${W}/pgdg.sources"; k="${W}/apt.postgresql.org.asc"; redgres_drop_dead_pgdg "${f}"
+  echo "Signed-By: ${k}" >"${f}"; : >"${k}"; redgres_drop_dead_pgdg "${f}"; [[ -e "${f}" ]]
+  rm "${k}"; redgres_drop_dead_pgdg "${f}"; [[ ! -e "${f}" ]]
+  echo "Signed-By: ${W}/own.asc" >"${f}"; redgres_drop_dead_pgdg "${f}"; [[ -e "${f}" ]]'
+t 'a repository that was there before is recorded, and stays as it is' '
+  redgres_pgdg_key() { echo /shipped.asc; }; REDGRES_OS_CODENAME=noble REDGRES_OS_ARCH=amd64; f="${W}/pgdg.sources"
+  redgres_record_repository postgres_repository "${f}"; [[ "$(redgres_manifest_get postgres_repository)" == installed ]]
+  redgres_enable_pgdg "${f}"; redgres_record_repository postgres_repository "${f}"; [[ "$(redgres_manifest_get postgres_repository)" == installed ]]
+  : >"${W}/own.asc"; rm "$(redgres_manifest_file)"
+  printf "%s\n" "Types: deb" "URIs: https://apt.postgresql.org/pub/repos/apt" "Suites: noble-pgdg noble-pgdg-testing" "Components: main" "Signed-By: ${W}/own.asc" >"${f}"; cp "${f}" "${W}/before"
+  redgres_record_repository postgres_repository "${f}"; [[ "$(redgres_manifest_get postgres_repository)" == preexisting ]]
+  redgres_enable_pgdg "${f}"; cmp "${f}" "${W}/before"
+  sed -i "s/noble/jammy/g" "${f}"; redgres_enable_pgdg "${f}"; grep -qx "Suites: noble-pgdg" "${f}"'
 t 'a signing key is saved only when it is exactly the expected one' '
   eval "$(declare -f redgres_install_signing_key | sed "s#/usr/bin/curl#fake_curl#")"
   redgres_apt_install() { :; }; fake_curl() { : >"${W}/downloaded"; }

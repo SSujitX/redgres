@@ -4,6 +4,7 @@ Status: Accepted
 Date: 2026-12-24
 Changed: 2026-12-24, firewalld on AlmaLinux (points 4 and 8)
 Changed: 2026-12-24, closing never goes back, and an hourly run (points 3 to 5, 7 and 10)
+Changed: 2026-12-24, access closes when the rules cannot be renewed (points 9 and 11)
 
 ## Context
 
@@ -22,8 +23,14 @@ A credential without an address is half an answer. The installer binds PostgreSQ
 6. **It restarts PostgreSQL and PgBouncer**, because both read the listen address only at start. The console says so before the owner confirms.
 7. **Only a cluster that Redgres installed.** An adopted one keeps its settings; the console says that the owner opens it by hand and sets `REDGRES_POSTGRES_PUBLIC_HOST`. What listens on 5432 or 6432 there still counts as open, and the console leads to the way to close it by hand.
 8. **Redis stays inside the server.** It runs without TLS, and Docker publishes ports past the firewall. Its URL names `127.0.0.1`.
-9. **The audit log tells how it really ended.** The request carries the ID of its audit event to the job and back. The console compares the two files with the audit log, at its start as well, and records one end for each request, however late the job answers. As long as nobody knows the end it says `no_answer`, never `failure`: the ports may be open. An opening request that the job sees only after those four minutes is not carried out (`too_late`). One to close is never too old.
+9. **The audit log tells how it really ended.** The request carries the ID of its audit event to the job and back. The console compares the two files with the audit log, at its start as well, and records one end for each request, however late the job answers. As long as nobody knows the end it says `no_answer`, never `failure`: the ports may be open. An opening request that the job sees only after those four minutes is not carried out (`too_late`). One to close is never too old. A closing that nobody asked for (point 11) is an event of its own: `closed by Redgres itself`, with the reason.
 10. **Closed is the safe end.** Closing never goes back. When a step fails, the job goes on with the others, leaves closed what is closed, and leaves the closed settings in the files for a service that did not restart. The result says open as long as one of the two still listens to others. A closing that was cut short is finished by the next run. What only the way back needs, such as the record of the change, does not stop it.
+11. **No access with old rules.** Whoever holds the administrator password can make the lists of point 5 too long: fewer than 3,000 roles with the right to create roles and names of 63 control characters fill the 1 MiB that the job allows itself for a file, so that it can always read it again to close. The rules from before would then let in every superuser that comes later. So the hourly run asks why it could not renew them:
+    - **The next run would fail as well**: the lists are too long (`too_many_roles`), or somebody changed the settings by hand (`not_managed`). It closes access like a closing of point 10, which a power cut does not stop, and the console says why and what to do. Opening again fails until the cause is gone.
+    - **It can pass by itself**: PostgreSQL or PgBouncer is down, the firewall does not answer, the disk is full. Access stays open, and the next run tries again. The result holds the time of the last renewal. When that is more than two hours and a quarter ago, two runs have failed, and the console says so. That also shows a job that was killed or did not start.
+    - **A line in `pg_hba.conf` that PostgreSQL does not accept** counts as the second kind, although it stays. Closing restarts PostgreSQL, and with such a line it would not come back, for the programs on this server either. Only somebody with rights on the server can write one.
+
+    The job reads at most 250,000 roles and stops writing a list that is too long already, so their number cannot end it by its memory limit.
 
 ## Consequences
 
@@ -31,9 +38,11 @@ A credential without an address is half an answer. The installer binds PostgreSQ
 - Without a domain the certificate is self-signed: `sslmode=require` encrypts, but a client cannot tell this server from another one that sits in between. With a domain, clients can use `verify-full`.
 - A firewall of the hosting provider stands outside of what Redgres can see or change.
 - Whoever takes over the web process can open the ports. It holds the administrator password of PostgreSQL already; the rules of point 5 still hold, because root writes them.
+- Whoever holds that password can also make Redgres close access, again and again. That annoys the owner and lets nobody in.
 
 ## Alternatives
 
 - **A URL with the public address while the port is closed.** It looks complete and fails at the first use.
 - **Opening the ports when a domain is connected.** The owner connects a domain to reach the console; that must not put the database on the internet as well.
+- **One rule that lets in only a group of project roles, so that the file stays small.** PostgreSQL knows such a rule (`+group`), PgBouncer does not, and the administrator whom it should stop decides who is in the group. Naming the project roles instead of the others only turns the list around: it can be made too long in the same way, and a new project would wait up to an hour for its access. The rules would need point 11 all the same.
 - **A proxy in front that listens outside.** PostgreSQL would see every client as local, so its own rules would no longer tell them apart.

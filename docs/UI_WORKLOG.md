@@ -16,7 +16,8 @@ Where to look, and how to see a page with realistic data.
 1. `fonts.css`, `tokens.css`
 2. `components.css`, `browse.css`, `data.css`: shared pieces
 3. `shell.css`, `login.css`
-4. one file per area: `overview.css`, `postgres.css`, `redis.css`, `audit.css`, `system.css`, `domain.css`, `docs.css`
+4. one file per area: `overview.css`, `tools.css`, `postgres.css`, `redis.css`, `audit.css`, `system.css`, `settings.css`, `server.css`, `domain.css`, `logs.css`, `terminal.css`, `docs.css`, `api.css`
+5. `forced-colors.css`: the high contrast colors of the system, last so that it wins
 
 Put a rule in a shared file only if two pages need it.
 

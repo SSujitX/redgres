@@ -16,6 +16,8 @@ const access = {
   open: false,
   applying: false,
   failed: "",
+  closed_because: "",
+  not_renewed_since: "",
   address: "",
   suggested_address: "203.0.113.7",
   sources: [],

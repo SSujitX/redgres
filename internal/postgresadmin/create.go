@@ -92,7 +92,16 @@ func formatGrantSetRole(owner, admin string) (string, error) {
 	return "GRANT " + quotedOwner + " TO " + quotedAdmin + " WITH INHERIT TRUE, SET TRUE", nil
 }
 
-func formatCreateDatabase(database, owner string) (string, error) {
+// Before 1.3.0 the installer made the server without an encoding (SQL_ASCII) on
+// Ubuntu and Debian. Such a server counts and sorts bytes and keeps broken text.
+const withoutEncodingSQL = `SELECT EXISTS (SELECT FROM pg_catalog.pg_database WHERE datname = 'template1' AND pg_catalog.pg_encoding_to_char(encoding) = 'SQL_ASCII')`
+
+// Only template0 can be copied into another encoding. The builtin provider needs
+// no language of the system.
+const inUTF8 = " TEMPLATE template0 ENCODING 'UTF8' LOCALE_PROVIDER builtin BUILTIN_LOCALE 'C.UTF-8'"
+
+// formatCreateDatabase takes the encoding of the server, unless it has none.
+func formatCreateDatabase(database, owner string, withoutEncoding bool) (string, error) {
 	quotedDB, err := QuoteIdentifier(database)
 	if err != nil {
 		return "", err
@@ -101,7 +110,11 @@ func formatCreateDatabase(database, owner string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return "CREATE DATABASE " + quotedDB + " OWNER " + quotedOwner, nil
+	sql := "CREATE DATABASE " + quotedDB + " OWNER " + quotedOwner
+	if withoutEncoding {
+		sql += inUTF8
+	}
+	return sql, nil
 }
 
 func formatRevokePublicConnect(database string) (string, error) {
@@ -437,7 +450,14 @@ func (c PoolCatalog) GrantSetRole(ctx context.Context, owner, admin string) erro
 }
 
 func (c PoolCatalog) CreateDatabase(ctx context.Context, database, owner string) error {
-	sql, err := formatCreateDatabase(database, owner)
+	if c.pool == nil {
+		return ErrUnavailable
+	}
+	var withoutEncoding bool
+	if err := c.pool.QueryRow(ctx, withoutEncodingSQL).Scan(&withoutEncoding); err != nil {
+		return ErrUnavailable
+	}
+	sql, err := formatCreateDatabase(database, owner, withoutEncoding)
 	if err != nil {
 		return err
 	}

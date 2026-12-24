@@ -1441,7 +1441,7 @@ redgres_print_install_summary() {
   fi
 
   if redgres_tls_helper_installed; then
-    printf '  \033[2mDomain & TLS:\033[0m System → Domain & Network in the console.\n'
+    printf '  \033[2mDomain & TLS:\033[0m Server → Domain & Network in the console.\n'
   else
     domain_step=''
     printf '  \033[0;33mDomain\033[0m     This install has no tunnel connector (cloudflared) and no certificate helper.\n'
