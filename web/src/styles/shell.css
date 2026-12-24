@@ -104,9 +104,10 @@
   flex-direction: column;
   gap: 2px;
   min-height: 0;
-  /* It cuts off what is outside, so the ring of a focused page needs room at both sides. */
+  /* It cuts off what is outside, so the ring of a focused page needs room at both sides. Below the last row there is
+     as much room as beside it. */
   margin-inline: -5px;
-  padding: var(--space-2) 5px;
+  padding: var(--space-2) 5px max(var(--space-3), env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
 }
 
@@ -117,10 +118,16 @@
   gap: 2px;
 }
 
-/* The trees stand apart from each other and from the pages that stand alone. */
-.nav-tree,
-.nav-tree + .nav-group {
+/* The trees stand apart from each other and from the page above them. */
+.nav-tree {
   margin-top: var(--nav-gap);
+}
+
+/* The pages after the trees end the menu at the lower edge of the window. What a high window leaves free is in one
+   place, above them, and a tree opens into it without moving them. */
+.nav-tree + .nav-group:not(.nav-tree) {
+  margin-top: auto;
+  padding-top: var(--nav-gap);
 }
 
 /* The fade says that there is more. A scroll bar beside it would come and go with a fold and move every row. */
@@ -206,16 +213,16 @@
 
 /* All 21 rows stay in view as long as they can: in the sidebar down to a window of 640px, which is a small laptop.
    Even numbers, so that the icons stand on whole pixels. What does not fit then fades out at the lower edge. */
-@media (min-width: 1024px) and (max-height: 877px) and (pointer: fine),
-  (max-width: 1023px) and (max-height: 926px) and (pointer: fine) {
+@media (min-width: 1024px) and (max-height: 881px) and (pointer: fine),
+  (max-width: 1023px) and (max-height: 918px) and (pointer: fine) {
   .app-sidebar .app-nav {
     --nav-row: 30px;
     --nav-action: 26px;
   }
 }
 
-@media (min-width: 1024px) and (max-height: 793px) and (pointer: fine),
-  (max-width: 1023px) and (max-height: 842px) and (pointer: fine) {
+@media (min-width: 1024px) and (max-height: 797px) and (pointer: fine),
+  (max-width: 1023px) and (max-height: 834px) and (pointer: fine) {
   .app-sidebar .app-nav {
     --nav-gap: 10px;
     --nav-row: 28px;
@@ -223,20 +230,20 @@
   }
 }
 
-@media (min-width: 1024px) and (max-height: 743px) and (pointer: fine),
-  (max-width: 1023px) and (max-height: 792px) and (pointer: fine) {
+@media (min-width: 1024px) and (max-height: 747px) and (pointer: fine),
+  (max-width: 1023px) and (max-height: 784px) and (pointer: fine) {
   .app-sidebar .app-nav {
     --nav-gap: 6px;
   }
 }
 
-@media (min-width: 1024px) and (max-height: 727px) and (pointer: fine) {
+@media (min-width: 1024px) and (max-height: 731px) and (pointer: fine) {
   .app-sidebar .app-nav {
     --nav-row: 26px;
   }
 }
 
-@media (min-width: 1024px) and (max-height: 685px) and (pointer: fine) {
+@media (min-width: 1024px) and (max-height: 689px) and (pointer: fine) {
   .app-sidebar .app-nav {
     --nav-gap: 4px;
     --nav-row: 24px;
@@ -824,7 +831,7 @@
   flex-direction: column;
   width: min(300px, 86vw);
   height: 100%;
-  padding: 0 var(--space-3) max(var(--space-3), env(safe-area-inset-bottom, 0px));
+  padding: 0 var(--space-3);
   background: var(--canvas);
   box-shadow: var(--shadow-float);
   transition: transform var(--motion-base) var(--ease-drawer);
@@ -873,7 +880,6 @@
 
   .app-sidebar {
     align-items: center;
-    padding-bottom: var(--space-3);
   }
 
   .brand {
@@ -980,15 +986,15 @@
 }
 
 /* The icons are squares where the window is high enough for that, and as low as the rows of the sidebar elsewhere. */
-@media (min-width: 768px) and (max-width: 1023px) and (min-height: 1016px) {
+@media (min-width: 768px) and (max-width: 1023px) and (min-height: 1008px) {
   .app-sidebar .app-nav {
     --nav-row: 44px;
   }
 }
 
 /* Too low for the whole rail: it scrolls. The names beside the icons are given up for that, the pages are not. */
-@media (min-width: 768px) and (max-width: 1023px) and (max-height: 703px),
-  (min-width: 768px) and (max-width: 1023px) and (max-height: 1015px) and (pointer: coarse) {
+@media (min-width: 768px) and (max-width: 1023px) and (max-height: 695px),
+  (min-width: 768px) and (max-width: 1023px) and (max-height: 1007px) and (pointer: coarse) {
   .app-sidebar .app-nav {
     overflow: hidden auto;
     scrollbar-width: none;

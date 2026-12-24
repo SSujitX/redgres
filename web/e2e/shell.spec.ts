@@ -612,6 +612,82 @@ test.describe("page navigation", () => {
     await expect(nav.getByRole("link", { name: "Updates and clean-up" })).toHaveCSS("height", "24px");
   });
 
+  /** Where the rows of the menu stand in the window. */
+  const rowsOf = (page: Page, menu: string) =>
+    page.locator(`${menu} .app-nav`).evaluate((nav) => {
+      const rows = [...nav.querySelectorAll<HTMLElement>("a, .nav-tree-name")].filter((row) => row.offsetHeight > 0).map((row) => row.getBoundingClientRect());
+      const own = [...nav.querySelectorAll<HTMLElement>(".nav-group:not(.nav-tree) a")].map((row) => row.getBoundingClientRect());
+      return {
+        first: rows[0].top,
+        below: window.innerHeight - rows.at(-1)!.bottom,
+        beside: rows[0].left,
+        // Between the end of the last tree and the pages that end the menu, and between those.
+        room: own[1].top - rows[rows.length - 4].bottom,
+        close: own[2].top - own[1].bottom,
+      };
+    });
+
+  test("the menu begins at the top and ends at the lower edge of every window", async ({ shellPage }) => {
+    for (const [width, height] of [
+      [1280, 640], [1280, 689], [1280, 690], [1280, 731], [1280, 747], [1280, 797], [1280, 800], [1024, 768], [1280, 881], [1600, 1000], [1920, 1080], [2560, 1440],
+      [900, 696], [900, 784], [900, 800], [900, 834], [900, 918], [768, 1008], [768, 1024], [820, 1180],
+    ]) {
+      await shellPage.setViewportSize({ width, height });
+      const at = await rowsOf(shellPage, ".app-sidebar");
+      const size = `${width}x${height}`;
+      expect(await overflowing(shellPage), size).toBe(0);
+      expect(at.first, size).toBe(68);
+      // As far from the lower edge as from the left one.
+      expect(at.below, size).toBeCloseTo(12, 1);
+      expect(at.beside, size).toBe(12);
+      expect(at.close, size).toBe(2);
+      expect(at.room, size).toBeGreaterThanOrEqual(6);
+    }
+  });
+
+  test("a tree opens into the free room, and the end of the menu stands still", async ({ shellPage }) => {
+    await shellPage.setViewportSize({ width: 1600, height: 1000 });
+    const nav = shellPage.getByRole("navigation", { name: "Primary" });
+    for (const name of ["Server", "Redis"]) {
+      for (const open of ["false", "true"]) {
+        const button = nav.getByRole("button", { name });
+        const seen = await button.evaluate(async (tree) => {
+          const nav = tree.closest(".app-nav")!;
+          const last = [...nav.querySelectorAll("a")].at(-1)!;
+          const first = nav.querySelector("a")!;
+          const pages = tree.parentElement!.querySelector(".nav-tree-pages")!;
+          const ends = [last.getBoundingClientRect().bottom];
+          const starts = [first.getBoundingClientRect().top];
+          const heights = [pages.getBoundingClientRect().height];
+          (tree as HTMLElement).click();
+          for (const start = performance.now(); performance.now() - start < 400; ) {
+            await new Promise(requestAnimationFrame);
+            ends.push(last.getBoundingClientRect().bottom);
+            starts.push(first.getBoundingClientRect().top);
+            heights.push(pages.getBoundingClientRect().height);
+          }
+          const span = (all: number[]) => Math.max(...all) - Math.min(...all);
+          return { end: span(ends), start: span(starts), moved: span(heights), between: heights.filter((height) => height > Math.min(...heights) + 1 && height < Math.max(...heights) - 1).length };
+        });
+        await expect(button).toHaveAttribute("aria-expanded", open);
+        expect(seen.end, `${name} ${open}`).toBeLessThan(0.1);
+        expect(seen.start, `${name} ${open}`).toBe(0);
+        // It moves in steps and does not jump.
+        expect(seen.moved, `${name} ${open}`).toBeGreaterThan(100);
+        expect(seen.between, `${name} ${open}`).toBeGreaterThan(1);
+      }
+    }
+  });
+
+  test("the drawer ends at the lower edge of a high window", async ({ shellPage }) => {
+    await shellPage.setViewportSize({ width: 414, height: 1300 });
+    await shellPage.getByRole("button", { name: "Open menu" }).click();
+    await expect.poll(async () => (await rowsOf(shellPage, ".nav-drawer")).beside).toBe(12);
+    const at = await rowsOf(shellPage, ".nav-drawer");
+    expect(at.below).toBeCloseTo(12, 1);
+    expect(at.room).toBeGreaterThan(100);
+  });
+
   test("the row under the mouse is weaker than the open page, in both themes", async ({ shellPage }) => {
     await shellPage.setViewportSize({ width: 1280, height: 800 });
     const nav = shellPage.getByRole("navigation", { name: "Primary" });
