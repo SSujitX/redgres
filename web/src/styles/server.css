@@ -942,13 +942,15 @@
 
 .care-run-title {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   font-weight: 600;
 }
 
+/* As tall as a line, so it stands beside the first one. */
 .care-run-title > .ui-icon {
   flex: none;
+  height: 1lh;
 }
 
 .care-run-done .care-run-title > .ui-icon {

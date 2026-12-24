@@ -162,6 +162,28 @@ test.describe("live stats", () => {
     await expect(memory).not.toBeChecked();
   });
 
+  test("the mark of a result stands beside its first line", async ({ shellPage: page }) => {
+    const ended_at = new Date().toISOString();
+    for (const run of [
+      { freed: 412 * 1024 ** 2, freed_memory: 2 * 1024 ** 3 },
+      { failed: "no_space", removed: 38, freed: 412 * 1024 ** 2 },
+    ]) {
+      await mockCare(page, waitingState, careRun({ action: "clean", ended_at, ...run }));
+      for (const width of [320, 360, 1280]) {
+        await page.setViewportSize({ width, height: 800 });
+        await page.goto("/stats");
+        const off = await page.locator(".care-run-title").evaluate((title) => {
+          const mark = title.querySelector("svg")!.getBoundingClientRect();
+          const words = document.createRange();
+          words.selectNodeContents(title.lastChild!);
+          const line = words.getClientRects()[0];
+          return Math.abs(mark.top + mark.height / 2 - line.top - line.height / 2);
+        });
+        expect(off, `${width}`).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+
   test("leads to the restart below the bar, with the focus on it, and back", async ({ shellPage: page }) => {
     await mockStats(page, smallStats, smallHistory);
     await mockCare(page);
