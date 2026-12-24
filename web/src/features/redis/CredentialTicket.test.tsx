@@ -9,6 +9,7 @@ afterEach(() => {
 });
 
 const credential = { username: "project_a", password: "canary-ticket-password" };
+const once = { ...credential, oneTime: true };
 
 function closeTab(): boolean {
   const event = new Event("beforeunload", { cancelable: true });
@@ -18,12 +19,19 @@ function closeTab(): boolean {
 
 describe("CredentialTicket", () => {
   it("moves focus to its heading", () => {
-    render(<CredentialTicket credential={credential} onDismiss={() => {}} />);
+    render(<CredentialTicket credential={once} onDismiss={() => {}} />);
     expect(screen.getByRole("heading", { name: "This password is shown once. Copy it now." })).toHaveFocus();
   });
 
+  it("does not call a saved Redis password one that is shown once", () => {
+    render(<CredentialTicket credential={credential} onDismiss={() => {}} />);
+    expect(screen.getByRole("heading", { name: "Connect as project_a" })).toHaveFocus();
+    expect(screen.getByText("Redgres can show this password again from the encrypted vault.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Done" })).toBeInTheDocument();
+  });
+
   it("warns before the tab closes only while a one-time password is shown", () => {
-    const { unmount } = render(<CredentialTicket credential={credential} onDismiss={() => {}} />);
+    const { unmount } = render(<CredentialTicket credential={once} onDismiss={() => {}} />);
     expect(closeTab()).toBe(true);
     unmount();
     expect(closeTab()).toBe(false);
@@ -110,7 +118,7 @@ describe("CredentialTicket", () => {
       vi.stubGlobal("navigator", { ...window.navigator, clipboard: { writeText: vi.fn(async () => {}) } });
       render(
         <CredentialTicket
-          credential={{ ...credential, url: "redis://project_a:canary-ticket-password@127.0.0.1:6380/0" }}
+          credential={{ ...once, url: "redis://project_a:canary-ticket-password@127.0.0.1:6380/0" }}
           onDismiss={() => {}}
         />,
       );

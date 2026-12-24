@@ -16,15 +16,14 @@ import {
   type DatabaseListItem,
 } from "../../api/postgres";
 import { urlReach, type UrlReach } from "../../api/postgresAccess";
-import CopyButton from "../../components/CopyButton";
 import { wrongOwnerPassword } from "../../components/DestructiveDialog";
+import ConnectionRow from "../../components/ConnectionRow";
 import Icon, { EngineMark } from "../../components/icons";
 import { confirmLeave } from "../../components/leaveGuard";
 import ItemStrip from "../../components/ItemStrip";
 import LoadProblem from "../../components/LoadProblem";
 import NameText from "../../components/NameText";
 import UrlReachNote from "../../components/UrlReachNote";
-import UrlText from "../../components/UrlText";
 import { useInspectorFocus } from "../../components/useInspectorFocus";
 import type { SettingsPart } from "../../nav";
 import CredentialTicket, { type ShownCredential } from "../redis/CredentialTicket";
@@ -1564,10 +1563,12 @@ function ConnectionFacts({
             label="Direct URL"
             about="For migrations and long sessions"
             url={directUrl}
-            copyDisabled={copyDisabled}
-            copyBusy={copyBusy}
-            copied={copied === "direct"}
-            onCopy={(button) => onCopy("direct", button)}
+            copy={{
+              disabled: copyDisabled,
+              busy: copyBusy,
+              copied: copied === "direct",
+              onCopy: (button) => onCopy("direct", button),
+            }}
           />
         ) : null}
         {pooledUrl ? (
@@ -1575,10 +1576,12 @@ function ConnectionFacts({
             label="Pooled URL"
             about="For short web app requests"
             url={pooledUrl}
-            copyDisabled={copyDisabled}
-            copyBusy={copyBusy}
-            copied={copied === "pooled"}
-            onCopy={(button) => onCopy("pooled", button)}
+            copy={{
+              disabled: copyDisabled,
+              busy: copyBusy,
+              copied: copied === "pooled",
+              onCopy: (button) => onCopy("pooled", button),
+            }}
           />
         ) : null}
       </dl>
@@ -1594,43 +1597,6 @@ function ConnectionFacts({
           {copied === "direct" ? "Direct URL" : "Pooled URL"} copied.
         </p>
       ) : null}
-    </div>
-  );
-}
-
-function ConnectionRow({
-  label,
-  about,
-  url,
-  copyDisabled,
-  copyBusy,
-  copied,
-  onCopy,
-}: {
-  label: string;
-  about: string;
-  url: string;
-  copyDisabled: boolean;
-  copyBusy: boolean;
-  copied: boolean;
-  onCopy: (button: HTMLButtonElement) => void;
-}) {
-  return (
-    <div className="db-connect-row">
-      <dt>{label}</dt>
-      <dd className="bidi-isolate identifier masked-connection-url">
-        <UrlText value={url} />
-      </dd>
-      <dd className="db-connect-about muted-copy">{about}</dd>
-      <dd className="db-connect-copy">
-        <CopyButton
-          label={`Copy ${label}`}
-          copied={copied}
-          disabled={copyDisabled}
-          aria-disabled={copyBusy || undefined}
-          onClick={(event) => onCopy(event.currentTarget)}
-        />
-      </dd>
     </div>
   );
 }

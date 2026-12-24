@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { loadMessage, noAnswer, sessionExpired } from "../../api/client";
-import { urlReach } from "../../api/postgresAccess";
+import { urlReach, type UrlReach } from "../../api/postgresAccess";
 import {
   createRedisUser,
   deleteRedisUser,
@@ -8,20 +8,25 @@ import {
   enableRedisUser,
   errorMessage,
   fetchRedisUser,
+  fetchRedisUserConnection,
   fetchRedisUsers,
   patchRedisUser,
+  revealRedisUser,
   rotateRedisUser,
   type RedisAclPreset,
   type RedisAclQueueKind,
   type RedisAclUserListItem,
 } from "../../api/redis";
+import ConnectionRow from "../../components/ConnectionRow";
 import { wrongOwnerPassword } from "../../components/DestructiveDialog";
 import Icon, { EngineMark } from "../../components/icons";
 import LoadProblem from "../../components/LoadProblem";
 import NameText from "../../components/NameText";
 import { confirmLeave } from "../../components/leaveGuard";
 import ItemStrip from "../../components/ItemStrip";
+import UrlReachNote from "../../components/UrlReachNote";
 import { useInspectorFocus } from "../../components/useInspectorFocus";
+import { copyText, copyTextFromPromise } from "../../text/copyText";
 import { headingPlace } from "../docs/places";
 import CreateAclUserForm from "./CreateAclUserForm";
 import CredentialTicket, { type ShownCredential } from "./CredentialTicket";
@@ -36,6 +41,8 @@ const truncatedCopy = "Only the first 500 ACL users are listed.";
 const gone = "This user no longer exists in Redis.";
 const listMissing = "the ACL users cannot be listed";
 const detailMissing = "this user cannot be shown";
+const urlMissing = "the connection URL cannot be shown";
+const copyBlocked = "The browser blocked the copy. Use the copy buttons below.";
 const protectedCopy = "This Redis user is protected.";
 const notSavedCopy = "Redis has no ACL file, so this change is lost when Redis restarts.";
 const limitedCopy = "Redgres cannot model these rules exactly, so this page may not show everything this user can do.";
@@ -53,6 +60,16 @@ type DetailUser = ListUser & {
   queue_kind: string;
   commands: string[];
   categories: string[];
+};
+
+type Connection = {
+  username: string;
+  /** Whether Redgres has the password: present, missing or not_available. */
+  saved: string;
+  /** There is no vault at all, so it can never have one. */
+  noVault: boolean;
+  maskedUrl: string;
+  reach: UrlReach | undefined;
 };
 
 type ListView =
@@ -161,12 +178,13 @@ function parseCredential(raw: unknown): ShownCredential | null {
   if (username === "" || password === "") {
     return null;
   }
+  const oneTime = record.one_time === true;
   const urls = asRecord(record.urls);
   const url = urls ? stringField(urls, "primary") : "";
   if (url === "") {
-    return { username, password };
+    return { username, password, oneTime };
   }
-  return { username, password, url, reach: urlReach(urls?.reach) };
+  return { username, password, oneTime, url, reach: urlReach(urls?.reach) };
 }
 
 type AclUsersPageProps = {
@@ -196,6 +214,12 @@ export default function AclUsersPage({
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
+  const [connection, setConnection] = useState<Connection | null>(null);
+  const [connectionError, setConnectionError] = useState("");
+  const [revealing, setRevealing] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [revealError, setRevealError] = useState("");
   const [ticket, setTicket] = useState<ShownCredential | null>(null);
   const [pendingInspect, setPendingInspect] = useState<string | null>(null);
   const [toggling, setToggling] = useState(false);
@@ -216,13 +240,15 @@ export default function AclUsersPage({
   const selectionAbort = useRef<AbortController | null>(null);
   const listAbort = useRef<AbortController | null>(null);
   const toggleAbort = useRef<AbortController | null>(null);
+  const revealAbort = useRef<AbortController | null>(null);
   const rotateAbort = useRef<AbortController | null>(null);
   const editAbort = useRef<AbortController | null>(null);
   const deleteAbort = useRef<AbortController | null>(null);
   const inspectorRef = useRef<HTMLElement | null>(null);
   const browserRef = useRef<HTMLDivElement | null>(null);
   const createRef = useRef<HTMLButtonElement | null>(null);
-  const rotateRef = useRef<HTMLButtonElement | null>(null);
+  /** What opened the question about a new password: the button, or the word in the note. */
+  const rotateOpener = useRef<HTMLButtonElement | null>(null);
   const editRef = useRef<HTMLButtonElement | null>(null);
   const deleteRef = useRef<HTMLButtonElement | null>(null);
   const returnToRow = useInspectorFocus(selected, browserRef, inspectorRef);
@@ -293,6 +319,7 @@ export default function AclUsersPage({
       listAbort.current?.abort();
       selectionAbort.current?.abort();
       toggleAbort.current?.abort();
+      revealAbort.current?.abort();
       rotateAbort.current?.abort();
       editAbort.current?.abort();
       deleteAbort.current?.abort();
@@ -304,8 +331,20 @@ export default function AclUsersPage({
     setPendingInspect(null);
   }
 
+  /** The connection of the user that was open, and what was said about it. */
+  function clearConnection() {
+    revealAbort.current?.abort();
+    setConnection(null);
+    setConnectionError("");
+    setRevealing(false);
+    setCopying(false);
+    setCopied(false);
+    setRevealError("");
+  }
+
   function openDetails(username: string) {
     clearTicket();
+    clearConnection();
     selectionAbort.current?.abort();
     toggleAbort.current?.abort();
     rotateAbort.current?.abort();
@@ -332,6 +371,7 @@ export default function AclUsersPage({
     setDeletePassword("");
     setLoadingDetail(true);
     void loadDetail(username, controller);
+    void loadConnection(username, controller);
   }
 
   useEffect(() => {
@@ -348,6 +388,7 @@ export default function AclUsersPage({
   }
 
   function clearSelection() {
+    clearConnection();
     selectionAbort.current?.abort();
     toggleAbort.current?.abort();
     rotateAbort.current?.abort();
@@ -426,10 +467,143 @@ export default function AclUsersPage({
     }
   }
 
+  async function loadConnection(username: string, controller: AbortController) {
+    try {
+      const result = await fetchRedisUserConnection(username, { signal: controller.signal });
+      if (controller.signal.aborted) {
+        return;
+      }
+      if (result.status === 200) {
+        setConnection({
+          username,
+          saved: result.body.saved_credential?.status ?? "",
+          noVault: result.body.saved_credential?.reason === "not_configured",
+          maskedUrl: result.body.masked_url ?? "",
+          reach: urlReach(result.body.reach),
+        });
+        setConnectionError("");
+        return;
+      }
+      setConnection(null);
+      // Nobody connects as a protected user, and what else is wrong with the user stands above.
+      setConnectionError([401, 403, 404].includes(result.status) ? "" : loadMessage(result, urlMissing));
+    } catch (err) {
+      if (controller.signal.aborted || isAbortError(err)) {
+        return;
+      }
+      setConnection(null);
+      setConnectionError(loadMessage(null, urlMissing));
+    }
+  }
+
+  /** The saved credential, or null after it has said why there is none. */
+  async function revealCredential(username: string, controller: AbortController): Promise<ShownCredential | null> {
+    const result = await revealRedisUser(username, csrf, { signal: controller.signal });
+    if (controller.signal.aborted) {
+      return null;
+    }
+    const shown = result.status === 200 ? parseCredential(result.body.credential) : null;
+    if (shown) {
+      return shown;
+    }
+    if (result.status === 404) {
+      // The user is gone, or has another password by now, which the block says itself.
+      setConnection((current) => current && { ...current, saved: "missing" });
+      void loadDetail(username, controller);
+      return null;
+    }
+    setRevealError(result.status === 401 ? sessionExpired : errorMessage(result.body, noAnswer));
+    return null;
+  }
+
+  const busyElsewhere = toggling || rotating || editing || deleting;
+
+  async function handleReveal() {
+    if (!selected || revealing || busyElsewhere || ticket) {
+      return;
+    }
+    revealAbort.current?.abort();
+    const controller = new AbortController();
+    revealAbort.current = controller;
+    setCopying(false);
+    setRevealing(true);
+    setRevealError("");
+    try {
+      const shown = await revealCredential(selected, controller);
+      if (shown) {
+        setTicket(shown);
+      }
+    } catch (err) {
+      if (!controller.signal.aborted && !isAbortError(err)) {
+        setRevealError(noAnswer);
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setRevealing(false);
+      }
+    }
+  }
+
+  /**
+   * Copies the real URL: the password goes to the clipboard and nowhere else. The
+   * ticket opens only when the browser refuses the copy.
+   */
+  async function handleCopyUrl() {
+    if (!selected || copying || revealing || busyElsewhere) {
+      return;
+    }
+    setCopied(false);
+    setRevealError("");
+    if (ticket) {
+      const done = await copyText(ticket.url ?? "");
+      setCopied(done);
+      setRevealError(done ? "" : copyBlocked);
+      return;
+    }
+    revealAbort.current?.abort();
+    const controller = new AbortController();
+    revealAbort.current = controller;
+    setCopying(true);
+    let shown: ShownCredential | null = null;
+    let answered = false;
+    try {
+      const done = await copyTextFromPromise(async () => {
+        shown = await revealCredential(selected, controller);
+        answered = true;
+        if (!shown?.url) {
+          throw new Error("no url to copy");
+        }
+        return shown.url;
+      });
+      if (controller.signal.aborted) {
+        return;
+      }
+      if (done) {
+        setCopied(true);
+      } else {
+        setRevealError(copyBlocked);
+        setTicket(shown);
+      }
+    } catch (err) {
+      if (controller.signal.aborted || isAbortError(err)) {
+        return;
+      }
+      // Without a credential the reason is on the page already, unless there was no answer.
+      if (shown || !answered) {
+        setRevealError(noAnswer);
+      }
+    } finally {
+      if (revealAbort.current === controller) {
+        setCopying(false);
+      }
+    }
+  }
+
   function dismissTicket() {
     const name = pendingInspect;
     setTicket(null);
     setPendingInspect(null);
+    setRevealError("");
     if (name) {
       openDetails(name);
       return;
@@ -444,6 +618,7 @@ export default function AclUsersPage({
       setActionError("");
       inspectorRef.current?.focus();
       void loadDetail(username, controller);
+      void loadConnection(username, controller);
     }
   }
 
@@ -614,6 +789,7 @@ export default function AclUsersPage({
         setRotateOpen(false);
         setRotateError("");
         setTicket(shown);
+        setCopied(false);
         setNotSaved(result.body.acl_persisted === false ? username : null);
         return;
       }
@@ -819,15 +995,26 @@ export default function AclUsersPage({
     detail ??
     (loadingDetail && list.kind === "ok" ? (list.users.find((item) => item.username === selected) ?? null) : null);
 
+  function showTunnel() {
+    onSelectArticle("redis-connect", headingPlace("From another machine"));
+  }
+
+  function askToRotate(button: HTMLButtonElement) {
+    rotateOpener.current = button;
+    setRotateError("");
+    setRotateOpen(true);
+  }
+
   const notSavedAlert = notSaved !== null ? <NotSavedWarning /> : null;
   const ticketCard = ticket ? (
     <div className="browse-ticket">
       {notSavedAlert}
       <CredentialTicket
         credential={ticket}
+        notice={revealError}
         onDismiss={dismissTicket}
         onLeave={clearTicket}
-        onElsewhere={() => onSelectArticle("redis-connect", headingPlace("From another machine"))}
+        onElsewhere={showTunnel}
       />
     </div>
   ) : null;
@@ -890,9 +1077,10 @@ export default function AclUsersPage({
       {rotateOpen && detail ? (
         <RotatePasswordDialog
           username={detail.username}
+          saved={connection?.saved !== "not_available"}
           error={rotateError}
           submitting={rotating}
-          returnFocusRef={rotateRef}
+          returnFocusRef={rotateOpener}
           onCancel={() => {
             if (rotating) {
               return;
@@ -975,11 +1163,32 @@ export default function AclUsersPage({
               </div>
               {detail && list.kind === "ok" && !detail.protected ? (
                 <div className="form-actions">
+                  {connection?.saved === "present" ? (
+                    <button
+                      type="button"
+                      className="text-button"
+                      disabled={loadingDetail || busyElsewhere || ticket !== null}
+                      aria-disabled={revealing || undefined}
+                      onClick={() => void handleReveal()}
+                    >
+                      <Icon name="eye" size={16} />
+                      Reveal
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="text-button"
+                    disabled={loadingDetail || rotating || ticket !== null || editing || deleting || revealing}
+                    onClick={(event) => askToRotate(event.currentTarget)}
+                  >
+                    <Icon name="refresh" size={16} />
+                    Rotate
+                  </button>
                   <button
                     ref={editRef}
                     type="button"
                     className="text-button"
-                    disabled={loadingDetail || editing || toggling || rotating || deleting || ticket !== null}
+                    disabled={loadingDetail || busyElsewhere || ticket !== null}
                     onClick={() => {
                       setEditError("");
                       setEditOpen(true);
@@ -987,19 +1196,6 @@ export default function AclUsersPage({
                   >
                     <Icon name="sliders" size={16} />
                     Edit permissions
-                  </button>
-                  <button
-                    ref={rotateRef}
-                    type="button"
-                    className="text-button"
-                    disabled={loadingDetail || rotating || ticket !== null || editing || deleting}
-                    onClick={() => {
-                      setRotateError("");
-                      setRotateOpen(true);
-                    }}
-                  >
-                    <Icon name="refresh" size={16} />
-                    Rotate
                   </button>
                   <button
                     type="button"
@@ -1027,6 +1223,25 @@ export default function AclUsersPage({
               </p>
             ) : null}
             {detail && !ticket && notSaved === selected ? <NotSavedWarning /> : null}
+            {connectionError && !detailError ? (
+              <LoadProblem text={connectionError} onRetry={() => openDetails(selected)} />
+            ) : null}
+            {connection && detail && connection.maskedUrl !== "" ? (
+              <HowToConnect
+                connection={connection}
+                disabled={loadingDetail || busyElsewhere}
+                busy={copying || revealing}
+                copied={copied}
+                onCopy={() => void handleCopyUrl()}
+                onRotate={list.kind === "ok" && ticket === null && !loadingDetail && !busyElsewhere ? askToRotate : undefined}
+                onElsewhere={showTunnel}
+              />
+            ) : null}
+            {revealError && !ticket ? (
+              <p className="form-warning" role="alert">
+                {revealError}
+              </p>
+            ) : null}
             {shown ? <Access user={shown} queueKind={detail?.queue_kind ?? ""} onShowKeys={onShowKeys} /> : null}
             {loadingDetail && !detail ? <RulesSkeleton /> : null}
             {detail ? <Rules user={detail} /> : null}
@@ -1185,6 +1400,68 @@ function RulesSkeleton() {
         <span className="loading-line" />
       </div>
     </>
+  );
+}
+
+function HowToConnect({
+  connection,
+  disabled,
+  busy,
+  copied,
+  onCopy,
+  onRotate,
+  onElsewhere,
+}: {
+  connection: Connection;
+  disabled: boolean;
+  busy: boolean;
+  copied: boolean;
+  onCopy: () => void;
+  /** Left out while a new password cannot be made. */
+  onRotate?: (button: HTMLButtonElement) => void;
+  onElsewhere: () => void;
+}) {
+  const present = connection.saved === "present";
+  const missing = connection.saved === "missing";
+  return (
+    <div className="db-connect">
+      <dl>
+        <ConnectionRow
+          label="URL"
+          about="Signs in as this user"
+          url={connection.maskedUrl}
+          copy={present ? { disabled, busy, copied, onCopy } : undefined}
+        />
+      </dl>
+      {present ? (
+        <p className="muted-copy">The copied URL contains the real password.</p>
+      ) : missing || connection.noVault ? (
+        <p className="db-connect-why">
+          {missing
+            ? "Redgres has no password for this user that works, so it cannot copy the whole URL."
+            : "Redgres has no vault here to save passwords in, so it cannot copy the whole URL."}{" "}
+          <button
+            type="button"
+            className="doc-link"
+            disabled={!onRotate}
+            onClick={(event) => onRotate?.(event.currentTarget)}
+          >
+            Rotate
+          </button>{" "}
+          makes a new password and {missing ? "saves it" : "shows it once"}. The old one stops working then.
+        </p>
+      ) : (
+        <p className="db-connect-why">
+          Redgres keeps passwords in its vault in PostgreSQL and cannot reach it now, so it cannot copy the whole URL.
+        </p>
+      )}
+      <UrlReachNote engine="redis" count={1} reach={connection.reach} onElsewhere={onElsewhere} />
+      {copied ? (
+        <p className="visually-hidden" role="status">
+          URL copied.
+        </p>
+      ) : null}
+    </div>
   );
 }
 

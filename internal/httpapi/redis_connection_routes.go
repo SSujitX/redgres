@@ -21,7 +21,7 @@ const redisPasswordNotSaved = "Redgres has no password for this user that works.
 
 type redisConnectionBody struct {
 	Username        string                        `json:"username"`
-	SavedCredential postgresadmin.SavedCredential `json:"saved_credential" jsonschema:"present when the password can be shown with the reveal call, missing when only a new one helps"`
+	SavedCredential postgresadmin.SavedCredential `json:"saved_credential" jsonschema:"present when a password was saved, and the reveal call checks whether Redis still takes it. missing when only a new password helps"`
 	MaskedURL       string                        `json:"masked_url,omitempty"`
 	Reach           reach                         `json:"reach,omitempty"`
 	RequestID       string                        `json:"request_id"`
@@ -91,7 +91,7 @@ func (s *Server) handleRedisUserConnection(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	body := redisConnectionBody{Username: username, RequestID: requestID(r)}
-	body.SavedCredential = postgresadmin.SavedCredential{Status: "not_available", Reason: "vault_unavailable"}
+	body.SavedCredential = postgresadmin.NoVault()
 	if s.postgres != nil {
 		body.SavedCredential = s.postgres.RedisPasswordSaved(r.Context(), username)
 	}

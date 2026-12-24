@@ -1081,6 +1081,11 @@ function redisHitSearch(extra: Record<string, unknown> = {}) {
 }
 
 function unknownApi(url: string) {
+  // Every open Redis user asks for it. Its own tests are in AclUserConnection.test.tsx.
+  const redisUser = /^\/api\/v1\/redis\/users\/([^/]+)\/connection$/.exec(url)?.[1];
+  if (redisUser) {
+    return jsonResponse(200, { username: redisUser, saved_credential: { status: "not_available" } });
+  }
   if (url === "/api/v1/settings/changes") {
     return jsonResponse(200, { switches: [] });
   }
@@ -10197,8 +10202,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Rotate" }));
     const dialog = await screen.findByRole("dialog", { name: "Rotate password?" });
-    expect(dialog).toHaveTextContent(/old password stops working immediately and cannot be recovered/i);
-    expect(dialog).toHaveTextContent(/new one is shown once/i);
+    expect(dialog).toHaveTextContent("The old password stops working immediately. The new one is shown once.");
     const rotateNow = within(dialog).getByRole("button", { name: "Rotate now" });
     expect(rotateNow.className).not.toMatch(/danger/);
     expect(rotateNow.className).toMatch(/primary-button/);

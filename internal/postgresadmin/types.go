@@ -253,6 +253,12 @@ func vaultUnavailable() SavedCredential {
 	return SavedCredential{Status: "not_available", Reason: "vault_unavailable"}
 }
 
+// NoVault is for an installation without PostgreSQL or without the key of the vault: it
+// can never save a password, which is something else than a vault that does not answer.
+func NoVault() SavedCredential {
+	return SavedCredential{Status: "not_available", Reason: "not_configured"}
+}
+
 type SecuritySummary struct {
 	DatabaseCount         int  `json:"database_count"`
 	PublicConnectCount    int  `json:"public_connect_count"`

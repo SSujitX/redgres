@@ -163,6 +163,34 @@ export async function rotateRedisUser(username: string, csrf: string, init: Requ
   );
 }
 
+export type RedisUserConnection = {
+  username?: string;
+  saved_credential?: { status?: string; reason?: string };
+  masked_url?: string;
+  reach?: UrlReach;
+  request_id?: string;
+};
+
+export async function fetchRedisUserConnection(username: string, init: RequestInit = {}) {
+  return apiRequest<RedisUserConnection & ApiErrorBody>(
+    `/api/v1/redis/users/${encodeURIComponent(username)}/connection`,
+    init,
+  );
+}
+
+export type RedisRevealPayload = Pick<RedisCreateUserPayload, "resource" | "credential" | "request_id">;
+
+export async function revealRedisUser(username: string, csrf: string, init: RequestInit = {}) {
+  return apiRequest<RedisRevealPayload & ApiErrorBody>(
+    `/api/v1/redis/users/${encodeURIComponent(username)}/connection/reveal`,
+    {
+      ...init,
+      method: "POST",
+      csrf,
+    },
+  );
+}
+
 export type RedisPatchUserPayload = RedisToggleUserPayload;
 
 export type RedisPatchUserOptions = {

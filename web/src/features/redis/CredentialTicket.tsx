@@ -16,6 +16,8 @@ export type ShownCredential = {
   pooledUrl?: string;
   /** From where the URLs work. */
   reach?: UrlReach;
+  /** Redgres did not save the password, so this is the only time it is shown. */
+  oneTime?: boolean;
 };
 
 type Row = { label: string; copyName: string; value: string; about?: string };
@@ -46,7 +48,7 @@ export default function CredentialTicket({
   const titleRef = useRef<HTMLHeadingElement>(null);
   const [copyNotice, setCopyNotice] = useState<{ ok: boolean; label: string } | null>(null);
   const [passwordCopied, setPasswordCopied] = useState(false);
-  const oneTime = kind === "redis";
+  const oneTime = credential.oneTime === true;
   const { question, stay, leave } = useOneTime(oneTime, passwordCopied, onLeave);
 
   useEffect(() => {
@@ -67,21 +69,21 @@ export default function CredentialTicket({
   const identityCopy = pgadmin ? "Copy email" : "Copy username";
   const title = pgadmin ? (
     "pgAdmin login"
-  ) : postgres ? (
+  ) : oneTime ? (
+    "This password is shown once. Copy it now."
+  ) : (
     <>
       Connect as{" "}
       <span className="bidi-isolate identifier">
         <NameText value={credential.username} />
       </span>
     </>
-  ) : (
-    "This password is shown once. Copy it now."
   );
   const semantics = pgadmin
     ? "Redgres can show this login again from the server file."
-    : postgres
-      ? "Redgres can show this password again from the encrypted vault."
-      : "Redgres cannot show this Redis password again after you close this ticket. If you lose it, rotate it.";
+    : oneTime
+      ? "Redgres could not save this password, so it cannot show it again after you close this ticket. If you lose it, rotate it."
+      : "Redgres can show this password again from the encrypted vault.";
 
   const urls: Row[] = [];
   if (postgres && credential.directUrl) {

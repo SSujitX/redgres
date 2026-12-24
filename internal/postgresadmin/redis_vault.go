@@ -112,7 +112,7 @@ func (c PoolCatalog) DeleteRedisPassword(ctx context.Context, username string) e
 // and decrypts nothing.
 func (s *Service) RedisPasswordSaved(ctx context.Context, username string) SavedCredential {
 	if s == nil || s.catalog == nil || s.vaultKey == "" {
-		return vaultUnavailable()
+		return NoVault()
 	}
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()

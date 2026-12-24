@@ -5,7 +5,7 @@ import { permissions } from "../data/useChangeSwitches";
 export const actions = [
   { id: "read", label: "Read", about: "Rows. Redis keys, values, users." },
   { id: "provision", label: "Create and set up", about: "Databases. Redis users and their rights." },
-  { id: "credentials", label: "Show and renew passwords", about: "Redis passwords: renew only." },
+  { id: "credentials", label: "Show and renew passwords", about: "Databases. Redis users." },
   { id: "destructive", label: "Change and delete", about: "Rows, databases. Redis keys, users." },
 ] as const;
 
@@ -22,14 +22,14 @@ export const serverRights = [
 type ServiceId = (typeof services)[number]["id"];
 type ActionId = (typeof actions)[number]["id"];
 
-function verb(action: ActionId, where: readonly ServiceId[]): string {
+function verb(action: ActionId): string {
   switch (action) {
     case "read":
       return "read";
     case "provision":
       return "create and set up";
     case "credentials":
-      return where.includes("postgres") ? "show and renew passwords" : "renew passwords";
+      return "show and renew passwords";
     case "destructive":
       return "change and delete";
   }
@@ -54,7 +54,7 @@ export function rightsText(capabilities: readonly string[]): string {
         const having = services.filter((service) => capabilities.includes(`${service.id}.${id}`));
         return having.map((service) => service.id).join() === where.join();
       })
-      .map(({ id }) => verb(id, where));
+      .map(({ id }) => verb(id));
     if (verbs.length > 0) {
       const names = list(services.filter((service) => where.includes(service.id)).map((service) => service.label));
       parts.push(verbs.join() === "read" ? `Read ${names}` : `${sentence(verbs)} in ${names}`);

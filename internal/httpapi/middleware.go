@@ -62,7 +62,7 @@ func credentialBearingRequest(r *http.Request) bool {
 		return true
 	}
 	if strings.HasPrefix(path, "/api/v1/redis/users/") {
-		return strings.HasSuffix(path, "/credentials/rotate")
+		return strings.HasSuffix(path, "/credentials/rotate") || strings.HasSuffix(path, "/connection/reveal")
 	}
 	if strings.HasPrefix(path, "/api/v1/postgres/databases/") {
 		return strings.HasSuffix(path, "/connection/reveal") ||

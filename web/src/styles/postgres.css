@@ -38,9 +38,16 @@
   grid-area: 1 / 3 / span 2;
 }
 
-.db-connect > .muted-copy {
+.db-connect > :is(.muted-copy, .db-connect-why) {
   margin-top: var(--space-3);
   font-size: var(--text-sm);
+}
+
+/* Why there is nothing to copy, and what helps. */
+.db-connect-why {
+  max-width: 84ch;
+  color: var(--ink-soft);
+  text-wrap: pretty;
 }
 
 .db-connect-missing {
@@ -268,6 +275,16 @@
     align-self: start;
   }
 
+  /* Alone it has the room for its button beside both lines. */
+  .db-connect-row:only-child .masked-connection-url {
+    grid-area: 2 / 1 / auto / span 2;
+  }
+
+  .db-connect-row:only-child .db-connect-copy {
+    grid-area: 1 / 3 / span 2;
+    align-self: center;
+  }
+
   .db-connect-row + .db-connect-row {
     position: relative;
   }
@@ -330,7 +347,6 @@
   }
 
   .credential-ticket {
-    margin-inline: calc(var(--space-1) * -1);
     padding: var(--space-4);
   }
 

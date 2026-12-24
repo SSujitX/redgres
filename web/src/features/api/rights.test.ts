@@ -17,7 +17,7 @@ describe("rightsText", () => {
     expect(rightsText(["platform.read", "postgres.read"])).toBe("Read PostgreSQL");
     expect(rightsText(["postgres.read", "redis.read", "platform.logs"])).toBe("Read PostgreSQL and Redis. Read the logs");
     expect(rightsText(["postgres.read", "postgres.provision", "redis.credentials"])).toBe(
-      "Read, create and set up in PostgreSQL. Renew passwords in Redis",
+      "Read, create and set up in PostgreSQL. Show and renew passwords in Redis",
     );
     expect(rightsText([...all, "platform.logs", "audit.read"])).toBe(
       "Read, create and set up, show and renew passwords, change and delete in PostgreSQL and Redis. Read the logs and the audit log",

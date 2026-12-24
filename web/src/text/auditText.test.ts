@@ -24,6 +24,7 @@ const recorded = [
   "redis.user.update",
   "redis.user.enable",
   "redis.user.disable",
+  "redis.user.reveal",
   "redis.user.rotate",
   "redis.user.delete",
   "redis.keys.update",

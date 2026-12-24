@@ -1767,7 +1767,8 @@ The action is `redis.user.rotate`; target is the username; metadata is `username
 |---|---|---|
 | `present` | `""` | The vault has a password for this user. Whether Redis still takes it is checked by reveal, not here |
 | `missing` | `""` | The vault has none, or is one from 1.3 without the table |
-| `not_available` | `vault_unavailable` | There is no vault or no key for it, or the vault did not answer |
+| `not_available` | `vault_unavailable` | The vault did not answer |
+| `not_available` | `not_configured` | There is no vault: no PostgreSQL is set up, or the key of the vault is missing. No password is ever saved there |
 
 `masked_url` and `reach` do not depend on that. They name the same place as `credential.urls` of create, and are **omitted** only when the address of Redis is not known.
 

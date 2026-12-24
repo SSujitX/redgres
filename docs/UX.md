@@ -310,7 +310,7 @@ It answers how a program connects as this user. The reasons are in [ADR-023](dec
 - One row, **URL**, with stars for the password. **Copy** fetches the real URL and puts it in the clipboard without showing it. The button then says **Copied**. If the browser refuses the clipboard, the credential ticket opens so that the owner can copy there.
 - Below it: "The copied URL contains the real password." A URL that works on this server only says so and leads to the documentation about SSH tunnels, because the port of Redis stays closed.
 - **Reveal**, in the row of actions, opens the ticket with the URL, the user name and the password. It changes nothing.
-- Copy and Reveal need a saved password. Without one the row has no **Copy**, there is no **Reveal**, and the page says why. Redgres has no password for this user that works: it was made with 1.3 or earlier, or its password was changed elsewhere. **Rotate** makes a new one and saves it, and the old one stops working. Or the vault cannot be reached now.
+- Copy and Reveal need a saved password. Without one the row has no **Copy**, there is no **Reveal**, and the page says why. Redgres has no password for this user that works: it was made with 1.3 or earlier, or its password was changed elsewhere. **Rotate** makes a new one and saves it, and the old one stops working. Or the vault cannot be reached now. Or this installation has no vault; then Rotate shows the new password once.
 - Whether the saved password still works is known only when it is fetched. When Redis no longer takes it, it is not shown, and the page says from then on that there is none.
 - A protected user has neither the row nor the button.
 

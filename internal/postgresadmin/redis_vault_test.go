@@ -55,7 +55,11 @@ func TestRedisPasswordsWithoutAVault(t *testing.T) {
 		if _, err := service.RedisPassword(ctx, "worker"); !errors.Is(err, ErrUnavailable) {
 			t.Errorf("%s: read %v", name, err)
 		}
-		if got := service.RedisPasswordSaved(ctx, "worker"); got != vaultUnavailable() {
+		want := NoVault()
+		if name == "away" {
+			want = vaultUnavailable()
+		}
+		if got := service.RedisPasswordSaved(ctx, "worker"); got != want {
 			t.Errorf("%s: %+v", name, got)
 		}
 	}

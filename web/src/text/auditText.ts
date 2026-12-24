@@ -50,6 +50,7 @@ const actions: Record<string, string> = {
   "redis.user.update": "Edit permissions",
   "redis.user.enable": "Enable Redis user",
   "redis.user.disable": "Disable Redis user",
+  "redis.user.reveal": "Reveal Redis password",
   "redis.user.rotate": "Rotate Redis password",
   "redis.user.delete": "Delete Redis user",
   "redis.keys.update": "Change a Redis value",

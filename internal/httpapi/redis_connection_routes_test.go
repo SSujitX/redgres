@@ -48,8 +48,12 @@ func (f *redisConnectionFixture) send(method, path, body string, want int) map[s
 	if rec.Code != want {
 		f.t.Fatalf("%s %s = %d, want %d: %s", method, path, rec.Code, want, rec.Body)
 	}
-	if !strings.HasPrefix(rec.Header().Get("Cache-Control"), "no-store") {
-		f.t.Fatalf("%s %s: Cache-Control = %q", method, path, rec.Header().Get("Cache-Control"))
+	header := rec.Header()
+	if !strings.HasPrefix(header.Get("Cache-Control"), "no-store") {
+		f.t.Fatalf("%s %s: Cache-Control = %q", method, path, header.Get("Cache-Control"))
+	}
+	if path == redisRevealPath && (header.Get("Cache-Control") != "no-store, max-age=0" || header.Get("Pragma") != "no-cache") {
+		f.t.Fatalf("a password with the headers %v", header)
 	}
 	var got map[string]any
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
@@ -69,11 +73,18 @@ func (f *redisConnectionFixture) credential(method, path, body string, want int)
 
 func (f *redisConnectionFixture) saved() string {
 	f.t.Helper()
+	status, _ := f.savedAndReason()
+	return status
+}
+
+func (f *redisConnectionFixture) savedAndReason() (string, string) {
+	f.t.Helper()
 	got := f.send(http.MethodGet, redisConnectionPath, "", http.StatusOK)
 	if got["username"] != "project_a" || got["masked_url"] != "rediss://project_a:********@redis.example.com:6379/0" || got["reach"] != "network" {
 		f.t.Fatalf("connection = %v", got)
 	}
-	return got["saved_credential"].(map[string]any)["status"].(string)
+	saved := got["saved_credential"].(map[string]any)
+	return saved["status"].(string), saved["reason"].(string)
 }
 
 func (f *redisConnectionFixture) reveals() int {
@@ -169,18 +180,24 @@ func TestARedisUserFromBeforeHasNoSavedPassword(t *testing.T) {
 }
 
 func TestRedisUsersWorkWithoutTheVault(t *testing.T) {
-	for name, away := range map[string]func(f *redisConnectionFixture){
-		"PostgreSQL does not answer": func(f *redisConnectionFixture) { f.vault.VaultErr = postgresadmin.ErrUnavailable },
-		"no PostgreSQL":              func(f *redisConnectionFixture) { f.srv.postgres = nil },
+	policy := postgresadmin.NewPolicy(config.Config{})
+	for name, test := range map[string]struct {
+		away   func(f *redisConnectionFixture)
+		reason string
+	}{
+		"PostgreSQL does not answer": {func(f *redisConnectionFixture) { f.vault.VaultErr = postgresadmin.ErrUnavailable }, "vault_unavailable"},
+		"no PostgreSQL":              {func(f *redisConnectionFixture) { f.srv.postgres = nil }, "not_configured"},
+		"PostgreSQL not set up":      {func(f *redisConnectionFixture) { f.srv.postgres = postgresadmin.NewService(nil, policy) }, "not_configured"},
+		"no key for the vault":       {func(f *redisConnectionFixture) { f.srv.postgres = postgresadmin.NewService(f.vault, policy) }, "not_configured"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newRedisConnectionFixture(t)
-			away(f)
+			test.away(f)
 			if created := f.credential(http.MethodPost, "/api/v1/redis/users", redisCreateBody, http.StatusCreated); created["one_time"] != true {
 				t.Fatalf("not saved, and the answer hides it: %v", created)
 			}
-			if got := f.saved(); got != "not_available" {
-				t.Fatalf("saved credential = %s", got)
+			if status, reason := f.savedAndReason(); status != "not_available" || reason != test.reason {
+				t.Fatalf("saved credential = %s, %s", status, reason)
 			}
 			f.send(http.MethodPost, redisRevealPath, "", http.StatusServiceUnavailable)
 			f.send(http.MethodDelete, "/api/v1/redis/users/project_a", redisDeleteJSON("project_a", ownerPassword), http.StatusOK)

@@ -1,0 +1,250 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import AclUsersPage from "./AclUsersPage";
+
+const password = "canary-password-32-characters-xx";
+const url = `redis://app_a:${password}@127.0.0.1:6380/0`;
+const masked = "redis://app_a:********@127.0.0.1:6380/0";
+const users = ["app_a", "app_b", "default"].map((username) => ({
+  username,
+  enabled: true,
+  preset: "read-only",
+  protected: username === "default",
+  rule_fidelity: "exact",
+  key_pattern: `${username}:*`,
+}));
+
+let asked: string[];
+let clipboard: string[];
+
+type Answers = { saved?: string; reason?: string; reveal?: () => Response | Promise<Response>; connection?: () => Response; oneTime?: boolean };
+
+function stubApi({ saved = "present", reason = "", reveal, connection, oneTime = false }: Answers = {}) {
+  asked = [];
+  let has = saved;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      asked.push(`${init?.method ?? "GET"} ${path}`);
+      const username = path.split("/")[5] ?? "";
+      const credential = { username, password, one_time: oneTime, urls: { primary: url, reach: "server" } };
+      if (path.endsWith("/connection/reveal")) {
+        return reveal ? reveal() : Response.json({ credential });
+      }
+      if (path.endsWith("/connection")) {
+        if (connection) {
+          return connection();
+        }
+        return username === "default"
+          ? Response.json({ error: { code: "forbidden", message: "This Redis user is protected" } }, { status: 403 })
+          : Response.json({ username, saved_credential: { status: has, reason }, masked_url: masked.replace("app_a", username), reach: "server" });
+      }
+      if (path.endsWith("/credentials/rotate")) {
+        has = oneTime ? has : "present";
+        return Response.json({ credential, acl_persisted: true });
+      }
+      if (path === "/api/v1/redis/users") {
+        return Response.json({ state: "ok", users, truncated: false });
+      }
+      return Response.json({ state: "ok", user: { ...users.find((user) => user.username === username), commands: ["get"], categories: [] } });
+    }),
+  );
+}
+
+function stubClipboard(refuses = false) {
+  clipboard = [];
+  vi.stubGlobal("ClipboardItem", undefined);
+  Object.defineProperty(document, "execCommand", { configurable: true, value: () => false });
+  vi.stubGlobal("navigator", {
+    ...window.navigator,
+    clipboard: {
+      writeText: vi.fn(async (value: string) => {
+        if (refuses) {
+          throw new Error("refused");
+        }
+        clipboard.push(value);
+      }),
+    },
+  });
+}
+
+async function openUser(name = /app_a/) {
+  fireEvent.click(await screen.findByRole("button", { name }));
+  const details = await screen.findByRole("region", { name: "ACL user details" });
+  await within(details).findByText(/get/i);
+  return within(details);
+}
+
+beforeEach(() => {
+  stubApi();
+  stubClipboard();
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  Reflect.deleteProperty(document, "execCommand");
+});
+
+describe("the connection URL of a Redis user", () => {
+  it("copies the real one, and shows the password nowhere", async () => {
+    render(<AclUsersPage csrf="c" />);
+    const details = await openUser();
+    const copy = await details.findByRole("button", { name: "Copy URL" });
+    expect(document.querySelector(".masked-connection-url")).toHaveTextContent(masked);
+    expect(details.getByText(/^This URL works for programs on this server only\./)).toBeInTheDocument();
+    fireEvent.click(copy);
+    expect(await screen.findByRole("status")).toHaveTextContent("URL copied.");
+    expect(clipboard).toEqual([url]);
+    expect(copy).toHaveTextContent("Copied");
+    expect(document.body.innerHTML).not.toContain(password);
+    expect(asked.filter((request) => request.includes("reveal"))).toEqual(["POST /api/v1/redis/users/app_a/connection/reveal"]);
+  });
+
+  it("leads to the tunnel for another computer", async () => {
+    const onSelectArticle = vi.fn();
+    render(<AclUsersPage csrf="c" onSelectArticle={onSelectArticle} />);
+    const details = await openUser();
+    fireEvent.click(await details.findByRole("button", { name: "use an SSH tunnel" }));
+    expect(onSelectArticle).toHaveBeenCalledWith("redis-connect", expect.stringMatching(/another-machine/i));
+  });
+
+  it("opens the ticket when the browser refuses the copy", async () => {
+    stubClipboard(true);
+    render(<AclUsersPage csrf="c" />);
+    const details = await openUser();
+    fireEvent.click(await details.findByRole("button", { name: "Copy URL" }));
+    const ticket = await screen.findByRole("alertdialog", { name: "Connect as app_a" });
+    expect(ticket).toHaveTextContent("The browser blocked the copy. Use the copy buttons below.");
+    expect(ticket).toHaveTextContent(url);
+    fireEvent.click(within(ticket).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(document.body.innerHTML).not.toContain(password));
+    expect(screen.queryByText(/browser blocked/)).not.toBeInTheDocument();
+  });
+
+  it("shows the password with Reveal, until it is closed or another user opens", async () => {
+    render(<AclUsersPage csrf="c" />);
+    let details = await openUser();
+    fireEvent.click(await details.findByRole("button", { name: "Reveal" }));
+    let ticket = await screen.findByRole("alertdialog", { name: "Connect as app_a" });
+    expect(ticket).toHaveTextContent(password);
+    expect(details.getByRole("button", { name: "Rotate" })).toBeDisabled();
+    fireEvent.click(within(ticket).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(document.body.innerHTML).not.toContain(password));
+
+    fireEvent.click(await details.findByRole("button", { name: "Reveal" }));
+    ticket = await screen.findByRole("alertdialog");
+    fireEvent.click(screen.getByRole("button", { name: /app_b/ }));
+    await waitFor(() => expect(document.body.innerHTML).not.toContain(password));
+    details = within(await screen.findByRole("region", { name: "ACL user details" }));
+    expect(await details.findByRole("button", { name: "Copy URL" })).toHaveTextContent("Copy");
+  });
+
+  it("shows nothing when another user was opened before the answer came", async () => {
+    let answer = (_: Response) => {};
+    stubApi({ reveal: () => new Promise<Response>((resolve) => (answer = resolve)) });
+    render(<AclUsersPage csrf="c" />);
+    const details = await openUser();
+    fireEvent.click(await details.findByRole("button", { name: "Reveal" }));
+    fireEvent.click(screen.getByRole("button", { name: /app_b/ }));
+    await act(async () => answer(Response.json({ credential: { username: "app_a", password, urls: { primary: url } } })));
+    expect(document.body.innerHTML).not.toContain(password);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("a Redis user without a saved password", () => {
+  it("says so, and leads to a new one that is saved", async () => {
+    stubApi({ saved: "missing" });
+    render(<AclUsersPage csrf="c" />);
+    const details = await openUser();
+    const note = await details.findByText(/^Redgres has no password for this user that works/);
+    expect(document.querySelector(".masked-connection-url")).toHaveTextContent(masked);
+    expect(details.queryByRole("button", { name: "Copy URL" })).not.toBeInTheDocument();
+    expect(details.queryByRole("button", { name: "Reveal" })).not.toBeInTheDocument();
+
+    const inNote = within(note).getByRole("button", { name: "Rotate" });
+    fireEvent.click(inNote);
+    const dialog = screen.getByRole("dialog", { name: "Rotate password?" });
+    expect(dialog).toHaveTextContent("The new one is saved in the encrypted vault.");
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(inNote).toHaveFocus();
+
+    fireEvent.click(inNote);
+    fireEvent.change(screen.getByLabelText("Confirm username"), { target: { value: "app_a" } });
+    fireEvent.click(screen.getByRole("button", { name: "Rotate now" }));
+    const ticket = await screen.findByRole("alertdialog", { name: "Connect as app_a" });
+    fireEvent.click(within(ticket).getByRole("button", { name: "Done" }));
+    expect(await details.findByRole("button", { name: "Copy URL" })).toBeEnabled();
+    expect(details.queryByText(/no password for this user/)).not.toBeInTheDocument();
+  });
+
+  it("finds out with the copy that the saved one no longer works", async () => {
+    stubApi({ reveal: () => Response.json({ error: { code: "not_found", message: "Redgres has no password for this user that works." } }, { status: 404 }) });
+    render(<AclUsersPage csrf="c" />);
+    const details = await openUser();
+    fireEvent.click(await details.findByRole("button", { name: "Copy URL" }));
+    expect(await details.findByText(/^Redgres has no password for this user that works/)).toBeInTheDocument();
+    expect(details.queryByRole("button", { name: "Copy URL" })).not.toBeInTheDocument();
+    expect(details.queryByRole("alert")).not.toBeInTheDocument();
+    expect(clipboard).toEqual([]);
+  });
+
+  it("says that the vault cannot be reached, and that a new password is shown once then", async () => {
+    stubApi({ saved: "not_available", oneTime: true });
+    render(<AclUsersPage csrf="c" />);
+    const details = await openUser();
+    expect(await details.findByText(/cannot reach it now/)).toBeInTheDocument();
+    fireEvent.click(details.getByRole("button", { name: "Rotate" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("The new one is shown once.");
+    fireEvent.change(screen.getByLabelText("Confirm username"), { target: { value: "app_a" } });
+    fireEvent.click(screen.getByRole("button", { name: "Rotate now" }));
+    expect(await screen.findByRole("alertdialog", { name: "This password is shown once. Copy it now." })).toBeInTheDocument();
+  });
+
+  it("does not speak of a vault that is only away where there is none", async () => {
+    stubApi({ saved: "not_available", reason: "not_configured", oneTime: true });
+    render(<AclUsersPage csrf="c" />);
+    const details = await openUser();
+    const note = await details.findByText(/^Redgres has no vault here/);
+    expect(note).toHaveTextContent("Rotate makes a new password and shows it once. The old one stops working then.");
+    expect(within(note).getByRole("button", { name: "Rotate" })).toBeEnabled();
+    expect(details.queryByRole("button", { name: "Copy URL" })).not.toBeInTheDocument();
+  });
+});
+
+describe("when the connection cannot be shown", () => {
+  it("says nothing about a protected user, and offers no way in", async () => {
+    render(<AclUsersPage csrf="c" />);
+    const details = await openUser(/default/);
+    await waitFor(() => expect(asked).toContain("GET /api/v1/redis/users/default/connection"));
+    expect(details.queryByText("URL")).not.toBeInTheDocument();
+    expect(details.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps the rest of the user, and can be asked again", async () => {
+    let down = true;
+    stubApi({
+      connection: () =>
+        down
+          ? Response.json({ error: { code: "dependency_unavailable", message: "Redis is unavailable" } }, { status: 503 })
+          : Response.json({ saved_credential: { status: "present" }, masked_url: masked, reach: "network" }),
+    });
+    render(<AclUsersPage csrf="c" />);
+    const details = await openUser();
+    expect(await details.findByRole("alert")).toHaveTextContent("the connection URL cannot be shown");
+    down = false;
+    fireEvent.click(details.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("button", { name: "Copy URL" })).toBeInTheDocument();
+  });
+
+  it("says why the password was not shown", async () => {
+    stubApi({ reveal: () => Response.json({ error: { code: "dependency_unavailable", message: "The saved passwords are unavailable" } }, { status: 503 }) });
+    render(<AclUsersPage csrf="c" />);
+    const details = await openUser();
+    fireEvent.click(await details.findByRole("button", { name: "Reveal" }));
+    expect(await details.findByRole("alert")).toHaveTextContent("The saved passwords are unavailable");
+    fireEvent.click(details.getByRole("button", { name: "Copy URL" }));
+    await waitFor(() => expect(asked.filter((request) => request.includes("reveal"))).toHaveLength(2));
+    expect(await details.findByRole("alert")).toHaveTextContent("The saved passwords are unavailable");
+  });
+});
