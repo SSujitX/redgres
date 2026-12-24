@@ -385,14 +385,50 @@ main {
 }
 
 /* Beside the words only the page itself shows, without the menu that is the same everywhere. The link opens all of it.
-   The pictures are 1440 by 900 and 390 by 844. */
+   The pictures are 1440 by 900 and 390 by 844. How much of the height shows is chosen so that no line is cut in half. */
+.row .shot {
+  --tall: 838;
+  --tall-phone: 650;
+}
+
+.row .shot-database {
+  --tall: 564;
+  --tall-phone: 630;
+}
+
+.row .shot-rows {
+  --tall-phone: 679;
+}
+
+.row .shot-keys {
+  --tall: 804;
+  --tall-phone: 680;
+}
+
+.row .shot-stats {
+  --tall: 818;
+  --tall-phone: 735;
+}
+
+.row .shot-logs {
+  --tall-phone: 718;
+}
+
+.row .shot-api {
+  --tall: 564;
+}
+
+.row .shot-settings {
+  --tall: 787;
+}
+
 @media (min-width: 600px) {
-  .row .shot {
-    aspect-ratio: 1174 / 838;
+  .shot-overview {
+    aspect-ratio: 1440 / 890;
   }
 
-  .row .shot-low {
-    aspect-ratio: 1174 / 572;
+  .row .shot {
+    aspect-ratio: 1174 / var(--tall);
   }
 
   .row .shot img {
@@ -403,8 +439,12 @@ main {
 }
 
 @media (max-width: 599px) {
+  .shot-overview {
+    aspect-ratio: 390 / 799;
+  }
+
   .row .shot {
-    aspect-ratio: 390 / 700;
+    aspect-ratio: 390 / var(--tall-phone);
   }
 
   .row .shot img {
