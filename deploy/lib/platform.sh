@@ -67,7 +67,7 @@ redgres_is_rhel() {
 }
 
 # The system in the words of its makers, for the first line of the screen.
-redgres_system_name() {
+redgres_system_title() {
   local name="${REDGRES_OS_ID:-}"
   case "${name}" in
     ubuntu) name=Ubuntu ;;

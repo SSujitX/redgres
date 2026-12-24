@@ -1518,7 +1518,7 @@ redgres_name_release() {
 
 redgres_live_title() {
   REDGRES_TITLE="Redgres${REDGRES_RELEASE:+ ${REDGRES_RELEASE}}"
-  REDGRES_TITLE_NOTE="$(redgres_system_name)"
+  REDGRES_TITLE_NOTE="$(redgres_system_title)"
   redgres_to_log "${REDGRES_TITLE} on ${REDGRES_TITLE_NOTE} (${REDGRES_OS_CODENAME:-}, $(/usr/bin/uname -r))"
   # The script that started this one has shown it already.
   [[ "${REDGRES_INSTALL_TITLE_SHOWN:-}" != 1 ]] || return 0
