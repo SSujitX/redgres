@@ -24,7 +24,7 @@ One command installs everything, and one screen shows how far it is. You create 
 
 ### Fixed
 
-- After a crash or a power failure, Redgres could lose what it had recorded since its last backup or the last `redgres` command on the server: its settings, API keys, a new password of the console, the audit log. Every version since 1.1.7 had this fault. It touched only the records of Redgres, never PostgreSQL or Redis. A normal restart and the upgrade keep everything.
+- After a crash or a power failure, Redgres could lose what it had recorded since its last backup or the last `redgres` command on the server: its settings, API keys, a new password of the console, the audit log. Every version so far had this fault. It touched only the records of Redgres, never PostgreSQL or Redis. A normal restart and the upgrade keep everything.
 - `upgrade.sh` completes an installation that was made with an older clone of this repository. Its installer takes the newest program, but not the helpers of the console, and the upgrade then said "Already up to date".
 - After an upgrade, the summary no longer says that port 8989 is open when it is closed for good. It names the way in that works, and the rollback command that needs no clone.
 
