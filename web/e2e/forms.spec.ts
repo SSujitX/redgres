@@ -254,6 +254,12 @@ test("links, choices, switches and search fields answer the pointer, and what is
   await answers(page.getByRole("button", { name: "Live stats" }), "text-decoration-color");
   await page.goto("/settings");
   await answers(page.getByRole("combobox", { name: "Audit log" }), "border-top-color");
+  await page.route("**/api/v1/redis/keys**", (route) =>
+    route.fulfill({ json: { keys: [{ id: "1", name: "locale", printable: true, type: "string", ttl_ms: null, size_bytes: 64, length: 2, preview: "en" }], cursor: "" } }),
+  );
+  await page.route("**/api/v1/redis/keys/groups**", (route) =>
+    route.fulfill({ json: { prefix: "", groups: [], single: 1, scanned: 1, db_size: 1, complete: true } }),
+  );
   await page.goto("/redis/keys");
   await answers(page.getByRole("searchbox", { name: "Search keys" }), "border-top-color");
   await page.goto("/logs");

@@ -50,10 +50,8 @@ test("nothing stands beside the sign-in page, and the logo and the button of the
     expect(right, `${width}px`).toBe(width);
   }
   // A low window scrolls, and its bar stands on the ground of the drawing.
-  const grounds = await page.evaluate(() =>
-    [document.documentElement, document.querySelector(".login-art")!].map((node) => getComputedStyle(node).backgroundColor),
-  );
-  expect(grounds[0]).toBe(grounds[1]);
+  const ground = (selector: string) => page.locator(selector).evaluate((node) => getComputedStyle(node).backgroundColor);
+  await expect.poll(() => ground("html")).toBe(await ground(".login-art"));
 
   await page.setViewportSize({ width: 360, height: 800 });
   await waitForLogin(page);

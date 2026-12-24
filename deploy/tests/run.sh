@@ -3124,11 +3124,11 @@ fi
 
 tls_helper_rc=0
 (
-  # A host may have an account postgres; this test writes no file of another account.
+  # A host may have PostgreSQL. This test writes no file of its account and reloads no cluster.
   mkdir -p "${tmpdir}/tls-helpers/systemd"
   for helper in issue-tls.sh redgres-copy-certs.sh; do
-    grep -q '/usr/bin/getent passwd' "${deploy_dir}/systemd/${helper}" || exit 1
-    sed 's#/usr/bin/getent passwd#/usr/bin/false#' "${deploy_dir}/systemd/${helper}" >"${tmpdir}/tls-helpers/systemd/${helper}"
+    grep -q '/usr/bin/getent passwd' "${deploy_dir}/systemd/${helper}" && grep -q 'command -v pg_ctlcluster' "${deploy_dir}/systemd/${helper}" || exit 1
+    sed -e 's#/usr/bin/getent passwd#/usr/bin/false#' -e 's#command -v pg_ctlcluster#false#' "${deploy_dir}/systemd/${helper}" >"${tmpdir}/tls-helpers/systemd/${helper}"
   done
   deploy_dir="${tmpdir}/tls-helpers"
   req="${tmpdir}/tls-issue.request"

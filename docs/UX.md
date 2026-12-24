@@ -52,7 +52,7 @@ A dash marks a page that stands alone in the menu.
 
 ### Health mark
 
-- The words are **Healthy**, **Degraded**, **No answer** and **Checking health**.
+- The words are **Healthy**, **Degraded**, **No answer** and **Checking**.
 - It is never green when nobody knows. Without an answer of the server the word is **No answer**, on every page.
 - Healthy means that Redgres state, PostgreSQL direct, PgBouncer and Redis each report reachable or are not set up. Tool links do not count.
 - It stands in the top bar on every page and opens Health and backups. The word stands beside the mark at every width, and each word has a mark of its own shape. A screen reader hears "Health: Healthy. Open Health and backups", and every change by itself.

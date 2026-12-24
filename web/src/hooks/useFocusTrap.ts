@@ -30,9 +30,9 @@ export function returnFocus(target: HTMLElement | null | undefined) {
   }
 }
 
-/** Whether a control shows while the dialog still stands at its top. The bar with the actions covers the end of it. */
+/** Whether a control shows while the dialog still stands at its top. The bar with the actions covers the end of it, and always shows. */
 function inFirstView(root: HTMLElement, control: HTMLElement): boolean {
-  const covered = parseFloat(getComputedStyle(root).scrollPaddingBottom) || 0;
+  const covered = control.closest(".form-actions") ? 0 : parseFloat(getComputedStyle(root).scrollPaddingBottom) || 0;
   return control.getBoundingClientRect().bottom <= root.getBoundingClientRect().bottom - covered;
 }
 
