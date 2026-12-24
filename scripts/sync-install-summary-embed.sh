@@ -95,7 +95,7 @@ for name in install.sh upgrade.sh install-dev.sh; do
   sync_file "${target}" "${BEGIN}" "${END}" embed_block
 done
 
-for name in install.sh; do
+for name in install.sh install-dev.sh; do
   sync_file "${ROOT}/${name}" "${UI_BEGIN}" "${UI_END}" embed_ui
   sync_file "${ROOT}/${name}" "${COMMON_BEGIN}" "${COMMON_END}" embed_common
 done

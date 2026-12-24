@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# The public install.sh from its first question to the start of the installer (ADR-022).
-# Runs the whole real script through a pipe, as curl | bash does, with every path below a
-# temporary root, a curl that serves files of this test, and an installer that only writes
-# down how it was started. terminal.py types and looks at the screen. Needs python3.
+# The public install.sh and install-dev.sh from the first question to the start of the
+# installer (ADR-022). Runs the whole real script through a pipe, as curl | bash does, with
+# every path below a temporary root, a curl that serves files of this test, and an installer
+# that only writes down how it was started. terminal.py types and looks at the screen. Needs python3.
 set -euo pipefail
 umask 022
 
@@ -29,6 +29,7 @@ check() {
 printed() { grep -Fq -- "$1" "${R}/out"; }
 not_printed() { ! printed "$1"; }
 started_with() { [[ "$(cat "${R}/started/args" 2>/dev/null)" == "$1" ]]; }
+printed_again() { [[ "$(cat "${R}/started/again")" == *"$1"* ]]; }
 not_started() { [[ ! -e "${R}/started" ]]; }
 # Nothing but what the test put there.
 unchanged() { [[ "$(cd "${R}" && find opt etc var run | LC_ALL=C sort)" == "$(cat "${R}/before")" ]]; }
@@ -62,9 +63,11 @@ fi
 size="$(stat -c %s "${file}")"
 # GitHub sends every download to another address first.
 [[ -z "${headers}" ]] || printf 'HTTP/2 302\r\ncontent-length: 0\r\n\r\nHTTP/2 200\r\nContent-Length: %s\r\n\r\n' "${size}" >"${headers}"
+# For the source of a commit it does not say how much it is.
+[[ -z "${headers}" || "${url}" != *codeload* ]] || printf 'HTTP/2 200\r\n\r\n' >"${headers}"
 if [[ -z "${out}" ]]; then
   cat "${file}"
-elif [[ -e "${R}/slow" && "${file}" == *.tar.gz ]]; then
+elif [[ -e "${R}/slow" && "${url}" == *tar.gz* ]]; then
   echo "$$" >"${R}/downloading"
   for part in 0 1 2 3 4; do
     dd if="${file}" bs="$((size / 5 + 1))" skip="${part}" count=1 status=none
@@ -82,6 +85,33 @@ FAKE
 cat >"${work}/bin/chown" <<'FAKE'
 #!/bin/sh
 echo "chown $*" >>"${R}/calls"
+FAKE
+cat >"${work}/bin/findmnt" <<'FAKE'
+#!/bin/sh
+cat "${R}/mount-options" 2>/dev/null || echo rw,relatime
+FAKE
+# The unit of a build: the folder at /mnt, an environment of its own, and nothing left of it
+# afterwards. Whoever ends systemd-run does not end the unit.
+cat >"${work}/bin/systemd-run" <<'FAKE'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >"${R}/unit"
+while [[ "$1" == -* ]]; do
+  if [[ "$1" == -p ]]; then
+    [[ "$2" != BindReadOnlyPaths=*:/mnt ]] || { from="${2#*=}" && ln -sfn "${from%:/mnt}" "${R}/mnt"; }
+    shift
+  fi
+  shift
+done
+setsid env -i PATH=/usr/bin:/bin R="${R}" bash -c '"$@"; rc=$?; rm -rf "${R}"/var/tmp/*; rm -f "${R}/unit-pid" "${R}/mnt"; exit "${rc}"' - "$@" &
+echo "$!" >"${R}/unit-pid"
+wait "$!"
+FAKE
+cat >"${work}/bin/systemctl" <<'FAKE'
+#!/usr/bin/env bash
+echo "systemctl $*" >>"${R}/calls"
+[[ "$1 $2" == "stop redgres-build-"* && -f "${R}/unit-pid" ]] || exit 0
+kill -9 -- "-$(cat "${R}/unit-pid")"
+rm -rf "${R}"/var/tmp/* "${R}/mnt" "${R}/unit-pid"
 FAKE
 chmod +x "${work}/bin/"*
 
@@ -107,6 +137,8 @@ if [[ -e "${R}/installer-asks" ]]; then
   read -rsn1 _ </dev/tty
 fi
 [[ ! -e "${R}/installer-record" ]] || { mkdir -p -m 700 "${R}/var/lib/redgres-install"; cp "${R}/installer-record" "${R}/var/lib/redgres-install/journal"; }
+printf '%s' "${REDGRES_UPDATE_REPAIR:-}" >"${R}/started/repair"
+# --release-tarball
 echo "the installer of Redgres $(cat "${0%/*}/../VERSION")"
 exit "$(cat "${R}/installer-ends" 2>/dev/null || echo 0)"
 FAKE
@@ -158,22 +190,103 @@ write(sys.argv[3], ["1.3.0", "1.2.3", "1.0.0"], 2)
 write(sys.argv[4], ["1.2.3"], 2)
 PY
 
+# --- code that is not released ---
+newest=8401892c5a7d41c0b1f2e3d4c5b6a79808f7e6d5
+older=1234567890abcdef1234567890abcdef12345678
+stranger=f00df00df00df00df00df00df00df00df00df00d
+make_tool() { # ADDRESS FOLDER PROGRAM...
+  local stage="${work}/tool" program
+  rm -rf "${stage}"
+  mkdir -p "${stage}/$2/bin" "${work}/web/${1%/*}"
+  for program in "${@:3}"; do
+    printf '#!/bin/sh\necho "%s $*"\n' "${program}" >"${stage}/$2/bin/${program}"
+    chmod +x "${stage}/$2/bin/${program}"
+  done
+  tar -C "${stage}" -czf "${work}/web/$1" "$2"
+  sha256sum <"${work}/web/$1" | cut -d' ' -f1
+}
+go_version="$(sed -n 's/^GO_VERSION=//p' "${repo}/install-dev.sh")"
+node_version="$(sed -n 's/^NODE_VERSION=//p' "${repo}/install-dev.sh")"
+go_sum="$(make_tool "go.dev/dl/go${go_version}.linux-amd64.tar.gz" go go)"
+node_sum="$(make_tool "nodejs.org/dist/v${node_version}/node-v${node_version}-linux-x64.tar.gz" "node-v${node_version}-linux-x64" node npm)"
+# ARGS: SHA STATUS NAME... What GitHub says to compare/NAME...master, in the order it says it.
+make_answer() {
+  local name
+  mkdir -p "${work}/web/api.github.com/repos/SSujitX/redgres/compare"
+  for name in "${@:3}"; do
+    cat >"${work}/web/api.github.com/repos/SSujitX/redgres/compare/${name}...master?per_page=1&page=2" <<EOF
+{
+  "url": "https://api.github.com/repos/SSujitX/redgres/compare/${name}...master",
+  "base_commit": {
+    "sha": "$1",
+    "commit": {
+      "author": { "name": "A", "date": "2025-01-01T00:00:00Z" },
+      "committer": { "name": "B", "date": "2026-12-24T09:28:13Z" },
+      "message": "it says \"sha\": \"${stranger}\", \"date\": \"2020-02-02T00:00:00Z\", \"status\": \"identical\"",
+      "tree": { "sha": "106e60e3d22dd1f9eb34b6089a33e87afacbcd39" }
+    }
+  },
+  "merge_base_commit": { "sha": "$1", "commit": { "committer": { "date": "2026-12-24T09:28:13Z" } } },
+  "status": "$2",
+  "ahead_by": 0,
+  "commits": []
+}
+EOF
+  done
+}
+make_answer "${newest}" identical master "${newest}" "${newest:0:8}"
+make_answer "${older}" ahead "${older}"
+make_answer "${stranger}" diverged "${stranger}"
+# Its build-release.sh looks at what it was given, and brings an archive that was made here.
+make_source() { # SHA
+  local stage="${work}/source"
+  rm -rf "${stage}"
+  mkdir -p "${stage}/redgres-$1/deploy" "${work}/web/codeload.github.com/SSujitX/redgres/tar.gz"
+  cat >"${stage}/redgres-$1/deploy/build-release.sh" <<'FAKE'
+#!/usr/bin/env bash
+set -euo pipefail
+echo "Building web assets..."
+npm ci
+printf '\033[31mred\033[0m \302\2331m\n'
+! { : >&3; } 2>/dev/null || { echo "the pipe for the archive is open"; exit 3; }
+[[ ! -e "${R}/build-slow" ]] || { echo "$$" >"${R}/building" && sleep "$(cat "${R}/build-slow")"; }
+echo "Building linux/amd64 binary (version $1)..."
+go build
+{ env && pwd; } >"${R}/build-env"
+stat -L -c '%a' "${R}/mnt" "${R}"/mnt/* | sort -u | tr '\n' ' ' >"${R}/build-folder"
+[[ ! -e "${R}/build-fails" ]] || { seq -f 'line %g' 30 && echo "npm error no space left" >&2 && exit 7; }
+mkdir -p dist/release
+from="${R%/*}/web/github.com/SSujitX/redgres/releases/download/v$1"
+[[ ! -e "${R}/build-brings" ]] || from="${R}/build-brings"
+cp "${from}/redgres_$1_linux_amd64.tar.gz" "${from}/SHA256SUMS" dist/release/
+echo "Wrote dist/release"
+FAKE
+  tar -C "${stage}" -czf "${work}/web/codeload.github.com/SSujitX/redgres/tar.gz/$1" "redgres-$1"
+  make_release "0.0.0-dev.${1:0:8}"
+}
+make_source "${newest}"
+make_source "${older}"
+
 # --- a server ---
 new_server() { # NAME [ID VERSION_ID CODENAME]
   R="${work}/$1"
   export R
-  mkdir -p "${R}"/{opt,etc/systemd/system,var/lib,run/systemd/system,web}
+  mkdir -p "${R}"/{opt,etc/systemd/system,var/lib,var/tmp,run/systemd/system,web}
   printf 'ID=%s\nVERSION_ID="%s"\nVERSION_CODENAME=%s\nPRETTY_NAME="Some %s"\n' "${2:-ubuntu}" "${3:-24.04}" "${4-noble}" "${2:-ubuntu}" >"${R}/etc/os-release"
   : >"${R}/calls"
   prepare
 }
 # Everything the script touches is below R; the test may run without root.
 prepare() {
-  sed -E -e "s#(^|[^A-Za-z0-9._}/])/(opt|etc|var|run)/#\1${R}/\2/#g" \
-    -e 's# -o root -g root# #' \
-    -e 's#\[\[ "\$\{EUID\}" -eq 0 \]\] \|\| die#[[ ! -e "${R}/no-root" ]] || die#' \
-    -e 's#/dev/tcp/127.0.0.1/5432#/dev/tcp/127.0.0.1/$(cat "${R}/postgres-port" 2>/dev/null || echo 1)#' \
-    "${repo}/install.sh" >"${R}/install.sh"
+  local script
+  for script in install.sh install-dev.sh; do
+    sed -E -e "s#(^|[^A-Za-z0-9._}/])/(opt|etc|var|run|mnt)/#\1${R}/\2/#g" \
+      -e 's# -o root -g root# #' \
+      -e 's#\[\[ "\$\{EUID\}" -eq 0 \]\] \|\| die#[[ ! -e "${R}/no-root" ]] || die#' \
+      -e 's#/dev/tcp/127.0.0.1/5432#/dev/tcp/127.0.0.1/$(cat "${R}/postgres-port" 2>/dev/null || echo 1)#' \
+      -e "s/^GO_SHA256=.*/GO_SHA256=${go_sum}/; s/^NODE_SHA256=.*/NODE_SHA256=${node_sum}/; s/^BUILD_(MEMORY|DISK)=.*/BUILD_\1=1/" \
+      "${repo}/${script}" >"${R}/${script}"
+  done
 }
 remember() { (cd "${R}" && find opt etc var run | LC_ALL=C sort) >"${R}/before"; }
 # curl | sudo bash without any terminal, as from cron.
@@ -181,11 +294,13 @@ install() {
   remember
   rc=0
   # shellcheck disable=SC2016
-  PATH="${work}/bin:${PATH}" SUDO_USER="${SUDO_USER-somebody}" setsid -w bash -c 'cat "${R}/install.sh" | bash -s -- "$@"' - "$@" </dev/null >"${R}/out" 2>&1 || rc=$?
+  PATH="${work}/bin:${PATH}" SCRIPT="${SCRIPT:-install.sh}" SUDO_USER="${SUDO_USER-somebody}" \
+    setsid -w bash -c 'cat "${R}/${SCRIPT}" | bash -s -- "$@"' - "$@" </dev/null >"${R}/out" 2>&1 || rc=$?
   # Paths and commands as on a real server.
   sed -i "s#${R}/#/#g" "${R}/out"
   [[ ! -d "${R}/started" ]] || sed -i "s#${R}/#/#g" "${R}/started/again"
 }
+install_dev() { SCRIPT=install-dev.sh install "$@"; }
 installed() { # VERSION
   mkdir -p "${R}/opt/redgres/releases/$1" "${R}/etc/redgres"
   printf '#!/bin/sh\n' >"${R}/opt/redgres/releases/$1/redgres"
@@ -220,20 +335,24 @@ def server(name, **files):
     """A new server; R is its root."""
     root = f"{work}/{name}"
     subprocess.run(["cp", "-a", f"{work}/screen", root], check=True)
-    script = open(f"{root}/install.sh").read().replace(f"{work}/screen/", f"{root}/")
-    open(f"{root}/install.sh", "w").write(script)
+    for script in ("install.sh", "install-dev.sh"):
+        text = open(f"{root}/{script}").read().replace(f"{work}/screen/", f"{root}/")
+        open(f"{root}/{script}", "w").write(text)
     for path, text in files.items():
         open(f"{root}/{path.replace('_', '-')}", "w").write(text)
     return root
 
-def start(root, options="", cols=80, rows=30, **env):
+def start(root, options="", cols=80, rows=30, script="install.sh", **env):
     environment = {"PATH": f"{work}/bin:{os.environ['PATH']}", "SUDO_USER": "somebody", "R": root, **env}
     # What the person sees and has afterwards.
     after = 'printf "\\nended with %s,%s\\n" "${PIPESTATUS[1]}" "$(stty -a | grep -o -- "-\\?echo ")"'
-    return Terminal(["bash", "-c", f'cat "$R/install.sh" | bash -s -- {options}; {after}'], cols=cols, rows=rows, env=environment)
+    return Terminal(["bash", "-c", f'cat "$R/{script}" | bash -s -- {options}; {after}'], cols=cols, rows=rows, env=environment)
 
 def left(root):
-    return subprocess.run(["find", f"{root}/opt", f"{root}/var", f"{root}/etc/redgres"], capture_output=True, text=True).stdout.split()
+    found = subprocess.run(["find", f"{root}/opt", f"{root}/var", f"{root}/etc/redgres"], capture_output=True, text=True).stdout.split()
+    return sorted(path[len(root):] for path in found)
+
+NOTHING = ["/opt", "/var", "/var/lib", "/var/tmp"]
 
 def started(root, name="args"):
     try:
@@ -277,7 +396,7 @@ def _():
     is_(started(root), "--release-tarball WORK/redgres_1.4.1_linux_amd64.tar.gz")
     is_(started(root, "echo"), "echo \n")
     is_(started(root, "again"), "curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash")
-    is_(left(root), [f"{root}/opt", f"{root}/var", f"{root}/var/lib"])
+    is_(left(root), NOTHING)
 
 for keys, version in ((DOWN + ENTER, "1.4.0"), (UP + ENTER, "1.3.0"), (DOWN + DOWN + DOWN + ENTER, "1.4.1"), ("2", "1.4.0"), ("j" + ENTER, "1.4.0"), ("9x \x1b" + ENTER, "1.4.1")):
     @test(f"the keys {keys!r} choose {version}", keys, version)
@@ -350,7 +469,7 @@ for where in ("question", "download", "installer"):
             if where == "download":
                 while not os.path.exists(f"{root}/downloading"):
                     time.sleep(0.05)
-                assert len(left(root)) > 3, "there is no folder to remove"
+                assert left(root) != NOTHING, "there is no folder to remove"
             if where == "installer":
                 while started(root, "echo") is None:
                     time.sleep(0.05)
@@ -375,9 +494,9 @@ for where in ("question", "download", "installer"):
                     assert "  Stopped. Nothing was changed." in t.text(), t.text()
                     assert "%" not in t.text(), t.text()
             end = time.monotonic() + 10
-            while left(root) != [f"{root}/opt", f"{root}/var", f"{root}/var/lib"] and time.monotonic() < end:
+            while left(root) != NOTHING and time.monotonic() < end:
                 time.sleep(0.1)
-            is_(left(root), [f"{root}/opt", f"{root}/var", f"{root}/var/lib"])
+            is_(left(root), NOTHING)
             if where == "download":
                 try:
                     os.kill(int(open(f"{root}/downloading").read()), 0)
@@ -414,6 +533,81 @@ def _():
     t = start(server("dumb"), cols=130, TERM="dumb")
     t.finish()
     assert "There is no terminal to ask in" in t.text() and "ended with 1,echo" in t.text(), t.text()
+
+DEV = "install-dev.sh"
+NEWEST = "8401892c5a7d41c0b1f2e3d4c5b6a79808f7e6d5"
+
+@test("unreleased code: what it is, one question, then a line for each step")
+def _():
+    root = server("dev", build_slow="1.3", slow="0.1")
+    t = start(root, script=DEV)
+    t.wait("Cancel")
+    is_(t.text().split("\n"), ["", "  Redgres, unreleased                           Ubuntu 24.04", "",
+        "  This is code that no release has yet. It is for a test server.", "",
+        "  Commit            8401892c, 24 Dec 2026", "  Build it here and install it?", "  › Continue   takes some minutes", "    Cancel     nothing is changed"])
+    t.type(ENTER)
+    t.wait("the web pages, 0:01")
+    assert not t.cursor
+    is_(t.finish(), 0)
+    text = t.text()
+    assert re.search(r"  Commit            8401892c, 24 Dec 2026\n  Source            \d\.\d MB\n  Go [\d.]+ {5,}\d\.\d MB, checked\n  Node [\d.]+ +\d\.\d MB, checked\n"
+                     r"  Build             1\.\d MB in 0:0\d minutes\nthe installer of Redgres 0\.0\.0-dev\.8401892c", text), text
+    is_({line[18:20].strip() != "" and line[17] for line in text.split("\n")[5:10]}, {" "})
+    assert t.cursor and "ended with 0,echo" in text, text
+    is_(started(root), "--release-tarball WORK/redgres_0.0.0-dev.8401892c_linux_amd64.tar.gz")
+    is_(started(root, "again"), f"curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install-dev.sh | sudo bash -s -- --commit {NEWEST}")
+    is_(left(root), NOTHING)
+
+@test("unreleased code: Cancel changes nothing")
+def _():
+    root = server("dev-cancel")
+    t = start(root, script=DEV)
+    t.wait("Cancel")
+    t.type(DOWN)
+    t.type(ENTER)
+    t.finish()
+    assert "Cancelled. Nothing was changed." in t.text() and "ended with 1,echo" in t.text() and t.cursor, t.text()
+    is_(left(root), NOTHING)
+    is_(os.path.exists(f"{root}/unit"), False)
+
+@test("unreleased code: --verbose shows what the build says, without its colours")
+def _():
+    root = server("dev-verbose", build_slow="1.2")
+    t = start(root, "--yes --verbose", script=DEV)
+    is_(t.finish(), 0)
+    text = t.everything()
+    is_([text.count(line) for line in ("npm ci\n", "[31mred[0m 1m\n", "go build\n", "Wrote dist/release\n")], [1, 1, 1, 1])
+
+for where in ("question", "build"):
+    for how in ("Ctrl+C", "the terminal closes"):
+        @test(f"unreleased code: {how} during the {where} leaves nothing, and nothing runs on", where, how)
+        def _(where, how):
+            root = server(f"dev-stop-{where}-{how}".replace(" ", "").replace("+", ""), build_slow="60")
+            t = start(root, script=DEV)
+            t.wait("Cancel")
+            if where == "build":
+                t.type(ENTER)
+                t.wait("the web pages")
+                while not os.path.exists(f"{root}/building"):
+                    time.sleep(0.05)
+            if how == "Ctrl+C":
+                t.type(CTRL_C)
+                t.finish(20)
+                assert "Stopped. Nothing was changed." in t.text() and "ended with 130,echo" in t.text() and t.cursor, t.text()
+                assert "pages" not in t.text(), t.text()
+            else:
+                os.close(t.fd)
+                os.waitpid(t.pid, 0)
+            end = time.monotonic() + 10
+            while (left(root) != NOTHING or os.path.exists(f"{root}/unit-pid")) and time.monotonic() < end:
+                time.sleep(0.1)
+            is_(left(root), NOTHING)
+            if where == "build":
+                try:
+                    os.kill(int(open(f"{root}/building").read()), 0)
+                    raise AssertionError("the build still runs")
+                except ProcessLookupError:
+                    pass
 
 # They mostly wait, so six at a time.
 with concurrent.futures.ThreadPoolExecutor(6) as pool:
@@ -662,7 +856,7 @@ install --yes --version 1.4.0
 check 'no network for the download itself' all '[[ "${rc}" -eq 1 ]]' unchanged 'printed "curl error 6"'
 new_server no-such-release
 install --yes --version 1.99.0
-check 'a version that does not exist' all '[[ "${rc}" -eq 1 ]]' unchanged 'printed "GitHub has no Redgres 1.99.0."'
+check 'a version that does not exist' all '[[ "${rc}" -eq 1 ]]' unchanged 'printed "There is no Redgres 1.99.0 to download."'
 new_server nothing-to-offer
 cp "${work}/releases-none" "${R}/web/releases"
 install --yes
@@ -701,7 +895,7 @@ check 'only releases that can be installed, the newest first' test "$(cut -d' ' 
 [[ "$(cat "${R}/wrong" 2>/dev/null)" == '' ]] || cat "${R}/wrong"
 
 # --- nothing happens before the last line has arrived ---
-for script in install.sh upgrade.sh; do
+for script in install.sh install-dev.sh upgrade.sh; do
   new_server "cut-${script%.sh}"
   remember
   sed -E "s#(^|[^A-Za-z0-9._}/])/(opt|etc|var|run)/#\1${R}/\2/#g" "${repo}/${script}" >"${R}/whole"
@@ -715,7 +909,7 @@ for script in install.sh upgrade.sh; do
   [[ -z "${ran}" ]] || echo "  ${ran}"
 done
 # In a folder of somebody else, a file called bash or main and a folder scripts change nothing.
-for script in install.sh upgrade.sh; do
+for script in install.sh install-dev.sh upgrade.sh; do
   new_server "folder-of-somebody-${script%.sh}"
   mkdir -p "${R}/folder/scripts"
   : | tee "${R}/folder/bash" >"${R}/folder/main"
@@ -747,6 +941,164 @@ install --app-only --yes
 check 'an installed application needs --force' all '[[ "${rc}" -eq 1 ]]' unchanged 'printed "Redgres 1.3.0 is installed already"' 'printed "add --force"'
 install --force --yes
 check '--force replaces it through the transaction, and nothing else' all '[[ "${rc}" -eq 0 ]]' unchanged not_started 'printed "replaced 1.4.1 stable"'
+
+# --- install-dev.sh ---
+dev_archive="--release-tarball WORK/redgres_0.0.0-dev.${newest:0:8}_linux_amd64.tar.gz"
+check 'Go and Node are the versions of the repository' all '[[ "$(sed -n "s/^go //p" "${repo}/go.mod")" == "${go_version}" ]]' \
+  '[[ "$(tr -d "[:space:]v" <"${repo}/web/.nvmrc")" == "${node_version}" ]]' \
+  '[[ "$(grep -Ec "^(GO|NODE)_SHA256=[0-9a-f]{64}$" "${repo}/install-dev.sh")" -eq 2 ]]'
+new_server dev-help
+: >"${R}/no-root"
+install_dev --help
+for option in --commit --yes --postgres --redis --pgbouncer --terminal --system-update --verbose --app-only upgrade.sh; do
+  check "install-dev.sh --help names ${option}" printed "${option}"
+done
+check 'install-dev.sh --help fits, changes nothing, and has no --version' all '[[ "${rc}" -eq 0 ]]' unchanged 'not_printed "--version"' \
+  '[[ "$(grep -v "curl -fsSL" "${R}/out" | wc -L)" -le 80 ]]'
+for words in '--version 1.4.0' 'v=1.4.0' '--commit' '--commit 8401892c' '--commit master' "--commit ${newest}/.."; do
+  new_server "dev-option-${words//[^a-z0-9]/-}"
+  # shellcheck disable=SC2086
+  install_dev --yes ${words}
+  check "install-dev.sh: '${words:0:24}' stops before anything" all '[[ "${rc}" -eq 1 ]]' unchanged not_started '[[ ! -s "${R}/calls" ]]'
+done
+new_server dev-no-terminal
+install_dev
+check 'install-dev.sh without a terminal: it names --yes, and changes nothing' all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "install-dev.sh | sudo bash -s -- --yes"' '[[ ! -s "${R}/calls" ]]'
+new_server dev-fedora fedora 41 ''
+install_dev --yes
+check 'install-dev.sh refuses the same systems' all '[[ "${rc}" -eq 1 ]]' unchanged 'printed "Some fedora"'
+new_server dev-has-postgres
+mkdir -p "${R}/etc/postgresql/16/main"
+: >"${R}/etc/postgresql/16/main/postgresql.conf"
+install_dev --yes
+check 'install-dev.sh leaves a PostgreSQL alone, too' all '[[ "${rc}" -eq 1 ]]' unchanged 'printed "install-dev.sh | sudo bash -s -- --app-only"' '[[ ! -s "${R}/calls" ]]'
+
+new_server dev-yes
+printf 'nameserver 127.0.0.53\nsearch example.org\n' >"${R}/etc/resolv.conf"
+install_dev --yes --postgres 17 --terminal no
+check 'install-dev.sh --yes builds the newest commit and hands it to its installer' all '[[ "${rc}" -eq 0 ]]' unchanged \
+  'started_with "--yes --terminal no --postgres-version 17 ${dev_archive}"' '[[ -e "${R}/started/checked" && ! -s "${R}/started/writable" ]]'
+check 'the way back in names the commit' test "$(cat "${R}/started/again")" == \
+  "curl -fsSL ${raw}/install-dev.sh | sudo bash -s -- --yes --commit ${newest} --postgres 17 --terminal no"
+check 'it fetches that commit, and the tools from their makers' test "$(grep '^curl' "${R}/calls" | cut -d' ' -f2 | tail -n +2)" == \
+  "https://codeload.github.com/SSujitX/redgres/tar.gz/${newest}
+https://go.dev/dl/go${go_version}.linux-amd64.tar.gz
+https://nodejs.org/dist/v${node_version}/node-v${node_version}-linux-x64.tar.gz"
+check 'without a screen each step is a line' all 'printed "Building: the program"' 'printed "This is code that no release has yet."' '! grep -q $'"'\\033'"' "${R}/out"'
+for property in DynamicUser=yes PrivateTmp=yes NoNewPrivileges=yes 'CapabilityBoundingSet= ' ProtectSystem=strict ProtectHome=yes IPAddressDeny=localhost IPAddressAllow=127.0.0.53 KillSignal=SIGKILL; do
+  check "the build has no rights: ${property}" grep -Fq -- "-p ${property}" "${R}/unit"
+done
+check 'the build has its own home, only the tools that came along, and can read its folder' all \
+  'grep -qx "HOME=${R}/var/tmp/home" "${R}/build-env"' 'grep -qx "GOTOOLCHAIN=local" "${R}/build-env"' '! grep -q "SUDO_USER" "${R}/build-env"' \
+  'grep -qx "${R}/var/tmp/source/redgres-${newest}" "${R}/build-env"' '[[ "$(cat "${R}/build-folder")" == "644 755 " ]]'
+new_server dev-older
+install_dev --yes --commit "${older}"
+check '--commit takes another commit of master' started_with "--yes --release-tarball WORK/redgres_0.0.0-dev.${older:0:8}_linux_amd64.tar.gz"
+
+new_server dev-stranger
+install_dev --yes --commit "${stranger}"
+check 'a commit that is not part of master is refused' all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "is not part of master"' '! grep -q codeload "${R}/calls"'
+new_server dev-unknown
+install_dev --yes --commit "${older//1/2}"
+check 'a commit that GitHub does not know' all '[[ "${rc}" -eq 1 ]]' unchanged 'printed "GitHub has no commit"'
+new_server dev-other-answer
+cp "${work}/web/api.github.com/repos/SSujitX/redgres/compare/master...master?per_page=1&page=2" "${R}/web/${older}...master?per_page=1&page=2"
+install_dev --yes --commit "${older}"
+check 'an answer about another commit is not believed' all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "did not say which commit"'
+new_server dev-not-json
+echo '<html>a login page</html>' >"${R}/web/master...master?per_page=1&page=2"
+install_dev --yes
+check 'nor one that is none' all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "did not say which commit"'
+new_server dev-limit
+echo 429 >"${R}/answer"
+install_dev --yes
+check 'install-dev.sh: the limit of GitHub' all '[[ "${rc}" -eq 1 ]]' unchanged 'printed "Wait an hour"'
+
+for what in MEMORY DISK; do
+  new_server "dev-little-${what}"
+  sed -i "s/^BUILD_${what}=.*/BUILD_${what}=99000000/" "${R}/install-dev.sh"
+  install_dev --yes
+  check "not enough for the build: ${what,,}" all '[[ "${rc}" -eq 1 ]]' unchanged "printed 'The build needs 99000.0 GB of free ${what,,}'" '[[ ! -s "${R}/calls" ]]'
+done
+new_server dev-noexec
+echo rw,nosuid,noexec,relatime >"${R}/mount-options"
+install_dev --yes
+check 'a server that starts no programs in /var/tmp' all '[[ "${rc}" -eq 1 ]]' unchanged 'printed noexec' '[[ ! -s "${R}/calls" ]]'
+for tool in go nodejs; do
+  new_server "dev-changed-${tool}"
+  file="$(find "${work}/web/${tool}."* -name '*.tar.gz')"
+  cp "${file}" "${R}/web/"
+  printf x >>"${R}/web/${file##*/}"
+  install_dev --yes
+  check "a changed download of ${tool} is not used" all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "is not the expected one"' '[[ ! -e "${R}/unit" ]]'
+done
+new_server dev-build-fails
+: >"${R}/build-fails"
+install_dev --yes
+check 'a build that fails: its last lines, and nothing stays' all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "it ended with 7"' 'printed "npm error no space left"' \
+  'printed "line 20"' 'not_printed "line 19"'
+for kind in changed link device setuid version no-sum two-sums other-name nothing; do
+  new_server "dev-brings-${kind}"
+  brings="${R}/build-brings"
+  asset="redgres_0.0.0-dev.${newest:0:8}_linux_amd64.tar.gz"
+  mkdir -p "${brings}/x"
+  tar -C "${brings}/x" -xzf "${work}/web/github.com/SSujitX/redgres/releases/download/v0.0.0-dev.${newest:0:8}/${asset}"
+  case "${kind}" in
+    link) ln -s /etc/passwd "${brings}/x/installer/lib/more" ;;
+    device) mkfifo "${brings}/x/installer/lib/more" ;;
+    setuid) chmod 4755 "${brings}/x/redgres" ;;
+    version) echo 1.4.1 >"${brings}/x/VERSION" ;;
+  esac
+  tar -C "${brings}/x" -czf "${brings}/${asset}" redgres VERSION installer
+  (cd "${brings}" && sha256sum "${asset}" >SHA256SUMS)
+  case "${kind}" in
+    changed) printf x >>"${brings}/${asset}" ;;
+    no-sum) : >"${brings}/SHA256SUMS" ;;
+    two-sums) (cd "${brings}" && sha256sum "${asset}" "${asset}" >SHA256SUMS) ;;
+    other-name) sed -i 's/redgres_/redgrex_/' "${brings}/SHA256SUMS" ;;
+    nothing) : | tee "${brings}/SHA256SUMS" >"${brings}/${asset}" ;;
+  esac
+  install_dev --yes
+  check "what the build brings is not believed: ${kind}" all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "othing was changed"' '[[ -e "${R}/unit" ]]'
+done
+
+new_server dev-continue
+journal state=incomplete "release=0.0.0-dev.${newest:0:8}" stage=redis
+install_dev --yes
+check 'a stopped installation of unreleased code goes on with its commit' all '[[ "${rc}" -eq 0 ]]' unchanged \
+  'printed "Continuing the installation of Redgres 0.0.0-dev.${newest:0:8} that stopped at Redis."' 'started_with "--yes ${dev_archive}"' "printed_again '--commit ${newest}'"
+new_server dev-continue-another
+journal state=incomplete "release=0.0.0-dev.${newest:0:8}" stage=redis
+install_dev --yes --commit "${older}"
+check 'another commit cannot begin in the middle' all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "uninstall.sh"' '[[ ! -s "${R}/calls" ]]'
+new_server dev-continue-release
+journal state=incomplete release=1.4.0 stage=redis
+install_dev --yes
+check 'a stopped release goes on with install.sh' all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "An installation of Redgres 1.4.0 was stopped here."' 'printed "/install.sh | sudo bash"' '[[ ! -s "${R}/calls" ]]'
+
+new_server dev-installed
+installed 1.4.0
+connected
+journal state=complete release=1.4.0
+install_dev --yes
+check 'an installed Redgres moves to the commit through the update, and keeps the rest' all '[[ "${rc}" -eq 0 ]]' unchanged \
+  'started_with "update --non-interactive --release WORK/redgres_0.0.0-dev.${newest:0:8}_linux_amd64.tar.gz"' '[[ "$(cat "${R}/started/repair")" == 1 ]]' 'printed "1.4.0, which it replaces"'
+echo 1 >"${R}/installer-ends"
+rm -r "${R}/started"
+install_dev --yes --app-only
+check 'also the application alone, and a failed update is said' all '[[ "${rc}" -eq 1 ]]' unchanged 'started_with "update --non-interactive --release WORK/redgres_0.0.0-dev.${newest:0:8}_linux_amd64.tar.gz"' \
+  'printed "the previous version was restored"'
+new_server dev-same
+installed "0.0.0-dev.${newest:0:8}"
+connected
+install_dev --yes
+check 'the commit that is installed is not built again' all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "is installed already"' 'printed "add --force"' '[[ ! -e "${R}/unit" ]]'
+install_dev --yes --force
+check 'unless --force is there' all '[[ "${rc}" -eq 0 ]]' 'started_with "update --non-interactive --release WORK/redgres_0.0.0-dev.${newest:0:8}_linux_amd64.tar.gz"'
+new_server dev-alone fedora 41 ''
+sed -i '/^redgres_install_application() {/,/^}/c redgres_install_application() { ui_close; echo "alone $1 $3"; exit 0; }' "${R}/install-dev.sh"
+install_dev --app-only --yes
+check 'install-dev.sh --app-only: the application alone, also on another system' all '[[ "${rc}" -eq 0 ]]' unchanged not_started 'printed "alone 0.0.0-dev.${newest:0:8} dev"' 'printed "Redgres, unreleased, the application alone on"'
 
 wait "${terminal}" || failures=$((failures + 1))
 cat "${work}/terminal.out"

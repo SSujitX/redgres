@@ -21,7 +21,7 @@ VERSION_PATTERN='^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$
 # The same as in deploy/lib/platform.sh, which checks again.
 REDGRES_SYSTEMS='Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, or AlmaLinux 9 or 10'
 
-WORKDIR='' WORKER='' HANDED_OVER=0 SCREEN=0 SYSTEM=''
+WORKDIR='' WORKER='' UNIT='' HANDED_OVER=0 SCREEN=0 SYSTEM=''
 
 # --- messages ---
 
@@ -60,6 +60,13 @@ redgres_line() {
   if [[ "${SCREEN}" -eq 1 ]]; then ui_line "$1"; else printf '  %s\n' "$1"; fi
 }
 
+# 2026-12-24 is 24 Dec 2026.
+redgres_day() {
+  local -a months=(x Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec)
+  [[ "$1" =~ ^([0-9]{4})-([01][0-9])-([0-3][0-9])$ ]] || return 0
+  printf '%d %s %s' "$((10#${BASH_REMATCH[3]}))" "${months[$((10#${BASH_REMATCH[2]}))]:-}" "${BASH_REMATCH[1]}"
+}
+
 # --- options ---
 
 redgres_shared_usage() {
@@ -72,6 +79,7 @@ redgres_shared_usage() {
   --system-update yes|no    first install the waiting updates of the system
   --verbose                 show all output instead of one screen
   --app-only                Redgres alone, for a server with its own databases
+  --force                   with --app-only: replace the installed version
 EOF
 }
 
@@ -107,6 +115,8 @@ redgres_options() {
           --yes | -y | --non-interactive) YES=1 ;;
           --verbose) VERBOSE=1 ;;
           --app-only) APP_ONLY=1 ;;
+          # It has always meant the application, and nothing else.
+          --force) FORCE=1 APP_ONLY=1 ;;
           --help | -h)
             redgres_usage
             exit 0
@@ -203,6 +213,11 @@ redgres_installed_version() {
   printf '%s' "${version}"
 }
 
+# ARGS: VERSION, as installed. Succeeds when it is a whole Redgres, with its databases.
+redgres_is_complete() {
+  [[ -n "$1" && ("${STATE}" == complete || -z "$(redgres_missing_connections "${ETC_ROOT}/redgres.env")") ]]
+}
+
 redgres_journal_value() {
   awk -v key="$1=" 'index($0, key) == 1 { value = substr($0, length(key) + 1) } END { print value }' "${JOURNAL}"
 }
@@ -265,6 +280,20 @@ redgres_refuse_postgres() {
     "  $(redgres_public_command "${SCRIPT}" --app-only)"
 }
 
+# ARGS: VERSION, as installed. What is neither a new server nor a whole Redgres has another
+# way than the full installation.
+redgres_refuse_the_rest() {
+  if [[ "${STATE}" == complete ]]; then
+    redgres_stop 'The databases of Redgres are here, but the application is not.' 'To bring it back:' '' \
+      "  $(redgres_public_command "${SCRIPT}" --app-only)" '' 'Nothing was changed.'
+  elif [[ -n "$1" ]] && redgres_find_postgres; then
+    # The application alone, not connected yet, next to a PostgreSQL that it can have.
+    redgres_print_missing_connections "$1" "${ETC_ROOT}/redgres.env"
+    exit 1
+  fi
+  redgres_refuse_postgres
+}
+
 # --- the screen ---
 
 redgres_stopped() {
@@ -280,6 +309,7 @@ redgres_leave() {
   if [[ -n "${WORKER}" ]]; then
     { kill "${WORKER}" && wait "${WORKER}"; } 2>/dev/null || true
   fi
+  [[ -z "${UNIT}" ]] || systemctl stop "${UNIT}" >/dev/null 2>&1 || true
   ui_close || true
   if [[ -n "${WORKDIR}" ]]; then
     cd / || true
@@ -349,6 +379,31 @@ redgres_megabytes() {
   printf '%d.%d MB' "$(($1 / 1000000))" "$(($1 % 1000000 / 100000))"
 }
 
+# ARGS: URL [HINT...]. Sets ANSWER to what the API of GitHub says. Fails when it does not
+# know what was asked for. HINT is for when one address has asked too often.
+redgres_ask_github() {
+  local status rc=0
+  redgres_waiting 'Asking GitHub'
+  ANSWER="$(curl -fsSL --proto '=https' --retry 2 --retry-max-time 30 --connect-timeout 20 --max-time 60 \
+    -H 'Accept: application/vnd.github+json' -w '\n%{http_code}' "$1" 2>/dev/null)" || rc="$?"
+  redgres_waited
+  status="${ANSWER##*$'\n'}"
+  ANSWER="${ANSWER%$'\n'*}"
+  case "${rc} ${status}" in
+    0\ *) return 0 ;;
+    '22 404' | '22 422') return 1 ;;
+    '22 403' | '22 429') die 'GitHub limits how often one address may ask, and that is reached now.' "${@:2}" 'Nothing was changed.' ;;
+    22\ *) die "GitHub answered with the error $(redgres_plain "${status}")." 'Nothing was changed. Try the same command again later.' ;;
+  esac
+  die "GitHub cannot be reached from this server (curl error ${rc})." 'Look at its network and its name servers, then run the same command again.' 'Nothing was changed.'
+}
+
+# ARGS: LABEL TEXT. A line that is written again and again, until redgres_waited.
+redgres_progress() {
+  ui_cut "$2" "$((UI_COLS - UI_LABEL_WIDTH - 3))"
+  printf '\033[?25l\r  %s%-*s%s%s\033[K' "${UI_DIM}" "${UI_LABEL_WIDTH}" "$1" "${UI_OFF}" "${UI_CUT}" >&"${UI_OUT}"
+}
+
 # ARGS: LABEL PERCENT
 redgres_bar() {
   local width=$((UI_COLS - UI_LABEL_WIDTH - 9)) full empty
@@ -359,9 +414,10 @@ redgres_bar() {
     "${UI_ACCENT}" "${full// /${UI_FULL}}" "${UI_OFF}" "${UI_DIM}" "${empty// /${UI_EMPTY}}" "${UI_OFF}" "$2" >&"${UI_OUT}"
 }
 
-# ARGS: LABEL URL FILE. Like redgres_get, with the part of the file that has arrived.
+# ARGS: LABEL URL FILE. Like redgres_get, and shows how much has arrived: in percent, or in
+# MB when the other side does not say how much there is.
 redgres_get_shown() {
-  local label="$1" url="$2" file="$3" percent=-1 now size rc=0
+  local label="$1" url="$2" file="$3" percent=-1 now have size rc=0
   if [[ "${SCREEN}" -eq 0 ]]; then
     redgres_get "${url}" "${file}"
     return
@@ -371,9 +427,12 @@ redgres_get_shown() {
   WORKER="$!"
   while kill -0 "${WORKER}" 2>/dev/null; do
     size="$(redgres_header size "${file}.headers")"
+    have="$(stat -c %s -- "${file}" 2>/dev/null || printf 0)"
     now=0
-    ((size == 0)) || now=$(($(stat -c %s -- "${file}" 2>/dev/null || printf 0) * 100 / size))
-    if ((now > percent)); then
+    ((size == 0)) || now=$((have * 100 / size))
+    if ((size == 0 && have > 0)); then
+      redgres_progress "${label}" "$(redgres_megabytes "${have}")"
+    elif ((now > percent)); then
       percent=$((now > 100 ? 100 : now))
       redgres_bar "${label}" "${percent}"
     fi
@@ -385,12 +444,12 @@ redgres_get_shown() {
   return "${rc}"
 }
 
-# ARGS: WHAT CURL_STATUS HEADERS [WHAT_NOW]
+# ARGS: WHAT CURL_STATUS HEADERS
 redgres_download_failed() {
   local status
   status="$(redgres_header status "$3")"
   if [[ "$2" -eq 22 && "${status}" -eq 404 ]]; then
-    die "GitHub has no $1." "What there is: https://github.com/${REPO}/releases" 'Nothing was changed.'
+    die "There is no $1 to download." "What there is: https://github.com/${REPO}/releases" 'Nothing was changed.'
   elif [[ "$2" -eq 22 ]]; then
     die "$1 could not be downloaded: the other side answered with the error ${status}." 'Nothing was changed. Try the same command again later.'
   fi
@@ -415,6 +474,8 @@ redgres_unpack_archive() {
   version="$(tr -d '\r\n' <"${into}/VERSION" 2>/dev/null || true)"
   [[ -f "${into}/redgres" && -x "${into}/redgres" && "${version}" == "$2" ]] ||
     die "The archive does not hold Redgres $2. Nothing was changed."
+  # A link could lead what root writes later to another place. No archive of Redgres has one.
+  [[ -z "$(find "${into}" ! -type f ! -type d -o -perm /6000)" ]] || die 'The archive holds more than files. Nothing was changed.'
 }
 
 # --- the installer inside the archive ---
@@ -423,7 +484,7 @@ redgres_unpack_archive() {
 redgres_run_installer() {
   local installer="${WORKDIR}/extract/installer/install.sh" rc=0 old=0 again ignored=''
   local -a flags=()
-  [[ -f "${installer}" ]] || die "Redgres $1 brings no installer. Nothing was changed."
+  grep -q -e '--release-tarball' "${installer}" 2>/dev/null || die "Redgres $1 brings no installer that this script can start. Nothing was changed."
   again="$(redgres_command)"
   # Up to 1.3.0 it asks its own questions, and stops at an option it does not know.
   grep -q -e '--system-update' "${installer}" || old=1
