@@ -100,6 +100,34 @@ const databases = [
   connection_count: connections,
 }));
 
+const postgresStatus = {
+  state: "ok",
+  metrics: {
+    version: "18.7",
+    uptime_seconds: 41 * 86_400 + 7 * 3600,
+    connections: 23,
+    max_connections: 100,
+    latency_ms: 0.38,
+    cache_hit_percent: 99.42,
+    databases: databases.length,
+    size_bytes: databases.reduce((sum, database) => sum + database.size_bytes, 0),
+  },
+  pooled: {
+    state: "ok",
+    metrics: {
+      version: "1.26.2",
+      pool_mode: "transaction",
+      clients: 86,
+      max_clients: 200,
+      server_connections: 11,
+      waiting_clients: 0,
+      queries_per_second: 412,
+      latency_ms: 0.12,
+    },
+  },
+  request_id: requestId,
+};
+
 const database = {
   ...databases.find(({ name }) => name === "shop"),
   collation: "en_US.UTF-8",
@@ -444,6 +472,7 @@ const answers: [RegExp, unknown][] = [
   [/^\/postgres\/databases\/shop\/tables$/, { tables, truncated: false, request_id: requestId }],
   [/^\/postgres\/databases\/shop\/tables\/public\/orders\/rows$/, rows],
   [/^\/postgres\/access$/, access],
+  [/^\/postgres\/status$/, postgresStatus],
   [/^\/redis\/status$/, redisStatus],
   [/^\/redis\/keys$/, { keys, cursor: "", request_id: requestId }],
   [/^\/redis\/keys\/groups$/, keyGroups],

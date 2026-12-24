@@ -70,6 +70,8 @@ type Catalog interface {
 	TransferCloneOwnership(ctx context.Context, database, newOwner, admin string, skipOwner func(string) bool) error
 	Ping(ctx context.Context) error
 	PingPooled(ctx context.Context) error
+	ServerStatus(ctx context.Context) (ServerStatus, error)
+	PoolerStatus(ctx context.Context) (PoolerStatus, error)
 }
 
 type OwnershipSnapshot struct {
@@ -100,6 +102,8 @@ type Inventory interface {
 	Duplicate(ctx context.Context, source, database, owner string) (CreatedDatabase, error)
 	Ping(ctx context.Context) error
 	PingPooled(ctx context.Context) error
+	Status(ctx context.Context) (ServerStatus, error)
+	PoolerStatus(ctx context.Context) (PoolerStatus, error)
 }
 
 type CreatedDatabase struct {

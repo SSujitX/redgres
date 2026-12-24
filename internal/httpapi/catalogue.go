@@ -176,6 +176,8 @@ func (s *Server) endpoints() []endpoint {
 			summary: "Delete rows of a table", detail: "It cannot be undone.", body: answers[postgresRowsDeleteRequest](), answer: answers[postgresRowsDeleteResponse]()},
 		{method: "POST", path: tablePathPrefix + "/truncate", handler: s.handlePostgresTableTruncate, keys: true, tool: "redgres_empty_table", effect: effectDestroy, long: true, change: changes.Truncate, capabilities: []string{"postgres.destructive"},
 			summary: "Delete all rows of a table", detail: "The table stays. It cannot be undone.", body: answers[postgresTableTruncateRequest](), answer: answers[okResponse]()},
+		{method: "GET", path: "/api/v1/postgres/status", handler: s.handlePostgresStatus, keys: true, tool: "redgres_postgres_status", effect: effectRead, capabilities: []string{"postgres.read"},
+			summary: "Version, uptime and connections of PostgreSQL and PgBouncer", answer: answers[postgresStatusBody]()},
 		{method: "GET", path: "/api/v1/postgres/security", handler: s.handlePostgresSecurity, keys: true, tool: "redgres_postgres_security", effect: effectRead, capabilities: []string{"postgres.read"},
 			summary: "Open databases, missing passwords and current connections", answer: answers[postgresSecurityBody]()},
 		{method: "GET", path: "/api/v1/postgres/access", handler: s.handlePostgresAccess, keys: true, tool: "redgres_postgres_access", effect: effectRead, capabilities: []string{"postgres.read"},

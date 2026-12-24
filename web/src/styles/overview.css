@@ -174,7 +174,7 @@
   min-width: 0;
 }
 
-.redis-metrics {
+.service-facts {
   display: grid;
   /* With four columns, seven facts make two rows of about the same length. */
   grid-template-columns: repeat(auto-fill, minmax(max(148px, (100% - 3 * var(--space-4)) / 4), 1fr));
@@ -183,17 +183,17 @@
 }
 
 @media (min-width: 1024px) {
-  .redis-metrics {
+  .service-facts {
     grid-template-columns: repeat(3, minmax(max-content, 1fr)) minmax(132px, 1fr);
   }
 }
 
-.redis-metrics dt {
+.service-facts dt {
   color: var(--muted);
   font-size: var(--text-xs);
 }
 
-.redis-metrics dd {
+.service-facts dd {
   font-family: var(--font-ui);
   font-size: var(--text-base);
   font-weight: 550;
@@ -201,7 +201,7 @@
   white-space: nowrap;
 }
 
-.redis-metrics-note {
+.service-facts-note {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-4);
@@ -233,7 +233,7 @@
   margin-block: calc(var(--space-2) + 5px) 5px;
 }
 
-.redis-metrics .loading-line {
+.service-facts .loading-line {
   width: 64px;
   margin-block: 5px;
 }
@@ -420,17 +420,17 @@
     margin-left: 34px;
   }
 
-  .redis-metrics,
-  .redis-metrics-note,
+  .service-facts,
+  .service-facts-note,
   .expert-tools-compact {
     padding-left: 0;
   }
 
-  .redis-metrics {
+  .service-facts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .redis-metrics dd {
+  .service-facts dd {
     white-space: normal;
   }
 

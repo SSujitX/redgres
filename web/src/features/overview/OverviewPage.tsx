@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchAuditEvents, type AuditEvent } from "../../api/audit";
-import { fetchRedisStatus, type RedisStatusMetrics, type RedisStatusPayload } from "../../api/redis";
+import { fetchPostgresStatus } from "../../api/postgres";
+import { fetchRedisStatus } from "../../api/redis";
 import { loadMessage } from "../../api/client";
 import type { StatusComponent } from "../../api/status";
 import type { ToolLinks } from "../../api/auth";
-import { displayText } from "../../text/displayText";
-import { formatBytes } from "../../text/formatBytes";
 import type { SectionId } from "../../nav";
 import { RedgresMark } from "../../components/BrandLogo";
 import Icon from "../../components/icons";
@@ -15,185 +14,24 @@ import { ServiceMarkIcon } from "../../components/ServiceRow";
 import { indexById, presentation, SERVICES, StateText, type Tone } from "../../components/serviceStatus";
 import ServerLine from "../server/ServerLine";
 import ExpertToolsSection from "../system/ExpertToolsSection";
+import {
+  hasDetail,
+  noAnswer,
+  poolerDetail,
+  postgresDetail,
+  redisDetail,
+  ServiceFacts,
+  type DetailedService,
+  type ServiceDetail,
+} from "./serviceDetail";
 import Wiring, { type WireState } from "./Wiring";
 
 const [HUB, ...NODES] = SERVICES;
-
-type RedisDetail =
-  | { kind: "none" }
-  | { kind: "not_configured" }
-  | { kind: "ok"; metrics: RedisStatusMetrics; usersInMemoryOnly: boolean }
-  | { kind: "degraded"; reasonCopy: string | null };
 
 const auditMissing = "the last events cannot be shown";
 
 function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === "AbortError";
-}
-
-function redisReasonCopy(reason: string | undefined): string | null {
-  switch (reason) {
-    case "auth_failed":
-      return "Authentication failed";
-    case "permission_denied":
-      return "Permission denied";
-    case "unreachable":
-      return "Unreachable";
-    default:
-      return null;
-  }
-}
-
-function finiteNumber(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value);
-}
-
-function parseRedisMetrics(raw: unknown): RedisStatusMetrics | null {
-  if (raw == null || typeof raw !== "object") {
-    return null;
-  }
-  const candidate = raw as Record<string, unknown>;
-  if (typeof candidate.version !== "string") {
-    return null;
-  }
-  if (
-    !finiteNumber(candidate.uptime_seconds) ||
-    !finiteNumber(candidate.connected_clients) ||
-    !finiteNumber(candidate.used_memory_bytes) ||
-    !finiteNumber(candidate.max_memory_bytes) ||
-    !finiteNumber(candidate.ops_per_sec) ||
-    !finiteNumber(candidate.db_size) ||
-    !finiteNumber(candidate.latency_ms)
-  ) {
-    return null;
-  }
-  return {
-    version: candidate.version,
-    uptime_seconds: candidate.uptime_seconds,
-    connected_clients: candidate.connected_clients,
-    used_memory_bytes: candidate.used_memory_bytes,
-    max_memory_bytes: candidate.max_memory_bytes,
-    ops_per_sec: candidate.ops_per_sec,
-    db_size: candidate.db_size,
-    latency_ms: candidate.latency_ms,
-  };
-}
-
-function parseRedisDetail(payload: RedisStatusPayload): RedisDetail {
-  if (payload.state === "not_configured") {
-    return { kind: "not_configured" };
-  }
-  if (payload.state === "unavailable") {
-    return { kind: "degraded", reasonCopy: redisReasonCopy(payload.reason) };
-  }
-  if (payload.state === "ok") {
-    const metrics = parseRedisMetrics(payload.metrics);
-    if (metrics) {
-      return { kind: "ok", metrics, usersInMemoryOnly: payload.acl_persistence === "memory" };
-    }
-  }
-  return { kind: "degraded", reasonCopy: null };
-}
-
-function formatUptime(seconds: number): string {
-  const total = Math.floor(seconds);
-  if (total < 60) {
-    return `${total}s`;
-  }
-  const days = Math.floor(total / 86400);
-  const hours = Math.floor((total % 86400) / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const secs = total % 60;
-  if (days > 0) {
-    return `${days}d ${hours}h`;
-  }
-  if (hours > 0) {
-    return `${hours}h ${minutes}m`;
-  }
-  return `${minutes}m ${secs}s`;
-}
-
-function formatMemory(used: number, max: number): string {
-  // Break only at the slash, never between a number and its unit.
-  const size = (bytes: number) => formatBytes(bytes).replace(" ", "\u00a0");
-  return `${size(used)} / ${max === 0 ? "Unlimited" : size(max)}`;
-}
-
-const REDIS_FACTS = ["Version", "Uptime", "Clients", "Used / max memory", "Ops/s", "DB size", "Latency"];
-
-function RedisMetrics({
-  headlineTone,
-  detail,
-}: {
-  headlineTone: Tone;
-  detail: RedisDetail;
-}) {
-  if (detail.kind === "not_configured") {
-    return null;
-  }
-  if (detail.kind === "none") {
-    return (
-      <dl className="redis-metrics" aria-hidden="true">
-        {REDIS_FACTS.map((fact) => (
-          <div key={fact}>
-            <dt>{fact}</dt>
-            <dd>
-              <span className="loading-line" />
-            </dd>
-          </div>
-        ))}
-      </dl>
-    );
-  }
-  if (detail.kind === "ok") {
-    const { metrics } = detail;
-    return (
-      <>
-        <dl className="redis-metrics">
-          <div>
-            <dt>Version</dt>
-            <dd className="bidi-isolate identifier">{displayText(metrics.version)}</dd>
-          </div>
-          <div>
-            <dt>Uptime</dt>
-            <dd className="metric">{formatUptime(metrics.uptime_seconds)}</dd>
-          </div>
-          <div>
-            <dt>Clients</dt>
-            <dd className="metric">{metrics.connected_clients.toLocaleString("en-US")}</dd>
-          </div>
-          <div>
-            <dt>Used / max memory</dt>
-            <dd className="metric">{formatMemory(metrics.used_memory_bytes, metrics.max_memory_bytes)}</dd>
-          </div>
-          <div>
-            <dt>Ops/s</dt>
-            <dd className="metric">{metrics.ops_per_sec.toLocaleString("en-US")}</dd>
-          </div>
-          <div>
-            <dt>DB size</dt>
-            <dd className="metric">{metrics.db_size.toLocaleString("en-US")}</dd>
-          </div>
-          <div>
-            <dt>Latency</dt>
-            <dd className="metric">{`${metrics.latency_ms} ms`}</dd>
-          </div>
-        </dl>
-        {detail.usersInMemoryOnly ? (
-          <p className="form-warning">
-            Redis has no ACL file, so users created here are lost when Redis restarts.
-          </p>
-        ) : null}
-      </>
-    );
-  }
-  const showUnavailableLead = headlineTone === "ok" || detail.reasonCopy == null;
-  return (
-    <div className="redis-metrics-note">
-      {showUnavailableLead ? <p className="not-connected">Metrics unavailable</p> : null}
-      {detail.reasonCopy ? <p className="not-connected">{detail.reasonCopy}</p> : null}
-    </div>
-  );
 }
 
 export default function OverviewPage({
@@ -213,11 +51,15 @@ export default function OverviewPage({
   statusLoading?: boolean;
   onRefreshStatus?: () => void;
 }) {
-  const [redisDetail, setRedisDetail] = useState<RedisDetail>({ kind: "none" });
+  const [details, setDetails] = useState<Record<DetailedService, ServiceDetail>>({
+    postgres_direct: { kind: "none" },
+    pgbouncer: { kind: "none" },
+    redis: { kind: "none" },
+  });
   const [auditEvents, setAuditEvents] = useState<AuditEvent[] | null>(null);
   const [auditError, setAuditError] = useState("");
   const [auditLoading, setAuditLoading] = useState(true);
-  const [redisLoading, setRedisLoading] = useState(true);
+  const [detailsLoading, setDetailsLoading] = useState(true);
   const [serverAsked, setServerAsked] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -259,28 +101,42 @@ export default function OverviewPage({
     }
   }
 
-  async function loadSupplementary(controller: AbortController) {
-    setRedisLoading(true);
-    void loadAudit(controller);
+  async function loadPostgresDetails(controller: AbortController) {
+    let found = { postgres_direct: noAnswer, pgbouncer: noAnswer };
     try {
-      const redis = await fetchRedisStatus({ signal: controller.signal });
-      if (controller.signal.aborted) {
-        return;
+      const { status, body } = await fetchPostgresStatus({ signal: controller.signal });
+      if (status === 200) {
+        found = { postgres_direct: postgresDetail(body), pgbouncer: poolerDetail(body.pooled) };
       }
-      if (redis.status === 200 && typeof redis.body.state === "string") {
-        setRedisDetail(parseRedisDetail(redis.body));
-        return;
+    } catch {
+      // The page says that the figures are missing.
+    }
+    if (!controller.signal.aborted) {
+      setDetails((before) => ({ ...before, ...found }));
+    }
+  }
+
+  async function loadRedisDetails(controller: AbortController) {
+    let found = noAnswer;
+    try {
+      const { status, body } = await fetchRedisStatus({ signal: controller.signal });
+      if (status === 200) {
+        found = redisDetail(body);
       }
-      setRedisDetail({ kind: "degraded", reasonCopy: null });
-    } catch (err) {
-      if (controller.signal.aborted || isAbortError(err)) {
-        return;
-      }
-      setRedisDetail({ kind: "degraded", reasonCopy: null });
-    } finally {
-      if (!controller.signal.aborted) {
-        setRedisLoading(false);
-      }
+    } catch {
+      // As above.
+    }
+    if (!controller.signal.aborted) {
+      setDetails((before) => ({ ...before, redis: found }));
+    }
+  }
+
+  async function loadSupplementary(controller: AbortController) {
+    setDetailsLoading(true);
+    void loadAudit(controller);
+    await Promise.all([loadPostgresDetails(controller), loadRedisDetails(controller)]);
+    if (!controller.signal.aborted) {
+      setDetailsLoading(false);
     }
   }
 
@@ -324,7 +180,7 @@ export default function OverviewPage({
       {waiting || showCards ? (
         // Everything but the answers is known, so nothing moves when they arrive.
         <Wiring states={waiting ? null : NODES.map((node) => wireState(toneOf(node.id).tone))}>
-          <ul className="status-map" aria-busy={!waiting && (statusLoading || redisLoading)} inert={waiting}>
+          <ul className="status-map" aria-busy={!waiting && (statusLoading || detailsLoading)} inert={waiting}>
             <li className="status-hub" aria-label={waiting ? undefined : `${HUB.title}: ${toneOf(HUB.id).text}`}>
               <span data-wire-hub="" className="status-hub-mark">
                 <RedgresMark size={31} />
@@ -353,8 +209,8 @@ export default function OverviewPage({
                     </div>
                     {waiting ? <StateLoading /> : <StateText text={text} tone={tone} />}
                   </div>
-                  {node.id === "redis" && (redisDetail.kind !== "none" || waiting || tone === "ok") ? (
-                    <RedisMetrics headlineTone={tone} detail={redisDetail} />
+                  {hasDetail(node.id) && (details[node.id].kind !== "none" || waiting || tone === "ok") ? (
+                    <ServiceFacts id={node.id} headlineTone={tone} detail={details[node.id]} />
                   ) : null}
                   {node.id === "tool_links" ? <ExpertToolsSection csrf={csrf} toolLinks={toolLinks} /> : null}
                 </li>

@@ -57,6 +57,9 @@ type MemoryCatalog struct {
 	EncryptedPasswordCalls []string
 	PooledConfigured       bool
 	PingPooledErr          error
+	StatusValue            ServerStatus
+	StatusErr              error
+	PoolerValue            PoolerStatus
 	ExistingRoles          []string
 	ExistsErr              error
 	CreateRoleErr          error
@@ -145,6 +148,17 @@ func (m *MemoryCatalog) PingPooled(context.Context) error {
 		return m.PingPooledErr
 	}
 	return nil
+}
+
+func (m *MemoryCatalog) ServerStatus(context.Context) (ServerStatus, error) {
+	return m.StatusValue, m.StatusErr
+}
+
+func (m *MemoryCatalog) PoolerStatus(ctx context.Context) (PoolerStatus, error) {
+	if err := m.PingPooled(ctx); err != nil {
+		return PoolerStatus{}, err
+	}
+	return m.PoolerValue, nil
 }
 
 func (m *MemoryCatalog) List(context.Context) ([]CatalogRow, error) {
