@@ -1,37 +1,89 @@
+<div align="center">
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="web/public/assets/redgres-logo-dark.png">
-  <img src="web/public/assets/redgres-logo-light.png" alt="Redgres" width="220">
+  <img src="web/public/assets/redgres-logo-light.png" alt="Redgres" width="280">
 </picture>
 
-# Redgres
+<h1>Redgres</h1>
 
-One PostgreSQL and one Redis on your own Linux server, with a console in the browser to run them.
+<p><strong>One PostgreSQL and one Redis on your own Linux server, with a console in the browser to run them.</strong></p>
 
-[Website](https://redgres.com/) · [Install](#install) · [Documentation](#documentation) · [Releases](https://github.com/SSujitX/redgres/releases) · [Sponsor](https://redgres.com/sponsor/)
+<p>
+  <a href="https://github.com/SSujitX/redgres/actions/workflows/install.yml"><img src="https://img.shields.io/github/actions/workflow/status/SSujitX/redgres/install.yml?branch=master&style=for-the-badge&label=CI" alt="CI of the installer" height="28"></a>
+  <a href="https://github.com/SSujitX/redgres/releases"><img src="https://img.shields.io/github/v/release/SSujitX/redgres?style=for-the-badge&logo=github" alt="Latest release" height="28"></a>
+  <a href="https://github.com/SSujitX/redgres"><img src="https://img.shields.io/github/stars/SSujitX/redgres?style=for-the-badge&logo=github" alt="Stars on GitHub" height="28"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue?style=for-the-badge&logo=apache&logoColor=white" alt="Licence: Apache 2.0" height="28"></a>
+</p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.webp">
-  <img src="docs/images/overview-light.webp" alt="Overview of the console: Redgres in the middle with a line to PostgreSQL, PgBouncer, Redis and the tools, each reachable, the numbers of Redis, and the last events of the audit log" width="1440">
-</picture>
+<p>
+  <img src="https://img.shields.io/badge/Status-Development-f59e0b?style=for-the-badge" alt="Status: development" height="28">
+  <img src="https://img.shields.io/badge/Deploy-Self--hosted-2563eb?style=for-the-badge" alt="Self-hosted" height="28">
+  <a href="https://redgres.com/sponsor/"><img src="https://img.shields.io/badge/Sponsor-looking-db61a2?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Looking for sponsors" height="28"></a>
+</p>
+
+<p>
+  <img src="https://img.shields.io/badge/PostgreSQL-17%20%7C%2018-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL 17 and 18" height="28">
+  <img src="https://img.shields.io/badge/Redis-8.2%20%7C%208.8-DC382D?style=for-the-badge&logo=redis&logoColor=white" alt="Redis 8.2 and 8.8" height="28">
+  <img src="https://img.shields.io/badge/Go-1.27-00ADD8?style=for-the-badge&logo=go&logoColor=white" alt="Go 1.27" height="28">
+  <img src="https://img.shields.io/badge/React-19.2-20232A?style=for-the-badge&logo=react&logoColor=61DAFB" alt="React 19.2" height="28">
+  <img src="https://img.shields.io/badge/TypeScript-7.0-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript 7.0" height="28">
+</p>
+
+<p>
+  <img src="https://img.shields.io/badge/Ubuntu-22.04%20%7C%2024.04%20%7C%2026.04-E95420?style=for-the-badge&logo=ubuntu&logoColor=white" alt="Ubuntu 22.04, 24.04 and 26.04" height="28">
+  <img src="https://img.shields.io/badge/Debian-12%20%7C%2013-A81D33?style=for-the-badge&logo=debian&logoColor=white" alt="Debian 12 and 13" height="28">
+  <img src="https://img.shields.io/badge/AlmaLinux-9%20%7C%2010-0F4266?style=for-the-badge&logo=almalinux&logoColor=white" alt="AlmaLinux 9 and 10" height="28">
+</p>
+
+<p>
+  <a href="https://redgres.com/">Website</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#documentation">Documentation</a> ·
+  <a href="https://github.com/SSujitX/redgres/releases">Releases</a> ·
+  <a href="https://redgres.com/compare/">Comparison</a>
+</p>
+
+<p><strong>Looking for sponsors.</strong> Redgres is free. Money pays for test servers, releases and time.<br>
+<a href="https://redgres.com/sponsor/"><strong>Sponsor Redgres</strong></a></p>
+
+</div>
 
 > [!WARNING]
 > Not accepted for production yet. Do not retire an existing console until [docs/TRACEABILITY.md](docs/TRACEABILITY.md) and [docs/ACCEPTANCE_CHECKLIST.md](docs/ACCEPTANCE_CHECKLIST.md) are complete. [What is tested](#what-is-tested)
+
+## Screenshots
+
+<table>
+  <tr>
+    <td colspan="2"><a href="docs/images/overview-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.webp"><img src="docs/images/overview-light.webp" alt="Overview of the console: Redgres in the middle with a line to PostgreSQL, PgBouncer, Redis and the tools, each reachable, the numbers of Redis, and the last events of the audit log" width="1440"></picture></a><br><strong>Overview</strong><br>What runs, whether it answers, and what happened last</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><a href="docs/images/database-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/database-dark.webp"><img src="docs/images/database-light.webp" alt="The database shop, opened: its size, the direct and the pooled connection URL with the password hidden, and its twelve tables with their number of rows" width="1440"></picture></a><br><strong>A database</strong><br>Its size, its connection URLs and its tables</td>
+    <td width="50%" valign="top"><a href="docs/images/rows-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/rows-dark.webp"><img src="docs/images/rows-light.webp" alt="The table orders of a database with the first of its 63,418 rows: number, status, total, country and date, and a search above them" width="1440"></picture></a><br><strong>The rows of a table</strong><br>Search, sort and change them</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><a href="docs/images/keys-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/keys-dark.webp"><img src="docs/images/keys-light.webp" alt="The keys of Redis in five groups, and a list of them with type, content, memory and expiry" width="1440"></picture></a><br><strong>Redis keys</strong><br>In groups, with type, size and expiry</td>
+    <td width="50%" valign="top"><a href="docs/images/stats-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/stats-dark.webp"><img src="docs/images/stats-light.webp" alt="Live stats: charts of the last hour for processor, memory, network and disk, and the services with what each of them uses" width="1440"></picture></a><br><strong>Live stats</strong><br>The server and each service, now and over the last hour</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><a href="docs/images/logs-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/logs-dark.webp"><img src="docs/images/logs-light.webp" alt="The log of PostgreSQL with times, errors and warnings, and a list of the other logs beside it" width="1440"></picture></a><br><strong>Logs</strong><br>Every service in one place, live, with filters</td>
+    <td width="50%" valign="top"><a href="docs/images/terminal-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/terminal-dark.webp"><img src="docs/images/terminal-light.webp" alt="The terminal with commands about the server, PostgreSQL and the last backup and their answers, and a list of commands beside it" width="1440"></picture></a><br><strong>Terminal</strong><br>A root shell in the browser, off until you turn it on</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><a href="docs/images/api-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/api-dark.webp"><img src="docs/images/api-light.webp" alt="Two keys with what each may do, its last use and its end, and the steps to connect Claude Code" width="1440"></picture></a><br><strong>API and MCP</strong><br>For scripts and AI assistants, each with its own key</td>
+    <td width="50%" valign="top"><a href="docs/images/settings-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-dark.webp"><img src="docs/images/settings-light.webp" alt="The settings of PostgreSQL: open to one address and one network, and switches for changing rows, deleting rows, emptying tables and deleting databases" width="1440"></picture></a><br><strong>Settings</strong><br>Who may connect, and what the console may change</td>
+  </tr>
+</table>
+
+The names and numbers in them are invented. Click a picture to see it in full size.
 
 ## What you can do with it
 
 ### PostgreSQL
 
 Create a database, and it comes with its own user, a strong password and its connection URLs, direct and through PgBouncer. Duplicate it, renew its password, see who may connect. Open it to look at its tables, and search, sort and change the rows.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/database-dark.webp">
-  <img src="docs/images/database-light.webp" alt="The database shop, opened: its size, the direct and the pooled connection URL with the password hidden, and its twelve tables with their number of rows" width="1440">
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/rows-dark.webp">
-  <img src="docs/images/rows-light.webp" alt="The table orders of a database with the first of its 63,418 rows: number, status, total, country and date, and a search above them" width="1440">
-</picture>
 
 Changing data is off until you turn it on in Settings, one kind at a time. You see every old value beside the new one and confirm with your password before anything is saved.
 
@@ -50,16 +102,6 @@ Give each application its own user, which reaches the keys with its prefix and r
 - **Terminal:** a root shell in the browser. It is off until you turn it on.
 - **Audit log:** every change with who, what, when and from where, for up to a year.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/stats-dark.webp">
-  <img src="docs/images/stats-light.webp" alt="Live stats: charts of the last hour for processor, memory, network and disk, and the services with what each of them uses" width="1440">
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/terminal-dark.webp">
-  <img src="docs/images/terminal-light.webp" alt="The terminal with commands about the server, PostgreSQL and the last backup and their answers, and a list of commands beside it" width="1440">
-</picture>
-
 Scripts and AI assistants can do the same through an [API and an MCP server](#api-and-ai-assistants). The console works on a phone, by keyboard alone, and in a light and a dark theme.
 
 ## What it is not
@@ -69,7 +111,18 @@ Scripts and AI assistants can do the same through an [API and an MCP server](#ap
 - **No recovery to a chosen minute.** You can go back to the last nightly backup.
 - **No SQL editor of its own.** The full installation brings pgAdmin and Redis Insight for that, and opens them from the menu.
 - **No adoption of an existing cluster by the installer**, and no upgrade from PostgreSQL 17 to 18.
-- **No Supabase, Neon, Prisma or Drizzle.** The first two are platforms to build an application on, the others are ORMs, which work with a database from Redgres like with any other. [The comparison](https://redgres.com/compare/) has the details.
+
+### Beside Supabase, Neon, Prisma and Drizzle
+
+| | Redgres | Supabase | Neon | Prisma, Drizzle |
+|---|---|---|---|---|
+| What it is | An installer and a console for PostgreSQL and Redis | A platform to build an application on, with PostgreSQL | A serverless platform with PostgreSQL | Libraries for queries in your code (ORMs) |
+| Where it runs | On one Linux server of yours | In their cloud, or on your server with Docker | In their cloud | In your application |
+| Redis | Yes | No | No | No |
+| Your application gets | Connection URLs for any driver or ORM | Sign-in, an API, file storage, functions | Sign-in, an API, file storage, functions | Queries with types, and migrations |
+| Who looks after it | You | They, or you on your own server | They | You |
+
+Prisma and Drizzle work with a database from Redgres like with any other. Prisma also offers a managed PostgreSQL. [The whole comparison](https://redgres.com/compare/) has the backups, the sources, and when something else fits better.
 
 ## What it runs on
 

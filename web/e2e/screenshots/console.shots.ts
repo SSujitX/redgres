@@ -11,8 +11,6 @@ const phone = { width: 390, height: 844 };
 
 type Picture = {
   name: string;
-  /** Also shown in README.md, the desktop only. */
-  readme?: boolean;
   open: (page: Page) => Promise<void>;
 };
 
@@ -25,7 +23,6 @@ async function openShop(page: Page) {
 const pictures: Picture[] = [
   {
     name: "overview",
-    readme: true,
     open: async (page) => {
       await page.goto("/");
       await expect(page.getByText("1,284")).toBeVisible();
@@ -34,7 +31,6 @@ const pictures: Picture[] = [
   },
   {
     name: "database",
-    readme: true,
     open: async (page) => {
       await openShop(page);
       await expect(page.getByText("db.example.com:6432")).toBeVisible();
@@ -43,7 +39,6 @@ const pictures: Picture[] = [
   },
   {
     name: "rows",
-    readme: true,
     open: async (page) => {
       await openShop(page);
       await page.getByRole("region", { name: "Tables" }).getByRole("button", { name: /^orders/ }).click();
@@ -60,7 +55,6 @@ const pictures: Picture[] = [
   },
   {
     name: "stats",
-    readme: true,
     open: async (page) => {
       await page.goto("/stats");
       await expect(page.getByText("PgBouncer").first()).toBeVisible();
@@ -83,7 +77,6 @@ const pictures: Picture[] = [
   },
   {
     name: "terminal",
-    readme: true,
     open: async (page) => {
       await page.goto("/terminal");
       await page.getByLabel("Your Redgres password").fill(terminalPassword);
@@ -147,7 +140,7 @@ async function toWebp(page: Page, png: Buffer, quality: number): Promise<Buffer>
 
 for (const theme of themes) {
   for (const size of [desktop, phone]) {
-    for (const { name, readme, open } of pictures) {
+    for (const { name, open } of pictures) {
       const file = `${size === phone ? "phone-" : ""}${name}-${theme}`;
       test(file, async ({ browser, baseURL }) => {
         const context = await browser.newContext({
@@ -181,7 +174,8 @@ for (const theme of themes) {
         }
         expect(webp.length, "bytes of the picture").toBeLessThanOrEqual(mostBytes);
         write(`site/assets/screens/${file}.webp`, webp);
-        if (readme && size === desktop) {
+        // The README shows the desktop only.
+        if (size === desktop) {
           write(`docs/images/${file}.webp`, webp);
         }
         await context.close();
