@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -198,14 +199,18 @@ func TestClean(t *testing.T) {
 	if run.Failed != "" || run.Removed != 0 || run.Freed != 0 || run.FreedMemory != 9000-200 || len(s.pkgs.removed) > 0 {
 		t.Errorf("%+v", run)
 	}
-	// Again right away the databases would never have their files in memory. Nothing
-	// else goes either.
+	// Again right away the databases would never have their files in memory.
+	run = s.do(servercare.Request{Action: servercare.Clean, Plan: s.lastState().Plan, Parts: memory})
+	if run.Failed != servercare.FailedTooSoon || s.sys.dropped != 1 || run.FreedMemory != 0 || len(run.LeftOut) > 0 {
+		t.Errorf("%+v", run)
+	}
+	// The rest does not have to wait for that.
 	run = s.do(servercare.Request{Action: servercare.Clean, Plan: s.lastState().Plan, Parts: servercare.Parts})
-	if run.Failed != servercare.FailedTooSoon || s.sys.dropped != 1 || len(s.pkgs.removed) > 0 {
+	if run.Failed != "" || run.Removed != 4 || run.FreedMemory != 0 || s.sys.dropped != 1 || !slices.Equal(run.LeftOut, memory) {
 		t.Errorf("%+v", run)
 	}
 	for _, wait := range []func(){
-		func() { s.sys.boot.Since = s.sys.boot.Since.Add(-memoryPause) },
+		func() { s.sys.boot.Since = s.sys.boot.Since.Add(-servercare.MemoryPause) },
 		func() {
 			s.sys.boot = Boot{ID: "kernel-2", Mark: "kernel-2/1", Since: time.Now().Add(-75 * time.Minute)}
 		}, // restarted
@@ -214,7 +219,7 @@ func TestClean(t *testing.T) {
 		s.sys.cache = 9000
 		s.do(servercare.Request{Action: servercare.Check})
 		run = s.do(servercare.Request{Action: servercare.Clean, Plan: s.lastState().Plan, Parts: memory})
-		if run.Failed != "" || run.FreedMemory == 0 {
+		if run.Failed != "" || run.FreedMemory == 0 || len(run.LeftOut) > 0 {
 			t.Errorf("%+v", run)
 		}
 	}
@@ -233,6 +238,61 @@ func TestClean(t *testing.T) {
 	// The rest can go all the same.
 	run = s.do(servercare.Request{Action: servercare.Clean, Plan: plan, Parts: servercare.Parts})
 	if run.Failed != "" || run.Removed != 4 || s.sys.dropped > 0 {
+		t.Errorf("%+v", run)
+	}
+}
+
+// The console shows until when the memory waits. It learns that from the note of the
+// job and never decides about it.
+func TestTheMemoryWaits(t *testing.T) {
+	memory := []servercare.Part{servercare.PartMemory}
+	s, plan := looked(t)
+	if strings.Contains(s.sys.files[servercare.StateFile], "after") {
+		t.Error("it waits before it was freed")
+	}
+	after := func() time.Duration {
+		t.Helper()
+		for _, entry := range s.lastState().Clean[:4] {
+			if entry.After != nil {
+				t.Errorf("%s waits", entry.Part)
+			}
+		}
+		if at := s.lastState().Clean[4].After; at != nil {
+			return time.Until(*at).Round(time.Minute)
+		}
+		return 0
+	}
+	if run := s.do(servercare.Request{Action: servercare.Clean, Plan: plan, Parts: servercare.Parts}); run.Failed != "" || run.FreedMemory == 0 {
+		t.Fatalf("%+v", run)
+	}
+	if got := after(); got != servercare.MemoryPause {
+		t.Errorf("right after it: %s", got)
+	}
+	// A look that fails keeps the rest of the state, but not this.
+	s.sys.boot.Since = s.sys.boot.Since.Add(-4 * time.Minute)
+	s.pkgs.refresh = fail(servercare.FailedOffline, errors.New("no route"))
+	if s.do(servercare.Request{Action: servercare.Check}); after() != 6*time.Minute || s.lastState().Failed == "" {
+		t.Errorf("four minutes later: %+v", s.lastState())
+	}
+	// What the state says does not count, only the note does.
+	forged := s.lastState()
+	forged.Clean[4].After = nil
+	if err := s.write(servercare.StateFile, forged); err != nil {
+		t.Fatal(err)
+	}
+	if run := s.do(servercare.Request{Action: servercare.Clean, Plan: forged.Plan, Parts: memory}); run.Failed != servercare.FailedTooSoon || s.sys.dropped != 1 {
+		t.Errorf("%+v", run)
+	}
+	s.sys.boot.Since = s.sys.boot.Since.Add(-6 * time.Minute)
+	if s.do(servercare.Request{Action: servercare.Check}); after() != 0 {
+		t.Errorf("ten minutes later: %+v", s.lastState())
+	}
+	// Another plan than the one the owner saw stops all of it, waiting or not.
+	s, plan = looked(t)
+	s.do(servercare.Request{Action: servercare.Clean, Plan: plan, Parts: memory})
+	plan = s.lastState().Plan
+	s.pkgs.unused[0].Name = "linux-image-6.8.0-41-generic"
+	if run := s.do(servercare.Request{Action: servercare.Clean, Plan: plan, Parts: servercare.Parts}); run.Failed != servercare.FailedChanged || run.Removed != 0 || len(run.LeftOut) > 0 {
 		t.Errorf("%+v", run)
 	}
 }

@@ -74,6 +74,7 @@ type fakeServer struct {
 	roles      []string          // may do more than use a project database
 	others     []string
 	settings   string // answers checkSettings
+	badLines   int    // lines in pg_hba.conf that PostgreSQL does not accept
 	own        []netip.Addr
 	clients    map[string]string // connections to PgBouncer: ID and address
 	direct     []netip.AddrPort  // connections to PostgreSQL
@@ -375,7 +376,14 @@ func (f *fakeServer) Run(ctx context.Context, account, program string, args ...s
 			service, start = &f.bouncer.up, f.startBouncer
 		}
 		*service = f.stays
-		return "", f.change(line, func() error { start(); return nil })
+		return "", f.change(line, func() error {
+			if last != bouncerUnit && f.badLines > 0 {
+				*service = false
+				return errors.New("could not load pg_hba.conf")
+			}
+			start()
+			return nil
+		})
 	case strings.HasSuffix(program, "/pg_isready"):
 		if slices.Contains(args, "6432") && !f.bouncer.up || slices.Contains(args, "5432") && !f.postgres.up {
 			return "", errors.New("no answer")
@@ -409,7 +417,7 @@ func (f *fakeServer) runPSQL(query string) (string, error) {
 		}
 		return out.String(), nil
 	case strings.Contains(query, "pg_hba_file_rules"):
-		return "0|0\x00", nil
+		return fmt.Sprintf("%d|0\x00", f.badLines), nil
 	case strings.Contains(query, "pg_conf_load_time"):
 		return fmt.Sprintf("%d\x00", f.loads), nil
 	case strings.Contains(query, "pg_reload_conf"):

@@ -8,8 +8,8 @@ alwaysApply: false
 
 Read `.agents/skills/redgres-ui-design/SKILL.md`, `docs/UI_DESIGN_SYSTEM.md`, `docs/UX.md`, `docs/API.md`, `docs/PRD.md`, `docs/SECURITY.md`, and `docs/DATA_AND_SECRETS.md` before editing.
 
-- Use the release-pinned latest stable compatible React, TypeScript, Vite, Tailwind, TanStack Query, and accessible Radix primitives specified by the architecture and lockfile.
-- Keep server state in TanStack Query and sensitive response state local/ephemeral.
+- Use what `web/package-lock.json` pins: React, TypeScript and Vite, the components in `web/src/components`, and plain CSS with the tokens of `web/src/styles`. A styling, component or data library is a new dependency (AGENTS.md, Engineering).
+- Keep server state in the component or hook that reads it, and sensitive responses only as long as they are shown.
 - Never put credentials or full credential URLs in URLs, logs, analytics, localStorage, sessionStorage, IndexedDB, global stores, snapshots, or error reporting.
 - Clear credential state on dismissal, logout, route/target change, and session expiry.
 - Use exact PostgreSQL versus Redis language from `AGENTS.md` Language / `docs/GLOSSARY.md`.

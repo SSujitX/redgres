@@ -280,7 +280,8 @@ export function LiveStats() {
       <ol>
         <li>
           Choose <Ui>Free up space</Ui> at the top of the page. The window shows the memory that holds copies of files, and
-          what nothing needs on the disk, each with its size. If there is nothing to choose, it says why.
+          what nothing needs on the disk, each with its size. If there is nothing to choose, it says why. Memory can be
+          freed once in ten minutes, and the window says when that is possible again.
         </li>
         <li>Remove the check from what should stay, and enter your Redgres password.</li>
         <li>

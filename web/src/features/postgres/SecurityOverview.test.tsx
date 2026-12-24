@@ -158,12 +158,15 @@ describe("SecurityOverview", () => {
     [{ open: true, sources: ["198.51.100.4/32", "198.51.100.5/32", "2001:db8::1/128"] }, "Open to 3 addresses"],
     [{ open: true, sources: ["198.51.100.4/32", "10.0.0.0/8"] }, "Open to 1 address and 1 network"],
     [{ open: true, sources: ["0.0.0.0/0", "::/0"] }, "Open to every address"],
-  ])("says in one line whether other computers may connect, and leads to the setting: %j", async (state, text) => {
+    [{ open: false, sources: [], closed_because: "too_many_roles" }, "Closed", ". Redgres closed it by itself."],
+    [{ open: true, sources: ["10.0.0.0/8"], closed_because: "not_managed" }, "Open to 1 network", ". Redgres tried to close it by itself."],
+    [{ open: true, sources: ["10.0.0.0/8"], not_renewed_since: "2026-12-24T08:30:00Z" }, "Open to 1 network", ". Its rules are out of date."],
+  ])("says in one line whether other computers may connect, and leads to the setting: %j", async (state, text, more = "") => {
     access(state);
     const onOpenSettings = vi.fn();
     render(<SecurityOverview onOpenSettings={onOpenSettings} />);
     expect(await screen.findByText(text)).toBeInTheDocument();
-    expect(screen.getByText(text).closest("p")).toHaveTextContent(`Access from other computers: ${text} Change in Settings`);
+    expect(screen.getByText(text).closest("p")).toHaveTextContent(`Access from other computers: ${text}${more} Change in Settings`);
     expect(screen.queryByRole("button", { name: /Open access|Close access/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Change in Settings" }));
     expect(onOpenSettings).toHaveBeenCalledExactlyOnceWith("postgres");

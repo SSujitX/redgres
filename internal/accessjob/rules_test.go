@@ -1,8 +1,11 @@
 package accessjob
 
 import (
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/SSujitX/redgres/internal/pgaccess"
 )
 
 func TestQuotedNames(t *testing.T) {
@@ -84,6 +87,20 @@ func TestPgBouncerSettings(t *testing.T) {
 	for _, line := range []string{"listen_addr = 10.0.0.5", "LISTEN_ADDR=*", "auth_hba_file = /tmp/x", "%include /tmp/x"} {
 		if _, err := bouncerOpen(freshINI + line + "\n"); err == nil {
 			t.Errorf("accepted %q", line)
+		}
+	}
+}
+
+// Whoever may create roles must not end the job by taking all the memory it may use.
+func TestRulesStayBounded(t *testing.T) {
+	roles := manyRoles()
+	for name, rules := range map[string]string{
+		"PostgreSQL":        postgresBlock("db.example.com", []string{home}, append(roles, roles...)),
+		"PgBouncer":         bouncerRules([]string{home}, append(roles, roles...), nil, nil),
+		"PgBouncer by name": bouncerRules(slices.Repeat([]string{home}, pgaccess.MaxSources), []string{"odd\nname"}, roles, nil),
+	} {
+		if len(rules) <= maxConfigBytes || len(rules) > 3*maxConfigBytes {
+			t.Errorf("%s: %d bytes", name, len(rules))
 		}
 	}
 }

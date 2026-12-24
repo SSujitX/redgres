@@ -197,7 +197,8 @@ One title, at most one sentence that helps the owner, at most one primary action
 - 540px wide, 780px where values are read or compared, and pinned near the top, so it does not move when its content grows. Under 600px it is a sheet at the bottom edge.
 - The actions stay in view at the bottom while the body scrolls. A dialog that compares values scrolls only its list (`.dialog-scroll`, at least 80px), so its title, the password and the actions stay; only in a window under 360px high does the whole dialog scroll. A hairline above the actions appears only while content is hidden; a browser without scroll-driven animation always shows it.
 - An error stands in the row of the actions, where the reader is looking after pressing the button. Where the row is too narrow it goes above the buttons, and Cancel and the main button stay together (`.form-buttons`).
-- `Dialog` measures the bar of the actions (`--actions-height`) and keeps the field with the focus above it, whatever stands in the bar. No dialog needs a number of its own.
+- `Dialog` measures the bar of the actions (`--actions-height`) and keeps the field with the focus above it, whatever stands in the bar and whatever grows above the field. It does not scroll back to a field that the owner has scrolled away. No dialog needs a number of its own.
+- A dialog opens at its top. When its first control is not in view there, which happens in low windows, the dialog itself has the focus, and Tab goes to that control.
 - Escape and Cancel close it; a click on the backdrop does not. If something typed would be lost, a small dialog above it asks first, also when the page is left. A dialog with fields of several lines is `multiline`: its button shows Ctrl Enter, or ⌘ Enter on a Mac.
 
 ### Forms and checklists

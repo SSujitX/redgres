@@ -1,10 +1,9 @@
 # Source baseline
 
-This file pins the exact source revisions used for Redgres parity work. Fill it immediately before implementation starts and update it only through review.
+The exact revisions of the two older consoles against which Redgres is compared. Change it only through review.
 
 | System | Local path | Git remote | Commit | Working tree | Recorded at |
 |---|---|---|---|---|---|
-| Redgres | `D:\code\github\Redgres` | `https://github.com/SSujitX/redgres.git` | `6ae0c2e` PLAT-004 search on `master` (`5f92059` PLAT-001 status; `b2f155f` audit UI) | AUTH-001–005, login/shell, PG-001/002, PG-007, PLAT-001 status Partial, PLAT-003 audit API+UI, PLAT-004 search Partial; AUTH-006, vault, Redis adapter, OPS not started | 2026-08-25 |
 | PostgreSQL console | `D:\code\github\database-app` | `https://github.com/onelifeproject/database-app` | `1c3e8e2fe77345e6a40955a22a28b7bafe6fc4ad` | Clean when recorded | 2026-08-23 |
 | Redis console | `D:\code\github\redis-ui` | No `.git` directory observed during initial review | Establish/import provenance | Runtime artifacts present; source baseline not yet immutable | 2026-08-23 |
 
@@ -12,7 +11,6 @@ Initial inspection notes (2026-08-23):
 
 - `database-app` reported `master...origin/master` with no short-status changes.
 - `redis-ui` was not a Git repository at the supplied path and contained `redact.exe`, `redact.db`, `redact.db-wal`, and `redact.db-shm`. These are runtime/build artifacts and must never be imported into Redgres.
-- `Redgres` was empty and not a Git repository before this specification was created.
 
 Provisional Redis anchor hashes from the inspected folder:
 
@@ -26,6 +24,6 @@ Provisional Redis anchor hashes from the inspected folder:
 
 These hashes help detect accidental drift in critical files, but they are not a substitute for importing the complete source with verified authorship, license, and Git history.
 
-Wave 0 (2026-08-23) consulted `redis-ui` read-only for project layout, Makefile targets, embed/migration *approach*, and DSN pragma *shape*. No file was copied. SQLite URI parameters follow `modernc.org/sqlite` (`_pragma=busy_timeout(5000)`, `_pragma=foreign_keys(1)`, `_pragma=journal_mode(WAL)`). Redis source provenance remains unresolved and blocks copying into the Wave 1 Redis parity slice; it does not block Wave 0.
+No file of either console was copied into Redgres. On 2026-12-24 `redis-ui` still had no Git history.
 
 Do not claim reproducible source parity until the Redis source has provenance and both baselines are pinned.

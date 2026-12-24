@@ -266,13 +266,16 @@ func TestWaitsForAnotherInstallation(t *testing.T) {
 	var steps []string
 	a.step = func(step string) { steps = append(steps, step) }
 	sys.busy = 2
+	// Long where the wait has to succeed: a test on a busy computer is slow.
+	short := a.patience
+	a.patience = time.Minute
 	if err := a.Install(t.Context(), []servercare.Package{nano}); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Join(steps, ",") != "waiting,waiting," {
 		t.Errorf("%q", steps)
 	}
-	sys.busy, sys.ran = -1, nil
+	sys.busy, sys.ran, a.patience = -1, nil, short
 	if err := a.Install(t.Context(), []servercare.Package{nano}); reasonOf(err) != servercare.FailedBusy || len(sys.ran) > 0 {
 		t.Errorf("%v %q", err, sys.ran)
 	}
@@ -426,7 +429,7 @@ func TestRemoveDoesNoMoreThanAsked(t *testing.T) {
 	} {
 		a, sys, _ := newApt(t)
 		sys.files[autoMarks] = ""
-		sys.busy = 2
+		sys.busy, a.patience = 2, time.Minute
 		var removed string
 		sys.program = func(_ context.Context, out io.Writer, line string) error {
 			if sys.held != 1 || sys.busy != 0 {

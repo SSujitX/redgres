@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { withoutFirewall, type PostgresAccess } from "../../api/postgresAccess";
+import { WhenStamp } from "../../components/AuditText";
 import NameText from "../../components/NameText";
 import type { SectionId } from "../../nav";
 import { displayText } from "../../text/displayText";
@@ -94,8 +95,16 @@ export default function AccessSection({ csrf, access, onNavigate, onSelectArticl
           Redgres could not find out whether other computers may connect. This page keeps asking.
         </p>
       ) : null}
-      {state?.available && !state.applying && state.failed ? (
+      {state?.available && !state.applying && (state.failed || state.closed_because) ? (
         <Failure state={state} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />
+      ) : null}
+      {state?.available && !state.applying && state.not_renewed_since ? (
+        <p className="form-warning" role="alert">
+          Redgres renews every hour who must not come in, but the last time was{" "}
+          <WhenStamp value={state.not_renewed_since} brief />. Someone who was made an administrator of PostgreSQL after
+          that can sign in from the addresses below. Check that PostgreSQL and PgBouncer run.{" "}
+          <SeeLog name="Everything" onNavigate={onNavigate} />
+        </p>
       ) : null}
       {state?.available && state.open ? <Facts state={state} onNavigate={onNavigate} /> : null}
       {dialog === "open" && state ? (
@@ -240,7 +249,22 @@ function Sources({ sources, yours }: { sources: string[]; yours: string }) {
   );
 }
 
-/** What happened to the last request, and what to do. What is in force stands above it. */
+function SeeLog({ name, onNavigate }: { name: string; onNavigate: (id: SectionId) => void }) {
+  return (
+    <>
+      The log <b>{name}</b> under{" "}
+      <button type="button" className="doc-link" onClick={() => onNavigate("logs")}>
+        Logs
+      </button>{" "}
+      says why.
+    </>
+  );
+}
+
+/**
+ * What happened to the last request, or why Redgres closed access by itself, and what to
+ * do. What is in force stands above it.
+ */
 function Failure({
   state,
   onNavigate,
@@ -250,15 +274,7 @@ function Failure({
   onNavigate: (id: SectionId) => void;
   onSelectArticle: (id: string, place?: string) => void;
 }) {
-  const logs = (name: string) => (
-    <>
-      The log <b>{name}</b> under{" "}
-      <button type="button" className="doc-link" onClick={() => onNavigate("logs")}>
-        Logs
-      </button>{" "}
-      says why.
-    </>
-  );
+  const logs = (name: string) => <SeeLog name={name} onNavigate={onNavigate} />;
   // Nothing opens again when closing fails. What is still open needs another try.
   const again = "Other computers can still connect. Close access again.";
   const closing: Record<string, ReactNode> = state.open
@@ -274,7 +290,28 @@ function Failure({
           "Access is closed, but the firewall of this server still has the rules for it. They let nobody in now, and Redgres tries every hour to remove them.",
         other: <>Access is closed, but the server reported an error. {logs("Everything")}</>,
       };
+  const tooManyRoles =
+    "PostgreSQL has too many roles: the rules no longer have room to name all those that must not come in from outside.";
+  const deleteRoles = (then: string) => (
+    <>
+      Delete the roles you did not make, then {then}.{" "}
+      <button
+        type="button"
+        className="doc-link"
+        onClick={() => onSelectArticle("postgres-connect", headingPlace("If Redgres closed access by itself"))}
+      >
+        How to find them
+      </button>
+    </>
+  );
   const texts: Record<string, ReactNode> = {
+    too_many_roles: (
+      <>
+        {tooManyRoles} So everything is as it was.{" "}
+        {state.open ? "While that is so, Redgres closes access within the hour. " : ""}
+        {deleteRoles("ask for the change again")}
+      </>
+    ),
     invalid_request: "The server did not accept the addresses, so nothing was changed. Check them before the next attempt.",
     too_late: "The server got to the last request too late, so it changed nothing. You can ask for it again.",
     postgres_failed: <>PostgreSQL did not start with the new settings, so the former ones are back. {logs("Database server")}</>,
@@ -304,10 +341,35 @@ function Failure({
     ),
     other: <>The change did not work on the server, so everything is as it was. {logs("Everything")}</>,
   };
-  const shown = state.asked === "close" && state.failed !== "no_answer" ? closing : texts;
+  const because: Record<string, ReactNode> = {
+    too_many_roles: (
+      <>
+        {tooManyRoles} {deleteRoles("open access again")}
+      </>
+    ),
+    not_managed: (
+      <>
+        Somebody changed the network settings of PostgreSQL by hand, so Redgres could no longer keep new administrators
+        out. {logs("Everything")} Take the change back, then open access again.
+      </>
+    ),
+    other: <>It could no longer keep new administrators out. {logs("Everything")}</>,
+  };
+  const shown = state.asked === "close" ? closing : texts;
+  let text = shown[state.failed] ?? shown.other;
+  if (state.failed === "no_answer") {
+    text = texts.no_answer;
+  } else if (state.closed_because) {
+    text = (
+      <>
+        {state.open ? <>Redgres tried to close access by itself. {text} The reason: </> : "Redgres closed access by itself. "}
+        {because[state.closed_because] ?? because.other}
+      </>
+    );
+  }
   return (
     <p className="form-warning" role="alert">
-      {shown[state.failed] ?? shown.other}
+      {text}
     </p>
   );
 }
