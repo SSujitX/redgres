@@ -196,5 +196,6 @@ root, screen = run("nothing")
 screen.wait("Redgres is not on this server.")
 screen.type(ENTER)
 check("without Redgres the question is only about what is left", screen.finish() == 1 and "Everything" not in screen.text(), screen)
+check("and names a clone", root + "/home/redgres" in screen.text().replace("\n", ""), screen)
 
 sys.exit(1 if failures else 0)

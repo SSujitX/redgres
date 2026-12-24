@@ -15,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/SSujitX/redgres/internal/auth"
 	"github.com/SSujitX/redgres/internal/bootstrap"
@@ -127,16 +126,13 @@ func setupPlace(sqlitePath, baseURL string) (path string, way setupWay, err erro
 	if sqlitePath != "" && baseURL != "" {
 		return sqlitePath, way, nil
 	}
-	settings, err := config.InstalledValues(installedSettings, "REDGRES_SQLITE_PATH", "REDGRES_BASE_URL", "REDGRES_ADDRESS", "REDGRES_BOOTSTRAP_ADDRESS", "REDGRES_BOOTSTRAP_ALLOW_FROM")
+	settings, err := config.InstalledValues(installedSettings, "REDGRES_BASE_URL", "REDGRES_ADDRESS", "REDGRES_BOOTSTRAP_ADDRESS", "REDGRES_BOOTSTRAP_ALLOW_FROM")
 	if err != nil {
 		return "", way, fmt.Errorf("the settings of Redgres could not be read. Put sudo in front, or give --sqlite-path and --base-url: %w", err)
 	}
 	if path = sqlitePath; path == "" {
-		if path = settings["REDGRES_SQLITE_PATH"]; path == "" {
-			path = config.ProductionStateDirectory + "/redgres.db"
-		}
-		if strings.ContainsFunc(path, func(r rune) bool { return !unicode.IsPrint(r) }) {
-			return "", way, errors.New("REDGRES_SQLITE_PATH in the settings of Redgres is no path. Give --sqlite-path")
+		if path, err = config.InstalledSQLitePath(installedSettings); err != nil {
+			return "", way, fmt.Errorf("give --sqlite-path: %w", err)
 		}
 	}
 	if baseURL == "" {

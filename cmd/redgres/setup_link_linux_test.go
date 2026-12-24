@@ -67,7 +67,8 @@ func TestSetupLinkGoesIntoThePipeOnce(t *testing.T) {
 func TestSetupLinkAsRootWritesAsTheService(t *testing.T) {
 	path, uid := newState(t)
 	shown := terminalFile(t)
-	settingsFile(t, "REDGRES_SQLITE_PATH="+path, "REDGRES_BASE_URL=http://203.0.113.10:8989", "REDGRES_BOOTSTRAP_ADDRESS=0.0.0.0:8989", "REDGRES_BOOTSTRAP_ALLOW_FROM=198.51.100.4")
+	settingsFile(t, "REDGRES_BASE_URL=http://203.0.113.10:8989", "REDGRES_BOOTSTRAP_ADDRESS=0.0.0.0:8989", "REDGRES_BOOTSTRAP_ALLOW_FROM=198.51.100.4")
+	t.Setenv("REDGRES_SQLITE_PATH", path)
 	if err := setupLink(nil); err != nil {
 		t.Fatal(err)
 	}

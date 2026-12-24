@@ -99,7 +99,7 @@ func TestCreateOwnerAsRootFollowsNoLinkOfTheService(t *testing.T) {
 			if err := os.Symlink(victim, path+suffix); err != nil {
 				t.Fatal(err)
 			}
-			if err := storeOwner(context.Background(), path, "admin", newOwnerHash(t), true); err == nil {
+			if _, err := storeOwner(context.Background(), path, "admin", newOwnerHash(t), true); err == nil {
 				t.Fatal("the link was not refused")
 			}
 			untouched(t, victim, before)
@@ -116,7 +116,7 @@ func TestCreateOwnerAsRootWinsTheRaceForTheDatabase(t *testing.T) {
 	stop := exchange(t, path, victim)
 	hash := newOwnerHash(t)
 	for end := time.Now().Add(3 * time.Second); time.Now().Before(end); {
-		_ = storeOwner(context.Background(), path, "admin", hash, true)
+		_, _ = storeOwner(context.Background(), path, "admin", hash, true)
 	}
 	stop()
 	untouched(t, victim, before)

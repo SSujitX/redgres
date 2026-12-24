@@ -2,8 +2,10 @@ package config
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -16,19 +18,32 @@ func ApplyEnvFile(path string) error {
 	return err
 }
 
+// plainStatePath is a path below the folder of the service that needs no quotes in
+// a shell, and has no name that begins with a dot or a dash.
+var plainStatePath = regexp.MustCompile(`^` + ProductionStateDirectory + `(/[A-Za-z0-9_][A-Za-z0-9._-]*)+$`)
+
 // InstalledSQLitePath is where the installed service keeps its state, for a
-// command that somebody types without options. envPath is the environment file of
-// the service. Nothing else in it is used: the web process can write that file.
+// command that root types without options. envPath is the environment file of the
+// service, which the web process can write. Root creates the folder of the state,
+// takes it away from everybody else and prints the path in commands, so from that
+// file only a plain path below the folder of the service counts.
 func InstalledSQLitePath(envPath string) (string, error) {
 	const key = "REDGRES_SQLITE_PATH"
 	if path := os.Getenv(key); path != "" {
 		return path, nil
 	}
 	values, err := InstalledValues(envPath, key)
-	if path := values[key]; path != "" {
-		return path, err
+	if err != nil {
+		return "", err
 	}
-	return ProductionStateDirectory + "/redgres.db", err
+	path := values[key]
+	if path == "" {
+		return ProductionStateDirectory + "/redgres.db", nil
+	}
+	if !plainStatePath.MatchString(path) {
+		return "", errors.New(key + " in " + envPath + " is not a plain path below " + ProductionStateDirectory + ", so it is not used")
+	}
+	return path, nil
 }
 
 // InstalledValues reads these entries of the settings file of the service, as they

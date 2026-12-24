@@ -8259,7 +8259,7 @@ describe("App session and login", () => {
     expect(within(redis).getByText("1.0 MB / Unlimited")).toHaveClass("metric");
     expect(within(redis).getByText("Ops/s")).toBeInTheDocument();
     expect(within(redis).getByText("12")).toHaveClass("metric");
-    expect(within(redis).getByText("DB size")).toBeInTheDocument();
+    expect(within(redis).getByText("Keys")).toBeInTheDocument();
     expect(within(redis).getByText("50")).toHaveClass("metric");
     expect(within(redis).getByText("Latency")).toBeInTheDocument();
     expect(within(redis).getByText("1.25 ms")).toHaveClass("metric");

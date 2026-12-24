@@ -21,7 +21,7 @@ export type DetailedService = "postgres_direct" | "pgbouncer" | "redis";
 const FACTS: Record<DetailedService, readonly string[]> = {
   postgres_direct: ["Version", "Uptime", "Connections / max", "Cache hits", "Databases", "Size", "Latency"],
   pgbouncer: ["Version", "Pool mode", "Clients / max", "Server connections", "Queries/s", "Waiting clients", "Latency"],
-  redis: ["Version", "Uptime", "Clients", "Used / max memory", "Ops/s", "DB size", "Latency"],
+  redis: ["Version", "Uptime", "Clients", "Used / max memory", "Ops/s", "Keys", "Latency"],
 };
 
 export function hasDetail(id: string): id is DetailedService {

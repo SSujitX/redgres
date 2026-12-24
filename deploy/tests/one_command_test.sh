@@ -86,6 +86,10 @@ cat >"${work}/bin/chown" <<'FAKE'
 #!/bin/sh
 echo "chown $*" >>"${R}/calls"
 FAKE
+cat >"${work}/bin/ip" <<'FAKE'
+#!/bin/sh
+[ "$*" != '-o addr show scope global' ] || echo '2: eth0    inet 203.0.113.10/24 brd 203.0.113.255 scope global eth0'
+FAKE
 cat >"${work}/bin/findmnt" <<'FAKE'
 #!/bin/sh
 cat "${R}/mount-options" 2>/dev/null || echo rw,relatime
@@ -1030,7 +1034,7 @@ check 'it fetches that commit, and the tools from their makers' test "$(grep '^c
 https://go.dev/dl/go${go_version}.linux-amd64.tar.gz
 https://nodejs.org/dist/v${node_version}/node-v${node_version}-linux-x64.tar.gz"
 check 'without a screen each step is a line' all 'printed "Building: the web pages"' 'printed "This is code that no release has yet."' '! grep -q $'"'\\033'"' "${R}/out"'
-for property in DynamicUser=yes PrivateTmp=yes NoNewPrivileges=yes 'CapabilityBoundingSet= ' ProtectSystem=strict ProtectHome=yes IPAddressDeny=localhost IPAddressAllow=127.0.0.53 KillSignal=SIGKILL; do
+for property in DynamicUser=yes PrivateTmp=yes NoNewPrivileges=yes 'CapabilityBoundingSet= ' ProtectSystem=strict ProtectHome=yes IPAddressDeny=localhost IPAddressDeny=172.16.0.0/12 IPAddressDeny=fc00::/7 IPAddressDeny=203.0.113.10 IPAddressAllow=127.0.0.53 KillSignal=SIGKILL; do
   check "the build has no rights: ${property}" grep -Fq -- "-p ${property}" "${R}/unit"
 done
 check 'the build has its own home, only the tools that came along, and can read its folder' all \

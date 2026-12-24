@@ -3636,9 +3636,12 @@ forget_records() {
 # ── The question ─────────────────────────────────────────────────────────────
 
 confirm_uninstall() {
-  local rows=('cancel|Cancel|')
+  local rows=('cancel|Cancel|') clone
   if [[ "${NOTHING_HERE}" -eq 1 ]]; then
-    redgres_uninstall_say 'Redgres is not on this server. Only firewall rules with its mark and copies of its repository can be left.'
+    redgres_uninstall_say 'Redgres is not on this server. Only firewall rules with its mark can be left, and clones of its repository.'
+    while IFS= read -r clone; do
+      redgres_uninstall_row Clone "${clone}"
+    done < <(redgres_uninstall_collect_git_checkouts | redgres_uninstall_plain)
     redgres_uninstall_say
     rows+=('everything|Remove what is left|')
   elif [[ "${APP_ONLY}" -eq 1 ]]; then
@@ -3741,7 +3744,7 @@ case "${already_removed_rc}" in
       rm -rf "${checkout}" 2>/dev/null || true
     done < <(redgres_uninstall_collect_git_checkouts)
     UNINSTALL_STAGE='done'
-    redgres_uninstall_say 'Redgres is not on this server. Firewall rules with its mark and copies of its repository are gone, too.'
+    redgres_uninstall_say 'Redgres is not on this server. Firewall rules with its mark and clones of its repository are gone, too.'
     redgres_uninstall_say 'Without its settings nobody can tell what it had at Cloudflare. If it had a domain, look there yourself:'
     redgres_uninstall_rows 'DNS|https://dash.cloudflare.com/' \
       'Access|https://one.dash.cloudflare.com/access/applications' \

@@ -42,5 +42,7 @@ done
 printf '%s\n' 'postgresql://postgres:secret-canary@127.0.0.1/ is closed' 'E: Sub-process /usr/bin/dpkg returned an error code (1)' >"${work}/fails/purge-fails"
 empty_host nothing
 prepare
+mkdir -p "${R}/home/redgres/.git" "${R}/home/redgres/deploy"
+touch "${R}/home/redgres/"{uninstall.sh,deploy/install.sh}
 
 python3 "${repo}/deploy/tests/uninstall_question_test.py" "${work}" "${repo}/deploy/tests" ${REDGRES_TEST_SCREENS:+"${REDGRES_TEST_SCREENS}"}

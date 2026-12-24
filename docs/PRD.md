@@ -81,7 +81,7 @@ Requirement IDs are stable. Implementation and test evidence belongs in [TRACEAB
 
 | ID | Requirement | Acceptance criteria |
 |---|---|---|
-| REDIS-001 | Show Redis status. | Connectivity, version, uptime, clients, used/max memory, ops/s, DB size, and latency are shown; auth/permission/connectivity failures are distinct and secret-safe. |
+| REDIS-001 | Show Redis status. | Connectivity, version, uptime, clients, used/max memory, ops/s, number of keys, and latency are shown; auth/permission/connectivity failures are distinct and secret-safe. |
 | REDIS-002 | List and inspect ACL users. | ACL rules are parsed into status, prefix, explicit commands, inferred preset, and protected status; unreadable category-only rules are labeled custom/limited rather than misrepresented. |
 | REDIS-003 | Create an isolated ACL user. | Username and prefix are validated; protected names rejected; password is random; `reset`, on/off, password, one key pattern, `resetchannels`, `-@all`, and explicit allowed commands are applied. |
 | REDIS-004 | Support safe presets. | `cache-read-write`, `read-only`, and queue-worker variants for Lists, Streams, and Sorted Sets have versioned explicit command lists and integration tests using representative workloads. |

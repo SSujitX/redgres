@@ -190,7 +190,8 @@ func TestWhereTheSetupLinkLeads(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			state := filepath.Join(t.TempDir(), "state", "redgres.db")
-			settingsFile(t, append(tc.settings, "REDGRES_SQLITE_PATH="+state)...)
+			settingsFile(t, tc.settings...)
+			t.Setenv("REDGRES_SQLITE_PATH", state)
 			if tc.closed {
 				if err := bootstrap.WriteClosedState(state); err != nil {
 					t.Fatal(err)
@@ -229,9 +230,17 @@ func TestSettingsOfThisServerCanBeUnreadable(t *testing.T) {
 	if _, _, err := setupPlace("", ""); err == nil || !strings.Contains(err.Error(), "sudo") {
 		t.Fatalf("err = %v", err)
 	}
-	settingsFile(t, "REDGRES_SQLITE_PATH=/var/lib/redgres/\x1b[2Jx.db")
-	if _, _, err := setupPlace("", ""); err == nil || strings.Contains(err.Error(), "\x1b") {
-		t.Fatalf("err = %v", err)
+	// The web process can write the settings, and root would take the folder away from
+	// everybody else, or print the path in a command.
+	for _, path := range []string{"/x.db", "/etc/passwd", "/etc/sudoers.d/x", "/var/lib/redgres/../../../etc/x", "/var/lib/redgres/redgres.db;id>pwned;:", "/var/lib/redgres/\x1b[2Jx.db", "/var/lib/redgres/$(id)"} {
+		settingsFile(t, "REDGRES_SQLITE_PATH="+path)
+		if _, _, err := setupPlace("", ""); err == nil || !strings.Contains(err.Error(), "--sqlite-path") || strings.Contains(err.Error(), path) {
+			t.Fatalf("%q: err = %v", path, err)
+		}
+	}
+	settingsFile(t, "REDGRES_SQLITE_PATH=/var/lib/redgres/other/state-2.db")
+	if path, _, err := setupPlace("", ""); err != nil || path != "/var/lib/redgres/other/state-2.db" {
+		t.Fatalf("%s %v", path, err)
 	}
 	if path, way, err := setupPlace("own.db", "http://203.0.113.10:8989"); err != nil || path != "own.db" || way.origin != "http://203.0.113.10:8989" {
 		t.Fatalf("%s %+v %v", path, way, err)
