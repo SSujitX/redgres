@@ -6,12 +6,12 @@ import type { SectionId, UpdatesPart } from "../../nav";
 import { formatMinute } from "../../text/auditText";
 import { displayText } from "../../text/displayText";
 import CareDialog, { type CareQuestion } from "./CareDialog";
-import { isBusy, lookFailure, updatesSentence } from "./careText";
+import { failedLook, isBusy, lookFailure, updatesSentence } from "./careText";
 import CleanUp from "./CleanUp";
 import MissingHelper from "./MissingHelper";
 import RedgresRelease from "./RedgresRelease";
 import Restarts from "./Restarts";
-import RunPanel from "./RunPanel";
+import RunPanel, { Output } from "./RunPanel";
 import SystemUpdates from "./SystemUpdates";
 import { useCare } from "./useCare";
 import { sinceThen } from "./words";
@@ -129,10 +129,13 @@ export default function UpdatesPage({ csrf, part = null, focusNonce = 0, onServi
         </p>
       ) : null}
       {lookFailed && !unsupported && !busy ? (
-        <p className="form-warning" role="alert">
-          {lookFailure(lookFailed)}
-          {state ? ` What stands below is from ${formatMinute(state.at)} UTC.` : ""}
-        </p>
+        <div className="form-warning">
+          <p role="alert">
+            {lookFailure(lookFailed, run && failedLook(run, lookFailed) ? "The output names it." : "Look again, and the output names it.")}
+            {state ? ` What stands below is from ${formatMinute(state.at)} UTC.` : ""}
+          </p>
+          {run && failedLook(run, lookFailed) ? <Output run={run} /> : null}
+        </div>
       ) : null}
 
       {care === null ? (

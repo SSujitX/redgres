@@ -419,7 +419,7 @@ Stats answers `503` `dependency_unavailable` when the server cannot be measured,
     "id": "…", "action": "update", "running": true, "waiting": false, "step": "installing", "failed": "",
     "started_at": "2026-12-24T10:00:01Z", "ended_at": null,
     "scope": "all", "databases": false, "parts": null, "service": "", "version": "",
-    "updated": 0, "removed": 0, "freed": 0, "freed_memory": 0
+    "updated": 0, "removed": 0, "freed": 0, "freed_memory": 0, "left_out": null
   },
   "request_id": "…"
 }
@@ -427,7 +427,9 @@ Stats answers `503` `dependency_unavailable` when the server cannot be measured,
 
 `available` is false when `redgres-care.path` is not installed; `state` and `run` are then `null`. `state` is what the last look found, and `null` before the first one. `state.failed` says why the newest look did not end; the rest is then from the look before. A package that takes services down while it is installed names them in `restarts`. The lists hold at most 500 packages and 100 names per part; the counts are complete. The parts are `downloads`, `packages`, `images`, `crashes` and `memory`. The last one is memory that holds nothing but copies of files; it is measured for each answer, is not part of `plan`, and has the count 0 where the kernel cannot be asked to give it back, as in many containers. `freed` is on the disk, `freed_memory` in memory, both in bytes.
 
-`run` is the last action or the one under way. A look that the daily timer began is none; it only renews `state`. `waiting` means asked for and not begun. `step` is `waiting`, `looking`, `downloading`, `installing`, `removing`, `restarting` or `checking` while it runs. `failed` is empty when it worked, else `invalid_request`, `packages_busy`, `changed`, `offline`, `no_space`, `packages_failed`, `service_failed`, `upgrade_failed`, `too_soon`, `interrupted`, `not_supported`, `internal`, or `not_started` when the job did not begin within 30 seconds; the request is then withdrawn. A run that a restart of the server cut off is `interrupted`, except a `reboot`, which then worked.
+The memory can be freed once in ten minutes. Until then its entry in `clean` has `wait_seconds`, how long it still has to wait, rounded up; without this field nothing waits. The job writes the time into its state from a note that only root writes, and it goes by that note, whatever a request says. A clean-up that asks for the memory and for other parts then does the others and names the memory in `run.left_out`; one that asks for nothing but the memory fails with `too_soon`.
+
+`run` is the last action or the one under way. A look that the daily timer began is none; it only renews `state`. `waiting` means asked for and not begun. `step` is `waiting`, `looking`, `downloading`, `installing`, `removing`, `restarting` or `checking` while it runs. `failed` is empty when it worked, else `invalid_request`, `packages_busy`, `changed`, `offline` (the package servers or GitHub did not answer, or a package source of the server is broken; the output names it), `no_space`, `packages_failed`, `service_failed`, `upgrade_failed`, `too_soon`, `interrupted`, `not_supported`, `internal`, or `not_started` when the job did not begin within 30 seconds; the request is then withdrawn. A clean-up goes on after an error, so `removed`, `freed` and `freed_memory` also count when it failed. A run that a restart of the server cut off is `interrupted`, except a `reboot`, which then worked.
 
 **GET output** answers `{"text":"…","cut":false,"request_id":"…"}`: at most the last 64 KB, without control characters and with secrets hidden as in Logs. `cut` is true when there was more. The text is empty for an action that did not begin.
 

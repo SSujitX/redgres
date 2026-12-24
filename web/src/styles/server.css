@@ -668,7 +668,8 @@
 
 /* ------------------------------------------------ Updates and clean-up */
 
-.care-page:focus {
+/* They get the focus so that reading goes on there, and nobody can press them. */
+:is(.care-page, .care-rows):focus {
   outline: none;
 }
 
@@ -838,6 +839,7 @@
 }
 
 .care-rows {
+  scroll-margin-top: var(--space-4);
   margin: var(--space-3) 0 0;
   padding: 0;
   border-top: 1px solid var(--line);

@@ -107,13 +107,59 @@ test.describe("live stats", () => {
       // The sizes still end on one line, and nothing is wider than the window.
       expect(new Set((await edges(dialog.locator(".care-size"))).map(([, right]) => right)).size, label).toBe(1);
       expect(await dialog.evaluate((box) => box.scrollWidth - box.clientWidth), label).toBeLessThanOrEqual(0);
-      await expect(dialog.getByLabel("Your Redgres password"), label).toBeFocused();
+      // The message asks to look at the sizes, so the list begins in view, above the buttons.
+      const list = dialog.getByRole("list", { name: "What can be freed" });
+      await expect(list, label).toBeFocused();
+      const first = dialog.locator(".care-part").first();
+      await expect(first.locator("label"), label).toBeInViewport({ ratio: 1 });
+      const clear = (item: Locator) =>
+        item.evaluate((node) => {
+          const box = node.getBoundingClientRect();
+          const around = node.closest('[role="dialog"]')!;
+          return Math.floor(Math.min(box.top - around.getBoundingClientRect().top, around.querySelector(".form-actions")!.getBoundingClientRect().top - box.bottom));
+        });
+      expect(await clear(first), label).toBeGreaterThanOrEqual(0);
+      // From there the keyboard leads to the password, which is then in view.
+      const field = dialog.getByLabel("Your Redgres password");
+      for (let step = 0; step < 12 && !(await field.evaluate((node) => node === document.activeElement)); step += 1) {
+        await page.keyboard.press("Tab");
+      }
+      await expect(field, label).toBeFocused();
+      await expect.poll(() => clear(field), label).toBeGreaterThanOrEqual(0);
       care.refuse = null;
       await page.keyboard.type(password);
       await page.keyboard.press("Enter");
       await expect(dialog, label).toHaveCount(0);
       expect(care.sent.at(-1)?.body, label).toEqual({ plan: changedState.plan, parts: ["memory", "packages", "crashes"], owner_password: password });
     }
+  });
+
+  test("leaves out memory that was freed a moment ago, until it can go again", async ({ shellPage: page }) => {
+    const waiting = (seconds: number) => ({
+      ...waitingState,
+      clean: waitingState.clean.map((part) => (part.part === "memory" ? { ...part, wait_seconds: seconds } : part)),
+    });
+    const care = await mockCare(page, waiting(400));
+    const dialog = page.getByRole("dialog", { name: "Free up memory and disk?" });
+    const memory = dialog.getByRole("checkbox", { name: "Memory" });
+    for (const size of sizes) {
+      const label = `${size.width}x${size.height}`;
+      await page.setViewportSize(size);
+      await page.goto("/stats");
+      await page.getByRole("button", { name: "Free up space" }).click();
+      await expect(memory, label).toBeDisabled();
+      await expect(memory, label).not.toBeChecked();
+      await expect(dialog, label).toContainText("Freed 3 minutes ago. Possible again in 7 minutes.");
+      expect(new Set((await edges(dialog.locator(".care-size"))).map(([, right]) => right)).size, label).toBe(1);
+      expect(await dialog.evaluate((box) => box.scrollWidth - box.clientWidth), label).toBeLessThanOrEqual(0);
+    }
+    care.care.state = waiting(2);
+    await page.reload();
+    await page.getByRole("button", { name: "Free up space" }).click();
+    await expect(memory).toBeDisabled();
+    care.care.state = waitingState;
+    await expect(memory).toBeEnabled({ timeout: 6000 });
+    await expect(memory).not.toBeChecked();
   });
 
   test("leads to the restart below the bar, with the focus on it, and back", async ({ shellPage: page }) => {
