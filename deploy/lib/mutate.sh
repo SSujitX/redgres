@@ -335,7 +335,9 @@ redgres_pg_createcluster() {
     redgres_rhel_createcluster "${postgres_version}"
     return
   fi
-  redgres_run_quiet 'PostgreSQL cluster' /usr/bin/pg_createcluster --start "${postgres_version}" main
+  # Without these it takes the language of the installer, which is C. The databases
+  # would then have no encoding (SQL_ASCII) and count and sort bytes.
+  redgres_run_quiet 'PostgreSQL cluster' /usr/bin/pg_createcluster --encoding=UTF8 --locale=C.UTF-8 --start "${postgres_version}" main
 }
 
 redgres_pg_startcluster() {
