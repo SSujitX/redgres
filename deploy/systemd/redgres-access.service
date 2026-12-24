@@ -50,7 +50,9 @@ ProtectHome=true
 # It needs no secret and no data.
 TemporaryFileSystem=/etc/redgres:ro
 BindReadOnlyPaths=-/etc/redgres/tls-targets
-InaccessiblePaths=-/etc/pgbouncer/userlist.txt -/etc/shadow -/etc/gshadow -/etc/ssl/private -/etc/pki/tls/private -/etc/letsencrypt -/etc/ssh -/etc/cloudflared
+InaccessiblePaths=-/etc/pgbouncer/userlist.txt -/etc/ssl/private -/etc/pki/tls/private -/etc/letsencrypt -/etc/ssh -/etc/cloudflared
+# SELinux lets nobody mount over these two, so redgres_install_unit leaves this line out there.
+InaccessiblePaths=-/etc/shadow -/etc/gshadow
 # Nothing below /var/lib/redgres: systemd follows links there, and the console can
 # put one that keeps this unit from starting.
 InaccessiblePaths=-/var/lib/postgresql -/var/lib/pgsql -/var/lib/docker -/var/backups -/boot

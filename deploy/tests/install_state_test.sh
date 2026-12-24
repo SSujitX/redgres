@@ -986,6 +986,20 @@ t 'the log limit follows the installed version, and what the owner disabled stay
   # A release without the unit files must not end the run either.
   rm "${W}/src/redgres-logs-tidy.path"
   prints "NOT set up" redgres_sync_helper_units "${W}/new"'
+t 'only where SELinux is, a unit does not ask to hide the files that nobody may mount over' '
+  line="InaccessiblePaths=-/etc/shadow -/etc/gshadow" units=0
+  for unit in "${REPO}"/deploy/systemd/*.service; do
+    grep -q "^[^#]*shadow" "${unit}" || continue
+    units=$((units + 1))
+    REDGRES_SELINUX_ENABLED="${W}/none" redgres_install_unit "${unit}" "${W}/unit"
+    cmp "${unit}" "${W}/unit"; grep -qxF -- "${line}" "${W}/unit"
+    # Also where it is off at the moment: the owner can turn it on later.
+    REDGRES_SELINUX_ENABLED=/bin/false redgres_install_unit "${unit}" "${W}/unit"
+    ! grep -q "^[^#]*shadow" "${W}/unit"
+    [[ "$(diff "${unit}" "${W}/unit" | grep -c "^[<>]")" -eq 1 ]]
+    grep -q "^InaccessiblePaths=.*/etc/ssl/private" "${W}/unit"
+  done
+  [[ "${units}" -eq 4 ]]'
 t 'the job for updates follows the installed version, and what the owner disabled stays off' '
   export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_DOMAIN_UNIT_SRC="${W}/src" REDGRES_CARE_DIR="${W}/care"
   mkdir -p "${W}/units" "${W}/src" "${W}/on" "${W}/care"
