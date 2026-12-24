@@ -142,7 +142,9 @@ test.describe("something grows above the field with the focus", () => {
       await grow(page, 300);
       await expect.poll(() => hidden(page), "twice in a row").toBe(0);
       await expect(password).toBeFocused();
-      // Whoever reads at the top is not pulled away from there.
+      // Whoever reads at the top is not pulled away from there. Nobody scrolls in the same frame in which
+      // the content grew, so the page first gets to see its new height.
+      await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
       const scrolled = () => page.getByRole("dialog").evaluate((dialog) => dialog.scrollTop);
       await page.getByRole("dialog").evaluate((dialog) => dialog.scrollTo(0, 0));
       await expect.poll(scrolled).toBe(0);
