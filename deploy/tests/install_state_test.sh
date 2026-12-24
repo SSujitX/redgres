@@ -620,7 +620,9 @@ t 'the app-only summary says when the port closes and how to get back in' "${sum
   [[ "${out}" == *"ssh -L 8790:127.0.0.1:8790 root@203.0.113.9"* && "${out}" == *"http://127.0.0.1:8790 "* ]]
   : >"${W}/bootstrap.closed"
   out="$(redgres_print_install_summary 1.0.0 upgrade)"
-  [[ "${out}" == *"Port 8989 is closed for good"* && "${out}" != *"16:32"* && "${out}" == *"ssh -L 8790:127.0.0.1:8790"* ]]'
+  [[ "${out}" == *"Port 8989 is closed for good"* && "${out}" != *"16:32"* && "${out}" == *"ssh -L 8790:127.0.0.1:8790"* ]]
+  [[ "${out}" != *"is OPEN"* && "${out}" != *Expected* && "${out}" != *"bootstrap URL"* && "${out}" == *"sign in at http://127.0.0.1:8790 through SSH"* ]]
+  [[ "${out}" == *"\"\$(readlink -f /opt/redgres/current)/installer/install.sh\" rollback"* ]]'
 t 'the app-only summary does not promise a working domain' "${summary_stubs}"'
   out="$(redgres_print_install_summary 1.0.0 stable)"
   [[ "${out}" == *"will not reach this server"* && "${out}" == *"cannot issue or renew certificates"* ]]
@@ -1074,6 +1076,14 @@ t 'a release brings the upgrade script for the console, and it takes the agreed 
   fails try 1.6.0 --expect 1.5.0; said "the newest release is 1.6.0, not 1.5.0"
   for bad in "" "1.5" "1.5.0; id" "latest"; do fails try 1.5.0 --expect "${bad}"; said "needs a version"; done
   fails try 1.5.0 --other; said "unknown upgrade arg"'
+t 'the upgrade completes a version that an older clone installed, and leaves a complete one alone' '
+  mkdir -p "${W}/units"
+  body="$(sed -n "/^if .. ..{INSTALLED}. == ..{VERSION}. && ..{REPAIR}. -eq 0/,/^fi$/p" "${REPO}/upgrade.sh")"
+  try() { UNIT_PATH="${W}/units/redgres.service" INSTALLED="$1" bash -c "log() { echo \"\$*\"; }; redgres_wait_for_healthz() { true; }; HEALTHZ=x VERSION=1.3.0 REPAIR=0; ${body}"$'"'"'\n'"'"'"echo repair=\${REPAIR}" 2>/dev/null; }
+  [[ "$(try 1.3.0)" == *"adding the rest"*"repair=1" ]]
+  : >"${W}/units/redgres-logs.socket"
+  [[ "$(try 1.3.0)" == *"Nothing was changed"* && "$(try 1.3.0)" != *repair=* ]]
+  [[ "$(try 1.2.3)" == "repair=0" ]]'
 t 'redgres.service has a journal of its own as long as its version reads it' '
   export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_DOMAIN_UNIT_SRC="${W}/src" REDGRES_JOURNALD_CONF_DIR="${W}/systemd"
   export REDGRES_UNIT_PATH="${W}/units/redgres.service"

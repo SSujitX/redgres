@@ -1393,14 +1393,19 @@ redgres_print_install_summary() {
     printf '\n'
   elif [[ "${channel}" == "upgrade" ]]; then
     printf '  \033[2mScope:\033[0m application binary upgraded — config and SQLite preserved; PostgreSQL/Redis data only if installed separately.\n'
-    printf '  \033[2mRollback:\033[0m app only via deploy/install.sh rollback --non-interactive --to PRIOR_VERSION (from git clone).\n'
+    printf '  \033[2mRollback:\033[0m app only, as root: "$(readlink -f %s/current)/installer/install.sh" rollback --non-interactive --to PRIOR_VERSION\n' "${opt}"
     printf '\n'
   elif [[ "${channel}" == "dev" ]]; then
     printf '  \033[2mScope:\033[0m control-plane binary only — PostgreSQL, Redis, PgBouncer, and Docker are \033[1mnot\033[0m installed by this script.\n'
     printf '\n'
   fi
 
-  local printed_open=0
+  # Once closed, port 8989 never opens again, so nothing below may send anybody there.
+  local printed_open=0 closed=0 sign_in='sign in at bootstrap URL'
+  if ! redgres_bootstrap_port_open && [[ -e "$(dirname "${sqlite:-/var/lib/redgres/redgres.db}")/bootstrap.closed" ]]; then
+    closed=1
+    sign_in="sign in at ${console_url:-http://127.0.0.1:8790 through SSH}"
+  fi
   if redgres_bootstrap_port_open; then
     if [[ -n "${base_url}" ]]; then
       printf '  \033[1mOpen\033[0m       %s\n' "${base_url}"
@@ -1423,7 +1428,7 @@ redgres_print_install_summary() {
     if redgres_bootstrap_port_open; then
       printf '  \033[1mOpen\033[0m       http://%s:%s\n' "${pub}" "${bport}"
       printed_open=1
-    else
+    elif [[ "${closed}" -eq 0 ]]; then
       printf '  \033[2mExpected\033[0m  http://%s:%s  \033[2m(when bootstrap is listening)\033[0m\n' "${pub}" "${bport}"
     fi
   fi
@@ -1437,12 +1442,14 @@ redgres_print_install_summary() {
     if redgres_bootstrap_port_open; then
       printf '  \033[0;33mBootstrap\033[0m  Open the printed URL now. Port %s closes for good %s.\n' "${bport}" \
         "$(redgres_bootstrap_closes "$(redgres_summary_env_value REDGRES_BOOTSTRAP_TTL "${env_file}")" "$(redgres_service_started_at)")"
-    elif [[ -e "$(dirname "${sqlite:-/var/lib/redgres/redgres.db}")/bootstrap.closed" ]]; then
+    elif [[ "${closed}" -eq 1 ]]; then
       printf '  \033[0;33mBootstrap\033[0m  Port %s is closed for good.\n' "${bport}"
     fi
     printf '  \033[0;33mWay back in\033[0m ssh -L 8790:127.0.0.1:8790 root@%s  then open http://127.0.0.1:8790 on your own computer\n' "${pub:-SERVER}"
-    printf '  \033[0;33mAccess\033[0m     %s\n' "$(redgres_bootstrap_exposure "${allow_from}" "$(redgres_ufw_state)" "${app_checks}")"
-    printf '             Change the IP: REDGRES_BOOTSTRAP_ALLOW_FROM in %s, then systemctl restart redgres (and allow it in %s if on).\n' "${env_file}" "$(redgres_firewall_name)"
+    if [[ "${closed}" -eq 0 ]]; then
+      printf '  \033[0;33mAccess\033[0m     %s\n' "$(redgres_bootstrap_exposure "${allow_from}" "$(redgres_ufw_state)" "${app_checks}")"
+      printf '             Change the IP: REDGRES_BOOTSTRAP_ALLOW_FROM in %s, then systemctl restart redgres (and allow it in %s if on).\n' "${env_file}" "$(redgres_firewall_name)"
+    fi
   fi
 
   if redgres_tls_helper_installed; then
@@ -1456,13 +1463,13 @@ redgres_print_install_summary() {
   fi
   printf '\n'
   if [[ "${owner_ok}" -eq 1 ]]; then
-    printf '  \033[1mNext\033[0m       sign in at bootstrap URL → change password if prompted%s.\n' "${domain_step}"
+    printf '  \033[1mNext\033[0m       %s → change password if prompted%s.\n' "${sign_in}" "${domain_step}"
   elif [[ "${owner_ok}" -eq -1 ]]; then
-    printf '  \033[1mNext\033[0m       sign in at bootstrap URL (or create owner if this is a fresh host).\n'
+    printf '  \033[1mNext\033[0m       %s (or create owner if this is a fresh host).\n' "${sign_in}"
   else
     printf '  \033[1mNext\033[0m       create owner:\n'
     printf '    %s/current/redgres create-owner --username admin --sqlite-path /var/lib/redgres/redgres.db\n' "${opt}"
-    printf '  \033[2mThen\033[0m       sign in at bootstrap URL%s.\n' "${domain_step}"
+    printf '  \033[2mThen\033[0m       %s%s.\n' "${sign_in}" "${domain_step}"
   fi
   printf '\n'
   if [[ -f /etc/systemd/system/redgres-terminal.socket ]]; then
@@ -1522,6 +1529,12 @@ if [[ -f "${OPT_ROOT}/.unfinished" ]]; then
   elif [[ "${INSTALLED}" == "${VERSION}" ]]; then
     REPAIR=1
   fi
+fi
+# An installer from an older clone takes the newest program too, but knows nothing of the
+# helpers that the console has had since 1.3.0.
+if [[ "${INSTALLED}" == "${VERSION}" && "${REPAIR}" -eq 0 && ! -e "${UNIT_PATH%/*}/redgres-logs.socket" ]]; then
+  log "  ${YELLOW}Version ${VERSION} is installed, but not all that belongs to it; adding the rest.${NC}"
+  REPAIR=1
 fi
 if [[ "${INSTALLED}" == "${VERSION}" && "${REPAIR}" -eq 0 ]]; then
   if redgres_wait_for_healthz "${HEALTHZ}" 5; then

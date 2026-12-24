@@ -4,6 +4,11 @@ All notable changes to Redgres will be documented here. The project intends to f
 
 ## Unreleased
 
+### Fixed
+
+- `upgrade.sh` completes an installation that was made with an older clone of this repository. Its installer takes the newest program, but not the helpers of the console, and the upgrade then said "Already up to date".
+- After an upgrade, the summary no longer says that port 8989 is open when it is closed for good. It names the way in that works, and the rollback command that needs no clone.
+
 ## 1.3.0 (2026-12-24)
 
 ### Upgrade notes
