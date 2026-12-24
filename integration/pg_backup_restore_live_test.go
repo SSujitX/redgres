@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -22,7 +23,6 @@ const (
 	bkDB         = "backup_live"
 	bkOwner      = "app_backup_live"
 	bkTargetName = "redgres-bk-target"
-	bkTargetPort = "55436"
 	bkSetID      = "feedface0123456789abcdef01234567"
 )
 
@@ -52,7 +52,8 @@ func waitPGReady(t *testing.T, name string) {
 	t.Helper()
 	deadline := time.Now().Add(90 * time.Second)
 	for time.Now().Before(deadline) {
-		out, err := exec.Command("docker", "exec", name, "pg_isready", "-U", "postgres").CombinedOutput()
+		// Over TCP: while the image sets itself up, its server listens on the socket only.
+		out, err := exec.Command("docker", "exec", name, "pg_isready", "-h", "127.0.0.1", "-U", "postgres").CombinedOutput()
 		if err == nil && strings.Contains(string(out), "accepting connections") {
 			return
 		}
@@ -128,9 +129,13 @@ func TestLiveBackupRestoreDropGate(t *testing.T) {
 	// Isolated restore target (fresh container, same pinned image).
 	dockerRun(t, "rm", "-f", bkTargetName)
 	dockerRun(t, "run", "-d", "--name", bkTargetName, "-e", "POSTGRES_PASSWORD=redgres-ci",
-		"-p", "127.0.0.1:"+bkTargetPort+":5432", image)
+		"-p", "127.0.0.1::5432", image) // Docker takes a free port; a fixed one may be in use
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", bkTargetName).Run() })
 	waitPGReady(t, bkTargetName)
+	_, targetPort, err := net.SplitHostPort(strings.TrimSpace(dockerRun(t, "port", bkTargetName, "5432/tcp")))
+	if err != nil {
+		t.Fatalf("port of the restore target: %v", err)
+	}
 
 	// Logical dump of the source via a throwaway pinned container.
 	dockerRun(t, "run", "--rm", "--add-host", "host.docker.internal:host-gateway",
@@ -154,7 +159,7 @@ func TestLiveBackupRestoreDropGate(t *testing.T) {
 	// loopback PostgreSQL listener without exposing the target on a bridge
 	// address or relying on host-gateway routing.
 	dockerRun(t, restoreContainerArgs(image, dumpMount)...)
-	targetConn := livePGConn(t, "127.0.0.1", bkTargetPort, bkDB, "postgres", livePGPassword(t, pgPassFile))
+	targetConn := livePGConn(t, "127.0.0.1", targetPort, bkDB, "postgres", livePGPassword(t, pgPassFile))
 	var cnt int
 	if err := targetConn.QueryRow(ctx, "SELECT count(*)::int FROM public.items").Scan(&cnt); err != nil {
 		t.Fatalf("restored row count: %v", err)
