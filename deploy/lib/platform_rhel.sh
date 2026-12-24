@@ -129,6 +129,37 @@ EOF
   redgres_log "enabled Docker's own repository for ${REDGRES_OS_CODENAME}"
 }
 
+# Zones and policies without what is only true at the moment. ARGS: [--permanent]
+redgres_firewalld_rules() {
+  { firewall-cmd "$@" --list-all-zones && firewall-cmd "$@" --list-all-policies; } 2>/dev/null |
+    /usr/bin/sed -E 's/^([^ ].*) \(.*\)$/\1/; /^  interfaces:/d'
+}
+
+# Docker writes its rules with iptables, and through firewalld when that runs. AlmaLinux 10
+# leaves iptables out, and its kernel modules are in a package of their own. Docker only
+# recommends both.
+redgres_rhel_enable_iptables() {
+  local kernel kernels now saved
+  redgres_package_install iptables-nft || return 1
+  # The kernel that runs, and the one after the next restart. One that is not from
+  # AlmaLinux has no such package.
+  kernels="$(uname -r) $(rpm -q --qf '%{INSTALLTIME} %{VERSION}-%{RELEASE}.%{ARCH}\n' kernel-modules-core 2>/dev/null |
+    /usr/bin/sort -n | /usr/bin/sed -n '$s/.* //p' || true)"
+  for kernel in ${kernels}; do
+    redgres_package_installed "kernel-modules-core-${kernel}" || continue
+    ! modinfo -k "${kernel}" xt_addrtype >/dev/null 2>&1 || continue
+    redgres_package_install "kernel-modules-extra-${kernel}" ||
+      redgres_die "Docker needs the package kernel-modules-extra for the kernel ${kernel}, and it could not be installed. Update the server (dnf upgrade), restart it, then run this command again"
+  done
+  # firewalld looks for iptables only when it reads its settings, and forgets then what is not saved.
+  if firewall-cmd --state >/dev/null 2>&1 && ! firewall-cmd --direct --passthrough ipv4 -S >/dev/null 2>&1; then
+    now="$(redgres_firewalld_rules)" && saved="$(redgres_firewalld_rules --permanent)" && [[ "${now}" == "${saved}" ]] ||
+      redgres_die "firewalld must read its settings again before Docker can run, and has rules that are not saved. Keep them with 'firewall-cmd --runtime-to-permanent' or drop them with 'firewall-cmd --reload', then run this command again"
+    firewall-cmd --reload >/dev/null || return 1
+    redgres_log 'firewalld read its settings again, so that it finds iptables'
+  fi
+}
+
 # ARGS: KEY FILE
 redgres_rhel_enable_cloudflared() {
   redgres_rhel_write_repository cloudflared.repo <<EOF

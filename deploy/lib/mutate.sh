@@ -326,6 +326,7 @@ redgres_install_docker_packages() {
   # docker.io that was here first stays, also where Redgres brings Docker's own.
   if [[ "${REDGRES_DOCKER_ENGINE}" == 'installed' || "${engine}" == docker.io* ]]; then
     redgres_enable_docker_repository || return 1
+    ! redgres_is_rhel || redgres_rhel_enable_iptables || return 1
     for pkg in ${engine}; do
       redgres_package_install "${pkg}" || return 1
     done
