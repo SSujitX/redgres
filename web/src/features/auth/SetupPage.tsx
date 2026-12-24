@@ -269,4 +269,4 @@ export default function SetupPage({ link, onCreated }: SetupPageProps) {
   );
 }
 
-const sentence = "This console has one account. You sign in with it from now on.";
+const sentence = "This console has one account, and it is yours.";
