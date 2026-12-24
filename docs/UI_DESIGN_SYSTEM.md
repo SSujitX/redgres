@@ -169,6 +169,7 @@ Required responsive invariants:
 ## 5. Sign-in and session surfaces
 
 - From 1024px: the form on white at the left, the hub-and-engines drawing on `canvas` at the right, without any state. Below that, the form alone.
+- The page keeps no room for a scroll bar, unlike the console, where a page must not move when one comes. What is seen of the logo and of the theme button stands on the edges of the fields on phones.
 - One heading, one sentence, username, password with a show/hide control inside the field, and **Sign in**. Username has the focus. Messages appear above the fields they concern; after a refusal the password is focused and selected.
 - No service health, database names, dependency failures, password hints, or account creation.
 - Session expiry clears sensitive state before the form appears and says why.

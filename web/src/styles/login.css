@@ -1,3 +1,15 @@
+/* This page needs no room for a scroll bar that may come: it would stand beside the drawing in another color. In a low
+   window the bar does come, on the ground of the drawing. */
+html:has(.login-page) {
+  scrollbar-gutter: auto;
+}
+
+@media (min-width: 1024px) {
+  html:has(.login-page) {
+    background: var(--canvas);
+  }
+}
+
 .login-page {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
@@ -16,9 +28,16 @@
   justify-content: space-between;
 }
 
+/* The picture has an empty edge and the button is wider than its icon. What is seen of both stands on the edges of the
+   page, like the fields below. */
 .brand-logo-login-link {
   display: block;
+  margin-left: -6px;
   border-radius: var(--radius-control);
+}
+
+.login-header > .theme-toggle {
+  margin-right: calc((20px - var(--control)) / 2 - 1px);
 }
 
 .brand-logo-login {
