@@ -168,7 +168,7 @@ redgres_record_before() {
     for path in /etc/docker /var/lib/docker /var/lib/containerd /etc/letsencrypt /var/lib/letsencrypt \
       /var/log/letsencrypt /etc/apt/keyrings /etc/apt/sources.list.d/docker.sources /etc/yum.repos.d/docker-ce.repo \
       /etc/dnf/modules.d/postgresql.module /usr/local/etc/cloudflared \
-      /etc/firewalld/zones/docker.xml /etc/firewalld/policies/docker-forwarding.xml; do
+      /etc/firewalld/zones/*.xml /etc/firewalld/policies/*.xml; do
       # A disk that is mounted for Docker, for example: what is in it later came with us.
       if [[ -d "${path}" && ! -L "${path}" && -z "$(/usr/bin/ls -A "${path}")" ]]; then
         printf 'empty %s %s\n' "${path}" "$(/usr/bin/stat -c %a "${path}")"

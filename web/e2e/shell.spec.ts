@@ -247,6 +247,55 @@ test.describe("responsive navigation", () => {
   });
 });
 
+test("the figures of the services stand below each other and inside the page, also the largest", async ({ shellPage: page }) => {
+  const state = ["redgres_state", "postgres_direct", "pgbouncer", "redis", "tool_links"].map((id) => ({ id, state: "ok" }));
+  await page.route("**/api/v1/status", (route) => route.fulfill({ json: { components: state, request_id: "0".repeat(32) } }));
+  const TB = 1024 ** 4;
+  for (const large of [false, true]) {
+    const pick = <T,>(usual: T, most: T) => (large ? most : usual);
+    await page.route("**/api/v1/postgres/status", (route) =>
+      route.fulfill({
+        json: {
+          state: "ok",
+          metrics: { version: "18.7", uptime_seconds: pick(3_600, 86_400 * 2_000), connections: pick(23, 10_086), max_connections: pick(100, 20_000), latency_ms: pick(0.4, 12_845.523), cache_hit_percent: 99.42 },
+          pooled: {
+            state: "ok",
+            metrics: { version: "1.26.2", pool_mode: "transaction", clients: pick(86, 11_086), max_clients: pick(200, 20_000), server_connections: pick(11, 11_000), waiting_clients: pick(0, 10_000), queries_per_second: pick(412, 1_284_412), latency_ms: 0.12 },
+          },
+        },
+      }),
+    );
+    await page.route("**/api/v1/redis/status", (route) =>
+      route.fulfill({
+        json: { state: "ok", metrics: { version: "8.8.2", uptime_seconds: 3_600, connected_clients: 14, used_memory_bytes: pick(2 ** 21, 1.0234 * TB), max_memory_bytes: pick(2 ** 30, 1.9234 * TB), ops_per_sec: 42, db_size: pick(128, 1_234_567_890), latency_ms: 0.85 } },
+      }),
+    );
+    for (const width of [360, 600, 768, 1024, 1050, 1120, 1229, 1280, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/");
+      await expect(page.locator(".service-facts").last().getByText("8.8.2")).toBeVisible();
+      await expect(page.locator(".service-facts .loading-line")).toHaveCount(0);
+      const found = await page.evaluate(() => {
+        const lists = [...document.querySelectorAll(".service-facts")];
+        const edge = document.querySelector(".status-map")!.getBoundingClientRect().right;
+        return {
+          columns: lists.map((list) => [...new Set([...list.children].map((fact) => Math.round(fact.getBoundingClientRect().left)))].join(" ")),
+          outside: lists.flatMap((list) => [...list.querySelectorAll("dt, dd")].filter((text) => {
+            const range = document.createRange();
+            range.selectNodeContents(text);
+            const box = range.getBoundingClientRect();
+            return box.right > Math.min(edge, text.parentElement!.getBoundingClientRect().right) + 0.5;
+          }).map((text) => text.textContent)),
+          scrolls: document.documentElement.scrollWidth - innerWidth,
+        };
+      });
+      expect(new Set(found.columns).size, `${width} ${found.columns.join(" | ")}`).toBe(1);
+      expect(found.outside, `${width}`).toEqual([]);
+      expect(found.scrolls, `${width}`).toBeLessThanOrEqual(0);
+    }
+  }
+});
+
 test("the word of the health fits beside everything in the bar, and each state has a mark of its own shape", async ({ shellPage: page }) => {
   await page.route("**/api/v1/session", (route) =>
     route.fulfill({ json: { owner: { username: "owner-of-the-whole-console" }, csrf_token: CSRF_CANARY, request_id: "a".repeat(32), tool_links: {} } }),

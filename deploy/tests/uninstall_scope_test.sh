@@ -855,12 +855,17 @@ for case in alone unsaved; do
   printf '%s\n' bash docker-ce containerd.io >>"${R}/packages"
   : >"${R}/containers"
   mkdir -p "${R}/etc/firewalld/"{zones,policies} "${R}/usr/libexec/docker/cli-plugins" "${R}/usr/share/"{docker-ce/selinux,zsh/vendor-completions} "${R}/home/pgbouncer"
+  # Of the zones that Redgres had a rule in, one is again as firewalld brings it.
+  mkdir -p "${R}/usr/lib/firewalld/zones"
+  echo '<zone/>' | tee "${R}/usr/lib/firewalld/zones/"{external,public}.xml >"${R}/etc/firewalld/zones/external.xml"
+  touch "${R}/etc/firewalld/zones/external.xml.old"
   touch "${R}/etc/firewalld/"{zones/docker,zones/public,policies/docker-forwarding}.xml "${R}/usr/share/zsh/vendor-completions/_mine"
   echo pgbouncer >>"${R}/accounts"
   printf 'docker (active)\n  target: ACCEPT\n  interfaces: docker0\n' >"${R}/zones-now"
   [[ "${case}" == alone ]] || printf 'home (active)\n  ports: 7000/tcp\n' >>"${R}/zones-now"
   uninstall -y
   check "AlmaLinux: the zone of Docker goes, and no other (${case})" eval 'gone /etc/firewalld/zones/docker.xml /etc/firewalld/policies/docker-forwarding.xml && kept /etc/firewalld/zones/public.xml'
+  check "AlmaLinux: a zone file that says nothing of its own goes, too (${case})" gone /etc/firewalld/zones/external.xml /etc/firewalld/zones/external.xml.old
   if [[ "${case}" == alone ]]; then
     check 'AlmaLinux: and firewalld forgets it' called '^firewall-cmd --reload'
     check 'AlmaLinux: empty folders of the packages go, one with a file of somebody else stays' eval 'gone /usr/libexec/docker /usr/share/docker-ce && kept /usr/share/zsh/vendor-completions/_mine'

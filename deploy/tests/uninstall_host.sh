@@ -287,7 +287,7 @@ prepare() {
     -e 's#\[\[ "${EUID}" -eq 0 \]\]#true#' -e 's#"${EUID}" -ne 0#1 -ne 1#' \
     -e "s#/usr/bin/certbot#${fake}/certbot#g" \
     -e "s#\([<>\"' ]\|^\|}\)/\(opt\|etc\|var\|root\|run\|home\)/#\1${R}/\2/#g" -e "s#\"/proc/\\\${pid}/#\"${R}/proc/\\\${pid}/#g" \
-    -e "s#\([\"' ]\|=\)/usr/\(libexec/redgres\|libexec/docker\|share/docker-ce\|share/containers\|share/zsh\|local/bin/redgres\|local/etc/cloudflared\|share/postgresql-common\|share/keyrings\)#\1${R}/usr/\2#g" \
+    -e "s#\([\"' ]\|=\)/usr/\(libexec/redgres\|libexec/docker\|share/docker-ce\|share/containers\|share/zsh\|local/bin/redgres\|local/etc/cloudflared\|share/postgresql-common\|share/keyrings\|lib/firewalld\)#\1${R}/usr/\2#g" \
     -e "s#\([<>]\)/proc/sys/#\1${R}/proc/sys/#g" -e "s#find / #find ${R}/ #" -e "s#^    /tmp/\*|#    ${R}/tmp/*|#" -e "s#/tmp/redgres-\(cmd\|dev\|uninstall-log\)#${R}/tmp/redgres-\1#g" \
     "${repo}/uninstall.sh" >"${R}/uninstall.sh"
   [[ -z "${alma:-}" ]] || sed -i '/^redgres_uninstall_is_rhel() {/,/^}/s/^  .*/  true/' "${R}/uninstall.sh"

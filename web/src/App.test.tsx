@@ -8335,7 +8335,7 @@ describe("App session and login", () => {
     expect(within(redis).queryByText("Unreachable")).not.toBeInTheDocument();
   });
 
-  it("shows Unreachable from /redis/status unreachable", async () => {
+  it("says once that Redis is unreachable", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "redis-unreach".padEnd(64, "0") });
@@ -8359,7 +8359,8 @@ describe("App session and login", () => {
     });
     render(<App />);
     const redis = await screen.findByLabelText("Redis: Unavailable");
-    expect(within(redis).getByText("Unreachable")).toBeInTheDocument();
+    expect(within(redis).getByText("Unavailable")).toBeInTheDocument();
+    expect(within(redis).queryByText("Unreachable")).not.toBeInTheDocument();
     expect(within(redis).queryByText("Authentication failed")).not.toBeInTheDocument();
     expect(within(redis).queryByText("Permission denied")).not.toBeInTheDocument();
   });

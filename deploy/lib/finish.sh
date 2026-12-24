@@ -72,8 +72,8 @@ redgres_make_setup_link() {
   }
 }
 
-# When the link stops to work: after 30 minutes, or when the first-run port closes.
-redgres_link_until() {
+# When the link stops to work, in seconds: after 30 minutes, or when the first-run port closes.
+redgres_link_end() {
   local until started ttl
   until=$((EPOCHSECONDS + 1800))
   if [[ "${REDGRES_WAY}" == public ]]; then
@@ -83,7 +83,11 @@ redgres_link_until() {
       ((started + ttl >= until)) || until=$((started + ttl))
     fi
   fi
-  /usr/bin/date -d "@${until}" '+%H:%M %Z'
+  printf '%s' "${until}"
+}
+
+redgres_link_until() {
+  /usr/bin/date -d "@$(redgres_link_end)" '+%H:%M %Z'
 }
 
 # --- what is shown ---
@@ -165,7 +169,7 @@ redgres_finish_screen() {
     redgres_finish_copy "${REDGRES_SETUP_LINK}"
     redgres_finish_blank
     from="$(redgres_env_value REDGRES_BOOTSTRAP_ALLOW_FROM)"
-    until="The link works once, until $(redgres_link_until)"
+    until="The link works once, for $((($(redgres_link_end) - EPOCHSECONDS + 59) / 60)) minutes, until $(redgres_link_until)"
     [[ "${REDGRES_WAY}" == ssh || -z "${from}" ]] || until+=", from ${from}"
     redgres_paragraph "${until}."
   elif [[ -n "${REDGRES_FINISH_OWNER_PASSWORD}" && "${REDGRES_HAS_TERMINAL}" -eq 1 ]]; then
@@ -185,7 +189,14 @@ redgres_finish_screen() {
   fi
   [[ -z "${until}" ]] || redgres_fact 'Another link' "$(redgres_sudo)${bin} setup-link"
   [[ -n "${until}" ]] || redgres_finish_blank
-  [[ "${REDGRES_WAY}" == ssh ]] || redgres_fact 'Through SSH' "$(redgres_ssh_command)"
+  if [[ "${REDGRES_WAY}" != ssh ]]; then
+    redgres_fact 'Through SSH' "$(redgres_ssh_command)"
+    if [[ -n "${until}" ]]; then
+      redgres_fact '' 'then http://127.0.0.1:8790/setup# and the rest of the link'
+    else
+      redgres_fact '' 'then http://127.0.0.1:8790'
+    fi
+  fi
   redgres_fact 'Full log' "$(redgres_install_log)"
   while IFS= read -r line; do
     redgres_finish_blank
@@ -245,7 +256,7 @@ redgres_finish_terminal() {
   fi
   trap 'stopped=1' INT TERM HUP
   if ! redgres_owner_exists "${db}"; then
-    redgres_paragraph 'The terminal is turned on here once you have the account. Ctrl+C ends the waiting: everything stays, and the terminal can be turned on later.'
+    redgres_paragraph 'The terminal of the console is turned on here once you have the account. Ctrl+C ends the waiting: everything stays, and it can be turned on later.'
     redgres_finish_blank
     redgres_wait_line 'Waiting for your account'
     while [[ "${stopped}" -eq 0 ]] && ((EPOCHSECONDS < until)); do
@@ -256,11 +267,11 @@ redgres_finish_terminal() {
   fi
   for try in 1 2 3; do
     [[ "${stopped}" -eq 0 ]] && redgres_owner_exists "${db}" || break
-    [[ "${try}" -gt 1 ]] || redgres_paragraph 'The terminal opens with the password of your account. Type it once more:'
+    [[ "${try}" -gt 1 ]] || redgres_paragraph 'The terminal of the console opens with the password of your account. Type it once more:'
     rc=0
     redgres_finish_terminal_on || rc=$?
     if [[ "${rc}" -eq 0 ]]; then
-      redgres_ui ui_answer 'Terminal' 'on'
+      redgres_ui ui_answer 'Terminal' 'On'
       redgres_finish_blank
       redgres_to_log 'The terminal of the console was turned on'
       redgres_live_install_traps

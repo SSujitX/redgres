@@ -64,6 +64,14 @@ t 'redgres_apt_get waits for another apt run instead of failing' '
   chmod +x "${W}/apt"
   REDGRES_APT_LOCK_SLEEP=0 REDGRES_APT_GET="${W}/apt" redgres_apt_get update
   [[ -e "${W}/third" ]]'
+t 'a package that arrives damaged is loaded again, twice at most' '
+  printf "#!/bin/sh\necho run >>%s/runs\n[ \"\$(wc -l <%s/runs)\" -gt \"\$BAD\" ] && exit 0\necho \"E: Failed to fetch http://x/y.deb  Hash Sum mismatch\"; echo \"E: Unable to fetch some archives\"; exit 100\n" "${W}" "${W}" >"${W}/apt"
+  chmod +x "${W}/apt"; export REDGRES_APT_FETCH_SLEEP=0 REDGRES_APT_GET="${W}/apt" BAD=2
+  redgres_apt_get install -y x >"${W}/out"; [[ "$(wc -l <"${W}/runs")" == 3 ]]; grep -q "trying it again (2 of 2)" "${W}/out"
+  rm "${W}/runs"; BAD=9; fails redgres_apt_get install -y x; [[ "$(wc -l <"${W}/runs")" == 3 ]]; said "Hash Sum mismatch"
+  # Any other failure is not tried again.
+  printf "#!/bin/sh\necho run >>%s/runs\necho \"E: Unable to locate package x\"; exit 100\n" "${W}" >"${W}/apt"; rm "${W}/runs"
+  fails redgres_apt_get install -y x; [[ "$(wc -l <"${W}/runs")" == 1 ]]'
 t 'apt never stops at a conffile prompt' '
   printf "#!/bin/sh\nprintf \"%%s\\\\n\" \"\$@\" >%s/args\n" "${W}" >"${W}/apt"; chmod +x "${W}/apt"
   REDGRES_APT_GET="${W}/apt" redgres_apt_get install -y x
@@ -1216,6 +1224,7 @@ t 'what was on the server is written down once, before the first change' '
   here="bash zlib1g"; redgres_record_names() { printf "%s\n" ${here}; }
   redgres_record_before
   grep -qx "package zlib1g" "${W}/state/before"; grep -qx "user root" "${W}/state/before"; grep -qx "group root" "${W}/state/before"
+  [[ ! -d /etc/firewalld/zones ]] || [[ "$(grep -c "^path /etc/firewalld/zones/" "${W}/state/before")" == "$(find /etc/firewalld/zones -name "*.xml" | wc -l)" ]]
   grep -Eqx "hostname .+" "${W}/state/before"; grep -Eqx "ip_forward [01]" "${W}/state/before"
   [[ "$(stat -c %a "${W}/state/before")" == 600 && "$(stat -c %a "${W}/state")" == 700 ]]
   here="bash zlib1g docker.io"; touch "${W}/state/"{docker-goes,domain-done,packages-go}; redgres_record_before

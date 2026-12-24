@@ -104,7 +104,7 @@ function Ahead({
             <Changes releases={changes} />
           </>
         ) : null}
-        <MoreAbout version={latest} cut={ahead.some(({ cut }) => cut)} />
+        <MoreAbout version={latest} cut={ahead.some(({ cut }) => cut)} linked={missing.includes(latest)} />
       </div>
     </div>
   );
@@ -183,10 +183,10 @@ function upgradeQuestion(release: Release, latest: string): CareQuestion {
   return {
     title: `Upgrade Redgres to ${latest}?`,
     intro:
-      "This console is away for about a minute. PostgreSQL and Redis go on. If the new version does not start, the one from before comes back by itself.",
+      "This console is away for about a minute. PostgreSQL, PgBouncer and Redis go on. If the new version does not start, the one from before comes back by itself.",
     confirm: "Upgrade Redgres",
     request: { action: "upgrade", version: release.latest ?? "" },
-    agree: noted.length > 0 ? "I have read the notes" : undefined,
+    agree: noted.length > 0 || missing.length > 0 ? "I have read the notes" : undefined,
     children:
       noted.length > 0 || missing.length > 0 ? (
         <>

@@ -1469,7 +1469,7 @@ redgres_spin() {
       i=$(((i + 1) % ${#LOOK_SPIN[@]}))
       sleep 0.12
     done
-  ) &
+  ) 2>/dev/null &
   SPINNER=$!
 }
 

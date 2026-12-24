@@ -115,7 +115,8 @@ redgres_paragraph() {
 # it does not fit beside its label.
 redgres_fact() {
   if ((UI_LABEL_WIDTH + 2 + ${#2} >= UI_COLS)); then
-    printf '  %s%s%s\n  %s\n' "${UI_DIM}" "$1" "${UI_OFF}" "$2" >&"${UI_OUT}"
+    [[ -z "$1" ]] || printf '  %s%s%s\n' "${UI_DIM}" "$1" "${UI_OFF}" >&"${UI_OUT}"
+    printf '  %s\n' "$2" >&"${UI_OUT}"
     return 0
   fi
   printf '  %s%s%s%*s%s\n' "${UI_DIM}" "$1" "${UI_OFF}" "$((UI_LABEL_WIDTH - ${#1}))" '' "$2" >&"${UI_OUT}"

@@ -11,7 +11,7 @@ One command installs everything, and one screen shows how far it is. You create 
 ### Upgrade notes
 
 - For scripts: `install.sh` now installs PostgreSQL, Redis, PgBouncer and the console. It installed the application alone before; that is `--app-only` now. On a server that has a PostgreSQL it changes nothing and says so.
-- When the installer cannot tell which address you browse from, port 8989 now lets nobody in, and the first page opens through SSH. Before, it was open to everybody then. `REDGRES_BOOTSTRAP_ALLOW_FROM` names the address.
+- For new installations: when the installer cannot tell which address you browse from, port 8989 now lets nobody in, and the first page opens through SSH. Before, it was open to everybody then. `REDGRES_BOOTSTRAP_ALLOW_FROM` names the address.
 - Servers with less than about 2 GB of memory that were installed with 1.3.0 or older: Redis has 64 MB there, and when that is full it deletes the keys that were not used for the longest time. The upgrade does not change it. The documentation in the console says how to give it more ("If Redis is full").
 
 ### Added

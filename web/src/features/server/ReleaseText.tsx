@@ -156,13 +156,18 @@ export function Changes({ releases }: { releases: ReleaseNotes[] }) {
 }
 
 /** Where the rest stands. */
-export function MoreAbout({ version, cut }: { version: string; cut: boolean }) {
+/** linked: the text above leads to this version on GitHub already. */
+export function MoreAbout({ version, cut, linked = false }: { version: string; cut: boolean; linked?: boolean }) {
   return (
     <p className="care-note">
       {cut ? "There is more than this page shows. " : ""}
       <OutsideLink href={changelogOf(version)}>Changelog</OutsideLink>
-      <span aria-hidden="true"> · </span>
-      <OutsideLink href={releasePage(version)}>{`${displayText(version)} on GitHub`}</OutsideLink>
+      {linked ? null : (
+        <>
+          <span aria-hidden="true"> · </span>
+          <OutsideLink href={releasePage(version)}>{`${displayText(version)} on GitHub`}</OutsideLink>
+        </>
+      )}
     </p>
   );
 }

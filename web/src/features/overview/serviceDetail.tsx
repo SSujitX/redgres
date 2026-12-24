@@ -45,7 +45,7 @@ export function postgresDetail(payload: PostgresStatusPayload | undefined): Serv
       hits,
       null,
       null,
-      `${latency} ms`,
+      milliseconds(latency),
     ];
   });
 }
@@ -100,7 +100,7 @@ export function poolerDetail(payload: PostgresStatusPayload["pooled"]): ServiceD
       count(servers),
       count(queries),
       count(waiting),
-      `${latency} ms`,
+      milliseconds(latency),
     ];
   });
 }
@@ -128,7 +128,7 @@ export function redisDetail(payload: RedisStatusPayload): ServiceDetail {
       `${size(used)} / ${most === 0 ? "Unlimited" : size(most)}`,
       count(ops),
       count(keys),
-      `${latency} ms`,
+      milliseconds(latency),
     ];
   });
   if (detail.kind !== "ok") {
@@ -176,6 +176,8 @@ function read(
   return noAnswer;
 }
 
+const unreachable = "Unreachable";
+
 function reasonCopy(reason: string | undefined): string | null {
   switch (reason) {
     case "auth_failed":
@@ -183,7 +185,7 @@ function reasonCopy(reason: string | undefined): string | null {
     case "permission_denied":
       return "Permission denied";
     case "unreachable":
-      return "Unreachable";
+      return unreachable;
     default:
       return null;
   }
@@ -194,6 +196,8 @@ function finite(value: unknown): value is number {
 }
 
 const count = (value: number) => value.toLocaleString("en-US");
+
+const milliseconds = (value: number) => `${value.toLocaleString("en-US", { maximumFractionDigits: 3 })} ms`;
 
 // Break only at a slash, never between a number and its unit.
 const size = (bytes: number) => formatBytes(bytes).replace(" ", "\u00a0");
@@ -228,11 +232,15 @@ export function ServiceFacts({
     return null;
   }
   if (detail.kind === "degraded") {
-    const showUnavailableLead = headlineTone === "ok" || detail.reasonCopy == null;
+    const down = headlineTone !== "ok";
+    if (down && detail.reasonCopy === unreachable) {
+      // The state beside the name says it already.
+      return null;
+    }
     return (
       <div className="service-facts-note">
-        {showUnavailableLead ? <p className="not-connected">Metrics unavailable</p> : null}
-        {detail.reasonCopy ? <p className="not-connected">{detail.reasonCopy}</p> : null}
+        {!down || detail.reasonCopy === null ? <p className="muted-copy">Metrics unavailable</p> : null}
+        {detail.reasonCopy ? <p className="muted-copy">{detail.reasonCopy}</p> : null}
       </div>
     );
   }

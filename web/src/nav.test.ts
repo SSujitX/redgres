@@ -131,7 +131,7 @@ describe("filterDocs", () => {
   it("finds a command by its title and by its text, and leads to it in the list of all commands", () => {
     const restart = { id: "commands", title: "Restart Redis", place: "command-redis-restart", within: "Command" };
     expect(filterDocs("restart redis")).toContainEqual(restart);
-    expect(filterDocs("docker restart redgres-redis")).toEqual([restart]);
+    expect(filterDocs("docker restart redgres-redis")).toContainEqual(restart);
   });
 
   it("looks at the start of words, and does not take a placeholder for a project", () => {

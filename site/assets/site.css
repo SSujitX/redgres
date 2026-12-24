@@ -505,6 +505,7 @@ a.shot:focus-visible {
 
 .about > p,
 .about > ul,
+.about > ol,
 .about > dl {
   max-width: 720px;
 }
@@ -521,8 +522,25 @@ a.shot:focus-visible {
   padding-left: 20px;
 }
 
-.about > ul:not([class]) li + li {
+.about > ul:not([class]) li + li,
+.about > ol:not([class]) li + li {
   margin-top: 8px;
+}
+
+.about > ol:not([class]) {
+  counter-reset: step;
+}
+
+.about > ol:not([class]) li {
+  counter-increment: step;
+}
+
+.about > ol:not([class]) li::before {
+  position: absolute;
+  left: 0;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  content: counter(step);
 }
 
 .about > ul:not([class]) li::before {

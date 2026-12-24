@@ -151,7 +151,7 @@ class Terminal:
             self.next_line()
             self.x = 0
             return
-        raise AssertionError(f"a line is wider than the {self.cols} columns:\n{self.text()}")
+        raise AssertionError(f"a line is wider than the {self.cols} columns:\n{self.text()}\nThe last that came: {self.raw[-400:]!r}")
 
     def sequence(self, private, numbers, kind):
         first = int(numbers.split(";")[0] or 0)

@@ -1212,7 +1212,8 @@
     margin-left: 0;
   }
 
-  .care-head:has(small) + .care-state {
+  .care-head:has(small) + .care-state,
+  .care-head:has(button) + .care-state {
     margin-top: var(--space-2);
   }
 

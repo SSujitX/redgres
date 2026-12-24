@@ -70,6 +70,7 @@ The installer does not guess zones, delete records, generate publicly trusted cr
 
 | Question | Recommended | Other answer | Option |
 |---|---|---|---|
+| Version of Redgres, asked by the root `install.sh` | the newest release | one of up to five before it, from 1.3.0 on | `--version` (root `install.sh`) |
 | PostgreSQL | 18 | 17 | `--postgres-version` |
 | Redis | 8.2 | 8.8 | `--redis-version` |
 | PgBouncer | yes | no | `--pgbouncer-mode fresh\|disabled` |
@@ -178,7 +179,7 @@ The installer keeps `/var/lib/redgres-install` (`0700` root), separate from `/et
 
 - `journal` — selections and progress. The selections are also `terminal`, `system_update`, `bootstrap_from` (the address that may open the first page) and `release` (the version). A failed live install prints the exact command that continues it. The rerun takes the answers from here and asks nothing, checks finished steps again, repeats the unfinished one, installs the same version, and keeps generated passwords. Different selections stop with a message; a completed journal refuses a second install.
 - `manifest` — what this installer created: the PostgreSQL cluster, whether it brought the PostgreSQL packages (`postgres_packages`), the Docker engine (`docker_engine`), and `cloudflared` (`cloudflared_package`), each `installed` or `preexisting`, and PgBouncer and the Redis container.
-- `before`: what was on the server before the first change of the first run: every package, account and group, the hostname, IPv4 forwarding, and the folders of Docker, certbot and apt that a package purge leaves. It is written once. A run that continues after something was installed never makes one, because it would take its own packages for old ones.
+- `before`: what was on the server before the first change of the first run: every package, account and group, the hostname, IPv4 forwarding, the zones of firewalld, and the folders of Docker, certbot and apt that a package purge leaves. It is written once. A run that continues after something was installed never makes one, because it would take its own packages for old ones.
 - `brought`: the packages that the installs of Redgres added after that, with everything that came along, and `asked NAME` for those it asked for. apt tells it through a hook (`DPkg::Pre-Install-Pkgs`) that is set for these runs only, before the first file is unpacked, so an interrupted run is in the list, too. On AlmaLinux it is the difference before and after a run of `dnf`, limited to that run. The updates of the system are not in it.
 
 A resumed run keeps PostgreSQL and PgBouncer as the console set them: it writes neither `listen_addresses` nor the listen and HBA lines of PgBouncer back to closed when they are open, because the rules in `pg_hba.conf` and UFW belong to the same setting. The report says when they are open.

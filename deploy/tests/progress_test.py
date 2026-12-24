@@ -193,7 +193,7 @@ def questions_progress_and_end(server):
     status = screen.finish()
     server.save(screen, "end")
     assert status == 0, screen.text()
-    lines_with(screen, "✓ Redgres 1.4.0 is ready", f"\n  {LINK}\n", "The link works once, until ", "from 198.51.100.24.",
+    lines_with(screen, "✓ Redgres 1.4.0 is ready", f"\n  {LINK}\n", "The link works once, for ", "198.51.100.24.",
                "Another link", " setup-link\n", "ssh -L 8790:127.0.0.1:8790 root@203.0.113.10", f"  {server.log}")
     assert "%" not in screen.text() and "password" not in screen.text().lower()
     assert len(screen.text().split("\n")) <= 24 and not screen.scrolled, "more than one screen"
@@ -328,7 +328,7 @@ def started_as_the_root_script_does(server):
     again.wait("Redgres password:")
     again.type("right\r")
     assert again.finish() == 0, again.text()
-    lines_with(again, LINK, "\n  Terminal          on")
+    lines_with(again, LINK, "\n  Terminal          On")
     server.check(screen, again)
 
 
@@ -509,7 +509,7 @@ def the_terminal_of_the_console(server):
     screen.type("right\r")
     assert screen.finish() == 0, screen.text()
     server.save(screen, "terminal-on")
-    lines_with(screen, LINK, "\n  Terminal          on")
+    lines_with(screen, LINK, "\n  Terminal          On")
     assert "right" not in screen.raw and "wrong" not in screen.raw, "the password was visible"
     assert (server.box / "terminal-on").exists()
     server.check(screen)
@@ -559,7 +559,7 @@ def the_address_is_asked_for(server):
     screen.wait("  Ready\n")
     screen.type(ENTER)
     assert screen.finish() == 0, screen.text()
-    lines_with(screen, "from 198.51.100.77.")
+    lines_with(screen, "\n  198.51.100.77.", "The link works once, for ")
     server.check(screen)
 
 

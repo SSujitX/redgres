@@ -176,16 +176,11 @@
 
 .service-facts {
   display: grid;
-  /* With four columns, seven facts make two rows of about the same length. */
+  /* With four columns, seven facts make two rows of about the same length. The columns never
+     depend on what stands in them, so those of the three services stand below each other. */
   grid-template-columns: repeat(auto-fill, minmax(max(148px, (100% - 3 * var(--space-4)) / 4), 1fr));
   gap: var(--space-3) var(--space-4);
   padding: 0 0 18px 38px;
-}
-
-@media (min-width: 1024px) {
-  .service-facts {
-    grid-template-columns: repeat(3, minmax(max-content, 1fr)) minmax(132px, 1fr);
-  }
 }
 
 .service-facts dt {
@@ -198,7 +193,6 @@
   font-size: var(--text-base);
   font-weight: 550;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
 .service-facts-note {

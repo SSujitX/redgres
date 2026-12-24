@@ -1556,11 +1556,23 @@ redgres_uninstall_forget_docker_zone() {
   fi
 }
 
+# A rule for port 8989 or PostgreSQL makes firewalld write a file for its zone. Without the
+# rule it says the same as the one that firewalld brings, so it can go.
+redgres_uninstall_forget_own_zones() {
+  local file
+  for file in /etc/firewalld/zones/*.xml; do
+    if redgres_uninstall_is_new "${file}" && cmp -s -- "${file}" "/usr/lib/firewalld/zones/${file##*/}"; then
+      rm -f -- "${file}" "${file}.old"
+    fi
+  done
+}
+
 # Files, repositories and keys that came with the packages and that no package removes. Only
 # where the installer wrote down that they were not here before.
 redgres_uninstall_clean_after_packages() {
   local path name
   redgres_uninstall_has_record || return 0
+  redgres_uninstall_forget_own_zones
   if ! redgres_uninstall_pkg_installed docker.io && ! redgres_uninstall_pkg_installed docker-ce &&
     redgres_uninstall_file_is_root_only "${STATE_ROOT}/docker-goes"; then
     redgres_uninstall_take_back /var/lib/docker /var/lib/containerd /etc/docker
@@ -1784,9 +1796,10 @@ redgres_uninstall_step() {
   UNINSTALL_NOTES=()
   UNINSTALL_AT="${label}"
   printf '\n== %s\n' "${label}" >>"${UNINSTALL_LOG}"
-  redgres_uninstall_spin "${label}"
+  # What the shell itself says about the process of the mark is nothing for the screen.
+  redgres_uninstall_spin "${label}" 2>/dev/null
   "$@" >>"${UNINSTALL_LOG}" 2>&1 </dev/null || rc=$?
-  redgres_uninstall_spin_end
+  redgres_uninstall_spin_end 2>/dev/null
   took="$(redgres_uninstall_seconds "$((SECONDS - start))")"
   if [[ "${UI_OPEN}" -eq 1 ]]; then
     mark="${UI_OK}" colour="${UI_GOOD}"
@@ -1893,7 +1906,7 @@ redgres_uninstall_look() {
   [[ -z "${text}" ]] || UNINSTALL_ROWS+=("Backups|${text}")
   text=''
   if [[ -e "${VAR_ROOT}" || -e "${ETC_ROOT}" || -e "${OPT_ROOT}" ]]; then
-    text='settings, accounts'
+    text='settings, your account'
     [[ "${#UNINSTALL_DROP_CLUSTERS[@]}" -eq 0 ]] || text+=', saved passwords'
   fi
   while IFS= read -r clone; do

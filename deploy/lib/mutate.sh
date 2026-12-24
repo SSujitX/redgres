@@ -416,6 +416,12 @@ redgres_apt_log_is_locked() {
   /usr/bin/grep -Eq 'Could not get lock|Unable to acquire the dpkg frontend lock|Unable to lock' "$1"
 }
 
+# A download that did not come, or came damaged. apt keeps the good ones, and tries the others
+# itself only when the connection breaks, not when the content is wrong.
+redgres_apt_log_is_a_download() {
+  /usr/bin/grep -Eq '^E: (Failed to fetch|Unable to fetch some archives|Some index files failed)' "$1"
+}
+
 # --force-confdef/confold: we edit createcluster.conf, so a newer
 # postgresql-common would otherwise stop at a conffile prompt with no stdin.
 redgres_apt_run() {
@@ -425,7 +431,7 @@ redgres_apt_run() {
 }
 
 redgres_apt_get() {
-  local log rc attempt=0 note="${REDGRES_NOTE:-}" load=400
+  local log rc attempt=0 again=0 note="${REDGRES_NOTE:-}" load=400
   # An update of the lists is nothing but downloads.
   [[ "$1" != update ]] || load=1000
   log="$(/usr/bin/mktemp "${REDGRES_RUN_DIR:-/tmp}/redgres-cmd.XXXXXX")" || return 1
@@ -448,6 +454,13 @@ redgres_apt_get() {
       fi
     else
       redgres_apt_run "$@" >"${log}" 2>&1 || rc=$?
+    fi
+    if [[ "${rc}" -ne 0 && "${again}" -lt 2 ]] && redgres_apt_log_is_a_download "${log}"; then
+      again=$((again + 1))
+      [[ -z "${REDGRES_LOG_FD:-}" ]] || redgres_file_to_log "${log}"
+      redgres_log "a download did not come or came damaged; trying it again (${again} of 2)"
+      /usr/bin/sleep "${REDGRES_APT_FETCH_SLEEP:-5}"
+      continue
     fi
     if [[ "${rc}" -eq 0 ]] || ! redgres_apt_log_is_locked "${log}"; then
       break
