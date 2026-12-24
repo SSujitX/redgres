@@ -1,5 +1,5 @@
-import { isAnswer, subscribeAnswers } from "../../api/client";
-import { errorMessage, fetchStatus, isStatusPayload, type StatusComponent } from "../../api/status";
+import { isAnswer, loadMessage, subscribeAnswers } from "../../api/client";
+import { fetchStatus, isStatusPayload, type StatusComponent } from "../../api/status";
 import { leaveNeedsAnswer } from "../leaveGuard";
 
 export type HealthState = "loading" | "healthy" | "degraded" | "unavailable";
@@ -14,8 +14,6 @@ export type HealthView = {
   state: HealthState;
 };
 
-const unavailable = "Component status is unavailable. Try again.";
-const sessionExpired = "Your session has expired. Sign in again to continue.";
 const parts: StatusComponent["id"][] = ["redgres_state", "postgres_direct", "pgbouncer", "redis"];
 
 const answerWithin = 10_000;
@@ -144,8 +142,7 @@ export class HealthReader {
       const { components } = result.body;
       this.set({ ...next, components, error: "", state: stateOf(components) });
     } else {
-      const error =
-        result?.status === 401 ? sessionExpired : result && result.status !== 200 ? errorMessage(result.body, unavailable) : unavailable;
+      const error = loadMessage(result, "it is not known what is running");
       this.set({ ...next, components: null, error, state: "unavailable" });
     }
     this.askAgainLater();

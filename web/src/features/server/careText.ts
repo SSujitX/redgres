@@ -180,9 +180,21 @@ export function runResult(run: CareRun, rebootNeeded: boolean): string {
 
 /** What the result leaves open, or empty. */
 export function runNote(run: CareRun): string {
+  if (run.left_out?.includes("memory")) {
+    return "The memory was left out, because it had been freed less than ten minutes before.";
+  }
   return run.action === "clean" && run.freed_memory
     ? "The memory chart does not count these copies of files, so it looks the same as before."
     : "";
+}
+
+/** So long the memory has to wait after it was freed. The server decides, this is only for the words. */
+const memoryPause = 10;
+
+/** When the memory was freed and when that is possible again. The two always make up the whole pause. */
+export function memoryWait(leftMs: number): { ago: string; again: string } {
+  const left = Math.min(memoryPause, Math.max(1, Math.ceil(leftMs / 60_000)));
+  return { ago: left === memoryPause ? "just now" : `${countOf(memoryPause - left, "minute")} ago`, again: countOf(left, "minute") };
 }
 
 export const startHelper = "sudo systemctl enable --now redgres-care.path redgres-care.timer redgres-care.service";
@@ -192,54 +204,84 @@ export type NextStep = "logs" | "output" | "helper" | "clean" | "disk" | null;
 /** The page that tells it. Live stats has no lists, but the window of Free up space. */
 export type RunPlace = "updates" | "stats";
 
+/** "412 MB on the disk and 2 GB of memory were freed.", or empty. */
+function freedAnyway({ action, freed, freed_memory }: CareRun): string {
+  const what = [freed ? `${plainSize(freed)} on the disk` : "", freed_memory ? `${plainSize(freed_memory)} of memory` : ""].filter(Boolean);
+  return action === "clean" && what.length > 0 ? `${listOf(what)} were freed` : "";
+}
+
+/** A clean-up goes on after an error, so it can have done a part of its work. */
+function inPart({ action, removed, freed, freed_memory }: CareRun): boolean {
+  return action === "clean" && Boolean(removed || freed || freed_memory);
+}
+
+export function runFailureTitle(run: CareRun): string {
+  return `${runTitle(run)} ${inPart(run) ? "worked only in part" : "did not work"}`;
+}
+
+/** The server cannot tell these two apart, but its programs print which source it was. */
+const noSource = "The package servers did not answer, or a package source of this server is broken";
+
 /** What went wrong, what that means for the server, and what to do. */
-export function runFailure({ action, failed, service, freed }: CareRun, place: RunPlace = "updates"): { text: string; next: NextStep } {
+export function runFailure(run: CareRun, place: RunPlace = "updates"): { text: string; next: NextStep } {
+  const { action, failed, service, freed, freed_memory } = run;
+  const got = freedAnyway(run);
+  const freedToo = got ? ` ${got}.` : "";
+  /** Live stats has the window for a second try at the message itself. */
+  const again: NextStep = action === "clean" && place === "stats" ? "clean" : null;
   const what = { update: "installed", upgrade: "installed", clean: "removed", check: "changed", restart: "restarted", reboot: "restarted" }[
     action
   ];
+  const so = inPart(run) ? "not everything was removed" : `nothing was ${what}`;
   switch (failed) {
     case "invalid_request":
       return { text: `The server did not accept the request, and nothing was ${what}. Load this page again and try once more.`, next: null };
     case "packages_busy":
       return {
-        text: `Something else was being installed on the server the whole time, so nothing was ${what}. Wait some minutes and try again.`,
-        next: null,
+        text: `Something else was being installed on the server the whole time, so ${so}.${freedToo} Wait some minutes and try again.`,
+        next: again,
       };
     case "changed":
       if (place === "stats") {
         return {
-          text: `Something had changed on the server since the last look, so nothing was ${what}. Choose again from what is there now.`,
+          text: `Something had changed on the server since the last look, so ${so}.${freedToo} Choose again from what is there now.`,
           next: "clean",
         };
       }
       return {
-        text: `Something had changed on the server since you looked, so nothing was ${what}. The list on this page is new. Look at it and start again.`,
+        text: `Something had changed on the server since you looked, so ${so}.${freedToo} The list on this page is new. Look at it and start again.`,
         next: null,
       };
     case "offline":
-      return {
-        text: `${action === "upgrade" ? "GitHub did not answer" : "The package servers did not answer"}, so nothing was ${what}. Check the internet connection of this server and try again.`,
-        next: null,
-      };
+      return action === "upgrade"
+        ? { text: `GitHub did not answer, so nothing was ${what}. Check the internet connection of this server and try again.`, next: null }
+        : { text: `${noSource}, so nothing was ${what}. The output names it.`, next: "output" };
     case "no_space":
       if (action === "clean") {
         // Files go first, because removing packages needs some room itself.
-        return freed
-          ? {
-              text: `The disk was too full to remove the packages. ${plainSize(freed)} of files are gone, so there is more room for a second try.`,
-              next: "clean",
-            }
-          : { text: "The disk is too full even for a clean-up, so nothing was removed. Delete something large first.", next: "disk" };
+        if (freed) {
+          const memory = freed_memory ? `${plainSize(freed_memory)} of memory were freed, and ` : "";
+          return {
+            text: `The disk was too full to remove the packages. ${memory}${plainSize(freed)} of files are gone, so there is more room for a second try.`,
+            next: "clean",
+          };
+        }
+        return {
+          text: `The disk is too full even for a clean-up, so ${
+            freed_memory ? `only ${plainSize(freed_memory)} of memory were freed, which makes no room on the disk` : "nothing was removed"
+          }. Delete something large first.`,
+          next: "disk",
+        };
       }
       return { text: `The disk has too little room, so nothing was ${what}. Clean up first, then try again.`, next: "clean" };
     case "packages_failed":
       return {
-        text: "The package manager of the system reported an error. Some packages may be done and others not. The output names the one that failed.",
+        text: `The package manager of the system reported an error. Some packages may be done and others not.${freedToo} The output names the one that failed.`,
         next: "output",
       };
     case "service_failed":
       return {
-        text: `${service ? serviceName(service) : "A service"} did not come back. Its log says why.`,
+        text: `${got ? `${got}, but a service` : service ? serviceName(service) : "A service"} did not come back. Its log says why.`,
         next: "logs",
       };
     case "upgrade_failed":
@@ -249,28 +291,36 @@ export function runFailure({ action, failed, service, freed }: CareRun, place: R
       };
     case "too_soon":
       if (action === "clean") {
-        return { text: "The memory was freed less than ten minutes ago, so nothing was removed. Leave it out, or wait a little.", next: null };
+        return { text: "The memory was freed less than ten minutes ago, so it was not freed again. The rest can go at any time.", next: again };
       }
       return { text: "The server started less than ten minutes ago, so it was not restarted again. Wait a little.", next: null };
     case "interrupted":
       return {
-        text: "It was cut off before its end, because the server or its helper stopped. Look again to see where things stand.",
-        next: "output",
+        text: `It was cut off before its end, because the server or its helper stopped.${freedToo} Look again to see where things stand.`,
+        next: again ?? "output",
       };
     case "not_supported":
       return { text: `This server cannot do that, so nothing was ${what}.`, next: null };
     case "not_started":
       return { text: `The helper on the server did not begin, so nothing was ${what}. This starts it:`, next: "helper" };
     default:
-      return { text: "It did not work, and the server gave no reason. The output may say more.", next: "output" };
+      return {
+        text: `${inPart(run) ? "Not all of it worked" : "It did not work"}, and the server gave no reason.${freedToo} The output may say more.`,
+        next: again ?? "output",
+      };
   }
 }
 
-/** Why the last look did not end. Below it stands what the look before found. */
-export function lookFailure(failed: string): string {
+/** The last action is the look that failed, so there is an output that says why. */
+export function failedLook(run: CareRun | null, lookFailed: string): boolean {
+  return run?.action === "check" && lookFailed !== "" && run.failed === lookFailed;
+}
+
+/** Why the last look did not end. Below it stands what the look before found. `output` is the way to what it printed. */
+export function lookFailure(failed: string, output = ""): string {
   switch (failed) {
     case "offline":
-      return "The last look got no answer from the package servers. Check the internet connection of this server.";
+      return `The last look got no answer from the package servers, or a package source of this server is broken. ${output}`.trim();
     case "packages_busy":
       return "The last look had to give up, because another program was installing packages. Look again in some minutes.";
     case "no_space":

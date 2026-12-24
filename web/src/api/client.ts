@@ -160,9 +160,37 @@ export async function apiRequest<T>(
   return result;
 }
 
+/** Nobody answered, or something did that is not Redgres. */
+export const noAnswer = "Redgres did not answer.";
+export const sessionExpired = "Your session has expired. Sign in again to continue.";
+
+/** What the server says about a part it cannot reach, and what the owner would say. */
+const causes: Record<string, string> = {
+  "PostgreSQL is unavailable.": "PostgreSQL did not answer.",
+  "Redis is unavailable.": "Redis did not answer.",
+  "Control-plane storage is unavailable.": "Redgres could not reach its own data.",
+  "Backup status is unavailable.": "Redgres could not read the result of the last backup.",
+  "The logs of this server are unavailable.": "Redgres could not read the logs.",
+};
+
 export function errorMessage(body: ApiErrorBody, fallback: string): string {
   const message = body.error?.message;
   // A refusal can carry the name of a column or a key.
   const text = typeof message === "string" && message !== "" ? displayText(message) : fallback;
-  return /[.!?…]$/.test(text) ? text : `${text}.`;
+  const sentence = /[.!?…]$/.test(text) ? text : `${text}.`;
+  // To try again is what the button beside it says.
+  return causes[sentence] ?? sentence.replace(/ Try again\.$/, "");
+}
+
+/**
+ * Why something is not shown: what is wrong, and what that means. `missing` ends the sentence, such as
+ * "the databases cannot be listed". Without a result nobody answered.
+ */
+export function loadMessage(result: ApiResult<unknown> | null, missing: string): string {
+  if (result?.status === 401) {
+    return sessionExpired;
+  }
+  const said = result && isAnswer(result) ? (result.body as ApiErrorBody | null)?.error?.message : "";
+  const reason = said ? errorMessage({ error: { message: said } }, "") : noAnswer;
+  return reason === noAnswer || Object.values(causes).includes(reason) ? `${reason.slice(0, -1)}, so ${missing}.` : reason;
 }

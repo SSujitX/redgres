@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
+import { loadMessage } from "../../api/client";
 import { fetchRedisPresets, type RedisAclPreset, type RedisAclQueueKind } from "../../api/redis";
+import LoadProblem from "../../components/LoadProblem";
 import { commandCount, CommandList, presetLabel, presetPurpose, QUEUE_KINDS } from "./permissions";
 
-const sessionExpired = "Your session has expired. Sign in again to continue.";
-const presetsUnavailable = "Permission presets are unavailable.";
+const missing = "the presets cannot be shown";
 
 type CatalogRow = {
   preset: Exclude<RedisAclPreset, "custom">;
@@ -13,8 +14,7 @@ type CatalogRow = {
 
 type View =
   | { kind: "loading" }
-  | { kind: "session_expired" }
-  | { kind: "unavailable" }
+  | { kind: "unavailable"; copy: string }
   | { kind: "ok"; rows: CatalogRow[] };
 
 function isAbortError(err: unknown): boolean {
@@ -151,16 +151,14 @@ function CatalogSkeleton() {
 
 export default function PresetsPage() {
   const [view, setView] = useState<View>({ kind: "loading" });
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
+    setView({ kind: "loading" });
     fetchRedisPresets({ signal: controller.signal })
       .then((result) => {
         if (controller.signal.aborted) {
-          return;
-        }
-        if (result.status === 401) {
-          setView({ kind: "session_expired" });
           return;
         }
         if (result.status === 200) {
@@ -170,21 +168,18 @@ export default function PresetsPage() {
             return;
           }
         }
-        setView({ kind: "unavailable" });
+        setView({ kind: "unavailable", copy: loadMessage(result, missing) });
       })
       .catch((err) => {
         if (controller.signal.aborted || isAbortError(err)) {
           return;
         }
-        setView({ kind: "unavailable" });
+        setView({ kind: "unavailable", copy: loadMessage(null, missing) });
       });
     return () => {
       controller.abort();
     };
-  }, []);
-
-  const alertCopy =
-    view.kind === "session_expired" ? sessionExpired : view.kind === "unavailable" ? presetsUnavailable : "";
+  }, [attempt]);
 
   return (
     <article>
@@ -192,10 +187,8 @@ export default function PresetsPage() {
         <h1>Permission presets</h1>
         <p>An ACL user runs the commands of its preset and no others.</p>
       </header>
-      {alertCopy ? (
-        <p className="form-warning" role="alert">
-          {alertCopy}
-        </p>
+      {view.kind === "unavailable" ? (
+        <LoadProblem text={view.copy} onRetry={() => setAttempt((count) => count + 1)} />
       ) : null}
       {view.kind === "loading" ? <CatalogSkeleton /> : null}
       {view.kind === "ok" ? <CatalogSections rows={view.rows} /> : null}

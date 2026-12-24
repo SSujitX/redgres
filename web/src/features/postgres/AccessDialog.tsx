@@ -18,7 +18,7 @@ import {
   sourcesProblem,
 } from "./addresses";
 
-export const notSent = "Redgres did not answer. Try again.";
+export const notSent = "Redgres did not answer, so the request may not have arrived.";
 
 /** What was entered, for the next attempt. The password is not part of it. */
 export type AccessDraft = { address: string; list: string };

@@ -1,10 +1,12 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { CareAction, CarePackage, CareRun, CareService, CareState } from "../../api/server";
 import {
   chosenPackages,
   lookFailure,
+  memoryWait,
   restartedBy,
   runFailure,
+  runFailureTitle,
   runNote,
   runResult,
   runStep,
@@ -109,6 +111,68 @@ const reasons = [
   "not_started",
 ];
 
+describe("a clean-up that did not do all of it", () => {
+  const some = { action: "clean", removed: 3, freed: 412 * 1024 ** 2, freed_memory: 2 * 1024 ** 3 } as const;
+
+  it("says what was freed all the same, the memory too, whatever went wrong", () => {
+    for (const failed of ["packages_busy", "changed", "no_space", "packages_failed", "service_failed", "interrupted", "internal"]) {
+      for (const place of ["stats", "updates"] as const) {
+        const { text } = runFailure(run({ ...some, failed }), place);
+        expect(text, failed).toContain("412\u00a0MB");
+        expect(text, failed).toContain("2\u00a0GB of memory");
+        expect(text, failed).not.toMatch(/nothing was|undefined|  |\.\./);
+      }
+      expect(runFailureTitle(run({ ...some, failed }))).toBe("Cleaning up worked only in part");
+      expect(runFailureTitle(run({ action: "clean", failed }))).toBe("Cleaning up did not work");
+    }
+    expect(runFailure(run({ ...some, failed: "packages_busy" }), "stats").text).toBe(
+      "Something else was being installed on the server the whole time, so not everything was removed. 412\u00a0MB on the disk and 2\u00a0GB of memory were freed. Wait some minutes and try again.",
+    );
+    expect(runFailure(run({ ...some, failed: "no_space" })).text).toBe(
+      "The disk was too full to remove the packages. 2\u00a0GB of memory were freed, and 412\u00a0MB of files are gone, so there is more room for a second try.",
+    );
+    expect(runFailure(run({ action: "clean", failed: "no_space", freed_memory: 2 * 1024 ** 3 }))).toEqual({
+      text: "The disk is too full even for a clean-up, so only 2\u00a0GB of memory were freed, which makes no room on the disk. Delete something large first.",
+      next: "disk",
+    });
+  });
+
+  it("offers a second try on Live stats where one makes sense", () => {
+    const next = (failed: string, more = {}) => runFailure(run({ action: "clean", failed, ...more }), "stats").next;
+    expect(["too_soon", "changed", "packages_busy", "interrupted", "internal"].map((failed) => next(failed))).toEqual(Array(5).fill("clean"));
+    expect(next("no_space", { freed: 1 })).toBe("clean");
+    // The same would happen again, or the way leads elsewhere.
+    expect(["no_space", "packages_failed", "service_failed", "not_started", "not_supported"].map((failed) => next(failed))).toEqual([
+      "disk",
+      "output",
+      "logs",
+      "helper",
+      null,
+    ]);
+    // Updates and clean-up has its list on the same page, and the memory is not in it.
+    expect(runFailure(run({ action: "clean", failed: "too_soon" })).next).toBeNull();
+  });
+
+  it("says that the memory was left out", () => {
+    const left = run({ action: "clean", freed: 412 * 1024 ** 2, left_out: ["memory"] });
+    expect(runResult(left, false)).toBe("412\u00a0MB freed.");
+    expect(runNote(left)).toBe("The memory was left out, because it had been freed less than ten minutes before.");
+  });
+});
+
+it("counts the pause of the memory in minutes that make up the whole of it", () => {
+  const minute = 60_000;
+  expect([10 * minute, 9 * minute + 1, 9 * minute, 6.4 * minute, minute, 1, 0].map(memoryWait)).toEqual([
+    { ago: "just now", again: "10 minutes" },
+    { ago: "just now", again: "10 minutes" },
+    { ago: "1 minute ago", again: "9 minutes" },
+    { ago: "3 minutes ago", again: "7 minutes" },
+    { ago: "9 minutes ago", again: "1 minute" },
+    { ago: "9 minutes ago", again: "1 minute" },
+    { ago: "9 minutes ago", again: "1 minute" },
+  ]);
+});
+
 it("says why the chart stays the same after memory was freed", () => {
   expect(runNote(run({ action: "clean", freed_memory: 1024 }))).toBe("The memory chart does not count these copies of files, so it looks the same as before.");
   expect(runNote(run({ action: "clean", freed: 1024 }))).toBe("");
@@ -140,11 +204,17 @@ it("has its own words and a next step for every reason, whatever the action was"
     next: "clean",
   });
   expect(runFailure(run({ action: "clean", failed: "too_soon" })).text).toMatch(/^The memory was freed less than ten minutes ago/);
+  // The program that says "offline" cannot tell a silent server from a source without its key.
+  expect(runFailure(run({ failed: "offline" }))).toEqual({
+    text: "The package servers did not answer, or a package source of this server is broken, so nothing was installed. The output names it.",
+    next: "output",
+  });
+  expect(runFailure(run({ action: "upgrade", failed: "offline" })).text).toMatch(/^GitHub did not answer, .* Check the internet connection/);
   expect(runFailure(run({ failed: "not_started" })).next).toBe("helper");
   expect(runFailure(run({ action: "restart", service: "postgresql", failed: "service_failed" }))).toEqual({
     text: "PostgreSQL did not come back. Its log says why.",
     next: "logs",
   });
   expect(runFailure(run({ failed: "a reason of tomorrow" })).text).toContain("gave no reason");
-  expect(new Set(["offline", "packages_busy", "no_space", "packages_failed", "internal"].map(lookFailure)).size).toBe(5);
+  expect(new Set(["offline", "packages_busy", "no_space", "packages_failed", "internal"].map((failed) => lookFailure(failed))).size).toBe(5);
 });

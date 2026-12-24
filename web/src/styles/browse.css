@@ -116,7 +116,7 @@
 }
 
 /* The gap already keeps the parts apart. */
-.open-item > :is(.form-warning, .browse-ticket, .danger-zone) {
+.open-item > :is(.form-warning, .load-problem, .browse-ticket, .danger-zone) {
   margin: 0;
 }
 

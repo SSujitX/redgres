@@ -225,9 +225,10 @@ it("shows what is there now when the server has changed, and asks once more", as
   expect(rowOf("Unused packages")).toHaveTextContent(/2\.1 GB.*was 1\.3 GB$/);
   expect(rowOf("Crash reports")).toHaveTextContent(/5 MB.*new$/);
   expect(rowOf("Memory")).not.toHaveTextContent("was");
-  // What was left out stays out, and the password is needed again.
+  // What was left out stays out, and the password is needed again. The reader is at the new list.
   expect(within(dialog).getByRole("checkbox", { name: "Memory" })).not.toBeChecked();
-  expect(password()).toHaveFocus();
+  expect(within(dialog).getByRole("list", { name: "What can be freed" })).toHaveFocus();
+  expect(password()).toHaveValue("");
   expect(confirm).toBeDisabled();
   expect(dialog).toHaveTextContent("Looked at the disk just now.");
 
@@ -249,6 +250,113 @@ it("says after a run that found something else what is true on this page", async
   expect(result).toHaveTextContent("Choose again from what is there now.");
   fireEvent.click(within(result).getByRole("button", { name: "Free up space" }));
   expect(screen.getByRole("dialog", { name: "Free up memory and disk?" })).toBeInTheDocument();
+});
+
+/** What the server says while the memory has to wait. */
+const waits = (seconds: number, clean: object[] = waitingState.clean) => ({
+  ...waitingState,
+  clean: clean.map((part) => ("part" in part && part.part === "memory" ? { ...part, wait_seconds: seconds } : part)),
+});
+const onlyMemory = waitingState.clean.map((part) => (part.part === "memory" ? part : { ...part, bytes: 0, count: 0, items: null }));
+
+it("does not offer memory that was freed a moment ago, and does the rest without it", async () => {
+  care = { ...care, state: waits(7 * 60 - 20) };
+  await open();
+  press("Free up space");
+  await settle();
+  const dialog = screen.getByRole("dialog", { name: "Free up memory and disk?" });
+  const memory = within(dialog).getByRole("checkbox", { name: "Memory" });
+  expect(memory).not.toBeChecked();
+  expect(memory).toBeDisabled();
+  expect(memory).toHaveAccessibleDescription("Freed 3 minutes ago. Possible again in 7 minutes.");
+  // No clock of the server or the browser is compared, so the minutes go on by themselves.
+  await settle(60_000);
+  expect(memory).toHaveAccessibleDescription("Freed 4 minutes ago. Possible again in 6 minutes.");
+  fireEvent.change(within(dialog).getByLabelText("Your Redgres password"), { target: { value: "owner pw" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Free up" }));
+  await settle();
+  expect(sent.at(-1)?.body).toEqual({ plan: waitingState.plan, parts: ["downloads", "packages"], owner_password: "owner pw" });
+});
+
+it("offers the memory again when the wait is over, in the open window, and leaves the choice to the owner", async () => {
+  care = { ...care, state: waits(90) };
+  await open();
+  press("Free up space");
+  await settle();
+  const dialog = screen.getByRole("dialog");
+  fireEvent.change(within(dialog).getByLabelText("Your Redgres password"), { target: { value: "owner pw" } });
+  care = { ...care, state: { ...waitingState, clean: waitingState.clean.map((part) => (part.part === "memory" ? { ...part, bytes: 3 * 1024 ** 3 } : part)) } };
+  await settle(89_000);
+  expect(within(dialog).getByRole("checkbox", { name: "Memory" })).toBeDisabled();
+  await settle(1_000);
+  const memory = within(dialog).getByRole("checkbox", { name: "Memory" });
+  expect(memory).toBeEnabled();
+  expect(memory).not.toBeChecked();
+  expect(memory.closest("li")).toHaveTextContent("up to 3 GB");
+  // What was typed is still there, and it works as before.
+  fireEvent.click(memory);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Free up" }));
+  await settle();
+  expect(sent.at(-1)?.body).toMatchObject({ parts: ["memory", "downloads", "packages"], owner_password: "owner pw" });
+});
+
+it("says in the window that only the memory could be freed, and when", async () => {
+  care = { ...care, state: { ...waits(4 * 60, onlyMemory), at: new Date(serverNow - 2 * 3_600_000).toISOString() } };
+  await open();
+  press("Free up space");
+  await settle();
+  const dialog = screen.getByRole("dialog", { name: "Free up memory and disk" });
+  expect(dialog).toHaveTextContent(
+    "There is nothing to free right now. The memory was freed 6 minutes ago and can be freed again in 4 minutes. Looked at the disk 2 hours ago.",
+  );
+  expect(within(dialog).queryByRole("checkbox")).toBeNull();
+  // A screen reader hears the first sentence once, and not every minute.
+  expect(within(dialog).getAllByRole("status")[0]).toHaveTextContent(/^There is nothing to free right now\.$/);
+  care = { ...care, state: { ...waitingState, clean: onlyMemory } };
+  await settle(4 * 60_000);
+  expect(within(screen.getByRole("dialog", { name: "Free up memory and disk?" })).getByRole("checkbox", { name: "Memory" })).toBeEnabled();
+});
+
+it("tells the truth after a run that was only done in part, and leads to a second try", async () => {
+  care = { ...care, state: waits(9 * 60), run: careRun({ action: "clean", failed: "no_space", removed: 38, freed: 412 * 1024 ** 2, freed_memory: 2 * 1024 ** 3 }) };
+  await open();
+  const result = screen.getByRole("region", { name: "Last action" });
+  expect(result).toHaveTextContent("Cleaning up worked only in part");
+  expect(result).toHaveTextContent("2 GB of memory were freed, and 412 MB of files are gone, so there is more room for a second try.");
+  fireEvent.click(within(result).getByRole("button", { name: "Free up space" }));
+  await settle();
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByRole("checkbox", { name: "Memory" })).toBeDisabled();
+  expect(within(dialog).getByRole("checkbox", { name: "Unused packages" })).toBeChecked();
+});
+
+it("has the button after a refusal, and says when the memory was left out", async () => {
+  care = { ...care, run: careRun({ action: "clean", failed: "too_soon" }) };
+  const { unmount } = await open();
+  const result = () => screen.getByRole("region", { name: "Last action" });
+  expect(result()).toHaveTextContent("The memory was freed less than ten minutes ago, so it was not freed again. The rest can go at any time.");
+  expect(within(result()).getByRole("button", { name: "Free up space" })).toBeInTheDocument();
+  unmount();
+  care = { ...care, run: careRun({ action: "clean", removed: 38, freed: 412 * 1024 ** 2, left_out: ["memory"] }) };
+  await open();
+  expect(result()).toHaveTextContent("412 MB freed.The memory was left out, because it had been freed less than ten minutes before.");
+});
+
+it("says what is missing in its own words when the server has an error, and asks again", async () => {
+  care = { error: { code: "dependency_unavailable", message: "Control-plane storage is unavailable" } };
+  await open();
+  press("Free up space");
+  await settle();
+  const dialog = screen.getByRole("dialog", { name: "Free up memory and disk" });
+  expect(dialog).toHaveTextContent("Redgres could not find out what can be freed on this server.");
+  expect(dialog).not.toHaveTextContent(/storage|waiting/);
+  care = { available: true, state: waitingState, run: null };
+  const again = within(dialog).getByRole("button", { name: "Try again" });
+  fireEvent.click(again);
+  expect(dialog).toHaveTextContent("Asking the server what can be freed.");
+  await settle();
+  expect(within(dialog).getAllByRole("checkbox")).toHaveLength(3);
+  expect(sent).toEqual([]);
 });
 
 it("shows how much went over the network since the server started", async () => {
@@ -306,7 +414,7 @@ it("shows what else the server does, but not the result of it", async () => {
 it.each([
   ["the helper is missing", { available: false, state: null, run: null }, "The helper on the server is missing.", null],
   ["nobody has looked yet", { available: true, state: null, run: null }, "Nobody has looked at this server yet.", "Look now"],
-  ["the first look failed", { available: true, state: unseenState, run: null }, "The last look got no answer from the package servers.", "Look now"],
+  ["the first look failed", { available: true, state: unseenState, run: null }, "The last look got no answer from the package servers, or a package source of this server is broken.", "Look now"],
   ["there is nothing", { available: true, state: quietState, run: null }, "There is nothing to free right now. Looked at the disk just now.", "Look again"],
   ["the system is foreign", { available: true, state: foreignState, run: null }, "Redgres cannot clean up this system.", null],
   ["something else is done", { available: true, state: waitingState, run: running({ action: "update" }) }, "The server is at work already: installing updates.", null],

@@ -1,5 +1,7 @@
 import { useEffect, useId, useState } from "react";
-import { errorMessage, fetchRedisCommands, type RedisAclPreset, type RedisAclQueueKind } from "../../api/redis";
+import { loadMessage } from "../../api/client";
+import { fetchRedisCommands, type RedisAclPreset, type RedisAclQueueKind } from "../../api/redis";
+import LoadProblem from "../../components/LoadProblem";
 import { displayText } from "../../text/displayText";
 
 export const PRESETS: { value: RedisAclPreset; label: string; purpose: string }[] = [
@@ -78,8 +80,7 @@ export function KeyPrefixHint({ id, input }: { id: string; input: string }) {
   );
 }
 
-const sessionExpired = "Your session has expired. Sign in again to continue.";
-const redisUnavailable = "Redis is unavailable.";
+const missing = "the commands cannot be listed";
 const nothingSelected: string[] = [];
 
 function isAbortError(err: unknown): boolean {
@@ -100,6 +101,7 @@ export type CommandCatalog = {
   loading: boolean;
   /** False until the catalog is loaded and at least one command is chosen. */
   ready: boolean;
+  retry: () => void;
   toggle: (command: string, checked: boolean) => void;
 };
 
@@ -109,6 +111,7 @@ export function useCommandCatalog(active: boolean, initial: string[] = nothingSe
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!active) {
@@ -124,13 +127,9 @@ export function useCommandCatalog(active: boolean, initial: string[] = nothingSe
         if (controller.signal.aborted) {
           return;
         }
-        if (result.status === 401) {
-          setError(sessionExpired);
-          return;
-        }
         const parsed = result.status === 200 ? parseCommandCatalog(result.body.commands) : null;
         if (!parsed) {
-          setError(errorMessage(result.body, redisUnavailable));
+          setError(loadMessage(result, missing));
           return;
         }
         const allowed = new Set(parsed);
@@ -141,7 +140,7 @@ export function useCommandCatalog(active: boolean, initial: string[] = nothingSe
         if (controller.signal.aborted || isAbortError(err)) {
           return;
         }
-        setError(redisUnavailable);
+        setError(loadMessage(null, missing));
       })
       .finally(() => {
         if (!controller.signal.aborted) {
@@ -153,7 +152,7 @@ export function useCommandCatalog(active: boolean, initial: string[] = nothingSe
       setLoading(false);
       setError("");
     };
-  }, [active, initial]);
+  }, [active, initial, attempt]);
 
   const chosen = commands ? commands.filter((command) => selected.has(command)) : [];
   return {
@@ -162,6 +161,7 @@ export function useCommandCatalog(active: boolean, initial: string[] = nothingSe
     error,
     loading,
     ready: !loading && error === "" && chosen.length > 0,
+    retry: () => setAttempt((count) => count + 1),
     toggle(command, checked) {
       setSelected((current) => {
         const next = new Set(current);
@@ -267,6 +267,7 @@ export function PermissionFields({
           Loading commands.
         </p>
       ) : null}
+      {preset === "custom" && catalog.error ? <LoadProblem text={catalog.error} onRetry={catalog.retry} /> : null}
       {preset === "custom" && catalog.commands ? (
         <div className="preset-field">
           <fieldset className="command-checklist">

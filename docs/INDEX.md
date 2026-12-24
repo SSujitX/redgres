@@ -4,12 +4,14 @@ Do not preload this file. Agents and humans route from [AGENTS.md](../AGENTS.md)
 
 ## Canonical owners
 
-Listed in `AGENTS.md` (product, HTTP, architecture, versions, UI, config, installer, PostgreSQL, backup, security, parity, tests, milestones). Status matrix: [TRACEABILITY.md](TRACEABILITY.md). ADRs: [decisions/](decisions/).
+Listed in the routes of `AGENTS.md`. Status matrix: [TRACEABILITY.md](TRACEABILITY.md). ADRs: [decisions/](decisions/).
 
 ## Operator extras (not always-loaded)
 
+- [OPERATIONS.md](OPERATIONS.md) — what to do on the server: disk full, update, rollback, incidents
 - [GLOSSARY.md](GLOSSARY.md)
 - [RISK_REGISTER.md](RISK_REGISTER.md)
+- [UI_WORKLOG.md](UI_WORKLOG.md) — see a page with realistic data
 - [CLOUDFLARED.md](CLOUDFLARED.md) — cloudflared systemd (`LoadCredential` + ingress)
 - [agents/OPS-009-LIVE-ACCEPTANCE.md](agents/OPS-009-LIVE-ACCEPTANCE.md) — live domain gates G1–G9
 

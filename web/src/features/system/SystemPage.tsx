@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import Icon from "../../components/icons";
+import LoadProblem from "../../components/LoadProblem";
 import ServiceLead from "../../components/ServiceRow";
 import { indexById, presentation, SERVICES, StateText } from "../../components/serviceStatus";
 import type { HealthView } from "../../components/shell/HealthReader";
@@ -51,11 +52,7 @@ export default function SystemPage({
           </button>
         </div>
       </header>
-      {error ? (
-        <p className="form-warning" role="alert">
-          {error}
-        </p>
-      ) : null}
+      {error ? <LoadProblem text={error} onRetry={refresh} /> : null}
       {components === null && !error ? (
         <p className="visually-hidden" role="status">
           Loading component status.
@@ -81,8 +78,13 @@ export default function SystemPage({
           })}
         </ul>
       )}
-      <BackupPanel refreshNonce={refreshNonce} />
-      <StoragePanel refreshNonce={refreshNonce} onOpenSettings={onOpenSettings} onSelectArticle={onSelectArticle} />
+      <BackupPanel refreshNonce={refreshNonce} toldAbove={error !== ""} />
+      <StoragePanel
+        refreshNonce={refreshNonce}
+        toldAbove={error !== ""}
+        onOpenSettings={onOpenSettings}
+        onSelectArticle={onSelectArticle}
+      />
     </article>
   );
 }

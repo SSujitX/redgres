@@ -631,11 +631,7 @@
     margin-top: 5px;
   }
 
-  .access-line :is(.not-connected, .answer-risk, .status-ok, .access-applying) {
-    display: flex;
-  }
-
-  .access-line :is(.access-unmanaged, .doc-link) {
+  .access-line :is(.access-now, .doc-link) {
     display: block;
   }
 }

@@ -24,6 +24,8 @@ const (
 
 	maxRequestBytes = 16 << 10
 	maxConfigBytes  = 1 << 20
+	// The rules of both services, in which JSON can write one byte as six.
+	maxUndoBytes = 16 * maxConfigBytes
 
 	rollbackTime = 3 * time.Minute
 )
@@ -66,9 +68,18 @@ func reasonOf(err error) string {
 	return pgaccess.ReasonInternal
 }
 
+// lasts says whether the next run would fail for the same reason.
+func lasts(err error) bool {
+	reason := reasonOf(err)
+	return reason == pgaccess.ReasonTooManyRoles || reason == pgaccess.ReasonNotManaged
+}
+
 type undo struct {
-	ID     string `json:"id"` // the request that was being applied
-	Before state  `json:"before"`
+	ID      string `json:"id"`                // the request that was being applied, or the last one
+	Because string `json:"because,omitempty"` // why the job was closing by itself
+	// Renewing says that the files may have newer rules than the services.
+	Renewing bool  `json:"renewing,omitempty"`
+	Before   state `json:"before"`
 }
 
 // Apply does what the console asked for last, and looks again when it is done.
@@ -190,18 +201,37 @@ func (j *Job) answer(ctx context.Context, req pgaccess.Request, refused error, l
 	case req.Open:
 		err = j.change(ctx, c, req, last.ID)
 	default:
-		err = j.shut(ctx, c, req.ID)
+		err = j.shut(ctx, c, undo{ID: req.ID})
 	}
+	return j.report(ctx, c, last, pgaccess.Result{ID: req.ID, Closing: !req.Open}, err)
+}
+
+// closeBecause closes a server whose rules cannot be renewed: a new superuser could
+// come in by the old ones.
+func (j *Job) closeBecause(ctx context.Context, c *cluster, last pgaccess.Result, reason string) error {
+	err := j.shut(ctx, c, undo{ID: last.ID, Because: reason})
+	return j.report(ctx, c, last, pgaccess.Result{ID: last.ID, Closing: true, Because: reason}, err)
+}
+
+// report writes what is in force after an opening or a closing.
+func (j *Job) report(ctx context.Context, c *cluster, last, done pgaccess.Result, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	res := j.inForce(ctx, c, last)
-	res.ID, res.Closing = req.ID, !req.Open
+	res.ID, res.Closing, res.Because = done.ID, done.Closing, done.Because
+	switch {
+	case !res.Open:
+	case err == nil:
+		res.Renewed = stamp()
+	default:
+		res.Renewed = last.Renewed
+	}
 	if err != nil {
 		res.Failed = reasonOf(err)
-		j.Log.Error("access from other computers: the request failed", "request", req.ID, "closing", res.Closing, "open", res.Open, "error", err)
+		j.Log.Error("access from other computers: the change failed", "request", res.ID, "closing", res.Closing, "because", res.Because, "open", res.Open, "error", err)
 	} else {
-		j.Log.Info("access from other computers", "request", req.ID, "open", res.Open, "sources", res.Sources, "firewall", res.Firewall)
+		j.Log.Info("access from other computers", "request", res.ID, "open", res.Open, "because", res.Because, "sources", res.Sources, "firewall", res.Firewall)
 	}
 	if err := j.publish(res); err != nil {
 		return err
@@ -250,8 +280,8 @@ func (j *Job) change(ctx context.Context, c *cluster, req pgaccess.Request, answ
 
 // shut closes the server as far as it can. It never goes back: what is closed stays
 // closed, also when the run is cut short.
-func (j *Job) shut(ctx context.Context, c *cluster, id string) error {
-	if err := j.remember(undo{ID: id}); err != nil {
+func (j *Job) shut(ctx context.Context, c *cluster, record undo) error {
+	if err := j.remember(record); err != nil {
 		j.Log.Warn("closing without a record of it", "error", err)
 		// The one of an opening before could open the server again.
 		if err := j.System.Remove(undoFile); err != nil {
@@ -285,27 +315,40 @@ func (j *Job) putBack(ctx context.Context, c *cluster, before state) error {
 }
 
 // settle runs without a new request: every hour, at every start of the server and
-// after every update. It opens nothing, and says nothing when all is as it was.
+// after every update. It opens nothing, and says nothing when all is as it was. It
+// closes a server whose rules it cannot renew, unless the reason can pass by itself.
 func (j *Job) settle(ctx context.Context, last pgaccess.Result) error {
+	renewed := false
+	var old error // why the rules are not the newest
 	c, err := j.cluster()
 	if err == nil {
-		if err := j.takeBack(ctx, c, last.ID); err != nil {
+		if done, err := j.finish(ctx, c, last); done || err != nil {
 			return err
 		}
-		if last.Closing && last.Failed != "" && j.listening(c, state{}) == nil {
-			// Whatever did not close has started again since, so the rest of that closing
-			// interrupts nobody.
-			return j.answer(ctx, pgaccess.Request{ID: last.ID}, nil, last)
+		if renewed, old = j.refresh(ctx, c, last); old != nil {
+			j.Log.Warn("the lists of roles and addresses were not renewed", "error", old)
 		}
-		if err := j.refresh(ctx, c, last.Closing); err != nil {
-			j.Log.Warn("the lists of roles and addresses were not renewed", "error", err)
+		if lasts(old) {
+			// Closing restarts PostgreSQL. With a line in pg_hba.conf that it does not accept
+			// it would stay down, also for the programs on this server.
+			bad := j.checkRules(ctx, c)
+			if bad == nil {
+				return j.closeBecause(ctx, c, last, reasonOf(old))
+			}
+			j.Log.Warn("not closing, because PostgreSQL would not start again", "error", bad)
 		}
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	res := j.inForce(ctx, c, last)
-	res.ID, res.Closing, res.Failed = last.ID, last.Closing, last.Failed
+	res.ID, res.Closing, res.Because, res.Failed = last.ID, last.Closing, last.Because, last.Failed
+	switch {
+	case renewed:
+		res.Renewed = stamp()
+	case res.Open:
+		res.Renewed = last.Renewed
+	}
 	switch {
 	case err != nil:
 		if last.Failed != pgaccess.ReasonNotManaged {
@@ -315,50 +358,86 @@ func (j *Job) settle(ctx context.Context, last pgaccess.Result) error {
 	case last.Failed == pgaccess.ReasonNotManaged:
 		res.Failed = ""
 	}
-	if last.At.IsZero() || res.Open != last.Open || res.Host != last.Host || res.Failed != last.Failed || res.Firewall != last.Firewall || !slices.Equal(res.Sources, last.Sources) {
+	if last.At.IsZero() || renewed || res.Open != last.Open || res.Host != last.Host || res.Failed != last.Failed || res.Firewall != last.Firewall || !slices.Equal(res.Sources, last.Sources) {
 		if err := j.publish(res); err != nil {
 			return err
 		}
 	}
+	if old != nil && j.renewing() {
+		return nil
+	}
 	return j.System.Remove(undoFile)
 }
 
+// finish ends what an earlier run left behind. It says whether that was all there is
+// to do.
+func (j *Job) finish(ctx context.Context, c *cluster, last pgaccess.Result) (bool, error) {
+	if cut, ok := j.pending(last.ID); ok && cut.Because != "" {
+		return true, j.closeBecause(ctx, c, last, cut.Because)
+	}
+	if err := j.takeBack(ctx, c, last.ID); err != nil {
+		return false, err
+	}
+	switch {
+	case !last.Closing || last.Failed == "" || j.listening(c, state{}) != nil:
+		return false, nil
+	// Whatever did not close has started again since, so the rest of that closing
+	// interrupts nobody.
+	case last.Because != "":
+		return true, j.closeBecause(ctx, c, last, last.Because)
+	}
+	return true, j.answer(ctx, pgaccess.Request{ID: last.ID}, nil, last)
+}
+
 // refresh writes the rules again while the server is open: there can be new
-// superusers, and the server can have new addresses.
-func (j *Job) refresh(ctx context.Context, c *cluster, closing bool) error {
+// superusers, and the server can have new addresses. It says whether they are the
+// newest now.
+func (j *Job) refresh(ctx context.Context, c *cluster, last pgaccess.Result) (bool, error) {
 	// Most servers are closed. This looks at their files alone.
-	if now, err := j.settings(c); err != nil || !now.Postgres || now.Bouncer != c.bouncer {
-		return err
+	switch now, err := j.settings(c); {
+	case err != nil || !now.Postgres && !now.Bouncer:
+		return false, err
+	case !now.Postgres:
+		return false, fail(pgaccess.ReasonNotManaged, errors.New("PgBouncer is open and PostgreSQL is not"))
+	case !now.Bouncer && c.bouncer:
+		// It came to the server after the opening, or somebody closed it. It stays closed.
+		direct := *c
+		direct.bouncer = false
+		c = &direct
 	}
 	now, err := j.observe(ctx, c)
 	if err != nil {
-		return err
+		return false, err
 	}
 	host, sources := readBlock(now.HBA)
 	if host == "" {
-		return errors.New("the lines of Redgres in pg_hba.conf were changed by hand")
+		return false, fail(pgaccess.ReasonNotManaged, errors.New("the lines of Redgres in pg_hba.conf were changed by hand"))
 	}
 	// A server that does not listen as its files say was changed by hand, too.
 	if err := j.listening(c, now); err != nil {
-		return err
+		return false, err
 	}
 	want, err := j.opened(ctx, c, host, sources)
 	if err != nil {
-		return err
+		return false, err
 	}
 	// While the firewall is off, its rules wait until the owner turns it on again.
 	// Those that a closing removed stay away, also when the rest did not close.
-	if len(want.Rules) == 0 || closing {
+	if len(want.Rules) == 0 || last.Closing {
 		want.Rules = now.Rules
 	}
-	if want.equal(now) {
-		return nil
+	if want.equal(now) && !j.renewing() {
+		return true, nil
+	}
+	// The files alone do not tell the next run that a service has not read them.
+	if err := j.remember(undo{ID: last.ID, Renewing: true}); err != nil {
+		return false, err
 	}
 	if err := j.put(ctx, c, want, false); err != nil {
-		return err
+		return false, err
 	}
 	j.Log.Info("renewed the lists of roles and addresses")
-	return nil
+	return true, nil
 }
 
 // inForce goes by the files and by the sockets: a service that did not restart
@@ -407,9 +486,11 @@ func (j *Job) reachable(c *cluster) bool {
 func outside(addr netip.Addr) bool { return !addr.IsLoopback() }
 
 func (j *Job) publish(res pgaccess.Result) error {
-	res.At = time.Now().UTC().Truncate(time.Second)
+	res.At = stamp()
 	return j.System.Publish(res)
 }
+
+func stamp() time.Time { return time.Now().UTC().Truncate(time.Second) }
 
 func (j *Job) remember(u undo) error {
 	body, err := json.Marshal(u)
@@ -420,9 +501,10 @@ func (j *Job) remember(u undo) error {
 }
 
 // pending returns the change that was cut short. The last answer can belong to it:
-// then it was done, and only the record stayed.
+// then it was done, and only the record stayed. A closing of the job itself has the
+// number of the request before it, and may be done twice.
 func (j *Job) pending(answered string) (undo, bool) {
-	body, err := j.System.Read(undoFile, 4*maxConfigBytes)
+	body, err := j.System.Read(undoFile, maxUndoBytes)
 	if errors.Is(err, fs.ErrNotExist) {
 		return undo{}, false
 	}
@@ -434,5 +516,10 @@ func (j *Job) pending(answered string) (undo, bool) {
 		j.Log.Warn("the state from before a change cannot be read", "error", err)
 		return undo{}, false
 	}
-	return u, u.ID != answered
+	return u, u.ID != answered || u.Because != ""
+}
+
+func (j *Job) renewing() bool {
+	last, _ := j.pending("")
+	return last.Renewing
 }

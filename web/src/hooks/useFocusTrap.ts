@@ -70,12 +70,13 @@ export function useFocusTrap(
     const region = regionOf(restoreFocusRef?.current ?? before);
     holders.push(root);
 
-    // A menu opens where the reader already is; anything else at its first control, or at the one it is
-    // there for. The top of the dialog stays in view, so in a low window that one waits for its turn.
+    // A menu opens where the reader already is; anything else at the control it is there for, or at its
+    // first one. The top of the dialog stays in view, so in a low window these wait for their turn, and
+    // the dialog itself has the focus until then.
     const wanted = root.querySelector<HTMLElement>("[data-autofocus]");
-    const chosen = wanted && inFirstView(root, wanted) ? wanted : null;
-    const start = chosen ?? root.querySelector<HTMLElement>("[aria-current]") ?? focusableIn(root)[0] ?? root;
-    start.focus({ preventScroll: start === chosen });
+    const current = root.querySelector<HTMLElement>("[aria-current]");
+    const start = [wanted, current, focusableIn(root)[0]].find((control) => control && (control === current || inFirstView(root, control)));
+    (start ?? root).focus({ preventScroll: start === wanted });
 
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== "Tab" || !root || !ownsKeys(root)) {

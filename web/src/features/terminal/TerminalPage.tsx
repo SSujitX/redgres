@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { loadMessage } from "../../api/client";
 import { fetchTerminal, errorMessage, type TerminalInfo } from "../../api/terminal";
 import Dialog from "../../components/Dialog";
 import Icon from "../../components/icons";
@@ -16,7 +17,7 @@ type TerminalPageProps = {
   onOpenDomain: () => void;
 };
 
-const unavailable = "The state of the terminal is unavailable. Try again.";
+const missing = "it is not known whether the terminal can be opened";
 /** A shell ends after 24 hours. The page says so this long before. */
 const warnBefore = 15 * 60_000;
 
@@ -48,11 +49,11 @@ function ClosedTerminal({ csrf, username, shell, onOpenDomain }: TerminalPagePro
       }
       const known = result.status === 200 ? result.body.terminal : undefined;
       setInfo(known ?? null);
-      setError(known ? "" : errorMessage(result.body, unavailable));
+      setError(known ? "" : loadMessage(result, missing));
     } catch {
       if (!controller.signal.aborted) {
         setInfo(null);
-        setError(unavailable);
+        setError(loadMessage(null, missing));
       }
     }
     if (!controller.signal.aborted) {
@@ -141,7 +142,7 @@ function OpenTerminal({ csrf, shell }: { csrf: string; shell: TerminalState }) {
       setAsking(false);
     } else {
       setAsking(true);
-      setEndError(errorMessage(result?.body ?? {}, "The shell could not be ended. Try again."));
+      setEndError(errorMessage(result?.body ?? {}, "The shell could not be ended."));
     }
   }
 

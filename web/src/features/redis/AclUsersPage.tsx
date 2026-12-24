@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { loadMessage, noAnswer, sessionExpired } from "../../api/client";
 import { urlReach } from "../../api/postgresAccess";
 import {
   createRedisUser,
@@ -16,6 +17,7 @@ import {
 } from "../../api/redis";
 import { wrongOwnerPassword } from "../../components/DestructiveDialog";
 import Icon, { EngineMark } from "../../components/icons";
+import LoadProblem from "../../components/LoadProblem";
 import NameText from "../../components/NameText";
 import { confirmLeave } from "../../components/leaveGuard";
 import ItemStrip from "../../components/ItemStrip";
@@ -28,12 +30,12 @@ import EditPermissionsDialog from "./EditPermissionsDialog";
 import { CommandList, KeyReach, presetLabel, presetPurpose, QUEUE_KINDS } from "./permissions";
 import RotatePasswordDialog from "./RotatePasswordDialog";
 
-const sessionExpired = "Your session has expired. Sign in again to continue.";
 const notConfigured = "Redis is not set up.";
 const emptyUsers = "No ACL users yet.";
 const truncatedCopy = "ACL user list truncated.";
-const notFound = "ACL user not found.";
-const redisUnavailable = "Redis is unavailable.";
+const gone = "This user no longer exists in Redis.";
+const listMissing = "the ACL users cannot be listed";
+const detailMissing = "this user cannot be shown";
 const protectedCopy = "This Redis user is protected.";
 const notSavedCopy = "Redis has no ACL file, so this change is lost when Redis restarts.";
 const limitedCopy = "Redgres cannot model these rules exactly, so this page may not show everything this user can do.";
@@ -57,7 +59,6 @@ type ListView =
   | { kind: "loading" }
   | { kind: "session_expired" }
   | { kind: "not_configured" }
-  | { kind: "unavailable"; copy: string }
   | { kind: "error"; copy: string }
   | { kind: "ok"; users: ListUser[]; truncated: boolean };
 
@@ -65,16 +66,14 @@ function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === "AbortError";
 }
 
-function unavailableCopy(reason: string | undefined): string {
+function refusedCopy(reason: string | undefined, missing: string): string {
   switch (reason) {
     case "auth_failed":
-      return "Redis authentication failed.";
+      return `Redis did not accept the password of Redgres, so ${missing}.`;
     case "permission_denied":
-      return "Redis permission denied.";
-    case "unreachable":
-      return "Redis is unreachable.";
+      return `Redis does not let Redgres read its users, so ${missing}.`;
     default:
-      return redisUnavailable;
+      return `Redis did not answer, so ${missing}.`;
   }
 }
 
@@ -203,7 +202,6 @@ export default function AclUsersPage({
   const [actionError, setActionError] = useState("");
   /** The user whose last change Redis will forget, so the warning stays with that change. */
   const [notSaved, setNotSaved] = useState<string | null>(null);
-  const [retrying, setRetrying] = useState(false);
   const [rotateOpen, setRotateOpen] = useState(false);
   const [rotating, setRotating] = useState(false);
   const [rotateError, setRotateError] = useState("");
@@ -261,7 +259,7 @@ export default function AclUsersPage({
       return;
     }
     if (result.status === 200 && result.body.state === "unavailable") {
-      setList({ kind: "unavailable", copy: unavailableCopy(result.body.reason) });
+      setList({ kind: "error", copy: refusedCopy(result.body.reason, listMissing) });
       return;
     }
     if (result.status === 200 && result.body.state === "ok" && Array.isArray(result.body.users)) {
@@ -272,7 +270,7 @@ export default function AclUsersPage({
       setList({ kind: "ok", users, truncated: result.body.truncated === true });
       return;
     }
-    setList({ kind: "error", copy: errorMessage(result.body, redisUnavailable) });
+    setList({ kind: "error", copy: loadMessage(result, listMissing) });
   }
 
   async function requestList() {
@@ -285,19 +283,8 @@ export default function AclUsersPage({
       if (controller.signal.aborted || isAbortError(err)) {
         return;
       }
-      setList({ kind: "error", copy: redisUnavailable });
+      setList({ kind: "error", copy: loadMessage(null, listMissing) });
     }
-  }
-
-  async function retryList() {
-    if (retrying) {
-      return;
-    }
-    // The button disappears when the list arrives.
-    browserRef.current?.focus();
-    setRetrying(true);
-    await requestList();
-    setRetrying(false);
   }
 
   useEffect(() => {
@@ -408,7 +395,7 @@ export default function AclUsersPage({
       }
       if (result.status === 404) {
         setDetail(null);
-        setDetailError(errorMessage(result.body, notFound));
+        setDetailError(gone);
         return;
       }
       if (result.status === 200 && result.body.state === "ok") {
@@ -421,17 +408,17 @@ export default function AclUsersPage({
       }
       if (result.status === 200 && result.body.state === "unavailable") {
         setDetail(null);
-        setDetailError(unavailableCopy(result.body.reason));
+        setDetailError(refusedCopy(result.body.reason, detailMissing));
         return;
       }
       setDetail(null);
-      setDetailError(errorMessage(result.body, redisUnavailable));
+      setDetailError(loadMessage(result, detailMissing));
     } catch (err) {
       if (controller.signal.aborted || isAbortError(err)) {
         return;
       }
       setDetail(null);
-      setDetailError(redisUnavailable);
+      setDetailError(loadMessage(null, detailMissing));
     } finally {
       if (!controller.signal.aborted) {
         setLoadingDetail(false);
@@ -492,7 +479,7 @@ export default function AclUsersPage({
       if (result.status === 201) {
         const shown = parseCredential(result.body.credential);
         if (!shown) {
-          setCreateError(errorMessage(result.body, redisUnavailable));
+          setCreateError(errorMessage(result.body, noAnswer));
           return;
         }
         setCreateOpen(false);
@@ -503,9 +490,9 @@ export default function AclUsersPage({
         void requestList();
         return;
       }
-      setCreateError(errorMessage(result.body, redisUnavailable));
+      setCreateError(errorMessage(result.body, noAnswer));
     } catch {
-      setCreateError(redisUnavailable);
+      setCreateError(noAnswer);
     } finally {
       setCreating(false);
     }
@@ -544,7 +531,7 @@ export default function AclUsersPage({
       }
       if (result.status === 404) {
         setDetail(null);
-        setDetailError(errorMessage(result.body, notFound));
+        setDetailError(gone);
         return;
       }
       if (result.status === 200) {
@@ -566,12 +553,12 @@ export default function AclUsersPage({
           return;
         }
       }
-      setActionError(errorMessage(result.body, redisUnavailable));
+      setActionError(errorMessage(result.body, noAnswer));
     } catch (err) {
       if (controller.signal.aborted || isAbortError(err)) {
         return;
       }
-      setActionError(redisUnavailable);
+      setActionError(noAnswer);
     } finally {
       if (!controller.signal.aborted) {
         setToggling(false);
@@ -611,7 +598,7 @@ export default function AclUsersPage({
       if (result.status === 404) {
         setRotateOpen(false);
         setDetail(null);
-        setDetailError(errorMessage(result.body, notFound));
+        setDetailError(gone);
         return;
       }
       if (result.status === 403) {
@@ -621,7 +608,7 @@ export default function AclUsersPage({
       if (result.status === 200) {
         const shown = parseCredential(result.body.credential);
         if (!shown) {
-          setRotateError(errorMessage(result.body, redisUnavailable));
+          setRotateError(errorMessage(result.body, noAnswer));
           return;
         }
         setRotateOpen(false);
@@ -630,12 +617,12 @@ export default function AclUsersPage({
         setNotSaved(result.body.acl_persisted === false ? username : null);
         return;
       }
-      setRotateError(errorMessage(result.body, redisUnavailable));
+      setRotateError(errorMessage(result.body, noAnswer));
     } catch (err) {
       if (controller.signal.aborted || isAbortError(err)) {
         return;
       }
-      setRotateError(redisUnavailable);
+      setRotateError(noAnswer);
     } finally {
       if (!controller.signal.aborted) {
         setRotating(false);
@@ -687,7 +674,7 @@ export default function AclUsersPage({
       if (result.status === 404) {
         setEditOpen(false);
         setDetail(null);
-        setDetailError(errorMessage(result.body, notFound));
+        setDetailError(gone);
         return;
       }
       if (result.status === 403) {
@@ -724,12 +711,12 @@ export default function AclUsersPage({
           return;
         }
       }
-      setEditError(errorMessage(result.body, redisUnavailable));
+      setEditError(errorMessage(result.body, noAnswer));
     } catch (err) {
       if (controller.signal.aborted || isAbortError(err)) {
         return;
       }
-      setEditError(redisUnavailable);
+      setEditError(noAnswer);
     } finally {
       if (!controller.signal.aborted) {
         setEditing(false);
@@ -781,7 +768,7 @@ export default function AclUsersPage({
         setDeleteConfirmation("");
         setDeletePassword("");
         setDetail(null);
-        setDetailError(errorMessage(result.body, notFound));
+        setDetailError(gone);
         return;
       }
       if (result.status === 403) {
@@ -805,12 +792,12 @@ export default function AclUsersPage({
         void requestList();
         return;
       }
-      setDeleteError(errorMessage(result.body, redisUnavailable));
+      setDeleteError(errorMessage(result.body, noAnswer));
     } catch (err) {
       if (controller.signal.aborted || isAbortError(err)) {
         return;
       }
-      setDeleteError(redisUnavailable);
+      setDeleteError(noAnswer);
     } finally {
       if (!controller.signal.aborted) {
         setDeleting(false);
@@ -823,11 +810,7 @@ export default function AclUsersPage({
       ? sessionExpired
       : list.kind === "not_configured"
         ? notConfigured
-        : list.kind === "unavailable"
-          ? list.copy
-          : list.kind === "error"
-            ? list.copy
-            : "";
+        : "";
 
   const empty = list.kind === "ok" && list.users.length === 0;
   const createdTicket = ticket !== null && pendingInspect !== null;
@@ -1031,10 +1014,12 @@ export default function AclUsersPage({
                 </div>
               ) : null}
             </div>
-            {detailError ? (
+            {detailError === gone ? (
               <p className="form-warning" role="alert">
                 {detailError}
               </p>
+            ) : detailError ? (
+              <LoadProblem text={detailError} onRetry={() => openDetails(selected)} />
             ) : null}
             {detail && actionError ? (
               <p className="form-warning" role="alert">
@@ -1084,15 +1069,14 @@ export default function AclUsersPage({
               {listAlert}
             </p>
           ) : null}
-          {list.kind === "unavailable" || list.kind === "error" ? (
-            <button
-              type="button"
-              className="text-button acl-retry"
-              aria-disabled={retrying || undefined}
-              onClick={() => void retryList()}
-            >
-              Try again
-            </button>
+          {list.kind === "error" ? (
+            <LoadProblem
+              text={list.copy}
+              onRetry={() => {
+                setList({ kind: "loading" });
+                void requestList();
+              }}
+            />
           ) : null}
           {list.kind === "loading" ? <LedgerSkeleton /> : null}
           {empty ? (

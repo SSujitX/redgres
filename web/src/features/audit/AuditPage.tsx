@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { errorMessage, fetchAuditEvents, type AuditEvent } from "../../api/audit";
+import { fetchAuditEvents, type AuditEvent } from "../../api/audit";
+import { loadMessage } from "../../api/client";
 import { ActionText, ActorText, OutcomeText, RecordedText, WhenStamp } from "../../components/AuditText";
 import Icon from "../../components/icons";
+import LoadProblem from "../../components/LoadProblem";
 import type { SettingsPart } from "../../nav";
 import { copyText } from "../../text/copyText";
 import { displayText } from "../../text/displayText";
@@ -10,10 +12,8 @@ function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === "AbortError";
 }
 
-const sessionExpired = "Your session has expired. Sign in again to continue.";
-const badCursorRecovery = "This audit page could not be loaded. Return to the newest events.";
-const storageUnavailable = "Control-plane storage is unavailable.";
-const auditUnavailable = "Audit history is unavailable. Try again.";
+const badCursorRecovery = "This page of the audit log is not there any more. Go back to the newest events.";
+const missing = "the audit log cannot be shown";
 
 export default function AuditPage({ onOpenSettings = () => {} }: { onOpenSettings?: (part: SettingsPart) => void }) {
   const [events, setEvents] = useState<AuditEvent[] | null>(null);
@@ -76,7 +76,7 @@ export default function AuditPage({ onOpenSettings = () => {} }: { onOpenSetting
           setHasMore(false);
           setNextCursor("");
           setBadCursor(false);
-          setError(auditUnavailable);
+          setError(loadMessage(null, missing));
           return;
         }
         setEvents(result.body.events);
@@ -91,22 +91,14 @@ export default function AuditPage({ onOpenSettings = () => {} }: { onOpenSetting
       setNextCursor("");
       if (result.status === 401) {
         setCursors([]);
-        setBadCursor(false);
-        setError(sessionExpired);
-        return;
       }
       if (result.status === 400) {
         setBadCursor(true);
         setError(badCursorRecovery);
         return;
       }
-      if (result.status === 503) {
-        setBadCursor(false);
-        setError(errorMessage(result.body, storageUnavailable));
-        return;
-      }
       setBadCursor(false);
-      setError(errorMessage(result.body, auditUnavailable));
+      setError(loadMessage(result, missing));
     } catch (err) {
       if (controller.signal.aborted || isAbortError(err)) {
         return;
@@ -115,7 +107,7 @@ export default function AuditPage({ onOpenSettings = () => {} }: { onOpenSetting
       setHasMore(false);
       setNextCursor("");
       setBadCursor(false);
-      setError(auditUnavailable);
+      setError(loadMessage(null, missing));
     } finally {
       if (!controller.signal.aborted) {
         setLoading(false);
@@ -125,6 +117,7 @@ export default function AuditPage({ onOpenSettings = () => {} }: { onOpenSetting
 
   function startLoad(cursor: string | undefined) {
     paged.current = true;
+    setError("");
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -227,10 +220,12 @@ export default function AuditPage({ onOpenSettings = () => {} }: { onOpenSetting
             Loading audit events.
           </p>
         ) : null}
-        {error ? (
+        {badCursor ? (
           <p className="form-warning" role="alert">
             {error}
           </p>
+        ) : error ? (
+          <LoadProblem text={error} onRetry={() => startLoad(cursors[cursors.length - 1])} />
         ) : events === null ? (
           <AuditSkeleton />
         ) : events.length === 0 ? (

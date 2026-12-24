@@ -18,6 +18,10 @@ export type PostgresAccess = {
   asked: "" | "open" | "close";
   /** Why the last request was not carried out. Empty when it was. */
   failed: string;
+  /** Why Redgres closed access by itself, or tried to. Empty when it did not. */
+  closed_because: string;
+  /** When the rules were renewed last, once the server has missed that twice. Empty otherwise. */
+  not_renewed_since: string;
   /** What the connection URLs name while it is open. */
   address: string;
   suggested_address: string;
@@ -73,6 +77,8 @@ export function parsePostgresAccess(raw: unknown): PostgresAccess | null {
     applying: from.applying === true,
     asked: one("asked", ["open", "close"]),
     failed: text("failed"),
+    closed_because: text("closed_because"),
+    not_renewed_since: text("not_renewed_since"),
     address: text("address"),
     suggested_address: text("suggested_address"),
     sources: Array.isArray(from.sources) ? from.sources.filter((item) => typeof item === "string") : [],

@@ -19,6 +19,8 @@ const closed = {
   applying: false,
   asked: "",
   failed: "",
+  closed_because: "",
+  not_renewed_since: "",
   address: "",
   suggested_address: "203.0.113.7",
   sources: [] as string[],
@@ -357,6 +359,20 @@ test.describe("the security overview", () => {
       }
     });
   }
+
+  test("says on a phone what Redgres did by itself in the same sentence", async ({ shellPage: page }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await mockSecurity(page, ["shop", "crm"]);
+    for (const state of [{ ...open, not_renewed_since: "2026-12-24T08:30:00Z" }, { ...closed, closed_because: "too_many_roles" }]) {
+      await mockAccess(page, [state]);
+      await page.goto("/postgres/security");
+      const now = page.locator(".access-now");
+      await expect(now).toContainText(state.open ? "Its rules are out of date." : "Redgres closed it by itself.");
+      const lines = await linesOf(now);
+      expect(lines[0]).toMatch(/^(Open|Closed)/);
+      expect(lines.filter((line) => line.trimStart().startsWith("."))).toEqual([]);
+    }
+  });
 });
 
 test.describe("connection URLs", () => {

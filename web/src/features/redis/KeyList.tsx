@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { errorMessage } from "../../api/client";
+import { errorMessage, loadMessage, noAnswer, sessionExpired } from "../../api/client";
 import { deleteKeys, fetchKeys, keyTypes, type KeyItem } from "../../api/redisKeys";
 import { wrongOwnerPassword } from "../../components/DestructiveDialog";
 import Dialog from "../../components/Dialog";
 import Icon from "../../components/icons";
+import LoadProblem from "../../components/LoadProblem";
 import PasswordField from "../../components/PasswordField";
 import { cannotBeUndone } from "../../text/cannotBeUndone";
 import { displayText } from "../../text/displayText";
@@ -14,8 +15,7 @@ import DataGrid, { type GridColumn, type GridRow } from "../data/DataGrid";
 import type { ChangePermissions } from "../data/useChangeSwitches";
 import { holdsText, typeName } from "./keyText";
 
-export const redisUnavailable = "Redis is unavailable.";
-export const sessionExpired = "Your session has expired. Sign in again to continue.";
+const missing = "the keys cannot be shown";
 
 const pageSize = 50;
 /** A page can come back short or empty while there is more, so ask again, but not for ever. */
@@ -92,7 +92,7 @@ export default function KeyList({
         }
         if (result.status !== 200 || !Array.isArray(result.body.keys)) {
           setKeys(null);
-          setError(result.status === 401 ? sessionExpired : errorMessage(result.body, redisUnavailable));
+          setError(loadMessage(result, missing));
           setLoading(false);
           return;
         }
@@ -111,7 +111,7 @@ export default function KeyList({
         return;
       }
       setKeys(null);
-      setError(redisUnavailable);
+      setError(loadMessage(null, missing));
     }
     setLoading(false);
   }
@@ -157,7 +157,7 @@ export default function KeyList({
         setDeleteError(result.status === 401 ? sessionExpired : errorMessage(result.body, "The keys could not be deleted."));
       }
     } catch {
-      setDeleteError(redisUnavailable);
+      setDeleteError(noAnswer);
     }
     setSubmitting(false);
   }
@@ -253,19 +253,7 @@ export default function KeyList({
         </p>
       ) : null}
       {error ? (
-        <p className="form-warning sheet-message" role="alert">
-          {error}{" "}
-          <button
-            type="button"
-            className="link-button"
-            onClick={() => {
-              regionRef.current?.focus({ preventScroll: true });
-              void load({ q: search, type }, false);
-            }}
-          >
-            Try again
-          </button>
-        </p>
+        <LoadProblem text={error} onRetry={() => void load({ q: search, type }, false)} />
       ) : keys === null ? (
         <div className="sheet-loading" aria-hidden="true">
           {Array.from({ length: 12 }, (_, index) => (

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { fetchAuditEvents, type AuditEvent } from "../../api/audit";
 import type { ExpertToolsStatus, ToolLinks } from "../../api/auth";
-import { errorMessage } from "../../api/client";
+import { errorMessage, loadMessage } from "../../api/client";
 import { revealPgAdminCredentials, type ExpertTool } from "../../api/tools";
 import { ActionText, RecordedText, WhenStamp } from "../../components/AuditText";
 import Icon from "../../components/icons";
+import LoadProblem from "../../components/LoadProblem";
 import { RecentAuditSkeleton } from "../../components/RecentAudit";
 import { returnFocus } from "../../hooks/useFocusTrap";
 import type { SectionId } from "../../nav";
@@ -13,7 +14,7 @@ import CredentialTicket, { type ShownCredential } from "../redis/CredentialTicke
 import { isAbortError, sessionExpired, useToolLaunch } from "./useToolLaunch";
 
 const revealFailed = "The pgAdmin login is not set up.";
-const activityUnavailable = "Recent activity is unavailable.";
+const activityMissing = "it is not known who opened this tool";
 const toolActions = new Set(["tools.launch", "tools.pgadmin.reveal"]);
 /** How far back the audit log is read, and how much of it is shown. */
 const readEvents = 100;
@@ -124,13 +125,11 @@ export default function ExpertToolsPage({
       if (result.status === 401) {
         setTicket(null);
         setEvents(null);
-        setEventsError(sessionExpired);
-        return;
       }
-      setEventsError(errorMessage(result.body, activityUnavailable));
+      setEventsError(loadMessage(result, activityMissing));
     } catch (err) {
       if (!controller.signal.aborted && !isAbortError(err)) {
-        setEventsError(activityUnavailable);
+        setEventsError(loadMessage(null, activityMissing));
       }
     }
   }
@@ -283,9 +282,13 @@ export default function ExpertToolsPage({
       <section className="tool-section" aria-labelledby="tool-recent">
         <h2 id="tool-recent">Recent activity</h2>
         {eventsError ? (
-          <p className="form-warning" role="alert">
-            {eventsError}
-          </p>
+          <LoadProblem
+            text={eventsError}
+            onRetry={() => {
+              setEventsError("");
+              void loadEvents();
+            }}
+          />
         ) : null}
         {events === null && !eventsError ? <RecentAuditSkeleton rows={3} label="Loading recent activity." /> : null}
         {events?.length === 0 && !eventsError ? (
