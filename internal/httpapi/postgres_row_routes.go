@@ -22,7 +22,7 @@ const (
 	postgresRowChangesMessage           = "Change between 1 and 100 rows, each of them once."
 	postgresRowsDeleteRefsMessage       = "Select between 1 and 500 rows, each of them once."
 	postgresRowsDeleteOneKindMessage    = "Send either refs or primary_key_values."
-	postgresTableTruncateConfirmMessage = "Type the exact table name to confirm truncate"
+	postgresTableTruncateConfirmMessage = "Type the exact table name to confirm"
 	postgresChangeUnauditedMessage      = "The change was saved, but the audit log could not be written."
 )
 

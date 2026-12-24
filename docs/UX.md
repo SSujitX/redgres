@@ -135,7 +135,7 @@ A dash marks a page that stands alone in the menu.
 - Closing a dialog in which something was typed about stored data asks **Close without keeping it?**, with **Keep editing** and **Discard**. Back and every other way off the page ask **Leave without keeping it?** first.
 - Enter sends a dialog from a field of one line, Ctrl/Cmd+Enter from a field of several. A dialog with such fields shows the keys in its button, and says when a new value ends with an empty line.
 - While a request runs, the dialog cannot be closed or sent twice.
-- Truncating, dropping, deleting rows and deleting an ACL user ask for the exact name **and** the owner's Redgres password. Deleting Redis keys lists them and asks for the password.
+- Emptying tables, deleting a database, deleting rows and deleting an ACL user ask for the exact name **and** the owner's Redgres password. Deleting Redis keys lists them and asks for the password.
 - A wrong Redgres password clears only that field and puts the focus there. Closing, success, another selection and the end of the session clear both.
 - The dialog is not the protection. The server checks the name, the password and every other rule again.
 
@@ -213,7 +213,7 @@ It answers one question: is everything on this server reachable?
 
 - **Duplicate** asks for a **New database name** and a **Project user**. It warns first that open connections to the source are closed, with their number.
 - The copy runs on the server. The page shows "Duplicating database." with the operation ID and follows it.
-- Creating and all password, truncate and drop actions are closed meanwhile.
+- Creating, everything about passwords, emptying and deleting are closed meanwhile.
 - Success opens the new database. No ticket opens; **Reveal** shows the password.
 - Leaving the page or choosing another database stops the display, not the copy.
 
@@ -234,13 +234,15 @@ It answers one question: is everything on this server reachable?
 - Columns that PostgreSQL fills itself can be read, not changed.
 - Rows are read and changed as the database's own project user, never as the administrator. If its saved password no longer works, the page says so and asks to rotate it.
 
-### Truncate and drop
+### Empty and delete
 
-- **Truncate** (**Empty every table**) empties every project table and restarts the sequences they own. Tables and structure stay.
-- **Drop** (**Delete this database**) closes open connections and deletes the database. The project user is removed too, unless it owns another database.
-- Drop needs a backup from the last 24 hours that passed its restore test and was copied off this server. The page says so.
+- Tables are **emptied**, and databases, rows, users and keys are **deleted**, in every button, title and article. The word of SQL stands once, in the explanation of the dialog: "This is TRUNCATE in PostgreSQL." The audit log shows the same words beside the stored name of the action.
+- The title of a dialog that asks for a confirmation is a question.
+- **Empty tables** empties every project table and restarts the sequences they own. Tables and structure stay.
+- **Delete database** closes open connections and deletes the database. The project user is removed too, unless it owns another database.
+- Deleting needs a backup from the last 24 hours that passed its restore test and was copied off this server. The page says so.
 - The server enforces it, and also wants a passed restore test of that backup. A refusal appears in the dialog with the reason.
-- A drop can fail after the database is already gone. The list is then read again.
+- It can fail after the database is already gone. The list is then read again.
 - Both are off until the owner allows them, as described under [Changing stored data](#changing-stored-data).
 
 ## Security overview

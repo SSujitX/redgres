@@ -19,7 +19,7 @@ const missing = "it is not known who can reach the databases";
 const retryEvery = 2_000;
 /** After a restart PostgreSQL may need a moment more. A refusal then is no news. */
 const retriesAfterRestart = 5;
-const truncatedCopy = "Security overview truncated at 500 databases or connection groups.";
+const truncatedCopy = "Only the first 500 databases and connection groups are shown.";
 
 type OverviewData = {
   summary: PostgresSecuritySummary;

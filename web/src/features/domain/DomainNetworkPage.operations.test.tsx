@@ -146,7 +146,7 @@ describe("DomainNetworkPage focus", () => {
     );
     render(<DomainNetworkPage csrf={csrf} />);
     fireEvent.click(await screen.findByRole("button", { name: "Disconnect domain" }));
-    const dialog = await screen.findByRole("dialog", { name: "Disconnect domain" });
+    const dialog = await screen.findByRole("dialog", { name: "Disconnect this domain?" });
     const field = within(dialog).getByLabelText("Confirm hostname");
     field.focus();
     fireEvent.change(field, { target: { value: "console.example.com" } });
@@ -190,7 +190,7 @@ describe("DomainNetworkPage existing Cloudflare entries", () => {
     fireEvent.change(await screen.findByLabelText("Zone"), { target: { value: "example.com" } });
     fireEvent.change(screen.getByLabelText("Origin IP"), { target: { value: "203.0.113.10" } });
     fireEvent.click(screen.getByRole("button", { name: "Apply domain" }));
-    return screen.findByRole("dialog", { name: "Replace existing Cloudflare entries" });
+    return screen.findByRole("dialog", { name: "Replace existing Cloudflare entries?" });
   }
 
   it("asks before replacing entries it did not create, and replaces only after the typed hostname", async () => {

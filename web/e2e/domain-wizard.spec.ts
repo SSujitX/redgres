@@ -205,7 +205,7 @@ test.describe("Domain & Network wizard", () => {
     await expect(page.getByText("Only allowed emails").first()).toBeVisible();
 
     await page.getByRole("button", { name: "Close the setup address" }).click();
-    const dialog = page.getByRole("dialog", { name: "Close the setup address" });
+    const dialog = page.getByRole("dialog", { name: "Close the setup address?" });
     await expect(dialog).toBeVisible();
     await dialog.getByLabel("Confirm hostname").fill(CONSOLE);
     await dialog.getByRole("button", { name: "Close address" }).click();
@@ -222,7 +222,7 @@ test.describe("Domain & Network wizard", () => {
     await page.getByLabel(/^Origin IP/).fill(ORIGIN);
     await page.getByRole("button", { name: "Apply domain" }).click();
 
-    const dialog = page.getByRole("dialog", { name: "Replace existing Cloudflare entries" });
+    const dialog = page.getByRole("dialog", { name: "Replace existing Cloudflare entries?" });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Replace and apply" })).toBeDisabled();
     await page.setViewportSize({ width: 360, height: 800 });

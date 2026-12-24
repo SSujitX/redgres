@@ -45,12 +45,13 @@ export function PostgresDatabases() {
       </p>
       <H2>Empty all tables</H2>
       <p>
-        Open <Ui>Settings and data removal</Ui> and choose <Ui>Truncate</Ui>. It removes every row of every table. The
-        tables, the user and the password stay. You type the name of the database and your Redgres password.
+        Open <Ui>Settings and data removal</Ui> and choose <Ui>Empty tables</Ui>. It removes every row of every table. The
+        tables, the user and the password stay. PostgreSQL calls this TRUNCATE. You type the name of the database and your Redgres password.
       </p>
       <H2>Delete a database</H2>
       <p>
-        <Ui>Drop</Ui> stands in the same place. It deletes the database with everything in it. Redgres allows it only if
+        <Ui>Delete database</Ui> stands in the same place. It deletes the database with everything in it. PostgreSQL calls
+        this DROP DATABASE. Redgres allows it only if
         there is a backup from the last 24 hours that passed its restore test and was copied to another server.
       </p>
       <p>
@@ -69,7 +70,7 @@ export function PostgresDatabases() {
         <Term name="The password was changed but the vault could not be saved">
           The new password is lost and the old one is not valid any more. Rotate again.
         </Term>
-        <Term name="PostgreSQL is still dropping this database">
+        <Term name="PostgreSQL is still deleting this database">
           It is large or still in use. It finishes on its own. Load the page again after a while.
         </Term>
       </Terms>

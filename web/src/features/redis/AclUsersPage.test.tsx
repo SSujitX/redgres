@@ -81,7 +81,7 @@ describe("a change Redis will not keep", () => {
     render(<AclUsersPage csrf="c" />);
     const details = await openUser();
     fireEvent.click(within(details).getByRole("button", { name: "Delete" }));
-    const dialog = screen.getByRole("dialog", { name: "Delete Redis user" });
+    const dialog = screen.getByRole("dialog", { name: "Delete this user?" });
     fireEvent.change(within(dialog).getByLabelText("Confirm username"), { target: { value: "app_a" } });
     fireEvent.change(within(dialog).getByLabelText("Your Redgres password"), { target: { value: "owner-password" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
@@ -122,7 +122,7 @@ describe("focus around the dialogs", () => {
     render(<AclUsersPage csrf="c" />);
     const details = await openUser();
     fireEvent.click(within(details).getByRole("button", { name: "Delete" }));
-    const dialog = screen.getByRole("dialog", { name: "Delete Redis user" });
+    const dialog = screen.getByRole("dialog", { name: "Delete this user?" });
     fireEvent.change(within(dialog).getByLabelText("Confirm username"), { target: { value: "app_a" } });
     fireEvent.change(within(dialog).getByLabelText("Your Redgres password"), { target: { value: "wrong" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));

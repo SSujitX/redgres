@@ -88,7 +88,7 @@ afterEach(() => {
 describe("the dialogs", () => {
   it("close with Escape and give focus back to what opened them", async () => {
     const details = await openShop();
-    const openers = ["Rotate", "Duplicate", "Truncate", "Drop"].map((name) =>
+    const openers = ["Rotate", "Duplicate", "Empty tables", "Delete database"].map((name) =>
       within(details).getByRole("button", { name }),
     );
     for (const opener of [screen.getByRole("button", { name: "Create database" }), ...openers]) {
@@ -106,11 +106,11 @@ describe("the dialogs", () => {
       url.endsWith("/truncate") ? new Promise<Response>((resolve) => (answer = resolve)) : undefined,
     );
     const details = await openShop();
-    fireEvent.click(within(details).getByRole("button", { name: "Truncate" }));
+    fireEvent.click(within(details).getByRole("button", { name: "Empty tables" }));
     const dialog = screen.getByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText("Confirm database name"), { target: { value: "shop" } });
     fireEvent.change(within(dialog).getByLabelText("Your Redgres password"), { target: { value: "wrong" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Truncate tables" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Empty tables" }));
     fireEvent.keyDown(dialog, { key: "Escape" });
     expect(dialog).toBeInTheDocument();
     answer(Response.json({ error: { code: "reauth_required", message: "no" } }, { status: 403 }));

@@ -32,3 +32,25 @@ it("says who did not answer, not that something is unavailable", () => {
   // The client turns the words of the server into these.
   expect(linesWith(/\b(is|are) unavailable\b/, ["api/client.ts", "server/StatsPage.tsx"])).toEqual([]);
 });
+
+it("empties tables and deletes databases, and leaves the word of SQL to one sentence at each place", () => {
+  const old = /\b(Truncat(e[sd]?|ing)|Drop(s|ped|ping)?|TRUNCATE|DROP)\b|\b(be|is|was|were|still|to|never|list) (truncat|dropp?(ed|ing)?\b)/;
+  expect(linesWith(old, ["features/docs/commands"]).map((line) => line.replace(/^.*\/(\w+\.tsx?): .*?(TRUNCATE|DROP DATABASE).*$/, "$1 $2"))).toEqual([
+    "help.tsx TRUNCATE",
+    "postgres.tsx TRUNCATE",
+    "postgres.tsx DROP DATABASE",
+    "DropDatabaseDialog.tsx DROP DATABASE",
+    "RowSheet.tsx TRUNCATE",
+    "TruncateProjectDataDialog.tsx TRUNCATE",
+  ]);
+});
+
+it("asks a question in the title of every dialog that takes a confirmation", () => {
+  const titles = Object.entries(sources)
+    .filter(([path]) => !path.includes("components/"))
+    .flatMap(([, text]) => [...text.matchAll(/<(?:DestructiveDialog|HostnameConfirmDialog|RotateDialog)\b[^]*?\btitle=(.+)/g)].map((match) => match[1]));
+  expect(titles.length).toBeGreaterThan(6);
+  for (const title of titles) {
+    expect(title).toMatch(/\?["`]/);
+  }
+});

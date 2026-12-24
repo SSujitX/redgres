@@ -34,21 +34,21 @@ const postgresDuplicateInProgressMessage = "A database duplicate is already in p
 const postgresDuplicateIsolationMessage = "The source database ownership or CONNECT ACL changed during duplicate. The clone was rolled back."
 const postgresDuplicateSameNameMessage = "The copy must use a new database name."
 const postgresTruncateTimeout = 75 * time.Second
-const postgresTruncateOffMessage = "Truncate is turned off."
-const postgresTruncateConfirmMessage = "Type the exact database name to confirm truncate"
-const postgresTruncateInProgressMessage = "A truncate is already in progress."
-const postgresTruncateTableListMessage = "Table list is truncated. Truncate cannot run."
+const postgresTruncateOffMessage = "Emptying tables is turned off."
+const postgresTruncateConfirmMessage = "Type the exact database name to confirm"
+const postgresTruncateInProgressMessage = "The tables are already being emptied."
+const postgresTruncateTableListMessage = "This database has more tables than Redgres can list, so it cannot empty them all at once."
 const postgresDropTimeout = 50 * time.Second
 
 // postgresBackupVerifyTimeout leaves time inside postgresDropTimeout to re-read
 // the target and end its sessions after the artifact was hashed.
 const postgresBackupVerifyTimeout = 45 * time.Second
-const postgresDropOffMessage = "Drop is turned off."
-const postgresDropConfirmMessage = "Type the exact database name to confirm drop"
-const postgresDropInProgressMessage = "A drop is already in progress."
-const postgresDropUnfinishedMessage = "PostgreSQL is still dropping this database and will finish on its own. It cannot be undone. Refresh the list in a few minutes."
-const postgresDropRoleFailedMessage = "The database was dropped but the project role could not be removed."
-const postgresDropVaultFailedMessage = "The database and role were dropped but the vault row could not be removed."
+const postgresDropOffMessage = "Deleting databases is turned off."
+const postgresDropConfirmMessage = "Type the exact database name to confirm"
+const postgresDropInProgressMessage = "The database is already being deleted."
+const postgresDropUnfinishedMessage = "PostgreSQL is still deleting this database and will finish on its own. It cannot be undone. Refresh the list in a few minutes."
+const postgresDropRoleFailedMessage = "The database was deleted, but its user could not be removed."
+const postgresDropVaultFailedMessage = "The database and its user were deleted, but the saved password could not be removed."
 
 type postgresListBody struct {
 	postgresadmin.ListResult

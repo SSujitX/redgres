@@ -127,7 +127,7 @@ export const docArticles: readonly DocArticle[] = [
     group: "postgres",
     title: "PostgreSQL databases",
     summary: "Create, open, duplicate, empty and delete project databases.",
-    keywords: ["databases", "inspect", "create", "drop", "truncate", "duplicate"],
+    keywords: ["databases", "inspect", "create", "empty", "delete", "drop", "truncate", "duplicate"],
     headings: [
       "Create a database",
       "Open and connect",
@@ -143,7 +143,7 @@ export const docArticles: readonly DocArticle[] = [
     group: "postgres",
     title: "Tables and rows",
     summary: "Look at rows, correct them, and what protects your data.",
-    keywords: ["rows", "tables", "edit", "delete", "cell", "switches"],
+    keywords: ["rows", "tables", "edit", "delete", "empty", "truncate", "cell", "switches"],
     headings: [
       "Look at rows",
       "Allow changes first",

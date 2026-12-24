@@ -382,7 +382,7 @@ func TestLiveHTTPOverRealServices(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("drop without catalog status = %d: %s", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "Redgres found no usable backup. The database was not dropped.") {
+	if !strings.Contains(rec.Body.String(), "Redgres found no usable backup. The database was not deleted.") {
 		t.Fatalf("drop 503 message = %s", rec.Body.String())
 	}
 

@@ -13,8 +13,8 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-const postgresDropCatalogMessage = "Redgres found no usable backup. The database was not dropped."
-const postgresDropVerifyTimeoutMessage = "The backup could not be verified in time. The database was not dropped."
+const postgresDropCatalogMessage = "Redgres found no usable backup. The database was not deleted."
+const postgresDropVerifyTimeoutMessage = "The backup could not be verified in time. The database was not deleted."
 
 type postgresDropRequest struct {
 	DatabaseConfirmation string `json:"database_confirmation" jsonschema:"The name of the database again, to confirm"`

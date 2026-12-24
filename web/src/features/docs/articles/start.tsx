@@ -277,7 +277,7 @@ export function UsingSearch() {
     <>
       <Lead>
         Search finds pages, project databases, Redis ACL users, these articles and server commands. It only opens things:
-        it never drops, truncates, deletes, reveals or rotates anything, and it never shows a password.
+        it never empties, deletes, reveals or rotates anything, and it never shows a password.
       </Lead>
       <H2>Open search</H2>
       <p>
@@ -298,8 +298,8 @@ export function UsingSearch() {
       <p>To find a row or a Redis key, use the search field above the rows or the keys.</p>
       <H2>If something is missing</H2>
       <p>
-        When PostgreSQL or Redis does not answer, its group says <Ui>Unavailable</Ui> and the others still work.{" "}
-        <Ui>Results truncated</Ui> means that there are more hits: type more letters. Do not paste passwords into Search.
+        When PostgreSQL or Redis does not answer, its group says so and the others still work. When there are more hits than
+        it shows, type more letters. Do not paste passwords into Search.
       </p>
     </>
   );
