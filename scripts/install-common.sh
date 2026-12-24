@@ -37,7 +37,7 @@ redgres_say() {
   fi
   if [[ -t 2 && -z "${NO_COLOR:-}" && "${TERM:-dumb}" != dumb ]]; then off=$'\033[0m'; else colour=''; fi
   {
-    [[ "${TITLED}" -eq 1 && -t 2 ]] || printf '\n'
+    [[ "${TITLED}" -eq 1 && -t 1 ]] || printf '\n'
     printf '  %s%s%s\n' "${colour}" "$1" "${off}"
     for line in "${@:2}"; do printf '%s\n' "${line:+  ${line}}"; done
     printf '\n'
