@@ -409,7 +409,7 @@ t 'AlmaLinux gets the packages of the PostgreSQL project and of Docker' "${docke
   redgres_dnf_candidate() { [[ "$1" == python3 ]]; }
   redgres_rhel_base_packages() { :; }; redgres_rhel_enable_pgdg() { echo pgdg >>"${W}/log"; }; redgres_rhel_enable_docker() { echo docker >>"${W}/log"; }
   ( redgres_live_install ) >"${W}/out"
-  [[ "$(grep -v "^dnf" "${W}/log" | tr "\n" ";")" == "install python3;pgdg;install postgresql18;install postgresql18-server;docker;install docker-ce;install docker-ce-cli;install containerd.io;docker;install docker-compose-plugin;install pgbouncer;" ]]
+  [[ "$(grep -v "^dnf" "${W}/log" | tr "\n" ";")" == "install python3;pgdg;install postgresql18;install postgresql18-server;docker;install iptables-nft;install docker-ce;install docker-ce-cli;install containerd.io;docker;install docker-compose-plugin;install pgbouncer;" ]]
   [[ "$(redgres_manifest_get postgres_packages)" == installed && "$(redgres_manifest_get docker_engine)" == installed ]]
   if grep apt "${W}/log"; then exit 1; fi'
 t 'a repository of AlmaLinux is written only with the right key, and packages are checked' "${alma}"'
@@ -428,6 +428,37 @@ t 'a repository of AlmaLinux is written only with the right key, and packages ar
   [[ -z "$(ls -A "${W}/yum")" ]]
   rm "${W}/wrong-key"; redgres_rhel_enable_pgdg
   if grep module "${W}/log"; then exit 1; fi'
+t 'Docker gets iptables, its kernel modules, and a firewalld that knows it' "${alma}"'
+  uname() { echo 6.12.0-1.el10.x86_64; }
+  rpm() { printf "%s\n" "200 6.12.0-9.el10.x86_64" "100 6.12.0-1.el10.x86_64"; }
+  modinfo() { [[ -e "${W}/has-modules" ]]; }
+  UNSAVED=
+  firewall-cmd() {
+    echo "$*" >>"${W}/firewall"
+    case "$*" in
+      --state) [[ ! -e "${W}/stopped" ]] ;;
+      "--direct --passthrough ipv4 -S") [[ -e "${W}/knows" ]] ;;
+      --reload) : >"${W}/knows" ;;
+      --list-all-zones) [[ ! -e "${W}/mute" ]] && printf "%s\n" "public (default, active)" "  interfaces: eth0" "  ports: ${UNSAVED}" ;;
+      "--permanent --list-all-zones") printf "%s\n" "public (default)" "  interfaces: " "  ports: " ;;
+    esac
+  }
+  # A kernel from elsewhere
+  redgres_rhel_enable_iptables; [[ "${INSTALLED}" == " iptables-nft " ]]
+  [[ "$(grep -c -- --reload "${W}/firewall")" == 1 ]]
+  redgres_rhel_enable_iptables; [[ "$(grep -c -- --reload "${W}/firewall")" == 1 ]]
+  # Both kernels of AlmaLinux: the one that runs and the newest
+  INSTALLED=" kernel-modules-core-6.12.0-1.el10.x86_64 kernel-modules-core-6.12.0-9.el10.x86_64 "; : >"${W}/has-modules"
+  redgres_rhel_enable_iptables; [[ "${INSTALLED}" != *extra* ]]
+  rm "${W}/has-modules"; redgres_rhel_enable_iptables
+  [[ "${INSTALLED}" == *" kernel-modules-extra-6.12.0-1.el10.x86_64 "* && "${INSTALLED}" == *" kernel-modules-extra-6.12.0-9.el10.x86_64 "* ]]
+  # Rules that are not saved
+  rm "${W}/knows"; : >"${W}/firewall"; UNSAVED=2222/tcp; fails redgres_rhel_enable_iptables; said "not saved"
+  if grep -e --reload "${W}/firewall"; then exit 1; fi
+  UNSAVED=; : >"${W}/mute"; fails redgres_rhel_enable_iptables; said "not saved"
+  : >"${W}/stopped"; redgres_rhel_enable_iptables
+  rm "${W}/stopped"; redgres_dnf() { return 1; }; INSTALLED=" iptables-nft kernel-modules-core-6.12.0-1.el10.x86_64 "
+  fails redgres_rhel_enable_iptables; said "Update the server"'
 t 'dnf removes nothing on its own, and its failure reaches the installer' '
   REDGRES_OS_FAMILY=rhel
   printf "#!/bin/sh\numask >%s/umask\nprintf \"%%s\\\\n\" \"\$@\" >%s/args\n[ ! -e %s/broken ] || { echo Error: broken; exit 1; }\n" "${W}" "${W}" "${W}" >"${W}/dnf"; chmod +x "${W}/dnf"
