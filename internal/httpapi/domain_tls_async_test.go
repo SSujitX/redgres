@@ -289,11 +289,19 @@ func TestDomainGetShowsAResultThatArrivesAfterTheTimeout(t *testing.T) {
 	if err := os.Rename(srv.cfg.TLSIssueRequestFile, active); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "issue timeout", func() bool { return auditCount(t, srv, "domain.tls.issue", "failure") == 1 })
+	eventually(t, "issue timeout", func() bool {
+		activity, _ := srv.domainActivity.Snapshot()
+		return activity["in_progress"] == false && auditCount(t, srv, "domain.tls.issue", "failure") == 1
+	})
 	if view := getDomain(t, handler, cookie); !view.Activity.InProgress {
 		t.Fatalf("running helper is hidden: %+v", view.Activity)
 	}
 	if err := os.WriteFile(srv.cfg.TLSIssueResultFile, []byte(issuedResult), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// The clock of a file system is a few milliseconds behind.
+	later := time.Now().Add(time.Second)
+	if err := os.Chtimes(srv.cfg.TLSIssueResultFile, later, later); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(active); err != nil {
