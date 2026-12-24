@@ -1614,6 +1614,7 @@ redgres_live_install() {
     redgres_ask_selection
   fi
   redgres_recommended_answers
+  redgres_check_selection 1
   redgres_remember_bootstrap_source
   if redgres_may_ask; then
     redgres_ask_to_start
@@ -1783,8 +1784,8 @@ redgres_live_application() {
     release_path="${release_tarball}"
     redgres_log 'release: local archive (--release-tarball)'
   else
-    release_path="$(redgres_download_release "${REDGRES_RELEASE:-}")"
-    REDGRES_LIVE_DOWNLOAD_DIR="$(/usr/bin/dirname "${release_path}")"
+    redgres_download_release "${REDGRES_RELEASE:-}"
+    release_path="${REDGRES_RELEASE_ARCHIVE}"
   fi
   REDGRES_DOMAIN_PACKAGES_OPTIONAL=1
   REDGRES_EXPERT_TOOLS_OPTIONAL=1
@@ -1792,11 +1793,7 @@ redgres_live_application() {
   redgres_update_apply "${release_path}" "${REDGRES_INSTALL_RESUME}"
   redgres_part 100 'tidying up'
   redgres_record_resolved_packages
-  # An older release has no link for the first account, so it is made here.
-  redgres_makes_setup_link || redgres_owner_bootstrap "$(redgres_opt_current_link)/redgres"
-  redgres_chown_app_state
   redgres_package_clean || redgres_log 'the downloaded package files were not removed'
-  redgres_journal_set state complete
   redgres_log "live install result=installed mode=${mode} postgres=${postgres_version} redis=${redis_version} pgbouncer=${pgbouncer_mode} os=${REDGRES_OS_CODENAME}"
   if redgres_database_open; then
     redgres_log 'PostgreSQL is open to other computers, as the console set it before this run'

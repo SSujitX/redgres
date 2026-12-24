@@ -14,6 +14,9 @@ esac
 # commands must resolve from this fixed, administrator-owned system path.
 REDGRES_HOST_SEARCH_PATH="${PATH-}"
 readonly REDGRES_HOST_SEARCH_PATH
+# Only for what is drawn on the terminal: whether it shows more than ASCII.
+REDGRES_CALLER_LOCALE="${LC_ALL:-${LC_CTYPE:-${LANG:-}}}"
+readonly REDGRES_CALLER_LOCALE
 PATH='/usr/sbin:/usr/bin:/sbin:/bin'
 LC_ALL='C'
 IFS=$' \t\n'
@@ -131,6 +134,8 @@ script_dir="$(builtin cd -- "${entrypoint_dir}" && builtin pwd -P)" || redgres_b
 
 source_files=(
   "${script_dir}/lib/common.sh"
+  "${script_dir}/lib/ui.sh"
+  "${script_dir}/lib/progress.sh"
   "${script_dir}/lib/config.sh"
   "${script_dir}/lib/inventory.sh"
   "${script_dir}/lib/cloudflare_inventory.sh"
@@ -142,11 +147,13 @@ source_files=(
   "${script_dir}/lib/postgres_extensions.sh"
   "${script_dir}/lib/pins.sh"
   "${script_dir}/lib/state.sh"
+  "${script_dir}/lib/questions.sh"
   "${script_dir}/lib/redis_acl.sh"
   "${script_dir}/lib/platform.sh"
   "${script_dir}/lib/platform_rhel.sh"
   "${script_dir}/lib/mutate.sh"
   "${script_dir}/lib/app_install.sh"
+  "${script_dir}/lib/finish.sh"
   "${script_dir}/lib/backup_units.sh"
   "${script_dir}/lib/helper_units.sh"
 )
@@ -191,6 +198,12 @@ usage() {
   cat <<'EOF'
 Usage:
   deploy/install.sh --help
+  deploy/install.sh [--yes] [--postgres-version 17|18] [--redis-version 8.2|8.8]
+      [--pgbouncer-mode fresh|disabled] [--terminal yes|no] [--system-update yes|no]
+      [--release-tarball PATH] [--verbose]
+  deploy/install.sh --non-interactive --mode fresh-postgres --postgres-version 17|18
+      --redis-mode fresh --redis-version 8.2|8.8 --pgbouncer-mode fresh|disabled
+      [--terminal yes|no] [--system-update yes|no] [--release-tarball PATH] [--verbose]
   deploy/install.sh --non-interactive --dry-run --mode existing-postgres|fresh-postgres
       --redis-mode existing|fresh --pgbouncer-mode existing|fresh|disabled
       [--postgres-version 17|18] [--expect-postgres-major 17|18]
@@ -204,6 +217,24 @@ Usage:
   deploy/install.sh backup --non-interactive --dry-run --config PATH
   deploy/install.sh postgres-plan --config PATH --extension-plan PATH
   deploy/install.sh postgres-extensions apply --non-interactive --dry-run --config PATH --extension-plan PATH [--approve-postgres-restart]
+
+The first form installs Redgres on this server. In a terminal it asks for what no option
+says, with the arrow keys, and then shows one screen with the progress. --yes asks nothing
+and takes the recommended answers: PostgreSQL 18, Redis 8.2, PgBouncer, the updates of the
+system, and no terminal in the console. Everything the commands write goes to
+/var/log/redgres-install.log (root, 0600; the former one is kept as .1). --verbose shows it
+as plain lines instead of the screen. --non-interactive asks nothing either and needs
+every choice as an option; it leaves the system alone unless --system-update yes is there.
+
+--system-update yes installs the waiting updates first (apt-get upgrade --with-new-pkgs, or
+dnf upgrade). It keeps changed configuration files, removes nothing, never restarts the
+server and never moves it to another release of its system.
+--terminal yes turns on the root shell of the console. It waits until the account is made
+in the browser, and then asks here for the password of that account.
+At the end stands a link that works once and creates the account in the browser. It is
+only on the terminal, never in the log. Without a terminal the command that shows one
+stands there: redgres setup-link. A release from before setup-link gets its account here,
+with create-owner, and the password stands on the terminal once.
 
 This Partial prints the planned stage list on --dry-run and inventories PATH
 host --version for existing PostgreSQL/Redis/PgBouncer. verify --dry-run prints
@@ -233,24 +264,19 @@ It does not install packages, pull images, write systemd, open a firewall, or
 change DNS/Cloudflare on --dry-run. Live install without --dry-run (fresh-postgres
 + fresh Redis) works on Ubuntu 22.04, 24.04 and 26.04, on Debian 12 and 13 and on AlmaLinux 9 and 10,
 amd64: PGDG named packages resolved then installed, digest-pinned Redis images, then pg_isready and redis PING. It then writes /etc/redgres/redgres.env, downloads the latest GitHub
-release tarball + SHA256SUMS, applies it through update, and prints a boxed finish report
-(bootstrap URL, versions, loopback listeners, firewall, owner login). Owner create-owner
---generate --password-fifo runs only when /dev/tty can be opened and the downloaded
-binary advertises -password-fifo; otherwise --generate prints the password to the TTY.
-The password is shown once in the finish box on a TTY, not in the install log.
-An interactive install asks whether to turn on the terminal of the console (default no).
-With --non-interactive it stays off; the finish box names the command for it.
+release tarball + SHA256SUMS and applies it through update.
 --release-tarball PATH installs a local release instead of the latest GitHub one. The
 archive and its adjacent SHA256SUMS must be root-owned files under directories only
 root can write (for example /root/release), as must this checkout itself.
-A failed live install prints the exact command that continues it. Progress is kept in
+A failed live install prints the exact command that continues it. That run takes the
+answers from the first one and asks nothing. Progress is kept in
 /var/lib/redgres-install; an existing cluster is reused only if that journal says this
 installer created it, and a host with any other PostgreSQL cluster is refused.
 
 Exit 0: --help, valid --non-interactive --dry-run plan, skip matrix, valid postgres-plan, backup or postgres-extensions apply skip matrix
 Exit 1: unsupported, incomplete, missing, unparseable, mismatched selection, or invalid extension plan
 Exit 2: live existing-mode install, live verify, or other subcommand not implemented
-Live install without --dry-run is Partial: fresh-postgres + fresh Redis + application tarball + TTY-safe owner bootstrap + boxed finish report (URL, versions, listeners, UFW, owner login). Loopback DB listeners; no public UFW DB ports.
+Live install without --dry-run is Partial: fresh-postgres + fresh Redis + application tarball + the link for the first account. Loopback DB listeners; no public UFW DB ports.
 
 Majors/series only (not Hub tags). latest and latest-tested are rejected.
 EOF
@@ -288,20 +314,9 @@ config_path=''
 extension_plan=''
 approve_restart=0
 release_tarball=''
-
-is_pg_major() {
-  case "$1" in
-    17|18) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
-is_redis_series() {
-  case "$1" in
-    8.2|8.8) return 0 ;;
-    *) return 1 ;;
-  esac
-}
+assume_yes=0
+terminal_choice=''
+system_update=''
 
 if [[ "${1:-}" == "verify" ]]; then
   shift
@@ -654,6 +669,24 @@ while [[ $# -gt 0 ]]; do
       non_interactive=1
       shift
       ;;
+    --yes)
+      assume_yes=1
+      shift
+      ;;
+    --verbose)
+      REDGRES_INSTALL_VERBOSE=1
+      shift
+      ;;
+    --terminal)
+      [[ $# -ge 2 && -n "$2" ]] || redgres_die "missing value for --terminal"
+      terminal_choice="$2"
+      shift 2
+      ;;
+    --system-update)
+      [[ $# -ge 2 && -n "$2" ]] || redgres_die "missing value for --system-update"
+      system_update="$2"
+      shift 2
+      ;;
     --mode)
       [[ $# -ge 2 ]] || redgres_die "missing value for --mode"
       mode="$2"
@@ -721,93 +754,22 @@ done
 : "${extension_plan:=}"
 : "${approve_restart:=0}"
 
-# Interactive selection (S1): without --non-interactive, prompt on a terminal for
-# the same choices the flags express. Answers flow through the identical validation
-# below (is_pg_major / is_redis_series / mode case statements), so an invalid answer
-# is rejected exactly like a bad flag. Only the tested matrix is offered; there is
-# no floating "latest".
-redgres_ask() {
-  local prompt="$1" default="$2" answer line
-  line="${prompt}"
-  [[ -n "${default}" ]] && line="${prompt} [${default}]"
-  read -r -p "  ${line}: " answer </dev/tty || redgres_die "interactive install requires a terminal; pass --non-interactive with explicit flags"
-  answer="$(printf "%s" "${answer}" | tr -d "[:space:]")"
-  [[ -n "${answer}" ]] || answer="${default}"
-  printf "%s" "${answer}"
-}
-
-redgres_interactive_selections() {
-  if [[ -z "${mode}" ]]; then
-    mode="$(redgres_ask "PostgreSQL mode (fresh-postgres|existing-postgres)" "fresh-postgres")"
+# What the options say has to be right in any case. A live installation asks for the
+# rest, once it has looked at the server; everything else needs all of it now.
+redgres_assume_fresh
+if [[ "${dry_run}" -eq 1 || "${non_interactive}" -eq 1 ]]; then
+  if [[ "${assume_yes}" -eq 1 ]]; then
+    redgres_recommended_answers
+  elif [[ "${non_interactive}" -ne 1 ]]; then
+    trap ui_close EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM HUP
+    redgres_ask_selection
+    ui_close
   fi
-  case "${mode}" in
-    fresh-postgres)
-      [[ -z "${postgres_version}" ]] && postgres_version="$(redgres_ask "PostgreSQL major (17|18)" "18")"
-      ;;
-    existing-postgres)
-      [[ -z "${expect_postgres_major}" ]] && expect_postgres_major="$(redgres_ask "Expected PostgreSQL major (17|18; blank to detect)" "")"
-      ;;
-  esac
-  [[ -z "${pgbouncer_mode}" ]] && pgbouncer_mode="$(redgres_ask "PgBouncer mode (fresh|existing|disabled)" "fresh")"
-  [[ -z "${redis_mode}" ]] && redis_mode="$(redgres_ask "Redis mode (fresh|existing)" "fresh")"
-  if [[ "${redis_mode}" == "fresh" ]]; then
-    [[ -z "${redis_version}" ]] && redis_version="$(redgres_ask "Redis series (8.2|8.8)" "8.2")"
-  else
-    [[ -z "${expect_redis_series}" ]] && expect_redis_series="$(redgres_ask "Expected Redis series (8.2|8.8; blank to detect)" "")"
-  fi
-  # Only an install that makes the owner knows the password the terminal needs.
-  if [[ "${mode}" == "fresh-postgres" && "${redis_mode}" == "fresh" && "${dry_run:-0}" -ne 1 ]]; then
-    terminal_choice="$(redgres_ask "Terminal: a root shell in the console, behind your Redgres password (yes|no)" "no")"
-  fi
-}
-
-if [[ "${non_interactive}" -ne 1 ]]; then
-  redgres_interactive_selections
-fi
-
-case "${terminal_choice:=no}" in
-  yes|no) ;;
-  *) redgres_die "unsupported answer for the terminal: ${terminal_choice} (yes or no)" ;;
-esac
-
-case "${mode}" in
-  existing-postgres|fresh-postgres) ;;
-  '') redgres_die "--mode is required" ;;
-  *) redgres_die "unsupported --mode ${mode}" ;;
-esac
-
-case "${redis_mode}" in
-  existing|fresh) ;;
-  '') redgres_die "--redis-mode is required" ;;
-  *) redgres_die "unsupported --redis-mode ${redis_mode}" ;;
-esac
-
-case "${pgbouncer_mode}" in
-  existing|fresh|disabled) ;;
-  '') redgres_die "--pgbouncer-mode is required" ;;
-  *) redgres_die "unsupported --pgbouncer-mode ${pgbouncer_mode}" ;;
-esac
-
-if [[ "${mode}" == "fresh-postgres" ]]; then
-  [[ -n "${postgres_version}" ]] || redgres_die "--postgres-version is required for --mode fresh-postgres"
-  is_pg_major "${postgres_version}" || redgres_die "unsupported --postgres-version ${postgres_version}"
-  [[ -z "${expect_postgres_major}" ]] || redgres_die "--expect-postgres-major is not valid with --mode fresh-postgres"
+  redgres_check_selection 1
 else
-  [[ -z "${postgres_version}" ]] || redgres_die "--postgres-version is not valid with --mode existing-postgres"
-  if [[ -n "${expect_postgres_major}" ]]; then
-    is_pg_major "${expect_postgres_major}" || redgres_die "unsupported --expect-postgres-major ${expect_postgres_major}"
-  fi
-fi
-
-if [[ "${redis_mode}" == "fresh" ]]; then
-  [[ -n "${redis_version}" ]] || redgres_die "--redis-version is required for --redis-mode fresh"
-  is_redis_series "${redis_version}" || redgres_die "unsupported --redis-version ${redis_version}"
-  [[ -z "${expect_redis_series}" ]] || redgres_die "--expect-redis-series is not valid with --redis-mode fresh"
-else
-  [[ -z "${redis_version}" ]] || redgres_die "--redis-version is not valid with --redis-mode existing"
-  if [[ -n "${expect_redis_series}" ]]; then
-    is_redis_series "${expect_redis_series}" || redgres_die "unsupported --expect-redis-series ${expect_redis_series}"
-  fi
+  redgres_check_selection 0
 fi
 
 if [[ -n "${release_tarball}" ]]; then
@@ -861,5 +823,11 @@ if [[ -n "${expect_redis_series}" ]]; then
 fi
 if [[ -n "${release_tarball}" ]]; then
   redgres_log 'release-tarball=checksum-verified'
+fi
+if [[ -n "${terminal_choice}" ]]; then
+  redgres_log "terminal=${terminal_choice}"
+fi
+if [[ -n "${system_update}" ]]; then
+  redgres_log "system-update=${system_update}"
 fi
 exit 0

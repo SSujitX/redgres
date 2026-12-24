@@ -91,25 +91,32 @@ redgres_width() {
   REDGRES_WIDTH=$((UI_COLS < 62 ? UI_COLS - 4 : 58))
 }
 
-# ARGS: TEXT [INDENT]. Whole words, as many on a line as there is room for. A word that
-# is longer than a line stays whole: it can be a link or a path.
+# ARGS: TEXT [INDENT [MARK]]. Whole words, as many on a line as there is room for. A word
+# that is longer than a line stays whole: it can be a link or a path. MARK is one letter
+# and stands before the first line.
 redgres_paragraph() {
-  local LC_ALL="${REDGRES_UI_LOCALE:-C}" word line='' indent="${2:-  }"
+  local LC_ALL="${REDGRES_UI_LOCALE:-C}" word line='' indent="${2:-  }" lead="${2:-  }"
+  [[ -z "${3:-}" ]] || lead="  $3 "
   local -a words=()
   redgres_width
   read -r -d '' -a words <<<"$1" || true
   for word in ${words[@]+"${words[@]}"}; do
     if [[ -n "${line}" ]] && ((${#line} + 1 + ${#word} > REDGRES_WIDTH + 2 - ${#indent})); then
-      printf '%s%s\n' "${indent}" "${line}" >&"${UI_OUT}"
-      line=''
+      printf '%s%s\n' "${lead}" "${line}" >&"${UI_OUT}"
+      line='' lead="${indent}"
     fi
     line+="${line:+ }${word}"
   done
-  [[ -z "${line}" ]] || printf '%s%s\n' "${indent}" "${line}" >&"${UI_OUT}"
+  [[ -z "${line}" ]] || printf '%s%s\n' "${lead}" "${line}" >&"${UI_OUT}"
 }
 
-# ARGS: LABEL VALUE. A command or a path to copy: never cut, whatever the width.
+# ARGS: LABEL VALUE. A command or a path to copy: never cut, but on a line of its own when
+# it does not fit beside its label.
 redgres_fact() {
+  if ((UI_LABEL_WIDTH + 2 + ${#2} >= UI_COLS)); then
+    printf '  %s%s%s\n  %s\n' "${UI_DIM}" "$1" "${UI_OFF}" "$2" >&"${UI_OUT}"
+    return 0
+  fi
   printf '  %s%s%s%*s%s\n' "${UI_DIM}" "$1" "${UI_OFF}" "$((UI_LABEL_WIDTH - ${#1}))" '' "$2" >&"${UI_OUT}"
 }
 
