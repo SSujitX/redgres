@@ -260,3 +260,15 @@ func TestPoolCatalogCreateNilPoolIsUnavailable(t *testing.T) {
 		t.Fatalf("create role: %v", err)
 	}
 }
+
+func TestCreateDatabaseTakesUTF8WhereTheServerHasNoEncoding(t *testing.T) {
+	const plain = `CREATE DATABASE "shop" OWNER "app_shop"`
+	for want, without := range map[string]bool{
+		plain: false,
+		plain + ` TEMPLATE template0 ENCODING 'UTF8' LOCALE_PROVIDER builtin BUILTIN_LOCALE 'C.UTF-8'`: true,
+	} {
+		if got, err := formatCreateDatabase("shop", "app_shop", without); err != nil || got != want {
+			t.Errorf("%s, %v", got, err)
+		}
+	}
+}
