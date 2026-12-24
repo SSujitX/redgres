@@ -200,12 +200,11 @@ export default function OverviewPage({
       </header>
       {onNavigate && !isPrivateConnection() ? (
         <p className="form-warning">
-          This address is not encrypted, so a password you type or reveal here could be read on its way. It closes when
-          you sign in at{" "}
+          This address is not encrypted, so a password you type or reveal here could be read on its way. Use{" "}
           <button type="button" className="doc-link" onClick={() => onNavigate("domain")}>
             your own domain
-          </button>
-          .
+          </button>{" "}
+          instead.
         </p>
       ) : null}
       {statusError ? <LoadProblem text={statusError} onRetry={refresh} /> : null}

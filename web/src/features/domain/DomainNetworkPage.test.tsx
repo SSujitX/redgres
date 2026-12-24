@@ -571,6 +571,8 @@ describe("DomainNetworkPage", () => {
     expect(step).toHaveTextContent(
       "Go on in the new tab, because this one stops working, and change your password there: here it was not encrypted.",
     );
+    vi.stubGlobal("location", new URL("http://127.0.0.1:8790/domain"));
+    rerender(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
     expect(within(step).getByRole("link", { name: "https://console.example.com" })).toHaveAttribute(
       "href",
       "https://console.example.com",
@@ -592,6 +594,45 @@ describe("DomainNetworkPage", () => {
     // The step is gone by now, but the open firewall rule still needs the owner.
     expect(screen.getByRole("alert")).toHaveTextContent("its firewall rule could not be removed");
     expect(screen.queryByRole("button", { name: "Close it now" })).not.toBeInTheDocument();
+  });
+
+  it("says that the address is closed when the page itself was open on it", async () => {
+    vi.stubGlobal("location", new URL("http://203.0.113.10:8989/domain"));
+    let closed = false;
+    const fetchMock = vi.fn(async (input: RequestInfo) => {
+      if (closed) {
+        throw new TypeError("Failed to fetch");
+      }
+      if (String(input) === "/api/v1/domain/confirm-reachable") {
+        closed = true;
+        return jsonResponse(200, { ok: true, bootstrap_still_open: false, bootstrap_closed: true, request_id: "r2" });
+      }
+      return jsonResponse(200, {
+        configured: true,
+        zone: "example.com",
+        hostname: "console.example.com",
+        credential: "api_token",
+        access: "allow",
+        bootstrap_still_open: true,
+        tls: { db: "issued", rs: "issued" },
+        request_id: "r1",
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Close it now" }));
+    fireEvent.change(screen.getByLabelText("Confirm hostname"), { target: { value: "console.example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Close address" }));
+
+    const note = await screen.findByRole("status");
+    expect(note).toHaveTextContent(
+      "The setup address is closed for good. This page was open on it and no longer works. Go on at https://console.example.com and change your password there: here it was not encrypted.",
+    );
+    expect(within(note).getByRole("link")).toHaveAttribute("href", "https://console.example.com");
+    // Nothing is left that would ask a server which does not answer here any more.
+    expect(screen.queryAllByRole("button")).toEqual([]);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus());
   });
 
   it("shows who may sign in as soon as the policy is set", async () => {

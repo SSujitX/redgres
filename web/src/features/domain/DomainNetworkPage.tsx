@@ -246,6 +246,8 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
   const [confirmTyped, setConfirmTyped] = useState("");
   const [confirmError, setConfirmError] = useState("");
   const [firewallWarning, setFirewallWarning] = useState(false);
+  // The address that this page came from is closed: nothing here gets an answer any more.
+  const [closedHere, setClosedHere] = useState(false);
   const [confirmBusy, setConfirmBusy] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
@@ -689,6 +691,10 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
         setConfirmOpen(false);
         setConfirmTyped("");
         setFirewallWarning(result.body.bootstrap_ufw_attempted === true && result.body.bootstrap_ufw_removed === false);
+        if (result.body.bootstrap_still_open === false && !isPrivateConnection()) {
+          setClosedHere(true);
+          return;
+        }
         refresh();
         return;
       }
@@ -748,6 +754,12 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
     const timer = window.setTimeout(() => setCooldownNow(Date.now()), delay);
     return () => window.clearTimeout(timer);
   }, [cooldownNow, tlsCooldownActive, tlsRetryAt]);
+
+  useEffect(() => {
+    if (closedHere) {
+      headingRef.current?.focus();
+    }
+  }, [closedHere]);
 
   const manualSteps = isManual;
   const oauthPending =
@@ -1338,14 +1350,28 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
                 : "Give this console and your databases their own addresses. With Cloudflare you paste one token and Redgres does the rest."}
             </p>
           </div>
-          <button type="button" className="text-button" onClick={refresh}>
-            <Icon name="refresh" size={16} />
-            Refresh
-          </button>
+          {closedHere ? null : (
+            <button type="button" className="text-button" onClick={refresh}>
+              <Icon name="refresh" size={16} />
+              Refresh
+            </button>
+          )}
         </div>
       </header>
 
-      {oauthConfirmed ? (
+      {closedHere ? (
+        <p className="success-note" role="status">
+          <Icon name="ok" />
+          <span>
+            The setup address is closed for good. This page was open on it and no longer works. Go on at{" "}
+            <a className="bidi-isolate identifier" href={consoleAddress}>
+              {displayText(consoleAddress)}
+            </a>{" "}
+            and change your password there: here it was not encrypted.
+          </span>
+        </p>
+      ) : null}
+      {oauthConfirmed && !closedHere ? (
         <p className="success-note" role="status">
           <Icon name="ok" />
           Cloudflare OAuth is connected.
@@ -1368,7 +1394,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
           Cloudflare, or delete the file that <code>journalctl --namespace=+redgres -u redgres</code> names.
         </p>
       ) : null}
-      {statusError ? <LoadProblem text={statusError} onRetry={refresh} /> : null}
+      {statusError && !closedHere ? <LoadProblem text={statusError} onRetry={refresh} /> : null}
       {applyResult ? (
         <p className="success-note" role="status">
           <Icon name="ok" />
@@ -1394,11 +1420,11 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
         </>
       ) : null}
 
-      {setupDone ? null : steps}
-      {showActivity ? activityPanel : null}
-      {overview}
+      {setupDone || closedHere ? null : steps}
+      {showActivity && !closedHere ? activityPanel : null}
+      {closedHere ? null : overview}
 
-      {status && !statusError && configured ? (
+      {status && !statusError && !closedHere && configured ? (
         <div className="danger-zone">
           <div className="danger-zone-row">
             <div>
