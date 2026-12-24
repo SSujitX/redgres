@@ -638,11 +638,12 @@ import json
 import signal
 import socket
 import sys
+import time
 import urllib.parse
 
 signal.signal(signal.SIGINT, signal.SIG_DFL)
 name, digest, known, work, part, path = sys.argv[1:]
-known, said = int(known), None
+known, said, came, came_at = int(known), None, 0, time.monotonic()
 
 
 class Layer:
@@ -658,13 +659,20 @@ class Engine(http.client.HTTPConnection):
 
 def tell(layers, total):
     """Loading is the longer part, unpacking the rest."""
-    global said
+    global said, came, came_at
     loaded = min(sum(layer.loaded for layer in layers), total)
     unpacked = min(sum(layer.size * layer.unpacked for layer in layers), total)
     mb = 1000000
     # Not every engine says for every image how much has come.
     note = f"downloading {loaded // mb} of" if loaded >= mb else "downloading"
     note = f"{note} {max(1, total // mb)} MB" if loaded < total * 0.995 else "unpacking"
+    if loaded > came or note == "unpacking":
+        came, came_at = loaded, time.monotonic()
+    # The engine counts in whole MiB, and waits for hours when a connection is dead.
+    elif loaded and time.monotonic() - came_at > 600:
+        sys.exit("the image was not loaded: no data came for 10 minutes")
+    elif loaded and time.monotonic() - came_at > 60:
+        note = f"waiting for data, {loaded // mb} of {max(1, total // mb)} MB"
     now = f"{part}|{int(700 * loaded / total + 300 * unpacked / total)}|{note}|."
     if now != said:
         said = now
