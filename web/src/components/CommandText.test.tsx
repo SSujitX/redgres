@@ -21,6 +21,13 @@ it.each(["\\", "`"])("keeps the %s at the end of a line with the word before it"
   expect(kept).toEqual(expect.arrayContaining([`add ${sign}`, `KEY' ${sign}`]));
 });
 
+it("keeps a quote that stands alone with the word before it", () => {
+  const text = "ss -lntp | grep -E ':(8790|8989|5432|6432|6380|5050) ' && true";
+  const { container } = render(<CommandText text={text} />);
+  expect(container.textContent).toBe(text);
+  expect([...container.querySelectorAll("span > span")].map((part) => part.textContent)).toContain("':(8790|8989|5432|6432|6380|5050) '");
+});
+
 it.each([
   ["RESTIC_REPOSITORY_FILE=/etc/redgres-offhost/repository", ["RESTIC_REPOSITORY_FILE=", "/etc/", "redgres-offhost/", "repository"]],
   ["'/^REDGRES_POSTGRES_(PUBLIC_HOST|DIRECT_PORT)=/d'", ["'/^REDGRES_POSTGRES_(", "PUBLIC_HOST|", "DIRECT_PORT)=", "/d'"]],
