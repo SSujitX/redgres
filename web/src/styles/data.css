@@ -272,6 +272,17 @@
 
 /* --------------------------------------------------------------- Sheet */
 
+.sheet-place {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+
+/* showOpened.ts sets it. With the end of the page below it, the page can go on until the sheet stands under the bar. */
+.sheet-place[data-room] {
+  min-height: calc(100dvh - var(--topbar-height) - var(--space-3) - var(--space-8));
+}
+
 .sheet {
   /* Head, tools and foot stay in view with the rows. */
   --sheet-room: max(320px, calc(100dvh - var(--topbar-height) - 192px));

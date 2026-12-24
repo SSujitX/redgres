@@ -239,23 +239,25 @@ export default function KeysPage({
             />
           ) : null}
           {openKey ? (
-            <KeyView
-              key={openKey.id}
-              csrf={csrf}
-              item={openKey}
-              refreshKey={version}
-              permissions={permissions}
-              onChanged={() => {
-                keyChanged.current = true;
-              }}
-              onGone={() => {
-                keyChanged.current = false;
-                returnToList.current = true;
-                setOpenKey(null);
-                setVersion((value) => value + 1);
-                void loadGroups(level);
-              }}
-            />
+            <div className="sheet-place">
+              <KeyView
+                key={openKey.id}
+                csrf={csrf}
+                item={openKey}
+                refreshKey={version}
+                permissions={permissions}
+                onChanged={() => {
+                  keyChanged.current = true;
+                }}
+                onGone={() => {
+                  keyChanged.current = false;
+                  returnToList.current = true;
+                  setOpenKey(null);
+                  setVersion((value) => value + 1);
+                  void loadGroups(level);
+                }}
+              />
+            </div>
           ) : null}
           <div ref={listRef} hidden={openKey !== null}>
             <KeyList

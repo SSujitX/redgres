@@ -16,9 +16,12 @@ export function useInspectorFocus(
     if (selected) {
       const inspector = inspectorRef.current;
       inspector?.focus({ preventScroll: true });
-      // Under the top bar, or so far down that only its first line shows.
-      const top = inspector?.getBoundingClientRect().top ?? 0;
-      if (top < 64 || top > window.innerHeight / 2) {
+      // From the top of the page, or right below the top bar when only its first line would show there. Anywhere
+      // else the bar would cut through what stands above.
+      const top = (inspector?.getBoundingClientRect().top ?? 0) + window.scrollY;
+      if (top <= window.innerHeight / 2) {
+        window.scrollTo(0, 0);
+      } else {
         inspector?.scrollIntoView?.({ block: "start" });
       }
       return;

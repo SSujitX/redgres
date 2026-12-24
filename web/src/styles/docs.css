@@ -53,9 +53,14 @@
   --leading: 1.7;
 }
 
-/* What a jump goes to must not end below the top bar. */
-.doc-article :is(h2, .doc-command) {
+/* What a jump goes to must not end below the top bar, and what stands above it must be gone: each keeps less room here
+   than it has above it in the text. */
+.doc-article h2 {
   scroll-margin-top: calc(var(--topbar-height) + var(--space-5));
+}
+
+.doc-article .doc-command {
+  scroll-margin-top: calc(var(--topbar-height) + var(--space-3));
 }
 
 .doc-article :is(h1, h2, h3, dt, b, th) {

@@ -529,13 +529,75 @@ textarea:focus-visible {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 16%, transparent);
 }
 
+/* Drawn here: the grey that a browser gives them in the dark is warm, and looks chosen or switched off. There is often
+   nothing but its line to see of one, so that is stronger than the line of a field: 3:1 in both themes. */
 input[type="checkbox"],
 input[type="radio"] {
+  appearance: none;
   width: 16px;
   height: 16px;
   flex: none;
   margin: 0;
-  accent-color: var(--ink);
+  border: 1px solid color-mix(in srgb, var(--muted) 72%, var(--surface));
+  border-radius: 4px;
+  background: var(--surface) center / 14px no-repeat;
+  transition:
+    border-color var(--motion-fast) ease,
+    background-color var(--motion-fast) ease;
+}
+
+input[type="radio"] {
+  border-radius: 50%;
+}
+
+input:is([type="checkbox"], [type="radio"]):checked,
+input[type="checkbox"]:indeterminate {
+  border-color: var(--accent);
+  background-color: var(--accent);
+}
+
+input[type="checkbox"]:checked {
+  background-image: var(--check-mark);
+}
+
+input[type="radio"]:checked {
+  background-image: var(--radio-mark);
+}
+
+input[type="checkbox"]:indeterminate {
+  background-image: var(--some-mark);
+}
+
+/* A label answers for its box. */
+@media (hover: hover) and (pointer: fine) {
+  input:is([type="checkbox"], [type="radio"]):hover:not(:disabled) {
+    border-color: var(--ink-soft);
+  }
+
+  input:is([type="checkbox"], [type="radio"]):checked:hover:not(:disabled),
+  input[type="checkbox"]:indeterminate:hover:not(:disabled) {
+    border-color: var(--accent-hover);
+    background-color: var(--accent-hover);
+  }
+}
+
+input:is([type="checkbox"], [type="radio"]):disabled {
+  border-color: var(--line-strong);
+  background-color: var(--surface-sunken);
+}
+
+input:is([type="checkbox"], [type="radio"]):checked:disabled,
+input[type="checkbox"]:indeterminate:disabled {
+  border-color: var(--faint);
+  background-color: var(--faint);
+}
+
+/* The system draws them in its own colors. */
+@media (forced-colors: active) {
+  input[type="checkbox"],
+  input[type="radio"] {
+    appearance: auto;
+  }
 }
 
 input[type="checkbox"]:focus-visible,

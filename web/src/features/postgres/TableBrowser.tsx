@@ -126,19 +126,21 @@ export default function TableBrowser({
         </>
       )}
       {chosen ? (
-        <RowSheet
-          key={keyOf(chosen)}
-          csrf={csrf}
-          db={db}
-          table={chosen}
-          tables={known}
-          busy={busy}
-          expectedRows={known.find((table) => keyOf(table) === keyOf(chosen))?.estimated_rows ?? 8}
-          refreshKey={refreshKey}
-          permissions={permissions}
-          onRowsChanged={() => void load()}
-          onSwitch={(table) => confirmLeave(() => setChosen({ schema: table.schema, name: table.name }))}
-        />
+        <div className="sheet-place">
+          <RowSheet
+            key={keyOf(chosen)}
+            csrf={csrf}
+            db={db}
+            table={chosen}
+            tables={known}
+            busy={busy}
+            expectedRows={known.find((table) => keyOf(table) === keyOf(chosen))?.estimated_rows ?? 8}
+            refreshKey={refreshKey}
+            permissions={permissions}
+            onRowsChanged={() => void load()}
+            onSwitch={(table) => confirmLeave(() => setChosen({ schema: table.schema, name: table.name }))}
+          />
+        </div>
       ) : null}
     </div>
   );

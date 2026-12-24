@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import CopyButton from "../../components/CopyButton";
 import { LeaveQuestion, useOneTime } from "../../components/OneTime";
+import { showOpened } from "../../components/showOpened";
 import { copyRefused, copyText } from "../../text/copyText";
 import { displayText } from "../../text/displayText";
 
@@ -23,7 +24,9 @@ export default function KeyTicket({ name, secret, copied, onCopied, onDismiss }:
 
   useEffect(() => {
     titleRef.current?.focus({ preventScroll: true });
-    ref.current?.scrollIntoView?.({ block: "nearest" });
+    if (ref.current) {
+      showOpened(ref.current);
+    }
   }, []);
 
   async function copy() {

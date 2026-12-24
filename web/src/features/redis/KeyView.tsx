@@ -14,6 +14,7 @@ import Dialog from "../../components/Dialog";
 import Icon from "../../components/icons";
 import LoadProblem from "../../components/LoadProblem";
 import PasswordField from "../../components/PasswordField";
+import { showOpened } from "../../components/showOpened";
 import { displayText } from "../../text/displayText";
 import { formatBytes } from "../../text/formatBytes";
 import { countOf } from "../../text/formatCount";
@@ -105,6 +106,8 @@ export default function KeyView({
   const openerRef = useRef<HTMLElement | null>(null);
 
   const shape = shapes[key.type];
+  /** So the sheet has about its height before the value is here. A text has no rows. */
+  const expected = item.type === "string" ? 3 : Math.min(Math.max(item.length ?? 6, 1), 50);
   const editState = permissions.state("redis_key_edit");
   const mayEdit = editState === "on" || editState === "unknown";
 
@@ -156,7 +159,9 @@ export default function KeyView({
   useEffect(() => {
     const region = regionRef.current;
     region?.focus({ preventScroll: true });
-    region?.scrollIntoView?.({ block: "nearest" });
+    if (region) {
+      showOpened(region);
+    }
   }, []);
 
   function nameOf(entry: KeyEntry): string {
@@ -422,7 +427,7 @@ export default function KeyView({
       ) : null}
       {!loaded && !error ? (
         <div className="sheet-loading" aria-hidden="true">
-          {Array.from({ length: 6 }, (_, index) => (
+          {Array.from({ length: expected }, (_, index) => (
             <span key={index} className="loading-line" />
           ))}
         </div>

@@ -42,6 +42,10 @@
   --accent: #17202a;
   --accent-hover: #2d3a48;
   --accent-fg: #ffffff;
+  /* What is chosen, in the color of accent-fg. */
+  --check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M3 7.5L5.7 10L11 4.3'/%3E%3C/svg%3E");
+  --some-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath stroke='%23ffffff' stroke-width='2' d='M3 7h8'/%3E%3C/svg%3E");
+  --radio-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Ccircle fill='%23ffffff' cx='7' cy='7' r='3'/%3E%3C/svg%3E");
 
   --focus: #2f6fed;
   --overlay-ink: rgb(23 32 42);
@@ -157,6 +161,9 @@
   --accent: #edf0f3;
   --accent-hover: #ffffff;
   --accent-fg: #14181d;
+  --check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath fill='none' stroke='%2314181d' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M3 7.5L5.7 10L11 4.3'/%3E%3C/svg%3E");
+  --some-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath stroke='%2314181d' stroke-width='2' d='M3 7h8'/%3E%3C/svg%3E");
+  --radio-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Ccircle fill='%2314181d' cx='7' cy='7' r='3'/%3E%3C/svg%3E");
 
   --focus: #6d9bff;
   --overlay-ink: rgb(0 0 0);

@@ -321,6 +321,19 @@ export const test = base.extend<ShellFixtures>({
   },
 });
 
+/** What stands above a part of the page and is cut by the lower edge of the top bar, even if by a single pixel. */
+export function cutByTheBar(part: Locator): Promise<string[]> {
+  return part.evaluate((node) => {
+    const bar = document.querySelector(".topbar")!.getBoundingClientRect().bottom;
+    return Array.from(document.querySelectorAll(".workspace *"))
+      .filter((item) => !item.contains(node) && item.compareDocumentPosition(node) === Node.DOCUMENT_POSITION_FOLLOWING)
+      .filter((item) => item.checkVisibility({ visibilityProperty: true }) && !item.closest(".visually-hidden, .docs-index"))
+      .map((item) => ({ name: `${item.tagName} ${item.className}`, ...item.getBoundingClientRect().toJSON() }))
+      .filter(({ top, bottom, height }) => height > 0 && top < bar - 0.01 && bottom > bar + 0.01)
+      .map(({ name, top, bottom }) => `${name}: ${top} to ${bottom}, the bar ends at ${bar}`);
+  });
+}
+
 /** The text of an element, cut where the browser goes to the next line. */
 export function linesOf(element: Locator): Promise<string[]> {
   return element.evaluate((node) => {
