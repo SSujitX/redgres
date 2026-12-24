@@ -827,6 +827,12 @@ journal state=incomplete mode=fresh-postgres postgres_version=17 redis_mode=fres
 install --yes
 check 'one from before the release was written down goes on with 1.3.0 and its answers' started_with \
   '--mode fresh-postgres --redis-mode fresh --non-interactive --postgres-version 17 --redis-version 8.8 --pgbouncer-mode disabled --release-tarball WORK/redgres_1.3.0_linux_amd64.tar.gz'
+new_server continue-unnamed
+journal state=incomplete release= stage=redis
+install --yes
+check 'a record that names no release: it does not guess' all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "does not say of what"' 'printed "it has --version."'
+install --yes --version 1.4.0
+check 'and goes on when it is named' started_with '--yes --release-tarball WORK/redgres_1.4.0_linux_amd64.tar.gz'
 new_server continue-another
 journal state=incomplete release=1.4.0 stage=redis
 install --yes --version 1.4.1
@@ -1084,6 +1090,12 @@ journal state=incomplete "release=0.0.0-dev.${newest:0:8}" stage=redis
 install_dev --yes
 check 'a stopped installation of unreleased code goes on with its commit' all '[[ "${rc}" -eq 0 ]]' unchanged \
   'printed "Continuing the installation of Redgres 0.0.0-dev.${newest:0:8} that stopped at Redis."' 'started_with "--yes ${dev_archive}"' "printed_again '--commit ${newest}'"
+new_server dev-continue-unnamed
+journal state=incomplete release= stage=redis
+install_dev --yes
+check 'install-dev.sh does not guess the commit either' all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "it has --commit."' '[[ ! -s "${R}/calls" ]]'
+install_dev --yes --commit "${newest}"
+check 'and goes on when it is named, which its command does' started_with "--yes ${dev_archive}"
 new_server dev-continue-another
 journal state=incomplete "release=0.0.0-dev.${newest:0:8}" stage=redis
 install_dev --yes --commit "${older}"

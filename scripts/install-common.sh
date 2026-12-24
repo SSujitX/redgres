@@ -241,6 +241,13 @@ redgres_read_journal() {
   [[ "$(redgres_journal_value state)" != complete ]] || STATE=complete
 }
 
+# For a record without the release or the commit: it goes on only when that is named.
+redgres_stop_unnamed() {
+  redgres_stop 'An installation was stopped here, and its record does not say of what.' \
+    "The command that it showed when it stopped goes on with it: it has ${WANTED_OPTION}." \
+    'Or remove what is there, and start again:' '' "  $(redgres_public_command uninstall.sh)"
+}
+
 # In words, where the installation stopped.
 redgres_stopped_at() {
   local stage

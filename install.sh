@@ -1932,6 +1932,13 @@ redgres_read_journal() {
   [[ "$(redgres_journal_value state)" != complete ]] || STATE=complete
 }
 
+# For a record without the release or the commit: it goes on only when that is named.
+redgres_stop_unnamed() {
+  redgres_stop 'An installation was stopped here, and its record does not say of what.' \
+    "The command that it showed when it stopped goes on with it: it has ${WANTED_OPTION}." \
+    'Or remove what is there, and start again:' '' "  $(redgres_public_command uninstall.sh)"
+}
+
 # In words, where the installation stopped.
 redgres_stopped_at() {
   local stage
@@ -2453,7 +2460,9 @@ redgres_continue_release() {
   local stopped_at
   VERSION="$(redgres_journal_value release)"
   # The installers up to 1.3.0 did not write it down.
-  VERSION="${VERSION:-1.3.0}"
+  grep -q '^release=' "${JOURNAL}" || VERSION=1.3.0
+  VERSION="${VERSION:-${WANTED}}"
+  [[ -n "${VERSION}" ]] || redgres_stop_unnamed
   if [[ ! "${VERSION}" =~ ${VERSION_PATTERN} ]]; then
     redgres_stop 'An installation of code that is not released yet was stopped here.' 'Continue it with the script that began it:' '' \
       "  $(redgres_public_command install-dev.sh)" '' 'Or remove what is there, and start again:' '' "  $(redgres_public_command uninstall.sh)"
