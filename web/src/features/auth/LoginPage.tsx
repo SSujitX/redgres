@@ -3,9 +3,8 @@ import { errorMessage, login } from "../../api/auth";
 import LockoutText from "./LockoutText";
 import { useLockout } from "./useLockout";
 import CopyCommand from "../../components/CopyCommand";
-import BrandLogo, { RedgresMark } from "../../components/BrandLogo";
-import Icon, { EngineMark } from "../../components/icons";
-import ThemeToggle from "../../components/ThemeToggle";
+import AuthFrame from "./AuthFrame";
+import PasswordInput from "./PasswordInput";
 
 type LoginPageProps = {
   onSuccess: (username: string, csrf: string) => void;
@@ -26,9 +25,6 @@ export default function LoginPage({ onSuccess, notice, command }: LoginPageProps
   const passwordRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    document.title = "Sign in — Redgres";
-    // The page before it may have been scrolled.
-    window.scrollTo(0, 0);
     usernameRef.current?.focus();
     return () => {
       setPassword("");
@@ -66,108 +62,56 @@ export default function LoginPage({ onSuccess, notice, command }: LoginPageProps
   const describedBy = error || lockout.text ? errorId : undefined;
 
   return (
-    <div className="login-page">
-      <main className="login-main">
-        <header className="login-header">
-          <a className="brand-logo-login-link" href="/" aria-label="Redgres home">
-            <BrandLogo className="brand-logo-login" />
-          </a>
-          <ThemeToggle />
-        </header>
-        <section className="login-panel" aria-labelledby="login-heading">
-          <h1 className="visually-hidden">Redgres</h1>
-          <h2 id="login-heading" className="login-panel-heading">
-            Sign in
-          </h2>
-          <p className="muted-copy">PostgreSQL and Redis on your own server, from one console.</p>
-          <form className="login-form" onSubmit={handleSubmit} aria-busy={submitting}>
-            {notice && (command || !error) ? (
-              <p className="form-warning" role="alert">
-                {notice}
-              </p>
-            ) : null}
-            {command ? <CopyCommand text={command} label="Copy the command for the server" /> : null}
-            <LockoutText id={errorId} message={error} lockout={lockout} />
-            <div className="login-field">
-              <label htmlFor="username">Username</label>
-              <input
-                ref={usernameRef}
-                id="username"
-                name="username"
-                autoComplete="username"
-                autoCapitalize="none"
-                spellCheck={false}
-                value={username}
-                onChange={(event) => setUsername(event.target.value)}
-                required
-                aria-invalid={error && !lockout.locked ? true : undefined}
-                aria-describedby={describedBy}
-              />
-            </div>
-            <div className="login-field">
-              <label htmlFor="password">Password</label>
-              <div className="password-row">
-                <input
-                  ref={passwordRef}
-                  id="password"
-                  name="password"
-                  type={showPassword ? "text" : "password"}
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  required
-                  aria-invalid={error && !lockout.locked ? true : undefined}
-                  aria-describedby={describedBy}
-                />
-                <button
-                  type="button"
-                  className="icon-button"
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  aria-pressed={showPassword}
-                  title={showPassword ? "Hide password" : "Show password"}
-                  onClick={() => setShowPassword((value) => !value)}
-                >
-                  <Icon name={showPassword ? "eye-off" : "eye"} />
-                </button>
-              </div>
-            </div>
-            <button
-              type="submit"
-              className="primary-button"
-              disabled={lockout.locked}
-              aria-disabled={submitting || undefined}
-            >
-              Sign in
-            </button>
-          </form>
-        </section>
-      </main>
-      <LoginArt />
-    </div>
-  );
-}
-
-/** The Redgres mark drawn large: one hub, wired to the two engines it looks after. */
-function LoginArt() {
-  return (
-    <aside className="login-art" aria-hidden="true">
-      <div className="login-art-map">
-        <svg viewBox="0 0 520 440" className="login-art-lines">
-          <path pathLength={1} d="M150 220C250 220 230 92 346 92" />
-          <path pathLength={1} d="M150 220C250 220 230 348 346 348" />
-        </svg>
-        <span className="login-art-hub">
-          <RedgresMark size={72} />
-        </span>
-        <span className="login-art-node login-art-postgres">
-          <EngineMark service="postgres" size={44} />
-          <span>PostgreSQL</span>
-        </span>
-        <span className="login-art-node login-art-redis">
-          <EngineMark service="redis" size={40} />
-          <span>Redis</span>
-        </span>
-      </div>
-    </aside>
+    <AuthFrame heading="Sign in" sentence="PostgreSQL and Redis on your own server, from one console.">
+      <form className="login-form" onSubmit={handleSubmit} aria-busy={submitting}>
+        {notice && (command || !error) ? (
+          <p className="form-warning" role="alert">
+            {notice}
+          </p>
+        ) : null}
+        {command ? <CopyCommand text={command} label="Copy the command for the server" /> : null}
+        <LockoutText id={errorId} message={error} lockout={lockout} />
+        <div className="login-field">
+          <label htmlFor="username">Username</label>
+          <input
+            ref={usernameRef}
+            id="username"
+            name="username"
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={username}
+            onChange={(event) => setUsername(event.target.value)}
+            required
+            aria-invalid={error && !lockout.locked ? true : undefined}
+            aria-describedby={describedBy}
+          />
+        </div>
+        <div className="login-field">
+          <label htmlFor="password">Password</label>
+          <PasswordInput
+            ref={passwordRef}
+            id="password"
+            name="password"
+            shown={showPassword}
+            onShownChange={setShowPassword}
+            autoComplete="current-password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            required
+            aria-invalid={error && !lockout.locked ? true : undefined}
+            aria-describedby={describedBy}
+          />
+        </div>
+        <button
+          type="submit"
+          className="primary-button"
+          disabled={lockout.locked}
+          aria-disabled={submitting || undefined}
+        >
+          Sign in
+        </button>
+      </form>
+    </AuthFrame>
   );
 }
