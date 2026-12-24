@@ -150,7 +150,8 @@ t 'a failed live install keeps its place and prints the exact resume command' '
   redgres_update_verify_checksum() { :; }
   redgres_pg_lsclusters() { :; }; redgres_package_installed() { return 1; }; redgres_port_free() { :; }
   redgres_maybe_set_hostname() { :; }; redgres_refuse_small_server() { :; }; redgres_package_candidate() { echo 1; }
-  redgres_apt_get() { [[ "$1" == update ]]; }; redgres_sudo() { printf "sudo "; }
+  redgres_apt_get() { [[ "$1" == update ]]; }; redgres_package_finish_interrupted() { :; }; redgres_sudo() { printf "sudo "; }
+  redgres_package_install() { :; }; redgres_install_base_packages() { :; }; redgres_enable_postgres_repository() { return 1; }
   fails redgres_live_install
   said "the repository of the PostgreSQL project could not be set up"
   said "sudo ${script_dir}/install.sh --yes --release-tarball ${release_tarball}"

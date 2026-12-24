@@ -68,6 +68,7 @@ redgres_pull_image() {
     [[ "${mb}" -ne 38 || "$1" != redis:* ]] || /usr/bin/sleep 1
   done
 }
+redgres_package_finish_interrupted() { :; }
 redgres_compose_up() { pretend_step "$1"; }
 redgres_ensure_postgres_cluster() { pretend_step 'pg_createcluster'; }
 redgres_enable_postgres_loopback_ssl() { pretend 'TLS'; }
