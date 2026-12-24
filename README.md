@@ -158,7 +158,7 @@ If a step fails, you see the reason. Correct it and run the same command again: 
 
 | Question | Choices |
 |---|---|
-| Redgres | The newest release, or an older one from 1.3.0 on |
+| Version | The newest release of Redgres, or an older one from 1.3.0 on |
 | PostgreSQL | **18** or 17 |
 | Redis | **8.2** or 8.8 |
 | PgBouncer | **Yes** or no. It lets many programs share a few connections |

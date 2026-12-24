@@ -2479,11 +2479,11 @@ redgres_choose_release() {
     VERSION="${rows[0]%%|*}"
     if [[ "${YES}" -eq 0 && "${#rows[@]}" -gt 1 ]]; then
       TITLED=0
-      ui_select VERSION Redgres "${VERSION}" "${rows[@]}" || exit 1
+      ui_select VERSION Version "${VERSION}" "${rows[@]}" || exit 1
       return 0
     fi
   fi
-  redgres_settled Redgres "${VERSION}"
+  redgres_settled Version "${VERSION}"
 }
 
 # Downloads and checks the release VERSION. Sets ARCHIVE.

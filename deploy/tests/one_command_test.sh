@@ -389,12 +389,12 @@ def _():
     t = start(root, LC_ALL="C.UTF-8")
     t.wait("1.3.0")
     lines = t.text().split("\n")
-    is_(lines, ["", "  Redgres                                       Ubuntu 24.04", "", "  Redgres", "  › 1.4.1   newest, 1 Dec 2026", "    1.4.0   8 Nov 2026", "    1.3.0   15 Oct 2026"])
+    is_(lines, ["", "  Redgres                                       Ubuntu 24.04", "", "  Version", "  › 1.4.1   newest, 1 Dec 2026", "    1.4.0   8 Nov 2026", "    1.3.0   15 Oct 2026"])
     assert not t.cursor, "the cursor shows in the list"
     t.type(ENTER)
     is_(t.finish(), 0)
     text = t.text()
-    assert "\n  Redgres           1.4.1\n  Download          " in text, text
+    assert "\n  Version           1.4.1\n  Download          " in text, text
     assert re.search(r"Download          \d\.\d MB, checked\nthe installer of Redgres 1\.4\.1", text), text
     seen = [int(n) for n in re.findall(r"(\d+)%", t.raw)]
     is_(seen, sorted(set(seen)))
@@ -433,7 +433,7 @@ def _():
     subprocess.run(["cp", f"{work}/releases-one", f"{root}/web/releases"], check=True)
     t = start(root)
     is_(t.finish(), 0)
-    assert "\n  Redgres           1.3.0\n" in t.text(), t.text()
+    assert "\n  Version           1.3.0\n" in t.text(), t.text()
     is_(started(root), "--mode fresh-postgres --redis-mode fresh --release-tarball WORK/redgres_1.3.0_linux_amd64.tar.gz")
 
 @test("--yes on a terminal asks nothing and looks the same")
@@ -441,7 +441,7 @@ def _():
     root = server("yes-shown")
     t = start(root, "--yes")
     is_(t.finish(), 0)
-    assert "\n  Redgres           1.4.1\n  Download          " in t.text(), t.text()
+    assert "\n  Version           1.4.1\n  Download          " in t.text(), t.text()
     assert "newest" not in t.raw
 
 @test("--yes with the output in a file writes nothing past it")
