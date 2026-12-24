@@ -171,6 +171,8 @@ No clone. Does not install databases: you need a PostgreSQL 17 or 18 that accept
 
 **Redgres does not run right after this.** It does not know your databases yet, so the installer ends with an error code and prints what to do: put the two passwords into files, name both connections in `/etc/redgres/redgres.env`, create the owner, and start it with `sudo systemctl enable --now redgres`.
 
+This way also sets up no password vault. The console shows your databases, but it cannot create or copy one, nor show or change its password. Only the full stack can do that.
+
 It also installs no `cloudflared` and no certificate helper. **Domain & Network** can then create the DNS records, tunnel, and Access apps at Cloudflare, but the hostnames do not reach this server and it cannot issue certificates. Use the full stack above for a working domain, or the SSH way in after the first 30 minutes: `ssh -L 8790:127.0.0.1:8790 root@SERVER`, then `http://127.0.0.1:8790`.
 
 ## Latest Redgres
