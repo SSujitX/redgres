@@ -31,10 +31,11 @@ export function Troubleshooting() {
           ssh -L 8790:127.0.0.1:8790 root@SERVER
         </Example>
       </Case>
-      <Case see="SSH says “cannot listen to port: 8790”">
+      <Case see="SSH cannot use port 8790">
         <p>
-          Something on your own computer holds that port, often Windows itself. Put another number in front, and open
-          the console with that number:
+          It says <code>cannot listen to port: 8790</code> or <code>bind [127.0.0.1]:8790</code> with a reason. Something
+          on your own computer holds that port, often Windows itself. Put another number in front, and open the console
+          with that number:
         </p>
         <Example title="On your own computer, then open http://127.0.0.1:18790">
           ssh -L 18790:127.0.0.1:8790 root@SERVER

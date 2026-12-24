@@ -152,7 +152,7 @@ export function FirstSteps() {
       <p>
         SERVER is the address of your server. Leave the window open and go to <code>http://127.0.0.1:8790</code> in
         Chrome, Edge or Firefox. Safari does not keep you signed in on this address. The link works here too: put{" "}
-        <code>/setup#</code> and what follows it behind this address. If SSH cannot listen to port 8790 on your
+        <code>/setup#</code> and what follows it behind this address. If SSH cannot use port 8790 on your
         computer, <DocLink to="troubleshooting" /> has another line.
       </p>
       <H2>Check that everything runs</H2>
@@ -310,7 +310,7 @@ export function ConnectDomain() {
         <DocLink to="first-steps" at="If the address does not open">
           If the address does not open
         </DocLink>
-        . If you never signed in at the domain, the setup address on port 8989 is still open, too.
+        . If the setup address on port 8989 was still open, it stays open. Once it has closed, it does not come back.
       </p>
     </>
   );

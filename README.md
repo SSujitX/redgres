@@ -239,7 +239,7 @@ This address is not encrypted, so set up your domain first and change your passw
 ssh -L 8790:127.0.0.1:8790 root@SERVER
 ```
 
-Keep that session open and go to `http://127.0.0.1:8790` in Chrome, Edge or Firefox. Safari does not keep you signed in there. If you have no account yet, put `/setup#` and the rest of your link behind that address. If SSH says `cannot listen to port: 8790`, your own computer uses that port: write `-L 18790:127.0.0.1:8790` and open `http://127.0.0.1:18790`.
+Keep that session open and go to `http://127.0.0.1:8790` in Chrome, Edge or Firefox. Safari does not keep you signed in there. If you have no account yet, put `/setup#` and the rest of your link behind that address. If SSH says `cannot listen to port: 8790` or `bind [127.0.0.1]:8790`, your own computer uses that port already: write `-L 18790:127.0.0.1:8790` and open `http://127.0.0.1:18790`.
 
 To reach the console on a domain of your own, open **Domain & Network**. With a domain at Cloudflare it sets up the tunnel, the DNS records, the certificates and who may enter. For DNS elsewhere it lists what to enter.
 
