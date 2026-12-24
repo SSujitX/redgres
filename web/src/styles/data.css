@@ -877,6 +877,12 @@ ol.strip-names {
   grid-template-columns: minmax(0, 1fr);
 }
 
+.key-text .value-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
 .key-text .value-field > .field-hint {
   grid-column: 1;
 }
@@ -1089,19 +1095,26 @@ html:has(.change-bar.has-changes) {
 .value-field {
   display: grid;
   grid-template-columns: minmax(0, 190px) minmax(0, 1fr);
+  align-items: start;
   gap: 4px var(--space-4);
   padding: 8px 0;
 }
 
 .value-field-head {
   display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-content: center;
+  align-items: baseline;
   min-height: 40px;
   --leading: 1.35;
 }
 
 .value-field label {
   display: contents;
+}
+
+.value-field label > :first-child {
+  grid-column: 1 / -1;
 }
 
 .value-field-type {
@@ -1300,19 +1313,27 @@ html:has(.change-bar.has-changes) {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  /* The name and what can be done with the value share a line above the field. */
   .value-field-head {
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 0 var(--space-2);
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-3);
     min-height: 0;
   }
 
-  .value-field-type {
-    grid-row: auto;
-    align-self: center;
+  .value-field label {
+    display: block;
+    flex: 1;
+    min-width: 0;
+  }
+
+  /* On the name, so that a type on a line of its own begins where the name does. */
+  .value-field label > :first-child {
+    margin-right: 4px;
   }
 
   .value-field-acts {
-    grid-column: 1 / -1;
+    flex: none;
   }
 
   .value-field > .field-hint,

@@ -18,7 +18,7 @@ const secretValue = "stored-value-canary";
 const details = [
   { name: "id", type: "bigint", nullable: false, has_default: true, primary_key: true, editable: true, sortable: true },
   { name: "email", type: "text", nullable: false, has_default: false, primary_key: false, editable: true, sortable: true },
-  ...["city", "country", "plan", "note", "referrer", "campaign", "device", "agent"].map((name) => ({
+  ...["city", "country", "plan", "note", "referrer", "campaign", "device", "agent", "billing_address_of_the_customer"].map((name) => ({
     name,
     type: "character varying(200)",
     nullable: true,
@@ -41,6 +41,7 @@ function rowsBody() {
     campaign: "2026-autumn",
     device: "phone",
     agent: "Mozilla/5.0",
+    billing_address_of_the_customer: null,
   }));
   return {
     columns: details.map((column) => column.name),
@@ -340,6 +341,54 @@ test("a long name breaks between its words, and the strip shows it from its star
     expect(await brokenInside(page.getByRole("region", { name: "Groups" }))).toBeGreaterThan(0);
   }
 });
+
+for (const { width, height } of [viewports[0], viewports[1], viewports[3]]) {
+  test(`nothing moves with the first letter of a value at ${width}x${height}`, async ({ shellPage: page }) => {
+    await stubData(page);
+    await page.setViewportSize({ width, height });
+    const sheet = await openRows(page);
+    await sheet.getByRole("button", { name: "Add row" }).click();
+    const dialog = page.getByRole("dialog", { name: "Add a row" });
+    const places = () =>
+      dialog.locator(".value-field :is(input, textarea, select)").evaluateAll((fields) => {
+        const top = fields[0].closest(".value-fields")!.firstElementChild!.getBoundingClientRect().top;
+        return fields.map((field) => {
+          const box = field.getBoundingClientRect();
+          return [Math.round(box.top - top), Math.round(box.height)];
+        });
+      });
+    const before = await places();
+    // The type stands on one line with the buttons, or begins where the name does.
+    const heads = await dialog.locator(".value-field-head").evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const text = (selector: string) => {
+          const range = document.createRange();
+          range.selectNodeContents(node.querySelector(selector)!);
+          return [...range.getClientRects()].filter((box) => box.width > 0);
+        };
+        const [name, [type], [act]] = [text("label > .identifier"), text(".value-field-type"), text(".value-field-acts button")];
+        const level = (other: DOMRect) => Math.abs(type.bottom - other.bottom) < 3.5;
+        return { left: type.left - name[0].left, besideName: name.some(level), beside: type.bottom - act.bottom };
+      }),
+    );
+    expect(heads.filter((head) => !head.besideName && Math.abs(head.left) > 0.5)).toEqual([]);
+    if (width >= 600) {
+      expect(heads.filter((head) => Math.abs(head.beside) > 0.5)).toEqual([]);
+    }
+    // Beside a long name there is the least room for the buttons.
+    await dialog.getByLabel(/^billing_address/).fill("L");
+    expect(await places()).toEqual(before);
+    await dialog.getByLabel(/^billing_address/).fill("");
+    await dialog.locator(".value-field", { hasText: "billing_address" }).getByRole("button", { name: "Clear" }).click();
+    await dialog.getByLabel(/^city/).fill("L");
+    await expect(dialog.getByRole("button", { name: "Clear" })).toHaveCount(1);
+    await expect(dialog.getByRole("button", { name: "Set to NULL" })).toHaveCount(1);
+    expect(await places()).toEqual(before);
+    await dialog.getByRole("button", { name: "Clear" }).click();
+    await expect(dialog.getByRole("button", { name: "Clear" })).toHaveCount(0);
+    expect(await places()).toEqual(before);
+  });
+}
 
 test("a changed cell is reviewed before it is saved", async ({ shellPage: page }) => {
   const sent = await stubData(page);

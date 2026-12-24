@@ -116,7 +116,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `.sheet` with `DataGrid` | Stored data: rows, keys, the parts of a key. Header, tools, grid, bar. One Tab stop, arrow keys between cells. The header, and each row's checkbox and number, stay in view |
 | `ChangeBar` | The foot of a sheet: how to change something, or how many changes wait |
 | `ReviewDialog` | Old value struck through, new value below it, the Redgres password. Nothing is overwritten without it |
-| `ValueField` | One value with its type, NULL, undo and the room it needs |
+| `ValueField` | One value with its type, NULL, undo and the room it needs. Its small buttons have their place from the start, so the first letter moves nothing |
 | `useChangeSwitches` | What this console may change, and the question that allows it |
 | `UnsavedQuestion` | Asks before unsaved changes are lost |
 | `PasswordField` | The owner's Redgres password. Always the last field of a dialog |

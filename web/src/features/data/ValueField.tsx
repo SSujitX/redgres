@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { displayText } from "../../text/displayText";
+import NameText from "../../components/NameText";
 import { isBooleanType, isLongType, shortType } from "../../text/shortType";
 
 type ValueFieldProps = {
@@ -39,6 +39,7 @@ export default function ValueField({
   const shown = value === undefined ? stored : value;
   const text = shown ?? "";
   const changed = value !== undefined;
+  const canBeNull = shown !== null && !(shown === undefined && placeholder === "NULL");
   // Enter was meant to send, more often than not.
   const lastBreak = changed && text.endsWith("\n") && !(stored ?? "").endsWith("\n");
   const note = hint || (lastBreak ? "Ends with an empty line, which is saved too." : "");
@@ -56,7 +57,7 @@ export default function ValueField({
     <div className={changed ? "value-field is-changed" : "value-field"}>
       <div className="value-field-head">
         <label htmlFor={id}>
-          {label ? <span>{label}</span> : <span className="identifier">{displayText(name)}</span>}
+          {label ? <span>{label}</span> : <span className="identifier"><NameText value={name} /></span>}
           {type && !label ? (
             <>
               {" "}
@@ -67,14 +68,13 @@ export default function ValueField({
           ) : null}
         </label>
         {readOnly ? null : (
+          // Both keep their place while they are of no use, so nothing moves with the first letter.
           <span className="value-field-acts">
-            {changed ? (
-              <button type="button" onClick={() => onChange(undefined)}>
-                {stored === undefined ? "Clear" : "Undo"}
-              </button>
-            ) : null}
-            {nullable && shown !== null && !(shown === undefined && placeholder === "NULL") ? (
-              <button type="button" onClick={() => onChange(null)}>
+            <button type="button" style={{ visibility: changed ? undefined : "hidden" }} onClick={() => onChange(undefined)}>
+              {stored === undefined ? "Clear" : "Undo"}
+            </button>
+            {nullable ? (
+              <button type="button" style={{ visibility: canBeNull ? undefined : "hidden" }} onClick={() => onChange(null)}>
                 Set to NULL
               </button>
             ) : null}
