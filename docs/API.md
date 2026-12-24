@@ -12,7 +12,7 @@
 - `X-Request-ID` is a server-generated 128-bit value (32 lowercase hex characters) echoed as `request_id`. An inbound `X-Request-ID` is not trusted or copied (log-injection defense; intentional divergence from the Redis source).
 - All `/api/v1/*` responses set `Cache-Control: no-store`. Credential-bearing routes (including login/session CSRF responses and every project credential issue/reveal/rotate route) strengthen this to `Cache-Control: no-store, max-age=0` plus `Pragma: no-cache` on success and error paths.
 - Body limit: 64 KiB by default; lower endpoint limits are allowed.
-- Request bodies that are decoded as JSON reject unknown fields and trailing JSON values. Empty-body and ignore-body routes stay as already frozen: they do not decode a password, and extra JSON is ignored (PG-005 reveal; REDIS-007 rotate). Do not force those routes through `decodeJSON`.
+- Request bodies that are decoded as JSON reject unknown fields and trailing JSON values. Empty-body and ignore-body routes stay as already frozen: they do not decode a password, and extra JSON is ignored (PG-005 and REDIS-011 reveal; REDIS-007 rotate). Do not force those routes through `decodeJSON`.
 - List endpoints use cursor pagination where records can grow; row browsing uses bounded offset/keyset semantics documented per endpoint.
 - Credentials never appear in GET responses.
 
@@ -602,7 +602,7 @@ A key can have these capabilities. `platform.read` is part of every key.
 | `postgres.destructive` | Change, add and delete rows, empty tables, drop databases, as far as the change switches allow it |
 | `redis.read` | See Redis, its ACL users, and read keys |
 | `redis.provision` | Create ACL users, change them, turn them on and off. Creating returns the new password |
-| `redis.credentials` | Rotate passwords of ACL users |
+| `redis.credentials` | Show and rotate passwords of ACL users |
 | `redis.destructive` | Change and delete keys as far as the change switches allow it, and delete ACL users |
 
 Search needs `postgres.read` and `redis.read` with a key, because it names both.
@@ -1381,7 +1381,7 @@ A lost reply is not guessed at: for transactions Redgres asks `pg_xact_status`, 
 
 **Audit:** success `postgres.database.create` with metadata `database` and `owner` only. Audit-fail after success → **503** and **do not** return the credential (leave cluster+vault; operator can Reveal).
 
-Success **201** (same envelope as reveal; `one_time` JSON **false** because the password is vaulted). “One-time credentials” in the endpoint table means this HTTP payload is `no-store` and shown now, not Redis `one_time: true`:
+Success **201** (same envelope as reveal; `one_time` JSON **false** because the password is vaulted):
 
 ```json
 {
@@ -1524,11 +1524,13 @@ Audit metadata: `database`, `schema` and `table`; on success also `updated` or `
 | GET | `/api/v1/redis/status` | Health/performance summary |
 | GET | `/api/v1/redis/users` | ACL user list |
 | GET | `/api/v1/redis/users/{username}` | One ACL user |
-| POST | `/api/v1/redis/users` | Create isolated named-preset or custom allow-list user (`cache-read-write` default); one-time credential; `no-store` |
+| POST | `/api/v1/redis/users` | Create isolated named-preset or custom allow-list user (`cache-read-write` default); saves the password; `no-store` |
 | PATCH | `/api/v1/redis/users/{username}` | Named-preset or custom allow-list prefix/grants; password unchanged |
 | POST | `/api/v1/redis/users/{username}/enable` | Enable |
 | POST | `/api/v1/redis/users/{username}/disable` | Disable |
-| POST | `/api/v1/redis/users/{username}/credentials/rotate` | One-time credential; `no-store` |
+| GET | `/api/v1/redis/users/{username}/connection` | Masked URL and whether the password is saved; `redis.read` |
+| POST | `/api/v1/redis/users/{username}/connection/reveal` | Saved password + URL; `no-store`; `redis.credentials` + CSRF |
+| POST | `/api/v1/redis/users/{username}/credentials/rotate` | New password, saved; `no-store`; `redis.credentials` + CSRF |
 | DELETE | `/api/v1/redis/users/{username}` | Exact confirmation + owner password |
 | GET | `/api/v1/redis/presets` | Versioned named presets/commands for UI/docs; does not ask Redis |
 | GET | `/api/v1/redis/commands` | Unique-sorted union of named-preset commands; does not ask Redis |
@@ -1655,13 +1657,15 @@ Success `201` when `SETUSER` succeeded:
 {
   "resource": { "type": "redis_user", "name": "project_a" },
   "user": { "username": "project_a", "enabled": true, "key_pattern": "project_a:*", "preset": "cache-read-write", "protected": false, "rule_fidelity": "exact" },
-  "credential": { "username": "project_a", "password": "<one-time>", "one_time": true },
+  "credential": { "username": "project_a", "password": "<plaintext>", "one_time": false, "urls": { "primary": "redis://project_a:<plaintext>@127.0.0.1:6380/0", "reach": "server" } },
   "acl_persisted": true,
   "request_id": "<32 hex>"
 }
 ```
 
 `credential.urls` holds `primary` and `reach`. With `REDGRES_REDIS_PUBLIC_HOST` and `REDGRES_REDIS_PUBLIC_PORT` it is `rediss://` + URL-encoded userinfo + `host:port` + `/0`. Without them it names the scheme, host and port of the administrator URL, where Redgres itself reaches Redis, and never its user or password. `reach` is `server` for a loopback host and `network` otherwise. Responses are `Cache-Control: no-store`. Errors never include `err.Error()`, passwords, URLs, or hashes. Create `user` is a summary: `commands` are omitted. `user.queue_kind` is present only when `preset` is `queue-worker`.
+
+<a id="saving-the-redis-password"></a>**Saving the password** ([ADR-023](decisions/ADR-023-saved-redis-passwords.md)). After `SETUSER`, create and rotate write the password into the vault, encrypted like the passwords of project roles: `INSERT INTO public.redis_credentials (username, encrypted_password, updated_at) … ON CONFLICT (username) DO UPDATE`. It takes 5 seconds at most and goes on when the caller disconnected. A vault from 1.3 has no such table; the first password makes it. `one_time` is `false` when the vault has the password. It is `true` when it could not be saved, because there is no vault or key, as in an installation of the application alone, or because the vault did not answer. That is not an error: the user exists or has the new password, and this answer is the only one that shows it.
 
 | Status | Code | When |
 |---|---|---|
@@ -1672,7 +1676,7 @@ Success `201` when `SETUSER` succeeded:
 | 409 | `conflict` | Exact username already present in `ACL LIST`. |
 | 503 | `dependency_unavailable` | Nil adapter, `ErrNotConfigured`, Redis failure, public-URL build failure, or audit insert fail after SETUSER. No `reason` key. Never Redis `ERR` / `err.Error()` / `>password`. |
 
-The action is `redis.user.create`; target is the username; outcome is success or failure; metadata is `username`, `preset` (the actual/inferred preset), and `key_pattern`, plus `queue_kind` only when the actual preset is `queue-worker`. Passwords, URLs, CSRF values, `>` modifiers, and the command list are never audited. If `SETUSER` succeeds but the audit insert fails, the handler returns `503` and does not return the credential. If `SETUSER` fails, a failure audit is written and the client receives typed `503` `dependency_unavailable` only — never Redis `ERR` text, `err.Error()`, or a `>password` modifier.
+The action is `redis.user.create`; target is the username; outcome is success or failure; metadata is `username`, `preset` (the actual/inferred preset), and `key_pattern`, plus `queue_kind` only when the actual preset is `queue-worker`. Passwords, URLs, CSRF values, `>` modifiers, and the command list are never audited. If `SETUSER` succeeds but the audit insert fails, the handler returns `503` and does not return the credential; when it was saved, reveal shows it. If `SETUSER` fails, a failure audit is written and the client receives typed `503` `dependency_unavailable` only — never Redis `ERR` text, `err.Error()`, or a `>password` modifier.
 
 **PATCH `/api/v1/redis/users/{username}`** requires a session cookie, the `redis.provision` capability, and CSRF (`requireMutation`). It is not `redis.destructive` and does not require owner reauthentication. Username path validation matches GET inspect (`parseRedisUsernameParam`: 1–64 `[A-Za-z0-9_-]`), not the create regex. Invalid usernames return `400` `validation_error` without querying Redis, without writing audit, and without echoing the raw parameter. The probe uses a 2s timeout. `DisallowUnknownFields` applies. The body always requires `key_pattern` (`NormalizePrefix`) and `preset`. Named presets are `cache-read-write` | `read-only` | `queue-worker`; `queue_kind` is required iff `preset` is `queue-worker` and forbidden otherwise. Named bodies omit `commands` or send an empty array; a non-empty `commands` array on a named preset is `400` with `fields.commands`. Custom bodies are `{ "key_pattern", "preset": "custom", "commands": ["echo", "get", "ping"] }` with no `queue_kind`. Empty or omitted `commands` on `custom` is `400` with `fields.commands`. Every custom command is lowercased, trimmed, and unique-sorted; it must match `^[a-z][a-z0-9-]*$` and be in `AllowedCommands()` (the unique-sorted union of `NamedPresets()[].Commands`). `@…`, `+`, `-`, `~`, `>`, `|`, spaces, `reset`, `flushall`, `acl`, `config`, `eval`, and unknown names are `400` `fields.commands` before Redis. Raw `commands` length above `maxACLCommands` (256) is rejected before unique-sort; after unique-sort the count must be at least 1 and at most 256. Omitted, empty, or any other `preset` is `400` with `fields.preset`; empty `preset` does not default to `cache-read-write`. `categories`, `username`, `enabled`, and `password` remain unknown fields (`400`). `PUT` on this path and `PATCH` on the collection are `405`.
 
@@ -1728,13 +1732,13 @@ Success `200` when SETUSER and the success audit both succeed:
 {
   "resource": { "type": "redis_user", "name": "project_a" },
   "user": { "username": "project_a", "enabled": true, "key_pattern": "project_a:*", "preset": "cache-read-write", "protected": false, "rule_fidelity": "exact", "commands": ["echo", "get", "ping"], "categories": [] },
-  "credential": { "username": "project_a", "password": "<one-time>", "one_time": true },
+  "credential": { "username": "project_a", "password": "<plaintext>", "one_time": false, "urls": { "primary": "redis://project_a:<plaintext>@127.0.0.1:6380/0", "reach": "server" } },
   "acl_persisted": true,
   "request_id": "<32 hex>"
 }
 ```
 
-`user` is inspect detail (same fields as GET detail / enable). There is no `state` key. `credential.urls` holds `primary` and `reach`. With `REDGRES_REDIS_PUBLIC_HOST` and `REDGRES_REDIS_PUBLIC_PORT` it is `rediss://` + URL-encoded userinfo + `host:port` + `/0`. Without them it names the scheme, host and port of the administrator URL, where Redgres itself reaches Redis, and never its user or password. `reach` is `server` for a loopback host and `network` otherwise. Errors never include `err.Error()`, Redis `ERR` text, `>password`, passwords, URLs, or hashes. There is no `reason` key.
+`user` is inspect detail (same fields as GET detail / enable). There is no `state` key. The password is [saved](#saving-the-redis-password) in place of the one before, and `one_time` says whether that worked, as on create. `credential.urls` holds `primary` and `reach`. With `REDGRES_REDIS_PUBLIC_HOST` and `REDGRES_REDIS_PUBLIC_PORT` it is `rediss://` + URL-encoded userinfo + `host:port` + `/0`. Without them it names the scheme, host and port of the administrator URL, where Redgres itself reaches Redis, and never its user or password. `reach` is `server` for a loopback host and `network` otherwise. Errors never include `err.Error()`, Redis `ERR` text, `>password`, passwords, URLs, or hashes. There is no `reason` key.
 
 | Status | Code | When |
 |---|---|---|
@@ -1745,7 +1749,59 @@ Success `200` when SETUSER and the success audit both succeed:
 | 404 | `not_found` | Username absent from `ACL LIST`. Message `Not found`. No SETUSER. Failure audit. |
 | 503 | `dependency_unavailable` | Nil adapter, `ErrNotConfigured`, Redis failure, public-URL build failure, or audit insert fail after SETUSER. No `reason` key. Never Redis `ERR` / `err.Error()` / `>password`. |
 
-The action is `redis.user.rotate`; target is the username; metadata is `username` and `persisted`. Passwords, URLs, and CSRF values are never audited. If SETUSER succeeds but the audit insert fails, the handler returns `503` and does not return `credential`, `password`, or `user`. Rotation invalidates the previous password immediately. If the one-time response is lost, rotate again.
+The action is `redis.user.rotate`; target is the username; metadata is `username` and `persisted`. Passwords, URLs, and CSRF values are never audited. If SETUSER succeeds but the audit insert fails, the handler returns `503` and does not return `credential`, `password`, or `user`. Rotation invalidates the previous password immediately. If the response is lost, reveal shows the new password; when it was not saved, rotate again.
+
+**GET `/api/v1/redis/users/{username}/connection` (REDIS-011).** Session cookie and `redis.read` (not `redis.credentials`). No CSRF. No query parameters. Other methods on `/connection` (no `/reveal`) are `405` `method_not_allowed`. The username is checked as on GET inspect. It decrypts nothing and writes no audit event. Responses are `Cache-Control: no-store`.
+
+```json
+{
+  "username": "project_a",
+  "saved_credential": { "status": "present", "reason": "" },
+  "masked_url": "redis://project_a:********@127.0.0.1:6380/0",
+  "reach": "server",
+  "request_id": "<32 lowercase hex>"
+}
+```
+
+| `saved_credential.status` | `reason` | Meaning |
+|---|---|---|
+| `present` | `""` | The vault has a password for this user. Whether Redis still takes it is checked by reveal, not here |
+| `missing` | `""` | The vault has none, or is one from 1.3 without the table |
+| `not_available` | `vault_unavailable` | There is no vault or no key for it, or the vault did not answer |
+
+`masked_url` and `reach` do not depend on that. They name the same place as `credential.urls` of create, and are **omitted** only when the address of Redis is not known.
+
+Unlike the list and the details, this route has no `state`: Redis that is not set up or does not answer is `503` `dependency_unavailable`. An invalid username is `400`, a protected user `403` `protected_resource`, an unknown one `404` `not_found`.
+
+**POST `/api/v1/redis/users/{username}/connection/reveal` (REDIS-011).** Session cookie, `redis.credentials` (not `redis.read`), and CSRF (`requireMutation`). Other methods on `/reveal` are `405` `method_not_allowed`. A body is ignored. No owner password is asked (AUTH-006 does not apply). Responses are `Cache-Control: no-store`.
+
+**Check order:**
+
+1. Middleware: session, `redis.credentials`, CSRF.
+2. Path username parse. Invalid → `400` `validation_error`, no Redis, no vault.
+3. `ACL LIST`: a protected user → `403` `protected_resource`; an unknown one → `404` `not_found`, **Not found**; no Redis → `503` `dependency_unavailable`.
+4. The vault. No row for this user → `404` `not_found`, **Redgres has no password for this user that works. Rotate makes a new one**. No vault, no key, no answer, or a row that cannot be decrypted → `503` `dependency_unavailable`, **The saved passwords are unavailable**.
+5. `ACL LIST` again: the SHA-256 of the saved password is compared with the hashes of this user. None fits → the same `404` as in step 4. So a password that somebody changed with `redis-cli`, or that came back with an old backup, is never shown. A user that is turned off still has its password.
+6. Audit `redis.user.reveal` with metadata `username`. When it cannot be written → `503`, and the password is **not** returned. Then `200`.
+
+What ends before step 6 writes no audit event.
+
+Success `200`:
+
+```json
+{
+  "resource": { "type": "redis_user", "name": "project_a" },
+  "credential": {
+    "username": "project_a",
+    "password": "<plaintext>",
+    "one_time": false,
+    "urls": { "primary": "redis://project_a:<plaintext>@127.0.0.1:6380/0", "reach": "server" }
+  },
+  "request_id": "<32 lowercase hex>"
+}
+```
+
+`urls` as on create. MCP tools: `redgres_redis_user_connection` and `redgres_reveal_redis_user_password`. In the interface: [UX.md, Connection URL](UX.md#connection-url).
 
 **GET `/api/v1/redis/presets`** requires a session cookie and the `redis.read` capability, and does not require CSRF. There is no Redis call and no audit event. The handler returns `200` even when the Redis adapter is nil or not configured. Other methods are `405` `method_not_allowed`. Missing session is `401` `unauthorized` with no `presets` or `state` keys. This GET is not a credential-bearing route.
 
@@ -1797,7 +1853,8 @@ Body:
 4. `username_confirmation` **exact** match to the parsed path username. Mismatch or empty → `400` `validation_error` with `fields.username_confirmation`, message `Type the exact Redis username to confirm deletion`, no Redis, **no audit**.
 5. AUTH-006: the separate persistent username + effective-client-IP reauth throttle atomically reserves a failure before `Verify` / `VerifyUnknown`. Wrong password and missing owner both perform password-cost work (after a successful reserve), persist a reauth failure, and return the same `403` `reauth_required`, message `Owner password is incorrect`, with failure audit action `redis.user.delete` metadata `username` only (never `reason: reauth`, never the password) and **no Redis**. Five recent failures cause subsequent attempts to return `429` `rate_limited` plus `Retry-After` without hashing; SQLite lookup or attempt-persistence failure returns `503` `dependency_unavailable`. Reauth rows are separate from login and IP-spray counts.
 6. `Service.DeleteUser`: protected (`default`, `admin`, `redact_admin`, configured admin `EqualFold`) → `403` `protected_resource`, message `This Redis user is protected`, failure audit, **no** `ACL DELUSER`. Then `GetUser` (`ACL LIST`); missing → `404` `not_found`, message `Not found`, failure audit, no DELUSER. Then one `ACLDelUser` (go-redis `ACLDelUser(ctx, username) *IntCmd` → `(int64, error)`). `n == 0` → `404` `Not found`, failure audit. Redis/adapter errors → `503` `dependency_unavailable` (same operator copy as other Redis mutations), never `err.Error()`, never `owner_password`.
-7. Success audit (`redis.user.delete`, metadata `username` and `persisted`) then `200`. Audit insert fail after DELUSER → `503` `dependency_unavailable` (user already gone; same fail-closed pattern as create/rotate).
+7. The saved password of the user is deleted from the vault (`DELETE FROM public.redis_credentials WHERE username = $1`), with 5 seconds at most. When that fails, the log says so and the answer stays the same; reveal never shows what is left, because Redis no longer knows the user, or a new one of that name has another password.
+8. Success audit (`redis.user.delete`, metadata `username` and `persisted`) then `200`. Audit insert fail after DELUSER → `503` `dependency_unavailable` (user already gone; same fail-closed pattern as create/rotate).
 
 Redis commands on this path: `ACL LIST` (existence) + `ACL DELUSER` + `ACL SAVE`. No `ACL SETUSER`, `CLIENT KILL`, `KEYS`, `DEL`, `FLUSH*`, generic `Do`. Official Redis `ACL DELUSER` deletes the user, terminates that user’s connections, cannot remove `default`, and returns the count deleted. Keys are not deleted.
 
@@ -1847,13 +1904,13 @@ Credential-bearing response shape:
     "username": "project_a",
     "password": "shown-only-in-this-response",
     "urls": { "primary": "redis://project_a:...@127.0.0.1:6380/0", "reach": "server" },
-    "one_time": true
+    "one_time": false
   },
   "request_id": "..."
 }
 ```
 
-PostgreSQL may report `one_time: false` only when the same credential remains intentionally recoverable from the encrypted vault. The response still receives no-store handling.
+`one_time` is `false` when the password lies encrypted in the vault and a reveal route can show it again. That is always so for PostgreSQL. For Redis it is `true` when the password [could not be saved](#saving-the-redis-password). The response receives no-store handling either way.
 
 ## Audit actions
 
@@ -1869,7 +1926,7 @@ postgres.rows.insert, postgres.rows.update, postgres.rows.delete
 postgres.credential.reveal, postgres.credential.rotate
 postgres.access
 redis.user.create, redis.user.update, redis.user.enable, redis.user.disable
-redis.user.rotate, redis.user.delete
+redis.user.reveal, redis.user.rotate, redis.user.delete
 redis.keys.update, redis.keys.expire, redis.keys.delete
 domain.token.set, domain.oauth.client, domain.oauth.connect
 domain.apply, domain.access.allow, domain.tls.issue, domain.confirm_reachable, domain.disconnect

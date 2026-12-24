@@ -18,7 +18,7 @@ Build a self-hosted, open-source control plane that safely manages one PostgreSQ
 
 - Signs in once and sees PostgreSQL, Redis, platform health, and recent audit activity.
 - Creates a PostgreSQL project database and restricted login, then copies direct and pooled URLs.
-- Creates a Redis project user with a safe preset and isolated key prefix, then copies a one-time URL.
+- Creates a Redis project user with a safe preset and isolated key prefix, then copies its URL, at once or later.
 - Rotates, disables, or deletes credentials with clear impact and confirmation.
 - Diagnoses connectivity without exposing administrator secrets.
 - Verifies backup freshness and follows an exact restore runbook.
@@ -87,10 +87,11 @@ Requirement IDs are stable. Implementation and test evidence belongs in [TRACEAB
 | REDIS-004 | Support safe presets. | `cache-read-write`, `read-only`, and queue-worker variants for Lists, Streams, and Sorted Sets have versioned explicit command lists and integration tests using representative workloads. |
 | REDIS-005 | Support custom permissions safely. | Every command/category expands through a versioned allow-list; administrative, scripting/module, config, shutdown, flush, ACL, dangerous keyspace, and future unknown commands fail closed. |
 | REDIS-006 | Update permissions without rotating password. | Key scope and command grants change; existing password remains valid; protected users cannot be modified. |
-| REDIS-007 | Enable/disable and rotate. | State changes preserve permissions; rotate invalidates the previous password immediately; credential response is one-time and `no-store`. |
+| REDIS-007 | Enable/disable and rotate. | State changes preserve permissions; rotate invalidates the previous password immediately; the new password is saved in the vault, or the answer says that it is shown only this once; credential response is `no-store`. |
 | REDIS-008 | Delete with guardrails. | Protected users cannot be deleted; exact username and owner reauthentication required; success/failure audited. |
 | REDIS-009 | Browse keys and values. | Keys are grouped by prefix and read in bounded steps; every type shows its entries; binary values are labelled and not damaged; values never reach logs, audit or search. |
 | REDIS-010 | Change keys and values. | Off until the owner allows it. Changes are reviewed first, need the owner password, keep expiry times, and are refused when the key changed since it was read; deletion lists the keys. |
+| REDIS-011 | Show the connection of an ACL user again. | Create and rotate save the password encrypted in the vault, after Redis has it; a vault that is missing or does not answer stops neither. GET returns only the masked URL, whether a password is saved, and from where the URL works; explicit POST reveal returns `no-store` and is audited without the secret. A password that Redis no longer takes is never shown. Protected users are refused. A user without a saved password gets one with rotate; delete removes it ([ADR-023](decisions/ADR-023-saved-redis-passwords.md)). |
 
 ### Operations
 

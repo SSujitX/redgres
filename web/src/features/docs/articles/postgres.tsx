@@ -522,7 +522,8 @@ export function Credentials() {
   return (
     <>
       <Lead>
-        PostgreSQL passwords are kept and can be shown again. Redis passwords are not: you see each one once.
+        Redgres saves the passwords it makes for databases and for Redis users in an encrypted vault, and can show them
+        again.
       </Lead>
       <H2>PostgreSQL passwords</H2>
       <p>
@@ -539,14 +540,23 @@ export function Credentials() {
       </Terms>
       <H2>Redis passwords</H2>
       <p>
-        Creating a user or rotating its password shows the password in that ticket only. Redis keeps a fingerprint of it,
-        and Redgres keeps nothing. If the password is lost, rotate it.
+        They lie in the same vault. On the page of a Redis user, <Ui>Copy</Ui> puts the whole URL into the clipboard, and{" "}
+        <Ui>Reveal</Ui> shows the password. Redis itself keeps only a fingerprint. Redgres compares it before it shows a
+        password, so you never get one that no longer works.
+      </p>
+      <p>
+        Users that were made with Redgres 1.3.0 or older have no saved password. <Ui>Rotate</Ui> makes a new one and saves
+        it, and the old one stops working. The same helps when somebody changed a password outside Redgres.
+      </p>
+      <p>
+        If the vault does not answer while you create or rotate, or on a server with the console alone, the password cannot
+        be saved. The ticket then says that it is shown once. If you lose it, rotate again.
       </p>
       <H2>Tickets</H2>
       <p>
         A ticket lives in the memory of this browser tab. Dismissing it, leaving the page or signing out clears it.
-        Before you leave a ticket whose password is shown only once, Redgres asks whether you have copied it. Redgres
-        never writes passwords to the storage of the browser.
+        If the password could not be saved, Redgres asks before you leave whether you have copied it. Redgres never writes
+        passwords to the storage of the browser.
       </p>
       <p>
         What you copy stays in the clipboard of your computer, outside Redgres. Copy something else afterwards if other
@@ -571,8 +581,8 @@ export function Credentials() {
       <Cmd id="postgres-terminate-user" />
       <H2>Do not lose the vault key</H2>
       <p>
-        The key that opens the vault is a file on this server, and no backup holds it. Without it the databases still
-        work, but no saved password can be shown again. Keep a copy:{" "}
+        The key that opens the vault is a file on this server, and no backup holds it. Without it the databases and Redis
+        still work, but no saved password can be shown again. Keep a copy:{" "}
         <DocLink to="files-settings" at="Keep the keys somewhere safe">
           Keep the keys somewhere safe
         </DocLink>

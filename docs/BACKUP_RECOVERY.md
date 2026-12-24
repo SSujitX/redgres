@@ -48,12 +48,12 @@ Sets live in `<REDGRES_BACKUP_CATALOG>/sets/<32 hex id>/`, directories 0700 and 
 |---|---|
 | `manifest.json` | Schema v1 manifest of this set, with paths relative to the set directory |
 | `postgres-globals.sql` | Roles, password hashes, grants and tablespaces from `pg_dumpall --globals-only` |
-| `postgres-NNNN.dump` | One custom-format dump per database, including `database_console_vault`, `postgres` and databases marked as a template, but not `template0` and `template1`. The manifest maps each file to its database name. The numbers have gaps when a database failed |
+| `postgres-NNNN.dump` | One custom-format dump per database, including `database_console_vault` (the encrypted passwords of project roles and Redis users), `postgres` and databases marked as a template, but not `template0` and `template1`. The manifest maps each file to its database name. The numbers have gaps when a database failed |
 | `redis.rdb` | The RDB written by a `BGSAVE` that this run started and saw succeed |
 | `redis-users.acl` | `ACL LIST` output: Redis users with password hashes |
 | `redgres.sqlite` | Consistent SQLite control state (section 7) |
 
-A set does **not** contain `/etc/redgres` (configuration, passwords, `secrets/legacy-vault-secret`), TLS keys, Cloudflare tokens, PostgreSQL configuration files, `template0` and `template1`, or extension packages. Without `legacy-vault-secret` the project passwords in the vault cannot be read again. Keep these files separately, encrypted, and not next to the sets.
+A set does **not** contain `/etc/redgres` (configuration, passwords, `secrets/legacy-vault-secret`), TLS keys, Cloudflare tokens, PostgreSQL configuration files, `template0` and `template1`, or extension packages. Without `legacy-vault-secret` the passwords in the vault, of project roles and of Redis users, cannot be read again. Keep these files separately, encrypted, and not next to the sets.
 
 **Tables of an extension.** Rows of a table that belongs to an extension are in a dump only if the extension asks for that. The role that created an extension can add a table of its own to it (`ALTER EXTENSION … ADD TABLE`), and `pg_dump` then leaves out the table and its rows. Redgres does not notice this, because PostGIS and `pg_cron` keep such tables too. Do not add project tables to an extension.
 
@@ -266,6 +266,8 @@ $COMPOSE up --detach
 Compose warns about orphan containers and a network still in use, because pgAdmin and Redis Insight belong to the same project. Ignore both warnings and do not use `--remove-orphans`.
 
 `up` starts Redis with the user file, so check it: `docker exec redgres-redis redis-cli PING` must answer `NOAUTH`, and the Redis users page must list the users of the set. Remove `$DATA.before-restore` when you are satisfied.
+
+The users have the passwords from the time of the backup, while the vault still holds the newest ones. For a user that was rotated or deleted in between, Redgres has no password that works, and does not show the other one: rotate it, and update its application.
 
 ### 8.5 Restore the Redgres control state
 

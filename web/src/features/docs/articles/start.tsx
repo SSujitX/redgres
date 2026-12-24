@@ -404,7 +404,9 @@ export function YourAccount() {
         <Term name="Password of a project user">
           For one database, used by an application. See <DocLink to="credentials" />.
         </Term>
-        <Term name="Password of a Redis ACL user">For one application in Redis. It is shown once.</Term>
+        <Term name="Password of a Redis ACL user">
+          For one application in Redis. It is saved as well. See <DocLink to="credentials" at="Redis passwords" />.
+        </Term>
         <Term name="Linux password or SSH key">Opens the server itself. Redgres does not know it.</Term>
       </Terms>
     </>

@@ -620,6 +620,10 @@ export function Restore() {
         Check it: Redis must answer NOAUTH, and <Ui>ACL users</Ui> must list your users. The old data stays in{" "}
         <code>/var/lib/redgres/redis/data.before-restore</code> until you delete it.
       </p>
+      <p>
+        The users have the passwords from the time of the backup. For one that you rotated or deleted since, Redgres has no
+        password that works: choose <Ui>Rotate</Ui> on the user, and put the new URL into its application.
+      </p>
       <Cmd id="redis-ping" />
       <H2>Restore the state of the console</H2>
       <p>
@@ -905,8 +909,8 @@ export function FilesSettings() {
       <Cmd id="postgres-reload" />
       <H2>Keep the keys somewhere safe</H2>
       <p>
-        No backup holds <code>/etc/redgres</code>. Without the vault key, the saved passwords of all databases are lost
-        after a loss of the server. Pack the directory, fetch it, and delete the file here.
+        No backup holds <code>/etc/redgres</code>. Without the vault key, the saved passwords of all databases and Redis
+        users are lost after a loss of the server. Pack the directory, fetch it, and delete the file here.
       </p>
       <Cmd id="files-secrets-copy" />
       <Example title="On your own computer">scp root@SERVER:/root/redgres-settings.tar.gz .</Example>

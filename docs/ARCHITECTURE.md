@@ -37,7 +37,8 @@ HTTP transport (one catalogue of routes; the console signs in with a session, a 
   ├── audit endpoints ────► audit service ────► control-state repository (SQLite)
   ├── status endpoint ────► platform.Collect ──► SQLite ping + postgresadmin.Ping + redisadmin.Ping
   ├── redis status endpoint ► redisadmin.Status ──► Ping RTT + INFO sections + DBSIZE
-  ├── redis users endpoints ► redisadmin.ListUsers/GetUser/CreateUser/UpdatePermissions/SetEnabled/RotateUser ──► ACL LIST + ACL SETUSER + ACL SAVE
+  ├── redis users endpoints ► redisadmin.ListUsers/GetUser/CreateUser/UpdatePermissions/SetEnabled/RotateUser/DeleteUser ──► ACL LIST + ACL SETUSER + ACL DELUSER + ACL SAVE
+  │                              └──────────────► postgresadmin, for the saved password (vault; section 9)
   ├── redis keys endpoints ► redisadmin.KeyGroups/ListKeys/ReadKey ──► SCAN + pipelined reads; EditKey/SetKeyExpiry/DeleteKeys ──► WATCH + MULTI/EXEC
   ├── redis presets endpoint ► redisadmin.NamedPresets (static catalog; no Redis)
   ├── redis commands endpoint ► redisadmin.AllowedCommands (static allow-list; no Redis)
@@ -54,7 +55,7 @@ HTTP transport (one catalogue of routes; the console signs in with a session, a 
   └── redis endpoints ────► redis use cases ───► Redis ACL adapter (go-redis)
 ```
 
-Dependency direction is inward: transport depends on use cases; use cases depend on interfaces; infrastructure adapters implement interfaces. `postgresadmin` and `redisadmin` do not import each other. Cross-system dashboard aggregation belongs in a platform/status service.
+Dependency direction is inward: transport depends on use cases; use cases depend on interfaces; infrastructure adapters implement interfaces. `postgresadmin` and `redisadmin` do not import each other. The saved password of a Redis user needs both, so the transport asks one after the other (`internal/httpapi/redis_connection_routes.go`). Cross-system dashboard aggregation belongs in a platform/status service.
 
 `internal/hostlogs` holds both sides of the logs page ([ADR-016](decisions/ADR-016-terminal-and-logs.md)). `redgres.service` may not read the logs of the server, so it asks a root helper over `/run/redgres-logs.sock`: one line of JSON with the ID of a source, one line back. `redgres-logs.socket` starts one sandboxed `redgres-logs@.service` per request; no root process waits between requests. The helper checks the caller and the request again, takes every path, unit and container from its own list, reads at most 50,000 lines, 32 MiB or 8 seconds, brings all formats to one (time, level, origin, text), hides secrets in the whole record and only then filters and cuts it. Positions are the cursor of the journal, the time of a container line, or the offset in a file with a hash of how that file begins; the hash finds the place again after `logrotate` copied and truncated the file.
 
@@ -176,7 +177,7 @@ How project data is reached:
 
 ### Redis
 
-Generated credential → `ACL SETUSER` → `ACL SAVE` → return once/no-store. Redgres does not persist the Redis user password; Redis keeps its SHA-256 hash in the ACL file. A failed save is reported as `acl_persisted: false`, because the change is live but would not survive a Redis restart. The connection URL names the public host and port when both are set, otherwise the place where Redgres reaches Redis; it never holds the administrator's name or password. Rotation is irreversible for the old password. If the response is lost, rotate again. If `SETUSER` succeeds but the audit insert fails, the credential is not returned.
+Generated credential → `ACL SETUSER` → `ACL SAVE` → encrypted row in the vault → return with no-store ([ADR-023](decisions/ADR-023-saved-redis-passwords.md)). Redis itself keeps the SHA-256 hash of the password in the ACL file. Redis comes first, so a vault that is missing or does not answer within 5 seconds stops nothing: the answer then says `one_time: true`, and the password is shown this once. Reveal compares the saved password with the hashes of `ACL LIST` (`redisadmin.HasPassword`) before it returns it, so a row that is out of date is never shown. Delete removes the row after the user. A failed `ACL SAVE` is reported as `acl_persisted: false`, because the change is live but would not survive a Redis restart. The connection URL names the public host and port when both are set, otherwise the place where Redgres reaches Redis; it never holds the administrator's name or password. Rotation is irreversible for the old password. If the response is lost, reveal shows the new one; if it was not saved, rotate again. If `SETUSER` succeeds but the audit insert fails, the credential is not returned.
 
 ## 10. Configuration
 
@@ -184,7 +185,7 @@ Variables name every setting, and files hold every secret. All of them, and what
 
 ## 11. Failure model
 
-- PostgreSQL unavailable: Redis management and audit remain available; PostgreSQL card reports degraded.
+- PostgreSQL unavailable: Redis management and audit remain available; PostgreSQL card reports degraded. The saved passwords of Redis users cannot be shown, and a new one is shown once.
 - Redis unavailable: PostgreSQL management and audit remain available; Redis card reports degraded.
 - SQLite unavailable: authentication, mutations, and audit-dependent actions fail closed; health reports failure.
 - Cloudflare unavailable: loopback services remain healthy but remote browser access is unavailable; raw DB services are independent.

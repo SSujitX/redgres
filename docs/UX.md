@@ -298,9 +298,21 @@ It answers what the applications store in Redis, and lets the owner correct it.
 - The list shows each user's preset, key prefix and states: **Disabled**, **Protected**, **Limited**.
 - Not set up, no answer, a refused password and a refused right have their own messages. None of them looks like an empty list.
 - An open user shows whether it is enabled, what its key prefix reaches in words, and its commands and categories. **Show these keys** opens the Keys page at that prefix.
+- Its connection URL stands right below the name and the actions, above its rules ([Connection URL](#connection-url)).
 - **Limited** means that Redgres cannot model the user's rules exactly. Saving new permissions replaces all of them.
 - Protected users can be read, not changed. The page says why.
 - Password hashes and raw ACL rules are never shown.
+
+### Connection URL
+
+It answers how a program connects as this user. The reasons are in [ADR-023](decisions/ADR-023-saved-redis-passwords.md).
+
+- One row, **URL**, with stars for the password. **Copy** fetches the real URL and puts it in the clipboard without showing it. The button then says **Copied**. If the browser refuses the clipboard, the credential ticket opens so that the owner can copy there.
+- Below it: "The copied URL contains the real password." A URL that works on this server only says so and leads to the documentation about SSH tunnels, because the port of Redis stays closed.
+- **Reveal**, in the row of actions, opens the ticket with the URL, the user name and the password. It changes nothing.
+- Copy and Reveal need a saved password. Without one the row has no **Copy**, there is no **Reveal**, and the page says why. Redgres has no password for this user that works: it was made with 1.3 or earlier, or its password was changed elsewhere. **Rotate** makes a new one and saves it, and the old one stops working. Or the vault cannot be reached now.
+- Whether the saved password still works is known only when it is fetched. When Redis no longer takes it, it is not shown, and the page says from then on that there is none.
+- A protected user has neither the row nor the button.
 
 ### Presets and custom permissions
 
@@ -311,14 +323,14 @@ It answers what the applications store in Redis, and lets the owner correct it.
 ### Create and edit
 
 - **Create ACL user** asks for a user name, a key prefix (suggested from the name) and a permission preset. The queue preset also asks for a queue type.
-- It is closed while a credential ticket is open, so a one-time password cannot be replaced.
-- Success opens a one-time ticket. Dismissing it opens the new user.
+- It is closed while a credential ticket is open, so a password that is shown only once cannot be replaced.
+- Success opens a ticket. Dismissing it opens the new user.
 - **Edit permissions** starts from the user's current settings and leaves the password alone. Stored commands outside the tested list are not carried over.
 
 ### Enable, disable, rotate, delete
 
 - **Disable** and **Enable** act at once, without a dialog.
-- **Rotate** asks for the typed user name. It opens a one-time ticket, and the old password stops working.
+- **Rotate** asks for the typed user name. It opens a ticket with the new password, which is saved, and the old one stops working.
 - **Delete** asks for the user name and the Redgres password. Open connections end; the user's keys stay in Redis.
 
 ### Changes that Redis did not save
@@ -330,22 +342,23 @@ It answers what the applications store in Redis, and lets the owner correct it.
 
 A ticket shows a real password. It opens after a create, a reveal or a rotation.
 
-- The PostgreSQL heading, **Connect as** and the project user, says what the ticket is for, and the text below says that the password can be **shown again**. The same holds for the pgAdmin login. The Redis heading says that the password is **shown once**.
+- The heading, **Connect as** and the project user or Redis user, says what the ticket is for, and the text below says that the password can be **shown again**: "Redgres can show this password again from the encrypted vault." The same holds for the pgAdmin login.
+- Only when the password of a Redis user could not be saved, because there is no vault or it did not answer, the heading says that it is **shown once**, and the text that it has to be copied now.
 - The connection URLs come first, because one of them is all an application needs. Username and password follow, for programs that ask for them one by one.
 - URLs that work on this server only say so below them. PostgreSQL leads to **Settings**, where access can be opened; Redis leads to the documentation about SSH tunnels, because its port stays closed.
 - Each value has its own **Copy**. If the browser blocks it, the ticket asks the owner to select the text and copy it.
 - Nothing is copied, downloaded or sent on its own.
 - The credential lives only in the memory of the open page. It never enters browser storage, the URL, search, the audit or any log, and the response is `no-store`.
-- **I have copied it** (**Done** for a password that stays saved), another selection, leaving the page, sign-out and session expiry remove it.
+- **Done** (**I have copied it** for a password that is shown only once), another selection, leaving the page, sign-out and session expiry remove it.
 - The system clipboard is outside Redgres. The ticket says that what is copied stays there.
 
 ### Before leaving a one-time password
 
-- While a Redis one-time password is open and not copied, leaving asks: **This password is shown only once. Leave without copying it?**
+- It concerns the password of a Redis user that could not be saved. While it is open and not copied, leaving asks: **This password is shown only once. Leave without copying it?**
 - **Stay** has the focus, and Escape means stay. **Leave** goes on and drops the password.
 - It is asked for another page, Back and Forward, another ACL user, **Change password** and **Sign out**. For closing or reloading the tab, the browser asks in its own words.
 - It is not asked once the password, or a URL that contains it, was copied.
-- It is not asked for PostgreSQL and pgAdmin tickets, because those can be revealed again.
+- It is not asked for any other ticket, because those passwords can be revealed again.
 - It is not asked when the session expires. The console closes at once.
 - `/` and Ctrl/Cmd+K do nothing while a one-time password is open.
 

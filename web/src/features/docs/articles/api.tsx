@@ -36,7 +36,7 @@ export function ApiKeys() {
           off.
         </Term>
         <Term name="Show and renew passwords">
-          Show the password of a database, or replace the password of a database or of a Redis user.
+          Show the saved password of a database or of a Redis user, or replace it.
         </Term>
         <Term name="Change and delete">
           Add, change and delete rows, empty tables, delete databases, change and delete Redis keys, delete Redis users.

@@ -49,7 +49,7 @@ Tagline: **One secure control plane for PostgreSQL and Redis.**
 
 - All source-system capabilities marked “must preserve” have passing parity tests.
 - Existing PostgreSQL vault records decrypt in Go without mutation.
-- Credential responses are one-time/no-store and absent from logs, audit, SQLite, and frontend persistence.
+- Credential responses are no-store, and the passwords in them are absent from logs, audit, SQLite, and frontend persistence.
 - Fresh selections and existing-service adoption pass the complete release-owned matrix in [COMPATIBILITY.md](COMPATIBILITY.md), including version/capability detection and exact artifact reporting.
 - Existing PostgreSQL adoption proves preserve-by-default behavior; every claimed optional PostgreSQL capability has exact package, named-database, restart and restore evidence under [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md).
 - PostgreSQL, Redis, and Redgres state can be restored into an isolated test host from documented backups.

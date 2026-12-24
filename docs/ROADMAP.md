@@ -19,7 +19,7 @@ Roadmap items are not implementation claims. Each milestone exits only through t
 ## M2 — Redis parity
 
 - Explicit command allow-list and versioned presets.
-- One-time/no-store credential handling.
+- No-store credential handling; the passwords are saved in the vault since 1.4 ([ADR-023](decisions/ADR-023-saved-redis-passwords.md)).
 - ACL management and the Redis 8.2/8.8 TLS integration matrix defined in [COMPATIBILITY.md](COMPATIBILITY.md).
 - Migration from legacy Redact without importing runtime SQLite blindly.
 

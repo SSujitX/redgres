@@ -170,6 +170,13 @@ export function Troubleshooting() {
         <Cmd id="redis-memory" />
         <Cmd id="redis-persistence" />
       </Case>
+      <Case see="“Redgres has no password for this user that works”">
+        <p>
+          The user was made with Redgres 1.3.0 or older, or its password was changed outside Redgres. Choose{" "}
+          <Ui>Rotate</Ui> to make a new one, which is saved. The old one stops working, so put the new URL into your
+          application at once.
+        </p>
+      </Case>
       <Case see="Redis users are gone after a restart">
         <p>
           This server keeps them only in memory. Make them again, and turn on the file:{" "}
@@ -361,7 +368,7 @@ export function Words() {
         <Term name="Ticket">The window that shows a password after you created, revealed or rotated it.</Term>
         <Term name="TLS">The encryption of connections. PostgreSQL calls it SSL.</Term>
         <Term name="Transaction">Several changes that happen together or not at all.</Term>
-        <Term name="Vault">The encrypted store of the PostgreSQL passwords.</Term>
+        <Term name="Vault">The encrypted store of the passwords of databases and Redis users.</Term>
       </Terms>
       <p>
         Missing a word? <DocLink to="what-redgres-does" /> explains the parts of the server.

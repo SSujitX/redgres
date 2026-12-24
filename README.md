@@ -195,7 +195,7 @@ curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh |
 
 **Redgres does not run right after this.** It does not know your databases yet, so the installer ends with an error code and prints what to do: create a PostgreSQL user for it, put the two passwords into files, name both connections in `/etc/redgres/redgres.env`, create the owner, and start it with `sudo systemctl enable --now redgres`.
 
-This way also sets up no password vault. The console shows your databases, but it cannot create or copy one, nor show or change its password. Only the full installation can do that.
+This way also sets up no password vault. The console shows your databases, but it cannot create or copy one, nor show or change its password. The password of a Redis user is shown once there, when you create or rotate it. Only the full installation can save passwords.
 
 It also installs no `cloudflared` and no certificate helper. **Domain & Network** can then create the DNS records, tunnel, and Access apps at Cloudflare, but the hostnames do not reach this server and it cannot issue certificates. Use the full installation for a working domain, or the way in through SSH that [First sign-in](#first-sign-in) describes.
 

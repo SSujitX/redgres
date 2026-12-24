@@ -5,9 +5,9 @@
 | Store | Contains | Must not contain |
 |---|---|---|
 | Redgres SQLite | Owner hash, the hash and the end of one setup link while there is no owner, hashed session and CSRF tokens, sign-in attempts, hashes of API keys, audit events without secrets, operations, change switches, how much is kept, the domain that is set up | Project passwords, credential URLs, admin URLs, TLS/private keys, Cloudflare tokens |
-| PostgreSQL cluster | Project databases/roles and legacy `database_console_vault` | Redgres browser sessions or Cloudflare credentials |
+| PostgreSQL cluster | Project databases/roles and `database_console_vault` with the encrypted passwords of project roles and Redis ACL users | Redgres browser sessions or Cloudflare credentials |
 | Redis data volume | Application Redis data, RDB/AOF state | Redgres owner password or Cloudflare credentials |
-| Redis ACL file (`users.acl` in the data volume) | Redis ACL users with password hashes and rules | Plaintext issued project passwords |
+| Redis ACL file (`users.acl` in the data volume) | Redis ACL users with password hashes (SHA-256) and rules | Plaintext issued project passwords |
 | `/etc/redgres` | Settings, the passwords with which Redgres signs in to PostgreSQL and Redis, the originals of the pgAdmin login, the key of the vault | Passwords of projects |
 | `/var/lib/redgres/secrets` | Cloudflare tokens and OAuth app, token of the tunnel, copies of the pgAdmin login | Passwords of projects or of the owner |
 | `/var/lib/redgres/backups` | Backup sets: all application data, PostgreSQL and Redis password hashes, encrypted vault rows, SQLite control state, manifests (0700/0600; `redgres` owns the manifests and the dumps of databases that `redgres_admin` may drop, `root` the rest) | The vault key, configuration, off-host credentials, plaintext passwords |
@@ -25,7 +25,7 @@
 4. PostgreSQL project passwords: encrypted in the legacy-compatible PostgreSQL vault; revealed only through explicit action.
 5. Legacy vault key material: current Python `SESSION_SECRET`; must remain stable and root-protected throughout migration.
 6. Redis administrator URL and password: a file that the web process reads; never displayed.
-7. Redis project passwords: shown only on create and rotate, not kept by Redgres. The owner password in the body of a request that destroys or changes data is class 1: it is never logged, audited, cached, stored or returned.
+7. Redis project passwords: encrypted in the same vault since 1.4 ([ADR-023](decisions/ADR-023-saved-redis-passwords.md)), in a table of their own; revealed only through explicit action, and only while Redis still takes them. One that could not be saved is shown on create or rotate and then kept nowhere. The owner password in the body of a request that destroys or changes data is class 1: it is never logged, audited, cached, stored or returned.
 8. Cloudflare tunnel token: a file of the web process; the connector gets a copy from systemd ([CLOUDFLARED.md](CLOUDFLARED.md)).
 9. Cloudflare OAuth access/refresh tokens: files of the web process, issued by the self-created minimal-scope OAuth app (or a per-zone API token as fallback); authorize the DNS/TLS/tunnel/Access API calls. Never in SQLite, browser storage, logs, or audit.
 10. Cloudflare Certbot DNS token: the app writes `/var/lib/redgres/secrets/certbot-dns.ini`; the fixed root helper validates it with no-follow/bounded reads and atomically snapshots only the strict token line to `/var/lib/redgres-tls/certbot-dns.ini` (`root:root 0600`) for Certbot renewal. A normal issue/reuse refreshes the snapshot. Domain disconnect deletes the root snapshot after acknowledged cleanup but preserves the certificate lineage/cooldown; full uninstall deletes both.
@@ -45,11 +45,11 @@ All credential-bearing endpoints:
 - use `Cache-Control: no-store, max-age=0` and `Pragma: no-cache` defense-in-depth;
 - use `Referrer-Policy: no-referrer` globally;
 - never include the credential in URL/query/path, redirects, request IDs, error metadata, metrics, audit records, or logs;
-- return a fixed schema with explicit “one-time” semantics;
+- return a fixed schema in which `one_time` says whether the password can be shown again;
 - clear frontend memory when dismissed, on logout, route change, or another target selection;
 - do not support browser autofill or persistence, except the owner password on sign-in, setup and password change, which a password manager may keep.
 
-PostgreSQL reveal is repeatable only because an encrypted vault entry exists. Redis create returns a one-time password and a URL with it. Redgres does not persist that password. Redis reveal is impossible; rotate again if lost. pgAdmin reveal is repeatable from the server password file (vault-like UI copy). The launch ticket in `launch_url` is not a password.
+PostgreSQL and Redis reveal are repeatable only because an encrypted vault entry exists. Redis create and rotate return the password and a URL with it, and save it in the vault. Without a vault, or when it does not answer, they return `one_time: true`: the password is shown this once, and a lost one is replaced by another rotation. Redis reveal shows a password only when its SHA-256 is among those that Redis has for the user. pgAdmin reveal is repeatable from the server password file (vault-like UI copy). The launch ticket in `launch_url` is not a password.
 
 ## Legacy Fernet compatibility
 
@@ -91,6 +91,21 @@ DO UPDATE SET encrypted_password = EXCLUDED.encrypted_password, updated_at = now
 ```
 
 - **Drop** deletes the row only after the role is gone, because the vault is kept by role and not by database.
+
+The passwords of Redis ACL users lie beside them, with the same key and format, in a table of their own, because a Redis user and a role can have the same name ([ADR-023](decisions/ADR-023-saved-redis-passwords.md)):
+
+```text
+Table: public.redis_credentials
+Primary key: username text
+Ciphertext: encrypted_password text (ASCII Fernet token)
+Timestamp: updated_at timestamptz
+```
+
+- The installer makes the table. In a vault from 1.3 the first saved password does.
+- **Create and rotate** of a user write the row after Redis has the password, in place of an earlier one, with 5 seconds at most. When that fails, the user or the rotation stays.
+- **Reveal** decrypts the row and compares the SHA-256 of the password with `ACL LIST` before it shows it.
+- **Delete** of a user deletes the row after Redis has deleted the user. One that stays behind is never shown.
+- Neither the older console nor Redgres 1.3 knows this table; both leave it alone.
 
 Do not rotate or repurpose the legacy secret in the same change as the application migration. A future dedicated key/versioned envelope needs an ADR and reversible migration tool.
 

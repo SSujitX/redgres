@@ -283,7 +283,7 @@ Identify all consumers, rotate through guarded workflow, update secret stores/de
 
 ### PostgreSQL administrator/vault secret
 
-Contain Redgres service, preserve encrypted vault and evidence, rotate admin credential with least privilege, update protected file, verify. If legacy vault secret is exposed, plan versioned vault re-encryption; changing it alone makes old records unreadable.
+Contain Redgres service, preserve encrypted vault and evidence, rotate admin credential with least privilege, update protected file, verify. If legacy vault secret is exposed, plan versioned vault re-encryption; changing it alone makes old records unreadable. If somebody may have the vault as well, rotate every password in it: those of the project roles and those of the Redis ACL users.
 
 ### Redis project/admin
 

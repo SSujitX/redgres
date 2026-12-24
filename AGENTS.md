@@ -27,7 +27,7 @@ Read-only parity sources are `D:\code\github\database-app` (PostgreSQL) and `D:\
 | Product/acceptance | `docs/PRD.md`; `docs/TRACEABILITY.md` |
 | HTTP/API, API keys, MCP | `docs/API.md`; `docs/ARCHITECTURE.md`; ADR-017; `internal/httpapi/catalogue.go`; security route when sensitive |
 | Go/data flow | `docs/ARCHITECTURE.md`; `docs/COMPATIBILITY.md`; `docs/SOURCE_SYSTEMS.md` only for parity; ADR for durable decisions |
-| Auth/secrets/destructive actions | `docs/SECURITY.md`; `docs/DATA_AND_SECRETS.md`; governing ADR |
+| Auth/secrets/destructive actions | `docs/SECURITY.md`; `docs/DATA_AND_SECRETS.md`; ADR-004 and ADR-023 vault; governing ADR |
 | Rows, Redis keys, switches | ADR-015; `docs/API.md` |
 | Server features and root helpers | ADR-016 terminal, logs; ADR-018 space for logs; ADR-019 PostgreSQL for other computers; ADR-020 live stats, updates; `docs/SECURITY.md` section 8; `docs/OPERATIONS.md` |
 | React/UI | `.agents/skills/redgres-ui-design/SKILL.md`; `docs/UX.md`; `docs/UI_DESIGN_SYSTEM.md`; affected API |

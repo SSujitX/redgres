@@ -92,9 +92,21 @@ export function RedisAclUsers() {
         </li>
         <li>Choose a permission preset.</li>
         <li>
-          Copy the password from the ticket, then choose <Ui>I have copied it</Ui>. It is shown only this once.
+          Copy the URL from the ticket into the settings of your application, then choose <Ui>Done</Ui>. The password is
+          saved in the encrypted vault, so you can see it again.
         </li>
       </ol>
+      <H2>Open and connect</H2>
+      <p>
+        Choose a user in the list. Its <Ui>URL</Ui> stands below the name. It shows stars in place of the password, and{" "}
+        <Ui>Copy</Ui> puts in the real one. It works for programs on this server. <DocLink to="redis-connect" /> goes
+        through every step, also for an application on another machine.
+      </p>
+      <p>
+        If the page says that Redgres has no password for this user that works, the user was made with Redgres 1.3.0 or
+        older, or somebody changed its password outside Redgres. <Ui>Rotate</Ui> makes a new one and saves it. The old
+        one stops working then, so put the new URL into your application at once.
+      </p>
       <H2>Which preset?</H2>
       <Terms>
         <Term name="Cache read/write">For caches and sessions: read, write, delete, set the expiry.</Term>
@@ -114,7 +126,11 @@ export function RedisAclUsers() {
       <H2>Change a user</H2>
       <Terms>
         <Term name="Edit permissions">Changes the key prefix and the commands. The password stays the same.</Term>
-        <Term name="Rotate">Makes a new password and shows it once. The old one stops working immediately.</Term>
+        <Term name="Reveal">Shows the saved password. Nothing changes.</Term>
+        <Term name="Rotate">
+          Makes a new password and saves it. The old one stops working immediately, so change it in every application that
+          signs in as this user. You type the user name to confirm.
+        </Term>
         <Term name="Disable">Blocks new sign-ins until you enable the user again. Open connections stay.</Term>
         <Term name="Delete">
           Removes the user and ends its connections. Its keys stay. You type the user name and your Redgres password to
@@ -143,9 +159,31 @@ export function RedisConnect() {
   return (
     <>
       <Lead>
-        Redis answers on this server only, on port 6380. An application needs a Redis ACL user with its password, and has
-        to begin its keys with the prefix of that user. The ticket of a new user shows the whole URL, once.
+        Redis answers on this server only, on port 6380. An application needs the URL of a Redis ACL user, and has to begin
+        its keys with the prefix of that user.
       </Lead>
+      <H2>In four steps</H2>
+      <ol>
+        <li>
+          Create a user for the application on <Ui>ACL users</Ui>. Give it a key prefix, such as <code>shop</code>. See{" "}
+          <DocLink to="redis-acl-users" at="Create a user" />.
+        </li>
+        <li>
+          Copy its URL, from the ticket or later from the page of the user. The copied URL contains the real password. Put
+          it into the settings of your application, not into its source code.
+        </li>
+        <li>
+          Let the application begin every key with the prefix and a colon, such as <code>shop:cart:81</code>. Redis refuses
+          every other key. Some libraries have a setting that puts the prefix in front.
+        </li>
+        <li>
+          If the application runs on another machine, start an SSH tunnel there first:{" "}
+          <DocLink to="redis-connect" at="From another machine">
+            From another machine
+          </DocLink>
+          . The URL stays the same.
+        </li>
+      </ol>
       <H2>What is reachable from where</H2>
       <Terms>
         <Term name="On this server">
@@ -167,24 +205,24 @@ export function RedisConnect() {
       <H2>From another machine</H2>
       <Example title="On the other machine">ssh -N -L 6380:127.0.0.1:6380 root@SERVER</Example>
       <p>
-        SERVER is the address of this server. While the command runs, use <code>127.0.0.1</code> and port{" "}
-        <code>6380</code> on that machine. Every request travels through the tunnel, so a cache is slower than on the same
-        server.
+        SERVER is the address of this server. While the command runs, the copied URL works on that machine as well, because
+        the tunnel answers there on <code>127.0.0.1</code> and port <code>6380</code>. If this port is taken there, write{" "}
+        <code>-L 16380:127.0.0.1:6380</code> and change the port in the URL to 16380.
+      </p>
+      <p>
+        Every request travels through the tunnel, so a cache is slower than on the same server. For an application that runs
+        day and night, let a service start the tunnel, with an SSH user of its own that may do nothing else.
       </p>
       <H2>Examples</H2>
       <p>
-        Replace ACL_USER, and begin the keys with your own prefix. The password comes from the environment variable{" "}
-        <code>REDIS_PASSWORD</code>.
+        Most libraries take the whole URL. Put the copied one into the environment variable <code>REDIS_URL</code>, and
+        begin the keys with your own prefix instead of <code>shop:</code>.
       </p>
-      <Example title="As a URL">redis://ACL_USER:PASSWORD@127.0.0.1:6380</Example>
+      <Example title="As a URL">redis://ACL_USER:PASSWORD@127.0.0.1:6380/0</Example>
       <Example title="Node.js with redis">
         {`import { createClient } from "redis";
 
-const client = createClient({
-  username: "ACL_USER",
-  password: process.env.REDIS_PASSWORD,
-  socket: { host: "127.0.0.1", port: 6380 },
-});
+const client = createClient({ url: process.env.REDIS_URL });
 client.on("error", console.error);
 
 await client.connect();
@@ -193,35 +231,32 @@ await client.set("shop:hello", "world", { EX: 60 });`}
       <Example title="Node.js with ioredis">
         {`import Redis from "ioredis";
 
-const redis = new Redis({
-  host: "127.0.0.1",
-  port: 6380,
-  username: "ACL_USER",
-  password: process.env.REDIS_PASSWORD,
-  keyPrefix: "shop:",
-});`}
+const redis = new Redis(process.env.REDIS_URL, { keyPrefix: "shop:" });
+await redis.set("hello", "world", "EX", 60);`}
       </Example>
+      <p>
+        <code>keyPrefix</code> puts the prefix in front of every key, so the application writes <code>hello</code> and Redis
+        gets <code>shop:hello</code>.
+      </p>
       <Example title="Python with redis">
         {`import os
 import redis
 
-r = redis.Redis(
-    host="127.0.0.1",
-    port=6380,
-    username="ACL_USER",
-    password=os.environ["REDIS_PASSWORD"],
-    decode_responses=True,
-)
+r = redis.Redis.from_url(os.environ["REDIS_URL"], decode_responses=True)
 r.set("shop:hello", "world", ex=60)`}
       </Example>
       <Example title="Go with go-redis">
-        {`rdb := redis.NewClient(&redis.Options{
-	Addr:     "127.0.0.1:6380",
-	Username: "ACL_USER",
-	Password: os.Getenv("REDIS_PASSWORD"),
-})
-err := rdb.Set(ctx, "shop:hello", "world", time.Minute).Err()`}
+        {`options, err := redis.ParseURL(os.Getenv("REDIS_URL"))
+if err != nil {
+	panic(err)
+}
+rdb := redis.NewClient(options)
+err = rdb.Set(ctx, "shop:hello", "world", time.Minute).Err()`}
       </Example>
+      <p>
+        Some programs ask for each part by itself, like the next one. Replace ACL_USER with the name of the user, and put its
+        password into <code>REDIS_PASSWORD</code>. <Ui>Reveal</Ui> on the page of the user shows both.
+      </p>
       <Example title="PHP with phpredis">
         {`$redis = new Redis();
 $redis->connect('127.0.0.1', 6380);
