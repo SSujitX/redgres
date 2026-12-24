@@ -2,7 +2,8 @@
 # Embed the block for foreign folders of deploy/lib/common.sh into the scripts that
 # run without the libraries, deploy/systemd/bootstrap-ufw-remove.sh into scripts/install-summary.sh and
 # uninstall.sh, then scripts/install-summary.sh into install.sh, upgrade.sh, and
-# install-dev.sh, and deploy/lib/ui.sh with scripts/install-common.sh into the two that install.
+# install-dev.sh, deploy/lib/ui.sh into the two that install and into uninstall.sh, and
+# scripts/install-common.sh into the two that install.
 # The public scripts run through curl | bash and need every copy inline.
 set -euo pipefail
 
@@ -88,6 +89,7 @@ for name in scripts/install-summary.sh deploy/systemd/issue-tls.sh deploy/system
 done
 sync_file "${SRC}" "${HELPER_BEGIN}" "${HELPER_END}" embed_helper
 sync_file "${ROOT}/uninstall.sh" "${HELPER_BEGIN}" "${HELPER_END}" embed_helper
+sync_file "${ROOT}/uninstall.sh" "${UI_BEGIN}" "${UI_END}" embed_ui
 
 for name in install.sh upgrade.sh install-dev.sh; do
   target="${ROOT}/${name}"

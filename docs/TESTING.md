@@ -90,7 +90,7 @@ The installer accepts a system only after this cycle passed on a host with syste
 5. Rollback to the first version, and update again.
 6. A backup with its restore test, and the hourly shortening of the logs.
 7. The API of the console against the running services: databases, roles, rows, keys, users, backups, logs, terminal, access from other computers, updates and clean-up. Data from before the first step is still there.
-8. Uninstall: no unit, file, account, or package of Redgres is left. Then a second fresh install.
+8. Uninstall: the server is what it was before step 1. `deploy/tests/host_state.sh save FOLDER` writes down every file with its checksum, packages, accounts, units, firewall rules, kernel settings, Docker, ports and the hostname; `host_state.sh compare BEFORE AFTER` prints what differs and ends with 1 when something has no known reason. The reasons are in that script: logs, lists and caches of the system, and its updates. Then a second fresh install.
 9. Steps 1 to 8 run in containers, which share the kernel of their host and have no SELinux. So [`systems.yml`](../.github/workflows/systems.yml) repeats the cycle on a virtual machine for every system, on GitHub, with the official cloud image, a kernel and a firewall of its own. `deploy/tests/vm/run.sh` installs, uses the console, opens PostgreSQL for one other computer, installs the updates of the system, restarts the machine from the console, updates Redgres, goes back, and uninstalls. On AlmaLinux SELinux is enforcing: no denial (`ausearch`) since the start of the machine, and no file of Redgres whose label is not the one of the policy. Not part of it: steps 2 and 4, the second fresh install, a public address, a domain, and a rented server.
 
 ## Required commands

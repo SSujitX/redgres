@@ -361,25 +361,30 @@
         <div class="words">
           <h2 id="remove">Remove it</h2>
           <p>
-            Use SSH for this, not the terminal of the console. PostgreSQL clusters that Redgres did not create are kept in
-            both cases.
+            Use SSH for this, not the terminal of the console. One command shows what is on the server and asks: cancel,
+            only the console, or everything. For everything you type the name of the server.
           </p>
         </div>
         <div class="about">
           <div class="command">
             <div class="command-head">
-              <span id="remove-app-name">Only the application. Databases, settings and backups stay</span>
-              <button type="button" class="copy" data-copy="remove-app" aria-describedby="remove-app-name" hidden>Copy</button>
-            </div>
-            <pre><code id="remove-app">curl <span>-fsSL</span> https://raw.githubusercontent.com/<wbr />SSujitX/<wbr />redgres/<wbr />master/<wbr />uninstall.sh | sudo bash <span>-s</span> <span>--</span> <span>-y</span> <span>--app-only</span></code></pre>
-          </div>
-          <div class="command">
-            <div class="command-head">
-              <span id="remove-all-name">Everything Redgres created, with its data and backups. It lists them and asks first</span>
+              <span id="remove-all-name">Shows what is there, then asks</span>
               <button type="button" class="copy" data-copy="remove-all" aria-describedby="remove-all-name" hidden>Copy</button>
             </div>
             <pre><code id="remove-all">curl <span>-fsSL</span> https://raw.githubusercontent.com/<wbr />SSujitX/<wbr />redgres/<wbr />master/<wbr />uninstall.sh | sudo bash</code></pre>
           </div>
+          <div class="command">
+            <div class="command-head">
+              <span id="remove-app-name">For scripts, without a question: only the console. Databases, settings and backups stay</span>
+              <button type="button" class="copy" data-copy="remove-app" aria-describedby="remove-app-name" hidden>Copy</button>
+            </div>
+            <pre><code id="remove-app">curl <span>-fsSL</span> https://raw.githubusercontent.com/<wbr />SSujitX/<wbr />redgres/<wbr />master/<wbr />uninstall.sh | sudo bash <span>-s</span> <span>--</span> <span>-y</span> <span>--app-only</span></code></pre>
+          </div>
+          <p>
+            After "everything" the server is what it was before the installation. There is no way back, so copy the
+            backups to another place first. Docker, PostgreSQL and the other programs go only if Redgres brought them and
+            nothing else needs them. What belongs to others stays, and the end says so.
+          </p>
         </div>
       </section>
 

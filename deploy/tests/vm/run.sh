@@ -162,7 +162,7 @@ rehearse() {
   say "${system}, Redgres ${versions[0]} and ${versions[1]}"
   download || { echo 'not ok the image'; return 1; }
   network && boot && wait_for_vm || return 1
-  tar -C "${here}" -cf - inside.sh console.py | vm 'mkdir -m 700 vm && tar --no-same-owner -xf - -C vm && chmod 755 vm/*' &&
+  tar -C "${here}" -cf - inside.sh console.py -C .. host_state.sh | vm 'mkdir -m 700 vm && tar --no-same-owner -xf - -C vm && chmod 755 vm/*' &&
     tar -C "${releases}" -cf - . | vm 'mkdir -m 700 release && tar --no-same-owner --no-overwrite-dir -xf - -C release && chmod 600 release/*' || return 1
 
   step 'the machine' ./vm/inside.sh prepare "https://github.com/${GITHUB_REPOSITORY}" "${GITHUB_SHA}" || return 1

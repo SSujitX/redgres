@@ -267,27 +267,33 @@ A rollback changes the application only. It does not undo anything in PostgreSQL
 
 ## Uninstall
 
-Over SSH, not in the terminal of the console. Copy the backups to another place first if you want to keep them.
-
-Everything Redgres created, with its PostgreSQL and Redis data. It lists the clusters and databases it will delete and asks:
+Over SSH, not in the terminal of the console:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/uninstall.sh | sudo bash
 ```
 
-The same without the question:
+It lists what is on this server: the databases with their size, Redis, the backups, the programs that came with Redgres. Then you choose:
+
+- **Cancel.** Nothing is changed.
+- **Only the console, keep the databases.** PostgreSQL, Redis, the settings, the saved passwords, the backups and the Cloudflare Tunnel stay. `install.sh` with `--app-only` puts the console back on top.
+- **Everything.** You type the name of the server to confirm. There is no way back, so copy `/var/lib/redgres/backups` to another place first if you want to keep it.
+
+After "Everything" the server is what it was before the installation. Docker, PostgreSQL, PgBouncer and the packages that came with them go only if Redgres brought them and nothing else needs them. Databases, containers and packages of others stay, and the end says what stays and why. A clone of this repository at `/root/redgres` or `~/redgres` is deleted, too.
+
+If you installed with 1.3.0 or older, Docker and the packages that came with it stay, because that installer did not write down what was there before. The end shows the commands that remove them.
+
+To see the whole list without changing anything, add `--list`. For scripts, without a question:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/uninstall.sh | sudo bash -s -- -y
 ```
 
-Only the application. The databases, the settings, the state, the secrets and the Cloudflare Tunnel stay:
-
 ```bash
 curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/uninstall.sh | sudo bash -s -- -y --app-only
 ```
 
-PostgreSQL clusters, Redis and PgBouncer that Redgres did not create are kept, with their packages. To delete **every** PostgreSQL cluster on the server as well, add `--purge-all-databases`. The full removal also deletes a clone of this repository at `/root/redgres` or `~/redgres`, and the clone that contains `uninstall.sh` if you ran it from one.
+The first removes everything, the second only the console. To delete **every** PostgreSQL cluster on the server, also those that Redgres did not create, add `--purge-all-databases`.
 
 ## Security in plain words
 

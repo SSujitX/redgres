@@ -1924,7 +1924,7 @@ else
 fi
 
 # Independent suites; each uses its own temporary directory.
-suites='ufw_helper_test.sh release_retry_test.sh install_state_test.sh uninstall_scope_test.sh one_command_test.sh'
+suites='ufw_helper_test.sh release_retry_test.sh install_state_test.sh uninstall_scope_test.sh uninstall_question_test.sh one_command_test.sh'
 for suite in ${suites}; do
   PATH="${original_path}" bash "${tests_dir}/${suite}" >"${tmpdir}/${suite}.out" 2>&1 &
   printf '%s\n' "$!" >"${tmpdir}/${suite}.pid"
@@ -1976,7 +1976,7 @@ uninstall_purge_err="$(
     redgres_uninstall_enter_safe_cwd
     [[ "$(pwd)" != "${cwd_jail}" ]]
   )
-  grep -q '\[8/8\]' "${deploy_dir%/*}/uninstall.sh"
+  grep -q "redgres_uninstall_step 'Files, accounts and settings' step_files" "${deploy_dir%/*}/uninstall.sh"
   grep -q 'redgres_uninstall_enter_safe_cwd' "${deploy_dir%/*}/uninstall.sh"
   grep -q 'redgres_uninstall_remove_postgres_leftovers' "${deploy_dir%/*}/uninstall.sh"
   grep -q 'leaving /var/lib/postgresql for retry' "${deploy_dir%/*}/uninstall.sh"
@@ -2006,9 +2006,9 @@ uninstall_purge_err="$(
   grep -q 'dpkg --configure -a' "${deploy_dir%/*}/uninstall.sh"
   grep -q 'redgres_uninstall_list_installed_target_packages' "${deploy_dir%/*}/uninstall.sh"
   grep -q 'some packages are still installed' "${deploy_dir%/*}/uninstall.sh"
-  grep -A2 'Removing PostgreSQL clusters' "${deploy_dir%/*}/uninstall.sh" | grep -q redgres_uninstall_repair_dpkg
-  grep -A3 'Removing PostgreSQL clusters' "${deploy_dir%/*}/uninstall.sh" | grep -q purge_postgresql
-  grep -A1 'Removing leftover packages' "${deploy_dir%/*}/uninstall.sh" | grep -q redgres_uninstall_enter_safe_cwd
+  grep -A1 '^step_postgresql() {' "${deploy_dir%/*}/uninstall.sh" | grep -q redgres_uninstall_repair_dpkg
+  grep -A2 '^step_postgresql() {' "${deploy_dir%/*}/uninstall.sh" | grep -q purge_postgresql
+  grep -A2 '^step_programs() {' "${deploy_dir%/*}/uninstall.sh" | grep -q redgres_uninstall_enter_safe_cwd
   (
     repair_log="${tmpdir}/uninstall-dpkg-repair.log"
     : >"${repair_log}"
@@ -3356,12 +3356,13 @@ uninstall_tls_rc=0
   grep -q '/usr/bin/certbot delete' "${deploy_dir%/*}/uninstall.sh"
   ! grep -q 'purge_tls_certs || exit 1' "${deploy_dir%/*}/uninstall.sh"
   ! grep -q 'remote_cloudflare_disconnect || exit 1' "${deploy_dir%/*}/uninstall.sh"
-  grep -q 'Warning: Certbot lineage cleanup could not be verified; continuing local purge' "${deploy_dir%/*}/uninstall.sh"
-  grep -q 'Warning: Cloudflare cleanup was not confirmed; continuing local purge' "${deploy_dir%/*}/uninstall.sh"
-  grep -q 'CF_REMOTE_INCOMPLETE=1' "${deploy_dir%/*}/uninstall.sh"
+  # Both only tell the owner, and the removal goes on.
+  grep -A1 "redgres_uninstall_note 'certbot could not delete the certificate" "${deploy_dir%/*}/uninstall.sh" | grep -q 'return 0'
+  grep -A2 "redgres_uninstall_note 'Cloudflare did not confirm that everything is gone" "${deploy_dir%/*}/uninstall.sh" | grep -q 'return 0'
   ! grep -q 'source "${snap}"' "${deploy_dir%/*}/uninstall.sh"
   grep -q 'json.dump' "${deploy_dir%/*}/uninstall.sh"
-  grep -q 'redgres_quiesce_domain_tls || exit 1' "${deploy_dir%/*}/uninstall.sh"
+  grep -q 'redgres_quiesce_domain_tls || return 1' "${deploy_dir%/*}/uninstall.sh"
+  grep -A3 "if ! redgres_uninstall_step 'Console stopped' step_console_stopped" "${deploy_dir%/*}/uninstall.sh" | grep -q 'exit 1'
 ) || uninstall_tls_rc=$?
 if [[ "${uninstall_tls_rc}" -eq 0 ]]; then
   pass 'uninstall continues local purge when Cloudflare/Certbot remote cleanup is incomplete'

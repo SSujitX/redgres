@@ -1157,6 +1157,54 @@ t 'uninstall stops and removes every unit that the installer brings' '
     [[ "${unit}" == *@* ]] || grep -Eq "stop_systemd_unit ${unit}$" "${REPO}/uninstall.sh" || { echo "not stopped: ${unit}"; exit 1; }
   done'
 
+# --- what was here before, for the uninstall ---
+t 'what was on the server is written down once, before the first change' '
+  here="bash zlib1g"; redgres_record_names() { printf "%s\n" ${here}; }
+  redgres_record_before
+  grep -qx "package zlib1g" "${W}/state/before"; grep -qx "user root" "${W}/state/before"; grep -qx "group root" "${W}/state/before"
+  grep -Eqx "hostname .+" "${W}/state/before"; grep -Eqx "ip_forward [01]" "${W}/state/before"
+  [[ "$(stat -c %a "${W}/state/before")" == 600 && "$(stat -c %a "${W}/state")" == 700 ]]
+  here="bash zlib1g docker.io"; touch "${W}/state/"{docker-goes,domain-done,packages-go}; redgres_record_before
+  ! grep -q docker "${W}/state/before"
+  [[ ! -e "${W}/state/docker-goes" && ! -e "${W}/state/domain-done" && ! -e "${W}/state/packages-go" ]]'
+t 'a run that goes on after changes does not take them for what was here before' '
+  redgres_record_names() { echo bash; }
+  redgres_journal_stage packages; redgres_record_before
+  [[ ! -e "${W}/state/before" ]]
+  redgres_apt_install() { [[ -z "${APT_CONFIG:-}" ]]; }
+  redgres_package_install docker.io
+  [[ ! -e "${W}/state/brought" ]]'
+t 'apt writes down what it brings, before it unpacks it' '
+  command -v dpkg-query >/dev/null || exit 0
+  redgres_record_before
+  redgres_apt_install() {
+    grep -qx "DPkg::Pre-Install-Pkgs { \"/bin/sh ${W}/state/apt-hook\"; };" "${APT_CONFIG}"
+    printf "/var/cache/apt/archives/%s\n" redgres-a_1.2_amd64.deb "$(dpkg-query -W -f "\${Package}\n" | head -n1)_5_amd64.deb" redgres-b_2%3a1_all.deb | sh "${W}/state/apt-hook"
+    return "${apt_rc}"
+  }
+  apt_rc=0; redgres_package_install redgres-a
+  [[ "$(cat "${W}/state/brought")" == $(printf "redgres-a\nredgres-b\nasked redgres-a") && -z "${APT_CONFIG:-}" ]]
+  apt_rc=7; rc=0; redgres_package_install redgres-c || rc=$?
+  [[ "${rc}" -eq 7 && -z "${APT_CONFIG:-}" ]]'
+t 'AlmaLinux: only what came in the run of our install is written down' '
+  redgres_is_rhel() { true; }
+  here="bash"; redgres_record_names() { printf "%s\n" ${here} | LC_ALL=C sort -u; }
+  redgres_record_before
+  /usr/bin/rpm() { case "$1" in -q) echo 42 ;; -qa) printf "%s\n" "7 bash" "41 htop" "42 docker-ce" "42 containerd.io" ;; esac; }
+  redgres_dnf_install() { [[ -f "${W}/state/coming" ]]; here="bash htop docker-ce containerd.io gpg-pubkey-1-2"; }
+  redgres_package_install docker-ce
+  [[ "$(cat "${W}/state/brought")" == $(printf "containerd.io\ndocker-ce\ngpg-pubkey-1-2\nasked docker-ce") ]]
+  [[ ! -e "${W}/state/coming" ]]'
+t 'AlmaLinux: the next install finishes the list of one that was interrupted' '
+  redgres_is_rhel() { true; }
+  here="bash"; redgres_record_names() { printf "%s\n" ${here} | LC_ALL=C sort -u; }
+  redgres_record_before
+  redgres_record_start; here="bash certbot"
+  /usr/bin/rpm() { return 1; }
+  redgres_dnf_install() { here="bash certbot python3"; }
+  redgres_package_install python3
+  [[ "$(cat "${W}/state/brought")" == $(printf "certbot\npython3\nasked python3") ]]'
+
 # --- containers do not fill the disk ---
 old_redis_compose='
   redgres_redis_compose_yaml image@sha256:aa | grep -Ev "^    logging:|^      driver:|^      options:|^        max-" >"${W}/etc/redis-compose.yml"

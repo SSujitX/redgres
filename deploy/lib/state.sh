@@ -108,3 +108,107 @@ redgres_journal_stage() {
 redgres_journal_started() {
   [[ "$(redgres_journal_get "started_$1" || true)" == '1' ]]
 }
+
+# --- what was here before, so that a full uninstall leaves the server as it was ---
+#   before   names of packages, accounts and groups, and a few settings, saved once,
+#            before the first change of the first run
+#   brought  the packages that our own installs added after that, one on each line, and
+#            "asked NAME" for those that were asked for
+# Without "before" (Redgres 1.3 and older) the uninstall keeps Docker and what came along.
+
+# rpm keeps the keys it trusts as packages that all have one name.
+redgres_record_names() {
+  if redgres_is_rhel; then
+    /usr/bin/rpm -qa --qf '%{NAME} %{VERSION}-%{RELEASE}\n' |
+      /usr/bin/awk '{ print ($1 == "gpg-pubkey" ? $1 "-" $2 : $1) }'
+  else
+    /usr/bin/dpkg-query -W -f '${db:Status-Status} ${Package}\n' | /usr/bin/awk '$1 == "installed" { print $2 }'
+  fi | LC_ALL=C /usr/bin/sort -u
+}
+
+# ARGS: FILE. Stdin becomes the record, complete or not at all.
+redgres_record_write() {
+  local tmp
+  redgres_state_prepare_dir
+  if ! tmp="$(/usr/bin/mktemp "$1.XXXXXX")" || ! /usr/bin/cat >"${tmp}" || ! /usr/bin/mv -fT "${tmp}" "$1"; then
+    redgres_die 'installer state could not be written'
+  fi
+}
+
+# Must run before the first change. In a run that goes on after something was installed it is too late.
+redgres_record_before() {
+  local file names path
+  file="$(redgres_state_dir)/before"
+  # Notes of an uninstall that was cut off. Now everything is installed again.
+  /usr/bin/rm -f "${file%/*}/"{docker-goes,domain-done,packages-go}
+  if [[ -e "${file}" || -L "${file}" || -n "$(redgres_journal_get stage || true)" ]]; then
+    return 0
+  fi
+  names="$(redgres_record_names)" || redgres_die 'the list of installed packages could not be read'
+  {
+    /usr/bin/sed 's/^/package /' <<<"${names}"
+    /usr/bin/getent passwd | /usr/bin/sed 's/^\([^:]*\):.*/user \1/'
+    /usr/bin/getent group | /usr/bin/sed 's/^\([^:]*\):.*/group \1/'
+    printf 'hostname %s\n' "$(/usr/bin/hostname 2>/dev/null || true)"
+    printf 'ip_forward %s\n' "$(/usr/bin/cat /proc/sys/net/ipv4/ip_forward 2>/dev/null || true)"
+    if /usr/bin/grep -qxF '127.0.1.1 redgres' /etc/hosts; then printf 'hosts-line\n'; fi
+    for path in /etc/docker /var/lib/docker /var/lib/containerd /etc/letsencrypt /var/lib/letsencrypt \
+      /var/log/letsencrypt /etc/apt/keyrings /etc/apt/sources.list.d/docker.sources /etc/yum.repos.d/docker-ce.repo \
+      /etc/dnf/modules.d/postgresql.module /usr/local/etc/cloudflared \
+      /etc/firewalld/zones/docker.xml /etc/firewalld/policies/docker-forwarding.xml; do
+      # A disk that is mounted for Docker, for example: what is in it later came with us.
+      if [[ -d "${path}" && ! -L "${path}" && -z "$(/usr/bin/ls -A "${path}")" ]]; then
+        printf 'empty %s %s\n' "${path}" "$(/usr/bin/stat -c %a "${path}")"
+      elif [[ -e "${path}" || -L "${path}" ]]; then
+        printf 'path %s\n' "${path}"
+      fi
+    done
+  } | redgres_record_write "${file}"
+}
+
+# These two go around an install of ours. apt tells its hook what comes while nobody else can
+# install anything, and before the first file is unpacked, so that an interrupted run is in the
+# record as well. rpm gives everything of one run the same number.
+redgres_record_start() {
+  local dir
+  dir="$(redgres_state_dir)"
+  unset APT_CONFIG
+  [[ -f "${dir}/before" && ! -L "${dir}/before" ]] || return 0
+  if redgres_is_rhel; then
+    redgres_record_end
+    redgres_record_names | redgres_record_write "${dir}/coming"
+    return
+  fi
+  redgres_record_write "${dir}/apt-hook" <<EOF
+while IFS= read -r file; do
+  name="\${file##*/}" && name="\${name%%_*}"
+  [ "\$(/usr/bin/dpkg-query -W -f '\${db:Status-Status}' "\${name}" 2>/dev/null)" = installed ] || printf '%s\\n' "\${name}"
+done >>'${dir}/brought'
+EOF
+  redgres_record_write "${dir}/apt-hook.conf" <<<"DPkg::Pre-Install-Pkgs { \"/bin/sh ${dir}/apt-hook\"; };"
+  export APT_CONFIG="${dir}/apt-hook.conf"
+}
+
+# ARGS: [PACKAGE]. Without one it finishes what an interrupted run left.
+# shellcheck disable=SC2120 # platform.sh gives the name
+redgres_record_end() {
+  local dir names run=''
+  dir="$(redgres_state_dir)"
+  unset APT_CONFIG
+  [[ -f "${dir}/before" && ! -L "${dir}/before" ]] || return 0
+  if redgres_is_rhel; then
+    [[ -f "${dir}/coming" && ! -L "${dir}/coming" ]] || return 0
+    names="$(redgres_record_names)" || return 1
+    if [[ -n "${1:-}" ]] && run="$(/usr/bin/rpm -q --qf '%{INSTALLTID}\n' "$1" 2>/dev/null)"; then
+      names="$({
+        /usr/bin/rpm -qa --qf '%{INSTALLTID} %{NAME}\n' | /usr/bin/awk -v run="${run%%$'\n'*}" '$1 == run { print $2 }'
+        /usr/bin/grep '^gpg-pubkey-' <<<"${names}" || true
+      } | LC_ALL=C /usr/bin/sort -u)"
+    fi
+    LC_ALL=C /usr/bin/comm -13 "${dir}/coming" - <<<"${names}" >>"${dir}/brought"
+    /usr/bin/rm -f "${dir}/coming"
+  fi
+  if [[ -n "${1:-}" ]] && /usr/bin/grep -qxF -- "$1" "${dir}/brought" 2>/dev/null; then
+    printf 'asked %s\n' "$1" >>"${dir}/brought"
+  fi
+}

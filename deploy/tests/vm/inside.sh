@@ -51,6 +51,11 @@ firewall_rules() {
   fi
 }
 
+# What this machine is, for the comparison after the uninstall: without the tools of this test.
+state() {
+  HOST_STATE_SKIP='/root/vm /root/release' ./host_state.sh "$@"
+}
+
 release() {
   echo "/root/release/redgres_$1_linux_amd64.tar.gz"
 }
@@ -76,6 +81,7 @@ prepare() {
     ufw --force enable >/dev/null
     is 'UFW is on' on "$(firewall_is_on)"
   fi
+  try 'the state of the machine before Redgres' state save before
   # As the guide says: as root, with umask 022, in /root/redgres.
   try 'a clone of the repository' bash -c "umask 022; mkdir /root/redgres && cd /root/redgres && git init -q &&
     git fetch -q --depth 1 '$1' '$2' && git -c advice.detachedHead=false checkout -q FETCH_HEAD"
@@ -174,25 +180,27 @@ remove() {
   cp /root/redgres/uninstall.sh uninstall.sh
   try 'the uninstall' env REDGRES_UNINSTALL_URL="file://${PWD}/uninstall.sh" bash -c 'cat uninstall.sh | bash -s -- -y' || return 1
   is 'no unit of Redgres' '' "$(systemctl list-unit-files --all --no-legend --plain | awk '{ print $1 }' | grep -E 'redgres|cloudflared')"
-  # Docker stays, and on AlmaLinux with it the key that its repository names.
   left="$(find / -xdev \( -path /proc -o -path /sys -o -path /root/vm -o -path /root/release \) -prune -o -iname '*redgres*' -print 2>/dev/null)"
-  ! grep -qsF /etc/pki/rpm-gpg/redgres-docker.asc /etc/yum.repos.d/docker-ce.repo || left="$(grep -vx /etc/pki/rpm-gpg/redgres-docker.asc <<<"${left}")"
   is 'no file of Redgres' '' "${left}"
   left="$(ls -d /etc/postgresql /etc/pgbouncer /var/lib/pgsql /var/lib/postgresql /var/log/postgresql /var/log/pgbouncer 2>/dev/null)"
   is 'no file of its databases' '' "${left}"
   is 'no account of Redgres' '' "$(getent passwd | cut -d: -f1 | grep redgres; getent group | cut -d: -f1 | grep redgres)"
   is 'no firewall rule of Redgres' '' "$(firewall_rules | grep -E 'redgres|8989|5432|6432|6380|8790')"
   is 'the firewall is still on' on "$(firewall_is_on)"
-  is 'no container' '' "$(docker ps -aq)"
+  is 'no Docker, because it came with Redgres' '' "$(command -v docker dockerd containerd)"
   is 'no port of Redgres' '' "$(ss -Hlnt | awk '{ print $4 }' | grep -E ':(5432|6432|6380|8790|8989|5050|5052|5540|5542)$')"
   if [[ "${ID}" == almalinux ]]; then
-    is 'no package of Redgres' '' "$(rpm -qa --qf '%{NAME}\n' 'postgresql*' pgbouncer cloudflared)"
+    is 'no package of Redgres' '' "$(rpm -qa --qf '%{NAME}\n' 'postgresql*' pgbouncer cloudflared 'docker*' 'containerd*')"
     try 'dnf still works' dnf -q makecache
   else
-    is 'no package of Redgres' '' "$(dpkg-query -W -f '${Package} ${db:Status-Status}\n' 'postgresql*' pgbouncer cloudflared 2>/dev/null | awk '$2 == "installed" { print $1 }')"
+    is 'no package of Redgres' '' "$(dpkg-query -W -f '${Package} ${db:Status-Status}\n' 'postgresql*' pgbouncer cloudflared 'docker*' 'containerd*' 2>/dev/null | awk '$2 == "installed" { print $1 }')"
     try 'apt still works' apt-get -o DPkg::Lock::Timeout=300 update
   fi
   is 'no failed unit' '' "$(systemctl --failed --no-legend --plain | awk '{ print $1 }')"
+  try 'the state of the machine after Redgres' state save after
+  state compare before after >compare.log 2>&1
+  is 'the machine is what it was before the installation' 0 "$?"
+  sed 's/^/       /' compare.log
 }
 
 # For the end of a job that found something.

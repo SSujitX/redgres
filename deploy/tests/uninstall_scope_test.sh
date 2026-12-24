@@ -1,207 +1,9 @@
 #!/usr/bin/env bash
-# What uninstall.sh may delete. Runs the whole real script with every absolute
-# path moved below a temporary root and system commands replaced by fakes that
-# keep a small model of the host (clusters, packages, containers).
+# What uninstall.sh may delete, on the servers of uninstall_host.sh.
+# shellcheck disable=SC2034,SC2154 # names that both files use
 set -euo pipefail
-
-repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-work="$(mktemp -d "${TMPDIR:-/tmp}/redgres-uninstall-scope.XXXXXX")"
-trap 'rm -rf -- "${work}"' EXIT
-failures=0
-check() {
-  local name="$1"
-  shift
-  if "$@"; then
-    printf 'ok - %s\n' "${name}"
-  else
-    printf 'not ok - %s\n%s\n' "${name}" "$(tail -n 12 "${R}/out" | sed 's/^/   /')"
-    failures=$((failures + 1))
-  fi
-}
-gone() { local p; for p in "$@"; do [[ ! -e "${R}${p}" ]] || return 1; done; }
-kept() { local p; for p in "$@"; do [[ -e "${R}${p}" ]] || return 1; done; }
-called() { grep -Eq -- "$1" "${R}/calls"; }
-not_called() { ! grep -Eq -- "$1" "${R}/calls"; }
-printed() { grep -Fq -- "$1" "${R}/out"; }
-not_printed() { ! printed "$1"; }
-
-fake="${work}/bin"
-mkdir -p "${fake}"
-cat >"${fake}/fake" <<'FAKE'
-#!/usr/bin/env bash
-me="$(basename "$0")"
-echo "${me} $*" >>"${R}/calls"
-case "${me}" in
-  pg_lsclusters) cat "${R}/clusters" ;;
-  pg_dropcluster)
-    [[ ! -e "${R}/drop-fails" ]] || exit 1
-    [[ "$1" != --stop ]] || shift
-    awk -v v="$1" -v n="$2" '!($1 == v && $2 == n)' "${R}/clusters" >"${R}/clusters.next"
-    mv "${R}/clusters.next" "${R}/clusters"
-    rm -rf "${R}/var/lib/postgresql/$1/$2" "${R}/etc/postgresql/$1/$2"
-    ;;
-  setsid) exec "${@:2}" ;;
-  setpriv)
-    while [[ "$1" == --* ]]; do shift; done
-    [[ " $* " != *' psql '* ]] || { cat "${R}/databases" 2>/dev/null || printf 'orders\0postgres\0'; exit 0; }
-    # A folder of root is closed to the account.
-    for word in "$@"; do [[ ! -e "${word%/*}/.root-only" ]] || exit 1; done
-    exec "$@"
-    ;;
-  pgrep)
-    [[ "$*" != *postgres* || ! -e "${R}/running" ]] || cat "${R}/running"
-    [[ ! -e "${R}/ends" ]] || rm -f "${R}/running"
-    ;;
-  dpkg-query)
-    case "$*" in
-      *'${Package}'*) awk '{ print $1 "\tinstall ok installed" }' "${R}/packages" ;;
-      *'binary:Package'*) awk '{ print $1 " installed" }' "${R}/packages" ;;
-      *) grep -Fxq -- "${!#}" "${R}/packages" && printf 'install ok installed' ;;
-    esac
-    ;;
-  apt-get)
-    if [[ " $* " == *' purge '* ]]; then
-      for word in "$@"; do grep -Fxv -- "${word}" "${R}/packages" >"${R}/packages.next"; mv "${R}/packages.next" "${R}/packages"; done
-      [[ " $* " != *' postgresql-common '* ]] || rm -rf "${R}/usr/share/postgresql-common"
-    fi
-    ;;
-  rpm)
-    case "$*" in
-      -qa*)
-        while IFS= read -r pkg; do
-          # shellcheck disable=SC2053 # names with a star, as rpm takes them
-          for word in "${@:4}"; do [[ "${pkg}" != ${word} ]] || { echo "${pkg}"; break; }; done
-        done <"${R}/packages"
-        ;;
-      *) grep -Fxq -- "${!#}" "${R}/packages" || exit 1 ;;
-    esac
-    ;;
-  dnf)
-    [[ "$*" != *--whatrequires* ]] || cat "${R}/needs-libpq" 2>/dev/null
-    [[ "$*" != *--userinstalled* ]] || cat "${R}/user-installed" 2>/dev/null
-    if [[ " $* " == *' remove '* ]]; then
-      for word in "$@"; do grep -Fxv -- "${word}" "${R}/packages" >"${R}/packages.next"; mv "${R}/packages.next" "${R}/packages"; done
-    fi
-    ;;
-  docker) [[ "$1 $2" != 'ps -a' ]] || cat "${R}/containers" ;;
-  systemctl)
-    unit="${!#}"
-    case "$1" in
-      show) cat "${R}/show/${unit}" 2>/dev/null ;;
-      disable)
-        rm -f "${R}/enabled/${unit}" "${R}/active/${unit}"
-        [[ ! -e "${R}/on-disable" ]] || bash "${R}/on-disable"
-        ;;
-      is-enabled) [[ -e "${R}/enabled/${unit}" ]] || exit 1 ;;
-      is-active) [[ -e "${R}/active/${unit}" ]] || exit 3 ;;
-    esac
-    ;;
-  id | getent) [[ -e "${R}/user" ]] || exit 2 ;;
-  userdel) rm -f "${R}/user" ;;
-  ufw) echo 'Status: inactive' ;;
-  firewall-cmd | firewall-offline-cmd)
-    [[ "${me}" == firewall-offline-cmd || ! -e "${R}/firewalld-stopped" ]] || exit 252
-    [[ "$*" != *--list-all-zones ]] || cat "${R}/zones"
-    ;;
-  curl) cp "${R}/download" "${!#}" 2>/dev/null || exit 1 ;;
-esac
-exit 0
-FAKE
-chmod +x "${fake}/fake"
-for name in pg_lsclusters pg_dropcluster pg_ctlcluster setsid setpriv pgrep dpkg-query dpkg apt-get docker systemctl id getent userdel groupdel ufw firewall-cmd firewall-offline-cmd ss curl certbot; do
-  ln -s fake "${fake}/${name}"
-done
-ln -s fake "${fake}/rpm"
-ln -s fake "${fake}/dnf"
-
-# App-only host unless the caller adds more. R is the fake root.
-new_host() {
-  R="${work}/$1"
-  export R
-  mkdir -p "${R}"/{opt/redgres/releases,etc/redgres/secrets,var/lib/redgres/secrets,var/lib/redgres-tls,usr/libexec/redgres,etc/systemd/system,root}
-  : >"${R}/calls"
-  : >"${R}/clusters"
-  : >"${R}/packages"
-  : >"${R}/user"
-  : >"${R}/zones"
-  printf 'c1|redisinsight|\nc2|redgres-redis|redgres\n' >"${R}/containers"
-  echo 'REDGRES_ENVIRONMENT=production' >"${R}/etc/redgres/redgres.env"
-  local name
-  for name in cloudflare-api-token cloudflared-tunnel-token certbot-dns.ini cloudflare-oauth-token.json; do
-    echo secret >"${R}/var/lib/redgres/secrets/${name}"
-  done
-  echo db >"${R}/var/lib/redgres/redgres.db"
-  for name in redgres.service cloudflared-redgres.service cloudflared-redgres.path redgres-tls-issue.path redgres-bootstrap-ufw-remove.path redgres-backup.service redgres-backup.timer redgres-terminal.socket redgres-terminal.service redgres-logs.socket redgres-logs@.service redgres-logs-tidy.service redgres-logs-tidy.timer redgres-logs-tidy.path redgres-care.service redgres-care.timer redgres-care.path redgres-access.path redgres-access.timer redgres-access.service redgres-access-again.service; do
-    : >"${R}/etc/systemd/system/${name}"
-  done
-  mkdir -p "${R}/var/lib/redgres-terminal" "${R}/var/lib/redgres-care"
-  echo '{}' | tee "${R}/var/lib/redgres-care/state.json" >"${R}/var/lib/redgres/server-care.request"
-  mkdir -p "${R}/var/lib/redgres-access"
-  echo '{"open":false}' >"${R}/var/lib/redgres-access/postgres.result"
-  : >"${R}/var/lib/redgres/postgres-access.request"
-  echo hash >"${R}/var/lib/redgres-terminal/password.json"
-  mkdir -p "${R}/var/log/postgresql" "${R}/var/log/journal/0123456789abcdef0123456789abcdef.redgres" "${R}/var/log/journal/0123456789abcdef0123456789abcdef.other"
-  : >"${R}/etc/systemd/journald@redgres.conf"
-  mkdir -p "${R}/var/lib/systemd/timers"
-  : | tee "${R}/var/lib/systemd/timers/stamp-redgres-care.timer" >"${R}/var/lib/systemd/timers/stamp-certbot.timer"
-  echo line | tee "${R}/var/log/syslog" "${R}/var/log/syslog.1" "${R}/var/log/postgresql/postgresql.log" >"${R}/var/log/journal/system.journal"
-  : >"${R}/usr/libexec/redgres/cloudflared-run.sh"
-  : >"${R}/usr/libexec/redgres/bootstrap-ufw-remove.sh"
-}
-cluster() { # VERSION NAME PORT
-  echo "$1 $2 $3 online postgres" >>"${R}/clusters"
-  mkdir -p "${R}/var/lib/postgresql/$1/$2" "${R}/etc/postgresql/$1/$2"
-  echo "$1" >"${R}/var/lib/postgresql/$1/$2/PG_VERSION"
-  : >"${R}/etc/postgresql/$1/$2/postgresql.conf"
-  printf 'postgresql-%s\npostgresql-common\n' "$1" >>"${R}/packages"
-}
-# What an install from before the manifest leaves behind.
-full_stack_files() {
-  local name
-  for name in postgres.pass redis.pass redis.conf redis-compose.yml expert-tools-compose.yml tls-lineage secrets/legacy-vault-secret; do
-    echo x >"${R}/etc/redgres/${name}"
-  done
-  echo "REDGRES_POSTGRES_EXPECTED_MAJOR=$1" >>"${R}/etc/redgres/redgres.env"
-  printf 'postgres_cluster=%s/main\npgbouncer=1\n' "$1" >"${R}/etc/redgres/tls-targets"
-  chmod 600 "${R}/etc/redgres/tls-targets"
-  mkdir -p "${R}/var/lib/redgres/redis/data" "${R}/var/lib/redgres/pgadmin"
-  echo aof >"${R}/var/lib/redgres/redis/data/users.acl"
-  echo p >"${R}/var/lib/redgres/secrets/pgadmin.master"
-  mkdir -p "${R}/etc/redgres/pgadmin"
-  echo p >"${R}/etc/redgres/pgadmin/pgadmin.master"
-}
-# As the console left it: PostgreSQL is open, next to a rule of the owner.
-open_database() {
-  mkdir -p "${R}/etc/postgresql/18/main/conf.d" "${R}/etc/pgbouncer" "${R}/etc/ufw"
-  echo "listen_addresses = '*'" >"${R}/etc/postgresql/18/main/conf.d/redgres-listen.conf"
-  echo 'local all all scram-sha-256' >"${R}/etc/pgbouncer/redgres-hba.conf"
-  printf '%s\n' '### tuple ### allow tcp 22 0.0.0.0/0 any 0.0.0.0/0 in' \
-    '### tuple ### allow tcp 5432 0.0.0.0/0 any 192.0.2.8 in comment=6d696e65' \
-    '### tuple ### allow tcp 5432,6432 0.0.0.0/0 any 203.0.113.7 in comment=726564677265732d6461746162617365' \
-    '### tuple ### allow tcp 5432,6432 0.0.0.0/0 any 192.0.2.0/24 in comment=726564677265732d6461746162617365' >"${R}/etc/ufw/user.rules"
-  echo '### tuple ### allow tcp 5432,6432 ::/0 any 2001:db8::/48 in comment=726564677265732d6461746162617365' >"${R}/etc/ufw/user6.rules"
-}
-manifest() {
-  mkdir -p "${R}/var/lib/redgres-install"
-  printf '%s\n' "$@" >"${R}/var/lib/redgres-install/manifest"
-  chmod 600 "${R}/var/lib/redgres-install/manifest"
-}
-# Set by a case that needs another way to start the script.
-prepare() {
-  sed -e "s#^PATH=.*#PATH=${fake}:/usr/bin:/bin#" \
-    -e "s#0:600#$(id -u):600#g" \
-    -e 's#\[\[ "${EUID}" -eq 0 \]\]#true#' -e 's#"${EUID}" -ne 0#1 -ne 1#' \
-    -e "s#/usr/bin/certbot#${fake}/certbot#g" \
-    -e "s#\([\"' ]\|^\|}\)/\(opt\|etc\|var\|root\)/#\1${R}/\2/#g" -e "s#\"/proc/\\\${pid}/#\"${R}/proc/\\\${pid}/#g" \
-    -e "s#\([\"' ]\|=\)/usr/\(libexec/redgres\|local/bin/redgres\|share/postgresql-common\|share/keyrings\)#\1${R}/usr/\2#g" \
-    "${repo}/uninstall.sh" >"${R}/uninstall.sh"
-  [[ -z "${alma:-}" ]] || sed -i '/^redgres_uninstall_is_rhel() {/,/^}/s/^  .*/  true/' "${R}/uninstall.sh"
-}
-uninstall() {
-  prepare
-  rc=0
-  HOME="${R}/home" SUDO_USER='' REDGRES_UNINSTALL_FROM_FILE=1 bash "${R}/uninstall.sh" "$@" </dev/null >"${R}/out" 2>&1 || rc=$?
-}
+# shellcheck source=uninstall_host.sh
+source "$(dirname "${BASH_SOURCE[0]}")/uninstall_host.sh"
 
 new_host app-only-host
 cluster 16 main 5432
@@ -212,7 +14,7 @@ check 'app-only host: full uninstall drops no cluster' not_called '^pg_dropclust
 check 'app-only host: no database package is purged' not_called '^apt-get .*purge.*(postgres|redis|pgbouncer)'
 check 'app-only host: apt autoremove cannot take a kept cluster' not_called '^apt-get .*autoremove'
 check 'app-only host: Redgres itself is gone' gone /opt/redgres /etc/redgres /var/lib/redgres /etc/systemd/system/redgres.service
-check 'app-only host: says which clusters it kept' printed 'kept (not created by Redgres): 16/main'
+check 'app-only host: says which clusters it kept' printed 'PostgreSQL 16/main (not from Redgres)'
 
 new_host legacy-with-foreign
 full_stack_files 18
@@ -227,7 +29,7 @@ check 'before-manifest install: the other cluster keeps data and packages' kept 
 check 'before-manifest install: PostgreSQL packages stay while a foreign cluster exists' not_called '^apt-get .*purge.*postgres'
 check 'before-manifest install: its PgBouncer is purged' called '^apt-get .*purge.*pgbouncer'
 check 'a Redis installed on the host by someone else stays' not_called '^apt-get .*purge.*redis'
-check 'the databases are named before anything is deleted' printed 'databases: orders, postgres'
+check 'the databases are named before anything is deleted' printed '1 database, 16 MB: orders'
 check "an operator's own redisinsight container stays" not_called '^docker (rm|stop).* c1'
 check 'the Redgres Redis container is removed' called '^docker rm .*c2'
 
@@ -235,9 +37,10 @@ new_host prompt-no
 full_stack_files 18
 cluster 18 main 5432
 uninstall
-check 'without an answer nothing is deleted' not_called '^(pg_dropcluster|apt-get|docker rm|userdel|systemctl stop)'
-check 'the plan is shown before the question' test "$(grep -n 'cluster to DELETE: 18/main' "${R}/out" | cut -d: -f1)" -lt "$(grep -n 'Uninstall this server' "${R}/out" | cut -d: -f1)"
-check 'without an answer the files stay' kept /etc/redgres/redgres.env /var/lib/redgres/redgres.db
+check 'without a terminal and without -y nothing is deleted' not_called '^(pg_dropcluster|apt-get|docker rm|userdel|systemctl stop)'
+check 'and it says what to add' printed 'sudo bash -s -- -y'
+check 'and fails' test "${rc}" -eq 1
+check 'and the files stay' kept /etc/redgres/redgres.env /var/lib/redgres/redgres.db
 
 new_host manifest-only-cluster
 full_stack_files 18
@@ -281,7 +84,7 @@ full_stack_files 18
 cluster 18 main 5432
 : >"${R}/drop-fails"
 uninstall -y
-check 'a failed drop is reported, not called a clean host' printed 'could not be deleted. Run this script again'
+check 'a failed drop is reported, not called a clean host' printed 'PostgreSQL 18/main could not be deleted'
 check 'a failed drop keeps the PostgreSQL packages' not_called '^apt-get .*purge.*postgres'
 rm "${R}/drop-fails"
 uninstall -y
@@ -303,7 +106,7 @@ cluster 17 other 5433
 : >"${R}/drop-fails"
 uninstall -y --purge-all-databases
 check 'a failed drop never records a cluster Redgres did not create' gone /var/lib/redgres-install/manifest
-check 'and says how to finish' printed 'Run this script again with --purge-all-databases'
+check 'and says how to finish' printed 'sudo bash -s -- -y --purge-all-databases'
 
 new_host drop-fails-legacy-all
 full_stack_files 18
@@ -330,7 +133,7 @@ for case in manifest custom-unit user-unit drop-in ours; do
     check 'cloudflared is purged when only Redgres uses it' called '^apt-get .*purge.*cloudflared'
   else
     check "cloudflared that Redgres did not bring stays (${case})" not_called '^apt-get .*purge.*cloudflared'
-    check "and the plan says so (${case})" printed 'cloudflared package: kept'
+    check "and the plan says so (${case})" printed 'cloudflared (it was here before'
   fi
 done
 
@@ -342,7 +145,7 @@ cluster 18 main 5432
 uninstall -y
 check 'a full uninstall never runs apt autoremove' not_called '^apt-get .*autoremove'
 check 'and names the command instead' printed 'sudo apt-get autoremove'
-check 'a Docker engine is never removed' not_called '^apt-get .*(docker|containerd)'
+check 'without a list of what was here first, Docker stays' not_called '^apt-get .*(docker|containerd)'
 
 # How the script was started decides whether a fresh copy is downloaded.
 new_host from-file-without-tty
@@ -453,13 +256,13 @@ done
 new_host names
 full_stack_files 18
 cluster 18 main 5432
-printf 'shop\033[2J\0a\nb\0back\\033[0m\0caf\303\251\302\2332J\0' >"${R}/databases"
+printf '9 shop\033[2J\0008 a\nb\0007 back\\033[0m\0006 caf\303\251\302\2332J\0' >"${R}/databases"
 mkdir -p "${R}/var/lib/postgresql/18/x"$'\e]0;y\n'
 : >"${R}/var/lib/postgresql/18/x"$'\e]0;y\n'/PG_VERSION
 uninstall -y
-check 'the name of a database carries no control characters' printed 'databases: shop?[2J, a?b, back?033[0m, café?2J'
-check 'nor does that of a cluster, which still counts' printed 'kept (not created by Redgres): 18/x?]0;y?'
-check 'nor the closing words' printed 'it did not create: 18/x?]0;y?'
+check 'the name of a database carries no control characters' printed ': shop?[2J, a?b, back?033[0m, café?2J'
+check 'nor does that of a cluster, which still counts' printed 'PostgreSQL 18/x?]0;y? (not from Redgres)'
+check 'nor the closing words' test "$(grep -cF 'PostgreSQL 18/x?]0;y? (not from Redgres)' "${R}/out")" -eq 2
 check 'only the colours of the script are left' test "$(sed 's/\x1b\[[0-9;]*m//g' "${R}/out" | grep -c $'[\x01-\x08\x0b-\x1f\x7f]')" -eq 0
 
 # The repositories. apt-get update fails for an entry whose key went with postgresql-common.
@@ -558,6 +361,259 @@ new_host app-only-purge-app-host
 uninstall -y --app-only --purge-config --purge-state
 check 'app-only purge on an app-only host leaves nothing, so the user goes too' gone /etc/redgres /var/lib/redgres /user
 
+# --- what the installer wrote down: exactly what came goes ---
+# All of Redgres on a server that had only bash. ARGS: NAME [LINE...], what else was here
+complete() {
+  new_host "$1"
+  full_stack_files 18
+  manifest postgres_cluster=18/main postgres_packages=installed pgbouncer=1 docker_engine=installed
+  record "$(printf '%s\n' 'package bash' 'hostname web0' 'ip_forward 0' 'user root' 'group root' "${@:2}")" \
+    docker.io containerd runc postgresql-18 postgresql-common pgbouncer python3 libfoo 'asked docker.io' 'asked pgbouncer' 'asked postgresql-18' 'asked python3'
+  printf '%s\n' bash docker.io containerd runc pgbouncer python3 libfoo >>"${R}/packages"
+  cluster 18 main 5432
+  printf 'postgres\ndocker\n' >"${R}/accounts"
+  printf 'c1|redgres-pgadmin|redgres\nc2|redgres-redis|redgres\n' >"${R}/containers"
+  printf 'i1|redis|<none>\ni2|dpage/pgadmin4|9.17\n' >"${R}/images"
+  mkdir -p "${R}/var/lib/"{docker/volumes,containerd,letsencrypt} "${R}/etc/"{docker,letsencrypt/renewal,apt/keyrings} "${R}/var/log/letsencrypt"
+  touch "${R}/var/log/redgres-install.log"{,.1}
+}
+left() { [[ "$(LC_ALL=C sort -u "${R}/packages" | tr '\n' ' ')" == "$* " ]]; }
+docker_stays() {
+  LC_ALL=C comm -12 <(LC_ALL=C sort -u "${R}/packages") <(printf 'containerd\ndocker.io\nrunc\n') | wc -l | grep -qx 3 &&
+    kept /var/lib/docker /var/lib/containerd /etc/docker && not_called '^systemctl stop docker'
+}
+
+complete record-all
+uninstall -y
+check 'with the list of the installer: only what was here before is left' left bash
+check 'and it succeeds' test "${rc}" -eq 0
+check 'and says so' printed 'Redgres is gone from this server.'
+check 'and nothing stays' not_printed '  Stays'
+check 'the packages are named by apt in one go' called '^apt-get .*purge.* containerd docker\.io libfoo'
+check 'and autoremove is never used' not_called 'autoremove'
+check 'the data of Docker and of certbot goes with them' gone /var/lib/docker /var/lib/containerd /etc/docker /etc/letsencrypt /var/lib/letsencrypt /var/log/letsencrypt /etc/apt/keyrings
+check 'the accounts of the packages go' test ! -s "${R}/accounts"
+check 'forwarding is off again' test "$(cat "${R}/proc/sys/net/ipv4/ip_forward")" -eq 0
+check 'the chains of Docker go, and no others' eval 'called "^iptables -w -t nat -X DOCKER" && not_called "^iptables .*MINE"'
+check 'the log of the installation and its records are gone' gone /var/log/redgres-install.log /var/log/redgres-install.log.1 /var/lib/redgres-install
+check 'a name that somebody chose stays' not_called '^hostnamectl'
+
+complete record-paths 'path /var/lib/docker' 'path /etc/letsencrypt' 'path /etc/apt/keyrings' 'user postgres' 'group postgres'
+uninstall -y
+check 'folders that were here before stay' kept /var/lib/docker /etc/letsencrypt/renewal /etc/apt/keyrings
+check 'and accounts' test "$(cat "${R}/accounts")" == postgres
+
+complete record-empty-folders 'empty /var/lib/docker 711' 'empty /etc/apt/keyrings 755'
+mkdir -p "${R}/usr/local/etc/cloudflared" "${R}/opt/containerd/bin" "${R}/etc/cni/net.d"
+echo mine >"${R}/etc/cni/net.d/mine.conflist"
+uninstall -y
+check 'a folder that was empty before is empty again, with its rights' eval '[[ -d "${R}/var/lib/docker" && -z "$(ls -A "${R}/var/lib/docker")" && "$(stat -c %a "${R}/var/lib/docker")" == 711 ]] && kept /etc/apt/keyrings'
+check 'empty folders that containerd and cloudflared leave go' gone /opt/containerd /usr/local/etc/cloudflared
+check 'and a file of somebody else in one stays' kept /etc/cni/net.d/mine.conflist
+
+# Cut off while Docker went: it is stopped, or its packages are gone in part. The next run
+# finishes that, unless somebody made something in it since then.
+for case in stopped half-gone no-mark container volume image; do
+  complete "record-docker-${case}"
+  store="${R}/var/lib/containerd/io.containerd.content.v1.content/blobs/sha256"
+  mkdir -p "${R}/var/lib/docker/"{containers,volumes} "${store}"
+  touch -d '1 hour ago' "${store}/old"
+  [[ "${case}" == no-mark ]] || (umask 077 && : >"${R}/var/lib/redgres-install/docker-goes")
+  : >"${R}/docker-silent"
+  case "${case}" in
+    half-gone)
+      rm "${fake}/docker"
+      sed -i '/^\(docker\.io\|containerd\)$/d' "${R}/packages"
+      echo containerd >"${R}/half-gone"
+      ;;
+    container) mkdir "${R}/var/lib/docker/containers/4711" ;;
+    volume) mkdir "${R}/var/lib/docker/volumes/shop" ;;
+    image) touch -d '1 hour' "${store}/new" ;;
+  esac
+  uninstall -y
+  ln -sf fake "${fake}/docker"
+  case "${case}" in
+    stopped | half-gone)
+      check "the next run removes the rest of Docker with its data (${case})" gone /var/lib/docker /var/lib/containerd /etc/docker
+      check "and every package (${case})" left bash
+      ;;
+    *) check "a Docker that nobody can ask stays, when it is not sure that it is empty (${case})" docker_stays ;;
+  esac
+  [[ "${case}" != half-gone ]] || check 'also one that is half gone' called '^apt-get .*purge.* containerd'
+done
+complete record-killed
+printf 'containerd\ndocker.io\nlibfoo\npostgresql-common\npython3\nrunc\n' >"${R}/by-hand"
+(umask 077 && printf 'containerd\ndocker.io\nlibfoo\npython3\nrunc\n' >"${R}/var/lib/redgres-install/packages-go")
+uninstall -y
+check 'the next run finishes the list, although apt has forgotten who chose the packages' left bash
+
+complete record-docker-gone
+rm "${fake}/docker"
+sed -i '/^\(docker\.io\|containerd\|runc\)$/d' "${R}/packages"
+uninstall -y
+ln -s fake "${fake}/docker"
+check 'the data of a Docker that somebody else removed stays' kept /var/lib/docker/volumes
+
+# Cut off after the console was gone. What it had at Cloudflare was settled by that run, or not.
+for case in settled open; do
+  complete "record-domain-${case}"
+  rm -r "${R}/etc/redgres" "${R}/var/lib/redgres"
+  [[ "${case}" == open ]] || (umask 077 && : >"${R}/var/lib/redgres-install/domain-done")
+  uninstall -y
+  if [[ "${case}" == settled ]]; then
+    check 'the next run does not ask again about Cloudflare' not_printed 'Look at Cloudflare yourself'
+  else
+    check 'a run that cannot know it says where to look at Cloudflare' printed 'Look at Cloudflare yourself'
+  fi
+  check "and it finishes (${case})" gone /var/lib/redgres-install
+done
+
+complete record-docker-was-here 'package docker.io' 'package containerd' 'package runc'
+uninstall -y
+check 'a Docker that was here before stays' docker_stays
+check 'and the end says why' printed 'Docker (it was here before)'
+check 'the rest goes' left bash containerd docker.io runc
+
+for case in container image volume network; do
+  complete "record-foreign-${case}"
+  case "${case}" in
+    container) echo 'c9|shop|shop' >>"${R}/containers" ;;
+    image) echo 'i9|nginx|1.29' >>"${R}/images" ;;
+    volume) echo 'shop_data|' >"${R}/volumes" ;;
+    network) echo 'shop_net|' >"${R}/networks" ;;
+  esac
+  uninstall -y
+  check "a ${case} of somebody else keeps Docker" docker_stays
+  check "and is named (${case})" printed "Docker (others use it: ${case} "
+  check "and the rest goes (${case})" left bash containerd docker.io runc
+  check "and forwarding stays on for it (${case})" test "$(cat "${R}/proc/sys/net/ipv4/ip_forward")" -eq 1
+done
+
+# Images can ask for a volume that nobody named. Theirs go, and those of others keep Docker.
+unnamed="$(printf 'ab%.0s' {1..32})"
+for case in ours others; do
+  complete "record-unnamed-${case}"
+  touch "${R}/etc/redgres/"{redis,expert-tools}-compose.yml
+  printf '%s|com.docker.volume.anonymous=\n' "${unnamed}" >"${R}/volumes"
+  [[ "${case}" == others ]] || echo "c1|${unnamed}" >"${R}/mounts"
+  uninstall -y
+  if [[ "${case}" == ours ]]; then
+    check 'an unnamed volume of our own container goes with it' test ! -s "${R}/volumes"
+    check 'and does not keep Docker' left bash
+  else
+    check 'an unnamed volume of somebody else keeps Docker' docker_stays
+    check 'and is told in words' printed 'Docker (others use it: a volume without a name)'
+    check 'and is still there' grep -q "^${unnamed}|" "${R}/volumes"
+  fi
+done
+
+complete record-docker-silent
+: >"${R}/docker-silent"
+uninstall -y
+check 'a Docker that does not answer stays' docker_stays
+check 'and the end says so' printed 'Docker (it does not answer'
+
+complete record-by-hand
+printf 'libfoo\npython3\n' >"${R}/by-hand"
+uninstall -y
+check 'a package that somebody chose by hand since then stays, one that we asked for does not' left bash libfoo
+
+# A question without an answer, and a package of somebody else that needs Docker.
+for case in no-answer docker-needed; do
+  complete "record-${case}"
+  if [[ "${case}" == no-answer ]]; then
+    : >"${R}/no-answer"
+  else
+    echo shop >>"${R}/packages"
+    printf '%s\n' 'shop docker.io' 'docker.io containerd' 'containerd runc' >"${R}/needs"
+  fi
+  uninstall -y
+  check "Docker stays, and runs on (${case})" docker_stays
+  check "and its network (${case})" eval 'not_called "^iptables .* -X DOCKER" && [[ "$(cat "${R}/proc/sys/net/ipv4/ip_forward")" -eq 1 ]]'
+  check "and it is told (${case})" printed "$([[ "${case}" == no-answer ]] && printf 'because it is not clear what needs them' || printf 'that something else needs now (')"
+done
+
+complete record-needed
+echo shop >>"${R}/packages"
+echo 'shop python3' >"${R}/needs"
+uninstall -y
+check 'a package that something newer needs stays' left bash python3 shop
+check 'and is named' printed '1 package that something else needs now (python3)'
+check 'which is no failure' test "${rc}" -eq 0
+
+complete record-recommended
+echo shop >>"${R}/packages"
+printf 'shop\tlibbar|libfoo(>=2),other\n' >"${R}/recommends"
+uninstall -y
+check 'a package that something newer recommends stays' left bash libfoo shop
+
+complete record-more-would-go
+echo shop >>"${R}/packages"
+echo 'Remv shop [1.0]' >"${R}/more-goes"
+uninstall -y
+check 'when apt would take more, it takes none of the list' eval 'grep -qx shop "${R}/packages" && grep -qx python3 "${R}/packages" && not_called "^apt-get .*purge.*python3$"'
+check 'and that is a failure' test "${rc}" -eq 1
+
+complete record-purge-fails
+echo 'E: Sub-process /usr/bin/dpkg returned an error code (1)' >"${R}/purge-fails"
+uninstall -y
+log="$(sed -n 's/.*All of it: //p' "${R}/out")"
+check 'a purge that fails is no success' test "${rc}" -eq 1
+check 'and not called one' not_printed 'is gone from this server'
+check 'the end of the log is there' printed 'returned an error code (1)'
+check 'and all of it, for root only' eval '[[ -f "${log}" && "$(stat -c %a "${log%/*}")" == 700 ]]'
+check 'and the records, for the next run' kept /var/lib/redgres-install/before /var/lib/redgres-install/brought
+mv "${R}/purge-fails" "${R}/purge-works"
+uninstall -y
+check 'the next run finishes' eval 'left bash && gone /var/lib/redgres-install && [[ "${rc}" -eq 0 ]]'
+check 'and leaves no log' test "$(ls -d "${R}/tmp/redgres-uninstall-log."* | wc -l)" -eq 1
+
+complete record-not-root-only
+chmod 666 "${R}/var/lib/redgres-install/before"
+uninstall -y
+check 'a list that others can write counts for nothing' docker_stays
+
+complete record-name
+echo redgres >"${R}/proc/sys/kernel/hostname"
+printf '127.0.0.1 localhost\n127.0.1.1 redgres\n10.0.0.9 shop\n' >"${R}/etc/hosts"
+uninstall -y
+check 'the server gets its old name back' test "$(cat "${R}/proc/sys/kernel/hostname")" == web0
+check 'which the list says first' printed 'goes back to web0'
+check 'and the line of the installer in /etc/hosts goes, no other' test "$(cat "${R}/etc/hosts")" == $'127.0.0.1 localhost\n10.0.0.9 shop'
+
+complete record-foreign-cluster
+cluster 16 main 5433
+uninstall -y
+check 'next to a PostgreSQL of somebody else only our version goes' eval '! grep -qx postgresql-18 "${R}/packages" && grep -qx postgresql-16 "${R}/packages"'
+check 'and its data stays' kept /var/lib/postgresql/16/main/PG_VERSION
+complete record-foreign-cluster-same-version
+cluster 18 other 5433
+uninstall -y
+check 'a second cluster of our version keeps its packages' eval 'grep -qx postgresql-18 "${R}/packages" && kept /var/lib/postgresql/18/other/PG_VERSION'
+complete record-drop-fails
+: >"${R}/drop-fails"
+uninstall -y
+check 'a cluster that could not be deleted keeps its packages, too' eval 'grep -qx postgresql-18 "${R}/packages" && kept /var/lib/postgresql/18/main/PG_VERSION'
+
+complete list-only
+uninstall --list
+check '--list needs no terminal and changes nothing' eval '[[ "${rc}" -eq 0 ]] && kept /etc/redgres /var/lib/redgres-install && left bash containerd docker.io libfoo pgbouncer postgresql-18 postgresql-common python3 runc && not_called "^(pg_dropcluster|docker (rm|rmi|stop)|userdel|systemctl (stop|disable))"'
+check 'and names every package' printed 'containerd docker.io libfoo pgbouncer postgresql-18 postgresql-common python3 runc'
+
+complete app-only-records
+uninstall -y --app-only
+check '--app-only keeps the records for a full removal later' kept /var/lib/redgres-install/{manifest,before,brought}
+check 'and every package' left bash containerd docker.io libfoo pgbouncer postgresql-18 postgresql-common python3 runc
+check 'and says what still runs' printed 'PostgreSQL 18     127.0.0.1:5432'
+uninstall -y
+check 'and that later removal is complete' left bash
+
+empty_host nothing-here
+echo 'c1|redisinsight|' >"${R}/containers"
+uninstall -y
+check 'a server without Redgres: said, with status 0' eval '[[ "${rc}" -eq 0 ]] && printed "Redgres is not on this server."'
+check 'and nothing is touched' not_called '^(apt-get|docker (rm|rmi|stop)|userdel|systemctl (stop|disable))'
+
 # --- AlmaLinux ---
 alma=1
 alma_cluster() { # VERSION
@@ -642,7 +698,7 @@ for how in environment command file off no-disk running; do
   [[ "${how}" == @(off|running) ]] || : >"${R}/enabled/$(ls "${R}/show")"
   [[ "${how}" != no-disk ]] || rm "${R}${where}/PG_VERSION"
   uninstall -y
-  check "AlmaLinux: a PostgreSQL with its data elsewhere counts as one that stays (${how})" printed "kept (not created by Redgres): ${R}${where}"
+  check "AlmaLinux: a PostgreSQL with its data elsewhere counts as one that stays (${how})" printed "PostgreSQL ${R}${where} (not from Redgres)"
   check "AlmaLinux: so all packages stay, and that of Redgres is gone (${how})" test "$(grep -c '^dnf .*remove.*postgresql' "${R}/calls") $(ls "${R}/var/lib/pgsql/18/data" | wc -l)" = '0 0'
   check "AlmaLinux: and its unit was not stopped (${how})" not_called '^systemctl .*(disable|stop).*(17|shop)'
 done
@@ -660,7 +716,7 @@ alma_host alma-strange-name
 alma_data $'/srv/\e]0;x' 17
 alma_process "${R}"$'/srv/\e]0;x'
 uninstall -y
-check 'AlmaLinux: the name of a folder writes no commands to the terminal' printed "kept (not created by Redgres): ${R}/srv/?]0;x"
+check 'AlmaLinux: the name of a folder writes no commands to the terminal' printed "PostgreSQL ${R}/srv/?]0;x (not from Redgres)"
 
 # Anybody can start a program called postgres, in a folder with any name, and end it after
 # the list is made: a folder that is in use is never emptied.
@@ -693,7 +749,7 @@ if [[ "${EUID}" -eq 0 ]]; then
     alma_unit shop-db.service "Environment=PGDATA=${R}/srv/dumps"
     uninstall -y --purge-all-databases
     check "AlmaLinux: a folder that is not of the account of the server is not emptied (${what})" kept /srv/dumps/keep
-    check "AlmaLinux: and the list says why (${what})" printed "kept (not a data folder of the account postgres): ${R}/srv/dumps"
+    check "AlmaLinux: and the list says why (${what})" printed "PostgreSQL ${R}/srv/dumps (not a data folder of the account postgres)"
   done
 fi
 # It was a data folder when the list was made, and is none any more after the question.
@@ -732,7 +788,7 @@ for who in ours theirs; do
   else
     check 'AlmaLinux: the library stays for a program of the owner, with its repository' kept /etc/yum.repos.d/redgres-postgresql.repo /etc/pki/rpm-gpg/redgres-pgdg.asc
     check 'AlmaLinux: and dnf is not asked to remove it' not_called '^dnf .*remove .*postgresql18-libs'
-    check 'AlmaLinux: the list says so' printed 'except the client library, which another program needs'
+    check 'AlmaLinux: the list says so' printed 'the client library of PostgreSQL (another program needs it)'
     check 'AlmaLinux: and nothing is reported as left over' not_printed 'still installed'
   fi
 done
@@ -749,7 +805,7 @@ mkdir -p "${R}/etc/pki/tls/private"
 touch "${R}/etc/pki/tls/private/ssl-cert-snakeoil."{key,pem}
 uninstall -y
 check 'AlmaLinux: a cluster whose unit points elsewhere is left alone, with settings and certificate' kept /etc/pki/tls/private/ssl-cert-snakeoil.key /srv/pg18/PG_VERSION /etc/postgresql/18/main/postgresql.conf /var/lib/pgsql/18/data/PG_VERSION
-check 'AlmaLinux: and says why' printed 'kept (its unit uses another data folder): 18/main'
+check 'AlmaLinux: and says why' printed 'PostgreSQL 18/main (its unit uses another data folder)'
 check 'AlmaLinux: and its unit' not_called '^systemctl .*(disable|stop).*postgresql-18'
 
 alma_host alma-link
@@ -765,7 +821,7 @@ alma_host alma-ports
 printf '%s\n' 4711 /var/lib/pgsql/18/data 1790000000 5433 /run/postgresql >"${R}/var/lib/pgsql/18/data/postmaster.pid"
 uninstall -y
 check 'AlmaLinux: the names of the databases come from the cluster that goes' called '^setpriv .* psql .* -p 5433 '
-check 'AlmaLinux: and are listed' printed 'databases: orders, postgres'
+check 'AlmaLinux: and are listed' printed '1 database, 16 MB: orders'
 
 alma_host alma-everything
 alma_unit shop-db.service "Environment=PGDATA=${R}/srv/pg17"
@@ -783,6 +839,52 @@ alma_files
 uninstall -y
 check 'AlmaLinux: a host without the database part of Redgres keeps all of it' kept /var/lib/pgsql/18/data/PG_VERSION /etc/postgresql/18/main/postgresql.conf /etc/pgbouncer/pgbouncer.ini.rpmsave
 check 'AlmaLinux: and its packages' not_called '^dnf .*remove'
+
+alma_host alma-record
+record "$(printf 'package bash\nuser root\ngroup root')" docker-ce containerd.io docker-ce-cli postgresql18-server postgresql18 postgresql18-libs pgbouncer python3 epel-release certbot 'asked docker-ce' 'asked certbot'
+printf '%s\n' bash docker-ce containerd.io docker-ce-cli python3 epel-release certbot shop >>"${R}/packages"
+: >"${R}/containers"
+uninstall -y
+check 'AlmaLinux: with the list of the installer only what was here before is left, and what came since' left bash shop
+check 'AlmaLinux: and the repository of Docker is gone' gone /etc/yum.repos.d/docker-ce.repo
+
+# Docker gives firewalld a zone, and rpm leaves folders and the home of an account.
+for case in alone unsaved; do
+  alma_host "alma-traces-${case}"
+  record "$(printf 'package bash\nuser root\ngroup root')" docker-ce containerd.io pgbouncer 'asked docker-ce' 'asked pgbouncer'
+  printf '%s\n' bash docker-ce containerd.io >>"${R}/packages"
+  : >"${R}/containers"
+  mkdir -p "${R}/etc/firewalld/"{zones,policies} "${R}/usr/libexec/docker/cli-plugins" "${R}/usr/share/"{docker-ce/selinux,zsh/vendor-completions} "${R}/home/pgbouncer"
+  touch "${R}/etc/firewalld/"{zones/docker,zones/public,policies/docker-forwarding}.xml "${R}/usr/share/zsh/vendor-completions/_mine"
+  echo pgbouncer >>"${R}/accounts"
+  printf 'docker (active)\n  target: ACCEPT\n  interfaces: docker0\n' >"${R}/zones-now"
+  [[ "${case}" == alone ]] || printf 'home (active)\n  ports: 7000/tcp\n' >>"${R}/zones-now"
+  uninstall -y
+  check "AlmaLinux: the zone of Docker goes, and no other (${case})" eval 'gone /etc/firewalld/zones/docker.xml /etc/firewalld/policies/docker-forwarding.xml && kept /etc/firewalld/zones/public.xml'
+  if [[ "${case}" == alone ]]; then
+    check 'AlmaLinux: and firewalld forgets it' called '^firewall-cmd --reload'
+    check 'AlmaLinux: empty folders of the packages go, one with a file of somebody else stays' eval 'gone /usr/libexec/docker /usr/share/docker-ce && kept /usr/share/zsh/vendor-completions/_mine'
+    check 'AlmaLinux: the account of PgBouncer goes with its empty home' eval 'gone /home/pgbouncer && ! grep -qx pgbouncer "${R}/accounts"'
+  else
+    check 'AlmaLinux: firewalld with rules that are not saved is left alone' not_called '^firewall-cmd --reload'
+    check 'AlmaLinux: and that is told' printed 'firewalld has rules that are not saved'
+  fi
+done
+
+alma_host alma-record-needed
+record "$(printf 'package bash')" docker-ce containerd.io python3 'asked docker-ce'
+printf '%s\n' bash docker-ce containerd.io python3 shop >>"${R}/packages"
+echo 'shop python3' >"${R}/needs"
+: >"${R}/containers"
+uninstall -y
+check 'AlmaLinux: a package that something newer needs stays' eval 'grep -qx python3 "${R}/packages" && ! grep -qx docker-ce "${R}/packages"'
+alma_host alma-interrupted
+record "$(printf 'package bash')"
+printf 'bash\nhtop\n' >"${R}/var/lib/redgres-install/coming"
+chmod 600 "${R}/var/lib/redgres-install/coming"
+printf '%s\n' bash htop python3 >>"${R}/packages"
+uninstall -y
+check 'AlmaLinux: an installation that stopped while it installed left packages, and they go' left bash htop
 alma=''
 
 printf 'uninstall_scope_failures=%s\n' "${failures}"

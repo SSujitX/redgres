@@ -30,6 +30,7 @@ Every release archive already carries the whole installer (`installer/`), covere
 - There is an HTTP route that creates the owner. It is closed by the first of three things: the owner exists, the link was used, 30 minutes are over.
 - `install.sh --non-interactive` without another option now installs everything, where it installed the application alone. On a server that has a PostgreSQL it stops before the first change and names `--app-only`.
 - An older release keeps the look of its own installer.
+- **The uninstall takes back everything that the installation brought**, Docker included. Until now Docker always stayed. The installer writes down what was on the server before its first change and which packages its own runs added; the uninstall removes exactly the difference, except what somebody else uses by now ([INSTALLER_SPEC.md](../INSTALLER_SPEC.md#uninstall)). It never uses `autoremove`, which does not know who needs a package.
 - `install.sh` itself comes from `master`, like every script behind `curl … | bash`. It only chooses, checks and starts a release.
 
 ## Alternatives
