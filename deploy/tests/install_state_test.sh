@@ -698,6 +698,11 @@ t 'the log says when the port closes, and the end how to get in through SSH' '
   echo "REDGRES_BOOTSTRAP_TTL=45m" >"${W}/etc/redgres.env"
   out="$(redgres_finish_facts http://203.0.113.9:8989)"
   [[ "${out}" == *"at 16:47 UTC, 45 minutes after the service started"* ]]
+  # Where a broken pipe is ignored, as below cloud-init, the shell must not complain.
+  ( trap "" PIPE; redgres_pkg_version() { echo "version of $1"; }
+    redgres_postgres_packages() { echo first; sleep 0.2; echo second; }; redgres_docker_packages() { redgres_postgres_packages; }
+    redgres_finish_facts http://203.0.113.9:8989 2>"${W}/complaints" >"${W}/facts" )
+  [[ ! -s "${W}/complaints" ]] || { cat "${W}/complaints"; exit 1; }; [[ "$(grep -c "version of first" "${W}/facts")" == 2 ]]
   busy() { redgres_port_used() { :; }; }; busy
   way() { printf "REDGRES_BASE_URL=%s\nREDGRES_BOOTSTRAP_ALLOW_FROM=%s\n" "$1" "$2" >"${W}/etc/redgres.env"; redgres_console_way; echo "${REDGRES_WAY} ${REDGRES_ORIGIN} $(redgres_ssh_command)"; }
   redgres_bootstrap_base_url() { echo http://127.0.0.1:8989; }

@@ -190,14 +190,19 @@ redgres_finish_screen() {
   while IFS= read -r line; do
     redgres_finish_blank
     redgres_paragraph "${line}" '    ' "${UI_WARN}!${UI_OFF}"
-  done < <(redgres_finish_warnings)
+  done < <(redgres_finish_warnings 2>/dev/null)
   redgres_finish_blank
 }
 
 # For the log: what was installed, and where it listens. No secrets.
 redgres_finish_facts() {
-  local docker pgbouncer="${pgbouncer_mode:-skipped}" item value
-  docker="$(redgres_pkg_version "$(redgres_docker_packages | /usr/bin/head -n1)")"
+  local docker postgres pgbouncer="${pgbouncer_mode:-skipped}" item value
+  # The first of each list. Not with head: it leaves early, and where a broken pipe is
+  # ignored, as below cloud-init, the shell complains about that.
+  docker="$(redgres_docker_packages)"
+  docker="$(redgres_pkg_version "${docker%%$'\n'*}")"
+  postgres="$(redgres_postgres_packages "${postgres_version:-unknown}")"
+  postgres="$(redgres_pkg_version "${postgres%%$'\n'*}")"
   if [[ "${REDGRES_DOCKER_ENGINE:-}" == 'preexisting' ]]; then
     docker="$(redgres_docker version --format '{{.Server.Version}}' 2>/dev/null || printf '%s' 'version unknown')  (already on this host; Redgres does not manage it)"
   fi
@@ -212,7 +217,7 @@ System|${REDGRES_OS_ID:-unknown} ${REDGRES_OS_VERSION_ID:-} (${REDGRES_OS_CODENA
 Redgres|$(redgres_installed_app_version)  127.0.0.1:8790
 First console|$1  $(redgres_ufw_bootstrap_note)
 Closes|$(redgres_bootstrap_closes "$(redgres_env_value REDGRES_BOOTSTRAP_TTL)" "$(redgres_service_started_at)"), or as soon as the domain is confirmed
-PostgreSQL|$(redgres_pkg_version "$(redgres_postgres_packages "${postgres_version:-unknown}" | /usr/bin/head -n1)")  127.0.0.1:5432
+PostgreSQL|${postgres}  127.0.0.1:5432
 Redis|${redis_version:-?}  127.0.0.1:6380
 PgBouncer|${pgbouncer}
 pgAdmin|127.0.0.1:5052
@@ -333,12 +338,13 @@ redgres_finish() {
   redgres_journal_set state complete
 
   redgres_to_log "Redgres $(redgres_installed_app_version) is ready after ${time}"
+  # The screen with the steps is gone, so nothing else keeps a complaint off the terminal.
   while IFS= read -r line; do
     redgres_to_log "${line}"
-  done < <(redgres_finish_facts "${REDGRES_ORIGIN}")
+  done < <(redgres_finish_facts "${REDGRES_ORIGIN}" 2>&1)
   while IFS= read -r line; do
     redgres_to_log "${line}"
-  done < <(redgres_finish_warnings)
+  done < <(redgres_finish_warnings 2>&1)
 
   redgres_finish_screen "${time}"
   REDGRES_SETUP_LINK=''

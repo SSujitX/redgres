@@ -133,6 +133,7 @@ class Server:
         for screen in screens:
             assert screen.cursor, "the cursor did not come back"
             assert "canary" not in screen.raw.replace("canary-owner-pass", ""), "a password was on the screen"
+            assert "a complaint" not in screen.raw, "a message for the log was on the screen"
             seen = [int(number) for number in re.findall(r"(\d+)%", screen.raw)]
             assert seen == sorted(seen), f"the percentage went back: {seen}"
         for log in (self.log, self.log.with_name(self.log.name + ".1")):

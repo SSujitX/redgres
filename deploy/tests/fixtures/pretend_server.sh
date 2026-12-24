@@ -93,7 +93,7 @@ redgres_service_started_at() { /usr/bin/date; }
 redgres_port_used() { :; }
 redgres_app_checks_bootstrap_source() { return 0; }
 redgres_ufw_state() { printf '%s' "${PRETEND_FIREWALL:-off}"; }
-redgres_pkg_version() { printf '1.0'; }
+redgres_pkg_version() { echo 'a complaint of the shell' >&2 && printf '1.0'; }
 redgres_database_open() { return 1; }
 redgres_owner_exists() { [[ -e "${PRETEND}/owner" ]]; }
 redgres_ssh_client_ip_from_ancestors() { return 1; }
