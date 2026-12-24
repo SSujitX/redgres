@@ -1,0 +1,194 @@
+33 Last metadata expiration check: 0:00:01 ago on Thu Dec 24 09:59:47 2026.
+46 Dependencies resolved.
+47 ================================================================================
+47  Package                  Arch     Version                       Repo      Size
+47 ================================================================================
+47 Upgrading:
+47  curl                     x86_64   8.12.1-9.el10_3               baseos   218 k
+47  dbus                     x86_64   1:1.14.10-6.el10_3.1          baseos   6.8 k
+47  dbus-common              noarch   1:1.14.10-6.el10_3.1          baseos    13 k
+47  dbus-libs                x86_64   1:1.14.10-6.el10_3.1          baseos   155 k
+47  expat                    x86_64   2.7.3-2.el10_3.11             baseos   125 k
+47  glib2                    x86_64   2.80.4-22.el10_3.24           baseos   3.0 M
+47  glibc                    x86_64   2.39-147.el10_3.3.alma.1      baseos   2.1 M
+47  glibc-common             x86_64   2.39-147.el10_3.3.alma.1      baseos   313 k
+47  glibc-minimal-langpack   x86_64   2.39-147.el10_3.3.alma.1      baseos    26 k
+47  krb5-libs                x86_64   1.21.3-11.el10_3.2            baseos   764 k
+47  libcurl-minimal          x86_64   8.12.1-9.el10_3               baseos   297 k
+47  libmodulemd              x86_64   2.15.0-13.el10_3              baseos   234 k
+47  libxml2                  x86_64   2.12.5-15.el10_3.3            baseos   689 k
+47  libzstd                  x86_64   1.5.5-9.el10_3.1              baseos   293 k
+47  openssl-fips-provider    x86_64   1:3.5.10-1.el10_3.alma.1      baseos   815 k
+47  openssl-libs             x86_64   1:3.5.10-1.el10_3.alma.1      baseos   2.3 M
+47  python3                  x86_64   3.12.16-3.el10_3              baseos    28 k
+47  python3-libs             x86_64   3.12.16-3.el10_3              baseos   9.4 M
+47  python3-rpm              x86_64   4.19.1.1-31.el10_3.alma.2     baseos    64 k
+47  rpm                      x86_64   4.19.1.1-31.el10_3.alma.2     baseos   543 k
+47  rpm-build-libs           x86_64   4.19.1.1-31.el10_3.alma.2     baseos    93 k
+47  rpm-libs                 x86_64   4.19.1.1-31.el10_3.alma.2     baseos   310 k
+47  rpm-plugin-syslog        x86_64   4.19.1.1-31.el10_3.alma.2     baseos    18 k
+47  rpm-sign-libs            x86_64   4.19.1.1-31.el10_3.alma.2     baseos    23 k
+47  shadow-utils             x86_64   2:4.15.0-13.el10_3.1          baseos   1.3 M
+47  sqlite-libs              x86_64   3.46.1-8.el10_3               baseos   745 k
+47  systemd                  x86_64   257-33.el10_3.4.alma.1        baseos   5.7 M
+47  systemd-libs             x86_64   257-33.el10_3.4.alma.1        baseos   845 k
+47  systemd-pam              x86_64   257-33.el10_3.4.alma.1        baseos   332 k
+47  vim-data                 noarch   2:9.1.083-26.el10_3           baseos    19 k
+47  vim-minimal              x86_64   2:9.1.083-26.el10_3           baseos   805 k
+47 
+47 Transaction Summary
+47 ================================================================================
+47 Upgrade  31 Packages
+47 
+47 Total download size: 31 M
+47 Downloading Packages:
+196 (1/31): dbus-1.14.10-6.el10_3.1.x86_64.rpm       27 kB/s | 6.8 kB     00:00    
+239 (2/31): dbus-common-1.14.10-6.el10_3.1.noarch.r  20 kB/s |  13 kB     00:00    
+371 (3/31): expat-2.7.3-2.el10_3.11.x86_64.rpm       95 kB/s | 125 kB     00:01    
+386 (4/31): dbus-libs-1.14.10-6.el10_3.1.x86_64.rpm  81 kB/s | 155 kB     00:01    
+473 (5/31): curl-8.12.1-9.el10_3.x86_64.rpm          72 kB/s | 218 kB     00:03    
+543 (6/31): glibc-common-2.39-147.el10_3.3.alma.1.x 452 kB/s | 313 kB     00:00    
+555 (7/31): glibc-minimal-langpack-2.39-147.el10_3. 207 kB/s |  26 kB     00:00    
+738 (8/31): krb5-libs-1.21.3-11.el10_3.2.x86_64.rpm 417 kB/s | 764 kB     00:01    
+862 (9/31): libcurl-minimal-8.12.1-9.el10_3.x86_64. 242 kB/s | 297 kB     00:01    
+946 (10/31): libmodulemd-2.15.0-13.el10_3.x86_64.rp 276 kB/s | 234 kB     00:00    
+1376 (11/31): libxml2-2.12.5-15.el10_3.3.x86_64.rpm  161 kB/s | 689 kB     00:04    
+1559 (12/31): libzstd-1.5.5-9.el10_3.1.x86_64.rpm    160 kB/s | 293 kB     00:01    
+1962 (13/31): glibc-2.39-147.el10_3.3.alma.1.x86_64. 136 kB/s | 2.1 MB     00:15    
+2343 (14/31): openssl-fips-provider-3.5.10-1.el10_3. 104 kB/s | 815 kB     00:07    
+2441 (15/31): python3-3.12.16-3.el10_3.x86_64.rpm     28 kB/s |  28 kB     00:00    
+3013 (16/31): glib2-2.80.4-22.el10_3.24.x86_64.rpm   118 kB/s | 3.0 MB     00:26    
+3183 (17/31): python3-rpm-4.19.1.1-31.el10_3.alma.2.  38 kB/s |  64 kB     00:01    
+3489 (18/31): rpm-4.19.1.1-31.el10_3.alma.2.x86_64.r 178 kB/s | 543 kB     00:03    
+3519 (19/31): rpm-build-libs-4.19.1.1-31.el10_3.alma 312 kB/s |  93 kB     00:00    
+3647 (20/31): openssl-libs-3.5.10-1.el10_3.alma.1.x8 137 kB/s | 2.3 MB     00:16    
+3666 (21/31): rpm-libs-4.19.1.1-31.el10_3.alma.2.x86 211 kB/s | 310 kB     00:01    
+3667 (22/31): rpm-plugin-syslog-4.19.1.1-31.el10_3.a  92 kB/s |  18 kB     00:00    
+3697 (23/31): rpm-sign-libs-4.19.1.1-31.el10_3.alma.  72 kB/s |  23 kB     00:00    
+4393 (24/31): sqlite-libs-3.46.1-8.el10_3.x86_64.rpm 107 kB/s | 745 kB     00:06    
+5288 (25/31): shadow-utils-4.15.0-13.el10_3.1.x86_64  84 kB/s | 1.3 MB     00:16    
+6904 (26/31): systemd-libs-257-33.el10_3.4.alma.1.x8  52 kB/s | 845 kB     00:16    
+7667 (27/31): python3-libs-3.12.16-3.el10_3.x86_64.r 185 kB/s | 9.4 MB     00:52    
+7770 (28/31): systemd-pam-257-33.el10_3.4.alma.1.x86  38 kB/s | 332 kB     00:08    
+7810 (29/31): vim-data-9.1.083-26.el10_3.noarch.rpm   13 kB/s |  19 kB     00:01    
+8785 (30/31): vim-minimal-9.1.083-26.el10_3.x86_64.r  79 kB/s | 805 kB     00:10    
+9060 (31/31): systemd-257-33.el10_3.4.alma.1.x86_64. 125 kB/s | 5.7 MB     00:46    
+9060 --------------------------------------------------------------------------------
+9060 Total                                           357 kB/s |  31 MB     01:30     
+9113 Running transaction check
+9124 Transaction check succeeded.
+9124 Running transaction test
+9175 Transaction test succeeded.
+9175 Running transaction
+9233   Preparing        :                                                        1/1 
+9233   Upgrading        : glibc-common-2.39-147.el10_3.3.alma.1.x86_64          1/62 
+9234   Upgrading        : glibc-minimal-langpack-2.39-147.el10_3.3.alma.1.x8    2/62 
+9239   Running scriptlet: glibc-2.39-147.el10_3.3.alma.1.x86_64                 3/62 
+9240   Upgrading        : glibc-2.39-147.el10_3.3.alma.1.x86_64                 3/62 
+9251   Running scriptlet: glibc-2.39-147.el10_3.3.alma.1.x86_64                 3/62 
+9253   Upgrading        : sqlite-libs-3.46.1-8.el10_3.x86_64                    4/62 
+9254   Upgrading        : systemd-libs-257-33.el10_3.4.alma.1.x86_64            5/62 
+9260   Upgrading        : expat-2.7.3-2.el10_3.11.x86_64                        6/62 
+9261   Upgrading        : glib2-2.80.4-22.el10_3.24.x86_64                      7/62 
+9262   Upgrading        : libzstd-1.5.5-9.el10_3.1.x86_64                       8/62 
+9262   Upgrading        : rpm-libs-4.19.1.1-31.el10_3.alma.2.x86_64             9/62 
+9263   Upgrading        : rpm-build-libs-4.19.1.1-31.el10_3.alma.2.x86_64      10/62 
+9266   Upgrading        : rpm-sign-libs-4.19.1.1-31.el10_3.alma.2.x86_64       11/62 
+9271   Upgrading        : openssl-fips-provider-1:3.5.10-1.el10_3.alma.1.x86   12/62 
+9274   Upgrading        : openssl-libs-1:3.5.10-1.el10_3.alma.1.x86_64         13/62 
+9275   Upgrading        : krb5-libs-1.21.3-11.el10_3.2.x86_64                  14/62 
+9276   Upgrading        : libcurl-minimal-8.12.1-9.el10_3.x86_64               15/62 
+9277   Upgrading        : curl-8.12.1-9.el10_3.x86_64                          16/62 
+9335   Upgrading        : python3-3.12.16-3.el10_3.x86_64                      17/62 
+9337   Upgrading        : python3-libs-3.12.16-3.el10_3.x86_64                 18/62 
+9337   Upgrading        : vim-data-2:9.1.083-26.el10_3.noarch                  19/62 
+9338   Upgrading        : dbus-1:1.14.10-6.el10_3.1.x86_64                     20/62 
+9362   Upgrading        : systemd-pam-257-33.el10_3.4.alma.1.x86_64            21/62 
+9363   Upgrading        : systemd-257-33.el10_3.4.alma.1.x86_64                22/62 
+9365   Running scriptlet: systemd-257-33.el10_3.4.alma.1.x86_64                22/62 
+9366   Upgrading        : vim-minimal-2:9.1.083-26.el10_3.x86_64               23/62 
+9367   Upgrading        : python3-rpm-4.19.1.1-31.el10_3.alma.2.x86_64         24/62 
+9374   Running scriptlet: rpm-4.19.1.1-31.el10_3.alma.2.x86_64                 25/62 
+9376   Upgrading        : rpm-4.19.1.1-31.el10_3.alma.2.x86_64                 25/62 
+9376   Upgrading        : libmodulemd-2.15.0-13.el10_3.x86_64                  26/62 
+9377   Upgrading        : rpm-plugin-syslog-4.19.1.1-31.el10_3.alma.2.x86_64   27/62 
+9378   Upgrading        : dbus-libs-1:1.14.10-6.el10_3.1.x86_64                28/62 
+9387   Upgrading        : libxml2-2.12.5-15.el10_3.3.x86_64                    29/62 
+9389   Upgrading        : shadow-utils-2:4.15.0-13.el10_3.1.x86_64             30/62 
+9389   Upgrading        : dbus-common-1:1.14.10-6.el10_3.1.noarch              31/62 
+9389   Running scriptlet: dbus-common-1:1.14.10-6.el10_3.1.noarch              31/62 
+9390   Running scriptlet: dbus-common-1:1.14.10-6.el10.noarch                  32/62 
+9390   Cleanup          : dbus-common-1:1.14.10-6.el10.noarch                  32/62 
+9393   Running scriptlet: dbus-common-1:1.14.10-6.el10.noarch                  32/62 
+9393   Cleanup          : systemd-257-33.el10.alma.2.x86_64                    33/62 
+9398   Running scriptlet: systemd-257-33.el10.alma.2.x86_64                    33/62 
+9398 System has not been booted with systemd as init system (PID 1). Can't operate.
+9398 Failed to connect to system scope bus via local transport: Host is down
+9398 
+9400   Cleanup          : systemd-pam-257-33.el10.alma.2.x86_64                34/62 
+9401   Cleanup          : libxml2-2.12.5-15.el10_3.2.x86_64                    35/62 
+9402   Cleanup          : shadow-utils-2:4.15.0-13.el10.x86_64                 36/62 
+9402   Cleanup          : vim-minimal-2:9.1.083-25.el10_3.x86_64               37/62 
+9403   Cleanup          : dbus-libs-1:1.14.10-6.el10.x86_64                    38/62 
+9403   Cleanup          : systemd-libs-257-33.el10.alma.2.x86_64               39/62 
+9404   Cleanup          : python3-rpm-4.19.1.1-29.el10_3.alma.1.x86_64         40/62 
+9404   Cleanup          : rpm-build-libs-4.19.1.1-29.el10_3.alma.1.x86_64      41/62 
+9405   Cleanup          : rpm-sign-libs-4.19.1.1-29.el10_3.alma.1.x86_64       42/62 
+9405   Cleanup          : rpm-4.19.1.1-29.el10_3.alma.1.x86_64                 43/62 
+9406   Cleanup          : curl-8.12.1-6.el10.x86_64                            44/62 
+9407   Cleanup          : libcurl-minimal-8.12.1-6.el10.x86_64                 45/62 
+9408   Cleanup          : krb5-libs-1.21.3-11.el10.x86_64                      46/62 
+9408   Cleanup          : openssl-fips-provider-1:3.5.9-1.el10_3.alma.1.x86_   47/62 
+9409   Cleanup          : libmodulemd-2.15.0-12.el10.x86_64                    48/62 
+9410   Cleanup          : glib2-2.80.4-22.el10_3.23.x86_64                     49/62 
+9410   Cleanup          : rpm-plugin-syslog-4.19.1.1-29.el10_3.alma.1.x86_64   50/62 
+9410   Cleanup          : vim-data-2:9.1.083-25.el10_3.noarch                  51/62 
+9411   Cleanup          : dbus-1:1.14.10-6.el10.x86_64                         52/62 
+9411   Cleanup          : rpm-libs-4.19.1.1-29.el10_3.alma.1.x86_64            53/62 
+9411   Cleanup          : libzstd-1.5.5-9.el10.x86_64                          54/62 
+9413   Cleanup          : python3-3.12.16-2.el10_3.x86_64                      55/62 
+9414   Cleanup          : python3-libs-3.12.16-2.el10_3.x86_64                 56/62 
+9415   Cleanup          : openssl-libs-1:3.5.9-1.el10_3.alma.1.x86_64          57/62 
+9415   Cleanup          : sqlite-libs-3.46.1-6.el10_2.x86_64                   58/62 
+9416   Cleanup          : expat-2.7.3-2.el10_3.4.x86_64                        59/62 
+9417   Cleanup          : glibc-2.39-147.el10_3.alma.1.x86_64                  60/62 
+9417   Cleanup          : glibc-minimal-langpack-2.39-147.el10_3.alma.1.x86_   61/62 
+9418   Cleanup          : glibc-common-2.39-147.el10_3.alma.1.x86_64           62/62 
+9419   Running scriptlet: rpm-4.19.1.1-31.el10_3.alma.2.x86_64                 62/62 
+9453   Running scriptlet: glibc-common-2.39-147.el10_3.alma.1.x86_64           62/62 
+9453 
+9453 Upgraded:
+9453   curl-8.12.1-9.el10_3.x86_64                                                   
+9453   dbus-1:1.14.10-6.el10_3.1.x86_64                                              
+9453   dbus-common-1:1.14.10-6.el10_3.1.noarch                                       
+9453   dbus-libs-1:1.14.10-6.el10_3.1.x86_64                                         
+9454   expat-2.7.3-2.el10_3.11.x86_64                                                
+9454   glib2-2.80.4-22.el10_3.24.x86_64                                              
+9454   glibc-2.39-147.el10_3.3.alma.1.x86_64                                         
+9454   glibc-common-2.39-147.el10_3.3.alma.1.x86_64                                  
+9454   glibc-minimal-langpack-2.39-147.el10_3.3.alma.1.x86_64                        
+9454   krb5-libs-1.21.3-11.el10_3.2.x86_64                                           
+9454   libcurl-minimal-8.12.1-9.el10_3.x86_64                                        
+9454   libmodulemd-2.15.0-13.el10_3.x86_64                                           
+9454   libxml2-2.12.5-15.el10_3.3.x86_64                                             
+9454   libzstd-1.5.5-9.el10_3.1.x86_64                                               
+9454   openssl-fips-provider-1:3.5.10-1.el10_3.alma.1.x86_64                         
+9454   openssl-libs-1:3.5.10-1.el10_3.alma.1.x86_64                                  
+9454   python3-3.12.16-3.el10_3.x86_64                                               
+9454   python3-libs-3.12.16-3.el10_3.x86_64                                          
+9454   python3-rpm-4.19.1.1-31.el10_3.alma.2.x86_64                                  
+9454   rpm-4.19.1.1-31.el10_3.alma.2.x86_64                                          
+9454   rpm-build-libs-4.19.1.1-31.el10_3.alma.2.x86_64                               
+9454   rpm-libs-4.19.1.1-31.el10_3.alma.2.x86_64                                     
+9454   rpm-plugin-syslog-4.19.1.1-31.el10_3.alma.2.x86_64                            
+9454   rpm-sign-libs-4.19.1.1-31.el10_3.alma.2.x86_64                                
+9454   shadow-utils-2:4.15.0-13.el10_3.1.x86_64                                      
+9454   sqlite-libs-3.46.1-8.el10_3.x86_64                                            
+9454   systemd-257-33.el10_3.4.alma.1.x86_64                                         
+9454   systemd-libs-257-33.el10_3.4.alma.1.x86_64                                    
+9454   systemd-pam-257-33.el10_3.4.alma.1.x86_64                                     
+9454   vim-data-2:9.1.083-26.el10_3.noarch                                           
+9454   vim-minimal-2:9.1.083-26.el10_3.x86_64                                        
+9454 
+9454 Complete!
+9460 rc=0

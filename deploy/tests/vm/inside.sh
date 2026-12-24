@@ -89,18 +89,22 @@ prepare() {
 
 install_it() {
   local start="${SECONDS}"
-  # On a terminal, because the installer shows the password of the owner only there.
+  # On a terminal, because the installer shows the link for the account only there. A release
+  # from before the link has its password there.
   script -qec "cd /root/redgres && ./deploy/install.sh --non-interactive --mode fresh-postgres --postgres-version ${pg} \
     --redis-mode fresh --redis-version 8.2 --pgbouncer-mode fresh --release-tarball $(release "$1")" typescript >/dev/null </dev/null
   local rc=$?
   tr -d '\r' <typescript | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' >install.log
-  (umask 077 && sed -n 's/.*Owner login *admin \/ \([^ ]*\).*/\1/p' install.log | head -n 1 >owner.pass)
-  if [[ "${rc}" -ne 0 || ! -s owner.pass ]]; then
+  (umask 077 && sed -n 's/^  Password  *\([^ ]*\)$/\1/p' install.log | head -n 1 >owner.pass)
+  if [[ "${rc}" -ne 0 || ! -s owner.pass ]] && ! grep -q '^  http://.*/setup#' install.log; then
     echo "not ok the installation: ended with ${rc} after $((SECONDS - start)) s"
-    tail -n 60 install.log | ./console.py hide
+    { tail -n 30 install.log; tail -n 60 /var/log/redgres-install.log; } | ./console.py hide
     return 1
   fi
   echo "ok     the installation, $((SECONDS - start)) s"
+  is 'the log of the installation is only for root' 'root:root 600' "$(stat -c '%U:%G %a' /var/log/redgres-install.log)"
+  is 'no link in the log' 0 "$(grep -c 'setup#' /var/log/redgres-install.log)"
+  [[ -s owner.pass ]] || sed -n 's/^  http:.*\/setup#//p' install.log | ./console.py account || return 1
   /opt/redgres/current/redgres terminal on --password-stdin <owner.pass >last.log 2>&1
   is 'turn on the terminal' 0 "$?"
 }
@@ -127,7 +131,7 @@ host() {
     "$(ss -Hlnt | awk '{ print $4 }' | grep -E ':(5432|6432|6380|8790|5052|5542)$' | grep -v '^127\.0\.0\.1:\|^\[::1\]:')"
   is 'the firewall opens none of them' '' "$(firewall_rules | grep -E '5432|6432|6380|8790')"
   for secret in /etc/redgres/postgres.pass /etc/redgres/redis.pass; do
-    found="$(journalctl --namespace=+redgres --no-pager -o cat | cat - install.log | grep -cF -- "$(cat "${secret}")")"
+    found="$(journalctl --namespace=+redgres --no-pager -o cat | cat - install.log /var/log/redgres-install.log | grep -cF -- "$(cat "${secret}")")"
     is "${secret##*/} is in no log" 0 "${found}"
   done
   echo "       $(free -m | awk '/^Mem:/ { print "memory: " $3 " MB used, " $7 " MB available" }'), $(df -h --output=used / | tail -n 1 | xargs) on the disk"

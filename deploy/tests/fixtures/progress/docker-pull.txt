@@ -1,0 +1,223 @@
+0.05 {"status":"Pulling from library/redis","id":"docker.io/library/redis@sha256:7d1e4ce8b9395088377ab382d1f6cfdbd13b3690795198a0399ab8d683064d6d"}
+30.36 {"status":"Pulling fs layer","progressDetail":{},"id":"4c75d4fe7471"}
+30.36 {"status":"Pulling fs layer","progressDetail":{},"id":"3f4e1fadfed1"}
+30.36 {"status":"Pulling fs layer","progressDetail":{},"id":"cb65129cd671"}
+30.36 {"status":"Pulling fs layer","progressDetail":{},"id":"52480fd0d725"}
+30.36 {"status":"Pulling fs layer","progressDetail":{},"id":"c81c8c1156c8"}
+30.36 {"status":"Pulling fs layer","progressDetail":{},"id":"4f4fb700ef54"}
+30.36 {"status":"Pulling fs layer","progressDetail":{},"id":"a8ac7f6c67ab"}
+30.40 {"status":"Downloading","progressDetail":{"current":27108,"total":27108},"id":"de9961186458"}
+30.40 {"status":"Downloading","progressDetail":{"current":2111,"total":2111},"id":"cb65129cd671"}
+30.50 {"status":"Download complete","progressDetail":{"hidecounts":true},"id":"de9961186458"}
+30.50 {"status":"Download complete","progressDetail":{"hidecounts":true},"id":"c81c8c1156c8"}
+30.51 {"status":"Download complete","progressDetail":{"hidecounts":true},"id":"cb65129cd671"}
+30.51 {"status":"Download complete","progressDetail":{"hidecounts":true},"id":"4c75d4fe7471"}
+30.51 {"status":"Download complete","progressDetail":{"hidecounts":true},"id":"4f4fb700ef54"}
+30.51 {"status":"Download complete","progressDetail":{"hidecounts":true},"id":"3f4e1fadfed1"}
+30.80 {"status":"Downloading","progressDetail":{"current":1048576,"total":2372522},"id":"e840fb2ba7c7"}
+30.90 {"status":"Downloading","progressDetail":{"current":1048576,"total":2372522},"id":"e840fb2ba7c7"}
+31.00 {"status":"Downloading","progressDetail":{"current":1048576,"total":2372522},"id":"e840fb2ba7c7"}
+31.00 {"status":"Downloading","progressDetail":{"current":1048576,"total":24591412},"id":"52480fd0d725"}
+31.00 {"status":"Downloading","progressDetail":{"current":1048576,"total":28232655},"id":"a8ac7f6c67ab"}
+31.10 {"status":"Downloading","progressDetail":{"current":1048576,"total":28232655},"id":"a8ac7f6c67ab"}
+31.10 {"status":"Downloading","progressDetail":{"current":1048576,"total":2372522},"id":"e840fb2ba7c7"}
+31.10 {"status":"Downloading","progressDetail":{"current":1048576,"total":24591412},"id":"52480fd0d725"}
+31.20 {"status":"Downloading","progressDetail":{"current":1048576,"total":28232655},"id":"a8ac7f6c67ab"}
+31.20 {"status":"Downloading","progressDetail":{"current":1048576,"total":2372522},"id":"e840fb2ba7c7"}
+31.20 {"status":"Downloading","progressDetail":{"current":1048576,"total":24591412},"id":"52480fd0d725"}
+31.30 {"status":"Downloading","progressDetail":{"current":2097152,"total":2372522},"id":"e840fb2ba7c7"}
+31.30 {"status":"Downloading","progressDetail":{"current":1048576,"total":24591412},"id":"52480fd0d725"}
+31.30 {"status":"Downloading","progressDetail":{"current":1048576,"total":28232655},"id":"a8ac7f6c67ab"}
+31.40 {"status":"Downloading","progressDetail":{"current":1048576,"total":28232655},"id":"a8ac7f6c67ab"}
+31.40 {"status":"Downloading","progressDetail":{"current":2097152,"total":2372522},"id":"e840fb2ba7c7"}
+31.40 {"status":"Downloading","progressDetail":{"current":1048576,"total":24591412},"id":"52480fd0d725"}
+31.50 {"status":"Download complete","progressDetail":{"hidecounts":true},"id":"e840fb2ba7c7"}
+31.50 {"status":"Downloading","progressDetail":{"current":2097152,"total":24591412},"id":"52480fd0d725"}
+31.50 {"status":"Downloading","progressDetail":{"current":2097152,"total":28232655},"id":"a8ac7f6c67ab"}
+31.60 {"status":"Downloading","progressDetail":{"current":2097152,"total":28232655},"id":"a8ac7f6c67ab"}
+31.60 {"status":"Downloading","progressDetail":{"current":2097152,"total":24591412},"id":"52480fd0d725"}
+31.70 {"status":"Downloading","progressDetail":{"current":2097152,"total":28232655},"id":"a8ac7f6c67ab"}
+31.70 {"status":"Downloading","progressDetail":{"current":2097152,"total":24591412},"id":"52480fd0d725"}
+31.80 {"status":"Downloading","progressDetail":{"current":2097152,"total":24591412},"id":"52480fd0d725"}
+31.80 {"status":"Downloading","progressDetail":{"current":2097152,"total":28232655},"id":"a8ac7f6c67ab"}
+31.90 {"status":"Downloading","progressDetail":{"current":3145728,"total":28232655},"id":"a8ac7f6c67ab"}
+31.90 {"status":"Downloading","progressDetail":{"current":3145728,"total":24591412},"id":"52480fd0d725"}
+32.00 {"status":"Downloading","progressDetail":{"current":3145728,"total":28232655},"id":"a8ac7f6c67ab"}
+32.00 {"status":"Downloading","progressDetail":{"current":3145728,"total":24591412},"id":"52480fd0d725"}
+32.10 {"status":"Downloading","progressDetail":{"current":3145728,"total":28232655},"id":"a8ac7f6c67ab"}
+32.10 {"status":"Downloading","progressDetail":{"current":3145728,"total":24591412},"id":"52480fd0d725"}
+32.20 {"status":"Downloading","progressDetail":{"current":4194304,"total":28232655},"id":"a8ac7f6c67ab"}
+32.20 {"status":"Downloading","progressDetail":{"current":4194304,"total":24591412},"id":"52480fd0d725"}
+32.30 {"status":"Downloading","progressDetail":{"current":4194304,"total":28232655},"id":"a8ac7f6c67ab"}
+32.30 {"status":"Downloading","progressDetail":{"current":4194304,"total":24591412},"id":"52480fd0d725"}
+32.40 {"status":"Downloading","progressDetail":{"current":4194304,"total":28232655},"id":"a8ac7f6c67ab"}
+32.40 {"status":"Downloading","progressDetail":{"current":4194304,"total":24591412},"id":"52480fd0d725"}
+32.51 {"status":"Downloading","progressDetail":{"current":4194304,"total":24591412},"id":"52480fd0d725"}
+32.51 {"status":"Downloading","progressDetail":{"current":4194304,"total":28232655},"id":"a8ac7f6c67ab"}
+32.60 {"status":"Downloading","progressDetail":{"current":5242880,"total":24591412},"id":"52480fd0d725"}
+32.60 {"status":"Downloading","progressDetail":{"current":5242880,"total":28232655},"id":"a8ac7f6c67ab"}
+32.70 {"status":"Downloading","progressDetail":{"current":5242880,"total":28232655},"id":"a8ac7f6c67ab"}
+32.70 {"status":"Downloading","progressDetail":{"current":5242880,"total":24591412},"id":"52480fd0d725"}
+32.80 {"status":"Downloading","progressDetail":{"current":5242880,"total":28232655},"id":"a8ac7f6c67ab"}
+32.80 {"status":"Downloading","progressDetail":{"current":5242880,"total":24591412},"id":"52480fd0d725"}
+32.90 {"status":"Downloading","progressDetail":{"current":6291456,"total":24591412},"id":"52480fd0d725"}
+32.90 {"status":"Downloading","progressDetail":{"current":6291456,"total":28232655},"id":"a8ac7f6c67ab"}
+33.00 {"status":"Downloading","progressDetail":{"current":6291456,"total":24591412},"id":"52480fd0d725"}
+33.00 {"status":"Downloading","progressDetail":{"current":6291456,"total":28232655},"id":"a8ac7f6c67ab"}
+33.10 {"status":"Downloading","progressDetail":{"current":6291456,"total":28232655},"id":"a8ac7f6c67ab"}
+33.10 {"status":"Downloading","progressDetail":{"current":6291456,"total":24591412},"id":"52480fd0d725"}
+33.20 {"status":"Downloading","progressDetail":{"current":6291456,"total":24591412},"id":"52480fd0d725"}
+33.20 {"status":"Downloading","progressDetail":{"current":6291456,"total":28232655},"id":"a8ac7f6c67ab"}
+33.30 {"status":"Downloading","progressDetail":{"current":7340032,"total":24591412},"id":"52480fd0d725"}
+33.30 {"status":"Downloading","progressDetail":{"current":7340032,"total":28232655},"id":"a8ac7f6c67ab"}
+33.40 {"status":"Downloading","progressDetail":{"current":7340032,"total":28232655},"id":"a8ac7f6c67ab"}
+33.40 {"status":"Downloading","progressDetail":{"current":7340032,"total":24591412},"id":"52480fd0d725"}
+33.50 {"status":"Downloading","progressDetail":{"current":7340032,"total":24591412},"id":"52480fd0d725"}
+33.50 {"status":"Downloading","progressDetail":{"current":7340032,"total":28232655},"id":"a8ac7f6c67ab"}
+33.60 {"status":"Downloading","progressDetail":{"current":8388608,"total":28232655},"id":"a8ac7f6c67ab"}
+33.60 {"status":"Downloading","progressDetail":{"current":8388608,"total":24591412},"id":"52480fd0d725"}
+33.70 {"status":"Downloading","progressDetail":{"current":8388608,"total":28232655},"id":"a8ac7f6c67ab"}
+33.70 {"status":"Downloading","progressDetail":{"current":8388608,"total":24591412},"id":"52480fd0d725"}
+33.80 {"status":"Downloading","progressDetail":{"current":8388608,"total":28232655},"id":"a8ac7f6c67ab"}
+33.80 {"status":"Downloading","progressDetail":{"current":8388608,"total":24591412},"id":"52480fd0d725"}
+33.90 {"status":"Downloading","progressDetail":{"current":8388608,"total":24591412},"id":"52480fd0d725"}
+33.90 {"status":"Downloading","progressDetail":{"current":9437184,"total":28232655},"id":"a8ac7f6c67ab"}
+34.00 {"status":"Downloading","progressDetail":{"current":9437184,"total":28232655},"id":"a8ac7f6c67ab"}
+34.00 {"status":"Downloading","progressDetail":{"current":9437184,"total":24591412},"id":"52480fd0d725"}
+34.10 {"status":"Downloading","progressDetail":{"current":9437184,"total":28232655},"id":"a8ac7f6c67ab"}
+34.10 {"status":"Downloading","progressDetail":{"current":9437184,"total":24591412},"id":"52480fd0d725"}
+34.20 {"status":"Downloading","progressDetail":{"current":9437184,"total":28232655},"id":"a8ac7f6c67ab"}
+34.20 {"status":"Downloading","progressDetail":{"current":9437184,"total":24591412},"id":"52480fd0d725"}
+34.30 {"status":"Downloading","progressDetail":{"current":10485760,"total":24591412},"id":"52480fd0d725"}
+34.30 {"status":"Downloading","progressDetail":{"current":10485760,"total":28232655},"id":"a8ac7f6c67ab"}
+34.40 {"status":"Downloading","progressDetail":{"current":10485760,"total":28232655},"id":"a8ac7f6c67ab"}
+34.40 {"status":"Downloading","progressDetail":{"current":10485760,"total":24591412},"id":"52480fd0d725"}
+34.50 {"status":"Downloading","progressDetail":{"current":10485760,"total":24591412},"id":"52480fd0d725"}
+34.50 {"status":"Downloading","progressDetail":{"current":10485760,"total":28232655},"id":"a8ac7f6c67ab"}
+34.60 {"status":"Downloading","progressDetail":{"current":10485760,"total":24591412},"id":"52480fd0d725"}
+34.60 {"status":"Downloading","progressDetail":{"current":11534336,"total":28232655},"id":"a8ac7f6c67ab"}
+34.70 {"status":"Downloading","progressDetail":{"current":11534336,"total":28232655},"id":"a8ac7f6c67ab"}
+34.70 {"status":"Downloading","progressDetail":{"current":11534336,"total":24591412},"id":"52480fd0d725"}
+34.80 {"status":"Downloading","progressDetail":{"current":11534336,"total":24591412},"id":"52480fd0d725"}
+34.80 {"status":"Downloading","progressDetail":{"current":11534336,"total":28232655},"id":"a8ac7f6c67ab"}
+34.90 {"status":"Downloading","progressDetail":{"current":11534336,"total":28232655},"id":"a8ac7f6c67ab"}
+34.90 {"status":"Downloading","progressDetail":{"current":11534336,"total":24591412},"id":"52480fd0d725"}
+35.00 {"status":"Downloading","progressDetail":{"current":12582912,"total":28232655},"id":"a8ac7f6c67ab"}
+35.00 {"status":"Downloading","progressDetail":{"current":12582912,"total":24591412},"id":"52480fd0d725"}
+35.10 {"status":"Downloading","progressDetail":{"current":12582912,"total":28232655},"id":"a8ac7f6c67ab"}
+35.10 {"status":"Downloading","progressDetail":{"current":12582912,"total":24591412},"id":"52480fd0d725"}
+35.20 {"status":"Downloading","progressDetail":{"current":12582912,"total":28232655},"id":"a8ac7f6c67ab"}
+35.20 {"status":"Downloading","progressDetail":{"current":12582912,"total":24591412},"id":"52480fd0d725"}
+35.30 {"status":"Downloading","progressDetail":{"current":12582912,"total":24591412},"id":"52480fd0d725"}
+35.30 {"status":"Downloading","progressDetail":{"current":13631488,"total":28232655},"id":"a8ac7f6c67ab"}
+35.40 {"status":"Downloading","progressDetail":{"current":13631488,"total":28232655},"id":"a8ac7f6c67ab"}
+35.40 {"status":"Downloading","progressDetail":{"current":13631488,"total":24591412},"id":"52480fd0d725"}
+35.50 {"status":"Downloading","progressDetail":{"current":13631488,"total":24591412},"id":"52480fd0d725"}
+35.50 {"status":"Downloading","progressDetail":{"current":13631488,"total":28232655},"id":"a8ac7f6c67ab"}
+35.60 {"status":"Downloading","progressDetail":{"current":13631488,"total":28232655},"id":"a8ac7f6c67ab"}
+35.60 {"status":"Downloading","progressDetail":{"current":13631488,"total":24591412},"id":"52480fd0d725"}
+35.70 {"status":"Downloading","progressDetail":{"current":14680064,"total":24591412},"id":"52480fd0d725"}
+35.70 {"status":"Downloading","progressDetail":{"current":14680064,"total":28232655},"id":"a8ac7f6c67ab"}
+35.80 {"status":"Downloading","progressDetail":{"current":14680064,"total":24591412},"id":"52480fd0d725"}
+35.80 {"status":"Downloading","progressDetail":{"current":14680064,"total":28232655},"id":"a8ac7f6c67ab"}
+35.90 {"status":"Downloading","progressDetail":{"current":14680064,"total":28232655},"id":"a8ac7f6c67ab"}
+35.90 {"status":"Downloading","progressDetail":{"current":14680064,"total":24591412},"id":"52480fd0d725"}
+36.00 {"status":"Downloading","progressDetail":{"current":14680064,"total":24591412},"id":"52480fd0d725"}
+36.00 {"status":"Downloading","progressDetail":{"current":15728640,"total":28232655},"id":"a8ac7f6c67ab"}
+36.10 {"status":"Downloading","progressDetail":{"current":15728640,"total":28232655},"id":"a8ac7f6c67ab"}
+36.10 {"status":"Downloading","progressDetail":{"current":15728640,"total":24591412},"id":"52480fd0d725"}
+36.20 {"status":"Downloading","progressDetail":{"current":15728640,"total":24591412},"id":"52480fd0d725"}
+36.20 {"status":"Downloading","progressDetail":{"current":15728640,"total":28232655},"id":"a8ac7f6c67ab"}
+36.30 {"status":"Downloading","progressDetail":{"current":15728640,"total":28232655},"id":"a8ac7f6c67ab"}
+36.30 {"status":"Downloading","progressDetail":{"current":15728640,"total":24591412},"id":"52480fd0d725"}
+36.40 {"status":"Downloading","progressDetail":{"current":16777216,"total":28232655},"id":"a8ac7f6c67ab"}
+36.40 {"status":"Downloading","progressDetail":{"current":16777216,"total":24591412},"id":"52480fd0d725"}
+36.50 {"status":"Downloading","progressDetail":{"current":16777216,"total":28232655},"id":"a8ac7f6c67ab"}
+36.50 {"status":"Downloading","progressDetail":{"current":16777216,"total":24591412},"id":"52480fd0d725"}
+36.60 {"status":"Downloading","progressDetail":{"current":16777216,"total":28232655},"id":"a8ac7f6c67ab"}
+36.60 {"status":"Downloading","progressDetail":{"current":16777216,"total":24591412},"id":"52480fd0d725"}
+36.70 {"status":"Downloading","progressDetail":{"current":16777216,"total":24591412},"id":"52480fd0d725"}
+36.70 {"status":"Downloading","progressDetail":{"current":17825792,"total":28232655},"id":"a8ac7f6c67ab"}
+36.80 {"status":"Downloading","progressDetail":{"current":17825792,"total":28232655},"id":"a8ac7f6c67ab"}
+36.80 {"status":"Downloading","progressDetail":{"current":17825792,"total":24591412},"id":"52480fd0d725"}
+36.90 {"status":"Downloading","progressDetail":{"current":17825792,"total":24591412},"id":"52480fd0d725"}
+36.90 {"status":"Downloading","progressDetail":{"current":17825792,"total":28232655},"id":"a8ac7f6c67ab"}
+37.00 {"status":"Downloading","progressDetail":{"current":17825792,"total":24591412},"id":"52480fd0d725"}
+37.00 {"status":"Downloading","progressDetail":{"current":17825792,"total":28232655},"id":"a8ac7f6c67ab"}
+37.10 {"status":"Downloading","progressDetail":{"current":18874368,"total":28232655},"id":"a8ac7f6c67ab"}
+37.10 {"status":"Downloading","progressDetail":{"current":18874368,"total":24591412},"id":"52480fd0d725"}
+37.20 {"status":"Downloading","progressDetail":{"current":18874368,"total":24591412},"id":"52480fd0d725"}
+37.20 {"status":"Downloading","progressDetail":{"current":18874368,"total":28232655},"id":"a8ac7f6c67ab"}
+37.30 {"status":"Downloading","progressDetail":{"current":18874368,"total":28232655},"id":"a8ac7f6c67ab"}
+37.30 {"status":"Downloading","progressDetail":{"current":18874368,"total":24591412},"id":"52480fd0d725"}
+37.40 {"status":"Downloading","progressDetail":{"current":18874368,"total":24591412},"id":"52480fd0d725"}
+37.40 {"status":"Downloading","progressDetail":{"current":19922944,"total":28232655},"id":"a8ac7f6c67ab"}
+37.50 {"status":"Downloading","progressDetail":{"current":19922944,"total":28232655},"id":"a8ac7f6c67ab"}
+37.50 {"status":"Downloading","progressDetail":{"current":19922944,"total":24591412},"id":"52480fd0d725"}
+37.60 {"status":"Downloading","progressDetail":{"current":19922944,"total":24591412},"id":"52480fd0d725"}
+37.60 {"status":"Downloading","progressDetail":{"current":19922944,"total":28232655},"id":"a8ac7f6c67ab"}
+37.70 {"status":"Downloading","progressDetail":{"current":19922944,"total":24591412},"id":"52480fd0d725"}
+37.70 {"status":"Downloading","progressDetail":{"current":19922944,"total":28232655},"id":"a8ac7f6c67ab"}
+37.80 {"status":"Downloading","progressDetail":{"current":20971520,"total":28232655},"id":"a8ac7f6c67ab"}
+37.80 {"status":"Downloading","progressDetail":{"current":20971520,"total":24591412},"id":"52480fd0d725"}
+37.90 {"status":"Downloading","progressDetail":{"current":20971520,"total":24591412},"id":"52480fd0d725"}
+37.90 {"status":"Downloading","progressDetail":{"current":20971520,"total":28232655},"id":"a8ac7f6c67ab"}
+38.00 {"status":"Downloading","progressDetail":{"current":20971520,"total":28232655},"id":"a8ac7f6c67ab"}
+38.00 {"status":"Downloading","progressDetail":{"current":20971520,"total":24591412},"id":"52480fd0d725"}
+38.10 {"status":"Downloading","progressDetail":{"current":22020096,"total":28232655},"id":"a8ac7f6c67ab"}
+38.10 {"status":"Downloading","progressDetail":{"current":20971520,"total":24591412},"id":"52480fd0d725"}
+38.20 {"status":"Downloading","progressDetail":{"current":22020096,"total":28232655},"id":"a8ac7f6c67ab"}
+38.20 {"status":"Downloading","progressDetail":{"current":22020096,"total":24591412},"id":"52480fd0d725"}
+38.30 {"status":"Downloading","progressDetail":{"current":22020096,"total":28232655},"id":"a8ac7f6c67ab"}
+38.30 {"status":"Downloading","progressDetail":{"current":22020096,"total":24591412},"id":"52480fd0d725"}
+38.40 {"status":"Downloading","progressDetail":{"current":22020096,"total":28232655},"id":"a8ac7f6c67ab"}
+38.40 {"status":"Downloading","progressDetail":{"current":22020096,"total":24591412},"id":"52480fd0d725"}
+38.50 {"status":"Downloading","progressDetail":{"current":23068672,"total":28232655},"id":"a8ac7f6c67ab"}
+38.50 {"status":"Downloading","progressDetail":{"current":23068672,"total":24591412},"id":"52480fd0d725"}
+38.60 {"status":"Downloading","progressDetail":{"current":23068672,"total":28232655},"id":"a8ac7f6c67ab"}
+38.60 {"status":"Downloading","progressDetail":{"current":23068672,"total":24591412},"id":"52480fd0d725"}
+38.70 {"status":"Downloading","progressDetail":{"current":23068672,"total":28232655},"id":"a8ac7f6c67ab"}
+38.70 {"status":"Downloading","progressDetail":{"current":23068672,"total":24591412},"id":"52480fd0d725"}
+38.80 {"status":"Downloading","progressDetail":{"current":24117248,"total":28232655},"id":"a8ac7f6c67ab"}
+38.80 {"status":"Downloading","progressDetail":{"current":23068672,"total":24591412},"id":"52480fd0d725"}
+38.90 {"status":"Downloading","progressDetail":{"current":24117248,"total":24591412},"id":"52480fd0d725"}
+38.90 {"status":"Downloading","progressDetail":{"current":24117248,"total":28232655},"id":"a8ac7f6c67ab"}
+39.00 {"status":"Downloading","progressDetail":{"current":24117248,"total":24591412},"id":"52480fd0d725"}
+39.00 {"status":"Downloading","progressDetail":{"current":24117248,"total":28232655},"id":"a8ac7f6c67ab"}
+39.10 {"status":"Download complete","progressDetail":{"hidecounts":true},"id":"52480fd0d725"}
+39.10 {"status":"Downloading","progressDetail":{"current":25165824,"total":28232655},"id":"a8ac7f6c67ab"}
+39.20 {"status":"Downloading","progressDetail":{"current":25165824,"total":28232655},"id":"a8ac7f6c67ab"}
+39.30 {"status":"Downloading","progressDetail":{"current":26214400,"total":28232655},"id":"a8ac7f6c67ab"}
+39.40 {"status":"Downloading","progressDetail":{"current":26214400,"total":28232655},"id":"a8ac7f6c67ab"}
+39.50 {"status":"Downloading","progressDetail":{"current":27262976,"total":28232655},"id":"a8ac7f6c67ab"}
+39.61 {"status":"Downloading","progressDetail":{"current":28232655,"total":28232655},"id":"a8ac7f6c67ab"}
+39.70 {"status":"Download complete","progressDetail":{"hidecounts":true},"id":"a8ac7f6c67ab"}
+39.71 {"status":"Extracting","progressDetail":{"current":1,"units":"s"},"id":"a8ac7f6c67ab"}
+39.81 {"status":"Extracting","progressDetail":{"current":1,"units":"s"},"id":"a8ac7f6c67ab"}
+39.91 {"status":"Extracting","progressDetail":{"current":1,"units":"s"},"id":"a8ac7f6c67ab"}
+40.00 {"status":"Extracting","progressDetail":{"current":1,"units":"s"},"id":"a8ac7f6c67ab"}
+40.11 {"status":"Extracting","progressDetail":{"current":1,"units":"s"},"id":"a8ac7f6c67ab"}
+40.21 {"status":"Extracting","progressDetail":{"current":1,"units":"s"},"id":"a8ac7f6c67ab"}
+40.31 {"status":"Extracting","progressDetail":{"current":1,"units":"s"},"id":"a8ac7f6c67ab"}
+40.41 {"status":"Extracting","progressDetail":{"current":1,"units":"s"},"id":"a8ac7f6c67ab"}
+40.51 {"status":"Extracting","progressDetail":{"current":1,"units":"s"},"id":"a8ac7f6c67ab"}
+40.61 {"status":"Extracting","progressDetail":{"current":1,"units":"s"},"id":"a8ac7f6c67ab"}
+40.71 {"status":"Extracting","progressDetail":{"current":2,"units":"s"},"id":"a8ac7f6c67ab"}
+40.81 {"status":"Extracting","progressDetail":{"current":2,"units":"s"},"id":"a8ac7f6c67ab"}
+40.91 {"status":"Extracting","progressDetail":{"current":2,"units":"s"},"id":"a8ac7f6c67ab"}
+41.01 {"status":"Pull complete","progressDetail":{"hidecounts":true},"id":"4c75d4fe7471"}
+41.01 {"status":"Pull complete","progressDetail":{"hidecounts":true},"id":"3f4e1fadfed1"}
+41.01 {"status":"Extracting","progressDetail":{"current":1,"units":"s"},"id":"52480fd0d725"}
+41.01 {"status":"Pull complete","progressDetail":{"hidecounts":true},"id":"a8ac7f6c67ab"}
+41.11 {"status":"Extracting","progressDetail":{"current":1,"units":"s"},"id":"52480fd0d725"}
+41.21 {"status":"Extracting","progressDetail":{"current":1,"units":"s"},"id":"52480fd0d725"}
+41.31 {"status":"Extracting","progressDetail":{"current":1,"units":"s"},"id":"52480fd0d725"}
+41.41 {"status":"Extracting","progressDetail":{"current":1,"units":"s"},"id":"52480fd0d725"}
+41.51 {"status":"Extracting","progressDetail":{"current":1,"units":"s"},"id":"52480fd0d725"}
+41.61 {"status":"Extracting","progressDetail":{"current":1,"units":"s"},"id":"52480fd0d725"}
+41.71 {"status":"Pull complete","progressDetail":{"hidecounts":true},"id":"52480fd0d725"}
+41.81 {"status":"Pull complete","progressDetail":{"hidecounts":true},"id":"c81c8c1156c8"}
+41.81 {"status":"Pull complete","progressDetail":{"hidecounts":true},"id":"cb65129cd671"}
+41.81 {"status":"Pull complete","progressDetail":{"hidecounts":true},"id":"4f4fb700ef54"}
+41.84 {"status":"Digest: sha256:7d1e4ce8b9395088377ab382d1f6cfdbd13b3690795198a0399ab8d683064d6d"}
+41.84 {"status":"Status: Downloaded newer image for redis@sha256:7d1e4ce8b9395088377ab382d1f6cfdbd13b3690795198a0399ab8d683064d6d"}

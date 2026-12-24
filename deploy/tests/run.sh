@@ -1678,9 +1678,15 @@ s2_lib_src() {
   # shellcheck disable=SC1091
   source "${deploy_dir}/lib/common.sh"
   # shellcheck disable=SC1091
+  source "${deploy_dir}/lib/ui.sh"
+  # shellcheck disable=SC1091
+  source "${deploy_dir}/lib/progress.sh"
+  # shellcheck disable=SC1091
   source "${deploy_dir}/lib/pins.sh"
   # shellcheck disable=SC1091
   source "${deploy_dir}/lib/state.sh"
+  # shellcheck disable=SC1091
+  source "${deploy_dir}/lib/questions.sh"
   # shellcheck disable=SC1091
   source "${deploy_dir}/lib/redis_acl.sh"
   # shellcheck disable=SC1091
@@ -1690,6 +1696,8 @@ s2_lib_src() {
   # shellcheck disable=SC1091
   source "${deploy_dir}/lib/mutate.sh"
   source "${deploy_dir}/lib/app_install.sh"
+  # shellcheck disable=SC1091
+  source "${deploy_dir}/lib/finish.sh"
 }
 
 postgres_control_rc=0
@@ -1924,7 +1932,7 @@ else
 fi
 
 # Independent suites; each uses its own temporary directory.
-suites='ufw_helper_test.sh release_retry_test.sh install_state_test.sh uninstall_scope_test.sh uninstall_question_test.sh one_command_test.sh'
+suites='ufw_helper_test.sh release_retry_test.sh install_state_test.sh uninstall_scope_test.sh uninstall_question_test.sh one_command_test.sh progress_test.sh'
 for suite in ${suites}; do
   PATH="${original_path}" bash "${tests_dir}/${suite}" >"${tmpdir}/${suite}.out" 2>&1 &
   printf '%s\n' "$!" >"${tmpdir}/${suite}.pid"
@@ -2217,11 +2225,14 @@ progress_err="$(
   [[ "${wrap_fail}" != *'requirepass'* ]]
   [[ "${wrap_fail}" != *':p@h/db'* ]]
   ! ls /tmp/redgres-cmd.* >/dev/null 2>&1
-  grep -q "redgres_section 1 8 'Preflight'" "${deploy_dir}/lib/mutate.sh"
-  grep -q "redgres_section 8 8 'Application'" "${deploy_dir}/lib/mutate.sh"
-  package_sec="$(/usr/bin/awk '/redgres_section 2 8 .Packages./,/redgres_section 3 8 .Redis./' "${deploy_dir}/lib/mutate.sh")"
-  redis_sec="$(/usr/bin/awk '/redgres_section 3 8 .Redis./,/redgres_section 4 8 .PostgreSQL./' "${deploy_dir}/lib/mutate.sh")"
-  pg_sec="$(/usr/bin/awk '/redgres_section 4 8 .PostgreSQL./,/redgres_section 5 8 .PgBouncer./' "${deploy_dir}/lib/mutate.sh")"
+  live="$(declare -f redgres_live_install)"
+  for part in packages redis postgres pgbouncer tools network application; do
+    [[ "${live}" == *"redgres_live_${part};"* ]] || exit 1
+    live="${live#*"redgres_live_${part};"}"
+  done
+  package_sec="$(declare -f redgres_live_packages)"
+  redis_sec="$(declare -f redgres_live_redis)"
+  tools_sec="$(declare -f redgres_live_tools)"
   /usr/bin/grep -Fq 'redgres_package_candidate python3' <<<"${package_sec}" || exit 1
   /usr/bin/grep -Fq 'redgres_package_install python3' <<<"${package_sec}" || exit 1
   /usr/bin/grep -Fq '[[ -x /usr/bin/python3 ]]' <<<"${package_sec}" || exit 1
@@ -2230,11 +2241,9 @@ progress_err="$(
   ca_install_line="$(printf '%s\n' "${package_sec}" | /usr/bin/awk '/redgres_install_base_packages/ { print NR; exit }')" || exit 1
   [[ -n "${python_candidate_line}" && -n "${python_install_line}" && -n "${ca_install_line}" ]] || exit 1
   (( python_candidate_line < python_install_line && python_install_line < ca_install_line )) || exit 1
-  /usr/bin/grep -q redgres_ensure_redisinsight <<<"${redis_sec}"
-  ! /usr/bin/grep -q redgres_ensure_pgadmin <<<"${redis_sec}"
-  ! /usr/bin/grep -q redgres_ensure_expert_tools <<<"${redis_sec}"
-  /usr/bin/grep -q redgres_ensure_pgadmin <<<"${pg_sec}"
-  ! /usr/bin/grep -q redgres_ensure_redisinsight <<<"${pg_sec}"
+  ! /usr/bin/grep -q 'redgres_ensure_redisinsight\|redgres_ensure_pgadmin\|redgres_ensure_expert_tools' <<<"${redis_sec}" || exit 1
+  /usr/bin/grep -q redgres_ensure_redisinsight <<<"${tools_sec}" || exit 1
+  /usr/bin/grep -q redgres_ensure_pgadmin <<<"${tools_sec}" || exit 1
   grep -q 'REDGRES_DOMAIN_PACKAGES_OPTIONAL=1' "${deploy_dir}/lib/mutate.sh"
   grep -q "redgres_install_domain_runtime || redgres_die 'domain runtime failed" "${deploy_dir}/lib/release.sh"
   grep -q 'NEEDRESTART_SUSPEND=1' "${deploy_dir}/lib/mutate.sh"
@@ -2635,118 +2644,63 @@ else
   fail "owner bootstrap old-release fallback (rc=${old_rc} out=${old_out})"
 fi
 
-finish_out="$(
-  s2_lib_src
-  mode=fresh-postgres
-  postgres_version=18
-  redis_version=8.2
-  pgbouncer_mode=fresh
-  REDGRES_OS_ID=ubuntu
-  REDGRES_OS_VERSION_ID=26.04
-  REDGRES_OS_CODENAME=resolute
-  redgres_bootstrap_base_url() { printf 'http://203.0.113.10:8989\n'; }
-  redgres_pkg_version() { printf 'stub-pkg'; }
-  redgres_installed_app_version() { printf '1.0.5'; }
-  redgres_ufw_on_off() { printf 'off'; }
-  REDGRES_BOOTSTRAP_ALLOW_FROM='198.51.100.20'
-  redgres_have_owner_tty() { return 1; }
-  REDGRES_FINISH_OWNER_PASSWORD='once-owner-secret'
-  REDGRES_FINISH_SHOW_PASSWORD=1
-  REDGRES_PGADMIN_PASSWORD_FILE="${tmpdir}/pgadmin.pass"
-  REDGRES_PGADMIN_MASTER_PASSWORD_FILE="${tmpdir}/pgadmin.master"
-  printf '%s\n' 'pgadmin-login-canary-32chars!!!!' >"${REDGRES_PGADMIN_PASSWORD_FILE}"
-  printf '%s\n' 'pgadmin-master-canary-32chars!!!!' >"${REDGRES_PGADMIN_MASTER_PASSWORD_FILE}"
-  redgres_finish_report
-) 2>&1" || true
-if [[ "${finish_out}" == *'+-'* && "${finish_out}" == *'127.0.0.1:5432'* && "${finish_out}" == *'127.0.0.1:6380'* && "${finish_out}" == *'127.0.0.1:8790'* && "${finish_out}" == *'127.0.0.1:5052'* && "${finish_out}" == *'http://203.0.113.10:8989'* && "${finish_out}" == *'admin / once-owner-secret'* && "${finish_out}" == *'pgadmin-login-canary-32chars!!!!'* && "${finish_out}" == *'pgadmin-master-canary-32chars!!!!'* && "${finish_out}" == *'1.0.5'* && "${finish_out}" == *'UFW            off'* && "${finish_out}" == *'198.51.100.20'* && "${finish_out}" == *'fresh-postgres'* && "${finish_out}" == *'resolute'* ]]; then
-  pass 'finish report box includes listeners, versions, UFW, and TTY login'
+# ARGS: CODE that runs before the end is shown. Prints what an output that is no terminal
+# gets, and what goes into the log.
+finish_without_terminal() {
+  (
+    s2_lib_src
+    mode=fresh-postgres postgres_version=18 redis_version=8.2 pgbouncer_mode=fresh
+    REDGRES_OS_ID=ubuntu REDGRES_OS_VERSION_ID=26.04 REDGRES_OS_CODENAME=resolute
+    REDGRES_ENV_FILE="${tmpdir}/finish.env"
+    printf '%s\n' REDGRES_BASE_URL=http://203.0.113.10:8989 REDGRES_BOOTSTRAP_ALLOW_FROM=198.51.100.20 >"${REDGRES_ENV_FILE}"
+    redgres_opt_current_link() { printf '/opt/redgres/current'; }
+    redgres_app_checks_bootstrap_source() { return 0; }
+    redgres_port_used() { :; }
+    redgres_pkg_version() { printf 'stub-pkg'; }
+    redgres_installed_app_version() { printf '1.0.5'; }
+    redgres_ufw_on_off() { printf 'off'; }
+    redgres_restart_wanted() { return 1; }
+    redgres_terminal_password_set() { return 1; }
+    redgres_makes_setup_link() { return 0; }
+    UI_COLS=80 UI_BOLD='' UI_DIM='' UI_OFF='' UI_GOOD='' UI_WARN='' UI_OK='+' REDGRES_HAS_TERMINAL=0
+    REDGRES_OWNER_KEPT=0 REDGRES_SETUP_LINK='' REDGRES_FINISH_OWNER_PASSWORD='once-owner-secret'
+    exec {UI_OUT}>&1
+    eval "${1:-}"
+    redgres_console_way
+    redgres_finish_screen '1m 02s'
+    redgres_finish_facts "${REDGRES_ORIGIN}"
+  ) 2>&1
+}
+
+finish_out="$(finish_without_terminal)" || true
+if [[ "${finish_out}" == *'+ Redgres 1.0.5 is ready '*'1m 02s'* && "${finish_out}" == *'127.0.0.1:5432'* && "${finish_out}" == *'127.0.0.1:6380'* && "${finish_out}" == *'127.0.0.1:8790'* && "${finish_out}" == *'127.0.0.1:5052'* && "${finish_out}" == *'http://203.0.113.10:8989'* && "${finish_out}" == *'UFW off'* && "${finish_out}" == *'198.51.100.20'* && "${finish_out}" == *'resolute'* ]]; then
+  pass 'the log of the installation has the listeners, versions and the firewall'
 else
-  fail "finish report box (out=${finish_out})"
+  fail "end of the installation (out=${finish_out})"
 fi
-if [[ "${finish_out}" == *'super-redis-secret'* || "${finish_out}" == *'requirepass'* || "${finish_out}" == *'127.0.0.1:6432'* ]]; then
-  fail "finish report leaked a Redis secret or claimed PgBouncer 6432 (out=${finish_out})"
+if [[ "${finish_out}" == *'once-owner-secret'* || "${finish_out}" == *'/setup#'* || "${finish_out}" != *'/opt/redgres/current/redgres setup-link'* ]]; then
+  fail "without a terminal the end shows a password or a link, or not the command (out=${finish_out})"
 else
-  pass 'finish report does not emit Redis credentials or an unconfigured 6432 listener'
+  pass 'without a terminal the end shows the command and neither a password nor a link'
+fi
+if [[ "${finish_out}" == *'127.0.0.1:6432'* || "${finish_out}" != *'(listen not configured)'* ]]; then
+  fail "the end claims PgBouncer 6432 (out=${finish_out})"
+else
+  pass 'the end does not claim an unconfigured 6432 listener'
 fi
 
-hidden_tty="${tmpdir}/finish-tty.txt"
-: >"${hidden_tty}"
-hidden_out="$(
-  s2_lib_src
-  mode=fresh-postgres
-  postgres_version=18
-  redis_version=8.2
-  pgbouncer_mode=fresh
-  redgres_bootstrap_base_url() { printf 'http://203.0.113.10:8989\n'; }
-  redgres_pkg_version() { printf 'stub-pkg'; }
-  redgres_installed_app_version() { printf '1.0.5'; }
-  redgres_ufw_on_off() { printf 'off'; }
-  redgres_have_owner_tty() { return 1; }
-  REDGRES_FINISH_OWNER_PASSWORD='once-owner-secret'
-  REDGRES_FINISH_SHOW_PASSWORD=
-  REDGRES_FINISH_TTY="${hidden_tty}"
-  REDGRES_PGADMIN_PASSWORD_FILE="${tmpdir}/hidden-pgadmin.pass"
-  REDGRES_PGADMIN_MASTER_PASSWORD_FILE="${tmpdir}/hidden-pgadmin.master"
-  printf '%s\n' 'hidden-pgadmin-login-canary!!!!' >"${REDGRES_PGADMIN_PASSWORD_FILE}"
-  printf '%s\n' 'hidden-pgadmin-master-canary!!!!' >"${REDGRES_PGADMIN_MASTER_PASSWORD_FILE}"
-  redgres_finish_report
-) 2>&1" || true
-if [[ "${hidden_out}" == *'once-owner-secret'* || "${hidden_out}" == *'hidden-pgadmin-login-canary!!!!'* || "${hidden_out}" == *'hidden-pgadmin-master-canary!!!!'* ]]; then
-  fail "finish report printed owner password without a TTY (out=${hidden_out})"
-elif [[ "${hidden_out}" == *'shown on this terminal only'* ]] && grep -q 'admin / once-owner-secret' "${hidden_tty}" && grep -q 'hidden-pgadmin-login-canary!!!!' "${hidden_tty}" && grep -q 'hidden-pgadmin-master-canary!!!!' "${hidden_tty}"; then
-  pass 'finish report omits owner password from stdout and writes it to the TTY sink'
+listen_out="$(finish_without_terminal 'redgres_pgbouncer_listen=1')" || true
+if [[ "${listen_out}" == *'stub-pkg  127.0.0.1:6432'* && "${listen_out}" != *'listen not configured'* ]]; then
+  pass 'loopback 6432 is claimed once PgBouncer listens there'
 else
-  fail "finish report TTY omission (out=${hidden_out})"
+  fail "the end with PgBouncer (out=${listen_out})"
 fi
 
-no_tty_out="$(
-  s2_lib_src
-  mode=fresh-postgres
-  postgres_version=18
-  redis_version=8.2
-  pgbouncer_mode=fresh
-  redgres_bootstrap_base_url() { printf 'http://203.0.113.10:8989\n'; }
-  redgres_pkg_version() { printf 'stub-pkg'; }
-  redgres_installed_app_version() { printf '1.0.5'; }
-  redgres_ufw_on_off() { printf 'off'; }
-  redgres_have_owner_tty() { return 1; }
-  REDGRES_FINISH_OWNER_PASSWORD='once-owner-secret'
-  REDGRES_FINISH_SHOW_PASSWORD=
-  REDGRES_FINISH_TTY=
-  REDGRES_PGADMIN_PASSWORD_FILE="${tmpdir}/notty-pgadmin.pass"
-  REDGRES_PGADMIN_MASTER_PASSWORD_FILE="${tmpdir}/notty-pgadmin.master"
-  printf '%s\n' 'notty-pgadmin-login-canary!!!!' >"${REDGRES_PGADMIN_PASSWORD_FILE}"
-  printf '%s\n' 'notty-pgadmin-master-canary!!!!' >"${REDGRES_PGADMIN_MASTER_PASSWORD_FILE}"
-  redgres_finish_report
-) 2>&1" || true
-if [[ "${no_tty_out}" == *'once-owner-secret'* || "${no_tty_out}" == *'notty-pgadmin-login-canary!!!!'* || "${no_tty_out}" == *'notty-pgadmin-master-canary!!!!'* ]]; then
-  fail "finish report leaked secrets with no TTY (out=${no_tty_out})"
-elif [[ "${no_tty_out}" == *'not shown (no TTY)'* && "${no_tty_out}" == *'/ Reveal login on the page pgAdmin'* && "${no_tty_out}" != *'shown on this terminal only'* ]]; then
-  pass 'finish report uses honest no-TTY copy without leaking secrets'
+old_out="$(finish_without_terminal 'redgres_makes_setup_link() { return 1; }')" || true
+if [[ "${old_out}" == *'create-owner --generate --username admin'* && "${old_out}" != *'setup-link'* && "${old_out}" != *'once-owner-secret'* ]]; then
+  pass 'a release without setup-link gets the command that it knows'
 else
-  fail "finish report no-TTY honesty (out=${no_tty_out})"
-fi
-
-listen_out="$(
-  s2_lib_src
-  mode=fresh-postgres
-  postgres_version=18
-  redis_version=8.2
-  pgbouncer_mode=fresh
-  redgres_pgbouncer_listen=1
-  redgres_bootstrap_base_url() { printf 'http://203.0.113.10:8989\n'; }
-  redgres_pkg_version() { printf 'stub-pkg'; }
-  redgres_installed_app_version() { printf '1.0.5'; }
-  redgres_ufw_on_off() { printf 'off'; }
-  redgres_have_owner_tty() { return 1; }
-  REDGRES_FINISH_OWNER_PASSWORD='once-owner-secret'
-  REDGRES_FINISH_SHOW_PASSWORD=1
-  redgres_finish_report
-) 2>&1" || true
-if [[ "${listen_out}" == *'127.0.0.1:6432'* && "${listen_out}" == *'fresh  stub-pkg'* && "${listen_out}" != *'listen not configured'* ]]; then
-  pass 'finish report claims loopback 6432 only after PgBouncer listen is configured'
-else
-  fail "finish report configured 6432 (out=${listen_out})"
+  fail "the end with an older release (out=${old_out})"
 fi
 
 pgb_ini_rc=0

@@ -20,13 +20,15 @@ t() {
   out="$(REPO="${repo}" W="${work}/case" bash -c '
     set -euo pipefail
     script_dir="${REPO}/deploy"
-    for lib in common pins state redis_acl platform platform_rhel mutate app_install backup_units helper_units release; do
+    for lib in common ui progress pins state questions redis_acl platform platform_rhel mutate app_install finish backup_units helper_units release; do
       [[ ! -f "${REPO}/deploy/lib/${lib}.sh" ]] || source "${REPO}/deploy/lib/${lib}.sh"
     done
     export REDGRES_INSTALL_STATE_DIR="${W}/state" REDGRES_ETC_DIR="${W}/etc" REDGRES_VAR_DIR="${W}/var" REDGRES_PG_ROOT="${W}/pg"
     export REDGRES_ENV_FILE="${W}/etc/redgres.env" REDGRES_SECRETS_DIR="${W}/var/secrets"
-    mkdir -p "${W}/etc" "${W}/var/redis/data" "${W}/pg"
+    export REDGRES_INSTALL_LOG="${W}/install.log" REDGRES_RUN_DIR="${W}/run"
+    mkdir -p "${W}/etc" "${W}/var/redis/data" "${W}/pg" "${W}/run"
     REDGRES_OS_FAMILY=debian mode=fresh-postgres postgres_version=18 redis_mode=fresh redis_version=8.2 pgbouncer_mode=fresh
+    expect_postgres_major= expect_redis_series= terminal_choice=no system_update=no non_interactive=1 assume_yes=0
     fails() { local rc=0; ( set -e; "$@" ) >"${W}/fails.out" 2>&1 || rc=$?; [[ "${rc}" -ne 0 ]]; }
     # Not "COMMAND | grep -q": grep leaves at the first match, and what comes after it ends COMMAND.
     prints() { local want="$1" text; shift; text="$("$@")"; grep -q -- "${want}" <<<"${text}"; }
@@ -147,18 +149,38 @@ t 'a failed live install keeps its place and prints the exact resume command' '
   redgres_read_os() { REDGRES_OS_ID=ubuntu REDGRES_OS_VERSION_ID=24.04 REDGRES_OS_CODENAME=noble; }
   redgres_update_verify_checksum() { :; }
   redgres_pg_lsclusters() { :; }; redgres_package_installed() { return 1; }; redgres_port_free() { :; }
-  redgres_maybe_set_hostname() { :; }
-  redgres_apt_get() { return 1; }; redgres_sudo() { printf "sudo "; }
+  redgres_maybe_set_hostname() { :; }; redgres_refuse_small_server() { :; }; redgres_package_candidate() { echo 1; }
+  redgres_apt_get() { [[ "$1" == update ]]; }; redgres_package_finish_interrupted() { :; }; redgres_sudo() { printf "sudo "; }
+  redgres_package_install() { :; }; redgres_install_base_packages() { :; }; redgres_enable_postgres_repository() { return 1; }
   fails redgres_live_install
-  said "apt-get update failed"
-  said "sudo REDGRES_BOOTSTRAP_ALLOW_FROM=198.51.100.20 ${script_dir}/install.sh --non-interactive --mode fresh-postgres --postgres-version 18 --redis-mode fresh --redis-version 8.2 --pgbouncer-mode fresh --release-tarball ${release_tarball}"
-  [[ "$(redgres_journal_get state)/$(redgres_journal_get stage)" == incomplete/packages ]]'
+  said "the repository of the PostgreSQL project could not be set up"
+  said "sudo ${script_dir}/install.sh --yes --release-tarball ${release_tarball}"
+  [[ "$(redgres_journal_get state)/$(redgres_journal_get stage)" == incomplete/packages ]]
+  # That command has no answers, because the journal has them.
+  [[ "$(redgres_journal_get bootstrap_from)/$(redgres_journal_get release)" == 198.51.100.20/1.2.3 ]]
+  REDGRES_BOOTSTRAP_ALLOW_FROM="" mode="" redis_mode="" postgres_version="" redis_version="" pgbouncer_mode="" terminal_choice="" system_update="" non_interactive=0 assume_yes=1
+  redgres_assume_fresh; redgres_journal_begin; redgres_recommended_answers
+  [[ "${postgres_version} ${redis_version} ${pgbouncer_mode} ${terminal_choice} ${system_update} ${REDGRES_BOOTSTRAP_ALLOW_FROM} ${REDGRES_RELEASE}" == "18 8.2 fresh no no 198.51.100.20 1.2.3" ]]'
+t 'lists of packages that cannot be loaded stop it before the first change' '
+  redgres_require_root() { :; }; redgres_assert_fresh_vault_env_path() { :; }; redgres_require_amd64() { :; }
+  redgres_read_os() { REDGRES_OS_ID=ubuntu REDGRES_OS_VERSION_ID=24.04 REDGRES_OS_CODENAME=noble; }
+  redgres_pg_lsclusters() { :; }; redgres_package_installed() { return 1; }; redgres_port_free() { :; }; redgres_refuse_small_server() { :; }
+  redgres_name_release() { :; }; redgres_apt_get() { return 1; }
+  fails redgres_live_install; said "apt-get update failed, so nothing can be installed"
+  [[ ! -e "${W}/state" ]]; ! grep -q "continue where it stopped" "${W}/fails.out"'
+t 'a server that is too small is refused with the numbers' '
+  eval "$(declare -f redgres_refuse_small_server | sed "s#/usr/bin/df#fake_df#; s#/proc/meminfo#${W}/meminfo#")"
+  fake_df() { printf "%s\n" "Filesystem 1048576-blocks Used Available Capacity Mounted" "/dev/vda1 25000 1000 ${FREE} 5% /"; }
+  echo "MemTotal: 2000000 kB" >"${W}/meminfo"
+  FREE=20000; redgres_refuse_small_server
+  FREE=900; fails redgres_refuse_small_server; said "/usr has 900 MB free"; said "Nothing was changed"
+  FREE=20000; echo "MemTotal: 480000 kB" >"${W}/meminfo"; fails redgres_refuse_small_server; said "468 MB of memory"'
 t 'a refused host is not journaled and gets no resume command' '
   redgres_require_root() { :; }; redgres_assert_fresh_vault_env_path() { :; }; redgres_require_amd64() { :; }; redgres_read_os() { :; }
-  redgres_pg_lsclusters() { echo "17 main 5432 online"; }
+  redgres_name_release() { :; }; redgres_pg_lsclusters() { echo "17 main 5432 online"; }
   fails redgres_live_install; said "17/main"
   [[ ! -e "${W}/state" ]]
-  ! grep -q "install.sh --non-interactive" "${W}/fails.out"'
+  ! grep -q "install.sh --yes" "${W}/fails.out"'
 
 # --- Redis users in a file ---
 fixture_redis='
@@ -262,7 +284,7 @@ docker_host='
   redgres_docker() { case "$1" in info) [[ -e "${W}/running" ]] ;; compose) [[ -e "${W}/compose" ]] ;; version) echo 29.1.0 ;; esac; }
   for name in require_root assert_fresh_vault_env_path read_os require_amd64 refuse_foreign_postgres refuse_foreign_pgbouncer \
     live_preflight_ports remember_bootstrap_source live_install_traps maybe_set_hostname dpkg_finish_interrupted \
-    disable_auto_cluster enable_pgdg; do eval "redgres_${name}() { :; }"; done
+    disable_auto_cluster enable_pgdg name_release refuse_small_server package_refresh; do eval "redgres_${name}() { :; }"; done
   redgres_apt_candidate() { echo 1; }
   redgres_apt_get() { echo "apt $*" >>"${W}/log"; }
   redgres_apt_install() { echo "install $1" >>"${W}/log"; PKGS+="$1 "; }
@@ -367,9 +389,10 @@ t 'a signing key is saved only when it is exactly the expected one' '
   rm "${W}/downloaded"; redgres_install_signing_key https://x.test/gpg AAAA "${W}/keys/k.asc"; [[ ! -e "${W}/downloaded" ]]'
 t 'printed commands leave sudo out where there is none' '
   redgres_sudo() { :; }
-  [[ "$(redgres_live_resume_command)" == "${script_dir}/install.sh --non-interactive"* ]]
-  REDGRES_BOOTSTRAP_ALLOW_FROM=198.51.100.20
-  [[ "$(redgres_live_resume_command)" == "REDGRES_BOOTSTRAP_ALLOW_FROM=198.51.100.20 ${script_dir}/install.sh"* ]]'
+  [[ "$(redgres_live_resume_command)" == "${script_dir}/install.sh --yes" ]]
+  redgres_sudo() { printf "sudo "; }; release_tarball="/root/my release"
+  [[ "$(redgres_live_resume_command)" == "sudo ${script_dir}/install.sh --yes --release-tarball /root/my\\ release" ]]
+  REDGRES_INSTALL_AGAIN="$(printf "curl x | sudo bash\033[2J")"; [[ "$(redgres_continue_command)" == "curl x | sudo bash[2J" ]]'
 t 'the version records tolerate missing Docker packages' "${docker_host}"'
   PKGS=" docker-ce "; engine; redgres_docker_preflight
   eval "$(declare -f redgres_package_version | sed "s#/usr/bin/dpkg-query#fake_query#")"
@@ -377,7 +400,7 @@ t 'the version records tolerate missing Docker packages' "${docker_host}"'
   pgbouncer_mode=disabled; out="$(redgres_record_resolved_packages)"
   [[ "${out}" == *"postgresql-18=1.0"* && "${out}" == *"docker.io=not installed"* ]]
   redgres_pkg_version() { echo not-installed; }; redgres_installed_app_version() { echo x; }; redgres_ufw_on_off() { echo off; }
-  [[ "$(redgres_finish_box_rows http://203.0.113.9:8989 a b c)" == *"29.1.0  (already on this host"* ]]'
+  [[ "$(redgres_finish_facts http://203.0.113.9:8989)" == *"29.1.0  (already on this host"* ]]'
 t 'the install records whether cloudflared was here first' "${docker_host}"'
   ( redgres_live_install ) >/dev/null
   [[ "$(redgres_manifest_get cloudflared_package)" == installed ]]
@@ -668,17 +691,45 @@ t 'an app without its databases is no finished installation' '
     grep -A3 "redgres_print_missing_connections" <<<"${main}" | grep -q "exit 1" || { echo "${f}"; exit 1; }
     grep -A1 "redgres_wait_for_healthz" <<<"${main}" | grep -q "die" || { echo "${f} health"; exit 1; }
   done'
-t 'the finish box says when the port closes and how to get back in' '
+t 'the log says when the port closes, and the end how to get in through SSH' '
   export TZ=UTC
   redgres_service_started_at() { echo "Tue 2026-12-22 16:02:10 UTC"; }
   redgres_pkg_version() { echo x; }; redgres_installed_app_version() { echo x; }; redgres_ufw_on_off() { echo off; }
   echo "REDGRES_BOOTSTRAP_TTL=45m" >"${W}/etc/redgres.env"
-  out="$(redgres_finish_box_rows http://203.0.113.9:8989 a b c)"
+  out="$(redgres_finish_facts http://203.0.113.9:8989)"
   [[ "${out}" == *"at 16:47 UTC, 45 minutes after the service started"* ]]
-  [[ "${out}" == *"ssh -L 8790:127.0.0.1:8790 root@203.0.113.9 "* && "${out}" == *"http://127.0.0.1:8790 "* ]]
+  # Where a broken pipe is ignored, as below cloud-init, the shell must not complain.
+  ( trap "" PIPE; redgres_pkg_version() { echo "version of $1"; }
+    redgres_postgres_packages() { echo first; sleep 0.2; echo second; }; redgres_docker_packages() { redgres_postgres_packages; }
+    redgres_finish_facts http://203.0.113.9:8989 2>"${W}/complaints" >"${W}/facts" )
+  [[ ! -s "${W}/complaints" ]] || { cat "${W}/complaints"; exit 1; }; [[ "$(grep -c "version of first" "${W}/facts")" == 2 ]]
+  busy() { redgres_port_used() { :; }; }; busy
+  way() { printf "REDGRES_BASE_URL=%s\nREDGRES_BOOTSTRAP_ALLOW_FROM=%s\n" "$1" "$2" >"${W}/etc/redgres.env"; redgres_console_way; echo "${REDGRES_WAY} ${REDGRES_ORIGIN} $(redgres_ssh_command)"; }
+  redgres_bootstrap_base_url() { echo http://127.0.0.1:8989; }
+  [[ "$(way http://203.0.113.9:8989 198.51.100.7)" == "public http://203.0.113.9:8989 ssh -L 8790:127.0.0.1:8790 root@203.0.113.9" ]]
+  # Nobody was allowed, or the port has closed: only SSH.
+  [[ "$(way http://203.0.113.9:8989 127.0.0.1)" == "ssh http://127.0.0.1:8790 ssh -L 8790:127.0.0.1:8790 root@203.0.113.9" ]]
+  redgres_port_used() { return 1; }; [[ "$(way http://203.0.113.9:8989 198.51.100.7)" == "ssh http://127.0.0.1:8790 "* ]]; busy
+  # The web process can write that file: anything but an address of ours is not used.
+  for base in https://203.0.113.9:8989 http://203.0.113.9:8989/x "http://a.example.org:8989" "http://203.0.113.9:8989;id"; do
+    [[ "$(way "${base}" 198.51.100.7)" == "ssh http://127.0.0.1:8790 ssh -L 8790:127.0.0.1:8790 root@SERVER" ]] || { echo "${base}"; exit 1; }
+  done
+  # Then the address that the SSH connection goes to is as good, and the name that sudo knows.
+  export SSH_CONNECTION="198.51.100.7 51000 203.0.113.44 22" SUDO_USER=ubuntu
+  [[ "$(way "" 198.51.100.7)" == "ssh http://127.0.0.1:8790 ssh -L 8790:127.0.0.1:8790 ubuntu@203.0.113.44" ]]
+  [[ "$(way http://203.0.113.9:8989 198.51.100.7)" == *" ubuntu@203.0.113.9" ]]
+  # sudo takes it away: a program above still has it.
+  [[ "$(redgres_ssh_server_ip)" == 203.0.113.44 ]]
+  { declare -f redgres_ssh_server_ip redgres_proc_ppid redgres_assert_bootstrap_allow_ip; echo redgres_ssh_server_ip; } >"${W}/ask.sh"
+  [[ "$(bash -c "env -u SSH_CONNECTION bash \"${W}/ask.sh\"; :")" == 203.0.113.44 ]]
+  for connection in "1.2.3.4 5 \$(id) 22" "1.2.3.4 5 127.0.0.1 22" "1.2.3.4" "a b c;id d"; do
+    [[ "$(SSH_CONNECTION="${connection}" way "" 198.51.100.7)" == *" ubuntu@SERVER" ]] || { echo "${connection}"; exit 1; }
+  done
+  SUDO_USER="x;id"; [[ "$(way "" 198.51.100.7)" == *" root@203.0.113.44" ]]; unset SSH_CONNECTION SUDO_USER
+  out="$(redgres_finish_facts http://203.0.113.9:8989)"
   [[ "${out}" == *"Public DB      ports not opened"* ]]
   export REDGRES_ACCESS_RESULT="${W}/result"; echo "{\"open\":true}" >"${W}/result"
-  [[ "$(redgres_finish_box_rows http://203.0.113.9:8989 a b c)" == *"Public DB      open, as set in the console"* ]]'
+  [[ "$(redgres_finish_facts http://203.0.113.9:8989)" == *"Public DB      open, as set in the console"* ]]'
 t 'the exposure text matches what really limits port 8989' '
   redgres_firewall_name() { printf "%s" "${FIREWALL}"; }; FIREWALL=UFW
   [[ "$(redgres_bootstrap_exposure "" off 1)" == *"OPEN to every source until the domain is confirmed"* ]]
@@ -739,8 +790,7 @@ t 'a file is written whole, and never through a link, in every script' '
 t 'reading a planted link or pipe neither follows nor waits' '
   echo secret >"${W}/etc/s"; ln -s "${W}/etc/s" "${W}/var/l"; mkfifo "${W}/var/p"
   fails redgres_read_file "${W}/var/l"; SECONDS=0; [[ -z "$(redgres_read_file "${W}/var/p")" && "${SECONDS}" -lt 5 ]]
-  [[ "$(redgres_read_file "${W}/etc/s")" == secret ]]
-  printf "a\033[2Jb\n" >"${W}/var/t"; fails redgres_read_oneline_secret "${W}/var/t"'
+  [[ "$(redgres_read_file "${W}/etc/s")" == secret ]]'
 t 'root works in a foreign folder as its owner, and in its own as root' '
   [[ "${EUID}" -eq 0 ]] || { [[ "$(redgres_folder_account "${W}/var")" == "$(id -un)" ]]; exit 0; }
   id nobody >/dev/null; group="$(id -gn nobody)"
@@ -1515,15 +1565,16 @@ t 'what the web process wrote reaches the terminal of root without control chara
   controls "${env}" >/dev/null
   redgres_app_checks_bootstrap_source() { return 0; }; redgres_service_started_at() { :; }
   redgres_installed_app_version() { echo 1; }; redgres_ufw_on_off() { echo on; }
-  redgres_finish_report >"${W}/out" 2>&1; grep -q "First console" "${W}/out"; fails controls "${W}/out"
+  redgres_port_used() { :; }; REDGRES_OWNER_KEPT=0 REDGRES_SETUP_LINK="" REDGRES_FINISH_OWNER_PASSWORD=""
+  redgres_have_owner_tty() { return 1; }; redgres_makes_setup_link() { return 0; }; redgres_restart_wanted() { return 1; }; redgres_opt_current_link() { echo /c; }
+  UI_COLS=80; UI_BOLD="" UI_DIM="" UI_OFF="" UI_GOOD="" UI_WARN="" UI_OK="+" REDGRES_HAS_TERMINAL=0
+  exec {UI_OUT}>"${W}/out"; redgres_console_way; redgres_finish_screen 1s; redgres_finish_facts "${REDGRES_ORIGIN}" >>"${W}/out" 2>&1
+  grep -q "is ready" "${W}/out"; grep -q "First console" "${W}/out"; fails controls "${W}/out"
   for script in install.sh install-dev.sh upgrade.sh scripts/install-summary.sh; do
     ( eval "$(sed -n "/^# REDGRES_FOREIGN_FOLDER_BEGIN/,/^# REDGRES_FOREIGN_FOLDER_END/p; /^redgres_summary_env_value() {/,/^}/p" "${REPO}/${script}")"
       redgres_summary_env_value REDGRES_ADDRESS "${env}" ) >"${W}/value"
     fails controls "${W}/value"; [[ "$(cat "${W}/value")" == "127.0.0.1:8790a]52"* ]] || { echo "${script}: $(cat -v "${W}/value")"; exit 1; }
-  done
-  # The copy that the console shows is in the hands of the web process.
-  printf "p\302\233w\n" >"${W}/var/t"; fails redgres_read_oneline_secret "${W}/var/t"
-  printf "Pä+/9\n" >"${W}/var/t"; [[ "$(redgres_read_oneline_secret "${W}/var/t")" == "Pä+/9" ]]'
+  done'
 t 'only downloads that were left behind are removed' '
   redgres_release_download_root() { printf "%s" "${W}/dl"; }
   redgres_prune_release_downloads
@@ -1541,26 +1592,28 @@ t 'the report says how to turn the terminal on, and never that it is on by itsel
   : >"${W}/units/redgres-terminal.socket"
   [[ "$(redgres_finish_terminal_line)" == "off."*"redgres terminal on" ]]
   : >"${W}/terminal/password.json"
-  [[ "$(redgres_finish_terminal_line)" == "on."*"your Redgres password" ]]'
+  [[ "$(redgres_finish_terminal_line)" == "on, behind the login of the owner" ]]'
 t 'the terminal goes on only when chosen, and its password only through a pipe' '
   redgres_opt_current_link() { printf "%s/current" "${W}"; }
   mkdir -p "${W}/current"
   printf "%s\n" "#!/bin/bash" "printf \"%s\n\" \"\$*\" >>${W}/args; env >>${W}/env; cat >>${W}/stdin; [[ ! -e ${W}/broken ]]" >"${W}/current/redgres"
   chmod +x "${W}/current/redgres"
+  UI_COLS=80; UI_BOLD="" UI_DIM="" UI_OFF=""; exec {UI_OUT}>"${W}/out"
   REDGRES_FINISH_OWNER_PASSWORD=terminal-canary
-  redgres_finish_turn_terminal_on >"${W}/out"
-  terminal_choice=no redgres_finish_turn_terminal_on >>"${W}/out"
+  redgres_finish_turn_terminal_on
+  terminal_choice=no redgres_finish_turn_terminal_on
   [[ ! -e "${W}/args" && ! -s "${W}/out" ]]
   terminal_choice=yes
-  redgres_finish_turn_terminal_on >>"${W}/out" 2>&1
-  [[ "$(cat "${W}/args")" == "terminal on --password-stdin" && "$(cat "${W}/stdin")" == terminal-canary && ! -s "${W}/out" ]]
+  redgres_finish_turn_terminal_on
+  [[ "$(cat "${W}/args")" == "terminal on --password-stdin" && "$(cat "${W}/stdin")" == terminal-canary ]]
+  grep -q "The terminal is on" "${W}/out"
   : >"${W}/broken"
-  redgres_finish_turn_terminal_on >>"${W}/out" 2>&1
+  redgres_finish_turn_terminal_on
   grep -q "could not be turned on" "${W}/out"
   # A kept owner has a password that nobody here knows.
   rm "${W}/args"; REDGRES_FINISH_OWNER_PASSWORD=""
-  redgres_finish_turn_terminal_on >>"${W}/out" 2>&1
-  [[ ! -e "${W}/args" ]] && grep -q "was not turned on" "${W}/out"
+  redgres_finish_turn_terminal_on
+  [[ ! -e "${W}/args" ]]
   ! grep -q terminal-canary "${W}/out" "${W}/env"'
 t 'the summary of every public script says whether the terminal is on, and what is missing' '
   export REDGRES_TERMINAL_DIR="${W}/terminal"; mkdir -p "${W}/terminal"

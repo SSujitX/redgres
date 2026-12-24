@@ -81,23 +81,36 @@ redgres_journal_begin() {
   for key in mode postgres_version redis_mode redis_version pgbouncer_mode; do
     want="${!key}"
     have="$(redgres_journal_get "${key}" || true)"
-    [[ "${have}" == "${want}" ]] || mismatch="${mismatch} ${key}=${have:-unset}"
+    # What nobody said this time was answered before.
+    [[ -n "${want}" ]] || printf -v "${key}" '%s' "${have}"
+    [[ -z "${want}" || "${have}" == "${want}" ]] || mismatch="${mismatch} ${key}=${have:-unset}"
   done
   if [[ -n "${mismatch}" ]]; then
     redgres_die "an unfinished install on this host used different selections (${mismatch# }). Rerun with those, or run uninstall.sh to start over."
+  fi
+  # These can be other ones now: nothing that is done already depends on them.
+  terminal_choice="${terminal_choice:-$(redgres_journal_get terminal || true)}"
+  system_update="${system_update:-$(redgres_journal_get system_update || true)}"
+  REDGRES_RELEASE="$(redgres_journal_get release || true)"
+  if [[ -z "${REDGRES_BOOTSTRAP_ALLOW_FROM:-}" ]]; then
+    REDGRES_BOOTSTRAP_ALLOW_FROM="$(redgres_journal_get bootstrap_from || true)"
   fi
   REDGRES_INSTALL_RESUME=1
 }
 
 redgres_journal_start() {
   local key
-  if [[ "${REDGRES_INSTALL_RESUME}" -eq 1 ]]; then
-    return 0
+  if [[ "${REDGRES_INSTALL_RESUME}" -ne 1 ]]; then
+    redgres_journal_set state incomplete
+    for key in mode postgres_version redis_mode redis_version pgbouncer_mode; do
+      redgres_journal_set "${key}" "${!key}"
+    done
   fi
-  redgres_journal_set state incomplete
-  for key in mode postgres_version redis_mode redis_version pgbouncer_mode; do
-    redgres_journal_set "${key}" "${!key}"
-  done
+  # So that a run after this one asks nothing.
+  redgres_journal_set terminal "${terminal_choice:-no}"
+  redgres_journal_set system_update "${system_update:-no}"
+  redgres_journal_set release "${REDGRES_RELEASE:-}"
+  redgres_journal_set bootstrap_from "${REDGRES_BOOTSTRAP_ALLOW_FROM:-${REDGRES_BOOTSTRAP_NOBODY:-}}"
 }
 
 redgres_journal_stage() {

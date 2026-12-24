@@ -2,6 +2,8 @@
 # What only AlmaLinux 9 and 10 need (ADR-021): dnf and rpm, the repositories, a
 # PostgreSQL that is laid out like the one of Debian, and the labels of SELinux.
 # Only platform.sh calls this. Needs common.sh and mutate.sh.
+# The libraries share variables, which this check cannot see in one file.
+# shellcheck disable=SC2034,SC2154
 set -euo pipefail
 
 # --- dnf and rpm ---
@@ -15,7 +17,19 @@ redgres_dnf_run() {
 }
 
 redgres_dnf() {
-  redgres_run_quiet dnf redgres_dnf_run "$@"
+  local log rc=0
+  if ! redgres_live; then
+    redgres_run_quiet dnf redgres_dnf_run "$@"
+    return
+  fi
+  log="$(/usr/bin/mktemp "${REDGRES_RUN_DIR:-/tmp}/redgres-cmd.XXXXXX")" || return 1
+  # shellcheck disable=SC2064
+  trap "rm -f $(printf '%q' "${log}")" RETURN
+  REDGRES_COMMAND_OUTPUT="${log}"
+  if redgres_dnf_run "$@" 2>&1 | redgres_dnf_progress 500 >"${log}"; then rc=0; else rc="${PIPESTATUS[0]}"; fi
+  if [[ "${rc}" -eq 0 ]]; then redgres_file_to_log "${log}"; else redgres_show_failure dnf "${log}"; fi
+  /usr/bin/rm -f "${log}"
+  return "${rc}"
 }
 
 redgres_rpm_version() {
