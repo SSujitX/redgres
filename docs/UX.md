@@ -507,6 +507,7 @@ Who may connect, what this console may change, and how much it keeps, on one pag
 - **Close access** asks once and takes no password, because it only makes the server safer.
 - While the change is made, the row says so, with what happens to connections when it opens, changes or closes, and asks the server every two seconds, also after the page is loaded again. No answer and 503 are expected then and are not shown as an error; after ten seconds the text says that the server does not answer yet.
 - A change that failed is reported below what is in force, with the reason and what to do. The next attempt starts from what was entered, without the password. After a closing that failed the text never says that all is as before: it names what still lets others in and asks to close it again, or says that it is closed all the same.
+- When Redgres closed access by itself, the row says so first, then why and what to do; Security overview says it in a few words. When the closing failed, it says what still lets others in. When the rules have not been renewed for more than two hours, it says since when and what that means.
 - A PostgreSQL that Redgres did not install has no button. The row says why and opens the documentation at **Open it by hand**, or at **Close it by hand** when something listens for other computers.
 - The password is dropped from the page with every answer.
 

@@ -131,6 +131,8 @@ const POSTGRES_ACCESS_BODY = {
     applying: false,
     asked: "",
     failed: "",
+    closed_because: "",
+    not_renewed_since: "",
     address: "",
     suggested_address: "203.0.113.7",
     sources: [],
