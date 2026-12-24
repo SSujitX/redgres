@@ -81,7 +81,7 @@ func createOwner(args []string) error {
 		return err
 	}
 	if *passwordFifo != "" {
-		if err := writeOwnerPasswordFifo(*passwordFifo, password); err != nil {
+		if err := writeToPipe("password-fifo", *passwordFifo, password); err != nil {
 			return fmt.Errorf("owner created but the generated password could not be displayed; rerun create-owner --generate --replace: %w", err)
 		}
 	} else if generatedTTY != nil {
@@ -110,30 +110,44 @@ var terminalFollows = func(database, password string) error {
 	return command.follow(context.Background(), root, database, password)
 }
 
-func writeOwnerPasswordFifo(path, password string) error {
+// checkPipe refuses everything that is not a named pipe. name is the option that
+// gave the path.
+func checkPipe(name, path string) (os.FileInfo, error) {
 	if path == "" {
-		return errors.New("password-fifo path is empty")
+		return nil, fmt.Errorf("%s path is empty", name)
 	}
 	if !filepath.IsAbs(path) {
-		return errors.New("password-fifo must be an absolute path")
+		return nil, fmt.Errorf("%s must be an absolute path", name)
 	}
-	clean := filepath.Clean(path)
-	st, err := os.Lstat(clean)
+	st, err := os.Lstat(filepath.Clean(path))
 	if err != nil {
-		return fmt.Errorf("password-fifo: %w", err)
+		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	if st.Mode()&os.ModeSymlink != 0 {
-		return errors.New("password-fifo must not be a symlink")
+		return nil, fmt.Errorf("%s must not be a symlink", name)
 	}
 	if st.Mode()&os.ModeNamedPipe == 0 {
-		return errors.New("password-fifo must be a named pipe")
+		return nil, fmt.Errorf("%s must be a named pipe", name)
 	}
-	f, err := os.OpenFile(clean, os.O_WRONLY, 0)
+	return st, nil
+}
+
+// writeToPipe writes one line with a secret into a named pipe.
+func writeToPipe(name, path, line string) error {
+	st, err := checkPipe(name, path)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(filepath.Clean(path), os.O_WRONLY, 0)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	_, err = fmt.Fprintln(f, password)
+	// Somebody could have put another file in its place in between.
+	if opened, err := f.Stat(); err != nil || !os.SameFile(st, opened) {
+		return fmt.Errorf("%s changed while it was opened", name)
+	}
+	_, err = fmt.Fprintln(f, line)
 	return err
 }
 

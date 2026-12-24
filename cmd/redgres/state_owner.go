@@ -99,7 +99,7 @@ func storeOwner(ctx context.Context, path, username, hash string, replace bool) 
 	}
 	out, err := runAsService(ctx, strings.NewReader(hash), "create-owner", storeOwnerCommand, path, username, mode)
 	if err != nil {
-		return fmt.Errorf("the owner was not stored. The user %[1]s controls the folder of %[2]s and has to be able to write to it. If the file came back from a backup, give it back and try again: chown -h %[1]s:%[1]s '%[2]s'* (%[3]w)", serviceAccount, path, err)
+		return serviceStateError("the owner was not stored", path, err)
 	}
 	switch strings.TrimSpace(string(out)) {
 	case ownerStored:
@@ -108,6 +108,11 @@ func storeOwner(ctx context.Context, path, username, hash string, replace bool) 
 		return auth.ErrOwnerExists
 	}
 	return fmt.Errorf("the owner was not stored in %s", path)
+}
+
+// serviceStateError says how to give the service its state back.
+func serviceStateError(what, path string, err error) error {
+	return fmt.Errorf("%[1]s. The user %[2]s controls the folder of %[3]s and has to be able to write to it. If the file came back from a backup, give it back and try again: chown -h %[2]s:%[2]s '%[3]s'* (%[4]w)", what, serviceAccount, path, err)
 }
 
 func storeOwnerFromInput(path, username string, replace bool, in io.Reader, out io.Writer) error {

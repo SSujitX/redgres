@@ -17,6 +17,7 @@ const (
 var ErrUnsafeMetadata = errors.New("audit metadata is not allowed")
 
 var allowedMetadataKeys = map[string]map[string]struct{}{
+	"owner.create":                keySet("username", "how"),
 	"owner.login":                 keySet("username"),
 	"owner.logout":                keySet("username"),
 	"owner.replace":               keySet("previous_username", "username"),

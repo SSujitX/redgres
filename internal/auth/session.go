@@ -51,8 +51,16 @@ func HashToken(raw string) []byte {
 	return sum[:]
 }
 
+type execer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
 func CreateSession(db *sql.DB, ownerID int64, idle, absolute time.Duration, now time.Time) (IssuedSession, error) {
-	if err := DeleteOwnerSessions(db, ownerID); err != nil {
+	return createSession(db, ownerID, idle, absolute, now)
+}
+
+func createSession(db execer, ownerID int64, idle, absolute time.Duration, now time.Time) (IssuedSession, error) {
+	if err := deleteOwnerSessions(db, ownerID); err != nil {
 		return IssuedSession{}, err
 	}
 	rawToken, tokenHash, err := randomToken(SessionTokenBytes)
@@ -169,7 +177,9 @@ func DeleteSession(db *sql.DB, id int64) error {
 	return err
 }
 
-func DeleteOwnerSessions(db *sql.DB, ownerID int64) error {
+func DeleteOwnerSessions(db *sql.DB, ownerID int64) error { return deleteOwnerSessions(db, ownerID) }
+
+func deleteOwnerSessions(db execer, ownerID int64) error {
 	_, err := db.Exec(`DELETE FROM sessions WHERE owner_id = ?`, ownerID)
 	return err
 }

@@ -114,6 +114,27 @@ func TestPruneOneKeyOnlyPushesOutItsOwnRows(t *testing.T) {
 	}
 }
 
+// Anybody who reaches the setup page can cause these, so they never push out the rest.
+func TestPruneCutsRefusedSetupsFirst(t *testing.T) {
+	store := listTestStore(t)
+	record := func(outcome string, times int) {
+		t.Helper()
+		for range times {
+			if err := store.Record("", "owner.create", "", outcome, "id", "192.0.2.1", map[string]any{"how": "browser"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	record("success", 1)
+	record("rate_limited", 30)
+	if removed, err := store.prune(context.Background(), time.Now(), 365, 10, 3, 5); err != nil || removed != 27 {
+		t.Fatalf("removed = %d err = %v", removed, err)
+	}
+	if got := auditActions(t, store); got[0] != "owner.create:success" || len(got) != 4 {
+		t.Fatalf("left = %v", got)
+	}
+}
+
 func TestPruneKeepsNewestRows(t *testing.T) {
 	store := listTestStore(t)
 	ids := seedEvents(t, store, 8)

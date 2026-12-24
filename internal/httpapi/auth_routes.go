@@ -213,9 +213,15 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
+	issued.Username = owner.Username
+	s.writeSignedIn(w, r, issued)
+}
+
+// writeSignedIn hands a new session to the browser.
+func (s *Server) writeSignedIn(w http.ResponseWriter, r *http.Request, issued auth.IssuedSession) {
 	s.setSessionCookie(w, issued.RawToken, issued.AbsoluteExpiresAt)
 	s.writeJSON(w, r, http.StatusOK, map[string]any{
-		"owner":      map[string]any{"username": owner.Username},
+		"owner":      map[string]any{"username": issued.Username},
 		"csrf_token": issued.RawCSRF,
 		"request_id": requestID(r),
 	})
