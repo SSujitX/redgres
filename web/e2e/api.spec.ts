@@ -68,6 +68,28 @@ async function mockKeys(page: Page) {
 const pageWidth = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth);
 
 test.describe("API and MCP", () => {
+  for (const size of sizes) {
+    test(`the keys arrive without moving the page at ${size.width}x${size.height}`, async ({ shellPage: page }) => {
+      await page.setViewportSize(size);
+      await mockKeys(page);
+      let answer = () => {};
+      const waiting = new Promise<void>((done) => (answer = done));
+      await page.route("**/api/v1/api-keys", async (route) => {
+        await waiting;
+        await route.fallback();
+      });
+      await page.goto("/api-keys");
+      const heading = page.getByRole("heading", { name: "Keys", exact: true });
+      const newKey = page.getByRole("button", { name: "New key" });
+      await expect(page.getByText("Loading the keys.")).toBeAttached();
+      await expect(newKey).toBeDisabled();
+      const before = (await heading.boundingBox())!.y;
+      answer();
+      await expect(newKey).toBeEnabled();
+      expect((await heading.boundingBox())!.y).toBe(before);
+    });
+  }
+
   test("a key is made, copied and deleted with the keyboard alone", async ({ shellPage: page, context }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await mockKeys(page);
