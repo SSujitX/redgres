@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/SSujitX/redgres/internal/audit"
+	"github.com/SSujitX/redgres/internal/buildinfo"
 	"github.com/SSujitX/redgres/internal/hostlogs"
 	"github.com/SSujitX/redgres/internal/hoststats"
 	"github.com/SSujitX/redgres/internal/servercare"
@@ -105,6 +106,11 @@ func (s *Server) readCareState() *servercare.State {
 		state.RestartNeeded = orEmpty(state.RestartNeeded)
 		state.Services = orEmpty(state.Services)
 		state.Clean = orEmpty(state.Clean)
+		// What runs here is known better than by the last look.
+		if servercare.IsVersion(buildinfo.Version) {
+			state.Release.Settle(buildinfo.Version)
+		}
+		state.Release.Notes = orEmpty(state.Release.Notes)
 		for i := range state.Clean {
 			state.Clean[i].Items = orEmpty(state.Clean[i].Items)
 			// The size of the last look says nothing about the memory of now.

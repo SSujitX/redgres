@@ -28,7 +28,7 @@ import (
 const (
 	lockFile    = "/run/redgres-care/lock"
 	maxRequest  = 4 << 10
-	maxDocument = 1 << 20
+	maxDocument = 4 << 20 // thirty releases, each with the list of its commits
 	maxFile     = 32 << 20
 	// maxListed bounds a directory that every account can fill.
 	maxListed = 10000
