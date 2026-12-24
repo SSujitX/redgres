@@ -2,8 +2,10 @@
 # Shared installer helpers (OPS-001/002 Partial). Do not source operator --config.
 set -euo pipefail
 
+# While the live screen of an installation is on, this output is its log already.
 redgres_log() {
   printf '%s%s\n' "${REDGRES_LOG_PREFIX:-}" "$*"
+  [[ -z "${REDGRES_LOG_FD:-}" || -n "${REDGRES_PAINTER:-}" ]] || redgres_to_log "$*"
 }
 
 redgres_color_ok() {
@@ -22,9 +24,12 @@ redgres_section() {
 
 # Drop secret-bearing lines; redact URL userinfo and token= in place so apt HTTPS errors remain.
 redgres_cmd_log_safe_stream() {
+  local -a line_by_line=()
+  # mawk waits for more input than a line, except in this mode, which gawk does not know.
+  [[ "$(/usr/bin/readlink -f /usr/bin/awk)" != */mawk* ]] || line_by_line=(-W interactive)
   # tolower(), not IGNORECASE: Ubuntu's default awk is mawk, which ignores it.
-  /usr/bin/awk 'tolower($0) ~ /requirepass|password|auth |masterauth/ { next }
-    { gsub(/:\/\/[^\/[:space:]]+:[^@\/[:space:]]+@/, "://[redacted]@"); gsub(/token=[^[:space:]]+/, "token=[redacted]"); print }'
+  /usr/bin/awk "${line_by_line[@]}" 'tolower($0) ~ /requirepass|password|auth |masterauth/ { next }
+    { gsub(/:\/\/[^\/[:space:]]+:[^@\/[:space:]]+@/, "://[redacted]@"); gsub(/token=[^[:space:]]+/, "token=[redacted]"); print; fflush() }'
 }
 
 redgres_cmd_log_safe() {
@@ -36,6 +41,25 @@ redgres_run_filtered() {
   return "${PIPESTATUS[0]}"
 }
 
+# ARGS: TITLE FILE. A command failed and wrote FILE. All of it is in the log of the
+# installation, if there is one; its end goes to the terminal, or to the screen that
+# the live installation ends with.
+redgres_show_failure() {
+  redgres_log "$1 failed"
+  redgres_file_failed "$2"
+}
+
+redgres_file_failed() {
+  if [[ -n "${REDGRES_LOG_FD:-}" ]]; then
+    redgres_file_to_log "$1"
+    if [[ -n "${REDGRES_PAINTER:-}" ]]; then
+      redgres_cmd_log_safe "$(/usr/bin/tail -n 50 "$1")" >"${REDGRES_PROGRESS_DIR}/tail" || true
+      return 0
+    fi
+  fi
+  redgres_cmd_log_safe "$(/usr/bin/tail -n 50 "$1")" >&2
+}
+
 # Run a command with stdout/stderr captured. Success stays quiet. Failure
 # prints a secret-safe tail. Set REDGRES_INSTALL_VERBOSE=1 to pass through
 # (still filtered).
@@ -43,7 +67,7 @@ redgres_run_quiet() {
   local title="$1"
   shift
   local log rc=0
-  if [[ "${REDGRES_INSTALL_VERBOSE:-}" == '1' ]]; then
+  if [[ "${REDGRES_INSTALL_VERBOSE:-}" == '1' && -z "${REDGRES_LOG_FD:-}" ]]; then
     redgres_run_filtered "$@"
     return $?
   fi
@@ -51,13 +75,19 @@ redgres_run_quiet() {
   # shellcheck disable=SC2064
   trap "rm -f $(printf '%q' "${log}")" RETURN
   # Not `if cmd; then ... fi; rc=$?`: after a false `if` with no else, $? is 0.
+  if [[ "${REDGRES_INSTALL_VERBOSE:-}" == '1' ]]; then
+    if "$@" 2>&1 | /usr/bin/tee "${log}" | redgres_cmd_log_safe_stream; then rc=0; else rc="${PIPESTATUS[0]}"; fi
+    redgres_file_to_log "${log}"
+    /usr/bin/rm -f "${log}"
+    return "${rc}"
+  fi
   "$@" >"${log}" 2>&1 || rc=$?
   if [[ "${rc}" -eq 0 ]]; then
+    [[ -z "${REDGRES_LOG_FD:-}" ]] || redgres_file_to_log "${log}"
     /usr/bin/rm -f "${log}"
     return 0
   fi
-  redgres_log "${title} failed"
-  redgres_cmd_log_safe "$(/usr/bin/tail -n 50 "${log}")" >&2
+  redgres_show_failure "${title}" "${log}"
   /usr/bin/rm -f "${log}"
   return "${rc}"
 }
@@ -216,13 +246,20 @@ redgres_env_value() {
 # REDGRES_FOREIGN_FOLDER_END
 
 redgres_die() {
-  printf '%s\n' "$*" >&2
+  redgres_say_why "$*"
   exit 1
 }
 
 redgres_not_implemented() {
-  printf '%s\n' "$*" >&2
+  redgres_say_why "$*"
   exit 2
+}
+
+# The live screen of an installation shows the reason itself, once it has stopped.
+redgres_say_why() {
+  printf '%s\n' "$*" >&2
+  [[ -z "${REDGRES_LOG_FD:-}" || -n "${REDGRES_PAINTER:-}" ]] || redgres_to_log "$*"
+  [[ -z "${REDGRES_PROGRESS_DIR:-}" ]] || printf '%s\n' "$*" >"${REDGRES_PROGRESS_DIR}/reason" 2>/dev/null || true
 }
 
 redgres_mode_is_group_or_world_writable() {

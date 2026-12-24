@@ -31,7 +31,7 @@ class Terminal:
         self.scrolled = []
         self.x = self.y = 0
         self.style, self.cursor, self.pending, self.raw = "", True, "", ""
-        self.status = None
+        self.status, self.settling = None, False
         self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
         environment = {**os.environ, "TERM": "xterm-256color", "LC_ALL": "C.UTF-8", **(env or {})}
         environment = {name: value for name, value in environment.items() if value is not None}
@@ -41,6 +41,15 @@ class Terminal:
         self.resize(cols, rows)
 
     def resize(self, cols, rows):
+        """Also while the command runs. Until it draws everything again, a line that is
+        too long now loses its end."""
+        self.settling = self.pid and self.scrolled + [line for line in self.text().split("\n") if line]
+        self.screen = [(line + [(" ", "")] * cols)[:cols] for line in self.screen]
+        while len(self.screen) > rows:
+            self.scrolled.append("".join(cell[0] for cell in self.screen.pop(0)).rstrip())
+            self.y = max(0, self.y - 1)
+        self.screen += [[(" ", "")] * cols for _ in range(rows - len(self.screen))]
+        self.cols, self.rows, self.x = cols, rows, min(self.x, cols - 1)
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
     def type(self, keys):
@@ -115,12 +124,14 @@ class Terminal:
                 continue
             else:
                 if self.x == self.cols:
-                    self.x = 0
                     self.show_line_end()
                 self.screen[self.y][self.x] = (letter, self.style)
                 self.x += 1
 
     def show_line_end(self):
+        if self.settling:
+            self.x = self.cols - 1
+            return
         raise AssertionError(f"a line is wider than the {self.cols} columns:\n{self.text()}")
 
     def sequence(self, private, numbers, kind):
@@ -139,8 +150,14 @@ class Terminal:
             assert first == 0, "only K without a number is known"
             for x in range(self.x, self.cols):
                 self.screen[self.y][x] = empty
+        elif kind == "H":
+            assert numbers == "", "only H without a number is known"
+            self.x = self.y = 0
+        elif kind == "J" and first == 2:
+            self.settling = False
+            self.screen = [[empty] * self.cols for _ in range(self.rows)]
         elif kind == "J":
-            assert first == 0, "only J without a number is known"
+            assert first == 0, "only J without a number and 2J are known"
             for x in range(self.x, self.cols):
                 self.screen[self.y][x] = empty
             for y in range(self.y + 1, self.rows):
