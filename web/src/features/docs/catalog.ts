@@ -186,6 +186,7 @@ export const docArticles: readonly DocArticle[] = [
       "Encryption",
       "The URLs in the console",
       "Open access to other computers",
+      "If Redgres closed access by itself",
       "Through an SSH tunnel",
       "Open it by hand",
       "Close it by hand",
