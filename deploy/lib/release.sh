@@ -578,6 +578,8 @@ redgres_stage_release_dir() {
   # On the disk before its name is: a server can lose power at any moment.
   /usr/bin/sync -f "${incoming}" 2>/dev/null || true
   /usr/bin/mv -T -- "${incoming}" "${dest}"
+  # The folder installer/lib has a label of its own, which a rename does not give it.
+  ! declare -F redgres_rhel_restore_labels >/dev/null || redgres_rhel_restore_labels "${dest}"
 }
 
 # Before every start of another release: see redgres_set_state_folder.

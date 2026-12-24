@@ -1000,6 +1000,12 @@ t 'only where SELinux is, a unit does not ask to hide the files that nobody may 
     grep -q "^InaccessiblePaths=.*/etc/ssl/private" "${W}/unit"
   done
   [[ "${units}" -eq 4 ]]'
+t 'a new release has its SELinux labels before anything uses it' '
+  export REDGRES_OPT_ROOT="${W}/opt"; mkdir -p "${W}/opt/releases" "${W}/new/installer/lib"
+  for file in redgres VERSION installer/install.sh installer/lib/common.sh; do echo x >"${W}/new/${file}"; done
+  redgres_rhel_restore_labels() { ls "$1/installer/lib/common.sh" && printf "%s\n" "$@" >>"${W}/labels"; }
+  redgres_stage_release_dir "${W}/opt/releases/1.0.0" "${W}/new/redgres" "${W}/new/VERSION" "${W}/new"
+  [[ "$(cat "${W}/labels")" == "${W}/opt/releases/1.0.0" ]]'
 t 'the job for updates follows the installed version, and what the owner disabled stays off' '
   export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_DOMAIN_UNIT_SRC="${W}/src" REDGRES_CARE_DIR="${W}/care"
   mkdir -p "${W}/units" "${W}/src" "${W}/on" "${W}/care"
