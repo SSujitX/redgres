@@ -342,6 +342,42 @@ test("a long name breaks between its words, and the strip shows it from its star
   }
 });
 
+test("the buttons of a database stand beside a short name and below a long one", async ({ shellPage: page }) => {
+  await stubData(page);
+  await page.route("**/api/v1/postgres/databases", (route) =>
+    route.fulfill({ json: { databases: ["shop", longName].map((name) => ({ name, owner: `${name}_app` })), truncated: false } }),
+  );
+  await page.route(`**/api/v1/postgres/databases/${longName}`, (route) =>
+    route.fulfill({ json: { database: { name: longName, owner: `${longName}_app`, saved_credential: { status: "present", reason: "" } } } }),
+  );
+  await page.route(`**/api/v1/postgres/databases/${longName}/tables`, (route) => route.fulfill({ json: { tables: [], truncated: false } }));
+  await page.route(`**/api/v1/postgres/databases/${longName}/connection`, (route) =>
+    route.fulfill({
+      json: {
+        database: longName,
+        owner: `${longName}_app`,
+        saved_credential: { status: "present", reason: "" },
+        masked_direct_url: `postgresql://${longName}_app:YOUR_PASSWORD@db.example.com:5432/${longName}`,
+      },
+    }),
+  );
+  await page.setViewportSize({ width: 640, height: 800 });
+  for (const name of ["shop", longName]) {
+    await page.goto("/postgres");
+    await page.locator(".browse-row", { hasText: name }).click();
+    await expect(page.getByRole("button", { name: "Duplicate" })).toBeVisible();
+    const title = page.locator(".open-title h2");
+    const [name_, acts] = [(await title.boundingBox())!, (await page.locator(".open-head .form-actions").boundingBox())!];
+    if (name === "shop") {
+      expect(Math.abs(name_.y - acts.y)).toBeLessThanOrEqual(8);
+    } else {
+      expect(acts.y).toBeGreaterThan(name_.y + name_.height);
+      expect(Math.abs(acts.x - name_.x)).toBeLessThanOrEqual(1);
+      expect((await linesOf(title)).length).toBeLessThanOrEqual(2);
+    }
+  }
+});
+
 for (const { width, height } of [viewports[0], viewports[1], viewports[3]]) {
   test(`nothing moves with the first letter of a value at ${width}x${height}`, async ({ shellPage: page }) => {
     await stubData(page);

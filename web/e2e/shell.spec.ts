@@ -765,6 +765,24 @@ test.describe("page navigation", () => {
     }
   });
 
+  test("a time and its UTC stay on one line", async ({ shellPage }) => {
+    await shellPage.route("**/api/v1/backup", (route) =>
+      route.fulfill({
+        json: {
+          configured: true,
+          last_backup: { completed_at: "2026-08-24T02:15:09Z", database_count: 5, size_bytes: 1024 },
+          last_restore_test: { completed_at: "2026-08-20T03:15:09Z", outcome: "succeeded" },
+          off_host: { configured: true, completed: true, copied_at: "2026-08-24T02:25:09Z" },
+        },
+      }),
+    );
+    await shellPage.setViewportSize({ width: 768, height: 1024 });
+    await shellPage.goto("/system");
+    const first = shellPage.locator(".backup-facts .when").first();
+    await expect(first).toBeVisible();
+    expect(await linesOf(first)).toEqual(["24 Aug 2026,", "02:15:09\u00A0UTC"]);
+  });
+
   test("reload keeps the page and Back returns to the previous one", async ({ shellPage }) => {
     await shellPage.setViewportSize({ width: 1280, height: 800 });
     const nav = shellPage.getByRole("navigation", { name: "Primary" });

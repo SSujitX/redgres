@@ -40,7 +40,9 @@ export function WhenStamp({ value, brief = false }: { value: string; brief?: boo
   const raw = displayText(value);
   return (
     <time className="bidi-isolate when" dateTime={raw} title={raw}>
-      {brief ? formatMinute(raw) : formatUtc(raw)} UTC
+      {brief ? formatMinute(raw) : formatUtc(raw)}
+      {/* Never alone on a line. */}
+      {"\u00A0UTC"}
     </time>
   );
 }

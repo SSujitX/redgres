@@ -201,8 +201,9 @@
   margin-top: 0;
 }
 
+/* As wide as the name on one line. Where that leaves no room for the buttons, they go below it. */
 .open-title {
-  flex: 1 1 11rem;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
