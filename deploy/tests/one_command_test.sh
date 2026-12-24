@@ -4,6 +4,7 @@
 # temporary root, a curl that serves files of this test, and an installer that only writes
 # down how it was started. terminal.py types and looks at the screen. Needs python3.
 set -euo pipefail
+umask 022
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # The record of an installation counts only where nobody else can write, so not in /tmp.
