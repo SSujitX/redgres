@@ -57,7 +57,7 @@ All notable changes to Redgres will be documented here. The project intends to f
 ### Fixed
 
 - Redis: every ACL change is saved to disk, and rules left by hand-written selectors are cleared. The console warns when Redis cannot save them.
-- The application-only installer no longer reports success with a console that cannot start. Without PostgreSQL and Redis in the settings it says what is missing, how to start Redgres then, and ends with an error code.
+- The application-only installer no longer reports success with a console that cannot start. Without PostgreSQL and Redis in the settings it says what is missing, how to start Redgres then, and ends with an error code. It names the PostgreSQL user `redgres_admin`, which can create databases and users, in place of the superuser `postgres`.
 - An update or rollback that a power failure cut off no longer leaves the server stuck: run the same command again, and it first brings back the release that ran before.
 - The triggers for the tunnel, the certificates and the setup port come back within an hour when something stopped them, and a rollback starts them all again.
 - PostgreSQL: duplicating a database keeps sequence ownership; a clone interrupted by a restart is never reported as finished without proof; other changes to the same database wait for it; large integer keys are exact; extension tables are not truncated.

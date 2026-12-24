@@ -162,7 +162,7 @@ No clone. Does not install databases: you need a PostgreSQL 17 or 18 that accept
 curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash
 ```
 
-**Redgres does not run right after this.** It does not know your databases yet, so the installer ends with an error code and prints what to do: put the two passwords into files, name both connections in `/etc/redgres/redgres.env`, create the owner, and start it with `sudo systemctl enable --now redgres`.
+**Redgres does not run right after this.** It does not know your databases yet, so the installer ends with an error code and prints what to do: create a PostgreSQL user for it, put the two passwords into files, name both connections in `/etc/redgres/redgres.env`, create the owner, and start it with `sudo systemctl enable --now redgres`.
 
 This way also sets up no password vault. The console shows your databases, but it cannot create or copy one, nor show or change its password. Only the full installation can do that.
 
