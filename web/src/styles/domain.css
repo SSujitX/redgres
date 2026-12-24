@@ -170,13 +170,15 @@
 
 .step-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: baseline;
   gap: 0 var(--space-3);
   min-height: 28px;
 }
 
+/* The value of every finished step stands at the same place: beside the title, and below it where that is too narrow. */
 .step-head h2 {
+  flex: none;
+  max-width: 100%;
   font-size: var(--text-md);
   line-height: 28px;
 }
@@ -381,6 +383,11 @@
 
   .step {
     gap: 0 14px;
+  }
+
+  .step-head {
+    flex-direction: column;
+    align-items: flex-start;
   }
 
   .step-actions .primary-button {

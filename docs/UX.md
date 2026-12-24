@@ -116,7 +116,7 @@ A dash marks a page that stands alone in the menu.
 - Messages are the server's own safe texts or fixed ones. Hosts, ports, paths, SQL and raw errors are not shown.
 - What could not be loaded is told in one sentence, with what that means: "PostgreSQL did not answer, so the databases cannot be listed." Beside it stands one **Try again**. It takes the message away, shows the page as while loading, and asks again. The focus goes to the part the message was in, and the page does not scroll.
 - No other text says "Try again": in a dialog the button that sends is that button, and a page that goes on asking says so.
-- Where several parts of a page fail together, one message at the top with one **Try again** stands for all of them, and each part names in one muted line what is missing. This holds for **Settings**, **Health and backups** and an open database.
+- Where several parts of a page fail together, one message at the top with one **Try again** stands for all of them, and each part names in one muted line what is missing. This holds for **Health and backups**, an open database, and **Settings** when its switches are missing.
 
 ### Loading and refresh
 
@@ -136,7 +136,7 @@ A dash marks a page that stands alone in the menu.
 - Closing a dialog in which something was typed about stored data asks **Close without keeping it?**, with **Keep editing** and **Discard**. Back and every other way off the page ask **Leave without keeping it?** first.
 - Enter sends a dialog from a field of one line, Ctrl/Cmd+Enter from a field of several. A dialog with such fields shows the keys in its button, and says when a new value ends with an empty line.
 - While a request runs, the dialog cannot be closed or sent twice.
-- Truncating, dropping, deleting rows and deleting an ACL user ask for the exact name **and** the owner's Redgres password. Deleting Redis keys lists them and asks for the password.
+- Emptying tables, deleting a database, deleting rows and deleting an ACL user ask for the exact name **and** the owner's Redgres password. Deleting Redis keys lists them and asks for the password.
 - A wrong Redgres password clears only that field and puts the focus there. Closing, success, another selection and the end of the session clear both.
 - The dialog is not the protection. The server checks the name, the password and every other rule again.
 
@@ -214,7 +214,7 @@ It answers one question: is everything on this server reachable?
 
 - **Duplicate** asks for a **New database name** and a **Project user**. It warns first that open connections to the source are closed, with their number.
 - The copy runs on the server. The page shows "Duplicating database." with the operation ID and follows it.
-- Creating and all password, truncate and drop actions are closed meanwhile.
+- Creating, everything about passwords, emptying and deleting are closed meanwhile.
 - Success opens the new database. No ticket opens; **Reveal** shows the password.
 - Leaving the page or choosing another database stops the display, not the copy.
 
@@ -235,13 +235,15 @@ It answers one question: is everything on this server reachable?
 - Columns that PostgreSQL fills itself can be read, not changed.
 - Rows are read and changed as the database's own project user, never as the administrator. If its saved password no longer works, the page says so and asks to rotate it.
 
-### Truncate and drop
+### Empty and delete
 
-- **Truncate** (**Empty every table**) empties every project table and restarts the sequences they own. Tables and structure stay.
-- **Drop** (**Delete this database**) closes open connections and deletes the database. The project user is removed too, unless it owns another database.
-- Drop needs a backup from the last 24 hours that passed its restore test and was copied off this server. The page says so.
+- Tables are **emptied**, and databases, rows, users and keys are **deleted**, in every button, title and article. The word of SQL stands once, in the explanation of the dialog: "This is TRUNCATE in PostgreSQL." The audit log shows the same words beside the stored name of the action.
+- The title of a dialog that asks for a confirmation is a question.
+- **Empty tables** empties every project table and restarts the sequences they own. Tables and structure stay.
+- **Delete database** closes open connections and deletes the database. The project user is removed too, unless it owns another database.
+- Deleting needs a backup from the last 24 hours that passed its restore test and was copied off this server. The page says so.
 - The server enforces it, and also wants a passed restore test of that backup. A refusal appears in the dialog with the reason.
-- A drop can fail after the database is already gone. The list is then read again.
+- It can fail after the database is already gone. The list is then read again.
 - Both are off until the owner allows them, as described under [Changing stored data](#changing-stored-data).
 
 ## Security overview
@@ -409,7 +411,7 @@ Each tool has a page of its own below its engine. It answers what the tool is fo
 
 ## Domain & Network
 
-It is a sequence. The current step is open, finished steps shrink to one line, and later steps wait.
+It is a sequence. The current step is open, finished steps shrink to their title and its value, and later steps wait. The value stands beside the title, and below 768px under it, the same for every step.
 
 1. **Choose who manages your DNS**: Cloudflare or manual.
 2. **Connect Cloudflare**: store an API token on the server.
@@ -471,7 +473,7 @@ What each part of the server writes down, one log at a time.
 Lets a script or an AI assistant work with the server. The rules behind it are in [ADR-017](decisions/ADR-017-api-keys-and-mcp.md); requests and messages in [API.md](API.md). Two views with an address each: **Keys and connection** and **Reference**.
 
 - **Keys** is a ruled list: name and first characters, what the key may do in words, last use (when, and from where), when it ends, **Delete**. In its last 14 days a key says **Ends soon**. An expired one stays and says **Expired**. Ten are shown, and a button shows the rest.
-- **New key** asks for a name, the rights, the days (90 at first) and the owner password. The rights stand in one grid: Read, Create and set up, Show and renew passwords, Change and delete, each for PostgreSQL and Redis; Logs and Audit log below it. Read is ticked at the start. A list follows the ticks and says what comes of them, one line for each, the gravest first: that passwords reach it in plain text and open the data past the other rights and the switches, what it can change and which switches are on now, that no switch guards Redis users, and that what an assistant reads goes to the company that runs it.
+- **New key** stands at the top from the start and waits for the list, so nothing below it moves when the keys arrive. An empty list explains what a key is for and has no second button. It asks for a name, the rights, the days (90 at first) and the owner password. The rights stand in one grid: Read, Create and set up, Show and renew passwords, Change and delete, each for PostgreSQL and Redis; Logs and Audit log below it. Read is ticked at the start. A list follows the ticks and says what comes of them, one line for each, the gravest first: that passwords reach it in plain text and open the data past the other rights and the switches, what it can change and which switches are on now, that no switch guards Redis users, and that what an assistant reads goes to the company that runs it.
 - The new key is shown once, between the list and **Connect**, with the rules of a one-time password: leaving asks first until the key, or a setting that holds it, was copied, and it is gone from the page after every way out. While it is shown, the settings of Claude Desktop and the headers are copied with the whole key and the button says **Copy with key**; on the page the key stays short there. Without it they hold `YOUR_KEY`.
 - On an address without encryption no key can be made. The page says why, shows the SSH command and links to **Domain & Network**. Deleting works there too.
 - Deleting asks once and without a password, because whoever finds a key in the wrong hands must be fast.
@@ -496,7 +498,8 @@ Who may connect, what this console may change, and how much it keeps, on one pag
 - Four parts with one heading each: **PostgreSQL**, **Redis**, **Logs and records**, **Your password**. A setting is a row: its name and what it means on the left, what changes it at the right edge. From 1280px the heading of a part stands beside its rows.
 - What lets more in or deletes something asks for the Redgres password. The way back does not.
 - Security overview and the connection URLs lead to PostgreSQL, Logs, Audit and **Disk space** to Logs and records. The page then opens at that part: its heading stands below the top bar and has the focus, and what loads above it does not push it away. It jumps there and does not glide. From the menu the page opens at its top.
-- Each part loads on its own, and what has loaded is usable. If something could not be loaded, one message at the top says so with one **Try again** for all of it, and each part names what is missing, for example "The switches are not loaded."
+- Each part loads on its own, and what has loaded is usable, with one exception: a switch cannot be used before the row about access from other computers above it has its answer, because that row grows with it. So a switch never moves once it can be used. After ten seconds without an answer the row says so with **Try again**, the switches can be used, and a later answer waits until the owner asks for it. While access is being changed they wait as well.
+- If the switches could not be loaded, one message at the top with one **Try again** speaks for all that is missing, and each part names it, for example "The switches are not loaded." If the switches are there, a part that did not load says so at its own place, where the message moves none of them.
 
 ### What this console may change
 

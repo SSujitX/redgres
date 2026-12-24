@@ -18,15 +18,15 @@ const vaultUnsyncedMessage = "The PostgreSQL password was changed but the vault 
 
 const duplicateInProgressMessage = "A database duplicate is already in progress."
 
-const truncateInProgressMessage = "A truncate is already in progress."
+const truncateInProgressMessage = "The tables are already being emptied."
 
-const dropInProgressMessage = "A drop is already in progress."
+const dropInProgressMessage = "The database is already being deleted."
 
-const dropUnfinishedMessage = "PostgreSQL is still dropping this database and will finish on its own."
+const dropUnfinishedMessage = "PostgreSQL is still deleting this database and will finish on its own."
 
 const mutationInProgressMessage = "Another change to this database or role is in progress."
 
-const truncateBlockedMessage = "Another table that Redgres does not truncate references these tables. No rows were removed."
+const truncateBlockedMessage = "Another table that Redgres does not empty references these tables. No rows were removed."
 
 const truncateBusyMessage = "The tables are in use. No rows were removed. Try again."
 
@@ -88,11 +88,11 @@ const compositeKeyMessage = "The primary key of this table is a composite type, 
 
 const invalidKeyValuesMessage = "A primary key value does not match the column type. No rows were deleted."
 
-const roleDropFailedMessage = "The database was dropped but the project role could not be removed."
+const roleDropFailedMessage = "The database was deleted, but its user could not be removed."
 
-const vaultDeleteFailedMessage = "The database and role were dropped but the vault row could not be removed."
+const vaultDeleteFailedMessage = "The database and its user were deleted, but the saved password could not be removed."
 
-const tableListTruncatedMessage = "Table list is truncated. Truncate cannot run."
+const tableListTruncatedMessage = "This database has more tables than Redgres can list, so it cannot empty them all at once."
 
 const isolationChangedMessage = "The source database ownership or CONNECT ACL changed during duplicate. The clone was rolled back."
 

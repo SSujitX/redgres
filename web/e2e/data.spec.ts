@@ -824,9 +824,9 @@ test("settings and removal lie above the rows, which take the wheel", async ({ s
   await page.setViewportSize({ width: 1280, height: 800 });
   await openRows(page);
   const more = page.getByText("Settings and data removal");
-  await expect(page.getByRole("button", { name: "Drop" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Delete database" })).toBeHidden();
   await more.click();
-  await expect(page.getByRole("button", { name: "Drop" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Delete database" })).toBeVisible();
   const order = await page.evaluate(() =>
     [".open-more", ".data-index", ".sheet"].map((selector) => document.querySelector(selector)!.getBoundingClientRect().top),
   );

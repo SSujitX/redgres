@@ -81,12 +81,13 @@ export default function KeysView({ csrf, onNavigate, onSelectArticle }: KeysView
     keysRef.current?.focus();
   }
 
+  // It stands there from the start, so that nothing below it moves when the keys arrive.
   const newKey = (
     <button
       ref={newKeyRef}
       type="button"
       className="primary-button"
-      disabled={full || made !== null}
+      disabled={list === null || full || made !== null}
       onClick={() => setCreating(true)}
     >
       New key
@@ -95,7 +96,7 @@ export default function KeysView({ csrf, onNavigate, onSelectArticle }: KeysView
   const empty = list?.keys.length === 0;
 
   return (
-    <ApiFrame view="api-keys" onNavigate={onNavigate} action={list?.secure && !empty ? newKey : null}>
+    <ApiFrame view="api-keys" onNavigate={onNavigate} action={list && !list.secure ? null : newKey}>
       {list && !list.secure ? <NotSecure list={list} onNavigate={onNavigate} /> : null}
       <section ref={keysRef} className="api-section" aria-labelledby="keys-heading" aria-busy={loading} tabIndex={-1}>
         <div className="api-section-head">
@@ -122,7 +123,6 @@ export default function KeysView({ csrf, onNavigate, onSelectArticle }: KeysView
               A key lets one script or one AI assistant work with this server without your password. You choose what it may
               do and when it ends.
             </p>
-            {list.secure ? newKey : null}
           </div>
         ) : null}
         {list && !empty ? (

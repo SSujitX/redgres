@@ -168,3 +168,45 @@ test("the password is changed from here, and the button has the focus again", as
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(change).toBeFocused();
 });
+
+for (const viewport of viewports) {
+  test(`a switch does not move once it can be used at ${viewport.width}x${viewport.height}`, async ({ shellPage: page }) => {
+    await page.setViewportSize(viewport);
+    let answer = () => {};
+    const waiting = new Promise<void>((done) => (answer = done));
+    await page.route("**/api/v1/postgres/access", async (route) => {
+      await waiting;
+      await route.fulfill({ json: { access } });
+    });
+    await page.goto("/settings");
+    await expect(page.getByRole("combobox", { name: "Server logs" })).toBeAttached();
+    const switches = page.getByRole("switch");
+    await expect(switches).toHaveCount(6);
+    // The switches have their answer. What stands above them does not, and it can still push them down.
+    for (const item of await switches.all()) {
+      await expect(item).toBeDisabled();
+    }
+    // From the first moment on that a switch can be used, and long after it.
+    const places = page.evaluate(
+      () =>
+        new Promise<number[][]>((done) => {
+          const seen: number[][] = [];
+          const look = () => {
+            const items = [...document.querySelectorAll<HTMLButtonElement>('[role="switch"]')];
+            if (items.some((item) => !item.disabled)) {
+              seen.push(items.map((item) => Math.round(item.getBoundingClientRect().top + window.scrollY)));
+            }
+            if (seen.length < 30) {
+              requestAnimationFrame(look);
+            } else {
+              done(seen);
+            }
+          };
+          look();
+        }),
+    );
+    answer();
+    await expect(page.getByRole("button", { name: "Close access" })).toBeAttached();
+    expect(new Set((await places).map(String)).size).toBe(1);
+  });
+}

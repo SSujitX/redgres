@@ -205,7 +205,7 @@ test.describe("Domain & Network wizard", () => {
     await expect(page.getByText("Only allowed emails").first()).toBeVisible();
 
     await page.getByRole("button", { name: "Close the setup address" }).click();
-    const dialog = page.getByRole("dialog", { name: "Close the setup address" });
+    const dialog = page.getByRole("dialog", { name: "Close the setup address?" });
     await expect(dialog).toBeVisible();
     await dialog.getByLabel("Confirm hostname").fill(CONSOLE);
     await dialog.getByRole("button", { name: "Close address" }).click();
@@ -222,7 +222,7 @@ test.describe("Domain & Network wizard", () => {
     await page.getByLabel(/^Origin IP/).fill(ORIGIN);
     await page.getByRole("button", { name: "Apply domain" }).click();
 
-    const dialog = page.getByRole("dialog", { name: "Replace existing Cloudflare entries" });
+    const dialog = page.getByRole("dialog", { name: "Replace existing Cloudflare entries?" });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Replace and apply" })).toBeDisabled();
     await page.setViewportSize({ width: 360, height: 800 });
@@ -252,4 +252,22 @@ test.describe("Domain & Network wizard", () => {
     await expect(page.getByText("Only allowed emails").first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Close the setup address" })).toBeVisible();
   });
+
+  for (const width of [360, 640, 767, 768, 1280]) {
+    test(`the value of every finished step stands at the same place at ${width}`, async ({ page }) => {
+      await openDomainPage(page, { ...defaultState(), configured: true, access: "allow" });
+      await page.setViewportSize({ width, height: 800 });
+      const steps = page.locator(".step-head:has(p)");
+      await expect(steps).toHaveCount(4);
+      const places = await steps.evaluateAll((heads) =>
+        heads.map((head) => {
+          const title = head.querySelector("h2")!.getBoundingClientRect();
+          const value = head.querySelector("p")!.getBoundingClientRect();
+          return value.top >= title.bottom - 1 && Math.abs(value.left - title.left) < 1 ? "below" : "beside";
+        }),
+      );
+      expect(new Set(places)).toEqual(new Set([width < 768 ? "below" : "beside"]));
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    });
+  }
 });

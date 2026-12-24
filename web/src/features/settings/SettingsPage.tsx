@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { loadMessage } from "../../api/client";
 import LoadProblem from "../../components/LoadProblem";
 import { useShownPart } from "../../components/useShownPart";
 import type { SectionId, SettingsPart } from "../../nav";
@@ -30,32 +31,35 @@ export default function SettingsPage({
   onSelectArticle,
   onChangePassword,
 }: SettingsPageProps) {
-  const access = useServerAccess();
   const changes = useChangeSwitches(csrf);
+  // A late answer about access makes its row higher. Once the switches below can be used, it waits for the owner.
+  const access = useServerAccess(changes.switches === null);
+  const accessIsStill = access.state ? !access.state.applying : access.silent;
   const storage = useStorage();
   const pageRef = useRef<HTMLElement | null>(null);
   const arrived = [access.state, changes.switches, storage.storage].filter((answer) => answer !== null).length;
   useShownPart(pageRef, part && partId(part), focusNonce, arrived);
+  // The message at the top would push away what can be used, so it stands there only when the switches are missing
+  // too. Then it speaks for every part. Otherwise a part speaks for itself, at its place.
   const missing = {
-    switches: changes.failed,
-    records: storage.storage === null && storage.error !== "",
-    // It goes on asking by itself, and is patient: after a silence of ten seconds it gives up hope.
-    access: access.state === null && (access.silent || (changes.failed && storage.error !== "")),
+    records: changes.failure !== null && storage.storage === null && storage.error !== "",
+    access: changes.failure !== null && access.state === null && (access.silent || storage.error !== ""),
   };
 
   function loadMissing() {
-    if (missing.switches) {
-      changes.retry();
-    }
+    changes.retry();
     if (missing.records) {
       storage.readAgain();
+    }
+    if (access.state === null) {
+      access.askAgain();
     }
   }
 
   // The one that goes on asking got its answer, so the others will get theirs.
   const reached = access.state !== null;
   useEffect(() => {
-    if (reached) {
+    if (reached && changes.failure) {
       loadMissing();
     }
   }, [reached]);
@@ -70,9 +74,9 @@ export default function SettingsPage({
         </p>
       </header>
       {changes.dialog}
-      {missing.switches || missing.records || missing.access ? (
+      {changes.failure ? (
         <LoadProblem
-          text={missing.switches && missing.records && missing.access ? "The settings could not be loaded." : "Some settings could not be loaded."}
+          text={loadMessage(changes.failure.result, `${missing.records && missing.access ? "the" : "some"} settings cannot be shown`)}
           onRetry={loadMissing}
         />
       ) : null}
@@ -88,12 +92,13 @@ export default function SettingsPage({
           <SwitchRows
             kinds={["postgres_row_edit", "postgres_row_delete", "postgres_truncate", "postgres_drop"]}
             changes={changes}
+            still={accessIsStill}
           />
         </ul>
       </Part>
       <Part id="redis" title="Redis">
         <ul className="setting-rows">
-          <SwitchRows kinds={["redis_key_edit", "redis_key_delete"]} changes={changes} />
+          <SwitchRows kinds={["redis_key_edit", "redis_key_delete"]} changes={changes} still={accessIsStill} />
         </ul>
       </Part>
       <Part id="records" title="Logs and records">

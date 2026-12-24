@@ -445,15 +445,15 @@ describe("DomainNetworkPage", () => {
     expect(screen.queryByLabelText("API token")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Disconnect domain" }));
-    const dialog = await screen.findByRole("dialog", { name: "Disconnect domain" });
+    const dialog = await screen.findByRole("dialog", { name: "Disconnect this domain?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: "Disconnect domain" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog", { name: "Disconnect this domain?" })).not.toBeInTheDocument();
     });
     expect(screen.getByRole("button", { name: "Disconnect domain" })).toHaveFocus();
 
     fireEvent.click(screen.getByRole("button", { name: "Disconnect domain" }));
-    const dialogAgain = await screen.findByRole("dialog", { name: "Disconnect domain" });
+    const dialogAgain = await screen.findByRole("dialog", { name: "Disconnect this domain?" });
     fireEvent.change(within(dialogAgain).getByLabelText("Confirm hostname"), {
       target: { value: "console.example.com" },
     });
@@ -462,7 +462,7 @@ describe("DomainNetworkPage", () => {
     await waitFor(() => {
       expect(screen.getByLabelText("Zone")).toBeInTheDocument();
     });
-    expect(screen.queryByRole("dialog", { name: "Disconnect domain" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Disconnect this domain?" })).not.toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("a copy of its Cloudflare token may still be on the server");
     expect(screen.getByRole("heading", { name: "Domain & Network" })).toHaveFocus();
   });
@@ -493,7 +493,7 @@ describe("DomainNetworkPage", () => {
     render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
     await screen.findByRole("heading", { name: "Status" });
     fireEvent.click(screen.getByRole("button", { name: "Disconnect domain" }));
-    const dialog = await screen.findByRole("dialog", { name: "Disconnect domain" });
+    const dialog = await screen.findByRole("dialog", { name: "Disconnect this domain?" });
     fireEvent.change(within(dialog).getByLabelText("Confirm hostname"), { target: { value: "console.example.com" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Disconnect" }));
     expect(await screen.findByText(/Disconnect cleanup is pending on the server/i)).toBeInTheDocument();
@@ -565,7 +565,7 @@ describe("DomainNetworkPage", () => {
     expect(screen.queryByLabelText("Allowed email 1")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Close the setup address" }));
-    const dialog = await screen.findByRole("dialog", { name: "Close the setup address" });
+    const dialog = await screen.findByRole("dialog", { name: "Close the setup address?" });
     fireEvent.change(within(dialog).getByLabelText("Confirm hostname"), {
       target: { value: "console.example.com" },
     });

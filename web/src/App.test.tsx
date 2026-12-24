@@ -4990,14 +4990,14 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     const details = await screen.findByRole("region", { name: "Database details" });
-    const truncate = await within(details).findByRole("button", { name: "Truncate" });
+    const truncate = await within(details).findByRole("button", { name: "Empty tables" });
     expect(truncate).toHaveClass("danger-button");
     expect(truncate.className).not.toMatch(/postgres/);
     expect(globalsCss).toMatch(/\.danger-button\s*\{[^}]*background:\s*var\(--danger\)/s);
     expect(globalsCss).not.toMatch(/\.danger-button\s*\{[^}]*var\(--postgres\)/s);
     expect(within(details).queryByRole("button", { name: "Rotate" })).not.toBeInTheDocument();
     expect(within(details).queryByRole("button", { name: "Duplicate" })).not.toBeInTheDocument();
-    expect(within(databasesHeader()).queryByRole("button", { name: "Truncate" })).not.toBeInTheDocument();
+    expect(within(databasesHeader()).queryByRole("button", { name: "Empty tables" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Delete \d+ row/ })).not.toBeInTheDocument();
   });
 
@@ -5031,9 +5031,9 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     expect(await screen.findByText("Loading details.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Truncate" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Empty tables" })).not.toBeInTheDocument();
     releaseDetails();
-    expect(await screen.findByRole("button", { name: "Truncate" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Empty tables" })).toBeInTheDocument();
   });
 
   it("opens a Truncate project data dialog with typed database confirmation and owner password", async () => {
@@ -5042,8 +5042,8 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     const details = await screen.findByRole("region", { name: "Database details" });
-    fireEvent.click(await within(details).findByRole("button", { name: "Truncate" }));
-    const dialog = await screen.findByRole("dialog", { name: "Truncate project data" });
+    fireEvent.click(await within(details).findByRole("button", { name: "Empty tables" }));
+    const dialog = await screen.findByRole("dialog", { name: "Empty every table?" });
     expect(dialog).toHaveTextContent("project_a");
     expect(dialog).toHaveTextContent("This removes all rows from all tables in project_a.");
     expect(dialog).toHaveTextContent("The tables stay, and the sequences they own restart.");
@@ -5054,7 +5054,7 @@ describe("App session and login", () => {
     expect(confirmDatabase).toHaveAttribute("autocomplete", "off");
     expect(ownerPassword).toHaveAttribute("type", "password");
     expect(ownerPassword).toHaveAttribute("autocomplete", "current-password");
-    const confirm = within(dialog).getByRole("button", { name: "Truncate tables" });
+    const confirm = within(dialog).getByRole("button", { name: "Empty tables" });
     expect(confirm).toHaveClass("danger-button");
     expect(confirm).toBeDisabled();
     fireEvent.change(confirmDatabase, { target: { value: "project_b" } });
@@ -5066,7 +5066,7 @@ describe("App session and login", () => {
     fireEvent.change(ownerPassword, { target: { value: "owner-secret-15" } });
     expect(confirm).toBeEnabled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("dialog", { name: "Truncate project data" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Empty every table?" })).not.toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !isPostgresDatabaseTruncate(String(call[0]), "project_a", call[1]))).toBe(
       true,
     );
@@ -5090,10 +5090,10 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project\/a/ }));
     const details = await screen.findByRole("region", { name: "Database details" });
-    fireEvent.click(await within(details).findByRole("button", { name: "Truncate" }));
-    const dialog = await screen.findByRole("dialog", { name: "Truncate project data" });
+    fireEvent.click(await within(details).findByRole("button", { name: "Empty tables" }));
+    const dialog = await screen.findByRole("dialog", { name: "Empty every table?" });
     fillTruncateDialog(dialog, encodedDb);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Truncate tables" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Empty tables" }));
     await waitFor(() => {
       expect(fetch.mock.calls.some((call) => isPostgresDatabaseTruncate(String(call[0]), encodedDb, call[1]))).toBe(
         true,
@@ -5134,15 +5134,15 @@ describe("App session and login", () => {
     await openProjectAItems();
     expect(await screen.findByText("alpha")).toBeInTheDocument();
     const details = screen.getByRole("region", { name: "Database details" });
-    fireEvent.click(within(details).getByRole("button", { name: "Truncate" }));
-    fillTruncateDialog(await screen.findByRole("dialog", { name: "Truncate project data" }));
+    fireEvent.click(within(details).getByRole("button", { name: "Empty tables" }));
+    fillTruncateDialog(await screen.findByRole("dialog", { name: "Empty every table?" }));
     fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Truncate project data" })).getByRole("button", {
-        name: "Truncate tables",
+      within(screen.getByRole("dialog", { name: "Empty every table?" })).getByRole("button", {
+        name: "Empty tables",
       }),
     );
     await waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: "Truncate project data" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog", { name: "Empty every table?" })).not.toBeInTheDocument();
     });
     expect(await screen.findByText("This table has no rows.")).toBeInTheDocument();
     expect(screen.queryByLabelText("Your Redgres password")).not.toBeInTheDocument();
@@ -5169,15 +5169,15 @@ describe("App session and login", () => {
     render(<App />);
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Truncate" }));
-    const dialog = await screen.findByRole("dialog", { name: "Truncate project data" });
+    fireEvent.click(await screen.findByRole("button", { name: "Empty tables" }));
+    const dialog = await screen.findByRole("dialog", { name: "Empty every table?" });
     fillTruncateDialog(dialog);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Truncate tables" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Empty tables" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Your Redgres password is incorrect.");
-    expect(screen.getByRole("dialog", { name: "Truncate project data" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Empty every table?" })).toBeInTheDocument();
     expect(within(dialog).getByLabelText("Confirm database name")).toHaveValue("project_a");
     expect(within(dialog).getByLabelText("Your Redgres password")).toHaveValue("");
-    expect(within(dialog).getByRole("button", { name: "Truncate tables" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Empty tables" })).toBeDisabled();
   });
 
   it("shows session-expired copy on truncate 401 and leaves no leftover password", async () => {
@@ -5189,15 +5189,15 @@ describe("App session and login", () => {
     render(<App />);
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Truncate" }));
-    fillTruncateDialog(await screen.findByRole("dialog", { name: "Truncate project data" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Empty tables" }));
+    fillTruncateDialog(await screen.findByRole("dialog", { name: "Empty every table?" }));
     fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Truncate project data" })).getByRole("button", {
-        name: "Truncate tables",
+      within(screen.getByRole("dialog", { name: "Empty every table?" })).getByRole("button", {
+        name: "Empty tables",
       }),
     );
     expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again to continue.");
-    expect(screen.queryByRole("dialog", { name: "Truncate project data" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Empty every table?" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Your Redgres password")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
   });
@@ -5205,20 +5205,20 @@ describe("App session and login", () => {
   it("still shows Truncate when the flag is off and announces Truncate is turned off on 403", async () => {
     stubFetch(
       postgresRowDeleteInspectorFetch("pg-trunc-flag".padEnd(64, "0"), {
-        truncate: () => jsonResponse(403, { error: { code: "forbidden", message: "Truncate is turned off." } }),
+        truncate: () => jsonResponse(403, { error: { code: "forbidden", message: "Emptying tables is turned off." } }),
       }),
     );
     render(<App />);
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    const truncate = await screen.findByRole("button", { name: "Truncate" });
+    const truncate = await screen.findByRole("button", { name: "Empty tables" });
     expect(truncate).toBeInTheDocument();
     fireEvent.click(truncate);
-    const dialog = await screen.findByRole("dialog", { name: "Truncate project data" });
+    const dialog = await screen.findByRole("dialog", { name: "Empty every table?" });
     fillTruncateDialog(dialog);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Truncate tables" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Truncate is turned off.");
-    expect(screen.getByRole("dialog", { name: "Truncate project data" })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Empty tables" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Emptying tables is turned off.");
+    expect(screen.getByRole("dialog", { name: "Empty every table?" })).toBeInTheDocument();
   });
 
   it("keeps truncated-list and in-progress 409 errors on the dialog", async () => {
@@ -5226,19 +5226,19 @@ describe("App session and login", () => {
       postgresRowDeleteInspectorFetch("pg-trunc-409".padEnd(64, "0"), {
         truncate: () =>
           jsonResponse(409, {
-            error: { code: "conflict", message: "Table list is truncated. Truncate cannot run." },
+            error: { code: "conflict", message: "This database has more tables than Redgres can list, so it cannot empty them all at once." },
           }),
       }),
     );
     render(<App />);
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Truncate" }));
-    const dialog = await screen.findByRole("dialog", { name: "Truncate project data" });
+    fireEvent.click(await screen.findByRole("button", { name: "Empty tables" }));
+    const dialog = await screen.findByRole("dialog", { name: "Empty every table?" });
     fillTruncateDialog(dialog);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Truncate tables" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Table list is truncated. Truncate cannot run.");
-    expect(screen.getByRole("dialog", { name: "Truncate project data" })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Empty tables" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("This database has more tables than Redgres can list, so it cannot empty them all at once.");
+    expect(screen.getByRole("dialog", { name: "Empty every table?" })).toBeInTheDocument();
   });
 
   it("disables Truncate while truncate is in flight or a credential ticket is open", async () => {
@@ -5269,23 +5269,23 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     const details = await screen.findByRole("region", { name: "Database details" });
-    fireEvent.click(await within(details).findByRole("button", { name: "Truncate" }));
-    fillTruncateDialog(await screen.findByRole("dialog", { name: "Truncate project data" }));
-    const confirm = within(screen.getByRole("dialog", { name: "Truncate project data" })).getByRole("button", {
-      name: "Truncate tables",
+    fireEvent.click(await within(details).findByRole("button", { name: "Empty tables" }));
+    fillTruncateDialog(await screen.findByRole("dialog", { name: "Empty every table?" }));
+    const confirm = within(screen.getByRole("dialog", { name: "Empty every table?" })).getByRole("button", {
+      name: "Empty tables",
     });
     fireEvent.click(confirm);
     await waitFor(() => {
       expect(confirm).toHaveAttribute("aria-disabled", "true");
-      expect(within(details).getByRole("button", { name: "Truncate" })).toBeDisabled();
+      expect(within(details).getByRole("button", { name: "Empty tables" })).toBeDisabled();
     });
     releaseTruncate();
     await waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: "Truncate project data" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog", { name: "Empty every table?" })).not.toBeInTheDocument();
     });
     fireEvent.click(await within(details).findByRole("button", { name: "Reveal" }));
     expect(await screen.findByRole("alertdialog", { name: /^Connect as / })).toBeInTheDocument();
-    expect(within(details).getByRole("button", { name: "Truncate" })).toBeDisabled();
+    expect(within(details).getByRole("button", { name: "Empty tables" })).toBeDisabled();
   });
 
   it("clears truncate secrets on database change, Back, and logout without storage", async () => {
@@ -5300,28 +5300,28 @@ describe("App session and login", () => {
     );
     render(<App />);
     await openProjectAItems();
-    fireEvent.click(screen.getByRole("button", { name: "Truncate" }));
-    fillTruncateDialog(await screen.findByRole("dialog", { name: "Truncate project data" }));
+    fireEvent.click(screen.getByRole("button", { name: "Empty tables" }));
+    fillTruncateDialog(await screen.findByRole("dialog", { name: "Empty every table?" }));
     fireEvent.click(screen.getByRole("button", { name: /project_b/ }));
     expect(await screen.findByRole("heading", { name: "project_b" })).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "Truncate project data" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Empty every table?" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Your Redgres password")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
     fireEvent.click(screen.getByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: /^items/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Truncate" }));
-    fillTruncateDialog(await screen.findByRole("dialog", { name: "Truncate project data" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Empty tables" }));
+    fillTruncateDialog(await screen.findByRole("dialog", { name: "Empty every table?" }));
     fireEvent.click(screen.getByRole("button", { name: "All databases" }));
-    expect(screen.queryByRole("dialog", { name: "Truncate project data" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Empty every table?" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Your Redgres password")).not.toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: /^items/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Truncate" }));
-    fillTruncateDialog(await screen.findByRole("dialog", { name: "Truncate project data" }));
+    fireEvent.click(screen.getByRole("button", { name: "Empty tables" }));
+    fillTruncateDialog(await screen.findByRole("dialog", { name: "Empty every table?" }));
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "Truncate project data" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Empty every table?" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Your Redgres password")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
     expect(setItem).not.toHaveBeenCalled();
@@ -5351,7 +5351,7 @@ describe("App session and login", () => {
     expect(fetch.mock.calls.every((call) => !isPostgresDatabaseTruncate(String(call[0]), undefined, call[1]))).toBe(
       true,
     );
-    expect(screen.queryByRole("button", { name: "Truncate" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Empty tables" })).not.toBeInTheDocument();
   });
 
   it("never POSTs postgres truncate from Security overview", async () => {
@@ -5373,7 +5373,7 @@ describe("App session and login", () => {
     expect(await screen.findByRole("heading", { name: "Security overview" })).toBeInTheDocument();
     const article = screen.getByRole("heading", { name: "Security overview" }).closest("article");
     expect(article).not.toBeNull();
-    expect(within(article as HTMLElement).queryByRole("button", { name: "Truncate" })).not.toBeInTheDocument();
+    expect(within(article as HTMLElement).queryByRole("button", { name: "Empty tables" })).not.toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !isPostgresDatabaseTruncate(String(call[0]), undefined, call[1]))).toBe(
       true,
     );
@@ -5406,15 +5406,15 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     const details = await screen.findByRole("region", { name: "Database details" });
-    const drop = await within(details).findByRole("button", { name: "Drop" });
+    const drop = await within(details).findByRole("button", { name: "Delete database" });
     expect(drop).toHaveClass("danger-button");
     expect(drop.className).not.toMatch(/postgres/);
     expect(globalsCss).toMatch(/\.danger-button\s*\{[^}]*background:\s*var\(--danger\)/s);
     expect(globalsCss).not.toMatch(/\.danger-button\s*\{[^}]*var\(--postgres\)/s);
-    expect(within(details).getByRole("button", { name: "Truncate" })).toBeInTheDocument();
+    expect(within(details).getByRole("button", { name: "Empty tables" })).toBeInTheDocument();
     expect(within(details).queryByRole("button", { name: "Rotate" })).not.toBeInTheDocument();
     expect(within(details).queryByRole("button", { name: "Duplicate" })).not.toBeInTheDocument();
-    expect(within(databasesHeader()).queryByRole("button", { name: "Drop" })).not.toBeInTheDocument();
+    expect(within(databasesHeader()).queryByRole("button", { name: "Delete database" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Delete \d+ row/ })).not.toBeInTheDocument();
   });
 
@@ -5448,9 +5448,9 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     expect(await screen.findByText("Loading details.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Drop" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete database" })).not.toBeInTheDocument();
     releaseDetails();
-    expect(await screen.findByRole("button", { name: "Drop" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Delete database" })).toBeInTheDocument();
   });
 
   it("keeps Drop database distinct from Truncate project data", async () => {
@@ -5459,15 +5459,15 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     const details = await screen.findByRole("region", { name: "Database details" });
-    fireEvent.click(await within(details).findByRole("button", { name: "Drop" }));
-    const dropDialog = await screen.findByRole("dialog", { name: "Drop database" });
+    fireEvent.click(await within(details).findByRole("button", { name: "Delete database" }));
+    const dropDialog = await screen.findByRole("dialog", { name: "Delete this database?" });
     expect(dropDialog).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "Truncate project data" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Empty every table?" })).not.toBeInTheDocument();
     fireEvent.click(within(dropDialog).getByRole("button", { name: "Cancel" }));
-    fireEvent.click(within(details).getByRole("button", { name: "Truncate" }));
-    const truncateDialog = await screen.findByRole("dialog", { name: "Truncate project data" });
+    fireEvent.click(within(details).getByRole("button", { name: "Empty tables" }));
+    const truncateDialog = await screen.findByRole("dialog", { name: "Empty every table?" });
     expect(truncateDialog).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "Drop database" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Delete this database?" })).not.toBeInTheDocument();
   });
 
   it("opens a Drop database dialog with typed database confirmation, owner password, and frozen copy", async () => {
@@ -5476,8 +5476,8 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     const details = await screen.findByRole("region", { name: "Database details" });
-    fireEvent.click(await within(details).findByRole("button", { name: "Drop" }));
-    const dialog = await screen.findByRole("dialog", { name: "Drop database" });
+    fireEvent.click(await within(details).findByRole("button", { name: "Delete database" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete this database?" });
     expect(dialog).toHaveTextContent("project_a");
     expect(dialog).toHaveTextContent("This deletes project_a and everything in it.");
     expect(dialog).toHaveTextContent("Open connections are closed.");
@@ -5491,7 +5491,7 @@ describe("App session and login", () => {
     expect(confirmDatabase).toHaveAttribute("autocomplete", "off");
     expect(ownerPassword).toHaveAttribute("type", "password");
     expect(ownerPassword).toHaveAttribute("autocomplete", "current-password");
-    const confirm = within(dialog).getByRole("button", { name: "Drop database" });
+    const confirm = within(dialog).getByRole("button", { name: "Delete database" });
     expect(confirm).toHaveClass("danger-button");
     expect(confirm).toBeDisabled();
     fireEvent.change(confirmDatabase, { target: { value: "project_b" } });
@@ -5503,7 +5503,7 @@ describe("App session and login", () => {
     fireEvent.change(ownerPassword, { target: { value: "owner-secret-15" } });
     expect(confirm).toBeEnabled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("dialog", { name: "Drop database" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Delete this database?" })).not.toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !isPostgresDatabaseDrop(String(call[0]), "project_a", call[1]))).toBe(true);
   });
 
@@ -5523,10 +5523,10 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project\/a/ }));
     const details = await screen.findByRole("region", { name: "Database details" });
-    fireEvent.click(await within(details).findByRole("button", { name: "Drop" }));
-    const dialog = await screen.findByRole("dialog", { name: "Drop database" });
+    fireEvent.click(await within(details).findByRole("button", { name: "Delete database" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete this database?" });
     fillDropDialog(dialog, encodedDb);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Drop database" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete database" }));
     await waitFor(() => {
       expect(fetch.mock.calls.some((call) => isPostgresDatabaseDrop(String(call[0]), encodedDb, call[1]))).toBe(true);
     });
@@ -5575,15 +5575,15 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     const details = await screen.findByRole("region", { name: "Database details" });
-    fireEvent.click(await within(details).findByRole("button", { name: "Drop" }));
-    fillDropDialog(await screen.findByRole("dialog", { name: "Drop database" }));
+    fireEvent.click(await within(details).findByRole("button", { name: "Delete database" }));
+    fillDropDialog(await screen.findByRole("dialog", { name: "Delete this database?" }));
     fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Drop database" })).getByRole("button", {
-        name: "Drop database",
+      within(screen.getByRole("dialog", { name: "Delete this database?" })).getByRole("button", {
+        name: "Delete database",
       }),
     );
     await waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: "Drop database" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog", { name: "Delete this database?" })).not.toBeInTheDocument();
     });
     await waitFor(() => {
       expect(screen.queryByRole("region", { name: "Database details" })).not.toBeInTheDocument();
@@ -5612,15 +5612,15 @@ describe("App session and login", () => {
     render(<App />);
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Drop" }));
-    const dialog = await screen.findByRole("dialog", { name: "Drop database" });
+    fireEvent.click(await screen.findByRole("button", { name: "Delete database" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete this database?" });
     fillDropDialog(dialog);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Drop database" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete database" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Your Redgres password is incorrect.");
-    expect(screen.getByRole("dialog", { name: "Drop database" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Delete this database?" })).toBeInTheDocument();
     expect(within(dialog).getByLabelText("Confirm database name")).toHaveValue("project_a");
     expect(within(dialog).getByLabelText("Your Redgres password")).toHaveValue("");
-    expect(within(dialog).getByRole("button", { name: "Drop database" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Delete database" })).toBeDisabled();
   });
 
   it("shows session-expired copy on drop 401 and leaves no leftover password", async () => {
@@ -5632,15 +5632,15 @@ describe("App session and login", () => {
     render(<App />);
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Drop" }));
-    fillDropDialog(await screen.findByRole("dialog", { name: "Drop database" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete database" }));
+    fillDropDialog(await screen.findByRole("dialog", { name: "Delete this database?" }));
     fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Drop database" })).getByRole("button", {
-        name: "Drop database",
+      within(screen.getByRole("dialog", { name: "Delete this database?" })).getByRole("button", {
+        name: "Delete database",
       }),
     );
     expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again to continue.");
-    expect(screen.queryByRole("dialog", { name: "Drop database" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Delete this database?" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Your Redgres password")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
   });
@@ -5648,20 +5648,20 @@ describe("App session and login", () => {
   it("still shows Drop when the flag is off and announces Drop is turned off on 403", async () => {
     stubFetch(
       postgresRowDeleteInspectorFetch("pg-drop-flag".padEnd(64, "0"), {
-        drop: () => jsonResponse(403, { error: { code: "forbidden", message: "Drop is turned off." } }),
+        drop: () => jsonResponse(403, { error: { code: "forbidden", message: "Deleting databases is turned off." } }),
       }),
     );
     render(<App />);
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    const drop = await screen.findByRole("button", { name: "Drop" });
+    const drop = await screen.findByRole("button", { name: "Delete database" });
     expect(drop).toBeInTheDocument();
     fireEvent.click(drop);
-    const dialog = await screen.findByRole("dialog", { name: "Drop database" });
+    const dialog = await screen.findByRole("dialog", { name: "Delete this database?" });
     fillDropDialog(dialog);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Drop database" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Drop is turned off.");
-    expect(screen.getByRole("dialog", { name: "Drop database" })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete database" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Deleting databases is turned off.");
+    expect(screen.getByRole("dialog", { name: "Delete this database?" })).toBeInTheDocument();
   });
 
   it("keeps drop in-progress 409 errors on the dialog", async () => {
@@ -5669,19 +5669,19 @@ describe("App session and login", () => {
       postgresRowDeleteInspectorFetch("pg-drop-409".padEnd(64, "0"), {
         drop: () =>
           jsonResponse(409, {
-            error: { code: "operation_in_progress", message: "A drop is already in progress." },
+            error: { code: "operation_in_progress", message: "The database is already being deleted." },
           }),
       }),
     );
     render(<App />);
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Drop" }));
-    const dialog = await screen.findByRole("dialog", { name: "Drop database" });
+    fireEvent.click(await screen.findByRole("button", { name: "Delete database" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete this database?" });
     fillDropDialog(dialog);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Drop database" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("A drop is already in progress.");
-    expect(screen.getByRole("dialog", { name: "Drop database" })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete database" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("The database is already being deleted.");
+    expect(screen.getByRole("dialog", { name: "Delete this database?" })).toBeInTheDocument();
   });
 
   it("disables Truncate while drop is in flight and Drop while truncate is in flight or a credential ticket is open", async () => {
@@ -5700,7 +5700,7 @@ describe("App session and login", () => {
         drop: async () => {
           await blockedDrop;
           return jsonResponse(409, {
-            error: { code: "operation_in_progress", message: "A drop is already in progress." },
+            error: { code: "operation_in_progress", message: "The database is already being deleted." },
           });
         },
         truncate: async () => {
@@ -5722,44 +5722,44 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     const details = await screen.findByRole("region", { name: "Database details" });
-    fireEvent.click(await within(details).findByRole("button", { name: "Drop" }));
-    fillDropDialog(await screen.findByRole("dialog", { name: "Drop database" }));
-    const confirmDrop = within(screen.getByRole("dialog", { name: "Drop database" })).getByRole("button", {
-      name: "Drop database",
+    fireEvent.click(await within(details).findByRole("button", { name: "Delete database" }));
+    fillDropDialog(await screen.findByRole("dialog", { name: "Delete this database?" }));
+    const confirmDrop = within(screen.getByRole("dialog", { name: "Delete this database?" })).getByRole("button", {
+      name: "Delete database",
     });
     fireEvent.click(confirmDrop);
     await waitFor(() => {
       expect(confirmDrop).toHaveAttribute("aria-disabled", "true");
-      expect(within(details).getByRole("button", { name: "Drop" })).toBeDisabled();
-      expect(within(details).getByRole("button", { name: "Truncate" })).toBeDisabled();
+      expect(within(details).getByRole("button", { name: "Delete database" })).toBeDisabled();
+      expect(within(details).getByRole("button", { name: "Empty tables" })).toBeDisabled();
     });
     releaseDrop();
     await waitFor(() => {
-      expect(within(screen.getByRole("dialog", { name: "Drop database" })).getByRole("alert")).toHaveTextContent(
-        "A drop is already in progress.",
+      expect(within(screen.getByRole("dialog", { name: "Delete this database?" })).getByRole("alert")).toHaveTextContent(
+        "The database is already being deleted.",
       );
     });
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Drop database" })).getByRole("button", { name: "Cancel" }));
-    fireEvent.click(within(details).getByRole("button", { name: "Truncate" }));
-    fillTruncateDialog(await screen.findByRole("dialog", { name: "Truncate project data" }));
-    const confirmTruncate = within(screen.getByRole("dialog", { name: "Truncate project data" })).getByRole(
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Delete this database?" })).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(within(details).getByRole("button", { name: "Empty tables" }));
+    fillTruncateDialog(await screen.findByRole("dialog", { name: "Empty every table?" }));
+    const confirmTruncate = within(screen.getByRole("dialog", { name: "Empty every table?" })).getByRole(
       "button",
-      { name: "Truncate tables" },
+      { name: "Empty tables" },
     );
     fireEvent.click(confirmTruncate);
     await waitFor(() => {
       expect(confirmTruncate).toHaveAttribute("aria-disabled", "true");
-      expect(within(details).getByRole("button", { name: "Truncate" })).toBeDisabled();
-      expect(within(details).getByRole("button", { name: "Drop" })).toBeDisabled();
+      expect(within(details).getByRole("button", { name: "Empty tables" })).toBeDisabled();
+      expect(within(details).getByRole("button", { name: "Delete database" })).toBeDisabled();
     });
     releaseTruncate();
     await waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: "Truncate project data" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog", { name: "Empty every table?" })).not.toBeInTheDocument();
     });
     fireEvent.click(await within(details).findByRole("button", { name: "Reveal" }));
     expect(await screen.findByRole("alertdialog", { name: /^Connect as / })).toBeInTheDocument();
-    expect(within(details).getByRole("button", { name: "Drop" })).toBeDisabled();
-    expect(within(details).getByRole("button", { name: "Truncate" })).toBeDisabled();
+    expect(within(details).getByRole("button", { name: "Delete database" })).toBeDisabled();
+    expect(within(details).getByRole("button", { name: "Empty tables" })).toBeDisabled();
   });
 
   it("clears drop secrets on database change, Back, and logout without storage", async () => {
@@ -5774,28 +5774,28 @@ describe("App session and login", () => {
     );
     render(<App />);
     await openProjectAItems();
-    fireEvent.click(screen.getByRole("button", { name: "Drop" }));
-    fillDropDialog(await screen.findByRole("dialog", { name: "Drop database" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete database" }));
+    fillDropDialog(await screen.findByRole("dialog", { name: "Delete this database?" }));
     fireEvent.click(screen.getByRole("button", { name: /project_b/ }));
     expect(await screen.findByRole("heading", { name: "project_b" })).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "Drop database" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Delete this database?" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Your Redgres password")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
     fireEvent.click(screen.getByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: /^items/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Drop" }));
-    fillDropDialog(await screen.findByRole("dialog", { name: "Drop database" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete database" }));
+    fillDropDialog(await screen.findByRole("dialog", { name: "Delete this database?" }));
     fireEvent.click(screen.getByRole("button", { name: "All databases" }));
-    expect(screen.queryByRole("dialog", { name: "Drop database" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Delete this database?" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Your Redgres password")).not.toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: /^items/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Drop" }));
-    fillDropDialog(await screen.findByRole("dialog", { name: "Drop database" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete database" }));
+    fillDropDialog(await screen.findByRole("dialog", { name: "Delete this database?" }));
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "Drop database" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Delete this database?" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Your Redgres password")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
     expect(setItem).not.toHaveBeenCalled();
@@ -5823,7 +5823,7 @@ describe("App session and login", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !isPostgresDatabaseDrop(String(call[0]), undefined, call[1]))).toBe(true);
-    expect(screen.queryByRole("button", { name: "Drop" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete database" })).not.toBeInTheDocument();
   });
 
   it("never DELETEs a postgres database from Security overview", async () => {
@@ -5845,7 +5845,7 @@ describe("App session and login", () => {
     expect(await screen.findByRole("heading", { name: "Security overview" })).toBeInTheDocument();
     const article = screen.getByRole("heading", { name: "Security overview" }).closest("article");
     expect(article).not.toBeNull();
-    expect(within(article as HTMLElement).queryByRole("button", { name: "Drop" })).not.toBeInTheDocument();
+    expect(within(article as HTMLElement).queryByRole("button", { name: "Delete database" })).not.toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !isPostgresDatabaseDrop(String(call[0]), undefined, call[1]))).toBe(true);
   });
 
@@ -6240,7 +6240,7 @@ describe("App session and login", () => {
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     goToSecurityOverview();
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Security overview truncated at 500 databases or connection groups.",
+      "Only the first 500 databases and connection groups are shown.",
     );
     expect(screen.getByRole("table", { name: "Database security" })).toBeInTheDocument();
   });
@@ -8675,7 +8675,7 @@ describe("App session and login", () => {
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     goToAclUsers();
     expect(await screen.findByRole("button", { name: /project_a/ })).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("ACL user list truncated.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Only the first 500 ACL users are listed.");
   });
 
   it("opens an ACL user in place of the list and goes back to the row it came from", async () => {
@@ -11419,7 +11419,7 @@ describe("App session and login", () => {
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete Redis user" });
+    const dialog = await screen.findByRole("dialog", { name: "Delete this user?" });
     expect(dialog).toHaveTextContent(/removes the ACL user/i);
     expect(dialog).toHaveTextContent(/existing Redis connections for that user are terminated/i);
     expect(dialog).toHaveTextContent(/keys are not deleted/i);
@@ -11440,7 +11440,7 @@ describe("App session and login", () => {
     fireEvent.change(ownerPassword, { target: { value: "" } });
     expect(confirm).toBeDisabled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("dialog", { name: "Delete Redis user" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Delete this user?" })).not.toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !isRedisUserDelete(String(call[0]), "project_a", call[1]))).toBe(true);
   });
 
@@ -11465,7 +11465,7 @@ describe("App session and login", () => {
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete Redis user" });
+    const dialog = await screen.findByRole("dialog", { name: "Delete this user?" });
     fillDeleteDialog(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => {
@@ -11509,11 +11509,11 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     expect(await screen.findByRole("region", { name: "ACL user details" })).toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete Redis user" });
+    const dialog = await screen.findByRole("dialog", { name: "Delete this user?" });
     fillDeleteDialog(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: "Delete Redis user" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog", { name: "Delete this user?" })).not.toBeInTheDocument();
     });
     expect(screen.queryByRole("region", { name: "ACL user details" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Your Redgres password")).not.toBeInTheDocument();
@@ -11549,11 +11549,11 @@ describe("App session and login", () => {
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete Redis user" });
+    const dialog = await screen.findByRole("dialog", { name: "Delete this user?" });
     fillDeleteDialog(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again to continue.");
-    expect(screen.queryByRole("dialog", { name: "Delete Redis user" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Delete this user?" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Your Redgres password")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
   });
@@ -11581,11 +11581,11 @@ describe("App session and login", () => {
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete Redis user" });
+    const dialog = await screen.findByRole("dialog", { name: "Delete this user?" });
     fillDeleteDialog(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Your Redgres password is incorrect.");
-    expect(screen.getByRole("dialog", { name: "Delete Redis user" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Delete this user?" })).toBeInTheDocument();
     expect(within(dialog).getByLabelText("Confirm username")).toHaveValue("project_a");
     expect(within(dialog).getByLabelText("Your Redgres password")).toHaveValue("");
     expect(within(dialog).getByRole("button", { name: "Delete" })).toBeDisabled();
@@ -11612,11 +11612,11 @@ describe("App session and login", () => {
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete Redis user" });
+    const dialog = await screen.findByRole("dialog", { name: "Delete this user?" });
     fillDeleteDialog(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("This Redis user is protected");
-    expect(screen.getByRole("dialog", { name: "Delete Redis user" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Delete this user?" })).toBeInTheDocument();
   });
 
   it("shows not-found copy on delete 404", async () => {
@@ -11640,11 +11640,11 @@ describe("App session and login", () => {
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete Redis user" });
+    const dialog = await screen.findByRole("dialog", { name: "Delete this user?" });
     fillDeleteDialog(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("This user no longer exists in Redis.");
-    expect(screen.queryByRole("dialog", { name: "Delete Redis user" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Delete this user?" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Your Redgres password")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
     expect(screen.queryByText("No commands.")).not.toBeInTheDocument();
@@ -11671,11 +11671,11 @@ describe("App session and login", () => {
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete Redis user" });
+    const dialog = await screen.findByRole("dialog", { name: "Delete this user?" });
     fillDeleteDialog(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Redis did not answer.");
-    expect(screen.getByRole("dialog", { name: "Delete Redis user" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Delete this user?" })).toBeInTheDocument();
   });
 
   it("traps focus in the delete dialog", async () => {
@@ -11696,7 +11696,7 @@ describe("App session and login", () => {
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete Redis user" });
+    const dialog = await screen.findByRole("dialog", { name: "Delete this user?" });
     expect(dialog.contains(document.activeElement)).toBe(true);
     fillDeleteDialog(dialog);
     const confirm = within(dialog).getByRole("button", { name: "Delete" });
@@ -11732,7 +11732,7 @@ describe("App session and login", () => {
     expect(globalsCss).toMatch(/\.danger-button\s*\{[^}]*background:\s*var\(--danger\)/s);
     expect(globalsCss).not.toMatch(/\.danger-button\s*\{[^}]*var\(--redis\)/s);
     fireEvent.click(remove);
-    const confirm = within(await screen.findByRole("dialog", { name: "Delete Redis user" })).getByRole("button", {
+    const confirm = within(await screen.findByRole("dialog", { name: "Delete this user?" })).getByRole("button", {
       name: "Delete",
     });
     expect(confirm).toHaveClass("danger-button");
@@ -11767,22 +11767,22 @@ describe("App session and login", () => {
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    fillDeleteDialog(await screen.findByRole("dialog", { name: "Delete Redis user" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Delete Redis user" })).getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("dialog", { name: "Delete Redis user" })).not.toBeInTheDocument();
+    fillDeleteDialog(await screen.findByRole("dialog", { name: "Delete this user?" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Delete this user?" })).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog", { name: "Delete this user?" })).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    fillDeleteDialog(await screen.findByRole("dialog", { name: "Delete Redis user" }));
+    fillDeleteDialog(await screen.findByRole("dialog", { name: "Delete this user?" }));
     fireEvent.click(screen.getByRole("button", { name: /project_b/ }));
     expect(await screen.findByRole("heading", { name: "project_b" })).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "Delete Redis user" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Delete this user?" })).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    fillDeleteDialog(await screen.findByRole("dialog", { name: "Delete Redis user" }), "project_b");
+    fillDeleteDialog(await screen.findByRole("dialog", { name: "Delete this user?" }), "project_b");
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "Delete Redis user" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Delete this user?" })).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
     expect(setItem).not.toHaveBeenCalled();
     setItem.mockRestore();
@@ -11818,7 +11818,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     const details = await screen.findByRole("region", { name: "ACL user details" });
     fireEvent.click(await within(details).findByRole("button", { name: "Delete" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete Redis user" });
+    const dialog = await screen.findByRole("dialog", { name: "Delete this user?" });
     fillDeleteDialog(dialog);
     const confirm = within(dialog).getByRole("button", { name: "Delete" });
     confirm.focus();
@@ -11829,7 +11829,7 @@ describe("App session and login", () => {
     });
     releaseDelete();
     await waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: "Delete Redis user" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog", { name: "Delete this user?" })).not.toBeInTheDocument();
     });
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Rotate" }));

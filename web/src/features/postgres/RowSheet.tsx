@@ -650,7 +650,7 @@ export default function RowSheet({
             <>
               {searching ? "All rows" : `${exact ? "All" : "About"} ${countOf(total, "row")}`} of{" "}
               <span className="identifier">{tableLabel}</span> are deleted, not only the ones you see. The table itself
-              stays. {cannotBeUndone}
+              stays. This is TRUNCATE in PostgreSQL. {cannotBeUndone}
             </>
           }
           nameLabel="Confirm table name"

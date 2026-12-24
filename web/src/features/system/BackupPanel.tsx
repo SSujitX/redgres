@@ -105,7 +105,7 @@ function judgeRestore(outcome: string | undefined, at: Date | null): Judgement {
 
 const failureReasons: Record<string, string> = {
   no_connections: "It accepts no connections.",
-  interrupted_drop: "Dropping it was interrupted.",
+  interrupted_drop: "Deleting it was interrupted.",
   dump_failed: "Its dump failed.",
   restore_failed: "Its dump did not pass the restore test.",
 };

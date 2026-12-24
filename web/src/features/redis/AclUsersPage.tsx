@@ -32,7 +32,7 @@ import RotatePasswordDialog from "./RotatePasswordDialog";
 
 const notConfigured = "Redis is not set up.";
 const emptyUsers = "No ACL users yet.";
-const truncatedCopy = "ACL user list truncated.";
+const truncatedCopy = "Only the first 500 ACL users are listed.";
 const gone = "This user no longer exists in Redis.";
 const listMissing = "the ACL users cannot be listed";
 const detailMissing = "this user cannot be shown";

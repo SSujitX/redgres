@@ -116,9 +116,9 @@ export function Troubleshooting() {
         <Cmd id="ports-redgres" />
         <Cmd id="postgres-access-rules" />
       </Case>
-      <Case see="“Redgres found no usable backup. The database was not dropped.”">
+      <Case see="“Redgres found no usable backup. The database was not deleted.”">
         <p>
-          Dropping needs a backup of the last 24 hours, a restore test that passed, and a copy on another server. The
+          Deleting a database needs a backup of the last 24 hours, a restore test that passed, and a copy on another server. The
           message may also read “Backup is older than 24 hours.”, “Restore evidence is missing or stale.” or “Off-host
           copy is incomplete.” Set up the copy once, then make a backup. See <DocLink to="backups" />.
         </p>
@@ -312,6 +312,7 @@ export function Words() {
         </Term>
         <Term name="Container">A program that runs apart from the rest of the system, here with Docker.</Term>
         <Term name="Direct">A connection to PostgreSQL itself, on port 5432.</Term>
+        <Term name="Empty">Delete every row and keep the table. SQL calls this TRUNCATE.</Term>
         <Term name="Eviction">Redis removes a key because its memory is full.</Term>
         <Term name="Expiry">The time after which Redis removes a key by itself.</Term>
         <Term name="Helper">
@@ -351,7 +352,6 @@ export function Words() {
         <Term name="Ticket">The window that shows a password after you created, revealed or rotated it.</Term>
         <Term name="TLS">The encryption of connections. PostgreSQL calls it SSL.</Term>
         <Term name="Transaction">Several changes that happen together or not at all.</Term>
-        <Term name="Truncate">Remove all rows and keep the table.</Term>
         <Term name="Vault">The encrypted store of the PostgreSQL passwords.</Term>
       </Terms>
       <p>

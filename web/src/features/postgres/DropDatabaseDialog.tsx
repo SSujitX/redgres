@@ -6,16 +6,17 @@ export default function DropDatabaseDialog({ database, ...state }: DestructiveDi
   return (
     <DestructiveDialog
       {...state}
-      title="Drop database"
+      title="Delete this database?"
       intro={
         <>
           This deletes <span className="identifier bidi-isolate">{displayText(database)}</span> and everything in it.
-          Open connections are closed. Its user is removed too, unless it owns another database. {cannotBeUndone}
+          Open connections are closed. Its user is removed too, unless it owns another database.
+          This is DROP DATABASE in PostgreSQL. {cannotBeUndone}
         </>
       }
       nameLabel="Confirm database name"
       name={database}
-      confirmLabel="Drop database"
+      confirmLabel="Delete database"
     />
   );
 }

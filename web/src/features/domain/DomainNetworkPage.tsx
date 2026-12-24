@@ -1409,7 +1409,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
 
       {replaceTitles.length > 0 && showWizard ? (
         <HostnameConfirmDialog
-          title="Replace existing Cloudflare entries"
+          title="Replace existing Cloudflare entries?"
           description={
             <>
               Cloudflare already has DNS records or Access apps that Redgres did not create for these hostnames:{" "}
@@ -1434,7 +1434,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
 
       {disconnectOpen && configured && status?.hostname ? (
         <HostnameConfirmDialog
-          title="Disconnect domain"
+          title="Disconnect this domain?"
           description={
             <>
               Deletes the tunnel, DNS records and Access apps Redgres created. Other records in your zone stay. To open
@@ -1462,7 +1462,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
 
       {confirmOpen && configured && status?.hostname ? (
         <HostnameConfirmDialog
-          title="Close the setup address"
+          title="Close the setup address?"
           description={
             <>
               Do this only if you can sign in at{" "}

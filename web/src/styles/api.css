@@ -54,10 +54,6 @@
   max-width: 52ch;
 }
 
-.api-empty > .primary-button {
-  margin-top: var(--space-3);
-}
-
 /* ---------------------------------------------------------------- Keys */
 
 .keys-full {

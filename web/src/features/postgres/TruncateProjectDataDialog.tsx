@@ -9,17 +9,17 @@ export default function TruncateProjectDataDialog({
   return (
     <DestructiveDialog
       {...state}
-      title="Truncate project data"
+      title="Empty every table?"
       intro={
         <>
           This removes all rows from all tables in{" "}
           <span className="identifier bidi-isolate">{displayText(database)}</span>. The tables stay, and the sequences
-          they own restart. {cannotBeUndone}
+          they own restart. This is TRUNCATE in PostgreSQL. {cannotBeUndone}
         </>
       }
       nameLabel="Confirm database name"
       name={database}
-      confirmLabel="Truncate tables"
+      confirmLabel="Empty tables"
     />
   );
 }

@@ -6,7 +6,7 @@ export default function DeleteAclUserDialog({ username, ...state }: DestructiveD
   return (
     <DestructiveDialog
       {...state}
-      title="Delete Redis user"
+      title="Delete this user?"
       intro={
         <>
           This removes the ACL user <span className="bidi-isolate identifier">{displayText(username)}</span>. Existing

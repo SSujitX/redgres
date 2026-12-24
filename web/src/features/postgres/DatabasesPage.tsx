@@ -909,7 +909,7 @@ export default function DatabasesPage({
           setTruncatePassword("");
           return;
         }
-        setTruncateError(errorMessage(result.body, "Truncate is turned off."));
+        setTruncateError(errorMessage(result.body, "Emptying tables is turned off."));
         return;
       }
       if (result.status === 409) {
@@ -917,7 +917,7 @@ export default function DatabasesPage({
         return;
       }
       if (result.status === 400) {
-        setTruncateError(errorMessage(result.body, "Type the exact database name to confirm truncate"));
+        setTruncateError(errorMessage(result.body, "Type the exact database name to confirm"));
         return;
       }
       if (result.status === 404) {
@@ -992,7 +992,7 @@ export default function DatabasesPage({
           setDropPassword("");
           return;
         }
-        setDropError(errorMessage(result.body, "Drop is turned off."));
+        setDropError(errorMessage(result.body, "Deleting databases is turned off."));
         return;
       }
       if (result.status === 409) {
@@ -1000,7 +1000,7 @@ export default function DatabasesPage({
         return;
       }
       if (result.status === 400) {
-        setDropError(errorMessage(result.body, "Type the exact database name to confirm drop"));
+        setDropError(errorMessage(result.body, "Type the exact database name to confirm"));
         return;
       }
       if (result.status === 404) {
@@ -1372,7 +1372,7 @@ export default function DatabasesPage({
                           <DangerRow
                             title="Empty every table"
                             text="The tables stay; all their rows are gone."
-                            label="Truncate"
+                            label="Empty tables"
                             allowed={permissions.state("postgres_truncate") !== "server-off"}
                             disabled={truncateDisabled}
                             onClick={(opener) =>
@@ -1387,7 +1387,7 @@ export default function DatabasesPage({
                           <DangerRow
                             title="Delete this database"
                             text="The database and all its data are gone. Needs a backup from the last 24 hours that passed its restore test and was copied off this server."
-                            label="Drop"
+                            label="Delete database"
                             allowed={permissions.state("postgres_drop") !== "server-off"}
                             disabled={dropDisabled}
                             onClick={(opener) =>
@@ -1447,7 +1447,7 @@ export default function DatabasesPage({
                 </ul>
               </>
             )}
-            {truncated && items ? <p className="form-warning">List truncated at 500 databases.</p> : null}
+            {truncated && items ? <p className="form-warning">Only the first 500 databases are listed.</p> : null}
           </div>
         </>
       )}

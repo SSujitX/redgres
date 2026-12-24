@@ -276,7 +276,7 @@ export default function NavigationSearch({
                   Not set up
                 </p>
               ) : null}
-              {postgres?.truncated ? <p className="search-hint">Results truncated.</p> : null}
+              {postgres?.truncated ? <p className="search-hint">There are more. Type more letters.</p> : null}
               {postgresHits.length > 0 ? (
                 <ul className="search-results">
                   {postgresHits.map((hit) => {
@@ -312,7 +312,7 @@ export default function NavigationSearch({
                   Not set up
                 </p>
               ) : null}
-              {redis?.truncated ? <p className="search-hint">Results truncated.</p> : null}
+              {redis?.truncated ? <p className="search-hint">There are more. Type more letters.</p> : null}
               {redisHits.length > 0 ? (
                 <ul className="search-results">
                   {redisHits.map((hit) => {

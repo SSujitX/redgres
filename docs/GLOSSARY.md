@@ -8,6 +8,8 @@
 - **Pooled PostgreSQL** — client connection through PgBouncer on 6432.
 - **Project role/user** — least-privilege PostgreSQL login associated with a project database.
 - **Redis ACL user** — Redis identity with password hashes, command permissions, and key patterns. In names of the code and the API, `redis-admin` means ACL administration and `redis-insight` the program Redis Insight.
+- **Empty** — remove every row and keep the table; `TRUNCATE` in SQL, `truncate` in routes and audit actions.
+- **Delete a database** — remove it with everything in it; `DROP DATABASE` in SQL, `drop` in audit actions.
 - **Preset** — versioned explicit Redis command list for a supported workload.
 - **Protected resource** — database, role, or Redis user Redgres must never mutate through ordinary workflows.
 - **Vault** — legacy `database_console_vault` PostgreSQL database holding Fernet-encrypted project passwords.

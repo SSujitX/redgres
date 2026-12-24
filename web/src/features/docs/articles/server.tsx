@@ -857,7 +857,7 @@ export function FilesSettings() {
         </Term>
         <Term name={<code>REDGRES_BACKUP_KEEP</code>}>How many backup sets stay, 1 to 365, usually 7.</Term>
         <Term name={<code>REDGRES_BACKUP_RESTORE_TEST</code>}>
-          <code>false</code> turns the restore test off. Databases can then no longer be dropped in the console.
+          <code>false</code> turns the restore test off. Databases can then no longer be deleted in the console.
         </Term>
         <Term name={<code>REDGRES_BACKUP_OFFHOST_COMMAND</code>}>
           Your command that copies a backup away. See <DocLink to="backups" />.
