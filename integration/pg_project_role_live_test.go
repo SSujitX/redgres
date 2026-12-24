@@ -313,6 +313,8 @@ INSERT INTO s VALUES (1, ROW('a'))`)
 // TestLiveProjectMessagesAreBounded lets project code talk a lot.
 func TestLiveProjectMessagesAreBounded(t *testing.T) {
 	l := openLiveTables(t, "loud")
+	// PostgreSQL would write the long error into its log as well.
+	l.superuser(t, "ALTER DATABASE "+l.database+" SET log_min_messages = panic")
 	mustExec(t, l.app, `
 CREATE TYPE loud AS (v text);
 CREATE FUNCTION loud_text(loud) RETURNS text LANGUAGE plpgsql AS $$ BEGIN RAISE NOTICE '%', repeat('x', 200000000); RETURN 'ok'; END $$;

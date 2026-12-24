@@ -267,10 +267,13 @@ jobs:
 
       - name: Build categorized release notes
         id: notes
+        env:
+          # The name of a tag may hold what a shell runs, so it never stands inside the script.
+          PREV_TAG: ${{ steps.ver.outputs.previous_tag }}
         run: |
           set -euo pipefail
           bash ./scripts/generate-release-notes.sh \
-            "${{ steps.ver.outputs.previous_tag }}" \
+            "${PREV_TAG}" \
             "${{ steps.ver.outputs.tag }}" \
             "${{ steps.ver.outputs.bump }}" \
             "${{ steps.ver.outputs.current }}" \

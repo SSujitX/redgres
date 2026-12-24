@@ -16,6 +16,7 @@ type DomainState = {
   credential: string;
   instructions: string[];
   existingDNS: boolean;
+  hostname?: string;
 };
 
 function defaultState(): DomainState {
@@ -50,7 +51,7 @@ async function interceptDomainAPIs(page: Page, state: DomainState) {
         body: JSON.stringify({
           configured: true,
           zone: ZONE,
-          hostname: CONSOLE,
+          hostname: state.hostname ?? CONSOLE,
           hostnames: { console: CONSOLE, db: `db.${ZONE}`, redis: `redis.${ZONE}` },
           origin_ip: ORIGIN,
           dns_provider: state.dnsProvider,
@@ -253,9 +254,14 @@ test.describe("Domain & Network wizard", () => {
     await expect(page.getByRole("button", { name: "Close the setup address" })).toBeVisible();
   });
 
-  for (const width of [360, 640, 767, 768, 1280]) {
+  for (const width of [360, 599, 600, 768, 1280]) {
     test(`the value of every finished step stands at the same place at ${width}`, async ({ page }) => {
-      await openDomainPage(page, { ...defaultState(), configured: true, access: "allow" });
+      await openDomainPage(page, {
+        ...defaultState(),
+        configured: true,
+        access: "allow",
+        hostname: `${"a-very-long-name-for-the-console".repeat(2).slice(0, 63)}.${ZONE}`,
+      });
       await page.setViewportSize({ width, height: 800 });
       const steps = page.locator(".step-head:has(p)");
       await expect(steps).toHaveCount(4);
@@ -266,7 +272,7 @@ test.describe("Domain & Network wizard", () => {
           return value.top >= title.bottom - 1 && Math.abs(value.left - title.left) < 1 ? "below" : "beside";
         }),
       );
-      expect(new Set(places)).toEqual(new Set([width < 768 ? "below" : "beside"]));
+      expect(new Set(places)).toEqual(new Set([width < 600 ? "below" : "beside"]));
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     });
   }
