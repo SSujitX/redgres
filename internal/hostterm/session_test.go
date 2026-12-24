@@ -67,6 +67,12 @@ func (f *fakeShell) Hangup() {
 	}
 }
 
+func (f *fakeShell) gone() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.hungUp
+}
+
 func (f *fakeShell) Wait() int { return <-f.code }
 
 func (f *fakeShell) exit(code int) {

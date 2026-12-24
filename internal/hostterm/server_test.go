@@ -440,15 +440,15 @@ func TestPasswordFileRulesWithoutACall(t *testing.T) {
 	if event, err := stream.Next(); err != nil || event.Closed == nil || event.Closed.Reason != ReasonLocked {
 		t.Fatalf("after a new password: event = %+v, %v", event, err)
 	}
-	if h.last().hungUp {
+	if h.last().gone() {
 		t.Fatal("a new password ended the shell")
 	}
 	if err := h.Passwords.Remove(); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "the end of the shell", func() bool {
-		h.mu.Lock()
-		defer h.mu.Unlock()
+		h.Server.mu.Lock() // h.mu is the one of the shells
+		defer h.Server.mu.Unlock()
 		return h.session == nil
 	})
 }
@@ -481,7 +481,7 @@ func TestStoppedHelperTellsThePage(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.served <- nil
-	if !h.last().hungUp {
+	if !h.last().gone() {
 		t.Fatal("the shell was left behind")
 	}
 }

@@ -57,7 +57,7 @@ All notable changes to Redgres will be documented here. The project intends to f
 ### Fixed
 
 - Redis: every ACL change is saved to disk, and rules left by hand-written selectors are cleared. The console warns when Redis cannot save them.
-- The application-only installer no longer reports success with a console that cannot start. Without PostgreSQL and Redis in the settings it says what is missing, how to start Redgres then, and ends with an error code.
+- The application-only installer no longer reports success with a console that cannot start. Without PostgreSQL and Redis in the settings it says what is missing, how to start Redgres then, and ends with an error code. It names the PostgreSQL user `redgres_admin`, which can create databases and users, in place of the superuser `postgres`.
 - An update or rollback that a power failure cut off no longer leaves the server stuck: run the same command again, and it first brings back the release that ran before.
 - The triggers for the tunnel, the certificates and the setup port come back within an hour when something stopped them, and a rollback starts them all again.
 - PostgreSQL: duplicating a database keeps sequence ownership; a clone interrupted by a restart is never reported as finished without proof; other changes to the same database wait for it; large integer keys are exact; extension tables are not truncated.
@@ -75,6 +75,8 @@ All notable changes to Redgres will be documented here. The project intends to f
 - The health mark follows the server while the console is open, and says **No answer** instead of staying green when the server does not answer.
 - Back opens the database, Redis user or key again that was open. Their names stay out of the history of the browser.
 - In dialogs, an error no longer hides the field to correct. Phones no longer zoom into the page when a field is touched. Marks, switches and choices are visible in the high contrast colors of the system. Long commands in the documentation break between names, not inside them.
+- When something cannot be loaded, the console says what is wrong and what that means, with one **Try again** beside it.
+- Tables are emptied and databases are deleted: the buttons, questions and messages no longer say truncate or drop. The API and the audit log keep their names.
 - The console no longer says Degraded because PgBouncer or Redis was never set up, and Security overview no longer counts PostgreSQL's own database as something to fix.
 
 ### Release process
