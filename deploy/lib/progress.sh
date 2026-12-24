@@ -5,7 +5,7 @@
 #   redgres_screen_open                  finds out what can be shown here
 #   redgres_screen_close                 gives the terminal back, whatever happened
 #   redgres_failure TEXT...              what is below the step that failed
-#   redgres_log_open                     starts /var/log/redgres-install.log
+#   redgres_log_open                     starts /var/lib/redgres-install/install.log
 #   redgres_wait_line TEXT               one line with a spinner, until redgres_screen_end
 #   redgres_steps KEY|NAME|NAME WHEN DONE|WEIGHT...   the steps to come
 #   redgres_step KEY                     the step before is done, this one begins
@@ -43,7 +43,7 @@ REDGRES_STEP_STARTED=0
 REDGRES_LOCK_NOTE='waiting for another update to end'
 
 redgres_install_log() {
-  printf '%s' "${REDGRES_INSTALL_LOG:-/var/log/redgres-install.log}"
+  printf '%s' "${REDGRES_INSTALL_LOG:-/var/lib/redgres-install/install.log}"
 }
 
 # --- the terminal ---
@@ -235,13 +235,16 @@ redgres_time() {
 
 # --- the log ---
 
-# Root's, for root alone, and new for every run. The one before is kept as .1. In
-# /var/log another account can put files on some systems, so the file is made here and
-# never followed.
+# Root's, for root alone, and new for every run. The one before is kept as .1. Not in
+# /var/log: on some systems another account can put files there.
 redgres_log_open() {
-  local log
+  local log dir
   [[ -z "${REDGRES_LOG_FD}" ]] || return 0
   log="$(redgres_install_log)"
+  dir="${log%/*}"
+  if ! /usr/bin/mkdir -p -m 0700 "${dir}" 2>/dev/null || [[ -L "${dir}" || ! -O "${dir}" ]] || ! /usr/bin/chmod 700 "${dir}"; then
+    redgres_die "${dir} is not a folder of root alone. Look at what is there. Nothing was changed"
+  fi
   if [[ -e "${log}" || -L "${log}" ]] && ! /usr/bin/mv -fT -- "${log}" "${log}.1" 2>/dev/null; then
     redgres_die "the log ${log} could not be renamed. Look at what is there. Nothing was changed"
   fi

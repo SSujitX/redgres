@@ -1023,6 +1023,8 @@ check 'install-dev.sh leaves a PostgreSQL alone, too' all '[[ "${rc}" -eq 1 ]]' 
 
 new_server dev-yes
 printf 'nameserver 127.0.0.53\nsearch example.org\n' >"${R}/etc/resolv.conf"
+mkdir -p "${R}/run/systemd/resolve"
+printf 'nameserver 192.0.2.53\nnameserver 2001:db8::53\n' >"${R}/run/systemd/resolve/resolv.conf"
 echo 1.3 >"${R}/build-slow"
 install_dev --yes --postgres 17 --terminal no
 check 'install-dev.sh --yes builds the newest commit and hands it to its installer' all '[[ "${rc}" -eq 0 ]]' unchanged \
@@ -1034,14 +1036,18 @@ check 'it fetches that commit, and the tools from their makers' test "$(grep '^c
 https://go.dev/dl/go${go_version}.linux-amd64.tar.gz
 https://nodejs.org/dist/v${node_version}/node-v${node_version}-linux-x64.tar.gz"
 check 'without a screen each step is a line' all 'printed "Building: the web pages"' 'printed "This is code that no release has yet."' '! grep -q $'"'\\033'"' "${R}/out"'
-for property in DynamicUser=yes PrivateTmp=yes NoNewPrivileges=yes 'CapabilityBoundingSet= ' ProtectSystem=strict ProtectHome=yes IPAddressDeny=localhost IPAddressDeny=172.16.0.0/12 IPAddressDeny=fc00::/7 IPAddressDeny=203.0.113.10 IPAddressAllow=127.0.0.53 KillSignal=SIGKILL; do
+for property in DynamicUser=yes PrivateTmp=yes NoNewPrivileges=yes 'CapabilityBoundingSet= ' ProtectSystem=strict ProtectHome=yes IPAddressDeny=localhost IPAddressDeny=172.16.0.0/12 IPAddressDeny=fc00::/7 IPAddressDeny=203.0.113.10 \
+  IPAddressAllow=192.0.2.53 IPAddressAllow=2001:db8::53 'RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK' SystemCallArchitectures=native KillSignal=SIGKILL; do
   check "the build has no rights: ${property}" grep -Fq -- "-p ${property}" "${R}/unit"
 done
 check 'the build has its own home, only the tools that came along, and can read its folder' all \
   'grep -qx "HOME=${R}/var/tmp/home" "${R}/build-env"' 'grep -qx "GOTOOLCHAIN=local" "${R}/build-env"' '! grep -q "SUDO_USER" "${R}/build-env"' \
   'grep -qx "${R}/var/tmp/source" "${R}/build-env"' '[[ "$(cat "${R}/build-folder")" == "644 755 " ]]'
+check 'it does not reach the address of the server that answers for its names' all '! grep -q "Allow=127" "${R}/unit"' 'grep -Fq -- "-p BindReadOnlyPaths=${R}/run/systemd/resolve/resolv.conf:${R}/etc/resolv.conf" "${R}/unit"'
 new_server dev-older
+printf 'nameserver 127.0.0.1\n' >"${R}/etc/resolv.conf"
 install_dev --yes --commit "${older}"
+check 'a name server without anything behind it stays open' all 'grep -Fq -- "-p IPAddressAllow=127.0.0.1" "${R}/unit"' '! grep -q "resolv.conf" "${R}/unit"'
 check '--commit takes another commit of master' started_with "--yes --release-tarball WORK/redgres_0.0.0-dev.${older:0:8}_linux_amd64.tar.gz"
 
 new_server dev-stranger

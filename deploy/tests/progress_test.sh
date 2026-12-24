@@ -180,6 +180,10 @@ t 'a link in the place of the log is moved away and never followed' '
   [[ "$(cat "${W}/target")" == keep && ! -L "${W}/install.log" && -L "${W}/install.log.1" ]]; grep -q three "${W}/install.log"
   redgres_log_open; redgres_log_close; [[ "$(cat "${W}/target")" == keep && ! -L "${W}/install.log.1" ]]
   rm -r "${W}"/install.log*; mkdir -p "${W}/install.log.1/x"; echo old >"${W}/install.log"; fails redgres_log_open; said "Nothing was changed"'
+t 'the folder of the log belongs to its owner alone, and is no link' '
+  export REDGRES_INSTALL_LOG="${W}/new/install.log"; redgres_log_open; redgres_log_close; [[ "$(stat -c %a "${W}/new")" == 700 && -s "${W}/new/install.log" ]]
+  mkdir "${W}/elsewhere"; ln -s "${W}/elsewhere" "${W}/link"; export REDGRES_INSTALL_LOG="${W}/link/install.log"
+  fails redgres_log_open; said "Nothing was changed"; [[ -z "$(ls "${W}/elsewhere")" ]]'
 t 'of a failed command the lines that say something are shown' '
   printf "%s\n" "Reading package lists..." "Unpacking x" "E: Failed to fetch http://a/b  404  Not Found" "" "done" >"${W}/f"
   [[ "$(redgres_telling_lines "${W}/f" 4)" == "E: Failed to fetch http://a/b  404  Not Found" ]]

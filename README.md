@@ -152,7 +152,7 @@ Choose the versions with the arrow keys and Enter. Then one screen shows how far
 
 The server must not have a PostgreSQL yet. If it has one, take [the application alone](#the-application-alone).
 
-If a step fails, you see the reason. Correct it and run the same command again: it continues where it stopped, with the same answers. The whole output is in `/var/log/redgres-install.log`.
+If a step fails, you see the reason. Correct it and run the same command again: it continues where it stopped, with the same answers. The whole output is in `/var/lib/redgres-install/install.log`.
 
 ### What it asks
 

@@ -27,6 +27,7 @@ echo "package already-correct cloudflared=2026.12.2"
 [[ ! -e "$root/slow" ]] || {{ : >"$root/installing"; sleep "$(cat "$root/slow")"; }}
 [[ ! -e "$root/breaks" ]] || {{ cat "$root/breaks"; exit 1; }}
 echo {version} >"$root/opt/redgres/current/VERSION"
+[[ ! -e "$root/ends-badly" ]] || {{ cat "$root/ends-badly"; exit 1; }}
 cat "$root/says" 2>/dev/null
 echo "result=applied"
 """
@@ -137,8 +138,8 @@ def an_upgrade(server):
     assert "already-correct" not in text and "result=" not in text, text
     assert "rollback --non-interactive --to 1.4.0" in text.replace("\n", ""), text
     assert t.cursor and server.version() == "1.4.1"
-    assert "result=applied" in server.read("var/log/redgres-upgrade.log")
-    same(oct(os.stat(server.root + "/var/log/redgres-upgrade.log").st_mode)[-3:], "600")
+    assert "result=applied" in server.read("var/lib/redgres-install/upgrade.log")
+    same(oct(os.stat(server.root + "/var/lib/redgres-install/upgrade.log").st_mode)[-3:], "600")
     same(os.listdir(server.root + "/var/lib/redgres-release"), [])
 
 
@@ -245,7 +246,7 @@ def read_by_a_program(server):
     r = server.piped("--expect 1.4.1")
     assert r.returncode == 0 and "\x1b" not in r.stdout and "+ Redgres 1.4.1 runs" in r.stdout, r.stdout
     assert "package already-correct" in r.stdout and "NOTICE: Redis users" in r.stdout, r.stdout
-    assert not os.path.exists(server.root + "/var/log/redgres-upgrade.log")
+    assert not os.path.exists(server.root + "/var/lib/redgres-install/upgrade.log")
     r = server.piped("--expect 1.4.2")
     assert r.returncode == 1 and "Nothing was changed" in r.stdout, r.stdout
 
@@ -263,12 +264,32 @@ def narrow_and_without_colours(server):
     assert "  PostgreSQL and Redis ran on, with all\n  their data." in t.everything(), t.everything()
 
 
+def the_last_steps_fail(server):
+    server.write("ends-badly", "Terminal: the socket did not start\n")
+    t = server.start()
+    status = t.finish()
+    save(t, "last-steps")
+    assert status == 1 and re.search(r"  ! 1\.4\.1 runs, but not everything is set up +\d+s", t.everything()), t.everything()
+    assert "the socket did not start" in t.everything() and "Run the same command again: it adds the rest." in t.everything(), t.everything()
+    assert "was not installed" not in t.everything() and "as before" not in t.everything() and server.version() == "1.4.1", t.everything()
+
+
 def the_log_is_no_link(server):
+    os.makedirs(server.root + "/var/lib/redgres-install", 0o755)
     server.write("target", "keep\n")
-    os.symlink(server.root + "/target", server.root + "/var/log/redgres-upgrade.log")
+    os.symlink(server.root + "/target", server.root + "/var/lib/redgres-install/upgrade.log")
     t = server.start()
     assert t.finish() == 0 and server.read("target") == "keep\n", t.everything()
-    assert not os.path.islink(server.root + "/var/log/redgres-upgrade.log")
+    assert not os.path.islink(server.root + "/var/lib/redgres-install/upgrade.log")
+    same(oct(os.stat(server.root + "/var/lib/redgres-install").st_mode)[-3:], "700")
+
+
+def the_folder_of_the_log_is_a_link(server):
+    os.makedirs(server.root + "/elsewhere")
+    os.symlink(server.root + "/elsewhere", server.root + "/var/lib/redgres-install")
+    t = server.start()
+    assert t.finish() == 0 and os.listdir(server.root + "/elsewhere") == [] and "✓ Redgres 1.4.1 runs" in t.everything(), t.everything()
+    assert "Full log" not in t.everything(), t.everything()
 
 
 CASES = [
@@ -276,6 +297,7 @@ CASES = [
     (an_older_clone_installed_it, {"installed": "1.4.1"}), (the_last_one_was_cut_off, {"installed": "1.4.1"}),
     (it_does_not_start, {}), (ctrl_c_while_it_installs, {}), (ctrl_c_while_it_downloads, {}), (no_network, {}), (another_download, {}),
     (read_by_a_program, {}), (all_of_it, {}), (narrow_and_without_colours, {}), (the_log_is_no_link, {}),
+    (the_last_steps_fail, {}), (the_folder_of_the_log_is_a_link, {}),
 ]
 
 

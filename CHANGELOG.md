@@ -17,7 +17,7 @@ One command installs everything, and one screen shows how far it is. You create 
 ### Added
 
 - One command installs everything: `curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash`. No clone and no root shell first. You choose the release, PostgreSQL, Redis, PgBouncer and the terminal with the arrow keys, from the versions that were tested, or take the recommended ones with `--yes`.
-- One screen shows the installation: each step on one line and a percentage that comes from what `apt`, `dnf` and Docker report. All other output is in `/var/log/redgres-install.log`. When a step fails you see the reason, and the same command continues where it stopped.
+- One screen shows the installation: each step on one line and a percentage that comes from what `apt`, `dnf` and Docker report. All other output is in `/var/lib/redgres-install/install.log`. When a step fails you see the reason, and the same command continues where it stopped.
 - The installer can install the waiting updates of the system first and removes the downloaded package files afterwards. It never restarts the server.
 - `install-dev.sh` installs code that is not released yet, directly from `master`, on a server for tests. It needs no preparation any more: it brings the tools for the build, builds, and deletes them again. `install.sh` installs releases only.
 - Updates and clean-up shows what a newer Redgres changes before you install it: first what you have to know, from every version between, then what is new, what the upgrade touches, and when the last good backup was. The menu, the owner menu and Overview say quietly that a version is out.
@@ -26,7 +26,7 @@ One command installs everything, and one screen shows how far it is. You create 
 - After removing everything the server is what it was before: Docker, PostgreSQL and every package that came with Redgres go, too, unless something else needs them. The installer writes down what was there first, so this holds for new installations. On older ones Docker stays, and the end shows the commands that remove it.
 - Overview shows the version of PostgreSQL and PgBouncer and how they do: uptime, connections, databases, size and cache hits; pool mode, clients, waiting clients and queries per second. Until now only Redis had this. Also for API keys and assistants: `GET /api/v1/postgres/status`.
 - A new installation fits PostgreSQL and Redis to the memory of the server: a quarter each, an eighth below about 2 GB. A full Redis refuses to store more and deletes nothing. Overview warns when it is 90% full, and says what happens then.
-- `upgrade.sh` says in a few lines which version was here, which one runs now, what you have to do, and how to get back. Everything else is in `/var/log/redgres-upgrade.log`; `--verbose` shows it.
+- `upgrade.sh` says in a few lines which version was here, which one runs now, what you have to do, and how to get back. Everything else is in `/var/lib/redgres-install/upgrade.log`; `--verbose` shows it.
 
 ### Fixed
 

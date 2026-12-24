@@ -375,7 +375,7 @@ complete() {
   printf 'c1|redgres-pgadmin|redgres\nc2|redgres-redis|redgres\n' >"${R}/containers"
   printf 'i1|redis|<none>\ni2|dpage/pgadmin4|9.17\n' >"${R}/images"
   mkdir -p "${R}/var/lib/"{docker/volumes,containerd,letsencrypt} "${R}/etc/"{docker,letsencrypt/renewal,apt/keyrings} "${R}/var/log/letsencrypt"
-  touch "${R}/var/log/redgres-"{install,upgrade}.log{,.1}
+  touch "${R}/var/lib/redgres-install/"{install,upgrade}.log{,.1}
 }
 left() { [[ "$(LC_ALL=C sort -u "${R}/packages" | tr '\n' ' ')" == "$* " ]]; }
 docker_stays() {
@@ -395,7 +395,7 @@ check 'the data of Docker and of certbot goes with them' gone /var/lib/docker /v
 check 'the accounts of the packages go' test ! -s "${R}/accounts"
 check 'forwarding is off again' test "$(cat "${R}/proc/sys/net/ipv4/ip_forward")" -eq 0
 check 'the chains of Docker go, and no others' eval 'called "^iptables -w -t nat -X DOCKER" && not_called "^iptables .*MINE"'
-check 'the log of the installation and its records are gone' gone /var/log/redgres-{install,upgrade}.log{,.1} /var/lib/redgres-install
+check 'the log of the installation and its records are gone' gone /var/lib/redgres-install
 check 'a name that somebody chose stays' not_called '^hostnamectl'
 
 complete record-paths 'path /var/lib/docker' 'path /etc/letsencrypt' 'path /etc/apt/keyrings' 'user postgres' 'group postgres'

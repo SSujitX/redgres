@@ -1440,7 +1440,8 @@ redgres_print_install_summary() {
 }
 # REDGRES_INSTALL_SUMMARY_END
 
-LOG=/var/log/redgres-upgrade.log
+# Next to the records of the installer: nobody but root can put a file there.
+LOG=/var/lib/redgres-install/upgrade.log
 LOG_FD='' SPINNER='' STOPPED=0
 
 usage() {
@@ -1486,16 +1487,16 @@ redgres_took() {
   if ((s < 60)); then printf '%ds' "${s}"; else printf '%dm %02ds' "$((s / 60))" "$((s % 60))"; fi
 }
 
-# In /var/log another account can put files on some systems. So the file is made here, new for
-# each run, and opened once and never through a link. Fails when there can be none.
+# New for each run, and for root alone. The one before is kept as .1. Not in /var/log: on some
+# systems another account can put files there, and this one is read back to the screen. Fails
+# when there can be none.
 redgres_open_log() {
-  local mask rc=0
+  local mask rc=0 dir="${LOG%/*}"
+  mkdir -p -m 0700 "${dir}" 2>/dev/null && [[ ! -L "${dir}" && -O "${dir}" ]] && chmod 700 "${dir}" || return 1
   [[ ! -e "${LOG}" && ! -L "${LOG}" ]] || mv -fT -- "${LOG}" "${LOG}.1" 2>/dev/null || return 1
   mask="$(umask)"
   umask 077
-  set -o noclobber
   { exec {LOG_FD}>"${LOG}"; } 2>/dev/null || rc=1
-  set +o noclobber
   umask "${mask}"
   return "${rc}"
 }
@@ -1680,7 +1681,14 @@ written="/proc/$$/fd/${LOG_FD}"
 
 if [[ "${rc}" -ne 0 ]]; then
   now="$(redgres_installed_now)"
-  printf '\n%s\n\n' "$(redgres_look_line "${LOOK_NO}" "${LOOK_BAD}" "${VERSION} was not installed" "${took}")"
+  # The new version runs already when what comes after it fails, such as the daily backup.
+  if [[ "${now}" == "${VERSION}" && "${FORMER}" != "${VERSION}" ]]; then
+    printf '\n%s\n\n' "$(redgres_look_line '!' "${LOOK_WARN}" "${VERSION} runs, but not everything is set up" "${took}")"
+    ending='Run the same command again: it adds the rest.'
+  else
+    printf '\n%s\n\n' "$(redgres_look_line "${LOOK_NO}" "${LOOK_BAD}" "${VERSION} was not installed" "${took}")"
+    ending="Redgres $(redgres_plain "${now:-}") runs, as before. Correct the problem above, then run the same command again."
+  fi
   if [[ -n "${LOG}" ]]; then
     { grep -av '^[[:space:]]*$' "${written}" || true; } | tail -n 12 | while IFS= read -r line; do
       printf '    %s%s%s\n' "${LOOK_DIM}" "$(redgres_plain "${line}")" "${LOOK_OFF}"
@@ -1688,7 +1696,7 @@ if [[ "${rc}" -ne 0 ]]; then
     printf '\n'
   fi
   if redgres_wait_for_healthz "${HEALTHZ}" 10; then
-    redgres_look_text "Redgres $(redgres_plain "${now:-}") runs, as before. Correct the problem above, then run the same command again."
+    redgres_look_text "${ending}"
   else
     redgres_look_text 'Redgres does not answer now. Correct the problem above, then run the same command again. PostgreSQL and Redis were not touched.'
   fi

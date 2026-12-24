@@ -223,7 +223,7 @@ The first form installs Redgres on this server. In a terminal it asks for what n
 says, with the arrow keys, and then shows one screen with the progress. --yes asks nothing
 and takes the recommended answers: PostgreSQL 18, Redis 8.2, PgBouncer, the updates of the
 system, and no terminal in the console. Everything the commands write goes to
-/var/log/redgres-install.log (root, 0600; the former one is kept as .1). --verbose shows it
+/var/lib/redgres-install/install.log (root, 0600; the former one is kept as .1). --verbose shows it
 as plain lines instead of the screen. --non-interactive asks nothing either and needs
 every choice as an option; it leaves the system alone unless --system-update yes is there.
 

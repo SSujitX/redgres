@@ -712,6 +712,8 @@ redgres_systemctl_try() {
 # own EXIT handler (the live full-stack install) still gets it afterwards.
 redgres_update_on_exit() {
   local rc="$1"
+  # A second Ctrl+C must not stop this half-way.
+  trap '' HUP INT TERM
   trap - EXIT
   if [[ "${REDGRES_UPDATE_GUARD:-0}" == "1" ]]; then
     redgres_log 'update did not finish; restoring the previous release'
@@ -1008,7 +1010,7 @@ redgres_rollback_apply() {
     REDGRES_ROLLBACK_GUARD=1
     REDGRES_ROLLBACK_PREVIOUS="${current_previous}"
     REDGRES_ROLLBACK_CURRENT_LINK="${current_link}"
-    trap 'rc=$?; if [[ "${REDGRES_ROLLBACK_GUARD:-0}" == "1" ]]; then redgres_restore_previous_release "${REDGRES_ROLLBACK_PREVIOUS}" "${REDGRES_ROLLBACK_CURRENT_LINK}" && redgres_forget_unfinished || true; fi; exit "${rc}"' EXIT
+    trap 'rc=$?; trap "" HUP INT TERM; if [[ "${REDGRES_ROLLBACK_GUARD:-0}" == "1" ]]; then redgres_restore_previous_release "${REDGRES_ROLLBACK_PREVIOUS}" "${REDGRES_ROLLBACK_CURRENT_LINK}" && redgres_forget_unfinished || true; fi; exit "${rc}"' EXIT
     if ! redgres_restore_rollback_runtime "${dest}"; then
       redgres_die 'rollback target lacks a version-matched config and TLS-helper snapshot'
     fi
