@@ -3,209 +3,468 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Redgres — Self-hosted PostgreSQL and Redis on your Linux server</title>
-    <meta
-      name="description"
-      content="Redgres is a self-hosted control plane for one PostgreSQL cluster and one Redis instance. Raw install on Ubuntu, Debian or AlmaLinux with deploy/install.sh — not Supabase, Neon, Prisma, or Drizzle."
-    />
+    <title>Redgres: one console for PostgreSQL and Redis on your own server</title>
+    <meta name="description" content="Redgres installs PostgreSQL and Redis on your own Linux server and gives you a console for both: databases, rows, keys, backups, logs, updates and a terminal." />
     <link rel="canonical" href="https://redgres.com/" />
-    <meta name="robots" content="index, follow, max-image-preview:large" />
-    <meta name="theme-color" content="#f4f6f8" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Redgres" />
-    <meta property="og:title" content="Redgres — Self-hosted PostgreSQL and Redis" />
-    <meta
-      property="og:description"
-      content="Raw install on Ubuntu, Debian or AlmaLinux of one PostgreSQL cluster and one Redis instance, plus an operator console. Not a hosted DBaaS. Not an ORM."
-    />
+    <meta property="og:title" content="PostgreSQL and Redis on your own server, with one console for both" />
+    <meta property="og:description" content="Databases, rows, Redis users and keys, tested backups, logs, updates and a terminal, on one Linux server you control. Open source." />
     <meta property="og:url" content="https://redgres.com/" />
-    <meta property="og:image" content="https://redgres.com/assets/og.svg" />
+    <meta property="og:image" content="https://redgres.com/assets/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Redgres, one console for PostgreSQL and Redis on your own server" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Redgres — Self-hosted PostgreSQL and Redis" />
-    <meta
-      name="twitter:description"
-      content="Raw install on Ubuntu, Debian or AlmaLinux for PostgreSQL 17/18 and Redis 8.2/8.8. Connect with psql, Prisma, Drizzle, or any driver."
-    />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#14181d" media="(prefers-color-scheme: dark)" />
     <link rel="icon" type="image/png" sizes="128x128" href="assets/redgres-favicon-light.png" />
-    <link
-      rel="icon"
-      type="image/png"
-      sizes="128x128"
-      media="(prefers-color-scheme: dark)"
-      href="assets/redgres-favicon-dark.png"
-    />
-    <link rel="apple-touch-icon" href="assets/redgres-logo-light.png" />
-    <link rel="alternate" type="text/plain" href="llms.txt" title="LLM index" />
+    <link rel="icon" type="image/png" sizes="128x128" media="(prefers-color-scheme: dark)" href="assets/redgres-favicon-dark.png" />
+    <link rel="apple-touch-icon" href="assets/redgres-favicon-light.png" />
+    <link rel="preload" href="assets/fonts/red-hat-display-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="assets/fonts/red-hat-text-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="assets/site.css" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
         "@type": "SoftwareApplication",
         "name": "Redgres",
+        "description": "A self-hosted console for one PostgreSQL cluster and one Redis on a Linux server, with the installer for both.",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04, Debian 12, Debian 13, AlmaLinux 9, AlmaLinux 10",
+        "url": "https://redgres.com/",
+        "image": "https://redgres.com/assets/og.png",
+        "downloadUrl": "https://github.com/SSujitX/redgres/releases",
+        "sameAs": "https://github.com/SSujitX/redgres",
         "license": "https://www.apache.org/licenses/LICENSE-2.0",
-        "url": "https://redgres.com/",
-        "downloadUrl": "https://github.com/SSujitX/redgres",
-        "description": "Self-hosted control plane for one PostgreSQL cluster and one Redis instance. Raw package install on an Ubuntu, Debian or AlmaLinux server.",
-        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-        "author": {
-          "@type": "Person",
-          "name": "SSujitX",
-          "email": "ssujitxx@gmail.com",
-          "url": "https://github.com/SSujitX"
-        }
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
       }
     </script>
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "Organization",
-        "name": "Redgres",
-        "url": "https://redgres.com/",
-        "email": "ssujitxx@gmail.com",
-        "sameAs": ["https://github.com/SSujitX/redgres"]
-      }
-    </script>
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "FAQPage",
-        "mainEntity": [
-          {
-            "@type": "Question",
-            "name": "Is Redgres a self-hosted Supabase or Neon alternative?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "No. Supabase and Neon are hosted or platform Postgres products. Redgres installs raw PostgreSQL and Redis on your own Linux server and gives you an operator console. You keep the data directory, roles, and network."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Can I use Prisma or Drizzle with Redgres?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Yes. Redgres provisions real PostgreSQL. Your app can use Prisma, Drizzle, psql, pgx, or any driver. Redgres itself uses parameterized pgx and does not embed an ORM."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "What does a raw Redgres installation include?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Named packages of PostgreSQL 17 or 18 from the PostgreSQL project (PGDG), Docker Redis 8.2 or 8.8, optional PgBouncer, and the redgres.service unit. Upstream latest tags are rejected."
-            }
-          }
-        ]
-      }
-    </script>
+    <link rel="alternate" type="text/plain" href="llms.txt" title="Summary for language models" />
   </head>
   <body>
-    <a class="skip" href="#content">Skip to content</a>
+    <a class="skip" href="#content">Skip to the content</a>
     <header class="site-header">
-      <div class="wrap">
-        <a class="brand" href="./" aria-label="Redgres home">
-          <img class="brand-logo" src="assets/redgres-logo-light.png" width="164" alt="Redgres" />
+      <div class="page">
+        <a class="brand" href="./">
+          <picture>
+            <source media="(prefers-color-scheme: dark)" srcset="assets/redgres-logo-dark.png" />
+            <img src="assets/redgres-logo-light.png" width="122" height="45" alt="Redgres, home" />
+          </picture>
         </a>
-        <nav aria-label="Primary">
-          <a href="./" aria-current="page">Home</a>
-          <a href="install/">Raw install</a>
-          <a href="compare/">Compare</a>
-          <a href="sponsor/">Sponsor</a>
-          <a href="https://github.com/SSujitX/redgres">GitHub</a>
+        <nav class="site-nav" aria-label="Pages">
+          <ul>
+            <li><a href="install/">Install</a></li>
+            <li><a href="compare/">Compare</a></li>
+            <li class="wide"><a href="sponsor/">Sponsor</a></li>
+            <li><a href="https://github.com/SSujitX/redgres">GitHub</a></li>
+          </ul>
         </nav>
       </div>
     </header>
-    <p class="banner"><span class="wrap">Development software. Not production-accepted.</span></p>
     <main id="content">
-      <div class="wrap">
-        <p class="engines">
-          <span class="chip chip-pg">PostgreSQL 17 | 18</span>
-          <span class="chip chip-redis">Redis 8.2 | 8.8</span>
-        </p>
-        <h1>Self-hosted PostgreSQL and Redis on your Linux server</h1>
-        <p class="lede">
-          Redgres is a control plane for <strong>one PostgreSQL cluster</strong> and
-          <strong>one Redis instance</strong>. The full-stack path is a raw installation:
-          packages of the PostgreSQL project, Docker Redis, optional PgBouncer, and a systemd unit. It is not a
-          hosted DBaaS and not an ORM.
-        </p>
-        <p class="actions">
-          <a class="btn btn-primary" href="install/">Raw install commands</a>
-          <a class="btn btn-ghost" href="compare/">vs Supabase, Neon, Prisma</a>
-        </p>
-
-        <section class="panel" aria-labelledby="install-heading">
-          <div class="term-head">
-            <span id="install-heading">Full stack on Ubuntu, Debian or AlmaLinux</span>
-            <button type="button" class="copy" data-copy="home-install">Copy</button>
-          </div>
-          <pre id="home-install"><code>sudo -i
-umask 022; cd &amp;&amp; git clone https://github.com/SSujitX/redgres.git &amp;&amp; cd redgres &amp;&amp; ./deploy/install.sh</code></pre>
-        </section>
-
-        <h2>What you get</h2>
-        <p>
-          An operator console (Go + React) that provisions project databases and Redis ACL users
-          on a server you control. Apps connect with <code>psql</code>, Prisma, Drizzle, pgx, or
-          any PostgreSQL driver. The browser never talks to Postgres or Redis directly.
-        </p>
-
-        <h2>What it is not</h2>
-        <p>
-          Not Supabase (no Auth, Storage, or generated API). Not Neon (no serverless
-          scale-to-zero). Not Prisma or Drizzle (those stay in your application). See
-          <a href="compare/">the comparison</a>.
-        </p>
-
-        <section class="panel" aria-labelledby="sponsor-heading">
-          <h2 id="sponsor-heading">Looking for sponsorship</h2>
+      <div class="lead page">
+        <h1>PostgreSQL and Redis on your own server, with one console for both</h1>
+        <div class="lead-words">
           <p>
-            Redgres is Apache-2.0 and still finishing production gates. If you can fund test
-            hosts, release work, or partnership, email
-            <a class="mail" href="mailto:ssujitxx@gmail.com?subject=Redgres%20sponsorship">ssujitxx@gmail.com</a>.
+            Redgres installs one PostgreSQL and one Redis on a Linux server you control, and gives you a console in the
+            browser to run them: databases and rows, Redis users and keys, backups, logs, updates and a terminal.
           </p>
-          <p class="actions">
-            <a class="btn btn-primary" href="mailto:ssujitxx@gmail.com?subject=Redgres%20sponsorship">Email ssujitxx@gmail.com</a>
-            <a class="btn btn-ghost" href="sponsor/">Sponsorship details</a>
+          <div class="actions">
+            <a class="button button-first" href="install/">Install Redgres</a>
+            <a class="button" href="https://github.com/SSujitX/redgres">Source on GitHub</a>
+          </div>
+          <p class="note">
+            Free and open source. It is tested in containers with systemd and does not run on many production servers yet.
+            <a href="#tested">What is tested</a>
           </p>
-        </section>
-
-        <section class="faq" aria-labelledby="faq-heading">
-          <h2 id="faq-heading">FAQ</h2>
-          <details>
-            <summary>Is Redgres a self-hosted Supabase or Neon alternative?</summary>
-            <p>
-              No. Supabase and Neon are hosted or platform Postgres products. Redgres installs
-              raw PostgreSQL and Redis on your VPS and gives you an operator console.
-            </p>
-          </details>
-          <details>
-            <summary>Can I use Prisma or Drizzle with Redgres?</summary>
-            <p>
-              Yes. Your app talks to the PostgreSQL you installed. Redgres does not embed an ORM.
-            </p>
-          </details>
-          <details>
-            <summary>Which versions are in scope?</summary>
-            <p>PostgreSQL 17 or 18, Redis 8.2 or 8.8, on Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, or AlmaLinux 9 or 10. No upstream latest.</p>
-          </details>
-        </section>
+        </div>
       </div>
+      <div class="page">
+        <a class="shot" href="assets/screens/overview-light.webp">
+          <picture>
+            <source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="assets/screens/phone-overview-dark.webp" width="390" height="844" />
+            <source media="(max-width: 599px)" srcset="assets/screens/phone-overview-light.webp" width="390" height="844" />
+            <source media="(prefers-color-scheme: dark)" srcset="assets/screens/overview-dark.webp" />
+            <img src="assets/screens/overview-light.webp" width="1440" height="900" fetchpriority="high" alt="Overview of the console: Redgres in the middle with a line to PostgreSQL, PgBouncer, Redis and the tools, each reachable, the numbers of Redis, and the last events of the audit log." />
+          </picture>
+        </a>
+      </div>
+
+      <section class="row page" aria-labelledby="databases">
+        <div class="words">
+          <h2 id="databases">A database, ready to connect</h2>
+          <p>
+            A new database comes with its own user, a strong password and two connection URLs: a direct one, and a pooled one
+            through PgBouncer.
+          </p>
+          <p>Show or renew the password later, duplicate the database, or see who may connect to it.</p>
+        </div>
+        <a class="shot shot-low" href="assets/screens/database-light.webp">
+          <picture>
+            <source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="assets/screens/phone-database-dark.webp" width="390" height="844" />
+            <source media="(max-width: 599px)" srcset="assets/screens/phone-database-light.webp" width="390" height="844" />
+            <source media="(prefers-color-scheme: dark)" srcset="assets/screens/database-dark.webp" />
+            <img src="assets/screens/database-light.webp" width="1440" height="900" loading="lazy" decoding="async" alt="The database shop, opened: its size, the direct and the pooled connection URL with the password hidden, and its twelve tables with their number of rows." />
+          </picture>
+        </a>
+      </section>
+
+      <section class="row page" aria-labelledby="rows">
+        <div class="words">
+          <h2 id="rows">Its tables, and the rows in them</h2>
+          <p>Open a table to search, sort and page through its rows.</p>
+          <p>
+            Changing them is off until you turn it on. Then you see every old value beside the new one before anything is
+            saved, and confirm with your password. A row that changed in the meantime is not overwritten.
+          </p>
+        </div>
+        <a class="shot" href="assets/screens/rows-light.webp">
+          <picture>
+            <source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="assets/screens/phone-rows-dark.webp" width="390" height="844" />
+            <source media="(max-width: 599px)" srcset="assets/screens/phone-rows-light.webp" width="390" height="844" />
+            <source media="(prefers-color-scheme: dark)" srcset="assets/screens/rows-dark.webp" />
+            <img src="assets/screens/rows-light.webp" width="1440" height="900" loading="lazy" decoding="async" alt="The table orders with the first of its 63,418 rows: number, status, total, country and date, and a search above them." />
+          </picture>
+        </a>
+      </section>
+
+      <section class="row page" aria-labelledby="redis">
+        <div class="words">
+          <h2 id="redis">Redis users that reach only their own keys</h2>
+          <p>
+            Each application gets its own Redis user, which reaches the keys with its prefix and runs the commands you
+            allow: those for a cache, for reading, for a queue, or a list you choose.
+          </p>
+          <p>
+            Keys are listed in groups. Open a key to read its value, whatever its type, and to change it with the same review
+            as a row.
+          </p>
+        </div>
+        <a class="shot" href="assets/screens/keys-light.webp">
+          <picture>
+            <source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="assets/screens/phone-keys-dark.webp" width="390" height="844" />
+            <source media="(max-width: 599px)" srcset="assets/screens/phone-keys-light.webp" width="390" height="844" />
+            <source media="(prefers-color-scheme: dark)" srcset="assets/screens/keys-dark.webp" />
+            <img src="assets/screens/keys-light.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Redis keys in five groups with the number of keys in each, and below them the keys with type, size, memory and when they expire." />
+          </picture>
+        </a>
+      </section>
+
+      <section class="row page" aria-labelledby="live">
+        <div class="words">
+          <h2 id="live">How the server is doing</h2>
+          <p>
+            Processor, memory, disks and network, now and over the last hour, and how much of them PostgreSQL, Redis and the
+            busiest processes use.
+          </p>
+          <p>
+            The console also lists the updates that wait and says which of them restart a database. It installs what you
+            choose, removes what is no longer needed, and updates Redgres.
+          </p>
+        </div>
+        <a class="shot" href="assets/screens/stats-light.webp">
+          <picture>
+            <source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="assets/screens/phone-stats-dark.webp" width="390" height="844" />
+            <source media="(max-width: 599px)" srcset="assets/screens/phone-stats-light.webp" width="390" height="844" />
+            <source media="(prefers-color-scheme: dark)" srcset="assets/screens/stats-dark.webp" />
+            <img src="assets/screens/stats-light.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Live stats: four charts of the last hour for processor, memory, network and disk, and the services with what each of them uses." />
+          </picture>
+        </a>
+      </section>
+
+      <section class="row page" aria-labelledby="logs">
+        <div class="words">
+          <h2 id="logs">Every log in one place</h2>
+          <p>
+            PostgreSQL, PgBouncer, Redis, the tunnel, backups, sign-ins, the kernel and more, live, with filters for level,
+            time and text. Passwords and tokens in known forms are hidden.
+          </p>
+          <p>Together the logs stay below the size you choose, 1 GB at first, so they cannot fill the disk.</p>
+        </div>
+        <a class="shot" href="assets/screens/logs-light.webp">
+          <picture>
+            <source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="assets/screens/phone-logs-dark.webp" width="390" height="844" />
+            <source media="(max-width: 599px)" srcset="assets/screens/phone-logs-light.webp" width="390" height="844" />
+            <source media="(prefers-color-scheme: dark)" srcset="assets/screens/logs-dark.webp" />
+            <img src="assets/screens/logs-light.webp" width="1440" height="900" loading="lazy" decoding="async" alt="The log of PostgreSQL: checkpoints, slow statements, and two errors marked red with the statement that caused them." />
+          </picture>
+        </a>
+      </section>
+
+      <section class="row page" aria-labelledby="terminal">
+        <div class="words">
+          <h2 id="terminal">A terminal, if you want one</h2>
+          <p>
+            A root shell in the browser. It is off until you turn it on, on the server itself, and it asks for your password
+            each time you connect. A lost connection does not end your work.
+          </p>
+          <p>
+            The commands of the documentation stand beside it. Choosing one puts it at the prompt and does not run it.
+          </p>
+        </div>
+        <a class="shot" href="assets/screens/terminal-light.webp">
+          <picture>
+            <source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="assets/screens/phone-terminal-dark.webp" width="390" height="844" />
+            <source media="(max-width: 599px)" srcset="assets/screens/phone-terminal-light.webp" width="390" height="844" />
+            <source media="(prefers-color-scheme: dark)" srcset="assets/screens/terminal-dark.webp" />
+            <img src="assets/screens/terminal-light.webp" width="1440" height="900" loading="lazy" decoding="async" alt="The terminal with a few commands about the server and their answers, and a list of commands to choose from." />
+          </picture>
+        </a>
+      </section>
+
+      <section class="row page" aria-labelledby="backups">
+        <div class="words">
+          <h2 id="backups">Backups that were restored once</h2>
+          <p>
+            A backup counts as good only after it was restored. The console shows the last one, its test and its copy.
+          </p>
+          <p>Without a copy elsewhere, a lost server is a lost backup. That part needs a command from you.</p>
+        </div>
+        <div class="about">
+          <table class="versions">
+            <thead>
+              <tr>
+                <th scope="col">Step</th>
+                <th scope="col">What happens</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Every night, about 02:30</th>
+                <td>All databases, Redis with its users, and the state of Redgres are saved</td>
+              </tr>
+              <tr>
+                <th scope="row">Then the test</th>
+                <td>The set is restored into a throwaway PostgreSQL and a throwaway Redis on the same server</td>
+              </tr>
+              <tr>
+                <th scope="row">Then the copy</th>
+                <td>Your own command gets the set and takes it to another server</td>
+              </tr>
+              <tr>
+                <th scope="row">Kept</th>
+                <td>The newest 7 sets. You can choose another number</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="row page" aria-labelledby="api">
+        <div class="words">
+          <h2 id="api">An API for scripts and assistants</h2>
+          <p>
+            Scripts use the same API as the console, with a key that has the rights you tick and ends on the date you
+            choose. The same keys open an MCP server for Claude, Cursor, Codex and other assistants.
+          </p>
+          <p>
+            A key reads and nothing more until you allow more. It can never open the terminal, make other keys or turn on
+            changes to your data. What an assistant reads goes to the company that runs it.
+          </p>
+        </div>
+        <a class="shot" href="assets/screens/api-light.webp">
+          <picture>
+            <source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="assets/screens/phone-api-dark.webp" width="390" height="844" />
+            <source media="(max-width: 599px)" srcset="assets/screens/phone-api-light.webp" width="390" height="844" />
+            <source media="(prefers-color-scheme: dark)" srcset="assets/screens/api-dark.webp" />
+            <img src="assets/screens/api-light.webp" width="1440" height="900" loading="lazy" decoding="async" alt="API and MCP: two keys with what each may do, when it was last used and when it ends." />
+          </picture>
+        </a>
+      </section>
+
+      <section class="row page" aria-labelledby="access">
+        <div class="words">
+          <h2 id="access">Closed until you open it</h2>
+          <p>
+            PostgreSQL answers on the server only. In Settings you open it to the addresses you name, over TLS, and close it
+            again there.
+          </p>
+          <p>
+            The console listens on the server only, too. You reach it through a Cloudflare Tunnel on your own domain, or
+            through SSH.
+          </p>
+        </div>
+        <a class="shot" href="assets/screens/settings-light.webp">
+          <picture>
+            <source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="assets/screens/phone-settings-dark.webp" width="390" height="844" />
+            <source media="(max-width: 599px)" srcset="assets/screens/phone-settings-light.webp" width="390" height="844" />
+            <source media="(prefers-color-scheme: dark)" srcset="assets/screens/settings-dark.webp" />
+            <img src="assets/screens/settings-light.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Settings: PostgreSQL is open to one address and one network, and below that is a switch for each kind of change to stored data." />
+          </picture>
+        </a>
+      </section>
+
+      <section class="row page" aria-labelledby="parts">
+        <div class="words">
+          <h2 id="parts">What it puts on your server</h2>
+          <p>
+            Ordinary packages of the PostgreSQL project, Redis in a container, and one program. Your applications connect to
+            PostgreSQL and Redis directly, with any driver or ORM. If Redgres stops, they notice nothing.
+          </p>
+        </div>
+        <div class="about">
+          <table class="parts">
+            <thead>
+              <tr>
+                <th scope="col">Part</th>
+                <th scope="col">Port</th>
+                <th scope="col">Who reaches it</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="hub">
+                <th scope="row">
+                  <picture>
+                    <source media="(prefers-color-scheme: dark)" srcset="assets/redgres-favicon-dark.png" />
+                    <img src="assets/redgres-favicon-light.png" width="31" height="31" alt="" loading="lazy" />
+                  </picture>
+                  <strong>Redgres</strong>
+                  <span>One program with the console in it, run by systemd</span>
+                </th>
+                <td data-name="Port"><code>8790</code></td>
+                <td>You, through your domain or SSH</td>
+              </tr>
+              <tr>
+                <th scope="row">
+                  <strong>PostgreSQL 17 or 18</strong>
+                  <span>From the packages of the PostgreSQL project</span>
+                </th>
+                <td data-name="Port"><code>5432</code></td>
+                <td>The server, and the addresses you let in</td>
+              </tr>
+              <tr>
+                <th scope="row">
+                  <strong>PgBouncer</strong>
+                  <span>Pooled connections. You can leave it out</span>
+                </th>
+                <td data-name="Port"><code>6432</code></td>
+                <td>The server, and the addresses you let in</td>
+              </tr>
+              <tr>
+                <th scope="row">
+                  <strong>Redis 8.2 or 8.8</strong>
+                  <span>In a Docker container</span>
+                </th>
+                <td data-name="Port"><code>6380</code></td>
+                <td>The server only. Elsewhere, use an SSH tunnel</td>
+              </tr>
+              <tr>
+                <th scope="row">
+                  <strong>pgAdmin and Redis Insight</strong>
+                  <span>In containers, for work that goes beyond the console</span>
+                </th>
+                <td data-name="Port">None outside</td>
+                <td>You, from the console, on your domain</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="row page" aria-labelledby="install">
+        <div class="words">
+          <h2 id="install">Install it on a new server</h2>
+          <p>
+            Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, or AlmaLinux 9 or 10, on amd64, without a PostgreSQL on it yet.
+          </p>
+          <p>
+            The installer asks for the versions, sets everything up, and prints the address of the console and your
+            password. <a href="install/">All steps</a>
+          </p>
+        </div>
+        <div class="about">
+          <div class="command">
+            <div class="command-head">
+              <span id="run-root-name">On the server: a root shell</span>
+              <button type="button" class="copy" data-copy="run-root" aria-describedby="run-root-name" hidden>Copy</button>
+            </div>
+            <pre><code id="run-root">sudo -i</code></pre>
+          </div>
+          <div class="command">
+            <div class="command-head">
+              <span id="run-install-name">Clone Redgres and start the installer</span>
+              <button type="button" class="copy" data-copy="run-install" aria-describedby="run-install-name" hidden>Copy</button>
+            </div>
+            <pre><code id="run-install">umask 022; cd &amp;&amp; git clone https://github.com/SSujitX/redgres.git &amp;&amp; cd redgres &amp;&amp; ./deploy/install.sh</code></pre>
+          </div>
+        </div>
+      </section>
+
+      <section class="row page" aria-labelledby="limits">
+        <div class="words">
+          <h2 id="limits">What it is not</h2>
+          <p>Redgres is for one owner and one server. That keeps it small, and it rules some things out.</p>
+        </div>
+        <div class="about">
+          <ul>
+            <li>No service for others: it has one owner, no teams, and no customers who sign up.</li>
+            <li>No replication, no failover, no cluster. If the server is down, so are the databases.</li>
+            <li>No recovery to a chosen minute. You can go back to the last nightly backup.</li>
+            <li>No SQL editor of its own. For queries it installs pgAdmin, and <code>psql</code> works in the terminal.</li>
+            <li>No upgrade from PostgreSQL 17 to 18, and no adoption of a cluster that is on the server already.</li>
+            <li>No sign-in, file storage or generated API for your application. <a href="compare/">Supabase and Neon have those</a>.</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="row page" aria-labelledby="tested">
+        <div class="words">
+          <h2 id="tested">What is tested, and what is not</h2>
+          <p>Redgres is young. Try it on a server that you could lose, and keep a copy of your data elsewhere.</p>
+        </div>
+        <div class="about">
+          <ul>
+            <li>
+              The console, the API and the installer have automated tests. PostgreSQL 17 and 18 are tested with Redis 8.2 and
+              8.8.
+            </li>
+            <li>The installation is tested on all seven systems in containers with systemd.</li>
+            <li>On AlmaLinux, SELinux in enforcing mode has not been tried on a real kernel yet.</li>
+            <li>Few production servers have run it so far, and none of them for years.</li>
+          </ul>
+          <p><a href="https://github.com/SSujitX/redgres/blob/master/docs/COMPATIBILITY.md">The list of versions and what each of them has passed</a></p>
+        </div>
+      </section>
+
+      <section class="row page" aria-labelledby="questions">
+        <div class="words">
+          <h2 id="questions">Questions</h2>
+        </div>
+        <div class="about">
+          <dl class="questions">
+            <dt>Do my applications go through Redgres?</dt>
+            <dd>No. They connect to PostgreSQL, PgBouncer or Redis with the user and password you made for them.</dd>
+            <dt>Can I use Prisma, Drizzle or another ORM?</dt>
+            <dd>Yes. It is ordinary PostgreSQL, so every driver and every ORM works with the connection URL.</dd>
+            <dt>I have PostgreSQL already. Can I use the console with it?</dt>
+            <dd>
+              The installer does not take over an existing cluster.
+              <a href="install/#app-only">The application alone</a> works with a PostgreSQL 17 or 18 that accepts TLS and a
+              Redis 8.2 or 8.8. It shows your databases, but cannot create one or show its password.
+            </dd>
+            <dt>Does it send anything home?</dt>
+            <dd>
+              No. The server asks the package servers and GitHub for updates, and Cloudflare if you connect a domain there.
+              The console loads nothing from other sites.
+            </dd>
+          </dl>
+        </div>
+      </section>
     </main>
     <footer class="site-footer">
-      <div class="wrap">
-        <nav aria-label="Footer">
-          <a href="install/">Install</a>
-          <a href="compare/">Compare</a>
-          <a href="sponsor/">Sponsor</a>
-          <a href="https://github.com/SSujitX/redgres#debug-logs-and-fixes-on-the-server">Debug on the server</a>
-          <a href="https://github.com/SSujitX/redgres">Source</a>
+      <div class="page">
+        <p>Redgres is open source under the <a href="https://github.com/SSujitX/redgres/blob/master/LICENSE">Apache License 2.0</a>.</p>
+        <nav aria-label="More">
+          <ul>
+            <li><a href="https://github.com/SSujitX/redgres/releases">Releases</a></li>
+            <li><a href="https://github.com/SSujitX/redgres/blob/master/docs/SECURITY.md">Security</a></li>
+            <li><a href="https://github.com/SSujitX/redgres/issues">Issues</a></li>
+            <li><a href="sponsor/">Sponsor</a></li>
+          </ul>
         </nav>
-        <p>Looking for sponsorship — <a class="mail" href="mailto:ssujitxx@gmail.com">ssujitxx@gmail.com</a></p>
-        <p>Apache-2.0. Last updated 29 August 2026.</p>
       </div>
     </footer>
-    <script src="assets/copy.js"></script>
+    <script src="assets/site.js" defer></script>
   </body>
 </html>

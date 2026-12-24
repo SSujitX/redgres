@@ -1,19 +1,33 @@
 # Redgres
 
-> Self-hosted control plane for one PostgreSQL cluster and one Redis instance on your own Ubuntu, Debian or AlmaLinux server.
+> A self-hosted console for one PostgreSQL cluster and one Redis on a Linux server you control, with the installer for both. Free and open source, Apache License 2.0.
 
-Redgres is a Go and React operator console plus a raw package installer. It is not a hosted DBaaS (Supabase, Neon) and not an ORM (Prisma, Drizzle). Client apps connect with psql, pgx, Prisma, Drizzle, or any PostgreSQL driver.
+Redgres is a Go program with a React console in it. It creates PostgreSQL databases with their own role and connection URLs, creates Redis users limited to a key prefix, shows and changes rows and keys, makes a tested backup every night, shows live stats and logs, installs updates of the system, and has a browser terminal that is off by default. Scripts use its HTTP API, and AI assistants its MCP server at `/mcp`, both with keys that have limited rights.
 
-Supported targets: Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13 or AlmaLinux 9 or 10, PostgreSQL 17 or 18, Redis 8.2 or 8.8. Not production-accepted.
+Applications connect to PostgreSQL and Redis directly, with any driver or ORM, Prisma and Drizzle included. They do not go through Redgres.
 
-Canonical site: https://redgres.com/
+## What it runs on
 
-Looking for sponsorship: ssujitxx@gmail.com
+- System: Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, AlmaLinux 9 or 10, on amd64. Every other system is refused.
+- PostgreSQL 17 or 18, Redis 8.2 or 8.8, PgBouncer as an option.
+
+## What it is not
+
+- Not a hosted database service and not a backend platform like Supabase or Neon. It has one owner and no accounts for others.
+- No replication, failover or cluster, and no recovery to a chosen minute.
+- Not accepted for production yet. The installation is tested in containers with systemd; few production servers have run it.
 
 ## Pages
 
-- [Home](https://redgres.com/): what Redgres is
-- [Raw install](https://redgres.com/install/): clone + deploy/install.sh
-- [Compare](https://redgres.com/compare/): vs Supabase, Neon, Prisma, Drizzle
-- [Sponsor](https://redgres.com/sponsor/): funding contact
-- [Source and operator commands](https://github.com/SSujitX/redgres): README, debug, logs, uninstall
+- [Home](https://redgres.com/): what the console does, with pictures, what it is not, and what is tested
+- [Install](https://redgres.com/install/): the commands to install, sign in, update, go back and remove
+- [Compare](https://redgres.com/compare/): beside Supabase, Neon, Prisma and Drizzle, with sources and the date
+- [Sponsor](https://redgres.com/sponsor/): how to support the work, ssujitxx@gmail.com
+
+## Documentation
+
+- [README](https://github.com/SSujitX/redgres): every command, and what to do if something goes wrong
+- [HTTP API](https://github.com/SSujitX/redgres/blob/master/docs/API.md)
+- [Security](https://github.com/SSujitX/redgres/blob/master/docs/SECURITY.md)
+- [Versions and what they have passed](https://github.com/SSujitX/redgres/blob/master/docs/COMPATIBILITY.md)
+- [Backup and recovery](https://github.com/SSujitX/redgres/blob/master/docs/BACKUP_RECOVERY.md)
