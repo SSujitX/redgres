@@ -10299,7 +10299,10 @@ describe("App session and login", () => {
     expect(writeText).not.toHaveBeenCalled();
     const details = screen.getByRole("region", { name: "ACL user details" });
     expect(within(details).getByRole("button", { name: "Rotate" })).toBeDisabled();
-    expect(within(details).queryByText("canary-rotated-password-32chars!!")).not.toBeInTheDocument();
+    // The ticket is the only place that has it.
+    const shown = screen.getAllByText("canary-rotated-password-32chars!!");
+    expect(shown).toHaveLength(1);
+    expect(ticket).toContainElement(shown[0]);
   });
 
   it("shows URL copy on rotate only when credential.urls.primary is present", async () => {
@@ -10336,10 +10339,10 @@ describe("App session and login", () => {
     expect(ticket).toHaveTextContent("rediss://project_a:canary-rotated-password-32chars!!@127.0.0.1:6380/0");
   });
 
-  it("clears the rotate ticket password on dismiss and refreshes inspect without storage", async () => {
+  it("clears the rotate ticket password on dismiss, leaves the user as it is, and stores nothing", async () => {
     const setItem = vi.spyOn(Storage.prototype, "setItem");
     let detailLoads = 0;
-    const fetch = stubFetch((url, init) => {
+    stubFetch((url, init) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "acl-rotate-dismiss".padEnd(64, "0") });
       }
@@ -10348,10 +10351,7 @@ describe("App session and login", () => {
       }
       if (isRedisUserDetailUrl(url, "project_a")) {
         detailLoads += 1;
-        return redisAclDetailOk({
-          commands: detailLoads === 1 ? ["get"] : ["rotated-command"],
-          categories: [],
-        });
+        return redisAclDetailOk({ commands: ["get"], categories: [] });
       }
       if (isRedisUserRotate(url, "project_a", init)) {
         return redisAclRotate200();
@@ -10370,13 +10370,11 @@ describe("App session and login", () => {
     fireEvent.click(screen.getByRole("button", { name: "I have copied it" }));
     expect(screen.queryByText("canary-rotated-password-32chars!!")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("canary-rotated-password-32chars!!");
-    expect(await screen.findByRole("region", { name: "ACL user details" })).toBeInTheDocument();
-    expect(await screen.findByText("rotated-command")).toBeInTheDocument();
+    // A new password changes no rule, so nothing loads again and nothing moves.
     expect(screen.getByRole("heading", { name: "project_a" })).toBeInTheDocument();
-    const listGets = fetch.mock.calls.filter(
-      (call) => isRedisUsersListUrl(String(call[0])) && !isRedisUsersCreate(String(call[0]), call[1]),
-    );
-    expect(listGets.length).toBeGreaterThan(1);
+    expect(screen.getByText("get")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Rotate" })).toHaveFocus();
+    expect(detailLoads).toBe(1);
     expect(setItem).not.toHaveBeenCalled();
     setItem.mockRestore();
   });
