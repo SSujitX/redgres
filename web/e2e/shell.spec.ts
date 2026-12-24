@@ -6,7 +6,7 @@
  * UI_DESIGN_SYSTEM.md §4/§8 without requiring a real Go backend.
  */
 import type { Locator, Page } from "@playwright/test";
-import { CSRF_CANARY, test, expect } from "./e2e-fixtures";
+import { CSRF_CANARY, linesOf, test, expect } from "./e2e-fixtures";
 import { calmHistory, calmStats } from "./server-data";
 
 // ---------------------------------------------------------------------------
@@ -715,6 +715,53 @@ test.describe("page navigation", () => {
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       );
       expect(overflow, `at ${width}px`).toBeLessThanOrEqual(0);
+    }
+  });
+
+  test("audit entries of two lines are whole and keep their distance to the lines between them", async ({ shellPage }) => {
+    const entries = [
+      ["settings.change", "postgres_row_edit", "owner", "198.51.100.4"],
+      ["redis.user.create", "checkout", "key claude on the laptop of the owner", "2001:db8:85a3:8d3:1319:8a2e:370:7348"],
+      ["postgres.database.create", "customer_portal_reporting_archive_production_europe_west", "owner", "198.51.100.4"],
+      ["tools.launch", "pgadmin", "owner", "2001:db8:85a3:8d3:1319:8a2e:370:7348"],
+    ];
+    const events = entries.map(([action, target, actor, client_ip], id) => ({
+      id,
+      actor,
+      action,
+      target,
+      outcome: "success",
+      request_id: "a".repeat(32),
+      client_ip,
+      created_at: "2026-08-25T12:00:00Z",
+    }));
+    await shellPage.route("**/api/v1/audit**", (route) => route.fulfill({ json: { events, has_more: false, limit: 8 } }));
+    for (const [width, path] of [[768, "/"], [1280, "/"], [768, "/postgres/pgadmin"], [360, "/"]] as const) {
+      await shellPage.setViewportSize({ width, height: 1024 });
+      await shellPage.goto(path);
+      await expect(shellPage.locator(".recent-audit-target").first()).toBeVisible();
+      const rows = await shellPage.locator(".recent-audit-item").evaluateAll((items) =>
+        items.map((item) => {
+          const row = item.getBoundingClientRect();
+          const parts = Array.from(item.children).map((part) => {
+            const range = document.createRange();
+            range.selectNodeContents(part.querySelector(".action-name") ?? part);
+            return { box: range.getBoundingClientRect(), cut: part.scrollWidth > part.clientWidth && getComputedStyle(part).overflow !== "visible" };
+          });
+          return {
+            height: row.height,
+            above: Math.min(...parts.map((part) => part.box.top)) - row.top,
+            below: row.bottom - Math.max(...parts.map((part) => part.box.bottom)),
+            cut: parts.some((part) => part.cut),
+          };
+        }),
+      );
+      const where = `${path} at ${width}px`;
+      expect(rows.filter((row) => row.cut), where).toEqual([]);
+      expect(Math.min(...rows.map((row) => Math.min(row.above, row.below))), where).toBeGreaterThanOrEqual(7);
+      if (width === 768 && path === "/") {
+        expect(Math.max(...rows.map((row) => row.height)), where).toBeGreaterThan(50);
+      }
     }
   });
 

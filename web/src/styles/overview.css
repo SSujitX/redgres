@@ -262,6 +262,8 @@
   align-items: center;
   gap: 0 var(--space-4);
   min-height: 45px;
+  /* Shows from the second line on. */
+  padding-block: 8px;
   border-top: 1px solid var(--line);
 }
 
@@ -275,9 +277,7 @@
 
 .recent-audit-target {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 /* The stored action name stays in the full audit log; here the words are enough. */
