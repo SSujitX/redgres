@@ -411,20 +411,42 @@ check 'a folder that was empty before is empty again, with its rights' eval '[[ 
 check 'empty folders that containerd and cloudflared leave go' gone /opt/containerd /usr/local/etc/cloudflared
 check 'and a file of somebody else in one stays' kept /etc/cni/net.d/mine.conflist
 
-# Cut off after the packages of Docker were gone. Its data goes only when that run had begun it.
-for case in begun not-begun; do
+# Cut off while Docker went: it is stopped, or its packages are gone in part. The next run
+# finishes that, unless somebody made something in it since then.
+for case in stopped half-gone no-mark container volume image; do
   complete "record-docker-${case}"
-  rm "${fake}/docker"
-  sed -i '/^\(docker\.io\|containerd\|runc\)$/d' "${R}/packages"
-  [[ "${case}" == not-begun ]] || (umask 077 && : >"${R}/var/lib/redgres-install/docker-goes")
+  store="${R}/var/lib/containerd/io.containerd.content.v1.content/blobs/sha256"
+  mkdir -p "${R}/var/lib/docker/"{containers,volumes} "${store}"
+  touch -d '1 hour ago' "${store}/old"
+  [[ "${case}" == no-mark ]] || (umask 077 && : >"${R}/var/lib/redgres-install/docker-goes")
+  : >"${R}/docker-silent"
+  case "${case}" in
+    half-gone)
+      rm "${fake}/docker"
+      sed -i '/^\(docker\.io\|containerd\)$/d' "${R}/packages"
+      echo containerd >"${R}/half-gone"
+      ;;
+    container) mkdir "${R}/var/lib/docker/containers/4711" ;;
+    volume) mkdir "${R}/var/lib/docker/volumes/shop" ;;
+    image) touch -d '1 hour' "${store}/new" ;;
+  esac
   uninstall -y
-  ln -s fake "${fake}/docker"
-  if [[ "${case}" == begun ]]; then
-    check 'the next run also deletes the data of Docker' gone /var/lib/docker /var/lib/containerd /etc/docker
-  else
-    check 'the data of a Docker that somebody else removed stays' kept /var/lib/docker/volumes
-  fi
+  ln -sf fake "${fake}/docker"
+  case "${case}" in
+    stopped | half-gone)
+      check "the next run removes the rest of Docker with its data (${case})" gone /var/lib/docker /var/lib/containerd /etc/docker
+      check "and every package (${case})" left bash
+      ;;
+    *) check "a Docker that nobody can ask stays, when it is not sure that it is empty (${case})" docker_stays ;;
+  esac
+  [[ "${case}" != half-gone ]] || check 'also one that is half gone' called '^apt-get .*purge.* containerd'
 done
+complete record-docker-gone
+rm "${fake}/docker"
+sed -i '/^\(docker\.io\|containerd\|runc\)$/d' "${R}/packages"
+uninstall -y
+ln -s fake "${fake}/docker"
+check 'the data of a Docker that somebody else removed stays' kept /var/lib/docker/volumes
 
 # Cut off after the console was gone. What it had at Cloudflare was settled by that run, or not.
 for case in settled open; do

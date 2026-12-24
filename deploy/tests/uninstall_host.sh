@@ -58,7 +58,10 @@ case "${me}" in
   dpkg-query)
     case "$*" in
       *'${Recommends}'*) awk 'NR == FNR { likes[$1] = $2; next } { print $1 "\tinstall ok installed\t" likes[$1] }' "${R}/recommends" "${R}/packages" ;;
-      *'${Package}'*) awk '{ print $1 "\tinstall ok installed" }' "${R}/packages" ;;
+      *'${Package}'*)
+        awk '{ print $1 "\tinstall ok installed" }' "${R}/packages"
+        sed 's/$/\tpurge ok half-installed/' "${R}/half-gone" 2>/dev/null
+        ;;
       *'binary:Package'*) awk '{ print $1 " installed" }' "${R}/packages" ;;
       *) grep -Fxq -- "${!#}" "${R}/packages" && printf 'install ok installed' ;;
     esac

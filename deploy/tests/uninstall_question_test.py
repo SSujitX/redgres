@@ -59,7 +59,7 @@ text = screen.text()
 save(screen, "question")
 check("the question fits a screen of 24 lines", not screen.scrolled, screen)
 check("no line is longer than the screen", max(map(len, text.splitlines())) < 80, screen)
-for wanted in ("Remove Redgres", "web1", "This will be deleted:", "PostgreSQL 18     15 databases, ", "and 1",
+for wanted in ("Remove Redgres", "web1", 'This is what "Everything" deletes:', "PostgreSQL 18     15 databases, ", "and 1",
                "1,204 keys", "2 sets, ", "newest 20", "pgAdmin, Redis Insight", "Docker, PostgreSQL 18, PgBouncer",
                "Stays ", "PostgreSQL 16/main (not from Redgres)", "No backup is known outside of this server",
                "/var/lib/redgres/backups", "There is no way back.", "› Cancel", "Only the console, keep the databases", "Everything"):

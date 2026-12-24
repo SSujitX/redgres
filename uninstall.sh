@@ -1107,11 +1107,12 @@ redgres_uninstall_brought_before() {
     grep -qsxF -- "$1" /var/lib/redgres-install/brought
 }
 
+# Also those of an interrupted run that are half gone, or of which only settings are left.
 redgres_uninstall_installed_names() {
   if redgres_uninstall_is_rhel; then
     rpm -qa --qf '%{NAME} %{VERSION}-%{RELEASE}\n' 2>/dev/null | awk '{ print ($1 == "gpg-pubkey" ? $1 "-" $2 : $1) }'
   else
-    dpkg-query -W -f '${Package}\t${Status}\n' 2>/dev/null | awk -F '\t' '$2 ~ / ok installed$/ { print $1 }'
+    dpkg-query -W -f '${Package}\t${Status}\n' 2>/dev/null | awk -F '\t' '$2 !~ /not-installed$/ { print $1 }'
   fi | LC_ALL=C sort -u
 }
 
@@ -1305,6 +1306,16 @@ redgres_uninstall_container_runs() {
   [[ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" == true ]]
 }
 
+# True when a run that was cut off had begun to remove Docker, and nobody made anything in it
+# since then: no container, no volume, no image. It has to do without Docker, which that run
+# stopped. ARGS: [ROOT]
+redgres_uninstall_docker_was_going() {
+  local mark="${1:-}/var/lib/redgres-install/docker-goes" data="${1:-}/var/lib/docker"
+  redgres_uninstall_file_is_root_only "${mark}" &&
+    [[ -z "$(find "${data}/containers" "${data}/volumes" -mindepth 1 -maxdepth 1 -type d -print -quit 2>/dev/null)" ]] &&
+    [[ -z "$(find "${data}/image" "${1:-}/var/lib/containerd/io.containerd.content.v1.content" -type f -newer "${mark}" -path '*/sha256/*' -print -quit 2>/dev/null)" ]]
+}
+
 # What happens to Docker. Sets UNINSTALL_DOCKER: remove, none (not here), foreign (it was here
 # first), old (nobody wrote down what was here first), used, or silent (it does not answer).
 # ARGS: [ROOT]
@@ -1312,7 +1323,10 @@ redgres_uninstall_plan_docker() {
   local others
   UNINSTALL_DOCKER_OTHERS=''
   UNINSTALL_DOCKER=none
-  command -v docker >/dev/null 2>&1 || return 0
+  if ! command -v docker >/dev/null 2>&1; then
+    ! redgres_uninstall_docker_was_going "${1:-}" || UNINSTALL_DOCKER=remove
+    return 0
+  fi
   if ! redgres_uninstall_has_record "${1:-}"; then
     UNINSTALL_DOCKER=foreign
     if redgres_uninstall_is_full_stack "${1:-}" &&
@@ -1323,9 +1337,11 @@ redgres_uninstall_plan_docker() {
   fi
   UNINSTALL_DOCKER=foreign
   redgres_uninstall_brought "${1:-}" | grep -Eq '^docker(\.io|-ce)$' || return 0
-  UNINSTALL_DOCKER=silent
-  others="$(redgres_uninstall_docker_others | redgres_uninstall_plain)" || return 0
   UNINSTALL_DOCKER=remove
+  if ! others="$(redgres_uninstall_docker_others | redgres_uninstall_plain)"; then
+    redgres_uninstall_docker_was_going "${1:-}" || UNINSTALL_DOCKER=silent
+    return 0
+  fi
   [[ -n "${others}" ]] || return 0
   UNINSTALL_DOCKER=used
   UNINSTALL_DOCKER_OTHERS="${others}"
@@ -1916,8 +1932,10 @@ redgres_uninstall_old_name() {
 }
 
 redgres_uninstall_show_everything() {
-  local text
-  redgres_uninstall_say 'This will be deleted:'
+  local text='This is what "Everything" deletes:'
+  [[ "${FORCE}" -eq 0 ]] || text='This will be deleted:'
+  [[ "${LIST_ONLY}" -eq 0 ]] || text='A full removal deletes:'
+  redgres_uninstall_say "${text}"
   redgres_uninstall_rows "${UNINSTALL_ROWS[@]+"${UNINSTALL_ROWS[@]}"}"
   text="$(redgres_uninstall_stays_text)"
   if [[ -n "${text}" ]]; then
@@ -3453,7 +3471,7 @@ step_programs() {
     # For a run that is cut off: without Docker nobody could tell later whose data this is.
     (umask 077 && : >"${STATE_ROOT}/docker-goes")
     redgres_uninstall_stop_docker
-  elif [[ "${UNINSTALL_DOCKER}" != none ]]; then
+  elif [[ "${UNINSTALL_DOCKER}" != remove ]]; then
     rm -f "${STATE_ROOT}/docker-goes"
   fi
   if [[ "${#UNINSTALL_PACKAGES[@]}" -gt 0 ]]; then
@@ -3754,7 +3772,7 @@ show_what_stays() {
     redgres_uninstall_say_command "${UNINSTALL_SUDO}${unneeded_too}"
   fi
   if command -v ss >/dev/null 2>&1; then
-    busy="$(ss -tlnH 2>/dev/null | awk '{print $4}' | grep -oE ':(8790|8989|5432|6380|6432|5540|5050)$' | tr -d ':' | sort -un | tr '\n' ' ' || true)"
+    busy="$(ss -tlnH 2>/dev/null | awk '{print $4}' | grep -oE ':(8790|8989|5432|6380|6432|5542|5052)$' | tr -d ':' | sort -un | tr '\n' ' ' || true)"
     if [[ -n "${busy}" && "${#UNINSTALL_KEEP_CLUSTERS[@]}" -eq 0 ]]; then
       redgres_uninstall_say "Something else still listens on: ${busy% } (to see what: ss -tlnp)"
     fi
@@ -3776,8 +3794,8 @@ show_console_end() {
   if command -v systemctl >/dev/null 2>&1; then
     ! systemctl is-active --quiet pgbouncer.service || rows+=('PgBouncer|127.0.0.1:6432')
     ! redgres_uninstall_container_runs redgres-redis || rows+=('Redis|127.0.0.1:6380')
-    ! redgres_uninstall_container_runs redgres-pgadmin || rows+=('pgAdmin|127.0.0.1:5050')
-    ! redgres_uninstall_container_runs redgres-redisinsight || rows+=('Redis Insight|127.0.0.1:5540')
+    ! redgres_uninstall_container_runs redgres-pgadmin || rows+=('pgAdmin|127.0.0.1:5052')
+    ! redgres_uninstall_container_runs redgres-redisinsight || rows+=('Redis Insight|127.0.0.1:5542')
     ! systemctl is-active --quiet cloudflared-redgres.service || rows+=('Cloudflare|the tunnel runs; to stop it: systemctl disable --now cloudflared-redgres.service')
   fi
   redgres_uninstall_rows "${rows[@]+"${rows[@]}"}"
