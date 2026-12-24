@@ -108,6 +108,7 @@ save_settings() {
 
 save_kernel() {
   hostname
+  echo "release $(uname -r)"
   ! have semodule || semodule -lfull 2>/dev/null | awk '{ print "selinux module", $1, $2 }'
   ip -o link 2>/dev/null | awk -F ': ' '{ sub(/@.*/, "", $2); print "network", $2 }'
   findmnt -rn -o TARGET,FSTYPE 2>/dev/null | grep -Ev '^/(proc|sys|dev|run)(/| )' | sed 's/^/mount /'
@@ -158,6 +159,7 @@ files /usr/share/man/man[0-9]	empty folder of a minimal image, which the package
 files /(root|home/[^/]*)/\.(bash_history|lesshst|viminfo|cache(/.*)?|local(/.*)?|ssh(/.*)?|wget-hsts|gnupg(/.*)?)	what whoever works on the server leaves
 files /(boot(/.*)?|vmlinuz.*|initrd.*|usr/lib/modules(/.*)?)	a newer kernel of the system
 packages (linux-|kernel).*	a newer kernel of the system
+kernel release .*	a newer kernel of the system
 units (motd-news|apt-news|esm-cache|ua-|fwupd|man-db|logrotate|fstrim|e2scrub|update-notifier|systemd-tmpfiles-clean|dpkg-db-backup|snapd).*	jobs of the system that come and go
 settings net\.(bridge|netfilter)\..*	a kernel module that stays loaded until the server restarts
 EOF
@@ -232,7 +234,7 @@ shorten() {
 }
 
 compare() {
-  local subject
+  local subject newer=0
   before="$1" after="$2" work="$(mktemp -d)"
   # shellcheck disable=SC2064
   trap "rm -rf '${work}'" EXIT
@@ -244,11 +246,14 @@ compare() {
     done
   } >"${work}/all"
   reasons >"${work}/reasons"
-  awk -F '\t' -v left="${work}/left" -v known="${work}/known" -v file="${work}/reasons" '
+  [[ "$(grep '^release ' "${before}/kernel")" == "$(grep '^release ' "${after}/kernel")" ]] || newer=1
+  awk -F '\t' -v left="${work}/left" -v known="${work}/known" -v file="${work}/reasons" -v newer="${newer}" '
     BEGIN {
       while ((getline line < file) > 0) { split(line, part, "\t"); pattern[++n] = "^" part[1] "$"; reason[n] = part[2] }
     }
     {
+      # Every kernel has settings of its own. Those that Docker or an installer changes count.
+      if (newer && $1 == "settings" && $2 !~ /forward|overcommit|somaxconn/) { print "a newer kernel of the system" >known; next }
       for (i = 1; i <= n; i++) if (($1 " " $2) ~ pattern[i]) { print reason[i] >known; next }
       print >left
     }' "${work}/all"
