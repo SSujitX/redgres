@@ -20,7 +20,9 @@ export default function AccessLine({ access, onOpenSettings, onSelectArticle }: 
     ) : (
       <p className="access-line">
         <span className="visually-hidden">Loading who may connect.</span>
-        <span className="loading-line" aria-hidden="true" />
+        <span aria-hidden="true">
+          Access from other computers: <span className="loading-line" />
+        </span>
       </p>
     );
   }
@@ -28,7 +30,11 @@ export default function AccessLine({ access, onOpenSettings, onSelectArticle }: 
     <p className="access-line">
       <span role="status">
         Access from other computers:{" "}
-        {state.available ? <AccessMark state={state} /> : `${state.open ? "open, " : ""}not managed by Redgres.`}
+        {state.available ? (
+          <AccessMark state={state} />
+        ) : (
+          <span className="access-unmanaged">{state.open ? "open, " : ""}not managed by Redgres.</span>
+        )}
       </span>{" "}
       {state.available ? (
         <button type="button" className="doc-link" onClick={() => onOpenSettings("postgres")}>

@@ -254,6 +254,7 @@ It answers who can reach each database, and which project users can do more than
 - **Rotation eligible** only informs. The action is in the database details.
 - Connections are grouped by database, role, client address, application and state. SQL text is not shown.
 - An address is never cut and breaks only after a colon. The connection groups fit every width; the databases scroll sideways on tablets, with their names in view.
+- Nothing moves when the two answers arrive. On phones the state of access and the way to change it have a line each for that reason.
 
 ## Redis keys
 

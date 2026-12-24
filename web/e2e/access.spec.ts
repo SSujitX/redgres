@@ -325,6 +325,38 @@ test.describe("the security overview", () => {
     });
   }
 
+  for (const viewport of [viewports[0], viewports[2], viewports[3]]) {
+    test(`stays in its place while it loads at ${viewport.width}x${viewport.height}`, async ({ shellPage: page }) => {
+      await page.setViewportSize(viewport);
+      const places = () =>
+        page.evaluate(() => {
+          const section = document.querySelector(".security-section")!;
+          // The table on a desktop, the list on a phone: the other one is hidden.
+          const content = [...section.children].filter((node) => node.getBoundingClientRect().height > 0)[1];
+          return [document.querySelector(".stat-strip")!, section, content].map((node) => Math.round(node.getBoundingClientRect().top));
+        });
+      for (const state of [open, closed]) {
+        let [sendAccess, sendSecurity] = [() => {}, () => {}];
+        const accessReady = new Promise<void>((done) => (sendAccess = done));
+        await mockSecurity(page, ["shop", "crm"], new Promise<void>((done) => (sendSecurity = done)));
+        await page.route("**/api/v1/postgres/access", async (route) => {
+          await accessReady;
+          await json(route, { access: state });
+        });
+        await page.goto("/postgres/security");
+        await expect(page.getByText("Loading who may connect.")).toBeAttached();
+        await expect(page.getByText("Loading security overview.")).toBeAttached();
+        const before = await places();
+        sendAccess();
+        await expect(page.getByText(state.open ? "Open to 2 addresses and 1 network" : "Closed")).toBeVisible();
+        await expect(page.getByText("Loading security overview.")).toBeAttached();
+        expect(await places()).toEqual(before);
+        sendSecurity();
+        await expect(page.locator(".stat-strip dd").nth(2)).toHaveText("9");
+        expect(await places()).toEqual(before);
+      }
+    });
+  }
 });
 
 test.describe("connection URLs", () => {
