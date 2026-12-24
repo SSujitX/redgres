@@ -58,8 +58,6 @@ const postgresMetrics = {
   max_connections: 100,
   latency_ms: 0.42,
   cache_hit_percent: 99.96,
-  databases: 6,
-  size_bytes: 25165824,
 };
 const poolerMetrics = {
   version: "1.26.2",
@@ -72,9 +70,15 @@ const poolerMetrics = {
   latency_ms: 0.12,
 };
 
-function answer(status: number, body: object) {
+const databaseList = { databases: [{ name: "shop", size_bytes: 20971520 }, { name: "billing", size_bytes: 4194304 }] };
+
+function answer(status: number, body: object, list: () => Response | Promise<Response> = () => Response.json(databaseList)) {
   vi.stubGlobal("fetch", vi.fn(async (url: string) =>
-    url === "/api/v1/postgres/status" ? Response.json(body, { status }) : Response.json({}, { status: 500 }),
+    url === "/api/v1/postgres/status"
+      ? Response.json(body, { status })
+      : url === "/api/v1/postgres/databases"
+        ? list()
+        : Response.json({}, { status: 500 }),
   ));
 }
 
@@ -90,12 +94,13 @@ it("shows the version and the figures of PostgreSQL and PgBouncer", async () => 
   answer(200, { state: "ok", metrics: postgresMetrics, pooled: { state: "ok", metrics: poolerMetrics } });
   render(<OverviewPage statusComponents={components} statusLoading={false} />);
   await screen.findByText("18.7");
+  await screen.findByText("24.0 MB");
   expect(facts("PostgreSQL direct: Reachable")).toEqual({
     Version: "18.7",
     Uptime: "1h 2m",
     "Connections / max": "4 / 100",
     "Cache hits": "99.9%",
-    Databases: "6",
+    Databases: "2",
     Size: "24.0\u00a0MB",
     Latency: "0.42 ms",
   });
@@ -111,14 +116,30 @@ it("shows the version and the figures of PostgreSQL and PgBouncer", async () => 
 });
 
 it("says that a figure is unknown and never shows it as zero", async () => {
-  const { databases, size_bytes, cache_hit_percent, ...known } = postgresMetrics;
-  answer(200, { state: "ok", metrics: known, pooled: { state: "ok", metrics: { ...poolerMetrics, clients: undefined } } });
+  const { cache_hit_percent, ...known } = postgresMetrics;
+  const body = { state: "ok", metrics: known, pooled: { state: "ok", metrics: { ...poolerMetrics, clients: undefined } } };
+  answer(200, body, () => Response.json({}, { status: 503 }));
   render(<OverviewPage statusComponents={components} statusLoading={false} />);
-  await screen.findByText("18.7");
+  expect(await screen.findAllByText("Unknown")).toHaveLength(3);
   expect(facts("PostgreSQL direct: Reachable")).toMatchObject({ Databases: "Unknown", Size: "Unknown", "Cache hits": "Unknown" });
   const pgbouncer = screen.getByLabelText("PgBouncer: Reachable");
   expect(within(pgbouncer).getByText("Metrics unavailable")).toBeInTheDocument();
   expect(within(pgbouncer).queryByText("1.26.2")).not.toBeInTheDocument();
+});
+
+it("does not let the other figures wait for the size of the databases", async () => {
+  let arrive = (_: Response) => {};
+  answer(200, { state: "ok", metrics: postgresMetrics, pooled: { state: "ok", metrics: poolerMetrics } }, () =>
+    new Promise((resolve) => {
+      arrive = resolve;
+    }),
+  );
+  render(<OverviewPage statusComponents={components} statusLoading={false} />);
+  await screen.findByText("18.7");
+  expect(facts("PostgreSQL direct: Reachable")).toMatchObject({ Uptime: "1h 2m", Databases: "", Size: "" });
+  arrive(Response.json({ ...databaseList, truncated: true }));
+  expect(await screen.findByText("2+")).toBeInTheDocument();
+  expect(facts("PostgreSQL direct: Reachable")).toMatchObject({ Databases: "2+", Size: "24.0\u00a0MB+" });
 });
 
 it("keeps the services when their figures did not load", async () => {

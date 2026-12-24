@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchAuditEvents, type AuditEvent } from "../../api/audit";
-import { fetchPostgresStatus } from "../../api/postgres";
+import { fetchPostgresDatabases, fetchPostgresStatus } from "../../api/postgres";
 import { fetchRedisStatus } from "../../api/redis";
 import { loadMessage } from "../../api/client";
 import type { StatusComponent } from "../../api/status";
@@ -15,12 +15,16 @@ import { indexById, presentation, SERVICES, StateText, type Tone } from "../../c
 import ServerLine from "../server/ServerLine";
 import ExpertToolsSection from "../system/ExpertToolsSection";
 import {
+  databaseTotals,
   hasDetail,
   noAnswer,
   poolerDetail,
   postgresDetail,
   redisDetail,
   ServiceFacts,
+  unknownTotals,
+  withTotals,
+  type DatabaseTotals,
   type DetailedService,
   type ServiceDetail,
 } from "./serviceDetail";
@@ -59,6 +63,7 @@ export default function OverviewPage({
   const [auditEvents, setAuditEvents] = useState<AuditEvent[] | null>(null);
   const [auditError, setAuditError] = useState("");
   const [auditLoading, setAuditLoading] = useState(true);
+  const [totals, setTotals] = useState<DatabaseTotals | null>(null);
   const [detailsLoading, setDetailsLoading] = useState(true);
   const [serverAsked, setServerAsked] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
@@ -102,7 +107,7 @@ export default function OverviewPage({
   }
 
   async function loadPostgresDetails(controller: AbortController) {
-    let found = { postgres_direct: noAnswer, pgbouncer: noAnswer };
+    let found: Pick<typeof details, "postgres_direct" | "pgbouncer"> = { postgres_direct: noAnswer, pgbouncer: noAnswer };
     try {
       const { status, body } = await fetchPostgresStatus({ signal: controller.signal });
       if (status === 200) {
@@ -111,8 +116,29 @@ export default function OverviewPage({
     } catch {
       // The page says that the figures are missing.
     }
+    if (controller.signal.aborted) {
+      return;
+    }
+    setDetails((before) => ({ ...before, ...found }));
+    if (found.postgres_direct.kind === "ok") {
+      await loadTotals(controller);
+    }
+  }
+
+  // PostgreSQL adds up the files for this, which takes a while on a busy disk. The
+  // other figures do not wait for it.
+  async function loadTotals(controller: AbortController) {
+    let found = unknownTotals;
+    try {
+      const { status, body } = await fetchPostgresDatabases({ signal: controller.signal });
+      if (status === 200) {
+        found = databaseTotals(body);
+      }
+    } catch {
+      // As above.
+    }
     if (!controller.signal.aborted) {
-      setDetails((before) => ({ ...before, ...found }));
+      setTotals(found);
     }
   }
 
@@ -210,7 +236,11 @@ export default function OverviewPage({
                     {waiting ? <StateLoading /> : <StateText text={text} tone={tone} />}
                   </div>
                   {hasDetail(node.id) && (details[node.id].kind !== "none" || waiting || tone === "ok") ? (
-                    <ServiceFacts id={node.id} headlineTone={tone} detail={details[node.id]} />
+                    <ServiceFacts
+                      id={node.id}
+                      headlineTone={tone}
+                      detail={node.id === "postgres_direct" ? withTotals(details[node.id], totals) : details[node.id]}
+                    />
                   ) : null}
                   {node.id === "tool_links" ? <ExpertToolsSection csrf={csrf} toolLinks={toolLinks} /> : null}
                 </li>

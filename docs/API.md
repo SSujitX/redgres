@@ -827,9 +827,7 @@ Database/role names in URL segments are decoded then validated. Transport valida
     "connections": 3,
     "max_connections": 100,
     "latency_ms": 0.298,
-    "cache_hit_percent": 96.84,
-    "databases": 6,
-    "size_bytes": 47623258
+    "cache_hit_percent": 96.84
   },
   "pooled": {
     "state": "ok",
@@ -850,7 +848,7 @@ Database/role names in URL segments are decoded then validated. Transport valida
 
 - `state` is `ok`, `not_configured` or `unavailable`; only `unavailable` has a `reason`, always `unreachable`, and only `ok` has `metrics`. An answer that cannot be read in full is `unavailable`, never a zero.
 - `connections` counts every session that takes one of `max_connections`, the ones of Redgres and of `postgres` too. `cache_hit_percent` is over all databases since the statistics were reset, and missing when nothing was read yet.
-- `databases` and `size_bytes` are of the project databases, the same as in `GET /api/v1/postgres/databases`. Both are missing when PostgreSQL could not add up the files in time.
+- The number of databases and their sizes are not here, because adding up the files can take longer than a question about the state may. `GET /api/v1/postgres/databases` has them.
 - `pooled` comes from `SHOW VERSION`, `SHOW CONFIG`, `SHOW POOLS` and `SHOW STATS`. The console of PgBouncer itself is not counted. `clients` includes `waiting_clients`; `queries_per_second` is the average of the last period of its statistics (`stats_period`, one minute).
 - `latency_ms` is the time of one empty question on a connection that is already open.
 

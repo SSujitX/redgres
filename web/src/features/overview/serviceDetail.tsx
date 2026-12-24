@@ -1,14 +1,17 @@
-import type { PostgresStatusPayload } from "../../api/postgres";
+import type { DatabaseListPayload, PostgresStatusPayload } from "../../api/postgres";
 import type { RedisStatusPayload } from "../../api/redis";
 import type { Tone } from "../../components/serviceStatus";
 import { displayText } from "../../text/displayText";
 import { formatBytes } from "../../text/formatBytes";
 
+/** The text of one figure, or null while it is still on its way. */
+type Fact = string | null;
+
 /** What a service says about itself, below its name on Overview. */
 export type ServiceDetail =
   | { kind: "none" }
   | { kind: "not_configured" }
-  | { kind: "ok"; facts: string[]; warning?: string }
+  | { kind: "ok"; facts: Fact[]; warning?: string }
   | { kind: "degraded"; reasonCopy: string | null };
 
 export type DetailedService = "postgres_direct" | "pgbouncer" | "redis";
@@ -40,11 +43,38 @@ export function postgresDetail(payload: PostgresStatusPayload | undefined): Serv
       formatUptime(uptime),
       `${count(connections)} / ${count(most)}`,
       hits,
-      finite(raw.databases) ? count(raw.databases) : "Unknown",
-      finite(raw.size_bytes) ? size(raw.size_bytes) : "Unknown",
+      null,
+      null,
       `${latency} ms`,
     ];
   });
+}
+
+/** Number and size of the databases, from the list that the Databases page shows. */
+export type DatabaseTotals = { count: string; size: string };
+
+export const unknownTotals: DatabaseTotals = { count: "Unknown", size: "Unknown" };
+
+export function databaseTotals({ databases, truncated }: DatabaseListPayload): DatabaseTotals {
+  if (!Array.isArray(databases)) {
+    return unknownTotals;
+  }
+  const more = truncated ? "+" : "";
+  const sizes = databases.map((database) => database.size_bytes);
+  return {
+    count: `${count(databases.length)}${more}`,
+    size: sizes.every(finite) ? `${size(sizes.reduce((sum, bytes) => sum + bytes, 0))}${more}` : "Unknown",
+  };
+}
+
+export function withTotals(detail: ServiceDetail, totals: DatabaseTotals | null): ServiceDetail {
+  if (detail.kind !== "ok" || totals === null) {
+    return detail;
+  }
+  const facts = [...detail.facts];
+  facts[FACTS.postgres_direct.indexOf("Databases")] = totals.count;
+  facts[FACTS.postgres_direct.indexOf("Size")] = totals.size;
+  return { ...detail, facts };
 }
 
 export function poolerDetail(payload: PostgresStatusPayload["pooled"]): ServiceDetail {
@@ -110,7 +140,7 @@ export function redisDetail(payload: RedisStatusPayload): ServiceDetail {
 /** An answer that is not complete is no answer: a missing number is never a zero. */
 function read(
   payload: { state?: string; reason?: string; metrics?: unknown } | undefined,
-  facts: (raw: Record<string, unknown>) => string[] | null,
+  facts: (raw: Record<string, unknown>) => Fact[] | null,
 ): ServiceDetail {
   if (payload?.state === "not_configured") {
     return { kind: "not_configured" };
@@ -191,14 +221,17 @@ export function ServiceFacts({
   return (
     <>
       <dl className="service-facts" aria-hidden={facts ? undefined : true}>
-        {FACTS[id].map((label, index) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd className={facts ? (label === "Version" ? "bidi-isolate identifier" : "metric") : undefined}>
-              {facts ? facts[index] : <span className="loading-line" />}
-            </dd>
-          </div>
-        ))}
+        {FACTS[id].map((label, index) => {
+          const fact = facts?.[index] ?? null;
+          return (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd className={fact === null ? undefined : label === "Version" ? "bidi-isolate identifier" : "metric"}>
+                {fact ?? <span className="loading-line" />}
+              </dd>
+            </div>
+          );
+        })}
       </dl>
       {detail.kind === "ok" && detail.warning ? <p className="form-warning">{detail.warning}</p> : null}
     </>

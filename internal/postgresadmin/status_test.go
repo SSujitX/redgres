@@ -81,33 +81,13 @@ func TestPoolerStatusRefusesAnswersItCannotRead(t *testing.T) {
 	}
 }
 
-func TestStatusCountsTheDatabasesOfTheList(t *testing.T) {
+// A list of databases that hangs must not hold up the state.
+func TestStatusDoesNotAskForTheDatabases(t *testing.T) {
 	hit := 99.5
-	shop, billing, system := projectRow("shop", "shop_app"), projectRow("billing", "billing_app"), projectRow("postgres", "postgres")
-	shop.SizeBytes, billing.SizeBytes, system.SizeBytes = 1000, 24, 5000
-	cat := &MemoryCatalog{
-		Rows:        []CatalogRow{shop, billing, system},
-		StatusValue: ServerStatus{Version: "18.7", UptimeSeconds: 60, Connections: 4, MaxConnections: 100, LatencyMS: 0.4, CacheHitPercent: &hit},
-	}
-	svc := NewService(cat, NewPolicy(config.Config{PostgresDatabase: "postgres", PostgresUser: "redgres_admin"}))
-	got, err := svc.Status(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Version != "18.7" || got.Connections != 4 || got.MaxConnections != 100 || got.CacheHitPercent != &hit {
-		t.Fatalf("got %+v", got)
-	}
-	if got.Databases == nil || *got.Databases != 2 || got.SizeBytes == nil || *got.SizeBytes != 1024 {
-		t.Fatalf("databases %v size %v", got.Databases, got.SizeBytes)
-	}
-
-	cat.Err = errors.New("canary-secret")
-	got, err = svc.Status(context.Background())
-	if err != nil || got.Version != "18.7" {
-		t.Fatalf("without the list: %+v %v", got, err)
-	}
-	if got.Databases != nil || got.SizeBytes != nil {
-		t.Fatalf("unread databases are shown: %v %v", got.Databases, got.SizeBytes)
+	want := ServerStatus{Version: "18.7", UptimeSeconds: 60, Connections: 4, MaxConnections: 100, LatencyMS: 0.4, CacheHitPercent: &hit}
+	svc := NewService(&MemoryCatalog{Err: errors.New("canary-secret"), StatusValue: want}, NewPolicy(config.Config{}))
+	if got, err := svc.Status(context.Background()); err != nil || got != want {
+		t.Fatalf("got %+v %v", got, err)
 	}
 }
 

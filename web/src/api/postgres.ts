@@ -447,8 +447,6 @@ export type PostgresServerMetrics = {
   max_connections: number;
   latency_ms: number;
   cache_hit_percent?: number;
-  databases?: number;
-  size_bytes?: number;
 };
 
 export type PgBouncerMetrics = {

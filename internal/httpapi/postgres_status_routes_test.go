@@ -64,7 +64,6 @@ func TestPostgresStatusNotConfigured(t *testing.T) {
 func TestPostgresStatusOfBoth(t *testing.T) {
 	hit := 99.5
 	got := getPostgresStatus(t, postgresStatusServer(t, &postgresadmin.MemoryCatalog{
-		Rows:             []postgresadmin.CatalogRow{{Name: "shop", Owner: "shop_app", AllowConn: true, SizeBytes: 1024}},
 		StatusValue:      postgresadmin.ServerStatus{Version: "18.7", UptimeSeconds: 60, Connections: 4, MaxConnections: 100, LatencyMS: 0.4, CacheHitPercent: &hit},
 		PooledConfigured: true,
 		PoolerValue:      postgresadmin.PoolerStatus{Version: "1.26.2", PoolMode: "transaction", MaxClients: 200, LatencyMS: 0.1},
@@ -73,7 +72,7 @@ func TestPostgresStatusOfBoth(t *testing.T) {
 		"state": "ok",
 		"metrics": map[string]any{
 			"version": "18.7", "uptime_seconds": 60.0, "connections": 4.0, "max_connections": 100.0, "latency_ms": 0.4,
-			"cache_hit_percent": 99.5, "databases": 1.0, "size_bytes": 1024.0,
+			"cache_hit_percent": 99.5,
 		},
 		// The zeros are answers, so they are there.
 		"pooled": map[string]any{"state": "ok", "metrics": map[string]any{

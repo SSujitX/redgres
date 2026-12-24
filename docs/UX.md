@@ -182,7 +182,7 @@ It answers one question: is everything on this server reachable?
 - The drawing is hidden from screen readers. The list beside it says the same in words.
 - The five services are Redgres state, PostgreSQL direct, PgBouncer, Redis and Tool links. Tool links says whether an address is configured, not whether the tool answers.
 - If the service state cannot be read, the page says so with **Try again** for all of it, and shows no wiring, no recent audit and no quick create.
-- PostgreSQL, PgBouncer and Redis show seven figures each, the version first and the latency last, in the same columns. PostgreSQL and PgBouncer come from one request, Redis from another. If one fails, **Metrics unavailable** and the reason stand in its place, never zeros; a single figure that is not known says **Unknown**.
+- PostgreSQL, PgBouncer and Redis show seven figures each, the version first and the latency last, in the same columns. PostgreSQL and PgBouncer come from one request, Redis from another. If one fails, **Metrics unavailable** and the reason stand in its place, never zeros. The number of databases and their size come from the list of the Databases page, may arrive later than the rest, and say **Unknown** when it fails.
 - If Redis has no ACL file, the page warns that users created here are lost when Redis restarts.
 - **Recent audit** lists the eight newest events. Its failure leaves the rest of the page alone.
 - **Quick create** offers **Create database** only while PostgreSQL direct is reachable. Until that is known its place stays empty.

@@ -21,10 +21,6 @@ type ServerStatus struct {
 	LatencyMS      float64 `json:"latency_ms"`
 	// CacheHitPercent is missing on a server that has not read anything yet.
 	CacheHitPercent *float64 `json:"cache_hit_percent,omitempty"`
-	// Databases and SizeBytes are of the project databases, the same as in their
-	// list. Both are missing when PostgreSQL could not add up the files in time.
-	Databases *int   `json:"databases,omitempty"`
-	SizeBytes *int64 `json:"size_bytes,omitempty"`
 }
 
 // PoolerStatus is what PgBouncer says about itself. Its own console, where the
@@ -87,8 +83,8 @@ func (c PoolCatalog) ServerStatus(ctx context.Context) (ServerStatus, error) {
 	return status, nil
 }
 
-// Status returns the state of PostgreSQL. The databases are left out when only
-// they could not be read.
+// Status says nothing about the size of the databases: to add up their files can
+// take longer than a question about the state may. List does that.
 func (s *Service) Status(ctx context.Context) (ServerStatus, error) {
 	if s == nil || s.catalog == nil {
 		return ServerStatus{}, ErrNotConfigured
@@ -97,18 +93,6 @@ func (s *Service) Status(ctx context.Context) (ServerStatus, error) {
 	if err != nil {
 		return ServerStatus{}, mapCatalogError(err)
 	}
-	rows, err := s.catalog.List(ctx)
-	if err != nil {
-		return status, nil
-	}
-	databases, size := 0, int64(0)
-	for _, row := range rows {
-		if s.policy.Manageable(row) {
-			databases++
-			size += row.SizeBytes
-		}
-	}
-	status.Databases, status.SizeBytes = &databases, &size
 	return status, nil
 }
 

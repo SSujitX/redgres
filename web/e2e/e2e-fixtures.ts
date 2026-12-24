@@ -56,8 +56,6 @@ const POSTGRES_STATUS_BODY = {
     max_connections: 100,
     latency_ms: 0.42,
     cache_hit_percent: 99.42,
-    databases: 2,
-    size_bytes: 25165824,
   },
   pooled: { state: "not_configured" },
   request_id: "00000000000000000000000000000004",

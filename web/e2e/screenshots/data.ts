@@ -109,8 +109,6 @@ const postgresStatus = {
     max_connections: 100,
     latency_ms: 0.38,
     cache_hit_percent: 99.42,
-    databases: databases.length,
-    size_bytes: databases.reduce((sum, database) => sum + database.size_bytes, 0),
   },
   pooled: {
     state: "ok",
