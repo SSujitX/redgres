@@ -38,3 +38,5 @@ jobs:
         run: python3 deploy/tests/changelog_test.py
       - name: interactive selection logic
         run: bash deploy/tests/interactive_logic_test.sh
+      - name: the one command, through a pipe and in a terminal
+        run: bash deploy/tests/one_command_test.sh

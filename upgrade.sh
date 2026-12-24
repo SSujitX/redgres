@@ -18,22 +18,6 @@ HEALTHZ="http://127.0.0.1:8790/api/v1/healthz"
 die() { printf '%b\n' "${RED}Error: $*${NC}" >&2; exit 1; }
 log() { printf '%b\n' "$*"; }
 
-_redgres_load_install_summary() {
-  local _self="${BASH_SOURCE[0]}" _dir
-  # curl | bash: BASH_SOURCE is not a real file. dirname becomes "." and would
-  # source a stale checkout scripts/install-summary.sh from cwd (e.g. ~/redgres).
-  if [[ -n "${_self}" && -f "${_self}" ]]; then
-    _dir="$(cd "$(dirname "${_self}")" 2>/dev/null && pwd || true)"
-    if [[ -n "${_dir}" && -f "${_dir}/scripts/install-summary.sh" ]]; then
-      # shellcheck source=/dev/null
-      source "${_dir}/scripts/install-summary.sh"
-      if declare -F redgres_ensure_domain_secret_env >/dev/null 2>&1; then
-        return 0
-      fi
-    fi
-  fi
-  # shellcheck source=/dev/null
-  source /dev/stdin <<'REDGRES_INSTALL_SUMMARY'
 # REDGRES_INSTALL_SUMMARY_BEGIN
 # Shared install/upgrade finish summary.
 # Canonical source: edit here, then run: ./scripts/sync-install-summary-embed.sh
@@ -1254,6 +1238,7 @@ redgres_install_console_helpers() {
   local dir="$1"
   [[ -f "${dir}/lib/helper_units.sh" ]] || return 0
   (
+    # shellcheck disable=SC2034 # for the files below
     script_dir="${dir}"
     # shellcheck disable=SC1091
     source "${dir}/lib/common.sh"
@@ -1278,14 +1263,14 @@ redgres_missing_connections() {
 
 # ARGS: VERSION [ENV_FILE]. In place of the summary: nothing here is finished yet.
 redgres_print_missing_connections() {
-  local env_file="${2:-/etc/redgres/redgres.env}"
+  local env_file="${2:-/etc/redgres/redgres.env}" server
   printf '\n  \033[0;33m\033[1mRedgres %s is installed, but it does NOT run yet.\033[0m\n' "$1"
   printf '  It needs a PostgreSQL 17 or 18 and a Redis 8.2 or 8.8, and this installer brings neither.\n'
   printf '  Not set in %s: %s\n\n' "${env_file}" "$(redgres_missing_connections "${env_file}")"
   cat <<EOF
-  You have no PostgreSQL and Redis for it? Install everything, as root (sudo -i). That takes over what is here:
+  You have no PostgreSQL and Redis for it? Install everything. That takes over what is here:
 
-    umask 022; cd && git clone https://github.com/SSujitX/redgres.git && cd redgres && ./deploy/install.sh
+    curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash
 
   You have both? PostgreSQL must accept TLS.
   This way has a limit: only the command above sets up the password vault. Without it the console shows
@@ -1320,9 +1305,15 @@ redgres_print_missing_connections() {
     curl -fsS http://127.0.0.1:8790/api/v1/healthz
 
   It does not answer? The reason: sudo journalctl --namespace=+redgres -u redgres -n 20
-  Then open $(redgres_env_value REDGRES_BASE_URL "${env_file}") within 30 minutes after the start.
-
 EOF
+  # What the installers write when they do not know the address: port 8989 is for nobody.
+  if [[ "$(redgres_env_value REDGRES_BOOTSTRAP_ALLOW_FROM "${env_file}")" == 127.0.0.1 ]]; then
+    server="$(redgres_public_ipv4 || true)"
+    printf '  Then, on your own computer: ssh -L 8790:127.0.0.1:8790 root@%s\n' "${server:-SERVER}"
+    printf '  While that is open: http://127.0.0.1:8790\n\n'
+  else
+    printf '  Then open %s within 30 minutes after the start.\n\n' "$(redgres_env_value REDGRES_BASE_URL "${env_file}")"
+  fi
 }
 
 redgres_print_install_summary() {
@@ -1389,7 +1380,7 @@ redgres_print_install_summary() {
 
   if [[ "${channel}" == "stable" ]]; then
     printf '  \033[2mScope:\033[0m control-plane binary only — PostgreSQL, Redis, PgBouncer, and Docker are \033[1mnot\033[0m installed by this script.\n'
-    printf '  \033[2mFull stack:\033[0m on a fresh Ubuntu, Debian or AlmaLinux server, \033[1mgit clone\033[0m as root and run \033[1m./deploy/install.sh\033[0m to also install PostgreSQL and Redis (add --dry-run to preview).\n'
+    printf '  \033[2mEverything:\033[0m on a new server, \033[1minstall.sh\033[0m without --app-only installs PostgreSQL and Redis, too.\n'
     printf '\n'
   elif [[ "${channel}" == "upgrade" ]]; then
     printf '  \033[2mScope:\033[0m application binary upgraded — config and SQLite preserved; PostgreSQL/Redis data only if installed separately.\n'
@@ -1401,12 +1392,18 @@ redgres_print_install_summary() {
   fi
 
   # Once closed, port 8989 never opens again, so nothing below may send anybody there.
-  local printed_open=0 closed=0 sign_in='sign in at bootstrap URL'
+  local printed_open=0 closed=0 ssh_only=0 way='Way back in' allow_from sign_in='sign in at bootstrap URL'
+  allow_from="$(redgres_summary_env_value REDGRES_BOOTSTRAP_ALLOW_FROM "${env_file}")"
+  # What the installers write when they do not know the address: port 8989 is for nobody.
+  if [[ "${allow_from}" == 127.0.0.1 ]]; then
+    ssh_only=1 way='Open      '
+    sign_in="sign in at ${console_url:-http://127.0.0.1:8790 through SSH}"
+  fi
   if ! redgres_bootstrap_port_open && [[ -e "$(dirname "${sqlite:-/var/lib/redgres/redgres.db}")/bootstrap.closed" ]]; then
     closed=1
     sign_in="sign in at ${console_url:-http://127.0.0.1:8790 through SSH}"
   fi
-  if redgres_bootstrap_port_open; then
+  if redgres_bootstrap_port_open && [[ "${ssh_only}" -eq 0 ]]; then
     if [[ -n "${base_url}" ]]; then
       printf '  \033[1mOpen\033[0m       %s\n' "${base_url}"
       printed_open=1
@@ -1424,7 +1421,7 @@ redgres_print_install_summary() {
     printf '  \033[1mConsole\033[0m    %s\n' "${console_url}"
   fi
 
-  if [[ "${printed_open}" -eq 0 && -n "${pub}" && ( "${baddr}" == 0.0.0.0:* || "${baddr}" == [::]:* ) ]]; then
+  if [[ "${printed_open}" -eq 0 && "${ssh_only}" -eq 0 && -n "${pub}" && ( "${baddr}" == 0.0.0.0:* || "${baddr}" == "[::]:"* ) ]]; then
     if redgres_bootstrap_port_open; then
       printf '  \033[1mOpen\033[0m       http://%s:%s\n' "${pub}" "${bport}"
       printed_open=1
@@ -1433,21 +1430,22 @@ redgres_print_install_summary() {
     fi
   fi
 
-  if [[ "${baddr}" == 0.0.0.0:* || "${baddr}" == [::]:* ]]; then
-    local allow_from app_checks=0
-    allow_from="$(redgres_summary_env_value REDGRES_BOOTSTRAP_ALLOW_FROM "${env_file}")"
+  if [[ "${baddr}" == 0.0.0.0:* || "${baddr}" == "[::]:"* ]]; then
+    local app_checks=0
     if redgres_app_checks_bootstrap_source "${opt}/current/redgres"; then
       app_checks=1
     fi
-    if redgres_bootstrap_port_open; then
+    if [[ "${ssh_only}" -eq 1 && "${closed}" -eq 0 ]]; then
+      printf '  \033[0;33mBootstrap\033[0m  Port %s lets nobody in, because your address is not known here.\n' "${bport}"
+    elif redgres_bootstrap_port_open; then
       printf '  \033[0;33mBootstrap\033[0m  Open the printed URL now. Port %s closes for good %s.\n' "${bport}" \
         "$(redgres_bootstrap_closes "$(redgres_summary_env_value REDGRES_BOOTSTRAP_TTL "${env_file}")" "$(redgres_service_started_at)")"
     elif [[ "${closed}" -eq 1 ]]; then
       printf '  \033[0;33mBootstrap\033[0m  Port %s is closed for good.\n' "${bport}"
     fi
-    printf '  \033[0;33mWay back in\033[0m ssh -L 8790:127.0.0.1:8790 root@%s  then open http://127.0.0.1:8790 on your own computer\n' "${pub:-SERVER}"
+    printf '  \033[0;33m%s\033[0m ssh -L 8790:127.0.0.1:8790 root@%s  then open http://127.0.0.1:8790 on your own computer\n' "${way}" "${pub:-SERVER}"
     if [[ "${closed}" -eq 0 ]]; then
-      printf '  \033[0;33mAccess\033[0m     %s\n' "$(redgres_bootstrap_exposure "${allow_from}" "$(redgres_ufw_state)" "${app_checks}")"
+      [[ "${ssh_only}" -eq 1 ]] || printf '  \033[0;33mAccess\033[0m     %s\n' "$(redgres_bootstrap_exposure "${allow_from}" "$(redgres_ufw_state)" "${app_checks}")"
       printf '             Change the IP: REDGRES_BOOTSTRAP_ALLOW_FROM in %s, then systemctl restart redgres (and allow it in %s if on).\n' "${env_file}" "$(redgres_firewall_name)"
     fi
   fi
@@ -1459,7 +1457,7 @@ redgres_print_install_summary() {
     printf '  \033[0;33mDomain\033[0m     This install has no tunnel connector (cloudflared) and no certificate helper.\n'
     printf '             Domain & Network can create the DNS records, tunnel, and Access apps at Cloudflare, but the\n'
     printf '             hostnames will not reach this server and it cannot issue or renew certificates.\n'
-    printf '             For a working domain use the full stack: git clone, then ./deploy/install.sh as root.\n'
+    printf '             A working domain needs the full installation: install.sh without --app-only.\n'
   fi
   printf '\n'
   if [[ "${owner_ok}" -eq 1 ]]; then
@@ -1484,10 +1482,10 @@ redgres_print_install_summary() {
   printf '\n'
 }
 # REDGRES_INSTALL_SUMMARY_END
-REDGRES_INSTALL_SUMMARY
-}
-_redgres_load_install_summary
 
+# With curl | bash nothing may run before the last line has arrived: bash reads a group in
+# braces to its end first.
+{
 [[ "${EUID}" -eq 0 ]] || die "Run with sudo"
 REPAIR=0
 EXPECT=""
@@ -1578,3 +1576,4 @@ redgres_apply_release_transaction "${WORKDIR}" "${ASSET}" "${REPAIR}" ||
   die "upgrade failed; the previous release was restored if there was one. Fix the problem above and run the same command again."
 
 redgres_print_install_summary "${VERSION}" upgrade
+}

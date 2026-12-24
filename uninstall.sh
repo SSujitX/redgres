@@ -2683,6 +2683,6 @@ else
     printf '%b\n' "  ${YELLOW}Other computers can still connect to PostgreSQL${NC} (5432 and 6432, firewall rules with the comment redgres-database)."
     printf '%b\n' "  ${DIM}Close it by hand: docs/OPERATIONS.md, \"PostgreSQL for other computers\"${NC}"
   fi
-  printf '%b\n' "  ${DIM}Reinstall the application with the same data: curl -fsSL .../install.sh | sudo bash${NC}"
+  printf '%b\n' "  ${DIM}Reinstall the application with the same data: curl -fsSL .../install.sh | sudo bash -s -- --app-only${NC}"
 fi
 printf '%b\n' ""
