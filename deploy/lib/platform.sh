@@ -104,8 +104,13 @@ redgres_package_candidate() {
   if redgres_is_rhel; then redgres_dnf_candidate "$1"; else redgres_apt_candidate "$1"; fi
 }
 
+# Everything that comes with it goes into a record (state.sh), for the uninstall.
 redgres_package_install() {
-  if redgres_is_rhel; then redgres_dnf_install "$1"; else redgres_apt_install "$1"; fi
+  local rc=0
+  redgres_record_start
+  if redgres_is_rhel; then redgres_dnf_install "$1" || rc=$?; else redgres_apt_install "$1" || rc=$?; fi
+  redgres_record_end "$1"
+  return "${rc}"
 }
 
 redgres_package_installed() {

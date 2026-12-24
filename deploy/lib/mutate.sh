@@ -799,6 +799,7 @@ redgres_generic_hostname() {
 
 redgres_maybe_set_hostname() {
   local current
+  redgres_record_before
   current="$(/usr/bin/hostname -s 2>/dev/null || /usr/bin/hostname 2>/dev/null || true)"
   if ! redgres_generic_hostname; then
     redgres_log "hostname kept (${current})"
