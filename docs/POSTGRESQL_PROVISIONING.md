@@ -52,7 +52,7 @@ Fresh mode performs these stages:
 1. verify the system and architecture and confirm that no existing data-bearing cluster or conflicting data directory will be touched;
 2. configure a reviewed package source and key only when needed;
 3. resolve the selected supported major to exact release-pinned PostgreSQL server, client, and contrib packages;
-4. create one named cluster with explicit data/config paths and record its system identifier;
+4. create one named cluster with explicit data/config paths, encoding UTF-8 and locale `C.UTF-8` (never the language of the shell that runs the installer), and record its system identifier;
 5. apply the TLS, SCRAM, protected-role, listener and backup baseline before opening public firewall rules;
 6. install only extension packages selected by the operator and supported by the release manifest;
 7. merge selected preload libraries, validate configuration, restart once if required and approved;

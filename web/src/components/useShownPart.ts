@@ -6,6 +6,22 @@ export function showPart(heading: HTMLElement | null | undefined) {
   heading?.scrollIntoView?.({ block: "start" });
 }
 
+/** Where the page and the heading in it were left. */
+type Place = { scroll: number; top: number };
+
+function placeOf(heading: HTMLElement | null): Place {
+  return { scroll: window.scrollY, top: heading ? heading.getBoundingClientRect().top : NaN };
+}
+
+/**
+ * When something grows above, some browsers leave the page where it is and others move it
+ * along, so that the heading stays. After scrolling by hand neither is where it was.
+ */
+function isWhereItWas(heading: HTMLElement, left: Place): boolean {
+  const now = placeOf(heading);
+  return now.scroll === left.scroll || Math.abs(now.top - left.top) < 1;
+}
+
 /**
  * Shows the part of a page that another page led to, by the id of its heading. A part that is
  * not there yet gets the focus when it comes, and until then the title of the page has it.
@@ -13,7 +29,7 @@ export function showPart(heading: HTMLElement | null | undefined) {
  * `arrived` changes with every answer that brings something onto the page.
  */
 export function useShownPart(pageRef: RefObject<HTMLElement | null>, id: string | null, focusNonce: number, arrived: number) {
-  const leftAt = useRef<number | null>(null);
+  const leftAt = useRef<Place | null>(null);
   const waits = useRef(false);
   const find = () => (id ? (pageRef.current?.querySelector<HTMLElement>(`#${id}`) ?? null) : null);
 
@@ -28,12 +44,12 @@ export function useShownPart(pageRef: RefObject<HTMLElement | null>, id: string 
       }
     }
     showPart(heading);
-    leftAt.current = id === null ? null : window.scrollY;
+    leftAt.current = id === null ? null : placeOf(heading);
   }, [pageRef, id, focusNonce]);
 
   useLayoutEffect(() => {
     const heading = find();
-    if (!heading || leftAt.current !== window.scrollY) {
+    if (!heading || !leftAt.current || !isWhereItWas(heading, leftAt.current)) {
       return;
     }
     if (waits.current) {
@@ -42,7 +58,7 @@ export function useShownPart(pageRef: RefObject<HTMLElement | null>, id: string 
     } else {
       heading.scrollIntoView?.({ block: "start" });
     }
-    leftAt.current = window.scrollY;
+    leftAt.current = placeOf(heading);
     // Only an answer that arrives moves what is below it.
   }, [arrived]);
 }

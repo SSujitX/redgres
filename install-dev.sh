@@ -1268,6 +1268,56 @@ redgres_install_console_helpers() {
 # print_install_summary VERSION CHANNEL [MODE]
 # CHANNEL: stable | dev | upgrade
 # MODE: unchanged (dev only — already on this version, restarted)
+redgres_missing_connections() {
+  local key missing=''
+  for key in REDGRES_POSTGRES_HOST REDGRES_POSTGRES_DATABASE REDGRES_POSTGRES_USER REDGRES_POSTGRES_PASSWORD_FILE REDGRES_REDIS_ADMIN_URL_FILE; do
+    [[ -n "$(redgres_env_value "${key}" "${1:-/etc/redgres/redgres.env}")" ]] || missing+=" ${key}"
+  done
+  printf '%s' "${missing# }"
+}
+
+# ARGS: VERSION [ENV_FILE]. In place of the summary: nothing here is finished yet.
+redgres_print_missing_connections() {
+  local env_file="${2:-/etc/redgres/redgres.env}"
+  printf '\n  \033[0;33m\033[1mRedgres %s is installed, but it does NOT run yet.\033[0m\n' "$1"
+  printf '  It needs a PostgreSQL 17 or 18 and a Redis 8.2 or 8.8, and this installer brings neither.\n'
+  printf '  Not set in %s: %s\n\n' "${env_file}" "$(redgres_missing_connections "${env_file}")"
+  cat <<EOF
+  You have no PostgreSQL and Redis for it? Install everything, as root (sudo -i). That takes over what is here:
+
+    umask 022; cd && git clone https://github.com/SSujitX/redgres.git && cd redgres && ./deploy/install.sh
+
+  You have both? PostgreSQL must accept TLS, and the user must be an administrator.
+
+  1. Two files that only Redgres can read. The first holds the password, the second one line
+     like redis://default:PASSWORD@127.0.0.1:6379/0 (rediss:// when Redis is on another server):
+
+    sudo install -o redgres -g redgres -m 600 /dev/null /etc/redgres/postgres.pass
+    sudo install -o redgres -g redgres -m 600 /dev/null /etc/redgres/redis.url
+    sudo nano /etc/redgres/postgres.pass
+    sudo nano /etc/redgres/redis.url
+
+  2. These lines in ${env_file}, with your values:
+
+    REDGRES_POSTGRES_HOST=127.0.0.1
+    REDGRES_POSTGRES_PORT=5432
+    REDGRES_POSTGRES_DATABASE=postgres
+    REDGRES_POSTGRES_USER=postgres
+    REDGRES_POSTGRES_PASSWORD_FILE=/etc/redgres/postgres.pass
+    REDGRES_REDIS_ADMIN_URL_FILE=/etc/redgres/redis.url
+
+  3. The owner of the console, then the start. The last command answers "status":"ok" when it runs:
+
+    sudo /opt/redgres/current/redgres create-owner --username admin --sqlite-path /var/lib/redgres/redgres.db
+    sudo systemctl enable --now redgres
+    curl -fsS http://127.0.0.1:8790/api/v1/healthz
+
+  It does not answer? The reason: sudo journalctl --namespace=+redgres -u redgres -n 20
+  Then open $(redgres_env_value REDGRES_BASE_URL "${env_file}") within 30 minutes after the start.
+
+EOF
+}
+
 redgres_print_install_summary() {
   local version="$1" channel="${2:-stable}" mode="${3:-}"
   local listen pub boot_url console_url health_ok="" svc="" owner_ok=0 bport
@@ -1389,7 +1439,7 @@ redgres_print_install_summary() {
   fi
 
   if redgres_tls_helper_installed; then
-    printf '  \033[2mDomain & TLS:\033[0m System → Domain & Network in the console.\n'
+    printf '  \033[2mDomain & TLS:\033[0m Server → Domain & Network in the console.\n'
   else
     domain_step=''
     printf '  \033[0;33mDomain\033[0m     This install has no tunnel connector (cloudflared) and no certificate helper.\n'
@@ -1405,7 +1455,7 @@ redgres_print_install_summary() {
   else
     printf '  \033[1mNext\033[0m       create owner:\n'
     printf '    %s/current/redgres create-owner --username admin --sqlite-path /var/lib/redgres/redgres.db\n' "${opt}"
-    printf '  \033[2mThen\033[0m       sign in at bootstrap URL → configure PostgreSQL/Redis in Settings%s.\n' "${domain_step}"
+    printf '  \033[2mThen\033[0m       sign in at bootstrap URL%s.\n' "${domain_step}"
   fi
   printf '\n'
   if [[ -f /etc/systemd/system/redgres-terminal.socket ]]; then
@@ -1486,6 +1536,10 @@ install_build_local() {
   ensure_env_file
   write_unit
   systemctl daemon-reload
+  if [[ -n "$(redgres_missing_connections "${ETC_ROOT}/redgres.env")" ]]; then
+    redgres_print_missing_connections "${VERSION}" "${ETC_ROOT}/redgres.env"
+    exit 1
+  fi
   systemctl enable redgres.service >/dev/null 2>&1 || true
   systemctl restart redgres.service
   redgres_install_console_helpers "${WORKDIR}/src/deploy" ||

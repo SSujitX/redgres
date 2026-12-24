@@ -568,6 +568,8 @@ redgres_stage_release_dir() {
     /usr/bin/cp -r --no-preserve=ownership -- "${staging}/installer" "${incoming}/installer"
     /usr/bin/chmod 0755 "${incoming}/installer/install.sh"
   fi
+  # On the disk before its name is: a server can lose power at any moment.
+  /usr/bin/sync -f "${incoming}" 2>/dev/null || true
   /usr/bin/mv -T -- "${incoming}" "${dest}"
 }
 
@@ -575,6 +577,63 @@ redgres_stage_release_dir() {
 redgres_release_state_folder() {
   [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_set_state_folder >/dev/null 2>&1 || return 0
   redgres_set_state_folder "$1"
+}
+
+# ARGS: [UNIT...]. The web process can have ended them, or the way back stopped them.
+# What the owner turned off stays off; the first three belong to every full server.
+redgres_start_triggers() {
+  local unit
+  for unit in cloudflared-redgres.path redgres-tls-issue.path redgres-bootstrap-ufw-remove.path "$@"; do
+    systemctl cat "${unit}" >/dev/null 2>&1 || continue
+    [[ " $* " != *" ${unit} "* ]] || systemctl is-enabled --quiet "${unit}" 2>/dev/null || continue
+    redgres_start_trigger "${unit}" || true
+  done
+}
+
+# ARGS: PREVIOUS_RELEASE [REPAIR_BACKUP REPAIR_DEST]. Stays when the server loses
+# power, or the run is killed, between here and redgres_forget_unfinished.
+redgres_note_unfinished() {
+  local file="${REDGRES_OPT_ROOT}/.unfinished"
+  [[ -n "$1" ]] || return 0
+  if (umask 077; printf '%s\n' "$1" "${2:-}" "${3:-}" >"${file}.next") && /usr/bin/mv -fT -- "${file}.next" "${file}"; then
+    /usr/bin/sync -f "${file}" 2>/dev/null || true
+  fi
+}
+
+redgres_forget_unfinished() {
+  /usr/bin/rm -f -- "${REDGRES_OPT_ROOT}/.unfinished"
+}
+
+# First step of an update or rollback. After one that was cut off, `current` can lead to
+# a release that does not start, or nowhere: then the one before it comes back.
+redgres_recover_unfinished() {
+  local file="${REDGRES_OPT_ROOT}/.unfinished" link previous='' backup='' dest=''
+  REDGRES_UNFINISHED=0
+  [[ -f "${file}" ]] || return 0
+  link="$(redgres_opt_current_link)"
+  { IFS= read -r previous; IFS= read -r backup; IFS= read -r dest; } <"${file}" || true
+  if redgres_probe_healthz 15; then
+    if [[ -z "${backup}" && "$(/usr/bin/readlink -f "${link}" 2>/dev/null || true)" == "${previous}" ]]; then
+      redgres_forget_unfinished
+      return 0
+    fi
+    [[ -z "${backup}" ]] || /usr/bin/rm -rf -- "${backup}"
+    REDGRES_UNFINISHED=1
+    redgres_log 'the last update or rollback was cut off, but the release it brought works'
+    return 0
+  fi
+  redgres_log "the last update or rollback was cut off, and Redgres does not run. First the release before it comes back: ${previous##*/}"
+  if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]]; then
+    systemctl stop redgres.service >/dev/null 2>&1 || true
+    redgres_clear_requests
+  fi
+  REDGRES_UPDATE_REPAIR_BACKUP="${backup}" REDGRES_UPDATE_REPAIR_DEST="${dest}"
+  redgres_restore_repaired_release || true
+  if redgres_restore_previous_release "${previous}" "${link}"; then
+    redgres_forget_unfinished
+  else
+    redgres_log "${previous##*/} does not run either; going on"
+  fi
 }
 
 redgres_restore_previous_release() {
@@ -591,9 +650,7 @@ redgres_restore_previous_release() {
     systemctl restart redgres.service || return 1
     # It read its settings long ago: those of today can keep it down as well.
     redgres_answers || rc=1
-    if systemctl cat redgres-tls-issue.path >/dev/null 2>&1; then
-      redgres_start_trigger redgres-tls-issue.path || true
-    fi
+    redgres_start_triggers redgres-access.path redgres-care.path redgres-logs-tidy.path
   fi
   return "${rc}"
 }
@@ -649,8 +706,11 @@ redgres_update_on_exit() {
   if [[ "${REDGRES_UPDATE_GUARD:-0}" == "1" ]]; then
     redgres_log 'update did not finish; restoring the previous release'
     redgres_restore_repaired_release || true
-    redgres_restore_previous_release "${REDGRES_UPDATE_PREVIOUS}" "${REDGRES_UPDATE_CURRENT_LINK}" ||
+    if redgres_restore_previous_release "${REDGRES_UPDATE_PREVIOUS}" "${REDGRES_UPDATE_CURRENT_LINK}"; then
+      redgres_forget_unfinished
+    else
       redgres_log 'no working previous release could be restored'
+    fi
   fi
   rm -rf -- "${REDGRES_UPDATE_STAGING}"
   if declare -F redgres_live_install_on_exit >/dev/null 2>&1 && [[ "${REDGRES_LIVE_INSTALL_ACTIVE:-0}" == "1" ]]; then
@@ -704,8 +764,9 @@ redgres_update_apply() {
   local staging version dest binary_src version_src previous='' current_link releases_dir
 
   redgres_lock_releases
-  redgres_update_verify_checksum "${release_path}"
   redgres_env_sane
+  redgres_recover_unfinished
+  redgres_update_verify_checksum "${release_path}"
 
   releases_dir="$(redgres_opt_releases_dir)"
   current_link="$(redgres_opt_current_link)"
@@ -737,6 +798,8 @@ redgres_update_apply() {
   dest="${releases_dir}/${version}"
   [[ ! -L "${dest}" ]] || redgres_die 'release version directory is not trusted'
   if [[ -n "${previous}" && "${previous}" == "$(/usr/bin/readlink -f "${dest}" 2>/dev/null || true)" ]]; then
+    # The helpers of the console may be missing yet.
+    [[ "${REDGRES_UNFINISHED}" -ne 1 ]] || repair=1
     if [[ "${repair}" -ne 1 ]] && ! redgres_probe_healthz 5; then
       redgres_log 'this version is installed but not healthy; repairing it'
       repair=1
@@ -816,6 +879,9 @@ UNCHANGED
   if [[ "${repair}" -eq 1 ]]; then
     REDGRES_UPDATE_REPAIR_DEST="${dest}"
     REDGRES_UPDATE_REPAIR_BACKUP="$(/usr/bin/mktemp -u "${dest}.before-repair.XXXXXX")"
+  fi
+  redgres_note_unfinished "${previous}" "${REDGRES_UPDATE_REPAIR_BACKUP}" "${REDGRES_UPDATE_REPAIR_DEST}"
+  if [[ "${repair}" -eq 1 ]]; then
     /usr/bin/mv -T -- "${dest}" "${REDGRES_UPDATE_REPAIR_BACKUP}"
     redgres_stage_release_dir "${dest}" "${binary_src}" "${version_src}" "${staging}"
   fi
@@ -873,6 +939,7 @@ UNCHANGED
     redgres_sync_helper_units "${REDGRES_OPT_ROOT}/current/redgres" ||
       redgres_log 'Terminal, Logs, Updates and database access of the console: NOT set up. The application itself is updated; run the same command with --repair to try again'
   fi
+  redgres_forget_unfinished
   # A subshell, because the update is done: nothing in here may end the run.
   ( redgres_prune_releases "${previous}" ) ||
     redgres_log "old releases: NOT removed; see ${releases_dir}"
@@ -906,6 +973,7 @@ redgres_rollback_apply() {
   redgres_rollback_version_ok "${version}" || redgres_die '--to must be a path-safe version token'
   redgres_lock_releases
   redgres_env_sane
+  redgres_recover_unfinished
   dest="$(redgres_opt_releases_dir)/${version}"
   [[ -d "${dest}" && -x "${dest}/redgres" ]] || redgres_die 'rollback target release is missing'
   current_link="$(redgres_opt_current_link)"
@@ -926,10 +994,11 @@ redgres_rollback_apply() {
     fi
     redgres_env_sane
     redgres_clear_requests
+    redgres_note_unfinished "${current_previous}"
     REDGRES_ROLLBACK_GUARD=1
     REDGRES_ROLLBACK_PREVIOUS="${current_previous}"
     REDGRES_ROLLBACK_CURRENT_LINK="${current_link}"
-    trap 'rc=$?; if [[ "${REDGRES_ROLLBACK_GUARD:-0}" == "1" ]]; then redgres_restore_previous_release "${REDGRES_ROLLBACK_PREVIOUS}" "${REDGRES_ROLLBACK_CURRENT_LINK}" || true; fi; exit "${rc}"' EXIT
+    trap 'rc=$?; if [[ "${REDGRES_ROLLBACK_GUARD:-0}" == "1" ]]; then redgres_restore_previous_release "${REDGRES_ROLLBACK_PREVIOUS}" "${REDGRES_ROLLBACK_CURRENT_LINK}" && redgres_forget_unfinished || true; fi; exit "${rc}"' EXIT
     if ! redgres_restore_rollback_runtime "${dest}"; then
       redgres_die 'rollback target lacks a version-matched config and TLS-helper snapshot'
     fi
@@ -940,9 +1009,7 @@ redgres_rollback_apply() {
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload || true
     systemctl restart redgres.service || redgres_die 'systemd restart failed after rollback'
-    if systemctl cat redgres-tls-issue.path >/dev/null 2>&1; then
-      redgres_start_trigger redgres-tls-issue.path || true
-    fi
+    redgres_start_triggers
   fi
   redgres_answers || redgres_die 'health gate failed after rollback. What it wrote: journalctl --namespace=+redgres -u redgres. If it names a REDGRES_ setting, correct that line in /etc/redgres/redgres.env and try again'
   REDGRES_ROLLBACK_GUARD=0
@@ -951,6 +1018,7 @@ redgres_rollback_apply() {
     redgres_sync_backup_units "${dest}/redgres" || redgres_log 'daily backup: NOT set up'
     redgres_sync_helper_units "${dest}/redgres" || redgres_log 'Terminal, Logs, Updates and database access of the console: NOT set up'
   fi
+  redgres_forget_unfinished
   cat <<'EOF'
 Rollback applied:
 symlink: switched
