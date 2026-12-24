@@ -183,6 +183,13 @@
   padding: 0 0 18px 38px;
 }
 
+/* The picture on the left takes room here. Three columns still hold every label. */
+@media (min-width: 1024px) {
+  .service-facts {
+    grid-template-columns: repeat(auto-fill, minmax(max(108px, (100% - 3 * var(--space-4)) / 4), 1fr));
+  }
+}
+
 .service-facts dt {
   color: var(--muted);
   font-size: var(--text-xs);

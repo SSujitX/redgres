@@ -290,6 +290,7 @@ test("the figures of the services stand below each other and inside the page, al
         };
       });
       expect(new Set(found.columns).size, `${width} ${found.columns.join(" | ")}`).toBe(1);
+      expect(found.columns[0].split(" ").length, `${width}`).toBeGreaterThanOrEqual(width < 1024 ? 2 : 3);
       expect(found.outside, `${width}`).toEqual([]);
       expect(found.scrolls, `${width}`).toBeLessThanOrEqual(0);
     }
