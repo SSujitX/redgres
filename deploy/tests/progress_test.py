@@ -322,7 +322,8 @@ def started_as_the_root_script_does(server):
     lines_with(screen, "✗ Redis 8.2", "Stopped with Ctrl+C.", "\n  curl -fsSL https://example.org/install.sh | sudo bash\n")
     assert status == 130, status
     again = server.start(starter=starter)
-    again.wait("Waiting for your account")
+    # The whole installation lies before it, which takes a while on a busy computer.
+    again.wait("Waiting for your account", 60)
     (server.box / "owner").touch()
     again.wait("Redgres password:")
     again.type("right\r")
@@ -499,7 +500,7 @@ def everything_visible(server):
 @case
 def the_terminal_of_the_console(server):
     screen = server.start("--yes", "--terminal", "yes")
-    screen.wait("Waiting for your account")
+    screen.wait("Waiting for your account", 60)
     server.save(screen, "waiting-for-account")
     lines_with(screen, "Ctrl+C ends")
     (server.box / "owner").touch()
@@ -519,7 +520,7 @@ def the_terminal_of_the_console(server):
 @case
 def ctrl_c_while_it_waits_for_the_account(server):
     screen = server.start("--yes", "--terminal", "yes")
-    screen.wait("Waiting for your account")
+    screen.wait("Waiting for your account", 60)
     screen.type(CTRL_C)
     assert screen.finish() == 0, screen.text()
     lines_with(screen, LINK, "The terminal stays off. This turns it on:", "redgres terminal on")
