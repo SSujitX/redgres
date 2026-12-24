@@ -58,7 +58,7 @@
 
 <table>
   <tr>
-    <td colspan="2"><a href="docs/images/overview-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.webp"><img src="docs/images/overview-light.webp" alt="Overview of the console: Redgres in the middle with a line to PostgreSQL, PgBouncer, Redis and the tools, each reachable, the numbers of Redis, and the last events of the audit log" width="1440"></picture></a><br><strong>Overview</strong><br>What runs, whether it answers, and what happened last</td>
+    <td colspan="2"><a href="docs/images/overview-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.webp"><img src="docs/images/overview-light.webp" alt="Overview of the console: Redgres in the middle with a line to PostgreSQL, PgBouncer, Redis and the tools, each reachable and with its version and figures, and the last events of the audit log" width="1440"></picture></a><br><strong>Overview</strong><br>What runs, whether it answers, and what happened last</td>
   </tr>
   <tr>
     <td width="50%" valign="top"><a href="docs/images/database-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/database-dark.webp"><img src="docs/images/database-light.webp" alt="The database shop, opened: its size, the direct and the pooled connection URL with the password hidden, and its twelve tables with their number of rows" width="1440"></picture></a><br><strong>A database</strong><br>Its size, its connection URLs and its tables</td>

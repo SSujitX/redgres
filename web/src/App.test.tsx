@@ -1097,6 +1097,9 @@ function unknownApi(url: string) {
   if (isConnectionUrl(url)) {
     return postgresConnectionAbsent();
   }
+  if (url === "/api/v1/postgres/status") {
+    return jsonResponse(200, { state: "not_configured", pooled: { state: "not_configured" } });
+  }
   if (isRedisStatusUrl(url)) {
     return disconnectedRedisStatus();
   }

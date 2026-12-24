@@ -1,0 +1,101 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/SSujitX/redgres/internal/config"
+	"github.com/SSujitX/redgres/internal/postgresadmin"
+)
+
+func getPostgresStatus(t *testing.T, srv *Server) map[string]any {
+	t.Helper()
+	seedOwner(t, srv)
+	h := srv.Handler()
+	cookie, csrf := login(t, h)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, authed(http.MethodGet, "/api/v1/postgres/status", cookie, csrf, ""))
+	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("status = %d cache = %q body = %s", rec.Code, rec.Header().Get("Cache-Control"), rec.Body.Bytes())
+	}
+	for _, leak := range []string{"canary-secret", "10.0.0.1", "password="} {
+		if strings.Contains(rec.Body.String(), leak) {
+			t.Fatalf("leaked %q in %s", leak, rec.Body.Bytes())
+		}
+	}
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if id, _ := body["request_id"].(string); !requestIDOK(id) {
+		t.Fatalf("request_id = %q", id)
+	}
+	delete(body, "request_id")
+	return body
+}
+
+func postgresStatusServer(t *testing.T, catalog *postgresadmin.MemoryCatalog) *Server {
+	t.Helper()
+	return testServerWithPostgres(t, postgresadmin.NewService(catalog, postgresadmin.NewPolicy(config.Config{})))
+}
+
+func TestPostgresStatusRequiresSession(t *testing.T) {
+	srv, _ := testServer(t, nil)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/postgres/status", nil))
+	if rec.Code != http.StatusUnauthorized || strings.Contains(rec.Body.String(), `"state"`) {
+		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.Bytes())
+	}
+}
+
+func TestPostgresStatusNotConfigured(t *testing.T) {
+	srv, _ := testServer(t, nil)
+	want := map[string]any{"state": "not_configured", "pooled": map[string]any{"state": "not_configured"}}
+	if got := getPostgresStatus(t, srv); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestPostgresStatusOfBoth(t *testing.T) {
+	hit := 99.5
+	got := getPostgresStatus(t, postgresStatusServer(t, &postgresadmin.MemoryCatalog{
+		Rows:             []postgresadmin.CatalogRow{{Name: "shop", Owner: "shop_app", AllowConn: true, SizeBytes: 1024}},
+		StatusValue:      postgresadmin.ServerStatus{Version: "18.7", UptimeSeconds: 60, Connections: 4, MaxConnections: 100, LatencyMS: 0.4, CacheHitPercent: &hit},
+		PooledConfigured: true,
+		PoolerValue:      postgresadmin.PoolerStatus{Version: "1.26.2", PoolMode: "transaction", MaxClients: 200, LatencyMS: 0.1},
+	}))
+	want := map[string]any{
+		"state": "ok",
+		"metrics": map[string]any{
+			"version": "18.7", "uptime_seconds": 60.0, "connections": 4.0, "max_connections": 100.0, "latency_ms": 0.4,
+			"cache_hit_percent": 99.5, "databases": 1.0, "size_bytes": 1024.0,
+		},
+		// The zeros are answers, so they are there.
+		"pooled": map[string]any{"state": "ok", "metrics": map[string]any{
+			"version": "1.26.2", "pool_mode": "transaction", "clients": 0.0, "max_clients": 200.0,
+			"server_connections": 0.0, "waiting_clients": 0.0, "queries_per_second": 0.0, "latency_ms": 0.1,
+		}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got  %v\nwant %v", got, want)
+	}
+}
+
+func TestPostgresStatusOneFailsAlone(t *testing.T) {
+	canary := errors.New("password=canary-secret host=10.0.0.1")
+	unavailable := map[string]any{"state": "unavailable", "reason": "unreachable"}
+
+	got := getPostgresStatus(t, postgresStatusServer(t, &postgresadmin.MemoryCatalog{StatusErr: canary, PooledConfigured: true}))
+	if pooled, _ := got["pooled"].(map[string]any); got["state"] != "unavailable" || got["metrics"] != nil || pooled["state"] != "ok" {
+		t.Fatalf("without PostgreSQL: %v", got)
+	}
+	got = getPostgresStatus(t, postgresStatusServer(t, &postgresadmin.MemoryCatalog{PooledConfigured: true, PingPooledErr: canary}))
+	if got["state"] != "ok" || !reflect.DeepEqual(got["pooled"], unavailable) {
+		t.Fatalf("without PgBouncer: %v", got)
+	}
+}

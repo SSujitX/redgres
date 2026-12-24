@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -246,5 +247,55 @@ func TestDiscard(t *testing.T) {
 		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("still there, %v", err)
 		}
+	}
+}
+
+func TestChmodRegular(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "state-wal")
+	if err := ChmodRegular(path, 0o600); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("missing file: %v", err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "folder"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := ChmodRegular(filepath.Join(dir, "folder"), 0o600); !errors.Is(err, ErrNotRegular) {
+		t.Fatalf("folder: %v", err)
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	for _, before := range []fs.FileMode{0o644, 0o600, 0o400, 0o777} {
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, before); err != nil {
+			t.Fatal(err)
+		}
+		if err := ChmodRegular(path, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatalf("%v became %v (%v)", before, info.Mode().Perm(), err)
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	target := filepath.Join(dir, "target")
+	if err := os.WriteFile(target, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(target, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
+	}
+	if err := ChmodRegular(path, 0o600); !errors.Is(err, ErrNotRegular) {
+		t.Fatalf("link: %v", err)
+	}
+	if info, err := os.Stat(target); err != nil || info.Mode().Perm() != 0o644 {
+		t.Fatalf("the file behind the link was changed: %v %v", info, err)
 	}
 }

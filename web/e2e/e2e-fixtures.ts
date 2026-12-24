@@ -47,6 +47,22 @@ const STATUS_BODY = {
   request_id: "00000000000000000000000000000002",
 };
 
+const POSTGRES_STATUS_BODY = {
+  state: "ok",
+  metrics: {
+    version: "18.7",
+    uptime_seconds: 3600,
+    connections: 4,
+    max_connections: 100,
+    latency_ms: 0.42,
+    cache_hit_percent: 99.42,
+    databases: 2,
+    size_bytes: 25165824,
+  },
+  pooled: { state: "not_configured" },
+  request_id: "00000000000000000000000000000004",
+};
+
 const REDIS_STATUS_BODY = {
   state: "ok",
   metrics: {
@@ -230,6 +246,11 @@ async function interceptShellAPIs(page: Page) {
   // Platform status
   await page.route(/\/api\/v1\/status(\?.*)?$/, (route) =>
     jsonRoute(route, "GET", STATUS_BODY),
+  );
+
+  // What PostgreSQL and PgBouncer say about themselves
+  await page.route("**/api/v1/postgres/status", (route) =>
+    jsonRoute(route, "GET", POSTGRES_STATUS_BODY),
   );
 
   // Redis status/metrics

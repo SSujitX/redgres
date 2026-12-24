@@ -26,7 +26,11 @@ func Open(path string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer stateFile.Close()
+	// From here on this process must not open the database or the files beside it
+	// again, not even to look at them. Closing any descriptor of a file takes away
+	// every POSIX lock that the process has on it, those of SQLite too. The next
+	// `redgres` command then believes that it is alone and deletes the write-ahead
+	// log that the service still writes to.
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite: %w", err)
@@ -44,7 +48,7 @@ func Open(path string) (*sql.DB, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("enable wal: %w", err)
 	}
-	if err := securefile.VerifyRegularPath(path, stateFile); err != nil {
+	if err := securefile.VerifySameRegular(path, stateFile); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("verify sqlite file: %w", err)
 	}
@@ -65,7 +69,9 @@ func validatePath(path string) error {
 	return nil
 }
 
-func prepareStatePath(path string) (*os.File, error) {
+// prepareStatePath makes the file of the database, private to this account, and says
+// which file it is. It is closed again, because SQLite opens it next.
+func prepareStatePath(path string) (os.FileInfo, error) {
 	dir := filepath.Dir(path)
 	var f *os.File
 	var err error
@@ -82,23 +88,25 @@ func prepareStatePath(path string) (*os.File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create sqlite file: %w", err)
 	}
+	defer f.Close()
 	if dir != "." && dir != "" {
 		if err := restrictStateDirectory(dir); err != nil {
-			_ = f.Close()
 			return nil, err
 		}
 	}
 	if err := f.Chmod(0o600); err != nil && !ignorePermission(err) {
-		_ = f.Close()
 		return nil, fmt.Errorf("restrict sqlite file: %w", err)
 	}
 	for _, suffix := range stateSidecarSuffixes {
-		if err := chmodIfExist(path+suffix, 0o600); err != nil {
-			_ = f.Close()
+		if err := restrictIfExist(path + suffix); err != nil {
 			return nil, err
 		}
 	}
-	return f, nil
+	info, err := f.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("inspect sqlite file: %w", err)
+	}
+	return info, nil
 }
 
 func isProductionStatePath(path string) bool {
@@ -148,31 +156,21 @@ func restrictStateDirectory(path string) error {
 }
 
 func restrictStateFiles(path string) error {
-	if err := chmodIfExist(path, 0o600); err != nil {
+	if err := restrictIfExist(path); err != nil {
 		return err
 	}
 	for _, suffix := range stateSidecarSuffixes {
-		if err := chmodIfExist(path+suffix, 0o600); err != nil {
+		if err := restrictIfExist(path + suffix); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func chmodIfExist(path string, mode os.FileMode) error {
-	file, err := securefile.OpenRegular(path, os.O_RDWR, 0)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		return fmt.Errorf("inspect %s: %w", filepath.Base(path), err)
-	}
-	defer file.Close()
-	if err := file.Chmod(mode); err != nil && !ignorePermission(err) {
+func restrictIfExist(path string) error {
+	err := securefile.ChmodRegular(path, 0o600)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) && !ignorePermission(err) {
 		return fmt.Errorf("restrict %s: %w", filepath.Base(path), err)
-	}
-	if err := securefile.VerifyRegularPath(path, file); err != nil {
-		return fmt.Errorf("verify %s: %w", filepath.Base(path), err)
 	}
 	return nil
 }

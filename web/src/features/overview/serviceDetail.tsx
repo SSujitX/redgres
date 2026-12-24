@@ -1,0 +1,206 @@
+import type { PostgresStatusPayload } from "../../api/postgres";
+import type { RedisStatusPayload } from "../../api/redis";
+import type { Tone } from "../../components/serviceStatus";
+import { displayText } from "../../text/displayText";
+import { formatBytes } from "../../text/formatBytes";
+
+/** What a service says about itself, below its name on Overview. */
+export type ServiceDetail =
+  | { kind: "none" }
+  | { kind: "not_configured" }
+  | { kind: "ok"; facts: string[]; warning?: string }
+  | { kind: "degraded"; reasonCopy: string | null };
+
+export type DetailedService = "postgres_direct" | "pgbouncer" | "redis";
+
+// Seven each, the version first and the latency last, so that they stand below
+// each other.
+const FACTS: Record<DetailedService, readonly string[]> = {
+  postgres_direct: ["Version", "Uptime", "Connections / max", "Cache hits", "Databases", "Size", "Latency"],
+  pgbouncer: ["Version", "Pool mode", "Clients / max", "Server connections", "Queries/s", "Waiting clients", "Latency"],
+  redis: ["Version", "Uptime", "Clients", "Used / max memory", "Ops/s", "DB size", "Latency"],
+};
+
+export function hasDetail(id: string): id is DetailedService {
+  return id in FACTS;
+}
+
+export const noAnswer: ServiceDetail = { kind: "degraded", reasonCopy: null };
+
+export function postgresDetail(payload: PostgresStatusPayload | undefined): ServiceDetail {
+  return read(payload, (raw) => {
+    const { version, uptime_seconds: uptime, connections, max_connections: most, latency_ms: latency } = raw;
+    if (typeof version !== "string" || !finite(uptime) || !finite(connections) || !finite(most) || !finite(latency)) {
+      return null;
+    }
+    // Rounded down: 99.96 is not all of them.
+    const hits = finite(raw.cache_hit_percent) ? `${Math.floor(raw.cache_hit_percent * 10) / 10}%` : "Unknown";
+    return [
+      displayText(version),
+      formatUptime(uptime),
+      `${count(connections)} / ${count(most)}`,
+      hits,
+      finite(raw.databases) ? count(raw.databases) : "Unknown",
+      finite(raw.size_bytes) ? size(raw.size_bytes) : "Unknown",
+      `${latency} ms`,
+    ];
+  });
+}
+
+export function poolerDetail(payload: PostgresStatusPayload["pooled"]): ServiceDetail {
+  return read(payload, (raw) => {
+    const { version, pool_mode: mode, clients, max_clients: most, server_connections: servers } = raw;
+    const { queries_per_second: queries, waiting_clients: waiting, latency_ms: latency } = raw;
+    if (
+      typeof version !== "string" ||
+      typeof mode !== "string" ||
+      !finite(clients) ||
+      !finite(most) ||
+      !finite(servers) ||
+      !finite(queries) ||
+      !finite(waiting) ||
+      !finite(latency)
+    ) {
+      return null;
+    }
+    return [
+      displayText(version),
+      displayText(mode.charAt(0).toUpperCase() + mode.slice(1)),
+      `${count(clients)} / ${count(most)}`,
+      count(servers),
+      count(queries),
+      count(waiting),
+      `${latency} ms`,
+    ];
+  });
+}
+
+export function redisDetail(payload: RedisStatusPayload): ServiceDetail {
+  const detail = read(payload, (raw) => {
+    const { version, uptime_seconds: uptime, connected_clients: clients, used_memory_bytes: used } = raw;
+    const { max_memory_bytes: most, ops_per_sec: ops, db_size: keys, latency_ms: latency } = raw;
+    if (
+      typeof version !== "string" ||
+      !finite(uptime) ||
+      !finite(clients) ||
+      !finite(used) ||
+      !finite(most) ||
+      !finite(ops) ||
+      !finite(keys) ||
+      !finite(latency)
+    ) {
+      return null;
+    }
+    return [
+      displayText(version),
+      formatUptime(uptime),
+      count(clients),
+      `${size(used)} / ${most === 0 ? "Unlimited" : size(most)}`,
+      count(ops),
+      count(keys),
+      `${latency} ms`,
+    ];
+  });
+  if (detail.kind === "ok" && payload.acl_persistence === "memory") {
+    return { ...detail, warning: "Redis has no ACL file, so users created here are lost when Redis restarts." };
+  }
+  return detail;
+}
+
+/** An answer that is not complete is no answer: a missing number is never a zero. */
+function read(
+  payload: { state?: string; reason?: string; metrics?: unknown } | undefined,
+  facts: (raw: Record<string, unknown>) => string[] | null,
+): ServiceDetail {
+  if (payload?.state === "not_configured") {
+    return { kind: "not_configured" };
+  }
+  if (payload?.state === "unavailable") {
+    return { kind: "degraded", reasonCopy: reasonCopy(payload.reason) };
+  }
+  if (payload?.state === "ok" && payload.metrics !== null && typeof payload.metrics === "object") {
+    const found = facts(payload.metrics as Record<string, unknown>);
+    if (found) {
+      return { kind: "ok", facts: found };
+    }
+  }
+  return noAnswer;
+}
+
+function reasonCopy(reason: string | undefined): string | null {
+  switch (reason) {
+    case "auth_failed":
+      return "Authentication failed";
+    case "permission_denied":
+      return "Permission denied";
+    case "unreachable":
+      return "Unreachable";
+    default:
+      return null;
+  }
+}
+
+function finite(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+const count = (value: number) => value.toLocaleString("en-US");
+
+// Break only at a slash, never between a number and its unit.
+const size = (bytes: number) => formatBytes(bytes).replace(" ", "\u00a0");
+
+function formatUptime(seconds: number): string {
+  const total = Math.floor(seconds);
+  if (total < 60) {
+    return `${total}s`;
+  }
+  const days = Math.floor(total / 86400);
+  const hours = Math.floor((total % 86400) / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  if (days > 0) {
+    return `${days}d ${hours}h`;
+  }
+  if (hours > 0) {
+    return `${hours}h ${minutes}m`;
+  }
+  return `${minutes}m ${total % 60}s`;
+}
+
+export function ServiceFacts({
+  id,
+  headlineTone,
+  detail,
+}: {
+  id: DetailedService;
+  headlineTone: Tone;
+  detail: ServiceDetail;
+}) {
+  if (detail.kind === "not_configured") {
+    return null;
+  }
+  if (detail.kind === "degraded") {
+    const showUnavailableLead = headlineTone === "ok" || detail.reasonCopy == null;
+    return (
+      <div className="service-facts-note">
+        {showUnavailableLead ? <p className="not-connected">Metrics unavailable</p> : null}
+        {detail.reasonCopy ? <p className="not-connected">{detail.reasonCopy}</p> : null}
+      </div>
+    );
+  }
+  const facts = detail.kind === "ok" ? detail.facts : null;
+  return (
+    <>
+      <dl className="service-facts" aria-hidden={facts ? undefined : true}>
+        {FACTS[id].map((label, index) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd className={facts ? (label === "Version" ? "bidi-isolate identifier" : "metric") : undefined}>
+              {facts ? facts[index] : <span className="loading-line" />}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {detail.kind === "ok" && detail.warning ? <p className="form-warning">{detail.warning}</p> : null}
+    </>
+  );
+}

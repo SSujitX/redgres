@@ -20,9 +20,11 @@ One command installs everything, and one screen shows how far it is. You create 
 - `install-dev.sh` installs code that is not released yet, directly from `master`, on a server for tests. It needs no preparation any more: it brings the tools for the build, builds, and deletes them again. `install.sh` installs releases only.
 - Updates and clean-up shows what a newer Redgres changes before you install it: first what you have to know, from every version between, then what is new, what the upgrade touches, and when the last good backup was. The menu, the owner menu and Overview say quietly that a version is out.
 - You create your account in the browser, with a link that works once and for 30 minutes. The server keeps only a hash of it, and `redgres setup-link` makes another one. No generated password has to be copied any more; `redgres create-owner` stays for a lost password and for servers without a browser at hand. It keeps your user name now, unless you give another.
+- Overview shows the version of PostgreSQL and PgBouncer and how they do: uptime, connections, databases, size and cache hits; pool mode, clients, waiting clients and queries per second. Until now only Redis had this. Also for API keys and assistants: `GET /api/v1/postgres/status`.
 
 ### Fixed
 
+- After a crash or a power failure, Redgres could lose what it had recorded since its last backup or the last `redgres` command on the server: its settings, API keys, a new password of the console, the audit log. Every version so far had this fault. It touched only the records of Redgres, never PostgreSQL or Redis. A normal restart and the upgrade keep everything.
 - `upgrade.sh` completes an installation that was made with an older clone of this repository. Its installer takes the newest program, but not the helpers of the console, and the upgrade then said "Already up to date".
 - After an upgrade, the summary no longer says that port 8989 is open when it is closed for good. It names the way in that works, and the rollback command that needs no clone.
 
