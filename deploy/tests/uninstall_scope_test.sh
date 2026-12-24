@@ -490,6 +490,21 @@ printf 'libfoo\npython3\n' >"${R}/by-hand"
 uninstall -y
 check 'a package that somebody chose by hand since then stays, one that we asked for does not' left bash libfoo
 
+# A question without an answer, and a package of somebody else that needs Docker.
+for case in no-answer docker-needed; do
+  complete "record-${case}"
+  if [[ "${case}" == no-answer ]]; then
+    : >"${R}/no-answer"
+  else
+    echo shop >>"${R}/packages"
+    printf '%s\n' 'shop docker.io' 'docker.io containerd' 'containerd runc' >"${R}/needs"
+  fi
+  uninstall -y
+  check "Docker stays, and runs on (${case})" docker_stays
+  check "and its network (${case})" eval 'not_called "^iptables .* -X DOCKER" && [[ "$(cat "${R}/proc/sys/net/ipv4/ip_forward")" -eq 1 ]]'
+  check "and it is told (${case})" printed "$([[ "${case}" == no-answer ]] && printf 'because it is not clear what needs them' || printf 'that something else needs now (')"
+done
+
 complete record-needed
 echo shop >>"${R}/packages"
 echo 'shop python3' >"${R}/needs"

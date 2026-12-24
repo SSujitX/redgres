@@ -75,7 +75,7 @@ case "${me}" in
       exit "${rc}"
     fi
     ;;
-  apt-mark) cat "${R}/by-hand" ;;
+  apt-mark) [[ ! -e "${R}/no-answer" ]] && cat "${R}/by-hand" || exit 1 ;;
   apt-get)
     if [[ " $* " == *' -s '* ]]; then
       for word in "${@:4}"; do printf 'Purg %s [1.0]\n' "${word}"; done

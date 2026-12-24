@@ -395,14 +395,21 @@ redgres_uninstall_other_postgres_packages() {
   [[ -n "$(rpm -qa --qf '%{NAME}\n' 'postgresql*' 2>/dev/null | grep -Ev "^postgresql${UNINSTALL_POSTGRES_MAJOR:-0}(-|\$)")" ]]
 }
 
+# Asks dnf about the installed packages. Without the repositories and with a cache of its own
+# it does not wait for another dnf, which can hold the common one for minutes. ARGS: OPTION...
+redgres_uninstall_ask_dnf() {
+  timeout 60 "${REDGRES_UNINSTALL_DNF:-dnf}" -C -q --disablerepo='*' --setopt=cachedir="${UNINSTALL_TMP:-/tmp}/dnf" \
+    repoquery "$@" --qf '%{name}' 2>/dev/null </dev/null
+}
+
 # AlmaLinux: true when something the owner installed needs the client library that came with
 # PostgreSQL. dnf would remove it too. Debian has that library in a package of its own.
 redgres_uninstall_libpq_needed() {
   local needs user ours='postgresql'
   [[ -z "${UNINSTALL_POSTGRES_MAJOR}" ]] || ours="postgresql${UNINSTALL_POSTGRES_MAJOR}(-|\$)"
   [[ "${UNINSTALL_PURGE_PGBOUNCER}" -eq 0 ]] || ours+='|pgbouncer$'
-  needs="$("${REDGRES_UNINSTALL_DNF:-dnf}" -C -q repoquery --installed --recursive --whatrequires "postgresql${UNINSTALL_POSTGRES_MAJOR}*-libs" --qf '%{name}' 2>/dev/null)" || return 0
-  user="$("${REDGRES_UNINSTALL_DNF:-dnf}" -C -q repoquery --userinstalled --qf '%{name}' 2>/dev/null)" || return 0
+  needs="$(redgres_uninstall_ask_dnf --installed --recursive --whatrequires "postgresql${UNINSTALL_POSTGRES_MAJOR}*-libs")" || return 0
+  user="$(redgres_uninstall_ask_dnf --userinstalled)" || return 0
   [[ -n "$(grep -Fx -f <(printf '%s\n' "${needs}") <<<"${user}" | grep -Ev "^(${ours}|\$)")" ]]
 }
 
@@ -1122,16 +1129,16 @@ redgres_uninstall_brought() {
 }
 
 # Of the packages on stdin, those that somebody chose by hand after they came as a part of
-# something else.
+# something else. Fails when there is no answer.
 redgres_uninstall_chosen_by_hand() {
   local asked chosen
   asked="$(sed -n 's/^asked //p' "${1:-}/var/lib/redgres-install/brought" 2>/dev/null)"
   if redgres_uninstall_is_rhel; then
-    chosen="$("${REDGRES_UNINSTALL_DNF:-dnf}" -C -q repoquery --userinstalled --qf '%{name}' 2>/dev/null)"
+    chosen="$(redgres_uninstall_ask_dnf --userinstalled)" || return 1
   else
-    chosen="$(apt-mark showmanual 2>/dev/null)"
+    chosen="$(apt-mark showmanual 2>/dev/null)" || return 1
   fi
-  grep -Fx -f <(printf '%s\n' "${chosen}") | grep -Fxv -f <(printf '%s\n' "${asked}")
+  grep -Fx -f <(printf '%s\n' "${chosen}") | grep -Fxv -f <(printf '%s\n' "${asked}") || true
 }
 
 # Of these packages, those that an installed package outside the list needs. Fails when the
@@ -1204,7 +1211,8 @@ redgres_uninstall_plan_packages() {
   [[ "${UNINSTALL_PURGE_CLOUDFLARED}" -eq 1 ]] || held+='|^cloudflared$'
   [[ "${UNINSTALL_DOCKER}" == remove ]] || held+='|^(docker|containerd|runc)'
   [[ -z "$(redgres_uninstall_other_certificates "${root}")" ]] || held+='|certbot'
-  more="$(redgres_uninstall_chosen_by_hand "${root}" <<<"${names}")"
+  more="$(redgres_uninstall_chosen_by_hand "${root}" <<<"${names}")" ||
+    { UNINSTALL_UNCLEAR=1 && mapfile -t UNINSTALL_NEEDED <<<"${names}" && return 0; }
   names="$(grep -Ev "${held}" <<<"${names}" | grep -Fxv -f <(printf '%s\n' "${more}"))"
   # epel-release is where AlmaLinux finds certbot. Other packages of it need their updates.
   if [[ $'\n'"${names}"$'\n' == *$'\nepel-release\n'* ]] &&
@@ -3441,7 +3449,7 @@ step_programs() {
   # Again, because something can have changed since the question.
   redgres_uninstall_plan_docker
   redgres_uninstall_plan_packages
-  if [[ "${UNINSTALL_DOCKER}" == remove ]]; then
+  if [[ "${UNINSTALL_DOCKER}" == remove && " ${UNINSTALL_PACKAGES[*]-} " =~ \ docker(\.io|-ce)\  ]]; then
     # For a run that is cut off: without Docker nobody could tell later whose data this is.
     (umask 077 && : >"${STATE_ROOT}/docker-goes")
     redgres_uninstall_stop_docker
