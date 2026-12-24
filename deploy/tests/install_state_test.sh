@@ -1164,8 +1164,9 @@ t 'what was on the server is written down once, before the first change' '
   grep -qx "package zlib1g" "${W}/state/before"; grep -qx "user root" "${W}/state/before"; grep -qx "group root" "${W}/state/before"
   grep -Eqx "hostname .+" "${W}/state/before"; grep -Eqx "ip_forward [01]" "${W}/state/before"
   [[ "$(stat -c %a "${W}/state/before")" == 600 && "$(stat -c %a "${W}/state")" == 700 ]]
-  here="bash zlib1g docker.io"; redgres_record_before
-  ! grep -q docker "${W}/state/before"'
+  here="bash zlib1g docker.io"; touch "${W}/state/"{docker-goes,domain-done,packages-go}; redgres_record_before
+  ! grep -q docker "${W}/state/before"
+  [[ ! -e "${W}/state/docker-goes" && ! -e "${W}/state/domain-done" && ! -e "${W}/state/packages-go" ]]'
 t 'a run that goes on after changes does not take them for what was here before' '
   redgres_record_names() { echo bash; }
   redgres_journal_stage packages; redgres_record_before

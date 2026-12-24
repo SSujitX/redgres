@@ -441,6 +441,12 @@ for case in stopped half-gone no-mark container volume image; do
   esac
   [[ "${case}" != half-gone ]] || check 'also one that is half gone' called '^apt-get .*purge.* containerd'
 done
+complete record-killed
+printf 'containerd\ndocker.io\nlibfoo\npostgresql-common\npython3\nrunc\n' >"${R}/by-hand"
+(umask 077 && printf 'containerd\ndocker.io\nlibfoo\npython3\nrunc\n' >"${R}/var/lib/redgres-install/packages-go")
+uninstall -y
+check 'the next run finishes the list, although apt has forgotten who chose the packages' left bash
+
 complete record-docker-gone
 rm "${fake}/docker"
 sed -i '/^\(docker\.io\|containerd\|runc\)$/d' "${R}/packages"

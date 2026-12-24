@@ -1130,10 +1130,13 @@ redgres_uninstall_brought() {
 }
 
 # Of the packages on stdin, those that somebody chose by hand after they came as a part of
-# something else. Fails when there is no answer.
+# something else. Fails when there is no answer. apt that is killed has already forgotten who
+# chose what, so a run that was cut off left its list, and that one is finished.
 redgres_uninstall_chosen_by_hand() {
   local asked chosen
   asked="$(sed -n 's/^asked //p' "${1:-}/var/lib/redgres-install/brought" 2>/dev/null)"
+  ! redgres_uninstall_file_is_root_only "${1:-}/var/lib/redgres-install/packages-go" ||
+    asked+=$'\n'"$(cat "${1:-}/var/lib/redgres-install/packages-go")"
   if redgres_uninstall_is_rhel; then
     chosen="$(redgres_uninstall_ask_dnf --userinstalled)" || return 1
   else
@@ -3474,6 +3477,7 @@ step_programs() {
     rm -f "${STATE_ROOT}/docker-goes"
   fi
   if [[ "${#UNINSTALL_PACKAGES[@]}" -gt 0 ]]; then
+    (umask 077 && printf '%s\n' "${UNINSTALL_PACKAGES[@]}" >>"${STATE_ROOT}/packages-go")
     redgres_uninstall_remove_exactly "${UNINSTALL_PACKAGES[@]}" || true
   fi
   redgres_uninstall_clean_after_packages

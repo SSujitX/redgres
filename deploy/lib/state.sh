@@ -139,6 +139,8 @@ redgres_record_write() {
 redgres_record_before() {
   local file names path
   file="$(redgres_state_dir)/before"
+  # Notes of an uninstall that was cut off. Now everything is installed again.
+  /usr/bin/rm -f "${file%/*}/"{docker-goes,domain-done,packages-go}
   if [[ -e "${file}" || -L "${file}" || -n "$(redgres_journal_get stage || true)" ]]; then
     return 0
   fi
