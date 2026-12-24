@@ -1,0 +1,253 @@
+#!/usr/bin/env bash
+# Is a server after the uninstall what it was before the installation?
+#
+#   host_state.sh save FOLDER          writes down the state of this server, as root
+#   host_state.sh compare FOLDER FOLDER
+#                                      the state before and after: prints what differs with
+#                                      its reason, and ends with 1 when something has none
+#
+# HOST_STATE_SKIP holds more folders to leave out, separated by spaces.
+# It changes nothing outside of FOLDER, and needs no package: a minimal Debian has all of it.
+set -uo pipefail
+export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+# Folders whose content is not looked at: what lives in memory, and what apt and dnf
+# downloaded.
+SKIP='/proc /sys /dev /run /tmp /var/cache/apt /var/lib/apt/lists /var/cache/dnf /var/cache/libdnf5'
+
+# --- save ---
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# PATH <tab> kind, mode, owner <tab> what is in it: a checksum, or where a link leads.
+save_files() {
+  local skip=() folder
+  for folder in ${SKIP} ${HOST_STATE_SKIP:-} "${out}"; do
+    skip+=(-path "${folder}" -prune -o)
+  done
+  find / "${skip[@]}" -type f -print0 2>/dev/null | xargs -0 -r sha256sum -- 2>/dev/null |
+    awk '{ sum = substr($0, 1, 64); sub(/^\\?[0-9a-f]+ [ *]/, ""); print $0 "\t" sum }' | sort >"${out}/sums"
+  find / "${skip[@]}" -printf '%p\t%y %m %u:%g\t%l\n' 2>/dev/null | sort >"${out}/found"
+  awk -F '\t' 'NR == FNR { sum[$1] = $2; next } { print $1 "\t" $2 "\t" ($1 in sum ? sum[$1] : $3) }' \
+    "${out}/sums" "${out}/found" >"${out}/files"
+  rm -f "${out}/sums" "${out}/found"
+}
+
+# PATH <tab> PACKAGE, with the names that the folders of today have.
+save_owners() {
+  if have dpkg-query; then
+    awk '{ name = FILENAME; sub(/.*\//, "", name); sub(/\.list$/, "", name); print $0 "\t" name }' /var/lib/dpkg/info/*.list
+  else
+    rpm -qa --qf '[%{FILENAMES}\t%{NAME}\n]'
+  fi | sed -E 's#^/(bin|sbin|lib|lib32|lib64|libx32)(/|\t)#/usr/\1\2#' | sort -u
+}
+
+# NAME <tab> version and state.
+save_packages() {
+  if have dpkg-query; then
+    dpkg-query -W -f '${binary:Package}\t${Version} ${db:Status-Status}\n'
+  else
+    # Every key has the name gpg-pubkey.
+    rpm -qa --qf '%{NAME}\t%{VERSION}-%{RELEASE}\n' | awk -F '\t' '$1 == "gpg-pubkey" { print $1 "-" $2 "\tkey"; next } { print }'
+  fi | sort | awk -F '\t' '$1 == name { line = line ", " $2; next } { if (name) print name "\t" line; name = $1; line = $2 } END { print name "\t" line }'
+}
+
+save_marks() {
+  if have apt-mark; then apt-mark showmanual; else dnf -C -q repoquery --userinstalled --qf '%{name}' 2>/dev/null; fi | sort -u
+}
+
+save_firewall() {
+  local tool table
+  if have ufw; then ufw status verbose; ufw show added; fi
+  if have firewall-cmd; then
+    for tool in '' --permanent; do
+      firewall-cmd ${tool} --list-all-zones
+      firewall-cmd ${tool} --list-all-policies
+      firewall-cmd ${tool} --direct --get-all-rules
+    done
+  fi 2>/dev/null
+  for tool in iptables ip6tables; do
+    have "${tool}-save" || continue
+    "${tool}-save" 2>/dev/null | sed -E '/^#/d; /^COMMIT/d; s/ \[[0-9]+:[0-9]+\]$//' | awk -v tool="${tool}" '
+      /^\*/ { table = $0; next }
+      # A table without rules is as good as none.
+      /^:[^ ]+ ACCEPT$/ { next }
+      { print tool, table, $0 }'
+  done
+  if have nft; then
+    nft list ruleset 2>/dev/null | sed -E 's/ counter packets [0-9]+ bytes [0-9]+//' |
+      awk '/^table/ { table = $0; next } /^\t(chain|set|map)/ { chain = $2; next } /^\t\ttype .* policy accept;/ { next } /^\t\t/ { print table, chain, $0 }'
+  fi
+  return 0
+}
+
+save_units() {
+  systemctl list-unit-files --no-legend --plain 2>/dev/null | awk '{ print $1, $2 }'
+  # What runs. A job that comes and goes by itself says nothing.
+  systemctl list-units --no-legend --plain --type=service,socket,timer,path 2>/dev/null |
+    awk '$3 == "active" || $3 == "failed" { print $1, $3 }' |
+    grep -Ev '^(user@|user-runtime-dir@|session-|run-|systemd-(hostnamed|timedated|localed)\.|packagekit|polkit|dnf-makecache\.service|apt-daily)'
+}
+
+save_docker() {
+  have docker && docker info >/dev/null 2>&1 || return 0
+  docker ps -a --format 'container {{.Names}}'
+  docker images -a --format 'image {{.Repository}} {{.ID}}'
+  docker volume ls --format 'volume {{.Name}}'
+  docker network ls --format 'network {{.Name}}'
+}
+
+save_settings() {
+  # What counts or changes by itself says nothing.
+  sysctl -a 2>/dev/null | grep -Ev '^(fs\.(dentry-state|file-nr|inode-|quota|aio-nr|binfmt)|kernel\.(random|ns_last_pid|pty\.nr|hostname|spl|perf_event_max|sched_domain)|net\.netfilter\.nf_conntrack_count|dev\.|sunrpc\.|user\.)'
+}
+
+save_kernel() {
+  hostname
+  ip -o link 2>/dev/null | awk -F ': ' '{ sub(/@.*/, "", $2); print "network", $2 }'
+  findmnt -rn -o TARGET,FSTYPE 2>/dev/null | grep -Ev '^/(proc|sys|dev|run)(/| )' | sed 's/^/mount /'
+  find /var/log/journal /run/log/journal -mindepth 1 -maxdepth 1 -name '*.*' -printf 'journal %f\n' 2>/dev/null
+}
+
+save_ports() {
+  ss -Hlntu 2>/dev/null | awk '{ print $1, $5 }'
+}
+
+save() {
+  [[ "${EUID}" -eq 0 ]] || { echo 'host_state.sh: run it as root' >&2; exit 2; }
+  mkdir -p -m 700 "$1" && out="$(cd "$1" && pwd -P)" || exit 2
+  # First, because the rest writes to logs.
+  save_files
+  save_owners >"${out}/owners"
+  save_packages >"${out}/packages"
+  save_marks >"${out}/marks"
+  getent passwd | sort >"${out}/accounts"
+  getent group | sort >"${out}/groups"
+  save_units | sort -u >"${out}/units"
+  save_firewall | sort -u >"${out}/firewall"
+  save_docker | sort -u >"${out}/docker"
+  save_settings | sort -u >"${out}/settings"
+  save_kernel | sort -u >"${out}/kernel"
+  save_ports | sort -u >"${out}/ports"
+  printf 'the state of %s is in %s: %s files, %s packages\n' "$(hostname)" "$1" \
+    "$(wc -l <"${out}/files")" "$(wc -l <"${out}/packages")"
+}
+
+# --- compare ---
+
+# Differences that are not of Redgres: an extended regular expression for the whole line
+# "SUBJECT NAME", a tab, the reason. The first that fits counts.
+reasons() {
+  cat <<'EOF'
+files /var/log/(journal(/[^/]*)?(/(system|user-[0-9]+)(@[^/]*)?\.journal)?|dpkg\.log|alternatives\.log|apt(/.*)?|dnf.*|hawkey\.log|syslog|messages|auth\.log|secure|kern\.log|cron(\.log)?|daemon\.log|user\.log|maillog|mail\.log|debug|wtmp(\.db)?|btmp|lastlog|ufw\.log|firewalld|audit(/.*)?|cloud-init.*|unattended-upgrades(/.*)?|sssd(/.*)?|tuned(/.*)?|chrony(/.*)?|sysstat(/.*)?|sa(/.*)?|README|[^/]*(\.[0-9]+(\.gz)?|-[0-9]{8}))	logs of the system
+files /var/lib/(dpkg|rpm|dnf|apt|swcatalog|PackageKit|update-notifier|ubuntu-release-upgrader|unattended-upgrades|command-not-found|ucf|needrestart)(/.*)?	lists of the package manager
+files /usr/lib/sysimage(/.*)?	lists of the package manager
+files /var/cache/(debconf|man|ldconfig|fontconfig|app-info|swcatalog|PackageKit|snapd|cracklib)(/.*)?	caches that the system makes again
+files /etc/ld\.so\.cache	caches that the system makes again
+files /etc/(passwd|shadow|group|gshadow|subuid|subgid)-	copy that the system keeps of the list before its last change
+files /etc/\.(pwd\.lock|updated)	lock of the list of accounts
+files /var/\.updated	lock of the list of accounts
+files /var/lib/(systemd/(timers(/stamp-(apt|dpkg|man|fstrim|e2scrub|motd|update|logrotate|dnf|unbound|raid|plocate|systemd|fwupd|snapd|sysstat|ua|esm|mdadm|xfs|apport)[^/]*)?|random-seed|credential\.secret|catalog/database|coredump|linger|rfkill|timesync(/clock)?|network(/.*)?)|logrotate(/.*)?|private/systemd(/.*)?|plocate(/.*)?|chrony(/.*)?|NetworkManager(/.*)?|cloud(/.*)?|dhcp(/.*)?|dhclient(/.*)?|selinux(/.*)?|authselect(/.*)?|fwupd(/.*)?|snapd(/.*)?|sss(/.*)?|landscape(/.*)?|ubuntu-advantage(/.*)?|amazon(/.*)?|misc(/.*)?|initramfs-tools(/.*)?|shim-signed(/.*)?|grub(/.*)?|os-prober(/.*)?)	what the system notes for itself
+files /(root|home/[^/]*)/\.(bash_history|lesshst|viminfo|cache(/.*)?|local(/.*)?|ssh(/.*)?|wget-hsts|gnupg(/.*)?)	what whoever works on the server leaves
+files /(boot(/.*)?|vmlinuz.*|initrd.*|usr/lib/modules(/.*)?)	a newer kernel of the system
+packages (linux-|kernel).*	a newer kernel of the system
+units (motd-news|apt-news|esm-cache|ua-|fwupd|man-db|logrotate|fstrim|e2scrub|update-notifier|systemd-tmpfiles-clean|dpkg-db-backup|snapd).*	jobs of the system that come and go
+settings net\.(bridge|netfilter)\..*	a kernel module that stays loaded until the server restarts
+EOF
+}
+
+# ARGS: SUBJECT. Lines "SUBJECT<tab>NAME<tab>what happened", for lists of plain lines.
+compare_lines() {
+  comm -13 "${before}/$1" "${after}/$1" | sed "s/^/$1\t/; s/\$/\tis new/"
+  comm -23 "${before}/$1" "${after}/$1" | sed "s/^/$1\t/; s/\$/\tis gone/"
+}
+
+compare_packages() {
+  awk -F '\t' '
+    NR == FNR { was[$1] = $2; next }
+    { now[$1] = 1 }
+    !($1 in was) { print "packages\t" $1 "\tis new"; next }
+    # A newer version is an update of the system.
+    was[$1] != $2 && $2 !~ / installed/ && was[$1] ~ / installed/ { print "packages\t" $1 "\t" was[$1] " became " $2 }
+    END { for (name in was) if (!(name in now)) print "packages\t" name "\tis gone" }' "${before}/packages" "${after}/packages"
+}
+
+# Files of a package that the system updated, or of a kernel it brought, are no trace.
+updated_packages() {
+  awk -F '\t' '
+    NR == FNR { was[$1] = $2; next }
+    ($1 in was && was[$1] != $2) || (!($1 in was) && $1 ~ /^(linux-|kernel)/) { sub(/:.*/, "", $1); print $1 }' "${before}/packages" "${after}/packages"
+}
+
+compare_files() {
+  updated_packages >"${work}/updated"
+  cat "${before}/owners" "${after}/owners" | sort -u | awk -F '\t' '
+    NR == FNR { updated[$1] = 1; next }
+    { name = $2; sub(/:.*/, "", name) }
+    name in updated { print $1 }' "${work}/updated" - >"${work}/updated-files"
+  awk -F '\t' -v updated="${work}/updated-files" '
+    BEGIN { while ((getline line < updated) > 0) skip[line] = 1 }
+    NR == FNR { meta[$1] = $2; body[$1] = $3; next }
+    {
+      now[$1] = 1
+      if ($1 in skip) next
+      if (!($1 in meta)) { print "files\t" $1 "\tis new"; next }
+      what = ""
+      if (meta[$1] != $2) what = "was " meta[$1] ", is " $2
+      if (body[$1] != $3) what = (what ? what ", and " : "") "has other content"
+      if (what) print "files\t" $1 "\t" what
+    }
+    END { for (path in meta) if (!(path in now) && !(path in skip)) print "files\t" path "\tis gone" }' "${before}/files" "${after}/files"
+}
+
+# Of a folder that is new or gone as a whole, only the folder.
+shorten() {
+  sort -t $'\t' -k1,1 -k3,3 -k2,2 | awk -F '\t' '
+    function flush() { if (line != "") print line (below ? " (with " below " in it)" : "") }
+    {
+      if ($1 == "files" && what == $3 && index($2, top "/") == 1 && ($3 == "is new" || $3 == "is gone")) { below++; next }
+      flush()
+      line = $0; top = $2; what = $3; below = 0
+      if ($1 != "files") top = "\001"
+    }
+    END { flush() }'
+}
+
+compare() {
+  local subject
+  before="$1" after="$2" work="$(mktemp -d)"
+  # shellcheck disable=SC2064
+  trap "rm -rf '${work}'" EXIT
+  {
+    compare_files
+    compare_packages
+    for subject in marks accounts groups units firewall docker settings kernel ports; do
+      compare_lines "${subject}"
+    done
+  } >"${work}/all"
+  reasons >"${work}/reasons"
+  awk -F '\t' -v left="${work}/left" -v known="${work}/known" -v file="${work}/reasons" '
+    BEGIN {
+      while ((getline line < file) > 0) { split(line, part, "\t"); pattern[++n] = "^" part[1] "$"; reason[n] = part[2] }
+    }
+    {
+      for (i = 1; i <= n; i++) if (($1 " " $2) ~ pattern[i]) { print reason[i] >known; next }
+      print >left
+    }' "${work}/all"
+  touch "${work}/left" "${work}/known"
+  echo "Differences with a reason: $(wc -l <"${work}/known")"
+  sort "${work}/known" | uniq -c | sort -rn | awk '{ n = $1; sub(/^ *[0-9]+ /, ""); printf "  %6d  %s\n", n, $0 }'
+  shorten <"${work}/left" >"${work}/short"
+  echo "Differences without a reason: $(wc -l <"${work}/short")"
+  awk -F '\t' '{ printf "  %-9s %s %s\n", $1, $2, $3 }' "${work}/short"
+  [[ ! -s "${work}/short" ]]
+}
+
+case "${1:-} $#" in
+  'save 2') save "$2" ;;
+  'compare 3') compare "$2" "$3" ;;
+  *)
+    echo 'usage: host_state.sh save FOLDER | compare BEFORE AFTER' >&2
+    exit 2
+    ;;
+esac
