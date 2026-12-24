@@ -31,12 +31,14 @@ Success envelope may contain resource-specific keys. Error shape is stable:
 
 `fields` is present only for field-level validation errors.
 
-Core error codes: `unauthorized`, `forbidden`, `csrf_invalid`, `rate_limited`, `validation_error`, `protected_resource`, `conflict`, `not_found`, `method_not_allowed`, `reauth_required`, `dependency_unavailable`, `outcome_unknown`, `operation_in_progress`, `insecure_transport`, `console_only`, `internal`. The two before the last concern API keys. `outcome_unknown` is a `503` for a change of PostgreSQL rows whose answer was lost: it may have been saved, so load the data again instead of repeating the request.
+Core error codes: `unauthorized`, `forbidden`, `csrf_invalid`, `rate_limited`, `validation_error`, `protected_resource`, `conflict`, `not_found`, `method_not_allowed`, `reauth_required`, `dependency_unavailable`, `outcome_unknown`, `operation_in_progress`, `insecure_transport`, `console_only`, `setup_link_invalid`, `internal`. `insecure_transport` and `console_only` concern API keys, `setup_link_invalid` the link that creates the account. `outcome_unknown` is a `503` for a change of PostgreSQL rows whose answer was lost: it may have been saved, so load the data again instead of repeating the request.
 
 ## Authentication/platform endpoints
 
 | Method | Path | Purpose |
 |---|---|---|
+| POST | `/api/v1/setup/check` | Say whether a setup link still works; no session |
+| POST | `/api/v1/setup` | Create the owner with a setup link and issue session + CSRF; no session |
 | POST | `/api/v1/auth/login` | Authenticate owner and issue session + CSRF |
 | POST | `/api/v1/auth/logout` | Delete session |
 | POST | `/api/v1/auth/password` | Change owner password (verify current, invalidate all sessions) |
@@ -50,7 +52,22 @@ Core error codes: `unauthorized`, `forbidden`, `csrf_invalid`, `rate_limited`, `
 | POST | `/api/v1/tools/{tool}/launch` | Mint a one-time expert-tool launch URL (`pgadmin` or `redisinsight`; `platform.network` + CSRF; ADR-014) |
 | POST | `/api/v1/tools/pgadmin/credentials/reveal` | Reveal saved pgAdmin email/password (`platform.network` + CSRF; `no-store`) |
 
-Session cookie name: `redgres_session` (opaque 64-hex token, `Path=/`, `HttpOnly`, `SameSite=Strict`, `Secure` from `REDGRES_COOKIE_SECURE`). Mutations send `X-CSRF-Token`. There is no HTTP bootstrap route.
+Session cookie name: `redgres_session` (opaque 64-hex token, `Path=/`, `HttpOnly`, `SameSite=Strict`, `Secure` from `REDGRES_COOKIE_SECURE`). Mutations send `X-CSRF-Token`.
+
+**POST `/api/v1/setup/check`** and **POST `/api/v1/setup`** belong to the page `/setup`, where the owner of a new server creates the account ([ADR-022](decisions/ADR-022-one-command-install.md)). Root makes the link `ORIGIN/setup#TOKEN` with `redgres setup-link` ([CONFIGURATION.md](CONFIGURATION.md#owner-bootstrap-cli)). The token is 32 random bytes as base64url without padding, 43 characters. It works once, for 30 minutes, and only while there is no owner.
+
+Both routes need no session, and like the login a matching `Origin` or `Referer` and no CSRF header. Both answer with `Cache-Control: no-store, max-age=0` and `Pragma: no-cache`. A request with any `Authorization: Bearer` header is refused with `403` `console_only`, whether the key is good or not. Unknown fields and trailing JSON are refused with `400`.
+
+| | `/setup/check` | `/setup` |
+|---|---|---|
+| Body | `{"token":"…"}`, at most 1 KiB | `{"token":"…","username":"admin","password":"…"}`, at most 8 KiB |
+| Success | `204`, nothing changes | `200`, the cookie and JSON of a login |
+| A link that is wrong, used, replaced or too old, or there is an owner | `403` `setup_link_invalid` | the same |
+| The username or the password is not allowed | | `422` `validation_error` with `fields.username` = `invalid`, or `fields.password` = `too_weak` or `too_long`. The link still works |
+| Too many attempts | `429` `rate_limited` with `Retry-After` | the same |
+| The control state cannot be read or written | `503` `dependency_unavailable` | the same, and no owner was made |
+
+The message of `setup_link_invalid` is always `This link does not work. It was used already or is too old.` It never says which of these it was. The rules for username and password are those of `create-owner`. Attempts are counted for each effective client IP in a stream of its own, with the lockout of the login, so they never lock a later sign-in. A link that works clears them.
 
 **POST `/api/v1/auth/login`** requires a matching `Origin` or `Referer` (no CSRF header). Body: `{"username":"admin","password":"…"}`. Unknown fields are rejected. Success `200`:
 

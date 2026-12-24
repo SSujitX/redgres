@@ -81,14 +81,14 @@ func installedOwnerHash(ctx context.Context, path string) (string, error) {
 // folder of the database, root must not open it: SQLite opens its journal files by
 // path, and the content is the service's too. The service gets the hash, which it
 // can read there anyway, and never the password.
-func storeOwner(ctx context.Context, path, username, hash string, replace bool) error {
+func storeOwner(ctx context.Context, path, username, hash string, replace bool) (string, error) {
 	path, err := filepath.Abs(path)
 	if err != nil {
-		return err
+		return "", err
 	}
 	controlled, err := serviceControls(path)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !controlled {
 		return writeOwner(path, username, hash, replace)
@@ -99,15 +99,25 @@ func storeOwner(ctx context.Context, path, username, hash string, replace bool) 
 	}
 	out, err := runAsService(ctx, strings.NewReader(hash), "create-owner", storeOwnerCommand, path, username, mode)
 	if err != nil {
-		return fmt.Errorf("the owner was not stored. The user %[1]s controls the folder of %[2]s and has to be able to write to it. If the file came back from a backup, give it back and try again: chown -h %[1]s:%[1]s '%[2]s'* (%[3]w)", serviceAccount, path, err)
+		return "", serviceStateError("the owner was not stored", path, err)
 	}
-	switch strings.TrimSpace(string(out)) {
+	result, name, _ := strings.Cut(strings.TrimSpace(string(out)), " ")
+	switch result {
 	case ownerStored:
-		return nil
+		// It is shown on the terminal of root.
+		if err := auth.ValidateUsername(name); err != nil {
+			return "", err
+		}
+		return name, nil
 	case ownerExists:
-		return auth.ErrOwnerExists
+		return "", auth.ErrOwnerExists
 	}
-	return fmt.Errorf("the owner was not stored in %s", path)
+	return "", fmt.Errorf("the owner was not stored in %s", path)
+}
+
+// serviceStateError says how to give the service its state back.
+func serviceStateError(what, path string, err error) error {
+	return fmt.Errorf("%[1]s. The user %[2]s controls the folder of %[3]s and has to be able to write to it. If the file came back from a backup, give it back and try again: chown -h %[2]s:%[2]s '%[3]s'* (%[4]w)", what, serviceAccount, path, err)
 }
 
 func storeOwnerFromInput(path, username string, replace bool, in io.Reader, out io.Writer) error {
@@ -118,8 +128,9 @@ func storeOwnerFromInput(path, username string, replace bool, in io.Reader, out 
 	if len(hash) == 0 {
 		return errors.New("no password hash was given")
 	}
-	result := ownerStored
-	if err := writeOwner(path, username, string(hash), replace); errors.Is(err, auth.ErrOwnerExists) {
+	name, err := writeOwner(path, username, string(hash), replace)
+	result := ownerStored + " " + name
+	if errors.Is(err, auth.ErrOwnerExists) {
 		result = ownerExists
 	} else if err != nil {
 		return err
@@ -128,15 +139,16 @@ func storeOwnerFromInput(path, username string, replace bool, in io.Reader, out 
 	return err
 }
 
-func writeOwner(path, username, hash string, replace bool) error {
+// writeOwner returns the user name that the owner has now.
+func writeOwner(path, username, hash string, replace bool) (string, error) {
 	db, err := database.Open(path)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer db.Close()
 	if err := database.Migrate(db, migrations.FS); err != nil {
-		return err
+		return "", err
 	}
-	_, err = auth.StoreOwner(db, username, hash, replace)
-	return err
+	owner, err := auth.StoreOwner(db, username, hash, replace)
+	return owner.Username, err
 }

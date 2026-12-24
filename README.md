@@ -370,10 +370,10 @@ sudo systemctl restart redgres.service
 
 ### A lost password
 
-This makes a new password for the owner and prints it to the terminal only. It ends every session. A terminal of the console that is on asks for the new password too.
+This makes a new password for the owner and prints it with your user name, to the terminal only. It ends every session. Version 1.3.0 also needs `--username` with your user name. A terminal of the console that is on asks for the new password too.
 
 ```bash
-sudo /opt/redgres/current/redgres create-owner --generate --replace --username admin --sqlite-path /var/lib/redgres/redgres.db
+sudo /opt/redgres/current/redgres create-owner --generate --replace --sqlite-path /var/lib/redgres/redgres.db
 ```
 
 ### The terminal of the console

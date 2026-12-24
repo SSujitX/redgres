@@ -11,8 +11,8 @@ import (
 // Retention bounds the audit table (PRD NFR-006), beside the days that the owner
 // chose. When the table is full, what others than the owner can cause without end
 // goes first, down to a cap of its own, so that none of them can push the history
-// of the rest out: rejected sign-ins and wrong API keys, which anyone can send who
-// reaches the console, and what each API key does.
+// of the rest out: rejected sign-ins, setup links and API keys, which anyone can
+// send who reaches the console, and what each API key does.
 const (
 	RetentionRows         = 100_000
 	RetentionRejectedRows = 20_000
@@ -22,7 +22,7 @@ const (
 	// connection to the state database, and requests take turns with the batches.
 	pruneBatch = 2_000
 
-	rejectedRows = `(action = 'owner.login' AND outcome <> 'success' OR action = 'apikey.refused' AND actor IS NULL)`
+	rejectedRows = `(action IN ('owner.login', 'owner.create') AND outcome <> 'success' OR action = 'apikey.refused' AND actor IS NULL)`
 	// keyRows are what API keys did. At the sign-in page anyone can type "key NAME"
 	// as a user name.
 	keyRows = `(actor GLOB 'key *' AND action NOT GLOB 'owner.*')`

@@ -102,7 +102,8 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `AccessMark` | Whether other computers may connect, in the same words in Settings and Security overview |
 | `.access-facts` | Three facts side by side between hairlines, like those of Backups, for one state of the server. They stand below each other on phones |
 | `.terminal-frame`, `.terminal-bar` | The one frame of the terminal page. It holds the question for the password, the shell and every state between, so nothing jumps when the state changes |
-| `LockoutText` | What went wrong and, after too many attempts, the countdown, as one message. Sign-in, Terminal and, through `Dialog`, Change password |
+| `LockoutText` | What went wrong and, after too many attempts, the countdown, as one message. Sign-in, setup, Terminal and, through `Dialog`, Change password |
+| `AuthFrame`, `PasswordInput` (`features/auth`) | The page before the console, with its heading, sentence and drawing; and a password field with the button that shows it. Sign-in and setup share both |
 | `.steady-label` | The label of a button that changes while it works. `data-longest` holds the width |
 | `.log-lines` | Lines of a log in shared columns: time, level, origin, text. No zebra, no boxes; only a warning or an error has a mark, and its word, and only a line that is cut has a chevron |
 | `confirmLeave`, `useLeaveGuard` (`leaveGuard.ts`) | Everything that leaves a page asks here first, so a one-time password can stop it |
@@ -172,12 +173,14 @@ Required responsive invariants:
 - Hover enhancements are optional; all information and actions work with touch, keyboard, and pointer.
 - Loading skeletons preserve layout and never animate. Nothing on the page moves when the answer arrives or when the sidebar changes mode.
 
-## 5. Sign-in and session surfaces
+## 5. Sign-in, setup and session surfaces
 
 - From 1024px: the form on white at the left, the hub-and-engines drawing on `canvas` at the right, without any state. Below that, the form alone.
 - The page keeps no room for a scroll bar, unlike the console, where a page must not move when one comes. What is seen of the logo and of the theme button stands on the edges of the fields on phones.
 - One heading, one sentence, username, password with a show/hide control inside the field, and **Sign in**. Username has the focus. Messages appear above the fields they concern; after a refusal the password is focused and selected.
-- No service health, database names, dependency failures, password hints, or account creation.
+- No service health, database names, dependency failures, password hints, or account creation on the sign-in page.
+- The setup page (`/setup`) is the same page in every measure: both draw `AuthFrame`, and their fields, buttons and edges stand on the same lines. It has what only it needs: one line below the password (`.password-verdict`) that is there from the start, so nothing moves while its words change.
+- A link that does not work shows the command in `CopyCommand`, and **Sign in** as a quiet button of the full width.
 - Session expiry clears sensitive state before the form appears and says why.
 
 ## 6. Content patterns

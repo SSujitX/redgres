@@ -143,6 +143,9 @@ func New(cfg config.Config, db *sql.DB, assets fs.FS, logger *slog.Logger, postg
 		if err := (apikeys.Store{DB: db}).Ensure(); err != nil {
 			logger.Error("apikeys.store", "error", err)
 		}
+		if err := auth.EnsureSetupLink(db); err != nil {
+			logger.Error("setup_link.store", "error", err)
+		}
 		if err := (retention.Store{DB: db}).Ensure(); err != nil {
 			logger.Error("retention.store", "error", err)
 		}

@@ -112,6 +112,32 @@ func TestOwnerReplacementRollsBackOwnerAndSessionsWhenAuditFails(t *testing.T) {
 	}
 }
 
+func TestOwnerKeepsTheirNameWhenOnlyThePasswordIsNew(t *testing.T) {
+	db := testDB(t)
+	first, err := CreateOrReplaceOwner(db, "", "first-password-ok-1", false)
+	if err != nil || first.Username != DefaultOwnerName {
+		t.Fatalf("first owner = %q, %v", first.Username, err)
+	}
+	if _, err := CreateOrReplaceOwner(db, "Somebody-With-A-Long-Name", "second-password-ok-2", true); err != nil {
+		t.Fatal(err)
+	}
+	owner, err := CreateOrReplaceOwner(db, "", "third-password-ok-3", true)
+	if err != nil || owner.Username != "somebody-with-a-long-name" {
+		t.Fatalf("owner = %q, %v", owner.Username, err)
+	}
+	// The name is not known when the password is hashed, and still is no password.
+	if _, err := CreateOrReplaceOwner(db, "", "somebody-with-a-long-name", true); !errors.Is(err, ErrWeakPassword) {
+		t.Fatalf("the name as password: %v", err)
+	}
+	if owner, err = GetOwner(db); err != nil || Verify(owner.PasswordHash, "third-password-ok-3") != nil {
+		t.Fatalf("a refused password changed the owner: %v", err)
+	}
+	var how string
+	if err := db.QueryRow(`SELECT json_extract(metadata, '$.how') FROM audit_events WHERE action = 'owner.create'`).Scan(&how); err != nil || how != "command" {
+		t.Fatalf("audit = %q, %v", how, err)
+	}
+}
+
 func TestPasswordTooLongRejected(t *testing.T) {
 	if err := ValidatePassword(strings.Repeat("a", MaxPasswordBytes+1), "admin"); !errors.Is(err, ErrPasswordTooLong) {
 		t.Fatalf("got %v", err)

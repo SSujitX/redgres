@@ -69,6 +69,7 @@ func answers[T any]() reflect.Type { return reflect.TypeFor[T]() }
 
 const (
 	consoleSession  = "It belongs to the signed-in browser."
+	consoleSetup    = "It makes the owner of a new server, with a link that root made."
 	consoleKeys     = "A key that could make keys could give itself more rights and a longer life."
 	consoleSwitches = "The switches are the owner's second lock. A key works within them and cannot turn them."
 	consoleAccess   = "It opens a port of this server to others. Only the owner decides that."
@@ -229,6 +230,10 @@ func (s *Server) endpoints() []endpoint {
 
 		{method: "POST", path: "/api/v1/auth/login", handler: s.handleLogin, public: true, console: consoleSession, effect: effectChange,
 			summary: "Sign in to the console"},
+		{method: "POST", path: "/api/v1/setup/check", handler: s.handleSetupCheck, public: true, console: consoleSetup, effect: effectChange, created: http.StatusNoContent,
+			summary: "Check that a setup link still works"},
+		{method: "POST", path: "/api/v1/setup", handler: s.handleSetup, public: true, console: consoleSetup, effect: effectChange,
+			summary: "Create the owner with a setup link"},
 		{method: "POST", path: "/api/v1/auth/logout", handler: s.handleLogout, console: consoleSession, effect: effectChange,
 			summary: "Sign out of the console"},
 		{method: "POST", path: "/api/v1/auth/password", handler: s.handleOwnerChangePassword, console: "With the owner password a key would own the server.", effect: effectChange,
