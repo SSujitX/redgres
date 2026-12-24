@@ -194,7 +194,7 @@ To move the database `shop` of the user `app_shop`:
    psql --host=127.0.0.1 --username=app_shop_utf8 --dbname=shop_utf8 --command='ANALYZE'
    ```
 
-   The restore is one transaction: after an error the new database is as empty as before. When the error is about the comment of an extension from step 2, add `--no-comments`. Rights that you gave to other roles are not copied.
+   The restore is one transaction: after an error the new database is as empty as before. `ANALYZE` warns that it may not read some tables of the system (`pg_authid` and others); that is expected. When the error is about the comment of an extension from step 2, add `--no-comments`. Rights that you gave to other roles are not copied.
 4. Give the programs the URL of the new database and start them. Look at some texts with special letters.
 5. Delete `shop.dump`, and drop the old database when you do not need it any more.
 
