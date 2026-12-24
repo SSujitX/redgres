@@ -5,7 +5,7 @@ import Icon from "../../components/icons";
 import type { SectionId } from "../../nav";
 import { formatMinute } from "../../text/auditText";
 import { headingPlace } from "../docs/places";
-import { isBusy, runFailure, runNote, runResult, runStep, runTitle, startHelper, takesConsoleAway, type RunPlace } from "./careText";
+import { isBusy, runFailure, runFailureTitle, runNote, runResult, runStep, runTitle, startHelper, takesConsoleAway, type RunPlace } from "./careText";
 import { duration, stopwatch } from "./words";
 
 /** After this the owner should not only wait. */
@@ -62,7 +62,7 @@ export default function RunPanel({
       {news ? null : <h2>Last action</h2>}
       <p className="care-run-title" role={news ? "alert" : undefined}>
         {news ? <Icon name="error" size={18} /> : null}
-        {runTitle(run)} did not work
+        {runFailureTitle(run)}
       </p>
       <p className="care-run-step">
         {text}
@@ -96,6 +96,7 @@ export default function RunPanel({
         ) : null}
       </p>
       {next === "helper" ? <CopyCommand text={startHelper} label="Copy the command that starts the helper" /> : null}
+      {news && runNote(run) ? <p className="care-run-step">{runNote(run)}</p> : null}
       <p className="care-run-step">{when}</p>
       {began ? <Output run={run} /> : null}
     </section>
@@ -143,7 +144,7 @@ const noOutput = "The output could not be read.";
 const slack = 24;
 
 /** What the programs printed, for whoever wants to see it. */
-function Output({ run }: { run: CareRun }) {
+export function Output({ run }: { run: CareRun }) {
   const [open, setOpen] = useState(false);
   const [output, setOutput] = useState<{ text: string; cut: boolean } | null>(null);
   const [error, setError] = useState("");

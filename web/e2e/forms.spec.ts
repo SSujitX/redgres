@@ -117,6 +117,81 @@ test.describe("the field with the focus is never under the buttons", () => {
   }
 });
 
+test.describe("something grows above the field with the focus", () => {
+  /** Makes the content above the password higher, as a longer list or text does. */
+  const grow = (page: Page, by: number) =>
+    page.getByRole("dialog").evaluate((dialog, height) => {
+      const more = document.createElement("div");
+      more.style.height = `${height}px`;
+      dialog.querySelector("form")!.prepend(more);
+    }, by);
+
+  for (const size of sizes) {
+    test(`it stays above the buttons, and is left alone when it was scrolled away, at ${size.width}x${size.height}`, async ({ shellPage: page }) => {
+      await page.setViewportSize(size);
+      await dialogs[1].open(page);
+      const password = page.getByRole("dialog").getByLabel("Your Redgres password");
+      await password.focus();
+      for (const by of [40, 300, 600]) {
+        await grow(page, by);
+        await expect.poll(() => hidden(page), `${by}px more`).toBe(0);
+      }
+      // Again before the page has told that it scrolled for the first time.
+      await grow(page, 40);
+      await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => window.setTimeout(done))));
+      await grow(page, 300);
+      await expect.poll(() => hidden(page), "twice in a row").toBe(0);
+      await expect(password).toBeFocused();
+      // Whoever reads at the top is not pulled away from there.
+      const scrolled = () => page.getByRole("dialog").evaluate((dialog) => dialog.scrollTop);
+      await page.getByRole("dialog").evaluate((dialog) => dialog.scrollTo(0, 0));
+      await expect.poll(scrolled).toBe(0);
+      await page.waitForTimeout(100);
+      await grow(page, 50);
+      await page.waitForTimeout(100);
+      expect(await scrolled()).toBe(0);
+    });
+  }
+});
+
+test("a dialog opens at its top in a low window, and Tab goes on to its first control", async ({ shellPage: page }) => {
+  await page.setViewportSize(sizes[1]);
+  const dialog = page.getByRole("dialog");
+  const top = () => dialog.evaluate((node) => node.scrollTop);
+  await mockCare(page, null, null, false);
+  await page.goto("/stats");
+  await page.getByRole("button", { name: "Free up space" }).click();
+  await expect(dialog).toBeFocused();
+  expect(await top(), "the missing helper").toBe(0);
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByRole("button", { name: "Copy the command that adds the helper" })).toBeFocused();
+  await expect.poll(() => hidden(page)).toBe(0);
+
+  await page.route("**/api/v1/domain", (route) =>
+    route.fulfill({
+      json: {
+        configured: true,
+        zone: "example.com",
+        hostname: "console.example.com",
+        hostnames: { console: "console.example.com", db: "db.example.com", redis: "redis.example.com" },
+        origin_ip: "203.0.113.10",
+        dns_provider: "cloudflare",
+        access: "allow",
+        credential: "api_token",
+        bootstrap_still_open: true,
+        instructions: [],
+      },
+    }),
+  );
+  await page.goto("/domain");
+  await page.getByRole("button", { name: "Disconnect domain" }).click();
+  await expect(dialog).toBeFocused();
+  expect(await top(), "the domain").toBe(0);
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByRole("textbox")).toBeFocused();
+  await expect.poll(() => hidden(page)).toBe(0);
+});
+
 test("no field makes a phone zoom into the page", async ({ shellPage: page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.route("**/api/v1/postgres/access", (route) => route.fulfill({ json: { access } }));

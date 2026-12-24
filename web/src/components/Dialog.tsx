@@ -68,13 +68,16 @@ function fadeOut(element: HTMLElement | null, done: () => void) {
 
 /**
  * The bar with the actions lies over the end of what scrolls. An error makes it higher, and so does a
- * narrow window: whatever its height is, what has the focus stays above it.
+ * narrow window: whatever its height is, what has the focus stays above it. It also stays there when
+ * something above it grows, unless the owner has scrolled it away to read.
  */
 function useClearOfActions(
   dialogRef: RefObject<HTMLElement | null>,
   actionsRef: RefObject<HTMLElement | null>,
   /** Changes with every answer to what was sent. */
   attempt: string,
+  /** Text above the form that can come and go. */
+  hasIntro: boolean,
 ) {
   const showFocused = useCallback(() => {
     const dialog = dialogRef.current;
@@ -95,14 +98,43 @@ function useClearOfActions(
     if (typeof ResizeObserver === "undefined") {
       return;
     }
-    const observer = new ResizeObserver(() => {
+    let inView = true;
+    /** Of all the content, when the observer last saw it. */
+    let height = 0;
+    const look = () => {
+      const focused = document.activeElement?.getBoundingClientRect();
+      inView =
+        focused !== undefined &&
+        focused.top >= dialog.getBoundingClientRect().top &&
+        focused.bottom <= actions.getBoundingClientRect().top;
+    };
+    const observer = new ResizeObserver((entries) => {
       measure();
-      showFocused();
+      if (inView || entries.some(({ target }) => target === actions || target === dialog)) {
+        showFocused();
+      }
+      look();
+      height = dialog.scrollHeight;
     });
+    // Growing content takes the field away too. Only a scroll without that is the owner's.
+    const onScroll = () => {
+      if (dialog.scrollHeight === height) {
+        look();
+      }
+    };
     observer.observe(actions);
     observer.observe(dialog);
-    return () => observer.disconnect();
-  }, [dialogRef, actionsRef, showFocused]);
+    for (const part of dialog.children) {
+      observer.observe(part);
+    }
+    dialog.addEventListener("scroll", onScroll, { passive: true });
+    dialog.addEventListener("focusin", look);
+    return () => {
+      observer.disconnect();
+      dialog.removeEventListener("scroll", onScroll);
+      dialog.removeEventListener("focusin", look);
+    };
+  }, [dialogRef, actionsRef, showFocused, hasIntro]);
 
   // The answer sends the focus to the field to fix, and the owner may have scrolled that away.
   useEffect(showFocused, [attempt, showFocused]);
@@ -147,7 +179,7 @@ export default function Dialog({
   const titleId = useId();
   const messageId = errorId ?? `${titleId}-error`;
   // Before the focus is set, which goes by it.
-  useClearOfActions(dialogRef, actionsRef, `${submitting} ${error}`);
+  useClearOfActions(dialogRef, actionsRef, `${submitting} ${error}`, Boolean(intro));
   useFocusTrap(dialogRef, true, returnFocusRef);
   const exit = useUnsavedGuard(unsaved, onCancel);
 

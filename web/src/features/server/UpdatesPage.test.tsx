@@ -327,16 +327,29 @@ it("looks for updates without a password, also before anybody has looked", async
 it("tells a look that failed, with what the look before it found", async () => {
   care.state = { ...waitingState, failed: "offline" };
   await open();
-  expect(screen.getByRole("alert")).toHaveTextContent("no answer from the package servers");
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "The last look got no answer from the package servers, or a package source of this server is broken. Look again, and the output names it.",
+  );
+  // The daily look keeps no output.
+  expect(screen.queryByRole("button", { name: "Show the output" })).toBeNull();
   expect(screen.getByRole("alert")).toHaveTextContent("What stands below is from 24 Dec 2026, 07:30 UTC.");
   expect(screen.getByRole("button", { name: "Install 11 updates" })).toBeEnabled();
+});
+
+it("leads from a look that got no answer to the output that names the source", async () => {
+  care = { available: true, state: { ...waitingState, failed: "offline" }, run: careRun({ action: "check", failed: "offline" }) };
+  await open();
+  expect(screen.getByRole("alert")).toHaveTextContent("or a package source of this server is broken. The output names it.");
+  fireEvent.click(screen.getByRole("button", { name: "Show the output" }));
+  await settle();
+  expect(screen.getByLabelText("Output")).toHaveTextContent("Setting up curl");
 });
 
 it("does not call a server up to date that could never be looked at", async () => {
   care.state = unseenState;
   await open();
   expect(screen.getAllByRole("status")[0]).toHaveTextContent(/^What this server needs is not known yet\.$/);
-  expect(screen.getByRole("alert")).toHaveTextContent(/^The last look got no answer from the package servers\. Check the internet connection of this server\.$/);
+  expect(screen.getByRole("alert")).toHaveTextContent(/^The last look got no answer from the package servers, or a package source of this server is broken\. Look again, and the output names it\.$/);
   expect(screen.queryByRole("region", { name: /System updates/ })).toBeNull();
   expect(screen.getByRole("button", { name: "Look now" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Restart the server" })).toBeEnabled();

@@ -26,6 +26,11 @@ const (
 	// the lists are complete.
 	MaxPackages = 500
 	MaxItems    = 100
+
+	// MemoryPause is how long the memory has to wait after it was freed. Whoever
+	// takes over the console could otherwise keep the databases slow: they read from
+	// the disk until the copies are back in memory.
+	MemoryPause = 10 * time.Minute
 )
 
 // Action is all the job can do. It takes no command and no package name.
@@ -85,7 +90,7 @@ const (
 	FailedPackages    = "packages_failed" // apt or dnf reported an error
 	FailedService     = "service_failed"  // a service did not come back
 	FailedUpgrade     = "upgrade_failed"  // the release was not installed; the old one runs
-	FailedTooSoon     = "too_soon"        // the server started a moment ago
+	FailedTooSoon     = "too_soon"        // the server started, or the memory was freed, a moment ago
 	FailedInterrupted = "interrupted"     // the job was killed or the server went down
 	FailedUnsupported = "not_supported"   // no apt or dnf, no systemd, or no such service here
 	FailedInternal    = "internal"
@@ -194,6 +199,12 @@ type Unused struct {
 	Bytes int64    `json:"bytes"`
 	Count int      `json:"count"`
 	Items []string `json:"items"` // cut at MaxItems
+	// After is until when this part has to wait. Only the memory ever has to, for
+	// MemoryPause. The job keeps to that by its own note, whatever stands here.
+	After *time.Time `json:"after,omitempty"`
+	// WaitSeconds is what the console makes of After, because the clock of a browser
+	// can be wrong.
+	WaitSeconds int `json:"wait_seconds,omitempty"`
 }
 
 type Release struct {
@@ -220,6 +231,8 @@ type Run struct {
 	Freed   int64 `json:"freed,omitempty"`   // bytes on the disk
 	// FreedMemory is what a clean-up of the memory gave back, in bytes.
 	FreedMemory int64 `json:"freed_memory,omitempty"`
+	// LeftOut are the parts that were asked for and still had to wait.
+	LeftOut []Part `json:"left_out,omitempty"`
 }
 
 const (

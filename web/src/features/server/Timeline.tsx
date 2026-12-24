@@ -196,7 +196,25 @@ export default function Timeline({ stats, points, everyMs, complete, strained, s
 
 function Reading({ track, point, stats, strained }: { track: Track; point: Point | null; stats: Stats | null; strained: boolean }) {
   if (!point || !stats) {
-    return <span className="loading-line" />;
+    // Built like the numbers, so that nothing moves when they arrive.
+    return track.down ? (
+      track.words.map((word) => (
+        <p className="track-rate" key={word}>
+          <b>
+            <span className="loading-line" />
+          </b>
+        </p>
+      ))
+    ) : (
+      <>
+        <p className="track-value">
+          <span className="loading-line" />
+        </p>
+        <p className="track-detail">
+          <span className="loading-line" />
+        </p>
+      </>
+    );
   }
   if (track.down) {
     const values = [point[track.up], point[track.down]];

@@ -111,9 +111,22 @@ func (s *Server) readCareState() *servercare.State {
 			if state.Clean[i].Part == servercare.PartMemory && state.Clean[i].Count > 0 {
 				state.Clean[i].Bytes = max(0, s.care.cache())
 			}
+			if after := state.Clean[i].After; after != nil {
+				state.Clean[i].After, state.Clean[i].WaitSeconds = nil, waitSeconds(time.Until(*after))
+			}
 		}
 	}
 	return state
+}
+
+// waitSeconds rounds up, so that nothing waits any more when they are over. A wait
+// that is longer than any comes from a clock that was put back, and counts as none:
+// the job knows better.
+func waitSeconds(left time.Duration) int {
+	if left <= 0 || left > servercare.MemoryPause {
+		return 0
+	}
+	return int(math.Ceil(left.Seconds()))
 }
 
 func orEmpty[T any](list []T) []T {
@@ -177,6 +190,8 @@ type careRun struct {
 	Freed   int64 `json:"freed"` // bytes on the disk
 	// FreedMemory is in bytes too.
 	FreedMemory int64 `json:"freed_memory"`
+	// LeftOut are the parts that were asked for and still had to wait.
+	LeftOut []servercare.Part `json:"left_out"`
 }
 
 func (r *careRun) busy() bool { return r != nil && (r.Running || r.Waiting) }
@@ -210,7 +225,7 @@ func (s *Server) careNow(ask *careAsked, now time.Time) (asked, last *careRun) {
 		last = careRunOf(run.Request)
 		last.StartedAt, last.Step = run.StartedAt.UTC(), run.Step
 		last.Failed, last.Updated, last.Removed, last.Freed, last.FreedMemory = run.Failed, run.Updated, run.Removed, run.Freed, run.FreedMemory
-		last.EndedAt = run.EndedAt
+		last.LeftOut, last.EndedAt = run.LeftOut, run.EndedAt
 		restarted := run.BootID != "" && bootID != "" && run.BootID != bootID
 		age := careAge(now, run.StartedAt)
 		end := func(at time.Time, failed string) { last.EndedAt, last.Failed = &at, failed }
