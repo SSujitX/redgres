@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/SSujitX/redgres/internal/selinux"
 )
 
 // command is a running child whose output is read.
@@ -47,7 +49,7 @@ func startCommand(ctx context.Context, merged bool, path string, args ...string)
 	}
 	c.cmd.WaitDelay = time.Second
 	confine(c.cmd)
-	if err := c.cmd.Start(); err != nil {
+	if err := selinux.Start(c.cmd); err != nil {
 		cancel()
 		_ = r.Close()
 		return nil, fmt.Errorf("start %s: %w", filepath.Base(path), err)

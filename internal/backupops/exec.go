@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"syscall"
 	"time"
+
+	"github.com/SSujitX/redgres/internal/selinux"
 )
 
 // killDelay is how long a cancelled tool may take to clean up after SIGTERM.
@@ -68,7 +70,10 @@ func (t tool) run(ctx context.Context) error {
 	var stderr tailBuffer
 	cmd := t.command(ctx)
 	cmd.Stderr = &stderr
-	err := cmd.Run()
+	err := selinux.Start(cmd)
+	if err == nil {
+		err = cmd.Wait()
+	}
 	return t.result(ctx, cmd, err, &stderr)
 }
 

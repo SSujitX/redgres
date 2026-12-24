@@ -34,7 +34,7 @@ This is a sign-off record, not a substitute for automated evidence. Every checke
 
 ## Deployment
 
-- [ ] The [rehearsal](TESTING.md#rehearsal-of-a-system) passed on every system of [COMPATIBILITY.md](COMPATIBILITY.md#operating-systems), on AlmaLinux with SELinux enforcing.
+- [ ] The [rehearsal](TESTING.md#rehearsal-of-a-system) passed on every system of [COMPATIBILITY.md](COMPATIBILITY.md#operating-systems), also on the virtual machines of `systems.yml`, on AlmaLinux with SELinux enforcing.
 - [ ] Updates, clean-up and restarts from the console do what they showed before, and nothing else.
 - [ ] Existing-postgres installer mode rehearsed, once it exists as a live install.
 - [ ] Selected and detected PostgreSQL/Redis/PgBouncer versions match the release compatibility matrix and exact artifacts/digests are recorded.

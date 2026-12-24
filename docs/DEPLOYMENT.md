@@ -88,7 +88,7 @@ The files of Redgres are where they are on Ubuntu and Debian. This differs:
 | Package sources | `/etc/yum.repos.d/redgres-postgresql.repo`, `docker-ce.repo`, `cloudflared.repo`; EPEL for certbot. Packages are checked against their key; those of PostgreSQL and Docker are pinned by fingerprint. |
 | Firewall | firewalld |
 
-SELinux stays enforcing. Redgres sets no rule and no exception: its files have the labels of their folders, and PostgreSQL, PgBouncer and Redgres run as `unconfined_service_t`, as the packages of PostgreSQL do without Redgres. This follows from the policy of AlmaLinux 9 and 10; it has not been tried on a server with SELinux on yet ([COMPATIBILITY.md](COMPATIBILITY.md#operating-systems)).
+SELinux stays enforcing. Redgres sets no rule and no exception: its files have the labels of their folders, and PostgreSQL, PgBouncer and Redgres run as `unconfined_service_t`, as the packages of PostgreSQL do without Redgres. This was tried on virtual machines with AlmaLinux 9 and 10, not on a rented server ([COMPATIBILITY.md](COMPATIBILITY.md#operating-systems)).
 
 ## 3. Services and bindings
 

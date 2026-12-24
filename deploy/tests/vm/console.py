@@ -1,0 +1,336 @@
+#!/usr/bin/env python3
+"""The owner at the console of this virtual machine, over its API. Called by run.sh, as root.
+
+usage: console.py seed | data | url direct|pooled | open ADDRESS SOURCE | close | terminal |
+                  backup | logs | updates | memory | reboot | rebooted | hide
+
+Prints one line "ok ..." or "not ok ..." for each check. The logs of the workflow are public,
+so an answer of the API is never printed: only its status and the code of its error.
+"""
+import base64, http.client, json, os, re, socket, subprocess, sys, time
+
+HOST = "127.0.0.1:8790"
+ORIGIN = "http://" + HOST
+HERE = "/root/vm"
+SAVED = HERE + "/credentials.json"
+DB, ROLE, REDIS_USER = "shop", "shop_owner", "shop_cache"
+cookie = csrf = None
+
+
+def ok(name, good, info=""):
+    print("ok     " + name if good else "not ok %s: %s" % (name, str(info)[:400]), flush=True)
+    return good
+
+
+def note(text):
+    print("       " + text, flush=True)
+
+
+def read(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read().strip()
+
+
+def call(method, path, body=None):
+    c = http.client.HTTPConnection(HOST, timeout=60)
+    head = {"Origin": ORIGIN, "Content-Type": "application/json"}
+    if cookie:
+        head.update({"Cookie": cookie, "X-CSRF-Token": csrf})
+    c.request(method, "/api/v1" + path, None if body is None else json.dumps(body), head)
+    r = c.getresponse()
+    data = r.read()
+    try:
+        data = json.loads(data or b"{}")
+    except ValueError:
+        data = {}
+    return r.status, data, r.getheader("Set-Cookie")
+
+
+def why(status, data):
+    error = data.get("error") or {}
+    return "%s %s %s" % (status, error.get("code", ""), error.get("fields") or "")
+
+
+def sign_in():
+    global cookie, csrf
+    cookie = csrf = None
+    status, data, new = call("POST", "/auth/login", {"username": "admin", "password": owner()})
+    if status != 200:
+        ok("sign in", False, why(status, data))
+        sys.exit(1)
+    cookie, csrf = new.split(";")[0], data["csrf_token"]
+
+
+def owner():
+    return read(HERE + "/owner.pass")
+
+
+def saved():
+    return json.loads(read(SAVED))
+
+
+def save(value):
+    with open(os.open(SAVED, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        json.dump(value, f)
+
+
+def run(command, text=None, **env):
+    r = subprocess.run(command, input=text, capture_output=True, text=True, timeout=120, env={**os.environ, **env})
+    return (r.stdout + r.stderr).strip()
+
+
+def psql(url, sql):
+    # The address goes in through the environment, so that no list of processes shows it.
+    out = run(["sh", "-c", 'exec psql -w -XAtq "$TARGET" -c "$SQL"'], TARGET=url, SQL=sql, PGCONNECT_TIMEOUT="10")
+    return re.sub(r"\S+://\S+", "[address]", out)
+
+
+def redis(*command):
+    c = saved()["redis"]
+    text = "AUTH %s %s\n%s\n" % (c["username"], c["password"], " ".join(command))
+    return run(["docker", "exec", "-i", "redgres-redis", "redis-cli", "--no-auth-warning"], text).splitlines()[-1]
+
+
+# --- a project ---
+
+def seed():
+    status, data, _ = call("GET", "/status")
+    parts = {c["id"]: c["state"] for c in data.get("components", [])}
+    ok("the console reaches PostgreSQL, PgBouncer and Redis",
+       all(parts.get(p) == "ok" for p in ("redgres_state", "postgres_direct", "pgbouncer", "redis")), parts)
+    status, data, _ = call("POST", "/postgres/databases", {"database": DB, "owner": ROLE})
+    if not ok("create a project database", status == 201, why(status, data)):
+        sys.exit(1)
+    pg = data["credential"]
+    status, data, _ = call("POST", "/redis/users", {"username": REDIS_USER, "key_pattern": REDIS_USER + ":*", "preset": "cache-read-write"})
+    if not ok("create a Redis user", status == 201, why(status, data)):
+        sys.exit(1)
+    save({"urls": pg["urls"], "password": pg["password"], "redis": {k: data["credential"][k] for k in ("username", "password")}})
+    out = psql(pg["urls"]["direct"], "create table items (id bigserial primary key, way text); insert into items (way) values ('direct')")
+    ok("write a row with the direct address", out == "", out)
+    out = psql(pg["urls"]["pooled"], "insert into items (way) values ('pooled')")
+    ok("write a row with the pooled address", out == "", out)
+    out = redis("SET", REDIS_USER + ":greeting", "hello")
+    ok("write a key into Redis", out == "OK", out)
+
+
+def data():
+    for way in ("direct", "pooled"):
+        out = psql(saved()["urls"][way], "select string_agg(way, ' ' order by id) from items")
+        ok("the rows are there, read with the %s address" % way, out.startswith("direct pooled"), out)
+    out = redis("GET", REDIS_USER + ":greeting")
+    ok("the key is there", out == "hello", out)
+    out = redis("GET", "other:greeting")
+    ok("a key of others is refused", "NOPERM" in out, out)
+
+
+# --- access from other computers ---
+
+def reveal():
+    status, data, _ = call("POST", "/postgres/databases/%s/connection/reveal" % DB, {})
+    if ok("show the addresses again", status == 200, why(status, data)):
+        save({**saved(), "urls": data["credential"]["urls"]})
+
+
+def access(want, body):
+    status, data, _ = call("PUT", "/postgres/access", body)
+    if not ok("ask for it", status == 202, why(status, data)):
+        return
+    start = time.time()
+    while time.time() - start < 180:
+        time.sleep(1)
+        status, data, _ = call("GET", "/postgres/access")
+        if status == 200 and not data["access"]["applying"]:
+            break
+    a = data.get("access", {})
+    ok("PostgreSQL is %s after %d s" % ("open" if want else "closed", time.time() - start),
+       a.get("open") is want and not a.get("failed"), {k: a.get(k) for k in ("open", "applying", "failed", "closed_because")})
+    ok("the firewall backs it", a.get("firewall") == "on", a.get("firewall"))
+    reveal()
+
+
+# --- terminal ---
+
+def frame(kind, payload):
+    mask = os.urandom(4)
+    size = bytes([0x80 | len(payload)]) if len(payload) < 126 else b"\xfe" + len(payload).to_bytes(2, "big")
+    return bytes([0x80 | kind]) + size + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+
+
+def terminal():
+    status, data, _ = call("GET", "/terminal")
+    ok("the terminal is on", (data.get("terminal") or {}).get("state") == "ready", (data.get("terminal") or {}).get("state"))
+    status, data, _ = call("POST", "/terminal/open", {"password": "not the password", "cols": 80, "rows": 24})
+    ok("a wrong password does not open it", status == 403, why(status, data))
+    status, data, _ = call("POST", "/terminal/open", {"password": owner(), "cols": 80, "rows": 24})
+    if not ok("the owner password opens it", status == 200, why(status, data)):
+        return
+    s = socket.create_connection(("127.0.0.1", 8790), 20)
+    f = s.makefile("rb")
+    s.sendall(("GET /api/v1/terminal/stream HTTP/1.1\r\nHost: %s\r\nOrigin: %s\r\nCookie: %s\r\nConnection: Upgrade\r\n"
+               "Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: %s\r\n"
+               "Sec-WebSocket-Protocol: redgres.terminal.v1\r\n\r\n"
+               % (HOST, ORIGIN, cookie, base64.b64encode(os.urandom(16)).decode())).encode())
+    first = f.readline()
+    while f.readline().strip():
+        pass
+    seen = b""
+    if b" 101 " in first:
+        s.sendall(frame(1, json.dumps({"type": "attach", "key": data["terminal"]["key"], "cols": 80, "rows": 24, "after": 0}).encode()))
+        s.sendall(frame(2, b"echo answer=$((6 * 7)) by=$(id -un)\n"))
+        end = time.time() + 20
+        while b"answer=42 by=root" not in seen and time.time() < end:
+            head = f.read(2)
+            if len(head) < 2:
+                break
+            size = head[1] & 127
+            size = int.from_bytes(f.read({126: 2, 127: 8}[size]), "big") if size > 125 else size
+            payload = f.read(size)
+            seen += payload if head[0] & 15 == 2 else b""
+    ok("a command runs in it as root", b"answer=42 by=root" in seen, first)
+    s.close()
+    status, data, _ = call("POST", "/terminal/end")
+    ok("the terminal ends", status == 200, why(status, data))
+
+
+# --- backup and logs ---
+
+def backup():
+    start = time.time()
+    subprocess.run(["systemctl", "start", "redgres-backup.service"], capture_output=True)
+    status, data, _ = call("GET", "/backup")
+    got = [(data.get(k) or {}).get("outcome") for k in ("last_run", "last_restore_test")]
+    ok("a backup and its restore test, %d s" % (time.time() - start), got == ["succeeded", "succeeded"], (status, got))
+
+
+def logs():
+    must = {"redgres", "backup", "terminal", "postgres", "pgbouncer", "redis", "pgadmin", "redisinsight", "system", "kernel", "sign-ins", "packages", "docker"}
+    status, data, _ = call("GET", "/logs")
+    sources = {s["id"]: s["available"] for s in data.get("sources", [])}
+    ok("16 logs", len(sources) == 16, sources)
+    bad, lines = [], {}
+    for name in sorted(must | set(sources)):
+        status, data, _ = call("GET", "/logs/%s?limit=20" % name)
+        lines[name] = len(data.get("entries") or [])
+        if status != 200 or (name in must and not (sources.get(name) and lines[name])):
+            bad.append((name, status, sources.get(name), lines[name]))
+    ok("every log can be read", not bad, bad)
+    note("without lines: " + (", ".join(n for n in lines if not lines[n]) or "none"))
+
+
+# --- updates, memory, restart ---
+
+def care():
+    """Asks until the console answers: some actions restart it."""
+    for _ in range(90):
+        try:
+            status, data, _ = call("GET", "/server/care")
+            if status == 200:
+                return data
+            if status == 401:
+                sign_in()
+        except OSError:
+            pass
+        time.sleep(1)
+    ok("the console answers", False, "no answer for 90 s")
+    sys.exit(1)
+
+
+def act(what, body=None, limit=1200):
+    status, data, _ = call("POST", "/server/care/" + what, body)
+    if status != 202:
+        return {"failed": why(status, data)}
+    start = time.time()
+    while time.time() - start < limit:
+        time.sleep(1)
+        r = care().get("run") or {}
+        if r.get("id") == data["id"] and not r["running"] and not r["waiting"]:
+            r["took"] = time.time() - start
+            return r
+    return {"failed": "no end after %d s" % limit}
+
+
+def versions():
+    if os.path.exists("/usr/bin/rpm"):
+        out = run(["rpm", "-qa", "--qf", r"%{NAME} %|EPOCH?{%{EPOCH}:}|%{VERSION}-%{RELEASE}\n"])
+    else:
+        out = run(["dpkg-query", "-W", "-f", r"${Package} ${Version}\n"])
+    found = {}
+    for line in out.splitlines():
+        name, version = line.split(" ", 1)
+        found.setdefault(name, set()).add(version)
+    return found
+
+
+def updates():
+    r = act("check")
+    if not ok("look for updates", r["failed"] == "", r["failed"]):
+        return
+    state = care()["state"]
+    note("%d updates, %d of them for security; restart needed: %s; Redgres: %s" % (state["package_count"], state["security_count"], state["reboot_needed"], state["release"]))
+    status, data, _ = call("POST", "/server/care/update", {"plan": state["plan"], "scope": "all", "databases": False, "owner_password": "not the password"})
+    ok("a wrong password updates nothing", status == 403, why(status, data))
+    wanted = [p for p in state["packages"] if not p.get("restarts")]
+    if not ok("there is something to update", wanted, "nothing"):
+        return
+    r = act("update", {"plan": state["plan"], "scope": "all", "databases": False, "owner_password": owner()})
+    ok("install %s updates, %d s" % (r.get("updated"), r.get("took", 0)), r["failed"] == "" and r["updated"] > 0, r["failed"])
+    now = versions()
+    wrong = [p["name"] for p in wanted if p["to"] not in now.get(p["name"].split(":")[0], ()) and "0:" + p["to"] not in now.get(p["name"], ())]
+    ok("each has the version that was shown", not wrong, wrong[:10])
+    state = care()["state"]
+    note("%d updates left; restart needed: %s %s" % (state["package_count"], state["reboot_needed"], " ".join(state["reboot_for"] or [])[:200]))
+
+
+def memory():
+    r = act("clean", {"plan": care()["state"]["plan"], "parts": ["memory"], "owner_password": owner()})
+    ok("free the memory, %d MB" % ((r.get("freed_memory") or 0) >> 20), r["failed"] == "" and r["freed_memory"] > 0, r["failed"])
+
+
+def reboot():
+    up = lambda: float(read("/proc/uptime").split()[0])
+    if up() < 570:
+        r = act("reboot", {"owner_password": owner()})
+        ok("a restart within ten minutes after the last one is refused", r["failed"] == "too_soon", r["failed"])
+        note("waiting until this machine is ten minutes up")
+        time.sleep(max(0, 602 - up()))
+        sign_in()
+    status, data, _ = call("POST", "/server/care/reboot", {"owner_password": owner()})
+    ok("the console takes the restart of the server", status == 202, why(status, data))
+
+
+def rebooted():
+    r = care().get("run") or {}
+    ok("the console says that the restart worked", r.get("action") == "reboot" and not r.get("failed") and not r.get("running"), {k: r.get(k) for k in ("action", "failed", "running", "waiting")})
+
+
+def hide():
+    """Takes what is secret out of the lines it reads, before they go into a public log."""
+    secrets = []
+    for path in (HERE + "/owner.pass", "/etc/redgres/postgres.pass", "/etc/redgres/redis.pass"):
+        if os.path.exists(path):
+            secrets.append(read(path))
+    if os.path.exists(SAVED):
+        secrets += [saved()["password"], saved()["redis"]["password"]]
+    for line in sys.stdin:
+        for secret in filter(None, secrets):
+            line = line.replace(secret, "[hidden]")
+        line = re.sub(r"://[^/\s@]*@", "://[hidden]@", line)
+        print("       | " + ("[a line about a password]" if re.search("owner login|password *[:=]", line, re.I) else line.rstrip()[:300]))
+
+
+command, rest = sys.argv[1], sys.argv[2:]
+if command == "hide":
+    hide()
+    sys.exit()
+if command == "url":
+    print(saved()["urls"][rest[0]])
+    sys.exit()
+sign_in()
+if command == "open":
+    access(True, {"open": True, "address": rest[0], "sources": rest[1:], "owner_password": owner()})
+elif command == "close":
+    access(False, {"open": False})
+else:
+    {"seed": seed, "data": data, "terminal": terminal, "backup": backup, "logs": logs,
+     "updates": updates, "memory": memory, "reboot": reboot, "rebooted": rebooted}[command]()

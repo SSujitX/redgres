@@ -19,6 +19,7 @@ import (
 	"github.com/SSujitX/redgres/internal/backup"
 	"github.com/SSujitX/redgres/internal/hostsystem"
 	"github.com/SSujitX/redgres/internal/release"
+	"github.com/SSujitX/redgres/internal/selinux"
 )
 
 const (
@@ -462,7 +463,7 @@ func (p *postgresSource) startThrowaway(ctx context.Context) (stop func(), err e
 	serverCtx, stopServer := context.WithCancel(ctx)
 	cmd := p.sandboxed("postgres", nil, io.Discard, args...).command(serverCtx)
 	cmd.Stderr = nil // server errors quote statements
-	if err := cmd.Start(); err != nil {
+	if err := selinux.Start(cmd); err != nil {
 		stopServer()
 		return nil, fmt.Errorf("postgres could not run: %w", err)
 	}
@@ -623,7 +624,7 @@ func (p *postgresSource) connect(ctx context.Context, host, database string) (*p
 		return nil, err
 	}
 	s.stdin, s.stdout = stdin, bufio.NewReader(stdout)
-	if err := s.cmd.Start(); err != nil {
+	if err := selinux.Start(s.cmd); err != nil {
 		return nil, fmt.Errorf("psql could not run: %w", err)
 	}
 	if _, err := s.query(sessionSQL); err != nil {

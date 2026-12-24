@@ -8,6 +8,15 @@
 # Needs common.sh and app_install.sh to be sourced first.
 set -euo pipefail
 
+# The policy of SELinux lets nobody mount over the files with the passwords of the
+# accounts, also not systemd to hide them, and a unit that asks for it does not start.
+# So that one line stays out where SELinux is, on or off. ARGS: SOURCE DESTINATION
+redgres_install_unit() {
+  redgres_install_file "$1" "$2" 0644 || return 1
+  [[ ! -x "${REDGRES_SELINUX_ENABLED:-/usr/sbin/selinuxenabled}" ]] ||
+    /usr/bin/sed -i '/^InaccessiblePaths=-\/etc\/shadow -\/etc\/gshadow$/d' "$2"
+}
+
 # Called with the running binary after every install, update and rollback. Never
 # stops a helper that this very run hangs on: it may be typed in the web terminal.
 redgres_sync_helper_units() {
@@ -72,7 +81,7 @@ redgres_sync_log_tidy_units() {
     fi
   done
   for unit in redgres-logs-tidy.service redgres-logs-tidy.timer redgres-logs-tidy.path; do
-    redgres_install_file "${src}/${unit}" "${dest_sys}/${unit}" 0644 || return 1
+    redgres_install_unit "${src}/${unit}" "${dest_sys}/${unit}" || return 1
   done
   command -v systemctl >/dev/null 2>&1 || return 0
   systemctl daemon-reload || return 1
@@ -124,7 +133,7 @@ redgres_sync_care_units() {
     fi
   done
   for unit in redgres-care.service redgres-care.timer redgres-care.path; do
-    redgres_install_file "${src}/${unit}" "${dest_sys}/${unit}" 0644 || return 1
+    redgres_install_unit "${src}/${unit}" "${dest_sys}/${unit}" || return 1
   done
   command -v systemctl >/dev/null 2>&1 || return 0
   systemctl daemon-reload || return 1
@@ -171,8 +180,8 @@ redgres_sync_helper() {
   if [[ -f "${dest_sys}/${socket}" ]] && ! systemctl is-enabled --quiet "${socket}" 2>/dev/null; then
     off=1
   fi
-  redgres_install_file "${src}/${service}" "${dest_sys}/${service}" 0644 || return 1
-  redgres_install_file "${src}/${socket}" "${dest_sys}/${socket}" 0644 || return 1
+  redgres_install_unit "${src}/${service}" "${dest_sys}/${service}" || return 1
+  redgres_install_unit "${src}/${socket}" "${dest_sys}/${socket}" || return 1
   command -v systemctl >/dev/null 2>&1 || return 0
   systemctl daemon-reload || return 1
   if [[ "${off}" -eq 1 ]]; then
@@ -235,7 +244,7 @@ redgres_sync_access_units() {
     fi
   done
   for unit in redgres-access-again.service redgres-access.service redgres-access.timer redgres-access.path; do
-    redgres_install_file "${src}/${unit}" "${dest_sys}/${unit}" 0644 || return 1
+    redgres_install_unit "${src}/${unit}" "${dest_sys}/${unit}" || return 1
   done
   command -v systemctl >/dev/null 2>&1 || return 0
   systemctl daemon-reload || return 1

@@ -84,7 +84,7 @@ Every other system is refused before anything is changed, relatives of these inc
 
 ### What is tested
 
-The console, the API and the installer have automated tests, and PostgreSQL 17 and 18 are tested with Redis 8.2 and 8.8. The installation is tested on all seven systems in containers with systemd. On AlmaLinux, SELinux in enforcing mode has not been tried on a real kernel yet. Few production servers have run Redgres so far: try it on a server that you could lose, and keep a copy of your data elsewhere.
+The console, the API and the installer have automated tests, and PostgreSQL 17 and 18 are tested with Redis 8.2 and 8.8. The installation is tested on all seven systems in containers with systemd. It is also tested on virtual machines on GitHub, not on a rented server: with a restart of the machine, and on AlmaLinux with SELinux enforcing. Few production servers have run Redgres so far: try it on a server that you could lose, and keep a copy of your data elsewhere.
 
 ## Install
 

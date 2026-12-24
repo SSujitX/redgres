@@ -986,6 +986,26 @@ t 'the log limit follows the installed version, and what the owner disabled stay
   # A release without the unit files must not end the run either.
   rm "${W}/src/redgres-logs-tidy.path"
   prints "NOT set up" redgres_sync_helper_units "${W}/new"'
+t 'only where SELinux is, a unit does not ask to hide the files that nobody may mount over' '
+  line="InaccessiblePaths=-/etc/shadow -/etc/gshadow" units=0
+  for unit in "${REPO}"/deploy/systemd/*.service; do
+    grep -q "^[^#]*shadow" "${unit}" || continue
+    units=$((units + 1))
+    REDGRES_SELINUX_ENABLED="${W}/none" redgres_install_unit "${unit}" "${W}/unit"
+    cmp "${unit}" "${W}/unit"; grep -qxF -- "${line}" "${W}/unit"
+    # Also where it is off at the moment: the owner can turn it on later.
+    REDGRES_SELINUX_ENABLED=/bin/false redgres_install_unit "${unit}" "${W}/unit"
+    ! grep -q "^[^#]*shadow" "${W}/unit"
+    [[ "$(diff "${unit}" "${W}/unit" | grep -c "^[<>]")" -eq 1 ]]
+    grep -q "^InaccessiblePaths=.*/etc/ssl/private" "${W}/unit"
+  done
+  [[ "${units}" -eq 4 ]]'
+t 'a new release has its SELinux labels before anything uses it' '
+  export REDGRES_OPT_ROOT="${W}/opt"; mkdir -p "${W}/opt/releases" "${W}/new/installer/lib"
+  for file in redgres VERSION installer/install.sh installer/lib/common.sh; do echo x >"${W}/new/${file}"; done
+  redgres_rhel_restore_labels() { ls "$1/installer/lib/common.sh" && printf "%s\n" "$@" >>"${W}/labels"; }
+  redgres_stage_release_dir "${W}/opt/releases/1.0.0" "${W}/new/redgres" "${W}/new/VERSION" "${W}/new"
+  [[ "$(cat "${W}/labels")" == "${W}/opt/releases/1.0.0" ]]'
 t 'the job for updates follows the installed version, and what the owner disabled stays off' '
   export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_DOMAIN_UNIT_SRC="${W}/src" REDGRES_CARE_DIR="${W}/care"
   mkdir -p "${W}/units" "${W}/src" "${W}/on" "${W}/care"

@@ -103,7 +103,7 @@ case "${me}" in
     [[ "${me}" == firewall-offline-cmd || ! -e "${R}/firewalld-stopped" ]] || exit 252
     [[ "$*" != *--list-all-zones ]] || cat "${R}/zones"
     ;;
-  curl) exit 1 ;;
+  curl) cp "${R}/download" "${!#}" 2>/dev/null || exit 1 ;;
 esac
 exit 0
 FAKE
@@ -142,6 +142,8 @@ new_host() {
   echo hash >"${R}/var/lib/redgres-terminal/password.json"
   mkdir -p "${R}/var/log/postgresql" "${R}/var/log/journal/0123456789abcdef0123456789abcdef.redgres" "${R}/var/log/journal/0123456789abcdef0123456789abcdef.other"
   : >"${R}/etc/systemd/journald@redgres.conf"
+  mkdir -p "${R}/var/lib/systemd/timers"
+  : | tee "${R}/var/lib/systemd/timers/stamp-redgres-care.timer" >"${R}/var/lib/systemd/timers/stamp-certbot.timer"
   echo line | tee "${R}/var/log/syslog" "${R}/var/log/syslog.1" "${R}/var/log/postgresql/postgresql.log" >"${R}/var/log/journal/system.journal"
   : >"${R}/usr/libexec/redgres/cloudflared-run.sh"
   : >"${R}/usr/libexec/redgres/bootstrap-ufw-remove.sh"
@@ -532,8 +534,18 @@ REDGRES_UNINSTALL_CGROUP="${R}/cgroup" uninstall -y
 check 'the same host is removed over SSH, with the terminal password' gone /opt/redgres /var/lib/redgres-terminal
 check 'a full uninstall removes the job for updates and restarts' gone /etc/systemd/system/redgres-care.{service,timer,path} /var/lib/redgres-care
 check 'a full uninstall removes the job that limits the logs, not the logs' gone /etc/systemd/system/redgres-logs-tidy.{service,timer,path}
+check 'and when its timers last ran, not those of others' eval 'gone /var/lib/systemd/timers/stamp-redgres-care.timer && kept /var/lib/systemd/timers/stamp-certbot.timer'
 check 'and the journal of Redgres with its limit' gone /etc/systemd/journald@redgres.conf /var/log/journal/0123456789abcdef0123456789abcdef.redgres
 check 'and keeps the journal and the logs of the system' kept /var/log/journal/0123456789abcdef0123456789abcdef.other /var/log/syslog /var/log/syslog.1 /var/log/journal/system.journal
+
+# curl ... | sudo bash -s -- -y, as the guide has it.
+new_host from-a-pipe
+prepare
+mv "${R}/uninstall.sh" "${R}/download"
+before="$(ls -d /tmp/redgres-uninstall* 2>/dev/null)"
+cat "${R}/download" | HOME="${R}/home" SUDO_USER='' bash -s -- -y >"${R}/out" 2>&1
+check 'an uninstall that comes through a pipe runs' gone /opt/redgres /etc/redgres
+check 'and removes the copy it made of itself' test "$(ls -d /tmp/redgres-uninstall* 2>/dev/null)" == "${before}"
 
 new_host app-only-purge-app-host
 uninstall -y --app-only --purge-config --purge-state
@@ -549,7 +561,7 @@ alma_cluster() { # VERSION
   printf 'postgresql%s\n' "$1" "$1-server" "$1-libs" >>"${R}/packages"
 }
 alma_files() {
-  mkdir -p "${R}"/etc/{yum.repos.d,pki/rpm-gpg,logrotate.d,pgbouncer} "${R}/var/log/pgbouncer"
+  mkdir -p "${R}"/etc/{yum.repos.d,pki/rpm-gpg,logrotate.d,pgbouncer} "${R}/var/log/pgbouncer" "${R}"/var/cache/dnf/{redgres-postgresql-18-0a1b,baseos-0a1b}
   touch "${R}"/etc/yum.repos.d/{redgres-postgresql,docker-ce,almalinux}.repo "${R}/etc/pki/rpm-gpg/redgres-pgdg.asc" "${R}/etc/logrotate.d/redgres-postgresql" "${R}/var/log/pgbouncer/x.log"
   echo 'auth_user = redgres_admin' >"${R}/etc/pgbouncer/pgbouncer.ini.rpmsave"
   echo pgbouncer >>"${R}/packages"
@@ -565,7 +577,8 @@ check 'AlmaLinux: the packages of Redgres go, and nothing that came with them' c
 check 'AlmaLinux: apt removes nothing' not_called '^(apt-get .*(purge|remove)|pg_dropcluster|pg_ctlcluster)'
 check 'AlmaLinux: cluster, settings and PgBouncer are gone' gone /var/lib/pgsql /etc/postgresql /etc/pgbouncer /var/log/postgresql /var/log/pgbouncer /var/lib/redgres-install
 check 'AlmaLinux: so are the files that no package owns' gone /etc/yum.repos.d/redgres-postgresql.repo /etc/pki/rpm-gpg/redgres-pgdg.asc /etc/logrotate.d/redgres-postgresql
-check 'AlmaLinux: the other repositories stay' kept /etc/yum.repos.d/docker-ce.repo /etc/yum.repos.d/almalinux.repo
+check 'AlmaLinux: and what dnf kept of that repository' gone /var/cache/dnf/redgres-postgresql-18-0a1b
+check 'AlmaLinux: the other repositories stay' kept /etc/yum.repos.d/docker-ce.repo /etc/yum.repos.d/almalinux.repo /var/cache/dnf/baseos-0a1b
 
 new_host alma-with-foreign
 full_stack_files 18

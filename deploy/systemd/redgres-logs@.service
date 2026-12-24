@@ -44,7 +44,9 @@ BindReadOnlyPaths=-/etc/redgres/tls-targets
 # containers, so that one stays.
 TemporaryFileSystem=/run:ro
 BindReadOnlyPaths=-/run/docker.sock -/run/log/journal -/run/systemd/system
-InaccessiblePaths=-/etc/shadow -/etc/gshadow -/etc/ssl/private -/etc/pki/tls/private -/etc/letsencrypt -/etc/ssh -/etc/cloudflared -/var/backups -/boot
+InaccessiblePaths=-/etc/ssl/private -/etc/pki/tls/private -/etc/letsencrypt -/etc/ssh -/etc/cloudflared -/var/backups -/boot
+# SELinux lets nobody mount over these two, so redgres_install_unit leaves this line out there.
+InaccessiblePaths=-/etc/shadow -/etc/gshadow
 PrivateTmp=true
 PrivateDevices=true
 PrivateNetwork=true

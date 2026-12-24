@@ -911,6 +911,8 @@ if [[ ! -t 0 && -z "${BASH_SOURCE[0]:-}" && "${REDGRES_UNINSTALL_FROM_FILE:-}" !
   fi
   exec bash "${_uninstall_tmp}" "$@" </dev/tty
 fi
+# The copy from above. Bash has it open and does not need its name.
+[[ "${BASH_SOURCE[0]:-}" != /tmp/redgres-uninstall.??????.sh ]] || rm -f -- "${BASH_SOURCE[0]}"
 
 RED='\033[0;31m'; GREEN='\033[0;32m'; CYAN='\033[0;36m'; YELLOW='\033[1;33m'
 BOLD='\033[1m'; DIM='\033[2m'; NC='\033[0m'
@@ -2268,6 +2270,7 @@ purge_postgresql() {
     rm -f /etc/logrotate.d/redgres-postgresql
     [[ "${UNINSTALL_KEEP_LIBPQ}" -eq 1 ]] ||
       redgres_uninstall_remove_repository /etc/yum.repos.d/redgres-postgresql.repo /etc/pki/rpm-gpg/redgres-pgdg.asc
+      rm -rf /var/cache/dnf/redgres-postgresql-*
   else
     [[ "${UNINSTALL_REMOVE_POSTGRES_REPOSITORY}" -eq 0 ]] ||
       redgres_uninstall_remove_repository /etc/apt/sources.list.d/pgdg.sources /etc/apt/keyrings/apt.postgresql.org.asc
@@ -2572,6 +2575,8 @@ if [[ "${APP_ONLY}" -eq 0 ]]; then
   rm -rf "${BACKUP_ROOT}" /var/log/redgres 2>/dev/null || true
   # The journal of redgres.service. Nothing would ever shorten it.
   rm -rf /var/log/journal/????????????????????????????????.redgres 2>/dev/null || true
+  # When systemd last started each timer.
+  rm -f /var/lib/systemd/timers/stamp-redgres-*.timer
   while IFS= read -r checkout || [[ -n "${checkout}" ]]; do
     [[ -n "${checkout}" ]] || continue
     rm -rf "${checkout}" 2>/dev/null || true
