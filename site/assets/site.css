@@ -461,14 +461,6 @@ a.shot:focus-visible {
   font-weight: 600;
 }
 
-/* Two pictures of a phone */
-
-.phones {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 320px));
-  gap: 32px;
-}
-
 /* Commands */
 
 .command {
@@ -718,10 +710,6 @@ thead th {
   .site-footer a {
     display: inline-block;
     padding-block: 10px;
-  }
-
-  .phones {
-    gap: 12px;
   }
 
   .command-head {
