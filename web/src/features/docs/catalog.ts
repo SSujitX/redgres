@@ -237,6 +237,7 @@ export const docArticles: readonly DocArticle[] = [
       "Change a value",
       "What cannot be changed here",
       "If keys disappear",
+      "If Redis is full",
       "If a change is refused",
     ],
   },
