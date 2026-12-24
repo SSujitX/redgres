@@ -886,7 +886,12 @@ export function FilesSettings() {
           More names Redgres must never change, separated by commas.
         </Term>
         <Term name={<code>REDGRES_BOOTSTRAP_ALLOW_FROM</code>}>
-          Which internet address may open the setup address on port 8989. It matters only until that is closed.
+          Which internet addresses may open the setup address on port 8989, separated by commas. It matters only until
+          that is closed. If it is empty, or names a network larger than /24 (/64 for IPv6), the setup address closes 30
+          minutes after Redgres has started.
+        </Term>
+        <Term name={<code>REDGRES_BOOTSTRAP_TTL</code>}>
+          Closes the setup address after this time in any case, for example <code>2h</code>. Usually it is not set.
         </Term>
         <Term name={<code>REDGRES_FEATURE_…</code>}>
           Fixes one of the switches for changes to your data, so that the console cannot move it. <code>false</code>{" "}
@@ -954,7 +959,7 @@ export function FirewallPorts() {
             </tr>
             <tr>
               <th scope="row">8989</th>
-              <td>First setup, then closed for good</td>
+              <td>The console until your domain works, then closed for good</td>
               <td>The address you installed from</td>
             </tr>
             <tr>
@@ -996,9 +1001,9 @@ export function FirewallPorts() {
       <H2>Check what is open</H2>
       <Cmd id="ports-redgres" />
       <p>
-        Every line should show <code>127.0.0.1</code>, except 8989 during the setup, and 5432 and 6432 while access from
-        other computers is open. If they show <code>0.0.0.0</code> or <code>*</code> while <Ui>Settings</Ui> says closed,
-        somebody changed the settings by hand.
+        Every line should show <code>127.0.0.1</code>, except 8989 until your domain works, and 5432 and 6432 while
+        access from other computers is open. If they show <code>0.0.0.0</code> or <code>*</code> while{" "}
+        <Ui>Settings</Ui> says closed, somebody changed the settings by hand.
       </p>
       <Cmd id="ports-list" />
       <Cmd id="firewall-status" />
@@ -1036,8 +1041,10 @@ export function FirewallPorts() {
       </p>
       <H2>If Redgres could not close port 8989</H2>
       <p>
-        After <Ui>Close the setup address</Ui> the console may say that the firewall rule is still there. The address is
-        closed all the same, because Redgres no longer listens. Remove the rule:
+        When the setup address closes, Redgres removes its firewall rule too. If that fails after{" "}
+        <Ui>Close it now</Ui>, the console says so. After a sign-in at your domain nothing tells you, so look for 8989 in
+        the list of rules. The address is closed all the same, because Redgres no longer listens. Remove a rule that is
+        left:
       </p>
       <Cmd id="firewall-close-setup" />
     </>

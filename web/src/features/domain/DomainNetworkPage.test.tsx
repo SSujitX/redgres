@@ -88,7 +88,7 @@ describe("DomainNetworkPage", () => {
     expect(await screen.findByText(/Disconnect cleanup is pending on the server/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Disconnect domain" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Issue TLS certificates" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Close the setup address" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Close it now" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Allow these people" })).not.toBeInTheDocument();
   });
 
@@ -498,7 +498,7 @@ describe("DomainNetworkPage", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Disconnect" }));
     expect(await screen.findByText(/Disconnect cleanup is pending on the server/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Issue TLS certificates" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Close the setup address" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Close it now" })).not.toBeInTheDocument();
   });
 
   it("surfaces forbidden without exposing secrets", async () => {
@@ -555,16 +555,26 @@ describe("DomainNetworkPage", () => {
 
     render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
     expect(await screen.findByRole("button", { name: "Allow these people" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Close the setup address" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Close it now" })).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Allowed email 1"), { target: { value: "owner@example.com" } });
     fireEvent.click(screen.getByRole("button", { name: "Allow these people" }));
 
     expect((await screen.findAllByText("Only allowed emails")).length).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: "Close the setup address" })).toBeInTheDocument();
+    const step = screen.getByRole("region", { name: "Close the setup address" });
+    expect(step).toHaveTextContent(
+      "Open https://console.example.com and sign in there. The setup address on port 8989 then closes by itself. Go on in the new tab, because this page signs you out.",
+    );
+    expect(within(step).getByRole("link", { name: "https://console.example.com" })).toHaveAttribute(
+      "href",
+      "https://console.example.com",
+    );
+    // The sign-in is the next step. The button must not look like it.
+    expect(within(step).getByRole("button", { name: "Close it now" })).not.toHaveClass("primary-button");
+    expect(screen.getByText("Open")).toBeInTheDocument();
     expect(screen.queryByLabelText("Allowed email 1")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Close the setup address" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close it now" }));
     const dialog = await screen.findByRole("dialog", { name: "Close the setup address?" });
     fireEvent.change(within(dialog).getByLabelText("Confirm hostname"), {
       target: { value: "console.example.com" },
@@ -575,7 +585,7 @@ describe("DomainNetworkPage", () => {
     });
     // The step is gone by now, but the open firewall rule still needs the owner.
     expect(screen.getByRole("alert")).toHaveTextContent("its firewall rule could not be removed");
-    expect(screen.queryByRole("button", { name: "Close the setup address" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Close it now" })).not.toBeInTheDocument();
   });
 
   it("shows who may sign in as soon as the policy is set", async () => {
@@ -703,12 +713,39 @@ describe("DomainNetworkPage", () => {
 
     expect(await screen.findByRole("heading", { name: "Add the records and protect the console" })).toBeInTheDocument();
     expect(screen.getByText(manualInstructions[0])).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Close the setup address" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Close it now" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Access configured manually" }));
 
     expect((await screen.findAllByText("Only allowed emails")).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByRole("button", { name: "Close the setup address" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Close it now" })).toBeInTheDocument();
+    // Any other way in front of the console does not close it.
+    expect(screen.getByText(/then closes by itself, if a Cloudflare tunnel leads to the console\. Go on in the new tab/)).toBeInTheDocument();
+  });
+
+  it("offers only the button when the setup address is open although the console is used at its own address", async () => {
+    vi.stubGlobal("location", new URL("https://console.example.com/domain"));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        jsonResponse(200, {
+          configured: true,
+          zone: "example.com",
+          hostname: "console.example.com",
+          credential: "api_token",
+          access: "allow",
+          bootstrap_still_open: true,
+          tls: { db: "issued", rs: "issued" },
+          request_id: "r1",
+        }),
+      ),
+    );
+    render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
+    const step = await screen.findByRole("region", { name: "Close the setup address" });
+    expect(step).toHaveTextContent("the setup address on port 8989 is still open. You do not need it any more.");
+    expect(within(step).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(step).getByRole("button", { name: "Close it now" })).toHaveClass("primary-button");
+    expect(screen.getByText("Open")).toBeInTheDocument();
   });
 
   it("does not ask for OAuth after an API-token apply", async () => {
@@ -730,7 +767,7 @@ describe("DomainNetworkPage", () => {
     render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
     const statusSection = await screen.findByRole("heading", { name: "Status" });
     expect(within(statusSection.closest("section") as HTMLElement).getByText("API token")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Close the setup address" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Close it now" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /Connect Cloudflare OAuth/ })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("OAuth client ID")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("OAuth client secret")).not.toBeInTheDocument();

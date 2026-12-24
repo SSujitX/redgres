@@ -5,6 +5,7 @@ import { fetchRedisStatus } from "../../api/redis";
 import { loadMessage } from "../../api/client";
 import type { StatusComponent } from "../../api/status";
 import type { ToolLinks } from "../../api/auth";
+import { isPrivateConnection } from "../../connection";
 import type { SectionId } from "../../nav";
 import { RedgresMark } from "../../components/BrandLogo";
 import Icon from "../../components/icons";
@@ -197,6 +198,15 @@ export default function OverviewPage({
           </button>
         </div>
       </header>
+      {onNavigate && !isPrivateConnection() ? (
+        <p className="form-warning">
+          This address is not encrypted, so a password you type or reveal here could be read on its way.{" "}
+          <button type="button" className="doc-link" onClick={() => onNavigate("domain")}>
+            Connect a domain
+          </button>
+          : once you sign in there, this address closes by itself.
+        </p>
+      ) : null}
       {statusError ? <LoadProblem text={statusError} onRetry={refresh} /> : null}
       {waiting ? (
         <p className="visually-hidden" role="status">

@@ -205,14 +205,16 @@ test.describe("Domain & Network wizard", () => {
     await page.getByRole("button", { name: "Allow these people" }).click();
     await expect(page.getByText("Only allowed emails").first()).toBeVisible();
 
-    await page.getByRole("button", { name: "Close the setup address" }).click();
+    await expect(page.getByRole("link", { name: `https://${CONSOLE}` })).toHaveAttribute("href", `https://${CONSOLE}`);
+    await expect(page.getByText("then closes by itself")).toBeVisible();
+    await page.getByRole("button", { name: "Close it now" }).click();
     const dialog = page.getByRole("dialog", { name: "Close the setup address?" });
     await expect(dialog).toBeVisible();
     await dialog.getByLabel("Confirm hostname").fill(CONSOLE);
     await dialog.getByRole("button", { name: "Close address" }).click();
 
     await expect(page.getByText("Closed").first()).toBeVisible();
-    await expect(page.getByRole("button", { name: "Close the setup address" })).not.toBeVisible();
+    await expect(page.getByRole("button", { name: "Close it now" })).not.toBeVisible();
   });
 
   test("existing Cloudflare entries are replaced only after the typed hostname", async ({ page }) => {
@@ -247,11 +249,11 @@ test.describe("Domain & Network wizard", () => {
 
     await expect(page.getByRole("heading", { name: "Add the records and protect the console" })).toBeVisible();
     await expect(page.getByText(`Create a proxied CNAME for ${CONSOLE}`)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Close the setup address" })).not.toBeVisible();
+    await expect(page.getByRole("button", { name: "Close it now" })).not.toBeVisible();
 
     await page.getByRole("button", { name: "Access configured manually" }).click();
     await expect(page.getByText("Only allowed emails").first()).toBeVisible();
-    await expect(page.getByRole("button", { name: "Close the setup address" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Close it now" })).toBeVisible();
   });
 
   for (const width of [360, 599, 600, 768, 1280]) {

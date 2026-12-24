@@ -695,9 +695,9 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
         setConfirmError(sessionExpired);
         return;
       }
-      setConfirmError(errorMessage(result.body, "Could not confirm console reachability."));
+      setConfirmError(errorMessage(result.body, "The setup address could not be closed."));
     } catch {
-      setConfirmError("Could not confirm console reachability.");
+      setConfirmError("Redgres did not answer, so it is not known whether the setup address has closed.");
     } finally {
       setConfirmBusy(false);
     }
@@ -722,6 +722,9 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
   const accessAllow = status?.access === "allow";
   const operationRunning = status?.activity?.in_progress === true;
   const bootstrapOpen = status?.bootstrap_still_open === true;
+  const consoleAddress = `https://${status?.hostname ?? ""}`;
+  // A sign-in there closes the setup address. When it is open all the same, only the button is left.
+  const atConsoleAddress = window.location.origin === consoleAddress;
   const resultTunnelID = status?.tunnel_id ?? applyResult?.tunnel_id;
   const credential = status?.credential ?? "none";
   const tlsDb = status?.tls?.db ?? "not_issued";
@@ -817,7 +820,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
           </div>
           <div>
             <dt>Setup address</dt>
-            <dd>{bootstrapOpen ? "Still open" : "Closed"}</dd>
+            <dd>{bootstrapOpen ? "Open" : "Closed"}</dd>
           </div>
           {status.tunnel_id || resultTunnelID ? (
             <div className="domain-fact-wide">
@@ -1277,22 +1280,31 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
           {configured && accessAllow && bootstrapOpen ? (
             <>
               <p className="muted-copy">
-                First open{" "}
-                <span className="bidi-isolate identifier">
-                  https://{displayText(status?.hostname ?? "console.example.com")}
-                </span>{" "}
-                and sign in there. Then close the temporary address on port 8989. It cannot be reopened from here.
+                {atConsoleAddress ? (
+                  "You use the console at its own address, but the setup address on port 8989 is still open. You do not need it any more."
+                ) : (
+                  <>
+                    Open{" "}
+                    <a className="bidi-isolate identifier" href={consoleAddress} target="_blank" rel="noreferrer">
+                      {displayText(consoleAddress)}
+                    </a>{" "}
+                    and sign in there. The setup address on port 8989 then closes by itself
+                    {isManual ? ", if a Cloudflare tunnel leads to the console" : ""}. Go on in the new tab, because this page
+                    signs you out.
+                  </>
+                )}
               </p>
               {confirmError && !confirmOpen ? (
                 <p className="form-error" role="alert">
                   {confirmError}
                 </p>
               ) : null}
-              <div className="form-actions">
+              <p className="muted-copy">
+                {atConsoleAddress ? null : "You can also close it by hand. "}
                 <button
                   ref={confirmButtonRef}
                   type="button"
-                  className={certificatesPending ? "text-button" : "primary-button"}
+                  className={!atConsoleAddress ? "doc-link" : certificatesPending ? "text-button" : "primary-button"}
                   disabled={confirmBusy}
                   onClick={() => {
                     setConfirmTyped("");
@@ -1300,9 +1312,9 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
                     setConfirmOpen(true);
                   }}
                 >
-                  Close the setup address
+                  Close it now
                 </button>
-              </div>
+              </p>
             </>
           ) : null}
         </Step>
@@ -1466,7 +1478,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
           description={
             <>
               Do this only if you can sign in at{" "}
-              <span className="bidi-isolate identifier">https://{displayText(status.hostname)}</span>. The temporary
+              <span className="bidi-isolate identifier">https://{displayText(status.hostname)}</span>. The setup
               address closes for good. Type the hostname to confirm.
             </>
           }

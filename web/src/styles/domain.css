@@ -201,6 +201,17 @@
   margin-top: 2px;
 }
 
+/* What to open next stands out from the text around it. */
+.step-body > .muted-copy a {
+  color: var(--ink);
+  font-weight: 550;
+}
+
+.step-body > .muted-copy .doc-link {
+  color: inherit;
+  font-weight: 400;
+}
+
 .step-form,
 .address-form {
   display: flex;

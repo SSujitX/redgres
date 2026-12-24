@@ -898,7 +898,7 @@ const debianCommands: readonly ServerCommand[] = [
     title: "Remove the firewall rule of the setup address",
     text: "/usr/libexec/redgres/bootstrap-ufw-remove.sh",
     effect: "changes",
-    note: "Removes every rule for port 8989. Only needed if Redgres said that it could not do it.",
+    note: "Removes every rule for port 8989. Only needed if one is left after the setup address has closed.",
   },
   {
     id: "network-addresses",

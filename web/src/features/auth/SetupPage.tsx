@@ -11,6 +11,7 @@ import { judgePassword, minimumLength } from "./newPassword";
 import PasswordInput from "./PasswordInput";
 import { useLockout } from "./useLockout";
 import type { SetupLink } from "./useSetupLink";
+import { isPrivateConnection } from "../../connection";
 
 type SetupPageProps = {
   link: SetupLink;
@@ -264,6 +265,9 @@ export default function SetupPage({ link, onCreated }: SetupPageProps) {
         >
           {checking ? "Checking your link" : "Create account"}
         </button>
+        {isPrivateConnection() ? null : (
+          <p className="muted-copy">This address is not encrypted. Change this password once your domain works.</p>
+        )}
       </form>
     </AuthFrame>
   );

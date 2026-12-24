@@ -68,8 +68,8 @@ export function WhatRedgresDoes() {
             </tr>
             <tr>
               <th scope="row">8989</th>
-              <td>The console during the first setup</td>
-              <td>The address you installed from, for 30 minutes at most</td>
+              <td>The console until your domain works</td>
+              <td>The address you installed from</td>
             </tr>
           </tbody>
         </table>
@@ -125,8 +125,9 @@ export function FirstSteps() {
         do not send it to anybody.
       </p>
       <p>
-        The address works only from the internet connection you installed from, and it closes for good 30 minutes after
-        the start. It is not encrypted, so use it for the setup and nothing else.
+        The address works only from the internet connection you installed from, and it closes for good when you sign in at
+        your domain. It is not encrypted, so a password you type or reveal there could be read on its way. Connect your
+        domain soon.
       </p>
       <H2>If the link does not work</H2>
       <p>
@@ -144,8 +145,9 @@ export function FirstSteps() {
       </p>
       <H2>If the address does not open</H2>
       <p>
-        The 30 minutes may be over, or your internet address has changed. Go in through SSH instead. This way always
-        works, also later.
+        Your internet address may have changed since the installation. Or you have signed in at your domain, and the
+        setup address is closed. On a server installed with 1.3.0 or older it closed 30 minutes after the start. Go in
+        through SSH instead. This way always works, also later.
       </p>
       <Example title="On your own computer">ssh -L 8790:127.0.0.1:8790 root@SERVER</Example>
       <p>
@@ -240,10 +242,14 @@ export function ConnectDomain() {
           Choose <Ui>Issue TLS certificates</Ui>. It can take some minutes.
         </li>
         <li>
-          Open the new address of the console in another tab and sign in there. Only when that works, go back, choose{" "}
-          <Ui>Close the setup address</Ui>, and type the name of the console.
+          Open the new address of the console in another tab and sign in there. The setup address on port 8989 then
+          closes by itself and never opens again. Go on in the new tab, because the old one gets no answer any more.
         </li>
       </ol>
+      <p>
+        You can also close it by hand: choose <Ui>Close it now</Ui> in the last step and type the name of the console. Do
+        that only if the new address works.
+      </p>
       <H2>The five names</H2>
       <Terms>
         <Term name={<code>console.example.com</code>}>This console, through the tunnel.</Term>
@@ -268,7 +274,8 @@ export function ConnectDomain() {
       <p>
         Choose <Ui>Manual DNS</Ui>. Redgres then shows the records to add and does not touch any account. Add them where
         your domain is managed, choose <Ui>Verify public DNS</Ui>, put your own protected way in front of the console,
-        and confirm with <Ui>Access configured manually</Ui>.
+        and confirm with <Ui>Access configured manually</Ui>. If this way is not a Cloudflare tunnel, the setup address
+        does not close by itself. Choose <Ui>Close it now</Ui> once you have signed in at the new address.
       </p>
       <H2>Check it</H2>
       <Cmd id="tunnel-status" />
@@ -298,11 +305,11 @@ export function ConnectDomain() {
       <H2>Leave the domain</H2>
       <p>
         <Ui>Disconnect domain</Ui> deletes the tunnel, the DNS records and the sign-in rules Redgres made. The console is
-        then reachable only through SSH, as in{" "}
+        then reachable through SSH, as in{" "}
         <DocLink to="first-steps" at="If the address does not open">
           If the address does not open
         </DocLink>
-        .
+        . If you never signed in at the domain, the setup address on port 8989 is still open, too.
       </p>
     </>
   );

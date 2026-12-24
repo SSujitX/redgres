@@ -23,8 +23,9 @@ export function Troubleshooting() {
       <H2>The console</H2>
       <Case see="The address with port 8989 does not open">
         <p>
-          It closes 30 minutes after the start, or when you closed it, and then stays closed. It also answers only the
-          internet address you installed from. Use SSH instead:
+          It answers only the internet address you installed from, and yours may have changed since then. Once you have
+          signed in at your domain, or closed it yourself, it stays closed. On a server installed with 1.3.0 or older it
+          closed 30 minutes after the start. Use SSH instead:
         </p>
         <Example title="On your own computer, then open http://127.0.0.1:8790">
           ssh -L 8790:127.0.0.1:8790 root@SERVER

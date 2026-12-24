@@ -36,6 +36,29 @@ it("offers one button for the whole page when the service state is not known", a
   expect(server.asked).toContain("/api/v1/audit?limit=8");
 });
 
+it("says on the setup address that it is not encrypted, and leads to the domain", () => {
+  stubServer();
+  vi.stubGlobal("location", new URL("http://203.0.113.10:8989/"));
+  const onNavigate = vi.fn();
+  render(<OverviewPage statusComponents={components} statusLoading={false} onNavigate={onNavigate} />);
+  expect(screen.getByText(/^This address is not encrypted/)).toHaveTextContent(
+    /^This address is not encrypted, so a password you type or reveal here could be read on its way\. Connect a domain: once you sign in there, this address closes by itself\.$/,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Connect a domain" }));
+  expect(onNavigate).toHaveBeenCalledExactlyOnceWith("domain");
+});
+
+it.each(["https://console.example.com/", "http://127.0.0.1:8790/", "http://localhost:8790/", "http://[::1]:8790/"])(
+  "says nothing about encryption on %s",
+  (address) => {
+    stubServer();
+    vi.stubGlobal("location", new URL(address));
+    render(<OverviewPage statusComponents={components} statusLoading={false} onNavigate={vi.fn()} />);
+    expect(screen.getByRole("heading", { name: "Overview" })).toBeInTheDocument();
+    expect(screen.queryByText(/not encrypted/)).not.toBeInTheDocument();
+  },
+);
+
 it("asks for the last events alone when only they did not load", async () => {
   const server = stubServer();
   const onRefreshStatus = vi.fn();

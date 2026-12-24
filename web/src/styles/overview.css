@@ -1,3 +1,7 @@
+.overview > .form-warning {
+  margin-bottom: var(--space-5);
+}
+
 /* The wiring: the hub-and-nodes graph of the Redgres mark, drawn from live checks. */
 
 .wiring {
