@@ -13,6 +13,8 @@ export type CareQuestion = {
   confirm: string;
   /** Null when there is nothing to ask for. The window then only says why. A look takes no password. */
   request: CareRequest | null;
+  /** What the button does when there is no request: ask the server once more. */
+  onAgain?: () => void;
   children?: ReactNode;
   /** What was chosen so far cannot be sent. */
   incomplete?: boolean;
@@ -30,7 +32,7 @@ type CareDialogProps = {
   onCancel: () => void;
 };
 
-const notStarted = "The server did not take the request. Nothing was changed. Try again.";
+const notStarted = "The server did not take the request. Nothing was changed.";
 
 export default function CareDialog({ csrf, question, follows = false, returnFocusRef, onStarted, onOutdated, onCancel }: CareDialogProps) {
   const [password, setPassword] = useState("");
@@ -55,6 +57,7 @@ export default function CareDialog({ csrf, question, follows = false, returnFocu
 
   async function send() {
     if (!request) {
+      question.onAgain?.();
       return;
     }
     setSubmitting(true);
@@ -100,7 +103,7 @@ export default function CareDialog({ csrf, question, follows = false, returnFocu
     <Dialog
       title={question.title}
       intro={question.intro}
-      confirmLabel={request ? question.confirm : undefined}
+      confirmLabel={request || question.onAgain ? question.confirm : undefined}
       cancelLabel={asksPassword ? "Cancel" : "Close"}
       incomplete={outdated || question.incomplete || (asksPassword && (lockout.locked || password === ""))}
       submitting={submitting}

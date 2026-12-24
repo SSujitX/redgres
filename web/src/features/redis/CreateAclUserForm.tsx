@@ -89,7 +89,7 @@ export default function CreateAclUserForm({
       confirmLabel="Create"
       incomplete={username === "" || keyPattern === "" || (preset === "custom" && !catalog.ready)}
       submitting={submitting}
-      error={error || catalog.error}
+      error={error}
       errorId={errorId}
       loading={catalog.loading}
       returnFocusRef={returnFocusRef}

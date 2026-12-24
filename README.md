@@ -161,13 +161,17 @@ Databases stay. Run from any directory.
 curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/upgrade.sh | sudo bash
 ```
 
-Already on the latest version? It says so and changes nothing. A failed upgrade restores the previous release; run it again after fixing the cause. Add `-s -- --repair` after `bash` to reinstall the same version.
+Already on the latest version? It says so and changes nothing. A failed upgrade restores the previous release; run it again after fixing the cause. Also after a power failure in the middle of an upgrade: the same command first brings back the release that ran before. Add `-s -- --repair` after `bash` to reinstall the same version.
 
 ---
 
 # App only (you already have PostgreSQL and Redis)
 
-No clone. Does not install databases.
+No clone. Does not install databases: you need a PostgreSQL 17 or 18 that accepts TLS and a Redis 8.2 or 8.8. Without them, use the full stack above.
+
+**Redgres does not run right after this.** It does not know your databases yet, so the installer ends with an error code and prints what to do: put the two passwords into files, name both connections in `/etc/redgres/redgres.env`, create the owner, and start it with `sudo systemctl enable --now redgres`.
+
+This way also sets up no password vault. The console shows your databases, but it cannot create or copy one, nor show or change its password. Only the full stack can do that.
 
 It also installs no `cloudflared` and no certificate helper. **Domain & Network** can then create the DNS records, tunnel, and Access apps at Cloudflare, but the hostnames do not reach this server and it cannot issue certificates. Use the full stack above for a working domain, or the SSH way in after the first 30 minutes: `ssh -L 8790:127.0.0.1:8790 root@SERVER`, then `http://127.0.0.1:8790`.
 

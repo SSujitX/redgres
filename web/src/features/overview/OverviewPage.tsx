@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchAuditEvents, type AuditEvent } from "../../api/audit";
 import { fetchRedisStatus, type RedisStatusMetrics, type RedisStatusPayload } from "../../api/redis";
-import { errorMessage, type StatusComponent } from "../../api/status";
+import { loadMessage } from "../../api/client";
+import type { StatusComponent } from "../../api/status";
 import type { ToolLinks } from "../../api/auth";
 import { displayText } from "../../text/displayText";
 import { formatBytes } from "../../text/formatBytes";
 import type { SectionId } from "../../nav";
 import { RedgresMark } from "../../components/BrandLogo";
 import Icon from "../../components/icons";
+import LoadProblem from "../../components/LoadProblem";
 import RecentAudit, { RecentAuditSkeleton } from "../../components/RecentAudit";
 import { ServiceMarkIcon } from "../../components/ServiceRow";
 import { indexById, presentation, SERVICES, StateText, type Tone } from "../../components/serviceStatus";
@@ -23,9 +25,7 @@ type RedisDetail =
   | { kind: "ok"; metrics: RedisStatusMetrics; usersInMemoryOnly: boolean }
   | { kind: "degraded"; reasonCopy: string | null };
 
-const sessionExpired = "Your session has expired. Sign in again to continue.";
-const storageUnavailable = "Control-plane storage is unavailable.";
-const auditUnavailable = "Audit history is unavailable. Try again.";
+const auditMissing = "the last events cannot be shown";
 
 function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === "AbortError";
@@ -244,23 +244,14 @@ export default function OverviewPage({
         setAuditError("");
         return;
       }
-      if (result.status === 401) {
-        setAuditEvents(null);
-        setAuditError(sessionExpired);
-        return;
-      }
       setAuditEvents(null);
-      if (result.status === 503) {
-        setAuditError(errorMessage(result.body, storageUnavailable));
-        return;
-      }
-      setAuditError(errorMessage(result.body, auditUnavailable));
+      setAuditError(loadMessage(result, auditMissing));
     } catch (err) {
       if (controller.signal.aborted || isAbortError(err)) {
         return;
       }
       setAuditEvents(null);
-      setAuditError(auditUnavailable);
+      setAuditError(loadMessage(null, auditMissing));
     } finally {
       if (!controller.signal.aborted) {
         setAuditLoading(false);
@@ -324,11 +315,7 @@ export default function OverviewPage({
           </button>
         </div>
       </header>
-      {statusError ? (
-        <p className="form-warning" role="alert">
-          {statusError}
-        </p>
-      ) : null}
+      {statusError ? <LoadProblem text={statusError} onRetry={refresh} /> : null}
       {waiting ? (
         <p className="visually-hidden" role="status">
           Loading component status.
@@ -382,9 +369,7 @@ export default function OverviewPage({
           <section className="overview-recent-audit">
             <h2>Recent audit</h2>
             {auditError ? (
-              <p className="form-warning" role="alert">
-                {auditError}
-              </p>
+              <LoadProblem text={auditError} onRetry={() => void loadAudit(abortRef.current ?? new AbortController())} />
             ) : auditLoading && auditEvents === null ? (
               <RecentAuditSkeleton rows={8} label="Loading recent audit." />
             ) : auditEvents !== null && auditEvents.length === 0 ? (

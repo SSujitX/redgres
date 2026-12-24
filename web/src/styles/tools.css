@@ -15,7 +15,7 @@
   margin-bottom: 4px;
 }
 
-.tool-section > :is(.recent-audit, .form-warning) {
+.tool-section > :is(.recent-audit, .load-problem) {
   margin-top: var(--space-3);
 }
 

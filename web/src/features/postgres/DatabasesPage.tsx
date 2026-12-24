@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { loadMessage, noAnswer, sessionExpired } from "../../api/client";
 import { fetchOperation } from "../../api/operations";
 import {
   createPostgresDatabase,
@@ -20,6 +21,7 @@ import { wrongOwnerPassword } from "../../components/DestructiveDialog";
 import Icon, { EngineMark } from "../../components/icons";
 import { confirmLeave } from "../../components/leaveGuard";
 import ItemStrip from "../../components/ItemStrip";
+import LoadProblem from "../../components/LoadProblem";
 import NameText from "../../components/NameText";
 import UrlReachNote from "../../components/UrlReachNote";
 import UrlText from "../../components/UrlText";
@@ -38,8 +40,11 @@ import { displayText } from "../../text/displayText";
 import { formatPostgresSize } from "../../text/formatBytes";
 import { copyText, copyTextFromPromise } from "../../text/copyText";
 
-const sessionExpired = "Your session has expired. Sign in again to continue.";
-const postgresUnavailable = "PostgreSQL is unavailable.";
+const gone = "This database no longer exists.";
+const passwordGone = "This database or its saved password no longer exists.";
+const listMissing = "the databases cannot be listed";
+const detailsMissing = "this database cannot be shown";
+const urlsMissing = "the connection URLs cannot be shown";
 const copyBlocked = "The browser blocked the copy. Use the copy buttons below.";
 const vaultOutOfSyncCopy =
   "The PostgreSQL password was changed but the vault could not be saved. Rotate again.";
@@ -232,13 +237,13 @@ export default function DatabasesPage({
         return;
       }
       setItems(null);
-      setListError(errorMessage(result.body, postgresUnavailable));
+      setListError(loadMessage(result, listMissing));
     } catch (err) {
       if (controller.signal.aborted || isAbortError(err)) {
         return;
       }
       setItems(null);
-      setListError(postgresUnavailable);
+      setListError(loadMessage(null, listMissing));
     }
   }
 
@@ -344,6 +349,29 @@ export default function DatabasesPage({
     clearTruncateSecrets();
   }
 
+  function loadListAgain() {
+    listAbort.current?.abort();
+    const controller = new AbortController();
+    listAbort.current = controller;
+    setItems(null);
+    setListError("");
+    void loadList(controller);
+  }
+
+  /** Everything that is shown of the open database, also the tables below. */
+  function loadOpenAgain(name: string) {
+    selectionAbort.current?.abort();
+    const controller = new AbortController();
+    selectionAbort.current = controller;
+    setDetailsError("");
+    setLoadingDetails(true);
+    setConnectionError("");
+    setLoadingConnection(true);
+    void loadDetails(name, controller);
+    void loadConnection(name, controller);
+    setDataVersion((version) => version + 1);
+  }
+
   function openDetails(name: string) {
     selectionAbort.current?.abort();
     revealAbort.current?.abort();
@@ -388,13 +416,13 @@ export default function DatabasesPage({
         return;
       }
       setDetails(null);
-      setDetailsError(errorMessage(result.body, "Database details are unavailable"));
+      setDetailsError(result.status === 404 ? gone : loadMessage(result, detailsMissing));
     } catch (err) {
       if (controller.signal.aborted || isAbortError(err)) {
         return;
       }
       setDetails(null);
-      setDetailsError(postgresUnavailable);
+      setDetailsError(loadMessage(null, detailsMissing));
     } finally {
       if (!controller.signal.aborted) {
         setLoadingDetails(false);
@@ -408,11 +436,6 @@ export default function DatabasesPage({
       if (controller.signal.aborted) {
         return;
       }
-      if (result.status === 401) {
-        setConnection(null);
-        setConnectionError(sessionExpired);
-        return;
-      }
       if (result.status === 200) {
         setConnection({
           savedCredentialStatus: result.body.saved_credential?.status ?? "",
@@ -424,13 +447,13 @@ export default function DatabasesPage({
         return;
       }
       setConnection(null);
-      setConnectionError(errorMessage(result.body, postgresUnavailable));
+      setConnectionError(result.status === 404 ? gone : loadMessage(result, urlsMissing));
     } catch (err) {
       if (controller.signal.aborted || isAbortError(err)) {
         return;
       }
       setConnection(null);
-      setConnectionError(postgresUnavailable);
+      setConnectionError(loadMessage(null, urlsMissing));
     } finally {
       if (!controller.signal.aborted) {
         setLoadingConnection(false);
@@ -449,7 +472,9 @@ export default function DatabasesPage({
       setRevealError(
         result.status === 401
           ? sessionExpired
-          : errorMessage(result.body, result.status === 404 ? "Not found" : postgresUnavailable),
+          : result.status === 404
+            ? passwordGone
+            : errorMessage(result.body, noAnswer),
       );
     }
     return shown;
@@ -473,7 +498,7 @@ export default function DatabasesPage({
       }
     } catch (err) {
       if (!controller.signal.aborted && !isAbortError(err)) {
-        setRevealError(postgresUnavailable);
+        setRevealError(noAnswer);
       }
     } finally {
       if (!controller.signal.aborted) {
@@ -528,9 +553,9 @@ export default function DatabasesPage({
       }
       // Without a credential the reason is already on the page, unless the request itself failed.
       if (shown) {
-        setRevealError(postgresUnavailable);
+        setRevealError(noAnswer);
       } else {
-        setRevealError((reason) => reason || postgresUnavailable);
+        setRevealError((reason) => reason || noAnswer);
       }
     } finally {
       if (revealAbort.current === controller) {
@@ -579,11 +604,11 @@ export default function DatabasesPage({
         setRotateOpen(false);
         setRotateError("");
         setTicket(null);
-        setRevealError(errorMessage(result.body, "Not found"));
+        setRevealError(gone);
         return;
       }
       if (result.status === 503) {
-        const copy = errorMessage(result.body, postgresUnavailable);
+        const copy = errorMessage(result.body, noAnswer);
         if (copy === vaultOutOfSyncCopy) {
           setRotateError(vaultOutOfSyncCopy);
           return;
@@ -591,13 +616,13 @@ export default function DatabasesPage({
         setRotateOpen(false);
         setRotateError("");
         setTicket(null);
-        setRevealError(errorMessage(result.body, postgresUnavailable));
+        setRevealError(errorMessage(result.body, noAnswer));
         return;
       }
       if (result.status === 200) {
         const shown = parsePostgresCredential(result.body.credential);
         if (!shown) {
-          setRotateError(errorMessage(result.body, postgresUnavailable));
+          setRotateError(errorMessage(result.body, noAnswer));
           return;
         }
         setRotateOpen(false);
@@ -606,12 +631,12 @@ export default function DatabasesPage({
         setTicket(shown);
         return;
       }
-      setRotateError(errorMessage(result.body, postgresUnavailable));
+      setRotateError(errorMessage(result.body, noAnswer));
     } catch (err) {
       if (controller.signal.aborted || isAbortError(err)) {
         return;
       }
-      setRotateError(postgresUnavailable);
+      setRotateError(noAnswer);
     } finally {
       if (!controller.signal.aborted) {
         setRotating(false);
@@ -657,7 +682,7 @@ export default function DatabasesPage({
       if (result.status === 201) {
         const shown = parsePostgresCredential(result.body.credential);
         if (!shown) {
-          setCreateError(errorMessage(result.body, postgresUnavailable));
+          setCreateError(errorMessage(result.body, noAnswer));
           return;
         }
         const createdName =
@@ -672,9 +697,9 @@ export default function DatabasesPage({
         refreshList();
         return;
       }
-      setCreateError(errorMessage(result.body, postgresUnavailable));
+      setCreateError(errorMessage(result.body, noAnswer));
     } catch {
-      setCreateError(postgresUnavailable);
+      setCreateError(noAnswer);
     } finally {
       setCreating(false);
     }
@@ -708,7 +733,7 @@ export default function DatabasesPage({
           return null;
         }
         setDuplicateProgress(null);
-        setDuplicateError(postgresUnavailable);
+        setDuplicateError(noAnswer);
         return null;
       }
       if (controller.signal.aborted) {
@@ -720,7 +745,7 @@ export default function DatabasesPage({
       }
       if (result.status !== 200) {
         setDuplicateProgress(null);
-        setDuplicateError(errorMessage(result.body, postgresUnavailable));
+        setDuplicateError(errorMessage(result.body, noAnswer));
         return null;
       }
       const operation = asRecord(result.body.operation);
@@ -735,7 +760,7 @@ export default function DatabasesPage({
         const failed = operation ? asRecord(operation.error) : null;
         const message = failed ? stringField(failed, "message") : "";
         setDuplicateProgress(null);
-        setDuplicateError(message !== "" ? message : postgresUnavailable);
+        setDuplicateError(message !== "" ? message : noAnswer);
         return null;
       }
     }
@@ -779,11 +804,11 @@ export default function DatabasesPage({
         setDuplicateOpen(false);
         setDuplicateError("");
         setTicket(null);
-        setRevealError(errorMessage(result.body, "Not found"));
+        setRevealError(gone);
         return;
       }
       if (result.status === 503) {
-        const copy = errorMessage(result.body, postgresUnavailable);
+        const copy = errorMessage(result.body, noAnswer);
         if (copy === isolationRollbackCopy) {
           setDuplicateError(isolationRollbackCopy);
           return;
@@ -791,14 +816,14 @@ export default function DatabasesPage({
         setDuplicateOpen(false);
         setDuplicateError("");
         setTicket(null);
-        setRevealError(errorMessage(result.body, postgresUnavailable));
+        setRevealError(errorMessage(result.body, noAnswer));
         return;
       }
       if (result.status === 202) {
         const operation = asRecord(result.body.operation);
         const operationId = operation ? stringField(operation, "id") : "";
         if (!isOperationId(operationId)) {
-          setDuplicateError(errorMessage(result.body, postgresUnavailable));
+          setDuplicateError(errorMessage(result.body, noAnswer));
           return;
         }
         setDuplicateOpen(false);
@@ -819,7 +844,7 @@ export default function DatabasesPage({
       if (result.status === 201) {
         const shown = parsePostgresCredential(result.body.credential);
         if (!shown) {
-          setDuplicateError(errorMessage(result.body, postgresUnavailable));
+          setDuplicateError(errorMessage(result.body, noAnswer));
           return;
         }
         const createdName =
@@ -834,13 +859,13 @@ export default function DatabasesPage({
         refreshList();
         return;
       }
-      setDuplicateError(errorMessage(result.body, postgresUnavailable));
+      setDuplicateError(errorMessage(result.body, noAnswer));
     } catch (err) {
       if (controller.signal.aborted || isAbortError(err)) {
         return;
       }
       setDuplicateProgress(null);
-      setDuplicateError(postgresUnavailable);
+      setDuplicateError(noAnswer);
     } finally {
       if (!controller.signal.aborted) {
         setDuplicating(false);
@@ -888,7 +913,7 @@ export default function DatabasesPage({
         return;
       }
       if (result.status === 409) {
-        setTruncateError(errorMessage(result.body, postgresUnavailable));
+        setTruncateError(errorMessage(result.body, noAnswer));
         return;
       }
       if (result.status === 400) {
@@ -899,14 +924,14 @@ export default function DatabasesPage({
         setTruncateOpen(false);
         setTruncateConfirmation("");
         setTruncatePassword("");
-        setTruncateError(errorMessage(result.body, "Not found"));
+        setTruncateError(gone);
         return;
       }
       if (result.status === 503) {
         setTruncateOpen(false);
         setTruncateConfirmation("");
         setTruncatePassword("");
-        setTruncateError(errorMessage(result.body, postgresUnavailable));
+        setTruncateError(errorMessage(result.body, noAnswer));
         return;
       }
       if (result.status === 200) {
@@ -918,12 +943,12 @@ export default function DatabasesPage({
         refreshList();
         return;
       }
-      setTruncateError(errorMessage(result.body, postgresUnavailable));
+      setTruncateError(errorMessage(result.body, noAnswer));
     } catch (err) {
       if (controller.signal.aborted || isAbortError(err)) {
         return;
       }
-      setTruncateError(postgresUnavailable);
+      setTruncateError(noAnswer);
     } finally {
       if (!controller.signal.aborted) {
         setTruncating(false);
@@ -971,7 +996,7 @@ export default function DatabasesPage({
         return;
       }
       if (result.status === 409) {
-        setDropError(errorMessage(result.body, postgresUnavailable));
+        setDropError(errorMessage(result.body, noAnswer));
         return;
       }
       if (result.status === 400) {
@@ -982,14 +1007,14 @@ export default function DatabasesPage({
         setDropOpen(false);
         setDropConfirmation("");
         setDropPassword("");
-        setDropError(errorMessage(result.body, "Not found"));
+        setDropError(gone);
         return;
       }
       if (result.status === 503) {
         setDropOpen(false);
         setDropConfirmation("");
         setDropPassword("");
-        setDropError(errorMessage(result.body, postgresUnavailable));
+        setDropError(errorMessage(result.body, noAnswer));
         // The database can be gone although its user could not be removed.
         refreshList();
         return;
@@ -1004,12 +1029,12 @@ export default function DatabasesPage({
         refreshList();
         return;
       }
-      setDropError(errorMessage(result.body, postgresUnavailable));
+      setDropError(errorMessage(result.body, noAnswer));
     } catch (err) {
       if (controller.signal.aborted || isAbortError(err)) {
         return;
       }
-      setDropError(postgresUnavailable);
+      setDropError(noAnswer);
     } finally {
       if (!controller.signal.aborted) {
         setDropping(false);
@@ -1049,6 +1074,9 @@ export default function DatabasesPage({
       }),
     );
   }
+
+  // One sentence and one button for the open database, whatever part of it did not load.
+  const openError = detailsError || connectionError;
 
   const createButton = (
     <button
@@ -1288,20 +1316,11 @@ export default function DatabasesPage({
               </div>
             ) : null}
           </header>
-          {detailsError ? (
-            <p className="form-warning" role="alert">
-              {detailsError}
-            </p>
-          ) : null}
+          {openError ? <LoadProblem text={openError} onRetry={() => loadOpenAgain(selected)} /> : null}
           {ticketCard}
           {loadingConnection ? (
             <p className="visually-hidden" role="status">
               Loading connection.
-            </p>
-          ) : null}
-          {connectionError ? (
-            <p className="form-warning" role="alert">
-              {connectionError}
             </p>
           ) : null}
           {connection ? (
@@ -1392,6 +1411,7 @@ export default function DatabasesPage({
             db={selected}
             busy={mutationBusy}
             refreshKey={dataVersion}
+            toldAbove={openError !== ""}
             permissions={permissions}
           />
         </section>
@@ -1400,9 +1420,7 @@ export default function DatabasesPage({
           {ticketCard}
           <div ref={paneRef} className="browse" tabIndex={-1}>
             {listError ? (
-              <p className="form-warning" role="alert">
-                {listError}
-              </p>
+              <LoadProblem text={listError} onRetry={loadListAgain} />
             ) : items === null ? (
               <>
                 <p className="visually-hidden">Loading databases.</p>
@@ -1429,7 +1447,7 @@ export default function DatabasesPage({
                 </ul>
               </>
             )}
-            {truncated ? <p className="form-warning">List truncated at 500 databases.</p> : null}
+            {truncated && items ? <p className="form-warning">List truncated at 500 databases.</p> : null}
           </div>
         </>
       )}

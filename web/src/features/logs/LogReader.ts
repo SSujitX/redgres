@@ -28,7 +28,7 @@ const keepLines = 1000;
 /** The page stops following when nobody looks at the end. */
 const mostArrived = 2000;
 
-const unavailable = "This log could not be read. Try again.";
+const unavailable = "This log could not be read.";
 
 function isPage(body: Partial<LogPage>): body is LogPage {
   return Array.isArray(body.entries) && typeof body.older === "string" && typeof body.newest === "string";

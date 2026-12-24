@@ -10,10 +10,6 @@ import (
 	"github.com/SSujitX/redgres/internal/servercare"
 )
 
-// Whoever takes over the console could otherwise keep the databases slow: they read
-// from the disk until the copies are back in memory.
-const memoryPause = 10 * time.Minute
-
 var errChanged = fail(servercare.FailedChanged, errors.New("this is not what the console showed any more"))
 
 func noPackages() error {
@@ -145,12 +141,24 @@ func (j *Job) resolve(ctx context.Context, plan, want []servercare.Package, data
 	return all, nil
 }
 
+// memoryAfter is until when the memory has to wait, or nil. It goes by the note of
+// the job, which only root writes.
+func (j *Job) memoryAfter() *time.Time {
+	ago, known := j.ago(memoryFreed)
+	if !known || ago >= servercare.MemoryPause {
+		return nil
+	}
+	after := time.Now().Add(servercare.MemoryPause - ago).UTC()
+	return &after
+}
+
 func (j *Job) clean(ctx context.Context, boot Boot) error {
 	if j.packages == nil {
 		return noPackages()
 	}
-	if ago, known := j.ago(memoryFreed); known && ago < memoryPause && slices.Contains(j.run.Parts, servercare.PartMemory) {
-		return fail(servercare.FailedTooSoon, fmt.Errorf("the memory was freed %s ago", ago.Round(time.Second)))
+	onlyMemory := slices.Equal(j.run.Parts, []servercare.Part{servercare.PartMemory})
+	if after := j.memoryAfter(); onlyMemory && after != nil {
+		return fail(servercare.FailedTooSoon, fmt.Errorf("the memory has to wait until %s", after.Format(time.RFC3339)))
 	}
 	j.step(servercare.StepLooking)
 	agreed := j.details()
@@ -166,7 +174,7 @@ func (j *Job) clean(ctx context.Context, boot Boot) error {
 	if !same {
 		return j.changed(ctx, boot)
 	}
-	if left.cache < 0 && slices.Equal(j.run.Parts, []servercare.Part{servercare.PartMemory}) {
+	if left.cache < 0 && onlyMemory {
 		return fail(servercare.FailedUnsupported, errors.New("the memory cannot be freed on this server"))
 	}
 	running := j.runningServices(ctx)
@@ -206,6 +214,11 @@ func (j *Job) clean(ctx context.Context, boot Boot) error {
 			}
 		case servercare.PartMemory:
 			if left.cache < 0 {
+				continue
+			}
+			// It waits. The rest was agreed to as well and does not have to.
+			if j.memoryAfter() != nil {
+				j.run.LeftOut = append(j.run.LeftOut, part)
 				continue
 			}
 			// The note comes first: without it there would be no pause.

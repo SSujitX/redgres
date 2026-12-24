@@ -221,7 +221,7 @@ function PasswordForm({
       const locked = result.status === 429 || (result.status === 403 && result.retryAfter !== null);
       const behind = !locked && result.body.error?.fields?.password === "older";
       setOlder(behind);
-      setError(locked ? tooMany : behind ? stillOlder : errorMessage(result.body, "The terminal could not be opened. Try again."));
+      setError(locked ? tooMany : behind ? stillOlder : errorMessage(result.body, "The terminal could not be opened."));
       if (locked) {
         lockout.start(result.retryAfter);
       } else if (result.status !== 403) {

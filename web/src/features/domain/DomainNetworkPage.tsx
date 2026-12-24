@@ -17,8 +17,10 @@ import {
   type DomainApplyPayload,
   type DomainStatusPayload,
 } from "../../api/domain";
+import { loadMessage } from "../../api/client";
 import Dialog from "../../components/Dialog";
 import Icon from "../../components/icons";
+import LoadProblem from "../../components/LoadProblem";
 import NameField from "../../components/NameField";
 import ServiceLead from "../../components/ServiceRow";
 import { Choice, DomainEndpointField, Step, type StepState } from "./DomainParts";
@@ -32,7 +34,7 @@ type DomainNetworkPageProps = {
 };
 
 const sessionExpired = "Your session has expired. Sign in again to continue.";
-const domainUnavailable = "Domain status is unavailable. Try again.";
+const statusMissing = "it is not known which addresses this server has";
 const maxTokenLength = 512;
 const pollEvery = 1500;
 const pollTimeout = 15_000;
@@ -330,18 +332,10 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
         }
         return;
       }
-      if (result.status === 401) {
-        setStatusError(sessionExpired);
+      if (opts?.quiet && result.status !== 401) {
         return;
       }
-      if (opts?.quiet) {
-        return;
-      }
-      if (result.status === 403) {
-        setStatusError(errorMessage(result.body, "You do not have permission to manage domain settings."));
-        return;
-      }
-      setStatusError(errorMessage(result.body, domainUnavailable));
+      setStatusError(loadMessage(result, statusMissing));
     } catch (err) {
       if (controller.signal.aborted || isAbortError(err)) {
         return;
@@ -349,7 +343,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
       if (opts?.quiet) {
         return;
       }
-      setStatusError(domainUnavailable);
+      setStatusError(loadMessage(null, statusMissing));
     } finally {
       if (!controller.signal.aborted) {
         setLoading(false);
@@ -1359,11 +1353,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
           Cloudflare, or delete the file that <code>journalctl --namespace=+redgres -u redgres</code> names.
         </p>
       ) : null}
-      {statusError ? (
-        <p className="form-warning" role="alert">
-          {statusError}
-        </p>
-      ) : null}
+      {statusError ? <LoadProblem text={statusError} onRetry={refresh} /> : null}
       {applyResult ? (
         <p className="success-note" role="status">
           <Icon name="ok" />

@@ -95,7 +95,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `UrlReachNote` | The sentence below connection URLs that work on this server only, with the way to change that |
 | `SettingRow` in `.setting-rows` | One setting: name and explanation on the left, what changes it at the right edge. With `wide` the control gets a line of its own under 768px. `.settings-part` puts the heading of a part beside its rows from 1280px, one part of the width to three |
 | `.switch` | A `button` with `role="switch"`. It says what is in force, never what a press would do |
-| `LoadProblem` | A page or a part of it that could not be loaded, with **Try again**. The text says what is missing and leaves the button to say what to do. The focus goes to the heading of the part, or of the page. Where several parts can fail together, the page shows one for all of them, and each part says in one muted line what is missing |
+| `LoadProblem` | A page or a part of it that could not be loaded, with **Try again**. The text comes from `loadMessage`: what is wrong and what that means; the button says what to do. `onRetry` clears the message first, so it never stands beside a loading line. When the message goes, the focus goes to the nearest part that can take it, or to its heading. Where several parts can fail together, the page shows one for all of them, and each part says in one muted line what is missing |
 | `AccessMark` | Whether other computers may connect, in the same words in Settings and Security overview |
 | `.access-facts` | Three facts side by side between hairlines, like those of Backups, for one state of the server. They stand below each other on phones |
 | `.terminal-frame`, `.terminal-bar` | The one frame of the terminal page. It holds the question for the password, the shell and every state between, so nothing jumps when the state changes |
@@ -200,7 +200,8 @@ One title, at most one sentence that helps the owner, at most one primary action
 - 540px wide, 780px where values are read or compared, and pinned near the top, so it does not move when its content grows. Under 600px it is a sheet at the bottom edge.
 - The actions stay in view at the bottom while the body scrolls. A dialog that compares values scrolls only its list (`.dialog-scroll`, at least 80px), so its title, the password and the actions stay; only in a window under 360px high does the whole dialog scroll. A hairline above the actions appears only while content is hidden; a browser without scroll-driven animation always shows it.
 - An error stands in the row of the actions, where the reader is looking after pressing the button. Where the row is too narrow it goes above the buttons, and Cancel and the main button stay together (`.form-buttons`).
-- `Dialog` measures the bar of the actions (`--actions-height`) and keeps the field with the focus above it, whatever stands in the bar. No dialog needs a number of its own.
+- `Dialog` measures the bar of the actions (`--actions-height`) and keeps the field with the focus above it, whatever stands in the bar and whatever grows above the field. It does not scroll back to a field that the owner has scrolled away. No dialog needs a number of its own.
+- A dialog opens at its top. When its first control is not in view there, which happens in low windows, the dialog itself has the focus, and Tab goes to that control.
 - Escape and Cancel close it; a click on the backdrop does not. If something typed would be lost, a small dialog above it asks first, also when the page is left. A dialog with fields of several lines is `multiline`: its button shows Ctrl Enter, or ⌘ Enter on a Mac.
 
 ### Forms and checklists

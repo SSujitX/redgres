@@ -79,7 +79,7 @@ A dash marks a page that stands alone in the menu.
 - It only opens things. It never runs an action or shows a credential.
 - Articles, headings and commands are found by the start of their words, all of which must fit. At most 8 articles, 5 headings and 6 commands show, so that databases and pages stay in sight. A heading opens its article there; a command opens **All commands** at that command.
 - Pages and articles are matched in the browser. The server is asked shortly after typing stops, and an older request is cancelled.
-- If the server search fails, page and article results stay. If only one service fails, its group says **Unavailable** or **Not set up** and the others stay.
+- If the server search fails, page and article results stay. If only one service fails, its group says that it did not answer or **Not set up**, and the others stay.
 - Arrow keys move through the results; Up from the first returns to the field. Escape, **Close search** or the backdrop closes it.
 - Closing clears the text and returns focus to the button that opened it.
 
@@ -114,6 +114,9 @@ A dash marks a page that stands alone in the menu.
 - A failure is never painted as an empty list, a zero, "No" or "Healthy".
 - An unavailable dependency affects its own section. The other sections keep their content.
 - Messages are the server's own safe texts or fixed ones. Hosts, ports, paths, SQL and raw errors are not shown.
+- What could not be loaded is told in one sentence, with what that means: "PostgreSQL did not answer, so the databases cannot be listed." Beside it stands one **Try again**. It takes the message away, shows the page as while loading, and asks again. The focus goes to the part the message was in, and the page does not scroll.
+- No other text says "Try again": in a dialog the button that sends is that button, and a page that goes on asking says so.
+- Where several parts of a page fail together, one message at the top with one **Try again** stands for all of them, and each part names in one muted line what is missing. This holds for **Settings**, **Health and backups** and an open database.
 
 ### Loading and refresh
 
@@ -166,7 +169,7 @@ It answers one question: is everything on this server reachable?
 - **Wiring**: one wire for each service leaves Redgres. Solid is reachable, broken is unavailable, dotted is not set up.
 - The drawing is hidden from screen readers. The list beside it says the same in words.
 - The five services are Redgres state, PostgreSQL direct, PgBouncer, Redis and Tool links. Tool links says whether an address is configured, not whether the tool answers.
-- If the service state cannot be read, the page says so and shows no wiring, no recent audit and no quick create.
+- If the service state cannot be read, the page says so with **Try again** for all of it, and shows no wiring, no recent audit and no quick create.
 - Redis figures come from their own request. If it fails, **Metrics unavailable** and the reason stand in their place, never zeros.
 - If Redis has no ACL file, the page warns that users created here are lost when Redis restarts.
 - **Recent audit** lists the eight newest events. Its failure leaves the rest of the page alone.
@@ -276,7 +279,7 @@ It answers what the applications store in Redis, and lets the owner correct it.
 ### List and open user
 
 - The list shows each user's preset, key prefix and states: **Disabled**, **Protected**, **Limited**.
-- Not set up, unreachable, authentication failed and permission denied have their own messages. None of them looks like an empty list.
+- Not set up, no answer, a refused password and a refused right have their own messages. None of them looks like an empty list.
 - An open user shows whether it is enabled, what its key prefix reaches in words, and its commands and categories. **Show these keys** opens the Keys page at that prefix.
 - **Limited** means that Redgres cannot model the user's rules exactly. Saving new permissions replaces all of them.
 - Protected users can be read, not changed. The page says why.
@@ -351,7 +354,7 @@ It answers whether everything is running, whether the owner could get it back af
 - When single databases have no good backup, that warning lists each by name, with the reason and the time of its last good backup.
 - A backup counts as too old after 36 hours, a restore test after 30 days.
 - Without a copy on another server the page says that losing this server also loses its backups.
-- If the backup state cannot be read, the page says so with **Try again**, and the services stay.
+- If the backup state cannot be read, that part says so with **Try again**, and the services stay. If the services cannot be read either, one message at the top speaks for both.
 - Backups are read only here. [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md) describes how they run.
 - **Disk space** shows how much of the disk is free, and what the server logs may take of it, with a way to that limit in **Settings**.
 - Under 10% of free space a warning says that a full disk stops PostgreSQL, and **What to do** opens the documentation there. If the size of the disk cannot be read, the page says so. If reading again fails, the last answer stays below the message.
@@ -366,7 +369,9 @@ It answers three questions: is this server fine, what uses it, and is something 
 - **What uses the server** lists the services with their share of the whole processor and their memory. **Everything else** is the system and other programs, so that nothing is hidden.
 - **Disk** says what is free. **This server** says what it is, and how much it received and sent since it started.
 - **Free up space** gives back memory and room on the disk in one step. Its window lists the memory that only holds copies of files and each part of the clean-up that is not empty, with its size and what it is; all of it is chosen, and each can be left out. The memory is measured now, the parts on the disk are from the last look, and the window says how long ago that was. It says that no program is stopped, takes the Redgres password, and the page then shows how it goes on and how much was freed, and that the memory chart does not count what was given back. **Make room** opens the same window without the memory, which makes no room on the disk.
-- The window always opens. Where nothing can be freed it says why instead: the server does not answer, the helper is missing (with the command that adds it), nobody has looked yet (with **Look now**), something else is being done, or there is nothing. It follows the server, so the list appears in it as soon as there is one. If the server has changed before the owner confirms, the new sizes stand in place with the old ones below them, and the password is asked for again.
+- Memory can be freed once in ten minutes. Until then it stands in the window without a check, cannot be chosen, and says "Freed 3 minutes ago. Possible again in 7 minutes."; the rest can go as always. If there is nothing else, the window says that and the same two times. When the wait is over, the box can be checked without loading the page again; it does not check itself.
+- After a run the page says what was freed, the memory too, also when the run failed: "Cleaning up worked only in part". Where a second try makes sense, the message has **Free up space**. It does not have it when the same would happen again, and then leads to what helps.
+- The window always opens. Where nothing can be freed it says why instead: the server does not answer, the helper is missing (with the command that adds it), nobody has looked yet (with **Look now**), something else is being done, or there is nothing. When the server cannot say what can be freed, the window says so in one sentence and has **Try again**. It follows the server, so the list appears in it as soon as there is one. If the server has changed before the owner confirms, the new sizes stand in place with the old ones below them, and the password is asked for again. The list then comes into view from its start and has the focus, because the message asks to look at it; Tab leads through it to the password.
 - **Busiest processes** shows ten, by processor or by memory: the name and the account, never the command line. Processes that look equal keep their places, and nothing changes places while the pointer is on the list.
 - The numbers are new every two seconds. **Live** pauses them, and they rest while the tab is hidden. These questions do not count as use of the session. When the server does not answer, the page says since when, steps back and goes on by itself.
 - What cannot be measured says **Not measured**, never 0. A server that hides everything still gets a page that says so.
@@ -384,7 +389,7 @@ It answers whether everything is up to date, what would happen, and what is happ
 - **Restart**: one service, or the server, each with what is away meanwhile. One that still runs the version from before an update says so.
 - Every action asks in a dialog that says in one or two sentences what happens and what goes down, takes the Redgres password, and has a button named after the action.
 - While an action runs, its step and its time stand at the top, the output on demand, and the other actions wait. If the console goes away with the action, the page says that this is expected, keeps asking and shows the result when it is back. After five minutes it says where else to look. After an upgrade of Redgres it loads itself again.
-- A result is news for ten minutes and then one quiet line at the end of the page. A failure says what that means for the server and what to do next. When the last look failed, the page says why and keeps showing what the look before it found. When no look has ever come to its end, it does not call anything up to date.
+- A result is news for ten minutes and then one quiet line at the end of the page. A failure says what that means for the server and what to do next. When the last look failed, the page says why and keeps showing what the look before it found. A package server that does not answer and a package source that is broken look the same to Redgres, so the text names both, and the output below it names the source. When no look has ever come to its end, it does not call anything up to date.
 - Where the helper is missing, the page has the command that adds it. On a system whose packages Redgres does not know, one sentence says so, and restarts and the upgrade of Redgres still work.
 
 ## pgAdmin and Redis Insight
@@ -508,6 +513,7 @@ Who may connect, what this console may change, and how much it keeps, on one pag
 - **Close access** asks once and takes no password, because it only makes the server safer.
 - While the change is made, the row says so, with what happens to connections when it opens, changes or closes, and asks the server every two seconds, also after the page is loaded again. No answer and 503 are expected then and are not shown as an error; after ten seconds the text says that the server does not answer yet.
 - A change that failed is reported below what is in force, with the reason and what to do. The next attempt starts from what was entered, without the password. After a closing that failed the text never says that all is as before: it names what still lets others in and asks to close it again, or says that it is closed all the same.
+- When Redgres closed access by itself, the row says so first, then why and what to do; Security overview says it in a few words. When the closing failed, it says what still lets others in. When the rules have not been renewed for more than two hours, it says since when and what that means.
 - A PostgreSQL that Redgres did not install has no button. The row says why and opens the documentation at **Open it by hand**, or at **Close it by hand** when something listens for other computers.
 - The password is dropped from the page with every answer.
 

@@ -8,7 +8,7 @@
   min-width: 0;
 }
 
-.data-browser > :is(.form-warning, .strip) {
+.data-browser > :is(.form-warning, .load-problem, .strip) {
   margin-bottom: 0;
 }
 
@@ -454,7 +454,8 @@
   }
 }
 
-.sheet-message {
+.sheet-message,
+.sheet > .load-problem {
   margin: 0 var(--space-3) var(--space-3);
 }
 

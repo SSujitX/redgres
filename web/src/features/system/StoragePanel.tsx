@@ -2,18 +2,26 @@ import LoadProblem from "../../components/LoadProblem";
 import type { SettingsPart } from "../../nav";
 import { formatLimit, formatSize } from "../../text/formatBytes";
 import { headingPlace } from "../docs/places";
+import Missing from "../settings/Missing";
 import { useStorage } from "./useStorage";
 
 const lowShare = 0.1;
 
 type StoragePanelProps = {
   refreshNonce?: number;
+  /** The page already says at its top that something did not load, with the button for all of it. */
+  toldAbove?: boolean;
   onOpenSettings?: (part: SettingsPart) => void;
   onSelectArticle?: (id: string, place?: string) => void;
 };
 
 /** Whether there is space on the disk. How much the records take of it is a setting. */
-export default function StoragePanel({ refreshNonce = 0, onOpenSettings, onSelectArticle }: StoragePanelProps) {
+export default function StoragePanel({
+  refreshNonce = 0,
+  toldAbove = false,
+  onOpenSettings,
+  onSelectArticle,
+}: StoragePanelProps) {
   const { storage, error, readAgain } = useStorage(refreshNonce);
   const disk = storage?.disk && storage.disk.total_bytes > 0 ? storage.disk : null;
   const freeShare = disk ? disk.free_bytes / disk.total_bytes : 1;
@@ -24,7 +32,8 @@ export default function StoragePanel({ refreshNonce = 0, onOpenSettings, onSelec
       <h2 id="storage-heading" tabIndex={-1}>
         Disk space
       </h2>
-      {error ? <LoadProblem text={error} onRetry={readAgain} /> : null}
+      {error && toldAbove && !storage ? <Missing>The space on the disk is not loaded.</Missing> : null}
+      {error && !toldAbove ? <LoadProblem text={error} onRetry={readAgain} /> : null}
       {low ? (
         <p className="form-warning" role="alert">
           {freeShare < 0.01 ? "Less than 1%" : `Only ${Math.floor(freeShare * 100)}%`} of the disk is free. PostgreSQL stops

@@ -18,29 +18,33 @@ Redgres is a self-hosted, single-owner control plane for one PostgreSQL cluster 
 
 Qualify **user** as owner, PostgreSQL role, or Redis ACL user. Prefer **project database/role**, **Redis ACL user**, **direct** (5432), **pooled** (6432), **vault** (`database_console_vault`), **control state** (SQLite; no project credentials), and **protected resource**. `redis-admin` manages ACLs; `redis-insight` explores data. Put new terms in `docs/GLOSSARY.md`; do not recreate `CONTEXT.md`.
 
-Read-only parity sources are `D:\\code\\github\\database-app` (PostgreSQL) and `D:\\code\\github\\redis-ui` (Redis). Never edit or depend on them; pin reviewed commits in `docs/SOURCE_BASELINE.md`.
+Read-only parity sources are `D:\code\github\database-app` (PostgreSQL) and `D:\code\github\redis-ui` (Redis). Never edit or depend on them; pin reviewed commits in `docs/SOURCE_BASELINE.md`.
 
 ## Routes and owners
 
 | Change | Read / update canonical owner |
 |---|---|
 | Product/acceptance | `docs/PRD.md`; `docs/TRACEABILITY.md` |
-| HTTP/API | `docs/API.md`; `docs/ARCHITECTURE.md`; security route when sensitive |
+| HTTP/API, API keys, MCP | `docs/API.md`; `docs/ARCHITECTURE.md`; ADR-017; `internal/httpapi/catalogue.go`; security route when sensitive |
 | Go/data flow | `docs/ARCHITECTURE.md`; `docs/COMPATIBILITY.md`; `docs/SOURCE_SYSTEMS.md` only for parity; ADR for durable decisions |
 | Auth/secrets/destructive actions | `docs/SECURITY.md`; `docs/DATA_AND_SECRETS.md`; governing ADR |
+| Rows, Redis keys, switches | ADR-015; `docs/API.md` |
+| Server features and root helpers | ADR-016 terminal, logs; ADR-018 space for logs; ADR-019 PostgreSQL for other computers; ADR-020 live stats, updates; `docs/SECURITY.md` section 8; `docs/OPERATIONS.md` |
 | React/UI | `.agents/skills/redgres-ui-design/SKILL.md`; `docs/UX.md`; `docs/UI_DESIGN_SYSTEM.md`; affected API |
-| Installer/runtime/network | `docs/INSTALLER_SPEC.md`; `docs/DEPLOYMENT.md`; `docs/CONFIGURATION.md`; `docs/DOMAIN_AND_NETWORK.md`; `docs/COMPATIBILITY.md`; `docs/CLOUDFLARED.md` for tunnel units |
+| Installer/runtime/network/systems | ADR-021; `docs/INSTALLER_SPEC.md`; `docs/DEPLOYMENT.md`; `docs/CONFIGURATION.md`; `docs/DOMAIN_AND_NETWORK.md`; `docs/COMPATIBILITY.md`; `docs/CLOUDFLARED.md` for tunnel units |
 | PostgreSQL lifecycle/extensions | `docs/POSTGRESQL_PROVISIONING.md`; ADR-009 |
 | Backup/recovery | `docs/BACKUP_RECOVERY.md`; `docs/OPERATIONS.md`; ADR-011/ADR-005 |
 | Migration/cutover | `docs/MIGRATION.md`; `docs/ROADMAP.md`; `docs/TESTING.md`; affected ADRs |
 | Tests/release evidence | `docs/TESTING.md`; `docs/ACCEPTANCE_CHECKLIST.md`; `docs/TRACEABILITY.md` |
+| Documentation in the console | `web/src/features/docs/`; `docs/UX.md` |
+| Release notes | `CHANGELOG.md`, "Unreleased" |
 | Public GitHub Pages | `site/` only; never publish `docs/` |
 
 ## Invariants
 
 1. Browser/admin origins bind loopback behind Cloudflare Tunnel + Access; origin ports stay private.
 2. Tunnel excludes ordinary PostgreSQL/Redis clients; raw endpoints use DNS-only records and end-to-end TLS.
-3. Passwords, credential URLs, session/CSRF/tunnel/DNS tokens, and private keys never enter logs, audits, caches, browser storage, or later responses; server storage is limited to documented mode-0600 secret files.
+3. Passwords, credential URLs, session/CSRF/tunnel/DNS tokens, API keys, and private keys never enter logs, audits, caches, browser storage, or later responses; server storage is limited to documented mode-0600 secret files.
 4. Credential responses are `Cache-Control: no-store`; UI clears them on dismiss, navigation, and selection change.
 5. Preserve Fernet-vault and `SESSION_SECRET` compatibility until copied-record tests prove migration safety.
 6. PostgreSQL destructive actions default off and protect system/state/admin databases, roles, and the configured deny-list.
@@ -50,6 +54,14 @@ Read-only parity sources are `D:\\code\\github\\database-app` (PostgreSQL) and `
 10. Backup acceptance requires checksums and an isolated restore; same-server copies are not disaster recovery.
 11. `docs/COMPATIBILITY.md` owns support: exact immutable artifacts only, with no floating tags, implicit majors, or config-based widening.
 12. PostgreSQL adoption, packages/extensions, preload/restart, and PgBouncer are separate lifecycles. Existing mode preserves by default; no blanket extension enabling, `template1` changes, or unapproved restart.
+13. The web process never gains rights. Root work belongs to a helper with a fixed list of actions, which checks each request again and follows no link in folders that `redgres` or `postgres` can write.
+14. Changes of stored data start off. Overwriting or deleting needs the owner password or a key's capability, and is refused when the value changed since it was read (ADR-015).
+15. The terminal is off until root turns it on; its helper checks the owner password at every connect; HTTPS or loopback only; input and output are never recorded (ADR-016).
+16. A route is closed to API keys until the catalogue opens it. Terminal, keys, owner password, switches, settings, domain, tools, and server actions never open (ADR-017).
+17. Logs come from a fixed list with secrets blanked. Only the root job shortens them; the system's `journald`, `logrotate`, and Docker settings stay untouched (ADR-018).
+18. PostgreSQL is closed to other computers until the owner opens it, then TLS, SCRAM, project roles, and listed addresses only. Closing never goes back. Redis stays on loopback (ADR-019).
+19. Updates and clean-up do exactly the plan the owner saw, never touching databases, backups, logs, or settings (ADR-020).
+20. Differences between the seven systems belong in `deploy/lib/platform*.sh` and `internal/hostsystem`. Other systems are refused; no firewall is turned on, no SELinux off (ADR-021).
 
 ## Engineering
 
@@ -59,6 +71,7 @@ Read-only parity sources are `D:\\code\\github\\database-app` (PostgreSQL) and `
 - Production paths are explicit, typed, bounded, cancellable where applicable, fail-closed, and tested for observable success/failure.
 - PostgreSQL/Redis claims require applicable compatibility-matrix jobs reporting detected full versions and immutable artifacts.
 - Never commit runtime SQLite/WAL, `.env`, certificates, tokens, binaries, backups, or credentials.
+- After editing `scripts/install-summary.sh`, run `bash scripts/sync-install-summary-embed.sh`; the public scripts embed it.
 - Update the canonical owner and one current `docs/TRACEABILITY.md` block with implementation; create no duplicate status ledger. UI work also needs shared tokens/shell, responsive/accessibility evidence, and independent UI review.
 - Local edits/commits are allowed by the active workflow. Pushing or changing production, DNS, Cloudflare, secrets, or legacy services requires separate explicit authorization.
 
@@ -75,9 +88,9 @@ Precedence: security invariants, accepted ADRs, PRD, architecture/deployment doc
 
 ## Local preferences and facts
 
-- Installer commits contain only installer, deploy, and related auth work; exclude unrelated UI/theme changes. Keep `.github/workflows/ci.yml`, leave full CI off push until ready, and use a separate installer workflow gate.
-- Finish application code before Ubuntu-host verification. GitHub Actions service containers are development evidence, not production acceptance.
+- Installer commits contain only installer, deploy, and related auth work; exclude unrelated UI/theme changes. Keep `.github/workflows/ci.yml`, leave full CI off push until ready, and use a separate installer workflow gate (`install.yml`). `release.yml` runs its own gate before it publishes.
+- Finish application code before host verification. GitHub Actions service containers are development evidence, not production acceptance.
 - Atlanta VPS `45.76.250.202` (`root`) is the authorized Redgres test host. SSH, installer uninstall/reinstall, and Cloudflare test-token use there need no further approval. Keep its password/API token only in the operator home env file; never commit them.
 - Root `install.sh` is application-only (`curl | bash`); full-stack PostgreSQL/Redis/PgBouncer uses `git clone` then `sudo ./deploy/install.sh`.
-- Windows live-installer checks use `C:\\Program Files\\Git\\bin\\bash.exe`; WSL lacks `/bin/bash`.
-- The live Ubuntu gate covers 24.04 (`noble`) and 26.04 (`resolute`) through PGDG named packages; this is not 26.04-only exact apt pinning and does not widen `docs/COMPATIBILITY.md` section 6.
+- Windows live-installer checks use `C:\Program Files\Git\bin\bash.exe`; WSL lacks `/bin/bash`.
+- The live gate is the rehearsal in `docs/TESTING.md` on every system of `docs/COMPATIBILITY.md` ("Operating systems"). Its packages come by name; that is not exact pinning and does not widen section 6.

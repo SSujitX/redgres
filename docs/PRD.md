@@ -10,7 +10,7 @@ PostgreSQL and Redis administration currently live in two separate applications 
 
 ## 2. Goal
 
-Build a self-hosted, open-source control plane that safely manages one PostgreSQL cluster and one Redis instance from a single browser application and can be installed, verified, backed up, updated, and rolled back on one Ubuntu server.
+Build a self-hosted, open-source control plane that safely manages one PostgreSQL cluster and one Redis instance from a single browser application and can be installed, verified, backed up, updated, and rolled back on one Linux server.
 
 ## 3. Personas and critical journeys
 
@@ -126,7 +126,7 @@ Requirement IDs are stable. Implementation and test evidence belongs in [TRACEAB
 ## 6. UX requirements
 
 - The authenticated shell uses a responsive left sidebar/icon rail/mobile drawer, sticky topbar search, and top-right owner menu as specified in [UI_DESIGN_SYSTEM.md](UI_DESIGN_SYSTEM.md).
-- Navigation: Overview, PostgreSQL, Redis ACL, Audit, System, Documentation. PostgreSQL and Redis use distinct service identity while sharing interaction patterns.
+- Navigation: Overview, the trees PostgreSQL, Redis and Server, then API and MCP, Settings and Documentation ([UX.md](UX.md)). PostgreSQL and Redis use distinct service identity while sharing interaction patterns.
 - The unauthenticated login route is responsive, reveals no dependency state, and never renders the authenticated shell.
 - Credentials use a modal/ticket with copy actions, explicit “shown now” wording, no auto-copy, no browser persistence, and forced clearing.
 - Dangerous actions use a dedicated danger surface, state exact blast radius, require typed target, and require reauthentication where specified.

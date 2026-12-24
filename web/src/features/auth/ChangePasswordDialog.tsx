@@ -12,7 +12,7 @@ type ChangePasswordDialogProps = {
 };
 
 const wrongCurrent = "Current password is incorrect.";
-const unavailable = "Password change is unavailable. Try again.";
+const unavailable = "Redgres did not answer, so your password may still be the old one.";
 const minimumLength = 15;
 
 export default function ChangePasswordDialog({

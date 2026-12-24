@@ -15,6 +15,8 @@ const access = {
   open: true,
   applying: false,
   failed: "",
+  closed_because: "",
+  not_renewed_since: "",
   address: "203.0.113.7",
   suggested_address: "203.0.113.7",
   sources: ["198.51.100.4/32", "2001:db8:85a3:8d3:1319:8a2e:370:7348/128", "10.0.0.0/8", "172.16.0.0/12"],
@@ -76,12 +78,59 @@ test("a part that another page leads to stays below the top bar while the parts 
   await page.getByRole("button", { name: "Change how long they stay" }).click();
   await expect(page).toHaveURL(/\/settings$/);
   await expect(heading(page, "Logs and records")).toBeFocused();
+  await expect(page.getByRole("combobox", { name: "Server logs" })).toBeAttached();
   const first = await topOf(page, "Logs and records");
   const bar = await page.evaluate(() => document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0);
   expect(first).toBeGreaterThan(bar);
   await expect(page.getByRole("button", { name: "Close access" })).toBeAttached();
   expect(Math.abs((await topOf(page, "Logs and records")) - first)).toBeLessThanOrEqual(2);
   expect(first).toBeLessThan(300);
+});
+
+for (const viewport of viewports) {
+  for (const last of ["postgres/access", "storage", "settings/changes"]) {
+    test(`a part comes as far up as the page allows at ${viewport.width}x${viewport.height} with ${last} last`, async ({
+      shellPage: page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await mockAccess(page);
+      await page.route(`**/api/v1/${last}`, async (route) => {
+        await new Promise((done) => setTimeout(done, 300));
+        await route.fallback();
+      });
+      await page.goto("/audit");
+      const answered = page.waitForResponse(`**/api/v1/${last}`);
+      await page.getByRole("button", { name: "Change how long they stay" }).click();
+      await answered;
+      await expect(page.getByRole("button", { name: "Close access" })).toBeAttached();
+      await expect(page.getByRole("combobox", { name: "Server logs" })).toBeAttached();
+      await expect(page.getByRole("switch", { name: "Delete Redis keys" })).toBeEnabled();
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const bar = document.querySelector(".topbar")!.getBoundingClientRect().bottom;
+            const below = document.getElementById("settings-records")!.getBoundingClientRect().top - bar;
+            const rest = document.documentElement.scrollHeight - window.innerHeight - window.scrollY;
+            return below >= 0 && Math.min(below - 32, rest) <= 1;
+          }),
+        )
+        .toBe(true);
+    });
+  }
+}
+
+test("a part does not come back once the owner has scrolled on", async ({ shellPage: page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await mockAccess(page, 700);
+  await page.goto("/audit");
+  await page.getByRole("button", { name: "Change how long they stay" }).click();
+  await expect(heading(page, "Logs and records")).toBeFocused();
+  await expect(page.getByRole("combobox", { name: "Server logs" })).toBeAttached();
+  await page.mouse.move(180, 400);
+  await page.mouse.wheel(0, -5000);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await expect(page.getByRole("button", { name: "Close access" })).toBeAttached();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });
 
 test("a part is chosen for one visit only", async ({ shellPage: page }) => {

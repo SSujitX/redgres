@@ -76,30 +76,32 @@ type PartRowProps = {
   item: Unused;
   /** What it was before the server changed, or empty. */
   was?: string;
+  /** Why it has to wait. It then cannot be chosen, and its size does not help. */
+  wait?: string;
   chosen: boolean;
   busy: boolean;
   onToggle: (take: boolean) => void;
 };
 
-export function PartRow({ item, was = "", chosen, busy, onToggle }: PartRowProps) {
+export function PartRow({ item, was = "", wait = "", chosen, busy, onToggle }: PartRowProps) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const { name, about, one, many } = parts[item.part];
   const nothing = item.count === 0;
   return (
-    <li className={nothing ? "care-part care-part-empty" : "care-part"}>
+    <li className={nothing || wait ? "care-part care-part-empty" : "care-part"}>
       <input
         id={id}
         type="checkbox"
         checked={chosen}
-        disabled={nothing || busy}
+        disabled={nothing || wait !== "" || busy}
         aria-describedby={`${id}-about`}
         onChange={(event) => onToggle(event.target.checked)}
       />
       <div>
         <label htmlFor={id}>{name}</label>
         <p id={`${id}-about`}>
-          {about}
+          {wait || about}
         </p>
         {item.items.length > 0 ? (
           <button type="button" className="link-button" aria-expanded={open} onClick={() => setOpen((now) => !now)}>
@@ -119,8 +121,8 @@ export function PartRow({ item, was = "", chosen, busy, onToggle }: PartRowProps
       </div>
       <span className="care-size">
         {/* Some of the files are in use, and those copies stay. */}
-        {item.part === "memory" ? <small>up to </small> : null}
-        {nothing ? "Nothing" : plainSize(item.bytes)}
+        {item.part === "memory" && !wait ? <small>up to </small> : null}
+        {wait ? "" : nothing ? "Nothing" : plainSize(item.bytes)}
         {was ? <small className="care-was"> {was}</small> : null}
       </span>
     </li>

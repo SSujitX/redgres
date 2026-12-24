@@ -120,7 +120,8 @@ export type CareState = {
   reboot_for: string[];
   restart_needed: CareService[];
   services: CareService[];
-  clean: { part: CarePart; bytes: number; count: number; items: string[] }[];
+  /** `wait_seconds` is only there while a part has to wait. That is the memory, after it was freed. */
+  clean: { part: CarePart; bytes: number; count: number; items: string[]; wait_seconds?: number }[];
   release: { installed: string; latest?: string; newer: boolean; failed?: string };
 };
 
@@ -143,6 +144,8 @@ export type CareRun = {
   removed?: number;
   freed?: number;
   freed_memory?: number;
+  /** What was asked for and still had to wait. */
+  left_out?: CarePart[] | null;
 };
 
 export type Care = {
@@ -151,6 +154,8 @@ export type Care = {
   state: CareState | null;
   /** Why the newest look did not come to its end, or empty. */
   lookFailed: string;
+  /** When the memory can be freed again, by the clock of this browser. Null when it need not wait. */
+  memoryFrom: number | null;
   run: CareRun | null;
 };
 
@@ -179,8 +184,16 @@ export async function fetchCare(live: boolean, signal?: AbortSignal): Promise<Ca
   if (status !== 200 || typeof body.available !== "boolean") {
     return { care: null, error: errorMessage(body, careUnavailable) };
   }
+  const state = parseState(body.state);
+  const wait = state?.clean.find(({ part }) => part === "memory")?.wait_seconds;
   return {
-    care: { available: body.available, state: parseState(body.state), lookFailed: body.state?.failed ?? "", run: body.run ?? null },
+    care: {
+      available: body.available,
+      state,
+      lookFailed: body.state?.failed ?? "",
+      memoryFrom: wait ? Date.now() + wait * 1000 : null,
+      run: body.run ?? null,
+    },
   };
 }
 

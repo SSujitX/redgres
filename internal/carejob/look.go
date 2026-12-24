@@ -66,7 +66,14 @@ func (j *Job) look(ctx context.Context, boot Boot, refresh bool) error {
 	} else if err := j.write(detailsFile, d); err != nil {
 		return err
 	}
-	return errors.Join(err, j.write(servercare.StateFile, filled(state)))
+	state = filled(state)
+	// Also when the look failed: this is known without it.
+	for i := range state.Clean {
+		if state.Clean[i].Part == servercare.PartMemory {
+			state.Clean[i].After = j.memoryAfter()
+		}
+	}
+	return errors.Join(err, j.write(servercare.StateFile, state))
 }
 
 func (j *Job) see(ctx context.Context, boot Boot, old servercare.State, refresh bool) (servercare.State, details, error) {

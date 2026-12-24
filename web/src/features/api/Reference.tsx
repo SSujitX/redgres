@@ -10,9 +10,11 @@ import {
   type KeyboardEvent,
 } from "react";
 import { fetchOpenApi, openApiPath } from "../../api/apiKeys";
+import { loadMessage } from "../../api/client";
 import type { ChangeKind } from "../../api/settings";
 import BreakAfter from "../../components/BreakAfter";
 import Icon from "../../components/icons";
+import LoadProblem from "../../components/LoadProblem";
 import type { SectionId } from "../../nav";
 import { countOf } from "../../text/formatCount";
 import { permissions } from "../data/useChangeSwitches";
@@ -22,7 +24,7 @@ import { curl, thisSystem } from "./clientSettings";
 import { readOpenApi, type Field, type Operation } from "./openapi";
 import { rightsText } from "./rights";
 
-const notLoaded = "The reference could not be loaded. Try again.";
+const missing = "the reference cannot be shown";
 
 const areas = [
   { id: "PostgreSQL", label: "PostgreSQL", title: "PostgreSQL" },
@@ -75,7 +77,7 @@ function textOf(operation: Operation): string {
 export default function Reference({ onNavigate }: { onNavigate: (id: SectionId) => void }) {
   const id = useId();
   const [document, setDocument] = useState<{ base: string; operations: Operation[] } | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [error, setError] = useState("");
   const [version, setVersion] = useState(0);
   const [query, setQuery] = useState("");
   const [area, setArea] = useState("");
@@ -86,23 +88,24 @@ export default function Reference({ onNavigate }: { onNavigate: (id: SectionId) 
 
   useEffect(() => {
     const controller = new AbortController();
-    setFailed(false);
+    setError("");
     fetchOpenApi(controller.signal).then(
-      ({ status, body }) => {
+      (result) => {
         if (controller.signal.aborted) {
           return;
         }
+        const { status, body } = result;
         const operations = status === 200 ? readOpenApi(body) : null;
         if (operations) {
           const base = (body as { servers?: { url?: string }[] }).servers?.[0]?.url ?? window.location.origin;
           setDocument({ base, operations });
         } else {
-          setFailed(true);
+          setError(loadMessage(result, missing));
         }
       },
       () => {
         if (!controller.signal.aborted) {
-          setFailed(true);
+          setError(loadMessage(null, missing));
         }
       },
     );
@@ -162,15 +165,8 @@ export default function Reference({ onNavigate }: { onNavigate: (id: SectionId) 
         </a>
       }
     >
-      {failed ? (
-        <div className="api-problem">
-          <p className="form-warning" role="alert">
-            {notLoaded}
-          </p>
-          <button type="button" className="text-button" onClick={() => setVersion((current) => current + 1)}>
-            Try again
-          </button>
-        </div>
+      {error ? (
+        <LoadProblem text={error} onRetry={() => setVersion((current) => current + 1)} />
       ) : document === null ? (
         <>
           <p className="visually-hidden" role="status">

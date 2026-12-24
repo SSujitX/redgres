@@ -6,6 +6,7 @@ const askEvery = 2_000;
 const answerWithin = 10_000;
 /** A service that restarts does not answer for some seconds. Only a longer silence is worth a word. */
 const patience = 6_000;
+export const noAnswer = "The server does not answer. This page keeps asking.";
 /** So long the result of a run is news, also after the page was loaded again. */
 const newsFor = 600_000;
 
@@ -13,6 +14,8 @@ export type ServerCare = {
   /** Null until the server has answered once. */
   care: Care | null;
   error: string;
+  /** Somebody wants to know, and the answer is on its way. */
+  asking: boolean;
   /** Since when the server has not answered, or 0. */
   silentSince: number;
   /** The last run ended while this page was open, or a moment before. */
@@ -29,6 +32,7 @@ export type ServerCare = {
 export function useCare(onEnd: (run: CareRun) => void): ServerCare {
   const [care, setCare] = useState<Care | null>(null);
   const [error, setError] = useState("");
+  const [asking, setAsking] = useState(false);
   const [silentSince, setSilentSince] = useState(0);
   const [asked, setAsked] = useState(0);
   const [endedHere, setEndedHere] = useState("");
@@ -56,6 +60,7 @@ export function useCare(onEnd: (run: CareRun) => void): ServerCare {
       if (over) {
         return;
       }
+      setAsking(false);
       const before = latest.current?.run ?? null;
       if (answer.care) {
         quietFrom = 0;
@@ -72,11 +77,14 @@ export function useCare(onEnd: (run: CareRun) => void): ServerCare {
         if (isBusy(before)) {
           setSilentSince(Date.now() - quietFrom >= patience ? quietFrom : 0);
         } else {
-          setError(answer.error || "The server does not answer. This page keeps asking.");
+          setError(answer.error || noAnswer);
         }
       }
       if (answer.care === null || isBusy(answer.care.run)) {
         timer = window.setTimeout(() => void ask(), askEvery);
+      } else if (answer.care.memoryFrom !== null) {
+        // Then it can be freed again, and there is more of it than now.
+        timer = window.setTimeout(() => void ask(), answer.care.memoryFrom - Date.now());
       }
     }
 
@@ -91,6 +99,7 @@ export function useCare(onEnd: (run: CareRun) => void): ServerCare {
 
   const askNow = useCallback(() => {
     byOwner.current = true;
+    setAsking(true);
     setAsked((count) => count + 1);
   }, []);
 
@@ -110,6 +119,7 @@ export function useCare(onEnd: (run: CareRun) => void): ServerCare {
   return {
     care,
     error,
+    asking,
     silentSince,
     news: run !== null && (run.id === endedHere || Math.abs(Date.now() - ended) < newsFor),
     look: askNow,

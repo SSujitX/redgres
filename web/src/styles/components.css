@@ -678,6 +678,22 @@ label {
   margin-top: var(--space-2);
 }
 
+/* What could not be loaded, and the button that asks again. */
+.load-problem {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.load-problem:not(:last-child) {
+  margin-bottom: var(--space-5);
+}
+
+.load-problem > .form-warning {
+  width: 100%;
+}
+
 /* State in words, with a mark whose shape also changes. */
 .status-ok,
 .status-unavailable,

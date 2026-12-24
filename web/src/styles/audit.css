@@ -243,7 +243,7 @@
     clip-path: inset(50%);
   }
 
-  .audit-results > .form-warning,
+  .audit-results > .load-problem,
   .audit-empty,
   .audit-skeleton {
     margin-top: var(--space-4);

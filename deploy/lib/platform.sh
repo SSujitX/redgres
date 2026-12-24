@@ -85,8 +85,18 @@ redgres_package_refresh_command() {
   redgres_is_rhel && printf 'dnf makecache' || printf 'apt-get update'
 }
 
+# A full uninstall of an older Redgres left this entry without its key, and apt-get update
+# fails for it. ARGS: [FILE]
+redgres_drop_dead_pgdg() {
+  local src="${1:-/etc/apt/sources.list.d/pgdg.sources}" key
+  key="$(/usr/bin/sed -n 's/^Signed-By: //p' "${src}" 2>/dev/null)" || return 0
+  [[ "${key}" == /*/apt.postgresql.org.* && ! -e "${key}" ]] || return 0
+  /usr/bin/rm -f "${src}"
+  redgres_log "removed ${src}: its key is gone"
+}
+
 redgres_package_refresh() {
-  if redgres_is_rhel; then redgres_dnf makecache; else redgres_apt_get update; fi
+  if redgres_is_rhel; then redgres_dnf makecache; else redgres_drop_dead_pgdg && redgres_apt_get update; fi
 }
 
 # Prints the version that would be installed; fails when there is none.

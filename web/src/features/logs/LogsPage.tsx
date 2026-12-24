@@ -1,8 +1,10 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
-import { errorMessage, fetchLogSources, type LogEntry, type LogQuery, type LogSource } from "../../api/logs";
+import { loadMessage } from "../../api/client";
+import { fetchLogSources, type LogEntry, type LogQuery, type LogSource } from "../../api/logs";
 import CopyButton from "../../components/CopyButton";
 import CopyCommand from "../../components/CopyCommand";
 import Icon from "../../components/icons";
+import LoadProblem from "../../components/LoadProblem";
 import type { SettingsPart } from "../../nav";
 import { copyText } from "../../text/copyText";
 import { displayText } from "../../text/displayText";
@@ -11,7 +13,7 @@ import { LogReader, type LogView as LogViewState } from "./LogReader";
 import { asFile, belongsTo, isFiltered, logText, nothingFound, originBeside, spans, splitMatches, folderAndFile } from "./lines";
 import { arrangeSources, type NamedSource, type SourceGroup } from "./sources";
 
-const unavailable = "The logs of this server are unavailable.";
+const notShown = "there is nothing to show here";
 const startHelper = "sudo systemctl enable --now redgres-logs.socket";
 const typingPause = 300;
 /** This close to the end counts as being there. */
@@ -39,12 +41,12 @@ export default function LogsPage({ onOpenSettings = () => {} }: { onOpenSettings
         if (result.status === 200 && Array.isArray(result.body.sources)) {
           setSources(result.body.sources);
         } else {
-          setError(errorMessage(result.body, unavailable));
+          setError(loadMessage(result, notShown));
         }
       })
       .catch(() => {
         if (!controller.signal.aborted) {
-          setError(unavailable);
+          setError(loadMessage(null, notShown));
         }
       });
     return () => controller.abort();
@@ -91,15 +93,9 @@ export default function LogsPage({ onOpenSettings = () => {} }: { onOpenSettings
 function LogsUnavailable({ error, onRetry }: { error: string; onRetry: () => void }) {
   return (
     <div className="logs-unavailable">
-      <p className="form-warning" role="alert">
-        {error}
-      </p>
+      <LoadProblem text={error} onRetry={onRetry} />
       <p>A small service on the server reads the logs. If it is not running, this starts it:</p>
       <CopyCommand text={startHelper} label="Copy the command that starts the service" />
-      <button type="button" className="text-button" onClick={onRetry}>
-        <Icon name="refresh" size={16} />
-        Try again
-      </button>
     </div>
   );
 }
@@ -347,17 +343,7 @@ function LogView({ source, groups, missing, onChoose }: LogViewProps) {
 
       {view.phase === "failed" ? (
         <div className="log-empty">
-          <p className="form-warning" role="alert">
-            {view.error}
-          </p>
-          <button
-            type="button"
-            className="text-button"
-            onClick={() => void reader.open({ source: source.id, level, since, text })}
-          >
-            <Icon name="refresh" size={16} />
-            Try again
-          </button>
+          <LoadProblem text={view.error} onRetry={() => void reader.open({ source: source.id, level, since, text })} />
         </div>
       ) : shown === null ? (
         <LinesSkeleton />

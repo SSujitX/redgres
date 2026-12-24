@@ -1,5 +1,16 @@
 /* The server: how it is doing, and what looks after it. */
 
+/* On a phone the sentence below the title needs a second line with the first answer. The room is there from the start. */
+:is(.stats-page, .care-page) .page-header-copy {
+  container: page-lead / inline-size;
+}
+
+@container page-lead (max-width: 400px) {
+  .page-header-copy > p:first-of-type {
+    min-height: 2lh;
+  }
+}
+
 /* ------------------------------------------------------ On Overview */
 
 .server-line {
@@ -271,9 +282,10 @@
   font-weight: 600;
 }
 
-.track-reading > .loading-line {
+/* Inside a line of text, so the line is as tall as it will be. */
+:is(.track-reading, .care-state) .loading-line {
+  display: inline-block;
   width: 64px;
-  margin: 12px 0;
 }
 
 .timeline-since {
@@ -668,7 +680,8 @@
 
 /* ------------------------------------------------ Updates and clean-up */
 
-.care-page:focus {
+/* They get the focus so that reading goes on there, and nobody can press them. */
+:is(.care-page, .care-rows):focus {
   outline: none;
 }
 
@@ -722,9 +735,8 @@
   font-size: var(--text-sm);
 }
 
-.care-section > .loading-line {
+.care-state > .loading-line {
   width: min(52%, 360px);
-  margin-top: 8px;
 }
 
 .care-section > .service-list {
@@ -838,6 +850,7 @@
 }
 
 .care-rows {
+  scroll-margin-top: var(--space-4);
   margin: var(--space-3) 0 0;
   padding: 0;
   border-top: 1px solid var(--line);
@@ -940,13 +953,15 @@
 
 .care-run-title {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   font-weight: 600;
 }
 
+/* As tall as a line, so it stands beside the first one. */
 .care-run-title > .ui-icon {
   flex: none;
+  height: 1lh;
 }
 
 .care-run-done .care-run-title > .ui-icon {

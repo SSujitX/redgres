@@ -108,9 +108,6 @@ func TestLoadToolLinksProductionOmitsWhenUnset(t *testing.T) {
 	if cfg.PgAdminURL != "" || cfg.RedisInsightURL != "" {
 		t.Fatalf("production unset URLs = %q %q", cfg.PgAdminURL, cfg.RedisInsightURL)
 	}
-	if strings.Contains(cfg.PgAdminURL, "onelifeltd.xyz") || strings.Contains(cfg.RedisInsightURL, "onelifeltd.xyz") {
-		t.Fatal("silent default hostname")
-	}
 }
 
 func TestLoadRejectsToolLinkProductionHTTP(t *testing.T) {

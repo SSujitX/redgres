@@ -10,6 +10,8 @@ const closed: PostgresAccess = {
   applying: false,
   asked: "",
   failed: "",
+  closed_because: "",
+  not_renewed_since: "",
   address: "",
   suggested_address: "203.0.113.7",
   sources: [],
@@ -274,7 +276,7 @@ describe("a request that is refused", () => {
 
   it("says so when nobody answers", async () => {
     const { inside, password } = await refused([() => Promise.reject(new TypeError("network"))]);
-    expect(await inside.findByRole("alert")).toHaveTextContent("Redgres did not answer. Try again.");
+    expect(await inside.findByRole("alert")).toHaveTextContent("Redgres did not answer, so the request may not have arrived.");
     expect(password).toHaveValue("");
   });
 });
@@ -478,7 +480,7 @@ describe("open", () => {
 
 describe("a change that failed", () => {
   it.each([
-    ["invalid_request", "The server did not accept the addresses."],
+    ["invalid_request", "The server did not accept the addresses, so nothing was changed."],
     ["too_late", "The server got to the last request too late, so it changed nothing."],
     ["postgres_failed", "PostgreSQL did not start with the new settings, so the former ones are back."],
     ["pgbouncer_failed", "PgBouncer did not start with the new settings, so the former ones are back."],
@@ -549,6 +551,65 @@ describe("a change that failed", () => {
     expect(second.address).toHaveValue("db.example.com");
     expect(second.list()).toHaveValue("198.51.100.9");
     expect(second.password).toHaveValue("");
+  });
+});
+
+describe("what Redgres did or could not do by itself", () => {
+  it.each([
+    ["too_many_roles", "PostgreSQL has too many roles: the rules no longer have room to name all those that must not come in from outside. Delete the roles you did not make, then open access again."],
+    ["not_managed", "Somebody changed the network settings of PostgreSQL by hand, so Redgres could no longer keep new administrators out."],
+    ["something_new", "It could no longer keep new administrators out."],
+  ])("closed because of %s: says why, and offers to open it again", async (closed_because, text) => {
+    await show({ ...closed, asked: "close", closed_because });
+    expect(screen.getByRole("status")).toHaveTextContent("Closed");
+    expect(screen.getByRole("alert")).toHaveTextContent(`Redgres closed access by itself. ${text}`);
+    expect(screen.getByRole("button", { name: "Open access" })).toBeInTheDocument();
+  });
+
+  it("leads to how the roles are found", async () => {
+    await show({ ...closed, asked: "close", closed_because: "too_many_roles" });
+    press("How to find them");
+    expect(onSelectArticle).toHaveBeenCalledWith("postgres-connect", "doc-if-redgres-closed-access-by-itself");
+  });
+
+  it("says that it is still open when closing failed", async () => {
+    await show({ ...open, asked: "close", failed: "pgbouncer_failed", closed_because: "too_many_roles" });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /^Redgres tried to close access by itself\. PostgreSQL is closed, but PgBouncer is not\. Other computers can still connect\. Close access again\..*The reason: PostgreSQL has too many roles/,
+    );
+  });
+
+  it("does not hide that a request after it got no answer", async () => {
+    await show({ ...closed, asked: "open", failed: "no_answer", closed_because: "too_many_roles" });
+    expect(screen.getByRole("alert")).toHaveTextContent("The server did not answer the last request");
+  });
+
+  it.each([
+    [closed, /So everything is as it was\. Delete the roles you did not make, then ask for the change again\./],
+    [open, /While that is so, Redgres closes access within the hour\. Delete the roles/],
+  ])("too many roles for a request: %#", async (state, text) => {
+    await show({ ...state, asked: "open", failed: "too_many_roles" });
+    expect(screen.getByRole("alert")).toHaveTextContent(text);
+  });
+
+  it("says since when the rules are old, and what that means", async () => {
+    await show({ ...open, asked: "open", not_renewed_since: "2026-12-24T08:30:00Z" });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "the last time was 24 Dec 2026, 08:30 UTC. Someone who was made an administrator of PostgreSQL after that can sign in",
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Check that PostgreSQL and PgBouncer run.");
+  });
+
+  it("says so beside a request that failed long ago", async () => {
+    await show({ ...open, asked: "open", failed: "too_late", not_renewed_since: "2026-12-24T08:30:00Z" });
+    const alerts = screen.getAllByRole("alert");
+    expect(alerts).toHaveLength(2);
+    expect(alerts[1]).toHaveTextContent("the last time was 24 Dec 2026, 08:30 UTC");
+  });
+
+  it("says nothing of it while a change is made", async () => {
+    await show({ ...open, applying: true, asked: "open", not_renewed_since: "2026-12-24T08:30:00Z" });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
 
