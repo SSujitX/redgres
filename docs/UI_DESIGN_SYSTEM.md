@@ -60,7 +60,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 - Controls are 36px high for a mouse, and 44px for touch and on every screen under 768px (`--control`). Text fields in a form are 40px, those in a toolbar (search, filter) 36px, and the page-size menu 28px. All of them grow to 44px in the same cases.
 - What stands closer than 44px for touch, like a link in a text, keeps its look and gets the room around it (`.link-button`, `.doc-link`).
 - Every text field and list has letters of 16px (`--text-md`) for touch and under 768px, the sign-in included; with smaller ones iOS zooms into the page. One rule in `components.css` says so for all of them. Do not set a size of its own on a field for these cases.
-- Page content is at most 1720px wide (`--content-width`) and centred in the space beside the sidebar. The top bar uses the same two edges (`--edge-space`). The measure is the same on every page, so nothing moves sideways between them; text keeps its own shorter measure.
+- Page content is at most 1720px wide (`--content-width`) and centred in the space beside the sidebar. The top bar uses the same two edges (`--edge-space`). The measure is the same on every page, so nothing moves sideways between them, and lines, tables and controls end at the same right edge everywhere; text keeps its own shorter measure.
 - Icons: Phosphor, regular weight, solid for the current page (`Icon`). PostgreSQL and Redis use their own marks (`EngineMark`), and the server has one of the same weight for the menu (`TreeMark`). No two pages of the menu share an icon. An icon button without visible text needs an accessible name and a `title`; the rail shows its own label instead.
 
 ### Shared components
@@ -93,7 +93,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `.ticket-url` | A URL in a credential ticket: one line that scrolls sideways |
 | `.ticket-urls` | The URLs of a ticket, before its other values: the name in ink, what it is for beside it, the URL below. On phones the URL has the whole width, and **Copy** stays beside the name |
 | `UrlReachNote` | The sentence below connection URLs that work on this server only, with the way to change that |
-| `SettingRow` in `.setting-rows` | One setting: name and explanation on the left, what changes it at the right edge. With `wide` the control gets a line of its own under 768px. `.settings-part` puts the heading of a part beside its rows from 1280px |
+| `SettingRow` in `.setting-rows` | One setting: name and explanation on the left, what changes it at the right edge. With `wide` the control gets a line of its own under 768px. `.settings-part` puts the heading of a part beside its rows from 1280px, one part of the width to three |
 | `.switch` | A `button` with `role="switch"`. It says what is in force, never what a press would do |
 | `LoadProblem` | A page or a part of it that could not be loaded, with **Try again**. The text says what is missing and leaves the button to say what to do. The focus goes to the heading of the part, or of the page. Where several parts can fail together, the page shows one for all of them, and each part says in one muted line what is missing |
 | `AccessMark` | Whether other computers may connect, in the same words in Settings and Security overview |

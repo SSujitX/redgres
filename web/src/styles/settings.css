@@ -1,10 +1,5 @@
 /* Settings: four parts on one page, one setting in a row. */
 
-/* On a wide window a control must not end up a hand's breadth from its name. */
-.settings-page {
-  max-width: 1180px;
-}
-
 .settings-part + .settings-part {
   margin-top: var(--space-8);
 }
@@ -143,11 +138,12 @@
   opacity: 0.45;
 }
 
-/* The name of a part stands beside its settings, so each part starts at its first row. */
+/* The name of a part stands beside its settings, so each part starts at its first row. On a wide window both columns
+   grow, so that a control does not end up too far from its name. */
 @media (min-width: 1280px) {
   .settings-part {
     display: grid;
-    grid-template-columns: 200px minmax(0, 1fr);
+    grid-template-columns: minmax(200px, 1fr) minmax(0, 3fr);
     align-items: baseline;
     column-gap: var(--space-7);
     border-top: 1px solid var(--line);

@@ -822,6 +822,21 @@ test.describe("page navigation", () => {
     }
   });
 
+  test("every page ends at the same right edge", async ({ shellPage }) => {
+    for (const width of [1280, 1920]) {
+      await shellPage.setViewportSize({ width, height: 1000 });
+      for (const [path, line] of [["/audit", ".audit-grid-wrap"], ["/settings", ".setting-rows > li"], ["/docs", ".docs-group"], ["/system", ".service-row"]]) {
+        await shellPage.goto(path);
+        await expect(shellPage.locator(line).first()).toBeVisible();
+        const gap = await shellPage.locator(line).first().evaluate((node) => {
+          const main = node.closest("main")!;
+          return main.getBoundingClientRect().right - parseFloat(getComputedStyle(main).paddingRight) - node.getBoundingClientRect().right;
+        });
+        expect(gap, `${path} at ${width}px`).toBeCloseTo(0, 1);
+      }
+    }
+  });
+
   test("a tool without an address says so and leads to where it gets one", async ({ shellPage }) => {
     for (const [path, name] of [["/postgres/pgadmin", "pgAdmin"], ["/redis/insight", "Redis Insight"]]) {
       await shellPage.setViewportSize({ width: 1280, height: 800 });

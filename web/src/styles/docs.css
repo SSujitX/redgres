@@ -1,7 +1,6 @@
 /* Documentation: grouped contents, and one column of text to read. */
 
 .docs-group {
-  max-width: 1120px;
   padding-block: var(--space-5) var(--space-4);
   border-top: 1px solid var(--line);
 }
