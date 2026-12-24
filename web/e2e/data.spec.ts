@@ -225,6 +225,60 @@ for (const { width, height } of viewports) {
   });
 }
 
+for (const { width, height } of viewports.slice(2)) {
+  test(`one long key leaves every column where it is at ${width}x${height}`, async ({ shellPage: page }) => {
+    await stubData(page);
+    await page.setViewportSize({ width, height });
+    const long = keys[1].name;
+    /** The columns in the frame of the list, as far as they are in view. */
+    const columns = async (names: typeof keys) => {
+      await page.route("**/api/v1/redis/keys**", (route) =>
+        new URL(route.request().url()).pathname.endsWith("/keys") ? route.fulfill({ json: { keys: names, cursor: "" } }) : route.fallback(),
+      );
+      await page.goto("/redis/keys");
+      await expect(page.getByRole("button", { name: "storefront:config" })).toBeVisible();
+      return page.locator(".key-sheet .row-grid-wrap").evaluate((frame) => {
+        const edge = frame.getBoundingClientRect().left + frame.clientWidth;
+        const heads = Array.from(frame.querySelectorAll("thead th:not(.grid-lead)"));
+        return {
+          starts: heads.map((head) => Math.round(head.getBoundingClientRect().left)),
+          shown: heads.filter((head) => head.getBoundingClientRect().right <= edge + 0.5).map((head) => head.textContent!.trim()),
+          over: frame.scrollWidth - frame.clientWidth,
+        };
+      });
+    };
+    const ordinary = await columns(keys.filter((item) => item.name !== long));
+    const withLong = await columns(keys);
+    expect(withLong).toEqual(ordinary);
+    const facts = ["Key", "Type", "Holds", "Memory", "Expires"];
+    if (width >= 1280) {
+      expect(withLong.shown).toEqual([...facts, "Starts with"]);
+      expect(withLong.over).toBe(0);
+    } else {
+      expect(withLong.shown.slice(0, facts.length)).toEqual(facts);
+    }
+    // The name is cut in the list. It is whole in its title, and in the key itself.
+    await expect(page.getByRole("gridcell", { name: long, exact: true })).toHaveAttribute("title", long);
+  });
+}
+
+test("a long field of a hash leaves its value in view", async ({ shellPage: page }) => {
+  await stubData(page);
+  const field = "checkout:very-long-setting-name-that-goes-on-for-longer-than-a-phone-is-wide";
+  await page.route("**/api/v1/redis/keys/value**", (route) =>
+    route.fulfill({
+      json: { key: keys[0], text: null, entries: [{ field, value: `value of currency ${"and more ".repeat(18)}`, cut: false, printable: true }], cursor: "" },
+    }),
+  );
+  for (const width of [320, 360, 768, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    const view = await openHash(page);
+    const frame = view.locator(".row-grid-wrap");
+    expect(await frame.evaluate((node) => node.scrollWidth - node.clientWidth), `at ${width}px`).toBe(0);
+    expect((await view.getByRole("columnheader", { name: "Value" }).boundingBox())!.width).toBeGreaterThan(110);
+  }
+});
+
 test("a changed cell is reviewed before it is saved", async ({ shellPage: page }) => {
   const sent = await stubData(page);
   await page.setViewportSize({ width: 1280, height: 800 });

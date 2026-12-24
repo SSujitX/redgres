@@ -33,6 +33,8 @@ export type GridColumn = {
   opens?: boolean;
   /** Holds names that are only told apart at their end. */
   wide?: boolean;
+  /** Its part, in percent, of the room the other columns leave, however long its values are. */
+  fill?: number;
   /** Its values are words of the console and not stored data. */
   words?: boolean;
 };
@@ -94,6 +96,8 @@ type RowHandlers = { open: (row: GridRow, node: HTMLElement) => void; toggle: (i
 type Editing = { row: string; column: string; typed?: string };
 
 const shownLength = 240;
+/** The longest key name that Redgres shows whole on hover. */
+const titleLength = 1024;
 
 function cellSelector(row: number, column: number): string {
   return `[data-cell="${row}:${column}"]`;
@@ -457,6 +461,7 @@ function HeadCell({
     <th
       scope="col"
       className={column.numeric ? "grid-number" : undefined}
+      style={column.fill === undefined ? undefined : { width: `${column.fill}%` }}
       aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : undefined}
     >
       {sorts ? (
@@ -565,12 +570,19 @@ const Row = memo(function Row({
                 column.opens ? "grid-link" : "",
                 cell.quiet ? "grid-quiet" : "",
                 column.wide ? "grid-wide" : "",
+                column.fill === undefined ? "" : "grid-fill",
                 drafted ? "is-changed" : "",
               ]
                 .filter(Boolean)
                 .join(" ") || undefined
             }
-            title={drafted ? `Was: ${cell.value === null ? "NULL" : displayText(cell.value.slice(0, shownLength))}` : undefined}
+            title={
+              drafted
+                ? `Was: ${cell.value === null ? "NULL" : displayText(cell.value.slice(0, shownLength))}`
+                : column.fill !== undefined && value !== null
+                  ? displayText(`${cell.lead ?? ""}${value}`.slice(0, titleLength))
+                  : undefined
+            }
           >
             {column.opens ? (
               <button type="button" {...place}>

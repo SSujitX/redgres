@@ -283,7 +283,14 @@ export default function KeyView({
     if (!shape) {
       return [];
     }
-    const name: GridColumn = { id: "name", label: shape.name, wide: shape.value === null, numeric: key.type === "list" };
+    const scores = key.type === "zset";
+    const name: GridColumn = {
+      id: "name",
+      label: shape.name,
+      wide: shape.value === null,
+      fill: scores ? 100 : undefined,
+      numeric: key.type === "list",
+    };
     return shape.value === null
       ? [name]
       : [
@@ -291,10 +298,10 @@ export default function KeyView({
           {
             id: "value",
             label: shape.value,
-            wide: true,
+            fill: scores ? undefined : 100,
             editable: shape.edits,
             emptyText: true,
-            numeric: key.type === "zset",
+            numeric: scores,
           },
         ];
   }, [shape, key.type]);

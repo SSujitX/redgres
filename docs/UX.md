@@ -263,6 +263,7 @@ It answers what the applications store in Redis, and lets the owner correct it.
 - Names are grouped at their colons. **Groups** is the same index as the tables of a database: `storefront:` with its number of keys, then `storefront:session:` inside it. A path above it leads back to **All keys**. Its steps are links on the way up, each its own Tab stop.
 - In a large Redis the groups are counted from a part of the keys. The page says of how many.
 - The keys of the chosen group stand below: name, type, what they hold, memory, expiry and the start of the value. They are in the order of their names. With more than 20,000 keys in Redis, very long names or a slow Redis they come in the order in which Redis finds them. Keys that are replaced all the time do not stop **Load more**.
+- The columns have the same width whatever the names are. A long name is cut in the list, and whole in its title and in the opened key.
 - **Search keys** finds keys whose name contains the text, within the chosen group. It can be limited to one type. A search through many keys can come back short; **Load more** or **Keep searching** goes on.
 - Opening a key shows its value in the place of the list: a text, or a grid of its fields, items, members or entries. The path above leads back to its group.
 - Texts, fields, list items and scores can be changed. Fields and members can be added and removed; stream entries can only be removed.

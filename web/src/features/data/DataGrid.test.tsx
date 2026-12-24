@@ -57,6 +57,23 @@ function editor() {
 
 afterEach(() => vi.clearAllMocks());
 
+it("gives a column its part of the room, with the whole value in the title", () => {
+  const long = "session:".repeat(40);
+  render(
+    <DataGrid
+      caption="Keys"
+      columns={[{ id: "key", label: "Key", opens: true, fill: 70 }, { id: "type", label: "Type" }]}
+      rows={[{ id: "a", label: "a", cells: [{ value: long, lead: "shop:" }, { value: "string" }] }]}
+      drafts={new Map()}
+    />,
+  );
+  const [key, type] = screen.getAllByRole("cell");
+  expect(screen.getByRole("columnheader", { name: "Key" })).toHaveStyle({ width: "70%" });
+  expect(key).toHaveClass("grid-fill");
+  expect(key).toHaveAttribute("title", `shop:${long}`);
+  expect(type).not.toHaveAttribute("title");
+});
+
 describe("moving through the grid", () => {
   it("has one Tab stop that follows the arrow keys", () => {
     render(<Grid />);

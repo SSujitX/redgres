@@ -189,6 +189,7 @@ One title, at most one sentence that helps the owner, at most one primary action
 ### Stored data
 
 - The data is the content, so it carries no decoration: hairlines between rows, no zebra, no icons in cells. Numbers stand right, NULL is a small muted word, and long values are cut in the grid and whole in the row.
+- One long value never pushes other columns away. A column of a `DataGrid` with `fill` takes its part of the room the others leave, whatever is in it, and has the whole value in its title. In the tables of Security overview the columns are fixed and a long name takes more lines.
 - A table fits its frame, or is wider by so much that it shows. It never scrolls by a few pixels.
 - A changed cell keeps its place and gets the `warning-soft` ground; a removed row is struck through, an added one stands on top. The bar below says how many changes wait.
 - The editor lies over its cell, so no column or row changes its size while someone types.

@@ -624,6 +624,17 @@
   max-width: 560px;
 }
 
+/* Its values do not count: one long name must not push the other columns out of the frame. */
+.row-grid td.grid-fill {
+  min-width: 112px;
+  max-width: 0;
+}
+
+/* With this the facts about a key are all in view on a tablet. */
+.row-grid td.grid-fill.grid-link {
+  min-width: 200px;
+}
+
 .row-grid td.grid-quiet > span,
 .cell-lead {
   color: var(--muted);
@@ -846,6 +857,11 @@ ol.strip-names {
   display: grid;
   align-items: center;
   padding-inline: 5px;
+}
+
+/* On a phone a long field name leaves room for its value. */
+.key-view .row-grid td:not(.grid-wide, .grid-fill) {
+  max-width: min(320px, 30vw);
 }
 
 .key-text {

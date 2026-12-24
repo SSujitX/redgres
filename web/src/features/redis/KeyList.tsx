@@ -23,15 +23,19 @@ const roundsPerLoad = 12;
 const deleteLimit = 500;
 const noDrafts = new Map<string, ReadonlyMap<string, string | null>>();
 
-const columns: GridColumn[] = [
-  { id: "key", label: "Key", opens: true, wide: true },
+const facts: GridColumn[] = [
   { id: "type", label: "Type", words: true },
   { id: "holds", label: "Holds", numeric: true, words: true },
   { id: "memory", label: "Memory", numeric: true, words: true },
   { id: "expires", label: "Expires", words: true },
 ];
+const columns: GridColumn[] = [{ id: "key", label: "Key", opens: true, fill: 100 }, ...facts];
 /** Only text has a start to show. */
-const columnsWithPreview: GridColumn[] = [...columns, { id: "preview", label: "Starts with" }];
+const columnsWithPreview: GridColumn[] = [
+  { id: "key", label: "Key", opens: true, fill: 70 },
+  ...facts,
+  { id: "preview", label: "Starts with", fill: 30 },
+];
 
 /** The keys below one prefix. */
 export default function KeyList({
