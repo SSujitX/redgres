@@ -1,6 +1,7 @@
 # Glossary
 
 - **Owner** — the authenticated Redgres operator. Version 1 has one owner; authorization still uses internal capabilities.
+- **Setup link** — the address with a secret behind the `#` that opens the page where the owner creates the account. Root makes it with `redgres setup-link`; it works once and for 30 minutes ([ADR-022](decisions/ADR-022-one-command-install.md)). Not the setup address, which is port 8989 itself.
 - **Project database** — a manageable PostgreSQL database owned by a restricted project role.
 - **Control plane** — Redgres administration interface and state; not the application data path.
 - **Data plane** — PostgreSQL/Redis traffic used by applications.

@@ -4,7 +4,7 @@
 
 | Store | Contains | Must not contain |
 |---|---|---|
-| Redgres SQLite | Owner hash, hashed session and CSRF tokens, sign-in attempts, hashes of API keys, audit events without secrets, operations, change switches, how much is kept, the domain that is set up | Project passwords, credential URLs, admin URLs, TLS/private keys, Cloudflare tokens |
+| Redgres SQLite | Owner hash, the hash and the end of one setup link while there is no owner, hashed session and CSRF tokens, sign-in attempts, hashes of API keys, audit events without secrets, operations, change switches, how much is kept, the domain that is set up | Project passwords, credential URLs, admin URLs, TLS/private keys, Cloudflare tokens |
 | PostgreSQL cluster | Project databases/roles and legacy `database_console_vault` | Redgres browser sessions or Cloudflare credentials |
 | Redis data volume | Application Redis data, RDB/AOF state | Redgres owner password or Cloudflare credentials |
 | Redis ACL file (`users.acl` in the data volume) | Redis ACL users with password hashes and rules | Plaintext issued project passwords |
@@ -34,19 +34,20 @@
 13. Expert-tool launch tickets and tool-session cookies: process-local SHA-256 hashes only; raw ticket is one-time (60s) in `launch_url` query and is not logged or audited. pgAdmin login password lives in `REDGRES_PGADMIN_PASSWORD_FILE`. The generated master-password key lives in `REDGRES_PGADMIN_MASTER_PASSWORD_FILE` and is supplied to pgAdmin only through official `MASTER_PASSWORD_HOOK`. Both files are copies for the console; pgAdmin and Docker use the originals in `/etc/redgres/pgadmin` (`root:root 0700`), and the next update replaces a copy that was changed. Both are revealed only by POST reveal (`no-store`); never on GET `/session`. The install finish box prints them once on a TTY (or test TTY sink) and never to installer logs.
 14. Owner password at the terminal: the same password as for the console. Once root turned the terminal on, a second Argon2id hash of it, with its own salt, lies where only root can read it. `redgres terminal on`, a password change in the console and `create-owner --replace` as root write that hash. The password passes through the web process when it is typed or changed and is never logged, audited, stored or returned there. The key that reconnects a page is random, lives in the memory of that page, and is never in an address.
 15. API keys (`rgk_…`): shown once when they are made. SQLite stores the SHA-256, the first 12 characters, name, capabilities, times and the address of the last use, and a hash that ties the key to the owner password of that time. A key is never logged, audited or returned again. The holder keeps it; what a key reads goes to the program or assistant that uses it.
+16. Setup link: whoever has it and reaches the console creates the owner. It is shown once on the terminal of root, works once and for 30 minutes. SQLite stores the SHA-256 and the end, and the row goes when the owner is made. The browser keeps the token in the memory of the page only and takes it out of the address at once. Never logged, audited or returned.
 
 ## Credential response policy
 
 All credential-bearing endpoints:
 
 - use POST, never GET;
-- require authentication, same-origin, and CSRF;
+- require authentication, same-origin, and CSRF (sign-in and setup come before a session, so same-origin alone);
 - use `Cache-Control: no-store, max-age=0` and `Pragma: no-cache` defense-in-depth;
 - use `Referrer-Policy: no-referrer` globally;
 - never include the credential in URL/query/path, redirects, request IDs, error metadata, metrics, audit records, or logs;
 - return a fixed schema with explicit “one-time” semantics;
 - clear frontend memory when dismissed, on logout, route change, or another target selection;
-- do not support browser autofill or persistence.
+- do not support browser autofill or persistence, except the owner password on sign-in, setup and password change, which a password manager may keep.
 
 PostgreSQL reveal is repeatable only because an encrypted vault entry exists. Redis create returns a one-time password and a URL with it. Redgres does not persist that password. Redis reveal is impossible; rotate again if lost. pgAdmin reveal is repeatable from the server password file (vault-like UI copy). The launch ticket in `launch_url` is not a password.
 

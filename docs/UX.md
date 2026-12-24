@@ -27,7 +27,7 @@ The user is the owner of one server. The main tasks: see whether everything is r
 | – | **Settings** | `/settings` |
 | – | **Documentation** | `/docs` |
 
-A dash marks a page that stands alone in the menu.
+A dash marks a page that stands alone in the menu. `/setup` is outside the console and in no menu: the link of a new server opens it ([Creating the account](#creating-the-account)).
 
 - Reload, bookmarks, Back and Forward work. An unknown path shows Overview.
 - Back and Forward also open again what was open on that page: the database, the ACL user, or the Redis key with its search. Pressing the page in the menu shows its list.
@@ -97,6 +97,18 @@ A dash marks a page that stands alone in the menu.
 - If the session ends on the server, the next request closes the console, clears the same things, and shows **Your session has expired. Sign in again to continue.**
 - Changing the password asks for the current one and the new one twice, with at least 15 characters. It ends all sessions, so the owner signs in again.
 - A stale CSRF token is refreshed and the request repeated once, without a message.
+
+### Creating the account
+
+- The link that root made opens `/setup`. What stands behind the `#` leaves the address before anything is drawn, and stays in the memory of the page only.
+- **Create your account**: the username is filled in with `admin` and can be changed, and the password has the focus. It is typed once, because it can be shown. Both fields are named so that a password manager offers a password and saves it.
+- The line below the password says what is still missing while it is typed: "At least 15 characters.", "7 more characters.", "Long enough." It becomes an error only when the form is sent. What the server refuses stands at its field, and nothing has to be typed again.
+- While the link is checked the button says **Checking your link**, and typing is possible already. **Create account** opens the console, signed in.
+- **This link does not work**: it was used, replaced or is too old; the page cannot know which. It shows the command that makes a new link, and the way to sign in. **This link is not complete**: the part behind the `#` is missing or cut; no request is sent.
+- Opening another link in the same tab checks that one.
+- When Redgres does not answer, the page says that, with **Try again**, and does not blame the link. After too many attempts it counts down like sign-in and then checks again by itself.
+- Somebody who is signed in lands in the console.
+- The sign-in page looks the same with and without an account.
 
 ## Behaviour shared by all pages
 

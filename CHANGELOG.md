@@ -4,6 +4,10 @@ All notable changes to Redgres will be documented here. The project intends to f
 
 ## Unreleased
 
+### Added
+
+- The owner's account is created in the browser. `redgres setup-link` prints a link that works once and for 30 minutes; it opens a page where you choose your username and password, and then the console. The server keeps only a hash of the link. `redgres create-owner` stays, for a lost password and for servers without a browser at hand.
+
 ### Fixed
 
 - `upgrade.sh` completes an installation that was made with an older clone of this repository. Its installer takes the newest program, but not the helpers of the console, and the upgrade then said "Already up to date".

@@ -117,7 +117,8 @@ Each folder in `web/src/features` is one part of the console, such as `postgres`
 
 SQLite contains:
 
-- the owner with an Argon2id hash, hashed session and CSRF tokens, and at most 1,000 recent attempts to sign in or to confirm with the password;
+- the owner with an Argon2id hash, hashed session and CSRF tokens, and at most 1,000 recent attempts to sign in, to confirm with the password or to use a setup link;
+- before there is an owner, the hash and the end of one setup link ([ADR-022](decisions/ADR-022-one-command-install.md));
 - audit events without secrets;
 - operations and their locks ([ADR-010](decisions/ADR-010-durable-operations.md)); only copying a database is one;
 - API keys as hashes ([ADR-017](decisions/ADR-017-api-keys-and-mcp.md)), the change switches ([ADR-015](decisions/ADR-015-data-changes-from-the-console.md)), how much is kept ([ADR-018](decisions/ADR-018-space-for-logs-and-records.md)), the request to the server care that runs ([ADR-020](decisions/ADR-020-live-stats-and-server-care.md));

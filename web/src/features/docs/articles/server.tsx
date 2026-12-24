@@ -92,7 +92,7 @@ export function Terminal() {
         turn it off again.
       </p>
       <p>
-        The password from the installation was typed over the setup address, which is not encrypted. Change it once your
+        If you created your account on the setup address, your password was not encrypted on its way. Change it once your
         domain works.
       </p>
       <p>
@@ -780,6 +780,7 @@ export function Updates() {
       </p>
       <p>The first takes away only the program. Your databases go on, and installing again brings the console back.</p>
       <Cmd id="remove-app" />
+      <Cmd id="install-app" />
       <p>
         The second deletes everything Redgres made, with all data and all backups on this server. Copy a backup set and
         the settings to another place first.

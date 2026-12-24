@@ -89,8 +89,8 @@ export function WhatRedgresDoes() {
         </li>
       </ul>
       <p>
-        If you installed only the application, without databases, then PostgreSQL, PgBouncer and Redis show as{" "}
-        <Ui>Not set up</Ui>.
+        If you installed the application alone, with <code>--app-only</code>, then PostgreSQL, PgBouncer and Redis show
+        as <Ui>Not set up</Ui>.
       </p>
     </>
   );
@@ -100,24 +100,47 @@ export function FirstSteps() {
   return (
     <>
       <Lead>
-        The installation ends with an address, a user name and a password. Do these steps in this order; they take
-        about half an hour.
+        The installation ends with a link. With it you create your account here in the browser. Do these steps in this
+        order; they take about half an hour.
       </Lead>
-      <H2>Sign in for the first time</H2>
+      <H2>Create your account</H2>
       <ol>
         <li>
-          Open the address the installer printed. It looks like <code>http://ADDRESS:8989</code>.
+          Open the link the installer printed. It looks like <code>http://ADDRESS:8989/setup#</code> with a long row of
+          letters behind it. Copy all of it.
         </li>
         <li>
-          Sign in as <code>admin</code> with the password the installer printed. It was shown once.
+          Keep the user name <code>admin</code> or choose another, and choose a password of at least 15 characters. Let
+          your password manager save it.
         </li>
         <li>
-          Choose your own password: open the menu with your name at the top right, then <Ui>Change password</Ui>.
+          Choose <Ui>Create account</Ui>. You are signed in at once.
+        </li>
+        <li>
+          If you chose the terminal during the installation, go back to that window. It asks for your new password once.
         </li>
       </ol>
       <p>
+        The link was shown once. It works for 30 minutes and for one account. Whoever has it can create the account, so
+        do not send it to anybody.
+      </p>
+      <p>
         The address works only from the internet connection you installed from, and it closes for good 30 minutes after
         the start. It is not encrypted, so use it for the setup and nothing else.
+      </p>
+      <H2>If the link does not work</H2>
+      <p>
+        It was used already, or its 30 minutes are over. If you have an account, sign in. If not, make a new link on the
+        server. The command also says how to reach the console when the setup address is closed.
+      </p>
+      <Cmd id="setup-link" />
+      <p>
+        If the command says that there is an account, but you do not know its password or did not create it, set a new
+        password at once:{" "}
+        <DocLink to="your-account" at="If you forgot the password">
+          If you forgot the password
+        </DocLink>
+        .
       </p>
       <H2>If the address does not open</H2>
       <p>
@@ -127,7 +150,8 @@ export function FirstSteps() {
       <Example title="On your own computer">ssh -L 8790:127.0.0.1:8790 root@SERVER</Example>
       <p>
         SERVER is the address of your server. Leave the window open and go to <code>http://127.0.0.1:8790</code> in
-        Chrome, Edge or Firefox. Safari does not keep you signed in on this address.
+        Chrome, Edge or Firefox. Safari does not keep you signed in on this address. The link works here too: put{" "}
+        <code>/setup#</code> and what follows it behind this address.
       </p>
       <H2>Check that everything runs</H2>
       <p>
@@ -161,12 +185,24 @@ export function FirstSteps() {
           .
         </li>
         <li>
-          Change your password once more, now that your domain encrypts what you type.
+          Change your password, now that your domain encrypts what you type.
         </li>
         <li>
           Turn on the terminal if you want to work on the server without SSH: <DocLink to="terminal" />.
         </li>
       </ul>
+      <H2>Install on another server</H2>
+      <p>
+        One command installs everything: PostgreSQL, PgBouncer, Redis and this console. It asks which versions you want,
+        shows how far it is, and ends with the link. If it stops halfway, run the same command again; it goes on where it
+        was.
+      </p>
+      <Cmd id="install" />
+      <p>
+        On a server that has a PostgreSQL already it changes nothing and stops. There you can install the application
+        alone.
+      </p>
+      <Cmd id="install-app" />
     </>
   );
 }
@@ -309,8 +345,8 @@ export function YourAccount() {
   return (
     <>
       <Lead>
-        Redgres has one owner, with the user name <code>admin</code>. Its password opens the console, confirms everything
-        that cannot be undone, and opens the terminal if you turned that on.
+        Redgres has one owner. The user name is <code>admin</code>, if you did not choose another. The password opens the
+        console, confirms everything that cannot be undone, and opens the terminal if you turned that on.
       </Lead>
       <H2>Sign in</H2>
       <p>
@@ -347,7 +383,10 @@ export function YourAccount() {
       </p>
       <Cmd id="owner-reset" />
       <Cmd id="owner-set" />
-      <p>Your databases, users and settings stay as they are. The terminal, if it is on, gets the new password too.</p>
+      <p>
+        Afterwards the user name is <code>admin</code>, also if you had another. Your databases, users and settings stay as
+        they are. The terminal, if it is on, gets the new password too.
+      </p>
       <H2>If sign-in is locked</H2>
       <p>
         Five wrong attempts within 15 minutes lock the sign-in for up to 15 minutes. Wait until the countdown ends. The

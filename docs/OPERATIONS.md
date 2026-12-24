@@ -263,6 +263,8 @@ sudo /opt/redgres/current/redgres create-owner --replace --username admin --sqli
 
 It ends every session and every API key. Then review the audit log and the log of the tunnel, and rotate the administrator secrets below if somebody may have been inside the console.
 
+On a new server, `redgres setup-link` says that there is an account already. If you did not make it, somebody else used the link: run the command above at once. The event "Create the account in the browser" in the audit log names the address it came from.
+
 ### Terminal of the console
 
 `sudo /opt/redgres/current/redgres terminal off` ends the open shell and turns the terminal off. When the helper does not answer, it stops the service `redgres-terminal`, and if that fails too it says so instead of reporting success; `terminal on` asks for the owner password and turns it on again.

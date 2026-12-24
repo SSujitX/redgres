@@ -133,6 +133,22 @@ Enabling a flag makes the server-side workflow reachable; it never bypasses capa
 
 ## Owner bootstrap CLI
 
+The account is created in the browser with a link, or on the command line.
+
+`redgres setup-link` makes the link ([ADR-022](decisions/ADR-022-one-command-install.md)). On a server, as root and without options, it takes everything from the installed service:
+
+```bash
+sudo /opt/redgres/current/redgres setup-link
+```
+
+| Flag | Meaning |
+|---|---|
+| `--sqlite-path` | The control state. Default: that of the installed service |
+| `--base-url` | The address in the link, such as `http://203.0.113.10:8989`. Default: `REDGRES_BASE_URL` while it answers. When the first-run port is closed, the link names `http://127.0.0.1:8790`, and the `ssh -L` line that leads there stands below it |
+| `--link-fifo` | Absolute path of a named pipe, for the installer. The link goes there once and not to the terminal |
+
+The link works once and for 30 minutes. A new one replaces the one before. The command shows it on the terminal only; without a terminal and without `--link-fifo` it stops and stores nothing. If there is an owner it ends with code 1 and names the command for a lost password. It reads the settings file as text that it does not trust, and like `create-owner` it does not need valid settings.
+
 `redgres create-owner` does not call full `config.Load` (production BaseURL/CookieSecure checks would block a local bootstrap). Flags: `--username` (required), `--sqlite-path` (default `REDGRES_SQLITE_PATH` or `./redgres.db`; on a server `/var/lib/redgres/redgres.db`), `--replace` for an owner that exists, `--generate` for a password that Redgres makes and shows once on the terminal, and `--password-fifo PATH` with it, which hands that password to the installer through a named pipe. Without `--generate` the password is typed twice on a terminal; there is no `--password` flag or password environment variable. Run as root on the database of the installed service, it also gives a terminal that is on the new password. Where the account `redgres` can write to the folder of the database, root stores the owner as that account, so the files belong to the service and a restored database must belong to it too. Development `.env` is applied with the same production-skip rule as `serve`. Password policy constants live in `internal/auth` (15 Unicode code points, 1024-byte maximum); they are not environment keys.
 
 ## Origins in development

@@ -33,7 +33,7 @@ export type ServerCommand = {
   note?: string;
   /** Missing for a command that only reads. */
   effect?: CommandEffect;
-  /** Typed over SSH: it turns the terminal on, or removes what the terminal runs in. */
+  /** Typed over SSH: it turns the terminal on, removes what the terminal runs in, or is for a server without an account. */
   overSsh?: true;
 };
 
@@ -966,6 +966,24 @@ const debianCommands: readonly ServerCommand[] = [
     note: "Changes the program only and restarts the console. VERSION is a name from the list of versions. It does not check whether the old version can read the present state, so read the release notes first.",
   },
   {
+    id: "install",
+    group: "updates",
+    title: "Install everything on a new server",
+    text: `curl -fsSL ${raw}/install.sh | bash`,
+    effect: "changes",
+    note: "Installs PostgreSQL, PgBouncer, Redis and Redgres. It asks before it starts and ends with the link for your account. Run it over SSH on the new server, not here.",
+    overSsh: true,
+  },
+  {
+    id: "install-app",
+    group: "updates",
+    title: "Install only Redgres",
+    text: `curl -fsSL ${raw}/install.sh | bash -s -- --app-only`,
+    effect: "changes",
+    note: "Installs the console without databases, or brings it back after it was removed. Databases that are there stay as they are. Run it over SSH.",
+    overSsh: true,
+  },
+  {
     id: "remove-app",
     group: "updates",
     title: "Remove Redgres and keep the databases",
@@ -995,12 +1013,21 @@ const debianCommands: readonly ServerCommand[] = [
 
   /* ------------------------------------------- Sign-in and passwords */
   {
+    id: "setup-link",
+    group: "sign-in",
+    title: "Get a new link to create the account",
+    text: "/opt/redgres/current/redgres setup-link",
+    effect: "changes",
+    note: "Prints a link that works once, for 30 minutes. A link from before stops working. Only while there is no account, so run it over SSH.",
+    overSsh: true,
+  },
+  {
     id: "owner-reset",
     group: "sign-in",
     title: "Get a new Redgres password",
     text: "/opt/redgres/current/redgres create-owner --generate --replace --username admin --sqlite-path /var/lib/redgres/redgres.db",
     effect: "changes",
-    note: "Prints a new password once and ends every session of the console. The terminal, if it is on, gets it too. Write it down before you close the window.",
+    note: "Prints a new password for the user name admin once, and ends every session of the console. The terminal, if it is on, gets it too. Write it down before you close the window.",
   },
   {
     id: "owner-set",
@@ -1008,7 +1035,7 @@ const debianCommands: readonly ServerCommand[] = [
     title: "Set a Redgres password of your own",
     text: "/opt/redgres/current/redgres create-owner --replace --username admin --sqlite-path /var/lib/redgres/redgres.db",
     effect: "changes",
-    note: "Asks twice for the new password, at least 15 characters, and ends every session of the console. The terminal, if it is on, gets it too.",
+    note: "Asks twice for the new password of the user name admin, at least 15 characters, and ends every session of the console. The terminal, if it is on, gets it too.",
   },
   {
     id: "ssh-sign-ins",
