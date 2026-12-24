@@ -2326,7 +2326,8 @@ replaced, databases and settings stay. To move to the newest release:
 
   curl -fsSL ${RAW}/upgrade.sh | sudo bash
 
-A release that is older than the commit may not know its data. Then nothing changes.
+A release that is older than the commit may not know its data. Then nothing
+changes.
 EOF
 }
 
@@ -2435,6 +2436,7 @@ BUILD
 # what belongs to others, and with the internet but not the services of this server or of its
 # host. All its programs end with the unit. What it says and what it built come out through
 # two files that root made: root never opens a folder of that account (ADR-022).
+# PrivateTmp has to be named: without it a newer systemd puts /var/tmp into memory.
 redgres_start_build() {
   local property server
   local -a properties=()

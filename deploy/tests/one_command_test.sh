@@ -360,6 +360,13 @@ def started(root, name="args"):
     except FileNotFoundError:
         return None
 
+def runs(file):
+    """Whether the process whose number is in the file is alive."""
+    try:
+        return open(f"/proc/{open(file).read().strip()}/stat").read().rsplit(")", 1)[1].split()[0] != "Z"
+    except FileNotFoundError:
+        return False
+
 tests = []
 
 def test(name, *arguments):
@@ -498,11 +505,7 @@ for where in ("question", "download", "installer"):
                 time.sleep(0.1)
             is_(left(root), NOTHING)
             if where == "download":
-                try:
-                    os.kill(int(open(f"{root}/downloading").read()), 0)
-                    raise AssertionError("the download still runs")
-                except ProcessLookupError:
-                    pass
+                assert not runs(f"{root}/downloading"), "the download still runs"
 
 @test("a message in the middle of the screen begins on a line of its own")
 def _():
@@ -552,7 +555,7 @@ def _():
     text = t.text()
     assert re.search(r"  Commit            8401892c, 24 Dec 2026\n  Source            \d\.\d MB\n  Go [\d.]+ {5,}\d\.\d MB, checked\n  Node [\d.]+ +\d\.\d MB, checked\n"
                      r"  Build             1\.\d MB in 0:0\d minutes\nthe installer of Redgres 0\.0\.0-dev\.8401892c", text), text
-    is_({line[18:20].strip() != "" and line[17] for line in text.split("\n")[5:10]}, {" "})
+    is_({(line[19], line[20] != " ") for line in text.split("\n")[5:10]}, {(" ", True)})
     assert t.cursor and "ended with 0,echo" in text, text
     is_(started(root), "--release-tarball WORK/redgres_0.0.0-dev.8401892c_linux_amd64.tar.gz")
     is_(started(root, "again"), f"curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install-dev.sh | sudo bash -s -- --commit {NEWEST}")
@@ -603,11 +606,7 @@ for where in ("question", "build"):
                 time.sleep(0.1)
             is_(left(root), NOTHING)
             if where == "build":
-                try:
-                    os.kill(int(open(f"{root}/building").read()), 0)
-                    raise AssertionError("the build still runs")
-                except ProcessLookupError:
-                    pass
+                assert not runs(f"{root}/building"), "the build still runs"
 
 # They mostly wait, so six at a time.
 with concurrent.futures.ThreadPoolExecutor(6) as pool:
@@ -975,6 +974,7 @@ check 'install-dev.sh leaves a PostgreSQL alone, too' all '[[ "${rc}" -eq 1 ]]' 
 
 new_server dev-yes
 printf 'nameserver 127.0.0.53\nsearch example.org\n' >"${R}/etc/resolv.conf"
+echo 1.3 >"${R}/build-slow"
 install_dev --yes --postgres 17 --terminal no
 check 'install-dev.sh --yes builds the newest commit and hands it to its installer' all '[[ "${rc}" -eq 0 ]]' unchanged \
   'started_with "--yes --terminal no --postgres-version 17 ${dev_archive}"' '[[ -e "${R}/started/checked" && ! -s "${R}/started/writable" ]]'
@@ -984,7 +984,7 @@ check 'it fetches that commit, and the tools from their makers' test "$(grep '^c
   "https://codeload.github.com/SSujitX/redgres/tar.gz/${newest}
 https://go.dev/dl/go${go_version}.linux-amd64.tar.gz
 https://nodejs.org/dist/v${node_version}/node-v${node_version}-linux-x64.tar.gz"
-check 'without a screen each step is a line' all 'printed "Building: the program"' 'printed "This is code that no release has yet."' '! grep -q $'"'\\033'"' "${R}/out"'
+check 'without a screen each step is a line' all 'printed "Building: the web pages"' 'printed "This is code that no release has yet."' '! grep -q $'"'\\033'"' "${R}/out"'
 for property in DynamicUser=yes PrivateTmp=yes NoNewPrivileges=yes 'CapabilityBoundingSet= ' ProtectSystem=strict ProtectHome=yes IPAddressDeny=localhost IPAddressAllow=127.0.0.53 KillSignal=SIGKILL; do
   check "the build has no rights: ${property}" grep -Fq -- "-p ${property}" "${R}/unit"
 done
@@ -1038,6 +1038,8 @@ install_dev --yes
 check 'a build that fails: its last lines, and nothing stays' all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "it ended with 7"' 'printed "npm error no space left"' \
   'printed "line 20"' 'not_printed "line 19"'
 for kind in changed link device setuid version no-sum two-sums other-name nothing; do
+  # Only root unpacks such a bit.
+  [[ "${kind}" != setuid || "${EUID}" -eq 0 ]] || continue
   new_server "dev-brings-${kind}"
   brings="${R}/build-brings"
   asset="redgres_0.0.0-dev.${newest:0:8}_linux_amd64.tar.gz"
