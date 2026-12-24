@@ -1314,6 +1314,18 @@ t 'a way back starts every trigger again, as an update does' "${releases}"'
   if grep -E "start redgres-(care|access).path" "${W}/calls"; then exit 1; fi
   body="$(declare -f redgres_rollback_apply)"; restart="${body%%systemctl restart redgres.service*}"; start="${body%%redgres_start_triggers*}"
   [[ "${#restart}" -lt "${#start}" && "${#start}" -lt "${#body}" ]]'
+t 'a power failure leaves the old unit or the new one, never half of it' "${releases}"'
+  export REDGRES_UNIT_PATH="${W}/redgres.service"; echo "the old unit" >"${REDGRES_UNIT_PATH}"
+  # What a power failure in the middle leaves: whoever writes stops half way.
+  redgres_app_unit_body() { echo "half a unit"; return 1; }
+  if redgres_write_unit_file "${W}/redgres"; then echo "said it was written"; exit 1; fi
+  [[ "$(cat "${REDGRES_UNIT_PATH}")" == "the old unit" ]]
+  redgres_app_unit_body() { echo "the new unit"; }; redgres_write_unit_file "${W}/redgres"
+  [[ "$(cat "${REDGRES_UNIT_PATH}")" == "the new unit" && ! -e "${REDGRES_UNIT_PATH}.next" ]]
+  # No installer writes into the unit itself.
+  for f in install.sh install-dev.sh upgrade.sh deploy/lib/release.sh; do
+    if grep -nF ">\"\${unit_path}\"" "${REPO}/${f}"; then echo "${f}"; exit 1; fi
+  done'
 t 'the next command leads out of an update that was cut off' "${releases}"'
   release 1.0.0 2 s; release 1.1.0 1; cur="${W}/opt/current"; mark="${W}/opt/.unfinished"; REDGRES_UNIT_PATH="${W}/unit"
   works() { [[ "$(cat "${cur}/redgres" 2>/dev/null)" == "${GOOD}" ]]; }; redgres_probe_healthz() { works; }
