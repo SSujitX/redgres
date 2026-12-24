@@ -46,7 +46,7 @@ const status = {
 const redisStatus = {
   state: "ok",
   metrics: {
-    version: "8.2.3",
+    version: "8.2.9",
     uptime_seconds: 41 * 86_400 + 7 * 3600,
     connected_clients: 14,
     used_memory_bytes: 183.4 * MIB,
