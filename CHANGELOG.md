@@ -74,6 +74,7 @@ All notable changes to Redgres will be documented here. The project intends to f
 - A rollback was always refused on a server without the TLS helper. It works there now.
 - The health mark follows the server while the console is open, and says **No answer** instead of staying green when the server does not answer.
 - Back opens the database, Redis user or key again that was open. Their names stay out of the history of the browser.
+- What you open stands clear of the top bar, and checkboxes fit the dark theme.
 - In dialogs, an error no longer hides the field to correct. Phones no longer zoom into the page when a field is touched. Marks, switches and choices are visible in the high contrast colors of the system. Long commands in the documentation break between names, not inside them.
 - When something cannot be loaded, the console says what is wrong and what that means, with one **Try again** beside it.
 - Tables are emptied and databases are deleted: the buttons, questions and messages no longer say truncate or drop. The API and the audit log keep their names.
