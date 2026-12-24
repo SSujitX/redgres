@@ -1017,7 +1017,9 @@ redgres_write_app_unit() {
   local binary_path="$1" unit_path="${2:-/etc/systemd/system/redgres.service}"
   redgres_public_adopt_legacy_vault_secret || die 'legacy vault migration requires root authorization: stage the exact existing bytes as root:root 0600 under trusted ancestors, point legacy-vault-secret.adopt at that copy, and retry (docs/CONFIGURATION.md). If this server never had one, delete the line REDGRES_LEGACY_VAULT_SECRET_FILE from /etc/redgres/redgres.env instead'
   mkdir -p "$(dirname "${unit_path}")"
-  redgres_app_unit_body "${binary_path}" >"${unit_path}"
+  # Beside, then renamed: a power failure must not leave an empty unit.
+  redgres_app_unit_body "${binary_path}" >"${unit_path}.next" &&
+    /usr/bin/sync "${unit_path}.next" && /usr/bin/mv -fT -- "${unit_path}.next" "${unit_path}"
 }
 
 # REDGRES_BOOTSTRAP_UFW_HELPER_BEGIN
