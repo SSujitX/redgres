@@ -471,6 +471,40 @@ redgres_app_checks_bootstrap_source() {
   [[ -f "${bin}" ]] && grep -aq 'REDGRES_BOOTSTRAP_ALLOW_FROM' "${bin}"
 }
 
+# An older release closes the setup address after 30 minutes, whoever may use it. So ask
+# the installed binary, as above.
+redgres_app_keeps_setup_address() {
+  local bin="${1:-/opt/redgres/current/redgres}"
+  [[ -f "${bin}" ]] && grep -aq 'the setup address stays open until the console is used over its domain' "${bin}"
+}
+
+# How long the setup address stays open, as a Go duration. Prints nothing when there is no
+# limit but the first use of the console over its domain (ADR-024). The same rule as
+# BootstrapLimit in internal/config: no entry is larger than an IPv4 /24 or an IPv6 /64.
+# ARGS: REDGRES_BOOTSTRAP_TTL REDGRES_BOOTSTRAP_ALLOW_FROM [BINARY]
+redgres_bootstrap_limit() {
+  local entry small
+  local -a entries=()
+  if [[ -n "$1" ]]; then
+    printf '%s' "$1"
+    return 0
+  fi
+  IFS=', ' read -ra entries <<<"$2"
+  if ((${#entries[@]} == 0)) || ! redgres_app_keeps_setup_address "${3:-}"; then
+    printf '30m'
+    return 0
+  fi
+  for entry in "${entries[@]}"; do
+    small=24
+    [[ "${entry}" != *:* ]] || small=64
+    if [[ ! "${entry}" =~ ^[0-9A-Fa-f:.]+(/([0-9]{1,3}))?$ ]] ||
+      [[ -n "${BASH_REMATCH[2]:-}" && "$((10#${BASH_REMATCH[2]:-0}))" -lt "${small}" ]]; then
+      printf '30m'
+      return 0
+    fi
+  done
+}
+
 # The firewall of this host, for messages.
 redgres_firewall_name() {
   if ! command -v ufw >/dev/null 2>&1 && command -v dnf >/dev/null 2>&1; then
@@ -488,7 +522,7 @@ redgres_bootstrap_exposure() {
     if [[ "${state}" == "on" ]]; then
       printf 'no allowed IP is set in Redgres; %s is on and decides who can reach port 8989' "${firewall}"
     else
-      printf 'port 8989 is OPEN to every source until the domain is confirmed (no allowed IP is set, %s %s)' "${firewall}" "${state}"
+      printf 'port 8989 is OPEN to every source (no allowed IP is set, %s %s)' "${firewall}" "${state}"
     fi
     return 0
   fi
@@ -497,7 +531,7 @@ redgres_bootstrap_exposure() {
   elif [[ "${state}" == "on" ]]; then
     printf '8989/tcp from %s only (%s)' "${from}" "${firewall}"
   else
-    printf 'port 8989 is OPEN to every source until the domain is confirmed (%s %s, and Redgres is not checking for %s)' "${firewall}" "${state}" "${from}"
+    printf 'port 8989 is OPEN to every source (%s %s, and Redgres is not checking for %s)' "${firewall}" "${state}" "${from}"
   fi
 }
 
@@ -1101,19 +1135,19 @@ redgres_finish_app_binary() {
   fi
 }
 
-# ARGS: DURATION as Go writes it, or nothing for the 30m default. Prints 0 for any other.
+# ARGS: DURATION as Go writes it. Prints 0 for any other, and for none.
 redgres_duration_seconds() {
-  if [[ "${1:-30m}" =~ ^(([0-9]{1,6})h)?(([0-9]{1,6})m)?(([0-9]{1,6})s)?$ ]]; then
+  if [[ "$1" =~ ^(([0-9]{1,6})h)?(([0-9]{1,6})m)?(([0-9]{1,6})s)?$ ]]; then
     printf '%d' "$((10#${BASH_REMATCH[2]:-0} * 3600 + 10#${BASH_REMATCH[4]:-0} * 60 + 10#${BASH_REMATCH[6]:-0}))"
   else
     printf 0
   fi
 }
 
-# When the first-run port closes for good. ARGS: TTL (a Go duration, empty for the
-# 30m default) SERVICE_START (as systemd prints it, or empty)
+# When the setup address closes for good. ARGS: LIMIT (a Go duration) SERVICE_START (as
+# systemd prints it, or empty)
 redgres_bootstrap_closes() {
-  local ttl="${1:-30m}" started="$2" seconds since at='' limit
+  local ttl="$1" started="$2" seconds since at='' limit
   seconds="$(redgres_duration_seconds "${ttl}")"
   limit="${ttl}"
   if ((seconds > 0 && seconds % 60 == 0)); then

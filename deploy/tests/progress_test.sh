@@ -169,7 +169,7 @@ t 'times read like times' '
     redgres_time "${pair%% *}"; [[ "${REDGRES_TIME}" == "${pair#* }" ]] || { echo "${pair}: ${REDGRES_TIME}"; exit 1; }
   done
   for pair in "30m 1800" "1h30m 5400" "90s 90" "x 0" "- 0"; do [[ "$(redgres_duration_seconds "${pair%% *}")" == "${pair#* }" ]] || { echo "${pair}"; exit 1; }; done
-  [[ "$(redgres_duration_seconds "")" == 1800 ]]'
+  [[ "$(redgres_duration_seconds "")" == 0 ]]'
 t 'the log is new for every run, for its owner alone, and the one before stays' '
   umask 022; redgres_log_open; redgres_log one; redgres_log_close; [[ "$(stat -c %a "${W}/install.log")" == 600 ]]
   redgres_log_open; redgres_log "two and a password=canary"; redgres_log three; redgres_log_close

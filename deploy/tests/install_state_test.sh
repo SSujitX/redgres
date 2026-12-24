@@ -635,11 +635,23 @@ for lib in deploy/lib/app_install.sh scripts/install-summary.sh; do
   t "the closing time follows the service start and the configured limit (${lib})" '
     source "${REPO}/'"${lib}"'"
     export TZ=UTC
-    [[ "$(redgres_bootstrap_closes "" "Tue 2026-12-22 16:02:10 UTC")" == "at 16:32 UTC, 30 minutes after the service started" ]]
+    [[ "$(redgres_bootstrap_closes 30m "Tue 2026-12-22 16:02:10 UTC")" == "at 16:32 UTC, 30 minutes after the service started" ]]
     [[ "$(redgres_bootstrap_closes 1h30m "Tue 2026-12-22 23:02:10 UTC")" == "at 00:32 UTC, 90 minutes after the service started" ]]
     [[ "$(redgres_bootstrap_closes 08m "")" == "8 minutes after the service started" ]]
     [[ "$(redgres_bootstrap_closes 1.5h "Tue 2026-12-22 23:02:10 UTC")" == "1.5h after the service started" ]]'
+  t "the setup address has a time limit only where the program sets one (${lib})" '
+    source "${REPO}/'"${lib}"'"
+    echo "the setup address stays open until the console is used over its domain" >"${W}/new"; echo REDGRES_BOOTSTRAP_ALLOW_FROM >"${W}/old"
+    limit() { local got; got="$(redgres_bootstrap_limit "$1" "$2" "${W}/$3")"; [[ "${got}" == "$4" ]] || { echo "$1/$2/$3: ${got}"; exit 1; }; }
+    for from in 198.51.100.20 2001:db8::7 127.0.0.1 "198.51.100.20, 2001:db8::7" 198.51.100.0/24 198.51.100.7/32 2001:db8:0:1::/64; do
+      limit "" "${from}" new ""; limit "" "${from}" old 30m; limit "" "${from}" none 30m; limit 45m "${from}" new 45m; limit 45m "${from}" old 45m
+    done
+    for from in "" "," 0.0.0.0/0 198.51.100.0/23 2001:db8::/63 "198.51.100.20,::/0" "198.51.100.20 0.0.0.0/08" no-address; do limit "" "${from}" new 30m; limit 2h "${from}" new 2h; done'
 done
+t 'the program says what the installers look for in it' '
+  text="$(sed -n "/^redgres_app_keeps_setup_address() {/,/^}/s/.*grep -aq .\([a-z ]*\).*/\1/p" "${REPO}/deploy/lib/app_install.sh")"
+  [[ "${text}" == "the setup address stays open until"* ]] || { echo "looks for: ${text}"; exit 1; }
+  grep -rqF --include="*.go" --exclude="*_test.go" -- "\"${text}" "${REPO}/cmd" "${REPO}/internal" || { echo "not in the program: ${text}"; exit 1; }'
 summary_stubs='
   source "${REPO}/scripts/install-summary.sh"
   export TZ=UTC REDGRES_SYSTEMD_UNIT_DIR="${W}/units"
@@ -648,6 +660,8 @@ summary_stubs='
       REDGRES_BOOTSTRAP_ADDRESS) echo 0.0.0.0:8989 ;;
       REDGRES_SQLITE_PATH) echo "${W}/redgres.db" ;;
       REDGRES_BASE_URL) echo http://203.0.113.9:8989 ;;
+      REDGRES_BOOTSTRAP_ALLOW_FROM) echo "${allowed:-}" ;;
+      REDGRES_BOOTSTRAP_TTL) echo "${ttl:-}" ;;
     esac
   }
   redgres_public_ipv4() { echo 203.0.113.9; }
@@ -665,6 +679,11 @@ t 'the end of --app-only names one way in, and what limits it' "${summary_stubs}
   end >/dev/null; has "+ Redgres 1.0.0 runs"; hasnt "$(printf "\\033")"
   has "This command shows the link that creates it:"; has "sudo /opt/redgres/current/redgres setup-link"
   has "closes for good at 16:32 UTC, 30 minutes after"; has "is OPEN to every source"; has "ssh -L 8790:127.0.0.1:8790 root@203.0.113.9"; hasnt "through SSH only"
+  # For one address there is no limit, unless one was set, or the program is an older one.
+  allowed=198.51.100.7; redgres_app_checks_bootstrap_source() { :; }; redgres_app_keeps_setup_address() { :; }
+  end >/dev/null; has "This address stays open until you sign in at your domain through a Cloudflare tunnel. Who can reach it: 8989/tcp from 198.51.100.7 only"; hasnt "closes for good"; hasnt "minutes"
+  ttl=45m; end >/dev/null; has "closes for good at 16:47 UTC, 45 minutes after"; hasnt "stays open"
+  ttl=; redgres_app_keeps_setup_address() { return 1; }; end >/dev/null; has "closes for good at 16:32 UTC, 30 minutes after"; hasnt "stays open"; allowed=
   missing=0; end >/dev/null; has "Sign in:"; has "  http://203.0.113.9:8989"; hasnt setup-link
   # Closed for good: only SSH.
   : >"${W}/bootstrap.closed"; end >/dev/null
@@ -699,7 +718,10 @@ t 'an app without its databases is no finished installation' '
     if [[ "${from}" == 127.0.0.1 ]]; then
       [[ "${out}" != *:8989* && "${out}" == *"ssh -L 8790:127.0.0.1:8790 root@203.0.113.9"* && "${out}" == *"http://127.0.0.1:8790"* ]]
     else
-      [[ "${out}" == *"Then open http://203.0.113.9:8989 within 30 minutes"* ]]
+      [[ "${out}" == *"Then open http://203.0.113.9:8989 within 30 minutes after the start."* ]]
+      redgres_app_keeps_setup_address() { :; }; out="$(redgres_print_missing_connections 1.0.0 "${env}" | tail -n 3)"
+      [[ "${out}" == *"Then open http://203.0.113.9:8989"*"This address stays open until you sign in at your domain through a Cloudflare tunnel."* && "${out}" != *minutes* ]]
+      echo REDGRES_BOOTSTRAP_TTL=2h >>"${env}"; [[ "$(redgres_print_missing_connections 1.0.0 "${env}")" == *"Then open http://203.0.113.9:8989 within 120 minutes after the start."* ]]
     fi
   done
   printf "%s\n" REDGRES_POSTGRES_HOST=a REDGRES_POSTGRES_DATABASE=b REDGRES_POSTGRES_USER=c REDGRES_POSTGRES_PASSWORD_FILE=/d REDGRES_REDIS_ADMIN_URL_FILE=/e >"${env}"
@@ -716,7 +738,21 @@ t 'the log says when the port closes, and the end how to get in through SSH' '
   redgres_pkg_version() { echo x; }; redgres_installed_app_version() { echo x; }; redgres_ufw_on_off() { echo off; }
   echo "REDGRES_BOOTSTRAP_TTL=45m" >"${W}/etc/redgres.env"
   out="$(redgres_finish_facts http://203.0.113.9:8989)"
-  [[ "${out}" == *"at 16:47 UTC, 45 minutes after the service started"* ]]
+  [[ "${out}" == *"Closes         at 16:47 UTC, 45 minutes after the service started"* && "${out}" != *"or before that"* ]]
+  # The link ends after 30 minutes, and before that only when the setup address does.
+  redgres_opt_current_link() { echo "${W}/current"; }; mkdir "${W}/current"
+  redgres_service_started_at() { date -d "@$((EPOCHSECONDS - 600))"; }; REDGRES_WAY=public
+  ends() { local left=$(($(redgres_link_end) - EPOCHSECONDS)); ((left <= $1 && left > $1 - 30)) || { echo "${left}, not $1: $(cat "${W}/etc/redgres.env")"; exit 1; }; }
+  echo "REDGRES_BOOTSTRAP_ALLOW_FROM=198.51.100.7" >"${W}/etc/redgres.env"
+  echo old >"${W}/current/redgres"; ends 1200; out="$(redgres_finish_facts x)"
+  # A program from before ADR-024 closes by its time or the button only.
+  [[ "${out}" == *"30 minutes after the service started"* && "${out}$(redgres_finish_warnings)" != *"or before that"* ]]
+  echo "the setup address stays open until the console is used over its domain" >"${W}/current/redgres"; ends 1800
+  out="$(redgres_finish_facts x)"; [[ "${out}" == *"Closes         when the console is used over its domain"* && "${out}" != *minutes* ]]
+  echo "REDGRES_BOOTSTRAP_TTL=15m" >>"${W}/etc/redgres.env"; ends 300
+  [[ "$(redgres_finish_facts x)" == *", 15 minutes after the service started, or before that when the console is used over its domain"* ]]; REDGRES_WAY=ssh; ends 1800; REDGRES_WAY=public
+  echo "REDGRES_BOOTSTRAP_TTL=2h" >"${W}/etc/redgres.env"; ends 1800; [[ "$(redgres_finish_warnings)" == *"open to everyone"*"It closes at "*", 120 minutes after the service started, or before that when you sign in at your domain."* ]]
+  : >"${W}/etc/redgres.env"; ends 1200
   # Where a broken pipe is ignored, as below cloud-init, the shell must not complain.
   ( trap "" PIPE; redgres_pkg_version() { echo "version of $1"; }
     redgres_postgres_packages() { echo first; sleep 0.2; echo second; }; redgres_docker_packages() { redgres_postgres_packages; }
@@ -751,8 +787,8 @@ t 'the log says when the port closes, and the end how to get in through SSH' '
   [[ "$(redgres_finish_facts http://203.0.113.9:8989)" == *"Public DB      open, as set in the console"* ]]'
 t 'the exposure text matches what really limits port 8989' '
   redgres_firewall_name() { printf "%s" "${FIREWALL}"; }; FIREWALL=UFW
-  [[ "$(redgres_bootstrap_exposure "" off 1)" == *"OPEN to every source until the domain is confirmed"* ]]
-  [[ "$(redgres_bootstrap_exposure "" "not installed" 0)" == *"OPEN to every source until the domain is confirmed"* ]]
+  [[ "$(redgres_bootstrap_exposure "" off 1)" == *"OPEN to every source (no allowed IP is set"* ]]
+  [[ "$(redgres_bootstrap_exposure "" "not installed" 0)" == *"OPEN to every source (no allowed IP is set"* ]]
   [[ "$(redgres_bootstrap_exposure "" on 1)" == *"UFW is on and decides"* ]]
   [[ "$(redgres_bootstrap_exposure 1.2.3.4 off 1)" == "8989/tcp from 1.2.3.4 only (checked by Redgres; UFW off)" ]]
   [[ "$(redgres_bootstrap_exposure 1.2.3.4 on 0)" == "8989/tcp from 1.2.3.4 only (UFW)" ]]

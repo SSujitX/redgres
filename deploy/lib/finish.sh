@@ -22,7 +22,7 @@ redgres_console_way() {
   REDGRES_SERVER="${REDGRES_SERVER%:*}"
   allowed="$(redgres_env_value REDGRES_BOOTSTRAP_ALLOW_FROM)"
   REDGRES_WAY=public REDGRES_ORIGIN="${base}"
-  # The first-run port serves this server alone, or it has closed for good.
+  # The setup address serves this server alone, or it has closed for good.
   if [[ "${allowed}" == 127.0.0.1 || "${REDGRES_SERVER}" == 127.0.0.1 ]] || ! redgres_port_used 8989; then
     REDGRES_WAY=ssh REDGRES_ORIGIN=http://127.0.0.1:8790
   fi
@@ -72,12 +72,27 @@ redgres_make_setup_link() {
   }
 }
 
-# When the link stops to work, in seconds: after 30 minutes, or when the first-run port closes.
+# How long the setup address stays open, or nothing when no time was set for it.
+redgres_finish_limit() {
+  redgres_bootstrap_limit "$(redgres_env_value REDGRES_BOOTSTRAP_TTL)" "$(redgres_env_value REDGRES_BOOTSTRAP_ALLOW_FROM)" "$(redgres_finish_app_binary)"
+}
+
+# "at 16:47 UTC, 30 minutes after the service started", and how else it closes with a
+# program that knows ADR-024.
+redgres_finish_closes() {
+  local text
+  text="$(redgres_bootstrap_closes "$1" "$(redgres_service_started_at)")"
+  ! redgres_app_keeps_setup_address "$(redgres_finish_app_binary)" || text+=", or before that when $2"
+  printf '%s' "${text}"
+}
+
+# When the link stops to work, in seconds: after 30 minutes, or when the setup address
+# closes before that.
 redgres_link_end() {
   local until started ttl
   until=$((EPOCHSECONDS + 1800))
   if [[ "${REDGRES_WAY}" == public ]]; then
-    ttl="$(redgres_duration_seconds "$(redgres_env_value REDGRES_BOOTSTRAP_TTL)")"
+    ttl="$(redgres_duration_seconds "$(redgres_finish_limit)")"
     started="$(redgres_service_started_at)"
     if ((ttl > 0)) && [[ -n "${started}" ]] && started="$(/usr/bin/date -d "${started}" +%s 2>/dev/null)"; then
       ((started + ttl >= until)) || until=$((started + ttl))
@@ -139,7 +154,7 @@ redgres_finish_warnings() {
     if [[ "${state}" == on && -z "${from}" ]]; then
       printf '%s\n' "${firewall} is on and was told no address to let in, so the link may not open. Then use the way through SSH."
     elif [[ "$(redgres_ufw_bootstrap_note)" == *OPEN* ]]; then
-      printf '%s\n' "Port 8989 is open to everyone, because no address was given that may use it. It closes at $(redgres_link_until), or when the domain is set."
+      printf '%s\n' "Port 8989 is open to everyone, because no address was given that may use it. It closes $(redgres_finish_closes "$(redgres_finish_limit)" "you sign in at your domain")."
     elif [[ "${from}" == *:* && "${from}" != *,* ]]; then
       printf '%s\n' "Your address is IPv6 (${from}) and the link is IPv4, so it may not open. Then use the way through SSH."
     fi
@@ -207,7 +222,9 @@ redgres_finish_screen() {
 
 # For the log: what was installed, and where it listens. No secrets.
 redgres_finish_facts() {
-  local docker postgres pgbouncer="${pgbouncer_mode:-skipped}" item value
+  local docker postgres pgbouncer="${pgbouncer_mode:-skipped}" item value limit closes='when the console is used over its domain'
+  limit="$(redgres_finish_limit)"
+  [[ -z "${limit}" ]] || closes="$(redgres_finish_closes "${limit}" "the console is used over its domain")"
   # The first of each list. Not with head: it leaves early, and where a broken pipe is
   # ignored, as below cloud-init, the shell complains about that.
   docker="$(redgres_docker_packages)"
@@ -227,7 +244,7 @@ redgres_finish_facts() {
 System|${REDGRES_OS_ID:-unknown} ${REDGRES_OS_VERSION_ID:-} (${REDGRES_OS_CODENAME:-})
 Redgres|$(redgres_installed_app_version)  127.0.0.1:8790
 First console|$1  $(redgres_ufw_bootstrap_note)
-Closes|$(redgres_bootstrap_closes "$(redgres_env_value REDGRES_BOOTSTRAP_TTL)" "$(redgres_service_started_at)"), or as soon as the domain is confirmed
+Closes|${closes}
 PostgreSQL|${postgres}  127.0.0.1:5432
 Redis|${redis_version:-?}  127.0.0.1:6380
 PgBouncer|${pgbouncer}

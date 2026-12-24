@@ -650,10 +650,44 @@ redgres_app_checks_bootstrap_source() {
   [[ -f "${bin}" ]] && grep -aq 'REDGRES_BOOTSTRAP_ALLOW_FROM' "${bin}"
 }
 
-# When the first-run port closes for good. ARGS: TTL (a Go duration, empty for the
-# 30m default) SERVICE_START (as systemd prints it, or empty)
+# An older release closes the setup address after 30 minutes, whoever may use it. So ask
+# the installed binary, as above.
+redgres_app_keeps_setup_address() {
+  local bin="${1:-/opt/redgres/current/redgres}"
+  [[ -f "${bin}" ]] && grep -aq 'the setup address stays open until the console is used over its domain' "${bin}"
+}
+
+# How long the setup address stays open, as a Go duration. Prints nothing when there is no
+# limit but the first use of the console over its domain (ADR-024). The same rule as
+# BootstrapLimit in internal/config: no entry is larger than an IPv4 /24 or an IPv6 /64.
+# ARGS: REDGRES_BOOTSTRAP_TTL REDGRES_BOOTSTRAP_ALLOW_FROM [BINARY]
+redgres_bootstrap_limit() {
+  local entry small
+  local -a entries=()
+  if [[ -n "$1" ]]; then
+    printf '%s' "$1"
+    return 0
+  fi
+  IFS=', ' read -ra entries <<<"$2"
+  if ((${#entries[@]} == 0)) || ! redgres_app_keeps_setup_address "${3:-}"; then
+    printf '30m'
+    return 0
+  fi
+  for entry in "${entries[@]}"; do
+    small=24
+    [[ "${entry}" != *:* ]] || small=64
+    if [[ ! "${entry}" =~ ^[0-9A-Fa-f:.]+(/([0-9]{1,3}))?$ ]] ||
+      [[ -n "${BASH_REMATCH[2]:-}" && "$((10#${BASH_REMATCH[2]:-0}))" -lt "${small}" ]]; then
+      printf '30m'
+      return 0
+    fi
+  done
+}
+
+# When the setup address closes for good. ARGS: LIMIT (a Go duration) SERVICE_START (as
+# systemd prints it, or empty)
 redgres_bootstrap_closes() {
-  local ttl="${1:-30m}" started="$2" seconds=0 since at='' limit
+  local ttl="$1" started="$2" seconds=0 since at='' limit
   if [[ "${ttl}" =~ ^(([0-9]{1,6})h)?(([0-9]{1,6})m)?(([0-9]{1,6})s)?$ ]]; then
     seconds=$((10#${BASH_REMATCH[2]:-0} * 3600 + 10#${BASH_REMATCH[4]:-0} * 60 + 10#${BASH_REMATCH[6]:-0}))
   fi
@@ -693,7 +727,7 @@ redgres_bootstrap_exposure() {
     if [[ "${state}" == "on" ]]; then
       printf 'no allowed IP is set in Redgres; %s is on and decides who can reach port 8989' "${firewall}"
     else
-      printf 'port 8989 is OPEN to every source until the domain is confirmed (no allowed IP is set, %s %s)' "${firewall}" "${state}"
+      printf 'port 8989 is OPEN to every source (no allowed IP is set, %s %s)' "${firewall}" "${state}"
     fi
     return 0
   fi
@@ -702,7 +736,7 @@ redgres_bootstrap_exposure() {
   elif [[ "${state}" == "on" ]]; then
     printf '8989/tcp from %s only (%s)' "${from}" "${firewall}"
   else
-    printf 'port 8989 is OPEN to every source until the domain is confirmed (%s %s, and Redgres is not checking for %s)' "${firewall}" "${state}" "${from}"
+    printf 'port 8989 is OPEN to every source (%s %s, and Redgres is not checking for %s)' "${firewall}" "${state}" "${from}"
   fi
 }
 
@@ -1341,7 +1375,7 @@ redgres_missing_connections() {
 
 # ARGS: VERSION [ENV_FILE]. In place of the summary: nothing here is finished yet.
 redgres_print_missing_connections() {
-  local env_file="${2:-/etc/redgres/redgres.env}" server
+  local env_file="${2:-/etc/redgres/redgres.env}" server allow_from limit closes
   printf '\n  \033[0;33m\033[1mRedgres %s is installed, but it does NOT run yet.\033[0m\n' "$1"
   printf '  It needs a PostgreSQL 17 or 18 and a Redis 8.2 or 8.8, and this installer brings neither.\n'
   printf '  Not set in %s: %s\n\n' "${env_file}" "$(redgres_missing_connections "${env_file}")"
@@ -1385,19 +1419,25 @@ redgres_print_missing_connections() {
   It does not answer? The reason: sudo journalctl --namespace=+redgres -u redgres -n 20
 EOF
   # What the installers write when they do not know the address: port 8989 is for nobody.
-  if [[ "$(redgres_env_value REDGRES_BOOTSTRAP_ALLOW_FROM "${env_file}")" == 127.0.0.1 ]]; then
+  allow_from="$(redgres_env_value REDGRES_BOOTSTRAP_ALLOW_FROM "${env_file}")"
+  limit="$(redgres_bootstrap_limit "$(redgres_env_value REDGRES_BOOTSTRAP_TTL "${env_file}")" "${allow_from}")"
+  if [[ "${allow_from}" == 127.0.0.1 ]]; then
     server="$(redgres_public_ipv4 || true)"
     printf '  Then, on your own computer: ssh -L 8790:127.0.0.1:8790 root@%s\n' "${server:-SERVER}"
     printf '  While that is open: http://127.0.0.1:8790\n\n'
+  elif [[ -n "${limit}" ]]; then
+    closes="$(redgres_bootstrap_closes "${limit}" '')"
+    printf '  Then open %s within %s after the start.\n\n' "$(redgres_env_value REDGRES_BASE_URL "${env_file}")" "${closes% after the service started}"
   else
-    printf '  Then open %s within 30 minutes after the start.\n\n' "$(redgres_env_value REDGRES_BASE_URL "${env_file}")"
+    printf '  Then open %s\n' "$(redgres_env_value REDGRES_BASE_URL "${env_file}")"
+    printf '  This address stays open until you sign in at your domain through a Cloudflare tunnel.\n\n'
   fi
 }
 
 # ARGS: VERSION. The end of --app-only: what runs, the way in, and what is left to do.
 redgres_print_install_summary() {
   local version="$1" opt=/opt/redgres env_file=/etc/redgres/redgres.env
-  local sqlite base console server allow_from way=ssh origin=http://127.0.0.1:8790 account=0 closes
+  local sqlite base console server allow_from way=ssh origin=http://127.0.0.1:8790 account=0
   sqlite="$(redgres_summary_env_value REDGRES_SQLITE_PATH "${env_file}")"
   base="$(redgres_summary_env_value REDGRES_BASE_URL "${env_file}")"
   allow_from="$(redgres_summary_env_value REDGRES_BOOTSTRAP_ALLOW_FROM "${env_file}")"
@@ -1430,10 +1470,11 @@ redgres_print_install_summary() {
   fi
   printf '\n'
   if [[ "${way}" == public ]]; then
-    closes="$(redgres_bootstrap_closes "$(redgres_summary_env_value REDGRES_BOOTSTRAP_TTL "${env_file}")" "$(redgres_service_started_at)")"
-    local app_checks=0
+    local app_checks=0 limit open='stays open until you sign in at your domain through a Cloudflare tunnel'
+    limit="$(redgres_bootstrap_limit "$(redgres_summary_env_value REDGRES_BOOTSTRAP_TTL "${env_file}")" "${allow_from}" "${opt}/current/redgres")"
+    [[ -z "${limit}" ]] || open="closes for good $(redgres_bootstrap_closes "${limit}" "$(redgres_service_started_at)")"
     ! redgres_app_checks_bootstrap_source "${opt}/current/redgres" || app_checks=1
-    redgres_look_text "This address closes for good ${closes}. Who can reach it: $(redgres_bootstrap_exposure "${allow_from}" "$(redgres_ufw_state)" "${app_checks}")."
+    redgres_look_text "This address ${open}. Who can reach it: $(redgres_bootstrap_exposure "${allow_from}" "$(redgres_ufw_state)" "${app_checks}")."
     printf '\n'
     redgres_look_row 'Through SSH' "ssh -L 8790:127.0.0.1:8790 root@${server:-SERVER}"
   fi
