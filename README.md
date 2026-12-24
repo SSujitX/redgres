@@ -233,7 +233,7 @@ sudo /opt/redgres/current/redgres setup-link
 
 This address is not encrypted, so set up your domain first and change your password when it works. The address accepts only the IP address you installed from; the installer says which one.
 
-**Port 8989 stays open for you until you sign in at your own domain.** Then it closes by itself, for good. After that, or when your own IP address has changed, go in through SSH from your own computer:
+**Port 8989 stays open for you until you sign in at your own domain.** Then it closes by itself, for good. If your domain does not go through a Cloudflare Tunnel, close it yourself with **Close it now** under **Domain & Network**. After that, or when your own IP address has changed, go in through SSH from your own computer:
 
 ```bash
 ssh -L 8790:127.0.0.1:8790 root@SERVER

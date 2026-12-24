@@ -33,7 +33,7 @@ One command installs everything, one screen shows how far it is, and you create 
 
 ### Changed
 
-- The setup address of a new server, port 8989, no longer closes 30 minutes after the start in the middle of your work. It stays open for the address you installed from, also after a restart, until you sign in at your own domain. Then it closes by itself, for good. On a server where it has closed, it stays closed. It is not encrypted, so Overview says so there and leads to **Domain & Network**.
+- The setup address of a new server, port 8989, no longer closes 30 minutes after the start in the middle of your work. It stays open for the address you installed from, also after a restart, until you sign in at your own domain. Then it closes by itself, for good; without a Cloudflare Tunnel you close it under **Domain & Network**. On a server where it has closed, it stays closed. It is not encrypted, so Overview says so there and leads to **Domain & Network**.
 
 ### Fixed
 

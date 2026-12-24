@@ -126,8 +126,9 @@ export function FirstSteps() {
       </p>
       <p>
         The address works only from the internet connection you installed from, and it closes for good when you sign in at
-        your domain. It is not encrypted, so a password you type or reveal there could be read on its way. Connect your
-        domain soon.
+        your domain. If your domain does not go through a Cloudflare Tunnel, close it yourself in the last step of{" "}
+        <Ui>Domain &amp; Network</Ui>. It is not encrypted, so a password you type or reveal there could be read on its
+        way. Connect your domain soon.
       </p>
       <H2>If the link does not work</H2>
       <p>
