@@ -589,20 +589,21 @@ redgres_prompt_bootstrap_allow_ip() {
   local input="${REDGRES_BOOTSTRAP_ALLOW_TTY:-/dev/tty}" answer i
   [[ -r "${input}" ]] || return 1
   for i in 1 2 3; do
-    redgres_prompt_say 'First-run console (port 8989) is limited to the public IP you enter.'
-    redgres_prompt_say 'It closes after Domain & Network confirm. Leave blank three times to skip the limit.'
+    redgres_prompt_say 'The first page of the console opens on port 8989 for one address only.'
+    redgres_prompt_say 'Leave it empty, and it opens through SSH only.'
     if [[ -w /dev/tty ]]; then
-      printf '%s' 'Public IP you will browse from: ' >/dev/tty
+      printf '%s' 'Public address of the computer you browse with: ' >/dev/tty
     else
-      printf '%s' 'Public IP you will browse from: ' >&2
+      printf '%s' 'Public address of the computer you browse with: ' >&2
     fi
     IFS= read -r answer <"${input}" || return 1
     answer="${answer//[$' \t\r\n']/}"
+    [[ -n "${answer}" ]] || return 1
     if redgres_assert_bootstrap_allow_ip "${answer}"; then
       printf '%s' "${answer}"
       return 0
     fi
-    redgres_prompt_say 'That is not a single operator IP (no 0.0.0.0, no CIDR).'
+    redgres_prompt_say 'That is not one address, like 198.51.100.24.'
   done
   return 1
 }
@@ -1595,11 +1596,22 @@ ui_answer() {
   printf '  %s%-*s%s%s\033[K\n' "${UI_DIM}" "${UI_LABEL_WIDTH}" "$1" "${UI_OFF}" "${UI_CUT}" >&"${UI_OUT}"
 }
 
+# ARGS: VARIABLE. One key, however long it takes. A signal that arrives just before a read
+# begins only counts when that read ends, so none of them lasts longer than a second.
+ui_read() {
+  local ui_rc
+  while :; do
+    ui_rc=0
+    IFS= read -rsn1 -t 1 "$1" <&"${UI_IN}" || ui_rc=$?
+    ((ui_rc > 128)) || return "${ui_rc}"
+  done
+}
+
 # Sets UI_KEY to up, down, enter, a digit, or nothing for every other key.
 ui_key() {
   local key='' rest=''
   UI_KEY=''
-  IFS= read -rsn1 key <&"${UI_IN}" || return 1
+  ui_read key || return 1
   case "${key}" in
     '') UI_KEY=enter ;;
     $'\033')
@@ -1682,7 +1694,7 @@ ui_ask() {
       # The end of a long line is what somebody who types wants to see.
       printf '\r  %s%s%s%s  %s\033[K' "${UI_BOLD}" "${label}" "${UI_OFF}" "${default:+ ${UI_DIM}[${default}]${UI_OFF}}" \
         "${typed:$((${#typed} > room ? ${#typed} - room : 0))}" >&"${UI_OUT}"
-      IFS= read -rsn1 key <&"${UI_IN}" || return 1
+      ui_read key || return 1
       case "${key}" in
         '') break ;;
         $'\177' | $'\b') typed="${typed%?}" ;;
@@ -2282,15 +2294,14 @@ redgres_run_installer() {
 
 # --- the application alone ---
 
-# Sets ALLOWED to the address that may use port 8989. --yes asks for none: when it is not
+# Sets ALLOWED to the address that may use port 8989. --yes asks for none. When it is not
 # known, the port lets nobody in, and SSH is the way.
 redgres_find_address() {
   if [[ "${YES}" -eq 1 ]]; then
     redgres_prompt_bootstrap_allow_ip() { return 1; }
   fi
   redgres_remember_bootstrap_source
-  ALLOWED="${REDGRES_BOOTSTRAP_ALLOW_FROM}"
-  [[ "${YES}" -eq 0 || -n "${ALLOWED}" ]] || ALLOWED=127.0.0.1
+  ALLOWED="${REDGRES_BOOTSTRAP_ALLOW_FROM:-127.0.0.1}"
 }
 
 # The settings of a new installation.

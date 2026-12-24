@@ -1543,7 +1543,7 @@ t 'without settings that started, those of the installer are tried' "${env_stubs
   printf "postgres_cluster=18/main\npgbouncer=1\npgbouncer_user=postgres\n" >"${W}/etc/tls-targets"
   redgres_backup_host_supported() { :; }; echo 203.0.113.50 >"${W}/typed"; unset SSH_CONNECTION SSH_CLIENT
   REDGRES_BOOTSTRAP_ALLOW_TTY="${W}/typed" REDGRES_BOOTSTRAP_PROC_ENVIRON="" REDGRES_BOOTSTRAP_WHO_LINE="" redgres_probe_or_former_settings >"${W}/out" 2>&1
-  if grep "Public IP" "${W}/out"; then exit 1; fi
+  if grep "Public address" "${W}/out"; then exit 1; fi
   for line in REDGRES_POSTGRES_EXPECTED_MAJOR=18 REDGRES_POSTGRES_POOLED_PORT=6432 REDGRES_BACKUP_CATALOG=/var/lib/redgres/backups; do
     grep -qx "${line}" "${env}" || { echo "missing: ${line}"; exit 1; }
   done

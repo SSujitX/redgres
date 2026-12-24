@@ -1514,7 +1514,7 @@ redgres_name_release() {
   elif [[ -z "${REDGRES_RELEASE:-}" && -x /usr/bin/curl ]]; then
     REDGRES_RELEASE="$(redgres_latest_release_version 5 2>/dev/null || true)"
   fi
-  [[ "${REDGRES_RELEASE:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || REDGRES_RELEASE=''
+  [[ "${REDGRES_RELEASE:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-dev\.[0-9a-f]{8})?$ ]] || REDGRES_RELEASE=''
 }
 
 redgres_live_title() {

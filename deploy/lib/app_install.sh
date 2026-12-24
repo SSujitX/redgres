@@ -402,20 +402,21 @@ redgres_prompt_bootstrap_allow_ip() {
   local input="${REDGRES_BOOTSTRAP_ALLOW_TTY:-/dev/tty}" answer i
   [[ -r "${input}" ]] || return 1
   for i in 1 2 3; do
-    redgres_prompt_say 'First-run console (port 8989) is limited to the public IP you enter.'
-    redgres_prompt_say 'It closes after Domain & Network confirm. Leave blank three times to skip the limit.'
+    redgres_prompt_say 'The first page of the console opens on port 8989 for one address only.'
+    redgres_prompt_say 'Leave it empty, and it opens through SSH only.'
     if [[ -w /dev/tty ]]; then
-      printf '%s' 'Public IP you will browse from: ' >/dev/tty
+      printf '%s' 'Public address of the computer you browse with: ' >/dev/tty
     else
-      printf '%s' 'Public IP you will browse from: ' >&2
+      printf '%s' 'Public address of the computer you browse with: ' >&2
     fi
     IFS= read -r answer <"${input}" || return 1
     answer="${answer//[$' \t\r\n']/}"
+    [[ -n "${answer}" ]] || return 1
     if redgres_assert_bootstrap_allow_ip "${answer}"; then
       printf '%s' "${answer}"
       return 0
     fi
-    redgres_prompt_say 'That is not a single operator IP (no 0.0.0.0, no CIDR).'
+    redgres_prompt_say 'That is not one address, like 198.51.100.24.'
   done
   return 1
 }
@@ -445,20 +446,17 @@ redgres_remember_bootstrap_source() {
   if [[ "${requested}" == 127.0.0.1 ]]; then
     # The owner said before that nobody comes in this way, or nobody could be named.
     from='' requested=''
-    REDGRES_BOOTSTRAP_NOBODY=127.0.0.1
   elif from="$(redgres_bootstrap_allow_from)"; then
     :
   elif [[ "${assume_yes:-0}" -eq 1 || "${REDGRES_INSTALL_RESUME:-0}" -eq 1 ]]; then
-    REDGRES_BOOTSTRAP_NOBODY=127.0.0.1
+    from=''
   elif [[ "${UI_OPEN:-0}" -eq 1 ]] && from="$(redgres_ask_address)"; then
     REDGRES_ASKED=1
-    [[ -n "${from}" ]] || REDGRES_BOOTSTRAP_NOBODY=127.0.0.1
   else
     from="$(redgres_resolve_bootstrap_allow_from || true)"
   fi
-  # Nobody is known who may reach port 8989, so nobody may: SSH is the way in. Only a run
-  # with --non-interactive that could ask nobody leaves it open, as its documentation says.
-  [[ -n "${from}" || "${non_interactive:-1}" -eq 1 && "${assume_yes:-0}" -ne 1 ]] || REDGRES_BOOTSTRAP_NOBODY=127.0.0.1
+  # Nobody is known who may reach port 8989, so nobody may: SSH is the way in.
+  [[ -n "${from}" ]] || REDGRES_BOOTSTRAP_NOBODY=127.0.0.1
   if [[ -n "${requested}" && "${requested}" != "${from}" ]]; then
     redgres_fw_note 'REDGRES_BOOTSTRAP_ALLOW_FROM ignored: the installer takes one IP address (no list or CIDR)'
   fi

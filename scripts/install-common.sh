@@ -578,15 +578,14 @@ redgres_run_installer() {
 
 # --- the application alone ---
 
-# Sets ALLOWED to the address that may use port 8989. --yes asks for none: when it is not
+# Sets ALLOWED to the address that may use port 8989. --yes asks for none. When it is not
 # known, the port lets nobody in, and SSH is the way.
 redgres_find_address() {
   if [[ "${YES}" -eq 1 ]]; then
     redgres_prompt_bootstrap_allow_ip() { return 1; }
   fi
   redgres_remember_bootstrap_source
-  ALLOWED="${REDGRES_BOOTSTRAP_ALLOW_FROM}"
-  [[ "${YES}" -eq 0 || -n "${ALLOWED}" ]] || ALLOWED=127.0.0.1
+  ALLOWED="${REDGRES_BOOTSTRAP_ALLOW_FROM:-127.0.0.1}"
 }
 
 # The settings of a new installation.

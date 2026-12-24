@@ -108,11 +108,22 @@ ui_answer() {
   printf '  %s%-*s%s%s\033[K\n' "${UI_DIM}" "${UI_LABEL_WIDTH}" "$1" "${UI_OFF}" "${UI_CUT}" >&"${UI_OUT}"
 }
 
+# ARGS: VARIABLE. One key, however long it takes. A signal that arrives just before a read
+# begins only counts when that read ends, so none of them lasts longer than a second.
+ui_read() {
+  local ui_rc
+  while :; do
+    ui_rc=0
+    IFS= read -rsn1 -t 1 "$1" <&"${UI_IN}" || ui_rc=$?
+    ((ui_rc > 128)) || return "${ui_rc}"
+  done
+}
+
 # Sets UI_KEY to up, down, enter, a digit, or nothing for every other key.
 ui_key() {
   local key='' rest=''
   UI_KEY=''
-  IFS= read -rsn1 key <&"${UI_IN}" || return 1
+  ui_read key || return 1
   case "${key}" in
     '') UI_KEY=enter ;;
     $'\033')
@@ -195,7 +206,7 @@ ui_ask() {
       # The end of a long line is what somebody who types wants to see.
       printf '\r  %s%s%s%s  %s\033[K' "${UI_BOLD}" "${label}" "${UI_OFF}" "${default:+ ${UI_DIM}[${default}]${UI_OFF}}" \
         "${typed:$((${#typed} > room ? ${#typed} - room : 0))}" >&"${UI_OUT}"
-      IFS= read -rsn1 key <&"${UI_IN}" || return 1
+      ui_read key || return 1
       case "${key}" in
         '') break ;;
         $'\177' | $'\b') typed="${typed%?}" ;;
