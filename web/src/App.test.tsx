@@ -1,7 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { indexLengths } from "./features/data/indexLengths";
 import globalsCss from "./styles/globals.css?raw";
+import { wholeCommand } from "./test/command";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -25,11 +27,6 @@ function isRowsUrl(url: string, db: string, schema: string, table: string): bool
   return url.includes(
     `/api/v1/postgres/databases/${encodeURIComponent(db)}/tables/${encodeURIComponent(schema)}/${encodeURIComponent(table)}/rows`,
   );
-}
-
-function isPrimaryKeyUrl(url: string, db: string, schema: string, table: string): boolean {
-  const path = `/api/v1/postgres/databases/${encodeURIComponent(db)}/tables/${encodeURIComponent(schema)}/${encodeURIComponent(table)}/primary-key`;
-  return url === path || url.startsWith(`${path}?`);
 }
 
 function isPostgresRowsDelete(
@@ -694,55 +691,81 @@ function redisAclDetailOk(extra: Record<string, unknown> = {}) {
 
 function goToAclUsers() {
   fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "ACL users" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "ACL users" }));
 }
 
 function goToPermissionPresets() {
   fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "ACL users" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "ACL users" }));
   fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
   fireEvent.click(
-    within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Permission presets" }),
+    within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Permission presets" }),
   );
+}
+
+/** The checked option of a named radio group. */
+function chosen(dialog: HTMLElement, group: string) {
+  return within(within(dialog).getByRole("radiogroup", { name: group })).getByRole("radio", { checked: true });
+}
+
+function choose(dialog: HTMLElement, group: string, option: string) {
+  fireEvent.click(within(within(dialog).getByRole("radiogroup", { name: group })).getByRole("radio", { name: option }));
+}
+
+/** A control whose request is running says so, keeps focus, and ignores a second press. */
+function expectBusyWithFocus(control: HTMLElement) {
+  expect(control).toHaveAttribute("aria-disabled", "true");
+  expect(control).toBeEnabled();
+  expect(control).toHaveFocus();
+  fireEvent.click(control);
+}
+
+function requestsTo(fetch: ReturnType<typeof stubFetch>, method: string, path: string) {
+  return fetch.mock.calls.filter((call) => String(call[0]) === path && call[1]?.method === method);
 }
 
 function fillDeleteDialog(dialog: HTMLElement, username = "project_a", password = "owner-secret-15") {
   fireEvent.change(within(dialog).getByLabelText("Confirm username"), { target: { value: username } });
-  fireEvent.change(within(dialog).getByLabelText("Owner password"), { target: { value: password } });
+  fireEvent.change(within(dialog).getByLabelText("Your Redgres password"), { target: { value: password } });
+}
+
+function confirmRedisRotate(dialog: HTMLElement, username = "project_a") {
+  fireEvent.change(within(dialog).getByLabelText("Confirm username"), { target: { value: username } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Rotate now" }));
 }
 
 function goToSecurityOverview() {
   fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
   fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
   fireEvent.click(
-    within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Security overview" }),
+    within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Security overview" }),
   );
 }
 
 async function goToDatabases() {
   fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
 }
 
 function goToSystem() {
   fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "System" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Health and backups" }));
 }
 
-function goToExpertTools() {
+function goToTool(name: "pgAdmin" | "Redis Insight") {
   fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Expert tools" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name }));
 }
 
-function fillDeleteRowsDialog(dialog: HTMLElement, table = "items", password = "owner-secret-15") {
-  fireEvent.change(within(dialog).getByLabelText("Confirm table name"), { target: { value: table } });
-  fireEvent.change(within(dialog).getByLabelText("Owner password"), { target: { value: password } });
+/** The menu has links with the names of the tools as well. */
+function inPage() {
+  return within(screen.getByRole("main"));
 }
 
 function fillTruncateDialog(dialog: HTMLElement, database = "project_a", password = "owner-secret-15") {
   fireEvent.change(within(dialog).getByLabelText("Confirm database name"), { target: { value: database } });
-  fireEvent.change(within(dialog).getByLabelText("Owner password"), { target: { value: password } });
+  fireEvent.change(within(dialog).getByLabelText("Your Redgres password"), { target: { value: password } });
 }
 
 function fillDropDialog(dialog: HTMLElement, database = "project_a", password = "owner-secret-15") {
@@ -767,16 +790,12 @@ function postgresRowDeleteInspectorFetch(
   csrf: string,
   extras: {
     tables?: Array<{ schema: string; name: string }>;
-    pk?: string[] | ((db: string, schema: string, table: string) => string[]);
     rows?:
       | Record<string, unknown>
       | ((db: string, schema: string, table: string, url: string) => Record<string, unknown>);
     databases?: Array<{ name: string; owner: string }>;
     details?: Record<string, unknown>;
     connection?: ReturnType<typeof postgresConnectionPresent>;
-    deleteRows?: (
-      init?: RequestInit,
-    ) => ReturnType<typeof jsonResponse> | Promise<ReturnType<typeof jsonResponse>>;
     truncate?: (
       init?: RequestInit,
     ) => ReturnType<typeof jsonResponse> | Promise<ReturnType<typeof jsonResponse>>;
@@ -816,16 +835,6 @@ function postgresRowDeleteInspectorFetch(
         return extras.connection;
       }
       for (const table of tables) {
-        if (isPostgresRowsDelete(url, item.name, table.schema, table.name, init) && extras.deleteRows) {
-          return extras.deleteRows(init);
-        }
-        if (isPrimaryKeyUrl(url, item.name, table.schema, table.name)) {
-          const pk =
-            typeof extras.pk === "function"
-              ? extras.pk(item.name, table.schema, table.name)
-              : (extras.pk ?? ["id"]);
-          return jsonResponse(200, { primary_key: pk, request_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" });
-        }
         if (
           isRowsUrl(url, item.name, table.schema, table.name) &&
           String(init?.method ?? "").toUpperCase() !== "DELETE"
@@ -845,11 +854,12 @@ function postgresRowDeleteInspectorFetch(
 async function openProjectAItems() {
   await goToDatabases();
   fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-  fireEvent.click(await screen.findByRole("button", { name: /Schema public Table items/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /^items/ }));
 }
 
+/** The page header, or the strip of databases that takes its place while one is open. */
 function databasesHeader() {
-  return screen.getByRole("heading", { name: "Databases" }).closest("header") as HTMLElement;
+  return document.querySelector(".databases-page :is(.page-header, .strip)") as HTMLElement;
 }
 
 async function openCreateDatabaseDialog() {
@@ -1071,6 +1081,19 @@ function redisHitSearch(extra: Record<string, unknown> = {}) {
 }
 
 function unknownApi(url: string) {
+  if (url === "/api/v1/settings/changes") {
+    return jsonResponse(200, { switches: [] });
+  }
+  if (url === "/api/v1/backup") {
+    return jsonResponse(200, { configured: false });
+  }
+  if (url === "/api/v1/storage") {
+    return jsonResponse(200, {
+      disk: null,
+      logs: { limit_mb: 1024, choices_mb: [512, 1024], used: null },
+      audit: { keep_days: 365, choices_days: [90, 365], max_events: 100000, events: 0, oldest_at: null },
+    });
+  }
   if (isConnectionUrl(url)) {
     return postgresConnectionAbsent();
   }
@@ -1149,8 +1172,8 @@ describe("App session and login", () => {
     expect(fetch.mock.calls.every((call) => !isPostgresDatabaseTruncate(String(call[0]), undefined, call[1]))).toBe(
       true,
     );
-    expect(screen.queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "RedisInsight" })).not.toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
   });
 
   it("shows the shell when the session is valid", async () => {
@@ -1179,7 +1202,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "wrong-password-x" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Invalid username or password.");
     expect(screen.queryByText("unauthorized")).not.toBeInTheDocument();
     expect(screen.queryByText("wrong-password-x")).not.toBeInTheDocument();
@@ -1199,8 +1222,8 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "wrong-password-x" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Too many login attempts. Try again later.");
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Too many login attempts. Try again in 12 seconds.");
     expect(screen.getByRole("status")).toHaveTextContent("Try again in 12 seconds.");
   });
 
@@ -1214,7 +1237,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Origin check failed");
   });
 
@@ -1236,11 +1259,74 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
     expect(screen.queryByDisplayValue("owner-secret-15")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
     expect(document.cookie).not.toContain("b".repeat(64));
+  });
+
+  it("returns to the owner menu when Change password is closed with Escape", async () => {
+    stubFetch((url) =>
+      url.includes("/api/v1/session")
+        ? jsonResponse(200, { owner: { username: "admin" }, csrf_token: "c".repeat(64) })
+        : unknownApi(url),
+    );
+    render(<App />);
+    const menu = await screen.findByRole("button", { name: "admin" });
+    fireEvent.click(menu);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Change password" }));
+    const current = screen.getByLabelText("Current password");
+    expect(current).toHaveFocus();
+    fireEvent.change(current, { target: { value: "owner-secret-15" } });
+    fireEvent.keyDown(current, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(menu).toHaveFocus();
+    fireEvent.click(menu);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Change password" }));
+    expect(screen.getByLabelText("Current password")).toHaveValue("");
+  });
+
+  it.each([
+    ["unchanged", "the terminal still asks for the old one"],
+    ["unknown", "the terminal did not answer"],
+    ["changed", ""],
+    ["off", ""],
+  ])("says at the sign-in what a new password did to the terminal: %s", async (terminal, words) => {
+    stubFetch((url) => {
+      if (url.includes("/api/v1/session")) {
+        return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "c".repeat(64) });
+      }
+      if (url.includes("/api/v1/auth/password")) {
+        return jsonResponse(200, { ok: true, terminal });
+      }
+      if (url.includes("/api/v1/auth/login")) {
+        return jsonResponse(401, { error: { code: "unauthorized", message: "Invalid username or password" } });
+      }
+      return unknownApi(url);
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "admin" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Change password" }));
+    fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "owner-secret-15" } });
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "owner-secret-16" } });
+    fireEvent.change(screen.getByLabelText("Confirm new password"), { target: { value: "owner-secret-16" } });
+    fireEvent.click(screen.getByRole("button", { name: "Change password" }));
+    const username = await screen.findByLabelText("Username");
+    const command = "sudo /opt/redgres/current/redgres terminal on";
+    if (words === "") {
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.queryByText(wholeCommand(command))).toBeNull();
+      return;
+    }
+    expect(screen.getByRole("alert")).toHaveTextContent(words);
+    expect(screen.getByText(wholeCommand(command))).toBeInTheDocument();
+    // A mistyped password must not take the command away.
+    fireEvent.change(username, { target: { value: "admin" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("Invalid username or password.")).toBeInTheDocument();
+    expect(screen.getByText(wholeCommand(command))).toBeInTheDocument();
   });
 
   it("logs out with the CSRF header and returns to login", async () => {
@@ -1256,10 +1342,12 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    indexLengths.set("Groups session:token:", 3);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "admin" })).not.toBeInTheDocument();
     expect(fetch.mock.calls.some((call) => String(call[0]).includes("/api/v1/auth/logout"))).toBe(true);
+    expect(indexLengths.size).toBe(0);
   });
 
   it("filters navigation locally and still calls bounded search", async () => {
@@ -1290,7 +1378,7 @@ describe("App session and login", () => {
       }),
     ).toBe(true);
     const redisGroup = within(dialog).getByRole("region", { name: "Redis ACL users" });
-    expect(await within(redisGroup).findByText("Not configured")).toBeInTheDocument();
+    expect(await within(redisGroup).findByText("Not set up")).toBeInTheDocument();
     expect(within(dialog).queryByText(/Redis ACL user search is not available yet/)).not.toBeInTheDocument();
     expect(within(dialog).queryByText(/No matching Redis ACL users/i)).not.toBeInTheDocument();
   });
@@ -1306,9 +1394,9 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
     const firstDrawer = screen.getByRole("dialog", { name: "Navigation" });
     expect(within(firstDrawer).queryByRole("button", { name: "Create database" })).not.toBeInTheDocument();
-    const databases = within(firstDrawer).getByRole("button", { name: "Databases" });
+    const databases = within(firstDrawer).getByRole("link", { name: "Databases" });
     expect(databases.querySelector("svg")).not.toBeNull();
-    expect(databases).toHaveAttribute("title", "Databases");
+    expect(databases).toHaveAttribute("href", "/postgres");
     fireEvent.click(databases);
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
     expect(
@@ -1328,11 +1416,13 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
     const dialog = screen.getByRole("dialog", { name: "Navigation" });
-    const close = screen.getByRole("button", { name: "Close menu" });
-    close.focus();
+    const first = within(dialog).getByRole("button", { name: "Close menu" });
+    const last = within(dialog).getByRole("link", { name: "Documentation" });
+    last.focus();
     fireEvent.keyDown(dialog, { key: "Tab" });
-    expect(dialog.contains(document.activeElement)).toBe(true);
-    expect(document.activeElement).toHaveAccessibleName("Overview");
+    expect(first).toHaveFocus();
+    fireEvent.keyDown(dialog, { key: "Tab", shiftKey: true });
+    expect(last).toHaveFocus();
   });
 
   it("restores focus to Search when the search dialog closes", async () => {
@@ -1347,7 +1437,8 @@ describe("App session and login", () => {
     fireEvent.click(search);
     fireEvent.change(screen.getByLabelText("Search pages, databases, and ACL users"), { target: { value: "audit" } });
     const searchDialog = screen.getByRole("dialog", { name: "Search" });
-    expect(within(searchDialog).getByRole("status")).toHaveTextContent("1 matching page.");
+    // The page, Settings and an article for how long it is kept, and the article about it.
+    expect(within(searchDialog).getByRole("status")).toHaveTextContent("4 matching pages.");
     fireEvent.click(screen.getByRole("button", { name: "Close search" }));
     await waitFor(() => {
       expect(search).toHaveFocus();
@@ -1382,11 +1473,11 @@ describe("App session and login", () => {
     expect(within(dialog).getByRole("region", { name: "Navigation" })).toBeInTheDocument();
     expect(within(dialog).getByRole("region", { name: "Documentation" })).toBeInTheDocument();
     expect(within(dialog).getByRole("status")).toHaveTextContent("Searching.");
-    expect(within(dialog).getByRole("status").textContent).not.toMatch(/No matching pages/);
+    expect(within(dialog).getByRole("status").textContent).not.toMatch(/Nothing matches/);
     const hit = await screen.findByRole("button", { name: /project_a/ });
     expect(hit.className).toContain("nav-result-postgres");
     expect(within(dialog).getByRole("status")).toHaveTextContent("1 matching database.");
-    expect(screen.queryByText(/^No matching pages/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Nothing matches/)).not.toBeInTheDocument();
     expect(screen.queryByText("canary-secret")).not.toBeInTheDocument();
     expect(dialog.querySelector("input[type=password]")).toBeNull();
     fireEvent.click(hit);
@@ -1632,7 +1723,7 @@ describe("App session and login", () => {
     const dialog = screen.getByRole("dialog", { name: "Search" });
     expect(within(dialog).getByRole("button", { name: /Audit/ })).toBeInTheDocument();
     await waitFor(() => {
-      expect(within(dialog).getByText("Unavailable")).toBeInTheDocument();
+      expect(within(dialog).getByText("PostgreSQL did not answer.")).toBeInTheDocument();
     });
   });
 
@@ -1665,7 +1756,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     expect(await screen.findByRole("heading", { name: "project_a" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Search" })).not.toBeInTheDocument();
     expect(screen.queryByText("project_a")).not.toBeInTheDocument();
@@ -1754,7 +1845,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Search" }));
     fireEvent.change(screen.getByLabelText("Search pages, databases, and ACL users"), { target: { value: "audit" } });
     const dialog = screen.getByRole("dialog", { name: "Search" });
-    expect(await within(dialog).findByText("Unavailable")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Redis did not answer.")).toBeInTheDocument();
     expect(within(dialog).queryByText(/Redis ACL user search is not available yet/)).not.toBeInTheDocument();
     expect(within(dialog).queryByText(/No matching Redis ACL users/i)).not.toBeInTheDocument();
   });
@@ -1794,7 +1885,7 @@ describe("App session and login", () => {
     fireEvent.change(screen.getByLabelText("Search pages, databases, and ACL users"), { target: { value: "project" } });
     const dialog = await screen.findByRole("dialog", { name: "Search" });
     expect(await within(dialog).findByRole("button", { name: /project_a/ })).toBeInTheDocument();
-    expect(within(dialog).getByText("Unavailable")).toBeInTheDocument();
+    expect(within(dialog).getByText("PostgreSQL did not answer.")).toBeInTheDocument();
     expect(within(dialog).getByRole("status")).toHaveTextContent("1 matching ACL user.");
     expect(within(dialog).queryByText(/Redis ACL user search is not available yet/)).not.toBeInTheDocument();
   });
@@ -1857,14 +1948,14 @@ describe("App session and login", () => {
     expect(await screen.findByText("visible-acl-command")).toBeInTheDocument();
     expect(setItem).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByText("visible-acl-command")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "ACL users" })).not.toBeInTheDocument();
     setItem.mockRestore();
   });
 
-  it("reselects the same redis search hit after Back to users", async () => {
+  it("reselects the same redis search hit after going back to all users", async () => {
     const fetch = stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "search-redis-re".padEnd(64, "0") });
@@ -1885,7 +1976,7 @@ describe("App session and login", () => {
     fireEvent.change(screen.getByLabelText("Search pages, databases, and ACL users"), { target: { value: "project" } });
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     expect(await screen.findByText("visible-acl-command")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Back to users" }));
+    fireEvent.click(screen.getByRole("button", { name: "All users" }));
     expect(screen.queryByText("visible-acl-command")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
     fireEvent.change(screen.getByLabelText("Search pages, databases, and ACL users"), { target: { value: "project" } });
@@ -1906,8 +1997,8 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Sign-in is unavailable. Try again.");
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so you are not signed in.");
     expect(screen.queryByText(/control-plane/i)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Username")).toHaveAttribute("aria-invalid", "true");
   });
@@ -1952,7 +2043,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
     expect(await screen.findByRole("button", { name: /project_a/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /project_a/ }));
     expect(await screen.findByText("Saved credential")).toBeInTheDocument();
@@ -1961,11 +2052,9 @@ describe("App session and login", () => {
     expectNoVaultReasonCopy();
     expect(screen.getByText("Owner is superuser").closest("div")).toHaveTextContent("Yes");
     expect(screen.getByText("Owner can create roles").closest("div")).toHaveTextContent("No");
-    expect(await screen.findByText("items")).toBeInTheDocument();
-    expect(screen.getByText("public")).toHaveClass("identifier");
-    expect(screen.getByRole("button", { name: /Schema public Table items/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^items/ })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Database details" })).toHaveAttribute("aria-busy", "false");
-    expect(screen.queryByText(/healthy/i)).not.toBeInTheDocument();
+    expect(within(screen.getByRole("main")).queryByText(/healthy/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/reachable/i)).not.toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !String(call[0]).includes("/rows"))).toBe(true);
     const details = screen.getByRole("region", { name: "Database details" });
@@ -2000,7 +2089,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     expect(await screen.findByText("Saved credential")).toBeInTheDocument();
     expect(factValue("Saved credential")).toHaveTextContent("Not saved");
@@ -2039,7 +2128,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     expect(await screen.findByText("Saved credential")).toBeInTheDocument();
     expect(factValue("Saved credential")).toHaveTextContent("Not available");
@@ -2150,13 +2239,21 @@ describe("App session and login", () => {
     });
     expect(writeText).toHaveBeenCalledTimes(1);
     expect(writeText).toHaveBeenCalledWith(revealedDirectUrl);
-    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+    // The button answers where it was pressed; nothing opens and the password is not on the page.
+    const copyDirect = within(details).getByRole("button", { name: "Copy Direct URL" });
+    await waitFor(() => expect(copyDirect).toHaveTextContent("Copied"));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(document.body.innerHTML).not.toContain(revealedDirectUrl);
+    expect(factValue("Direct URL")).toHaveTextContent(maskedDirectUrl);
     fireEvent.click(within(details).getByRole("button", { name: "Copy Pooled URL" }));
-    expect(writeText).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
     expect(writeText).toHaveBeenLastCalledWith(revealedPooledUrl);
+    await waitFor(() => expect(copyDirect).not.toHaveTextContent("Copied"));
+    expect(within(details).getByRole("button", { name: "Copy Pooled URL" })).toHaveTextContent("Copied");
+    // The page keeps no password, so each copy asks for it again.
     expect(
       fetch.mock.calls.filter((call) => isConnectionRevealUrl(String(call[0]), "project_a", call[1])).length,
-    ).toBe(1);
+    ).toBe(2);
     expect(screen.queryByText("YOUR_PASSWORD")).not.toBeInTheDocument();
     const reveal = within(details).getByRole("button", { name: "Reveal" });
     expect(reveal).toHaveClass("text-button");
@@ -2328,7 +2425,7 @@ describe("App session and login", () => {
     render(<App />);
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL is unavailable");
+    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL did not answer, so the connection URLs cannot be shown.");
     expect(screen.queryByText("Direct URL")).not.toBeInTheDocument();
     expect(screen.queryByText("Pooled URL")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /reveal/i })).not.toBeInTheDocument();
@@ -2409,7 +2506,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     expect(await screen.findByText(maskedDirectUrl)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Database details" })).not.toBeInTheDocument();
     expect(screen.queryByText(maskedDirectUrl)).not.toBeInTheDocument();
@@ -2621,10 +2718,9 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Reveal" }));
-    const ticket = await screen.findByRole("alertdialog", { name: "This PostgreSQL password is still saved." });
+    const ticket = await screen.findByRole("alertdialog", { name: /^Connect as / });
     expect(ticket).toHaveTextContent("Redgres can show this password again from the encrypted vault.");
-    expect(ticket).toHaveTextContent("It is not a one-time Redis credential.");
-    expect(ticket).not.toHaveTextContent(/shown now/i);
+    expect(ticket).not.toHaveTextContent(/shown once/i);
     expect(ticket).not.toHaveTextContent(/cannot show the password again/i);
     expect(ticket).not.toHaveTextContent(
       "Update every application using this project user. The previous password stops working.",
@@ -2636,7 +2732,7 @@ describe("App session and login", () => {
     expect(within(ticket).getByRole("button", { name: "Copy Direct URL" })).toBeInTheDocument();
     expect(within(ticket).getByRole("button", { name: "Copy Pooled URL" })).toBeInTheDocument();
     expect(within(ticket).queryByRole("button", { name: "Copy URL" })).not.toBeInTheDocument();
-    expect(within(ticket).getByRole("button", { name: "I have copied it — dismiss" })).toBeInTheDocument();
+    expect(within(ticket).getByRole("button", { name: "Done" })).toBeInTheDocument();
     expect(document.body.textContent).not.toContain("should-not-render");
     expect(writeText).not.toHaveBeenCalled();
     expect(localSet).not.toHaveBeenCalled();
@@ -2681,7 +2777,7 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Reveal" }));
-    const ticket = await screen.findByRole("alertdialog", { name: "This PostgreSQL password is still saved." });
+    const ticket = await screen.findByRole("alertdialog", { name: /^Connect as / });
     expect(within(ticket).getByRole("button", { name: "Copy Direct URL" })).toBeInTheDocument();
     expect(within(ticket).queryByRole("button", { name: "Copy Pooled URL" })).not.toBeInTheDocument();
     expect(ticket).toHaveTextContent(revealedDirectUrl);
@@ -2758,7 +2854,7 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Reveal" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Not found");
+    expect(await screen.findByRole("alert")).toHaveTextContent("This database or its saved password no longer exists.");
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("should-not-render-404");
   });
@@ -2794,7 +2890,7 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Reveal" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL is unavailable");
+    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL did not answer.");
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("should-not-render-503");
   });
@@ -2850,7 +2946,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Reveal" }));
     expect(await screen.findByText("canary-pg-reveal-password-32chars!!")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /dismiss/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.queryByText("canary-pg-reveal-password-32chars!!")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("canary-pg-reveal-password-32chars!!");
     fireEvent.click(screen.getByRole("button", { name: "Reveal" }));
@@ -2862,7 +2958,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Reveal" }));
     expect(await screen.findByText("canary-pg-reveal-password-32chars!!")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByText("canary-pg-reveal-password-32chars!!")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("canary-pg-reveal-password-32chars!!");
@@ -2917,11 +3013,12 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     const reveal = await screen.findByRole("button", { name: "Reveal" });
+    reveal.focus();
     fireEvent.click(reveal);
-    expect(reveal).toBeDisabled();
+    expectBusyWithFocus(reveal);
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     releaseReveal();
-    expect(await screen.findByRole("alertdialog", { name: "This PostgreSQL password is still saved." })).toBeInTheDocument();
+    expect(await screen.findByRole("alertdialog", { name: /^Connect as / })).toBeInTheDocument();
   });
 
   it("shows inspector Rotate when security flags are eligible", async () => {
@@ -3147,11 +3244,11 @@ describe("App session and login", () => {
     const dialog = await screen.findByRole("dialog", { name: "Rotate password?" });
     fireEvent.change(within(dialog).getByLabelText("Confirm database name"), { target: { value: "project_a" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Rotate now" }));
-    expect(await screen.findByRole("alertdialog", { name: "This PostgreSQL password is still saved." })).toBeInTheDocument();
+    expect(await screen.findByRole("alertdialog", { name: /^Connect as / })).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Rotate password?" })).not.toBeInTheDocument();
-    const ticket = screen.getByRole("alertdialog", { name: "This PostgreSQL password is still saved." });
+    const ticket = screen.getByRole("alertdialog", { name: /^Connect as / });
     expect(ticket).toHaveTextContent("Redgres can show this password again from the encrypted vault.");
-    expect(ticket).not.toHaveTextContent(/shown now/i);
+    expect(ticket).not.toHaveTextContent(/shown once/i);
     expect(ticket).not.toHaveTextContent(/cannot show the password again/i);
     expect(ticket).toHaveTextContent(
       "Update every application using this project user. The previous password stops working.",
@@ -3227,7 +3324,7 @@ describe("App session and login", () => {
     const dialog = await screen.findByRole("dialog", { name: "Rotate password?" });
     fireEvent.change(within(dialog).getByLabelText("Confirm database name"), { target: { value: "project_a" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Rotate now" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Not found");
+    expect(await screen.findByRole("alert")).toHaveTextContent("This database no longer exists.");
     expect(screen.queryByRole("dialog", { name: "Rotate password?" })).not.toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("should-not-render-rotate-404");
@@ -3250,7 +3347,7 @@ describe("App session and login", () => {
     const dialog = await screen.findByRole("dialog", { name: "Rotate password?" });
     fireEvent.change(within(dialog).getByLabelText("Confirm database name"), { target: { value: "project_a" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Rotate now" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL is unavailable");
+    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL did not answer.");
     expect(screen.queryByRole("dialog", { name: "Rotate password?" })).not.toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("should-not-render-rotate-503");
@@ -3303,12 +3400,12 @@ describe("App session and login", () => {
     const rotateNow = within(dialog).getByRole("button", { name: "Rotate now" });
     fireEvent.click(rotateNow);
     await waitFor(() => {
-      expect(rotateNow).toBeDisabled();
+      expect(rotateNow).toHaveAttribute("aria-disabled", "true");
       expect(within(details).getByRole("button", { name: "Rotate" })).toBeDisabled();
       expect(within(details).getByRole("button", { name: "Reveal" })).toBeDisabled();
     });
     releaseRotate();
-    expect(await screen.findByRole("alertdialog", { name: "This PostgreSQL password is still saved." })).toBeInTheDocument();
+    expect(await screen.findByRole("alertdialog", { name: /^Connect as / })).toBeInTheDocument();
   });
 
   it("never POSTs postgres rotate from the login route", async () => {
@@ -3329,7 +3426,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !isPostgresCredentialsRotate(String(call[0]), undefined, call[1]))).toBe(
       true,
@@ -3477,10 +3574,9 @@ describe("App session and login", () => {
     expect(warning).not.toBeNull();
     expect(warning).toHaveClass("form-warning");
     expect(warning?.className).not.toMatch(/danger/);
-    expect(dialog).toHaveTextContent("A unique project user is required.");
-    expect(dialog).toHaveTextContent("0 active connections to project_a will be terminated");
-    expect(dialog).toHaveTextContent("Object owners inside the copy change.");
-    expect(dialog).toHaveTextContent("Source ownership is verified unchanged.");
+    expect(dialog).toHaveTextContent("Copying closes any open connection to project_a.");
+    expect(dialog).toHaveTextContent("The copy gets its own user, who owns the project’s tables in it.");
+    expect(dialog).toHaveTextContent("project_a itself does not change.");
     expect(dialog).toHaveTextContent("Redgres generates the password and saves it in the encrypted vault.");
     expect(within(dialog).queryByLabelText("Password")).not.toBeInTheDocument();
     expect(dialog.querySelector("input[type=password]")).toBeNull();
@@ -3494,7 +3590,7 @@ describe("App session and login", () => {
     );
     render(<App />);
     const dialog = await openDuplicateDatabaseDialog();
-    expect(dialog).toHaveTextContent("3 active connections to project_a will be terminated");
+    expect(dialog).toHaveTextContent("Copying closes the 3 open connections to project_a.");
   });
 
   it("does not POST duplicate until identifiers are valid, the name differs from the source, and Duplicate is clicked", async () => {
@@ -3589,12 +3685,11 @@ describe("App session and login", () => {
     const dialog = await openDuplicateDatabaseDialog();
     fillDuplicateForm(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Duplicate" }));
-    expect(await screen.findByRole("alertdialog", { name: "This PostgreSQL password is still saved." })).toBeInTheDocument();
+    expect(await screen.findByRole("alertdialog", { name: /^Connect as / })).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Duplicate database" })).not.toBeInTheDocument();
-    const ticket = screen.getByRole("alertdialog", { name: "This PostgreSQL password is still saved." });
+    const ticket = screen.getByRole("alertdialog", { name: /^Connect as / });
     expect(ticket).toHaveTextContent("Redgres can show this password again from the encrypted vault.");
-    expect(ticket).toHaveTextContent("It is not a one-time Redis credential.");
-    expect(ticket).not.toHaveTextContent(/shown now/i);
+    expect(ticket).not.toHaveTextContent(/shown once/i);
     expect(ticket).not.toHaveTextContent(/cannot show the password again/i);
     expect(ticket).not.toHaveTextContent(
       "Update every application using this project user. The previous password stops working.",
@@ -3614,7 +3709,7 @@ describe("App session and login", () => {
         !isPostgresDatabaseDuplicate(String(call[0]), undefined, call[1]),
     );
     expect(listGets.length).toBeGreaterThan(1);
-    fireEvent.click(within(ticket).getByRole("button", { name: "I have copied it — dismiss" }));
+    fireEvent.click(within(ticket).getByRole("button", { name: "Done" }));
     expect(screen.queryByText("canary-pg-duplicate-password-32chars!!")).not.toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "project_a_copy" })).toBeInTheDocument();
     expect(localSet).not.toHaveBeenCalled();
@@ -3895,7 +3990,7 @@ describe("App session and login", () => {
     const dialog = await openDuplicateDatabaseDialog();
     fillDuplicateForm(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Duplicate" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL is unavailable");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer.");
     expect(screen.queryByText(/Duplicating database/)).not.toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
@@ -4005,7 +4100,7 @@ describe("App session and login", () => {
     const dialog = await openDuplicateDatabaseDialog();
     fillDuplicateForm(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Duplicate" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Not found");
+    expect(await screen.findByRole("alert")).toHaveTextContent("This database no longer exists.");
     expect(screen.queryByRole("dialog", { name: "Duplicate database" })).not.toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("should-not-render-duplicate-404");
@@ -4025,7 +4120,7 @@ describe("App session and login", () => {
     const dialog = await openDuplicateDatabaseDialog();
     fillDuplicateForm(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Duplicate" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL is unavailable");
+    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL did not answer.");
     expect(screen.queryByRole("dialog", { name: "Duplicate database" })).not.toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("should-not-render-duplicate-503");
@@ -4075,14 +4170,14 @@ describe("App session and login", () => {
     const submit = within(dialog).getByRole("button", { name: "Duplicate" });
     fireEvent.click(submit);
     await waitFor(() => {
-      expect(submit).toBeDisabled();
+      expect(submit).toHaveAttribute("aria-disabled", "true");
       expect(within(details).getByRole("button", { name: "Duplicate" })).toBeDisabled();
       expect(within(details).getByRole("button", { name: "Rotate" })).toBeDisabled();
       expect(within(details).getByRole("button", { name: "Reveal" })).toBeDisabled();
       expect(within(databasesHeader()).getByRole("button", { name: "Create database" })).toBeDisabled();
     });
     releaseDuplicate();
-    expect(await screen.findByRole("alertdialog", { name: "This PostgreSQL password is still saved." })).toBeInTheDocument();
+    expect(await screen.findByRole("alertdialog", { name: /^Connect as / })).toBeInTheDocument();
   });
 
   it("never POSTs postgres duplicate from the login route", async () => {
@@ -4103,7 +4198,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !isPostgresDatabaseDuplicate(String(call[0]), undefined, call[1]))).toBe(
       true,
@@ -4182,7 +4277,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     await goToDatabases();
-    expect(await screen.findByText("No manageable project databases.")).toBeInTheDocument();
+    expect(await screen.findByText("No project databases yet.")).toBeInTheDocument();
     const header = databasesHeader();
     expect(within(header).getByRole("button", { name: "Create database" })).toBeInTheDocument();
     expect(document.querySelector(".topbar")).not.toBeNull();
@@ -4191,7 +4286,7 @@ describe("App session and login", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("hides Create database while the list is loading", async () => {
+  it("keeps Create database in its place, disabled, while the list is loading", async () => {
     let releaseList: () => void = () => {};
     const blockedList = new Promise<void>((resolve) => {
       releaseList = resolve;
@@ -4209,9 +4304,10 @@ describe("App session and login", () => {
     render(<App />);
     await goToDatabases();
     expect(await screen.findByText("Loading databases.")).toBeInTheDocument();
-    expect(within(databasesHeader()).queryByRole("button", { name: "Create database" })).not.toBeInTheDocument();
+    const create = within(databasesHeader()).getByRole("button", { name: "Create database" });
+    expect(create).toBeDisabled();
     releaseList();
-    expect(await within(databasesHeader()).findByRole("button", { name: "Create database" })).toBeInTheDocument();
+    await waitFor(() => expect(create).toBeEnabled());
   });
 
   it("does not offer Create on the inspector", async () => {
@@ -4270,9 +4366,7 @@ describe("App session and login", () => {
     expect(within(dialog).queryByLabelText("Password")).not.toBeInTheDocument();
     expect(dialog.querySelector("input[type=password]")).toBeNull();
     expect(dialog).toHaveTextContent("Redgres generates the password and saves it in the encrypted vault.");
-    expect(dialog).toHaveTextContent(
-      "Direct 5432 vs pooled 6432; TLS required; PUBLIC CONNECT revoked; 20-connection role limit.",
-    );
+    expect(dialog).toHaveTextContent("Only this user can connect to the database, with up to 20 connections at a time.");
     expect(fetch.mock.calls.every((call) => !isPostgresDatabasesCreate(String(call[0]), call[1]))).toBe(true);
   });
 
@@ -4331,10 +4425,9 @@ describe("App session and login", () => {
     expect(body).not.toHaveProperty("role_password");
     expect(body).not.toHaveProperty("create_role");
     expect(screen.queryByRole("dialog", { name: "Create database" })).not.toBeInTheDocument();
-    const ticket = await screen.findByRole("alertdialog", { name: "This PostgreSQL password is still saved." });
+    const ticket = await screen.findByRole("alertdialog", { name: /^Connect as / });
     expect(ticket).toHaveTextContent("Redgres can show this password again from the encrypted vault.");
-    expect(ticket).toHaveTextContent("It is not a one-time Redis credential.");
-    expect(ticket).not.toHaveTextContent(/shown now/i);
+    expect(ticket).not.toHaveTextContent(/shown once/i);
     expect(ticket).not.toHaveTextContent(
       "Update every application using this project user. The previous password stops working.",
     );
@@ -4350,7 +4443,7 @@ describe("App session and login", () => {
         String(call[0]).endsWith("/api/v1/postgres/databases") && !isPostgresDatabasesCreate(String(call[0]), call[1]),
     );
     expect(listGets.length).toBeGreaterThan(1);
-    fireEvent.click(within(ticket).getByRole("button", { name: "I have copied it — dismiss" }));
+    fireEvent.click(within(ticket).getByRole("button", { name: "Done" }));
     expect(screen.queryByText("canary-pg-create-password-32chars!!")).not.toBeInTheDocument();
     expect(await screen.findByRole("region", { name: "Database details" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "project_a" })).toBeInTheDocument();
@@ -4375,14 +4468,14 @@ describe("App session and login", () => {
     const dialog = await openCreateDatabaseDialog();
     fireEvent.change(within(dialog).getByLabelText("Database name"), { target: { value: "project_a" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
-    expect(await screen.findByRole("alertdialog", { name: "This PostgreSQL password is still saved." })).toBeInTheDocument();
+    expect(await screen.findByRole("alertdialog", { name: /^Connect as / })).toBeInTheDocument();
     const postsBeforeNav = fetch.mock.calls.filter((call) => isPostgresDatabasesCreate(String(call[0]), call[1])).length;
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
     fireEvent.click(
       within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Create database" }),
     );
     expect(screen.queryByRole("dialog", { name: "Create database" })).not.toBeInTheDocument();
-    expect(screen.getByRole("alertdialog", { name: "This PostgreSQL password is still saved." })).toBeInTheDocument();
+    expect(screen.getByRole("alertdialog", { name: /^Connect as / })).toBeInTheDocument();
     expect(screen.getByText("canary-pg-create-password-32chars!!")).toBeInTheDocument();
     expect(fetch.mock.calls.filter((call) => isPostgresDatabasesCreate(String(call[0]), call[1])).length).toBe(
       postsBeforeNav,
@@ -4441,11 +4534,11 @@ describe("App session and login", () => {
   });
 
   it.each([
-    [409, "A PostgreSQL database with this name already exists"],
-    [403, "This PostgreSQL name is protected"],
-    [400, "Invalid database name"],
-    [503, "PostgreSQL is unavailable"],
-  ] as const)("stays on the create dialog for HTTP %s", async (status, message) => {
+    [409, "A PostgreSQL database with this name already exists", "A PostgreSQL database with this name already exists."],
+    [403, "This PostgreSQL name is protected", "This PostgreSQL name is protected."],
+    [400, "Invalid database name", "Invalid database name."],
+    [503, "PostgreSQL is unavailable", "PostgreSQL did not answer."],
+  ] as const)("stays on the create dialog for HTTP %s", async (status, message, shown) => {
     stubFetch((url, init) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: `pg-create-${status}`.padEnd(64, "0") });
@@ -4462,7 +4555,7 @@ describe("App session and login", () => {
     const dialog = await openCreateDatabaseDialog();
     fireEvent.change(within(dialog).getByLabelText("Database name"), { target: { value: "project_a" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(shown);
     expect(screen.getByRole("dialog", { name: "Create database" })).toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
@@ -4507,7 +4600,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !isPostgresDatabasesCreate(String(call[0]), call[1]))).toBe(true);
   });
@@ -4554,7 +4647,7 @@ describe("App session and login", () => {
     expect(fetch.mock.calls.every((call) => !isPostgresDatabasesCreate(String(call[0]), call[1]))).toBe(true);
   });
 
-  it("keeps Redis create tickets as one-time shown now after the PostgreSQL create dialog exists", async () => {
+  it("keeps Redis create tickets as shown once after the PostgreSQL create dialog exists", async () => {
     stubFetch((url, init) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "pg-create-redis".padEnd(64, "0") });
@@ -4578,9 +4671,9 @@ describe("App session and login", () => {
     const dialog = await screen.findByRole("dialog", { name: "Create ACL user" });
     fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "project_a" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
-    const ticket = await screen.findByRole("alertdialog", { name: /shown now/i });
-    expect(ticket).toHaveTextContent(/shown now/i);
-    expect(ticket).not.toHaveTextContent("This PostgreSQL password is still saved.");
+    const ticket = await screen.findByRole("alertdialog", { name: /shown once/i });
+    expect(ticket).toHaveTextContent(/shown once/i);
+    expect(ticket).not.toHaveTextContent("Connect as");
   });
 
   it("clears previous details and ignores a slower first selection", async () => {
@@ -4634,7 +4727,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
     expect(await screen.findByRole("button", { name: /project_a/ })).toBeInTheDocument();
     expect(screen.getByText(longName)).toHaveClass("identifier");
     fireEvent.click(screen.getByRole("button", { name: /project_a/ }));
@@ -4667,11 +4760,11 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    expect(await screen.findByText("No tables.")).toBeInTheDocument();
-    expect(screen.queryByText("Tables are unavailable")).not.toBeInTheDocument();
-    expect(screen.queryByText(/healthy/i)).not.toBeInTheDocument();
+    expect(await screen.findByText(/^This database has no tables yet\./)).toBeInTheDocument();
+    expect(screen.queryByText(/tables cannot be shown/)).not.toBeInTheDocument();
+    expect(within(screen.getByRole("main")).queryByText(/healthy/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/reachable/i)).not.toBeInTheDocument();
   });
 
@@ -4695,11 +4788,11 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     expect(await screen.findByText("owner_a")).toBeInTheDocument();
-    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL is unavailable");
-    expect(screen.queryByText("No tables.")).not.toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL did not answer, so the tables cannot be shown.");
+    expect(screen.queryByText(/has no tables yet/)).not.toBeInTheDocument();
   });
 
   it("warns when the table list is truncated", async () => {
@@ -4723,9 +4816,9 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    expect(await screen.findByText("Table list truncated at 500 tables.")).toBeInTheDocument();
+    expect(await screen.findByText("Only the first 500 tables are listed.")).toBeInTheDocument();
     expect(screen.getByText("items")).toBeInTheDocument();
   });
 
@@ -4784,14 +4877,13 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     expect(await screen.findByText("Loading tables.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /project_b/ }));
     expect(screen.queryByText("stale_items")).not.toBeInTheDocument();
-    expect(await screen.findByText(longTable)).toBeInTheDocument();
-    expect(screen.getByText(longSchema)).toHaveClass("identifier");
-    expect(screen.getByText(longTable)).toHaveClass("identifier");
+    const table = await screen.findByRole("button", { name: `${longSchema}${longTable}` });
+    expect(within(table).getByText(longTable, { exact: false })).toHaveClass("identifier");
     releaseA();
     await waitFor(() => {
       expect(screen.queryByText("stale_items")).not.toBeInTheDocument();
@@ -4810,851 +4902,10 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL is unavailable");
-    expect(screen.queryByText("No manageable project databases.")).not.toBeInTheDocument();
-    expect(within(databasesHeader()).queryByRole("button", { name: "Create database" })).not.toBeInTheDocument();
-  });
-
-  it("loads bounded rows after a table is activated", async () => {
-    const setItem = vi.spyOn(Storage.prototype, "setItem");
-    const fetch = stubFetch((url) => {
-      if (url.includes("/api/v1/session")) {
-        return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "p".repeat(64) });
-      }
-      if (url.endsWith("/api/v1/postgres/databases")) {
-        return jsonResponse(200, { databases: [{ name: "project_a", owner: "owner_a" }], truncated: false });
-      }
-      if (isTablesUrl(url, "project_a")) {
-        return jsonResponse(200, { tables: [{ schema: "public", name: "items" }], truncated: false });
-      }
-      if (isDetailsUrl(url, "project_a")) {
-        return jsonResponse(200, { database: { name: "project_a", owner: "owner_a" } });
-      }
-      if (isRowsUrl(url, "project_a", "public", "items")) {
-        return jsonResponse(200, {
-          columns: ["id", "name", "blob", "note"],
-          rows: [{ id: 1, name: "a", blob: "\\xdead", note: null }],
-          total: 1,
-          offset: 0,
-          limit: 50,
-        });
-      }
-      return unknownApi(url);
-    });
-    render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
-    fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /Schema public Table items/ }));
-    expect(await screen.findByRole("columnheader", { name: "id" })).toBeInTheDocument();
-    expect(screen.getByText("1")).toBeInTheDocument();
-    expect(screen.getByText("a")).toBeInTheDocument();
-    expect(screen.getByText("\\xdead")).toBeInTheDocument();
-    expect(screen.getByText("Null")).toBeInTheDocument();
-    expect(screen.getByText("1–1 of 1")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Back to tables" })).toBeInTheDocument();
-    const rowsCall = fetch.mock.calls.find((call) => String(call[0]).includes("/rows"));
-    expect(rowsCall).toBeDefined();
-    expect(String(rowsCall?.[0])).toBe("/api/v1/postgres/databases/project_a/tables/public/items/rows");
-    expect(setItem).not.toHaveBeenCalled();
-    setItem.mockRestore();
-    fireEvent.click(screen.getByRole("button", { name: "Back to tables" }));
-    expect(screen.queryByRole("region", { name: /Rows for/ })).not.toBeInTheDocument();
-    expect(screen.queryByText("1–1 of 1")).not.toBeInTheDocument();
-  });
-
-  it("renders markup-looking cells as text and keeps q off the location bar", async () => {
-    const hrefBefore = window.location.href;
-    stubFetch((url) => {
-      if (url.includes("/api/v1/session")) {
-        return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "y".repeat(64) });
-      }
-      if (url.endsWith("/api/v1/postgres/databases")) {
-        return jsonResponse(200, { databases: [{ name: "project_a", owner: "owner_a" }], truncated: false });
-      }
-      if (isTablesUrl(url, "project_a")) {
-        return jsonResponse(200, { tables: [{ schema: "public", name: "items" }], truncated: false });
-      }
-      if (isDetailsUrl(url, "project_a")) {
-        return jsonResponse(200, { database: { name: "project_a", owner: "owner_a" } });
-      }
-      if (isRowsUrl(url, "project_a", "public", "items")) {
-        return jsonResponse(200, {
-          columns: ["note"],
-          rows: [{ note: "<img src=x onerror=alert(1)>" }],
-          total: 1,
-          offset: 0,
-          limit: 50,
-        });
-      }
-      return unknownApi(url);
-    });
-    render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
-    fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /Schema public Table items/ }));
-    expect(await screen.findByText("<img src=x onerror=alert(1)>")).toBeInTheDocument();
-    expect(document.querySelector('img[src="x"]')).toBeNull();
-    fireEvent.change(screen.getByLabelText("Search rows"), { target: { value: "tokenish" } });
-    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-    expect(window.location.href).toBe(hrefBefore);
-    expect(window.location.search).not.toMatch(/[?&]q=/);
-  });
-
-  it("shows No rows for an empty existing table", async () => {
-    stubFetch((url) => {
-      if (url.includes("/api/v1/session")) {
-        return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "q".repeat(64) });
-      }
-      if (url.endsWith("/api/v1/postgres/databases")) {
-        return jsonResponse(200, { databases: [{ name: "project_a", owner: "owner_a" }], truncated: false });
-      }
-      if (isTablesUrl(url, "project_a")) {
-        return jsonResponse(200, { tables: [{ schema: "public", name: "items" }], truncated: false });
-      }
-      if (isDetailsUrl(url, "project_a")) {
-        return jsonResponse(200, { database: { name: "project_a", owner: "owner_a" } });
-      }
-      if (isRowsUrl(url, "project_a", "public", "items")) {
-        return jsonResponse(200, { columns: ["id"], rows: [], total: 0, offset: 0, limit: 50 });
-      }
-      return unknownApi(url);
-    });
-    render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
-    fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /Schema public Table items/ }));
-    expect(await screen.findByText("No rows.")).toBeInTheDocument();
-    expect(screen.queryByText("PostgreSQL is unavailable")).not.toBeInTheDocument();
-    expect(screen.queryByText("Not found")).not.toBeInTheDocument();
-    expect(screen.queryByRole("table")).not.toBeInTheDocument();
-  });
-
-  it("shows rows unavailable without an empty healthy grid", async () => {
-    stubFetch((url) => {
-      if (url.includes("/api/v1/session")) {
-        return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "r".repeat(64) });
-      }
-      if (url.endsWith("/api/v1/postgres/databases")) {
-        return jsonResponse(200, { databases: [{ name: "project_a", owner: "owner_a" }], truncated: false });
-      }
-      if (isTablesUrl(url, "project_a")) {
-        return jsonResponse(200, { tables: [{ schema: "public", name: "items" }], truncated: false });
-      }
-      if (isDetailsUrl(url, "project_a")) {
-        return jsonResponse(200, { database: { name: "project_a", owner: "owner_a" } });
-      }
-      if (isRowsUrl(url, "project_a", "public", "items")) {
-        return jsonResponse(503, {
-          error: { code: "dependency_unavailable", message: "PostgreSQL is unavailable" },
-        });
-      }
-      return unknownApi(url);
-    });
-    render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
-    fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /Schema public Table items/ }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL is unavailable");
-    expect(screen.queryByText("No rows.")).not.toBeInTheDocument();
-    expect(screen.queryByRole("table")).not.toBeInTheDocument();
-  });
-
-  it("shows a not-found alert for a missing table without No rows", async () => {
-    stubFetch((url) => {
-      if (url.includes("/api/v1/session")) {
-        return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "s".repeat(64) });
-      }
-      if (url.endsWith("/api/v1/postgres/databases")) {
-        return jsonResponse(200, { databases: [{ name: "project_a", owner: "owner_a" }], truncated: false });
-      }
-      if (isTablesUrl(url, "project_a")) {
-        return jsonResponse(200, { tables: [{ schema: "public", name: "items" }], truncated: false });
-      }
-      if (isDetailsUrl(url, "project_a")) {
-        return jsonResponse(200, { database: { name: "project_a", owner: "owner_a" } });
-      }
-      if (isRowsUrl(url, "project_a", "public", "items")) {
-        return jsonResponse(404, { error: { code: "not_found", message: "Not found" } });
-      }
-      return unknownApi(url);
-    });
-    render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
-    fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /Schema public Table items/ }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Not found");
-    expect(screen.queryByText("No rows.")).not.toBeInTheDocument();
-    expect(screen.queryByRole("table")).not.toBeInTheDocument();
-  });
-
-  it("ignores a slower first row page after table change", async () => {
-    let releaseA: () => void = () => {};
-    const blockedA = new Promise<void>((resolve) => {
-      releaseA = resolve;
-    });
-    stubFetch(async (url, init) => {
-      if (url.includes("/api/v1/session")) {
-        return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "t".repeat(64) });
-      }
-      if (url.endsWith("/api/v1/postgres/databases")) {
-        return jsonResponse(200, { databases: [{ name: "project_a", owner: "owner_a" }], truncated: false });
-      }
-      if (isTablesUrl(url, "project_a")) {
-        return jsonResponse(200, {
-          tables: [
-            { schema: "public", name: "items" },
-            { schema: "public", name: "orders" },
-          ],
-          truncated: false,
-        });
-      }
-      if (isDetailsUrl(url, "project_a")) {
-        return jsonResponse(200, { database: { name: "project_a", owner: "owner_a" } });
-      }
-      if (isRowsUrl(url, "project_a", "public", "items")) {
-        await new Promise<void>((resolve, reject) => {
-          if (init?.signal?.aborted) {
-            reject(new DOMException("The operation was aborted.", "AbortError"));
-            return;
-          }
-          const onAbort = () => {
-            init?.signal?.removeEventListener("abort", onAbort);
-            reject(new DOMException("The operation was aborted.", "AbortError"));
-          };
-          init?.signal?.addEventListener("abort", onAbort);
-          void blockedA.then(() => {
-            init?.signal?.removeEventListener("abort", onAbort);
-            resolve();
-          });
-        });
-        return jsonResponse(200, {
-          columns: ["id"],
-          rows: [{ id: "stale_row" }],
-          total: 1,
-          offset: 0,
-          limit: 50,
-        });
-      }
-      if (isRowsUrl(url, "project_a", "public", "orders")) {
-        return jsonResponse(200, {
-          columns: ["id"],
-          rows: [{ id: "fresh_row" }],
-          total: 1,
-          offset: 0,
-          limit: 50,
-        });
-      }
-      return unknownApi(url);
-    });
-    render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
-    fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /Schema public Table items/ }));
-    expect(await screen.findByText("Loading rows.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Schema public Table orders/ }));
-    expect(screen.queryByText("stale_row")).not.toBeInTheDocument();
-    expect(await screen.findByText("fresh_row")).toBeInTheDocument();
-    releaseA();
-    await waitFor(() => {
-      expect(screen.queryByText("stale_row")).not.toBeInTheDocument();
-    });
-  });
-
-  it("clears selected table and rows when the database changes", async () => {
-    let releaseA: () => void = () => {};
-    const blockedA = new Promise<void>((resolve) => {
-      releaseA = resolve;
-    });
-    stubFetch(async (url, init) => {
-      if (url.includes("/api/v1/session")) {
-        return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "u".repeat(64) });
-      }
-      if (url.endsWith("/api/v1/postgres/databases")) {
-        return jsonResponse(200, {
-          databases: [
-            { name: "project_a", owner: "owner_a" },
-            { name: "project_b", owner: "owner_b" },
-          ],
-          truncated: false,
-        });
-      }
-      if (isTablesUrl(url, "project_a") || isTablesUrl(url, "project_b")) {
-        return jsonResponse(200, { tables: [{ schema: "public", name: "items" }], truncated: false });
-      }
-      if (isDetailsUrl(url, "project_a") || isDetailsUrl(url, "project_b")) {
-        const name = url.includes("project_b") ? "project_b" : "project_a";
-        return jsonResponse(200, { database: { name, owner: name === "project_b" ? "owner_b" : "owner_a" } });
-      }
-      if (isRowsUrl(url, "project_a", "public", "items")) {
-        await new Promise<void>((resolve, reject) => {
-          if (init?.signal?.aborted) {
-            reject(new DOMException("The operation was aborted.", "AbortError"));
-            return;
-          }
-          const onAbort = () => {
-            init?.signal?.removeEventListener("abort", onAbort);
-            reject(new DOMException("The operation was aborted.", "AbortError"));
-          };
-          init?.signal?.addEventListener("abort", onAbort);
-          void blockedA.then(() => {
-            init?.signal?.removeEventListener("abort", onAbort);
-            resolve();
-          });
-        });
-        return jsonResponse(200, {
-          columns: ["secret"],
-          rows: [{ secret: "should-not-paint" }],
-          total: 1,
-          offset: 0,
-          limit: 50,
-        });
-      }
-      return unknownApi(url);
-    });
-    render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
-    fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /Schema public Table items/ }));
-    expect(await screen.findByText("Loading rows.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /project_b/ }));
-    expect(screen.queryByText("should-not-paint")).not.toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: /Rows for/ })).not.toBeInTheDocument();
-    releaseA();
-    await waitFor(() => {
-      expect(screen.queryByText("should-not-paint")).not.toBeInTheDocument();
-    });
-    expect(await screen.findByRole("heading", { name: "project_b" })).toBeInTheDocument();
-    expect(screen.getAllByText("owner_b").length).toBeGreaterThan(0);
-  });
-
-  it("rejects an overlong row search before fetching", async () => {
-    const fetch = stubFetch((url) => {
-      if (url.includes("/api/v1/session")) {
-        return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "v".repeat(64) });
-      }
-      if (url.endsWith("/api/v1/postgres/databases")) {
-        return jsonResponse(200, { databases: [{ name: "project_a", owner: "owner_a" }], truncated: false });
-      }
-      if (isTablesUrl(url, "project_a")) {
-        return jsonResponse(200, { tables: [{ schema: "public", name: "items" }], truncated: false });
-      }
-      if (isDetailsUrl(url, "project_a")) {
-        return jsonResponse(200, { database: { name: "project_a", owner: "owner_a" } });
-      }
-      if (isRowsUrl(url, "project_a", "public", "items")) {
-        return jsonResponse(200, { columns: ["id"], rows: [{ id: 1 }], total: 1, offset: 0, limit: 50 });
-      }
-      return unknownApi(url);
-    });
-    render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
-    fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /Schema public Table items/ }));
-    expect(await screen.findByText("1")).toBeInTheDocument();
-    const before = fetch.mock.calls.filter((call) => String(call[0]).includes("/rows")).length;
-    fireEvent.change(screen.getByLabelText("Search rows"), { target: { value: "🙂" + "x".repeat(128) } });
-    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-    expect(await screen.findByText("Query is too long")).toBeInTheDocument();
-    expect(screen.getByLabelText("Search rows")).toHaveAttribute("aria-invalid", "true");
-    expect(fetch.mock.calls.filter((call) => String(call[0]).includes("/rows"))).toHaveLength(before);
-  });
-
-  it("shows a server query validation error without a healthy grid", async () => {
-    stubFetch((url) => {
-      if (url.includes("/api/v1/session")) {
-        return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "w".repeat(64) });
-      }
-      if (url.endsWith("/api/v1/postgres/databases")) {
-        return jsonResponse(200, { databases: [{ name: "project_a", owner: "owner_a" }], truncated: false });
-      }
-      if (isTablesUrl(url, "project_a")) {
-        return jsonResponse(200, { tables: [{ schema: "public", name: "items" }], truncated: false });
-      }
-      if (isDetailsUrl(url, "project_a")) {
-        return jsonResponse(200, { database: { name: "project_a", owner: "owner_a" } });
-      }
-      if (isRowsUrl(url, "project_a", "public", "items")) {
-        if (url.includes("q=")) {
-          return jsonResponse(400, {
-            error: { code: "validation_error", message: "Query is too long", fields: { q: "too_long" } },
-          });
-        }
-        return jsonResponse(200, { columns: ["id"], rows: [{ id: 1 }], total: 1, offset: 0, limit: 50 });
-      }
-      return unknownApi(url);
-    });
-    render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
-    fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /Schema public Table items/ }));
-    expect(await screen.findByText("1")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Search rows"), { target: { value: "ok" } });
-    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-    expect(await screen.findByText("Query is too long")).toBeInTheDocument();
-    expect(screen.queryByRole("table")).not.toBeInTheDocument();
-  });
-
-  it("requests the next row page from the last response offset and limit", async () => {
-    const fetch = stubFetch((url) => {
-      if (url.includes("/api/v1/session")) {
-        return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "x".repeat(64) });
-      }
-      if (url.endsWith("/api/v1/postgres/databases")) {
-        return jsonResponse(200, { databases: [{ name: "project_a", owner: "owner_a" }], truncated: false });
-      }
-      if (isTablesUrl(url, "project_a")) {
-        return jsonResponse(200, { tables: [{ schema: "public", name: "items" }], truncated: false });
-      }
-      if (isDetailsUrl(url, "project_a")) {
-        return jsonResponse(200, { database: { name: "project_a", owner: "owner_a" } });
-      }
-      if (isRowsUrl(url, "project_a", "public", "items")) {
-        if (url.includes("offset=50")) {
-          return jsonResponse(200, {
-            columns: ["id"],
-            rows: [{ id: "page_two" }],
-            total: 51,
-            offset: 50,
-            limit: 50,
-          });
-        }
-        return jsonResponse(200, {
-          columns: ["id"],
-          rows: [{ id: "page_one" }],
-          total: 51,
-          offset: 0,
-          limit: 50,
-        });
-      }
-      return unknownApi(url);
-    });
-    render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Databases" }));
-    fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /Schema public Table items/ }));
-    expect(await screen.findByText("page_one")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(await screen.findByText("page_two")).toBeInTheDocument();
-    const nextCall = fetch.mock.calls.find((call) => String(call[0]).includes("offset=50"));
-    expect(nextCall).toBeDefined();
-  });
-
-  it("fetches GET primary-key with the row page without CSRF and aborts it on table change", async () => {
-    let releaseItemsPk: () => void = () => {};
-    const blockedItemsPk = new Promise<void>((resolve) => {
-      releaseItemsPk = resolve;
-    });
-    const fetch = stubFetch(async (url, init) => {
-      if (url.includes("/api/v1/session")) {
-        return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "pg-row-pk".padEnd(64, "0") });
-      }
-      if (url.endsWith("/api/v1/postgres/databases")) {
-        return jsonResponse(200, { databases: [{ name: "project_a", owner: "owner_a" }], truncated: false });
-      }
-      if (isTablesUrl(url, "project_a")) {
-        return jsonResponse(200, {
-          tables: [
-            { schema: "public", name: "items" },
-            { schema: "public", name: "orders" },
-          ],
-          truncated: false,
-        });
-      }
-      if (isDetailsUrl(url, "project_a")) {
-        return jsonResponse(200, { database: { name: "project_a", owner: "owner_a" } });
-      }
-      if (isPrimaryKeyUrl(url, "project_a", "public", "items")) {
-        await new Promise<void>((resolve, reject) => {
-          if (init?.signal?.aborted) {
-            reject(new DOMException("The operation was aborted.", "AbortError"));
-            return;
-          }
-          const onAbort = () => {
-            init?.signal?.removeEventListener("abort", onAbort);
-            reject(new DOMException("The operation was aborted.", "AbortError"));
-          };
-          init?.signal?.addEventListener("abort", onAbort);
-          void blockedItemsPk.then(() => {
-            init?.signal?.removeEventListener("abort", onAbort);
-            resolve();
-          });
-        });
-        return jsonResponse(200, { primary_key: ["id"], request_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" });
-      }
-      if (isPrimaryKeyUrl(url, "project_a", "public", "orders")) {
-        return jsonResponse(200, { primary_key: ["order_id", "line_id"], request_id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" });
-      }
-      if (isRowsUrl(url, "project_a", "public", "items")) {
-        return jsonResponse(200, { columns: ["id"], rows: [{ id: "item_row" }], total: 1, offset: 0, limit: 50 });
-      }
-      if (isRowsUrl(url, "project_a", "public", "orders")) {
-        return jsonResponse(200, { columns: ["order_id"], rows: [{ order_id: "order_row" }], total: 1, offset: 0, limit: 50 });
-      }
-      return unknownApi(url);
-    });
-    render(<App />);
-    await openProjectAItems();
-    expect(await screen.findByText("Loading rows.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Schema public Table orders/ }));
-    expect(await screen.findByText("order_row")).toBeInTheDocument();
-    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Delete selected" })).not.toBeInTheDocument();
-    releaseItemsPk();
-    await waitFor(() => {
-      expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-    });
-    const pkCall = fetch.mock.calls.find((call) => isPrimaryKeyUrl(String(call[0]), "project_a", "public", "orders"));
-    expect(pkCall).toBeDefined();
-    expect(String(pkCall?.[0])).toBe(
-      `/api/v1/postgres/databases/${encodeURIComponent("project_a")}/tables/${encodeURIComponent("public")}/${encodeURIComponent("orders")}/primary-key`,
-    );
-    expect(new Headers(pkCall?.[1]?.headers).get("X-CSRF-Token")).toBeNull();
-    expect(String(pkCall?.[1]?.method ?? "GET").toUpperCase()).not.toBe("DELETE");
-  });
-
-  it("shows row checkboxes and a danger Delete selected control only for a single-column primary key", async () => {
-    stubFetch(postgresRowDeleteInspectorFetch("pg-row-pk-one".padEnd(64, "0")));
-    render(<App />);
-    await openProjectAItems();
-    expect(await screen.findByText("alpha")).toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: "Select row 1" })).toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: "Select row 2" })).toBeInTheDocument();
-    const remove = screen.getByRole("button", { name: "Delete selected" });
-    expect(remove).toHaveClass("danger-button");
-    expect(remove.className).not.toMatch(/postgres/);
-    expect(globalsCss).toMatch(/\.danger-button\s*\{[^}]*background:\s*var\(--danger\)/s);
-    expect(globalsCss).not.toMatch(/\.danger-button\s*\{[^}]*var\(--postgres\)/s);
-    expect(remove).toBeDisabled();
-  });
-
-  it("hides checkboxes and Delete selected when the primary key is empty or composite", async () => {
-    stubFetch(
-      postgresRowDeleteInspectorFetch("pg-row-pk-none".padEnd(64, "0"), {
-        tables: [
-          { schema: "public", name: "items" },
-          { schema: "public", name: "orders" },
-        ],
-        pk: (_db, _schema, table) => (table === "orders" ? ["order_id", "line_id"] : []),
-        rows: (_db, _schema, table) =>
-          table === "orders"
-            ? { columns: ["order_id", "line_id"], rows: [{ order_id: 1, line_id: 2 }], total: 1, offset: 0, limit: 50 }
-            : postgresRowPage(),
-      }),
-    );
-    render(<App />);
-    await openProjectAItems();
-    expect(await screen.findByText("alpha")).toBeInTheDocument();
-    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Delete selected" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Schema public Table orders/ }));
-    expect(await screen.findByRole("columnheader", { name: "line_id" })).toBeInTheDocument();
-    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Delete selected" })).not.toBeInTheDocument();
-  });
-
-  it("hides Delete selected while rows are loading", async () => {
-    let releaseRows: () => void = () => {};
-    const blockedRows = new Promise<void>((resolve) => {
-      releaseRows = resolve;
-    });
-    stubFetch(async (url, init) => {
-      const base = postgresRowDeleteInspectorFetch("pg-row-load".padEnd(64, "0"));
-      if (isRowsUrl(url, "project_a", "public", "items") && String(init?.method ?? "").toUpperCase() !== "DELETE") {
-        await blockedRows;
-      }
-      return base(url, init);
-    });
-    render(<App />);
-    await openProjectAItems();
-    expect(await screen.findByText("Loading rows.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Delete selected" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-    releaseRows();
-    expect(await screen.findByRole("button", { name: "Delete selected" })).toBeInTheDocument();
-  });
-
-  it("opens a Delete selected rows dialog with typed table confirmation and owner password", async () => {
-    const fetch = stubFetch(postgresRowDeleteInspectorFetch("pg-row-dialog".padEnd(64, "0")));
-    render(<App />);
-    await openProjectAItems();
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Select row 1" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select row 2" }));
-    const remove = screen.getByRole("button", { name: "Delete selected" });
-    expect(remove).toBeEnabled();
-    fireEvent.click(remove);
-    const dialog = await screen.findByRole("dialog", { name: "Delete selected rows" });
-    expect(dialog).toHaveTextContent(/type the exact table name and owner password/i);
-    expect(dialog).toHaveTextContent("2");
-    expect(dialog).toHaveTextContent("public.items");
-    expect(dialog).toHaveTextContent(/cannot be undone/i);
-    const confirmTable = within(dialog).getByLabelText("Confirm table name");
-    const ownerPassword = within(dialog).getByLabelText("Owner password");
-    expect(confirmTable).toHaveAttribute("autocomplete", "off");
-    expect(ownerPassword).toHaveAttribute("type", "password");
-    expect(ownerPassword).toHaveAttribute("autocomplete", "current-password");
-    const confirm = within(dialog).getByRole("button", { name: "Delete" });
-    expect(confirm).toHaveClass("danger-button");
-    expect(confirm).toBeDisabled();
-    fireEvent.change(confirmTable, { target: { value: "orders" } });
-    fireEvent.change(ownerPassword, { target: { value: "owner-secret-15" } });
-    expect(confirm).toBeDisabled();
-    fireEvent.change(confirmTable, { target: { value: "items" } });
-    fireEvent.change(ownerPassword, { target: { value: "" } });
-    expect(confirm).toBeDisabled();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("dialog", { name: "Delete selected rows" })).not.toBeInTheDocument();
-    expect(fetch.mock.calls.every((call) => !isPostgresRowsDelete(String(call[0]), "project_a", "public", "items", call[1]))).toBe(
-      true,
-    );
-  });
-
-  it("DELETEs selected rows with CSRF, encodeURIComponent, and only the three frozen body fields", async () => {
-    const encodedSchema = "app schema";
-    const encodedTable = "items/v2";
-    const fetch = stubFetch(
-      postgresRowDeleteInspectorFetch("pg-row-csrf".padEnd(64, "0"), {
-        tables: [{ schema: encodedSchema, name: encodedTable }],
-        deleteRows: () => jsonResponse(200, { deleted: 2, request_id: "cccccccccccccccccccccccccccccccc" }),
-      }),
-    );
-    render(<App />);
-    await goToDatabases();
-    fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /Schema app schema Table items\/v2/ }));
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Select row 1" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select row 2" }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete selected" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete selected rows" });
-    fillDeleteRowsDialog(dialog, encodedTable);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
-    await waitFor(() => {
-      expect(
-        fetch.mock.calls.some((call) =>
-          isPostgresRowsDelete(String(call[0]), "project_a", encodedSchema, encodedTable, call[1]),
-        ),
-      ).toBe(true);
-    });
-    const deleteCall = fetch.mock.calls.find((call) =>
-      isPostgresRowsDelete(String(call[0]), "project_a", encodedSchema, encodedTable, call[1]),
-    );
-    expect(deleteCall?.[0]).toBe(
-      `/api/v1/postgres/databases/${encodeURIComponent("project_a")}/tables/${encodeURIComponent(encodedSchema)}/${encodeURIComponent(encodedTable)}/rows`,
-    );
-    expect(new Headers(deleteCall?.[1]?.headers).get("X-CSRF-Token")).toBe("pg-row-csrf".padEnd(64, "0"));
-    const body = JSON.parse(String(deleteCall?.[1]?.body));
-    expect(Object.keys(body).sort()).toEqual(["owner_password", "primary_key_values", "table_confirmation"]);
-    expect(body).toEqual({
-      table_confirmation: encodedTable,
-      owner_password: "owner-secret-15",
-      primary_key_values: [1, 2],
-    });
-    expect(body.primary_key_column).toBeUndefined();
-  });
-
-  it("closes the dialog on delete 200, clears secrets and selection, and reloads the current row page", async () => {
-    const setItem = vi.spyOn(Storage.prototype, "setItem");
-    let deleted = false;
-    const fetch = stubFetch(
-      postgresRowDeleteInspectorFetch("pg-row-200".padEnd(64, "0"), {
-        rows: () =>
-          deleted
-            ? { columns: ["id", "name"], rows: [], total: 0, offset: 0, limit: 50 }
-            : postgresRowPage(),
-        deleteRows: () => {
-          deleted = true;
-          return jsonResponse(200, { deleted: 2, request_id: "dddddddddddddddddddddddddddddddd" });
-        },
-      }),
-    );
-    render(<App />);
-    await openProjectAItems();
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Select row 1" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select row 2" }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete selected" }));
-    fillDeleteRowsDialog(await screen.findByRole("dialog", { name: "Delete selected rows" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Delete selected rows" })).getByRole("button", { name: "Delete" }));
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: "Delete selected rows" })).not.toBeInTheDocument();
-    });
-    expect(await screen.findByText("No rows.")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Owner password")).not.toBeInTheDocument();
-    expect(document.body.textContent).not.toContain("owner-secret-15");
-    expect(screen.queryByRole("checkbox", { name: "Select row 1" })).not.toBeInTheDocument();
-    const rowGets = fetch.mock.calls.filter(
-      (call) =>
-        isRowsUrl(String(call[0]), "project_a", "public", "items") &&
-        String(call[1]?.method ?? "").toUpperCase() !== "DELETE",
-    );
-    expect(rowGets.length).toBeGreaterThan(1);
-    expect(setItem).not.toHaveBeenCalled();
-    setItem.mockRestore();
-  });
-
-  it("stays on the dialog for reauth_required, announces the error, and clears only the password", async () => {
-    stubFetch(
-      postgresRowDeleteInspectorFetch("pg-row-reauth".padEnd(64, "0"), {
-        deleteRows: () =>
-          jsonResponse(403, { error: { code: "reauth_required", message: "Owner password is incorrect" } }),
-      }),
-    );
-    render(<App />);
-    await openProjectAItems();
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Select row 1" }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete selected" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete selected rows" });
-    fillDeleteRowsDialog(dialog);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Owner password is incorrect");
-    expect(screen.getByRole("dialog", { name: "Delete selected rows" })).toBeInTheDocument();
-    expect(within(dialog).getByLabelText("Confirm table name")).toHaveValue("items");
-    expect(within(dialog).getByLabelText("Owner password")).toHaveValue("");
-    expect(within(dialog).getByRole("button", { name: "Delete" })).toBeDisabled();
-  });
-
-  it("shows session-expired copy on row delete 401 and leaves no leftover password", async () => {
-    stubFetch(
-      postgresRowDeleteInspectorFetch("pg-row-401".padEnd(64, "0"), {
-        deleteRows: () => jsonResponse(401, { error: { code: "unauthorized", message: "Authentication required" } }),
-      }),
-    );
-    render(<App />);
-    await openProjectAItems();
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Select row 1" }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete selected" }));
-    fillDeleteRowsDialog(await screen.findByRole("dialog", { name: "Delete selected rows" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Delete selected rows" })).getByRole("button", { name: "Delete" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again to continue.");
-    expect(screen.queryByRole("dialog", { name: "Delete selected rows" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Owner password")).not.toBeInTheDocument();
-    expect(document.body.textContent).not.toContain("owner-secret-15");
-  });
-
-  it("still shows Delete selected when the flag is off and announces Row delete is turned off on 403", async () => {
-    stubFetch(
-      postgresRowDeleteInspectorFetch("pg-row-flag".padEnd(64, "0"), {
-        deleteRows: () => jsonResponse(403, { error: { code: "forbidden", message: "Row delete is turned off." } }),
-      }),
-    );
-    render(<App />);
-    await openProjectAItems();
-    const remove = await screen.findByRole("button", { name: "Delete selected" });
-    expect(remove).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Select row 1" }));
-    fireEvent.click(remove);
-    const dialog = await screen.findByRole("dialog", { name: "Delete selected rows" });
-    fillDeleteRowsDialog(dialog);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Row delete is turned off.");
-    expect(screen.getByRole("dialog", { name: "Delete selected rows" })).toBeInTheDocument();
-  });
-
-  it("disables Delete selected while delete is in flight or a credential ticket is open", async () => {
-    let releaseDelete: () => void = () => {};
-    const blockedDelete = new Promise<void>((resolve) => {
-      releaseDelete = resolve;
-    });
-    stubFetch(async (url, init) => {
-      const base = postgresRowDeleteInspectorFetch("pg-row-busy".padEnd(64, "0"), {
-        connection: postgresConnectionPresent(),
-        details: postgresRotateEligibleDatabase(),
-        deleteRows: async () => {
-          await blockedDelete;
-          return jsonResponse(200, { deleted: 1, request_id: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" });
-        },
-      });
-      if (isConnectionRevealUrl(url, "project_a", init)) {
-        return postgresReveal200();
-      }
-      return base(url, init);
-    });
-    render(<App />);
-    await openProjectAItems();
-    const details = await screen.findByRole("region", { name: "Database details" });
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Select row 1" }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete selected" }));
-    fillDeleteRowsDialog(await screen.findByRole("dialog", { name: "Delete selected rows" }));
-    const confirm = within(screen.getByRole("dialog", { name: "Delete selected rows" })).getByRole("button", {
-      name: "Delete",
-    });
-    fireEvent.click(confirm);
-    await waitFor(() => {
-      expect(confirm).toBeDisabled();
-      expect(screen.getByRole("button", { name: "Delete selected" })).toBeDisabled();
-    });
-    releaseDelete();
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: "Delete selected rows" })).not.toBeInTheDocument();
-    });
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Select row 1" }));
-    fireEvent.click(await within(details).findByRole("button", { name: "Reveal" }));
-    expect(await screen.findByRole("alertdialog", { name: "This PostgreSQL password is still saved." })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Delete selected" })).toBeDisabled();
-  });
-
-  it("clears row selection on database change, table change, Back, and logout without storage", async () => {
-    const setItem = vi.spyOn(Storage.prototype, "setItem");
-    stubFetch(
-      postgresRowDeleteInspectorFetch("pg-row-clear".padEnd(64, "0"), {
-        databases: [
-          { name: "project_a", owner: "owner_a" },
-          { name: "project_b", owner: "owner_b" },
-        ],
-        tables: [
-          { schema: "public", name: "items" },
-          { schema: "public", name: "orders" },
-        ],
-        rows: (_db, _schema, table) =>
-          table === "orders"
-            ? { columns: ["id", "name"], rows: [{ id: 9, name: "order_nine" }], total: 1, offset: 0, limit: 50 }
-            : postgresRowPage(),
-      }),
-    );
-    render(<App />);
-    await openProjectAItems();
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Select row 1" }));
-    expect(screen.getByRole("checkbox", { name: "Select row 1" })).toBeChecked();
-    fireEvent.click(screen.getByRole("button", { name: /Schema public Table orders/ }));
-    expect(await screen.findByText("order_nine")).toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: "Select row 9" })).not.toBeChecked();
-    fireEvent.click(screen.getByRole("button", { name: /Schema public Table items/ }));
-    expect(await screen.findByText("alpha")).toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: "Select row 1" })).not.toBeChecked();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select row 2" }));
-    expect(screen.getByRole("checkbox", { name: "Select row 2" })).toBeChecked();
-    fireEvent.click(screen.getByRole("button", { name: /project_b/ }));
-    expect(await screen.findByRole("heading", { name: "project_b" })).toBeInTheDocument();
-    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /project_a/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /Schema public Table items/ }));
-    expect(await screen.findByRole("checkbox", { name: "Select row 1" })).not.toBeChecked();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select row 1" }));
-    fireEvent.click(screen.getByRole("button", { name: "Back to tables" }));
-    fireEvent.click(await screen.findByRole("button", { name: /Schema public Table items/ }));
-    expect(await screen.findByRole("checkbox", { name: "Select row 1" })).not.toBeChecked();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select row 1" }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete selected" }));
-    fillDeleteRowsDialog(await screen.findByRole("dialog", { name: "Delete selected rows" }));
-    fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
-    expect(await screen.findByLabelText("Username")).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "Delete selected rows" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Owner password")).not.toBeInTheDocument();
-    expect(document.body.textContent).not.toContain("owner-secret-15");
-    expect(setItem).not.toHaveBeenCalled();
-    setItem.mockRestore();
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL did not answer, so the databases cannot be listed.");
+    expect(screen.queryByText("No project databases yet.")).not.toBeInTheDocument();
+    expect(within(databasesHeader()).getByRole("button", { name: "Create database" })).toBeDisabled();
   });
 
   it("never DELETEs postgres rows from the login route", async () => {
@@ -5675,14 +4926,14 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
     expect(
       fetch.mock.calls.every(
         (call) => !isPostgresRowsDelete(String(call[0]), "project_a", "public", "items", call[1]),
       ),
     ).toBe(true);
-    expect(screen.queryByRole("button", { name: "Delete selected" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Delete \d+ row/ })).not.toBeInTheDocument();
   });
 
   it("never DELETEs postgres rows from Security overview", async () => {
@@ -5704,7 +4955,7 @@ describe("App session and login", () => {
     expect(await screen.findByRole("heading", { name: "Security overview" })).toBeInTheDocument();
     const article = screen.getByRole("heading", { name: "Security overview" }).closest("article");
     expect(article).not.toBeNull();
-    expect(within(article as HTMLElement).queryByRole("button", { name: "Delete selected" })).not.toBeInTheDocument();
+    expect(within(article as HTMLElement).queryByRole("button", { name: /^Delete \d+ row/ })).not.toBeInTheDocument();
     expect(
       fetch.mock.calls.every((call) => String(call[1]?.method ?? "").toUpperCase() !== "DELETE" || !String(call[0]).includes("/rows")),
     ).toBe(true);
@@ -5739,15 +4990,15 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     const details = await screen.findByRole("region", { name: "Database details" });
-    const truncate = await within(details).findByRole("button", { name: "Truncate" });
+    const truncate = await within(details).findByRole("button", { name: "Empty tables" });
     expect(truncate).toHaveClass("danger-button");
     expect(truncate.className).not.toMatch(/postgres/);
     expect(globalsCss).toMatch(/\.danger-button\s*\{[^}]*background:\s*var\(--danger\)/s);
     expect(globalsCss).not.toMatch(/\.danger-button\s*\{[^}]*var\(--postgres\)/s);
     expect(within(details).queryByRole("button", { name: "Rotate" })).not.toBeInTheDocument();
     expect(within(details).queryByRole("button", { name: "Duplicate" })).not.toBeInTheDocument();
-    expect(within(databasesHeader()).queryByRole("button", { name: "Truncate" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Delete selected" })).not.toBeInTheDocument();
+    expect(within(databasesHeader()).queryByRole("button", { name: "Empty tables" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Delete \d+ row/ })).not.toBeInTheDocument();
   });
 
   it("hides Truncate while details are loading", async () => {
@@ -5780,9 +5031,9 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     expect(await screen.findByText("Loading details.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Truncate" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Empty tables" })).not.toBeInTheDocument();
     releaseDetails();
-    expect(await screen.findByRole("button", { name: "Truncate" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Empty tables" })).toBeInTheDocument();
   });
 
   it("opens a Truncate project data dialog with typed database confirmation and owner password", async () => {
@@ -5791,21 +5042,19 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     const details = await screen.findByRole("region", { name: "Database details" });
-    fireEvent.click(await within(details).findByRole("button", { name: "Truncate" }));
-    const dialog = await screen.findByRole("dialog", { name: "Truncate project data" });
-    expect(dialog).toHaveTextContent(/type the exact database name and owner password/i);
+    fireEvent.click(await within(details).findByRole("button", { name: "Empty tables" }));
+    const dialog = await screen.findByRole("dialog", { name: "Empty every table?" });
     expect(dialog).toHaveTextContent("project_a");
-    expect(dialog).toHaveTextContent(/tables remain/i);
-    expect(dialog).toHaveTextContent(/the database is not dropped/i);
-    expect(dialog).toHaveTextContent("Sequences owned by those tables restart.");
+    expect(dialog).toHaveTextContent("This removes all rows from all tables in project_a.");
+    expect(dialog).toHaveTextContent("The tables stay, and the sequences they own restart.");
     expect(dialog).toHaveTextContent(/cannot be undone/i);
     expect(dialog).not.toHaveTextContent(/backup/i);
     const confirmDatabase = within(dialog).getByLabelText("Confirm database name");
-    const ownerPassword = within(dialog).getByLabelText("Owner password");
+    const ownerPassword = within(dialog).getByLabelText("Your Redgres password");
     expect(confirmDatabase).toHaveAttribute("autocomplete", "off");
     expect(ownerPassword).toHaveAttribute("type", "password");
     expect(ownerPassword).toHaveAttribute("autocomplete", "current-password");
-    const confirm = within(dialog).getByRole("button", { name: "Confirm Truncate" });
+    const confirm = within(dialog).getByRole("button", { name: "Empty tables" });
     expect(confirm).toHaveClass("danger-button");
     expect(confirm).toBeDisabled();
     fireEvent.change(confirmDatabase, { target: { value: "project_b" } });
@@ -5817,7 +5066,7 @@ describe("App session and login", () => {
     fireEvent.change(ownerPassword, { target: { value: "owner-secret-15" } });
     expect(confirm).toBeEnabled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("dialog", { name: "Truncate project data" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Empty every table?" })).not.toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !isPostgresDatabaseTruncate(String(call[0]), "project_a", call[1]))).toBe(
       true,
     );
@@ -5841,10 +5090,10 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project\/a/ }));
     const details = await screen.findByRole("region", { name: "Database details" });
-    fireEvent.click(await within(details).findByRole("button", { name: "Truncate" }));
-    const dialog = await screen.findByRole("dialog", { name: "Truncate project data" });
+    fireEvent.click(await within(details).findByRole("button", { name: "Empty tables" }));
+    const dialog = await screen.findByRole("dialog", { name: "Empty every table?" });
     fillTruncateDialog(dialog, encodedDb);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm Truncate" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Empty tables" }));
     await waitFor(() => {
       expect(fetch.mock.calls.some((call) => isPostgresDatabaseTruncate(String(call[0]), encodedDb, call[1]))).toBe(
         true,
@@ -5885,18 +5134,18 @@ describe("App session and login", () => {
     await openProjectAItems();
     expect(await screen.findByText("alpha")).toBeInTheDocument();
     const details = screen.getByRole("region", { name: "Database details" });
-    fireEvent.click(within(details).getByRole("button", { name: "Truncate" }));
-    fillTruncateDialog(await screen.findByRole("dialog", { name: "Truncate project data" }));
+    fireEvent.click(within(details).getByRole("button", { name: "Empty tables" }));
+    fillTruncateDialog(await screen.findByRole("dialog", { name: "Empty every table?" }));
     fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Truncate project data" })).getByRole("button", {
-        name: "Confirm Truncate",
+      within(screen.getByRole("dialog", { name: "Empty every table?" })).getByRole("button", {
+        name: "Empty tables",
       }),
     );
     await waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: "Truncate project data" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog", { name: "Empty every table?" })).not.toBeInTheDocument();
     });
-    expect(await screen.findByText("No rows.")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Owner password")).not.toBeInTheDocument();
+    expect(await screen.findByText("This table has no rows.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Your Redgres password")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
     const tableGets = fetch.mock.calls.filter((call) => isTablesUrl(String(call[0]), "project_a"));
     expect(tableGets.length).toBeGreaterThan(1);
@@ -5920,15 +5169,15 @@ describe("App session and login", () => {
     render(<App />);
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Truncate" }));
-    const dialog = await screen.findByRole("dialog", { name: "Truncate project data" });
+    fireEvent.click(await screen.findByRole("button", { name: "Empty tables" }));
+    const dialog = await screen.findByRole("dialog", { name: "Empty every table?" });
     fillTruncateDialog(dialog);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm Truncate" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Owner password is incorrect");
-    expect(screen.getByRole("dialog", { name: "Truncate project data" })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Empty tables" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Your Redgres password is incorrect.");
+    expect(screen.getByRole("dialog", { name: "Empty every table?" })).toBeInTheDocument();
     expect(within(dialog).getByLabelText("Confirm database name")).toHaveValue("project_a");
-    expect(within(dialog).getByLabelText("Owner password")).toHaveValue("");
-    expect(within(dialog).getByRole("button", { name: "Confirm Truncate" })).toBeDisabled();
+    expect(within(dialog).getByLabelText("Your Redgres password")).toHaveValue("");
+    expect(within(dialog).getByRole("button", { name: "Empty tables" })).toBeDisabled();
   });
 
   it("shows session-expired copy on truncate 401 and leaves no leftover password", async () => {
@@ -5940,36 +5189,36 @@ describe("App session and login", () => {
     render(<App />);
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Truncate" }));
-    fillTruncateDialog(await screen.findByRole("dialog", { name: "Truncate project data" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Empty tables" }));
+    fillTruncateDialog(await screen.findByRole("dialog", { name: "Empty every table?" }));
     fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Truncate project data" })).getByRole("button", {
-        name: "Confirm Truncate",
+      within(screen.getByRole("dialog", { name: "Empty every table?" })).getByRole("button", {
+        name: "Empty tables",
       }),
     );
     expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again to continue.");
-    expect(screen.queryByRole("dialog", { name: "Truncate project data" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Owner password")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Empty every table?" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Your Redgres password")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
   });
 
   it("still shows Truncate when the flag is off and announces Truncate is turned off on 403", async () => {
     stubFetch(
       postgresRowDeleteInspectorFetch("pg-trunc-flag".padEnd(64, "0"), {
-        truncate: () => jsonResponse(403, { error: { code: "forbidden", message: "Truncate is turned off." } }),
+        truncate: () => jsonResponse(403, { error: { code: "forbidden", message: "Emptying tables is turned off." } }),
       }),
     );
     render(<App />);
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    const truncate = await screen.findByRole("button", { name: "Truncate" });
+    const truncate = await screen.findByRole("button", { name: "Empty tables" });
     expect(truncate).toBeInTheDocument();
     fireEvent.click(truncate);
-    const dialog = await screen.findByRole("dialog", { name: "Truncate project data" });
+    const dialog = await screen.findByRole("dialog", { name: "Empty every table?" });
     fillTruncateDialog(dialog);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm Truncate" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Truncate is turned off.");
-    expect(screen.getByRole("dialog", { name: "Truncate project data" })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Empty tables" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Emptying tables is turned off.");
+    expect(screen.getByRole("dialog", { name: "Empty every table?" })).toBeInTheDocument();
   });
 
   it("keeps truncated-list and in-progress 409 errors on the dialog", async () => {
@@ -5977,19 +5226,19 @@ describe("App session and login", () => {
       postgresRowDeleteInspectorFetch("pg-trunc-409".padEnd(64, "0"), {
         truncate: () =>
           jsonResponse(409, {
-            error: { code: "conflict", message: "Table list is truncated. Truncate cannot run." },
+            error: { code: "conflict", message: "This database has more tables than Redgres can list, so it cannot empty them all at once." },
           }),
       }),
     );
     render(<App />);
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Truncate" }));
-    const dialog = await screen.findByRole("dialog", { name: "Truncate project data" });
+    fireEvent.click(await screen.findByRole("button", { name: "Empty tables" }));
+    const dialog = await screen.findByRole("dialog", { name: "Empty every table?" });
     fillTruncateDialog(dialog);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm Truncate" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Table list is truncated. Truncate cannot run.");
-    expect(screen.getByRole("dialog", { name: "Truncate project data" })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Empty tables" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("This database has more tables than Redgres can list, so it cannot empty them all at once.");
+    expect(screen.getByRole("dialog", { name: "Empty every table?" })).toBeInTheDocument();
   });
 
   it("disables Truncate while truncate is in flight or a credential ticket is open", async () => {
@@ -6020,23 +5269,23 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     const details = await screen.findByRole("region", { name: "Database details" });
-    fireEvent.click(await within(details).findByRole("button", { name: "Truncate" }));
-    fillTruncateDialog(await screen.findByRole("dialog", { name: "Truncate project data" }));
-    const confirm = within(screen.getByRole("dialog", { name: "Truncate project data" })).getByRole("button", {
-      name: "Confirm Truncate",
+    fireEvent.click(await within(details).findByRole("button", { name: "Empty tables" }));
+    fillTruncateDialog(await screen.findByRole("dialog", { name: "Empty every table?" }));
+    const confirm = within(screen.getByRole("dialog", { name: "Empty every table?" })).getByRole("button", {
+      name: "Empty tables",
     });
     fireEvent.click(confirm);
     await waitFor(() => {
-      expect(confirm).toBeDisabled();
-      expect(within(details).getByRole("button", { name: "Truncate" })).toBeDisabled();
+      expect(confirm).toHaveAttribute("aria-disabled", "true");
+      expect(within(details).getByRole("button", { name: "Empty tables" })).toBeDisabled();
     });
     releaseTruncate();
     await waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: "Truncate project data" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog", { name: "Empty every table?" })).not.toBeInTheDocument();
     });
     fireEvent.click(await within(details).findByRole("button", { name: "Reveal" }));
-    expect(await screen.findByRole("alertdialog", { name: "This PostgreSQL password is still saved." })).toBeInTheDocument();
-    expect(within(details).getByRole("button", { name: "Truncate" })).toBeDisabled();
+    expect(await screen.findByRole("alertdialog", { name: /^Connect as / })).toBeInTheDocument();
+    expect(within(details).getByRole("button", { name: "Empty tables" })).toBeDisabled();
   });
 
   it("clears truncate secrets on database change, Back, and logout without storage", async () => {
@@ -6051,28 +5300,29 @@ describe("App session and login", () => {
     );
     render(<App />);
     await openProjectAItems();
-    fireEvent.click(screen.getByRole("button", { name: "Truncate" }));
-    fillTruncateDialog(await screen.findByRole("dialog", { name: "Truncate project data" }));
+    fireEvent.click(screen.getByRole("button", { name: "Empty tables" }));
+    fillTruncateDialog(await screen.findByRole("dialog", { name: "Empty every table?" }));
     fireEvent.click(screen.getByRole("button", { name: /project_b/ }));
     expect(await screen.findByRole("heading", { name: "project_b" })).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "Truncate project data" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Owner password")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Empty every table?" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Your Redgres password")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
     fireEvent.click(screen.getByRole("button", { name: /project_a/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /Schema public Table items/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Truncate" }));
-    fillTruncateDialog(await screen.findByRole("dialog", { name: "Truncate project data" }));
-    fireEvent.click(screen.getByRole("button", { name: "Back to tables" }));
-    expect(screen.queryByRole("dialog", { name: "Truncate project data" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Owner password")).not.toBeInTheDocument();
-    fireEvent.click(await screen.findByRole("button", { name: /Schema public Table items/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Truncate" }));
-    fillTruncateDialog(await screen.findByRole("dialog", { name: "Truncate project data" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^items/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Empty tables" }));
+    fillTruncateDialog(await screen.findByRole("dialog", { name: "Empty every table?" }));
+    fireEvent.click(screen.getByRole("button", { name: "All databases" }));
+    expect(screen.queryByRole("dialog", { name: "Empty every table?" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Your Redgres password")).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^items/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Empty tables" }));
+    fillTruncateDialog(await screen.findByRole("dialog", { name: "Empty every table?" }));
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "Truncate project data" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Owner password")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Empty every table?" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Your Redgres password")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
     expect(setItem).not.toHaveBeenCalled();
     setItem.mockRestore();
@@ -6096,12 +5346,12 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !isPostgresDatabaseTruncate(String(call[0]), undefined, call[1]))).toBe(
       true,
     );
-    expect(screen.queryByRole("button", { name: "Truncate" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Empty tables" })).not.toBeInTheDocument();
   });
 
   it("never POSTs postgres truncate from Security overview", async () => {
@@ -6123,7 +5373,7 @@ describe("App session and login", () => {
     expect(await screen.findByRole("heading", { name: "Security overview" })).toBeInTheDocument();
     const article = screen.getByRole("heading", { name: "Security overview" }).closest("article");
     expect(article).not.toBeNull();
-    expect(within(article as HTMLElement).queryByRole("button", { name: "Truncate" })).not.toBeInTheDocument();
+    expect(within(article as HTMLElement).queryByRole("button", { name: "Empty tables" })).not.toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !isPostgresDatabaseTruncate(String(call[0]), undefined, call[1]))).toBe(
       true,
     );
@@ -6156,16 +5406,16 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     const details = await screen.findByRole("region", { name: "Database details" });
-    const drop = await within(details).findByRole("button", { name: "Drop" });
+    const drop = await within(details).findByRole("button", { name: "Delete database" });
     expect(drop).toHaveClass("danger-button");
     expect(drop.className).not.toMatch(/postgres/);
     expect(globalsCss).toMatch(/\.danger-button\s*\{[^}]*background:\s*var\(--danger\)/s);
     expect(globalsCss).not.toMatch(/\.danger-button\s*\{[^}]*var\(--postgres\)/s);
-    expect(within(details).getByRole("button", { name: "Truncate" })).toBeInTheDocument();
+    expect(within(details).getByRole("button", { name: "Empty tables" })).toBeInTheDocument();
     expect(within(details).queryByRole("button", { name: "Rotate" })).not.toBeInTheDocument();
     expect(within(details).queryByRole("button", { name: "Duplicate" })).not.toBeInTheDocument();
-    expect(within(databasesHeader()).queryByRole("button", { name: "Drop" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Delete selected" })).not.toBeInTheDocument();
+    expect(within(databasesHeader()).queryByRole("button", { name: "Delete database" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Delete \d+ row/ })).not.toBeInTheDocument();
   });
 
   it("hides Drop while details are loading", async () => {
@@ -6198,9 +5448,9 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     expect(await screen.findByText("Loading details.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Drop" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete database" })).not.toBeInTheDocument();
     releaseDetails();
-    expect(await screen.findByRole("button", { name: "Drop" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Delete database" })).toBeInTheDocument();
   });
 
   it("keeps Drop database distinct from Truncate project data", async () => {
@@ -6209,15 +5459,15 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     const details = await screen.findByRole("region", { name: "Database details" });
-    fireEvent.click(await within(details).findByRole("button", { name: "Drop" }));
-    const dropDialog = await screen.findByRole("dialog", { name: "Drop database" });
+    fireEvent.click(await within(details).findByRole("button", { name: "Delete database" }));
+    const dropDialog = await screen.findByRole("dialog", { name: "Delete this database?" });
     expect(dropDialog).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "Truncate project data" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Empty every table?" })).not.toBeInTheDocument();
     fireEvent.click(within(dropDialog).getByRole("button", { name: "Cancel" }));
-    fireEvent.click(within(details).getByRole("button", { name: "Truncate" }));
-    const truncateDialog = await screen.findByRole("dialog", { name: "Truncate project data" });
+    fireEvent.click(within(details).getByRole("button", { name: "Empty tables" }));
+    const truncateDialog = await screen.findByRole("dialog", { name: "Empty every table?" });
     expect(truncateDialog).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "Drop database" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Delete this database?" })).not.toBeInTheDocument();
   });
 
   it("opens a Drop database dialog with typed database confirmation, owner password, and frozen copy", async () => {
@@ -6226,22 +5476,22 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     const details = await screen.findByRole("region", { name: "Database details" });
-    fireEvent.click(await within(details).findByRole("button", { name: "Drop" }));
-    const dialog = await screen.findByRole("dialog", { name: "Drop database" });
-    expect(dialog).toHaveTextContent(/type the exact database name and owner password/i);
+    fireEvent.click(await within(details).findByRole("button", { name: "Delete database" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete this database?" });
     expect(dialog).toHaveTextContent("project_a");
-    expect(dialog).toHaveTextContent(/permanently deletes/i);
-    expect(dialog).toHaveTextContent(/active connections are terminated/i);
-    expect(dialog).toHaveTextContent(/only if it owns no other database/i);
+    expect(dialog).toHaveTextContent("This deletes project_a and everything in it.");
+    expect(dialog).toHaveTextContent("Open connections are closed.");
+    expect(dialog).toHaveTextContent("Its user is removed too, unless it owns another database.");
     expect(dialog).toHaveTextContent(/cannot be undone/i);
-    expect(dialog).toHaveTextContent("Recovery requires a valid external backup.");
+    // The requirement is known before the dialog opens, not from a refusal.
+    expect(details).toHaveTextContent("Needs a backup from the last 24 hours that passed its restore test and was copied off this server.");
     expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
     const confirmDatabase = within(dialog).getByLabelText("Confirm database name");
-    const ownerPassword = within(dialog).getByLabelText("Owner password");
+    const ownerPassword = within(dialog).getByLabelText("Your Redgres password");
     expect(confirmDatabase).toHaveAttribute("autocomplete", "off");
     expect(ownerPassword).toHaveAttribute("type", "password");
     expect(ownerPassword).toHaveAttribute("autocomplete", "current-password");
-    const confirm = within(dialog).getByRole("button", { name: "Confirm Drop" });
+    const confirm = within(dialog).getByRole("button", { name: "Delete database" });
     expect(confirm).toHaveClass("danger-button");
     expect(confirm).toBeDisabled();
     fireEvent.change(confirmDatabase, { target: { value: "project_b" } });
@@ -6253,7 +5503,7 @@ describe("App session and login", () => {
     fireEvent.change(ownerPassword, { target: { value: "owner-secret-15" } });
     expect(confirm).toBeEnabled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("dialog", { name: "Drop database" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Delete this database?" })).not.toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !isPostgresDatabaseDrop(String(call[0]), "project_a", call[1]))).toBe(true);
   });
 
@@ -6273,10 +5523,10 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project\/a/ }));
     const details = await screen.findByRole("region", { name: "Database details" });
-    fireEvent.click(await within(details).findByRole("button", { name: "Drop" }));
-    const dialog = await screen.findByRole("dialog", { name: "Drop database" });
+    fireEvent.click(await within(details).findByRole("button", { name: "Delete database" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete this database?" });
     fillDropDialog(dialog, encodedDb);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm Drop" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete database" }));
     await waitFor(() => {
       expect(fetch.mock.calls.some((call) => isPostgresDatabaseDrop(String(call[0]), encodedDb, call[1]))).toBe(true);
     });
@@ -6325,22 +5575,22 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     const details = await screen.findByRole("region", { name: "Database details" });
-    fireEvent.click(await within(details).findByRole("button", { name: "Drop" }));
-    fillDropDialog(await screen.findByRole("dialog", { name: "Drop database" }));
+    fireEvent.click(await within(details).findByRole("button", { name: "Delete database" }));
+    fillDropDialog(await screen.findByRole("dialog", { name: "Delete this database?" }));
     fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Drop database" })).getByRole("button", {
-        name: "Confirm Drop",
+      within(screen.getByRole("dialog", { name: "Delete this database?" })).getByRole("button", {
+        name: "Delete database",
       }),
     );
     await waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: "Drop database" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog", { name: "Delete this database?" })).not.toBeInTheDocument();
     });
     await waitFor(() => {
       expect(screen.queryByRole("region", { name: "Database details" })).not.toBeInTheDocument();
     });
     expect(screen.queryByRole("button", { name: /project_a/ })).not.toBeInTheDocument();
     expect(await screen.findByRole("button", { name: /project_b/ })).toBeInTheDocument();
-    expect(screen.queryByLabelText("Owner password")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Your Redgres password")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
     const listGets = fetch.mock.calls.filter(
       (call) =>
@@ -6362,15 +5612,15 @@ describe("App session and login", () => {
     render(<App />);
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Drop" }));
-    const dialog = await screen.findByRole("dialog", { name: "Drop database" });
+    fireEvent.click(await screen.findByRole("button", { name: "Delete database" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete this database?" });
     fillDropDialog(dialog);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm Drop" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Owner password is incorrect");
-    expect(screen.getByRole("dialog", { name: "Drop database" })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete database" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Your Redgres password is incorrect.");
+    expect(screen.getByRole("dialog", { name: "Delete this database?" })).toBeInTheDocument();
     expect(within(dialog).getByLabelText("Confirm database name")).toHaveValue("project_a");
-    expect(within(dialog).getByLabelText("Owner password")).toHaveValue("");
-    expect(within(dialog).getByRole("button", { name: "Confirm Drop" })).toBeDisabled();
+    expect(within(dialog).getByLabelText("Your Redgres password")).toHaveValue("");
+    expect(within(dialog).getByRole("button", { name: "Delete database" })).toBeDisabled();
   });
 
   it("shows session-expired copy on drop 401 and leaves no leftover password", async () => {
@@ -6382,36 +5632,36 @@ describe("App session and login", () => {
     render(<App />);
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Drop" }));
-    fillDropDialog(await screen.findByRole("dialog", { name: "Drop database" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete database" }));
+    fillDropDialog(await screen.findByRole("dialog", { name: "Delete this database?" }));
     fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Drop database" })).getByRole("button", {
-        name: "Confirm Drop",
+      within(screen.getByRole("dialog", { name: "Delete this database?" })).getByRole("button", {
+        name: "Delete database",
       }),
     );
     expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again to continue.");
-    expect(screen.queryByRole("dialog", { name: "Drop database" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Owner password")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Delete this database?" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Your Redgres password")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
   });
 
   it("still shows Drop when the flag is off and announces Drop is turned off on 403", async () => {
     stubFetch(
       postgresRowDeleteInspectorFetch("pg-drop-flag".padEnd(64, "0"), {
-        drop: () => jsonResponse(403, { error: { code: "forbidden", message: "Drop is turned off." } }),
+        drop: () => jsonResponse(403, { error: { code: "forbidden", message: "Deleting databases is turned off." } }),
       }),
     );
     render(<App />);
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    const drop = await screen.findByRole("button", { name: "Drop" });
+    const drop = await screen.findByRole("button", { name: "Delete database" });
     expect(drop).toBeInTheDocument();
     fireEvent.click(drop);
-    const dialog = await screen.findByRole("dialog", { name: "Drop database" });
+    const dialog = await screen.findByRole("dialog", { name: "Delete this database?" });
     fillDropDialog(dialog);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm Drop" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Drop is turned off.");
-    expect(screen.getByRole("dialog", { name: "Drop database" })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete database" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Deleting databases is turned off.");
+    expect(screen.getByRole("dialog", { name: "Delete this database?" })).toBeInTheDocument();
   });
 
   it("keeps drop in-progress 409 errors on the dialog", async () => {
@@ -6419,19 +5669,19 @@ describe("App session and login", () => {
       postgresRowDeleteInspectorFetch("pg-drop-409".padEnd(64, "0"), {
         drop: () =>
           jsonResponse(409, {
-            error: { code: "operation_in_progress", message: "A drop is already in progress." },
+            error: { code: "operation_in_progress", message: "The database is already being deleted." },
           }),
       }),
     );
     render(<App />);
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Drop" }));
-    const dialog = await screen.findByRole("dialog", { name: "Drop database" });
+    fireEvent.click(await screen.findByRole("button", { name: "Delete database" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete this database?" });
     fillDropDialog(dialog);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm Drop" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("A drop is already in progress.");
-    expect(screen.getByRole("dialog", { name: "Drop database" })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete database" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("The database is already being deleted.");
+    expect(screen.getByRole("dialog", { name: "Delete this database?" })).toBeInTheDocument();
   });
 
   it("disables Truncate while drop is in flight and Drop while truncate is in flight or a credential ticket is open", async () => {
@@ -6450,7 +5700,7 @@ describe("App session and login", () => {
         drop: async () => {
           await blockedDrop;
           return jsonResponse(409, {
-            error: { code: "operation_in_progress", message: "A drop is already in progress." },
+            error: { code: "operation_in_progress", message: "The database is already being deleted." },
           });
         },
         truncate: async () => {
@@ -6472,44 +5722,44 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     const details = await screen.findByRole("region", { name: "Database details" });
-    fireEvent.click(await within(details).findByRole("button", { name: "Drop" }));
-    fillDropDialog(await screen.findByRole("dialog", { name: "Drop database" }));
-    const confirmDrop = within(screen.getByRole("dialog", { name: "Drop database" })).getByRole("button", {
-      name: "Confirm Drop",
+    fireEvent.click(await within(details).findByRole("button", { name: "Delete database" }));
+    fillDropDialog(await screen.findByRole("dialog", { name: "Delete this database?" }));
+    const confirmDrop = within(screen.getByRole("dialog", { name: "Delete this database?" })).getByRole("button", {
+      name: "Delete database",
     });
     fireEvent.click(confirmDrop);
     await waitFor(() => {
-      expect(confirmDrop).toBeDisabled();
-      expect(within(details).getByRole("button", { name: "Drop" })).toBeDisabled();
-      expect(within(details).getByRole("button", { name: "Truncate" })).toBeDisabled();
+      expect(confirmDrop).toHaveAttribute("aria-disabled", "true");
+      expect(within(details).getByRole("button", { name: "Delete database" })).toBeDisabled();
+      expect(within(details).getByRole("button", { name: "Empty tables" })).toBeDisabled();
     });
     releaseDrop();
     await waitFor(() => {
-      expect(within(screen.getByRole("dialog", { name: "Drop database" })).getByRole("alert")).toHaveTextContent(
-        "A drop is already in progress.",
+      expect(within(screen.getByRole("dialog", { name: "Delete this database?" })).getByRole("alert")).toHaveTextContent(
+        "The database is already being deleted.",
       );
     });
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Drop database" })).getByRole("button", { name: "Cancel" }));
-    fireEvent.click(within(details).getByRole("button", { name: "Truncate" }));
-    fillTruncateDialog(await screen.findByRole("dialog", { name: "Truncate project data" }));
-    const confirmTruncate = within(screen.getByRole("dialog", { name: "Truncate project data" })).getByRole(
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Delete this database?" })).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(within(details).getByRole("button", { name: "Empty tables" }));
+    fillTruncateDialog(await screen.findByRole("dialog", { name: "Empty every table?" }));
+    const confirmTruncate = within(screen.getByRole("dialog", { name: "Empty every table?" })).getByRole(
       "button",
-      { name: "Confirm Truncate" },
+      { name: "Empty tables" },
     );
     fireEvent.click(confirmTruncate);
     await waitFor(() => {
-      expect(confirmTruncate).toBeDisabled();
-      expect(within(details).getByRole("button", { name: "Truncate" })).toBeDisabled();
-      expect(within(details).getByRole("button", { name: "Drop" })).toBeDisabled();
+      expect(confirmTruncate).toHaveAttribute("aria-disabled", "true");
+      expect(within(details).getByRole("button", { name: "Empty tables" })).toBeDisabled();
+      expect(within(details).getByRole("button", { name: "Delete database" })).toBeDisabled();
     });
     releaseTruncate();
     await waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: "Truncate project data" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog", { name: "Empty every table?" })).not.toBeInTheDocument();
     });
     fireEvent.click(await within(details).findByRole("button", { name: "Reveal" }));
-    expect(await screen.findByRole("alertdialog", { name: "This PostgreSQL password is still saved." })).toBeInTheDocument();
-    expect(within(details).getByRole("button", { name: "Drop" })).toBeDisabled();
-    expect(within(details).getByRole("button", { name: "Truncate" })).toBeDisabled();
+    expect(await screen.findByRole("alertdialog", { name: /^Connect as / })).toBeInTheDocument();
+    expect(within(details).getByRole("button", { name: "Delete database" })).toBeDisabled();
+    expect(within(details).getByRole("button", { name: "Empty tables" })).toBeDisabled();
   });
 
   it("clears drop secrets on database change, Back, and logout without storage", async () => {
@@ -6524,28 +5774,29 @@ describe("App session and login", () => {
     );
     render(<App />);
     await openProjectAItems();
-    fireEvent.click(screen.getByRole("button", { name: "Drop" }));
-    fillDropDialog(await screen.findByRole("dialog", { name: "Drop database" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete database" }));
+    fillDropDialog(await screen.findByRole("dialog", { name: "Delete this database?" }));
     fireEvent.click(screen.getByRole("button", { name: /project_b/ }));
     expect(await screen.findByRole("heading", { name: "project_b" })).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "Drop database" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Owner password")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Delete this database?" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Your Redgres password")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
     fireEvent.click(screen.getByRole("button", { name: /project_a/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /Schema public Table items/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Drop" }));
-    fillDropDialog(await screen.findByRole("dialog", { name: "Drop database" }));
-    fireEvent.click(screen.getByRole("button", { name: "Back to tables" }));
-    expect(screen.queryByRole("dialog", { name: "Drop database" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Owner password")).not.toBeInTheDocument();
-    fireEvent.click(await screen.findByRole("button", { name: /Schema public Table items/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Drop" }));
-    fillDropDialog(await screen.findByRole("dialog", { name: "Drop database" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^items/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete database" }));
+    fillDropDialog(await screen.findByRole("dialog", { name: "Delete this database?" }));
+    fireEvent.click(screen.getByRole("button", { name: "All databases" }));
+    expect(screen.queryByRole("dialog", { name: "Delete this database?" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Your Redgres password")).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^items/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete database" }));
+    fillDropDialog(await screen.findByRole("dialog", { name: "Delete this database?" }));
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "Drop database" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Owner password")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Delete this database?" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Your Redgres password")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
     expect(setItem).not.toHaveBeenCalled();
     setItem.mockRestore();
@@ -6569,10 +5820,10 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !isPostgresDatabaseDrop(String(call[0]), undefined, call[1]))).toBe(true);
-    expect(screen.queryByRole("button", { name: "Drop" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete database" })).not.toBeInTheDocument();
   });
 
   it("never DELETEs a postgres database from Security overview", async () => {
@@ -6594,7 +5845,7 @@ describe("App session and login", () => {
     expect(await screen.findByRole("heading", { name: "Security overview" })).toBeInTheDocument();
     const article = screen.getByRole("heading", { name: "Security overview" }).closest("article");
     expect(article).not.toBeNull();
-    expect(within(article as HTMLElement).queryByRole("button", { name: "Drop" })).not.toBeInTheDocument();
+    expect(within(article as HTMLElement).queryByRole("button", { name: "Delete database" })).not.toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !isPostgresDatabaseDrop(String(call[0]), undefined, call[1]))).toBe(true);
   });
 
@@ -6728,15 +5979,16 @@ describe("App session and login", () => {
     const postgresCells = within(rows[1] as HTMLElement).getAllByRole("cell");
     expect(postgresCells[0]).toHaveTextContent("postgres");
     expect(postgresCells[0].querySelector(".identifier.bidi-isolate")).not.toBeNull();
-    expect(postgresCells[2]).toHaveTextContent("Protected");
-    expect(postgresCells[3]).toHaveTextContent("No");
-    expect(postgresCells[4]).toHaveTextContent("Yes");
+    expect(postgresCells[0]).toHaveTextContent("Protected");
+    expect(postgresCells[2]).toHaveTextContent("No");
+    // A superuser can do the rest too, so the other three are not repeated.
+    expect(postgresCells[3]).toHaveTextContent(/^Log in, Superuser$/);
     const projectCells = within(rows[2] as HTMLElement).getAllByRole("cell");
     expect(projectCells[0]).toHaveTextContent("project_a");
     expect(projectCells[0].querySelector(".identifier.bidi-isolate")).not.toBeNull();
-    expect(projectCells[2]).not.toHaveTextContent("Protected");
-    expect(projectCells[3]).toHaveTextContent("Yes");
-    expect(projectCells[4]).toHaveTextContent("No");
+    expect(projectCells[0]).not.toHaveTextContent("Protected");
+    expect(projectCells[2]).toHaveTextContent("Yes");
+    expect(projectCells[3]).toHaveTextContent(/^Log in$/);
     const article = screen.getByRole("heading", { name: "Security overview" }).closest("article");
     expect(article).not.toBeNull();
     expect(within(article as HTMLElement).queryByRole("button", { name: /rotate/i })).not.toBeInTheDocument();
@@ -6761,7 +6013,7 @@ describe("App session and login", () => {
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     goToSecurityOverview();
     expect(await screen.findByRole("heading", { name: "Security overview" })).toBeInTheDocument();
-    expect(screen.getByText(/Rotation is not available/)).toBeInTheDocument();
+    expect(screen.getByText(/Who can reach each database/)).toBeInTheDocument();
 
     const table = screen.getByRole("table", { name: "Database security" });
     const rows = within(table).getAllByRole("row");
@@ -6842,7 +6094,7 @@ describe("App session and login", () => {
     expect(screen.queryByText("Saved credential")).not.toBeInTheDocument();
     expect(screen.queryByText("Not available")).not.toBeInTheDocument();
     expect(screen.queryByText(/not loaded in this slice/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/Passwords are not revealed/)).toBeInTheDocument();
+    expect(within(screen.getByRole("main")).queryByRole("button", { name: /reveal/i })).not.toBeInTheDocument();
     const article = screen.getByRole("heading", { name: "Security overview" }).closest("article");
     expect(article).not.toBeNull();
     expect(within(article as HTMLElement).queryByRole("button", { name: /reveal/i })).not.toBeInTheDocument();
@@ -6909,7 +6161,7 @@ describe("App session and login", () => {
     expect(factValue("Saved credential")).toHaveTextContent("Not available");
     expect(screen.queryByText("Missing vault entries")).not.toBeInTheDocument();
     expect(screen.queryByText(/not loaded in this slice/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/Passwords are not revealed/)).toBeInTheDocument();
+    expect(within(screen.getByRole("main")).queryByRole("button", { name: /reveal/i })).not.toBeInTheDocument();
     expectNoVaultReasonCopy();
   });
 
@@ -6988,7 +6240,7 @@ describe("App session and login", () => {
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     goToSecurityOverview();
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Security overview truncated at 500 databases or connection groups.",
+      "Only the first 500 databases and connection groups are shown.",
     );
     expect(screen.getByRole("table", { name: "Database security" })).toBeInTheDocument();
   });
@@ -7011,7 +6263,7 @@ describe("App session and login", () => {
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     goToSecurityOverview();
-    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL is unavailable");
+    expect(await screen.findByRole("alert")).toHaveTextContent("PostgreSQL did not answer, so it is not known who can reach the databases.");
     expect(screen.queryByText("No databases.")).not.toBeInTheDocument();
     expect(screen.queryByText("No connection groups.")).not.toBeInTheDocument();
     expect(screen.queryByRole("table", { name: "Database security" })).not.toBeInTheDocument();
@@ -7088,7 +6340,7 @@ describe("App session and login", () => {
     expect(screen.queryByText("Saved credential")).not.toBeInTheDocument();
     expect(screen.queryByText("Not available")).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(screen.queryByText("PostgreSQL is unavailable")).not.toBeInTheDocument();
+    expect(screen.queryByText(/did not answer/)).not.toBeInTheDocument();
     expect(screen.queryByRole("table", { name: "Database security" })).not.toBeInTheDocument();
     expect(screen.queryByRole("table", { name: "Connection groups" })).not.toBeInTheDocument();
   });
@@ -7129,7 +6381,7 @@ describe("App session and login", () => {
     expect(screen.getAllByText("project_a").length).toBeGreaterThan(0);
     expect(localSet).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Security overview" })).not.toBeInTheDocument();
     expect(screen.queryByText("project_a")).not.toBeInTheDocument();
@@ -7169,7 +6421,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     expect(await screen.findByRole("heading", { name: "Audit" })).toBeInTheDocument();
     expect(await screen.findByRole("table", { name: "Audit events" })).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Audit events" })).toBeInTheDocument();
@@ -7188,7 +6440,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     expect(await screen.findByRole("table", { name: "Audit events" })).toBeInTheDocument();
     const auditCalls = fetch.mock.calls.map((call) => String(call[0])).filter((url) => isAuditUrl(url));
     expect(auditCalls[0]).toBe("/api/v1/audit?limit=8");
@@ -7219,7 +6471,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     expect(await screen.findAllByText("page-one")).not.toHaveLength(0);
     expect(screen.getByRole("button", { name: "Older" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Older" }));
@@ -7248,8 +6500,8 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Audit history is unavailable. Try again.");
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so the audit log cannot be shown.");
     expect(screen.getByRole("button", { name: "Older" })).toBeDisabled();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
@@ -7271,8 +6523,8 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Audit history is unavailable. Try again.");
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so the audit log cannot be shown.");
     expect(screen.getByRole("button", { name: "Older" })).toBeDisabled();
   });
 
@@ -7308,7 +6560,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     expect(await screen.findAllByText("newest")).not.toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Older" }));
     expect(await screen.findAllByText("middle")).not.toHaveLength(0);
@@ -7348,7 +6600,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     const table = await screen.findByRole("table", { name: "Audit events" });
     const tableText = table.textContent ?? "";
     expect(tableText.indexOf("first-shown")).toBeLessThan(tableText.indexOf("second-shown"));
@@ -7382,7 +6634,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     expect(await screen.findByRole("table", { name: "Audit events" })).toBeInTheDocument();
     const forbidden = ["\u200E", "\u200F", "\u061C", "\u202A", "\u202B", "\u202C", "\u202D", "\u202E", "\u2066", "\u2067", "\u2068", "\u2069"];
     const text = document.body.textContent ?? "";
@@ -7417,7 +6669,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     expect(await screen.findAllByText("<img src=x onerror=alert(1)>")).not.toHaveLength(0);
     expect(document.querySelector('img[src="x"]')).toBeNull();
   });
@@ -7438,14 +6690,12 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
-    const stamp = await screen.findAllByText(/2026-08-25T04:11:09\.123456789Z/);
-    expect(stamp.length).toBeGreaterThan(0);
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
+    expect(await screen.findAllByText("25 Aug 2026, 04:11:09 UTC")).not.toHaveLength(0);
     const time = document.querySelector("time");
     expect(time).toHaveAttribute("dateTime", "2026-08-25T04:11:09.123456789Z");
-    expect(time).toHaveTextContent("2026-08-25T04:11:09.123456789Z");
+    expect(time).toHaveAttribute("title", "2026-08-25T04:11:09.123456789Z");
     expect(time?.textContent).toContain("UTC");
-    expect(time).toHaveClass("identifier");
     expect(document.body.textContent ?? "").not.toMatch(/\b(?:AM|PM)\b/);
     expect(time?.textContent ?? "").not.toContain("/");
   });
@@ -7466,7 +6716,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     expect(await screen.findAllByText("Not recorded")).not.toHaveLength(0);
     expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(3);
     expect(screen.queryByText("Null")).not.toBeInTheDocument();
@@ -7484,29 +6734,29 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
-    expect(await screen.findByText(/tunnel connector/)).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
+    expect(await screen.findByText(/that of the browser or the program/)).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Source address" })).toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "Client IP" })).not.toBeInTheDocument();
   });
 
-  it("shows a session-expired alert without an empty audit log (AC-10)", async () => {
+  it("returns to sign-in without an empty audit log when the session expired (AC-10)", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "audit-m".padEnd(64, "0") });
       }
-      if (isAuditUrl(url)) {
+      if (isAuditUrl(url) && !isCompactAuditUrl(url)) {
         return jsonResponse(401, { error: { code: "unauthorized", message: "Authentication required" } });
       }
       return unknownApi(url);
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again to continue.");
     expect(screen.queryByText("No audit events.")).not.toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Username")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Username")).toBeInTheDocument();
   });
 
   it("recovers from a bad cursor without echoing the submitted value (AC-10)", async () => {
@@ -7532,10 +6782,10 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     expect(await screen.findAllByText("page-one")).not.toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Older" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("This audit page could not be loaded. Return to the newest events.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("This page of the audit log is not there any more. Go back to the newest events.");
     expect(screen.getByRole("button", { name: "Newest" })).toBeEnabled();
     expect(document.body.textContent ?? "").not.toContain(submitted);
     expect(screen.queryByText("No audit events.")).not.toBeInTheDocument();
@@ -7555,8 +6805,8 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Control-plane storage is unavailable");
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres could not reach its own data, so the audit log cannot be shown.");
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.queryByText("No audit events.")).not.toBeInTheDocument();
   });
@@ -7573,10 +6823,10 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Audit history is unavailable. Try again.");
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so the audit log cannot be shown.");
     expect(screen.queryByText("No audit events.")).not.toBeInTheDocument();
-    expect(screen.queryByText("Control-plane storage is unavailable")).not.toBeInTheDocument();
+    expect(screen.queryByText(/could not reach its own data/)).not.toBeInTheDocument();
   });
 
   it("shows empty audit history only after a successful empty page (AC-11)", async () => {
@@ -7591,7 +6841,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     expect(await screen.findByText("No audit events.")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
@@ -7625,14 +6875,14 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     expect(await screen.findAllByText("visible-audit-actor")).not.toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Older" }));
     expect(await screen.findAllByText("older-audit-actor")).not.toHaveLength(0);
     expect(setItem).not.toHaveBeenCalled();
     expect(window.location.search).not.toMatch(/cursor/);
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByText("visible-audit-actor")).not.toBeInTheDocument();
     expect(screen.queryByText("older-audit-actor")).not.toBeInTheDocument();
@@ -7657,7 +6907,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Audit" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Audit" }));
     const table = await screen.findByRole("table", { name: "Audit events" });
     expect(within(table).getByText(actor)).toHaveClass("identifier");
     expect(within(table).getByText(requestId)).toHaveClass("identifier");
@@ -7668,7 +6918,7 @@ describe("App session and login", () => {
     expect(page?.querySelector(".service-rail-redis")).toBeNull();
   });
 
-  it("shows PgBouncer as Not configured from the default disconnected status", async () => {
+  it("shows PgBouncer as Not set up from the default disconnected status", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "status-pgb-noconf".padEnd(64, "0") });
@@ -7676,9 +6926,9 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    expect(await screen.findByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(await screen.findByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
     expect(screen.queryByLabelText("PgBouncer: Not connected")).not.toBeInTheDocument();
-    const pgbouncerDefault = screen.getByLabelText("PgBouncer: Not configured");
+    const pgbouncerDefault = screen.getByLabelText("PgBouncer: Not set up");
     expect(within(pgbouncerDefault).queryByText("Version")).not.toBeInTheDocument();
     expect(within(pgbouncerDefault).queryByText("Ops/s")).not.toBeInTheDocument();
     expect(within(pgbouncerDefault).queryByText("Metrics unavailable")).not.toBeInTheDocument();
@@ -7755,11 +7005,11 @@ describe("App session and login", () => {
     expect(fetch.mock.calls.every((call) => !isStatusUrl(String(call[0])))).toBe(true);
     expect(fetch.mock.calls.every((call) => !isAuditUrl(String(call[0])))).toBe(true);
     expect(fetch.mock.calls.every((call) => !String(call[0]).includes("/api/v1/healthz"))).toBe(true);
-    expect(screen.queryByLabelText("PgBouncer: Not configured")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("PgBouncer: Not set up")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("PgBouncer: Not connected")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Tool links: Not configured")).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "RedisInsight" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Tool links: Not set up")).not.toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
   });
 
   it("does not persist Overview status in localStorage or sessionStorage", async () => {
@@ -7774,12 +7024,12 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    expect(await screen.findByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(await screen.findByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
     expect(localSet).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
-    expect(screen.queryByLabelText("PgBouncer: Not configured")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("PgBouncer: Not set up")).not.toBeInTheDocument();
     expect(localSet).not.toHaveBeenCalled();
     localSet.mockRestore();
   });
@@ -7839,8 +7089,8 @@ describe("App session and login", () => {
     const quickCreate = await screen.findByRole("region", { name: "Quick create" });
     fireEvent.click(within(quickCreate).getByRole("button", { name: "Create database" }));
     const firstDialog = await screen.findByRole("dialog", { name: "Create database" });
-    expect(screen.getByText("PostgreSQL · Databases")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Databases" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("heading", { name: "Databases", level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Databases" })).toHaveAttribute("aria-current", "page");
     fireEvent.keyDown(firstDialog, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "Create database" })).not.toBeInTheDocument();
     const header = screen.getByRole("heading", { name: "Databases" }).closest("header");
@@ -7889,10 +7139,10 @@ describe("App session and login", () => {
     fireEvent.click(within(quickCreate).getByRole("button", { name: "Create database" }));
     expect(await screen.findByRole("heading", { name: "Databases" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Create database" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+    fireEvent.click(screen.getByRole("link", { name: "Overview" }));
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     releaseFirstList();
-    fireEvent.click(screen.getByRole("button", { name: "Databases" }));
+    fireEvent.click(screen.getByRole("link", { name: "Databases" }));
     expect(await screen.findByRole("heading", { name: "Databases" })).toBeInTheDocument();
     expect(
       await within(screen.getByRole("main")).findByRole("button", { name: "Create database" }),
@@ -7934,15 +7184,13 @@ describe("App session and login", () => {
     const sidebar = await screen.findByRole("complementary", { name: "Redgres" });
     const topbar = document.querySelector<HTMLElement>(".topbar");
     expect(topbar).not.toBeNull();
-    expect(within(sidebar).getByLabelText("Aggregate health: Checking health")).toBeInTheDocument();
-    expect(within(topbar as HTMLElement).getByLabelText("Aggregate health: Checking health")).toBeInTheDocument();
+    expect(within(topbar as HTMLElement).getByLabelText("Checking health. Open Health and backups")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Quick create" })).not.toBeInTheDocument();
-    fireEvent.click(within(sidebar).getByRole("button", { name: "Databases" }));
+    fireEvent.click(within(sidebar).getByRole("link", { name: "Databases" }));
     expect(await screen.findByRole("heading", { name: "Databases" })).toBeInTheDocument();
     expect(statusSignal?.aborted).toBe(false);
     releaseStatus();
-    expect(await within(sidebar).findByLabelText("Aggregate health: Healthy")).toBeInTheDocument();
-    expect(within(topbar as HTMLElement).getByLabelText("Aggregate health: Healthy")).toBeInTheDocument();
+    expect(await within(topbar as HTMLElement).findByLabelText("Health: Healthy. Open Health and backups")).toBeInTheDocument();
     expect(fetch.mock.calls.filter((call) => isStatusUrl(String(call[0])))).toHaveLength(1);
   });
 
@@ -7957,24 +7205,23 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    expect(await screen.findByRole("heading", { name: "Redgres state" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Redgres state: Reachable")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Redgres state: Reachable")).toBeInTheDocument();
     expect(screen.getByLabelText("PostgreSQL direct: Unavailable")).toBeInTheDocument();
     expect(screen.getByLabelText("Redis: Reachable")).toBeInTheDocument();
     expect(screen.getAllByText("Reachable").length).toBeGreaterThan(1);
     expect(screen.getByText("Unavailable")).toBeInTheDocument();
-    expect(screen.getByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
-    const pgbouncer = screen.getByLabelText("PgBouncer: Not configured");
+    expect(screen.getByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
+    const pgbouncer = screen.getByLabelText("PgBouncer: Not set up");
     expect(pgbouncer).not.toHaveClass("status-card-postgres");
     expect(pgbouncer).not.toHaveClass("status-card-redis");
     expect(pgbouncer.querySelector(".service-rail-postgres")).toBeNull();
     expect(pgbouncer.querySelector(".service-rail-redis")).toBeNull();
     expect(screen.getByRole("heading", { name: "Redis" })).toBeInTheDocument();
     expect(screen.queryByText("Adapters are not connected in this release slice.")).not.toBeInTheDocument();
-    expect(screen.getByText("Independent component status.")).toBeInTheDocument();
+    expect(screen.getByText("PostgreSQL direct did not answer the last check. The rest keeps working.")).toBeInTheDocument();
   });
 
-  it("summarizes mixed component status as degraded in the sidebar footer", async () => {
+  it("summarizes mixed component status as degraded in the top bar", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "footer-degraded".padEnd(64, "0") });
@@ -7985,14 +7232,13 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    const sidebar = await screen.findByRole("complementary", { name: "Redgres" });
-    const aggregate = await within(sidebar).findByLabelText("Aggregate health: Degraded");
+    const aggregate = await screen.findByLabelText("Health: Degraded. Open Health and backups");
     expect(aggregate).toHaveTextContent("Degraded");
     expect(aggregate).toHaveClass("aggregate-health-degraded");
     expect(aggregate).not.toHaveTextContent(/host|dsn|url/i);
   });
 
-  it("summarizes healthy probes without treating optional tool links as a health failure", async () => {
+  it("summarizes healthy probes without treating a service nobody set up as a health failure", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "footer-healthy".padEnd(64, "0") });
@@ -8002,7 +7248,7 @@ describe("App session and login", () => {
           components: [
             { id: "redgres_state", state: "ok" },
             { id: "postgres_direct", state: "ok" },
-            { id: "pgbouncer", state: "ok" },
+            { id: "pgbouncer", state: "not_configured" },
             { id: "redis", state: "ok" },
             { id: "tool_links", state: "not_configured" },
           ],
@@ -8012,8 +7258,7 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    const sidebar = await screen.findByRole("complementary", { name: "Redgres" });
-    expect(await within(sidebar).findByLabelText("Aggregate health: Healthy")).toHaveClass(
+    expect(await screen.findByLabelText("Health: Healthy. Open Health and backups")).toHaveClass(
       "aggregate-health-healthy",
     );
   });
@@ -8029,9 +7274,8 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    const sidebar = await screen.findByRole("complementary", { name: "Redgres" });
-    expect(await screen.findByRole("alert")).toHaveTextContent("Component status is unavailable. Try again.");
-    expect(await within(sidebar).findByLabelText("Aggregate health: Health unavailable")).toHaveClass(
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so it is not known what is running.");
+    expect(await screen.findByLabelText("Health: No answer. Open Health and backups")).toHaveClass(
       "aggregate-health-unavailable",
     );
     expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();
@@ -8039,7 +7283,7 @@ describe("App session and login", () => {
     expect(screen.queryByRole("region", { name: "Quick create" })).not.toBeInTheDocument();
   });
 
-  it("shows a session-expired Overview alert without status cards", async () => {
+  it("returns to sign-in without status cards when the session expired", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "status-b".padEnd(64, "0") });
@@ -8052,11 +7296,10 @@ describe("App session and login", () => {
     render(<App />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again to continue.");
     expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Username")).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "RedisInsight" })).not.toBeInTheDocument();
-    const sidebar = screen.getByRole("complementary", { name: "Redgres" });
-    expect(within(sidebar).getByLabelText("Aggregate health: Health unavailable")).toBeInTheDocument();
+    expect(screen.getByLabelText("Username")).toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "Redgres" })).not.toBeInTheDocument();
   });
 
   it("shows a generic Overview alert when status fetch throws", async () => {
@@ -8070,7 +7313,7 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Component status is unavailable. Try again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so it is not known what is running.");
     expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Redis" })).not.toBeInTheDocument();
   });
@@ -8094,7 +7337,7 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Component status is unavailable. Try again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so it is not known what is running.");
     expect(screen.queryByRole("heading", { name: "Redis" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Recent audit" })).not.toBeInTheDocument();
   });
@@ -8130,12 +7373,14 @@ describe("App session and login", () => {
     });
     render(<App />);
     expect(await screen.findByText("Loading component status.")).toHaveAttribute("role", "status");
-    const sidebar = screen.getByRole("complementary", { name: "Redgres" });
-    expect(within(sidebar).getByLabelText("Aggregate health: Checking health")).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Checking health. Open Health and backups")).toBeInTheDocument();
+    // The parts of the server are known; how they are is not, and the page says nothing about it.
+    expect(screen.getByRole("heading", { name: "Redgres state" }).closest("[inert]")).not.toBeNull();
+    expect(screen.queryByText(/^(Reachable|Unavailable|Not set up)$/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Redgres state:/)).not.toBeInTheDocument();
     release();
     expect(await screen.findByLabelText("Redgres state: Reachable")).toBeInTheDocument();
-    expect(within(sidebar).getByLabelText("Aggregate health: Degraded")).toBeInTheDocument();
+    expect(screen.getByLabelText("Health: Degraded. Open Health and backups")).toBeInTheDocument();
     expect(screen.queryByText("Loading component status.")).not.toBeInTheDocument();
   });
 
@@ -8182,7 +7427,7 @@ describe("App session and login", () => {
     render(<App />);
     expect(await screen.findByLabelText("PostgreSQL direct: Unavailable")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByLabelText("PostgreSQL direct: Unavailable")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();
@@ -8257,14 +7502,10 @@ describe("App session and login", () => {
     expect(region?.querySelector(".service-rail-redis")).toBeNull();
     expect(region?.querySelector(".audit-stack")).toBeNull();
     expect(region?.querySelector(".audit-grid")).toBeNull();
-    const list = region?.querySelector(".overview-recent-audit-list");
+    const list = region?.querySelector(".recent-audit");
     expect(list).not.toBeNull();
     const listText = list?.textContent ?? "";
     expect(listText.indexOf("newer-action")).toBeLessThan(listText.indexOf("older-action"));
-    expect(listText).toContain("When");
-    expect(listText).toContain("Action");
-    expect(listText).toContain("Target");
-    expect(listText).toContain("Outcome");
     expect(within(region as HTMLElement).getByText("newer-action")).toHaveClass("bidi-isolate");
     expect(within(region as HTMLElement).getByText("failure")).toHaveClass("bidi-isolate");
     const target = within(region as HTMLElement).getByText(/shown-target/);
@@ -8272,12 +7513,11 @@ describe("App session and login", () => {
     expect(target).toHaveClass("identifier");
     expect(target.textContent).toContain("\uFFFD");
     expect(target.textContent).not.toContain("\u202E");
-    const stamp = within(region as HTMLElement).getByText(/2026-08-25T04:11:09\.123456789Z/);
+    const stamp = within(region as HTMLElement).getByText("25 Aug 2026, 04:11:09 UTC");
     expect(stamp.tagName).toBe("TIME");
     expect(stamp).toHaveClass("bidi-isolate");
-    expect(stamp).toHaveClass("identifier");
     expect(stamp).toHaveAttribute("dateTime", "2026-08-25T04:11:09.123456789Z");
-    expect(stamp.textContent).toContain("UTC");
+    expect(stamp).toHaveAttribute("title", "2026-08-25T04:11:09.123456789Z");
     expect(within(region as HTMLElement).getByText("Not recorded")).toHaveClass("visually-hidden");
     expect(screen.queryByText("hidden-actor")).not.toBeInTheDocument();
     expect(screen.queryByText("also-hidden")).not.toBeInTheDocument();
@@ -8341,7 +7581,7 @@ describe("App session and login", () => {
     expect(screen.queryByText("Loading recent audit.")).not.toBeInTheDocument();
   });
 
-  it("keeps Overview status cards when compact audit returns 401", async () => {
+  it("returns to sign-in when the compact audit request finds the session expired", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "ov-audit-401".padEnd(64, "0") });
@@ -8355,14 +7595,9 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    expect(await screen.findByLabelText("Redgres state: Reachable")).toBeInTheDocument();
-    expect(screen.getByLabelText("PostgreSQL direct: Unavailable")).toBeInTheDocument();
-    expect(screen.getByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
-    expect(screen.getByLabelText("Redis: Reachable")).toBeInTheDocument();
-    expect(screen.getByLabelText("Tool links: Not configured")).toBeInTheDocument();
     expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again to continue.");
     expect(screen.queryByText("No audit events.")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Username")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Username")).toBeInTheDocument();
   });
 
   it("keeps Overview status cards when compact audit returns 503", async () => {
@@ -8383,10 +7618,10 @@ describe("App session and login", () => {
     render(<App />);
     expect(await screen.findByLabelText("Redgres state: Reachable")).toBeInTheDocument();
     expect(screen.getByLabelText("PostgreSQL direct: Unavailable")).toBeInTheDocument();
-    expect(screen.getByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(screen.getByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
     expect(screen.getByLabelText("Redis: Reachable")).toBeInTheDocument();
-    expect(screen.getByLabelText("Tool links: Not configured")).toBeInTheDocument();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Control-plane storage is unavailable");
+    expect(screen.getByLabelText("Tool links: Not set up")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres could not reach its own data, so the last events cannot be shown.");
     expect(screen.queryByText("No audit events.")).not.toBeInTheDocument();
   });
 
@@ -8406,12 +7641,12 @@ describe("App session and login", () => {
     render(<App />);
     expect(await screen.findByLabelText("Redgres state: Reachable")).toBeInTheDocument();
     expect(screen.getByLabelText("PostgreSQL direct: Unavailable")).toBeInTheDocument();
-    expect(screen.getByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(screen.getByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
     expect(screen.getByLabelText("Redis: Reachable")).toBeInTheDocument();
-    expect(screen.getByLabelText("Tool links: Not configured")).toBeInTheDocument();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Audit history is unavailable. Try again.");
+    expect(screen.getByLabelText("Tool links: Not set up")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so the last events cannot be shown.");
     expect(screen.queryByText("No audit events.")).not.toBeInTheDocument();
-    expect(screen.queryByText("Control-plane storage is unavailable")).not.toBeInTheDocument();
+    expect(screen.queryByText(/could not reach its own data/)).not.toBeInTheDocument();
   });
 
   it("hides compact audit when Overview status is 401", async () => {
@@ -8453,7 +7688,7 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Component status is unavailable. Try again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so it is not known what is running.");
     expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Recent audit" })).not.toBeInTheDocument();
     expect(screen.queryByText("must-not-paint-audit")).not.toBeInTheDocument();
@@ -8482,7 +7717,7 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Component status is unavailable. Try again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so it is not known what is running.");
     expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Recent audit" })).not.toBeInTheDocument();
     expect(screen.queryByText("must-not-paint-audit")).not.toBeInTheDocument();
@@ -8551,7 +7786,7 @@ describe("App session and login", () => {
     expect(await screen.findByText("Loading recent audit.")).toHaveAttribute("role", "status");
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
     fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Documentation" }),
+      within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Documentation" }),
     );
     expect(await screen.findByRole("heading", { name: "Documentation" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Recent audit" })).not.toBeInTheDocument();
@@ -8580,7 +7815,7 @@ describe("App session and login", () => {
     render(<App />);
     expect(await screen.findByText("logout-audit-action")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByText("logout-audit-action")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Recent audit" })).not.toBeInTheDocument();
@@ -8605,7 +7840,7 @@ describe("App session and login", () => {
     localSet.mockRestore();
   });
 
-  it("GETs compact audit on System Expert tools then does not GET /audit from Documentation, Permission presets, Databases, or ACL users", async () => {
+  it("GETs the audit log on pgAdmin but not from Health and backups, Documentation, Permission presets, Databases, or ACL users", async () => {
     const fetch = stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "ov-audit-leave".padEnd(64, "0") });
@@ -8626,17 +7861,20 @@ describe("App session and login", () => {
     const countAfterOverview = fetch.mock.calls.filter((call) => isAuditUrl(String(call[0]))).length;
     expect(countAfterOverview).toBe(1);
     goToSystem();
-    expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.queryByText("Loading component status.")).not.toBeInTheDocument();
     });
+    expect(fetch.mock.calls.filter((call) => isAuditUrl(String(call[0]))).length).toBe(countAfterOverview);
+    goToTool("pgAdmin");
+    expect(await screen.findByRole("heading", { name: "pgAdmin", level: 1 })).toBeInTheDocument();
     await waitFor(() => {
       expect(fetch.mock.calls.filter((call) => isAuditUrl(String(call[0]))).length).toBe(countAfterOverview + 1);
     });
-    const countAfterSystem = fetch.mock.calls.filter((call) => isAuditUrl(String(call[0]))).length;
+    const countAfterTools = fetch.mock.calls.filter((call) => isAuditUrl(String(call[0]))).length;
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
     fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Documentation" }),
+      within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Documentation" }),
     );
     expect(await screen.findByRole("heading", { name: "Documentation" })).toBeInTheDocument();
     goToPermissionPresets();
@@ -8645,10 +7883,11 @@ describe("App session and login", () => {
     expect(await screen.findByRole("heading", { name: "Databases" })).toBeInTheDocument();
     goToAclUsers();
     expect(await screen.findByRole("heading", { name: "ACL users" })).toBeInTheDocument();
-    expect(fetch.mock.calls.filter((call) => isAuditUrl(String(call[0]))).length).toBe(countAfterSystem);
-    expect(fetch.mock.calls.filter((call) => isAuditUrl(String(call[0]))).every((call) => isCompactAuditUrl(String(call[0])))).toBe(
-      true,
-    );
+    expect(fetch.mock.calls.filter((call) => isAuditUrl(String(call[0]))).length).toBe(countAfterTools);
+    expect(fetch.mock.calls.map((call) => String(call[0])).filter(isAuditUrl)).toEqual([
+      "/api/v1/audit?limit=8",
+      "/api/v1/audit?limit=100",
+    ]);
   });
 
   it("paints no tool link anchors when session omits tool_links and status is not_configured", async () => {
@@ -8659,9 +7898,9 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    expect(await screen.findByLabelText("Tool links: Not configured")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "RedisInsight" })).not.toBeInTheDocument();
+    expect(await screen.findByLabelText("Tool links: Not set up")).toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
   });
 
   it("paints no tool link anchors when session tool_links is empty", async () => {
@@ -8676,9 +7915,9 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    expect(await screen.findByLabelText("Tool links: Not configured")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "RedisInsight" })).not.toBeInTheDocument();
+    expect(await screen.findByLabelText("Tool links: Not set up")).toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
   });
 
   it("renders a pgAdmin anchor when only that href is configured", async () => {
@@ -8699,7 +7938,7 @@ describe("App session and login", () => {
     const card = await screen.findByLabelText("Tool links: Reachable");
     expect(within(card).getByRole("button", { name: "Open pgAdmin" })).toBeInTheDocument();
     expect(within(card).queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
-    expect(within(card).queryByRole("button", { name: "Open RedisInsight" })).not.toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Open Redis Insight" })).not.toBeInTheDocument();
   });
 
   it("renders pgAdmin and RedisInsight anchors with opener isolation when both hrefs are configured", async () => {
@@ -8722,9 +7961,9 @@ describe("App session and login", () => {
     render(<App />);
     const card = await screen.findByLabelText("Tool links: Reachable");
     expect(within(card).getByRole("button", { name: "Open pgAdmin" })).toBeInTheDocument();
-    expect(within(card).getByRole("button", { name: "Open RedisInsight" })).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Open Redis Insight" })).toBeInTheDocument();
     expect(within(card).queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
-    expect(within(card).queryByRole("link", { name: "RedisInsight" })).not.toBeInTheDocument();
+    expect(within(card).queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
   });
 
   it("does not persist tool link hrefs in localStorage or sessionStorage", async () => {
@@ -8752,12 +7991,12 @@ describe("App session and login", () => {
     expect(await screen.findByRole("button", { name: "Open pgAdmin" })).toBeInTheDocument();
     expect(localSet).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open pgAdmin" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Open RedisInsight" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "RedisInsight" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open Redis Insight" })).not.toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
     expect(localSet).not.toHaveBeenCalled();
     localSet.mockRestore();
   });
@@ -8825,9 +8064,9 @@ describe("App session and login", () => {
     expect(fetch.mock.calls.every((call) => !String(call[0]).includes("/api/v1/healthz"))).toBe(true);
     fireEvent.change(screen.getByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "Open pgAdmin" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open RedisInsight" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open Redis Insight" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "admin" })).toBeInTheDocument();
     const urls = fetch.mock.calls.map((call) => String(call[0]));
     const loginIndex = urls.findIndex((url) => url.includes("/api/v1/auth/login"));
@@ -8839,9 +8078,9 @@ describe("App session and login", () => {
     expect(sessionAfterLogin).toBeGreaterThan(loginIndex);
     expect(statusIndex).toBeGreaterThan(sessionAfterLogin);
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
   });
 
   it("rejects an unknown Overview component state as a malformed envelope", async () => {
@@ -8864,7 +8103,7 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Component status is unavailable. Try again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so it is not known what is running.");
     expect(screen.queryByLabelText("Redgres state: Unavailable")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "PgBouncer" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Recent audit" })).not.toBeInTheDocument();
@@ -8909,7 +8148,7 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Component status is unavailable. Try again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so it is not known what is running.");
     expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();
   });
 
@@ -8936,10 +8175,10 @@ describe("App session and login", () => {
     const card = await screen.findByLabelText("Redis: Unavailable");
     expect(card).toHaveClass("status-card-redis");
     expect(screen.getByLabelText("PostgreSQL direct: Reachable")).toBeInTheDocument();
-    expect(screen.getByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(screen.getByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
   });
 
-  it("shows Redis as Not configured from not_configured", async () => {
+  it("shows Redis as Not set up from not_configured", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "status-redis-noconf".padEnd(64, "0") });
@@ -8959,9 +8198,9 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    expect(await screen.findByLabelText("Redis: Not configured")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Redis: Not set up")).toBeInTheDocument();
     expect(screen.getByLabelText("PostgreSQL direct: Reachable")).toBeInTheDocument();
-    expect(screen.getByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(screen.getByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
   });
 
   it("shows Redis as Reachable when redis is ok", async () => {
@@ -8986,7 +8225,7 @@ describe("App session and login", () => {
     render(<App />);
     expect(await screen.findByLabelText("Redis: Reachable")).toBeInTheDocument();
     expect(screen.getByLabelText("PostgreSQL direct: Reachable")).toBeInTheDocument();
-    expect(screen.getByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(screen.getByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
   });
 
   it("shows Redis metrics when /status and /redis/status are both ok", async () => {
@@ -9014,7 +8253,7 @@ describe("App session and login", () => {
     expect(within(redis).getByText("Clients")).toBeInTheDocument();
     expect(within(redis).getByText("4")).toHaveClass("metric");
     expect(within(redis).getByText("Used / max memory")).toBeInTheDocument();
-    expect(within(redis).getByText("1.0 MiB / Unlimited")).toHaveClass("metric");
+    expect(within(redis).getByText("1.0 MB / Unlimited")).toHaveClass("metric");
     expect(within(redis).getByText("Ops/s")).toBeInTheDocument();
     expect(within(redis).getByText("12")).toHaveClass("metric");
     expect(within(redis).getByText("DB size")).toBeInTheDocument();
@@ -9022,8 +8261,8 @@ describe("App session and login", () => {
     expect(within(redis).getByText("Latency")).toBeInTheDocument();
     expect(within(redis).getByText("1.25 ms")).toHaveClass("metric");
     expect(screen.queryByText("Metrics unavailable")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
-    const pgbouncer = screen.getByLabelText("PgBouncer: Not configured");
+    expect(screen.getByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
+    const pgbouncer = screen.getByLabelText("PgBouncer: Not set up");
     expect(within(pgbouncer).queryByText("Version")).not.toBeInTheDocument();
     expect(within(pgbouncer).queryByText("Ops/s")).not.toBeInTheDocument();
     expect(within(pgbouncer).queryByText("Used / max memory")).not.toBeInTheDocument();
@@ -9061,7 +8300,7 @@ describe("App session and login", () => {
     expect(within(redis).queryByText("Permission denied")).not.toBeInTheDocument();
     expect(within(redis).queryByText("Unreachable")).not.toBeInTheDocument();
     expect(within(redis).queryByText("Ops/s")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(screen.getByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
   });
 
   it("shows Permission denied from /redis/status permission_denied", async () => {
@@ -9166,12 +8405,12 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    const redis = await screen.findByLabelText("Redis: Not configured");
+    const redis = await screen.findByLabelText("Redis: Not set up");
     expect(within(redis).queryByText("Version")).not.toBeInTheDocument();
     expect(within(redis).queryByText("Uptime")).not.toBeInTheDocument();
     expect(within(redis).queryByText("Ops/s")).not.toBeInTheDocument();
     expect(within(redis).queryByText("Metrics unavailable")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(screen.getByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
   });
 
   it("keeps PostgreSQL cards when /redis/status fails alone", async () => {
@@ -9193,7 +8432,7 @@ describe("App session and login", () => {
     expect(within(redis).getByText("Metrics unavailable")).toBeInTheDocument();
     expect(within(redis).queryByText("Ops/s")).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(screen.getByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
   });
 
   it("does not render a canary secret from /redis/status", async () => {
@@ -9235,7 +8474,7 @@ describe("App session and login", () => {
     expect(within(postgres).queryByText("Ops/s")).not.toBeInTheDocument();
     expect(within(postgres).queryByText("8.2.1")).not.toBeInTheDocument();
     expect(within(redis).getByText("8.2.1")).toBeInTheDocument();
-    expect(within(redis).getByText("1.0 MiB / Unlimited")).toBeInTheDocument();
+    expect(within(redis).getByText("1.0 MB / Unlimited")).toBeInTheDocument();
     expect(redis).toHaveClass("status-card-redis");
     expect(postgres).not.toHaveClass("status-card-redis");
   });
@@ -9342,12 +8581,10 @@ describe("App session and login", () => {
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     goToAclUsers();
     const row = await screen.findByRole("button", { name: /project_a/ });
-    expect(row.querySelector(".ledger-badge")).toHaveTextContent("Protected");
     expect(row).toHaveTextContent("Protected");
     expect(row).toHaveTextContent("Limited");
     expect(row).toHaveTextContent("Disabled");
-    expect(row).toHaveTextContent("custom");
-    expect(row).toHaveTextContent("*");
+    expect(row).toHaveTextContent("Custom on *");
     fireEvent.click(row);
     expect(await screen.findByText(/cannot model these rules exactly/)).toBeInTheDocument();
     expect(screen.getByText("get")).toBeInTheDocument();
@@ -9373,15 +8610,15 @@ describe("App session and login", () => {
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     goToAclUsers();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Redis is not configured.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redis is not set up.");
     expect(screen.queryByText("No ACL users.")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /create/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /create/i })).toBeDisabled();
   });
 
   it.each([
-    ["unreachable", "Redis is unreachable."],
-    ["auth_failed", "Redis authentication failed."],
-    ["permission_denied", "Redis permission denied."],
+    ["unreachable", "Redis did not answer, so the ACL users cannot be listed."],
+    ["auth_failed", "Redis did not accept the password of Redgres, so the ACL users cannot be listed."],
+    ["permission_denied", "Redis does not let Redgres read its users, so the ACL users cannot be listed."],
   ] as const)("shows unavailable %s without an empty ACL user list", async (reason, copy) => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
@@ -9401,8 +8638,8 @@ describe("App session and login", () => {
     goToAclUsers();
     expect(await screen.findByRole("alert")).toHaveTextContent(copy);
     expect(screen.queryByText("No ACL users.")).not.toBeInTheDocument();
-    expect(screen.queryByText("Redis is not configured.")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /create/i })).not.toBeInTheDocument();
+    expect(screen.queryByText("Redis is not set up.")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /create/i })).toBeDisabled();
   });
 
   it("shows No ACL users only for an empty healthy list", async () => {
@@ -9418,9 +8655,9 @@ describe("App session and login", () => {
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     goToAclUsers();
-    expect(await screen.findByText("No ACL users.")).toBeInTheDocument();
+    expect(await screen.findByText("No ACL users yet.")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(screen.queryByText("Redis is not configured.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Redis is not set up.")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create ACL user" })).toBeInTheDocument();
   });
 
@@ -9438,10 +8675,10 @@ describe("App session and login", () => {
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     goToAclUsers();
     expect(await screen.findByRole("button", { name: /project_a/ })).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("ACL user list truncated.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Only the first 500 ACL users are listed.");
   });
 
-  it("hides sibling ACL rows in inspect mode and restores them with Back to users", async () => {
+  it("opens an ACL user in place of the list and goes back to the row it came from", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "acl-inspect".padEnd(64, "0") });
@@ -9465,13 +8702,47 @@ describe("App session and login", () => {
     fireEvent.click(screen.getByRole("button", { name: /project_a/ }));
     const details = await screen.findByRole("region", { name: "ACL user details" });
     expect(details).toHaveFocus();
-    const list = details.closest("article")?.querySelector(".ledger-list");
-    expect(list).toHaveClass("ledger-list-inspecting");
-    expect(list?.querySelector(".is-selected")).not.toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Back to users" }));
+    expect(screen.queryByRole("list", { name: "ACL users" })).not.toBeInTheDocument();
+    const strip = screen.getByRole("navigation", { name: "ACL users" });
+    expect(within(strip).getByRole("button", { name: /project_a/ })).toHaveAttribute("aria-current", "true");
+    expect(within(strip).getByRole("button", { name: /project_b/ })).not.toHaveAttribute("aria-current");
+    fireEvent.click(within(strip).getByRole("button", { name: "All users" }));
     expect(screen.queryByRole("region", { name: "ACL user details" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /project_a/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /project_a/ })).toHaveFocus();
     expect(screen.getByRole("button", { name: /project_b/ })).toBeInTheDocument();
+  });
+
+  it("moves focus into the database details and back to the row it came from", async () => {
+    stubFetch((url) => {
+      if (url.includes("/api/v1/session")) {
+        return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "pg-focus".padEnd(64, "0") });
+      }
+      if (url.endsWith("/api/v1/postgres/databases")) {
+        return jsonResponse(200, {
+          databases: [
+            { name: "project_a", owner: "project_a_role" },
+            { name: "project_b", owner: "project_b_role" },
+          ],
+          truncated: false,
+        });
+      }
+      if (isTablesUrl(url, "project_b")) {
+        return jsonResponse(200, { tables: [], truncated: false });
+      }
+      if (isDetailsUrl(url, "project_b")) {
+        return jsonResponse(200, { database: { name: "project_b", owner: "project_b_role" } });
+      }
+      return unknownApi(url);
+    });
+    render(<App />);
+    await goToDatabases();
+    fireEvent.click(await screen.findByRole("button", { name: /project_b/ }));
+    const details = await screen.findByRole("region", { name: "Database details" });
+    expect(details).toHaveFocus();
+    expect(screen.getByRole("button", { name: /project_b/ })).toHaveAttribute("aria-current", "true");
+    fireEvent.click(screen.getByRole("button", { name: "All databases" }));
+    expect(screen.queryByRole("region", { name: "Database details" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /project_b/ })).toHaveFocus();
   });
 
   it("maps ACL user detail unavailable reasons", async () => {
@@ -9495,11 +8766,11 @@ describe("App session and login", () => {
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Redis authentication failed.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redis did not accept the password of Redgres, so this user cannot be shown.");
     expect(screen.queryByText("No commands.")).not.toBeInTheDocument();
   });
 
-  it("shows a session-expired ACL users alert without an empty list", async () => {
+  it("returns to sign-in without an empty ACL users list when the session expired", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "acl-401".padEnd(64, "0") });
@@ -9514,7 +8785,7 @@ describe("App session and login", () => {
     goToAclUsers();
     expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again to continue.");
     expect(screen.queryByText("No ACL users.")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Username")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Username")).toBeInTheDocument();
   });
 
   it("shows a not-found alert for a missing ACL user without a healthy inspector", async () => {
@@ -9534,7 +8805,7 @@ describe("App session and login", () => {
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Not found");
+    expect(await screen.findByRole("alert")).toHaveTextContent("This user no longer exists in Redis.");
     expect(screen.queryByText("No commands.")).not.toBeInTheDocument();
     expect(screen.queryByText("No categories.")).not.toBeInTheDocument();
   });
@@ -9646,7 +8917,7 @@ describe("App session and login", () => {
     expect(await screen.findByText("visible-acl-command")).toBeInTheDocument();
     expect(setItem).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByText("visible-acl-command")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "ACL users" })).not.toBeInTheDocument();
@@ -9733,10 +9004,10 @@ describe("App session and login", () => {
     const dialog = await screen.findByRole("dialog", { name: "Create ACL user" });
     fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "project_a" } });
     expect(within(dialog).getByLabelText("Key prefix")).toHaveValue("project_a:*");
-    expect(within(dialog).getByLabelText("Permission preset")).toHaveDisplayValue("Cache read/write");
-    expect(within(dialog).getByLabelText("Permission preset")).toHaveValue("cache-read-write");
-    expect(within(dialog).queryByLabelText("Queue type")).not.toBeInTheDocument();
-    expect(within(dialog).getByRole("option", { name: "Custom" })).toBeInTheDocument();
+    expect(chosen(dialog, "Permission preset")).toHaveAccessibleName("Cache read/write");
+    expect(chosen(dialog, "Permission preset")).toHaveAttribute("value", "cache-read-write");
+    expect(within(dialog).queryByRole("radiogroup", { name: "Queue type" })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("radio", { name: "Custom" })).not.toBeChecked();
     expect(within(dialog).queryByRole("group", { name: "Commands" })).not.toBeInTheDocument();
     expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !isRedisCommandsUrl(String(call[0])))).toBe(true);
@@ -9784,8 +9055,8 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Create ACL user" }));
     const first = await screen.findByRole("dialog", { name: "Create ACL user" });
     fireEvent.change(within(first).getByLabelText("Username"), { target: { value: "project_a" } });
-    fireEvent.change(within(first).getByLabelText("Permission preset"), { target: { value: "read-only" } });
-    expect(within(first).queryByLabelText("Queue type")).not.toBeInTheDocument();
+    choose(first, "Permission preset", "Read only");
+    expect(within(first).queryByRole("radiogroup", { name: "Queue type" })).not.toBeInTheDocument();
     fireEvent.click(within(first).getByRole("button", { name: "Create" }));
     await waitFor(() => {
       expect(fetch.mock.calls.some((call) => isRedisUsersCreate(String(call[0]), call[1]))).toBe(true);
@@ -9797,14 +9068,14 @@ describe("App session and login", () => {
     expect(readOnlyBody).not.toHaveProperty("queue_kind");
     expect(readOnlyBody).not.toHaveProperty("password");
     expect(readOnlyBody).not.toHaveProperty("commands");
-    fireEvent.click(screen.getByRole("button", { name: /dismiss/i }));
+    fireEvent.click(screen.getByRole("button", { name: "I have copied it" }));
     fireEvent.click(await screen.findByRole("button", { name: "Create ACL user" }));
     const second = await screen.findByRole("dialog", { name: "Create ACL user" });
     fireEvent.change(within(second).getByLabelText("Username"), { target: { value: "project_a" } });
-    fireEvent.change(within(second).getByLabelText("Permission preset"), { target: { value: "queue-worker" } });
-    expect(within(second).getByLabelText("Queue type")).toBeInTheDocument();
-    expect(within(second).getByLabelText("Queue type")).toHaveDisplayValue("Lists");
-    fireEvent.change(within(second).getByLabelText("Queue type"), { target: { value: "streams" } });
+    choose(second, "Permission preset", "Queue/worker");
+    expect(within(second).getByRole("radiogroup", { name: "Queue type" })).toBeInTheDocument();
+    expect(chosen(second, "Queue type")).toHaveAccessibleName("Lists");
+    choose(second, "Queue type", "Streams");
     fireEvent.click(within(second).getByRole("button", { name: "Create" }));
     await waitFor(() => {
       expect(fetch.mock.calls.filter((call) => isRedisUsersCreate(String(call[0]), call[1])).length).toBe(2);
@@ -9854,8 +9125,8 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Create ACL user" }));
     const dialog = await screen.findByRole("dialog", { name: "Create ACL user" });
     fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "project_a" } });
-    fireEvent.change(within(dialog).getByLabelText("Permission preset"), { target: { value: "custom" } });
-    expect(within(dialog).queryByLabelText("Queue type")).not.toBeInTheDocument();
+    choose(dialog, "Permission preset", "Custom");
+    expect(within(dialog).queryByRole("radiogroup", { name: "Queue type" })).not.toBeInTheDocument();
     expect(await within(dialog).findByRole("checkbox", { name: "echo" })).not.toBeChecked();
     expect(within(dialog).getByRole("group", { name: "Commands" })).toHaveClass("command-checklist");
     expect(within(dialog).getByRole("checkbox", { name: "get" })).not.toBeChecked();
@@ -9901,7 +9172,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Create ACL user" }));
     const dialog = await screen.findByRole("dialog", { name: "Create ACL user" });
     fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "project_a" } });
-    fireEvent.change(within(dialog).getByLabelText("Permission preset"), { target: { value: "custom" } });
+    choose(dialog, "Permission preset", "Custom");
     fireEvent.click(await within(dialog).findByRole("checkbox", { name: "echo" }));
     fireEvent.click(within(dialog).getByRole("checkbox", { name: "get" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
@@ -9922,7 +9193,7 @@ describe("App session and login", () => {
     expect(body).not.toHaveProperty("queue_kind");
     expect(body).not.toHaveProperty("categories");
     expect(body).not.toHaveProperty("enabled");
-    const ticket = await screen.findByRole("alertdialog", { name: /shown now/i });
+    const ticket = await screen.findByRole("alertdialog", { name: /shown once/i });
     expect(ticket).toHaveTextContent("canary-one-time-password-32chars!!");
     expect(ticket).toHaveTextContent("project_a");
   });
@@ -9949,11 +9220,11 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Create ACL user" }));
     const dialog = await screen.findByRole("dialog", { name: "Create ACL user" });
     fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "project_a" } });
-    fireEvent.change(within(dialog).getByLabelText("Permission preset"), { target: { value: "custom" } });
+    choose(dialog, "Permission preset", "Custom");
     fireEvent.click(await within(dialog).findByRole("checkbox", { name: "get" }));
-    fireEvent.change(within(dialog).getByLabelText("Permission preset"), { target: { value: "read-only" } });
+    choose(dialog, "Permission preset", "Read only");
     expect(within(dialog).queryByRole("group", { name: "Commands" })).not.toBeInTheDocument();
-    expect(within(dialog).queryByLabelText("Queue type")).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("radiogroup", { name: "Queue type" })).not.toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
     await waitFor(() => {
       expect(fetch.mock.calls.some((call) => isRedisUsersCreate(String(call[0]), call[1]))).toBe(true);
@@ -9969,14 +9240,14 @@ describe("App session and login", () => {
 
   it.each([
     {
-      status: 401,
-      body: { error: { code: "unauthorized", message: "Authentication required" } },
-      copy: "Your session has expired. Sign in again to continue.",
+      status: 500,
+      body: { error: { code: "internal_error", message: "Something went wrong." } },
+      copy: "Something went wrong.",
     },
     {
       status: 503,
       body: { error: { code: "dependency_unavailable", message: "Redis is unavailable." } },
-      copy: "Redis is unavailable.",
+      copy: "Redis did not answer, so the commands cannot be listed.",
     },
   ] as const)(
     "disables Create and invents no commands when create GET /commands is $status",
@@ -10005,7 +9276,7 @@ describe("App session and login", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Create ACL user" }));
       const dialog = await screen.findByRole("dialog", { name: "Create ACL user" });
       fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "project_a" } });
-      fireEvent.change(within(dialog).getByLabelText("Permission preset"), { target: { value: "custom" } });
+      choose(dialog, "Permission preset", "Custom");
       expect(await within(dialog).findByRole("alert")).toHaveTextContent(copy);
       expect(within(dialog).getByLabelText("Key prefix")).not.toHaveAttribute("aria-invalid");
       expect(within(dialog).getByRole("button", { name: "Create" })).toBeDisabled();
@@ -10058,9 +9329,11 @@ describe("App session and login", () => {
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: "Create ACL user" }));
     const dialog = await screen.findByRole("dialog", { name: "Create ACL user" });
-    fireEvent.change(within(dialog).getByLabelText("Permission preset"), { target: { value: "custom" } });
+    expect(within(dialog).getByRole("button", { name: "Create" })).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "reporter" } });
+    choose(dialog, "Permission preset", "Custom");
     expect(await within(dialog).findByText("Loading commands.")).toBeInTheDocument();
-    fireEvent.change(within(dialog).getByLabelText("Permission preset"), { target: { value: "cache-read-write" } });
+    choose(dialog, "Permission preset", "Cache read/write");
     expect(within(dialog).queryByRole("group", { name: "Commands" })).not.toBeInTheDocument();
     expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
     releaseCommands();
@@ -10103,10 +9376,10 @@ describe("App session and login", () => {
     const dialog = await screen.findByRole("dialog", { name: "Create ACL user" });
     fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "project_a" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
-    const ticket = await screen.findByRole("alertdialog", { name: /shown now/i });
+    const ticket = await screen.findByRole("alertdialog", { name: /shown once/i });
     expect(ticket).toHaveTextContent("canary-one-time-password-32chars!!");
     expect(ticket).toHaveTextContent("project_a");
-    expect(ticket).toHaveTextContent(/shown now/i);
+    expect(ticket).toHaveTextContent(/shown once/i);
     expect(within(ticket).getByRole("button", { name: "Copy username" })).toBeInTheDocument();
     expect(within(ticket).getByRole("button", { name: "Copy password" })).toBeInTheDocument();
     expect(within(ticket).queryByRole("button", { name: "Copy URL" })).not.toBeInTheDocument();
@@ -10142,7 +9415,7 @@ describe("App session and login", () => {
     const dialog = await screen.findByRole("dialog", { name: "Create ACL user" });
     fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "project_a" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
-    const ticket = await screen.findByRole("alertdialog", { name: /shown now/i });
+    const ticket = await screen.findByRole("alertdialog", { name: /shown once/i });
     expect(within(ticket).getByRole("button", { name: "Copy URL" })).toBeInTheDocument();
     expect(ticket).toHaveTextContent("rediss://project_a:canary-one-time-password-32chars!!@127.0.0.1:6380/0");
   });
@@ -10173,7 +9446,7 @@ describe("App session and login", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
     expect(await screen.findByText("canary-one-time-password-32chars!!")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "ACL user details" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /dismiss/i }));
+    fireEvent.click(screen.getByRole("button", { name: "I have copied it" }));
     expect(screen.queryByText("canary-one-time-password-32chars!!")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("canary-one-time-password-32chars!!");
     expect(await screen.findByRole("region", { name: "ACL user details" })).toBeInTheDocument();
@@ -10206,7 +9479,8 @@ describe("App session and login", () => {
     fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "project_a" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
     expect(await screen.findByText("canary-one-time-password-32chars!!")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+    fireEvent.click(screen.getByRole("link", { name: "Overview" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
     expect(screen.queryByText("canary-one-time-password-32chars!!")).not.toBeInTheDocument();
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: "Create ACL user" }));
@@ -10215,7 +9489,8 @@ describe("App session and login", () => {
     fireEvent.click(within(again).getByRole("button", { name: "Create" }));
     expect(await screen.findByText("canary-one-time-password-32chars!!")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByText("canary-one-time-password-32chars!!")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("canary-one-time-password-32chars!!");
@@ -10254,6 +9529,7 @@ describe("App session and login", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
     expect(await screen.findByText("canary-one-time-password-32chars!!")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /project_b/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
     expect(screen.queryByText("canary-one-time-password-32chars!!")).not.toBeInTheDocument();
     expect(await screen.findByRole("region", { name: "ACL user details" })).toBeInTheDocument();
     expect(await screen.findByText("fresh-command")).toBeInTheDocument();
@@ -10330,7 +9606,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !isRedisUsersCreate(String(call[0]), call[1]))).toBe(true);
     expect(fetch.mock.calls.every((call) => !String(call[0]).includes("/api/v1/redis/users"))).toBe(true);
@@ -10582,10 +9858,12 @@ describe("App session and login", () => {
     expect(within(details).getByText("echo")).toBeInTheDocument();
     expect(within(details).queryByRole("button", { name: "Disable" })).not.toBeInTheDocument();
     expect(within(details).getByRole("button", { name: "Enable" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "All users" }));
     const row = screen.getByRole("button", { name: /project_a/ });
     expect(row).toHaveTextContent("Disabled");
     expect(row).not.toHaveTextContent("Enabled");
-    expect(screen.getByRole("button", { name: /project_b/ })).toHaveTextContent("Enabled");
+    // Enabled is the normal case, so a row only names the exception.
+    expect(screen.getByRole("button", { name: /project_b/ })).not.toHaveTextContent("Disabled");
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.queryByText("canary-one-time-password-32chars!!")).not.toBeInTheDocument();
     expect(setItem).not.toHaveBeenCalled();
@@ -10638,7 +9916,7 @@ describe("App session and login", () => {
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Disable" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Not found");
+    expect(await screen.findByRole("alert")).toHaveTextContent("This user no longer exists in Redis.");
     expect(screen.queryByText("No commands.")).not.toBeInTheDocument();
   });
 
@@ -10663,7 +9941,7 @@ describe("App session and login", () => {
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Disable" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Redis is unavailable.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redis did not answer.");
   });
 
   it("disables the inspector action while enable or disable is in flight", async () => {
@@ -10671,7 +9949,7 @@ describe("App session and login", () => {
     const blockedDisable = new Promise<void>((resolve) => {
       releaseDisable = resolve;
     });
-    stubFetch(async (url, init) => {
+    const fetch = stubFetch(async (url, init) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "acl-toggle-wait".padEnd(64, "0") });
       }
@@ -10693,12 +9971,16 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     const details = await screen.findByRole("region", { name: "ACL user details" });
     const action = await within(details).findByRole("button", { name: "Disable" });
+    action.focus();
     fireEvent.click(action);
     await waitFor(() => {
-      expect(action).toBeDisabled();
+      expectBusyWithFocus(action);
     });
+    expect(requestsTo(fetch, "POST", "/api/v1/redis/users/project_a/disable")).toHaveLength(1);
     releaseDisable();
-    expect(await within(details).findByRole("button", { name: "Enable" })).toBeEnabled();
+    const enable = await within(details).findByRole("button", { name: "Enable" });
+    expect(enable).not.toHaveAttribute("aria-disabled");
+    expect(enable).toHaveFocus();
   });
 
   it("does not persist enable or disable action state across logout or section change", async () => {
@@ -10707,6 +9989,7 @@ describe("App session and login", () => {
     const blockedDisable = new Promise<void>((resolve) => {
       releaseDisable = resolve;
     });
+    let disableCalls = 0;
     stubFetch(async (url, init) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "acl-toggle-clear".padEnd(64, "0") });
@@ -10721,6 +10004,7 @@ describe("App session and login", () => {
         return redisAclDetailOk();
       }
       if (isRedisUserDisable(url, "project_a", init)) {
+        disableCalls += 1;
         await blockedDisable;
         return jsonResponse(503, { error: { code: "dependency_unavailable", message: "Redis is unavailable." } });
       }
@@ -10732,26 +10016,29 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Disable" }));
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Disable" })).toBeDisabled();
+      // Announced as unavailable, but it keeps focus while the request runs.
+      expect(screen.getByRole("button", { name: "Disable" })).toHaveAttribute("aria-disabled", "true");
     });
-    fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+    fireEvent.click(screen.getByRole("button", { name: "Disable" }));
+    expect(disableCalls).toBe(1);
+    fireEvent.click(screen.getByRole("link", { name: "Overview" }));
     expect(screen.queryByRole("button", { name: "Disable" })).not.toBeInTheDocument();
-    expect(screen.queryByText("Redis is unavailable.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Redis did not answer.")).not.toBeInTheDocument();
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     const again = await screen.findByRole("button", { name: "Disable" });
-    expect(again).toBeEnabled();
-    expect(screen.queryByText("Redis is unavailable.")).not.toBeInTheDocument();
+    expect(again).not.toHaveAttribute("aria-disabled");
+    expect(screen.queryByText("Redis did not answer.")).not.toBeInTheDocument();
     fireEvent.click(again);
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Disable" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Disable" })).toHaveAttribute("aria-disabled", "true");
     });
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Enable" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Disable" })).not.toBeInTheDocument();
-    expect(screen.queryByText("Redis is unavailable.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Redis did not answer.")).not.toBeInTheDocument();
     expect(setItem).not.toHaveBeenCalled();
     releaseDisable();
     setItem.mockRestore();
@@ -10775,7 +10062,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !String(call[0]).includes("/enable"))).toBe(true);
     expect(fetch.mock.calls.every((call) => !String(call[0]).includes("/disable"))).toBe(true);
@@ -10906,13 +10193,20 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Rotate" }));
     const dialog = await screen.findByRole("dialog", { name: "Rotate password?" });
-    expect(dialog).toHaveTextContent(/issues a new password/i);
-    expect(dialog).toHaveTextContent(/previous credential stops working immediately/i);
-    expect(dialog).toHaveTextContent(/cannot be recovered/i);
+    expect(dialog).toHaveTextContent(/old password stops working immediately and cannot be recovered/i);
+    expect(dialog).toHaveTextContent(/new one is shown once/i);
     const rotateNow = within(dialog).getByRole("button", { name: "Rotate now" });
     expect(rotateNow.className).not.toMatch(/danger/);
     expect(rotateNow.className).toMatch(/primary-button/);
-    expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+    // It cuts off a running application, so it takes the exact name, as for PostgreSQL.
+    const confirmUsername = within(dialog).getByLabelText("Confirm username");
+    expect(confirmUsername).toHaveFocus();
+    expect(rotateNow).toBeDisabled();
+    fireEvent.change(confirmUsername, { target: { value: "project" } });
+    expect(rotateNow).toBeDisabled();
+    fireEvent.submit(confirmUsername.closest("form") as HTMLFormElement);
+    fireEvent.change(confirmUsername, { target: { value: "project_a" } });
+    expect(rotateNow).toBeEnabled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog", { name: "Rotate password?" })).not.toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !isRedisUserRotate(String(call[0]), "project_a", call[1]))).toBe(true);
@@ -10939,7 +10233,7 @@ describe("App session and login", () => {
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Rotate" }));
-    fireEvent.click(within(await screen.findByRole("dialog", { name: "Rotate password?" })).getByRole("button", { name: "Rotate now" }));
+    confirmRedisRotate(await screen.findByRole("dialog", { name: "Rotate password?" }));
     await waitFor(() => {
       expect(fetch.mock.calls.some((call) => isRedisUserRotate(String(call[0]), "project_a", call[1]))).toBe(true);
     });
@@ -10983,8 +10277,8 @@ describe("App session and login", () => {
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Rotate" }));
-    fireEvent.click(within(await screen.findByRole("dialog", { name: "Rotate password?" })).getByRole("button", { name: "Rotate now" }));
-    const ticket = await screen.findByRole("alertdialog", { name: /shown now/i });
+    confirmRedisRotate(await screen.findByRole("dialog", { name: "Rotate password?" }));
+    const ticket = await screen.findByRole("alertdialog", { name: /shown once/i });
     expect(screen.queryByRole("dialog", { name: "Rotate password?" })).not.toBeInTheDocument();
     expect(ticket).toHaveTextContent("canary-rotated-password-32chars!!");
     expect(ticket).toHaveTextContent("project_a");
@@ -11028,8 +10322,8 @@ describe("App session and login", () => {
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Rotate" }));
-    fireEvent.click(within(await screen.findByRole("dialog", { name: "Rotate password?" })).getByRole("button", { name: "Rotate now" }));
-    const ticket = await screen.findByRole("alertdialog", { name: /shown now/i });
+    confirmRedisRotate(await screen.findByRole("dialog", { name: "Rotate password?" }));
+    const ticket = await screen.findByRole("alertdialog", { name: /shown once/i });
     expect(within(ticket).getByRole("button", { name: "Copy URL" })).toBeInTheDocument();
     expect(ticket).toHaveTextContent("rediss://project_a:canary-rotated-password-32chars!!@127.0.0.1:6380/0");
   });
@@ -11062,15 +10356,15 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     expect(await screen.findByText("get")).toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: "Rotate" }));
-    fireEvent.click(within(await screen.findByRole("dialog", { name: "Rotate password?" })).getByRole("button", { name: "Rotate now" }));
+    confirmRedisRotate(await screen.findByRole("dialog", { name: "Rotate password?" }));
     expect(await screen.findByText("canary-rotated-password-32chars!!")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "ACL user details" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /dismiss/i }));
+    fireEvent.click(screen.getByRole("button", { name: "I have copied it" }));
     expect(screen.queryByText("canary-rotated-password-32chars!!")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("canary-rotated-password-32chars!!");
     expect(await screen.findByRole("region", { name: "ACL user details" })).toBeInTheDocument();
     expect(await screen.findByText("rotated-command")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /project_a/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "project_a" })).toBeInTheDocument();
     const listGets = fetch.mock.calls.filter(
       (call) => isRedisUsersListUrl(String(call[0])) && !isRedisUsersCreate(String(call[0]), call[1]),
     );
@@ -11100,7 +10394,7 @@ describe("App session and login", () => {
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Rotate" }));
-    fireEvent.click(within(await screen.findByRole("dialog", { name: "Rotate password?" })).getByRole("button", { name: "Rotate now" }));
+    confirmRedisRotate(await screen.findByRole("dialog", { name: "Rotate password?" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again to continue.");
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.queryByText("canary-rotated-password-32chars!!")).not.toBeInTheDocument();
@@ -11127,8 +10421,8 @@ describe("App session and login", () => {
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Rotate" }));
-    fireEvent.click(within(await screen.findByRole("dialog", { name: "Rotate password?" })).getByRole("button", { name: "Rotate now" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Not found");
+    confirmRedisRotate(await screen.findByRole("dialog", { name: "Rotate password?" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("This user no longer exists in Redis.");
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.queryByText("No commands.")).not.toBeInTheDocument();
   });
@@ -11155,7 +10449,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Rotate" }));
     const dialog = await screen.findByRole("dialog", { name: "Rotate password?" });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Rotate now" }));
+    confirmRedisRotate(dialog);
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("This Redis user is protected");
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.queryByText("canary-rotated-password-32chars!!")).not.toBeInTheDocument();
@@ -11183,8 +10477,8 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Rotate" }));
     const dialog = await screen.findByRole("dialog", { name: "Rotate password?" });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Rotate now" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Redis is unavailable.");
+    confirmRedisRotate(dialog);
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Redis did not answer.");
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
@@ -11193,7 +10487,7 @@ describe("App session and login", () => {
     const blockedRotate = new Promise<void>((resolve) => {
       releaseRotate = resolve;
     });
-    stubFetch(async (url, init) => {
+    const fetch = stubFetch(async (url, init) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "acl-rotate-wait".padEnd(64, "0") });
       }
@@ -11216,14 +10510,17 @@ describe("App session and login", () => {
     const details = await screen.findByRole("region", { name: "ACL user details" });
     fireEvent.click(await within(details).findByRole("button", { name: "Rotate" }));
     const dialog = await screen.findByRole("dialog", { name: "Rotate password?" });
+    fireEvent.change(within(dialog).getByLabelText("Confirm username"), { target: { value: "project_a" } });
     const rotateNow = within(dialog).getByRole("button", { name: "Rotate now" });
+    rotateNow.focus();
     fireEvent.click(rotateNow);
     await waitFor(() => {
-      expect(rotateNow).toBeDisabled();
+      expectBusyWithFocus(rotateNow);
       expect(within(details).getByRole("button", { name: "Rotate" })).toBeDisabled();
     });
+    expect(requestsTo(fetch, "POST", "/api/v1/redis/users/project_a/credentials/rotate")).toHaveLength(1);
     releaseRotate();
-    expect(await screen.findByRole("alertdialog", { name: /shown now/i })).toBeInTheDocument();
+    expect(await screen.findByRole("alertdialog", { name: /shown once/i })).toBeInTheDocument();
   });
 
   it("never POSTs rotate from the login route", async () => {
@@ -11244,7 +10541,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !String(call[0]).includes("/credentials/rotate"))).toBe(true);
     expect(screen.queryByRole("button", { name: "Rotate" })).not.toBeInTheDocument();
@@ -11375,10 +10672,10 @@ describe("App session and login", () => {
     expect(within(dialog).getByText("project_a")).toBeInTheDocument();
     expect(within(dialog).queryByRole("textbox", { name: "Username" })).not.toBeInTheDocument();
     expect(within(dialog).getByLabelText("Key prefix")).toHaveValue("project_a:*");
-    expect(within(dialog).getByLabelText("Permission preset")).toHaveDisplayValue("Read only");
-    expect(within(dialog).getByLabelText("Permission preset")).toHaveValue("read-only");
-    expect(within(dialog).queryByLabelText("Queue type")).not.toBeInTheDocument();
-    expect(within(dialog).getByRole("option", { name: "Custom" })).toBeInTheDocument();
+    expect(chosen(dialog, "Permission preset")).toHaveAccessibleName("Read only");
+    expect(chosen(dialog, "Permission preset")).toHaveAttribute("value", "read-only");
+    expect(within(dialog).queryByRole("radiogroup", { name: "Queue type" })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("radio", { name: "Custom" })).not.toBeChecked();
     expect(within(dialog).queryByRole("group", { name: "Commands" })).not.toBeInTheDocument();
     expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !isRedisPresetsUrl(String(call[0])))).toBe(true);
@@ -11411,9 +10708,9 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Edit permissions" }));
     const dialog = await screen.findByRole("dialog", { name: "Edit permissions" });
-    expect(within(dialog).getByLabelText("Permission preset")).toHaveDisplayValue("Custom");
-    expect(within(dialog).getByLabelText("Permission preset")).toHaveValue("custom");
-    expect(within(dialog).queryByLabelText("Queue type")).not.toBeInTheDocument();
+    expect(chosen(dialog, "Permission preset")).toHaveAccessibleName("Custom");
+    expect(chosen(dialog, "Permission preset")).toHaveAttribute("value", "custom");
+    expect(within(dialog).queryByRole("radiogroup", { name: "Queue type" })).not.toBeInTheDocument();
     expect(await within(dialog).findByRole("checkbox", { name: "get" })).toBeChecked();
     expect(within(dialog).getByRole("group", { name: "Commands" })).toHaveClass("command-checklist");
     expect(within(dialog).getByRole("checkbox", { name: "ping" })).toBeChecked();
@@ -11484,9 +10781,9 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Edit permissions" }));
     const first = await screen.findByRole("dialog", { name: "Edit permissions" });
-    expect(within(first).getByLabelText("Queue type")).toHaveDisplayValue("Streams");
-    fireEvent.change(within(first).getByLabelText("Permission preset"), { target: { value: "read-only" } });
-    expect(within(first).queryByLabelText("Queue type")).not.toBeInTheDocument();
+    expect(chosen(first, "Queue type")).toHaveAccessibleName("Streams");
+    choose(first, "Permission preset", "Read only");
+    expect(within(first).queryByRole("radiogroup", { name: "Queue type" })).not.toBeInTheDocument();
     fireEvent.click(within(first).getByRole("button", { name: "Save" }));
     await waitFor(() => {
       expect(fetch.mock.calls.some((call) => isRedisUserPatch(String(call[0]), "project_a", call[1]))).toBe(true);
@@ -11501,9 +10798,9 @@ describe("App session and login", () => {
     expect(readOnlyBody).not.toHaveProperty("commands");
     fireEvent.click(await screen.findByRole("button", { name: "Edit permissions" }));
     const second = await screen.findByRole("dialog", { name: "Edit permissions" });
-    fireEvent.change(within(second).getByLabelText("Permission preset"), { target: { value: "queue-worker" } });
-    expect(within(second).getByLabelText("Queue type")).toBeInTheDocument();
-    fireEvent.change(within(second).getByLabelText("Queue type"), { target: { value: "sorted-sets" } });
+    choose(second, "Permission preset", "Queue/worker");
+    expect(within(second).getByRole("radiogroup", { name: "Queue type" })).toBeInTheDocument();
+    choose(second, "Queue type", "Sorted sets");
     fireEvent.click(within(second).getByRole("button", { name: "Save" }));
     await waitFor(() => {
       expect(fetch.mock.calls.filter((call) => isRedisUserPatch(String(call[0]), "project_a", call[1])).length).toBe(2);
@@ -11546,7 +10843,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Edit permissions" }));
     const dialog = await screen.findByRole("dialog", { name: "Edit permissions" });
     fireEvent.change(within(dialog).getByLabelText("Key prefix"), { target: { value: "other:*" } });
-    fireEvent.change(within(dialog).getByLabelText("Permission preset"), { target: { value: "read-only" } });
+    choose(dialog, "Permission preset", "Read only");
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => {
       expect(fetch.mock.calls.some((call) => isRedisUserPatch(String(call[0]), "project_a", call[1]))).toBe(true);
@@ -11595,7 +10892,7 @@ describe("App session and login", () => {
     fireEvent.click(await within(details).findByRole("button", { name: "Edit permissions" }));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Edit permissions" })).getByRole("button", { name: "Save" }));
     await waitFor(() => {
-      expect(within(details).getByText("read-only")).toBeInTheDocument();
+      expect(within(details).getByText("Read only")).toBeInTheDocument();
     });
     expect(screen.queryByRole("dialog", { name: "Edit permissions" })).not.toBeInTheDocument();
     expect(within(details).getByText("other:*")).toBeInTheDocument();
@@ -11603,11 +10900,10 @@ describe("App session and login", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("canary-rotated-password-32chars!!");
     expect(document.body.textContent).not.toContain("canary-one-time-password-32chars!!");
+    fireEvent.click(screen.getByRole("button", { name: "All users" }));
     const row = screen.getByRole("button", { name: /project_a/ });
-    expect(row).toHaveTextContent("read-only");
-    expect(row).toHaveTextContent("other:*");
-    expect(screen.getByRole("button", { name: /project_b/ })).toHaveTextContent("cache-read-write");
-    expect(screen.getByRole("button", { name: /project_b/ })).toHaveTextContent("project_b:*");
+    expect(row).toHaveTextContent("Read only on other:*");
+    expect(screen.getByRole("button", { name: /project_b/ })).toHaveTextContent("Cache read/write on project_b:*");
     expect(setItem).not.toHaveBeenCalled();
     setItem.mockRestore();
   });
@@ -11661,7 +10957,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Edit permissions" }));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Edit permissions" })).getByRole("button", { name: "Save" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Not found");
+    expect(await screen.findByRole("alert")).toHaveTextContent("This user no longer exists in Redis.");
     expect(screen.queryByRole("dialog", { name: "Edit permissions" })).not.toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.queryByText("No commands.")).not.toBeInTheDocument();
@@ -11717,7 +11013,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Edit permissions" }));
     const dialog = await screen.findByRole("dialog", { name: "Edit permissions" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Redis is unavailable.");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Redis did not answer.");
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
@@ -11726,7 +11022,7 @@ describe("App session and login", () => {
     const blockedPatch = new Promise<void>((resolve) => {
       releasePatch = resolve;
     });
-    stubFetch(async (url, init) => {
+    const fetch = stubFetch(async (url, init) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "acl-patch-wait".padEnd(64, "0") });
       }
@@ -11750,14 +11046,17 @@ describe("App session and login", () => {
     fireEvent.click(await within(details).findByRole("button", { name: "Edit permissions" }));
     const dialog = await screen.findByRole("dialog", { name: "Edit permissions" });
     const save = within(dialog).getByRole("button", { name: "Save" });
+    save.focus();
     fireEvent.click(save);
     await waitFor(() => {
-      expect(save).toBeDisabled();
+      expectBusyWithFocus(save);
       expect(within(details).getByRole("button", { name: "Edit permissions" })).toBeDisabled();
     });
+    expect(requestsTo(fetch, "PATCH", "/api/v1/redis/users/project_a")).toHaveLength(1);
     releasePatch();
-    expect(await within(details).findByText("read-only")).toBeInTheDocument();
+    expect(await within(details).findByText("Read only")).toBeInTheDocument();
     expect(within(details).getByRole("button", { name: "Edit permissions" })).toBeEnabled();
+    expect(within(details).getByRole("button", { name: "Edit permissions" })).toHaveFocus();
   });
 
   it("disables Edit permissions while enable, rotate, or a ticket is in flight", async () => {
@@ -11798,8 +11097,8 @@ describe("App session and login", () => {
     expect(await within(details).findByRole("button", { name: "Enable" })).toBeEnabled();
     expect(within(details).getByRole("button", { name: "Edit permissions" })).toBeEnabled();
     fireEvent.click(within(details).getByRole("button", { name: "Rotate" }));
-    fireEvent.click(within(await screen.findByRole("dialog", { name: "Rotate password?" })).getByRole("button", { name: "Rotate now" }));
-    expect(await screen.findByRole("alertdialog", { name: /shown now/i })).toBeInTheDocument();
+    confirmRedisRotate(await screen.findByRole("dialog", { name: "Rotate password?" }));
+    expect(await screen.findByRole("alertdialog", { name: /shown once/i })).toBeInTheDocument();
     expect(within(details).getByRole("button", { name: "Edit permissions" })).toBeDisabled();
   });
 
@@ -11841,23 +11140,23 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Edit permissions" }));
     const first = await screen.findByRole("dialog", { name: "Edit permissions" });
     fireEvent.click(within(first).getByRole("button", { name: "Save" }));
-    expect(await within(first).findByRole("alert")).toHaveTextContent("Redis is unavailable.");
+    expect(await within(first).findByRole("alert")).toHaveTextContent("Redis did not answer.");
     fireEvent.click(screen.getByRole("button", { name: /project_b/ }));
     expect(screen.queryByRole("dialog", { name: "Edit permissions" })).not.toBeInTheDocument();
-    expect(screen.queryByText("Redis is unavailable.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Redis did not answer.")).not.toBeInTheDocument();
     expect(await screen.findByText("fresh-command")).toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Edit permissions" }));
     const again = await screen.findByRole("dialog", { name: "Edit permissions" });
-    expect(within(again).queryByText("Redis is unavailable.")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+    expect(within(again).queryByText("Redis did not answer.")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: "Overview" }));
     expect(screen.queryByRole("dialog", { name: "Edit permissions" })).not.toBeInTheDocument();
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Edit permissions" }));
     expect(await screen.findByRole("dialog", { name: "Edit permissions" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Edit permissions" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit permissions" })).not.toBeInTheDocument();
@@ -11883,7 +11182,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
     expect(
       fetch.mock.calls.every((call) => String(call[1]?.method ?? "").toUpperCase() !== "PATCH"),
@@ -11914,9 +11213,9 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Edit permissions" }));
     const dialog = await screen.findByRole("dialog", { name: "Edit permissions" });
-    expect(within(dialog).getByLabelText("Permission preset")).toHaveValue("cache-read-write");
+    expect(chosen(dialog, "Permission preset")).toHaveAttribute("value", "cache-read-write");
     expect(fetch.mock.calls.every((call) => !isRedisCommandsUrl(String(call[0])))).toBe(true);
-    fireEvent.change(within(dialog).getByLabelText("Permission preset"), { target: { value: "custom" } });
+    choose(dialog, "Permission preset", "Custom");
     expect(await within(dialog).findByRole("checkbox", { name: "get" })).toBeChecked();
     expect(within(dialog).getByRole("checkbox", { name: "set" })).toBeChecked();
     expect(within(dialog).getByRole("checkbox", { name: "echo" })).not.toBeChecked();
@@ -11976,14 +11275,14 @@ describe("App session and login", () => {
 
   it.each([
     {
-      status: 401,
-      body: { error: { code: "unauthorized", message: "Authentication required" } },
-      copy: "Your session has expired. Sign in again to continue.",
+      status: 500,
+      body: { error: { code: "internal_error", message: "Something went wrong." } },
+      copy: "Something went wrong.",
     },
     {
       status: 503,
       body: { error: { code: "dependency_unavailable", message: "Redis is unavailable." } },
-      copy: "Redis is unavailable.",
+      copy: "Redis did not answer, so the commands cannot be listed.",
     },
   ] as const)("disables Save and invents no commands when GET /commands is $status", async ({ status, body, copy }) => {
     const fetch = stubFetch((url) => {
@@ -12035,8 +11334,7 @@ describe("App session and login", () => {
     goToAclUsers();
     const header = screen.getByRole("heading", { name: "ACL users" }).closest("header");
     expect(header).not.toBeNull();
-    expect(header).toHaveTextContent(/delete a non-protected ACL user/i);
-    expect(header).not.toHaveTextContent(/Delete is not available in this slice/);
+    expect(within(header as HTMLElement).queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
     expect(await screen.findByRole("button", { name: /project_a/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /project_a/ }));
@@ -12121,14 +11419,13 @@ describe("App session and login", () => {
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete Redis user" });
-    expect(dialog).toHaveTextContent(/type the exact username and owner password/i);
+    const dialog = await screen.findByRole("dialog", { name: "Delete this user?" });
     expect(dialog).toHaveTextContent(/removes the ACL user/i);
     expect(dialog).toHaveTextContent(/existing Redis connections for that user are terminated/i);
     expect(dialog).toHaveTextContent(/keys are not deleted/i);
     expect(dialog).toHaveTextContent(/cannot be undone/i);
     const confirmUsername = within(dialog).getByLabelText("Confirm username");
-    const ownerPassword = within(dialog).getByLabelText("Owner password");
+    const ownerPassword = within(dialog).getByLabelText("Your Redgres password");
     expect(confirmUsername).toHaveAttribute("autocomplete", "off");
     expect(ownerPassword).toHaveAttribute("type", "password");
     expect(ownerPassword).toHaveAttribute("autocomplete", "current-password");
@@ -12143,7 +11440,7 @@ describe("App session and login", () => {
     fireEvent.change(ownerPassword, { target: { value: "" } });
     expect(confirm).toBeDisabled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("dialog", { name: "Delete Redis user" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Delete this user?" })).not.toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => !isRedisUserDelete(String(call[0]), "project_a", call[1]))).toBe(true);
   });
 
@@ -12168,7 +11465,7 @@ describe("App session and login", () => {
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete Redis user" });
+    const dialog = await screen.findByRole("dialog", { name: "Delete this user?" });
     fillDeleteDialog(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => {
@@ -12212,14 +11509,14 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     expect(await screen.findByRole("region", { name: "ACL user details" })).toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete Redis user" });
+    const dialog = await screen.findByRole("dialog", { name: "Delete this user?" });
     fillDeleteDialog(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: "Delete Redis user" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog", { name: "Delete this user?" })).not.toBeInTheDocument();
     });
     expect(screen.queryByRole("region", { name: "ACL user details" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Owner password")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Your Redgres password")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
     expect(await screen.findByRole("button", { name: /project_b/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /project_a/ })).not.toBeInTheDocument();
@@ -12252,12 +11549,12 @@ describe("App session and login", () => {
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete Redis user" });
+    const dialog = await screen.findByRole("dialog", { name: "Delete this user?" });
     fillDeleteDialog(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again to continue.");
-    expect(screen.queryByRole("dialog", { name: "Delete Redis user" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Owner password")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Delete this user?" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Your Redgres password")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
   });
 
@@ -12284,13 +11581,13 @@ describe("App session and login", () => {
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete Redis user" });
+    const dialog = await screen.findByRole("dialog", { name: "Delete this user?" });
     fillDeleteDialog(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Owner password is incorrect");
-    expect(screen.getByRole("dialog", { name: "Delete Redis user" })).toBeInTheDocument();
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Your Redgres password is incorrect.");
+    expect(screen.getByRole("dialog", { name: "Delete this user?" })).toBeInTheDocument();
     expect(within(dialog).getByLabelText("Confirm username")).toHaveValue("project_a");
-    expect(within(dialog).getByLabelText("Owner password")).toHaveValue("");
+    expect(within(dialog).getByLabelText("Your Redgres password")).toHaveValue("");
     expect(within(dialog).getByRole("button", { name: "Delete" })).toBeDisabled();
   });
 
@@ -12315,11 +11612,11 @@ describe("App session and login", () => {
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete Redis user" });
+    const dialog = await screen.findByRole("dialog", { name: "Delete this user?" });
     fillDeleteDialog(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("This Redis user is protected");
-    expect(screen.getByRole("dialog", { name: "Delete Redis user" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Delete this user?" })).toBeInTheDocument();
   });
 
   it("shows not-found copy on delete 404", async () => {
@@ -12343,12 +11640,12 @@ describe("App session and login", () => {
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete Redis user" });
+    const dialog = await screen.findByRole("dialog", { name: "Delete this user?" });
     fillDeleteDialog(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Not found");
-    expect(screen.queryByRole("dialog", { name: "Delete Redis user" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Owner password")).not.toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("This user no longer exists in Redis.");
+    expect(screen.queryByRole("dialog", { name: "Delete this user?" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Your Redgres password")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
     expect(screen.queryByText("No commands.")).not.toBeInTheDocument();
   });
@@ -12374,11 +11671,11 @@ describe("App session and login", () => {
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete Redis user" });
+    const dialog = await screen.findByRole("dialog", { name: "Delete this user?" });
     fillDeleteDialog(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Redis is unavailable.");
-    expect(screen.getByRole("dialog", { name: "Delete Redis user" })).toBeInTheDocument();
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Redis did not answer.");
+    expect(screen.getByRole("dialog", { name: "Delete this user?" })).toBeInTheDocument();
   });
 
   it("traps focus in the delete dialog", async () => {
@@ -12399,7 +11696,7 @@ describe("App session and login", () => {
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete Redis user" });
+    const dialog = await screen.findByRole("dialog", { name: "Delete this user?" });
     expect(dialog.contains(document.activeElement)).toBe(true);
     fillDeleteDialog(dialog);
     const confirm = within(dialog).getByRole("button", { name: "Delete" });
@@ -12435,7 +11732,7 @@ describe("App session and login", () => {
     expect(globalsCss).toMatch(/\.danger-button\s*\{[^}]*background:\s*var\(--danger\)/s);
     expect(globalsCss).not.toMatch(/\.danger-button\s*\{[^}]*var\(--redis\)/s);
     fireEvent.click(remove);
-    const confirm = within(await screen.findByRole("dialog", { name: "Delete Redis user" })).getByRole("button", {
+    const confirm = within(await screen.findByRole("dialog", { name: "Delete this user?" })).getByRole("button", {
       name: "Delete",
     });
     expect(confirm).toHaveClass("danger-button");
@@ -12470,22 +11767,22 @@ describe("App session and login", () => {
     goToAclUsers();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    fillDeleteDialog(await screen.findByRole("dialog", { name: "Delete Redis user" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Delete Redis user" })).getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("dialog", { name: "Delete Redis user" })).not.toBeInTheDocument();
+    fillDeleteDialog(await screen.findByRole("dialog", { name: "Delete this user?" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Delete this user?" })).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog", { name: "Delete this user?" })).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    fillDeleteDialog(await screen.findByRole("dialog", { name: "Delete Redis user" }));
+    fillDeleteDialog(await screen.findByRole("dialog", { name: "Delete this user?" }));
     fireEvent.click(screen.getByRole("button", { name: /project_b/ }));
-    expect(await screen.findByText("project_b:*")).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "Delete Redis user" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "project_b" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Delete this user?" })).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    fillDeleteDialog(await screen.findByRole("dialog", { name: "Delete Redis user" }), "project_b");
+    fillDeleteDialog(await screen.findByRole("dialog", { name: "Delete this user?" }), "project_b");
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "Delete Redis user" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Delete this user?" })).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
     expect(setItem).not.toHaveBeenCalled();
     setItem.mockRestore();
@@ -12521,22 +11818,23 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     const details = await screen.findByRole("region", { name: "ACL user details" });
     fireEvent.click(await within(details).findByRole("button", { name: "Delete" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete Redis user" });
+    const dialog = await screen.findByRole("dialog", { name: "Delete this user?" });
     fillDeleteDialog(dialog);
     const confirm = within(dialog).getByRole("button", { name: "Delete" });
+    confirm.focus();
     fireEvent.click(confirm);
     await waitFor(() => {
-      expect(confirm).toBeDisabled();
+      expectBusyWithFocus(confirm);
       expect(within(details).getByRole("button", { name: "Delete" })).toBeDisabled();
     });
     releaseDelete();
     await waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: "Delete Redis user" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog", { name: "Delete this user?" })).not.toBeInTheDocument();
     });
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Rotate" }));
-    fireEvent.click(within(await screen.findByRole("dialog", { name: "Rotate password?" })).getByRole("button", { name: "Rotate now" }));
-    expect(await screen.findByRole("alertdialog", { name: /shown now/i })).toBeInTheDocument();
+    confirmRedisRotate(await screen.findByRole("dialog", { name: "Rotate password?" }));
+    expect(await screen.findByRole("alertdialog", { name: /shown once/i })).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "ACL user details" })).getByRole("button", { name: "Delete" })).toBeDisabled();
   });
 
@@ -12558,7 +11856,7 @@ describe("App session and login", () => {
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
     expect(fetch.mock.calls.every((call) => String(call[1]?.method ?? "").toUpperCase() !== "DELETE")).toBe(true);
     expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
@@ -12610,7 +11908,7 @@ describe("App session and login", () => {
     goToPermissionPresets();
     expect(await screen.findByRole("heading", { name: "Permission presets" })).toBeInTheDocument();
     expect(
-      screen.getByText("Named Redis command sets used when creating or editing ACL users. Custom is not listed here."),
+      screen.getByText("An ACL user runs the commands of its preset and no others."),
     ).toBeInTheDocument();
     expect(screen.queryByText("This adapter is not available yet.")).not.toBeInTheDocument();
     expect(screen.queryByText("This view is not available yet.")).not.toBeInTheDocument();
@@ -12723,9 +12021,9 @@ describe("App session and login", () => {
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     goToPermissionPresets();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Permission presets are unavailable.");
-    expect(screen.queryByText("Redis is unavailable.")).not.toBeInTheDocument();
-    expect(screen.queryByText("Redis is not configured.")).not.toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so the presets cannot be shown.");
+    expect(screen.queryByText(/Redis did not answer/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Redis is not set up.")).not.toBeInTheDocument();
     expect(screen.queryByText("No ACL users.")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Cache read/write" })).not.toBeInTheDocument();
     expect(screen.queryByText("eval")).not.toBeInTheDocument();
@@ -12796,7 +12094,7 @@ describe("App session and login", () => {
     expect(screen.getByText("get")).toBeInTheDocument();
     expect(setItem).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Permission presets" })).not.toBeInTheDocument();
     expect(screen.queryByText("get")).not.toBeInTheDocument();
@@ -12848,7 +12146,7 @@ describe("App session and login", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Loading presets.");
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
     fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Documentation" }),
+      within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Documentation" }),
     );
     expect(await screen.findByRole("heading", { name: "Documentation" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Permission presets" })).not.toBeInTheDocument();
@@ -12908,18 +12206,23 @@ describe("System status page", () => {
     await landOnOverview();
     expect(await screen.findByRole("button", { name: "Open pgAdmin" })).toBeInTheDocument();
     goToSystem();
-    expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
     expect(screen.queryByText("This view is not available yet.")).not.toBeInTheDocument();
     expect(await screen.findByLabelText("Tool links: Reachable")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Expert tools" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open pgAdmin" })).not.toBeInTheDocument();
+    goToTool("pgAdmin");
+    expect(await screen.findByRole("heading", { name: "pgAdmin", level: 1 })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open pgAdmin" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Reveal pgAdmin login" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open RedisInsight" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "RedisInsight" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open Redis Insight" })).not.toBeInTheDocument();
+    goToTool("Redis Insight");
+    expect(await screen.findByRole("heading", { name: "Redis Insight", level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open Redis Insight" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open pgAdmin" })).not.toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
   });
 
-  it("opens Expert tools from the System group with Reveal", async () => {
+  it("offers the login on the page of pgAdmin only, and takes it away with the page", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, {
@@ -12938,15 +12241,24 @@ describe("System status page", () => {
       if (url === "/api/v1/audit" || url.startsWith("/api/v1/audit?")) {
         return jsonResponse(200, { events: [], has_more: false, limit: 8 });
       }
+      if (url === "/api/v1/tools/pgadmin/credentials/reveal") {
+        return jsonResponse(200, { email: "admin@redgres.com", password: "pgadmin-login-canary", master_password: "pgadmin-master-canary" });
+      }
       return unknownApi(url);
     });
     render(<App />);
     await landOnOverview();
-    goToExpertTools();
-    expect(await screen.findByRole("heading", { name: "Expert tools", level: 1 })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Reveal pgAdmin login" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Open pgAdmin" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open RedisInsight" })).toBeInTheDocument();
+    goToTool("pgAdmin");
+    expect(await screen.findByRole("heading", { name: "pgAdmin", level: 1 })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Reveal login" }));
+    expect(await screen.findByText("pgadmin-login-canary")).toBeInTheDocument();
+    goToTool("Redis Insight");
+    expect(await screen.findByRole("heading", { name: "Redis Insight", level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reveal login" })).not.toBeInTheDocument();
+    expect(document.body.innerHTML).not.toMatch(/pgadmin-(login|master)-canary/);
+    goToTool("pgAdmin");
+    expect(await screen.findByRole("button", { name: "Reveal login" })).toBeEnabled();
+    expect(document.body.innerHTML).not.toMatch(/pgadmin-(login|master)-canary/);
   });
 
   it("GETs one additional /api/v1/status with no CSRF or query and no extra Redis metrics", async () => {
@@ -12958,12 +12270,12 @@ describe("System status page", () => {
     });
     render(<App />);
     await landOnOverview();
-    expect(await screen.findByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(await screen.findByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
     const statusBefore = statusCalls(fetch).length;
     const redisBefore = redisStatusCalls(fetch).length;
     expect(statusBefore).toBeGreaterThanOrEqual(1);
     goToSystem();
-    expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
     await waitFor(() => {
       expect(statusCalls(fetch).length).toBe(statusBefore + 1);
     });
@@ -12976,7 +12288,7 @@ describe("System status page", () => {
     expect(redisStatusCalls(fetch).length).toBe(redisBefore);
   });
 
-  it("paints five System cards in order with PgBouncer Not configured by default", async () => {
+  it("paints five System cards in order with PgBouncer Not set up by default", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "system-cards".padEnd(64, "0") });
@@ -12986,35 +12298,33 @@ describe("System status page", () => {
     render(<App />);
     await landOnOverview();
     goToSystem();
-    expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
-    expect(await screen.findByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
+    expect(await screen.findByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
     expect(screen.queryByLabelText("PgBouncer: Not connected")).not.toBeInTheDocument();
-    const cards = [...document.querySelectorAll(".status-card")];
+    const cards = [...document.querySelectorAll(".service-row")];
     expect(cards.map((card) => card.getAttribute("aria-label"))).toEqual([
       "Redgres state: Reachable",
-      "PostgreSQL direct: Not configured",
-      "PgBouncer: Not configured",
-      "Redis: Not configured",
-      "Tool links: Not configured",
+      "PostgreSQL direct: Not set up",
+      "PgBouncer: Not set up",
+      "Redis: Not set up",
+      "Tool links: Not set up",
     ]);
-    expect(cards[1]).toHaveClass("status-card-postgres");
-    expect(cards[3]).toHaveClass("status-card-redis");
-    expect(cards[0]).not.toHaveClass("status-card-postgres");
-    expect(cards[0]).not.toHaveClass("status-card-redis");
-    expect(cards[2]).not.toHaveClass("status-card-postgres");
-    expect(cards[2]).not.toHaveClass("status-card-redis");
-    expect(cards[4]).not.toHaveClass("status-card-postgres");
-    expect(cards[4]).not.toHaveClass("status-card-redis");
-    expect(screen.queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "RedisInsight" })).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Expert tools" })).toBeInTheDocument();
-    expect(screen.getAllByText("Waiting for Domain").length).toBe(2);
-    expect(screen.getByRole("button", { name: "Open pgAdmin" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Open RedisInsight" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Reveal pgAdmin login" })).toBeDisabled();
+    expect(cards[1].querySelector(".engine-mark-postgres")).not.toBeNull();
+    expect(cards[3].querySelector(".engine-mark-redis")).not.toBeNull();
+    expect(document.querySelectorAll(".service-row .engine-mark")).toHaveLength(2);
+    expect(inPage().queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
+    expect(inPage().queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
+    for (const name of ["pgAdmin", "Redis Insight"] as const) {
+      goToTool(name);
+      expect(await screen.findByRole("heading", { name: `${name} has no address yet` })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: `Open ${name}` })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Reveal login" })).not.toBeInTheDocument();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Set up Domain & Network" }));
+    expect(await screen.findByRole("heading", { name: "Domain & Network", level: 1 })).toBeInTheDocument();
   });
 
-  it("keeps all five System cards when one component is Unavailable", async () => {
+  it("keeps all five System rows when one component is Unavailable", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "system-mixed".padEnd(64, "0") });
@@ -13027,16 +12337,16 @@ describe("System status page", () => {
     render(<App />);
     await landOnOverview();
     goToSystem();
-    expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
     expect(await screen.findByLabelText("Redgres state: Reachable")).toBeInTheDocument();
     expect(screen.getByLabelText("PostgreSQL direct: Unavailable")).toBeInTheDocument();
-    expect(screen.getByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(screen.getByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
     expect(screen.getByLabelText("Redis: Reachable")).toBeInTheDocument();
-    expect(screen.getByLabelText("Tool links: Not configured")).toBeInTheDocument();
-    expect(document.querySelectorAll(".status-card")).toHaveLength(5);
+    expect(screen.getByLabelText("Tool links: Not set up")).toBeInTheDocument();
+    expect(document.querySelectorAll(".service-row")).toHaveLength(5);
   });
 
-  it("shows a session-expired System alert without status cards", async () => {
+  it("returns to sign-in when the System status request finds the session expired", async () => {
     let statusCount = 0;
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
@@ -13053,13 +12363,12 @@ describe("System status page", () => {
     });
     render(<App />);
     await landOnOverview();
-    expect(await screen.findByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(await screen.findByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
     goToSystem();
     expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again to continue.");
-    expect(screen.getByRole("heading", { name: "System" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("PgBouncer: Not configured")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Username")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("PgBouncer: Not set up")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Username")).toBeInTheDocument();
   });
 
   it("shows a generic System alert when status fetch throws", async () => {
@@ -13080,7 +12389,7 @@ describe("System status page", () => {
     render(<App />);
     await landOnOverview();
     goToSystem();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Component status is unavailable. Try again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so it is not known what is running.");
     expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();
   });
 
@@ -13097,14 +12406,14 @@ describe("System status page", () => {
     render(<App />);
     await landOnOverview();
     goToSystem();
-    expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
-    expect(await screen.findByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
+    expect(await screen.findByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     const afterLogout = fetch.mock.calls.length;
-    expect(screen.queryByRole("heading", { name: "System" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("PgBouncer: Not configured")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Health and backups" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("PgBouncer: Not set up")).not.toBeInTheDocument();
     expect(fetch.mock.calls.slice(afterLogout).every((call) => !isStatusUrl(String(call[0])))).toBe(true);
     expect(fetch.mock.calls.slice(afterLogout).every((call) => !isRedisStatusUrl(String(call[0])))).toBe(true);
   });
@@ -13121,7 +12430,7 @@ describe("System status page", () => {
     await landOnOverview();
     const searchBefore = window.location.search;
     goToSystem();
-    expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
     expect(await screen.findByLabelText("Redgres state: Reachable")).toBeInTheDocument();
     expect(localSet).not.toHaveBeenCalled();
     expect(window.location.search).toBe(searchBefore);
@@ -13129,7 +12438,7 @@ describe("System status page", () => {
     localSet.mockRestore();
   });
 
-  it("shows System loading status then replaces it with cards", async () => {
+  it("shows System loading status then replaces it with states", async () => {
     let statusCount = 0;
     let release: () => void = () => {};
     const blocked = new Promise<void>((resolve) => {
@@ -13166,9 +12475,12 @@ describe("System status page", () => {
     render(<App />);
     await landOnOverview();
     goToSystem();
-    expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
     expect(await screen.findByRole("status")).toHaveTextContent("Loading component status.");
-    expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();
+    // The names hold their place, but nothing claims a state before the server has answered.
+    expect(screen.getByRole("heading", { name: "Redgres state" })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Redgres state:/)).not.toBeInTheDocument();
+    expect(document.querySelector(".service-row .status-ok, .service-row .status-unavailable, .service-row .not-connected")).toBeNull();
     release();
     expect(await screen.findByLabelText("Redgres state: Reachable")).toBeInTheDocument();
     expect(screen.queryByText("Loading component status.")).not.toBeInTheDocument();
@@ -13216,18 +12528,18 @@ describe("System status page", () => {
     render(<App />);
     await landOnOverview();
     goToSystem();
-    expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
     expect(await screen.findByRole("status")).toHaveTextContent("Loading component status.");
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
     fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Documentation" }),
+      within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Documentation" }),
     );
     expect(await screen.findByRole("heading", { name: "Documentation" })).toBeInTheDocument();
     expect(screen.queryByText("This view is not available yet.")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Using search" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "System" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Redgres state: Not configured")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("PgBouncer: Not configured")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Health and backups" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Redgres state: Not set up")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("PgBouncer: Not set up")).not.toBeInTheDocument();
     release();
     await waitFor(() => {
       expect(rejections).toEqual([]);
@@ -13276,8 +12588,8 @@ describe("System status page", () => {
     render(<App />);
     await landOnOverview();
     goToSystem();
-    expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Component status is unavailable. Try again.");
+    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so it is not known what is running.");
     expect(screen.queryByLabelText("Redgres state: Reachable")).not.toBeInTheDocument();
     const body = document.body.textContent ?? "";
     expect(body).not.toContain("status-canary-host.example");
@@ -13304,15 +12616,15 @@ describe("System status page", () => {
     render(<App />);
     await landOnOverview();
     goToSystem();
-    expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
-    expect(await screen.findByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
+    expect(await screen.findByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
     const statusBeforeRefresh = statusCalls(fetch).length;
     const redisBeforeRefresh = redisStatusCalls(fetch).length;
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     await waitFor(() => {
       expect(statusCalls(fetch).length).toBe(statusBeforeRefresh + 1);
     });
-    expect(await screen.findByLabelText("PgBouncer: Not configured")).toBeInTheDocument();
+    expect(await screen.findByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
     const refreshed = statusCalls(fetch).at(-1);
     expect(refreshed?.[0]).toBe("/api/v1/status");
     expect(new Headers(refreshed?.[1]?.headers).get("X-CSRF-Token")).toBeNull();
@@ -13341,8 +12653,8 @@ describe("System status page", () => {
     render(<App />);
     await landOnOverview();
     goToSystem();
-    expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Component status is unavailable. Try again.");
+    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so it is not known what is running.");
     expect(screen.queryByLabelText("PgBouncer: Not connected")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Redis: Not connected")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Redgres state: Reachable")).not.toBeInTheDocument();
@@ -13358,15 +12670,17 @@ describe("System status page", () => {
     render(<App />);
     await landOnOverview();
     goToSystem();
-    expect(await screen.findByRole("heading", { name: "System" })).toBeInTheDocument();
-    const header = screen.getByRole("heading", { name: "System" }).closest("header");
+    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
+    const header = screen.getByRole("heading", { name: "Health and backups" }).closest("header");
     expect(header).not.toBeNull();
     expect(header).toHaveClass("page-header");
     expect(header).not.toHaveClass("page-header-redis");
     expect(header?.querySelector(".service-rail-postgres")).toBeNull();
     expect(header?.querySelector(".service-rail-redis")).toBeNull();
-    expect(await screen.findByLabelText("PostgreSQL direct: Not configured")).toHaveClass("status-card-postgres");
-    expect(screen.getByLabelText("Redis: Not configured")).toHaveClass("status-card-redis");
+    const postgres = await screen.findByLabelText("PostgreSQL direct: Not set up");
+    expect(postgres.querySelector(".engine-mark-postgres")).not.toBeNull();
+    expect(screen.getByLabelText("Redis: Not set up").querySelector(".engine-mark-redis")).not.toBeNull();
+    expect(screen.getByLabelText("PgBouncer: Not set up").querySelector(".engine-mark-postgres, .engine-mark-redis")).toBeNull();
   });
 });
 
@@ -13374,6 +12688,7 @@ describe("Documentation catalog", () => {
   const articleTitles = [
     "Using search",
     "PostgreSQL databases",
+    "Redis keys",
     "Redis ACL users",
     "Passwords and tickets",
   ] as const;
@@ -13381,7 +12696,7 @@ describe("Documentation catalog", () => {
   function goToDocs() {
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
     fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Documentation" }),
+      within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Documentation" }),
     );
   }
 
@@ -13410,7 +12725,7 @@ describe("Documentation catalog", () => {
         const key = store.key(i) ?? "";
         const value = store.getItem(key) ?? "";
         expect(`${key}=${value}`).not.toMatch(
-          /using-search|postgres-databases|redis-acl-users|credentials|focusArticle/,
+          /using-search|postgres-databases|redis-keys|redis-acl-users|credentials|focusArticle/,
         );
       }
     }
@@ -13448,8 +12763,8 @@ describe("Documentation catalog", () => {
     expect(await screen.findByRole("heading", { name: "Using search" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Back to documentation" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Back to documentation" }));
+    await waitFor(expectLanding);
     expect(screen.queryByRole("heading", { name: "Using search" })).not.toBeInTheDocument();
-    expectLanding();
   });
 
   it("returns a Documentation article hit from a unique keyword and still GETs /search", async () => {
@@ -13554,7 +12869,7 @@ describe("Documentation catalog", () => {
       expectNoCanary();
       expectNoArticlePersistence();
       fireEvent.click(screen.getByRole("button", { name: "Back to documentation" }));
-      expectLanding();
+      await waitFor(expectLanding);
       expectNoArticlePersistence();
     }
     fireEvent.click(screen.getByRole("button", { name: "Passwords and tickets" }));

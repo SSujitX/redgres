@@ -3,8 +3,8 @@ import { useCallback, useEffect, useState } from "react";
 export type Theme = "light" | "dark";
 
 const STORAGE_KEY = "redgres-theme";
-const THEME_COLOR_LIGHT = "#f4f6f8";
-const THEME_COLOR_DARK = "#0e1217";
+const THEME_COLOR_LIGHT = "#f7f8fa";
+const THEME_COLOR_DARK = "#0f1215";
 
 function systemTheme(): Theme {
   if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
@@ -28,8 +28,17 @@ export function initialTheme(): Theme {
 
 export function applyTheme(theme: Theme): void {
   const root = document.documentElement;
+  const switching = root.dataset.theme !== undefined && root.dataset.theme !== theme;
+  if (switching) {
+    root.dataset.themeSwitching = "";
+  }
   root.dataset.theme = theme;
   root.style.colorScheme = theme;
+  if (switching) {
+    // The new colours are settled while transitions are off, so the whole page changes in one frame.
+    void root.offsetHeight;
+    delete root.dataset.themeSwitching;
+  }
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   if (meta) {
     meta.content = theme === "dark" ? THEME_COLOR_DARK : THEME_COLOR_LIGHT;
@@ -38,19 +47,31 @@ export function applyTheme(theme: Theme): void {
 
 export function useTheme() {
   const [theme, setTheme] = useState<Theme>(initialTheme);
+  const [chosen, setChosen] = useState(() => readStoredTheme() !== null);
 
+  useEffect(() => applyTheme(theme), [theme]);
+
+  // Until the owner chooses, the page changes along with the system.
   useEffect(() => {
-    applyTheme(theme);
+    if (chosen || typeof window.matchMedia !== "function") {
+      return;
+    }
+    const dark = window.matchMedia("(prefers-color-scheme: dark)");
+    const follow = () => setTheme(systemTheme());
+    dark.addEventListener("change", follow);
+    return () => dark.removeEventListener("change", follow);
+  }, [chosen]);
+
+  const toggle = useCallback(() => {
+    const next = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    setChosen(true);
     try {
-      window.localStorage.setItem(STORAGE_KEY, theme);
+      window.localStorage.setItem(STORAGE_KEY, next);
     } catch {
       // Storage may be unavailable; the theme still applies for this session.
     }
   }, [theme]);
-
-  const toggle = useCallback(() => {
-    setTheme((current) => (current === "dark" ? "light" : "dark"));
-  }, []);
 
   return { theme, toggle };
 }

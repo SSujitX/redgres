@@ -1,6 +1,7 @@
 package securefile
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -381,4 +382,79 @@ func openNamedRegular(root *os.Root, name string, flag int, perm fs.FileMode) (*
 
 func isSymlinkOrNotDir(info fs.FileInfo) bool {
 	return info.Mode()&os.ModeSymlink != 0 || !info.IsDir()
+}
+
+// OpenDir pins an existing real directory. No component of path may be a
+// symlink, and later operations through the handle cannot leave the directory.
+// It walks down one pinned directory at a time, so a component that is swapped
+// for a symlink on the way cannot lead it elsewhere.
+func OpenDir(path string) (*os.Root, error) {
+	path = filepath.Clean(path)
+	if !filepath.IsAbs(path) {
+		return nil, errNotRealDir
+	}
+	top := filepath.VolumeName(path) + string(filepath.Separator)
+	dir, err := openVerifiedRoot(top)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range strings.Split(strings.TrimPrefix(path, top), string(filepath.Separator)) {
+		if name == "" {
+			break // path is the top itself
+		}
+		next, err := OpenDirIn(dir, name)
+		_ = dir.Close()
+		if err != nil {
+			return nil, err
+		}
+		dir = next
+	}
+	return dir, nil
+}
+
+// Discard takes away whatever stands at path, such as a link or a pipe that an
+// account with fewer rights put in place of a file. It follows no link. A directory
+// with something in it is only renamed, because that account decides how much there
+// is to delete; kept is the new path. The name cannot be guessed, so nothing can be
+// in its way. When nothing stands at path, the error is fs.ErrNotExist.
+func Discard(path string) (kept string, err error) {
+	dir, err := OpenDir(filepath.Dir(path))
+	if err != nil {
+		return "", err
+	}
+	defer dir.Close()
+	name := filepath.Base(path)
+	err = dir.Remove(name)
+	if info, statErr := dir.Lstat(name); err == nil || statErr != nil || !info.IsDir() {
+		return "", err
+	}
+	aside := name + ".aside-" + strings.ToLower(rand.Text()[:12])
+	if err := dir.Rename(name, aside); err != nil {
+		return "", err
+	}
+	return filepath.Join(filepath.Dir(path), aside), nil
+}
+
+// OpenDirIn pins the real directory name directly below root.
+func OpenDirIn(root *os.Root, name string) (*os.Root, error) {
+	if !filepath.IsLocal(name) || filepath.Base(name) != name || name == "." {
+		return nil, errNotRealDir
+	}
+	before, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if isSymlinkOrNotDir(before) {
+		return nil, errNotRealDir
+	}
+	dir, err := root.OpenRoot(name)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := dir.Stat(".")
+	if err != nil || !os.SameFile(before, opened) {
+		_ = dir.Close()
+		return nil, errNotRealDir
+	}
+	return dir, nil
 }

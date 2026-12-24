@@ -5,21 +5,119 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
+	"github.com/SSujitX/redgres/internal/backup"
 	"github.com/SSujitX/redgres/internal/backupops"
+	"github.com/SSujitX/redgres/internal/buildinfo"
+	"github.com/SSujitX/redgres/internal/config"
 	"github.com/SSujitX/redgres/internal/database"
 )
 
-// runBackup captures the SQLite control-state snapshot, verifies it with an
-// isolated restore check, and prunes old snapshots by retention (OPS-004 /
-// NFR-010, first slice: no manifest publication, PostgreSQL/Redis dump, or
-// off-host copy).
+// runBackup dispatches the backup command. `run` makes a complete set and
+// `status` prints the last result; the flag form below captures only the SQLite
+// state and is what `run` starts as the application user.
 func runBackup(args []string) error {
+	if len(args) == 0 {
+		return errors.New("usage: redgres backup run | redgres backup status")
+	}
+	if args[0] == "sandbox" {
+		return backupops.RunSandbox(args[1:])
+	}
+	if args[0] != "run" && args[0] != "status" {
+		return captureSQLite(args)
+	}
+	if len(args) > 1 {
+		return fmt.Errorf("backup %s takes no arguments", args[0])
+	}
+	if args[0] == "run" {
+		// Only the full-stack install is supported, so its path rules always apply.
+		if err := os.Setenv("REDGRES_ENVIRONMENT", config.EnvironmentProduction); err != nil {
+			return err
+		}
+	}
+	if err := config.ApplyEnvFile(config.DefaultEnvFile); err != nil {
+		return err
+	}
+	cfg, err := config.Load(nil)
+	if err != nil {
+		return err
+	}
+	if args[0] == "status" {
+		return printBackupStatus(cfg)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := backupops.Run(ctx, cfg, buildinfo.Version, os.Stdout); err != nil {
+		return fmt.Errorf("backup failed: %w", err)
+	}
+	fmt.Println("backup succeeded")
+	return nil
+}
+
+func printBackupStatus(cfg config.Config) error {
+	if cfg.BackupCatalogDir == "" {
+		fmt.Println("backups: not configured (REDGRES_BACKUP_CATALOG is empty)")
+		return nil
+	}
+	status, err := backup.LoadStatus(cfg.BackupCatalogDir, time.Now())
+	if err != nil {
+		return err
+	}
+	printStatus(os.Stdout, status, cfg.BackupOffHostCommand != "")
+	return nil
+}
+
+var databaseReasonText = map[string]string{
+	backup.ReasonNoConnections:   "it accepts no connections",
+	backup.ReasonInterruptedDrop: "a DROP DATABASE was interrupted",
+	backup.ReasonDumpFailed:      "its dump failed",
+	backup.ReasonRestoreFailed:   "its dump did not pass the restore test",
+}
+
+func printStatus(out io.Writer, status backup.Status, offHostConfigured bool) {
+	last, set, test, offHost := "never", "none", "none", "not configured"
+	if run := status.LastRun; run != nil {
+		last = run.Outcome + ", started " + run.StartedAt.Format(time.RFC3339)
+		if run.FailureCode != nil {
+			last += ", " + *run.FailureCode
+		}
+	}
+	if b := status.LastBackup; b != nil {
+		set = fmt.Sprintf("%s, %d databases, %d bytes", b.CompletedAt.Format(time.RFC3339), b.DatabaseCount, b.SizeBytes)
+	}
+	if r := status.LastRestoreTest; r != nil {
+		test = r.Outcome + ", " + r.CompletedAt.Format(time.RFC3339)
+	}
+	if status.OffHost.Completed {
+		offHost = "completed, " + status.OffHost.CopiedAt.Format(time.RFC3339)
+	} else if offHostConfigured {
+		offHost = "not completed"
+	}
+	fmt.Fprintf(out, "last run:          %s\nlast backup:       %s\nlast restore test: %s\noff-host copy:     %s\n", last, set, test, offHost)
+	if b := status.LastBackup; b != nil && len(b.FailedDatabases) > 0 {
+		fmt.Fprintln(out, "\nWITHOUT A GOOD BACKUP in the last backup:")
+		for _, database := range b.FailedDatabases {
+			good := "no good backup is kept on this server"
+			if at := database.LastGoodAt; at != nil {
+				good = "last good backup " + at.Format(time.RFC3339)
+			}
+			// Quoted, so that a name cannot send control codes to the terminal.
+			fmt.Fprintf(out, "  %q: %s; %s\n", database.Name, databaseReasonText[database.Reason], good)
+		}
+	}
+}
+
+// captureSQLite captures the SQLite control-state snapshot, verifies it with an
+// isolated restore check, and prunes old snapshots by retention (OPS-004 /
+// NFR-010).
+func captureSQLite(args []string) error {
 	fs := flag.NewFlagSet("backup", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	sqlitePath := fs.String("sqlite-path", envDefault("REDGRES_SQLITE_PATH", "./redgres.db"), "SQLite database path")
@@ -50,6 +148,12 @@ func runBackup(args []string) error {
 		return errors.New("backup: sqlite database does not exist")
 	} else if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
 		return errors.New("backup: sqlite database must be a regular file")
+	}
+	// `backup run` starts this as the service. By hand, root must not open the database either.
+	if controlled, err := serviceControls(*sqlitePath); err != nil {
+		return fmt.Errorf("backup: %w", err)
+	} else if controlled {
+		return fmt.Errorf("backup: the user %s controls the folder of this database, so run this as that user, or use: redgres backup run", serviceAccount)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

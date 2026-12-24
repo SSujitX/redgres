@@ -1,6 +1,6 @@
 # OPS-009 live acceptance runbook
 
-**Purpose:** Operator-executed evidence gate for OPS-009 Complete. Code is validated with fakes in CI; this runbook proves the critical path against **real** Cloudflare, certbot, cloudflared, and UFW on **one throwaway Ubuntu host** and **one dedicated test zone**.
+**Purpose:** Operator-executed evidence gate for OPS-009 Complete. Code is validated with fakes in CI; this runbook proves the critical path against **real** Cloudflare, certbot, cloudflared, and UFW on **one throwaway host** and **one dedicated test zone**.
 
 **Authority:** PRD OPS-009, [DOMAIN_AND_NETWORK.md](../DOMAIN_AND_NETWORK.md), [CLOUDFLARED.md](../CLOUDFLARED.md), [CONFIGURATION.md](../CONFIGURATION.md), [ADR-013](../decisions/ADR-013-confirm-reachable-attestation.md).
 
@@ -17,7 +17,7 @@ Record in every evidence file:
 ```text
 baseline_commit: <git rev-parse HEAD>
 run_date: YYYY-MM-DD
-ubuntu: <lsb_release -ds>
+system: <PRETTY_NAME of /etc/os-release>
 zone: <test-zone.example.com>   # dedicated test zone, not production
 ```
 
@@ -25,7 +25,7 @@ zone: <test-zone.example.com>   # dedicated test zone, not production
 
 | Item | Requirement |
 |---|---|
-| VM | Ubuntu 22.04 or 24.04, public IPv4, sudo |
+| VM | a system of [COMPATIBILITY.md](../COMPATIBILITY.md#operating-systems), public IPv4, sudo. The commands below are those of Ubuntu |
 | Zone | Cloudflare-managed test zone; you can delete all wizard-created resources |
 | Redgres | Built from baseline commit; `REDGRES_ENVIRONMENT=production` paths under `/var/lib/redgres` |
 | Bootstrap | `REDGRES_BOOTSTRAP_ADDRESS=0.0.0.0:8989`; UFW allow `8989/tcp` from your IP only |
@@ -34,7 +34,7 @@ zone: <test-zone.example.com>   # dedicated test zone, not production
 ### Secrets layout (production paths)
 
 ```bash
-install -d -m 0700 -o root -g root /var/lib/redgres/secrets
+# /var/lib/redgres/secrets is redgres:redgres 0700, made by the installer
 # Files created by wizard/API only — never paste into Git
 # cloudflare-api-token, cloudflared-tunnel-token, cloudflare-oauth-*.json, certbot-dns.ini
 ```
@@ -81,7 +81,7 @@ Full **G1 disconnect proof** is step 9, not during the journey.
    - `zone`: test zone
    - `origin_ip`: server public IPv4 (or IPv6 for AAAA-only test — run twice if testing both)
    - `hostnames`: `console.<zone>`, `db.<zone>`, `redis.<zone>`
-3. Add Access allow email → **Add Access allow policy**.
+3. Add the email → **Allow these people**.
 4. **Do not** confirm-reachable yet. **Do not** disconnect yet.
 5. Cloudflare dashboard: confirm tunnel, proxied console CNAME, grey-cloud db/redis **A or AAAA** (one type per origin IP), Access app (deny default + allow policy).
 
@@ -164,7 +164,7 @@ Follow [CLOUDFLARED.md](../CLOUDFLARED.md):
 2. Create Cloudflare OAuth app; redirect URI: `https://console.<zone>/api/v1/domain/oauth/callback`
 3. UI step 4 → paste client ID/secret → **Connect Cloudflare** (or API `oauth-client`, `oauth/start`, browser authorize, callback).
 4. Verify: API token file removed; OAuth token file exists mode 0600; GET `/domain` → `credential: oauth`.
-5. Optional negative: OAuth pending row expires after 10m (stale callback → 400).
+5. Optional negative: an OAuth flow expires after 10m, and a restart ends it (stale callback → `/?oauth=failed`).
 
 ### Pass criteria
 
@@ -196,7 +196,7 @@ Follow [CLOUDFLARED.md](../CLOUDFLARED.md):
 
 ### Pass criteria
 
-- API 200, `tls.db` / `tls.redis` → `issued`.
+- API `202`, then GET `/domain` → `tls.db` / `tls.redis` `issued`.
 - Valid Let's Encrypt chain (not fake/test PEM).
 
 ### Evidence
@@ -207,19 +207,20 @@ Follow [CLOUDFLARED.md](../CLOUDFLARED.md):
 
 ## Gate G6 — UFW bootstrap rule removal
 
-**Proves:** `REDGRES_BOOTSTRAP_UFW_REMOVE_CMD` runs on confirm-reachable.
+**Proves:** confirm-reachable makes the root path unit remove every port 8989 rule.
 
 ### Setup
 
 - Bootstrap listener open; UFW rule allowing `8989/tcp` from operator IP.
-- Set `REDGRES_BOOTSTRAP_UFW_REMOVE_CMD` to **absolute path** helper script (no shell).
+- Installer-written `REDGRES_BOOTSTRAP_UFW_REMOVE_CMD=/usr/libexec/redgres/bootstrap-ufw-remove.sh`; `systemctl is-active redgres-bootstrap-ufw-remove.path` prints `active`.
+- Add an unrelated rule for `18989/tcp` to prove other ports are left alone.
 
 ### Steps
 
 1. Complete G3 (console reachable through Access) — **human verification** per [ADR-013](../decisions/ADR-013-confirm-reachable-attestation.md).
-2. UI → **Console is reachable — close bootstrap** (hostname echo).
+2. UI → **Close the setup address** (type the hostname).
 3. API response: `bootstrap_closed: true`, `bootstrap_ufw_attempted: true`, `bootstrap_ufw_removed: true` (when helper succeeds).
-4. `sudo ufw status` — no `8989` rule.
+4. `sudo ufw status numbered` — no `8989` rule (IPv4 or IPv6); the `18989` rule is still there. Neither `/var/lib/redgres/bootstrap-ufw-remove.requested` nor `.failed` exists.
 5. `:8989` refused from internet; loopback app still on 8790.
 
 ### Evidence
@@ -231,13 +232,13 @@ Follow [CLOUDFLARED.md](../CLOUDFLARED.md):
 
 ## Gate G7 — Playwright wizard e2e
 
-**Owner:** code slice — agents implement; you run:
+You run:
 
 ```bash
 cd web && npm run test:e2e
 ```
 
-Target flows: Cloudflare path + manual DNS toggle (see `DomainNetworkPage.test.tsx` for component coverage).
+`e2e/domain-wizard.spec.ts` has the Cloudflare path and the manual one, `DomainNetworkPage.test.tsx` the parts.
 
 ### Pass criteria
 
@@ -299,7 +300,7 @@ After acceptance or abort:
 ## Agent loop when a gate fails
 
 1. Operator captures **request_id**, HTTP status, redacted body, Cloudflare error code.
-2. Parent agent: `redgres-planner` → bounded fix packet → `go test` / vitest → **ruthless-reviewer**.
+2. Parent agent: `redgres-planner` → bounded fix packet → `go test` / vitest → `redgres-security-reviewer`.
 3. No production/DNS changes by agents.
 4. Operator re-runs failed gate only.
 5. Repeat until G1–G8 pass; then G9 + TRACEABILITY.

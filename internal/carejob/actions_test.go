@@ -1,0 +1,488 @@
+package carejob
+
+import (
+	"context"
+	"errors"
+	"io"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/SSujitX/redgres/internal/servercare"
+)
+
+func TestUpdate(t *testing.T) {
+	for name, c := range map[string]struct {
+		scope     servercare.Scope
+		databases bool
+		groups    string
+		updated   int
+	}{
+		"security":               {servercare.SecurityOnly, false, "libc6", 1},
+		"security and databases": {servercare.SecurityOnly, true, "libc6", 1},
+		"all":                    {servercare.AllUpdates, false, "libc6 nano", 2},
+		"all and databases":      {servercare.AllUpdates, true, "libc6 nano|postgresql-18", 3},
+	} {
+		s, plan := looked(t)
+		run := s.do(servercare.Request{Action: servercare.Update, Plan: plan, Scope: c.scope, Databases: c.databases})
+		var groups []string
+		for _, g := range s.pkgs.installed {
+			groups = append(groups, names(g))
+		}
+		if got := strings.Join(groups, "|"); got != c.groups || run.Failed != "" || run.Updated != c.updated {
+			t.Errorf("%s: installed %q, %+v", name, got, run)
+		}
+		if got := strings.Join(s.sys.steps, " "); got != "- looking downloading installing checking looking -" {
+			t.Errorf("%s: steps %s", name, got)
+		}
+		state := s.lastState()
+		if state.Plan == plan || state.PackageCount != 3-c.updated {
+			t.Errorf("%s: the state is from before: %+v", name, state)
+		}
+		// What is left can be installed right away.
+		run = s.do(servercare.Request{Action: servercare.Update, Plan: state.Plan, Scope: servercare.AllUpdates, Databases: true})
+		if run.Failed != "" || s.lastState().PackageCount != 0 {
+			t.Errorf("%s: the rest: %+v", name, run)
+		}
+	}
+}
+
+func TestUpdateThatFails(t *testing.T) {
+	all := servercare.Request{Action: servercare.Update, Scope: servercare.AllUpdates}
+	offline := fail(servercare.FailedOffline, errors.New("404"))
+	for name, c := range map[string]struct {
+		change  func(*server)
+		request servercare.Request
+		failed  string
+		install bool
+	}{
+		"another version meanwhile": {func(s *server) { s.pkgs.offered[0].To = "2.39-3" }, all, servercare.FailedChanged, false},
+		"one more meanwhile":        {func(s *server) { s.pkgs.offered = append(s.pkgs.offered, servercare.Package{Name: "zlib"}) }, all, servercare.FailedChanged, false},
+		"plan was used":             {func(s *server) { s.forget() }, all, servercare.FailedChanged, false},
+		"brings something unknown":  {func(s *server) { s.pkgs.extra = []servercare.Package{{Name: "evil", To: "1"}} }, all, servercare.FailedPackages, false},
+		"needs PostgreSQL":          {func(s *server) { s.pkgs.extra = []servercare.Package{postgres} }, all, servercare.FailedPackages, false},
+		"no space":                  {func(s *server) { s.pkgs.fits = fail(servercare.FailedNoSpace, errors.New("full")) }, all, servercare.FailedNoSpace, false},
+		"locked":                    {func(s *server) { s.pkgs.download = fail(servercare.FailedBusy, errors.New("apt")) }, all, servercare.FailedBusy, false},
+		"offline":                   {func(s *server) { s.pkgs.download = offline }, all, servercare.FailedOffline, false},
+		"version is gone": {func(s *server) {
+			s.pkgs.download = offline
+			s.pkgs.next = []servercare.Package{{Name: "libc6", From: "2.39-1", To: "2.39-9"}}
+		}, all, servercare.FailedChanged, false},
+		"new lists meanwhile": {func(s *server) {
+			s.pkgs.onDownload = func() { s.pkgs.extra = []servercare.Package{{Name: "evil", To: "1"}} }
+		}, all, servercare.FailedChanged, false},
+		"dpkg failed":    {func(s *server) { s.pkgs.install = fail(servercare.FailedPackages, errors.New("exit 100")) }, all, servercare.FailedPackages, true},
+		"not all of it":  {func(s *server) { s.pkgs.done = 1 }, all, servercare.FailedPackages, true},
+		"service is off": {func(s *server) { s.pkgs.onInstall = func() { s.down = []string{"pgbouncer.service"} } }, all, servercare.FailedService, true},
+		"both failed": {func(s *server) {
+			s.pkgs.install = fail(servercare.FailedPackages, errors.New("exit 100"))
+			s.pkgs.onInstall = func() { s.down = []string{redisContainer} }
+		}, all, servercare.FailedService, true},
+	} {
+		s, plan := looked(t)
+		c.change(s)
+		c.request.Plan = plan
+		run := s.do(c.request)
+		if run.Failed != c.failed || run.EndedAt == nil || len(s.pkgs.installed) > 0 != c.install {
+			t.Errorf("%s: %+v, installed %v", name, run, s.pkgs.installed)
+		}
+		if !strings.Contains(s.sys.files[servercare.OutputFile], "Stopped: ") {
+			t.Errorf("%s: the output does not say why", name)
+		}
+		// Whatever happened, the console shows a plan that works.
+		s.pkgs.extra, s.pkgs.fits, s.pkgs.download, s.pkgs.install, s.pkgs.done, s.down, s.pkgs.onInstall, s.pkgs.onDownload = nil, nil, nil, nil, -1, nil, nil, nil
+		if run := s.do(servercare.Request{Action: servercare.Update, Plan: s.lastState().Plan, Scope: servercare.AllUpdates, Databases: true}); run.Failed != "" {
+			t.Errorf("%s: the next one: %+v", name, run)
+		}
+	}
+}
+
+// What comes along is installed under its name and counts, so that apt chooses no
+// version by itself.
+func TestUpdateWithANewPackage(t *testing.T) {
+	s := newServer(t)
+	fresh := servercare.Package{Name: "libnew", To: "1"}
+	s.pkgs.offered = append(s.pkgs.offered, fresh)
+	s.pkgs.extra = []servercare.Package{fresh}
+	s.do(servercare.Request{Action: servercare.Check})
+	run := s.do(servercare.Request{Action: servercare.Update, Plan: s.lastState().Plan, Scope: servercare.SecurityOnly})
+	if run.Failed != "" || run.Updated != 2 || len(s.pkgs.installed) != 1 || names(s.pkgs.installed[0]) != "libc6 libnew" {
+		t.Errorf("%+v %v", run, s.pkgs.installed)
+	}
+}
+
+// Packages restart their services themselves, but not on every server.
+func TestUpdateRestartsWhatThePackagesDidNot(t *testing.T) {
+	const cluster, engine = "/system.slice/postgresql@18-main.service", "/system.slice/docker.service"
+	docker := servercare.Package{Name: "docker.io", From: "24", To: "29", Restarts: []servercare.Service{servercare.ServiceRedis}}
+	for name, c := range map[string]struct {
+		old       []string
+		databases bool
+		off       string
+		want      string
+	}{
+		"all did it":             {nil, true, "", ""},
+		"both did not":           {[]string{cluster, engine}, true, "", "systemctl restart postgresql@18-main.service,systemctl restart docker.service"},
+		"another service is old": {[]string{"/system.slice/redgres.service", "/system.slice/pgbouncer.service"}, true, "", ""},
+		"not agreed to":          {[]string{cluster, engine}, false, "", ""},
+		"PostgreSQL was off":     {[]string{cluster}, true, "postgresql@18-main.service", ""},
+	} {
+		s := newServer(t)
+		s.pkgs.offered = append(s.pkgs.offered, docker)
+		s.do(servercare.Request{Action: servercare.Check})
+		s.down = append(s.down, c.off)
+		s.pkgs.onInstall = func() { s.sys.old = c.old }
+		run := s.do(servercare.Request{Action: servercare.Update, Plan: s.lastState().Plan, Scope: servercare.AllUpdates, Databases: c.databases})
+		var did []string
+		for _, line := range s.sys.ran {
+			if strings.HasPrefix(line, "systemctl restart") {
+				did = append(did, line)
+			}
+		}
+		if run.Failed != "" || strings.Join(did, ",") != c.want {
+			t.Errorf("%s: %q, %+v", name, did, run)
+		}
+	}
+}
+
+func TestAnotherPlanIsNotThePlan(t *testing.T) {
+	for _, req := range []servercare.Request{
+		{Action: servercare.Update, Scope: servercare.AllUpdates},
+		{Action: servercare.Clean, Parts: servercare.Parts},
+	} {
+		s, _ := looked(t)
+		req.Plan = strings.Repeat("0", 32)
+		if run := s.do(req); run.Failed != servercare.FailedChanged || len(s.pkgs.installed)+len(s.pkgs.removed) > 0 {
+			t.Errorf("%s: %+v", req.Action, run)
+		}
+	}
+}
+
+// A service that was down before the update is not the fault of the update.
+func TestUpdateWithAServiceThatWasOff(t *testing.T) {
+	s, plan := looked(t)
+	s.down = []string{"cloudflared-redgres.service"}
+	if run := s.do(servercare.Request{Action: servercare.Update, Plan: plan, Scope: servercare.AllUpdates}); run.Failed != "" {
+		t.Errorf("%+v", run)
+	}
+}
+
+func TestClean(t *testing.T) {
+	s, plan := looked(t)
+	run := s.do(servercare.Request{Action: servercare.Clean, Plan: plan, Parts: servercare.Parts})
+	if run.Failed != "" || run.Removed != 4 || run.Freed != 50+5+700+1000 || run.FreedMemory != 3000-200 {
+		t.Errorf("%+v", run)
+	}
+	if got := strings.Join(s.pkgs.removed, " "); got != "nano_7.1_amd64.deb linux-image-6.8.0-40-generic" {
+		t.Error(got)
+	}
+	if !s.sys.did("docker image rm " + oldRedis) {
+		t.Errorf("%q", s.sys.ran)
+	}
+	if s.sys.Exists(crashes+"/_usr_bin.crash") || !s.sys.Exists(crashes+"/vmcore") {
+		t.Error("not only the report was removed")
+	}
+
+	// Only what was asked for.
+	s, plan = looked(t)
+	run = s.do(servercare.Request{Action: servercare.Clean, Plan: plan, Parts: []servercare.Part{servercare.PartCrashes}})
+	if run.Failed != "" || run.Removed != 1 || run.Freed != 5 || len(s.pkgs.removed) > 0 || s.sys.did("image rm") || s.sys.dropped > 0 {
+		t.Errorf("%+v", run)
+	}
+
+	// The memory alone. What it holds has changed since the look, and may.
+	memory := []servercare.Part{servercare.PartMemory}
+	s, plan = looked(t)
+	s.sys.cache = 9000
+	run = s.do(servercare.Request{Action: servercare.Clean, Plan: plan, Parts: memory})
+	if run.Failed != "" || run.Removed != 0 || run.Freed != 0 || run.FreedMemory != 9000-200 || len(s.pkgs.removed) > 0 {
+		t.Errorf("%+v", run)
+	}
+	// Again right away the databases would never have their files in memory.
+	run = s.do(servercare.Request{Action: servercare.Clean, Plan: s.lastState().Plan, Parts: memory})
+	if run.Failed != servercare.FailedTooSoon || s.sys.dropped != 1 || run.FreedMemory != 0 || len(run.LeftOut) > 0 {
+		t.Errorf("%+v", run)
+	}
+	// The rest does not have to wait for that.
+	run = s.do(servercare.Request{Action: servercare.Clean, Plan: s.lastState().Plan, Parts: servercare.Parts})
+	if run.Failed != "" || run.Removed != 4 || run.FreedMemory != 0 || s.sys.dropped != 1 || !slices.Equal(run.LeftOut, memory) {
+		t.Errorf("%+v", run)
+	}
+	for _, wait := range []func(){
+		func() { s.sys.boot.Since = s.sys.boot.Since.Add(-servercare.MemoryPause) },
+		func() {
+			s.sys.boot = Boot{ID: "kernel-2", Mark: "kernel-2/1", Since: time.Now().Add(-75 * time.Minute)}
+		}, // restarted
+	} {
+		wait()
+		s.sys.cache = 9000
+		s.do(servercare.Request{Action: servercare.Check})
+		run = s.do(servercare.Request{Action: servercare.Clean, Plan: s.lastState().Plan, Parts: memory})
+		if run.Failed != "" || run.FreedMemory == 0 || len(run.LeftOut) > 0 {
+			t.Errorf("%+v", run)
+		}
+	}
+	// In a container the kernel is not ours to ask.
+	s, _ = looked(t)
+	s.sys.cache = -1
+	s.do(servercare.Request{Action: servercare.Check})
+	plan = s.lastState().Plan
+	if entry := s.lastState().Clean[4]; entry.Part != servercare.PartMemory || entry.Count != 0 || entry.Bytes != 0 {
+		t.Errorf("%+v", entry)
+	}
+	run = s.do(servercare.Request{Action: servercare.Clean, Plan: plan, Parts: memory})
+	if run.Failed != servercare.FailedUnsupported || run.FreedMemory != 0 || s.sys.dropped > 0 {
+		t.Errorf("%+v", run)
+	}
+	// The rest can go all the same.
+	run = s.do(servercare.Request{Action: servercare.Clean, Plan: plan, Parts: servercare.Parts})
+	if run.Failed != "" || run.Removed != 4 || s.sys.dropped > 0 {
+		t.Errorf("%+v", run)
+	}
+}
+
+// The console shows until when the memory waits. It learns that from the note of the
+// job and never decides about it.
+func TestTheMemoryWaits(t *testing.T) {
+	memory := []servercare.Part{servercare.PartMemory}
+	s, plan := looked(t)
+	if strings.Contains(s.sys.files[servercare.StateFile], "after") {
+		t.Error("it waits before it was freed")
+	}
+	after := func() time.Duration {
+		t.Helper()
+		for _, entry := range s.lastState().Clean[:4] {
+			if entry.After != nil {
+				t.Errorf("%s waits", entry.Part)
+			}
+		}
+		if at := s.lastState().Clean[4].After; at != nil {
+			return time.Until(*at).Round(time.Minute)
+		}
+		return 0
+	}
+	if run := s.do(servercare.Request{Action: servercare.Clean, Plan: plan, Parts: servercare.Parts}); run.Failed != "" || run.FreedMemory == 0 {
+		t.Fatalf("%+v", run)
+	}
+	if got := after(); got != servercare.MemoryPause {
+		t.Errorf("right after it: %s", got)
+	}
+	// A look that fails keeps the rest of the state, but not this.
+	s.sys.boot.Since = s.sys.boot.Since.Add(-4 * time.Minute)
+	s.pkgs.refresh = fail(servercare.FailedOffline, errors.New("no route"))
+	if s.do(servercare.Request{Action: servercare.Check}); after() != 6*time.Minute || s.lastState().Failed == "" {
+		t.Errorf("four minutes later: %+v", s.lastState())
+	}
+	// What the state says does not count, only the note does.
+	forged := s.lastState()
+	forged.Clean[4].After = nil
+	if err := s.write(servercare.StateFile, forged); err != nil {
+		t.Fatal(err)
+	}
+	if run := s.do(servercare.Request{Action: servercare.Clean, Plan: forged.Plan, Parts: memory}); run.Failed != servercare.FailedTooSoon || s.sys.dropped != 1 {
+		t.Errorf("%+v", run)
+	}
+	s.sys.boot.Since = s.sys.boot.Since.Add(-6 * time.Minute)
+	if s.do(servercare.Request{Action: servercare.Check}); after() != 0 {
+		t.Errorf("ten minutes later: %+v", s.lastState())
+	}
+	// Another plan than the one the owner saw stops all of it, waiting or not.
+	s, plan = looked(t)
+	s.do(servercare.Request{Action: servercare.Clean, Plan: plan, Parts: memory})
+	plan = s.lastState().Plan
+	s.pkgs.unused[0].Name = "linux-image-6.8.0-41-generic"
+	if run := s.do(servercare.Request{Action: servercare.Clean, Plan: plan, Parts: servercare.Parts}); run.Failed != servercare.FailedChanged || run.Removed != 0 || len(run.LeftOut) > 0 {
+		t.Errorf("%+v", run)
+	}
+}
+
+func TestCleanThatFails(t *testing.T) {
+	for name, c := range map[string]struct {
+		change  func(*server)
+		parts   []servercare.Part
+		failed  string
+		removed int
+	}{
+		"something else now":   {func(s *server) { s.pkgs.unused[0].Name = "linux-image-6.8.0-41-generic" }, servercare.Parts, servercare.FailedChanged, 0},
+		"changed but not that": {func(s *server) { s.pkgs.unused[0].Name = "other" }, []servercare.Part{servercare.PartCrashes}, "", 1},
+		"apt failed":           {func(s *server) { s.pkgs.removal = fail(servercare.FailedPackages, errors.New("exit 100")) }, servercare.Parts, servercare.FailedPackages, 3},
+	} {
+		s, plan := looked(t)
+		c.change(s)
+		run := s.do(servercare.Request{Action: servercare.Clean, Plan: plan, Parts: c.parts})
+		if run.Failed != c.failed || run.Removed != c.removed {
+			t.Errorf("%s: %+v", name, run)
+		}
+	}
+}
+
+func TestRestart(t *testing.T) {
+	for service, want := range map[servercare.Service]string{
+		servercare.ServicePostgreSQL: "systemctl restart postgresql@18-main.service",
+		servercare.ServicePgBouncer:  "systemctl restart pgbouncer.service",
+		servercare.ServiceRedis:      "docker container restart -t 120 redgres-redis",
+		servercare.ServiceTunnel:     "systemctl restart cloudflared-redgres.service",
+		servercare.ServiceRedgres:    "systemctl restart redgres.service",
+	} {
+		s, _ := looked(t)
+		run := s.do(servercare.Request{Action: servercare.Restart, Service: service})
+		if run.Failed != "" || !s.sys.did(want) {
+			t.Errorf("%s: %+v, %q", service, run, s.sys.ran)
+		}
+		if got := strings.Join(s.sys.steps, " "); got != "- restarting checking -" {
+			t.Errorf("%s: steps %s", service, got)
+		}
+	}
+}
+
+func TestRestartThatFails(t *testing.T) {
+	request := servercare.Request{Action: servercare.Restart, Service: servercare.ServicePostgreSQL}
+	unit := "postgresql@18-main.service"
+	for name, c := range map[string]struct {
+		change func(*server)
+		failed string
+		tried  bool
+	}{
+		"not here":     {func(s *server) { s.gone = []string{unit} }, servercare.FailedUnsupported, false},
+		"no record":    {func(s *server) { delete(s.sys.files, clusterRecord) }, servercare.FailedUnsupported, false},
+		"odd record":   {func(s *server) { s.sys.files[clusterRecord] = "postgres_cluster=18/main;reboot\n" }, servercare.FailedUnsupported, false},
+		"no systemd":   {func(s *server) { delete(s.sys.files, "/run/systemd/system") }, servercare.FailedUnsupported, false},
+		"does not run": {func(s *server) { s.down = []string{unit} }, servercare.FailedService, true},
+	} {
+		s, _ := looked(t)
+		c.change(s)
+		run := s.do(request)
+		if run.Failed != c.failed || s.sys.did("systemctl restart") != c.tried {
+			t.Errorf("%s: %+v, %q", name, run, s.sys.ran)
+		}
+	}
+}
+
+// The unit of the tunnel is installed before there is a domain.
+func TestTunnelWithoutADomain(t *testing.T) {
+	s, _ := looked(t)
+	delete(s.sys.files, tunnelToken)
+	if run := s.do(servercare.Request{Action: servercare.Restart, Service: servercare.ServiceTunnel}); run.Failed != servercare.FailedUnsupported || s.sys.did("systemctl restart") {
+		t.Errorf("%+v", run)
+	}
+}
+
+func TestReboot(t *testing.T) {
+	s, _ := looked(t)
+	s.sys.boot.Since = time.Now().Add(-5 * time.Minute)
+	if run := s.do(servercare.Request{Action: servercare.Reboot}); run.Failed != servercare.FailedTooSoon || s.sys.did("reboot") {
+		t.Errorf("%+v, %q", run, s.sys.ran)
+	}
+	s.sys.boot.Since = time.Now().Add(-11 * time.Minute)
+	s.pkgs.idle = fail(servercare.FailedBusy, errors.New("apt"))
+	if run := s.do(servercare.Request{Action: servercare.Reboot}); run.Failed != servercare.FailedBusy || s.sys.did("reboot") {
+		t.Errorf("%+v, %q", run, s.sys.ran)
+	}
+	s.pkgs.idle = nil
+	answer := s.sys.program
+	s.sys.files["/run/redgres-release/lock"] = ""
+	s.sys.program = func(ctx context.Context, out io.Writer, line string) error {
+		// Every account can lock /opt/redgres, so that must not count.
+		if line == "flock --nonblock /run/redgres-release/lock /bin/true" {
+			return errors.New("exit status 1")
+		}
+		return answer(ctx, out, line)
+	}
+	if run := s.do(servercare.Request{Action: servercare.Reboot}); run.Failed != servercare.FailedBusy || s.sys.did("reboot") {
+		t.Errorf("during an update of Redgres: %+v, %q", run, s.sys.ran)
+	}
+	// Free, and before the first update there is nothing to lock.
+	s.sys.program = answer
+	if run := s.do(servercare.Request{Action: servercare.Reboot}); run.Failed != servercare.FailedInternal || !s.sys.did("flock --nonblock /run/redgres-release/lock") {
+		t.Errorf("%+v, %q", run, s.sys.ran)
+	}
+	delete(s.sys.files, "/run/redgres-release/lock")
+	s.sys.ran = nil
+	if run := s.do(servercare.Request{Action: servercare.Reboot}); run.Failed != servercare.FailedInternal || s.sys.did("flock") || !s.sys.did("systemctl reboot") {
+		t.Errorf("the server did not go down: %+v, %q", run, s.sys.ran)
+	}
+
+	// systemd ends the job while the server goes down. Then the run stays open.
+	s.goDown = time.Minute
+	ctx, cancel := context.WithCancel(t.Context())
+	before := s.sys.program
+	s.sys.program = func(c context.Context, out io.Writer, line string) error {
+		if line == "systemctl reboot" {
+			cancel()
+			return nil
+		}
+		return before(c, out, line)
+	}
+	s.ask(servercare.Request{Action: servercare.Reboot})
+	if err := s.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if run := s.lastRun(); run.EndedAt != nil || run.Failed != "" || run.Step != servercare.StepRestarting || run.BootID != "kernel-1" {
+		t.Errorf("%+v", run)
+	}
+	if s.sys.request != "" {
+		t.Error("the request is still there")
+	}
+}
+
+func TestUpgrade(t *testing.T) {
+	want := "bash -p " + scriptCopy + " --expect 1.5.0"
+	for name, c := range map[string]struct {
+		version string
+		change  func(*server)
+		install func(*server) error
+		failed  string
+		tried   bool
+	}{
+		"works":              {"1.5.0", func(*server) {}, func(s *server) error { s.sys.files[currentDir+"/VERSION"] = "1.5.0\n"; return nil }, "", true},
+		"newer one meantime": {"1.4.9", func(*server) {}, nil, servercare.FailedChanged, false},
+		"installed already":  {"1.5.0", func(s *server) { s.sys.files[currentDir+"/VERSION"] = "1.5.0\n" }, nil, servercare.FailedChanged, false},
+		"an older one":       {"1.5.0", func(s *server) { s.sys.files[currentDir+"/VERSION"] = "1.10.0\n" }, nil, servercare.FailedChanged, false},
+		"offline":            {"1.5.0", func(s *server) { s.sys.online = false }, nil, servercare.FailedOffline, false},
+		"no script":          {"1.5.0", func(s *server) { delete(s.sys.files, upgradeScript) }, nil, servercare.FailedUnsupported, false},
+		"script failed":      {"1.5.0", func(*server) {}, func(*server) error { return errors.New("exit status 1") }, servercare.FailedUpgrade, true},
+		"still the old one":  {"1.5.0", func(*server) {}, func(*server) error { return nil }, servercare.FailedUpgrade, true},
+		"console is down": {"1.5.0", func(*server) {}, func(s *server) error {
+			s.down = []string{"redgres.service"}
+			return errors.New("exit status 1")
+		}, servercare.FailedService, true},
+	} {
+		s, _ := looked(t)
+		c.change(s)
+		before := s.sys.program
+		s.sys.program = func(ctx context.Context, out io.Writer, line string) error {
+			if strings.HasPrefix(line, "bash ") {
+				if line != want || s.sys.modes[scriptCopy] != 0o700 || !s.sys.Exists(scriptCopy) {
+					t.Errorf("%s: %s", name, line)
+				}
+				return c.install(s)
+			}
+			return before(ctx, out, line)
+		}
+		run := s.do(servercare.Request{Action: servercare.Upgrade, Version: c.version})
+		if run.Failed != c.failed || s.sys.did("bash ") != c.tried {
+			t.Errorf("%s: %+v, %q", name, run, s.sys.ran)
+		}
+		if s.sys.Exists(scriptCopy) {
+			t.Errorf("%s: the copy of the script is still there", name)
+		}
+		if r := s.lastState().Release; c.failed == servercare.FailedChanged && (r.Latest != "1.5.0" || r.Newer != newer("1.5.0", r.Installed)) {
+			t.Errorf("%s: the console still shows %+v", name, r)
+		}
+	}
+}
+
+func TestNewer(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"1.10.0", "1.9.9", true}, {"1.9.9", "1.10.0", false}, {"2.0.0", "1.99.99", true}, {"1.4.0", "1.4.0", false},
+		{"1.5.0", "1.4.0-3-gabc", true}, {"", "1.0.0", false}, {"1.0.0", "dev", false}, {"01.0.0", "1.0.0", false},
+	} {
+		if newer(c.a, c.b) != c.want {
+			t.Errorf("%s newer than %s: %v", c.a, c.b, !c.want)
+		}
+	}
+}

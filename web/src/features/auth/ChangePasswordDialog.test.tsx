@@ -35,15 +35,17 @@ describe("ChangePasswordDialog", () => {
         current_password: "old-secret-password",
         new_password: "new-secret-password",
       });
-      return jsonResponse(200, { ok: true, request_id: "r1" });
+      return jsonResponse(200, { ok: true, terminal: "unchanged", request_id: "r1" });
     });
     vi.stubGlobal("fetch", fetchMock);
 
     render(<ChangePasswordDialog csrf={csrf} onClose={() => {}} onSuccess={onSuccess} />);
+    expect(screen.getByRole("button", { name: "Change password" })).toBeDisabled();
     fill("old-secret-password", "new-secret-password", "new-secret-password");
     fireEvent.click(screen.getByRole("button", { name: "Change password" }));
 
     await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(onSuccess).toHaveBeenCalledWith("unchanged");
   });
 
   it("shows current-password error on reauth_required", async () => {
@@ -66,21 +68,58 @@ describe("ChangePasswordDialog", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<ChangePasswordDialog csrf={csrf} onClose={() => {}} onSuccess={() => {}} />);
-    fill("old-secret-password", "short", "short");
+    fill("old-secret-password", "administrator-1", "administrator-1");
     fireEvent.click(screen.getByRole("button", { name: "Change password" }));
 
-    expect(await screen.findByText(/too weak/)).toBeInTheDocument();
+    expect(await screen.findByText("Use at least 15 characters, and not your username.")).toBeInTheDocument();
+    expect(screen.getByLabelText("New password")).toBeInvalid();
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "another-long-password" } });
+    expect(screen.queryByText("Use at least 15 characters, and not your username.")).not.toBeInTheDocument();
   });
 
-  it("rejects mismatched confirmation without calling the API", async () => {
+  it("says that a password is too short once its field is left", () => {
+    render(<ChangePasswordDialog csrf={csrf} onClose={() => {}} onSuccess={() => {}} />);
+    expect(screen.getByLabelText("New password")).toHaveAccessibleDescription("At least 15 characters.");
+    fill("old-secret-password", "short", "short");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Change password" })).toBeDisabled();
+    fireEvent.blur(screen.getByLabelText("New password"));
+    expect(screen.getByRole("alert")).toHaveTextContent("Use at least 15 characters.");
+    expect(screen.getByLabelText("New password")).toBeInvalid();
+  });
+
+  it("names a different confirmation as soon as it differs, and cannot be sent", () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
 
     render(<ChangePasswordDialog csrf={csrf} onClose={() => {}} onSuccess={() => {}} />);
+    fill("old-secret-password", "new-secret-password", "new-secret");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    fireEvent.blur(screen.getByLabelText("Confirm new password"));
+    expect(screen.getByRole("alert")).toHaveTextContent("The two passwords do not match.");
+    fill("old-secret-password", "new-secret-password", "new-secret-password");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     fill("old-secret-password", "new-secret-password", "different-secret");
-    fireEvent.click(screen.getByRole("button", { name: "Change password" }));
-
-    expect(await screen.findByText("New passwords do not match.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Confirm new password")).toHaveAccessibleDescription("The two passwords do not match.");
+    const send = screen.getByRole("button", { name: "Change password" });
+    expect(send).toBeDisabled();
+    fireEvent.submit(send.closest("form")!);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("closes with Escape, but not while the password is being changed", async () => {
+    let answer: (response: Response) => void = () => {};
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))));
+    const onClose = vi.fn();
+    render(<ChangePasswordDialog csrf={csrf} onClose={onClose} onSuccess={() => {}} />);
+    fill("wrong", "new-secret-password", "new-secret-password");
+    fireEvent.click(screen.getByRole("button", { name: "Change password" }));
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onClose).not.toHaveBeenCalled();
+    answer(jsonResponse(403, { error: { code: "reauth_required", message: "no" }, request_id: "r1" }));
+    expect(await screen.findByText("Current password is incorrect.")).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

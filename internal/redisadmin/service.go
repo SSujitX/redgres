@@ -27,21 +27,42 @@ type Client interface {
 	ACLList(ctx context.Context) ([]string, error)
 	ACLSetUser(ctx context.Context, username string, rules ...string) error
 	ACLDelUser(ctx context.Context, username string) (int64, error)
+	ACLSave(ctx context.Context) error
+	ACLFile(ctx context.Context) (string, error)
+	KeyClient
 }
+
+// ACL persistence modes reported by Service.ACLPersistence.
+const (
+	ACLPersistenceFile    = "file"
+	ACLPersistenceMemory  = "memory"
+	ACLPersistenceUnknown = "unknown"
+)
+
+const aclSaveTimeout = 2 * time.Second
 
 type Service struct {
 	client    Client
 	adminUser string
 }
 
+// Persisted on every mutation result is false when Redis holds the change only
+// in memory, so a Redis restart would silently undo it.
 type CreateResult struct {
-	User     User
-	Password string
+	User      User
+	Password  string
+	Persisted bool
 }
 
 type RotateResult struct {
-	User     User
-	Password string
+	User      User
+	Password  string
+	Persisted bool
+}
+
+type UpdateResult struct {
+	User
+	Persisted bool
 }
 
 func NewService(client Client) *Service {
@@ -163,8 +184,33 @@ func (s *Service) CreateUser(ctx context.Context, username, keyPattern, preset, 
 			Commands:     append([]string(nil), cmds...),
 			Categories:   []string{},
 		},
-		Password: password,
+		Password:  password,
+		Persisted: s.persistACL(ctx),
 	}, nil
+}
+
+// persistACL writes the live ACL to the server's ACL file. It uses its own
+// bound because the mutation already happened: a caller that is out of time or
+// gone must not turn a live change into one that vanishes on restart.
+func (s *Service) persistACL(ctx context.Context) bool {
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), aclSaveTimeout)
+	defer cancel()
+	return s.client.ACLSave(saveCtx) == nil
+}
+
+// ACLPersistence reports whether Redis is configured to keep ACL changes.
+func (s *Service) ACLPersistence(ctx context.Context) string {
+	if s == nil || s.client == nil {
+		return ACLPersistenceUnknown
+	}
+	path, err := s.client.ACLFile(ctx)
+	if err != nil {
+		return ACLPersistenceUnknown
+	}
+	if path == "" {
+		return ACLPersistenceMemory
+	}
+	return ACLPersistenceFile
 }
 
 func resolveCreateGrants(preset, queueKind string, commands []string) (inspectPreset, []string, error) {
@@ -219,59 +265,70 @@ func (s *Service) GetUser(ctx context.Context, username string) (User, error) {
 	return User{}, ErrNotFound
 }
 
-func (s *Service) UpdatePermissions(ctx context.Context, username, keyPattern, preset, queueKind string, commands []string) (User, error) {
+func (s *Service) UpdatePermissions(ctx context.Context, username, keyPattern, preset, queueKind string, commands []string) (UpdateResult, error) {
 	cmds, err := resolveUpdateGrants(preset, queueKind, commands)
 	if err != nil {
-		return User{}, err
+		return UpdateResult{}, err
 	}
 	adminUser := ""
 	if s != nil {
 		adminUser = s.adminUser
 	}
 	if IsProtectedUsername(username, adminUser) {
-		return User{}, ErrProtectedUser
+		return UpdateResult{}, ErrProtectedUser
 	}
 	if _, err := s.GetUser(ctx, username); err != nil {
-		return User{}, err
+		return UpdateResult{}, err
 	}
 	pattern, err := NormalizePrefix(keyPattern)
 	if err != nil {
-		return User{}, err
+		return UpdateResult{}, err
 	}
 	rules := buildUpdateACLRules(pattern, cmds)
 	if err := s.client.ACLSetUser(ctx, username, rules...); err != nil {
-		return User{}, classifyRedisError(err)
+		return UpdateResult{}, classifyRedisError(err)
 	}
-	return s.GetUser(ctx, username)
+	return s.afterUpdate(ctx, username)
 }
 
 func buildUpdateACLRules(keyPattern string, commands []string) []string {
-	rules := []string{"resetkeys", "~" + keyPattern, "resetchannels", "nocommands", "-@all"}
+	// clearselectors: a selector is an independent extra grant, so leaving one in
+	// place would keep access the owner just removed.
+	rules := []string{"clearselectors", "resetkeys", "~" + keyPattern, "resetchannels", "nocommands", "-@all"}
 	for _, cmd := range commands {
 		rules = append(rules, "+"+strings.ToUpper(cmd))
 	}
 	return rules
 }
 
-func (s *Service) SetEnabled(ctx context.Context, username string, enabled bool) (User, error) {
+func (s *Service) SetEnabled(ctx context.Context, username string, enabled bool) (UpdateResult, error) {
 	adminUser := ""
 	if s != nil {
 		adminUser = s.adminUser
 	}
 	if IsProtectedUsername(username, adminUser) {
-		return User{}, ErrProtectedUser
+		return UpdateResult{}, ErrProtectedUser
 	}
 	if _, err := s.GetUser(ctx, username); err != nil {
-		return User{}, err
+		return UpdateResult{}, err
 	}
 	flag := "off"
 	if enabled {
 		flag = "on"
 	}
 	if err := s.client.ACLSetUser(ctx, username, flag); err != nil {
-		return User{}, classifyRedisError(err)
+		return UpdateResult{}, classifyRedisError(err)
 	}
-	return s.GetUser(ctx, username)
+	return s.afterUpdate(ctx, username)
+}
+
+func (s *Service) afterUpdate(ctx context.Context, username string) (UpdateResult, error) {
+	persisted := s.persistACL(ctx)
+	user, err := s.GetUser(ctx, username)
+	if err != nil {
+		return UpdateResult{}, err
+	}
+	return UpdateResult{User: user, Persisted: persisted}, nil
 }
 
 func (s *Service) RotateUser(ctx context.Context, username string) (RotateResult, error) {
@@ -282,7 +339,8 @@ func (s *Service) RotateUser(ctx context.Context, username string) (RotateResult
 	if IsProtectedUsername(username, adminUser) {
 		return RotateResult{}, ErrProtectedUser
 	}
-	if _, err := s.GetUser(ctx, username); err != nil {
+	user, err := s.GetUser(ctx, username)
+	if err != nil {
 		return RotateResult{}, err
 	}
 	password, err := GeneratePassword()
@@ -292,32 +350,30 @@ func (s *Service) RotateUser(ctx context.Context, username string) (RotateResult
 	if err := s.client.ACLSetUser(ctx, username, "resetpass", ">"+password); err != nil {
 		return RotateResult{}, classifyRedisError(err)
 	}
-	user, err := s.GetUser(ctx, username)
-	if err != nil {
-		return RotateResult{}, err
-	}
-	return RotateResult{User: user, Password: password}, nil
+	// Rotation changes nothing in User. Reading it back could fail after the old
+	// password is already gone and would hide the only copy of the new one.
+	return RotateResult{User: user, Password: password, Persisted: s.persistACL(ctx)}, nil
 }
 
-func (s *Service) DeleteUser(ctx context.Context, username string) error {
+func (s *Service) DeleteUser(ctx context.Context, username string) (persisted bool, err error) {
 	adminUser := ""
 	if s != nil {
 		adminUser = s.adminUser
 	}
 	if IsProtectedUsername(username, adminUser) {
-		return ErrProtectedUser
+		return false, ErrProtectedUser
 	}
 	if _, err := s.GetUser(ctx, username); err != nil {
-		return err
+		return false, err
 	}
 	n, err := s.client.ACLDelUser(ctx, username)
 	if err != nil {
-		return classifyRedisError(err)
+		return false, classifyRedisError(err)
 	}
 	if n == 0 {
-		return ErrNotFound
+		return false, ErrNotFound
 	}
-	return nil
+	return s.persistACL(ctx), nil
 }
 
 func (s *Service) loadUsers(ctx context.Context) ([]User, error) {

@@ -45,3 +45,6 @@ __pycache__/
 *.py[cod]
 
 
+
+# TypeScript incremental build cache
+*.tsbuildinfo

@@ -1,29 +1,102 @@
 import { describe, expect, it } from "vitest";
-import { filterDocs, lookupDoc, visibleNavEntries } from "./nav";
+import { filterDocs, filterNav, lookupDoc, navEntries, treeOf, visibleNavEntries, type SectionId, type TreeId } from "./nav";
+
+const pages = (section: SectionId) =>
+  visibleNavEntries(section)
+    .filter((entry) => !entry.nested)
+    .map((entry) => entry.id);
 
 describe("visibleNavEntries", () => {
-  it("hides nested service items until that service is current", () => {
-    const overview = visibleNavEntries("overview").map((entry) => entry.id);
-    expect(overview).toContain("postgres");
-    expect(overview).toContain("redis");
-    expect(overview).not.toContain("postgres-create");
-    expect(overview).not.toContain("postgres-security");
-    expect(overview).not.toContain("redis-presets");
+  it("lists the pages in the order of the menu, each group in one piece", () => {
+    const groups: [string, string[]][] = [];
+    for (const entry of navEntries.filter((item) => !item.nested)) {
+      if (groups.at(-1)?.[0] !== entry.group) {
+        groups.push([entry.group, []]);
+      }
+      groups.at(-1)?.[1].push(entry.label);
+    }
+    expect(groups).toEqual([
+      ["Overview", ["Overview"]],
+      ["PostgreSQL", ["Databases", "Security overview", "pgAdmin"]],
+      ["Redis", ["Keys", "ACL users", "Permission presets", "Redis Insight"]],
+      ["Server", ["Live stats", "Health and backups", "Updates and clean-up", "Logs", "Audit", "Terminal", "Domain & Network"]],
+      ["API and MCP", ["API and MCP"]],
+      ["Settings", ["Settings"]],
+      ["Documentation", ["Documentation"]],
+    ]);
   });
 
-  it("shows PostgreSQL children only for an active PostgreSQL section", () => {
-    expect(visibleNavEntries("postgres").map((entry) => entry.id)).toEqual(
-      expect.arrayContaining(["postgres", "postgres-create", "postgres-security"]),
-    );
-    expect(visibleNavEntries("postgres-create").map((entry) => entry.id)).toContain("postgres-security");
-    expect(visibleNavEntries("postgres").map((entry) => entry.id)).not.toContain("redis-presets");
+  it("gives every page an icon of its own", () => {
+    const icons = navEntries.filter((entry) => !entry.nested).map((entry) => entry.icon);
+    expect(new Set(icons).size).toBe(icons.length);
   });
 
-  it("keeps Domain & Network and Expert tools visible in the System group", () => {
-    const ids = visibleNavEntries("overview").map((entry) => entry.id);
-    expect(ids).toContain("system");
-    expect(ids).toContain("domain");
-    expect(ids).toContain("tools");
+  it("shows the same pages everywhere, so nothing moves while navigating", () => {
+    for (const { id } of navEntries) {
+      expect(pages(id)).toEqual(pages("overview"));
+    }
+  });
+
+  it("offers the create action only on PostgreSQL pages", () => {
+    const ids = (section: SectionId) => visibleNavEntries(section).map((entry) => entry.id);
+    expect(ids("overview")).not.toContain("postgres-create");
+    expect(ids("redis")).not.toContain("postgres-create");
+    expect(ids("postgres")).toContain("postgres-create");
+    expect(ids("postgres-security")).toContain("postgres-create");
+    expect(ids("pgadmin")).toContain("postgres-create");
+  });
+});
+
+describe("treeOf", () => {
+  it.each<[SectionId, TreeId | null]>([
+    ["postgres-create", "postgres"],
+    ["pgadmin", "postgres"],
+    ["redis-insight", "redis"],
+    ["system", "server"],
+    ["domain", "server"],
+    ["overview", null],
+    ["api-reference", null],
+    ["settings", null],
+    ["docs", null],
+  ])("hangs %s on %s", (section, tree) => {
+    expect(treeOf(section)).toBe(tree);
+  });
+});
+
+describe("filterNav", () => {
+  it.each([
+    ["key", ["redis-keys", "api-keys"]],
+    ["api key", ["api-keys"]],
+    ["new key", ["api-keys"]],
+    ["token", ["api-keys"]],
+    ["backup", ["system"]],
+    ["system", ["stats", "system"]],
+    ["pgadmin", ["pgadmin"]],
+    ["insight", ["redis-insight"]],
+    ["expert tools", ["pgadmin", "redis-insight"]],
+    ["ssh", ["terminal"]],
+    ["remote", ["settings"]],
+    ["ip", ["settings"]],
+    ["firewall", ["settings"]],
+    ["switches", ["settings"]],
+    ["change password", ["settings"]],
+    ["url", ["postgres"]],
+  ])("finds a page by another word for it: %s", (query, ids) => {
+    expect(filterNav(query).map((entry) => entry.id)).toEqual(ids);
+  });
+
+  it("finds all pages of a group by its name", () => {
+    expect(filterNav("server").map((entry) => entry.id)).toEqual(["stats", "system", "updates", "logs", "audit", "terminal", "domain"]);
+  });
+
+  it("finds where to let another computer connect", () => {
+    expect(filterNav("other computers").map((entry) => entry.id)).toEqual(["settings"]);
+    expect(filterDocs("remote").map((hit) => hit.id)).toContain("postgres-connect");
+    expect(filterDocs("firewall").map((hit) => hit.id)).toEqual(expect.arrayContaining(["postgres-connect", "firewall-ports"]));
+  });
+
+  it("finds nothing by the middle of such a word", () => {
+    expect(filterNav("oken")).toEqual([]);
   });
 });
 
@@ -31,12 +104,53 @@ describe("filterDocs", () => {
   it("returns catalog hits by title or keyword and fail-closes unknown ids", () => {
     expect(filterDocs("palette").map((hit) => hit.id)).toEqual(["using-search"]);
     expect(filterDocs("inspect").map((hit) => hit.id)).toEqual(["postgres-databases"]);
+    // Who knows SQL looks for its words, which no button has.
+    expect(filterDocs("drop").map((hit) => hit.id)).toContain("postgres-databases");
+    expect(filterDocs("truncate").map((hit) => hit.id)).toEqual(["postgres-databases", "postgres-rows"]);
     expect(filterDocs("Using search").map((hit) => hit.title)).toEqual(["Using search"]);
-    expect(filterDocs("documentation")).toEqual([]);
     expect(filterDocs("not-an-article-zzzz")).toEqual([]);
     expect(filterDocs("")).toEqual([]);
     expect(lookupDoc("using-search")?.title).toBe("Using search");
     expect(lookupDoc("not-an-article")).toBeUndefined();
     expect(lookupDoc("docs")).toBeUndefined();
+  });
+
+  it("finds a heading, and leads to its place in the article", () => {
+    expect(filterDocs("forgot password")).toContainEqual({
+      id: "your-account",
+      title: "If you forgot the password",
+      place: "doc-if-you-forgot-the-password",
+      within: "Your account",
+    });
+  });
+
+  it.each(["mcp", "claude", "cursor", "api", "token", "curl"])("finds an article about keys and assistants with %s", (word) => {
+    expect(filterDocs(word).some((hit) => hit.id.startsWith("api-"))).toBe(true);
+  });
+
+  it("finds a command by its title and by its text, and leads to it in the list of all commands", () => {
+    const restart = { id: "commands", title: "Restart Redis", place: "command-redis-restart", within: "Command" };
+    expect(filterDocs("restart redis")).toContainEqual(restart);
+    expect(filterDocs("docker restart redgres-redis")).toEqual([restart]);
+  });
+
+  it("looks at the start of words, and does not take a placeholder for a project", () => {
+    const titles = filterDocs("app").map((hit) => hit.title);
+    expect(titles).toContain("Connect an application to Redis");
+    expect(titles).not.toContain("If keys disappear");
+    expect(filterDocs("project")).toEqual([]);
+    expect(filterDocs("PROJECT_USER").length).toBeGreaterThan(0);
+  });
+
+  it("takes signs as they are, and never shows more than fits beside the other results", () => {
+    for (const query of ["(", "\\", "[a", "a-", "/", "*", "--no-pager"]) {
+      expect(() => filterDocs(query)).not.toThrow();
+    }
+    expect(filterDocs("--no-pager").length).toBeGreaterThan(0);
+    for (const query of ["a", "s", "redis", "p"]) {
+      const hits = filterDocs(query);
+      expect(hits.length).toBeLessThanOrEqual(19);
+      expect(new Set(hits.map((hit) => `${hit.id} ${hit.place ?? ""}`)).size).toBe(hits.length);
+    }
   });
 });

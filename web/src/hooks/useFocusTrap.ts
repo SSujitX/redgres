@@ -1,7 +1,8 @@
 import { useEffect, type RefObject } from "react";
 
 const FOCUSABLE =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+const CONTROL = "button, [href], input, select, textarea, summary, [tabindex]";
 
 function focusableIn(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
@@ -9,6 +10,49 @@ function focusableIn(root: HTMLElement): HTMLElement[] {
   );
 }
 
+/** The region around a control, which can take focus when the control is gone. */
+function regionOf(node: Element | null | undefined): HTMLElement | null {
+  return node?.parentElement?.closest<HTMLElement>('[tabindex="-1"]:not([data-cell])') ?? null;
+}
+
+/**
+ * Focuses the control the reader came from. A container stands for its first
+ * control, and a control that is disabled by now for the region around it.
+ */
+export function returnFocus(target: HTMLElement | null | undefined) {
+  if (!target?.isConnected) {
+    return;
+  }
+  const control = target.matches(CONTROL) ? target : focusableIn(target)[0];
+  control?.focus();
+  if (document.activeElement !== control) {
+    regionOf(target)?.focus({ preventScroll: true });
+  }
+}
+
+/** Whether a control shows while the dialog still stands at its top. The bar with the actions covers the end of it, and always shows. */
+function inFirstView(root: HTMLElement, control: HTMLElement): boolean {
+  const covered = control.closest(".form-actions") ? 0 : parseFloat(getComputedStyle(root).scrollPaddingBottom) || 0;
+  return control.getBoundingClientRect().bottom <= root.getBoundingClientRect().bottom - covered;
+}
+
+/** What holds focus, in the order it was opened. Only the last one answers. */
+const holders: HTMLElement[] = [];
+
+/** True for what was opened last. The keys are meant for it, wherever focus is. */
+export function ownsKeys(root: HTMLElement): boolean {
+  return holders[holders.length - 1] === root;
+}
+
+/** True while something other than `root` is open. */
+export function openBeside(root: HTMLElement | null): boolean {
+  return holders.some((holder) => holder !== root);
+}
+
+/**
+ * Keeps focus inside what is open, and gives it back afterwards: to
+ * `restoreFocusRef`, or without one to what had it before.
+ */
 export function useFocusTrap(
   containerRef: RefObject<HTMLElement | null>,
   active: boolean,
@@ -22,14 +66,20 @@ export function useFocusTrap(
     if (!root) {
       return;
     }
+    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const region = regionOf(restoreFocusRef?.current ?? before);
+    holders.push(root);
 
-    const first = focusableIn(root)[0];
-    if (first) {
-      first.focus();
-    }
+    // A menu opens where the reader already is; anything else at the control it is there for, or at its
+    // first one. The top of the dialog stays in view, so in a low window these wait for their turn, and
+    // the dialog itself has the focus until then.
+    const wanted = root.querySelector<HTMLElement>("[data-autofocus]");
+    const current = root.querySelector<HTMLElement>("[aria-current]");
+    const start = [wanted, current, focusableIn(root)[0]].find((control) => control && (control === current || inFirstView(root, control)));
+    (start ?? root).focus({ preventScroll: start === wanted });
 
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== "Tab" || !root) {
+      if (event.key !== "Tab" || !root || !ownsKeys(root)) {
         return;
       }
       const items = focusableIn(root);
@@ -37,23 +87,43 @@ export function useFocusTrap(
         event.preventDefault();
         return;
       }
-      const firstItem = items[0];
-      const lastItem = items[items.length - 1];
-      if (event.shiftKey && document.activeElement === firstItem) {
+      const at = document.activeElement;
+      const outside = !root.contains(at);
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && (outside || at === first || at === root)) {
         event.preventDefault();
-        lastItem.focus();
-        return;
-      }
-      if (!event.shiftKey && document.activeElement === lastItem) {
+        last.focus();
+      } else if (!event.shiftKey && (outside || at === last)) {
         event.preventDefault();
-        firstItem.focus();
+        first.focus();
       }
     }
 
-    root.addEventListener("keydown", onKeyDown);
+    // Tab can also come from the bars of the browser, and then arrives behind the dialog.
+    // What an extension adds next to the app is left alone.
+    let app: HTMLElement = root;
+    while (app.parentElement && app.parentElement !== document.body) {
+      app = app.parentElement;
+    }
+    function onFocusIn(event: FocusEvent) {
+      if (root && ownsKeys(root) && event.target instanceof Node && !root.contains(event.target) && app.contains(event.target)) {
+        (focusableIn(root)[0] ?? root).focus();
+      }
+    }
+
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("focusin", onFocusIn);
     return () => {
-      root.removeEventListener("keydown", onKeyDown);
-      restoreFocusRef?.current?.focus();
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("focusin", onFocusIn);
+      holders.splice(holders.lastIndexOf(root), 1);
+      const target = restoreFocusRef ? restoreFocusRef.current : before;
+      if (target?.isConnected) {
+        returnFocus(target);
+      } else if (document.activeElement === document.body) {
+        region?.focus({ preventScroll: true });
+      }
     };
   }, [active, containerRef, restoreFocusRef]);
 }

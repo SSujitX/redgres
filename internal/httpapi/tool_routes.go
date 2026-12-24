@@ -25,12 +25,12 @@ func (s *Server) handleToolLaunch(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, r, http.StatusNotFound, CodeNotFound, "Expert tool is not configured")
 		return
 	}
-	ticket, err := s.tools.Issue(tool)
+	sess := sessionFrom(r)
+	ticket, err := s.tools.Issue(tool, string(sess.TokenHash))
 	if err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
-	sess := sessionFrom(r)
 	if err := s.audit.Record(sess.Username, "tools.launch", tool, "success", requestID(r), requestClientIP(r), map[string]any{"tool": tool}); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
@@ -107,9 +107,9 @@ func readPgAdminPasswordFile(path string) ([]byte, error) {
 func (s *Server) toolPublicURL(tool string) string {
 	switch tool {
 	case toolgate.ToolPgAdmin:
-		return s.cfg.PgAdminURL
+		return s.liveConfig().PgAdminURL
 	case toolgate.ToolRedisInsight:
-		return s.cfg.RedisInsightURL
+		return s.liveConfig().RedisInsightURL
 	default:
 		return ""
 	}

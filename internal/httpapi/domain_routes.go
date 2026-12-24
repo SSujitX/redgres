@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -137,6 +136,10 @@ func (s domainStore) Clear(ctx context.Context) error {
 }
 
 func (s *Server) handleDomainGet(w http.ResponseWriter, r *http.Request) {
+	// Progress is read before the state it describes. The other way round, a
+	// client could see a finished operation next to the state from before it, and
+	// stop polling.
+	activity, hasActivity := s.domainActivity.Snapshot()
 	dep, err := (domainStore{s.db}).Get(r.Context())
 	if err != nil {
 		if errors.Is(err, errNoDeployment) {
@@ -145,7 +148,9 @@ func (s *Server) handleDomainGet(w http.ResponseWriter, r *http.Request) {
 				"bootstrap_still_open": s.bootstrapOpen(),
 				"request_id":           requestID(r),
 			}
-			s.attachDomainActivity(resp)
+			if hasActivity {
+				resp["activity"] = activity
+			}
 			s.writeJSON(w, r, http.StatusOK, resp)
 			return
 		}
@@ -163,7 +168,6 @@ func (s *Server) handleDomainGet(w http.ResponseWriter, r *http.Request) {
 		"hostnames":            dep.hostnamesMap(),
 		"origin_ip":            dep.OriginIP,
 		"access":               access,
-		"tls":                  s.domainTLSMap(dep),
 		"credential":           s.domainCredentialKind(),
 		"dns_provider":         dep.DNSProvider,
 		"bootstrap_still_open": s.bootstrapOpen(),
@@ -178,7 +182,10 @@ func (s *Server) handleDomainGet(w http.ResponseWriter, r *http.Request) {
 			resp["instructions"] = instructions
 		}
 	}
-	s.attachDomainActivity(resp)
+	if current := s.currentDomainActivity(dep, activity, hasActivity); current != nil {
+		resp["activity"] = current
+	}
+	resp["tls"] = s.domainTLSMap(dep)
 	s.writeJSON(w, r, http.StatusOK, resp)
 }
 
@@ -204,13 +211,21 @@ func (s *Server) handleDomainTokenSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := writeTokenFile(s.cfg.CloudflareTokenFile, token); err != nil {
+		_ = s.auditDomain(r, "domain.token.set", "", "failure", map[string]any{"configured": false})
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "Cloudflare token could not be stored")
 		return
 	}
-	sess := sessionFrom(r)
-	if err := s.audit.Record(sess.Username, "domain.token.set", "", "success", requestID(r), requestClientIP(r), map[string]any{"configured": true}); err != nil {
+	if err := s.auditDomain(r, "domain.token.set", "", "success", map[string]any{"configured": true}); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
+	}
+	// The stored OAuth grant would otherwise keep winning over the token the
+	// owner just pasted, which is how a revoked grant is replaced.
+	if s.cfg.CloudflareOAuthTokenFile != "" {
+		ctx, cancel := detached(r, 10*time.Second)
+		s.revokeOAuthIfPresent(ctx)
+		cancel()
+		_ = os.Remove(s.cfg.CloudflareOAuthTokenFile)
 	}
 	s.writeJSON(w, r, http.StatusOK, map[string]any{"ok": true, "request_id": requestID(r)})
 }
@@ -222,6 +237,9 @@ func (s *Server) handleDomainApply(w http.ResponseWriter, r *http.Request) {
 		OriginIP    string            `json:"origin_ip"`
 		Hostnames   map[string]string `json:"hostnames"`
 		DNSProvider string            `json:"dns_provider"`
+		// ReplaceExisting allows deleting DNS records and Access applications that
+		// Redgres did not create but that use a requested hostname.
+		ReplaceExisting bool `json:"replace_existing"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		s.writeDecodeError(w, r, err)
@@ -250,8 +268,7 @@ func (s *Server) handleDomainApply(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid origin IP")
 		return
 	}
-	if _, err := (domainStore{s.db}).Get(r.Context()); err == nil {
-		s.writeError(w, r, http.StatusConflict, CodeConflict, "A domain is already configured; disconnect first")
+	if !s.requireNoDeployment(w, r) {
 		return
 	}
 
@@ -260,215 +277,50 @@ func (s *Server) handleDomainApply(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Cloudflare token is not configured")
 		return
 	}
-	client := s.cloudflareClient(token)
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-	defer cancel()
-
-	ok := false
-	finish := s.beginDomainActivity("apply",
-		"discover_zone", "create_tunnel", "write_dns", "create_access", "store_connector", "save_config", "queue_tls")
-	defer finish(&ok)
-	sess := sessionFrom(r)
-	if err := s.audit.Record(sess.Username, "domain.apply", hosts.Console, "started", requestID(r), requestClientIP(r), map[string]any{"zone": zone}); err != nil {
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
-		return
-	}
-	defer func() {
-		if !ok {
-			_ = s.audit.Record(sess.Username, "domain.apply", hosts.Console, "failure", requestID(r), requestClientIP(r), map[string]any{"zone": zone})
-		}
-	}()
-
-	z, err := client.DiscoverZone(ctx, zone)
-	if err != nil {
-		s.writeCFError(w, r, err)
-		return
-	}
-
-	// Delete whatever was created (reverse creation order, same as disconnect)
-	// on any failure after the first resource is created.
-	var dep deployment
-	compensate := func() {
-		deletedApps := map[string]struct{}{}
-		for _, binding := range dep.AccessApps {
-			if binding.AppID == "" {
-				continue
-			}
-			if _, ok := deletedApps[binding.AppID]; ok {
-				continue
-			}
-			_ = client.DeleteAccessApp(ctx, z.AccountID, binding.AppID)
-			deletedApps[binding.AppID] = struct{}{}
-		}
-		if dep.AccessAppID != "" {
-			if _, ok := deletedApps[dep.AccessAppID]; !ok {
-				_ = client.DeleteAccessApp(ctx, z.AccountID, dep.AccessAppID)
-			}
-		}
-		for _, rec := range dep.Records {
-			_ = client.DeleteRecord(ctx, z.ID, rec.ID)
-		}
-		if dep.TunnelID != "" {
-			_ = client.DeleteTunnel(ctx, z.AccountID, dep.TunnelID)
-		}
-	}
-
 	origin, err := cloudflare.OriginHTTPService(s.cfg.Address)
 	if err != nil {
 		s.writeError(w, r, http.StatusInternalServerError, CodeInternal, "Internal server error")
 		return
 	}
-	s.domainActivity.Advance("create_tunnel")
-	tunnel, err := client.CreateTunnel(ctx, z.AccountID, "redgres-"+hosts.Console)
-	if err != nil {
-		s.writeCFError(w, r, err)
-		return
-	}
-	dep = deployment{
-		AccountID:            z.AccountID,
-		ZoneID:               z.ID,
-		ZoneName:             z.Name,
-		TunnelID:             tunnel.ID,
-		Hostname:             hosts.Console,
-		ConsoleHostname:      hosts.Console,
-		DBHostname:           hosts.DB,
-		RSHostname:           hosts.RS,
-		PgAdminHostname:      hosts.PgAdmin,
-		RedisInsightHostname: hosts.RedisInsight,
-		OriginIP:             originIP,
-		TLSStatus:            "not_issued",
-		DNSProvider:          "cloudflare",
-	}
-
-	ingressRoutes := []cloudflare.IngressRoute{{Hostname: hosts.Console, Service: origin}}
-	if hosts.PgAdmin != "" {
-		ingressRoutes = append(ingressRoutes, cloudflare.IngressRoute{Hostname: hosts.PgAdmin, Service: defaultPgAdminTunnelOrigin})
-	}
-	if hosts.RedisInsight != "" {
-		ingressRoutes = append(ingressRoutes, cloudflare.IngressRoute{Hostname: hosts.RedisInsight, Service: defaultRedisInsightTunnelOrigin})
-	}
-	if err := client.ConfigureIngressRoutes(ctx, z.AccountID, tunnel.ID, ingressRoutes); err != nil {
-		compensate()
-		s.writeCFError(w, r, err)
-		return
-	}
-
-	s.domainActivity.Advance("write_dns")
-	rec, err := client.CreateRecord(ctx, z.ID, hosts.Console, tunnel.ID+".cfargotunnel.com", true)
-	if err != nil {
-		compensate()
-		s.writeCFError(w, r, err)
-		return
-	}
-	dep.Records = append(dep.Records, record{ID: rec.ID, Name: rec.Name, Type: "CNAME", Proxied: true})
-
 	greySpecs, err := cloudflare.GreyCloudRecords(originIP)
 	if err != nil {
-		compensate()
 		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid origin IP")
 		return
 	}
-	for _, host := range []string{hosts.DB, hosts.RS} {
-		for _, spec := range greySpecs {
-			grec, err := client.CreateDNSRecord(ctx, z.ID, host, spec.Type, spec.Content, false)
-			if err != nil {
-				compensate()
-				s.writeCFError(w, r, err)
-				return
-			}
-			dep.Records = append(dep.Records, record{ID: grec.ID, Name: grec.Name, Type: spec.Type, Proxied: false})
-		}
-	}
 
-	for _, tunnelHost := range []string{hosts.PgAdmin, hosts.RedisInsight} {
-		if tunnelHost == "" {
-			continue
-		}
-		trec, err := client.CreateRecord(ctx, z.ID, tunnelHost, tunnel.ID+".cfargotunnel.com", true)
-		if err != nil {
-			compensate()
-			s.writeCFError(w, r, err)
-			return
-		}
-		dep.Records = append(dep.Records, record{ID: trec.ID, Name: trec.Name, Type: "CNAME", Proxied: true})
+	ok := false
+	finish := s.beginDomainActivity("apply",
+		"discover_zone", "create_tunnel", "write_dns", "create_access", "store_connector", "save_config", "queue_tls")
+	defer finish(&ok)
+	run := &domainApply{
+		s: s, r: r, client: s.cloudflareClient(token), zone: zone, hosts: hosts, origin: origin,
+		originIP: originIP, greySpecs: greySpecs, replace: body.ReplaceExisting,
 	}
-
-	s.domainActivity.Advance("create_access")
-	for _, tunnelHost := range dep.tunnelHostnames() {
-		app, err := client.CreateAccessApp(ctx, z.AccountID, tunnelHost)
-		if err != nil {
-			compensate()
-			s.writeCFError(w, r, err)
-			return
-		}
-		dep.AccessApps = append(dep.AccessApps, accessAppBinding{Hostname: tunnelHost, AppID: app.ID})
-		if dep.AccessAppID == "" {
-			dep.AccessAppID = app.ID
-		}
-	}
-
-	app := cloudflare.AccessApp{ID: dep.AccessAppID}
-	if dep.AccessAppID == "" {
-		compensate()
-		s.writeError(w, r, http.StatusInternalServerError, CodeInternal, "Internal server error")
-		return
-	}
-
-	// Verify the resources exist in Cloudflare (API reflection only until
-	// cloudflared + an Access policy are wired later).
-	if err := client.VerifyTunnel(ctx, z.AccountID, tunnel.ID); err != nil {
-		compensate()
-		s.writeCFError(w, r, err)
-		return
-	}
-	if err := client.VerifyRecord(ctx, z.ID, rec.ID); err != nil {
-		compensate()
-		s.writeCFError(w, r, err)
-		return
-	}
-	for _, persisted := range dep.Records[1:] {
-		if err := client.VerifyRecord(ctx, z.ID, persisted.ID); err != nil {
-			compensate()
-			s.writeCFError(w, r, err)
-			return
-		}
-	}
-	if err := client.VerifyAccessApp(ctx, z.AccountID, app.ID); err != nil {
-		compensate()
-		s.writeCFError(w, r, err)
-		return
-	}
-	for _, binding := range dep.AccessApps[1:] {
-		if err := client.VerifyAccessApp(ctx, z.AccountID, binding.AppID); err != nil {
-			compensate()
-			s.writeCFError(w, r, err)
-			return
-		}
-	}
-
-	// Persist the one-time tunnel connector credential server-side; it is never
-	// returned to the browser. cloudflared loads it later from this file.
-	s.domainActivity.Advance("store_connector")
-	if err := writeTokenFile(s.cfg.TunnelTokenFile, tunnel.Token); err != nil {
-		compensate()
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "Tunnel token could not be stored")
-		return
-	}
-	if s.cfg.CertbotDNSCredentialsFile != "" {
-		if err := s.syncCertbotDNSCredentialsFromAPIToken(); err != nil {
-			_ = os.Remove(s.cfg.TunnelTokenFile)
-			compensate()
-			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "Certbot DNS credentials could not be stored")
-			return
-		}
-	}
-	s.domainActivity.Advance("save_config")
-	if err := (domainStore{s.db}).Save(ctx, dep); err != nil {
-		_ = os.Remove(s.cfg.TunnelTokenFile)
-		compensate()
+	if err := s.auditDomain(r, "domain.apply", hosts.Console, "started", map[string]any{"zone": zone}); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
+	defer func() {
+		if !ok {
+			_ = s.auditDomain(r, "domain.apply", hosts.Console, "failure", run.auditMetadata())
+		}
+	}()
+
+	ctx, cancel := detached(r, s.domainTimeouts.work)
+	defer cancel()
+	if failure := run.create(ctx); failure != nil {
+		if run.compensate(); len(run.leftovers) > 0 {
+			s.logLeftovers(r, "domain.apply", run.leftovers)
+			failure.message += ". Some Cloudflare resources may remain; the next apply replaces them"
+		}
+		s.writeDomainFailure(w, r, failure)
+		return
+	}
+	dep := run.dep
+	// The deployment is durable from here on, so make it effective before anything
+	// else can fail.
+	s.activateToolPublicURLs(hosts)
+	s.refreshConsoleOrigin(ctx)
 	// Dispatch only after the deployment is durable. If the queue is unavailable,
 	// the configured deployment and credentials remain so the owner can retry TLS
 	// or disconnect without orphaning root-side work.
@@ -479,10 +331,10 @@ func (s *Server) handleDomainApply(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	s.activateToolPublicURLs(hosts)
-	s.refreshConsoleOrigin(r.Context())
 
-	if err := s.audit.Record(sess.Username, "domain.apply", hosts.Console, "success", requestID(r), requestClientIP(r), map[string]any{"zone": zone, "hostname_count": len(dep.hostnamesMap())}); err != nil {
+	success := run.auditMetadata()
+	success["hostname_count"] = len(dep.hostnamesMap())
+	if err := s.auditDomain(r, "domain.apply", hosts.Console, "success", success); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
@@ -496,16 +348,30 @@ func (s *Server) handleDomainApply(w http.ResponseWriter, r *http.Request) {
 	)
 	ok = true
 	s.writeJSON(w, r, http.StatusOK, map[string]any{
-		"zone":                 z.Name,
+		"zone":                 dep.ZoneName,
 		"hostname":             hosts.Console,
 		"hostnames":            dep.hostnamesMap(),
 		"origin_ip":            originIP,
-		"tunnel_id":            tunnel.ID,
+		"tunnel_id":            dep.TunnelID,
 		"bootstrap_still_open": s.bootstrapOpen(),
 		"access":               "deny_by_default",
 		"tls":                  dep.tlsMap(),
 		"request_id":           requestID(r),
 	})
+}
+
+// requireNoDeployment answers the request itself unless no domain is configured.
+func (s *Server) requireNoDeployment(w http.ResponseWriter, r *http.Request) bool {
+	_, err := (domainStore{s.db}).Get(r.Context())
+	switch {
+	case errors.Is(err, errNoDeployment):
+		return true
+	case err == nil:
+		s.writeError(w, r, http.StatusConflict, CodeConflict, "A domain is already configured; disconnect first")
+	default:
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
+	}
+	return false
 }
 
 func (s *Server) handleDomainAccessPolicy(w http.ResponseWriter, r *http.Request) {
@@ -543,57 +409,30 @@ func (s *Server) handleDomainAccessPolicy(w http.ResponseWriter, r *http.Request
 		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, err.Error())
 		return
 	}
-	token, err := s.resolveCloudflareBearer(r.Context())
+	ctx, cancel := detached(r, s.domainTimeouts.work)
+	defer cancel()
+	token, err := s.resolveCloudflareBearer(ctx)
 	if err != nil || token == "" {
 		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Cloudflare credentials are not configured")
 		return
 	}
 	client := s.cloudflareClient(token)
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-	defer cancel()
 	ok := false
 	finish := s.beginDomainActivity("access_policy", "access_policy")
 	defer finish(&ok)
-	policy, err := client.CreateAccessPolicy(ctx, dep.AccountID, dep.AccessAppID, emails)
-	if err != nil {
-		s.writeCFError(w, r, err)
+	metadata := map[string]any{"email_count": len(emails)}
+	failure, left := s.createAccessPolicies(ctx, r, client, &dep, emails)
+	if failure != nil {
+		if len(left) > 0 {
+			s.logLeftovers(r, "domain.access.allow", left)
+			metadata["leftover_count"] = len(left)
+			failure.message += ". An Access allow policy may remain active in Cloudflare; retry or remove it there"
+		}
+		_ = s.auditDomain(r, "domain.access.allow", dep.consoleHostname(), "failure", metadata)
+		s.writeDomainFailure(w, r, failure)
 		return
 	}
-	if err := client.VerifyAccessPolicy(ctx, dep.AccountID, dep.AccessAppID, policy.ID); err != nil {
-		_ = client.DeleteAccessPolicy(ctx, dep.AccountID, dep.AccessAppID, policy.ID)
-		s.writeCFError(w, r, err)
-		return
-	}
-	dep.AccessPolicyID = policy.ID
-	for i := range dep.AccessApps {
-		if dep.AccessApps[i].AppID == dep.AccessAppID {
-			dep.AccessApps[i].PolicyID = policy.ID
-			continue
-		}
-		if dep.AccessApps[i].PolicyID != "" {
-			continue
-		}
-		extra, err := client.CreateAccessPolicy(ctx, dep.AccountID, dep.AccessApps[i].AppID, emails)
-		if err != nil {
-			_ = client.DeleteAccessPolicy(ctx, dep.AccountID, dep.AccessAppID, policy.ID)
-			s.writeCFError(w, r, err)
-			return
-		}
-		if err := client.VerifyAccessPolicy(ctx, dep.AccountID, dep.AccessApps[i].AppID, extra.ID); err != nil {
-			_ = client.DeleteAccessPolicy(ctx, dep.AccountID, dep.AccessApps[i].AppID, extra.ID)
-			_ = client.DeleteAccessPolicy(ctx, dep.AccountID, dep.AccessAppID, policy.ID)
-			s.writeCFError(w, r, err)
-			return
-		}
-		dep.AccessApps[i].PolicyID = extra.ID
-	}
-	if err := store.Save(ctx, dep); err != nil {
-		_ = client.DeleteAccessPolicy(ctx, dep.AccountID, dep.AccessAppID, policy.ID)
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
-		return
-	}
-	sess := sessionFrom(r)
-	if err := s.audit.Record(sess.Username, "domain.access.allow", dep.consoleHostname(), "success", requestID(r), requestClientIP(r), map[string]any{"email_count": len(emails)}); err != nil {
+	if err := s.auditDomain(r, "domain.access.allow", dep.consoleHostname(), "success", metadata); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
@@ -629,40 +468,50 @@ func (s *Server) handleDomainConfirmReachable(w http.ResponseWriter, r *http.Req
 	ok := false
 	finish := s.beginDomainActivity("confirm", "close_bootstrap")
 	defer finish(&ok)
-	willClose := s.bootstrapCloser != nil && s.bootstrapCloser.Open()
-	ufwCmd := strings.TrimSpace(s.cfg.BootstrapUFWRemoveCmd)
-	envFile := s.cfg.EnvFile
+	willClose := s.bootstrapOpen()
+	audited := map[string]any{"bootstrap_closed": willClose}
+	defer func() {
+		if !ok {
+			_ = s.auditDomain(r, "domain.confirm_reachable", dep.consoleHostname(), "failure", map[string]any{"bootstrap_closed": false})
+		}
+	}()
+	ctx, cancel := detached(r, s.domainTimeouts.work)
+	defer cancel()
 	if hostname := dep.consoleHostname(); hostname != "" {
 		origin := "https://" + hostname
-		rewritten, err := config.PersistBootstrapClosed(envFile, origin)
-		if err != nil {
-			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "Bootstrap close could not persist")
-			return
-		}
-		if s.cfg.Production() && !rewritten {
+		rewritten, err := config.PersistBootstrapClosed(s.cfg.EnvFile, origin)
+		if err != nil || !rewritten && s.liveConfig().Production() {
 			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "Bootstrap close could not persist")
 			return
 		}
 		if rewritten {
-			s.cfg.BaseURL = origin
-			s.cfg.CookieSecure = true
-			s.cfg.BootstrapAddress = ""
+			s.updateConfig(func(c *config.Config) {
+				c.BaseURL = origin
+				c.CookieSecure = true
+				c.BootstrapAddress = ""
+			})
 		}
-		s.refreshConsoleOrigin(r.Context())
+		s.refreshConsoleOrigin(ctx)
 	}
-	sess := sessionFrom(r)
-	if err := s.audit.Record(sess.Username, "domain.confirm_reachable", dep.consoleHostname(), "success", requestID(r), requestClientIP(r), map[string]any{"bootstrap_closed": willClose}); err != nil {
+	if err := s.auditDomain(r, "domain.confirm_reachable", dep.consoleHostname(), "success", audited); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
-	_ = bootstrap.WriteClosedState(s.cfg.SQLitePath)
+	ufwConfigured := strings.TrimSpace(s.cfg.BootstrapUFWRemoveCmd) != ""
+	ufwRequest := bootstrap.UFWRemoveRequestPath(s.cfg.SQLitePath)
+	if ufwRequest != "" {
+		// An earlier attempt's marker must not decide this one.
+		_ = os.Remove(ufwFailedPath(ufwRequest))
+	}
+	closedErr := bootstrap.WriteClosedState(s.cfg.SQLitePath)
+	if closedErr != nil {
+		s.log.Error("domain.confirm_reachable",
+			slog.String("request_id", requestID(r)),
+			slog.String("error", "bootstrap closed state could not be written"))
+	}
 	ufwRemoved := false
-	if ufwCmd != "" {
-		ufwCtx, ufwCancel := context.WithTimeout(r.Context(), 5*time.Second)
-		if err := exec.CommandContext(ufwCtx, ufwCmd).Run(); err == nil {
-			ufwRemoved = true
-		}
-		ufwCancel()
+	if ufwConfigured && closedErr == nil && ufwRequest != "" {
+		ufwRemoved = waitUFWRemoved(ctx, ufwRequest, s.domainTimeouts.ufwWait)
 	}
 	// Schedule graceful shutdown after persist so a persist failure does not
 	// close :8989. Shutdown waits for this handler to finish writing the body
@@ -680,9 +529,33 @@ func (s *Server) handleDomainConfirmReachable(w http.ResponseWriter, r *http.Req
 		"bootstrap_still_open":    !willClose && s.bootstrapOpen(),
 		"bootstrap_closed":        willClose,
 		"bootstrap_ufw_removed":   ufwRemoved,
-		"bootstrap_ufw_attempted": ufwCmd != "",
+		"bootstrap_ufw_attempted": ufwConfigured,
 		"request_id":              requestID(r),
 	})
+}
+
+func ufwFailedPath(request string) string {
+	return filepath.Join(filepath.Dir(request), "bootstrap-ufw-remove.failed")
+}
+
+// waitUFWRemoved waits for the root path unit, which alone may change the
+// firewall. It removes the request on success and renames it to .failed otherwise.
+func waitUFWRemoved(ctx context.Context, request string, limit time.Duration) bool {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if _, err := os.Lstat(request); errors.Is(err, os.ErrNotExist) {
+			_, failed := os.Lstat(ufwFailedPath(request))
+			return errors.Is(failed, os.ErrNotExist)
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-ticker.C:
+		}
+	}
 }
 
 func normalizeAccessEmails(raw []string) ([]string, error) {
@@ -726,7 +599,7 @@ func (s *Server) handleDomainDisconnect(w http.ResponseWriter, r *http.Request) 
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	ctx, cancel := detached(r, s.domainTimeouts.disconnect)
 	defer cancel()
 	ok := false
 	finish := s.beginDomainActivity("disconnect", "disconnect")
@@ -754,36 +627,12 @@ func (s *Server) handleDomainDisconnect(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		client := s.cloudflareClient(token)
-		remoteFailed := false
-		deletedApps := map[string]struct{}{}
-		for _, binding := range dep.accessAppsForDisconnect() {
-			if binding.PolicyID != "" {
-				if err := client.DeleteAccessPolicy(ctx, dep.AccountID, binding.AppID, binding.PolicyID); err != nil && !errors.Is(err, cloudflare.ErrNotFound) {
-					remoteFailed = true
-				}
+		if left, unauthorized := s.deleteDeployment(ctx, client, dep); len(left) > 0 {
+			s.logLeftovers(r, "domain.disconnect", left)
+			if unauthorized {
+				s.writeError(w, r, http.StatusForbidden, CodeForbidden, "Cloudflare token is unauthorized")
+				return
 			}
-			if binding.AppID == "" {
-				continue
-			}
-			if _, ok := deletedApps[binding.AppID]; ok {
-				continue
-			}
-			if err := client.DeleteAccessApp(ctx, dep.AccountID, binding.AppID); err != nil && !errors.Is(err, cloudflare.ErrNotFound) {
-				remoteFailed = true
-			}
-			deletedApps[binding.AppID] = struct{}{}
-		}
-		for _, rec := range dep.Records {
-			if err := client.DeleteRecord(ctx, dep.ZoneID, rec.ID); err != nil && !errors.Is(err, cloudflare.ErrNotFound) {
-				remoteFailed = true
-			}
-		}
-		if dep.TunnelID != "" {
-			if err := client.DeleteTunnel(ctx, dep.AccountID, dep.TunnelID); err != nil && !errors.Is(err, cloudflare.ErrNotFound) {
-				remoteFailed = true
-			}
-		}
-		if remoteFailed {
 			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "Cloudflare resources could not be fully removed")
 			return
 		}
@@ -797,15 +646,27 @@ func (s *Server) handleDomainDisconnect(w http.ResponseWriter, r *http.Request) 
 	}
 
 	s.revokeOAuthIfPresent(ctx)
+	rootCopyUnconfirmed := false
 	if s.cfg.TLSIssueRequestFile != "" {
-		queuedAfter := time.Now()
+		cleanupResult := filepath.Join(filepath.Dir(s.cfg.TLSIssueResultFile), "cleanup.result")
+		previous := statFile(cleanupResult)
 		if err := tlsops.WriteTLSCredentialCleanupRequest(s.cfg.TLSIssueRequestFile); err != nil {
 			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "TLS credentials could not be queued for cleanup")
 			return
 		}
 		if s.cfg.TLSIssueResultFile != "" {
-			cleanupResult := filepath.Join(filepath.Dir(s.cfg.TLSIssueResultFile), "cleanup.result")
-			if err := waitTLSCleanupResult(ctx, cleanupResult, queuedAfter); err != nil {
+			err := s.waitTLSCleanup(ctx, cleanupResult, previous)
+			if errors.Is(err, errTLSHelperAbsent) {
+				if rootCopy := s.rootDNSCredentialCopy(); rootCopy != "" {
+					rootCopyUnconfirmed = true
+					s.log.Error("domain.disconnect.root_copy_unconfirmed",
+						slog.String("request_id", requestID(r)),
+						slog.String("reason", "the root TLS helper did not take the cleanup request"),
+						slog.String("path", rootCopy),
+						slog.String("action", "delete this file as root, or revoke the Cloudflare API token"),
+					)
+				}
+			} else if err != nil {
 				s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "TLS credential cleanup did not complete")
 				return
 			}
@@ -819,21 +680,58 @@ func (s *Server) handleDomainDisconnect(w http.ResponseWriter, r *http.Request) 
 		_ = os.Remove(s.cfg.TunnelTokenFile)
 	}
 	s.removeCloudflareCredentialFiles()
-	if err := s.audit.Record(sess.Username, "domain.disconnect", dep.consoleHostname(), "success", requestID(r), requestClientIP(r), map[string]any{"zone": dep.ZoneName}); err != nil {
+	s.setToolPublicURLs("", "")
+	s.refreshConsoleOrigin(ctx)
+	meta := map[string]any{"zone": dep.ZoneName}
+	body := map[string]any{"ok": true, "request_id": requestID(r)}
+	if rootCopyUnconfirmed {
+		meta["root_copy_removed"], body["root_copy_removed"] = false, false
+	}
+	if err := s.audit.Record(sess.Username, "domain.disconnect", dep.consoleHostname(), "success", requestID(r), requestClientIP(r), meta); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
 	ok = true
 	s.domainActivity.Clear()
-	s.writeJSON(w, r, http.StatusOK, map[string]any{"ok": true, "request_id": requestID(r)})
+	s.writeJSON(w, r, http.StatusOK, body)
 }
 
 func (s *Server) originAllowed(r *http.Request) bool {
-	bases := []string{s.cfg.BaseURL}
+	bases := []string{s.liveConfig().BaseURL}
 	if extra := s.configuredConsoleOrigin(r.Context()); extra != "" {
 		bases = append(bases, extra)
 	}
+	if local := localConsoleOrigin(r); local != "" {
+		bases = append(bases, local)
+	}
 	return auth.SameOriginAny(r.Header.Get("Origin"), r.Header.Get("Referer"), bases...)
+}
+
+// localConsoleOrigin is the origin of a browser on this server or behind an SSH
+// port forward to it. It keeps the console reachable when the public address is
+// gone, for example after a disconnect. The Host must be loopback too, so a page
+// that rebinds its DNS name to 127.0.0.1 does not match.
+func localConsoleOrigin(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.Host)
+	if err != nil || !loopbackHost(host) || !localPeer(r) {
+		return ""
+	}
+	return "http://" + r.Host
+}
+
+// localPeer reports whether a program on this server sent the request, and not
+// the tunnel, which is one too.
+func localPeer(r *http.Request) bool {
+	peer, _, err := net.SplitHostPort(r.RemoteAddr)
+	return err == nil && loopbackHost(peer) && len(r.Header.Values("CF-Connecting-IP")) == 0
+}
+
+func loopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func (s *Server) configuredConsoleOrigin(ctx context.Context) string {
@@ -859,13 +757,18 @@ func (s *Server) cloudflareClient(token string) cloudflare.Client {
 }
 
 func (s *Server) writeCFError(w http.ResponseWriter, r *http.Request, err error) {
+	s.writeDomainFailure(w, r, s.cfFailure(r, err))
+}
+
+func (s *Server) cfFailure(r *http.Request, err error) *domainFailure {
 	if errors.Is(err, cloudflare.ErrNotFound) {
-		s.writeError(w, r, http.StatusNotFound, CodeNotFound, "Cloudflare resource not found")
-		return
+		return &domainFailure{status: http.StatusNotFound, code: CodeNotFound, message: "Cloudflare resource not found"}
 	}
 	if errors.Is(err, cloudflare.ErrTunnelNameInUse) {
-		s.writeError(w, r, http.StatusConflict, CodeConflict, "A Cloudflare tunnel with this hostname already exists")
-		return
+		return &domainFailure{status: http.StatusConflict, code: CodeConflict, message: "A Cloudflare tunnel with this hostname already exists"}
+	}
+	if errors.Is(err, cloudflare.ErrResourceExists) {
+		return &domainFailure{status: http.StatusConflict, code: CodeConflict, message: existingResourcesMessage}
 	}
 	var apiErr *cloudflare.APIError
 	if errors.As(err, &apiErr) {
@@ -874,27 +777,15 @@ func (s *Server) writeCFError(w http.ResponseWriter, r *http.Request, err error)
 			slog.Int("status", apiErr.StatusCode),
 			slog.Int("code", apiErr.Code),
 		)
-		if apiErr.StatusCode == http.StatusUnauthorized || apiErr.StatusCode == http.StatusForbidden {
-			s.writeError(w, r, http.StatusForbidden, CodeForbidden, "Cloudflare token is unauthorized")
-			return
-		}
 	}
-	s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "Cloudflare API error")
+	if unauthorizedCF(err) {
+		return &domainFailure{status: http.StatusForbidden, code: CodeForbidden, message: "Cloudflare token is unauthorized"}
+	}
+	return &domainFailure{status: http.StatusServiceUnavailable, code: CodeDependencyUnavailable, message: "Cloudflare API error"}
 }
 
 func writeTokenFile(path, token string) error {
-	f, err := securefile.OpenRegular(path, os.O_WRONLY|os.O_CREATE, 0o600)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	if err := f.Truncate(0); err != nil {
-		return err
-	}
-	if _, err := f.Write([]byte(token)); err != nil {
-		return err
-	}
-	return f.Sync()
+	return tlsops.WriteSecretFile(path, []byte(token))
 }
 
 func readTokenFile(path string) (string, error) {

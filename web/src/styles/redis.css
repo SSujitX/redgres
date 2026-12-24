@@ -1,0 +1,326 @@
+/* Redis pages: ACL users, their dialogs, and the permission presets. */
+
+/* --------------------------------------------------------- Shared parts */
+
+/* Alphabetical, in columns that line up, so a command is found by eye without a 60-line list. */
+.rule-list {
+  display: grid;
+  align-content: start;
+  grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
+  column-gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.rule-list li {
+  color: var(--ink-soft);
+  line-height: 24px;
+}
+
+/* The longest names may lean into the gap before they wrap. */
+.rule-list .identifier {
+  display: inline-block;
+  width: max-content;
+  max-width: calc(100% + 10px);
+  line-height: inherit;
+  vertical-align: top;
+}
+
+/* -------------------------------------------------- Users and one user */
+
+.acl-page {
+  --browse-columns: minmax(0, 1.35fr) minmax(0, 0.8fr) minmax(0, 1fr) minmax(9.5rem, auto);
+}
+
+.acl-state {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  color: var(--muted);
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.acl-state .ui-icon {
+  align-self: center;
+}
+
+.acl-access {
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+}
+
+.acl-fact {
+  display: block;
+  font-weight: 550;
+}
+
+.acl-access dt {
+  margin-bottom: 3px;
+}
+
+.acl-fact-note {
+  display: block;
+  max-width: 44ch;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.acl-about {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+  margin-top: 4px;
+  color: var(--muted);
+}
+
+.acl-show-keys {
+  margin-top: 4px;
+  font-size: var(--text-sm);
+}
+
+.acl-limited,
+.acl-protected-note {
+  max-width: 68ch;
+}
+
+.acl-rules {
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--line);
+}
+
+.acl-rules-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--space-4);
+  margin-bottom: var(--space-2);
+}
+
+.acl-rules-head .muted-copy {
+  font-size: var(--text-sm);
+}
+
+.acl-rules-loading {
+  display: grid;
+  gap: 14px;
+  padding-top: calc(var(--space-5) + 4px);
+  border-top: 1px solid var(--line);
+}
+
+.acl-rules-loading .loading-line:first-child {
+  width: 96px;
+  height: 14px;
+  margin-bottom: 4px;
+}
+
+.acl-rules-loading .loading-line:last-child {
+  width: 64%;
+}
+
+/* ------------------------------------------------------------- Dialogs */
+
+.field-label {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 550;
+}
+
+.preset-field .command-checklist {
+  grid-template-columns: repeat(auto-fill, minmax(min(8.75rem, 100%), 1fr));
+}
+
+.preset-choices {
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+}
+
+.preset-choice {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: center;
+  gap: 1px var(--space-3);
+  padding: 10px 14px;
+  font-weight: 400;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) ease;
+}
+
+.preset-choice:not(:first-child) {
+  border-top: 1px solid var(--line);
+}
+
+.preset-choice-name {
+  font-weight: 550;
+}
+
+.preset-choice-purpose {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  text-wrap: pretty;
+}
+
+.preset-choice:active,
+.preset-choice:has(:checked) {
+  background: var(--surface-active);
+}
+
+.preset-choice:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.preset-choice:first-child:has(:focus-visible) {
+  border-radius: 7px 7px 0 0;
+}
+
+.preset-choice:last-child:has(:focus-visible) {
+  border-radius: 0 0 7px 7px;
+}
+
+.preset-choice input:focus-visible {
+  outline: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .preset-choice:hover:not(:has(:checked)) {
+    background: var(--surface-hover);
+  }
+}
+
+/* The ground of the chosen one is a value of the row. As a rule of its own for the dark theme it would also win in
+   high contrast, where the system has other colors. */
+.segmented {
+  --chosen: var(--surface);
+
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  padding: 3px;
+  border-radius: var(--radius-control);
+  background: var(--surface-active);
+}
+
+.segmented label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: calc(var(--control) - 6px);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  color: var(--ink-soft);
+  text-align: center;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) ease,
+    color var(--motion-fast) ease;
+}
+
+.segmented input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.segmented label:has(:checked) {
+  background: var(--chosen);
+  box-shadow: var(--shadow-control);
+  color: var(--ink);
+}
+
+:root[data-theme="dark"] .segmented {
+  --chosen: var(--surface-active);
+
+  background: var(--surface-sunken);
+}
+
+/* Half of the way to the chosen one. */
+@media (hover: hover) and (pointer: fine) {
+  .segmented label:hover:not(:has(:checked, :disabled)) {
+    background: color-mix(in srgb, var(--chosen) 50%, transparent);
+    color: var(--ink);
+  }
+}
+
+.segmented label:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+}
+
+.preset-field > .field-hint {
+  margin-top: 6px;
+}
+
+/* ------------------------------------------------------------- Presets */
+
+.preset-row {
+  display: grid;
+  grid-template-columns: 208px minmax(0, 1fr);
+  gap: var(--space-4) var(--space-7);
+  padding: var(--space-5) 0 28px;
+  border-top: 1px solid var(--line);
+}
+
+.preset-head p {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.preset-head .metric {
+  margin-top: var(--space-2);
+  color: var(--ink-soft);
+}
+
+/* The kinds of queue belong to one preset: a gap parts them, not a line. */
+.preset-group {
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--line);
+}
+
+.preset-group > .preset-row {
+  border-top: 0;
+}
+
+.preset-group > .preset-row:not(:last-child) {
+  padding-bottom: 0;
+}
+
+.preset-catalog-loading .loading-line {
+  margin: 6px 0 14px;
+}
+
+.preset-catalog-loading .preset-head .loading-line:first-child {
+  width: 60%;
+}
+
+.preset-catalog-loading .loading-line:last-child:nth-child(4) {
+  width: 55%;
+}
+
+/* --------------------------------------------------------- Breakpoints */
+
+@media (min-width: 640px) {
+  .acl-row-on {
+    display: none;
+  }
+}
+
+@media (max-width: 479px) {
+  .rule-list {
+    grid-template-columns: repeat(auto-fill, minmax(6.25rem, 1fr));
+    font-size: var(--text-xs);
+  }
+}
+
+@media (max-width: 900px) {
+  .preset-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

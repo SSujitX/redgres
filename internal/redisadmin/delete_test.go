@@ -15,7 +15,7 @@ func TestDeleteUserRemovesExactUsername(t *testing.T) {
 		"user other_app on ~other:* -@all +ping",
 	}}
 	svc := NewService(mem)
-	if err := svc.DeleteUser(context.Background(), "project_a"); err != nil {
+	if _, err := svc.DeleteUser(context.Background(), "project_a"); err != nil {
 		t.Fatal(err)
 	}
 	if len(mem.ACLDelUserCalls) != 1 || mem.ACLDelUserCalls[0] != "project_a" {
@@ -39,7 +39,7 @@ func TestDeleteUserRejectsProtectedWithoutDelUser(t *testing.T) {
 	}}
 	svc := NewServiceAdmin(mem, "ops_admin")
 	for _, name := range []string{"default", "admin", "redact_admin", "ops_admin", "OPS_ADMIN"} {
-		if err := svc.DeleteUser(context.Background(), name); !errors.Is(err, ErrProtectedUser) {
+		if _, err := svc.DeleteUser(context.Background(), name); !errors.Is(err, ErrProtectedUser) {
 			t.Fatalf("%s err = %v", name, err)
 		}
 	}
@@ -54,7 +54,7 @@ func TestDeleteUserRejectsProtectedWithoutDelUser(t *testing.T) {
 func TestDeleteUserMissingUserDoesNotDelUser(t *testing.T) {
 	mem := &MemoryClient{ACLLines: []string{deleteACLLine}}
 	svc := NewService(mem)
-	if err := svc.DeleteUser(context.Background(), "missing"); !errors.Is(err, ErrNotFound) {
+	if _, err := svc.DeleteUser(context.Background(), "missing"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v", err)
 	}
 	if len(mem.ACLDelUserCalls) != 0 {
@@ -66,7 +66,7 @@ func TestDeleteUserZeroCountIsNotFound(t *testing.T) {
 	n := int64(0)
 	mem := &MemoryClient{ACLLines: []string{deleteACLLine}, ACLDelUserN: &n}
 	svc := NewService(mem)
-	if err := svc.DeleteUser(context.Background(), "project_a"); !errors.Is(err, ErrNotFound) {
+	if _, err := svc.DeleteUser(context.Background(), "project_a"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v", err)
 	}
 	if len(mem.ACLDelUserCalls) != 1 || mem.ACLDelUserCalls[0] != "project_a" {
@@ -80,7 +80,7 @@ func TestDeleteUserMapsDelUserErrorWithoutCanary(t *testing.T) {
 		ACLDelUserErr: errors.New("ERR ACL DELUSER canary-secret: unknown user"),
 	}
 	svc := NewService(mem)
-	err := svc.DeleteUser(context.Background(), "project_a")
+	_, err := svc.DeleteUser(context.Background(), "project_a")
 	if !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("err = %v", err)
 	}
@@ -91,7 +91,7 @@ func TestDeleteUserMapsDelUserErrorWithoutCanary(t *testing.T) {
 
 func TestDeleteUserNilClientIsNotConfigured(t *testing.T) {
 	svc := NewService(nil)
-	if err := svc.DeleteUser(context.Background(), "project_a"); !errors.Is(err, ErrNotConfigured) {
+	if _, err := svc.DeleteUser(context.Background(), "project_a"); !errors.Is(err, ErrNotConfigured) {
 		t.Fatalf("err = %v", err)
 	}
 }

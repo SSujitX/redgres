@@ -67,6 +67,13 @@ GROUP BY datname, usename, client_addr, application_name, state
 ORDER BY datname, usename, client_addr
 `
 
+const (
+	connectTimeout = 5 * time.Second
+	// readTimeout keeps every read below the 30 second HTTP write timeout.
+	readTimeout  = 20 * time.Second
+	vaultTimeout = 10 * time.Second
+)
+
 type PoolCatalog struct {
 	pool   *pgxpool.Pool
 	pooled *pgxpool.Pool
@@ -95,7 +102,10 @@ func Open(ctx context.Context, cfg config.Config) (*Service, func(), error) {
 		password = ""
 		return nil, noop, err
 	}
-	if err := checkServerMajor(ctx, pool, cfg.PostgresExpectedMajor); err != nil {
+	majorCtx, cancel := context.WithTimeout(ctx, connectTimeout)
+	err = checkServerMajor(majorCtx, pool, cfg.PostgresExpectedMajor)
+	cancel()
+	if err != nil {
 		password = ""
 		pool.Close()
 		return nil, noop, err
@@ -129,7 +139,7 @@ func connectPool(ctx context.Context, cfg config.Config, password string) (*pgxp
 	if err != nil {
 		return nil, ErrUnavailable
 	}
-	pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	pingCtx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
 	if err := pool.Ping(pingCtx); err != nil {
 		pool.Close()
@@ -315,6 +325,12 @@ func (c PoolCatalog) PingPooled(ctx context.Context) error {
 	if c.pooled == nil {
 		return ErrNotConfigured
 	}
+	if _, err := c.pooled.Exec(ctx, pooledShowVersionSQL); err == nil {
+		return nil
+	}
+	// A restart of PgBouncer leaves dead connections behind, and this pool does not
+	// check one before it lends it out.
+	c.pooled.Reset()
 	if _, err := c.pooled.Exec(ctx, pooledShowVersionSQL); err != nil {
 		return ErrUnavailable
 	}
@@ -344,40 +360,94 @@ func (c PoolCatalog) List(ctx context.Context) ([]CatalogRow, error) {
 const tableSearchPath = "pg_catalog,information_schema,pg_temp"
 
 const listTablesSQL = `
-SELECT table_schema, table_name
-FROM information_schema.tables
+SELECT table_schema, table_name, ` + extensionMemberSQL + `
+FROM information_schema.tables t
 WHERE table_type = 'BASE TABLE'
   AND table_schema NOT IN ('pg_catalog', 'information_schema')
 ORDER BY table_schema, table_name
 LIMIT 501
 `
 
-func (c PoolCatalog) connectTarget(ctx context.Context, database string) (*pgx.Conn, context.Context, context.CancelFunc, error) {
-	if c.pool == nil {
-		return nil, nil, func() {}, ErrUnavailable
-	}
-	cfg := c.pool.Config()
-	connCfg := cfg.ConnConfig.Copy()
-	params := make(map[string]string, len(connCfg.RuntimeParams)+1)
+// extensionMemberSQL is true for a row t of information_schema.tables that an
+// extension created. Its rows are extension configuration, not project data.
+const extensionMemberSQL = `EXISTS (
+	SELECT 1
+	FROM pg_catalog.pg_depend d
+	JOIN pg_catalog.pg_class c ON c.oid = d.objid
+	JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+	WHERE d.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+	  AND d.deptype = 'e'
+	  AND n.nspname = t.table_schema
+	  AND c.relname = t.table_name
+)`
+
+func (c PoolCatalog) targetConfig(database string) *pgx.ConnConfig {
+	connCfg := c.pool.Config().ConnConfig.Copy()
+	params := make(map[string]string, len(connCfg.RuntimeParams)+16)
 	for key, value := range connCfg.RuntimeParams {
 		params[key] = value
 	}
-	params["search_path"] = tableSearchPath
+	// Values are rendered as text and sent back, so both directions must agree.
+	params["datestyle"] = "ISO"
+	params["intervalstyle"] = "postgres"
+	params["bytea_output"] = "hex"
+	params["extra_float_digits"] = "1"
+	params["client_encoding"] = "UTF8"
+	// Whoever owns the database can give it defaults that would stop a session.
+	params["local_preload_libraries"] = ""
+	params["transaction_timeout"] = "0"
+	params["idle_session_timeout"] = "0"
+	params["idle_in_transaction_session_timeout"] = "0"
 	connCfg.RuntimeParams = params
 	connCfg.Database = database
-	connectCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	conn, err := pgx.ConnectConfig(connectCtx, connCfg)
+	return connCfg
+}
+
+// administratorConfig also keeps the defaults of the database from taking the
+// rights of the administrator away or changing how names are written.
+func (c PoolCatalog) administratorConfig(database string) *pgx.ConnConfig {
+	connCfg := c.targetConfig(database)
+	connCfg.RuntimeParams["search_path"] = tableSearchPath
+	connCfg.RuntimeParams["role"] = "none"
+	connCfg.RuntimeParams["quote_all_identifiers"] = "off"
+	connCfg.RuntimeParams["statement_timeout"] = "0"
+	connCfg.RuntimeParams["lock_timeout"] = "0"
+	connCfg.RuntimeParams["default_transaction_read_only"] = "off"
+	return connCfg
+}
+
+// connectTarget opens a short-lived connection to one database as the
+// administrator. It must only read the system catalogs there: see ProjectLogin.
+// Only connecting is bounded here; the caller's context bounds the statements
+// that follow.
+func (c PoolCatalog) connectTarget(ctx context.Context, database string) (*pgx.Conn, error) {
+	if c.pool == nil {
+		return nil, ErrUnavailable
+	}
+	connectCtx, cancel := context.WithTimeout(ctx, connectTimeout)
+	defer cancel()
+	conn, err := pgx.ConnectConfig(connectCtx, c.administratorConfig(database))
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	if _, err := conn.Exec(connectCtx, "SELECT pg_catalog.set_config('search_path', $1, false)", tableSearchPath); err != nil {
+		closeConn(conn)
+		return nil, ErrUnavailable
+	}
+	return conn, nil
+}
+
+// connectVault bounds connect plus statements, because every vault operation
+// touches at most a few hundred short rows.
+func (c PoolCatalog) connectVault(ctx context.Context) (*pgx.Conn, context.Context, context.CancelFunc, error) {
+	vctx, cancel := context.WithTimeout(ctx, vaultTimeout)
+	conn, err := c.connectTarget(vctx, vaultDatabase)
 	if err != nil {
 		cancel()
 		return nil, nil, func() {}, ErrUnavailable
 	}
-	if _, err := conn.Exec(connectCtx, "SELECT pg_catalog.set_config('search_path', $1, false)", tableSearchPath); err != nil {
-		_ = conn.Close(context.Background())
-		cancel()
-		return nil, nil, func() {}, ErrUnavailable
-	}
-	return conn, connectCtx, func() {
-		_ = conn.Close(context.Background())
+	return conn, vctx, func() {
+		closeConn(conn)
 		cancel()
 	}, nil
 }
@@ -386,12 +456,12 @@ func (c PoolCatalog) ListTables(ctx context.Context, database string) ([]TableIt
 	if err := ValidateIdentifier(database); err != nil {
 		return nil, err
 	}
-	conn, connectCtx, closeConn, err := c.connectTarget(ctx, database)
+	conn, err := c.connectTarget(ctx, database)
 	if err != nil {
 		return nil, err
 	}
-	defer closeConn()
-	rows, err := conn.Query(connectCtx, listTablesSQL)
+	defer closeConn(conn)
+	rows, err := conn.Query(ctx, listTablesSQL)
 	if err != nil {
 		return nil, ErrUnavailable
 	}
@@ -402,7 +472,7 @@ func (c PoolCatalog) ListTables(ctx context.Context, database string) ([]TableIt
 			break
 		}
 		var item TableItem
-		if err := rows.Scan(&item.Schema, &item.Name); err != nil {
+		if err := rows.Scan(&item.Schema, &item.Name, &item.Extension); err != nil {
 			return nil, ErrUnavailable
 		}
 		out = append(out, item)
@@ -411,6 +481,78 @@ func (c PoolCatalog) ListTables(ctx context.Context, database string) ([]TableIt
 		return nil, ErrUnavailable
 	}
 	return out, nil
+}
+
+// tableSizesSQL adds up the partitions of a partitioned table, which holds no
+// rows of its own. reltuples is -1 until the first ANALYZE, which a small table
+// may never get. PostgreSQL also counts what was inserted and deleted, but it
+// forgets that in a crash: a count of 0 for a table that has pages is no answer.
+// Since PostgreSQL 18 the owner of a table can store any number, also NaN and
+// Infinity, so the sum stops at the largest number a browser keeps exactly.
+const tableSizesSQL = `
+SELECT want.place, size.estimate, size.bytes
+FROM unnest($1::text[], $2::text[]) WITH ORDINALITY AS want(schema, name, place)
+JOIN pg_catalog.pg_namespace n ON n.nspname = want.schema
+JOIN pg_catalog.pg_class c ON c.relnamespace = n.oid AND c.relname = want.name
+CROSS JOIN LATERAL (
+	SELECT
+		CASE WHEN pg_catalog.bool_and(part.rows IS NOT NULL) THEN LEAST(pg_catalog.sum(part.rows), 9007199254740991)::pg_catalog.int8 END AS estimate,
+		COALESCE(pg_catalog.sum(pg_catalog.pg_total_relation_size(part.oid)), 0)::pg_catalog.int8 AS bytes
+	FROM (
+		SELECT l.oid, CASE
+			WHEN l.reltuples >= 0 AND l.reltuples < 'Infinity' THEN l.reltuples::pg_catalog.float8
+			WHEN l.relkind <> 'r' THEN NULL
+			WHEN pg_catalog.pg_relation_size(l.oid) = 0 THEN 0
+			ELSE NULLIF(pg_catalog.pg_stat_get_live_tuples(l.oid), 0)
+		END AS rows
+		FROM pg_catalog.pg_class l
+		WHERE (c.relkind <> 'p' AND l.oid = c.oid)
+		   OR (c.relkind = 'p' AND l.oid IN (SELECT t.relid FROM pg_catalog.pg_partition_tree(c.oid) t WHERE t.isleaf))
+	) part
+) size
+`
+
+func (c PoolCatalog) TableSizes(ctx context.Context, database string, tables []TableItem) error {
+	if err := ValidateIdentifier(database); err != nil {
+		return err
+	}
+	conn, err := c.connectTarget(ctx, database)
+	if err != nil {
+		return err
+	}
+	defer closeConn(conn)
+	// Reading a size waits for a table that a migration holds. The list must
+	// not wait with it, so it shows no sizes then.
+	if _, err := conn.Exec(ctx, "SELECT pg_catalog.set_config('lock_timeout', '1s', false), pg_catalog.set_config('statement_timeout', '5s', false)"); err != nil {
+		return ErrUnavailable
+	}
+	schemas, names := make([]string, len(tables)), make([]string, len(tables))
+	for i, item := range tables {
+		schemas[i], names[i] = item.Schema, item.Name
+	}
+	rows, err := conn.Query(ctx, tableSizesSQL, schemas, names)
+	if err != nil {
+		return mapSizeError(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var place int64
+		var estimate, size *int64
+		if err := rows.Scan(&place, &estimate, &size); err != nil {
+			return ErrUnavailable
+		}
+		tables[place-1].EstimatedRows, tables[place-1].SizeBytes = estimate, size
+	}
+	return mapSizeError(rows.Err())
+}
+
+// mapSizeError forgives sizes that were locked or took too long.
+func mapSizeError(err error) error {
+	var pgErr *pgconn.PgError
+	if err == nil || (errors.As(err, &pgErr) && (pgErr.Code == "55P03" || pgErr.Code == "57014")) {
+		return nil
+	}
+	return ErrUnavailable
 }
 
 func (c PoolCatalog) Lookup(ctx context.Context, name string) (CatalogRow, error) {
@@ -511,12 +653,12 @@ func (c PoolCatalog) SavedRoleNames(ctx context.Context, roles []string) (map[st
 	if len(unique) == 0 {
 		return map[string]struct{}{}, nil
 	}
-	conn, connectCtx, closeConn, err := c.connectTarget(ctx, vaultDatabase)
+	conn, vctx, closeVault, err := c.connectVault(ctx)
 	if err != nil {
 		return nil, mapVaultError(err)
 	}
-	defer closeConn()
-	rows, err := conn.Query(connectCtx, savedRoleNamesSQL, unique)
+	defer closeVault()
+	rows, err := conn.Query(vctx, savedRoleNamesSQL, unique)
 	if err != nil {
 		return nil, mapVaultError(err)
 	}
@@ -558,13 +700,13 @@ func (c PoolCatalog) EncryptedPassword(ctx context.Context, role string) (string
 	if err := ValidateIdentifier(role); err != nil {
 		return "", err
 	}
-	conn, connectCtx, closeConn, err := c.connectTarget(ctx, vaultDatabase)
+	conn, vctx, closeVault, err := c.connectVault(ctx)
 	if err != nil {
 		return "", ErrUnavailable
 	}
-	defer closeConn()
+	defer closeVault()
 	var token string
-	if err := conn.QueryRow(connectCtx, encryptedPasswordSQL, role).Scan(&token); err != nil {
+	if err := conn.QueryRow(vctx, encryptedPasswordSQL, role).Scan(&token); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "", ErrNotFound
 		}

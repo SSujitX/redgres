@@ -4,7 +4,8 @@
  * `test` and `expect` from this file gets a `shellPage` fixture with
  * session/status/audit mocked and the authenticated shell rendered.
  */
-import { test as base, expect, type Page, type Route } from "@playwright/test";
+import { test as base, expect, type Locator, type Page, type Route } from "@playwright/test";
+import { calmHistory, calmStats, quietState } from "./server-data";
 
 // ---------------------------------------------------------------------------
 // Mock API response payloads
@@ -18,6 +19,9 @@ const SESSION_BODY = {
   capabilities: [
     "platform.read",
     "platform.network",
+    "platform.settings",
+    "platform.terminal",
+    "platform.logs",
     "audit.read",
     "postgres.read",
     "postgres.provision",
@@ -120,6 +124,27 @@ const POSTGRES_SECURITY_BODY = {
   request_id: "00000000000000000000000000000008",
 };
 
+const POSTGRES_ACCESS_BODY = {
+  access: {
+    available: true,
+    open: false,
+    applying: false,
+    asked: "",
+    failed: "",
+    closed_because: "",
+    not_renewed_since: "",
+    address: "",
+    suggested_address: "203.0.113.7",
+    sources: [],
+    direct_port: "5432",
+    pooled_port: "6432",
+    firewall: "on",
+    certificate: "self_signed",
+    your_address: "198.51.100.4",
+  },
+  request_id: "00000000000000000000000000000010",
+};
+
 const REDIS_USERS_BODY = {
   state: "ok",
   users: [],
@@ -136,6 +161,49 @@ const REDIS_PRESETS_BODY = {
     { preset: "queue-worker", queue_kind: "sorted-sets", commands: ["zadd", "zrange"] },
   ],
   request_id: "0000000000000000000000000000000a",
+};
+
+const CHANGE_SWITCHES_BODY = {
+  switches: [
+    "postgres_row_edit",
+    "postgres_row_delete",
+    "postgres_truncate",
+    "postgres_drop",
+    "redis_key_edit",
+    "redis_key_delete",
+  ].map((name) => ({ name, allowed: false, set_by: "console" })),
+  request_id: "0000000000000000000000000000000d",
+};
+
+const GIB = 1024 ** 3;
+
+const STORAGE_BODY = {
+  disk: { total_bytes: 78.2 * GIB, free_bytes: 41.3 * GIB },
+  logs: {
+    limit_mb: 1024,
+    choices_mb: [256, 512, 1024, 2048, 5120],
+    used: { system_bytes: 0.41 * GIB, database_bytes: 0.093 * GIB },
+  },
+  audit: {
+    keep_days: 365,
+    choices_days: [30, 90, 180, 365],
+    max_events: 100000,
+    events: 12480,
+    oldest_at: "2026-02-03T08:15:00Z",
+  },
+  request_id: "00000000000000000000000000000010",
+};
+
+const REDIS_KEYS_BODY = { keys: [], cursor: "", request_id: "0000000000000000000000000000000e" };
+
+const REDIS_KEY_GROUPS_BODY = {
+  prefix: "",
+  groups: [],
+  single: 0,
+  scanned: 0,
+  db_size: 0,
+  complete: true,
+  request_id: "0000000000000000000000000000000f",
 };
 
 function jsonRoute(route: Route, method: string, body: unknown) {
@@ -160,7 +228,7 @@ async function interceptShellAPIs(page: Page) {
   );
 
   // Platform status
-  await page.route("**/api/v1/status", (route) =>
+  await page.route(/\/api\/v1\/status(\?.*)?$/, (route) =>
     jsonRoute(route, "GET", STATUS_BODY),
   );
 
@@ -189,6 +257,9 @@ async function interceptShellAPIs(page: Page) {
     jsonRoute(route, "GET", POSTGRES_SECURITY_BODY),
   );
 
+  // Access to PostgreSQL from other computers: closed, as on a new install
+  await page.route("**/api/v1/postgres/access", (route) => jsonRoute(route, "GET", POSTGRES_ACCESS_BODY));
+
   // Redis users
   await page.route("**/api/v1/redis/users**", (route) =>
     jsonRoute(route, "GET", REDIS_USERS_BODY),
@@ -206,6 +277,24 @@ async function interceptShellAPIs(page: Page) {
       request_id: "0000000000000000000000000000000b",
     }),
   );
+
+  // Changes to data: everything turned off, as on a new install
+  await page.route("**/api/v1/settings/changes", (route) => jsonRoute(route, "GET", CHANGE_SWITCHES_BODY));
+
+  // Backups: none, as on an install of the application alone
+  await page.route("**/api/v1/backup", (route) => jsonRoute(route, "GET", { configured: false }));
+
+  // Disk space, logs and audit log
+  await page.route("**/api/v1/storage", (route) => jsonRoute(route, "GET", STORAGE_BODY));
+
+  // The server itself: calm, and with nothing to install
+  await page.route("**/api/v1/server/stats**", (route) => jsonRoute(route, "GET", calmStats));
+  await page.route("**/api/v1/server/stats/history", (route) => jsonRoute(route, "GET", calmHistory));
+  await page.route(/\/api\/v1\/server\/care(\?.*)?$/, (route) => jsonRoute(route, "GET", { available: true, state: quietState, run: null }));
+
+  // Redis keys
+  await page.route("**/api/v1/redis/keys**", (route) => jsonRoute(route, "GET", REDIS_KEYS_BODY));
+  await page.route("**/api/v1/redis/keys/groups**", (route) => jsonRoute(route, "GET", REDIS_KEY_GROUPS_BODY));
 
   // Logout
   await page.route("**/api/v1/auth/logout", (route) =>
@@ -232,5 +321,44 @@ export const test = base.extend<ShellFixtures>({
   },
 });
 
+/** What stands above a part of the page and is cut by the lower edge of the top bar, even if by a single pixel. */
+export function cutByTheBar(part: Locator): Promise<string[]> {
+  return part.evaluate((node) => {
+    const bar = document.querySelector(".topbar")!.getBoundingClientRect().bottom;
+    return Array.from(document.querySelectorAll(".workspace *"))
+      .filter((item) => !item.contains(node) && item.compareDocumentPosition(node) === Node.DOCUMENT_POSITION_FOLLOWING)
+      .filter((item) => item.checkVisibility({ visibilityProperty: true }) && !item.closest(".visually-hidden, .docs-index"))
+      .map((item) => ({ name: `${item.tagName} ${item.className}`, ...item.getBoundingClientRect().toJSON() }))
+      .filter(({ top, bottom, height }) => height > 0 && top < bar - 0.01 && bottom > bar + 0.01)
+      .map(({ name, top, bottom }) => `${name}: ${top} to ${bottom}, the bar ends at ${bar}`);
+  });
+}
+
+/** The text of an element, cut where the browser goes to the next line. */
+export function linesOf(element: Locator): Promise<string[]> {
+  return element.evaluate((node) => {
+    const lines: string[] = [];
+    const texts = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    let top = Number.NEGATIVE_INFINITY;
+    for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+      for (let at = 0; at < (text.textContent ?? "").length; at += 1) {
+        range.setStart(text, at);
+        range.setEnd(text, at + 1);
+        const box = range.getBoundingClientRect();
+        if (box.width === 0) {
+          continue;
+        }
+        if (Math.abs(box.top - top) > 8) {
+          lines.push("");
+          top = box.top;
+        }
+        lines[lines.length - 1] += range.toString();
+      }
+    }
+    return lines;
+  });
+}
+
 export { expect };
-export { interceptShellAPIs };
+export { interceptShellAPIs, STORAGE_BODY };

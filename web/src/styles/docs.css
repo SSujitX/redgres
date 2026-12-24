@@ -1,0 +1,548 @@
+/* Documentation: grouped contents, and one column of text to read. */
+
+.docs-group {
+  padding-block: var(--space-5) var(--space-4);
+  border-top: 1px solid var(--line);
+}
+
+.docs-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.docs-link {
+  display: block;
+  width: calc(100% + var(--space-3) * 2);
+  min-height: 44px;
+  margin: 0 calc(var(--space-3) * -1);
+  padding: 10px var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  text-align: left;
+}
+
+.docs-link-title {
+  display: block;
+  font-weight: 600;
+}
+
+.docs-link-summary {
+  display: block;
+  color: var(--muted);
+}
+
+.docs-link[aria-current="true"] {
+  background: var(--surface-active);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .docs-link:hover:not([aria-current="true"]) {
+    background: var(--surface-hover);
+  }
+}
+
+/* ------------------------------------------------------------- Article */
+
+.doc-article {
+  position: relative;
+  max-width: 40.5rem;
+  color: var(--ink-soft);
+  font-size: var(--text-md);
+  --leading: 1.7;
+}
+
+/* What a jump goes to must not end below the top bar, and what stands above it must be gone: each keeps less room here
+   than it has above it in the text. */
+.doc-article h2 {
+  scroll-margin-top: calc(var(--topbar-height) + var(--space-5));
+}
+
+.doc-article .doc-command {
+  scroll-margin-top: calc(var(--topbar-height) + var(--space-3));
+}
+
+.doc-article :is(h1, h2, h3, dt, b, th) {
+  color: var(--ink);
+}
+
+.doc-article b {
+  font-weight: 600;
+}
+
+.doc-article > h1 {
+  margin-bottom: var(--space-3);
+}
+
+.doc-article > .doc-lead {
+  margin-bottom: var(--space-6);
+  color: var(--ink);
+  font-size: var(--text-lg);
+  --leading: 1.6;
+}
+
+.doc-article h2 {
+  margin: 44px 0 var(--space-2);
+  font-size: var(--text-title);
+}
+
+.doc-article h3 {
+  margin: 0 0 6px;
+}
+
+.doc-article :is(p, ul, ol, dl, .doc-table-wrap) + :is(p, ul, ol) {
+  margin-top: var(--space-3);
+}
+
+.doc-article :is(ul, ol):not(.doc-toc ul) {
+  margin-block: 0;
+  padding-left: 1.5em;
+}
+
+.doc-article li + li {
+  margin-top: 6px;
+}
+
+.doc-article li::marker {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.doc-article code {
+  overflow-wrap: anywhere;
+}
+
+.doc-terms {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.doc-article * + .doc-terms:not(h2 + *) {
+  margin-top: var(--space-3);
+}
+
+.doc-article .doc-terms + p {
+  margin-top: var(--space-4);
+}
+
+.doc-terms dt {
+  font-weight: 600;
+  --leading: 1.5;
+}
+
+.doc-article kbd {
+  display: inline-block;
+  min-width: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: 20px;
+  text-align: center;
+}
+
+/* A button, because the address of the page does not change. */
+.doc-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--ink);
+  font-weight: 550;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+
+/* It is as high as its text. The finger gets the room around it. */
+@media (pointer: coarse) {
+  .doc-link {
+    position: relative;
+  }
+
+  .doc-link::before {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc(50% - 22px)) -8px;
+  }
+}
+
+.docs-back {
+  margin: 0 0 var(--space-5) -14px;
+}
+
+/* ------------------------------------------------- Headings of an article */
+
+.doc-toc {
+  margin-bottom: var(--space-6);
+  font-size: var(--text-base);
+  --leading: 1.5;
+}
+
+.doc-toc-title {
+  margin-bottom: var(--space-1);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.doc-toc ul {
+  margin: 0;
+  padding: 0;
+  columns: 2;
+  column-gap: var(--space-5);
+  list-style: none;
+}
+
+.doc-article .doc-toc li + li {
+  margin-top: 0;
+}
+
+.doc-toc li {
+  break-inside: avoid;
+}
+
+.doc-toc button {
+  width: 100%;
+  padding: 5px 0;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--ink-soft);
+  text-align: left;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .doc-toc button:hover {
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-color: var(--line-strong);
+    text-underline-offset: 3px;
+  }
+}
+
+/* ------------------------------------------------------------- Commands */
+
+.doc-command {
+  margin-block: var(--space-4);
+  border-radius: var(--radius-control);
+  font-size: var(--text-base);
+  --leading: 1.52;
+}
+
+.doc-command + .doc-command {
+  margin-top: var(--space-5);
+}
+
+.doc-command:last-child {
+  margin-bottom: 0;
+}
+
+.doc-article .doc-command-title {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-base);
+  font-weight: 600;
+  letter-spacing: normal;
+}
+
+.doc-article .doc-command-title + .doc-command-note {
+  margin-top: 0;
+}
+
+/* Search led here. The ground reaches past the text, so nothing moves. */
+.doc-command[data-found] {
+  background: var(--surface-sunken);
+  box-shadow: 0 0 0 var(--space-3) var(--surface-sunken);
+}
+
+/* The command has the whole width, so that few of them break. Its buttons stand below. */
+.doc-copy-block {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: 6px;
+}
+
+.doc-copy-block .command-line {
+  display: grid;
+  align-content: center;
+  width: auto;
+  min-width: 0;
+  min-height: var(--control);
+  margin: 0;
+  padding: 7px var(--space-3);
+  font-size: var(--text-sm);
+  --leading: 1.6;
+  tab-size: 2;
+}
+
+.doc-copy-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.doc-case {
+  margin-top: var(--space-6);
+}
+
+.doc-article h2 + .doc-case {
+  margin-top: var(--space-4);
+}
+
+.doc-filter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px var(--space-4);
+  margin-top: var(--space-5);
+  font-size: var(--text-base);
+}
+
+.doc-filter label {
+  grid-column: 1 / -1;
+  color: var(--ink);
+}
+
+.doc-filter input {
+  width: 100%;
+  min-height: var(--control);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.doc-article .doc-filter p {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 1539px) {
+  .doc-filter + .doc-toc {
+    margin-top: var(--space-6);
+  }
+}
+
+/* --------------------------------------------------------------- Tables */
+
+.doc-table-wrap {
+  overflow-x: auto;
+}
+
+.doc-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-base);
+  --leading: 1.5;
+}
+
+.doc-table :is(th, td) {
+  padding: 9px var(--space-4) 9px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.doc-table :is(th, td):last-child {
+  padding-right: 0;
+}
+
+.doc-table th {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.doc-table thead th {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+/* --------------------------------------------------- Previous and next */
+
+.doc-neighbours {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-5);
+  margin-top: var(--space-8);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+  font-size: var(--text-base);
+  --leading: 1.5;
+}
+
+.doc-neighbours button {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  text-align: left;
+}
+
+.doc-neighbours .doc-next {
+  margin-left: auto;
+  text-align: right;
+}
+
+.doc-neighbours span {
+  display: block;
+  color: var(--muted);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .doc-neighbours button:hover b {
+    text-decoration: underline;
+    text-decoration-color: var(--line-strong);
+    text-underline-offset: 3px;
+  }
+}
+
+@media (pointer: coarse), (max-width: 767px) {
+  .doc-toc button {
+    min-height: 44px;
+  }
+}
+
+/* Beside the contents a command would have too little room here, and break inside its paths. */
+@media (max-width: 1279px) {
+  .docs-page-reading .docs-index {
+    display: none;
+  }
+}
+
+@media (max-width: 1023px) {
+  .doc-article {
+    margin: 0 auto;
+  }
+}
+
+@media (max-width: 767px) {
+  .doc-article > .doc-lead {
+    margin-bottom: var(--space-5);
+  }
+
+  .doc-toc ul {
+    columns: 1;
+  }
+}
+
+/* The contents on a wide page: the group at the left, its articles in two columns. */
+@media (min-width: 1024px) {
+  .docs-page:not(.docs-page-reading) .docs-group {
+    display: grid;
+    grid-template-columns: 160px minmax(0, 1fr);
+    gap: var(--space-5);
+  }
+
+  .docs-page:not(.docs-page-reading) .docs-group-title {
+    padding-top: 9px;
+  }
+
+  .docs-page:not(.docs-page-reading) .docs-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-7);
+  }
+}
+
+/* Reading: the contents become a narrow table of contents beside the article. */
+@media (min-width: 1280px) {
+  .docs-page-reading {
+    display: grid;
+    grid-template-columns: 232px minmax(0, 1fr);
+    align-items: start;
+    gap: var(--space-7);
+  }
+
+  .docs-page-reading .docs-index {
+    position: sticky;
+    top: var(--topbar-height);
+    max-height: calc(100vh - var(--topbar-height));
+    margin-left: calc(var(--space-3) * -1);
+    padding: 0 0 var(--space-5) var(--space-3);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+
+  /* Both titles stand on one line. */
+  .docs-page-reading .docs-index h2 {
+    margin-block: 7px -7px;
+  }
+
+  .docs-page-reading .page-header {
+    margin-bottom: var(--space-4);
+  }
+
+  .docs-page-reading .page-header p,
+  .docs-page-reading .docs-link-summary,
+  .docs-page-reading .docs-back {
+    display: none;
+  }
+
+  .docs-page-reading .docs-group {
+    padding-block: 0 var(--space-4);
+    border: 0;
+  }
+
+  .docs-page-reading .docs-group-title {
+    margin-bottom: 2px;
+    color: var(--muted);
+    font-family: var(--font-ui);
+    font-size: var(--text-sm);
+    font-weight: 500;
+    letter-spacing: normal;
+  }
+
+  .docs-page-reading .docs-link {
+    width: calc(100% + var(--space-3));
+    min-height: 0;
+    padding-block: 5px;
+  }
+
+  .docs-page-reading .docs-link-title {
+    font-weight: 450;
+  }
+
+  .docs-page-reading [aria-current="true"] .docs-link-title {
+    font-weight: 600;
+  }
+}
+
+/* Touch needs the height also where the contents stand beside the article. */
+@media (min-width: 1280px) and (pointer: coarse) {
+  .docs-page-reading .docs-link {
+    min-height: 44px;
+  }
+}
+
+/* Enough room for a third column: the headings stay in view at the right of the text. */
+@media (min-width: 1540px) {
+  .doc-toc {
+    position: absolute;
+    top: 7px;
+    bottom: 0;
+    left: calc(100% + var(--space-8));
+    width: 216px;
+    margin: 0;
+  }
+
+  .doc-toc > div {
+    position: sticky;
+    top: calc(var(--topbar-height) + var(--space-5));
+    max-height: calc(100vh - var(--topbar-height) - var(--space-5) * 2);
+    overflow-y: auto;
+  }
+
+  .doc-toc ul {
+    columns: 1;
+  }
+}

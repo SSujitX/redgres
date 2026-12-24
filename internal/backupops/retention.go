@@ -33,9 +33,6 @@ var snapshotOperationName = regexp.MustCompile(`^redgres-sqlite-[0-9a-f]{48}$`)
 // path), and only real directories exactly matching the producer namespace are
 // ever touched.
 func ApplyRetention(ctx context.Context, stagingRoot string, keep int, protectName string) (removed []string, err error) {
-	if keep < 1 {
-		return nil, errors.New("apply retention: keep must be at least 1")
-	}
 	if stagingRoot == "" || !filepath.IsAbs(stagingRoot) {
 		return nil, errors.New("apply retention: staging root must be an absolute path")
 	}
@@ -48,7 +45,19 @@ func ApplyRetention(ctx context.Context, stagingRoot string, keep int, protectNa
 		return nil, err
 	}
 	defer root.Close()
+	verify := func() error { return verifyRetentionRootIdentity(stagingRoot, identity, root) }
+	return pruneIn(ctx, root, verify, keep, map[string]bool{protectName: true}, func(name string, info fs.FileInfo) (time.Time, bool) {
+		return info.ModTime(), snapshotOperationName.MatchString(name)
+	})
+}
 
+// pruneIn is the shared retention pass below a pinned directory. owned decides
+// from a name and its Lstat result whether the entry belongs to the producer,
+// and its age. verify, when set, runs before every removal.
+func pruneIn(ctx context.Context, root *os.Root, verify func() error, keep int, protected map[string]bool, owned func(string, fs.FileInfo) (time.Time, bool)) (removed []string, err error) {
+	if keep < 1 {
+		return nil, errors.New("apply retention: keep must be at least 1")
+	}
 	dir, err := root.Open(".")
 	if err != nil {
 		return nil, fmt.Errorf("apply retention: open staging root: %w", err)
@@ -69,11 +78,10 @@ func ApplyRetention(ctx context.Context, stagingRoot string, keep int, protectNa
 			return nil, err
 		}
 		name := entry.Name()
-		if !snapshotOperationName.MatchString(name) {
-			// Never touch entries outside the producer namespace.
+		info, err := root.Lstat(name)
+		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
-		info, err := root.Lstat(name)
 		if err != nil {
 			return nil, fmt.Errorf("apply retention: inspect %q: %w", name, err)
 		}
@@ -81,7 +89,9 @@ func ApplyRetention(ctx context.Context, stagingRoot string, keep int, protectNa
 			// Not a real producer directory: never follow symlinks, never touch.
 			continue
 		}
-		snapshots = append(snapshots, candidate{name: name, mod: info.ModTime()})
+		if mod, ok := owned(name, info); ok {
+			snapshots = append(snapshots, candidate{name: name, mod: mod})
+		}
 	}
 	if len(snapshots) <= keep {
 		return nil, nil
@@ -99,14 +109,15 @@ func ApplyRetention(ctx context.Context, stagingRoot string, keep int, protectNa
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if snapshot.name == protectName {
-			// Never delete the protected (just-captured) snapshot.
+		if protected[snapshot.name] {
 			continue
 		}
 		// Re-verify the pinned root identity and the candidate's real-directory
 		// identity immediately before removal, all through the pinned handle.
-		if err := verifyRetentionRootIdentity(stagingRoot, identity, root); err != nil {
-			return nil, err
+		if verify != nil {
+			if err := verify(); err != nil {
+				return nil, err
+			}
 		}
 		info, err := root.Lstat(snapshot.name)
 		if err != nil {

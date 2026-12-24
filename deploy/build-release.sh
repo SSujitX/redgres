@@ -35,7 +35,9 @@ rm -rf "${STAGE}"
 mkdir -p "${STAGE}" "${OUT_DIR}"
 
 echo "Building web assets..."
-(cd web && npm ci && npm run build)
+# The release job holds a token that can write to the repository, so packages must
+# not run install scripts here. None of the build dependencies needs one on Linux.
+(cd web && npm ci --ignore-scripts && npm run --ignore-scripts build)
 
 echo "Building linux/amd64 binary (version ${VERSION_FILE})..."
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "${LDFLAGS}" -o "${STAGE}/redgres" ./cmd/redgres
@@ -45,8 +47,9 @@ chmod 0755 "${STAGE}/redgres"
 # Ship the transaction that installs this binary in the same checksummed
 # archive. upgrade.sh must not maintain a second, weaker update/rollback path.
 mkdir -p "${STAGE}/installer"
-cp -a deploy/install.sh deploy/lib deploy/systemd "${STAGE}/installer/"
-chmod 0755 "${STAGE}/installer/install.sh"
+# upgrade.sh comes along for the update from the console (ADR-020).
+cp -a deploy/install.sh deploy/lib deploy/systemd upgrade.sh "${STAGE}/installer/"
+chmod 0755 "${STAGE}/installer/install.sh" "${STAGE}/installer/upgrade.sh"
 find "${STAGE}/installer/lib" -type f -name '*.sh' -exec chmod 0644 {} +
 find "${STAGE}/installer/systemd" -type f -exec chmod 0644 {} +
 find "${STAGE}/installer/systemd" -type f -name '*.sh' -exec chmod 0755 {} +

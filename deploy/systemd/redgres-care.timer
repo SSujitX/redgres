@@ -1,0 +1,14 @@
+[Unit]
+Description=Daily look for updates and for what can be cleaned up
+Documentation=https://github.com/SSujitX/redgres
+
+[Timer]
+OnCalendar=daily
+# Not all servers at the same moment, but this one always at the same time.
+RandomizedDelaySec=12h
+FixedRandomDelay=true
+Persistent=true
+Unit=redgres-care.service
+
+[Install]
+WantedBy=timers.target

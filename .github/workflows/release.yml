@@ -4,14 +4,21 @@
 #   Actions → release → Run workflow → bump = current | patch | minor | major
 #
 # Starts from root VERSION (1.0.0). No free-typed semver.
-# The job:
+# It runs from the default branch only. The gate and integration jobs (read-only
+# token) must pass first: Go, web, and installer tests, and the live tests against
+# PostgreSQL 17/18 and Redis 8.2/8.8, on the exact commit being released. The publish
+# job, where no npm package may run an install script, then:
 #   1. Computes next X.Y.Z from VERSION + bump
 #   2. Writes VERSION and syncs web/package*.json via scripts/
-#   3. Commits those files onto the branch so later commits keep that version
-#   4. Creates annotated tag vX.Y.Z
-#   5. Builds linux/amd64 tarball + SHA256SUMS
-#   6. Creates the GitHub Release with auto-generated commit notes + assets
+#   3. Commits those files and creates annotated tag vX.Y.Z locally
+#   4. Builds linux/amd64 tarball + SHA256SUMS from that commit
+#   5. Pushes the commit and tag, so a failed build leaves neither behind. The push
+#      is rejected if the branch moved since the gate ran; run the workflow again.
+#   6. Creates the GitHub Release with the section of this version in CHANGELOG.md + assets
 #      (install.sh / upgrade.sh download those assets)
+#
+# Actions are pinned to commit SHAs. The first three match ci.yml; softprops is
+# tag v3.1.0, resolved with: git ls-remote https://github.com/softprops/action-gh-release 'v3*'
 name: Release
 run-name: "Release (${{ inputs.bump }}) — ${{ github.ref_name }}"
 
@@ -35,30 +42,153 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  linux-amd64:
+  gate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - name: only the default branch can be released
+        if: github.ref != format('refs/heads/{0}', github.event.repository.default_branch)
+        run: |
+          echo "::error::Run this workflow from the default branch."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+          cache: true
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: web unit tests and build
+        working-directory: web
+        run: |
+          npm ci
+          npm run test:run
+          npm run build
+      - name: Go vet and tests
+        run: |
+          go mod verify
+          go vet ./...
+          go test ./...
+      - name: installer tests
+        run: |
+          bash deploy/tests/run.sh
+          bash deploy/tests/interactive_logic_test.sh
+      - name: embedded installer code is in sync
+        run: |
+          bash scripts/sync-install-summary-embed.sh
+          git diff --exit-code install.sh upgrade.sh install-dev.sh uninstall.sh scripts/install-summary.sh deploy/systemd
+
+  # Same matrix, images, and REDGRES_TEST_* wiring as the integration job in
+  # ci.yml; deploy/tests/run.sh compares the image digests.
+  integration:
+    name: integration (${{ matrix.pg_major }}-${{ matrix.redis_series }})
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pg_major: "18"
+            redis_series: "8.8"
+            postgres_image: "postgres:18.6@sha256:1957b2ff3137e4ef7f3bc813e74fff50b1e1ffddc85c8b9d6f14ade972be8687"
+            redis_image: "redis:8.8.2@sha256:c514823c0ec1a40764df434efc2dc4ab5ec669c71c1cb00e4f7b1a694cee9fc3"
+          - pg_major: "18"
+            redis_series: "8.2"
+            postgres_image: "postgres:18.6@sha256:1957b2ff3137e4ef7f3bc813e74fff50b1e1ffddc85c8b9d6f14ade972be8687"
+            redis_image: "redis:8.2.9@sha256:7d1e4ce8b9395088377ab382d1f6cfdbd13b3690795198a0399ab8d683064d6d"
+          - pg_major: "17"
+            redis_series: "8.8"
+            postgres_image: "postgres:17.11@sha256:0b657ff48d7f76a1e907f381b1693eb4f2bf54c1d2df4feb6743d7dc601768dd"
+            redis_image: "redis:8.8.2@sha256:c514823c0ec1a40764df434efc2dc4ab5ec669c71c1cb00e4f7b1a694cee9fc3"
+          - pg_major: "17"
+            redis_series: "8.2"
+            postgres_image: "postgres:17.11@sha256:0b657ff48d7f76a1e907f381b1693eb4f2bf54c1d2df4feb6743d7dc601768dd"
+            redis_image: "redis:8.2.9@sha256:7d1e4ce8b9395088377ab382d1f6cfdbd13b3690795198a0399ab8d683064d6d"
+    services:
+      postgres:
+        image: ${{ matrix.postgres_image }}
+        env:
+          POSTGRES_PASSWORD: redgres-ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: ${{ matrix.redis_image }}
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+          cache: true
+      - name: live tests against service containers
+        shell: bash
+        env:
+          REDGRES_TEST_POSTGRES_HOST: 127.0.0.1
+          REDGRES_TEST_POSTGRES_PORT: "5432"
+          REDGRES_TEST_POSTGRES_EXPECTED_MAJOR: ${{ matrix.pg_major }}
+          REDGRES_TEST_REDIS_EXPECTED_SERIES: ${{ matrix.redis_series }}
+        run: |
+          printf 'redgres-ci\n' > "$RUNNER_TEMP/pg.pass"
+          printf 'redis://127.0.0.1:6379\n' > "$RUNNER_TEMP/redis.url"
+          export REDGRES_TEST_POSTGRES_PASSWORD_FILE="$RUNNER_TEMP/pg.pass"
+          export REDGRES_TEST_REDIS_URL_FILE="$RUNNER_TEMP/redis.url"
+          go test -count=1 -v ./integration | tee "$RUNNER_TEMP/live.log"
+          # Without a reachable service these tests skip and the run looks green.
+          for name in TestLivePostgresServiceBehavior TestLiveRedisCreateIsolationAndInspect TestLiveBackupRestoreDropGate; do
+            grep -q "^--- PASS: ${name} " "$RUNNER_TEMP/live.log" || { echo "::error::${name} did not run"; exit 1; }
+          done
+
+  linux-amd64:
+    needs: [gate, integration]
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # github.sha, not the branch: release the commit the gate tested.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: actions/setup-go@v7
+      # No caches here: a poisoned cache must not reach a published binary.
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
+          check-latest: false
+          cache: false
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: "24.19.0"
-          cache: npm
-          cache-dependency-path: web/package-lock.json
+          node-version-file: web/.nvmrc
+          package-manager-cache: false
 
       - name: Resolve bump from VERSION
         id: ver
@@ -119,7 +249,7 @@ jobs:
           set -euo pipefail
           bash ./scripts/set-version.sh "${{ steps.ver.outputs.version }}"
 
-      - name: Commit VERSION onto branch
+      - name: Commit VERSION and tag (local)
         run: |
           set -euo pipefail
           VER="${{ steps.ver.outputs.version }}"
@@ -133,16 +263,17 @@ jobs:
           else
             git commit -m "chore(release): ${BUMP} VERSION to ${VER}"
           fi
-          git push origin "HEAD:${{ github.ref_name }}"
           git tag -a "${TAG}" -m "Redgres ${TAG}"
-          git push origin "${TAG}"
 
       - name: Build categorized release notes
         id: notes
+        env:
+          # The name of a tag may hold what a shell runs, so it never stands inside the script.
+          PREV_TAG: ${{ steps.ver.outputs.previous_tag }}
         run: |
           set -euo pipefail
           bash ./scripts/generate-release-notes.sh \
-            "${{ steps.ver.outputs.previous_tag }}" \
+            "${PREV_TAG}" \
             "${{ steps.ver.outputs.tag }}" \
             "${{ steps.ver.outputs.bump }}" \
             "${{ steps.ver.outputs.current }}" \
@@ -166,8 +297,13 @@ jobs:
           grep -Fq "vcs.revision=${REVISION}" <<<"${METADATA}"
           grep -Fq 'vcs.modified=false' <<<"${METADATA}"
 
+      - name: Push release commit and tag
+        run: |
+          set -euo pipefail
+          git push --atomic origin "HEAD:refs/heads/${{ github.ref_name }}" "refs/tags/${{ steps.ver.outputs.tag }}"
+
       - name: Publish GitHub Release + assets
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
           name: Redgres ${{ steps.ver.outputs.tag }}

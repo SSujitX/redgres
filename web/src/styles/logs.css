@@ -1,0 +1,697 @@
+/* The logs: what there is to read on the left, one log in its frame on the right. */
+
+/* The frame takes the window below the top bar, so the newest line stays in view. */
+.workspace:has(> .logs-page) {
+  padding-bottom: var(--space-4);
+}
+
+.logs-page {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - var(--topbar-height) - var(--space-5) - var(--space-4));
+  min-height: 460px;
+}
+
+.logs-page > .page-header {
+  flex: none;
+  margin-bottom: var(--space-4);
+}
+
+.logs-layout {
+  display: grid;
+  flex: 1;
+  grid-template: minmax(0, 1fr) auto / 176px minmax(0, 1fr);
+  gap: var(--space-2) var(--space-5);
+  min-height: 0;
+}
+
+.logs-note {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  text-wrap: pretty;
+}
+
+.logs-unavailable {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
+/* The gap already keeps the parts apart. */
+.logs-unavailable > .load-problem {
+  margin: 0;
+}
+
+/* --------------------------------------------------------------- List */
+
+.log-sources {
+  min-height: 0;
+  grid-row: 1 / -1;
+  /* The hover surface reaches past the text, so the text keeps the page edge. */
+  margin-left: -10px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.log-sources h2 {
+  padding: 0 10px 4px;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.log-sources section:not(:first-child) {
+  margin-top: 14px;
+}
+
+.log-sources ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.log-source,
+.log-source-missing {
+  display: block;
+  width: 100%;
+  min-height: 28px;
+  padding: 3px 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  text-align: left;
+}
+
+.log-source {
+  --press: 0.99;
+  color: var(--ink-soft);
+}
+
+.log-source[aria-current="true"] {
+  background: var(--surface-active);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.log-source:focus-visible {
+  outline-offset: -2px;
+}
+
+.log-source-missing {
+  color: var(--muted);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .log-source:hover:not([aria-current="true"]) {
+    background: var(--surface-hover);
+    color: var(--ink);
+  }
+}
+
+/* -------------------------------------------------------------- Frame */
+
+.log-frame {
+  display: flex;
+  flex-direction: column;
+  grid-row: 1;
+  grid-column: 2;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-surface);
+}
+
+.log-head,
+.log-filters {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: 0 var(--space-4);
+}
+
+.log-controls {
+  flex: none;
+}
+
+.log-head {
+  padding-block: var(--space-2);
+}
+
+.log-title {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.log-title h2 {
+  flex: none;
+  font-size: var(--text-md);
+}
+
+.log-origin {
+  display: flex;
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.log-origin > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The folder gives way first. */
+.log-origin > :last-child:not(:only-child) {
+  flex: none;
+  max-width: 100%;
+}
+
+.log-choice {
+  display: none;
+}
+
+.log-actions {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+}
+
+.log-live::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--success-mark);
+}
+
+.log-live-off::before {
+  border: 1.5px solid var(--muted);
+  background: none;
+}
+
+.log-live-retrying::before {
+  border-radius: 2px;
+  background: var(--warning-mark);
+  transform: rotate(45deg);
+}
+
+.log-filters {
+  padding-bottom: var(--space-2);
+}
+
+.log-levels {
+  flex: none;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  font-size: var(--text-sm);
+}
+
+.log-levels label {
+  padding-inline: var(--space-3);
+}
+
+:is(.log-filters, .log-choice) select {
+  min-height: var(--control);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background-color: var(--surface);
+}
+
+.log-search {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+}
+
+.log-search > .ui-icon {
+  position: absolute;
+  left: 11px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.log-search > input {
+  width: 100%;
+  min-height: var(--control);
+  padding: 0 40px 0 35px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+/* The button to clear it is there only with a text. */
+.log-search > input:placeholder-shown {
+  padding-right: var(--space-2);
+}
+
+.log-search > input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.log-search > .icon-button {
+  position: absolute;
+  right: 0;
+}
+
+.log-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+  min-height: 0;
+  padding: var(--space-5) var(--space-4);
+  overflow-y: auto;
+  border-top: 1px solid var(--line);
+  background: var(--terminal-ground);
+}
+
+.log-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.log-empty-actions:empty {
+  display: none;
+}
+
+/* -------------------------------------------------------------- Lines */
+
+.log-lines-frame {
+  position: relative;
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  border-top: 1px solid var(--line);
+  background: var(--terminal-ground);
+}
+
+.log-lines {
+  min-width: 0;
+  min-height: 0;
+  padding-bottom: var(--space-2);
+  overflow-x: hidden;
+  overflow-y: auto;
+  /* The page holds the place itself, because Safari does not. */
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+}
+
+.log-lines:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Time, state and origin are as wide as what stands in them, and the text gets the rest.
+   The last column holds the chevron and the space at the edge. */
+.log-lines ol {
+  display: grid;
+  grid-template-columns: max-content max-content fit-content(calc(24ch + var(--space-3))) minmax(0, 1fr) 31px;
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  list-style: none;
+}
+
+.log-above {
+  padding: 10px var(--space-4);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.log-day {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 6px var(--space-4);
+  background: var(--terminal-ground);
+  font-family: var(--font-ui);
+  font-weight: 600;
+}
+
+.log-lines ol > * {
+  grid-column: 1 / -1;
+}
+
+.log-line {
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  /* The chevron ends where the buttons above end. */
+  padding: 2px 7px 2px var(--space-4);
+  color: var(--ink-soft);
+}
+
+.log-line > :is(time, .log-from, .log-level:not(:empty)) {
+  margin-right: var(--space-3);
+}
+
+.log-lines-one-origin .log-line > .log-from {
+  max-width: 0;
+  margin: 0;
+}
+
+.log-line > time {
+  color: var(--muted);
+}
+
+/* What belongs to the line above it. */
+.log-line-part > :is(time, .log-from) {
+  visibility: hidden;
+}
+
+.log-level {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-ui);
+  font-weight: 600;
+  /* Lower than the row, or its other font would make the row half a pixel higher. */
+  line-height: 16px;
+}
+
+.log-level:not(:empty)::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 1.5px;
+  background: currentcolor;
+}
+
+.log-line-warning > .log-level {
+  color: var(--warning);
+}
+
+.log-line-warning > .log-level::before {
+  transform: rotate(45deg);
+}
+
+.log-line-error > .log-level {
+  color: var(--danger);
+}
+
+.log-line:is(.log-line-warning, .log-line-error) > .log-text {
+  color: var(--ink);
+}
+
+.log-line:is(.log-line-debug, .log-line-part) > .log-text {
+  color: var(--muted);
+}
+
+.log-from {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.log-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.log-text mark {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--warning-mark) 32%, transparent);
+  color: inherit;
+}
+
+.log-line-open {
+  background: var(--surface-active);
+}
+
+.log-line-open > .log-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.log-line-open > .log-from {
+  white-space: normal;
+}
+
+.log-line-open > .log-from > span {
+  display: inline-block;
+  max-width: 100%;
+  /* The first line of a long name stays beside the time. */
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.log-line-open > .log-text {
+  color: var(--ink);
+}
+
+.log-cut {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-style: normal;
+}
+
+.log-more {
+  display: grid;
+  place-items: center;
+  align-self: start;
+  width: 24px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+}
+
+/* Only a line that is cut has more to show. The others open as well, and say so to the pointer and the keyboard. */
+.log-line:not(.log-line-open, [data-cut]) > .log-more:not(:focus-visible) {
+  opacity: 0;
+}
+
+.log-line-open > .log-more {
+  color: var(--ink);
+  transform: rotate(90deg);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .log-line:not(.log-line-open):hover {
+    background: var(--surface-hover);
+  }
+
+  .log-line:hover > .log-more.log-more {
+    color: var(--ink);
+    opacity: 1;
+  }
+}
+
+.log-newest {
+  position: absolute;
+  right: var(--space-5);
+  bottom: var(--space-4);
+  box-shadow: var(--shadow-float);
+}
+
+.log-skeleton {
+  display: grid;
+  flex: 1;
+  align-content: start;
+  gap: 14px;
+  min-height: 0;
+  padding: var(--space-4);
+  overflow: hidden;
+  border-top: 1px solid var(--line);
+  background: var(--terminal-ground);
+}
+
+.log-skeleton > :nth-child(3n + 1) {
+  width: 62%;
+}
+
+.log-skeleton > :nth-child(3n + 2) {
+  width: 84%;
+}
+
+.log-skeleton > :nth-child(3n) {
+  width: 48%;
+}
+
+/* ------------------------------------------------------ Smaller screens */
+
+/* The list becomes a field in the frame, so that the lines and the search keep their room. */
+@media (max-width: 1279px) {
+  .logs-layout {
+    grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+  }
+
+  .log-frame,
+  .logs-note {
+    grid-column: 1;
+  }
+
+  .log-sources,
+  .log-title h2 {
+    display: none;
+  }
+
+  .log-choice {
+    display: block;
+    flex: none;
+    order: -1;
+  }
+
+  .log-choice select {
+    font-weight: 600;
+  }
+}
+
+/* A low window has few lines to show, and needs the room for them. */
+@media (max-height: 559px) {
+  .logs-page > .page-header p {
+    display: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .logs-page {
+    height: calc(100dvh - var(--topbar-height) - var(--space-5) - var(--space-3));
+  }
+
+  .workspace:has(> .logs-page) {
+    padding-bottom: var(--space-3);
+  }
+
+  .logs-page > .page-header {
+    margin-bottom: var(--space-3);
+  }
+
+  .log-head,
+  .log-filters {
+    display: contents;
+  }
+
+  .log-controls {
+    display: grid;
+    grid-template-columns: 116px minmax(0, 1fr) 44px 44px;
+    gap: var(--space-2);
+    padding: var(--space-2) 12px;
+  }
+
+  .log-title {
+    display: none;
+  }
+
+  .log-actions {
+    display: contents;
+  }
+
+  .log-choice {
+    grid-column: 1 / 3;
+  }
+
+  .log-choice select,
+  .log-filters select {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  /* Their names are there for a screen reader. */
+  .log-actions > :is(.copy-button, [aria-label^="Save"]) {
+    gap: 0;
+    min-width: 0;
+    padding: 0;
+    font-size: 0;
+  }
+
+  .log-live {
+    min-width: 0;
+    padding-inline: var(--space-2);
+  }
+
+  /* Each as wide as its word, and the same space around all three. */
+  .log-levels {
+    grid-auto-columns: auto;
+    grid-column: 2 / -1;
+  }
+
+  .log-levels label {
+    min-height: 38px;
+    padding-inline: 0;
+  }
+
+  .log-search {
+    grid-column: 2 / -1;
+  }
+
+  /* Time, state and origin stand over the text. */
+  .log-lines ol {
+    grid-template-columns: max-content max-content minmax(0, 1fr) 24px;
+  }
+
+  .log-line {
+    grid-template-columns: max-content max-content minmax(0, 1fr) 24px;
+    padding: 5px 3px 5px 12px;
+  }
+
+  .log-line > :is(time, .log-level, .log-from, .log-more) {
+    grid-row: 1;
+  }
+
+  .log-line > .log-text {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    padding-right: var(--space-2);
+  }
+
+  /* There is no name of the log above the lines that could carry their origin. */
+  .log-lines-origin-beside .log-line > .log-from {
+    max-width: none;
+    margin-right: var(--space-3);
+  }
+
+  .log-line-part {
+    padding-top: 0;
+  }
+
+  .log-line-part > :is(time, .log-from, .log-level) {
+    display: none;
+  }
+
+  .log-line-part > .log-text {
+    grid-row: 1;
+    grid-column: 1 / 4;
+    padding-right: 0;
+  }
+
+  .log-line:not(.log-line-open) > .log-text {
+    display: -webkit-box;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .log-above,
+  .log-day {
+    padding-inline: 12px;
+  }
+
+  .log-newest {
+    right: var(--space-4);
+  }
+}

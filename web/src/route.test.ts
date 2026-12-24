@@ -1,0 +1,23 @@
+import { describe, expect, it } from "vitest";
+import { navEntries } from "./nav";
+import { pageFromPath, pagePath, type PageId } from "./route";
+
+describe("page paths", () => {
+  it("round-trips every navigation page", () => {
+    for (const entry of navEntries) {
+      if (entry.id === "postgres-create") {
+        continue;
+      }
+      const page = entry.id as PageId;
+      expect(pagePath(page)).toMatch(/^\/[a-z/-]*$/);
+      expect(pageFromPath(pagePath(page))).toBe(page);
+      expect(pageFromPath(`${pagePath(page)}/`)).toBe(page);
+    }
+  });
+
+  it("opens Overview for unknown paths and never reads a resource name", () => {
+    expect(pageFromPath("/nope")).toBe("overview");
+    expect(pageFromPath("/postgres/project_a")).toBe("overview");
+    expect(pageFromPath("/__proto__")).toBe("overview");
+  });
+});

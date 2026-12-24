@@ -1,8 +1,12 @@
 import { apiRequest, errorMessage, type ApiErrorBody } from "./client";
+import type { UrlReach } from "./postgresAccess";
 
 export type DatabaseListItem = {
   name?: string;
   owner?: string;
+  size?: string;
+  size_bytes?: number | null;
+  connection_count?: number;
 };
 
 export type DatabaseListPayload = {
@@ -14,7 +18,7 @@ export type DatabaseDetails = {
   name?: string;
   owner?: string;
   size?: string;
-  size_bytes?: number;
+  size_bytes?: number | null;
   collation?: string;
   ctype?: string;
   locale_provider?: string;
@@ -54,6 +58,7 @@ export type DatabaseConnection = {
   };
   masked_direct_url?: string;
   masked_pooled_url?: string;
+  reach?: UrlReach;
   request_id?: string;
 };
 
@@ -70,7 +75,9 @@ export type PostgresRevealCredential = {
   one_time?: boolean;
   urls?: {
     direct?: string;
+    /** Missing without PgBouncer. */
     pooled?: string;
+    reach?: UrlReach;
   };
 };
 
@@ -156,6 +163,9 @@ export async function duplicatePostgresDatabase(
 export type TableItem = {
   schema?: string;
   name?: string;
+  /** From PostgreSQL's statistics; null until it has gathered some. */
+  estimated_rows?: number | null;
+  size_bytes?: number | null;
 };
 
 export type TableListPayload = {
@@ -170,79 +180,166 @@ export async function fetchPostgresTables(name: string, init: RequestInit = {}) 
   );
 }
 
+export type ColumnDetail = {
+  name: string;
+  type: string;
+  nullable: boolean;
+  has_default: boolean;
+  primary_key: boolean;
+  editable: boolean;
+  sortable: boolean;
+};
+
 export type RowPage = {
   columns?: string[];
+  column_details?: ColumnDetail[];
   rows?: Array<Record<string, unknown>>;
+  /** One opaque row version for each row. A change names the version that was read. */
+  refs?: string[];
+  /** For each row, the columns whose value was cut. */
+  cut?: string[][];
   total?: number;
+  total_exact?: boolean;
   offset?: number;
   limit?: number;
   request_id?: string;
 };
 
+export type RowQuery = {
+  q?: string;
+  column?: string;
+  sort?: string;
+  dir?: "asc" | "desc";
+  offset?: number;
+  limit?: number;
+};
+
+function tablePath(db: string, schema: string, table: string): string {
+  return `/api/v1/postgres/databases/${encodeURIComponent(db)}/tables/${encodeURIComponent(schema)}/${encodeURIComponent(table)}`;
+}
+
 export async function fetchPostgresRows(
   db: string,
   schema: string,
   table: string,
-  params: { q?: string; offset?: number } = {},
+  params: RowQuery = {},
   init: RequestInit = {},
 ) {
   const search = new URLSearchParams();
-  if (params.q !== undefined && params.q !== "") {
+  if (params.q) {
     search.set("q", params.q);
+    if (params.column) {
+      search.set("column", params.column);
+    }
+  }
+  if (params.sort) {
+    search.set("sort", params.sort);
+    search.set("dir", params.dir ?? "asc");
   }
   if (params.offset !== undefined && params.offset > 0) {
     search.set("offset", String(params.offset));
   }
+  if (params.limit !== undefined) {
+    search.set("limit", String(params.limit));
+  }
   const query = search.toString();
-  const path = `/api/v1/postgres/databases/${encodeURIComponent(db)}/tables/${encodeURIComponent(schema)}/${encodeURIComponent(table)}/rows`;
+  const path = `${tablePath(db, schema, table)}/rows`;
   return apiRequest<RowPage & ApiErrorBody>(query ? `${path}?${query}` : path, init);
 }
 
-export type PostgresPrimaryKeyPayload = {
-  primary_key?: string[];
-  request_id?: string;
+export type RowPayload = {
+  column_details?: ColumnDetail[];
+  row?: Record<string, unknown>;
+  ref?: string;
+  cut?: string[];
 };
 
-export async function fetchPostgresPrimaryKey(
+/** One row with its long values whole. */
+export async function fetchPostgresRow(
   db: string,
   schema: string,
   table: string,
+  ref: string,
   init: RequestInit = {},
 ) {
-  return apiRequest<PostgresPrimaryKeyPayload & ApiErrorBody>(
-    `/api/v1/postgres/databases/${encodeURIComponent(db)}/tables/${encodeURIComponent(schema)}/${encodeURIComponent(table)}/primary-key`,
+  return apiRequest<RowPayload & ApiErrorBody>(
+    `${tablePath(db, schema, table)}/row?ref=${encodeURIComponent(ref)}`,
     init,
   );
 }
 
-export type PostgresDeleteRowsPayload = {
-  deleted?: number;
-  request_id?: string;
-};
+export async function insertPostgresRow(
+  db: string,
+  schema: string,
+  table: string,
+  values: Record<string, string | null>,
+  csrf: string,
+  init: RequestInit = {},
+) {
+  return apiRequest<{ inserted?: number } & ApiErrorBody>(`${tablePath(db, schema, table)}/rows`, {
+    ...init,
+    method: "POST",
+    csrf,
+    body: JSON.stringify({ values }),
+  });
+}
+
+export type RowChange = { ref: string; set: Record<string, string | null> };
+
+export async function updatePostgresRows(
+  db: string,
+  schema: string,
+  table: string,
+  changes: RowChange[],
+  ownerPassword: string,
+  csrf: string,
+  init: RequestInit = {},
+) {
+  return apiRequest<{ updated?: number } & ApiErrorBody>(`${tablePath(db, schema, table)}/rows`, {
+    ...init,
+    method: "PATCH",
+    csrf,
+    body: JSON.stringify({ owner_password: ownerPassword, changes }),
+  });
+}
 
 export async function deletePostgresRows(
   db: string,
   schema: string,
   table: string,
-  csrf: string,
+  refs: string[],
   tableConfirmation: string,
   ownerPassword: string,
-  primaryKeyValues: Array<string | number | boolean>,
+  csrf: string,
   init: RequestInit = {},
 ) {
-  return apiRequest<PostgresDeleteRowsPayload & ApiErrorBody>(
-    `/api/v1/postgres/databases/${encodeURIComponent(db)}/tables/${encodeURIComponent(schema)}/${encodeURIComponent(table)}/rows`,
-    {
-      ...init,
-      method: "DELETE",
-      csrf,
-      body: JSON.stringify({
-        table_confirmation: tableConfirmation,
-        owner_password: ownerPassword,
-        primary_key_values: primaryKeyValues,
-      }),
-    },
-  );
+  return apiRequest<{ deleted?: number } & ApiErrorBody>(`${tablePath(db, schema, table)}/rows`, {
+    ...init,
+    method: "DELETE",
+    csrf,
+    body: JSON.stringify({
+      table_confirmation: tableConfirmation,
+      owner_password: ownerPassword,
+      refs,
+    }),
+  });
+}
+
+export async function truncatePostgresTable(
+  db: string,
+  schema: string,
+  table: string,
+  tableConfirmation: string,
+  ownerPassword: string,
+  csrf: string,
+  init: RequestInit = {},
+) {
+  return apiRequest<ApiErrorBody>(`${tablePath(db, schema, table)}/truncate`, {
+    ...init,
+    method: "POST",
+    csrf,
+    body: JSON.stringify({ table_confirmation: tableConfirmation, owner_password: ownerPassword }),
+  });
 }
 
 export type PostgresTruncatePayload = {

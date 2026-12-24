@@ -1,0 +1,246 @@
+// Package servercare is what the console and the root job that looks after this
+// server say to each other (ADR-020): updates, clean-up and restarts. The console
+// writes a request, the job writes what it found and what it did.
+package servercare
+
+import (
+	"errors"
+	"regexp"
+	"slices"
+	"time"
+)
+
+const (
+	// RequestFile belongs to the console, everything in Dir to root.
+	RequestFile = "/var/lib/redgres/server-care.request"
+	Dir         = "/var/lib/redgres-care"
+	StateFile   = Dir + "/state.json"
+	RunFile     = Dir + "/run.json"
+	OutputFile  = Dir + "/run.log"
+
+	// RequestLife is short, so that a request that was left behind does not
+	// restart the server when the job starts again.
+	RequestLife = 2 * time.Minute
+
+	// MaxPackages and MaxItems are how many names a list holds. The counts beside
+	// the lists are complete.
+	MaxPackages = 500
+	MaxItems    = 100
+
+	// MemoryPause is how long the memory has to wait after it was freed. Whoever
+	// takes over the console could otherwise keep the databases slow: they read from
+	// the disk until the copies are back in memory.
+	MemoryPause = 10 * time.Minute
+)
+
+// Action is all the job can do. It takes no command and no package name.
+type Action string
+
+const (
+	Check   Action = "check"   // look for updates and for what can go
+	Update  Action = "update"  // install the updates of the system that the last look found
+	Clean   Action = "clean"   // remove what the last look found unused
+	Restart Action = "restart" // restart one service
+	Reboot  Action = "reboot"  // restart the server
+	Upgrade Action = "upgrade" // install the newest release of Redgres
+)
+
+// Scope is which updates are meant.
+type Scope string
+
+const (
+	SecurityOnly Scope = "security"
+	AllUpdates   Scope = "all"
+)
+
+// Part is something that can be cleaned up.
+type Part string
+
+const (
+	PartDownloads Part = "downloads" // packages that were downloaded and installed long ago
+	PartPackages  Part = "packages"  // packages that nothing needs any more, old kernels too
+	PartImages    Part = "images"    // old images of Redis, pgAdmin and Redis Insight
+	PartCrashes   Part = "crashes"   // reports of programs that crashed
+	PartMemory    Part = "memory"    // copies of files that the kernel keeps in memory
+)
+
+// Service is something that can be restarted on its own.
+type Service string
+
+const (
+	ServicePostgreSQL Service = "postgresql"
+	ServicePgBouncer  Service = "pgbouncer"
+	ServiceRedis      Service = "redis"
+	ServiceTunnel     Service = "tunnel"
+	ServiceRedgres    Service = "redgres"
+)
+
+var (
+	Parts    = []Part{PartDownloads, PartPackages, PartImages, PartCrashes, PartMemory}
+	Services = []Service{ServicePostgreSQL, ServicePgBouncer, ServiceRedis, ServiceTunnel, ServiceRedgres}
+)
+
+// Why a run failed. The console has a sentence for each.
+const (
+	FailedInvalid     = "invalid_request"
+	FailedBusy        = "packages_busy"   // another program installs packages right now
+	FailedChanged     = "changed"         // not what the owner saw any more; the state is new
+	FailedOffline     = "offline"         // the package servers or GitHub do not answer
+	FailedNoSpace     = "no_space"        // not enough room on the disk
+	FailedPackages    = "packages_failed" // apt or dnf reported an error
+	FailedService     = "service_failed"  // a service did not come back
+	FailedUpgrade     = "upgrade_failed"  // the release was not installed; the old one runs
+	FailedTooSoon     = "too_soon"        // the server started, or the memory was freed, a moment ago
+	FailedInterrupted = "interrupted"     // the job was killed or the server went down
+	FailedUnsupported = "not_supported"   // no apt or dnf, no systemd, or no such service here
+	FailedInternal    = "internal"
+)
+
+// Request asks for one action. Only the fields of that action may be set.
+type Request struct {
+	ID        string    `json:"id"`
+	At        time.Time `json:"at"`
+	Action    Action    `json:"action"`
+	Plan      string    `json:"plan,omitempty"`      // update and clean: State.Plan that the owner saw
+	Scope     Scope     `json:"scope,omitempty"`     // update
+	Databases bool      `json:"databases,omitempty"` // update: also what restarts PostgreSQL, PgBouncer or Redis
+	Parts     []Part    `json:"parts,omitempty"`     // clean
+	Service   Service   `json:"service,omitempty"`   // restart
+	Version   string    `json:"version,omitempty"`   // upgrade: State.Release.Latest that the owner saw
+}
+
+var (
+	ErrInvalid = errors.New("the request is not one that the job knows")
+
+	hexID   = regexp.MustCompile(`^[0-9a-f]{32}$`)
+	version = regexp.MustCompile(`^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$`)
+)
+
+// Validate refuses whatever does not belong to the action. Console and job both
+// call it.
+func (r Request) Validate() error {
+	if !hexID.MatchString(r.ID) || r.At.IsZero() {
+		return ErrInvalid
+	}
+	// What is left when the fields of the action are taken away must be empty.
+	rest := r
+	rest.ID, rest.At, rest.Action = "", time.Time{}, ""
+	ok := false
+	switch r.Action {
+	case Check, Reboot:
+		ok = true
+	case Update:
+		ok = hexID.MatchString(r.Plan) && (r.Scope == SecurityOnly || r.Scope == AllUpdates)
+		rest.Plan, rest.Scope, rest.Databases = "", "", false
+	case Clean:
+		ok = hexID.MatchString(r.Plan) && len(r.Parts) > 0 && len(r.Parts) <= len(Parts)
+		for i, part := range r.Parts {
+			ok = ok && slices.Contains(Parts, part) && !slices.Contains(r.Parts[:i], part)
+		}
+		rest.Plan, rest.Parts = "", nil
+	case Restart:
+		ok = slices.Contains(Services, r.Service)
+		rest.Service = ""
+	case Upgrade:
+		ok = version.MatchString(r.Version)
+		rest.Version = ""
+	}
+	if !ok || rest.Plan != "" || rest.Scope != "" || rest.Databases || rest.Parts != nil || rest.Service != "" || rest.Version != "" {
+		return ErrInvalid
+	}
+	return nil
+}
+
+// State is what the last look at the server found.
+type State struct {
+	At time.Time `json:"at"`
+	// Failed is a Failed constant when the look did not end; the rest is then from
+	// the look before.
+	Failed string `json:"failed,omitempty"`
+	// Plan changes with every package, version or thing to clean below. An update
+	// or a clean-up names the plan the owner agreed to.
+	Plan string `json:"plan"`
+
+	Packages      []Package `json:"packages"` // cut at MaxPackages
+	PackageCount  int       `json:"package_count"`
+	SecurityCount int       `json:"security_count"`
+	// HeldBack are packages that could only be updated by removing others, or that
+	// somebody holds. The job never touches them.
+	HeldBack []string `json:"held_back"`
+	// Automatic says whether the system installs security updates by itself.
+	Automatic bool `json:"automatic"`
+
+	// RebootFor names the packages that wait for a restart of the server.
+	RebootNeeded bool     `json:"reboot_needed"`
+	RebootFor    []string `json:"reboot_for"`
+	// RestartNeeded are services that still run the version from before an update.
+	RestartNeeded []Service `json:"restart_needed"`
+	// Services are the ones that this server has.
+	Services []Service `json:"services"`
+
+	// Clean has one entry for every part, also when it is empty. The memory is the
+	// only one that is not on the disk, and never part of what has to stay the same.
+	Clean   []Unused `json:"clean"`
+	Release Release  `json:"release"`
+}
+
+type Package struct {
+	Name     string `json:"name"`
+	From     string `json:"from"` // empty for a package that comes along with another
+	To       string `json:"to"`
+	Security bool   `json:"security"`
+	// Restarts names the services that go down while this package is installed.
+	Restarts []Service `json:"restarts,omitempty"`
+}
+
+// Unused is what one part of a clean-up would remove.
+type Unused struct {
+	Part  Part     `json:"part"`
+	Bytes int64    `json:"bytes"`
+	Count int      `json:"count"`
+	Items []string `json:"items"` // cut at MaxItems
+	// After is until when this part has to wait. Only the memory ever has to, for
+	// MemoryPause. The job keeps to that by its own note, whatever stands here.
+	After *time.Time `json:"after,omitempty"`
+	// WaitSeconds is what the console makes of After, because the clock of a browser
+	// can be wrong.
+	WaitSeconds int `json:"wait_seconds,omitempty"`
+}
+
+type Release struct {
+	Installed string `json:"installed"`
+	Latest    string `json:"latest,omitempty"` // empty when GitHub did not say
+	Newer     bool   `json:"newer"`            // Latest is newer than Installed
+	Failed    string `json:"failed,omitempty"` // a Failed constant
+}
+
+// Run is the last action, or the one under way.
+type Run struct {
+	Request
+	StartedAt time.Time `json:"started_at"`
+	// EndedAt is missing while the action runs.
+	EndedAt *time.Time `json:"ended_at,omitempty"`
+	Failed  string     `json:"failed,omitempty"` // a Failed constant; empty when it worked
+	Step    string     `json:"step,omitempty"`   // what it does right now, one of the Step constants
+	// BootID is the start of the server in which the action ran. A run without an
+	// end from another start was cut off, except a reboot, which then worked.
+	BootID string `json:"boot_id"`
+
+	Updated int   `json:"updated,omitempty"` // packages installed
+	Removed int   `json:"removed,omitempty"` // things removed
+	Freed   int64 `json:"freed,omitempty"`   // bytes on the disk
+	// FreedMemory is what a clean-up of the memory gave back, in bytes.
+	FreedMemory int64 `json:"freed_memory,omitempty"`
+	// LeftOut are the parts that were asked for and still had to wait.
+	LeftOut []Part `json:"left_out,omitempty"`
+}
+
+const (
+	StepWaiting     = "waiting" // for another program that installs packages
+	StepLooking     = "looking" // refreshing the lists
+	StepDownloading = "downloading"
+	StepInstalling  = "installing"
+	StepRemoving    = "removing"
+	StepRestarting  = "restarting"
+	StepChecking    = "checking" // whether everything answers again
+)

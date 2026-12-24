@@ -10,7 +10,7 @@ PostgreSQL and Redis administration currently live in two separate applications 
 
 ## 2. Goal
 
-Build a self-hosted, open-source control plane that safely manages one PostgreSQL cluster and one Redis instance from a single browser application and can be installed, verified, backed up, updated, and rolled back on one Ubuntu server.
+Build a self-hosted, open-source control plane that safely manages one PostgreSQL cluster and one Redis instance from a single browser application and can be installed, verified, backed up, updated, and rolled back on one Linux server.
 
 ## 3. Personas and critical journeys
 
@@ -44,19 +44,28 @@ Requirement IDs are stable. Implementation and test evidence belongs in [TRACEAB
 | AUTH-004 | Mutations require CSRF and same-origin checks. | Missing/invalid CSRF or origin returns a stable 403 error; login is also origin-checked. |
 | AUTH-005 | Login attempts are rate-limited. | Repeated failures per normalized username and client IP produce 429 with `Retry-After`; successful login clears failures. |
 | AUTH-006 | Sensitive/destructive actions can require reauthentication. | PostgreSQL drop/truncate/row delete and Redis delete require typed target confirmation and fresh owner-password verification. |
+| AUTH-007 | The owner decides what the console may change. | Every kind of data change starts off; allowing one needs the owner password; a server setting overrides the console; every switch is audited. |
 | PLAT-001 | Dashboard reports component health. | Redgres state DB, PostgreSQL direct admin path, PgBouncer, Redis, and optional tool links are represented independently; partial failure is visible. |
 | PLAT-002 | Every mutation writes an audit event. | Actor, action, target, outcome, request ID, client IP, redacted metadata, and time are recorded; no secret detector finds credential material. |
 | PLAT-003 | Operators can inspect paginated audit history. | Cursor pagination is stable and failure events are visible without raw internal errors. |
 | PLAT-004 | Operators can search and navigate globally. | Authenticated bounded search groups PostgreSQL databases, Redis ACL users, navigation, and documentation with explicit service/type context; it works by keyboard and mobile sheet, excludes credentials/protected data, and never executes destructive actions directly. |
+| PLAT-005 | The owner can run commands on the server without SSH. | Off until root turns it on, on the server itself; it opens with the owner password, asked for at every connect and checked by a root helper against a hash of its own that the web process cannot read or change; a new owner password reaches it, or the console says that it did not; HTTPS or loopback only; one shell, limited in time; a lost connection is resumed without losing work; opening and ending are audited, never what is typed or printed. |
+| PLAT-006 | The owner can read every log of the server. | Redgres, PostgreSQL, PgBouncer, Redis, tunnel, certificates, backups, expert tools and the system each have their own view with level, time and text filters and a live mode; sources come from a fixed list; pages are bounded; known secret shapes are blanked. |
+| PLAT-007 | The console documents itself. | Every page, task and server command is explained in the console, can be searched, copied, and inserted into the terminal without running; commands match the installed release. |
+| PLAT-008 | Scripts can use the API with keys. | The owner makes a key with a name, a chosen list of capabilities (reading by default) and a required expiry, after entering the owner password; the key is shown once and stored as a hash; it works only over HTTPS or loopback and only in the `Authorization` header; routes are closed to keys unless opened on purpose; terminal, keys, owner password, change switches and domain are never open to them; every action of a key is audited under its name; deleting a key or changing the owner password ends it at once; the whole API is described in an OpenAPI document that a test compares with the routes. |
+| PLAT-009 | Any AI assistant can work with the server through MCP. | An MCP server offers every action that keys may do as a tool of its own, marked as reading or destroying; a key sees only the tools it may use; each call passes the same checks as over HTTP; the console shows how to connect the common clients through the domain and through SSH. |
+| PLAT-010 | Logs and records cannot fill the disk, and the owner decides how much is kept. | Server logs stay within the chosen space, checked every hour by a root job that the web process cannot make delete more than the smallest choice allows; the audit log is kept for the chosen time and never beyond 100,000 entries; container logs have a limit of their own; Settings shows what is used, Health and backups what is free; a lower choice needs the owner password and is audited; API keys can only read ([ADR-018](decisions/ADR-018-space-for-logs-and-records.md)). |
+| PLAT-011 | The owner sees how the server is doing, live. | Processor, memory, disk and network now and over the last hour, what PostgreSQL, Redis and the other services use of it, the busiest processes, and what the server is, on one page that renews itself; read without more rights; command lines of processes are never shown; API keys can read it. |
+| PLAT-012 | The owner can update, clean up and restart the server from the console. | A root job does a fixed list of actions and nothing else; the console shows what will be installed or removed and which services go down before the owner password is asked; only what was shown happens; updates that restart a database are a choice of their own; databases, backups and settings are never removed; progress, result and output are visible; every action is audited; no API key can start one. |
 
 ### PostgreSQL
 
 | ID | Requirement | Acceptance criteria |
 |---|---|---|
-| PG-001 | List manageable project databases. | Templates, `postgres`, vault/state/admin databases, and configured protected databases are excluded from ordinary management lists. |
+| PG-001 | List manageable project databases. | The templates of the server, `postgres`, vault/state/admin databases, and configured protected databases are excluded from ordinary management lists. |
 | PG-002 | Show database details. | Owner, size, collation/ctype, connection count, security status, and saved-credential status are available without revealing passwords. |
 | PG-003 | Create a project database and restricted login. | Identifiers are validated/quoted; role is `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION`, has a configured connection limit, database ownership, and no PUBLIC CONNECT. Failure compensation removes only resources created by the operation. |
-| PG-004 | Return direct and pooled URLs. | New credentials yield `postgresql://` URLs for the configured host on 5432 and 6432 with URL-encoded credentials and TLS parameters; credential-bearing response is `no-store`. |
+| PG-004 | Return direct and pooled URLs that work. | Every credential comes with `postgresql://` URLs for 5432 and 6432 with URL-encoded credentials and TLS parameters; they name an address that answers, and say whether it answers other computers or this server only; the owner can open PostgreSQL to chosen addresses and close it again ([ADR-019](decisions/ADR-019-database-access-from-other-computers.md)); credential-bearing response is `no-store`. |
 | PG-005 | Preserve and reveal saved project passwords. | Existing Fernet records decrypt in Go; GET returns only masked metadata; explicit POST reveal returns `no-store` and is audited without the secret. |
 | PG-006 | Rotate a project-owner password. | Protected/admin/superuser/non-login roles are rejected; new password is cryptographically random; PostgreSQL and vault state use a recoverable state machine with failure reporting; applications are warned that old credentials stop working. |
 | PG-007 | List schemas/tables and page through rows. | Only validated databases/schemas/tables are queried; pagination and bounded search avoid unbounded reads; values are encoded safely. |
@@ -65,6 +74,8 @@ Requirement IDs are stable. Implementation and test evidence belongs in [TRACEAB
 | PG-010 | Duplicate a database safely. | New database and unique restricted owner are required; source connections/impact are disclosed; source ownership and ACL fingerprint are checked before/after; no `REASSIGN OWNED` against shared roles; cleanup touches only created targets. |
 | PG-011 | Drop a project database safely. | Protected databases cannot be dropped in any mode; feature is off by default; exact name + owner reauthentication required; target sessions exclude the current backend; optional role removal occurs only if ownership/dependencies prove safe. |
 | PG-012 | Expose security overview. | Public CONNECT, owner privilege risks, missing vault entries, active connections, and rotation eligibility are shown without role hashes or passwords. |
+| PG-013 | Edit and add rows. | Off until the owner allows it. Edits are reviewed as old and new values before one transaction saves them; a row that changed since it was read is refused; tables without a primary key work; generated columns are not editable; the audit holds names and counts, never values. |
+| PG-014 | Empty one table. | Same switch, typed name, owner password and protections as PG-009, for one table; a table that others refer to is refused with a reason. |
 
 ### Redis
 
@@ -78,6 +89,8 @@ Requirement IDs are stable. Implementation and test evidence belongs in [TRACEAB
 | REDIS-006 | Update permissions without rotating password. | Key scope and command grants change; existing password remains valid; protected users cannot be modified. |
 | REDIS-007 | Enable/disable and rotate. | State changes preserve permissions; rotate invalidates the previous password immediately; credential response is one-time and `no-store`. |
 | REDIS-008 | Delete with guardrails. | Protected users cannot be deleted; exact username and owner reauthentication required; success/failure audited. |
+| REDIS-009 | Browse keys and values. | Keys are grouped by prefix and read in bounded steps; every type shows its entries; binary values are labelled and not damaged; values never reach logs, audit or search. |
+| REDIS-010 | Change keys and values. | Off until the owner allows it. Changes are reviewed first, need the owner password, keep expiry times, and are refused when the key changed since it was read; deletion lists the keys. |
 
 ### Operations
 
@@ -102,9 +115,9 @@ Requirement IDs are stable. Implementation and test evidence belongs in [TRACEAB
 | NFR-003 | Capacity | One operator-oriented instance, up to 500 PostgreSQL project databases/roles and 5,000 Redis ACL users; validate with synthetic tests before claiming. |
 | NFR-004 | Accessibility | WCAG 2.2 AA target for core workflows; complete keyboard operation, visible focus, labels, error announcements, reduced motion. |
 | NFR-005 | Browser support | Current and previous major Chromium, Firefox, and Safari. |
-| NFR-006 | Observability | Structured logs to journald, request IDs, redaction, service health, bounded audit retention policy. |
+| NFR-006 | Observability | Structured logs to journald, request IDs, redaction, service health, bounded retention of logs and audit (PLAT-010). |
 | NFR-007 | Supply chain | Direct application/build dependencies start from the latest stable security-supported compatible releases, are exactly pinned in reproducible manifests/lockfiles, receive reviewed automated update proposals, and pass complete tests, SBOM/license checks, vulnerability scanning, and rollback/migration review before release. Floating `latest`, prereleases, and unreviewed automatic major upgrades are forbidden. |
-| NFR-008 | Portability | Linux amd64/arm64 application builds; primary supported deployment is Ubuntu 24.04 LTS on one server. |
+| NFR-008 | Portability | Linux amd64/arm64 application builds; supported deployment is one server with Ubuntu, Debian or AlmaLinux in the versions of [ADR-021](decisions/ADR-021-systems-redgres-runs-on.md), each after its rehearsal; Ubuntu 24.04 LTS is the first. |
 | NFR-009 | Maintainability | Modular monolith with dependency boundaries; no package may reach PostgreSQL/Redis except its adapter. |
 | NFR-010 | Data durability | SQLite WAL mode plus consistent backups; PostgreSQL/Redis durability follows documented service configuration and tested recovery objectives. |
 | NFR-011 | Service compatibility | Every claimed PostgreSQL/Redis combination has reproducible integration, install/adoption, backup, and restore evidence tied to exact artifacts. |
@@ -113,7 +126,7 @@ Requirement IDs are stable. Implementation and test evidence belongs in [TRACEAB
 ## 6. UX requirements
 
 - The authenticated shell uses a responsive left sidebar/icon rail/mobile drawer, sticky topbar search, and top-right owner menu as specified in [UI_DESIGN_SYSTEM.md](UI_DESIGN_SYSTEM.md).
-- Navigation: Overview, PostgreSQL, Redis ACL, Audit, System, Documentation. PostgreSQL and Redis use distinct service identity while sharing interaction patterns.
+- Navigation: Overview, the trees PostgreSQL, Redis and Server, then API and MCP, Settings and Documentation ([UX.md](UX.md)). PostgreSQL and Redis use distinct service identity while sharing interaction patterns.
 - The unauthenticated login route is responsive, reveals no dependency state, and never renders the authenticated shell.
 - Credentials use a modal/ticket with copy actions, explicit “shown now” wording, no auto-copy, no browser persistence, and forced clearing.
 - Dangerous actions use a dedicated danger surface, state exact blast radius, require typed target, and require reauthentication where specified.

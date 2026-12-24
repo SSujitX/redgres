@@ -1,0 +1,322 @@
+/* A list, and what is inside the chosen row. Databases and ACL users share it:
+   the list has the page until something is chosen, and then that has the page. */
+
+.browse {
+  min-width: 0;
+}
+
+.browse-head {
+  display: none;
+}
+
+.browse-number {
+  text-align: right;
+}
+
+.browse > .form-warning:not(:last-child) {
+  margin-bottom: var(--space-4);
+}
+
+.browse > .browse-list + .form-warning {
+  margin-top: var(--space-4);
+}
+
+.browse-list {
+  margin: 0;
+  padding: 0;
+  border-bottom: 1px solid var(--line);
+  list-style: none;
+}
+
+.browse-list > * {
+  border-top: 1px solid var(--line);
+}
+
+/* The hover surface reaches past the text, so the text keeps the page edge. */
+.browse-row {
+  display: grid;
+  grid-template-areas:
+    "name states"
+    "about about";
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px var(--space-4);
+  width: calc(100% + var(--space-3) * 2);
+  min-height: 60px;
+  margin: 3px calc(var(--space-3) * -1);
+  padding: 8px var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  text-align: left;
+  transition: background-color var(--motion-fast) ease;
+}
+
+.browse-row-name {
+  grid-area: name;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.browse-row-about {
+  grid-area: about;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.browse-row-states {
+  display: flex;
+  grid-area: states;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.browse-row[aria-current="true"] {
+  background: var(--surface-active);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .browse-row:hover:not([aria-current="true"]) {
+    background: var(--surface-hover);
+  }
+}
+
+.browse-row:active:not([aria-current="true"]) {
+  background: var(--surface-active);
+}
+
+.browse-list-loading .browse-row {
+  align-content: center;
+  gap: 10px;
+}
+
+.browse-list-loading .loading-line {
+  grid-column: 1 / -1;
+  width: 180px;
+}
+
+.browse-list-loading .loading-line + .loading-line {
+  width: 260px;
+  height: 10px;
+}
+
+/* ----------------------------------------------------------- Open item */
+
+/* What was chosen takes the page, below the strip that names the others. */
+.open-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  scroll-margin-top: calc(var(--topbar-height) + var(--space-4));
+}
+
+/* The gap already keeps the parts apart. */
+.open-item > :is(.form-warning, .load-problem, .browse-ticket, .danger-zone) {
+  margin: 0;
+}
+
+.open-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-5);
+  margin-bottom: calc(var(--space-2) * -1);
+}
+
+.open-title h2 {
+  font-size: var(--text-title);
+  --leading: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.open-about {
+  margin-top: 4px;
+}
+
+/* Needed now and then, so it is one line above the data until it is asked for. */
+.open-more {
+  margin-block: calc(var(--space-3) * -1);
+}
+
+.open-more > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control);
+  margin-left: -10px;
+  padding: 0 10px 0 6px;
+  border-radius: var(--radius-control);
+  color: var(--ink-soft);
+  font-weight: 550;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+
+.open-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.open-more > summary > .ui-icon {
+  color: var(--muted);
+  transition: transform var(--motion-base) var(--ease-out);
+}
+
+.open-more[open] > summary > .ui-icon {
+  transform: rotate(90deg);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .open-more > summary:hover {
+    background: var(--surface-hover);
+    color: var(--ink);
+  }
+}
+
+.open-more > div {
+  display: grid;
+  gap: var(--space-6) var(--space-8);
+  padding: var(--space-3) 0 var(--space-4);
+}
+
+.open-more section {
+  min-width: 0;
+}
+
+.open-more h3 {
+  margin-bottom: var(--space-3);
+}
+
+.open-more .fact-list {
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+}
+
+.open-more .danger-zone {
+  margin-top: 0;
+}
+
+/* As wide as the name on one line. Where that leaves no room for the buttons, they go below it. */
+.open-title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.open-title h2 .identifier {
+  font-size: 1em;
+}
+
+.browse-ticket {
+  max-width: 720px;
+  margin-bottom: var(--space-6);
+  scroll-margin-top: calc(var(--topbar-height) + var(--space-4));
+}
+
+.browse-ticket > .form-warning {
+  margin-bottom: var(--space-3);
+}
+
+/* -------------------------------------------------------- Danger zone */
+
+/* Actions that destroy data: last, apart, each with what is lost. */
+.danger-zone {
+  margin-top: var(--space-6);
+  border-top: 1px solid var(--line);
+}
+
+.danger-zone-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-5);
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.danger-zone-row :is(h3, h4) {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: var(--text-base);
+  font-weight: 550;
+  letter-spacing: 0;
+}
+
+.danger-zone-row p {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.danger-zone-row .danger-button {
+  flex: none;
+  min-width: 92px;
+}
+
+/* -------------------------------------------------------- Breakpoints */
+
+@media (min-width: 640px) {
+  .browse-head {
+    display: grid;
+    grid-template-columns: var(--browse-columns);
+    gap: var(--space-4);
+    padding-bottom: 9px;
+    color: var(--muted);
+    font-size: var(--text-sm);
+  }
+
+  .browse .browse-row {
+    grid-template-areas: none;
+    grid-template-columns: var(--browse-columns);
+    align-items: center;
+    min-height: 44px;
+    padding-block: 6px;
+  }
+
+  .browse .browse-row > * {
+    grid-area: auto;
+  }
+
+  .browse .browse-row-about {
+    display: contents;
+    color: var(--ink-soft);
+    font-size: var(--text-base);
+  }
+}
+
+@media (min-width: 1100px) {
+  .open-more > div {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 599px) {
+  .open-title {
+    flex-basis: 100%;
+  }
+
+  .open-head .form-actions {
+    width: 100%;
+  }
+
+  .open-head .form-actions > button {
+    flex: 1 1 auto;
+    padding-inline: 8px;
+  }
+
+  .open-head .form-actions .ui-icon {
+    display: none;
+  }
+
+  .open-more .fact-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .danger-zone-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}

@@ -15,6 +15,8 @@ type DomainState = {
   dnsProvider: string;
   credential: string;
   instructions: string[];
+  existingDNS: boolean;
+  hostname?: string;
 };
 
 function defaultState(): DomainState {
@@ -25,6 +27,7 @@ function defaultState(): DomainState {
     dnsProvider: "cloudflare",
     credential: "api_token",
     instructions: [],
+    existingDNS: false,
   };
 }
 
@@ -48,7 +51,7 @@ async function interceptDomainAPIs(page: Page, state: DomainState) {
         body: JSON.stringify({
           configured: true,
           zone: ZONE,
-          hostname: CONSOLE,
+          hostname: state.hostname ?? CONSOLE,
           hostnames: { console: CONSOLE, db: `db.${ZONE}`, redis: `redis.${ZONE}` },
           origin_ip: ORIGIN,
           dns_provider: state.dnsProvider,
@@ -74,7 +77,20 @@ async function interceptDomainAPIs(page: Page, state: DomainState) {
     }
 
     if (url.endsWith("/api/v1/domain/apply") && method === "POST") {
-      const body = req.postDataJSON() as { dns_provider?: string };
+      const body = req.postDataJSON() as { dns_provider?: string; replace_existing?: boolean };
+      if (state.existingDNS && !body.replace_existing) {
+        return route.fulfill({
+          status: 409,
+          contentType: "application/json",
+          body: JSON.stringify({
+            error: {
+              code: "conflict",
+              message: "Some hostnames already exist in Cloudflare.",
+              fields: { "hostnames.db": "exists" },
+            },
+          }),
+        });
+      }
       state.configured = true;
       state.access = "deny_by_default";
       state.bootstrapOpen = true;
@@ -164,7 +180,7 @@ async function openDomainPage(page: Page, state: DomainState) {
   await page.goto("/");
   await expect(page.getByRole("button", { name: "owner" })).toBeVisible({ timeout: 15_000 });
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.getByRole("button", { name: "Domain & Network" }).click();
+  await page.getByRole("link", { name: "Domain & Network" }).click();
   await expect(page.getByRole("heading", { name: "Domain & Network" })).toBeVisible();
 }
 
@@ -178,44 +194,86 @@ test.describe("Domain & Network wizard", () => {
     await expect(page.getByText("Token stored on the server")).toBeVisible();
 
     await page.getByLabel("Zone").fill(ZONE);
-    await page.getByLabel("Origin IP (grey-cloud A or AAAA)").fill(ORIGIN);
+    await page.getByLabel(/^Origin IP/).fill(ORIGIN);
     await page.getByRole("button", { name: "Apply domain" }).click();
 
-    await expect(page.getByRole("heading", { name: "Apply result" })).toBeVisible();
-    await expect(page.getByText("tun-e2e-1")).toBeVisible();
-    await expect(page.getByText("Allow policy configured")).not.toBeVisible();
+    await expect(page.getByText(/is connected\. Continue with the next step/)).toBeVisible();
+    await expect(page.getByText("tun-e2e-1").first()).toBeVisible();
+    await expect(page.getByText("Only allowed emails")).not.toBeVisible();
 
     await page.getByLabel("Allowed email 1").fill("owner@example.com");
-    await page.getByRole("button", { name: "Add Access allow policy" }).click();
-    await expect(page.getByText("Allow policy configured")).toBeVisible();
+    await page.getByRole("button", { name: "Allow these people" }).click();
+    await expect(page.getByText("Only allowed emails").first()).toBeVisible();
 
-    await page.getByRole("button", { name: "Console is reachable — close bootstrap" }).click();
-    const dialog = page.getByRole("dialog", { name: "Close bootstrap listener" });
+    await page.getByRole("button", { name: "Close the setup address" }).click();
+    const dialog = page.getByRole("dialog", { name: "Close the setup address?" });
     await expect(dialog).toBeVisible();
     await dialog.getByLabel("Confirm hostname").fill(CONSOLE);
-    await dialog.getByRole("button", { name: "Close bootstrap" }).click();
+    await dialog.getByRole("button", { name: "Close address" }).click();
 
-    await expect(page.getByText("Closed or not configured")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Console is reachable — close bootstrap" })).not.toBeVisible();
+    await expect(page.getByText("Closed").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Close the setup address" })).not.toBeVisible();
+  });
+
+  test("existing Cloudflare entries are replaced only after the typed hostname", async ({ page }) => {
+    const state = { ...defaultState(), existingDNS: true };
+    await openDomainPage(page, state);
+
+    await page.getByLabel("Zone").fill(ZONE);
+    await page.getByLabel(/^Origin IP/).fill(ORIGIN);
+    await page.getByRole("button", { name: "Apply domain" }).click();
+
+    const dialog = page.getByRole("dialog", { name: "Replace existing Cloudflare entries?" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Replace and apply" })).toBeDisabled();
+    await page.setViewportSize({ width: 360, height: 800 });
+    const box = await dialog.boundingBox();
+    expect(box && box.x >= 0 && box.x + box.width <= 360).toBe(true);
+    await dialog.getByLabel("Confirm hostname").fill(CONSOLE);
+    await dialog.getByRole("button", { name: "Replace and apply" }).click();
+    await expect(page.getByText(/is connected\. Continue with the next step/)).toBeVisible();
   });
 
   test("manual DNS path: save plan, confirm access, close bootstrap offered", async ({ page }) => {
     const state = defaultState();
     await openDomainPage(page, state);
 
-    await page.getByLabel("Manual DNS (instructions only)").check();
-    await expect(page.getByLabel("API token")).not.toBeVisible();
+    await page.getByRole("radio", { name: /Manual DNS/ }).check();
+    await expect(page.getByRole("textbox", { name: "API token" })).not.toBeVisible();
 
     await page.getByLabel("Zone").fill(ZONE);
-    await page.getByLabel("Origin IP (grey-cloud A or AAAA)").fill(ORIGIN);
+    await page.getByLabel(/^Origin IP/).fill(ORIGIN);
     await page.getByRole("button", { name: "Save manual plan" }).click();
 
-    await expect(page.getByRole("heading", { name: "3. Manual DNS and Access" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Add the records and protect the console" })).toBeVisible();
     await expect(page.getByText(`Create a proxied CNAME for ${CONSOLE}`)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Console is reachable — close bootstrap" })).not.toBeVisible();
+    await expect(page.getByRole("button", { name: "Close the setup address" })).not.toBeVisible();
 
     await page.getByRole("button", { name: "Access configured manually" }).click();
-    await expect(page.getByText("Allow policy configured")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Console is reachable — close bootstrap" })).toBeVisible();
+    await expect(page.getByText("Only allowed emails").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Close the setup address" })).toBeVisible();
   });
+
+  for (const width of [360, 599, 600, 768, 1280]) {
+    test(`the value of every finished step stands at the same place at ${width}`, async ({ page }) => {
+      await openDomainPage(page, {
+        ...defaultState(),
+        configured: true,
+        access: "allow",
+        hostname: `${"a-very-long-name-for-the-console".repeat(2).slice(0, 63)}.${ZONE}`,
+      });
+      await page.setViewportSize({ width, height: 800 });
+      const steps = page.locator(".step-head:has(p)");
+      await expect(steps).toHaveCount(4);
+      const places = await steps.evaluateAll((heads) =>
+        heads.map((head) => {
+          const title = head.querySelector("h2")!.getBoundingClientRect();
+          const value = head.querySelector("p")!.getBoundingClientRect();
+          return value.top >= title.bottom - 1 && Math.abs(value.left - title.left) < 1 ? "below" : "beside";
+        }),
+      );
+      expect(new Set(places)).toEqual(new Set([width < 600 ? "below" : "beside"]));
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    });
+  }
 });

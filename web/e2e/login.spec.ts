@@ -13,7 +13,7 @@ async function waitForLogin(page: Page) {
     await expect(page.locator(".brand-logo-login .brand-logo-light")).toBeVisible();
   await expect(page.getByLabel("Username")).toBeVisible();
   await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Log in" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
   await expect(page.getByRole("navigation")).toHaveCount(0);
 }
 
@@ -42,11 +42,35 @@ test.describe("login viewports", () => {
   });
 });
 
+test("nothing stands beside the sign-in page, and the logo and the button of the theme stand on its edges", async ({ page }) => {
+  for (const [width, height] of [[768, 1024], [1024, 768], [1280, 800], [1600, 1000]]) {
+    await page.setViewportSize({ width, height });
+    await waitForLogin(page);
+    const right = await page.locator(".login-page").evaluate((node) => node.getBoundingClientRect().right);
+    expect(right, `${width}px`).toBe(width);
+  }
+  // A low window scrolls, and its bar stands on the ground of the drawing.
+  const ground = (selector: string) => page.locator(selector).evaluate((node) => getComputedStyle(node).backgroundColor);
+  await expect.poll(() => ground("html")).toBe(await ground(".login-art"));
+
+  await page.setViewportSize({ width: 360, height: 800 });
+  await waitForLogin(page);
+  const edges = await page.evaluate(() => {
+    const field = document.querySelector("#username")!.getBoundingClientRect();
+    const logo = document.querySelector(".brand-logo-login")!.getBoundingClientRect();
+    const icon = document.querySelector(".theme-toggle svg")!.getBoundingClientRect();
+    // The picture begins with 6px of nothing, and the drawing of the icon ends 1px before its box.
+    return { left: logo.left + 6 - field.left, right: icon.right - 1 - field.right };
+  });
+  expect(edges).toEqual({ left: 0, right: 0 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+});
+
 test("login does not persist credentials", async ({ page }) => {
   await waitForLogin(page);
   await page.getByLabel("Username").fill("owner");
   await page.getByLabel("Password", { exact: true }).fill("not-a-real-password");
-  await page.getByRole("button", { name: "Log in" }).click();
+  await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("alert")).toBeVisible({ timeout: 10_000 });
   expect(page.url()).not.toMatch(/password=/i);
   const stored = await page.evaluate(() => {

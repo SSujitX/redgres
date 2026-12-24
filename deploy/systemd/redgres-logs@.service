@@ -1,0 +1,71 @@
+[Unit]
+Description=Read one page of the logs of this server
+Documentation=https://github.com/SSujitX/redgres
+# A failed run must not stay in the list of units.
+CollectMode=inactive-or-failed
+
+[Service]
+Type=exec
+# Runs as root. Do not write User=root, for the reason in redgres-backup.service.
+UMask=0077
+ExecStart=/opt/redgres/current/redgres logs serve
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+# The console asks every two seconds while a page is live. This drops what
+# systemd says about every start and end; the page would otherwise show itself.
+# The command marks what matters as a warning.
+LogLevelMax=warning
+# One look takes 8 seconds at most.
+RuntimeMaxSec=20s
+TimeoutStopSec=2s
+KillMode=control-group
+# Its own slice would come and go, each time with a line in the journal.
+Slice=system.slice
+
+CPUWeight=50
+IOWeight=50
+OOMScoreAdjust=500
+MemoryMax=384M
+MemorySwapMax=0
+TasksMax=64
+
+# Root owns the journal and the Docker socket. The logs of PostgreSQL belong to
+# postgres, which takes the right to read files of others, and nothing else.
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+# That right would also open every secret on this server, so those are not there.
+TemporaryFileSystem=/etc/redgres:ro /var/lib:ro
+BindReadOnlyPaths=-/etc/redgres/tls-targets
+# Behind the sockets in /run are systemd, D-Bus and others, which do for root
+# whatever it asks. Docker does too, but only its socket gives the logs of the
+# containers, so that one stays.
+TemporaryFileSystem=/run:ro
+BindReadOnlyPaths=-/run/docker.sock -/run/log/journal -/run/systemd/system
+InaccessiblePaths=-/etc/ssl/private -/etc/pki/tls/private -/etc/letsencrypt -/etc/ssh -/etc/cloudflared -/var/backups -/boot
+# SELinux lets nobody mount over these two, so redgres_install_unit leaves this line out there.
+InaccessiblePaths=-/etc/shadow -/etc/gshadow
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+PrivateIPC=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectProc=invisible
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM

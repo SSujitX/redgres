@@ -3,6 +3,7 @@ package postgresadmin
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -62,7 +63,7 @@ func TestFormatDropRoleKeepsIfExists(t *testing.T) {
 }
 
 func TestTerminateSQLExcludesCurrentBackendAndHasNoForce(t *testing.T) {
-	if terminateDatabaseSQL != `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()` {
+	if terminateDatabaseSQL != `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid() AND backend_type = 'client backend'` {
 		t.Fatalf("sql = %s", terminateDatabaseSQL)
 	}
 	upper := strings.ToUpper(terminateDatabaseSQL)
@@ -88,11 +89,50 @@ func TestServiceDropDisallowConnAndTemplateNoSQL(t *testing.T) {
 	if _, err := svc.Drop(context.Background(), "closed_db"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("allowconn: %v", err)
 	}
+	for i := range cat.Rows {
+		if cat.Rows[i].Name == "templ_db" {
+			cat.Rows[i].OwnerIsSuperuser = true
+		}
+	}
 	if _, err := svc.Drop(context.Background(), "templ_db"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("template: %v", err)
+		t.Fatalf("template of a superuser: %v", err)
 	}
 	if cat.TerminateCalls != 0 || cat.DropCalls != 0 {
 		t.Fatalf("SQL on unmanageable: terminate=%d drop=%d", cat.TerminateCalls, cat.DropCalls)
+	}
+}
+
+func TestServiceTemplateOfAProjectIsNotHidden(t *testing.T) {
+	cat := dropCatalog()
+	svc := NewService(cat, NewPolicy(config.Config{}))
+	listed, err := svc.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	overview, err := svc.SecurityOverview(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(listed.Databases, func(item ListItem) bool { return item.Name == "templ_db" }) {
+		t.Error("the list hides a database that its owner marked as a template")
+	}
+	if !slices.ContainsFunc(overview.Databases, func(item SecurityDatabase) bool { return item.Name == "templ_db" }) {
+		t.Error("the security page hides a database that its owner marked as a template")
+	}
+	if result, err := svc.Drop(context.Background(), "templ_db"); err != nil || result.Dropped != "templ_db" {
+		t.Errorf("drop = %+v, %v", result, err)
+	}
+}
+
+func TestServiceDropRefusesSuperuserOwner(t *testing.T) {
+	cat := dropCatalog()
+	cat.Rows[0].OwnerIsSuperuser = true
+	svc := NewService(cat, NewPolicy(config.Config{}))
+	if _, err := svc.Drop(context.Background(), "project_a"); !errors.Is(err, ErrProtected) {
+		t.Fatalf("err = %v", err)
+	}
+	if cat.TerminateCalls != 0 || cat.DropCalls != 0 {
+		t.Fatalf("SQL on a superuser's database: terminate=%d drop=%d", cat.TerminateCalls, cat.DropCalls)
 	}
 }
 
@@ -395,7 +435,7 @@ func TestServiceDropRefusesWhenTruncateHeld(t *testing.T) {
 		TruncateStarted: make(chan struct{}, 1),
 		TruncateHold:    make(chan struct{}),
 	}
-	svc := NewService(cat, NewPolicy(config.Config{}))
+	svc := signedIn(cat, NewPolicy(config.Config{}))
 	done := make(chan error, 1)
 	go func() {
 		_, err := svc.Truncate(context.Background(), "project_a")
@@ -466,5 +506,38 @@ func TestServiceTruncateRefusesWhenDropHeld(t *testing.T) {
 	}
 	if cat.TruncateCalls != 0 {
 		t.Fatalf("truncate SQL while drop held: %d", cat.TruncateCalls)
+	}
+}
+
+func TestServiceDropUnfinishedKeepsLocksAndFinishesLater(t *testing.T) {
+	cat := dropCatalog()
+	cat.DropHold = make(chan struct{})
+	svc := NewService(cat, NewPolicy(config.Config{}))
+	svc.dropWait = 20 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	_, err := svc.Drop(ctx, "project_a")
+	var unfinished DropUnfinished
+	if !errors.As(err, &unfinished) {
+		t.Fatalf("err = %v", err)
+	}
+	cancel()
+	var inProgress DropInProgress
+	if _, err := svc.Drop(context.Background(), "project_a"); !errors.As(err, &inProgress) {
+		t.Fatalf("drop during the running drop = %v", err)
+	}
+	if cat.DropRoleCalls != 0 {
+		t.Fatal("role removed before the database was gone")
+	}
+	close(cat.DropHold)
+	select {
+	case final := <-unfinished.Final:
+		if final.Err != nil || final.Result.Dropped != "project_a" || final.Result.DroppedRole != "app_project_a" {
+			t.Fatalf("final = %+v", final)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no final outcome")
+	}
+	if len(svc.held) != 0 {
+		t.Fatalf("locks left = %v", svc.held)
 	}
 }

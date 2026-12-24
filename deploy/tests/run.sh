@@ -1016,9 +1016,9 @@ expect_backup_partial() {
   for keyword in \
     'Backup (read-only --dry-run; not Complete):' \
     'config: path-ok (unread, not sourced)' \
-    'postgres_dump: skipped (pg_dump/pg_dumpall not invoked; installer-recovery)' \
-    'redis_snapshot: skipped (BGSAVE/LASTSAVE not invoked; installer-recovery)' \
-    'sqlite_backup: skipped (SQLite online backup not invoked; installer-recovery)' \
+    'postgres_dump: skipped (pg_dump/pg_dumpall not invoked; the daily backup is redgres-backup.service)' \
+    'redis_snapshot: skipped (BGSAVE/LASTSAVE not invoked; the daily backup is redgres-backup.service)' \
+    'sqlite_backup: skipped (SQLite online backup not invoked; the daily backup is redgres-backup.service)' \
     'manifest: skipped (no backup manifest written)' \
     'checksums: skipped (no artifact SHA-256 computed)' \
     'retention: skipped (no pruning of manifest-owned paths)' \
@@ -1548,12 +1548,12 @@ update_order_rc=0
   quiesce_line="$(grep -n 'systemctl stop redgres-tls-issue.path' "${release_lib}" | head -n1 | cut -d: -f1)"
   runtime_line="$(grep -n 'redgres_install_domain_runtime || redgres_die' "${release_lib}" | head -n1 | cut -d: -f1)"
   restart_line="$(grep -n 'systemctl restart redgres.service || {' "${release_lib}" | head -n1 | cut -d: -f1)"
-  adoption_line="$(grep -n 'redgres_adopt_legacy_vault_secret || redgres_die' "${release_lib}" | head -n1 | cut -d: -f1)"
-  dest_create_line="$(grep -n 'redgres_chmod_opt_layout "${dest}"' "${release_lib}" | head -n1 | cut -d: -f1)"
-  [[ -n "${quiesce_line}" && -n "${runtime_line}" && -n "${restart_line}" && -n "${adoption_line}" && -n "${dest_create_line}" ]]
-  [[ "${quiesce_line}" -lt "${runtime_line}" && "${runtime_line}" -lt "${restart_line}" ]]
-  [[ "${adoption_line}" -lt "${dest_create_line}" && "${dest_create_line}" -lt "${quiesce_line}" ]]
-  grep -q 'if systemctl is-active --quiet redgres.service; then' "${release_lib}"
+  adoption_line="$(grep -n '^    redgres_adopt_legacy_vault_secret ' "${release_lib}" | head -n1 | cut -d: -f1)"
+  dest_create_line="$(grep -n '^    redgres_stage_release_dir "${dest}"' "${release_lib}" | head -n1 | cut -d: -f1)"
+  [[ -n "${quiesce_line}" && -n "${runtime_line}" && -n "${restart_line}" && -n "${adoption_line}" && -n "${dest_create_line}" ]] || exit 1
+  [[ "${quiesce_line}" -lt "${runtime_line}" && "${runtime_line}" -lt "${restart_line}" ]] || exit 1
+  [[ "${adoption_line}" -lt "${dest_create_line}" && "${dest_create_line}" -lt "${quiesce_line}" ]] || exit 1
+  grep -q 'if systemctl is-active --quiet redgres.service; then' "${release_lib}" || exit 1
   # Inactive/missing unit: stop is best-effort (|| true), not a die gate.
   grep -q 'systemctl stop redgres.service >/dev/null 2>&1 || true' "${release_lib}"
 ) || update_order_rc=$?
@@ -1622,6 +1622,25 @@ expect_status 'update unknown --config flag exits 1' 1
 run_install update --non-interactive --dry-run --release "${release_file}" --mode existing-postgres
 expect_status 'update unknown --mode flag exits 1' 1
 
+# --- local release archive for a full-stack install ---
+fresh_flags=(--non-interactive --mode fresh-postgres --postgres-version 18 --redis-mode fresh --redis-version 8.8 --pgbouncer-mode disabled)
+run_install "${fresh_flags[@]}" --dry-run --release-tarball "${release_file}"
+expect_status_keyword 'install dry-run accepts a checksummed --release-tarball' 0 'release-tarball=checksum-verified'
+
+printf '%064d  %s\n' 0 "${release_file##*/}" >"${checksum_file}"
+run_install "${fresh_flags[@]}" --dry-run --release-tarball "${release_file}"
+expect_status_keyword 'install rejects a --release-tarball that does not match SHA256SUMS' 1 'checksum verification failed'
+printf '%s  %s\n' "${release_digest}" "${release_file##*/}" >"${checksum_file}"
+
+run_install "${fresh_flags[@]}" --dry-run --release-tarball "${release_file##*/}"
+expect_status_keyword 'install rejects a relative --release-tarball' 1 'must be the absolute path'
+
+run_install --non-interactive --dry-run --mode existing-postgres --redis-mode existing --pgbouncer-mode disabled --release-tarball "${release_file}"
+expect_status_keyword 'existing mode rejects --release-tarball' 1 'only valid for a fresh install'
+
+run_install redis-acl-persist --unknown
+expect_status 'redis-acl-persist rejects unknown arguments' 1
+
 # --- OPS-005 rollback --dry-run skip matrix ---
 run_install rollback --help
 expect_status 'rollback --help exits 0' 0
@@ -1654,10 +1673,20 @@ expect_status 'rollback --to .. exits 1' 1
 
 # --- S2 OS gate + Redis digest pins (no host mutation) ---
 s2_lib_src() {
+  # What most of these tests expect, also when they run on AlmaLinux.
+  REDGRES_OS_FAMILY="${REDGRES_OS_FAMILY:-debian}"
   # shellcheck disable=SC1091
   source "${deploy_dir}/lib/common.sh"
   # shellcheck disable=SC1091
   source "${deploy_dir}/lib/pins.sh"
+  # shellcheck disable=SC1091
+  source "${deploy_dir}/lib/state.sh"
+  # shellcheck disable=SC1091
+  source "${deploy_dir}/lib/redis_acl.sh"
+  # shellcheck disable=SC1091
+  source "${deploy_dir}/lib/platform.sh"
+  # shellcheck disable=SC1091
+  source "${deploy_dir}/lib/platform_rhel.sh"
   # shellcheck disable=SC1091
   source "${deploy_dir}/lib/mutate.sh"
   source "${deploy_dir}/lib/app_install.sh"
@@ -1671,13 +1700,13 @@ postgres_control_err="$(
   if redgres_assert_postgres_admin_password 'bad$redgres$; SELECT 1; --'; then exit 1; fi
   if redgres_assert_postgres_admin_password $'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nB'; then exit 1; fi
   sql="$(redgres_postgres_control_sql "${test_pass}")" || exit 1
-  printf '%s\n' "${sql}" | grep -q 'ALTER ROLE redgres_admin WITH LOGIN CREATEDB CREATEROLE NOSUPERUSER NOREPLICATION PASSWORD' || exit 1
-  printf '%s\n' "${sql}" | grep -q 'CREATE ROLE redgres_admin LOGIN CREATEDB CREATEROLE NOSUPERUSER NOREPLICATION PASSWORD' || exit 1
-  printf '%s\n' "${sql}" | grep -q 'CREATE DATABASE database_console_vault OWNER redgres_admin' || exit 1
-  printf '%s\n' "${sql}" | grep -q 'REVOKE CONNECT ON DATABASE database_console_vault FROM PUBLIC' || exit 1
-  printf '%s\n' "${sql}" | grep -q 'CREATE TABLE IF NOT EXISTS public.project_credentials' || exit 1
-  printf '%s\n' "${sql}" | grep -q 'ALTER TABLE public.project_credentials OWNER TO redgres_admin' || exit 1
-  printf '%s\n' "${sql}" | grep -q "${test_pass}" || exit 1
+  grep -q 'ALTER ROLE redgres_admin WITH LOGIN CREATEDB CREATEROLE NOSUPERUSER NOREPLICATION PASSWORD' <<<"${sql}" || exit 1
+  grep -q 'CREATE ROLE redgres_admin LOGIN CREATEDB CREATEROLE NOSUPERUSER NOREPLICATION PASSWORD' <<<"${sql}" || exit 1
+  grep -q 'CREATE DATABASE database_console_vault OWNER redgres_admin' <<<"${sql}" || exit 1
+  grep -q 'REVOKE CONNECT ON DATABASE database_console_vault FROM PUBLIC' <<<"${sql}" || exit 1
+  grep -q 'CREATE TABLE IF NOT EXISTS public.project_credentials' <<<"${sql}" || exit 1
+  grep -q 'ALTER TABLE public.project_credentials OWNER TO redgres_admin' <<<"${sql}" || exit 1
+  grep -q "${test_pass}" <<<"${sql}" || exit 1
   sql_capture="${tmpdir}/postgres-control.sql"
   redgres_postgres_control_exec() { /usr/bin/cat >"${sql_capture}"; }
   redgres_run_postgres_control_sql "${test_pass}" || exit 1
@@ -1713,12 +1742,12 @@ postgres_control_err="$(
   printf '%s\n' '1.1.8' >"${legacy_release}/VERSION"
   unit_lines="$(redgres_app_unit_runtime_lines "${modern_release}/redgres" "${vault_secret}" "${vault_marker}")" || exit 1
   [[ "${unit_lines}" == *"LoadCredential=legacy-vault-secret:${vault_secret}"* ]] || exit 1
-  [[ "${unit_lines}" == *"ExecStart=/usr/bin/env REDGRES_ENVIRONMENT=production REDGRES_LEGACY_VAULT_SECRET_FILE=%d/legacy-vault-secret ${modern_release}/redgres serve"* ]] || exit 1
+  [[ "${unit_lines}" == *"ExecStart=/usr/bin/env REDGRES_ENVIRONMENT=production REDGRES_LEGACY_VAULT_SECRET_FILE=\${CREDENTIALS_DIRECTORY}/legacy-vault-secret ${modern_release}/redgres serve"* ]] || exit 1
   inherited='source-path'
-  effective="$(env REDGRES_ENVIRONMENT=development REDGRES_LEGACY_VAULT_SECRET_FILE="${inherited}" /usr/bin/env REDGRES_ENVIRONMENT=production REDGRES_LEGACY_VAULT_SECRET_FILE='%d/legacy-vault-secret' /bin/sh -c 'printf "%s:%s" "$REDGRES_ENVIRONMENT" "$REDGRES_LEGACY_VAULT_SECRET_FILE"')" || exit 1
-  [[ "${effective}" == 'production:%d/legacy-vault-secret' ]] || exit 1
+  effective="$(env REDGRES_ENVIRONMENT=development REDGRES_LEGACY_VAULT_SECRET_FILE="${inherited}" /usr/bin/env REDGRES_ENVIRONMENT=production REDGRES_LEGACY_VAULT_SECRET_FILE='credentials/legacy-vault-secret' /bin/sh -c 'printf "%s:%s" "$REDGRES_ENVIRONMENT" "$REDGRES_LEGACY_VAULT_SECRET_FILE"')" || exit 1
+  [[ "${effective}" == 'production:credentials/legacy-vault-secret' ]] || exit 1
   custom_lines="$(redgres_app_unit_runtime_lines "${modern_release}/redgres" "${vault_secret}" "${vault_marker}")" || exit 1
-  [[ "${custom_lines}" == *'REDGRES_LEGACY_VAULT_SECRET_FILE=%d/legacy-vault-secret'* ]] || exit 1
+  [[ "${custom_lines}" == *'REDGRES_LEGACY_VAULT_SECRET_FILE=${CREDENTIALS_DIRECTORY}/legacy-vault-secret'* ]] || exit 1
   legacy_lines="$(redgres_app_unit_runtime_lines "${legacy_release}/redgres" "${vault_secret}" "${vault_marker}")" || exit 1
   [[ "${legacy_lines}" == *'RuntimeDirectory=redgres-vault'* ]] || exit 1
   [[ "${legacy_lines}" == *'ExecStartPre=/usr/bin/install -m 0600 %d/legacy-vault-secret /run/redgres-vault/legacy-vault-secret'* ]] || exit 1
@@ -1762,9 +1791,8 @@ vault_adoption_err="$(
   redgres_chown_legacy_vault_secret_dir() { :; }
   redgres_chown_legacy_vault_secret() { :; }
   redgres_vault_source_metadata() { printf '%s\n' '0:0:600'; }
-  printf 'REDGRES_LEGACY_VAULT_SECRET_FILE=%s\nREDGRES_LEGACY_VAULT_SECRET_FILE=%s\n' "${candidate}" "${candidate}" >"${env_file}"
-  if redgres_adopt_legacy_vault_secret "${env_file}" "${canonical_dir}" "${adoption_manifest}"; then exit 1; fi
-  printf 'REDGRES_LEGACY_VAULT_SECRET_FILE=%s\n' "${candidate}" >"${env_file}"
+  # The last line counts, as for the service.
+  printf 'REDGRES_LEGACY_VAULT_SECRET_FILE=%s\nREDGRES_LEGACY_VAULT_SECRET_FILE=%s\n' /nowhere "${candidate}" >"${env_file}"
   printf '%s\n' 'different-staged-source' >"${staged}"
   if redgres_adopt_legacy_vault_secret "${env_file}" "${canonical_dir}" "${adoption_manifest}"; then exit 1; fi
   cp "${candidate}" "${staged}"
@@ -1895,6 +1923,23 @@ else
   printf '%s\n' "${uninstall_checkout_err}" >&2
 fi
 
+# Independent suites; each uses its own temporary directory.
+suites='ufw_helper_test.sh release_retry_test.sh install_state_test.sh uninstall_scope_test.sh'
+for suite in ${suites}; do
+  PATH="${original_path}" bash "${tests_dir}/${suite}" >"${tmpdir}/${suite}.out" 2>&1 &
+  printf '%s\n' "$!" >"${tmpdir}/${suite}.pid"
+done
+for suite in ${suites}; do
+  suite_rc=0
+  wait "$(cat "${tmpdir}/${suite}.pid")" || suite_rc=$?
+  cat "${tmpdir}/${suite}.out"
+  if [[ "${suite_rc}" -eq 0 ]]; then
+    pass "${suite}"
+  else
+    fail "${suite} (rc=${suite_rc})"
+  fi
+done
+
 uninstall_cloudflare_output=""
 if uninstall_cloudflare_output="$(bash "${tests_dir}/uninstall_cloudflare_test.sh" 2>&1)" && \
   [[ "${uninstall_cloudflare_output}" == *'uninstall_cloudflare_cleanup=pass'* ]]; then
@@ -1937,15 +1982,16 @@ uninstall_purge_err="$(
   grep -q 'leaving /var/lib/postgresql for retry' "${deploy_dir%/*}/uninstall.sh"
   grep -q 'redgres_uninstall_postgres_packages_present' "${deploy_dir%/*}/uninstall.sh"
   # Must not wipe datadir before purge while packages can remain.
-  ! awk '/^purge_postgresql\(\)/,/^}/ { if ($0 ~ /remove_postgres_leftovers/ && !seen_purge) early=1; if ($0 ~ /purge_postgresql_packages|dnf remove -y postgresql|yum remove -y postgresql/) seen_purge=1 } END { exit early ? 0 : 1 }' "${deploy_dir%/*}/uninstall.sh"
+  ! awk '/^purge_postgresql\(\)/,/^}/ { if ($0 ~ /remove_postgres_leftovers/ && !seen_purge) early=1; if ($0 ~ /purge_postgresql_packages/) seen_purge=1 } END { exit early ? 0 : 1 }' "${deploy_dir%/*}/uninstall.sh"
   (
-    present_rc=0
+    dpkg-query() { return 0; }
     redgres_uninstall_list_installed_target_packages() { printf '%s\n' 'postgresql-18' 'pgbouncer'; }
-    redgres_uninstall_postgres_packages_present || present_rc=$?
-    [[ "${present_rc}" -eq 0 ]]
+    redgres_uninstall_postgres_packages_present || exit 1
+    present_rc=0
     redgres_uninstall_list_installed_target_packages() { printf '%s\n' 'pgbouncer' 'redis-tools'; }
-    ! redgres_uninstall_postgres_packages_present
-  )
+    redgres_uninstall_postgres_packages_present || present_rc=$?
+    [[ "${present_rc}" -eq 1 ]] || exit 1
+  ) || exit 1
   grep -q '</dev/null' "${deploy_dir%/*}/uninstall.sh"
   grep -q '/etc/ssl/redgres' "${deploy_dir%/*}/uninstall.sh"
   grep -q 'redgres-copy-certs.sh' "${deploy_dir%/*}/uninstall.sh"
@@ -2026,33 +2072,74 @@ fi
 os_gate_rc=0
 os_gate_err="$(
   s2_lib_src
-  redgres_assert_pgdg_ubuntu ubuntu 24.04 noble
-  redgres_assert_pgdg_ubuntu ubuntu 26.04 resolute
+  for system in 'ubuntu 22.04 jammy' 'ubuntu 24.04 noble' 'ubuntu 26.04 resolute' 'debian 12 bookworm' 'debian 13 trixie'; do
+    [[ "$(redgres_system_family ${system})" == debian ]] || { echo "refused: ${system}"; exit 1; }
+  done
+  # A minor version counts as its major, and there is no codename.
+  for system in 9 9.0 9.9 9.10 10 10.0 10.3; do
+    [[ "$(redgres_system_family almalinux "${system}" '')" == rhel ]] || { echo "refused: almalinux ${system}"; exit 1; }
+  done
   pin82="$(redgres_redis_image_pin 8.2)"
   pin88="$(redgres_redis_image_pin 8.8)"
   [[ "${pin82}" == 'redis:8.2.9@sha256:7d1e4ce8b9395088377ab382d1f6cfdbd13b3690795198a0399ab8d683064d6d' ]]
   [[ "${pin88}" == 'redis:8.8.2@sha256:c514823c0ec1a40764df434efc2dc4ab5ec669c71c1cb00e4f7b1a694cee9fc3' ]]
 ) 2>&1" || os_gate_rc=$?
 if [[ "${os_gate_rc}" -eq 0 ]]; then
-  pass 'PGDG OS gate accepts noble/resolute and Redis digest pins'
+  pass 'the system check accepts every rehearsed system, and Redis digest pins'
 else
-  fail "PGDG OS gate / Redis pins (rc=${os_gate_rc})"
+  fail "system check / Redis pins (rc=${os_gate_rc})"
   printf '%s\n' "${os_gate_err}" >&2
 fi
 
 expect_os_rejected() {
-  local desc="$1" os_id="$2" os_version_id="$3" os_codename="$4"
-  local rc=0
-  ( s2_lib_src; redgres_assert_pgdg_ubuntu "${os_id}" "${os_version_id}" "${os_codename}" ) >/dev/null 2>&1 || rc=$?
-  if [[ "${rc}" -eq 1 ]]; then
-    pass "${desc}"
+  local name="$1" rc=0 out
+  shift
+  out="$( ( s2_lib_src; redgres_system_family "$@" "${name}" ) 2>&1)" || rc=$?
+  if [[ "${rc}" -eq 1 && "${out}" == *"(${name})"*'Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, or AlmaLinux 9 or 10'*'Nothing was changed'* ]]; then
+    pass "the system check refuses ${name}"
   else
-    fail "${desc} (rc=${rc})"
+    fail "the system check refuses ${name} (rc=${rc}): ${out}"
   fi
 }
-expect_os_rejected 'PGDG OS gate rejects oracular (24.10)' ubuntu 24.10 oracular
-expect_os_rejected 'PGDG OS gate rejects jammy (22.04)' ubuntu 22.04 jammy
-expect_os_rejected 'PGDG OS gate rejects debian' debian 13 trixie
+expect_os_rejected 'Ubuntu 23.10' ubuntu 23.10 mantic
+expect_os_rejected 'Ubuntu 25.10' ubuntu 25.10 questing
+expect_os_rejected 'Ubuntu 20.04.6 LTS' ubuntu 20.04 focal
+expect_os_rejected 'Debian GNU/Linux 11 (bullseye)' debian 11 bullseye
+expect_os_rejected 'Debian GNU/Linux forky/sid' debian '' forky
+expect_os_rejected 'Linux Mint 22' linuxmint 22 wilma
+expect_os_rejected 'Rocky Linux 9.4 (Blue Onyx)' rocky 9.4 ''
+expect_os_rejected 'Red Hat Enterprise Linux 9.4 (Plow)' rhel 9.4 ''
+expect_os_rejected 'AlmaLinux 8.10 (Cerulean Leopard)' almalinux 8.10 ''
+expect_os_rejected 'AlmaLinux 11.0' almalinux 11.0 ''
+expect_os_rejected 'AlmaLinux Kitten 10' almalinux 10- ''
+expect_os_rejected 'Fedora Linux 43 (Server Edition)' fedora 43 ''
+expect_os_rejected 'a system that claims another version' debian 12 trixie
+
+os_read_rc=0
+os_read_err="$(
+  s2_lib_src
+  osr="${tmpdir}/os-release-read"
+  redgres_resolve_os_release() { printf '%s' "${osr}"; }
+  redgres_validate_trusted_path() { :; }
+  printf '%s\n' 'PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"' 'VERSION_ID="12"' 'VERSION_CODENAME=bookworm' 'ID=debian' >"${osr}"
+  redgres_read_os
+  [[ "${REDGRES_OS_FAMILY} ${REDGRES_OS_ID} ${REDGRES_OS_VERSION_ID} ${REDGRES_OS_CODENAME}" == 'debian debian 12 bookworm' ]] || exit 1
+  printf '%s\n' 'PRETTY_NAME="AlmaLinux 9.9 (Moss Jungle Cat)"' 'VERSION_ID="9.9"' 'ID="almalinux"' 'ID_LIKE="rhel centos fedora"' >"${osr}"
+  ( unset ID VERSION_ID VERSION_CODENAME PRETTY_NAME; redgres_read_os
+    [[ "${REDGRES_OS_FAMILY} ${REDGRES_OS_ID} ${REDGRES_OS_VERSION_ID} ${REDGRES_OS_CODENAME}" == 'rhel almalinux 9.9 el9' ]] ) || exit 1
+  # An update asks only for the family, also where the system is not in the list.
+  ( unset REDGRES_OS_FAMILY; redgres_is_rhel ) || exit 1
+  printf '%s\n' 'PRETTY_NAME="Rocky Linux 9.4 (Blue Onyx)"' 'VERSION_ID="9.4"' 'ID="rocky"' 'ID_LIKE="rhel centos fedora"' >"${osr}"
+  if ( unset REDGRES_OS_FAMILY; redgres_is_rhel ); then exit 1; fi
+  # Codename and version of the read before must not stand in for missing ones.
+  if ( unset ID VERSION_ID VERSION_CODENAME PRETTY_NAME; redgres_read_os ) 2>&1; then exit 1; fi
+) 2>&1" || os_read_rc=$?
+if [[ "${os_read_rc}" -eq 0 && "${os_read_err}" == *'(Rocky Linux 9.4 (Blue Onyx))'* ]]; then
+  pass 'os-release decides which system this is, and the refusal names it'
+else
+  fail "reading os-release (rc=${os_read_rc})"
+  printf '%s\n' "${os_read_err}" >&2
+fi
 
 apt_parse_rc=0
 apt_parse_err="$(
@@ -2135,19 +2222,19 @@ progress_err="$(
   package_sec="$(/usr/bin/awk '/redgres_section 2 8 .Packages./,/redgres_section 3 8 .Redis./' "${deploy_dir}/lib/mutate.sh")"
   redis_sec="$(/usr/bin/awk '/redgres_section 3 8 .Redis./,/redgres_section 4 8 .PostgreSQL./' "${deploy_dir}/lib/mutate.sh")"
   pg_sec="$(/usr/bin/awk '/redgres_section 4 8 .PostgreSQL./,/redgres_section 5 8 .PgBouncer./' "${deploy_dir}/lib/mutate.sh")"
-  printf '%s\n' "${package_sec}" | /usr/bin/grep -Fq 'redgres_apt_candidate python3' || exit 1
-  printf '%s\n' "${package_sec}" | /usr/bin/grep -Fq 'redgres_apt_install python3' || exit 1
-  printf '%s\n' "${package_sec}" | /usr/bin/grep -Fq '[[ -x /usr/bin/python3 ]]' || exit 1
-  python_candidate_line="$(printf '%s\n' "${package_sec}" | /usr/bin/awk '/redgres_apt_candidate python3/ { print NR; exit }')" || exit 1
-  python_install_line="$(printf '%s\n' "${package_sec}" | /usr/bin/awk '/redgres_apt_install python3/ { print NR; exit }')" || exit 1
-  ca_install_line="$(printf '%s\n' "${package_sec}" | /usr/bin/awk '/redgres_apt_install ca-certificates/ { print NR; exit }')" || exit 1
+  /usr/bin/grep -Fq 'redgres_package_candidate python3' <<<"${package_sec}" || exit 1
+  /usr/bin/grep -Fq 'redgres_package_install python3' <<<"${package_sec}" || exit 1
+  /usr/bin/grep -Fq '[[ -x /usr/bin/python3 ]]' <<<"${package_sec}" || exit 1
+  python_candidate_line="$(printf '%s\n' "${package_sec}" | /usr/bin/awk '/redgres_package_candidate python3/ { print NR; exit }')" || exit 1
+  python_install_line="$(printf '%s\n' "${package_sec}" | /usr/bin/awk '/redgres_package_install python3/ { print NR; exit }')" || exit 1
+  ca_install_line="$(printf '%s\n' "${package_sec}" | /usr/bin/awk '/redgres_install_base_packages/ { print NR; exit }')" || exit 1
   [[ -n "${python_candidate_line}" && -n "${python_install_line}" && -n "${ca_install_line}" ]] || exit 1
   (( python_candidate_line < python_install_line && python_install_line < ca_install_line )) || exit 1
-  printf '%s\n' "${redis_sec}" | /usr/bin/grep -q redgres_ensure_redisinsight
-  ! printf '%s\n' "${redis_sec}" | /usr/bin/grep -q redgres_ensure_pgadmin
-  ! printf '%s\n' "${redis_sec}" | /usr/bin/grep -q redgres_ensure_expert_tools
-  printf '%s\n' "${pg_sec}" | /usr/bin/grep -q redgres_ensure_pgadmin
-  ! printf '%s\n' "${pg_sec}" | /usr/bin/grep -q redgres_ensure_redisinsight
+  /usr/bin/grep -q redgres_ensure_redisinsight <<<"${redis_sec}"
+  ! /usr/bin/grep -q redgres_ensure_pgadmin <<<"${redis_sec}"
+  ! /usr/bin/grep -q redgres_ensure_expert_tools <<<"${redis_sec}"
+  /usr/bin/grep -q redgres_ensure_pgadmin <<<"${pg_sec}"
+  ! /usr/bin/grep -q redgres_ensure_redisinsight <<<"${pg_sec}"
   grep -q 'REDGRES_DOMAIN_PACKAGES_OPTIONAL=1' "${deploy_dir}/lib/mutate.sh"
   grep -q "redgres_install_domain_runtime || redgres_die 'domain runtime failed" "${deploy_dir}/lib/release.sh"
   grep -q 'NEEDRESTART_SUSPEND=1' "${deploy_dir}/lib/mutate.sh"
@@ -2173,9 +2260,9 @@ compose_yaml_rc=0
 compose_yaml_err="$(
   s2_lib_src
   yaml="$(redgres_redis_compose_yaml "$(redgres_redis_image_pin 8.8)")"
-  printf '%s\n' "${yaml}" | /usr/bin/grep -q 'SKIP_FIX_PERMS: "1"'
-  printf '%s\n' "${yaml}" | /usr/bin/grep -q 'redis.conf:/usr/local/etc/redis/redis.conf:ro'
-  printf '%s\n' "${yaml}" | /usr/bin/grep -q 'redis:8.8.2@sha256:c514823c0ec1a40764df434efc2dc4ab5ec669c71c1cb00e4f7b1a694cee9fc3'
+  /usr/bin/grep -q 'SKIP_FIX_PERMS: "1"' <<<"${yaml}"
+  /usr/bin/grep -q 'redis.conf:/usr/local/etc/redis/redis.conf:ro' <<<"${yaml}"
+  /usr/bin/grep -q 'redis:8.8.2@sha256:c514823c0ec1a40764df434efc2dc4ab5ec669c71c1cb00e4f7b1a694cee9fc3' <<<"${yaml}"
 )" 2>&1 || compose_yaml_rc=$?
 
 expert_pin_rc=0
@@ -2184,23 +2271,29 @@ expert_pin_err="$(
   printf '%s\n' "$(redgres_pgadmin_image_pin)" | /usr/bin/grep -q 'dpage/pgadmin4:9.17@sha256:2f4ce946ddf8360680d7eff4eaba1d91859eb6b4003e6623bad5c63a322c2f4d' || exit 1
   printf '%s\n' "$(redgres_redisinsight_image_pin)" | /usr/bin/grep -q 'redis/redisinsight:3.8.0@sha256:b5e19ee240abef6edb435871b90ff8a210995422e8e018ab61c0339d318a1f84' || exit 1
   yaml="$(redgres_expert_tools_compose_yaml)" || exit 1
-  printf '%s\n' "${yaml}" | /usr/bin/grep -q '127.0.0.1:5052:80' || exit 1
-  printf '%s\n' "${yaml}" | /usr/bin/grep -q '127.0.0.1:5542:5540' || exit 1
-  printf '%s\n' "${yaml}" | /usr/bin/grep -q "PGADMIN_CONFIG_AUTHENTICATION_SOURCES" || exit 1
-  printf '%s\n' "${yaml}" | /usr/bin/grep -q "PGADMIN_CONFIG_MASTER_PASSWORD_HOOK" || exit 1
-  printf '%s\n' "${yaml}" | /usr/bin/grep -q 'pgadmin.master:/run/redgres/pgadmin.master:ro' || exit 1
-  printf '%s\n' "${yaml}" | /usr/bin/grep -q 'pgadmin-master-hook:/pgadmin4/redgres-master-hook:ro' || exit 1
-  ! printf '%s\n' "${yaml}" | /usr/bin/grep -q 'MASTER_PASSWORD_REQUIRED' || exit 1
-  ! printf '%s\n' "${yaml}" | /usr/bin/grep -qi 'DEFAULT_PASSWORD' || exit 1
+  # pgAdmin reaches PostgreSQL on the loopback address of the server, and is reached there only.
+  pgadmin_yaml="$(/usr/bin/sed -n '/^  pgadmin:/,/^  redisinsight:/p' <<<"${yaml}")" || exit 1
+  /usr/bin/grep -Fxq '    network_mode: host' <<<"${pgadmin_yaml}" || exit 1
+  /usr/bin/grep -Fxq '      PGADMIN_LISTEN_ADDRESS: "127.0.0.1"' <<<"${pgadmin_yaml}" || exit 1
+  /usr/bin/grep -Fxq '      PGADMIN_LISTEN_PORT: "5052"' <<<"${pgadmin_yaml}" || exit 1
+  /usr/bin/grep -Fxq '      PGADMIN_DISABLE_POSTFIX: "True"' <<<"${pgadmin_yaml}" || exit 1
+  ! /usr/bin/grep -q 'ports:' <<<"${pgadmin_yaml}" || exit 1
+  /usr/bin/grep -q '127.0.0.1:5542:5540' <<<"${yaml}" || exit 1
+  /usr/bin/grep -q "PGADMIN_CONFIG_AUTHENTICATION_SOURCES" <<<"${yaml}" || exit 1
+  /usr/bin/grep -q "PGADMIN_CONFIG_MASTER_PASSWORD_HOOK" <<<"${yaml}" || exit 1
+  /usr/bin/grep -q 'pgadmin.master:/run/redgres/pgadmin.master:ro' <<<"${yaml}" || exit 1
+  /usr/bin/grep -q 'pgadmin-master-hook:/pgadmin4/redgres-master-hook:ro' <<<"${yaml}" || exit 1
+  ! /usr/bin/grep -q 'MASTER_PASSWORD_REQUIRED' <<<"${yaml}" || exit 1
+  ! /usr/bin/grep -qi 'DEFAULT_PASSWORD' <<<"${yaml}" || exit 1
   expert_write="$(/usr/bin/awk '/^redgres_write_expert_tools_compose\(\)/,/^}/' "${deploy_dir}/lib/mutate.sh")" || exit 1
-  printf '%s\n' "${expert_write}" | /usr/bin/grep -Fq 'redgres_prepare_owned_dir_no_follow /var/lib/redgres pgadmin 5050 5050 700' || exit 1
-  printf '%s\n' "${expert_write}" | /usr/bin/grep -Fq 'redgres_prepare_owned_dir_no_follow /var/lib/redgres redisinsight 1000 1000 700' || exit 1
-  ! printf '%s\n' "${expert_write}" | /usr/bin/grep -Eq '/usr/bin/(mkdir|chown|chmod) .*\b(pgadmin|redisinsight)\b' || exit 1
+  /usr/bin/grep -Fq 'redgres_prepare_owned_dir_no_follow /var/lib/redgres pgadmin 5050 5050 700' <<<"${expert_write}" || exit 1
+  /usr/bin/grep -Fq 'redgres_prepare_owned_dir_no_follow /var/lib/redgres redisinsight 1000 1000 700' <<<"${expert_write}" || exit 1
+  ! /usr/bin/grep -Eq '/usr/bin/(mkdir|chown|chmod) .*\b(pgadmin|redisinsight)\b' <<<"${expert_write}" || exit 1
   owned_helper="$(/usr/bin/awk '/^redgres_prepare_owned_dir_no_follow\(\)/,/^}/' "${deploy_dir}/lib/mutate.sh")" || exit 1
-  printf '%s\n' "${owned_helper}" | /usr/bin/grep -Fq 'os.O_NOFOLLOW' || exit 1
-  printf '%s\n' "${owned_helper}" | /usr/bin/grep -Fq 'dir_fd=parent_fd' || exit 1
-  printf '%s\n' "${owned_helper}" | /usr/bin/grep -Fq 'os.fchown(child_fd' || exit 1
-  printf '%s\n' "${owned_helper}" | /usr/bin/grep -Fq 'os.fchmod(child_fd' || exit 1
+  /usr/bin/grep -Fq 'os.O_NOFOLLOW' <<<"${owned_helper}" || exit 1
+  /usr/bin/grep -Fq 'dir_fd=parent_fd' <<<"${owned_helper}" || exit 1
+  /usr/bin/grep -Fq 'os.fchown(child_fd' <<<"${owned_helper}" || exit 1
+  /usr/bin/grep -Fq 'os.fchmod(child_fd' <<<"${owned_helper}" || exit 1
 
   if [[ "$(/usr/bin/uname -s)" == Linux* ]]; then
     [[ -x /usr/bin/python3 ]] || exit 1
@@ -2246,8 +2339,6 @@ upgrade_master_err="$(
   /usr/bin/grep -q 'REDGRES_EXPERT_TOOLS_IF_MANAGED=1 REDGRES_EXPERT_TOOLS_OPTIONAL=1' "${deploy_dir%/*}/upgrade.sh"
   ! /usr/bin/grep -q 'REDGRES_DOMAIN_RUNTIME_OPTIONAL' "${deploy_dir%/*}/upgrade.sh"
   ! /usr/bin/grep -q '^ln -sfn "${DEST}" "${OPT_ROOT}/current"' "${deploy_dir%/*}/upgrade.sh"
-  /usr/bin/grep -q 'redgres_restore_pgadmin_master_ownership' "${deploy_dir%/*}/install.sh"
-  /usr/bin/grep -q 'redgres_restore_pgadmin_master_ownership' "${deploy_dir%/*}/install-dev.sh"
   /usr/bin/grep -q 'legacy-vault-secret.adopt' "${deploy_dir%/*}/upgrade.sh"
   /usr/bin/grep -q 'legacy vault migration requires root authorization' "${deploy_dir%/*}/upgrade.sh"
   stable_adopt_line="$(/usr/bin/grep -n 'legacy vault migration requires root authorization before changing the current release' "${deploy_dir%/*}/install.sh" | head -n1 | cut -d: -f1)"
@@ -2301,6 +2392,51 @@ else
   printf '%s\n' "${release_clean_err}" >&2
 fi
 
+release_notes_rc=0
+release_notes_err="$(
+  set -x
+  notes="${tmpdir}/release-notes"
+  /usr/bin/mkdir -p "${notes}/scripts" || exit 1
+  /usr/bin/cp "${deploy_dir%/*}/scripts/generate-release-notes.sh" "${notes}/scripts/" || exit 1
+  printf '%s\n' '# Changelog' '' '## Unreleased' '' '- later' '' '## 9.8.7 (2030-01-02)' '' '### Fixed' '' \
+    '- this one ([BACKUP.md](docs/BACKUP.md))' '' '## 9.8.6' '' '- before' >"${notes}/CHANGELOG.md"
+  got="$(GITHUB_REPOSITORY=SSujitX/redgres GITHUB_SERVER_URL=https://github.com bash "${notes}/scripts/generate-release-notes.sh" v9.8.6 v9.8.7 patch 9.8.6 9.8.7)" || exit 1
+  [[ "${got}" == '### Fixed'* ]] || exit 1
+  /usr/bin/grep -Fq '[BACKUP.md](https://github.com/SSujitX/redgres/blob/v9.8.7/docs/BACKUP.md)' <<<"${got}" || exit 1
+  /usr/bin/grep -Fq '/compare/v9.8.6...v9.8.7' <<<"${got}" || exit 1
+  if /usr/bin/grep -Eq 'later|before' <<<"${got}"; then exit 1; fi
+)" 2>&1 || release_notes_rc=$?
+if [[ "${release_notes_rc}" -eq 0 ]]; then
+  pass 'release notes are the section of that version in the changelog'
+else
+  fail "release notes (rc=${release_notes_rc})"
+  printf '%s\n' "${release_notes_err}" >&2
+fi
+
+release_gate_rc=0
+release_gate_err="$(
+  set -x
+  workflows="${deploy_dir%/*}/.github/workflows"
+  images() { /usr/bin/grep -oE '(postgres|redis):[0-9.]+@sha256:[0-9a-f]{64}' "$1" | LC_ALL=C sort; }
+  [[ "$(images "${workflows}/release.yml" | /usr/bin/uniq | /usr/bin/wc -l)" -eq 4 ]] || exit 1
+  [[ "$(images "${workflows}/release.yml")" == "$(images "${workflows}/ci.yml")" ]] || exit 1
+  publish="$(/usr/bin/awk '/^  linux-amd64:/ { on = 1 } on' "${workflows}/release.yml")"
+  /usr/bin/grep -Fq 'needs: [gate, integration]' <<<"${publish}" || exit 1
+  /usr/bin/grep -Fq "if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)" <<<"${publish}" || exit 1
+  # Everything npm runs in the job with the write token.
+  for file in "${deploy_dir}/build-release.sh" "${deploy_dir%/*}/scripts/sync-version.sh"; do
+    commands="$(/usr/bin/grep -oE 'npm (ci|run|install|version)[^&)]*' "${file}")" || exit 1
+    if /usr/bin/grep -v -- '--ignore-scripts' <<<"${commands}"; then exit 1; fi
+  done
+  if /usr/bin/grep -E 'npm (ci|run|install)' <<<"${publish}"; then exit 1; fi
+)" 2>&1 || release_gate_rc=$?
+if [[ "${release_gate_rc}" -eq 0 ]]; then
+  pass 'a release needs the live tests, the default branch, and no npm install scripts'
+else
+  fail "release gate (rc=${release_gate_rc})"
+  printf '%s\n' "${release_gate_err}" >&2
+fi
+
 encode_rc=0
 encode_got="$(
   s2_lib_src
@@ -2316,11 +2452,11 @@ logs_safe_rc=0
 logs_safe_err="$(
   s2_lib_src
   got="$(redgres_redis_logs_safe $'Fatal error, cannot open config file\nrequirepass hunter2\nWarning: cannot change owner\nAUTH leaked\nPermission denied')"
-  printf '%s\n' "${got}" | /usr/bin/grep -q 'Permission denied'
-  printf '%s\n' "${got}" | /usr/bin/grep -q 'cannot change owner'
-  ! printf '%s\n' "${got}" | /usr/bin/grep -qi 'requirepass'
-  ! printf '%s\n' "${got}" | /usr/bin/grep -qi 'hunter2'
-  ! printf '%s\n' "${got}" | /usr/bin/grep -q 'AUTH leaked'
+  /usr/bin/grep -q 'Permission denied' <<<"${got}"
+  /usr/bin/grep -q 'cannot change owner' <<<"${got}"
+  ! /usr/bin/grep -qi 'requirepass' <<<"${got}"
+  ! /usr/bin/grep -qi 'hunter2' <<<"${got}"
+  ! /usr/bin/grep -q 'AUTH leaked' <<<"${got}"
 )" 2>&1 || logs_safe_rc=$?
 if [[ "${logs_safe_rc}" -eq 0 ]]; then
   pass 'redis log filter keeps permission errors and drops secrets'
@@ -2595,7 +2731,7 @@ no_tty_out="$(
 ) 2>&1" || true
 if [[ "${no_tty_out}" == *'once-owner-secret'* || "${no_tty_out}" == *'notty-pgadmin-login-canary!!!!'* || "${no_tty_out}" == *'notty-pgadmin-master-canary!!!!'* ]]; then
   fail "finish report leaked secrets with no TTY (out=${no_tty_out})"
-elif [[ "${no_tty_out}" == *'not shown (no TTY)'* && "${no_tty_out}" == *'Reveal in Expert tools'* && "${no_tty_out}" != *'shown on this terminal only'* ]]; then
+elif [[ "${no_tty_out}" == *'not shown (no TTY)'* && "${no_tty_out}" == *'/ Reveal login on the page pgAdmin'* && "${no_tty_out}" != *'shown on this terminal only'* ]]; then
   pass 'finish report uses honest no-TTY copy without leaking secrets'
 else
   fail "finish report no-TTY honesty (out=${no_tty_out})"
@@ -2863,12 +2999,16 @@ domain_env_err="$(
   s2_lib_src
   env_file="${tmpdir}/redgres-domain.env"
   secrets_dir="${tmpdir}/redgres-secrets"
+  # A host with the root TLS helper; install_state_test.sh covers one without it.
+  export REDGRES_SYSTEMD_UNIT_DIR="${tmpdir}/domain-env-units"
+  mkdir -p "${REDGRES_SYSTEMD_UNIT_DIR}"
+  : >"${REDGRES_SYSTEMD_UNIT_DIR}/redgres-tls-issue.path"
   printf '%s\n' 'REDGRES_ENVIRONMENT=production' 'REDGRES_ADDRESS=127.0.0.1:8790' >"${env_file}"
   REDGRES_SECRETS_DIR="${secrets_dir}"
-  redgres_domain_secret_env_defaults | grep -q '^REDGRES_CLOUDFLARE_TOKEN_FILE=/var/lib/redgres/secrets/cloudflare-api-token$'
-  redgres_domain_secret_env_defaults | grep -q '^REDGRES_TUNNEL_TOKEN_FILE=/var/lib/redgres/secrets/cloudflared-tunnel-token$'
-  redgres_domain_secret_env_defaults | grep -q '^REDGRES_TLS_ISSUE_REQUEST_FILE=/var/lib/redgres/tls-issue.request$'
-  redgres_domain_secret_env_defaults | grep -q '^REDGRES_TLS_ISSUE_RESULT_FILE=/var/lib/redgres-tls/issue.result$'
+  grep -q '^REDGRES_CLOUDFLARE_TOKEN_FILE=/var/lib/redgres/secrets/cloudflare-api-token$' <<<"$(redgres_domain_secret_env_defaults)"
+  grep -q '^REDGRES_TUNNEL_TOKEN_FILE=/var/lib/redgres/secrets/cloudflared-tunnel-token$' <<<"$(redgres_domain_secret_env_defaults)"
+  grep -q '^REDGRES_TLS_ISSUE_REQUEST_FILE=/var/lib/redgres/tls-issue.request$' <<<"$(redgres_domain_secret_env_defaults)"
+  grep -q '^REDGRES_TLS_ISSUE_RESULT_FILE=/var/lib/redgres-tls/issue.result$' <<<"$(redgres_domain_secret_env_defaults)"
   redgres_ensure_domain_secret_env "${env_file}"
   grep -q '^REDGRES_CLOUDFLARE_TOKEN_FILE=/var/lib/redgres/secrets/cloudflare-api-token$' "${env_file}"
   grep -q '^REDGRES_TUNNEL_TOKEN_FILE=/var/lib/redgres/secrets/cloudflared-tunnel-token$' "${env_file}"
@@ -2984,6 +3124,13 @@ fi
 
 tls_helper_rc=0
 (
+  # A host may have PostgreSQL. This test writes no file of its account and reloads no cluster.
+  mkdir -p "${tmpdir}/tls-helpers/systemd"
+  for helper in issue-tls.sh redgres-copy-certs.sh; do
+    grep -q '/usr/bin/getent passwd' "${deploy_dir}/systemd/${helper}" && grep -q 'command -v pg_ctlcluster' "${deploy_dir}/systemd/${helper}" || exit 1
+    sed -e 's#/usr/bin/getent passwd#/usr/bin/false#' -e 's#command -v pg_ctlcluster#false#' "${deploy_dir}/systemd/${helper}" >"${tmpdir}/tls-helpers/systemd/${helper}"
+  done
+  deploy_dir="${tmpdir}/tls-helpers"
   req="${tmpdir}/tls-issue.request"
   result="${tmpdir}/tls-issue.result"
   creds="${tmpdir}/certbot-dns.ini"
@@ -3167,6 +3314,9 @@ tls_helper_rc=0
     export REDGRES_CERTBOT_BIN="${fake_certbot_guard}"
     export REDGRES_TLS_TARGETS_FILE="${targets}"
   fi
+
+  # The real-OpenSSL block above recorded its own lineage.
+  printf '%s\n' "${tmpdir}/le-live/db.example.com-0001" >"${lineage_state}"
 
   # Malformed root state fails closed on the matching renewal path.
   printf '%s\n' 'pgbouncer=maybe' >"${targets}"

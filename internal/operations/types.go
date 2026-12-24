@@ -11,6 +11,10 @@ const (
 	TerminalRetention     = 30 * 24 * time.Hour
 	MaxTerminalOperations = 10000
 
+	// ResolveWindow bounds how long an operation whose outcome could not be
+	// established keeps its locks while Reconcile retries it.
+	ResolveWindow = 24 * time.Hour
+
 	ActionDuplicate Action = "postgres.database.duplicate"
 
 	StatusQueued        Status = "queued"
@@ -92,6 +96,8 @@ type Transition struct {
 	KeepLocks  bool
 }
 
+// ProbeOutcome reports objects this operation provably created. An object with
+// the same name but another origin is not reported.
 type ProbeOutcome struct {
 	CloneExists    bool
 	RoleExists     bool
@@ -112,5 +118,11 @@ type Store interface {
 	ListQueued(ctx context.Context) ([]Operation, error)
 	InsertQueued(ctx context.Context, op Operation, locks []ResourceLock) error
 	Transition(ctx context.Context, id string, change Transition) error
+	// SetPhase records progress of a running operation. Phases only move forward.
+	SetPhase(ctx context.Context, id string, phase Phase) error
+	// LockHeld reports whether any of the resources belongs to an unfinished operation.
+	LockHeld(ctx context.Context, locks []ResourceLock) (bool, error)
+	// Reconcile resolves every operation no worker is executing. The caller must
+	// not run it concurrently with a duplicate worker.
 	Reconcile(ctx context.Context, probe Probe, compensator Compensator, now time.Time) error
 }

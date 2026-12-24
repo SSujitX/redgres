@@ -37,7 +37,7 @@ func truncateCatalog() *postgresadmin.MemoryCatalog {
 }
 
 func truncateService(cat *postgresadmin.MemoryCatalog) *postgresadmin.Service {
-	return postgresadmin.NewService(cat, postgresadmin.NewPolicy(config.Config{PostgresDatabase: "postgres"}))
+	return signedInPostgres(cat, postgresadmin.NewPolicy(config.Config{PostgresDatabase: "postgres"}))
 }
 
 func truncateServer(t *testing.T, cat *postgresadmin.MemoryCatalog, enabled bool) *Server {

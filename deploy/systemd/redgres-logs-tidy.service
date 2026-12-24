@@ -1,0 +1,86 @@
+[Unit]
+Description=Keep the logs of this server within their limit
+Documentation=https://github.com/SSujitX/redgres
+# Both work on the same files. logrotate would give up for the day when it finds
+# them locked, so it waits for this job. The other way round the job leaves them
+# to its next run.
+Before=logrotate.service
+# The console could put something into its directory that ends a path unit. The
+# timer brings this one back, and those that have no timer of their own.
+Wants=redgres-logs-tidy.path cloudflared-redgres.path
+Wants=redgres-tls-issue.path redgres-bootstrap-ufw-remove.path
+# The path unit gives up for good when a start is refused, and the owner may
+# change the limit several times in a row.
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+# Runs as root. Do not write User=root, for the reason in redgres-backup.service.
+UMask=0077
+ExecStart=/opt/redgres/current/redgres logs tidy
+StandardOutput=journal
+StandardError=journal
+# What the command prints is a notice. What systemd says about every start and
+# end is less than that and stays out: this job must not fill the journal.
+SyslogLevel=notice
+LogLevelMax=notice
+TimeoutStartSec=15min
+TimeoutStopSec=30s
+KillMode=control-group
+
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+CPUWeight=20
+IOWeight=20
+OOMScoreAdjust=500
+MemoryMax=256M
+MemorySwapMax=0
+TasksMax=64
+
+# The logs belong to postgres and syslog. Root opens them without being their
+# owner, and gives the archives it makes the owner of the log.
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE
+NoNewPrivileges=true
+ProtectSystem=strict
+# Archives of syslog stand in /var/log itself. The journal and the logs of
+# PostgreSQL are below it.
+ReadWritePaths=/var/log
+ProtectHome=true
+# The right to open files of others would also open every secret on this server,
+# so those are not there. The whole state directory and not only log-limit: the
+# console could put a link in its place that keeps this unit from starting.
+# /var/lib/logrotate holds the file that logrotate locks.
+TemporaryFileSystem=/etc/redgres:ro /var/lib:ro
+BindReadOnlyPaths=-/var/lib/redgres -/var/lib/logrotate
+# Behind the sockets in /run are systemd, D-Bus and Docker, which do for root
+# whatever it asks. Only journald is left, to begin a new file.
+TemporaryFileSystem=/run:ro
+BindReadOnlyPaths=/run/systemd/journal
+BindPaths=-/run/log/journal
+InaccessiblePaths=-/etc/ssl/private -/etc/pki/tls/private -/etc/letsencrypt -/etc/ssh -/etc/cloudflared -/var/backups -/boot
+# SELinux lets nobody mount over these two, so redgres_install_unit leaves this line out there.
+InaccessiblePaths=-/etc/shadow -/etc/gshadow
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+PrivateIPC=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectProc=invisible
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallFilter=fchown
+SystemCallErrorNumber=EPERM

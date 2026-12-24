@@ -6,7 +6,7 @@
     <title>Redgres — Self-hosted PostgreSQL and Redis control plane</title>
     <meta
       name="description"
-      content="Self-hosted control plane for one PostgreSQL cluster and one Redis instance. Raw Ubuntu VPS install — not a hosted DBaaS like Supabase or Neon, not an ORM like Prisma or Drizzle."
+      content="The console for one PostgreSQL cluster and one Redis on your own Linux server."
     />
     <link rel="icon" type="image/png" sizes="128x128" href="/assets/redgres-favicon-light.png" />
     <link
@@ -16,26 +16,13 @@
       media="(prefers-color-scheme: dark)"
       href="/assets/redgres-favicon-dark.png"
     />
-    <meta name="theme-color" content="#f4f6f8" />
-    <script>
-      (function () {
-        try {
-          var stored = localStorage.getItem("redgres-theme");
-          var theme =
-            stored === "dark" || stored === "light"
-              ? stored
-              : window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
-                ? "dark"
-                : "light";
-          document.documentElement.dataset.theme = theme;
-          document.documentElement.style.colorScheme = theme;
-          var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) {
-            meta.setAttribute("content", theme === "dark" ? "#0e1217" : "#f4f6f8");
-          }
-        } catch (e) {}
-      })();
-    </script>
+    <meta name="theme-color" content="#f7f8fa" />
+    <link rel="preload" href="/src/fonts/red-hat-display-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/src/fonts/red-hat-text-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/src/fonts/red-hat-mono-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/assets/redgres-logo-light.png" as="image" />
+    <link rel="preload" href="/assets/redgres-logo-dark.png" as="image" />
+    <script src="/assets/theme-boot.15802570.js"></script>
   </head>
   <body>
     <div id="root"></div>

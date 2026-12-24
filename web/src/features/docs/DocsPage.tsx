@@ -1,194 +1,180 @@
-import { useEffect, useRef } from "react";
-import { docArticles, lookupDoc, type DocArticleId } from "./catalog";
+import { useEffect, useMemo, useRef } from "react";
+import Icon from "../../components/icons";
+import { articleBodies } from "./articles";
+import { DocsContext } from "./articleParts";
+import { docArticles, docGroups, lookupDoc, type DocArticle } from "./catalog";
 
 type DocsPageProps = {
   focusArticle?: string | null;
+  /** The heading or command to show in the article. */
+  focusPlace?: string | null;
   focusNonce?: number;
-  onSelectArticle: (id: string) => void;
+  onSelectArticle: (id: string, place?: string) => void;
   onBack: () => void;
+  /** Puts a command into the terminal, without running it. */
+  onTryCommand?: (text: string) => void;
 };
 
 export default function DocsPage({
   focusArticle = null,
+  focusPlace = null,
   focusNonce = 0,
   onSelectArticle,
   onBack,
+  onTryCommand,
 }: DocsPageProps) {
   const article = focusArticle ? lookupDoc(focusArticle) : undefined;
   const articleRef = useRef<HTMLElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  /** The article that was open, to return to its place in the list. */
+  const shown = useRef<string | null>(null);
+  const select = useRef(onSelectArticle);
+  select.current = onSelectArticle;
 
   useEffect(() => {
-    if (!article) {
+    if (article) {
+      shown.current = article.id;
+      showInList(listRef.current, article.id);
+      if (focusPlace && goTo(articleRef.current, focusPlace)) {
+        return;
+      }
+      articleRef.current?.focus({ preventScroll: true });
+      if (window.scrollY > 0) {
+        window.scrollTo(0, 0);
+      }
       return;
     }
-    articleRef.current?.focus();
-  }, [article, focusNonce]);
+    if (shown.current !== null) {
+      listRef.current?.querySelector<HTMLButtonElement>(`[data-article="${shown.current}"]`)?.focus();
+      shown.current = null;
+    }
+  }, [article, focusPlace, focusNonce]);
+
+  const context = useMemo(
+    () => ({
+      article: article?.id ?? null,
+      open: (id: string, place?: string) => select.current(id, place),
+      jump: (place: string) => void goTo(articleRef.current, place),
+      onTry: onTryCommand,
+    }),
+    [article, onTryCommand],
+  );
+
+  const Body = article ? articleBodies[article.id] : null;
+  const GroupTitle = article ? "h3" : "h2";
 
   return (
-    <article>
-      <header className="page-header">
-        <h1>Documentation</h1>
-        <p>Operator notes for this console. They describe what Redgres does today.</p>
-      </header>
-      <ul className={article ? "ledger-list ledger-list-inspecting" : "ledger-list"} aria-label="Articles">
-        {docArticles.map((item) => {
-          const selected = article?.id === item.id;
-          return (
-            <li key={item.id} className={selected ? "is-selected" : undefined}>
-              <button
-                type="button"
-                className={selected ? "ledger-item ledger-item-active" : "ledger-item"}
-                aria-current={selected ? "true" : undefined}
-                onClick={() => onSelectArticle(item.id)}
-              >
-                <span>{item.title}</span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-      {article ? (
-        <section ref={articleRef} className="detail-panel doc-article" aria-label="Article" tabIndex={-1}>
-          <p>
-            <button type="button" className="text-button" onClick={onBack}>
+    <DocsContext.Provider value={context}>
+      <article className={article ? "docs-page docs-page-reading" : "docs-page"}>
+        <div className="docs-index" ref={listRef}>
+          <header className="page-header">
+            {article ? <h2>Documentation</h2> : <h1>Documentation</h1>}
+            <p>How to use this console and look after this server, step by step.</p>
+          </header>
+          {docGroups.map((group) => (
+            <section key={group.id} className="docs-group">
+              <GroupTitle id={`docs-group-${group.id}`} className="docs-group-title">
+                {group.title}
+              </GroupTitle>
+              <ul className="docs-list" aria-labelledby={`docs-group-${group.id}`}>
+                {docArticles
+                  .filter((item) => item.group === group.id)
+                  .map((item) => (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        className="docs-link"
+                        data-article={item.id}
+                        aria-current={article?.id === item.id ? "true" : undefined}
+                        aria-labelledby={`doc-title-${item.id}`}
+                        aria-describedby={`doc-summary-${item.id}`}
+                        onClick={() => onSelectArticle(item.id)}
+                      >
+                        <span id={`doc-title-${item.id}`} className="docs-link-title">
+                          {item.title}
+                        </span>
+                        <span id={`doc-summary-${item.id}`} className="docs-link-summary">
+                          {item.summary}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+        {article && Body ? (
+          <section ref={articleRef} className="doc-article" aria-label="Article" tabIndex={-1}>
+            <button type="button" className="text-button quiet-button docs-back" onClick={onBack}>
+              <Icon name="arrow-left" size={16} />
               Back to documentation
             </button>
-          </p>
-          <h1>{article.title}</h1>
-          <ArticleBody id={article.id} />
-        </section>
+            <h1>{article.title}</h1>
+            {/* Opened again, it starts anew: a filter typed before must not hide the command Search leads to. */}
+            <Body key={`${article.id} ${focusNonce}`} />
+            <Neighbours article={article} onSelect={onSelectArticle} />
+          </section>
+        ) : null}
+      </article>
+    </DocsContext.Provider>
+  );
+}
+
+/** The articles before and after this one, in the order of the contents. */
+function Neighbours({ article, onSelect }: { article: DocArticle; onSelect: (id: string) => void }) {
+  const at = docArticles.indexOf(article);
+  const previous = docArticles[at - 1];
+  const next = docArticles[at + 1];
+  return (
+    <nav className="doc-neighbours" aria-label="More articles">
+      {previous ? (
+        <button type="button" onClick={() => onSelect(previous.id)}>
+          <span>Previous</span> <b>{previous.title}</b>
+        </button>
       ) : null}
-    </article>
+      {next ? (
+        <button type="button" className="doc-next" onClick={() => onSelect(next.id)}>
+          <span>Next</span> <b>{next.title}</b>
+        </button>
+      ) : null}
+    </nav>
   );
 }
 
-function ArticleBody({ id }: { id: DocArticleId }) {
-  switch (id) {
-    case "using-search":
-      return <UsingSearchArticle />;
-    case "postgres-databases":
-      return <PostgresDatabasesArticle />;
-    case "redis-acl-users":
-      return <RedisAclUsersArticle />;
-    case "credentials":
-      return <CredentialsArticle />;
+function goTo(root: HTMLElement | null, place: string): boolean {
+  const target = root?.querySelector<HTMLElement>(`[id="${place}"]`);
+  if (!target) {
+    return false;
   }
+  target.focus({ preventScroll: true });
+  target.scrollIntoView?.({ block: "start" });
+  if (target.matches(".doc-command")) {
+    markFound(root, target);
+  }
+  return true;
 }
 
-function UsingSearchArticle() {
-  return (
-    <>
-      <p>
-        Search finds pages, project databases, Redis ACL users, and these notes. It is read-only discovery. It does
-        not run drop, truncate, delete, reveal, or rotate, and it never shows passwords.
-      </p>
-      <h2>Open the palette</h2>
-      <ul>
-        <li>Use Search in the topbar.</li>
-        <li>Press / or Ctrl/Cmd+K when you are not typing in a field.</li>
-      </ul>
-      <h2>How results are grouped</h2>
-      <ul>
-        <li>PostgreSQL databases — manageable names from the server.</li>
-        <li>Redis ACL users — non-protected usernames from the server.</li>
-        <li>Navigation — pages in this console, filtered in the browser.</li>
-        <li>Documentation — this catalog’s landing page plus matching articles, filtered in the browser.</li>
-      </ul>
-      <p>Use the arrow keys to move through hits, then Enter to open one. Close search returns focus to Search.</p>
-    </>
-  );
+/** One of the last commands cannot scroll to the top, so what was found is marked until the next press. */
+function markFound(root: HTMLElement | null, target: HTMLElement) {
+  const clear = () => root?.querySelector("[data-found]")?.removeAttribute("data-found");
+  clear();
+  target.setAttribute("data-found", "");
+  document.addEventListener("pointerdown", clear, { once: true, capture: true });
 }
 
-function PostgresDatabasesArticle() {
-  return (
-    <>
-      <p>
-        The Databases page lists manageable project databases. Templates and other protected names are omitted. Select
-        a row to inspect owner, size, connections, tables, and rows.
-      </p>
-      <h2>Inspect tables and rows</h2>
-      <p>
-        Open a table to page through rows. Search within a table is optional and bounded. Changing the selected
-        database clears the table and row view.
-      </p>
-      <h2>Create and credentials</h2>
-      <p>
-        Create database is a page-header action. Redgres generates the project password and saves it in the encrypted
-        vault. After create, a ticket shows the password in this session. Reveal can show a saved password again later
-        from the inspector.
-      </p>
-      <h2>Inspector actions</h2>
-      <ul>
-        <li>Reveal — when a vault entry exists.</li>
-        <li>Rotate — issues a new password and saves it. Update every application.</li>
-        <li>
-          Duplicate — copies the database. Active connections to the source are terminated. When the operation
-          finishes, use Reveal if you need the new password.
-        </li>
-        <li>
-          Truncate, Drop, and Delete selected rows — danger actions. They stay off until enabled on the server, and
-          they require typed confirmation plus the owner password.
-        </li>
-      </ul>
-      <p>
-        Search never runs those mutations. Security overview is a separate diagnostic page; it does not reveal or
-        rotate.
-      </p>
-    </>
-  );
-}
+/** The list fades out over its last lines, as far as there is more below, and at most this far (components.css). */
+const fade = 40;
 
-function RedisAclUsersArticle() {
-  return (
-    <>
-      <p>
-        The ACL users page lists Redis ACL users. Protected names are listed and inspectable but cannot be changed
-        here.
-      </p>
-      <h2>Create</h2>
-      <p>
-        Create ACL user from the page header. Choose a username, a key prefix, and a permission preset: Cache
-        read/write, Read only, Queue/worker, or Custom from the tested command allow-list. Redgres always creates the
-        user enabled.
-      </p>
-      <p>
-        A successful create opens a one-time ticket. Redgres cannot show that Redis password again; rotate to issue a
-        new one.
-      </p>
-      <h2>Inspector</h2>
-      <ul>
-        <li>Enable or disable the user.</li>
-        <li>Edit permissions to change prefix and grants. The password is unchanged.</li>
-        <li>Rotate to issue a new password in a one-time ticket.</li>
-        <li>
-          Delete requires typing the username and the owner password. Existing connections for that user end; keys are
-          not deleted.
-        </li>
-      </ul>
-      <p>Permission presets is a nested page that shows the named command sets. It does not change users.</p>
-    </>
-  );
-}
-
-function CredentialsArticle() {
-  return (
-    <>
-      <p>
-        PostgreSQL project passwords are stored in the encrypted vault. Reveal shows a saved password again. Rotate
-        replaces it; the previous password stops working, so update every application.
-      </p>
-      <p>
-        Redis create and rotate show the password only in that ticket. There is no Redis reveal. If the ticket is
-        dismissed, rotate again.
-      </p>
-      <ul>
-        <li>Tickets stay in this browser tab’s memory.</li>
-        <li>Dismiss the ticket, leave the page, or log out to clear it.</li>
-        <li>Redgres does not write passwords to browser storage.</li>
-      </ul>
-      <p>
-        Copied values remain in the operating system clipboard outside Redgres. Do not paste passwords into Search.
-      </p>
-    </>
-  );
+/** Beside an article the contents scroll on their own. The page itself must not move. */
+function showInList(list: HTMLElement | null, id: string) {
+  const entry = list?.querySelector<HTMLElement>(`[data-article="${id}"]`);
+  if (!list || !entry || list.scrollHeight <= list.clientHeight) {
+    return;
+  }
+  const view = list.getBoundingClientRect();
+  const box = entry.getBoundingClientRect();
+  const below = list.scrollHeight - list.clientHeight - list.scrollTop;
+  if (box.top < view.top || box.bottom > view.bottom - Math.min(fade, below)) {
+    list.scrollTop += box.top - view.top - view.height / 3;
+  }
 }

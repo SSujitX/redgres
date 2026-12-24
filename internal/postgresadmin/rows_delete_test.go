@@ -35,31 +35,31 @@ func TestPrimaryKeySQLUsesInformationSchema(t *testing.T) {
 }
 
 func TestFormatDeleteRowsSQLQuotesIdentifiers(t *testing.T) {
-	got, err := formatDeleteRowsSQL("public", "items", "id", 2)
+	got, err := formatDeleteRowsSQL("public", "items", "id", "OPERATOR(pg_catalog.=)", 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `DELETE FROM "public"."items" WHERE "id" IN ($1, $2)`
+	want := `DELETE FROM "public"."items" WHERE "id" OPERATOR(pg_catalog.=) $1 OR "id" OPERATOR(pg_catalog.=) $2`
 	if got != want {
 		t.Fatalf("got %s want %s", got, want)
 	}
-	hyphen, err := formatDeleteRowsSQL("public", "items", "user-data", 1)
+	hyphen, err := formatDeleteRowsSQL("public", "items", "user-data", "OPERATOR(pg_catalog.=)", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(hyphen, `"user-data"`) || strings.Contains(hyphen, "::regclass") {
 		t.Fatalf("got %s", hyphen)
 	}
-	if _, err := formatDeleteRowsSQL("public", "items", "", 1); err == nil {
+	if _, err := formatDeleteRowsSQL("public", "items", "", "=", 1); err == nil {
 		t.Fatal("empty PK must fail closed")
 	}
-	if _, err := formatDeleteRowsSQL("public", "items", "a\x00b", 1); err == nil {
+	if _, err := formatDeleteRowsSQL("public", "items", "a\x00b", "=", 1); err == nil {
 		t.Fatal("NUL PK must fail closed")
 	}
-	if _, err := formatDeleteRowsSQL("public", "items", "id", 0); err == nil {
+	if _, err := formatDeleteRowsSQL("public", "items", "id", "=", 0); err == nil {
 		t.Fatal("zero values must fail")
 	}
-	if _, err := formatDeleteRowsSQL("public", "items", "id", MaxRowDeleteValues+1); err == nil {
+	if _, err := formatDeleteRowsSQL("public", "items", "id", "=", MaxRowDeleteValues+1); err == nil {
 		t.Fatal("over cap must fail")
 	}
 }
@@ -140,7 +140,7 @@ func TestServiceDeleteRowsProtectedNoDML(t *testing.T) {
 
 func TestServiceDeleteRowsNoPKNoDML(t *testing.T) {
 	cat := itemsCatalog()
-	svc := NewService(cat, NewPolicy(config.Config{}))
+	svc := signedIn(cat, NewPolicy(config.Config{}))
 	_, err := svc.DeleteRows(context.Background(), "project_a", "public", "no_pk", []any{"1"})
 	var field FieldError
 	if !errors.As(err, &field) || field.Field != "primary_key" || field.Message != missingSingleColumnPKMessage {
@@ -153,7 +153,7 @@ func TestServiceDeleteRowsNoPKNoDML(t *testing.T) {
 
 func TestServiceDeleteRowsCompositeNoDML(t *testing.T) {
 	cat := itemsCatalog()
-	svc := NewService(cat, NewPolicy(config.Config{}))
+	svc := signedIn(cat, NewPolicy(config.Config{}))
 	_, err := svc.DeleteRows(context.Background(), "project_a", "public", "composite", []any{"1"})
 	var field FieldError
 	if !errors.As(err, &field) || field.Field != "primary_key" {
@@ -166,7 +166,7 @@ func TestServiceDeleteRowsCompositeNoDML(t *testing.T) {
 
 func TestServiceDeleteRowsSuccess(t *testing.T) {
 	cat := itemsCatalog()
-	svc := NewService(cat, NewPolicy(config.Config{}))
+	svc := signedIn(cat, NewPolicy(config.Config{}))
 	n, err := svc.DeleteRows(context.Background(), "project_a", "public", "items", []any{"1", "2"})
 	if err != nil {
 		t.Fatal(err)
@@ -182,7 +182,7 @@ func TestServiceDeleteRowsSuccess(t *testing.T) {
 func TestServiceDeleteRowsMapsCanaryErrors(t *testing.T) {
 	cat := itemsCatalog()
 	cat.DeleteRowsErr = errors.New("postgresql://canary:secret@127.0.0.1/db")
-	svc := NewService(cat, NewPolicy(config.Config{}))
+	svc := signedIn(cat, NewPolicy(config.Config{}))
 	_, err := svc.DeleteRows(context.Background(), "project_a", "public", "items", []any{"1"})
 	if !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("err = %v", err)

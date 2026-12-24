@@ -1,3 +1,5 @@
+import { displayText } from "../text/displayText";
+
 export type ApiErrorBody = {
   error?: { code?: string; message?: string; fields?: Record<string, string> };
   request_id?: string;
@@ -19,6 +21,7 @@ type InternalApiRequestInit = ApiRequestInit & {
 
 const csrfHashInvalidMessage = "CSRF token is invalid";
 const sessionPath = "/api/v1/session";
+const loginPath = "/api/v1/auth/login";
 
 const csrfListeners = new Set<(csrf: string) => void>();
 
@@ -33,6 +36,43 @@ function publishCsrf(csrf: string): void {
   for (const listener of csrfListeners) {
     listener(csrf);
   }
+}
+
+const sessionExpiredListeners = new Set<() => void>();
+
+/** Notified when the server no longer accepts this browser's session. */
+export function subscribeSessionExpired(listener: () => void): () => void {
+  sessionExpiredListeners.add(listener);
+  return () => {
+    sessionExpiredListeners.delete(listener);
+  };
+}
+
+function publishSessionExpired(): void {
+  for (const listener of sessionExpiredListeners) {
+    listener();
+  }
+}
+
+const answerListeners = new Set<(answered: boolean) => void>();
+
+/** Notified of every request: whether the server answered it, whatever it said. */
+export function subscribeAnswers(listener: (answered: boolean) => void): () => void {
+  answerListeners.add(listener);
+  return () => {
+    answerListeners.delete(listener);
+  };
+}
+
+function publishAnswer(answered: boolean): void {
+  for (const listener of answerListeners) {
+    listener(answered);
+  }
+}
+
+/** While Redgres is away, the tunnel in front of it answers in its place, with a page of its own. */
+export function isAnswer(result: ApiResult<unknown>): boolean {
+  return result.status < 502 || (result.body as ApiErrorBody | null)?.error !== undefined;
 }
 
 function headerGet(headers: Headers, name: string): string | null {
@@ -53,6 +93,9 @@ async function refreshSessionCsrf(): Promise<string | null> {
     credentials: "same-origin",
     headers: { Accept: "application/json" },
   });
+  if (response.status === 401) {
+    publishSessionExpired();
+  }
   if (response.status !== 200) {
     return null;
   }
@@ -86,6 +129,12 @@ export async function apiRequest<T>(
     ...rest,
     credentials: "same-origin",
     headers,
+  }).catch((reason: unknown) => {
+    // A request that was taken back says nothing about the server.
+    if (!init.signal?.aborted) {
+      publishAnswer(false);
+    }
+    throw reason;
   });
   let body = {} as T;
   try {
@@ -98,6 +147,10 @@ export async function apiRequest<T>(
     body,
     retryAfter: headerGet(response.headers, "Retry-After"),
   };
+  publishAnswer(isAnswer(result));
+  if (result.status === 401 && path !== sessionPath && path !== loginPath) {
+    publishSessionExpired();
+  }
   if (!csrfRetried && path !== sessionPath && isCsrfHashInvalid(result.status, result.body)) {
     const nextCsrf = await refreshSessionCsrf();
     if (nextCsrf) {
@@ -107,10 +160,37 @@ export async function apiRequest<T>(
   return result;
 }
 
+/** Nobody answered, or something did that is not Redgres. */
+export const noAnswer = "Redgres did not answer.";
+export const sessionExpired = "Your session has expired. Sign in again to continue.";
+
+/** What the server says about a part it cannot reach, and what the owner would say. */
+const causes: Record<string, string> = {
+  "PostgreSQL is unavailable.": "PostgreSQL did not answer.",
+  "Redis is unavailable.": "Redis did not answer.",
+  "Control-plane storage is unavailable.": "Redgres could not reach its own data.",
+  "Backup status is unavailable.": "Redgres could not read the result of the last backup.",
+  "The logs of this server are unavailable.": "Redgres could not read the logs.",
+};
+
 export function errorMessage(body: ApiErrorBody, fallback: string): string {
   const message = body.error?.message;
-  if (typeof message === "string" && message !== "") {
-    return message;
+  // A refusal can carry the name of a column or a key.
+  const text = typeof message === "string" && message !== "" ? displayText(message) : fallback;
+  const sentence = /[.!?…]$/.test(text) ? text : `${text}.`;
+  // To try again is what the button beside it says.
+  return causes[sentence] ?? sentence.replace(/ Try again\.$/, "");
+}
+
+/**
+ * Why something is not shown: what is wrong, and what that means. `missing` ends the sentence, such as
+ * "the databases cannot be listed". Without a result nobody answered.
+ */
+export function loadMessage(result: ApiResult<unknown> | null, missing: string): string {
+  if (result?.status === 401) {
+    return sessionExpired;
   }
-  return fallback;
+  const said = result && isAnswer(result) ? (result.body as ApiErrorBody | null)?.error?.message : "";
+  const reason = said ? errorMessage({ error: { message: said } }, "") : noAnswer;
+  return reason === noAnswer || Object.values(causes).includes(reason) ? `${reason.slice(0, -1)}, so ${missing}.` : reason;
 }

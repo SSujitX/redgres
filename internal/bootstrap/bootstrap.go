@@ -10,6 +10,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sync"
@@ -40,6 +41,7 @@ type Listener struct {
 	closeErr  error
 
 	sqlitePath string
+	sources    []netip.Prefix
 }
 
 // New prepares a bootstrap listener. A non-positive ttl falls back to
@@ -78,6 +80,9 @@ func (l *Listener) Start() error {
 	}
 	l.listener = ln
 	l.addr = ln.Addr().String()
+	if len(l.sources) > 0 {
+		ln = sourceFilter{Listener: ln, allowed: l.sources}
+	}
 	sqlitePath := l.sqlitePath
 	// Arm the timer only now that the port is open: the exposure window is the
 	// port-open window. The timer is stored under mu so the callback observes a
@@ -89,6 +94,52 @@ func (l *Listener) Start() error {
 	})
 	go func() { _ = l.server.Serve(ln) }()
 	return nil
+}
+
+// Restrict limits the listener to these sources plus loopback. It is a second
+// lock behind the host firewall, which a server may not have at all. Call it
+// before Start; no sources means unrestricted.
+func (l *Listener) Restrict(sources []netip.Prefix) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.sources = sources
+}
+
+// sourceFilter drops connections by TCP peer address, before any HTTP parsing
+// and before a header could claim a different client.
+type sourceFilter struct {
+	net.Listener
+	allowed []netip.Prefix
+}
+
+func (f sourceFilter) Accept() (net.Conn, error) {
+	for {
+		conn, err := f.Listener.Accept()
+		if err != nil {
+			return nil, err
+		}
+		if f.permits(conn.RemoteAddr()) {
+			return conn, nil
+		}
+		_ = conn.Close()
+	}
+}
+
+func (f sourceFilter) permits(remote net.Addr) bool {
+	tcp, ok := remote.(*net.TCPAddr)
+	if !ok {
+		return false
+	}
+	ip := tcp.AddrPort().Addr().Unmap().WithZone("")
+	if ip.IsLoopback() {
+		return true
+	}
+	for _, prefix := range f.allowed {
+		if prefix.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 const (

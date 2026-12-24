@@ -11,6 +11,7 @@ Cloudflare Tunnel is suitable for private browser applications, while ordinary P
 
 - Browser applications bind loopback only and use Cloudflare Tunnel + Access.
 - PostgreSQL (`db...:5432/6432`) and Redis (`rs...:6380`) use DNS-only records with end-to-end TLS, authentication, and firewall rules.
+- PostgreSQL opens only when the owner opens it, for the addresses they list ([ADR-019](ADR-019-database-access-from-other-computers.md)). Redis stays on loopback in this release.
 - Certbot DNS certificates serve raw database protocols; Cloudflare provides browser HTTPS.
 
 ## Consequences

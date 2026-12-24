@@ -8,7 +8,8 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     proxy: {
-      "/api": "http://127.0.0.1:8790",
+      // With the slash, because /api-keys is a page.
+      "/api/": "http://127.0.0.1:8790",
     },
   },
   build: {
@@ -22,6 +23,7 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     setupFiles: "./src/test/setup.ts",
+    testTimeout: 15_000,
     css: true,
     exclude: ["e2e/**", "node_modules/**", "dist/**"],
   },

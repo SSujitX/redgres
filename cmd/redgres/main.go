@@ -39,13 +39,41 @@ func main() {
 		}
 		return
 	}
+	if len(args) > 0 && args[0] == "terminal" {
+		if err := runTerminal(args[1:]); err != nil {
+			os.Stderr.WriteString(err.Error() + "\n")
+			os.Exit(1)
+		}
+		return
+	}
+	if len(args) > 0 && args[0] == "logs" {
+		if err := runLogs(args[1:]); err != nil {
+			os.Stderr.WriteString(err.Error() + "\n")
+			os.Exit(1)
+		}
+		return
+	}
+	if len(args) > 0 && args[0] == "care" {
+		if err := runCare(args[1:]); err != nil {
+			os.Stderr.WriteString(err.Error() + "\n")
+			os.Exit(1)
+		}
+		return
+	}
+	if len(args) > 0 && args[0] == "access" {
+		if err := runAccess(args[1:]); err != nil {
+			os.Stderr.WriteString(err.Error() + "\n")
+			os.Exit(1)
+		}
+		return
+	}
 	if len(args) > 0 && (args[0] == "version" || args[0] == "--version" || args[0] == "-V") {
 		os.Stdout.WriteString(buildinfo.Version + "\n")
 		return
 	}
 	if len(args) > 0 && (args[0] == "serve" || args[0] == "help" || args[0] == "-h" || args[0] == "--help") {
 		if args[0] != "serve" {
-			os.Stderr.WriteString("usage: redgres [serve | create-owner | backup | version] [flags]\n")
+			os.Stderr.WriteString("usage: redgres [serve | create-owner | backup run | backup status | terminal on | terminal off | terminal status | logs serve | logs tidy | care run | access apply | access close | version] [flags]\n")
 			os.Exit(2)
 		}
 		args = args[1:]
@@ -56,10 +84,25 @@ func main() {
 	}
 }
 
+// refuseServeAsRoot keeps a console that somebody starts by hand as root out of
+// files that the service can exchange, and from being a web server with all rights.
+func refuseServeAsRoot(statePath string) error {
+	controlled, err := serviceControls(statePath)
+	if controlled {
+		return errors.New("redgres serve does not run as root on this server. Start the service: systemctl start redgres")
+	}
+	return err
+}
+
 func run(args []string) error {
 	cfg, err := config.Load(args)
 	if err != nil {
 		return err
+	}
+	if cfg.Production() {
+		if err := refuseServeAsRoot(cfg.SQLitePath); err != nil {
+			return err
+		}
 	}
 
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: parseLevel(cfg.LogLevel)}))
@@ -100,6 +143,11 @@ func run(args []string) error {
 
 	api := httpapi.New(cfg, db, assets, log, pg, rd)
 	handler := api.Handler()
+	api.WriteLogLimit()
+	go api.KeepAuditLogShort(ctx)
+	go api.KeepAccessAudited(ctx)
+	go api.KeepServerHistory(ctx)
+	go api.WatchServerCare(ctx)
 	startToolGates(cfg, api.ToolStore(), api.ConsoleOrigin(), log)
 
 	srv := &http.Server{
@@ -121,6 +169,15 @@ func run(args []string) error {
 	if cfg.BootstrapAddress != "" && !bootstrap.MarkerPresent(cfg.SQLitePath) {
 		bootstrapLn := bootstrap.New(handler, cfg.BootstrapAddress, cfg.BootstrapTTL)
 		bootstrapLn.SetSQLitePath(cfg.SQLitePath)
+		sources, err := cfg.BootstrapSources()
+		if err != nil {
+			_ = srv.Close()
+			return err
+		}
+		bootstrapLn.Restrict(sources)
+		if len(sources) == 0 {
+			log.Warn("bootstrap accepts any source address; only the host firewall limits it (set REDGRES_BOOTSTRAP_ALLOW_FROM)")
+		}
 		defer bootstrapLn.Close()
 		if err := bootstrapLn.Start(); err != nil {
 			_ = srv.Close()
@@ -149,8 +206,21 @@ func run(args []string) error {
 	}
 }
 
+// reconcileInterval spaces the retries of duplicates whose outcome is still unknown.
+const reconcileInterval = 30 * time.Second
+
+// pollQueuedDuplicates is the only duplicate worker. Reconcile runs on the same
+// goroutine, so every row it finds running or compensating is really orphaned.
 func pollQueuedDuplicates(ctx context.Context, store operations.Store, pg *postgresadmin.Service, auditor postgresadmin.DuplicateAuditor, log *slog.Logger) {
+	probe, compensator := postgresadmin.NewDuplicateProbe(pg), postgresadmin.NewDuplicateCompensator(pg)
+	reconciled := time.Now()
 	run := func() {
+		if time.Since(reconciled) >= reconcileInterval {
+			if err := store.Reconcile(ctx, probe, compensator, time.Now().UTC()); err != nil && ctx.Err() == nil {
+				log.Error("duplicate recovery did not finish")
+			}
+			reconciled = time.Now()
+		}
 		if err := postgresadmin.RunQueuedDuplicates(ctx, store, pg, auditor); err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			log.Error("duplicate worker did not finish")
 		}

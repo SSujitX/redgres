@@ -1,0 +1,59 @@
+Calculating upgrade...
+The following NEW packages will be installed:
+  libapparmor1 libsystemd-shared systemd
+The following packages will be upgraded:
+  base-files libc-bin libc-l10n libc6 libgssapi-krb5-2 libk5crypto3 libkrb5-3
+  libkrb5support0 libpq5 libssl3t64 libzstd1 locales login.defs openssl
+  openssl-provider-legacy passwd postgresql-17 postgresql-client-17
+  postgresql-client-common postgresql-common zlib1g zstd
+22 upgraded, 3 newly installed, 0 to remove and 0 not upgraded.
+Inst libc6 [2.41-12+deb13u4] (2.41-12+deb13u6 Debian-Security:13/stable-security [amd64])
+Conf libc6 (2.41-12+deb13u6 Debian-Security:13/stable-security [amd64])
+Inst base-files [13.8+deb13u7] (13.8+deb13u8 Debian:13.8/stable [amd64])
+Conf base-files (13.8+deb13u8 Debian:13.8/stable [amd64])
+Inst libc-bin [2.41-12+deb13u4] (2.41-12+deb13u6 Debian-Security:13/stable-security [amd64])
+Conf libc-bin (2.41-12+deb13u6 Debian-Security:13/stable-security [amd64])
+Inst openssl-provider-legacy [3.5.7-1~deb13u3] (3.5.10-1~deb13u1 Debian-Security:13/stable-security [amd64])
+Conf openssl-provider-legacy (3.5.10-1~deb13u1 Debian-Security:13/stable-security [amd64])
+Inst libzstd1 [1.5.7+dfsg-1] (1.5.7+dfsg-1+deb13u1 Debian-Security:13/stable-security [amd64])
+Conf libzstd1 (1.5.7+dfsg-1+deb13u1 Debian-Security:13/stable-security [amd64])
+Inst zlib1g [1:1.3.dfsg+really1.3.1-1+b1] (1:1.3.dfsg+really1.3.1-1+deb13u1 Debian:13.8/stable, Debian-Security:13/stable-security [amd64])
+Conf zlib1g (1:1.3.dfsg+really1.3.1-1+deb13u1 Debian:13.8/stable, Debian-Security:13/stable-security [amd64])
+Inst libssl3t64 [3.5.7-1~deb13u3] (3.5.10-1~deb13u1 Debian-Security:13/stable-security [amd64])
+Conf libssl3t64 (3.5.10-1~deb13u1 Debian-Security:13/stable-security [amd64])
+Inst libsystemd-shared (257.13-1~deb13u1 Debian:13.8/stable [amd64])
+Inst libapparmor1 (4.1.0-1 Debian:13.8/stable [amd64])
+Conf libsystemd-shared (257.13-1~deb13u1 Debian:13.8/stable [amd64])
+Inst systemd (257.13-1~deb13u1 Debian:13.8/stable [amd64])
+Inst postgresql-common [293.pgdg13+1] (297.pgdg13+1 PostgreSQL for Debian/Ubuntu repository:trixie-pgdg [all]) []
+Inst postgresql-client-common [293.pgdg13+1] (297.pgdg13+1 PostgreSQL for Debian/Ubuntu repository:trixie-pgdg [all])
+Inst login.defs [1:4.17.4-2] (1:4.17.5-0+deb13u1 Debian-Security:13/stable-security [all])
+Conf login.defs (1:4.17.5-0+deb13u1 Debian-Security:13/stable-security [all])
+Inst passwd [1:4.17.4-2] (1:4.17.5-0+deb13u1 Debian-Security:13/stable-security [amd64])
+Conf passwd (1:4.17.5-0+deb13u1 Debian-Security:13/stable-security [amd64])
+Inst libc-l10n [2.41-12+deb13u4] (2.41-12+deb13u6 Debian-Security:13/stable-security [all])
+Inst locales [2.41-12+deb13u4] (2.41-12+deb13u6 Debian-Security:13/stable-security [all])
+Inst libk5crypto3 [1.21.3-5+deb13u1] (1.21.3-5+deb13u2 Debian-Security:13/stable-security [amd64]) []
+Inst libgssapi-krb5-2 [1.21.3-5+deb13u1] (1.21.3-5+deb13u2 Debian-Security:13/stable-security [amd64]) []
+Inst libkrb5support0 [1.21.3-5+deb13u1] (1.21.3-5+deb13u2 Debian-Security:13/stable-security [amd64]) [libkrb5-3:amd64 ]
+Inst libkrb5-3 [1.21.3-5+deb13u1] (1.21.3-5+deb13u2 Debian-Security:13/stable-security [amd64])
+Inst libpq5 [18.6-1.pgdg13+2] (19.0-2.pgdg13+1 PostgreSQL for Debian/Ubuntu repository:trixie-pgdg [amd64])
+Inst openssl [3.5.7-1~deb13u3] (3.5.10-1~deb13u1 Debian-Security:13/stable-security [amd64])
+Inst postgresql-client-17 [17.11-1.pgdg13+2] (17.12-1.pgdg13+1 PostgreSQL for Debian/Ubuntu repository:trixie-pgdg [amd64])
+Inst postgresql-17 [17.11-1.pgdg13+2] (17.12-1.pgdg13+1 PostgreSQL for Debian/Ubuntu repository:trixie-pgdg [amd64])
+Inst zstd [1.5.7+dfsg-1] (1.5.7+dfsg-1+deb13u1 Debian-Security:13/stable-security [amd64])
+Conf libapparmor1 (4.1.0-1 Debian:13.8/stable [amd64])
+Conf systemd (257.13-1~deb13u1 Debian:13.8/stable [amd64])
+Conf postgresql-common (297.pgdg13+1 PostgreSQL for Debian/Ubuntu repository:trixie-pgdg [all])
+Conf postgresql-client-common (297.pgdg13+1 PostgreSQL for Debian/Ubuntu repository:trixie-pgdg [all])
+Conf libc-l10n (2.41-12+deb13u6 Debian-Security:13/stable-security [all])
+Conf locales (2.41-12+deb13u6 Debian-Security:13/stable-security [all])
+Conf libk5crypto3 (1.21.3-5+deb13u2 Debian-Security:13/stable-security [amd64])
+Conf libgssapi-krb5-2 (1.21.3-5+deb13u2 Debian-Security:13/stable-security [amd64])
+Conf libkrb5support0 (1.21.3-5+deb13u2 Debian-Security:13/stable-security [amd64])
+Conf libkrb5-3 (1.21.3-5+deb13u2 Debian-Security:13/stable-security [amd64])
+Conf libpq5 (19.0-2.pgdg13+1 PostgreSQL for Debian/Ubuntu repository:trixie-pgdg [amd64])
+Conf openssl (3.5.10-1~deb13u1 Debian-Security:13/stable-security [amd64])
+Conf postgresql-client-17 (17.12-1.pgdg13+1 PostgreSQL for Debian/Ubuntu repository:trixie-pgdg [amd64])
+Conf postgresql-17 (17.12-1.pgdg13+1 PostgreSQL for Debian/Ubuntu repository:trixie-pgdg [amd64])
+Conf zstd (1.5.7+dfsg-1+deb13u1 Debian-Security:13/stable-security [amd64])

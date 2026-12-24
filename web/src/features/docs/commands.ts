@@ -1,0 +1,1379 @@
+import type { ServerSystem } from "../../serverSystem";
+import { firewallLog, rhelCommands } from "./commandsRhel";
+
+/**
+ * Every server command of the documentation, as data. The articles, the page "All commands" and
+ * the terminal read this list with commandsFor. Each text is typed in a root shell, exactly as it stands here.
+ * Words in capitals are placeholders, and the note explains them.
+ */
+export type CommandEffect = "changes" | "stops";
+
+export type CommandGroupId =
+  | "services"
+  | "logs"
+  | "postgres"
+  | "pgbouncer"
+  | "redis"
+  | "backups"
+  | "restore"
+  | "domain"
+  | "network"
+  | "updates"
+  | "sign-in"
+  | "terminal"
+  | "health"
+  | "files";
+
+export type ServerCommand = {
+  id: string;
+  group: CommandGroupId;
+  title: string;
+  text: string;
+  /** What to expect, what a placeholder stands for, and what an effect means. */
+  note?: string;
+  /** Missing for a command that only reads. */
+  effect?: CommandEffect;
+  /** Typed over SSH: it turns the terminal on, or removes what the terminal runs in. */
+  overSsh?: true;
+};
+
+export const commandGroups: readonly { id: CommandGroupId; title: string }[] = [
+  { id: "services", title: "Services" },
+  { id: "logs", title: "Logs" },
+  { id: "postgres", title: "PostgreSQL" },
+  { id: "pgbouncer", title: "PgBouncer" },
+  { id: "redis", title: "Redis" },
+  { id: "backups", title: "Backups" },
+  { id: "restore", title: "Restore" },
+  { id: "domain", title: "Domain and certificates" },
+  { id: "network", title: "Network and firewall" },
+  { id: "updates", title: "Updates and removal" },
+  { id: "sign-in", title: "Sign-in and passwords" },
+  { id: "terminal", title: "Terminal" },
+  { id: "health", title: "Server health" },
+  { id: "files", title: "Files and settings" },
+];
+
+const psql = "runuser -u postgres -- psql -P pager=off";
+const redisCli = 'REDISCLI_AUTH="$(cat /etc/redgres/redis.pass)" docker exec -e REDISCLI_AUTH redgres-redis redis-cli';
+const poolerSql =
+  'PGPASSWORD="$(cat /etc/redgres/postgres.pass)" psql -h 127.0.0.1 -p 6432 -U redgres_admin -d pgbouncer -P pager=off -c';
+const raw = "https://raw.githubusercontent.com/SSujitX/redgres/master";
+
+/** As they are typed on Ubuntu and Debian. */
+const debianCommands: readonly ServerCommand[] = [
+  /* ---------------------------------------------------------- Services */
+  {
+    id: "services-list",
+    group: "services",
+    title: "List every service of Redgres and its state",
+    text: "systemctl list-units --all --no-pager 'redgres*' 'cloudflared-redgres*' 'postgresql@*' 'pgbouncer*' 'docker.service'",
+    note: "“active” is good. The backup and the certificate service are “inactive” between two runs, which is normal.",
+  },
+  {
+    id: "services-containers",
+    group: "services",
+    title: "List the containers: Redis, pgAdmin and Redis Insight",
+    text: "docker ps --all --filter name=redgres-",
+    note: "The column STATUS must begin with “Up”.",
+  },
+  {
+    id: "services-failed",
+    group: "services",
+    title: "Show services that failed",
+    text: "systemctl --failed --no-pager",
+    note: "“0 loaded units listed” means that nothing failed.",
+  },
+  {
+    id: "redgres-status",
+    group: "services",
+    title: "Is the console running?",
+    text: "systemctl status redgres.service --no-pager",
+  },
+  {
+    id: "redgres-health",
+    group: "services",
+    title: "Does the console answer?",
+    text: "curl -fsS http://127.0.0.1:8790/api/v1/healthz",
+    note: "Any answer without an error is good.",
+  },
+  {
+    id: "redgres-version",
+    group: "services",
+    title: "Which version of Redgres is running?",
+    text: "/opt/redgres/current/redgres version",
+  },
+  {
+    id: "redgres-restart",
+    group: "services",
+    title: "Restart the console",
+    text: "systemctl restart redgres.service",
+    effect: "stops",
+    note: "The console is away for a few seconds. PostgreSQL, PgBouncer and Redis go on, and so do your applications.",
+  },
+  {
+    id: "redgres-stop",
+    group: "services",
+    title: "Stop the console",
+    text: "systemctl stop redgres.service",
+    effect: "stops",
+    note: "Nobody can open the console until you start it again over SSH. The databases go on.",
+  },
+  {
+    id: "redgres-start",
+    group: "services",
+    title: "Start the console",
+    text: "systemctl start redgres.service",
+    effect: "changes",
+    note: "Starts the console after it was stopped.",
+  },
+  {
+    id: "docker-status",
+    group: "services",
+    title: "Is Docker running?",
+    text: "systemctl status docker.service --no-pager",
+    note: "Redis, pgAdmin and Redis Insight run in Docker.",
+  },
+  {
+    id: "docker-restart",
+    group: "services",
+    title: "Restart Docker",
+    text: "systemctl restart docker.service",
+    effect: "stops",
+    note: "Restarts every container on this server, Redis included. Applications lose their Redis connection for some seconds.",
+  },
+  {
+    id: "timers-list",
+    group: "services",
+    title: "Show when the planned jobs run next",
+    text: "systemctl list-timers --all --no-pager",
+    note: "The backup is redgres-backup.timer, the renewal of certificates is certbot.timer.",
+  },
+
+  /* -------------------------------------------------------------- Logs */
+  {
+    id: "logs-redgres",
+    group: "logs",
+    title: "Log of the console",
+    text: "journalctl --namespace=+redgres -u redgres -n 200 --no-pager",
+    note: "-n is the number of lines, the newest last. Redgres writes to a journal of its own: without --namespace you only see when it started and stopped.",
+  },
+  {
+    id: "logs-redgres-hour",
+    group: "logs",
+    title: "Log of the console, last hour",
+    text: 'journalctl --namespace=+redgres -u redgres --since "1 hour ago" --no-pager',
+  },
+  {
+    id: "logs-redgres-follow",
+    group: "logs",
+    title: "Watch the log of the console",
+    text: "journalctl --namespace=+redgres -u redgres -f",
+    note: "New lines appear as they are written. Ctrl+C ends it.",
+  },
+  {
+    id: "logs-backup",
+    group: "logs",
+    title: "Log of the backups",
+    text: "journalctl -u redgres-backup.service -n 100 --no-pager",
+  },
+  {
+    id: "logs-terminal",
+    group: "logs",
+    title: "Log of the terminal",
+    text: "journalctl -u redgres-terminal.service -n 100 --no-pager",
+    note: "Who opened the terminal and when. What was typed is not recorded there.",
+  },
+  {
+    id: "logs-tunnel",
+    group: "logs",
+    title: "Log of the Cloudflare Tunnel",
+    text: "journalctl -u cloudflared-redgres.service -n 100 --no-pager",
+  },
+  {
+    id: "logs-certificates",
+    group: "logs",
+    title: "Log of the certificates",
+    text: "journalctl -u redgres-tls-issue.service -u certbot.service -n 100 --no-pager",
+  },
+  {
+    id: "logs-certbot",
+    group: "logs",
+    title: "Detailed log of Let's Encrypt",
+    text: "tail -n 100 /var/log/letsencrypt/letsencrypt.log",
+    note: "The file exists after the first certificate was requested.",
+  },
+  {
+    id: "logs-postgres",
+    group: "logs",
+    title: "Log of PostgreSQL",
+    text: "tail -n 100 /var/log/postgresql/postgresql-*-main.log",
+    note: "PostgreSQL writes the text of failed statements, so data of your projects can stand there.",
+  },
+  {
+    id: "logs-pgbouncer",
+    group: "logs",
+    title: "Log of PgBouncer",
+    text: "tail -n 100 /var/log/postgresql/pgbouncer.log",
+  },
+  {
+    id: "logs-redis",
+    group: "logs",
+    title: "Log of Redis",
+    text: "docker logs --tail 100 redgres-redis",
+  },
+  {
+    id: "logs-pgadmin",
+    group: "logs",
+    title: "Log of pgAdmin",
+    text: "docker logs --tail 100 redgres-pgadmin",
+  },
+  {
+    id: "logs-redisinsight",
+    group: "logs",
+    title: "Log of Redis Insight",
+    text: "docker logs --tail 100 redgres-redisinsight",
+  },
+  {
+    id: "logs-docker",
+    group: "logs",
+    title: "Log of Docker",
+    text: "journalctl -u docker.service -n 100 --no-pager",
+  },
+  {
+    id: "logs-errors",
+    group: "logs",
+    title: "Every error since the server started",
+    text: "journalctl -b -p err -n 200 --no-pager",
+  },
+  {
+    id: "logs-kernel",
+    group: "logs",
+    title: "Messages of the kernel",
+    text: "journalctl -k -n 100 --no-pager",
+    note: "Disks, memory and network cards report here.",
+  },
+  {
+    id: "logs-firewall",
+    group: "logs",
+    title: "Connections the firewall blocked",
+    text: "journalctl -k -g 'UFW BLOCK' -n 50 --no-pager",
+    note: "Empty when the firewall is off or blocked nothing.",
+  },
+  {
+    id: "logs-packages",
+    group: "logs",
+    title: "Which packages were installed or updated",
+    text: "tail -n 100 /var/log/dpkg.log",
+  },
+  {
+    id: "logs-size",
+    group: "logs",
+    title: "How much space the journal takes",
+    text: "journalctl --namespace=+redgres --disk-usage",
+  },
+  {
+    id: "logs-vacuum",
+    group: "logs",
+    title: "Delete old journal entries",
+    text: "journalctl --vacuum-time=14d",
+    effect: "changes",
+    note: "Deletes journal files older than 14 days. They cannot be brought back.",
+  },
+  {
+    id: "logs-tidy",
+    group: "logs",
+    title: "Shorten the logs to their limit now",
+    text: "systemctl start redgres-logs-tidy.service",
+    effect: "changes",
+    note: "Deletes the oldest logs over the limit chosen in Settings. It runs every hour by itself.",
+  },
+  {
+    id: "logs-debug-on",
+    group: "logs",
+    title: "Make the console log more",
+    text: "sed -i '/^REDGRES_LOG_LEVEL=/d' /etc/redgres/redgres.env\nprintf 'REDGRES_LOG_LEVEL=debug\\n' >> /etc/redgres/redgres.env\nsystemctl restart redgres.service",
+    effect: "changes",
+    note: "Changes one setting and restarts the console. It never logs passwords. Turn it off again when you are done.",
+  },
+  {
+    id: "logs-debug-off",
+    group: "logs",
+    title: "Go back to the normal amount",
+    text: "sed -i '/^REDGRES_LOG_LEVEL=/d' /etc/redgres/redgres.env\nsystemctl restart redgres.service",
+    effect: "changes",
+    note: "Removes the setting and restarts the console.",
+  },
+
+  /* -------------------------------------------------------- PostgreSQL */
+  {
+    id: "postgres-clusters",
+    group: "postgres",
+    title: "Which PostgreSQL runs here, and is it online?",
+    text: "pg_lsclusters",
+    note: "Shows the version (17 or 18), the port, the state and the log file.",
+  },
+  {
+    id: "postgres-ready",
+    group: "postgres",
+    title: "Does PostgreSQL accept connections?",
+    text: "pg_isready -h 127.0.0.1 -p 5432",
+  },
+  {
+    id: "postgres-status",
+    group: "postgres",
+    title: "Status of the PostgreSQL service",
+    text: "systemctl status 'postgresql@*-main.service' --no-pager",
+  },
+  {
+    id: "postgres-restart",
+    group: "postgres",
+    title: "Restart PostgreSQL",
+    text: "systemctl restart 'postgresql@*-main.service'",
+    effect: "stops",
+    note: "Ends every database connection, also those through PgBouncer. Work that was not committed is rolled back.",
+  },
+  {
+    id: "postgres-start",
+    group: "postgres",
+    title: "Start PostgreSQL",
+    text: "systemctl start postgresql@MAJOR-main",
+    effect: "changes",
+    note: "Starts PostgreSQL after it was stopped or failed. MAJOR is 17 or 18, as pg_lsclusters shows it.",
+  },
+  {
+    id: "postgres-reload",
+    group: "postgres",
+    title: "Read the PostgreSQL settings again",
+    text: "systemctl reload 'postgresql@*-main.service'",
+    effect: "changes",
+    note: "Applies changed settings that need no restart. Connections stay.",
+  },
+  {
+    id: "postgres-databases-list",
+    group: "postgres",
+    title: "List all databases with their size",
+    text: `${psql} -c '\\l+'`,
+    note: "The line “could not change directory” does no harm.",
+  },
+  {
+    id: "postgres-connections",
+    group: "postgres",
+    title: "Who is connected?",
+    text: `${psql} -c "SELECT datname, usename, state, count(*) FROM pg_stat_activity WHERE datname IS NOT NULL GROUP BY 1, 2, 3 ORDER BY 4 DESC"`,
+  },
+  {
+    id: "postgres-connection-limit",
+    group: "postgres",
+    title: "How many connections are allowed?",
+    text: `${psql} -c "SHOW max_connections"`,
+    note: "The limit of the whole server. Each project user has its own limit as well.",
+  },
+  {
+    id: "postgres-running",
+    group: "postgres",
+    title: "What is PostgreSQL doing right now?",
+    text: `${psql} -c "SELECT pid, datname, usename, now() - query_start AS running_for, left(query, 80) AS query FROM pg_stat_activity WHERE state <> 'idle' AND pid <> pg_backend_pid() ORDER BY query_start"`,
+    note: "The longest one stands first. The column pid is the number you need to cancel it.",
+  },
+  {
+    id: "postgres-blocked",
+    group: "postgres",
+    title: "Which queries wait for another one?",
+    text: `${psql} -c "SELECT pid, datname, usename, pg_blocking_pids(pid) AS blocked_by, left(query, 80) AS query FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0"`,
+    note: "The column blocked_by holds the pid that has to finish first.",
+  },
+  {
+    id: "postgres-cancel",
+    group: "postgres",
+    title: "Cancel one query",
+    text: `${psql} -c "SELECT pg_cancel_backend(PID)"`,
+    effect: "stops",
+    note: "Stops the query and keeps the connection. PID is the number from the column pid.",
+  },
+  {
+    id: "postgres-terminate",
+    group: "postgres",
+    title: "End one connection",
+    text: `${psql} -c "SELECT pg_terminate_backend(PID)"`,
+    effect: "stops",
+    note: "Ends the connection and rolls back its work. PID is the number from the column pid.",
+  },
+  {
+    id: "postgres-terminate-user",
+    group: "postgres",
+    title: "End every connection of one user",
+    text: `${psql} -v user=PROJECT_USER <<<"SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE usename = :'user'"`,
+    effect: "stops",
+    note: "Ends the connections and rolls back their work. PROJECT_USER is the name of the user. The answer is the number of connections.",
+  },
+  {
+    id: "postgres-settings",
+    group: "postgres",
+    title: "Which settings are in force, and from which file?",
+    text: `${psql} -c "SELECT name, setting, unit, sourcefile FROM pg_settings WHERE sourcefile IS NOT NULL ORDER BY name"`,
+  },
+  {
+    id: "postgres-settings-errors",
+    group: "postgres",
+    title: "Find mistakes in the settings files",
+    text: `${psql} -c "SELECT sourcefile, sourceline, name, error FROM pg_file_settings WHERE error IS NOT NULL"`,
+    note: "“(0 rows)” means that there is no mistake.",
+  },
+  {
+    id: "postgres-access-rules",
+    group: "postgres",
+    title: "Who may connect from where?",
+    text: `${psql} -c "SELECT line_number, type, database, user_name, address, auth_method, error FROM pg_hba_file_rules"`,
+  },
+  {
+    id: "postgres-shell",
+    group: "postgres",
+    title: "Open psql as administrator",
+    text: "runuser -u postgres -- psql",
+    effect: "changes",
+    note: "Opens the PostgreSQL command line with every right. What you type there takes effect at once. \\q leaves it.",
+  },
+
+  /* --------------------------------------------------------- PgBouncer */
+  {
+    id: "pgbouncer-status",
+    group: "pgbouncer",
+    title: "Is PgBouncer running?",
+    text: "systemctl status pgbouncer.service --no-pager",
+  },
+  {
+    id: "pgbouncer-pools",
+    group: "pgbouncer",
+    title: "How busy are the pools?",
+    text: `${poolerSql} 'SHOW POOLS'`,
+    note: "One line for each database and user. cl_waiting above 0 for a long time means that the pool is too small or a query is stuck.",
+  },
+  {
+    id: "pgbouncer-clients",
+    group: "pgbouncer",
+    title: "Which applications are connected to PgBouncer?",
+    text: `${poolerSql} 'SHOW CLIENTS'`,
+  },
+  {
+    id: "pgbouncer-config",
+    group: "pgbouncer",
+    title: "Which settings does PgBouncer use?",
+    text: `${poolerSql} 'SHOW CONFIG'`,
+  },
+  {
+    id: "pgbouncer-reload",
+    group: "pgbouncer",
+    title: "Read the PgBouncer settings again",
+    text: "systemctl reload pgbouncer.service",
+    effect: "changes",
+    note: "Applies most changes of /etc/pgbouncer/pgbouncer.ini. Connections stay.",
+  },
+  {
+    id: "pgbouncer-restart",
+    group: "pgbouncer",
+    title: "Restart PgBouncer",
+    text: "systemctl restart pgbouncer.service",
+    effect: "stops",
+    note: "Ends every connection on port 6432. Direct connections on 5432 stay.",
+  },
+
+  /* ------------------------------------------------------------- Redis */
+  {
+    id: "redis-status",
+    group: "redis",
+    title: "Is the Redis container running?",
+    text: "docker compose -f /etc/redgres/redis-compose.yml ps",
+  },
+  {
+    id: "redis-ping",
+    group: "redis",
+    title: "Does Redis answer?",
+    text: "docker exec redgres-redis redis-cli PING",
+    note: "The right answer is NOAUTH: Redis is there and asks for a login.",
+  },
+  {
+    id: "redis-memory",
+    group: "redis",
+    title: "How much memory does Redis use?",
+    text: `${redisCli} INFO memory`,
+    note: "used_memory_human is what it uses now, maxmemory_human is the limit. 0B means no limit.",
+  },
+  {
+    id: "redis-persistence",
+    group: "redis",
+    title: "Does Redis save its data?",
+    text: `${redisCli} INFO persistence`,
+    note: "aof_enabled must be 1, and aof_last_write_status must be ok.",
+  },
+  {
+    id: "redis-key-count",
+    group: "redis",
+    title: "How many keys are stored?",
+    text: `${redisCli} INFO keyspace`,
+  },
+  {
+    id: "redis-evicted",
+    group: "redis",
+    title: "Did Redis throw keys away?",
+    text: `${redisCli} INFO stats`,
+    note: "evicted_keys counts keys removed because the memory was full, expired_keys those whose time was over.",
+  },
+  {
+    id: "redis-clients",
+    group: "redis",
+    title: "Who is connected to Redis?",
+    text: `${redisCli} CLIENT LIST`,
+  },
+  {
+    id: "redis-users",
+    group: "redis",
+    title: "List the Redis ACL users",
+    text: `${redisCli} ACL USERS`,
+  },
+  {
+    id: "redis-denied",
+    group: "redis",
+    title: "What did Redis refuse?",
+    text: `${redisCli} ACL LOG 10`,
+    note: "The last refused sign-ins, commands and keys, with the user and the reason.",
+  },
+  {
+    id: "redis-slow",
+    group: "redis",
+    title: "Which Redis commands were slow?",
+    text: `${redisCli} SLOWLOG GET 10`,
+  },
+  {
+    id: "redis-big-keys",
+    group: "redis",
+    title: "Find the biggest keys",
+    text: `${redisCli} --bigkeys`,
+    note: "Looks through all keys, a part at a time. It takes a while in a large Redis.",
+  },
+  {
+    id: "redis-restart",
+    group: "redis",
+    title: "Restart Redis",
+    text: "docker restart redgres-redis",
+    effect: "stops",
+    note: "Applications lose their connection for some seconds. The data is read again from the disk.",
+  },
+  {
+    id: "redis-start",
+    group: "redis",
+    title: "Start Redis",
+    text: "docker compose -f /etc/redgres/redis-compose.yml up --detach",
+    effect: "changes",
+    note: "Starts Redis after it was stopped. A warning about orphan containers is normal. Never add --remove-orphans: it would delete pgAdmin and Redis Insight.",
+  },
+  {
+    id: "redis-acl-persist",
+    group: "redis",
+    title: "Keep Redis users in a file",
+    text: '"$(readlink -f /opt/redgres/current)/installer/install.sh" redis-acl-persist',
+    effect: "stops",
+    note: "Needed once, on a server that says it has no ACL file. Redis restarts and the console stops for some seconds.",
+  },
+
+  /* ----------------------------------------------------------- Backups */
+  {
+    id: "backup-status",
+    group: "backups",
+    title: "Show the last backup, restore test and copy",
+    text: "/opt/redgres/current/redgres backup status",
+  },
+  {
+    id: "backup-next",
+    group: "backups",
+    title: "When does the next backup run?",
+    text: "systemctl list-timers redgres-backup.timer --no-pager",
+  },
+  {
+    id: "backup-run",
+    group: "backups",
+    title: "Make a backup now",
+    text: "systemctl start redgres-backup.service",
+    effect: "changes",
+    note: "Writes a new set and tests it. The command returns when the backup is done, and shows an error if it failed. Your applications go on.",
+  },
+  {
+    id: "backup-stop",
+    group: "backups",
+    title: "Cancel the backup that is running",
+    text: "systemctl stop redgres-backup.service",
+    effect: "stops",
+    note: "Ends the running backup. Earlier sets stay as they are.",
+  },
+  {
+    id: "backup-sets",
+    group: "backups",
+    title: "List the backup sets",
+    text: "ls -l /var/lib/redgres/backups/sets",
+    note: "The directory exists after the first backup.",
+  },
+  {
+    id: "backup-size",
+    group: "backups",
+    title: "How much space do the backups take?",
+    text: "du -sh /var/lib/redgres/backups",
+  },
+  {
+    id: "backup-one-database",
+    group: "backups",
+    title: "Save one database to a file",
+    text: "(umask 077; runuser -u postgres -- pg_dump --format=custom DATABASE > /root/DATABASE.dump)",
+    effect: "changes",
+    note: "Writes a file in /root that only root can read. DATABASE is the name of the database, in both places.",
+  },
+  {
+    id: "backup-offhost-prepare",
+    group: "backups",
+    title: "Prepare the directory for your copy command",
+    text: "install -d -m 0700 /etc/redgres-offhost\ninstall -m 0600 /dev/null /etc/redgres-offhost/repository\ninstall -m 0600 /dev/null /etc/redgres-offhost/password",
+    effect: "changes",
+    note: "Creates a directory and two empty files that only root can read. Files of these names are emptied.",
+  },
+  {
+    id: "backup-offhost-restic",
+    group: "backups",
+    title: "Install restic",
+    text: "apt-get install -y restic",
+    effect: "changes",
+    note: "Installs a program that encrypts a copy and sends it to another server.",
+  },
+  {
+    id: "backup-offhost-script",
+    group: "backups",
+    title: "Write the copy command for restic",
+    text: "cat >/etc/redgres-offhost/copy <<'SCRIPT'\n#!/bin/bash\nset -euo pipefail\nexport RESTIC_REPOSITORY_FILE=/etc/redgres-offhost/repository\nexport RESTIC_PASSWORD_FILE=/etc/redgres-offhost/password\nexec /usr/bin/restic --no-cache backup --host redgres --tag redgres \"$1\"\nSCRIPT\nchmod 0700 /etc/redgres-offhost/copy",
+    effect: "changes",
+    note: "Writes /etc/redgres-offhost/copy. Redgres runs it after each backup, once the setting names it.",
+  },
+  {
+    id: "backup-offhost-init",
+    group: "backups",
+    title: "Create the restic repository",
+    text: "RESTIC_REPOSITORY_FILE=/etc/redgres-offhost/repository RESTIC_PASSWORD_FILE=/etc/redgres-offhost/password restic init",
+    effect: "changes",
+    note: "Creates the encrypted store on the other server. Needed once.",
+  },
+  {
+    id: "backup-offhost-set",
+    group: "backups",
+    title: "Tell Redgres to use the copy command",
+    text: "sed -i '/^REDGRES_BACKUP_OFFHOST_COMMAND=/d' /etc/redgres/redgres.env\nprintf 'REDGRES_BACKUP_OFFHOST_COMMAND=/etc/redgres-offhost/copy\\n' >> /etc/redgres/redgres.env\nsystemctl restart redgres.service",
+    effect: "changes",
+    note: "Changes one setting and restarts the console. The next backup is copied.",
+  },
+
+  /* ----------------------------------------------------------- Restore */
+  {
+    id: "restore-choose",
+    group: "restore",
+    title: "Choose the newest set",
+    text: "BACKUPS=/var/lib/redgres/backups\nID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[\"backup_set_id\"])' \"$BACKUPS/current.json\")\nSET=$BACKUPS/sets/$ID\nPG=/usr/lib/postgresql/$(pg_lsclusters --no-header | awk '$2 == \"main\" { print $1; exit }')/bin\nexport PGOPTIONS='-c role=none -c local_preload_libraries= -c default_transaction_read_only=off -c statement_timeout=0 -c lock_timeout=0 -c transaction_timeout=0 -c idle_session_timeout=0 -c idle_in_transaction_session_timeout=0'\necho \"$SET\"",
+    note: "Only remembers where things are, for the commands that follow. Run them all in the same shell. For an older set, change SET.",
+  },
+  {
+    id: "restore-check",
+    group: "restore",
+    title: "Check that the files are whole",
+    text: "(cd \"$SET\" && python3 -c 'import json\nfor a in json.load(open(\"manifest.json\"))[\"artifacts\"]: print(a[\"sha256\"] + \"  \" + a[\"path\"])' | sha256sum -c)",
+    note: "Every line must end in OK. SET comes from “Choose the newest set”.",
+  },
+  {
+    id: "restore-contents",
+    group: "restore",
+    title: "Show which file holds which database",
+    text: "python3 -c 'import json,sys\nm = json.load(open(sys.argv[1]))\nprint(m[\"completed_at\"], \"restore test:\", m[\"restore\"][\"outcome\"])\nfor a in m[\"artifacts\"]: print(a[\"path\"], a[\"kind\"], a[\"name\"])' \"$SET/manifest.json\"",
+    note: "SET comes from “Choose the newest set”.",
+  },
+  {
+    id: "restore-name",
+    group: "restore",
+    title: "Name the database and its file",
+    text: "DB=DATABASE\nDUMP=$SET/FILE\nsql() { runuser -u postgres -- \"$PG/psql\" -X -v ON_ERROR_STOP=1 \"$@\"; }\ncd /",
+    note: "DATABASE is the name of the database. FILE is its file from the list before, such as postgres-0003.dump.",
+  },
+  {
+    id: "restore-move-aside",
+    group: "restore",
+    title: "Put the damaged database aside",
+    text: "sql -v db=\"$DB\" <<'SQL'\nALTER DATABASE :\"db\" ALLOW_CONNECTIONS false;\nSELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = :'db';\nSELECT :'db' || '_before_restore' AS old \\gset\nALTER DATABASE :\"db\" RENAME TO :\"old\";\nSQL",
+    effect: "stops",
+    note: "Ends all connections to this database and renames it to DATABASE_before_restore. Skip this if the database is gone.",
+  },
+  {
+    id: "restore-database",
+    group: "restore",
+    title: "Restore the database",
+    text: 'runuser -u postgres -- "$PG/pg_restore" --create --exit-on-error --dbname=template1 <"$DUMP"',
+    effect: "changes",
+    note: "Creates the database again with its data, its owner and its rights.",
+  },
+  {
+    id: "restore-role",
+    group: "restore",
+    title: "Bring back a missing user",
+    text: 'ROLE=PROJECT_USER\ngrep -E "^((CREATE|ALTER) ROLE $ROLE[ ;]|GRANT ($ROLE TO |[^ ]+ TO $ROLE[ ;]))" "$SET/postgres-globals.sql" | sql -q\nsql -v db="$DB" <<<\'DROP DATABASE IF EXISTS :"db";\'',
+    effect: "changes",
+    note: "Only if the restore said that a role does not exist. PROJECT_USER is that role. It also deletes the half-restored database, so run the restore again afterwards.",
+  },
+  {
+    id: "restore-delete-old",
+    group: "restore",
+    title: "Delete the damaged database",
+    text: "sql -v db=\"${DB}_before_restore\" <<<'DROP DATABASE :\"db\";'",
+    effect: "changes",
+    note: "Deletes the copy that was put aside, for good. Look at the restored data first.",
+  },
+  {
+    id: "restore-redis-prepare",
+    group: "restore",
+    title: "Put the Redis files of the set in place",
+    text: "COMPOSE=\"docker compose -f /etc/redgres/redis-compose.yml\"\nDATA=/var/lib/redgres/redis/data\n$COMPOSE down\nmv \"$DATA\" \"$DATA.before-restore\"\ninstall -d -o 999 -g 999 -m 0750 \"$DATA\"\ninstall -o 999 -g 999 -m 0600 \"$SET/redis.rdb\" \"$DATA/dump.rdb\"\n{ grep '^user default ' \"$DATA.before-restore/users.acl\"\n  sed '/^user default /d' \"$SET/redis-users.acl\"; } |\n  install -o 999 -g 999 -m 0600 /dev/stdin \"$DATA/users.acl\"",
+    effect: "stops",
+    note: "Redis stops until you have done the next two commands. The present data is kept in data.before-restore.",
+  },
+  {
+    id: "restore-redis-load",
+    group: "restore",
+    title: "Load the Redis data",
+    text: "$COMPOSE run --rm --detach --name redgres-redis-load redis redis-server --dir /data --appendonly no --save ''\nload() { docker exec redgres-redis-load redis-cli \"$@\"; }\nuntil load INFO persistence | grep -q '^loading:0'; do sleep 1; done\nload DBSIZE\nload CONFIG SET appendonly yes\nuntil load INFO persistence | grep -q '^aof_rewrite_in_progress:0' &&\n      load INFO persistence | grep -q '^aof_rewrite_scheduled:0'; do sleep 1; done\nload INFO persistence | grep '^aof_last_bgrewrite_status:ok'",
+    effect: "changes",
+    note: "The last line must be aof_last_bgrewrite_status:ok. If it is missing, stop here and keep data.before-restore.",
+  },
+  {
+    id: "restore-redis-start",
+    group: "restore",
+    title: "Start Redis with the restored data",
+    text: "docker stop redgres-redis-load\n$COMPOSE up --detach",
+    effect: "changes",
+    note: "Starts the normal Redis again. Warnings about orphan containers and a network in use are normal.",
+  },
+  {
+    id: "restore-console",
+    group: "restore",
+    title: "Restore the state of the console",
+    text: 'DB_FILE=/var/lib/redgres/redgres.db\nsystemctl stop redgres\nfor f in "$DB_FILE" "$DB_FILE-wal" "$DB_FILE-shm"; do [ ! -e "$f" ] || mv "$f" "$f.before-restore"; done\ninstall -o redgres -g redgres -m 0600 "$SET/redgres.sqlite" "$DB_FILE"\nsystemctl start redgres',
+    effect: "stops",
+    note: "Restarts the console and brings back its owner account and audit list. The Redgres password is then the one from the day of the backup.",
+  },
+
+  /* ------------------------------------------- Domain and certificates */
+  {
+    id: "tunnel-status",
+    group: "domain",
+    title: "Is the Cloudflare Tunnel running?",
+    text: "systemctl status cloudflared-redgres.service --no-pager",
+    note: "It exists on a full installation and runs after a domain was connected.",
+  },
+  {
+    id: "tunnel-restart",
+    group: "domain",
+    title: "Restart the Cloudflare Tunnel",
+    text: "systemctl restart cloudflared-redgres.service",
+    effect: "stops",
+    note: "The console, pgAdmin and Redis Insight are away on your domain for some seconds. Databases go on.",
+  },
+  {
+    id: "domain-lookup",
+    group: "domain",
+    title: "Where does a name point to?",
+    text: "getent ahosts HOSTNAME",
+    note: "HOSTNAME is a name such as db.example.com. No output means that the name does not exist yet.",
+  },
+  {
+    id: "domain-console-answer",
+    group: "domain",
+    title: "Does the console answer on its domain?",
+    text: "curl -sS -o /dev/null -w '%{http_code}\\n' https://HOSTNAME/",
+    note: "HOSTNAME is the name of the console. 302 is right: Cloudflare Access asks for a sign-in.",
+  },
+  {
+    id: "certificates-list",
+    group: "domain",
+    title: "List the certificates and their last day",
+    text: "certbot certificates",
+  },
+  {
+    id: "certificate-postgres",
+    group: "domain",
+    title: "Which certificate does PostgreSQL show?",
+    text: "openssl s_client -starttls postgres -connect 127.0.0.1:5432 </dev/null 2>/dev/null | openssl x509 -noout -subject -enddate",
+    note: "notAfter is the last day it is valid.",
+  },
+  {
+    id: "certificate-pgbouncer",
+    group: "domain",
+    title: "Which certificate does PgBouncer show?",
+    text: "openssl s_client -starttls postgres -connect 127.0.0.1:6432 </dev/null 2>/dev/null | openssl x509 -noout -subject -enddate",
+  },
+  {
+    id: "certificate-timer",
+    group: "domain",
+    title: "When are the certificates checked next?",
+    text: "systemctl list-timers certbot.timer --no-pager",
+  },
+  {
+    id: "certificate-renew-test",
+    group: "domain",
+    title: "Test the renewal",
+    text: "certbot renew --dry-run",
+    effect: "changes",
+    note: "Asks Let's Encrypt for a test certificate and writes a DNS record for a moment. Your certificate stays as it is.",
+  },
+
+  /* ------------------------------------------------ Network and firewall */
+  {
+    id: "ports-list",
+    group: "network",
+    title: "Which ports are open, and for whom?",
+    text: "ss -lntp",
+    note: "127.0.0.1 in front of a port means only from this server. 0.0.0.0, * or [::] means from everywhere the firewall allows.",
+  },
+  {
+    id: "ports-redgres",
+    group: "network",
+    title: "Show only the ports of Redgres",
+    text: "ss -lntp | grep -E ':(8790|8989|5432|6432|6380|5050|5540|5052|5542) '",
+  },
+  {
+    id: "firewall-status",
+    group: "network",
+    title: "Is the firewall on, and what does it allow?",
+    text: "ufw status verbose",
+    note: "“Status: inactive” means that it blocks nothing. “command not found” means that UFW is not installed.",
+  },
+  {
+    id: "firewall-numbered",
+    group: "network",
+    title: "List the firewall rules with numbers",
+    text: "ufw status numbered",
+  },
+  {
+    id: "firewall-allow-ssh",
+    group: "network",
+    title: "Allow SSH",
+    text: "ufw allow OpenSSH",
+    effect: "changes",
+    note: "Do this before you turn the firewall on, or you lock yourself out. If SSH uses another port than 22, allow that port instead.",
+  },
+  {
+    id: "firewall-enable",
+    group: "network",
+    title: "Turn the firewall on",
+    text: "ufw enable",
+    effect: "stops",
+    note: "Blocks every incoming connection that no rule allows. Allow SSH first.",
+  },
+  {
+    id: "firewall-allow-from",
+    group: "network",
+    title: "Allow one address to reach one port",
+    text: "ufw allow from ADDRESS to any port PORT proto tcp",
+    effect: "changes",
+    note: "ADDRESS is the IP address that may connect, PORT the number of the port.",
+  },
+  {
+    id: "firewall-delete",
+    group: "network",
+    title: "Delete a firewall rule",
+    text: "ufw delete NUMBER",
+    effect: "changes",
+    note: "NUMBER comes from the numbered list. The numbers move after each deletion, so list them again. Do not delete the rule for SSH.",
+  },
+  {
+    id: "firewall-close-setup",
+    group: "network",
+    title: "Remove the firewall rule of the setup address",
+    text: "/usr/libexec/redgres/bootstrap-ufw-remove.sh",
+    effect: "changes",
+    note: "Removes every rule for port 8989. Only needed if Redgres said that it could not do it.",
+  },
+  {
+    id: "network-addresses",
+    group: "network",
+    title: "Which addresses does this server have?",
+    text: "ip -brief address",
+  },
+  {
+    id: "network-outside",
+    group: "network",
+    title: "Can this server reach the internet?",
+    text: "curl -sS -o /dev/null -w '%{http_code}\\n' https://api.cloudflare.com/client/v4/ips",
+    note: "200 is right.",
+  },
+
+  /* ---------------------------------------------- Updates and removal */
+  {
+    id: "update-redgres",
+    group: "updates",
+    title: "Update Redgres",
+    text: `curl -fsSL ${raw}/upgrade.sh | bash`,
+    effect: "stops",
+    note: "Installs the newest release. The console is away for some seconds. Databases, settings and data stay.",
+  },
+  {
+    id: "update-repair",
+    group: "updates",
+    title: "Install the same version again",
+    text: `curl -fsSL ${raw}/upgrade.sh | bash -s -- --repair`,
+    effect: "stops",
+    note: "Repairs damaged program files. The console is away for some seconds. Settings and data stay.",
+  },
+  {
+    id: "care-status",
+    group: "updates",
+    title: "Is the helper for updates and clean-up there?",
+    text: "systemctl list-units --all --no-pager 'redgres-care*'",
+    note: "“waiting” is right for the path and the timer. The service itself is inactive while it has nothing to do.",
+  },
+  {
+    id: "care-start",
+    group: "updates",
+    title: "Start the helper for updates and clean-up",
+    text: "systemctl enable --now redgres-care.path redgres-care.timer redgres-care.service",
+    effect: "changes",
+    note: "It waits for what the console asks for, and looks for updates once a day. It installs nothing by itself.",
+  },
+  {
+    id: "care-last",
+    group: "updates",
+    title: "What did the console do last on this server?",
+    text: "cat /var/lib/redgres-care/run.json",
+    note: "The last update, clean-up or restart, and why it failed if it did.",
+  },
+  {
+    id: "care-output",
+    group: "updates",
+    title: "Show what the last update or clean-up printed",
+    text: "cat /var/lib/redgres-care/run.log",
+  },
+  {
+    id: "releases-list",
+    group: "updates",
+    title: "Which versions are on this server?",
+    text: "ls /opt/redgres/releases",
+  },
+  {
+    id: "rollback",
+    group: "updates",
+    title: "Go back to an earlier version",
+    text: '"$(readlink -f /opt/redgres/current)/installer/install.sh" rollback --non-interactive --to VERSION',
+    effect: "stops",
+    note: "Changes the program only and restarts the console. VERSION is a name from the list of versions. It does not check whether the old version can read the present state, so read the release notes first.",
+  },
+  {
+    id: "remove-app",
+    group: "updates",
+    title: "Remove Redgres and keep the databases",
+    text: `curl -fsSL ${raw}/uninstall.sh | bash -s -- --app-only`,
+    effect: "stops",
+    note: "Deletes the program. PostgreSQL, Redis, settings, state and the tunnel stay. It asks before it starts. Run it over SSH, not in the terminal of the console.",
+    overSsh: true,
+  },
+  {
+    id: "remove-everything",
+    group: "updates",
+    title: "Remove everything",
+    text: `curl -fsSL ${raw}/uninstall.sh | bash`,
+    effect: "stops",
+    note: "Deletes all databases Redgres installed, Redis, the backups on this server, the settings and the entries in Cloudflare. There is no way back. It lists what goes and asks before it starts. Run it over SSH.",
+    overSsh: true,
+  },
+  {
+    id: "remove-keep-remote",
+    group: "updates",
+    title: "Remove everything here, but nothing in Cloudflare",
+    text: `curl -fsSL ${raw}/uninstall.sh | bash -s -- --keep-remote`,
+    effect: "stops",
+    note: "As above, but DNS records, tunnel and Access stay in your Cloudflare account. There is no way back. Run it over SSH.",
+    overSsh: true,
+  },
+
+  /* ------------------------------------------- Sign-in and passwords */
+  {
+    id: "owner-reset",
+    group: "sign-in",
+    title: "Get a new Redgres password",
+    text: "/opt/redgres/current/redgres create-owner --generate --replace --username admin --sqlite-path /var/lib/redgres/redgres.db",
+    effect: "changes",
+    note: "Prints a new password once and ends every session of the console. The terminal, if it is on, gets it too. Write it down before you close the window.",
+  },
+  {
+    id: "owner-set",
+    group: "sign-in",
+    title: "Set a Redgres password of your own",
+    text: "/opt/redgres/current/redgres create-owner --replace --username admin --sqlite-path /var/lib/redgres/redgres.db",
+    effect: "changes",
+    note: "Asks twice for the new password, at least 15 characters, and ends every session of the console. The terminal, if it is on, gets it too.",
+  },
+  {
+    id: "ssh-sign-ins",
+    group: "sign-in",
+    title: "Who signed in over SSH, and who tried?",
+    text: "journalctl -t sshd -t sshd-session -n 100 --no-pager",
+    note: "“Accepted” is a sign-in, “Failed password” an attempt. Attempts from strangers are normal on the internet.",
+  },
+  {
+    id: "sessions-list",
+    group: "sign-in",
+    title: "Who is signed in on the server now?",
+    text: "loginctl list-sessions --no-pager",
+  },
+  {
+    id: "root-password",
+    group: "sign-in",
+    title: "Change the password of root",
+    text: "passwd",
+    effect: "changes",
+    note: "Changes the Linux password of this server. The Redgres password stays.",
+  },
+
+  /* ---------------------------------------------------------- Terminal */
+  {
+    id: "terminal-status",
+    group: "terminal",
+    title: "Is the terminal of the console on?",
+    text: "/opt/redgres/current/redgres terminal status",
+  },
+  {
+    id: "terminal-on",
+    group: "terminal",
+    title: "Turn the terminal on, or give it your present password",
+    text: "/opt/redgres/current/redgres terminal on",
+    effect: "changes",
+    note: "Asks for your Redgres password. From then on it opens a root shell in the console, so whoever knows it and can reach the console has the whole server.",
+    overSsh: true,
+  },
+  {
+    id: "terminal-off",
+    group: "terminal",
+    title: "Turn the terminal off",
+    text: "/opt/redgres/current/redgres terminal off",
+    effect: "stops",
+    note: "Ends the open shell. Your Redgres password then opens the console only. In the terminal of the console it ends the window you type in.",
+  },
+  {
+    id: "terminal-units",
+    group: "terminal",
+    title: "Status of the terminal and log helpers",
+    text: "systemctl list-units --all --no-pager 'redgres-terminal*' 'redgres-logs*'",
+  },
+
+  /* ----------------------------------------------------- Server health */
+  {
+    id: "health-disk",
+    group: "health",
+    title: "How full is the disk?",
+    text: "df -h /",
+    note: "Act when Use% is above 85. PostgreSQL stops when the disk is full.",
+  },
+  {
+    id: "health-disk-inodes",
+    group: "health",
+    title: "Is there room for more files?",
+    text: "df -i /",
+    note: "A disk can have free space and still refuse new files when IUse% is 100.",
+  },
+  {
+    id: "health-disk-large",
+    group: "health",
+    title: "What takes the space?",
+    text: "du -xh --max-depth=2 /var | sort -h | tail -n 20",
+    note: "The largest directories stand last.",
+  },
+  {
+    id: "health-memory",
+    group: "health",
+    title: "How much memory is free?",
+    text: "free -h",
+    note: "Look at the column available, not at free. Linux uses spare memory for files.",
+  },
+  {
+    id: "health-load",
+    group: "health",
+    title: "How busy is the server?",
+    text: "uptime",
+    note: "Three numbers: the load of the last 1, 5 and 15 minutes. Above the number of processors, work has to wait.",
+  },
+  {
+    id: "health-processors",
+    group: "health",
+    title: "How many processors are there?",
+    text: "nproc",
+  },
+  {
+    id: "health-processes",
+    group: "health",
+    title: "Which programs use the most memory?",
+    text: "ps aux --sort=-%mem | head -n 15",
+  },
+  {
+    id: "health-processes-cpu",
+    group: "health",
+    title: "Which programs use the most processor time?",
+    text: "ps aux --sort=-%cpu | head -n 15",
+  },
+  {
+    id: "health-watch",
+    group: "health",
+    title: "Watch the busiest programs",
+    text: "top",
+    note: "Goes on until you press q. M sorts by memory, P by processor.",
+  },
+  {
+    id: "health-waiting",
+    group: "health",
+    title: "Does the processor wait for the disk?",
+    text: "vmstat 2 5",
+    note: "Five lines in ten seconds. Do not count the first. wa is the share of time spent waiting for the disk, st what other servers on the same machine took, bi and bo what is read and written.",
+  },
+  {
+    id: "health-network",
+    group: "health",
+    title: "How much went over the network?",
+    text: "ip -s -h link",
+    note: "RX is received, TX is sent, both since the server started.",
+  },
+  {
+    id: "health-containers",
+    group: "health",
+    title: "What do the containers use?",
+    text: "docker stats --no-stream",
+  },
+  {
+    id: "health-oom",
+    group: "health",
+    title: "Did Linux end a program because memory ran out?",
+    text: "journalctl -k -g 'out of memory|oom-kill' -n 50 --no-pager",
+    note: "Empty is good.",
+  },
+  {
+    id: "health-time",
+    group: "health",
+    title: "Is the clock right?",
+    text: "timedatectl",
+    note: "“System clock synchronized: yes” is right.",
+  },
+  {
+    id: "health-system",
+    group: "health",
+    title: "Which system is this?",
+    text: "cat /etc/os-release",
+  },
+  {
+    id: "health-updates-look",
+    group: "health",
+    title: "Look for new updates",
+    text: "apt-get update",
+    effect: "changes",
+    note: "Refreshes the list of packages. It installs nothing.",
+  },
+  {
+    id: "health-updates-list",
+    group: "health",
+    title: "Which updates are waiting?",
+    text: "apt list --upgradable",
+  },
+  {
+    id: "health-updates-install",
+    group: "health",
+    title: "Install the updates of the system",
+    text: "apt-get upgrade",
+    effect: "stops",
+    note: "Can restart PostgreSQL, PgBouncer and Docker, so applications lose their connections for a moment. It lists the packages and asks first. Make a backup before.",
+  },
+  {
+    id: "health-updates-security",
+    group: "health",
+    title: "Install only the security updates",
+    text: "unattended-upgrade -v",
+    effect: "stops",
+    note: "Installs without a question. Services that use an updated library can restart, PostgreSQL too. PostgreSQL itself and Docker come from other places and are not among them.",
+  },
+  {
+    id: "health-packages-clean",
+    group: "health",
+    title: "Delete downloaded packages",
+    text: "apt-get clean",
+    effect: "changes",
+    note: "Deletes the installation files of packages. What is installed stays, and the system downloads a file again if it needs it.",
+  },
+  {
+    id: "health-packages-repair",
+    group: "health",
+    title: "Finish an installation that was cut off",
+    text: "dpkg --configure -a",
+    effect: "stops",
+    note: "Sets up packages that were unpacked and not finished. If PostgreSQL, PgBouncer or Docker is among them, it restarts. With nothing to do it prints nothing.",
+  },
+  {
+    id: "health-packages-unused",
+    group: "health",
+    title: "Remove packages that nothing needs any more",
+    text: "apt-get autoremove",
+    effect: "changes",
+    note: "Old kernels are among them, never the running one. It lists the packages and asks first. Answer n if the list names PostgreSQL, PgBouncer or Docker.",
+  },
+  {
+    id: "health-images-list",
+    group: "health",
+    title: "List the images that Docker keeps",
+    text: "docker image ls",
+    note: "Redis, pgAdmin and Redis Insight run from images. After an upgrade of Redgres the old ones are still there.",
+  },
+  {
+    id: "health-image-delete",
+    group: "health",
+    title: "Delete one old image",
+    text: "docker image rm IMAGE_ID",
+    effect: "changes",
+    note: "IMAGE_ID stands in the list of images. Docker refuses one that a container uses.",
+  },
+  {
+    id: "health-crashes",
+    group: "health",
+    title: "Which programs crashed?",
+    text: "ls -lh /var/crash",
+    note: "One file for each. Empty is good.",
+  },
+  {
+    id: "health-crashes-delete",
+    group: "health",
+    title: "Delete the reports of crashed programs",
+    text: "rm -f /var/crash/*.crash",
+    effect: "changes",
+    note: "Read them first, if a program of yours is among them.",
+  },
+  {
+    id: "health-restart-needed",
+    group: "health",
+    title: "Does the server need a restart?",
+    text: "cat /var/run/reboot-required 2>/dev/null || echo 'No restart needed'",
+    note: "Debian says this only if unattended-upgrades is installed. Without it, restart after an update of linux-image.",
+  },
+  {
+    id: "health-reboot",
+    group: "health",
+    title: "Restart the server",
+    text: "systemctl reboot",
+    effect: "stops",
+    note: "Everything is away for a minute or more. All services start again by themselves, except containers you stopped by hand.",
+  },
+
+  /* ------------------------------------------------ Files and settings */
+  {
+    id: "files-config",
+    group: "files",
+    title: "List the settings files",
+    text: "ls -l /etc/redgres",
+  },
+  {
+    id: "files-env-show",
+    group: "files",
+    title: "Show the settings of Redgres",
+    text: "cat /etc/redgres/redgres.env",
+    note: "Holds addresses and paths, not passwords. Keep it private all the same.",
+  },
+  {
+    id: "files-env-save",
+    group: "files",
+    title: "Keep a copy of the settings before you change them",
+    text: "cp -a /etc/redgres/redgres.env /root/redgres.env.before",
+    effect: "changes",
+    note: "Writes a copy in /root. An older copy of this name is overwritten.",
+  },
+  {
+    id: "files-env-edit",
+    group: "files",
+    title: "Edit the settings of Redgres",
+    text: "editor /etc/redgres/redgres.env",
+    effect: "changes",
+    note: "Opens a text editor, nano unless you chose another. In nano, Ctrl+O and Enter save, Ctrl+X leaves. Restart the console afterwards.",
+  },
+  {
+    id: "files-env-restore",
+    group: "files",
+    title: "Put the old settings back",
+    text: "cp -a /root/redgres.env.before /etc/redgres/redgres.env\nsystemctl restart redgres.service",
+    effect: "changes",
+    note: "Replaces the settings with the copy you kept, and restarts the console.",
+  },
+  {
+    id: "files-public-host",
+    group: "files",
+    title: "Set the host in the connection URLs yourself",
+    text: "sed -i -E '/^REDGRES_POSTGRES_(PUBLIC_HOST|DIRECT_PORT)=/d' /etc/redgres/redgres.env\nprintf '%s\\n' REDGRES_POSTGRES_PUBLIC_HOST=HOSTNAME REDGRES_POSTGRES_DIRECT_PORT=5432 >> /etc/redgres/redgres.env\nsystemctl restart redgres.service",
+    effect: "changes",
+    note: "Changes two settings and restarts the console. HOSTNAME is the name or address other computers use for this server. It stands in the URLs in place of the one Redgres knows. This opens no port.",
+  },
+  {
+    id: "files-secrets-copy",
+    group: "files",
+    title: "Pack the settings and keys that no backup holds",
+    text: "(umask 077; tar -czf /root/redgres-settings.tar.gz -C /etc redgres)",
+    effect: "changes",
+    note: "Writes a file with passwords and the vault key that only root can read. Take it to a safe place away from this server, then delete it here.",
+  },
+  {
+    id: "files-secrets-delete",
+    group: "files",
+    title: "Delete the packed settings",
+    text: "rm /root/redgres-settings.tar.gz",
+    effect: "changes",
+    note: "Deletes the file from this server. Check first that your copy opens.",
+  },
+  {
+    id: "files-postgres",
+    group: "files",
+    title: "Show the PostgreSQL settings Redgres wrote",
+    text: "tail -n +1 /etc/postgresql/*/main/conf.d/redgres-*.conf",
+  },
+  {
+    id: "files-pgbouncer",
+    group: "files",
+    title: "Show the settings of PgBouncer",
+    text: "cat /etc/pgbouncer/pgbouncer.ini",
+  },
+  {
+    id: "files-redis",
+    group: "files",
+    title: "Show the settings of Redis",
+    text: "cat /etc/redgres/redis.conf",
+  },
+  {
+    id: "files-state-size",
+    group: "files",
+    title: "How big are the data of Redgres and Redis?",
+    text: "du -sh /var/lib/redgres/*",
+  },
+];
+
+const commands: Record<ServerSystem, readonly ServerCommand[]> = {
+  debian: debianCommands,
+  rhel: [...debianCommands.map((command) => ({ ...command, ...rhelCommands[command.id] })), firewallLog],
+};
+
+export function commandsFor(system: ServerSystem): readonly ServerCommand[] {
+  return commands[system];
+}
+
+export function lookupCommand(id: string, system: ServerSystem): ServerCommand | undefined {
+  return commands[system].find((command) => command.id === id);
+}
+
+/** Words anywhere in the title, the text or the note, in any order. */
+export function filterCommands(query: string, system: ServerSystem): readonly ServerCommand[] {
+  const serverCommands = commands[system];
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) {
+    return serverCommands;
+  }
+  return serverCommands.filter((command) => {
+    const text = `${command.title}\n${command.text}\n${command.note ?? ""}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+}

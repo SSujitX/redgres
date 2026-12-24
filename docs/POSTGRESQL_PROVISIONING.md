@@ -49,10 +49,10 @@ An operator may submit an explicit extension plan later. Before applying it, Red
 
 Fresh mode performs these stages:
 
-1. verify Ubuntu/architecture and confirm that no existing data-bearing cluster or conflicting data directory will be touched;
+1. verify the system and architecture and confirm that no existing data-bearing cluster or conflicting data directory will be touched;
 2. configure a reviewed package source and key only when needed;
 3. resolve the selected supported major to exact release-pinned PostgreSQL server, client, and contrib packages;
-4. create one named cluster with explicit data/config paths and record its system identifier;
+4. create one named cluster with explicit data/config paths, encoding UTF-8 and locale `C.UTF-8` (never the language of the shell that runs the installer), and record its system identifier;
 5. apply the TLS, SCRAM, protected-role, listener and backup baseline before opening public firewall rules;
 6. install only extension packages selected by the operator and supported by the release manifest;
 7. merge selected preload libraries, validate configuration, restart once if required and approved;
@@ -64,7 +64,7 @@ Fresh does not mean “install everything.” The default extension selection is
 
 ## 4. Declarative extension plan
 
-Installer configuration carries the lifecycle mode and a path to a non-secret, machine-validated JSON plan. Package names and versions are not accepted from the operator; Redgres resolves capability IDs through the signed/reviewed release manifest for the detected PostgreSQL major and Ubuntu architecture.
+Installer configuration carries the lifecycle mode and a path to a non-secret, machine-validated JSON plan. Package names and versions are not accepted from the operator; Redgres resolves capability IDs through the signed/reviewed release manifest for the detected PostgreSQL major, system, and architecture.
 
 Example target shape:
 
@@ -112,7 +112,7 @@ sudo ./deploy/install.sh postgres-extensions apply --config /root/redgres/instal
 
 `postgres-plan` is read-only. The apply command refuses a required restart without `--approve-postgres-restart`; non-interactive mode also requires the reviewed plan digest so a changed file cannot be applied accidentally.
 
-**This Partial (OPS-007):** `deploy/install.sh postgres-plan --config PATH --extension-plan PATH` validates the plan JSON (policy, capability IDs from the initial registry below, explicit non-empty identifier-safe databases, optional `pg_partman`-only scheduler) and prints a plan preview plus a skip matrix (`result=partial`). `postgres-extensions apply --non-interactive --dry-run` validates the same plan and prints an apply skip matrix (`result=partial`), and the main install `--dry-run` validates an optional `--extension-plan` with the same rules. It never resolves packages/preload/restart (no release manifest in this Partial), never sources `--config`, never mutates, and never touches `template1`. Live `postgres-extensions apply` without `--dry-run` exits 2. Live main-install mutation does not apply extension plans. Not Complete.
+**What exists today** (OPS-007): `deploy/install.sh postgres-plan --config PATH --extension-plan PATH` validates the plan JSON (policy, capability IDs from the initial registry below, explicit non-empty identifier-safe databases, optional `pg_partman`-only scheduler) and prints a plan preview plus a skip matrix (`result=partial`). `postgres-extensions apply --non-interactive --dry-run` validates the same plan and prints an apply skip matrix (`result=partial`), and the main install `--dry-run` validates an optional `--extension-plan` with the same rules. It never resolves packages/preload/restart (there is no release manifest yet), never sources `--config`, never mutates, and never touches `template1`. Live `postgres-extensions apply` without `--dry-run` exits 2. A live install refuses `--extension-plan`. Until then an owner installs extensions by hand.
 
 ## 5. Initial capability registry
 

@@ -1,0 +1,314 @@
+/* The audit log. */
+
+.audit-results {
+  scroll-margin-top: var(--topbar-height);
+}
+
+.audit-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.audit-toolbar > p {
+  flex: 1;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.audit-pager {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.audit-toolbar .ui-icon {
+  color: var(--muted);
+}
+
+.audit-toolbar button[aria-disabled="true"]:not(:disabled) {
+  cursor: default;
+}
+
+/* The log scrolls in its own frame, so its header and the paging stay in view. */
+.audit-page .audit-grid-wrap {
+  max-height: max(400px, calc(100dvh - 19.5rem));
+}
+
+.audit-note {
+  margin-top: var(--space-3);
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.audit-page .audit-grid td {
+  height: 55px;
+}
+
+.audit-page .audit-grid :is(th, td):not(:first-child) {
+  padding-left: 10px;
+}
+
+.audit-page .audit-grid :is(th, td):not(:last-child) {
+  padding-right: 10px;
+}
+
+.audit-page .when {
+  font-variant-numeric: tabular-nums;
+}
+
+.audit-page .action-text {
+  display: inline-flex;
+  flex-direction: column;
+  --leading: 1.4;
+}
+
+.audit-page .action-name {
+  font-weight: 550;
+}
+
+.audit-page .action-name + .identifier {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  --leading: 1.5;
+}
+
+.audit-page .audit-grid .audit-name {
+  min-width: 8rem;
+  max-width: 17rem;
+  white-space: normal;
+  --leading: 1.4;
+}
+
+.audit-page .audit-grid .audit-name:nth-child(2) {
+  min-width: 4rem;
+  max-width: 11rem;
+}
+
+/* While the next page loads, the current one steps back instead of vanishing. */
+.audit-results[aria-busy="true"] :is(.audit-grid tbody, .audit-stack) {
+  opacity: 0.5;
+  transition: opacity var(--motion-base) ease 120ms;
+}
+
+.request-id {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.audit-grid .request-id .identifier {
+  max-width: 9ch;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.audit-grid .request-id .icon-button {
+  width: 32px;
+  height: 32px;
+  margin-right: -8px;
+}
+
+@media (pointer: coarse) {
+  .audit-grid .request-id .icon-button {
+    width: var(--control);
+    height: var(--control);
+    margin-right: -14px;
+  }
+}
+
+.request-id .request-id-copied {
+  color: var(--success);
+}
+
+.request-id-blocked {
+  margin-left: var(--space-2);
+  color: var(--danger);
+}
+
+.audit-empty {
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--line);
+}
+
+.audit-empty p:first-child {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  letter-spacing: -0.011em;
+}
+
+.audit-skeleton {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-surface);
+  overflow: hidden;
+}
+
+.audit-skeleton > div {
+  display: grid;
+  grid-template-columns: 150px 1fr 110px;
+  align-items: center;
+  gap: var(--space-7);
+  height: 55px;
+  padding: 0 14px;
+}
+
+.audit-skeleton .loading-line:nth-child(2) {
+  width: 44%;
+}
+
+.audit-skeleton > div:nth-child(3n) .loading-line:nth-child(2) {
+  width: 58%;
+}
+
+.audit-skeleton > div:first-child {
+  height: 38px;
+  background: var(--canvas);
+}
+
+.audit-skeleton > div:not(:first-child) {
+  border-top: 1px solid var(--line);
+}
+
+@media (min-width: 768px) {
+  .audit-pager .quiet-button:disabled {
+    visibility: hidden;
+  }
+
+  .audit-stack {
+    display: none;
+  }
+}
+
+/* A tablet has room for everything up to the outcome; the rest is one swipe away. */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .audit-page .audit-grid :is(th, td) {
+    padding-inline: 9px;
+  }
+
+  .audit-page .audit-grid .audit-name:nth-child(4) {
+    min-width: 9.5rem;
+  }
+
+  .audit-page .audit-grid .when {
+    display: block;
+    width: 6rem;
+    --leading: 1.4;
+    white-space: normal;
+  }
+}
+
+@media (max-width: 767px) {
+  .audit-page .audit-grid-wrap,
+  .audit-pager .quiet-button:disabled {
+    display: none;
+  }
+
+  /* Fifty entries are long: paging follows the reader. */
+  .audit-toolbar {
+    position: sticky;
+    top: var(--topbar-height);
+    z-index: 1;
+    flex-wrap: wrap;
+    margin: 0 calc(var(--gutter) * -1);
+    padding: var(--space-2) var(--gutter);
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+  }
+
+  .audit-toolbar > p {
+    display: none;
+  }
+
+  .audit-pager {
+    flex: 1;
+  }
+
+  .audit-pager > .text-button:not(.quiet-button) {
+    flex: 1;
+  }
+
+  .audit-refresh {
+    width: var(--control);
+    padding: 0;
+  }
+
+  .audit-refresh-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .audit-results > .load-problem,
+  .audit-empty,
+  .audit-skeleton {
+    margin-top: var(--space-4);
+  }
+
+  .audit-stack {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .audit-stack li {
+    padding: 14px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .audit-stack dl {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px var(--space-3);
+  }
+
+  .audit-stack dl > div:nth-child(n + 3) {
+    display: grid;
+    grid-template-columns: 7.25rem minmax(0, 1fr);
+    grid-column: 1 / -1;
+    align-items: baseline;
+    font-size: var(--text-sm);
+  }
+
+  .audit-stack dl > div:nth-child(3) {
+    margin-top: 6px;
+  }
+
+  .audit-stack dt {
+    color: var(--muted);
+  }
+
+  .audit-stack .request-id {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  /* Two even lines of 16. */
+  .audit-stack .request-id .identifier {
+    width: 16.2ch;
+    margin-right: auto;
+    color: var(--muted);
+  }
+
+  .audit-stack .request-id .icon-button {
+    margin: -2px -13px -2px 0;
+  }
+
+  .request-id-blocked {
+    flex-basis: 100%;
+    margin: var(--space-2) 0 0;
+  }
+
+  .audit-skeleton > div {
+    grid-template-columns: 1fr 72px;
+  }
+
+  .audit-skeleton .loading-line:first-child {
+    display: none;
+  }
+}

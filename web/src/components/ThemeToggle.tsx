@@ -16,7 +16,7 @@ export default function ThemeToggle({ className = "" }: ThemeToggleProps) {
       title={label}
       onClick={toggle}
     >
-      <Icon name={theme === "dark" ? "sun" : "moon"} />
+      <Icon key={theme} name={theme === "dark" ? "sun" : "moon"} size={20} />
     </button>
   );
 }

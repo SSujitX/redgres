@@ -1,0 +1,364 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import CommandLine from "./CommandLine";
+import DocsPage from "./DocsPage";
+import { logNames } from "../logs/sources";
+import { docArticleIds, docArticles, docGroups, lookupDoc } from "./catalog";
+import { commandGroups, commandsFor, filterCommands, lookupCommand, type ServerCommand } from "./commands";
+import { rhelCommands } from "./commandsRhel";
+import { commandPlace, headingPlace } from "./places";
+import { ServerSystemContext, type ServerSystem } from "../../serverSystem";
+
+const systems: ServerSystem[] = ["debian", "rhel"];
+const serverCommands = commandsFor("debian");
+
+const writeText = vi.fn<(text: string) => Promise<void>>();
+
+beforeEach(() => {
+  writeText.mockReset().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function show(article: string | null, place: string | null = null, onTryCommand?: (text: string) => void, system: ServerSystem = "debian") {
+  const onSelectArticle = vi.fn();
+  const onBack = vi.fn();
+  const page = (id: string | null, at: string | null, nonce: number) => (
+    <ServerSystemContext.Provider value={system}>
+      <DocsPage
+        focusArticle={id}
+        focusPlace={at}
+        focusNonce={nonce}
+        onSelectArticle={onSelectArticle}
+        onBack={onBack}
+        onTryCommand={onTryCommand}
+      />
+    </ServerSystemContext.Provider>
+  );
+  const view = render(page(article, place, 0));
+  return {
+    onSelectArticle,
+    onBack,
+    go: (id: string | null, at: string | null = null, nonce = 1) => view.rerender(page(id, at, nonce)),
+    text: () => screen.getByRole("region", { name: "Article" }),
+  };
+}
+
+function command(id: string): ServerCommand {
+  const found = lookupCommand(id, "debian");
+  if (!found) {
+    throw new Error(id);
+  }
+  return found;
+}
+
+describe.each(systems)("the commands on %s", (system) => {
+  const serverCommands = commandsFor(system);
+
+  it("have an id of their own, a title of their own and a known group", () => {
+    expect(new Set(serverCommands.map((item) => item.id)).size).toBe(serverCommands.length);
+    expect(new Set(serverCommands.map((item) => item.title)).size).toBe(serverCommands.length);
+    const groups = commandGroups.map((group) => group.id);
+    for (const item of serverCommands) {
+      expect(item.id).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+      expect(groups).toContain(item.group);
+      expect(item.title.trim()).not.toBe("");
+    }
+    for (const group of groups) {
+      expect(serverCommands.some((item) => item.group === group), group).toBe(true);
+    }
+  });
+
+  it("are typed in a root shell, without sudo and without stray spaces", () => {
+    for (const item of serverCommands) {
+      expect(item.text, item.id).not.toMatch(/\bsudo\b/);
+      expect(item.text, item.id).toBe(item.text.trim());
+      expect(item.text, item.id).not.toMatch(/[\u2018\u2019\u201c\u201d\u2013\u2014\u00a0\t\r]/);
+    }
+  });
+
+  it("name the kind of unit in a pattern, without which systemctl does nothing and says nothing", () => {
+    for (const { id, text } of serverCommands) {
+      for (const [, pattern = ""] of text.matchAll(/systemctl (?:status|start|stop|restart|reload)[^\n]*?'([^']*\*[^']*)'/g)) {
+        expect(pattern, id).toMatch(/\.(service|socket|timer)$/);
+      }
+    }
+    expect(lookupCommand("postgres-restart", system)?.text).toBe(
+      `systemctl restart '${system === "rhel" ? "postgresql-*" : "postgresql@*-main"}.service'`,
+    );
+  });
+
+  it("never carry a password", () => {
+    for (const { id, text } of serverCommands) {
+      // A password comes from a file, or a program asks for it.
+      for (const [, value = ""] of text.matchAll(/(?:PASSWORD|REDISCLI_AUTH|PASS|TOKEN|SECRET)=(\S*)/g)) {
+        expect(value, id).toMatch(/^("\$\(cat|\/)/);
+      }
+      expect(text, id).not.toMatch(/redis-cli[^|\n]*\s(-a|--pass)\s|:\/\/[^\s/]*:[^\s/]*@|--password[= ]|\bPASSWORD '/i);
+    }
+  });
+
+  it("explain every word in capitals that the owner has to replace", () => {
+    const placeholders = ["NAME", "VERSION", "PROJECT_USER", "DATABASE", "FILE", "HOSTNAME", "ADDRESS", "PORT", "NUMBER", "LINE", "PID", "MAJOR", "SERVER", "USER"];
+    for (const { id, text, note } of serverCommands) {
+      for (const word of placeholders) {
+        // Not SQL, not a shell variable and not a part of a longer name.
+        const typed = new RegExp(`(?:[=/@( ]|^)${word}(?=$|[\\s/).'"-])`, "m").test(
+          text.replace(/\$\{?[A-Z_]+/g, "").replace(/\b(ALTER|DROP) DATABASE\b|\bPG_VERSION\b/g, ""),
+        );
+        if (typed) {
+          expect(note, `${id}: ${word}`).toContain(word);
+        }
+      }
+    }
+  });
+
+  it("are found by every word of a filter, in any order", () => {
+    expect(filterCommands("redis restart", system).map((item) => item.id)).toContain("redis-restart");
+    expect(filterCommands("  RESTART   Redis ", system).map((item) => item.id)).toContain("redis-restart");
+    expect(filterCommands("", system)).toHaveLength(serverCommands.length);
+    expect(filterCommands("no-such-command-zzz", system)).toEqual([]);
+  });
+});
+
+/** What exists only on the other family. */
+const foreign: Record<ServerSystem, RegExp> = {
+  debian: /\b(dnf|rpm|firewalld|firewall-cmd|AlmaLinux)\b|\/var\/lib\/pgsql|'postgresql-\*/,
+  rhel: /\b(apt|apt-get|dpkg|ufw|UFW|Ubuntu|Debian)\b(?!-remove\.sh)|\/var\/lib\/postgresql|postgresql@|auth\.log/,
+};
+
+describe("the server's own system", () => {
+  it.each(systems)("%s: no article and no command names something of the other family", (system) => {
+    for (const article of docArticles) {
+      const page = show(article.id, null, undefined, system);
+      expect(page.text().textContent, article.id).not.toMatch(foreign[system]);
+      cleanup();
+    }
+  });
+
+  it("changes only commands that there are", () => {
+    const ids = serverCommands.map((item) => item.id);
+    expect(Object.keys(rhelCommands).filter((id) => !ids.includes(id))).toEqual([]);
+  });
+});
+
+describe("the articles", () => {
+  it("each belong to a group and stand in the order of the contents", () => {
+    expect(docArticles.map((article) => article.id).sort()).toEqual([...docArticleIds].sort());
+    expect(new Set(docArticles.map((article) => article.title)).size).toBe(docArticles.length);
+    const order = docArticles.map((article) => docGroups.findIndex((group) => group.id === article.group));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(new Set(order).size).toBe(docGroups.length);
+  });
+
+  it.each(systems.flatMap((system) => docArticles.map((article) => [article.title, system, article] as const)))(
+    "%s on %s: has the headings of the catalog, links that lead somewhere, and no name twice",
+    (_title, system, article) => {
+      const page = show(article.id, null, undefined, system);
+      const text = page.text();
+      expect(within(text).getByRole("heading", { level: 1 })).toHaveTextContent(article.title);
+
+      const headings = within(text).queryAllByRole("heading", { level: 2 });
+      expect(headings.map((heading) => heading.textContent)).toEqual(article.headings);
+      const ids = [...text.querySelectorAll("[id]")].map((element) => element.id);
+      expect(new Set(ids).size).toBe(ids.length);
+      for (const heading of headings) {
+        expect(heading.id).toBe(headingPlace(heading.textContent ?? ""));
+      }
+
+      for (const link of text.querySelectorAll<HTMLElement>("[data-to]")) {
+        const target = lookupDoc(link.dataset.to ?? "");
+        expect(target, link.textContent ?? "").toBeDefined();
+        if (link.dataset.at) {
+          expect(target?.headings).toContain(link.dataset.at);
+        }
+        fireEvent.click(link);
+        expect(page.onSelectArticle).toHaveBeenLastCalledWith(
+          target?.id,
+          link.dataset.at ? headingPlace(link.dataset.at) : undefined,
+        );
+      }
+
+      // Web pages open beside the console, and cannot reach it.
+      for (const link of text.querySelectorAll("a")) {
+        expect(link.getAttribute("href")).toMatch(/^https:\/\//);
+        expect(link.rel).toContain("noreferrer");
+      }
+
+      // The rules of the texts: no long dashes, and no emoji.
+      expect(text.textContent).not.toMatch(/[\u2013\u2014]|\p{Extended_Pictographic}/u);
+    },
+  );
+
+  it("say sudo -i once for those who are not root, and nowhere else sudo", () => {
+    for (const article of docArticles) {
+      const page = show(article.id);
+      expect((page.text().textContent ?? "").replaceAll("sudo -i", ""), article.id).not.toMatch(/\bsudo\b/);
+      cleanup();
+    }
+  });
+
+  it("name every log as the page Logs does, in the order of its list", () => {
+    const page = show("logs");
+    const terms = [...page.text().querySelectorAll("dt")].map((term) => term.textContent);
+    expect(terms).toEqual([...logNames.values()]);
+    expect(terms).toContain("Database server");
+    expect(page.text()).toHaveTextContent("Choose the log, for example Database server.");
+  });
+
+  it("lead to the one before and the one after", () => {
+    const page = show(docArticles[1]!.id);
+    const more = within(screen.getByRole("navigation", { name: "More articles" }));
+    fireEvent.click(more.getByRole("button", { name: `Previous ${docArticles[0]!.title}` }));
+    expect(page.onSelectArticle).toHaveBeenLastCalledWith(docArticles[0]!.id);
+    fireEvent.click(more.getByRole("button", { name: `Next ${docArticles[2]!.title}` }));
+    expect(page.onSelectArticle).toHaveBeenLastCalledWith(docArticles[2]!.id);
+
+    page.go(docArticles[0]!.id);
+    expect(more.queryByRole("button", { name: /^Previous/ })).not.toBeInTheDocument();
+    page.go(docArticles.at(-1)!.id);
+    expect(more.queryByRole("button", { name: /^Next/ })).not.toBeInTheDocument();
+  });
+
+  it("list their headings, and a heading takes the focus", () => {
+    const article = lookupDoc("postgres-connect")!;
+    show(article.id);
+    const list = within(screen.getByRole("navigation", { name: "In this article" }));
+    expect(list.getAllByRole("button").map((button) => button.textContent)).toEqual(article.headings);
+    fireEvent.click(list.getByRole("button", { name: "Examples" }));
+    expect(screen.getByRole("heading", { level: 2, name: "Examples" })).toHaveFocus();
+  });
+});
+
+describe("the contents", () => {
+  it("list every article below its group, and open it", () => {
+    const page = show(null);
+    for (const group of docGroups) {
+      expect(screen.getByRole("heading", { level: 2, name: group.title })).toBeInTheDocument();
+      const entries = within(screen.getByRole("list", { name: group.title })).getAllByRole("button");
+      const articles = docArticles.filter((article) => article.group === group.id);
+      expect(entries).toHaveLength(articles.length);
+      entries.forEach((entry, index) => {
+        expect(entry).toHaveAccessibleName(articles[index]!.title);
+        expect(entry).toHaveAccessibleDescription(articles[index]!.summary);
+        fireEvent.click(entry);
+        expect(page.onSelectArticle).toHaveBeenLastCalledWith(articles[index]!.id);
+      });
+    }
+  });
+
+  it("mark the article that is open, and get the focus back at its entry", () => {
+    const page = show("logs");
+    const entry = document.querySelector<HTMLElement>('[data-article="logs"]')!;
+    expect(entry).toHaveAttribute("aria-current", "true");
+    expect(document.querySelectorAll('.docs-index [aria-current="true"]')).toHaveLength(1);
+    page.go(null);
+    expect(document.querySelector('[data-article="logs"]')).toHaveFocus();
+  });
+});
+
+describe("All commands", () => {
+  it.each(systems)("shows every command once, below its group: %s", (system) => {
+    const page = show("commands", null, undefined, system);
+    const serverCommands = commandsFor(system);
+    const shown = [...page.text().querySelectorAll('[id^="command-"]:not(#command-filter)')].map((element) => element.id);
+    expect(shown.sort()).toEqual(serverCommands.map((item) => commandPlace(item.id)).sort());
+    expect(within(page.text()).getAllByRole("heading", { level: 3 })).toHaveLength(serverCommands.length);
+  });
+
+  it("filters the list, and says when nothing fits", async () => {
+    const page = show("commands");
+    const filter = screen.getByRole("searchbox", { name: "Filter commands" });
+    fireEvent.change(filter, { target: { value: "redis restart" } });
+    await waitFor(() => expect(within(page.text()).queryByRole("heading", { name: "Restart PostgreSQL" })).toBeNull());
+    expect(within(page.text()).getByRole("heading", { level: 3, name: "Restart Redis" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "In this article" })).not.toBeInTheDocument();
+    fireEvent.change(filter, { target: { value: "zzz" } });
+    await waitFor(() => expect(within(page.text()).queryAllByRole("heading", { level: 3 })).toHaveLength(0));
+    expect(within(page.text()).getAllByRole("status")[0]).toHaveTextContent("No command matches");
+  });
+
+  it("opens at the command a search found, also when the filter hides it", async () => {
+    const page = show("commands", commandPlace("redis-restart"));
+    expect(document.getElementById(commandPlace("redis-restart"))).toHaveFocus();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Filter commands" }), { target: { value: "ufw" } });
+    await waitFor(() => expect(document.getElementById(commandPlace("redis-restart"))).toBeNull());
+    page.go("commands", commandPlace("redis-restart"), 2);
+    await waitFor(() => expect(document.getElementById(commandPlace("redis-restart"))).toHaveFocus());
+  });
+
+  it("marks the command a search found until the next press", () => {
+    show("commands", commandPlace("redis-restart"));
+    const found = document.getElementById(commandPlace("redis-restart"));
+    expect(found).toHaveAttribute("data-found");
+    expect(document.querySelectorAll("[data-found]")).toHaveLength(1);
+    fireEvent.pointerDown(document.body);
+    expect(found).not.toHaveAttribute("data-found");
+  });
+});
+
+describe("CommandLine", () => {
+  it("copies exactly what is typed, with every line", async () => {
+    const lines = command("logs-debug-on");
+    expect(lines.text).toContain("\n");
+    render(<CommandLine command={lines} />);
+    fireEvent.click(screen.getByRole("button", { name: `Copy: ${lines.title}` }));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Copied"));
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(lines.text);
+  });
+
+  it("shows the text whole, so that selecting it gives the same", () => {
+    for (const item of serverCommands) {
+      const { container } = render(<CommandLine command={item} />);
+      expect(container.querySelector("code")?.textContent, item.id).toBe(item.text);
+      cleanup();
+    }
+  });
+
+  it("says so when the browser does not allow copying", async () => {
+    writeText.mockRejectedValue(new Error("denied"));
+    render(<CommandLine command={command("redis-restart")} />);
+    fireEvent.click(screen.getByRole("button", { name: /^Copy/ }));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("The browser did not allow copying."));
+  });
+
+  it("says before the command what it does to the server", () => {
+    const { container, rerender } = render(<CommandLine command={command("redis-restart")} />);
+    const effect = screen.getByText("Causes an interruption.");
+    expect(effect.compareDocumentPosition(container.querySelector("code")!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    rerender(<CommandLine command={command("logs-debug-on")} />);
+    expect(screen.getByText("Makes a change.")).toBeInTheDocument();
+    rerender(<CommandLine command={command("redis-ping")} />);
+    expect(container.querySelector(".command-effect")).toBeNull();
+  });
+
+  it("offers the terminal only when there is one, and does not run anything", () => {
+    const onTry = vi.fn();
+    const { rerender } = render(<CommandLine command={command("redis-restart")} />);
+    expect(screen.queryByRole("button", { name: /terminal/ })).not.toBeInTheDocument();
+    rerender(<CommandLine command={command("redis-restart")} onTry={onTry} />);
+    fireEvent.click(screen.getByRole("button", { name: "Put into terminal: Restart Redis" }));
+    expect(onTry).toHaveBeenCalledExactlyOnceWith(command("redis-restart").text);
+  });
+
+  it("offers only Copy for what has to be typed over SSH", () => {
+    for (const id of ["terminal-on", "remove-app", "remove-everything", "remove-keep-remote"]) {
+      render(<CommandLine command={command(id)} onTry={vi.fn()} />);
+      expect(screen.getByRole("button", { name: /^Copy/ })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^Put into terminal/ })).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("gets the terminal through the page, but program code does not", () => {
+    const onTry = vi.fn();
+    show("postgres-connect", null, onTry);
+    expect(screen.getAllByRole("button", { name: /^Put into terminal/ }).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Copy: Node.js with pg" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Put into terminal: Node.js with pg" })).not.toBeInTheDocument();
+  });
+});

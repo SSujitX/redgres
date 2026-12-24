@@ -68,7 +68,7 @@ func TestServiceUnavailableWithoutCatalog(t *testing.T) {
 	if _, err := svc.Tables(context.Background(), "project_a"); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("tables: %v", err)
 	}
-	if _, err := svc.Rows(context.Background(), "project_a", "public", "items", "", 0, 50); !errors.Is(err, ErrUnavailable) {
+	if _, err := svc.Rows(context.Background(), "project_a", "public", "items", RowQuery{Limit: 50}); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("rows: %v", err)
 	}
 	if _, err := svc.SecurityOverview(context.Background()); !errors.Is(err, ErrUnavailable) {
@@ -205,7 +205,7 @@ func TestServiceRejectsInvalidDetailsName(t *testing.T) {
 	if _, err := svc.Tables(context.Background(), "bad-name"); !errors.Is(err, ErrInvalidIdentifier) {
 		t.Fatalf("tables: %v", err)
 	}
-	if _, err := svc.Rows(context.Background(), "bad-name", "public", "items", "", 0, 50); !errors.Is(err, ErrInvalidIdentifier) {
+	if _, err := svc.Rows(context.Background(), "bad-name", "public", "items", RowQuery{Limit: 50}); !errors.Is(err, ErrInvalidIdentifier) {
 		t.Fatalf("rows db: %v", err)
 	}
 	if _, err := svc.Connection(context.Background(), "bad-name"); !errors.Is(err, ErrInvalidIdentifier) {
@@ -220,8 +220,8 @@ func TestServiceRowsRequiresManageableDatabase(t *testing.T) {
 			"project_a.public.items": {Columns: []string{"id"}, Rows: []map[string]any{{"id": 1}}},
 		},
 	}
-	svc := NewService(cat, NewPolicy(config.Config{PostgresDatabase: "postgres"}))
-	got, err := svc.Rows(context.Background(), "project_a", "public", "items", "", 0, 50)
+	svc := signedIn(cat, NewPolicy(config.Config{PostgresDatabase: "postgres"}))
+	got, err := svc.Rows(context.Background(), "project_a", "public", "items", RowQuery{Limit: 50})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ func TestServiceRowsRequiresManageableDatabase(t *testing.T) {
 		t.Fatalf("LastRowsKey = %q", cat.LastRowsKey)
 	}
 	cat.LastRowsKey = ""
-	if _, err := svc.Rows(context.Background(), "postgres", "public", "items", "", 0, 50); !errors.Is(err, ErrNotFound) {
+	if _, err := svc.Rows(context.Background(), "postgres", "public", "items", RowQuery{Limit: 50}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("protected: %v", err)
 	}
 	if cat.LastRowsKey != "" {
@@ -250,8 +250,8 @@ func TestServiceRowsClampsLimitAndOffset(t *testing.T) {
 			},
 		},
 	}
-	svc := NewService(cat, NewPolicy(config.Config{}))
-	got, err := svc.Rows(context.Background(), "project_a", "public", "items", "", -3, 501)
+	svc := signedIn(cat, NewPolicy(config.Config{}))
+	got, err := svc.Rows(context.Background(), "project_a", "public", "items", RowQuery{Offset: -3, Limit: 501})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,13 +261,13 @@ func TestServiceRowsClampsLimitAndOffset(t *testing.T) {
 }
 
 func TestServiceRowsEmptyExistingTable(t *testing.T) {
-	svc := NewService(&MemoryCatalog{
+	svc := signedIn(&MemoryCatalog{
 		Rows: []CatalogRow{projectRow("project_a", "project_a_role")},
 		TableData: map[string]MemoryTable{
 			"project_a.public.items": {Columns: []string{"id"}},
 		},
 	}, NewPolicy(config.Config{}))
-	got, err := svc.Rows(context.Background(), "project_a", "public", "items", "", 0, 50)
+	got, err := svc.Rows(context.Background(), "project_a", "public", "items", RowQuery{Limit: 50})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,23 +277,23 @@ func TestServiceRowsEmptyExistingTable(t *testing.T) {
 }
 
 func TestServiceRowsMissingTable(t *testing.T) {
-	svc := NewService(&MemoryCatalog{
+	svc := signedIn(&MemoryCatalog{
 		Rows: []CatalogRow{projectRow("project_a", "project_a_role")},
 	}, NewPolicy(config.Config{}))
-	if _, err := svc.Rows(context.Background(), "project_a", "public", "missing", "", 0, 50); !errors.Is(err, ErrNotFound) {
+	if _, err := svc.Rows(context.Background(), "project_a", "public", "missing", RowQuery{Limit: 50}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v", err)
 	}
-	if _, err := svc.Rows(context.Background(), "project_a", "pg_catalog", "pg_class", "", 0, 50); !errors.Is(err, ErrNotFound) {
+	if _, err := svc.Rows(context.Background(), "project_a", "pg_catalog", "pg_class", RowQuery{Limit: 50}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("catalog: %v", err)
 	}
 }
 
 func TestServiceRowsMapsCanaryErrors(t *testing.T) {
-	svc := NewService(&MemoryCatalog{
+	svc := signedIn(&MemoryCatalog{
 		Rows:    []CatalogRow{projectRow("project_a", "project_a_role")},
 		RowsErr: errors.New("postgresql://canary:secret@127.0.0.1/db"),
 	}, NewPolicy(config.Config{}))
-	_, err := svc.Rows(context.Background(), "project_a", "public", "items", "", 0, 50)
+	_, err := svc.Rows(context.Background(), "project_a", "public", "items", RowQuery{Limit: 50})
 	if !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("err = %v", err)
 	}
@@ -430,10 +430,10 @@ func TestServiceSecurityOverviewOmitsTemplatesIncludesProtected(t *testing.T) {
 	if got.Truncated {
 		t.Fatal("truncated")
 	}
-	if got.Summary.DatabaseCount != 6 || got.Summary.PublicConnectCount != 2 || got.Summary.ActiveConnectionCount != 3 || got.Summary.ConnectionGroupCount != 2 {
+	if got.Summary.DatabaseCount != 6 || got.Summary.PublicConnectCount != 1 || got.Summary.ActiveConnectionCount != 3 || got.Summary.ConnectionGroupCount != 2 {
 		t.Fatalf("summary = %#v", got.Summary)
 	}
-	if got.Summary.MissingPasswordCount == nil || *got.Summary.MissingPasswordCount != 6 {
+	if got.Summary.MissingPasswordCount == nil || *got.Summary.MissingPasswordCount != 2 {
 		t.Fatalf("missing_password_count = %#v", got.Summary.MissingPasswordCount)
 	}
 	names := make([]string, len(got.Databases))
@@ -773,7 +773,7 @@ func TestServiceSecurityOverviewCountsPresentOwners(t *testing.T) {
 	if got.SavedCredential.Status != "ok" || got.SavedCredential.Reason != "" {
 		t.Fatalf("credential = %#v", got.SavedCredential)
 	}
-	if got.Summary.MissingPasswordCount == nil || *got.Summary.MissingPasswordCount != 3 {
+	if got.Summary.MissingPasswordCount == nil || *got.Summary.MissingPasswordCount != 1 {
 		t.Fatalf("missing = %#v", got.Summary.MissingPasswordCount)
 	}
 }

@@ -28,17 +28,31 @@ type Catalog interface {
 	List(ctx context.Context) ([]CatalogRow, error)
 	Lookup(ctx context.Context, name string) (CatalogRow, error)
 	ListTables(ctx context.Context, database string) ([]TableItem, error)
-	ListRows(ctx context.Context, database, schema, table, q string, offset, limit int) (RowPage, error)
+	// TableSizes fills in the sizes it can read and leaves the others empty.
+	TableSizes(ctx context.Context, database string, tables []TableItem) error
+	ListRows(ctx context.Context, login ProjectLogin, schema, table string, query RowQuery) (RowPage, error)
+	GetRow(ctx context.Context, login ProjectLogin, schema, table string, ref RowRef) (RowDetail, error)
+	InsertRow(ctx context.Context, login ProjectLogin, schema, table string, values map[string]*string) ([]string, error)
+	UpdateRows(ctx context.Context, login ProjectLogin, schema, table string, changes []RowChange) ([]string, error)
+	DeleteRowVersions(ctx context.Context, login ProjectLogin, schema, table string, refs []RowRef) (int64, error)
+	TruncateTable(ctx context.Context, login ProjectLogin, schema, table string) error
 	PrimaryKey(ctx context.Context, database, schema, table string) ([]string, error)
-	DeleteRows(ctx context.Context, database, schema, table, pkColumn string, values []any) (int64, error)
-	Truncate(ctx context.Context, database string, tables []TableItem) error
+	DeleteRows(ctx context.Context, login ProjectLogin, schema, table, pkColumn string, values []any) (int64, error)
+	Truncate(ctx context.Context, login ProjectLogin, tables []TableItem) error
 	ListConnectionGroups(ctx context.Context) ([]ConnectionGroup, error)
 	SavedRoleNames(ctx context.Context, roles []string) (map[string]struct{}, error)
 	SystemIdentifier(ctx context.Context) (string, error)
 	EncryptedPassword(ctx context.Context, role string) (string, error)
 	DatabaseExists(ctx context.Context, name string) (bool, error)
 	RoleExists(ctx context.Context, name string) (bool, error)
-	CreateRole(ctx context.Context, owner, password string) error
+	// DatabaseOwner returns the owner name, or false when the database is missing.
+	DatabaseOwner(ctx context.Context, name string) (string, bool, error)
+	// RoleMarker returns the comment CreateRole stored, or false when the role is missing.
+	RoleMarker(ctx context.Context, name string) (string, bool, error)
+	// RoleUnused reports an ordinary login role without databases, sessions, or
+	// memberships other than the one of admin.
+	RoleUnused(ctx context.Context, name, admin string) (bool, error)
+	CreateRole(ctx context.Context, owner, password, marker string) error
 	GrantSetRole(ctx context.Context, owner, admin string) error
 	CreateDatabase(ctx context.Context, database, owner string) error
 	LockConnect(ctx context.Context, database, owner string) error
@@ -68,7 +82,12 @@ type Inventory interface {
 	Search(ctx context.Context, q string, limit int) (SearchResult, error)
 	Details(ctx context.Context, name string) (DatabaseDetails, error)
 	Tables(ctx context.Context, name string) (TableListResult, error)
-	Rows(ctx context.Context, database, schema, table, q string, offset, limit int) (RowPage, error)
+	Rows(ctx context.Context, database, schema, table string, query RowQuery) (RowPage, error)
+	Row(ctx context.Context, database, schema, table string, ref RowRef) (RowDetail, error)
+	InsertRow(ctx context.Context, database, schema, table string, values map[string]*string) ([]string, error)
+	UpdateRows(ctx context.Context, database, schema, table string, changes []RowChange) ([]string, error)
+	DeleteRowVersions(ctx context.Context, database, schema, table string, refs []RowRef) (int64, error)
+	TruncateTable(ctx context.Context, database, schema, table string) error
 	PrimaryKey(ctx context.Context, database, schema, table string) ([]string, error)
 	DeleteRows(ctx context.Context, database, schema, table string, values []any) (int64, error)
 	Truncate(ctx context.Context, database string) (TruncateResult, error)
@@ -99,8 +118,11 @@ type SearchResult struct {
 }
 
 type ListItem struct {
-	Name  string `json:"name"`
-	Owner string `json:"owner"`
+	Name            string `json:"name"`
+	Owner           string `json:"owner"`
+	Size            string `json:"size"`
+	SizeBytes       int64  `json:"size_bytes"`
+	ConnectionCount int    `json:"connection_count"`
 }
 
 type ListResult struct {
@@ -151,6 +173,12 @@ type DatabaseDetails struct {
 type TableItem struct {
 	Schema string `json:"schema"`
 	Name   string `json:"name"`
+	// EstimatedRows is null when PostgreSQL has neither an estimate nor a count.
+	EstimatedRows *int64 `json:"estimated_rows"`
+	// SizeBytes includes indexes. It is null while the table is locked.
+	SizeBytes *int64 `json:"size_bytes"`
+	// Extension marks a table an extension owns. It can be browsed but not changed.
+	Extension bool `json:"-"`
 }
 
 type TableListResult struct {
@@ -174,14 +202,42 @@ const (
 	defaultRowLimit    = 50
 	MaxRowQueryRunes   = 128
 	MaxRowDeleteValues = 500
+	MaxRowChanges      = 100
 )
 
+// RowQuery selects one page of rows. Sort and Column are column names.
+type RowQuery struct {
+	Search     string
+	Column     string
+	Sort       string
+	Descending bool
+	Offset     int
+	Limit      int
+}
+
 type RowPage struct {
-	Columns []string         `json:"columns"`
-	Rows    []map[string]any `json:"rows"`
-	Total   int64            `json:"total"`
-	Offset  int              `json:"offset"`
-	Limit   int              `json:"limit"`
+	Columns       []string         `json:"columns"`
+	ColumnDetails []ColumnDetail   `json:"column_details"`
+	Rows          []map[string]any `json:"rows"`
+	Refs          []string         `json:"refs"`
+	Cut           [][]string       `json:"cut"`
+	Total         int64            `json:"total"`
+	TotalExact    bool             `json:"total_exact"`
+	Offset        int              `json:"offset"`
+	Limit         int              `json:"limit"`
+}
+
+type RowDetail struct {
+	ColumnDetails []ColumnDetail `json:"column_details"`
+	Row           map[string]any `json:"row"`
+	Ref           string         `json:"ref"`
+	Cut           []string       `json:"cut"`
+}
+
+// RowChange sets columns of one row version. A nil value is NULL.
+type RowChange struct {
+	Ref RowRef
+	Set map[string]*string
 }
 
 func vaultUnavailable() SavedCredential {

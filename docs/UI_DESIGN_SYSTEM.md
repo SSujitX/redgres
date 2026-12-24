@@ -1,112 +1,155 @@
 # Redgres UI design system
 
-Status: target. This is the visual and responsive implementation contract for the Redgres web application. It complements [UX.md](UX.md), the functional requirements in [PRD.md](PRD.md), and the security boundaries in [SECURITY.md](SECURITY.md).
+This page owns how the Redgres web application looks, moves and adapts to the screen. [UX.md](UX.md) owns what is where and how the workflows behave, [PRD.md](PRD.md) the requirements, and [SECURITY.md](SECURITY.md) the security boundaries.
 
 ## 1. Product and design thesis
 
-Redgres is an operator console for one PostgreSQL cluster and one Redis instance. Its primary user is a technical owner who needs to understand state, find a resource quickly, and perform a precise action without confusing the two engines or exposing a credential.
+Redgres is an operator console for one PostgreSQL cluster and one Redis instance. Its user is the technical owner, who visits to answer one of three questions: is everything reachable, where is the connection string, what changed. Then they leave.
 
-The visual direction is a **dual-engine operations ledger**: a quiet, high-clarity workspace with database facts aligned like an operational record. A paired PostgreSQL-blue and Redis-red service rail is the signature element. It identifies service context in navigation, headers, search results, and status summaries; it is functional wayfinding, not decoration.
+**The idea: the mark is the map.** The Redgres mark is a hub with wires to its nodes, and that is what the product is. Overview draws the same graph from live checks: one hub, one wire per dependency, and a wire breaks when its check fails. Sign-in shows the graph without state. This is the single expressive element. Everything around it is quiet: white paper, ink text, hairlines, and room.
 
-The interface must feel deliberate and recognizable without becoming theatrical. Do not use dashboard-template gradients, glassmorphism, glowing cards, oversized marketing statistics, decorative charts, excessive pills, or animation on sensitive workflows.
+What makes a screen feel generated is banned here:
+
+- a box around every fact, boxes inside boxes, and equal weight for unequal things;
+- monospace as a costume. Mono is only for text a person would copy or type: names, URLs, commands, IDs;
+- small uppercase labels, eyebrow text, and headings that repeat the navigation;
+- borrowed color with no meaning, gradients, glass, glow, colored shadows, decorative icons and illustrations, fake windows;
+- copy that explains the interface or the implementation instead of helping the owner decide;
+- motion that delays someone who does this every day.
 
 ## 2. Visual foundation
 
-### Color tokens
+Tokens live in `web/src/styles/tokens.css`; feature code never uses raw color values. `globals.css` loads the style files in this order: `fonts.css`, `tokens.css`, `components.css`, `browse.css` (lists of things to open), `data.css` (stored data), `shell.css`, then one file per page. A page file styles only its own classes.
 
-Use semantic tokens in CSS/Tailwind; feature code must not scatter raw color values.
+### Color
 
-| Token | Light value | Purpose |
-|---|---:|---|
-| `canvas` | `#F4F6F8` | App background; cool neutral, not warm cream |
-| `surface` | `#FFFFFF` | Primary work surfaces |
-| `ink` | `#17202A` | Sidebar and strongest text |
-| `muted` | `#667085` | Secondary text |
-| `line` | `#D8DEE6` | Borders, table rules, separators |
-| `postgres` | `#336791` | PostgreSQL service identity only |
-| `redis` | `#C9362B` | Redis service identity only; not the destructive token |
-| `success` | `#157A55` | Healthy/success with icon and text |
-| `warning` | `#A15C00` | Warning/degraded with icon and text |
-| `danger` | `#B42318` | Destructive/error semantics |
-| `focus` | `#2563EB` | Keyboard focus ring |
-| `overlay` | `color-mix(in srgb, ink 32%, transparent)` | Drawer and search dimming |
+| Token | Light | Dark | Purpose |
+|---|---:|---:|---|
+| `surface` | `#FFFFFF` | `#14181D` | The workspace |
+| `canvas` | `#F7F8FA` | `#0F1215` | Sidebar and the rare quiet block |
+| `surface-raised`, `-sunken`, `-hover`, `-active` | | | Floating things, wells, a row under the pointer, and a row that is chosen or pressed |
+| `canvas-hover` | `#EFF2F5` | `#1B2026` | A row of the menu under the pointer |
+| `ink` / `ink-soft` / `muted` | `#17202A` / `#3A4653` / `#5A6673` | `#EDF0F3` / `#C5CCD4` / `#97A2AE` | Text, from the wordmark |
+| `line` / `line-strong` | `#E6EAEE` / `#D0D7DE` | `#252C34` / `#37414C` | Hairlines / control borders |
+| `accent` | ink | ink | Primary buttons. Ink, so that no engine or status color ever means "click me" |
+| `postgres`, `redis` | `#2B6693`, `#C92E22` | `#82B7DF`, `#F28178` | Engine identity only: the engine marks and the active navigation icon |
+| `success`, `warning`, `danger` | `#13754C`, `#865400`, `#B3261E` | `#66CF9E`, `#ECB552`, `#F58A80` | State. `-soft` is the background of a message; `success-mark` and `warning-mark` color the marks |
+| `focus` | `#2F6FED` | `#6D9BFF` | Keyboard focus only |
+| `overlay-ink`, `overlay-strength` | `#17202A`, 28% | black, 55% | The page behind a dialog. The strip beside the scrollbar takes the same mix, so no light edge remains |
+| `terminal-ground`, `terminal-0` … `terminal-15`, `terminal-selection`, `terminal-slider` | | | The terminal. The sixteen colors are the ones programs ask for by number, tuned per theme so that each reads on the ground. A terminal in the light theme is light |
 
-PostgreSQL blue and Redis red identify service ownership; they do not replace success, warning, or danger semantics. Every status includes text/iconography and passes WCAG 2.2 AA contrast. A future dark theme is a separate tested deliverable, not automatic color inversion.
+Every text pair passes WCAG 2.2 AA in both themes. State is never color alone: reachable is a dot, a failure is a diamond, not set up is a ring, each next to a word. Redis red is identity; a failure is `danger`.
+
+Inputs and controls keep a light resting border (`line-strong`, under 3:1) on purpose: the label, the fill and the 2px focus ring identify the field, and a heavier border on every field would make forms loud. When the system asks for more contrast (`prefers-contrast: more`), `line-strong` rises to at least 3:1 in both themes.
+
+Checkboxes and radio buttons are drawn by one rule in `components.css`, 16px on the ground of the page. Often their line is all there is to see of them, so it has 3:1 in both themes. Chosen is ink with a mark in the ground color: a tick, a dash when only some of the rows are chosen, a dot. In high contrast the system draws them.
 
 ### Typography
 
-- **Interface and headings:** Manrope, locally bundled variable font when licensing/package review is complete; fallback `Segoe UI`, sans-serif.
-- **Identifiers, versions, ports, sizes, timestamps, commands:** IBM Plex Mono, locally bundled; fallback `Cascadia Mono`, monospace.
-- Use tabular numbers for metrics and aligned values.
-- Body text defaults to 14–16px with at least 1.45 line height. Dense tables may use 13px only when zoom, contrast, and row targets remain usable.
-- Page titles are restrained (24–32px), sentence case, and never marketing headlines inside the authenticated console.
+- **Red Hat Display** for page titles and section headings, 600–650 weight, slightly tight.
+- **Red Hat Text** for everything else. Base 14.5px, 13px in tables, 12px only for metadata. A page title is 26px, 24px on phones; the title of an opened database, key or ACL user is 20px; the sign-in title is 30px.
+- Font sizes come from the `--text-*` tokens only. Set the line height with `--leading`, not `line-height`: it is rounded to whole pixels, so rows and rules stay sharp.
+- **Red Hat Mono** for identifiers, URLs and commands (`.identifier`, `code`).
+- Numbers that are compared use tabular figures. Sentence case everywhere.
 
-Do not fetch fonts from a third-party origin in production. Bundle approved font files or use the documented system fallbacks.
+The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Policy allows no other origin.
 
-### Shape, depth, and spacing
+### Shape, depth, space
 
-- Base spacing unit: 4px; common gaps: 8, 12, 16, 24, 32.
-- Controls: 8px radius. Work surfaces: 10–12px radius. Pills are reserved for compact state/category labels.
-- Prefer borders and spacing over shadows. Floating menus/dialogs may use one restrained shadow token.
-- Minimum interactive target: 44×44 CSS px on touch layouts; dense desktop controls may be visually smaller while retaining an equivalent hit area.
-- Icons come from one reviewed icon family, use consistent stroke weight, and never carry meaning without a label or accessible name. Until a licensed webfont/package is adopted, the shell uses the local 24×24, 1.75-stroke set in `web/src/components/icons.tsx`.
+- 4px grid. 40px page gutters on desktop, 28px on tablet, 16px on phones. Sections are separated by space first, a hairline second, a box last.
+- Radius: 6px for a part inside a control, 8px controls, 12px surfaces, 16px dialogs.
+- Only things that float (menus, dialogs, tooltips) have a shadow.
+- Controls are 36px high for a mouse, and 44px for touch and on every screen under 768px (`--control`). Text fields in a form are 40px, those in a toolbar (search, filter) 36px, and the page-size menu 28px. All of them grow to 44px in the same cases.
+- What stands closer than 44px for touch, like a link in a text, keeps its look and gets the room around it (`.link-button`, `.doc-link`).
+- Every text field and list has letters of 16px (`--text-md`) for touch and under 768px, the sign-in included; with smaller ones iOS zooms into the page. One rule in `components.css` says so for all of them. Do not set a size of its own on a field for these cases.
+- Page content is at most 1720px wide (`--content-width`) and centred in the space beside the sidebar. The top bar uses the same two edges (`--edge-space`). The measure is the same on every page, so nothing moves sideways between them, and lines, tables and controls end at the same right edge everywhere; text keeps its own shorter measure.
+- Icons: Phosphor, regular weight, solid for the current page (`Icon`). PostgreSQL and Redis use their own marks (`EngineMark`), and the server has one of the same weight for the menu (`TreeMark`). No two pages of the menu share an icon. An icon button without visible text needs an accessible name and a `title`; the rail shows its own label instead.
+
+### Shared components
+
+| Class or component | Use |
+|---|---|
+| `.primary-button` | At most one per view: the thing most people came to do |
+| `.text-button` | Every other action. Add `.quiet-button` inside dense rows |
+| `.danger-button` | Solid only in the confirming dialog. Inside `.danger-zone` it is an outline |
+| `.icon-button` | Icon-only, with accessible name and `title` |
+| `.form-warning`, `.form-error` | A message with a consequence. Not for hints; hints are `.muted-copy` |
+| `.status-ok`, `.status-unavailable`, `.not-connected` | State in words with its mark |
+| `.data-table` in `.table-wrap` | Any table. Hairlines, sticky header, its own horizontal scroll |
+| `.fact-list` | Label above value. Group by question, most needed first; no boxes per fact |
+| `ActionText`, `OutcomeText`, `WhenStamp`, `RecordedText` | Audit data in words. Times are UTC and say so; the stored value stays in `title` |
+| `.field-stack`, `NameField`, `.field-hint`, `.field-problem` | A form: label, field, hint, and the problem tied to its field. `NameField` is for typed names: mono, no autocorrect |
+| `Dialog`, `DialogError` | Every dialog: title, intro, body, actions. It keeps focus, locks its fields while a request runs, returns focus, shows its error beside its buttons, and asks before it drops what was typed (`unsaved`). See section 6 |
+| `DestructiveDialog` | A `Dialog` that takes the typed name and the owner's Redgres password |
+| `RotateDialog` | A `Dialog` that takes the typed name, for both engines |
+| `CopyButton` | Copy with an icon. It becomes "Copied" in the same place and at the same size, also when longer words stood there. When the browser refuses, the text beside it begins with "The browser did not allow copying." (`copyRefused`) and says what to do |
+| `UrlText` | A URL in the page. It wraps after a separator, not inside a name |
+| `NameText` | A database, role, table, user or key name that may be long. It wraps after `_`, `.`, `-` or `:`, not inside a word |
+| `AddressText` | An IP address or a network. An IPv4 one stays in one piece with its mask, an IPv6 one wraps only after a colon, and a host name wraps like a name |
+| `.command-line` | A command the owner runs in a terminal, on its own line |
+| `CommandText` | The text of a command that may wrap: each line on its own, the rest of a long line indented past the start of that line, options and paths in one piece. A word that is longer than the line goes on after a `/`, `=`, `|` or the like, never inside a name |
+| `CopyCommand` | One command with **Copy** beside it, for a page that waits until the owner has run it |
+| `.command-effect`, `.command-effect-stops` | What a command does to the server, in words: ink for a change, `warning` for an interruption |
+| `CommandLine`, `CopyBlock` | A server command of the documentation: title, what it changes or stops, the command in the full width, and **Copy** and **Put into terminal** below it at the right. `CopyBlock` is the part below the title, for any text to copy whole; with `secret` it copies more than it shows, and its button says so |
+| `OneTime` (`useOneTime`, `LeaveQuestion`) | What a ticket does with something shown only once: leaving asks until it was copied, and so does closing the tab |
+| `.view-links`, `.view-link` | Links between two views of one page that have an address each. The current one is ink with a line below it |
+| `.ticket-url` | A URL in a credential ticket: one line that scrolls sideways |
+| `.ticket-urls` | The URLs of a ticket, before its other values: the name in ink, what it is for beside it, the URL below. On phones the URL has the whole width, and **Copy** stays beside the name |
+| `UrlReachNote` | The sentence below connection URLs that work on this server only, with the way to change that |
+| `SettingRow` in `.setting-rows` | One setting: name and explanation on the left, what changes it at the right edge. With `wide` the control gets a line of its own under 768px. `.settings-part` puts the heading of a part beside its rows from 1280px, one part of the width to three |
+| `.switch` | A `button` with `role="switch"`. It says what is in force, never what a press would do |
+| `LoadProblem` | A page or a part of it that could not be loaded, with **Try again**. The text comes from `loadMessage`: what is wrong and what that means; the button says what to do. `onRetry` clears the message first, so it never stands beside a loading line. When the message goes, the focus goes to the nearest part that can take it, or to its heading. Where several parts can fail together, the page shows one for all of them, and each part says in one muted line what is missing |
+| `AccessMark` | Whether other computers may connect, in the same words in Settings and Security overview |
+| `.access-facts` | Three facts side by side between hairlines, like those of Backups, for one state of the server. They stand below each other on phones |
+| `.terminal-frame`, `.terminal-bar` | The one frame of the terminal page. It holds the question for the password, the shell and every state between, so nothing jumps when the state changes |
+| `LockoutText` | What went wrong and, after too many attempts, the countdown, as one message. Sign-in, Terminal and, through `Dialog`, Change password |
+| `.steady-label` | The label of a button that changes while it works. `data-longest` holds the width |
+| `.log-lines` | Lines of a log in shared columns: time, level, origin, text. No zebra, no boxes; only a warning or an error has a mark, and its word, and only a line that is cut has a chevron |
+| `confirmLeave`, `useLeaveGuard` (`leaveGuard.ts`) | Everything that leaves a page asks here first, so a one-time password can stop it |
+| `ServiceLead` with `.service-row`, `StateText` | One service or tool: mark, name, purpose, state. **Health and backups** and **Domain & Network** share it |
+| `Timeline` (`features/server`) | Charts of the same hour below each other, with one row of times and one moment for all. See section 6 |
+| `.share-bar` | How much of the whole something is, below its number. `.share-bar-low` when little is left |
+| `useShownPart`, `showPart` | The one way to a part of a page, from another page or the same one: the heading stands below the top bar (`scroll-margin-top`) and has the focus. Settings and Updates and clean-up use it |
+| `showBelowTheBar`, `showOpened` | What the page does when something opens on it. A table comes to stand right below the top bar, and nothing of what is above it shows. Where the height is known, as of a Redis key, the page goes to its top instead when all of it fits there. The top bar never cuts through a list or a button |
+| `CareDialog` | The window of every action on the server: what happens, the password, the button named after the action. Without a request it only says why there is nothing to do. With `follows` it shows what the server says now, and a change is confirmed again in place |
+| `.care-more-open` | The way to fold a long list again. It stays at the lower edge of the window while the list is in view |
+| `.care-run` | What the server does now, or how it ended, with a ground of its own; `.care-run-past` is the quiet line it becomes |
+| `.browse` and `.browse-row` | A full-width list of things to open, for databases and ACL users |
+| `ItemStrip` | Stands above an opened thing: the way back, and its neighbours in the list. One Tab stop, arrow keys between the neighbours. The open one stands in the middle; a name longer than the strip begins at its start |
+| `useInspectorFocus` | Moves focus into what was opened and back to its row |
+| `IndexList` | Names in ruled columns, read downwards like the index of a book, each with its number. Tables and key groups. While it loads it keeps the length it had last time |
+| `.sheet` with `DataGrid` | Stored data: rows, keys, the parts of a key. Header, tools, grid, bar. One Tab stop, arrow keys between cells. The header, and each row's checkbox and number, stay in view |
+| `ChangeBar` | The foot of a sheet: how to change something, or how many changes wait |
+| `ReviewDialog` | Old value struck through, new value below it, the Redgres password. Nothing is overwritten without it |
+| `ValueField` | One value with its type, NULL, undo and the room it needs. Its small buttons have their place from the start, so the first letter moves nothing |
+| `useChangeSwitches` | What this console may change, and the question that allows it |
+| `UnsavedQuestion` | Asks before unsaved changes are lost |
+| `PasswordField` | The owner's Redgres password. Always the last field of a dialog |
+| `RecentAudit` | The short audit list of Overview |
+| `.tool-missing`, `.tool-facts`, `.tool-events` | The page of pgAdmin or Redis Insight: what is missing and the way to it, what to enter the first time, and when the tool was opened |
+| `.danger-zone` | The destructive actions, at the end of what they belong to |
+| `.open-more` | What is needed rarely, closed under its name: the settings and data removal of a database |
+| `.loading-line` and the page skeletons | The first load. A skeleton has the shape of the content it stands for, and it does not move. What is known before the answer (service names, labels) is already real text |
+
+`.table-wrap`, `.row-grid-wrap` and `.ticket-url` fade at the edge while there is more to scroll to, and so do the navigation, the list of logs and the contents beside an article at their lower edge, in browsers that support scroll-driven animation. The fade is as wide as what is out of sight, at most 40px, so nothing that ends there looks turned off. What is opened or gets the focus in such a list stands above it.
 
 ## 3. Authenticated application shell
 
-```text
-Wide desktop (>= 1024)
-┌──────────────────────┬──────────────────────────────────────────────────┐
-│ Redgres + service rail│ Breadcrumb / context   Search      Help  Owner ▾ │
-│                      ├──────────────────────────────────────────────────┤
-│ Overview             │ Page title + service context + primary action   │
-│ PostgreSQL           │                                                  │
-│ Redis ACL            │ Main workspace: lists, inspectors, forms        │
-│ Audit                │                                                  │
-│ System               │                                                  │
-│ Documentation        │                                                  │
-│                      │                                                  │
-│ health · version     │                                                  │
-└──────────────────────┴──────────────────────────────────────────────────┘
+- **Sidebar**, 256px on `canvas`: wordmark and navigation. Its ground and line are painted by the page (`.shell-content`), so they end where the page ends. Overview stands alone; PostgreSQL, Redis and Server are trees; API and MCP, Settings and Documentation end the menu at the lower edge of the window, 12px from it as from the left one. What a high window leaves free is in one place, above them; a tree opens into it, and they stand still. The set of pages never changes while navigating, so nothing jumps; only a folded tree opens for the page that was asked for. Every name fits on one line, also in the weight of the open page. Entries and wordmark are links (`PageLink`), so a page can be opened in a new tab. "Create database" is an action and a button: it appears as a plus on the Databases row while a PostgreSQL page is open.
+- **Tree** (`PrimaryNav`): the name is a full row and a button, weight 600, with its mark and a chevron on the same axis as the plus of Databases and the dot of an open shell. The marks of the engines have their own colour, that of the server is `ink-soft`. The icons of its pages begin where the name does. A 1px line starts below the mark and bends to each page; every page draws its own piece, so the line fits rows of any height and stays still while a page is pressed. Room for the focus ring (5px) is part of what the fold cuts off.
+- **Rail**, 69px between 768 and 1023px: icons with a label on hover and focus. Small marks stand above the pages of each tree; nothing folds there. It ends at the lower edge like the sidebar.
+- **Low windows**: for a mouse all 21 rows stay in view down to 640px of height. They are 34px high from 882px on, 30px from 798px, 28px from 732px, 26px from 690px and 24px below that. The gaps between the groups go from 12 to 10px under 798px, 6px under 748px and 4px under 690px. Rows have even heights, so the icons stand on whole pixels. For touch the rows stay 44px, and only the gaps change, to 8px, under 800px.
+- The rail has 44px squares from 1008px of height on. Below that its rows are 34px, 30px under 919px and 28px under 835px. Under 696px, or under 1008px for touch, it scrolls, and its labels are for screen readers only.
+- **Drawer** under 768px, opened from the top bar, 300px wide and at most 86% of the screen. It traps focus, closes on selection and Escape, and restores focus.
+- **Top bar**, 60px (56px on phones), white; a rule appears only when content scrolls under it. Search at the left edge of the page content; health, help, theme and the owner menu at its right edge. The page names itself in its title, not in the bar. On phones search becomes an icon beside the one of the menu, and Help leaves: Documentation is in the drawer.
+- Health in the top bar opens Health and backups. Only `HealthReader` asks for it; a page that learns something about the services tells the shell and does not ask itself. It is the mark and its word at every width, because a finger gets no tooltip, and the first of the group at the right, so a longer word moves nothing else. Each state has a mark of its own shape: a ring while it is not known, a dot for **Healthy**, an open diamond for **Degraded**, a full one for **No answer**. No shell surface shows hostnames, URLs or DSNs.
+- Page actions belong in the page header, never in the top bar.
 
-Small screen (< 768)
-┌───────────────────────────────────────────────┐
-│ Menu  Redgres/context     Search   Owner      │
-├───────────────────────────────────────────────┤
-│ Page title                         Action     │
-│                                               │
-│ Single-column workspace                       │
-│ Cards/lists; tables scroll inside themselves  │
-└───────────────────────────────────────────────┘
-```
+### Search
 
-### Left sidebar
-
-- Desktop expanded width: 248px; wide screens may use 264px. It does not grow indefinitely.
-- Medium layouts use a 72px icon rail. Labels appear in accessible tooltips and the current section remains unambiguous.
-- Small layouts replace the persistent sidebar with a modal navigation drawer triggered from the topbar. The drawer traps focus, closes on route selection/Escape, restores focus, and never leaves the document scroll-locked.
-- Group navigation by operator intent: Overview; PostgreSQL; Redis ACL; Audit; System; Documentation. Nested items appear only for the active service and do not create a permanently deep tree.
-- The paired service rail runs beside PostgreSQL and Redis navigation. The active page uses the relevant engine color plus text/shape; other global pages use neutral ink.
-- Product identity uses the full Redgres wordmark in the application shell and login surface. The compact mark is favicon-only. Both assets are transparent PNGs under the allow-listed `/assets/` namespace; the current light interface uses the dark-letter wordmark, while the light-letter variant is reserved for an explicitly activated and tested dark theme.
-- The expanded desktop sidebar is viewport-sticky, scrolls internally when necessary, and keeps its compact aggregate-health footer within the initial desktop viewport. The health state comes from the shell-owned status request. The medium rail and small drawer omit the footer and show the same labeled state in the topbar; at the smallest viewport the visible copy collapses to the mark while its accessible label remains. The release line remains residual until an HTTP contract supplies release identity. No shell-health surface exposes hostnames, usernames, URLs, DSNs, or infrastructure detail.
-- Sidebar collapse preference is non-sensitive and may persist. Navigation state must never persist credentials or credential-bearing URLs.
-
-### Topbar
-
-- Sticky within the application shell, 56–64px high, with an opaque background and bottom rule.
-- Left/center: breadcrumb or current service context, then global search on layouts with room.
-- Right: help/documentation, compact dependency health indicator, and the authenticated owner menu in the top-right corner. The owner menu contains session-safe actions such as account/security context and Log out; it never displays downstream administrator credentials.
-- On small screens, show icon controls for menu, search, and owner; hide the redundant Help control while Documentation remains available through the drawer. Search opens as a full-width sheet/dialog rather than shrinking into an unusable field.
-- Primary page actions belong in the page header, not the global topbar, so Create database cannot be mistaken for Create Redis ACL user.
-
-### Global search / command palette
-
-- Open from the topbar, `/`, or `Ctrl/Cmd+K`; do not steal `/` while typing in a field/editor.
-- Search is authenticated, bounded, cancellable, and grouped into PostgreSQL databases, Redis ACL users, navigation, documentation, and safe read-only actions.
-- Results show an explicit service marker and human-readable type. Identically named PostgreSQL/Redis resources must remain distinguishable.
-- Search never indexes or displays passwords, complete credential URLs, secret files, session/CSRF tokens, admin connection values, raw audit metadata, or hidden/protected resources the owner cannot manage.
-- Destructive actions do not execute from search. Search may navigate to their dedicated guarded surface.
-- Empty, loading, degraded-service, too-short-query, and no-result states provide a useful next action. Keyboard and screen-reader behavior are first-class.
-- On narrow screens the search surface is full-screen below the safe-area inset. On desktop it is a centered palette no wider than 720px.
+- On desktop a palette, at most 620px wide and 560px or 72% of the height tall. Under 768px it fills the screen below the safe-area inset.
+- Results are grouped, and each names its engine and type. A database and an ACL user with the same name must stay distinguishable.
+- It opens without motion. What it finds and how the keys work is in [UX.md](UX.md#search).
 
 ## 4. Responsive behavior
 
@@ -114,56 +157,83 @@ Breakpoints describe behavior, not device brands:
 
 | Range | Shell | Content behavior |
 |---|---|---|
-| 320–479px | mobile topbar + navigation drawer | One column; full-width sheets; 16px gutters; primary action may become a labeled icon or full-width button |
-| 480–767px | mobile topbar + navigation drawer | One column; related fields may form two columns only when labels/values remain readable |
-| 768–1023px | 72px icon rail + topbar | Master list and detail usually switch views rather than squeeze side-by-side |
-| 1024–1439px | 248px sidebar + topbar | List/detail split allowed; page gutters 24–32px |
-| 1440px and above | 264px sidebar + topbar | Content uses available width up to a sensible reading/data maximum; avoid giant empty margins around tables |
+| 320–599px | top bar and drawer | One column, 16px gutters. Dialogs are bottom sheets, and their actions share the width |
+| 600–767px | top bar and drawer | One column, 16px gutters. Dialogs float again |
+| 768–1023px | 69px rail and top bar | 28px gutters |
+| 1024px and above | 256px sidebar and top bar | 40px gutters. Logs shows its list beside the lines, and Documentation its contents beside the article, only from 1280px |
 
 Required responsive invariants:
 
 - Core workflows function at 320 CSS px width and at 200% browser zoom.
-- The viewport itself has no horizontal scrolling. Wide data grids own their bounded horizontal scroll, preserve row/header context, and offer a stacked detail view on small screens.
-- Dialogs become bottom/full-screen sheets where necessary; destructive confirmation and credential tickets remain explicit and are not compressed into tiny cards.
+- The viewport itself has no horizontal scrolling. Rows and keys scroll inside their own frame under a sticky header, and on phones that frame uses the whole width of the screen; the audit and security tables become labelled stacks under 768px.
+- Destructive confirmation and credential tickets remain explicit and are not compressed into tiny cards.
 - Safe-area insets are respected on mobile. Virtual keyboard appearance must not hide the focused control or primary action.
 - Hover enhancements are optional; all information and actions work with touch, keyboard, and pointer.
-- Loading skeletons preserve layout and do not animate under reduced motion. Content does not jump when the sidebar changes mode.
+- Loading skeletons preserve layout and never animate. Nothing on the page moves when the answer arrives or when the sidebar changes mode.
 
-## 5. Login and session surfaces
+## 5. Sign-in and session surfaces
 
-The unauthenticated login route does not render the authenticated sidebar/topbar or reveal service health.
-
-- At 1024px and above, use a two-part composition: a quiet Redgres identity/service-rail field on the left and a compact login panel in the upper-right region of the content area. Keep enough margin that it reads as intentional, not pinned to the browser edge.
-- Below 1024px, center a single-column login panel with the Redgres identity above it. At 320px it uses the full available width with 16px gutters.
-- Show product name, one plain-language sentence, username, password, password visibility control, primary “Log in” action, generic authentication errors, lockout/retry state, and a short “Protected by your organization’s access policy” note where configured.
-- Do not show decorative infrastructure metrics, database names, raw dependency failures, default credentials, password hints, or a browser account-creation flow.
-- After login, preserve only a validated safe return route. Never return to a credential ticket or replay a mutation.
-- Session-expiry UI clears sensitive local state before presenting the login route.
+- From 1024px: the form on white at the left, the hub-and-engines drawing on `canvas` at the right, without any state. Below that, the form alone.
+- The page keeps no room for a scroll bar, unlike the console, where a page must not move when one comes. What is seen of the logo and of the theme button stands on the edges of the fields on phones.
+- One heading, one sentence, username, password with a show/hide control inside the field, and **Sign in**. Username has the focus. Messages appear above the fields they concern; after a refusal the password is focused and selected.
+- No service health, database names, dependency failures, password hints, or account creation.
+- Session expiry clears sensitive state before the form appears and says why.
 
 ## 6. Content patterns
 
 ### Page header
 
-Every page header has one title, optional concise description, service/status context, and at most one primary action. PostgreSQL and Redis headers use the service rail, not a full-page color wash.
+One title, at most one sentence that helps the owner, at most one primary action on the right.
 
-### Lists and inspectors
+### Lists and what they open
 
-- Desktop favors a ledger-like table/list with sticky headers, bounded density, sorting labels, and a separate inspector/detail region.
-- Small screens use summary cards or disclosure rows that retain field labels; never transform a table into unlabeled value stacks.
-- Search/filter/sort state is shareable only when it contains non-sensitive query parameters. Credentials never enter URLs.
-- Empty states state why the list is empty and present the safe next action.
+- A list uses the full width and shows in columns what tells its entries apart. What is opened takes the place of the list, at full width, below a strip that leads back and to its neighbours. There is no side panel: it would leave the least room for the data that matters most.
+- An open database answers in the order people ask: how do I connect, and what is in it. Its settings and what can be destroyed stand between the two, closed.
+- Empty states say why the list is empty and offer the next action.
+- On phones a row keeps its labels; a table never becomes a stack of unlabeled values.
+
+### Stored data
+
+- The data is the content, so it carries no decoration: hairlines between rows, no zebra, no icons in cells. Numbers stand right, NULL is a small muted word, and long values are cut in the grid and whole in the row.
+- One long value never pushes other columns away. A column of a `DataGrid` with `fill` takes its part of the room the others leave, whatever is in it, and has the whole value in its title. In the tables of Security overview the columns are fixed and a long name takes more lines.
+- A table fits its frame, or is wider by so much that it shows. It never scrolls by a few pixels.
+- A changed cell keeps its place and gets the `warning-soft` ground; a removed row is struck through, an added one stands on top. The bar below says how many changes wait.
+- The editor lies over its cell, so no column or row changes its size while someone types.
+- Every change goes through one of three gates: the review, the typed name, or the list of what is deleted. They stay when a permission is on.
+
+### Dialogs
+
+- 540px wide, 780px where values are read or compared, and pinned near the top, so it does not move when its content grows. Under 600px it is a sheet at the bottom edge.
+- The actions stay in view at the bottom while the body scrolls. A dialog that compares values scrolls only its list (`.dialog-scroll`, at least 80px), so its title, the password and the actions stay; only in a window under 360px high does the whole dialog scroll. A hairline above the actions appears only while content is hidden; a browser without scroll-driven animation always shows it.
+- An error stands in the row of the actions, where the reader is looking after pressing the button. Where the row is too narrow it goes above the buttons, and Cancel and the main button stay together (`.form-buttons`).
+- `Dialog` measures the bar of the actions (`--actions-height`) and keeps the field with the focus above it, whatever stands in the bar and whatever grows above the field. It does not scroll back to a field that the owner has scrolled away. No dialog needs a number of its own.
+- A dialog opens at its top. When its first control is not in view there, which happens in low windows, the dialog itself has the focus, and Tab goes to that control.
+- Escape and Cancel close it; a click on the backdrop does not. If something typed would be lost, a small dialog above it asks first, also when the page is left. A dialog with fields of several lines is `multiline`: its button shows Ctrl Enter, or ⌘ Enter on a Mac.
 
 ### Forms and checklists
 
-- Dialog fields use `.field-stack` (column flex, `--space-3` gaps, 44px control height).
-- Allow-list command catalogs (Edit permissions Custom and Create ACL user Custom) use `.command-checklist`: one labeled checkbox per row, `min-height: 44px`, `min-width: 0`, `--space-2` label gap, and `--line` / `--radius-surface` fieldset chrome. Do not wrap commands as inline labels. The Permission presets page is a read-only named-command catalog: page `h1`, named presets `h2`, Queue/worker kinds `h3`, and `.rule-list`, never `.command-checklist`.
+- A `select` shows the arrow of Redgres (`--select-mark`), at the distance from the edge that its text has on the left (`--select-inset`). The list it opens is that of the browser. Set `background-color` on it, not `background`, which would remove the arrow. It answers the pointer like a field, with a darker border.
+- Labels above fields, hints below, 6px and 10px apart. An example belongs in the hint, not in a placeholder. A rule that can be checked in the page is said before sending. In a `NameField` it stands below the field from the start and turns into the problem, so nothing moves. Dialog actions: confirm on the right, Cancel left of it; on phones both share the width.
+- Command allow-lists use `.command-checklist`: labeled checkboxes in columns.
+- A button that is disabled or waiting does not answer the pointer.
+- While a request runs the button keeps its place and width, and focus stays where it was: use `aria-disabled`/`readOnly`, or restore focus when the request ends.
+
+### High contrast
+
+- With `forced-colors: active` the system removes grounds and shadows and paints text, borders and icons by itself. What only a ground or a shadow shows is drawn again in `forced-colors.css`, the last stylesheet: marks, switches, segments, the open entry of a list, the storage bar, messages, the focus ring of fields, and an edge around dialogs, menus and the drawer.
+- Use system colors there (`CanvasText`, `Highlight`, `ButtonText`), and `forced-color-adjust: none` only on the mark itself. A theme sets its own ground through a token or a custom property, not through a stronger rule: that one would win here too (`.segmented` and `--chosen`).
+- A new mark or control that is made of a ground gets its line there. The menu and the charts have theirs in their own files.
 
 ### Status and metrics
 
-- Prefer compact labeled facts and short trends only when historical data exists. Do not invent charts from one instantaneous value.
-- Overview Redis metrics are a compact labeled list on the Redis card only. Labels stay visible at 360px; numeric values use tabular numbers.
-- Dependency failures are independent and actionable. PostgreSQL down must not blank Redis management, and vice versa.
-- Reserve red danger styling for errors/destructive actions; Redis identity red cannot make a healthy Redis panel look failed.
+- Labeled facts, no charts from a single value. No gauges.
+- Charts are drawn in ink on hairlines, without a color for each line. Two lines in one chart are told apart by their place: one grows up from the middle, the other down. So they read the same in both themes and for people who see colors differently.
+- A chart is drawn by the page itself (`features/server/series.ts`), with the numbers beside it in text. A gap in the measurements is a gap in the line. Numbers that change have figures of equal width and a place of fixed width.
+- One mark per page may be loud. On Live stats it is the time on the ruler, in the color of a primary action.
+- Color only where something needs attention: `warning` for a number that runs out, never for one that is merely high for a moment.
+- One dependency failing never blanks another.
+- While a refresh runs, the last answer stays and fades to half strength after 120ms.
+- Never claim more than the server proved: unknown is not failed, and a query parameter is not a result.
 
 ### Stored and attacker-influenced text
 
@@ -171,16 +241,27 @@ Audit history (and any later surface that renders stored actor, target, action, 
 
 ### Credentials and danger
 
-- Credential tickets and destructive confirmation surfaces intentionally drop decorative service color and motion, emphasizing labels, scope, and consequences.
-- Never toast a password or complete connection URL. Success toasts contain only non-secret confirmation.
-- Dangerous actions live in a dedicated section, never beside ordinary edits with equal visual weight.
+- A credential ticket shows each value with its copy control beside it, the connection URLs first; a URL stays on one line and scrolls. Copying is confirmed at that control, without repeating the value.
+- Never toast a password or a complete connection URL.
+- Destructive actions sit in a `.danger-zone`, each with one line about what is lost.
 
 ## 7. Motion
 
-- Motion communicates spatial change: drawer/sheet entry, inspector transition, search opening, and progress state.
-- Use approximately 120–180ms for small feedback and 180–240ms for drawers/sheets, with non-bouncy easing. No ambient animation.
-- Respect `prefers-reduced-motion`; use immediate state changes or opacity-only transitions where needed.
-- Credential reveal, copy, reauthentication, and destructive confirmation do not use celebratory or attention-seeking motion.
+Motion explains where something came from or confirms a press. It is never decoration.
+
+| What | How |
+|---|---|
+| Press | scale 0.975, `--motion-fast`. Wide rows (navigation, results, list rows, choices) use 0.99, because the same scale moves their edges further |
+| Hover | color only, `--motion-fast`, only for a real pointer. It is always weaker than what is chosen or open: a row takes `surface-hover` and `surface-active`, a choice in a row of choices half of the ground of the chosen one. The line below a word to press takes the color of the text, the border of a field or list gets darker |
+| Menu | fades and scales from 0.96 at its trigger, `--motion-base` |
+| Dialog | fades, rises 6px and scales from 0.98, `--motion-base`; a phone sheet rises 24px. Cancel and Escape fade it out in `--motion-fast` |
+| Drawer | slides, `--motion-base`, `--ease-drawer` |
+| Tree in the menu | the rows below close over its pages or make room for them, and the chevron turns, `--motion-base` |
+| Wiring | draws once when Overview or sign-in opens, `--motion-draw` |
+| Choosing a table | the page scrolls to its rows; at once under reduced motion |
+| Search, page changes, selection, theme | none: they happen too often, many by keyboard. The theme changes everywhere in one frame |
+
+Entrances use `@starting-style` with `--ease-out`; nothing uses ease-in or bounce. `--motion-fast` is 120ms, `--motion-base` 180ms, `--motion-draw` 620ms; they become zero under `prefers-reduced-motion`. The one loop is the spinner of a running operation, and reduced motion stops it. Credential reveal and destructive confirmation get no extra motion.
 
 ## 8. Implementation and review gate
 
@@ -193,4 +274,4 @@ Before a UI slice is accepted:
 5. Test loading, empty, error, degraded dependency, long identifier, dense data, session expiry, and credential clearing states.
 6. Run frontend unit/component tests, production build, and browser-level responsive checks from [TESTING.md](TESTING.md).
 
-No screenshot is approval by itself. The implementation must satisfy functional, security, responsive, and accessibility tests.
+[UI_WORKLOG.md](UI_WORKLOG.md) says how to look at a page with realistic data. No screenshot is approval by itself. The implementation must satisfy functional, security, responsive, and accessibility tests.

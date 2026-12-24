@@ -1,0 +1,21 @@
+/* Red Hat Display, Text and Mono 5.3.1 (OFL-1.1), Latin subset, served by Redgres itself. */
+@font-face {
+  font-family: "Red Hat Display";
+  src: url("../fonts/red-hat-display-latin-wght-normal.woff2") format("woff2");
+  font-weight: 300 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Red Hat Text";
+  src: url("../fonts/red-hat-text-latin-wght-normal.woff2") format("woff2");
+  font-weight: 300 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Red Hat Mono";
+  src: url("../fonts/red-hat-mono-latin-wght-normal.woff2") format("woff2");
+  font-weight: 300 700;
+  font-display: swap;
+}

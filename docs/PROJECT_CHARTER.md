@@ -27,18 +27,20 @@ Tagline: **One secure control plane for PostgreSQL and Redis.**
 
 - One Redgres instance managing one PostgreSQL cluster and one Redis instance.
 - One owner account with secure server-side sessions.
-- PostgreSQL project database/role lifecycle and safe data inspection.
-- Redis ACL user lifecycle with key-prefix and command isolation.
+- PostgreSQL project database/role lifecycle, safe reading and changing of rows, and access from the computers the owner lists ([ADR-019](decisions/ADR-019-database-access-from-other-computers.md)).
+- Redis ACL user lifecycle with key-prefix and command isolation, and reading and changing keys and values.
 - Audit event viewer, system health, and links to protected expert tools.
+- A terminal on this server that opens with the owner password and is off until root turns it on, the logs of its services, and complete documentation in the console ([ADR-016](decisions/ADR-016-terminal-and-logs.md)).
+- API keys with chosen rights and an MCP server, so that scripts and AI assistants can do what the console does ([ADR-017](decisions/ADR-017-api-keys-and-mcp.md)).
+- How the server under them is doing, live, and its updates, clean-up and restarts from a fixed list of actions ([ADR-020](decisions/ADR-020-live-stats-and-server-care.md)).
 - One-server deployment automation and runbooks.
 
 ## Explicit non-goals
 
 - Multi-tenant public SaaS or untrusted customer self-service.
 - High-availability cluster orchestration, failover, sharding, or Kubernetes.
-- Arbitrary SQL execution or arbitrary Redis command execution.
+- An SQL editor or a Redis command line in the pages for PostgreSQL and Redis. Typed commands belong to the terminal, which is off until root turns it on.
 - Arbitrary browser-based PostgreSQL package/extension management. The installer may safely adopt/install the approved capabilities in [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md).
-- Redis key browsing/editing (use RedisInsight).
 - Replacing pgAdmin’s advanced administration features.
 - Billing, quotas, organizations, teams, or full RBAC in the first migration release.
 - Automatically managing Cloudflare billing/account policy or guessing DNS zones and credentials.

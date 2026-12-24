@@ -1,0 +1,82 @@
+[Unit]
+Description=Apply who may connect to PostgreSQL from other computers
+Documentation=https://github.com/SSujitX/redgres
+After=postgresql.service postgresql-17.service postgresql-18.service pgbouncer.service ufw.service firewalld.service network-online.target
+Wants=network-online.target
+# The path unit gives up for good when its service meets a start limit.
+StartLimitIntervalSec=0
+# A request that comes while this runs starts nothing.
+OnSuccess=redgres-access-again.service
+
+[Service]
+Type=oneshot
+# Runs as root. Do not write User=root, for the reason in redgres-backup.service.
+UMask=0077
+# UFW and iptables open these files to lock. A file that does not exist cannot be
+# made writable below. firewalld does not need them.
+ExecStartPre=+/usr/bin/touch /run/ufw.lock /run/xtables.lock
+ExecStart=/opt/redgres/current/redgres access apply
+# What the command prints is a notice. What systemd says about every start and
+# end is less than that and stays out: the timer starts this every hour.
+SyslogLevel=notice
+LogLevelMax=notice
+TimeoutStartSec=15min
+# Stopped in the middle, the command first takes an opening back.
+TimeoutStopSec=200s
+KillMode=mixed
+# Killed in the middle, it cannot. The next run does.
+Restart=on-abnormal
+RestartSec=5s
+
+StateDirectory=redgres-access
+StateDirectoryMode=0755
+RuntimeDirectory=redgres-access
+RuntimeDirectoryMode=0700
+# Holds the lock that the certificate scripts take as well.
+RuntimeDirectoryPreserve=yes
+
+TasksMax=64
+MemoryMax=512M
+
+# Root writes the settings of PostgreSQL, PgBouncer and the firewall, and asks both
+# servers as their own accounts. NET_ADMIN and NET_RAW are for UFW.
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_KILL CAP_SETGID CAP_SETUID CAP_NET_ADMIN CAP_NET_RAW
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=-/etc/postgresql -/etc/pgbouncer -/etc/ufw -/etc/firewalld -/run/ufw.lock -/run/xtables.lock
+# To remove what stands in place of a request and is none.
+ReadWritePaths=-/var/lib/redgres
+ProtectHome=true
+# It needs no secret and no data.
+TemporaryFileSystem=/etc/redgres:ro
+BindReadOnlyPaths=-/etc/redgres/tls-targets
+InaccessiblePaths=-/etc/pgbouncer/userlist.txt -/etc/ssl/private -/etc/pki/tls/private -/etc/letsencrypt -/etc/ssh -/etc/cloudflared
+# SELinux lets nobody mount over these two, so redgres_install_unit leaves this line out there.
+InaccessiblePaths=-/etc/shadow -/etc/gshadow
+# Nothing below /var/lib/redgres: systemd follows links there, and the console can
+# put one that keeps this unit from starting.
+InaccessiblePaths=-/var/lib/postgresql -/var/lib/pgsql -/var/lib/docker -/var/backups -/boot
+PrivateTmp=true
+PrivateDevices=true
+PrivateIPC=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+IPAddressDeny=any
+IPAddressAllow=localhost
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+# At every start of the server: a power cut can have ended a change halfway.
+WantedBy=multi-user.target

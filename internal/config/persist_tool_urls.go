@@ -8,18 +8,19 @@ import (
 // PersistToolPublicURLs upserts the public expert-tool hostname keys in the
 // systemd EnvironmentFile so a restart still has GET /session Open links.
 // It never creates a sibling .tmp under /etc/redgres. Missing envPath is a
-// no-op. Contents are never logged.
+// no-op. Contents are never logged. Two empty URLs clear the links.
 func PersistToolPublicURLs(envPath, pgAdminURL, redisInsightURL string) (rewritten bool, err error) {
 	if strings.TrimSpace(envPath) == "" {
 		envPath = DefaultEnvFile
 	}
-	pg, err := persistHTTPSOrigin(pgAdminURL)
-	if err != nil {
-		return false, err
-	}
-	ri, err := persistHTTPSOrigin(redisInsightURL)
-	if err != nil {
-		return false, err
+	pg, ri := "", ""
+	if pgAdminURL != "" || redisInsightURL != "" {
+		if pg, err = persistHTTPSOrigin(pgAdminURL); err != nil {
+			return false, err
+		}
+		if ri, err = persistHTTPSOrigin(redisInsightURL); err != nil {
+			return false, err
+		}
 	}
 	raw, err := os.ReadFile(envPath)
 	if err != nil {

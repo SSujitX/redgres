@@ -127,6 +127,26 @@ func LookupSession(db *sql.DB, rawToken string, now time.Time) (Session, error) 
 	return s, nil
 }
 
+// SessionActive reports whether the session with this token hash still exists
+// and is inside its absolute lifetime. Logout, password change, a new sign-in
+// and owner replacement all delete the row. The hash is the key because SQLite
+// reuses the numeric id once the row is gone.
+func SessionActive(db *sql.DB, tokenHash []byte, now time.Time) (bool, error) {
+	var abs string
+	err := db.QueryRow(`SELECT absolute_expires_at FROM sessions WHERE token_hash = ?`, tokenHash).Scan(&abs)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	expires, err := time.Parse(time.RFC3339Nano, abs)
+	if err != nil {
+		return false, err
+	}
+	return now.UTC().Before(expires), nil
+}
+
 func TouchSession(db *sql.DB, id int64, idle time.Duration, now time.Time) error {
 	expires := now.Add(idle).UTC().Format(time.RFC3339Nano)
 	_, err := db.Exec(`UPDATE sessions SET idle_expires_at = ? WHERE id = ?`, expires, id)

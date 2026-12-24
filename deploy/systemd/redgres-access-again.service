@@ -1,0 +1,55 @@
+[Unit]
+Description=Look for a request that came while redgres-access was busy
+Documentation=https://github.com/SSujitX/redgres
+# The console could put something into its directory that ends the path unit. The
+# run before this one removed it.
+Wants=redgres-access.path
+# It runs after every run of redgres-access, however many there are.
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+# Runs as root. Do not write User=root, for the reason in redgres-backup.service.
+UMask=0077
+# Reads the request and the last answer, and starts redgres-access.service when
+# they do not belong together.
+ExecStart=/opt/redgres/current/redgres access again
+TimeoutStartSec=30s
+# It says nothing about itself, only what goes wrong.
+LogLevelMax=notice
+
+TasksMax=32
+MemoryMax=128M
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+TemporaryFileSystem=/etc/redgres:ro
+InaccessiblePaths=-/etc/ssl/private -/etc/pki/tls/private -/etc/letsencrypt -/etc/ssh -/etc/cloudflared
+# SELinux lets nobody mount over these two, so redgres_install_unit leaves this line out there.
+InaccessiblePaths=-/etc/shadow -/etc/gshadow
+# Nothing below /var/lib/redgres: systemd follows links there, and the console can
+# put one that keeps this unit from starting.
+InaccessiblePaths=-/var/lib/postgresql -/var/lib/pgsql -/var/lib/docker -/var/backups -/boot
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+PrivateIPC=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectProc=invisible
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM

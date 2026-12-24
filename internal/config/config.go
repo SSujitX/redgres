@@ -5,12 +5,16 @@ import (
 	"flag"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	pathpkg "path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/SSujitX/redgres/internal/changes"
 )
 
 const (
@@ -25,11 +29,14 @@ const (
 	DefaultSessionTTL         = 12 * time.Hour
 	DefaultAbsoluteSessionTTL = 24 * time.Hour
 	DefaultLogLevel           = "info"
+	DefaultBackupKeep         = 7
+	DefaultTerminalSocket     = "/run/redgres-terminal.sock"
 	ProductionStateDirectory  = "/var/lib/redgres"
 	DefaultEnvFile            = "/etc/redgres/redgres.env"
 	ProductionCertbotDNSFile  = "/var/lib/redgres/secrets/certbot-dns.ini"
 	ProductionTLSRequestFile  = "/var/lib/redgres/tls-issue.request"
 	ProductionTLSResultFile   = "/var/lib/redgres-tls/issue.result"
+	DefaultLogsSocket         = "/run/redgres-logs.sock"
 
 	MinSessionTTL     = 5 * time.Minute
 	MaxSessionTTL     = 24 * time.Hour
@@ -43,6 +50,7 @@ type Config struct {
 	BaseURL                   string
 	BootstrapAddress          string
 	BootstrapTTL              time.Duration
+	BootstrapAllowFrom        string
 	CloudflareTokenFile       string
 	CloudflareOAuthClientFile string
 	CloudflareOAuthTokenFile  string
@@ -61,6 +69,7 @@ type Config struct {
 	AbsoluteSessionTTL        time.Duration
 	CookieSecure              bool
 	LogLevel                  string
+	LogsSocket                string
 	DevAssetDir               string
 
 	PostgresHost               string
@@ -94,10 +103,20 @@ type Config struct {
 	ToolGateRedisListen       string
 	ToolGateRedisUpstream     string
 
+	FeaturePostgresRowEdit   bool
 	FeaturePostgresRowDelete bool
 	FeaturePostgresTruncate  bool
 	FeaturePostgresDrop      bool
-	BackupCatalogDir         string
+	FeatureRedisKeyEdit      bool
+	FeatureRedisKeyDelete    bool
+	// FeaturesFixed holds the switches the environment decides, on or off. The
+	// owner sets every other one in the console.
+	FeaturesFixed        map[changes.Name]bool
+	BackupCatalogDir     string
+	BackupKeep           int
+	BackupRestoreTest    bool
+	BackupOffHostCommand string
+	TerminalSocket       string
 }
 
 func Load(args []string) (Config, error) {
@@ -116,6 +135,7 @@ func Load(args []string) (Config, error) {
 		BaseURL:                   envOr("REDGRES_BASE_URL", DefaultDevelopmentBaseURL),
 		BootstrapAddress:          envOr("REDGRES_BOOTSTRAP_ADDRESS", DefaultBootstrapAddress),
 		BootstrapTTL:              DefaultBootstrapTTL,
+		BootstrapAllowFrom:        envOr("REDGRES_BOOTSTRAP_ALLOW_FROM", ""),
 		CloudflareTokenFile:       envOr("REDGRES_CLOUDFLARE_TOKEN_FILE", ""),
 		CloudflareOAuthClientFile: envOr("REDGRES_CLOUDFLARE_OAUTH_CLIENT_FILE", ""),
 		CloudflareOAuthTokenFile:  envOr("REDGRES_CLOUDFLARE_OAUTH_TOKEN_FILE", ""),
@@ -133,6 +153,7 @@ func Load(args []string) (Config, error) {
 		AbsoluteSessionTTL:        DefaultAbsoluteSessionTTL,
 		CookieSecure:              envBoolDefaultFalse("REDGRES_COOKIE_SECURE"),
 		LogLevel:                  strings.ToLower(envOr("REDGRES_LOG_LEVEL", DefaultLogLevel)),
+		LogsSocket:                envOr("REDGRES_LOGS_SOCKET", DefaultLogsSocket),
 	}
 
 	var err error
@@ -157,6 +178,7 @@ func Load(args []string) (Config, error) {
 	fs.StringVar(&cfg.Address, "address", cfg.Address, "listen address")
 	fs.StringVar(&cfg.BaseURL, "base-url", cfg.BaseURL, "public base URL")
 	fs.StringVar(&cfg.BootstrapAddress, "bootstrap-address", cfg.BootstrapAddress, "temporary first-run bootstrap listen address (empty disables)")
+	fs.StringVar(&cfg.BootstrapAllowFrom, "bootstrap-allow-from", cfg.BootstrapAllowFrom, "comma-separated IPs or CIDRs that may reach the bootstrap listener (empty allows any)")
 	fs.DurationVar(&cfg.BootstrapTTL, "bootstrap-ttl", cfg.BootstrapTTL, "bootstrap auto-close hard cap")
 	fs.StringVar(&cfg.CloudflareTokenFile, "cloudflare-token-file", cfg.CloudflareTokenFile, "path to the per-zone Cloudflare API token file (server-side secret)")
 	fs.StringVar(&cfg.CloudflareOAuthClientFile, "cloudflare-oauth-client-file", cfg.CloudflareOAuthClientFile, "path to Cloudflare OAuth client credentials JSON")
@@ -199,28 +221,67 @@ func Load(args []string) (Config, error) {
 	if err := cfg.loadToolGate(); err != nil {
 		return Config{}, err
 	}
-	if v, err := envBool("REDGRES_FEATURE_POSTGRES_ROW_DELETE"); err != nil {
+	if err := cfg.loadFeatures(); err != nil {
 		return Config{}, err
-	} else if v != nil {
-		cfg.FeaturePostgresRowDelete = *v
-	}
-	if v, err := envBool("REDGRES_FEATURE_POSTGRES_TRUNCATE"); err != nil {
-		return Config{}, err
-	} else if v != nil {
-		cfg.FeaturePostgresTruncate = *v
-	}
-	if v, err := envBool("REDGRES_FEATURE_POSTGRES_DROP"); err != nil {
-		return Config{}, err
-	} else if v != nil {
-		cfg.FeaturePostgresDrop = *v
 	}
 	if err := cfg.loadBackupCatalog(); err != nil {
+		return Config{}, err
+	}
+	if err := cfg.loadHelperSockets(); err != nil {
+		return Config{}, err
+	}
+	if err := cfg.loadBackupRun(); err != nil {
 		return Config{}, err
 	}
 	if err := cfg.validate(); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil
+}
+
+func (cfg *Config) loadFeatures() error {
+	cfg.FeaturesFixed = map[changes.Name]bool{}
+	for name, env := range map[changes.Name]string{
+		changes.RowEdit:     "REDGRES_FEATURE_POSTGRES_ROW_EDIT",
+		changes.RowDelete:   "REDGRES_FEATURE_POSTGRES_ROW_DELETE",
+		changes.Truncate:    "REDGRES_FEATURE_POSTGRES_TRUNCATE",
+		changes.Drop:        "REDGRES_FEATURE_POSTGRES_DROP",
+		changes.RedisEdit:   "REDGRES_FEATURE_REDIS_KEY_EDIT",
+		changes.RedisDelete: "REDGRES_FEATURE_REDIS_KEY_DELETE",
+	} {
+		v, err := envBool(env)
+		if err != nil {
+			return err
+		}
+		if v != nil {
+			*cfg.feature(name) = *v
+			cfg.FeaturesFixed[name] = true
+		}
+	}
+	return nil
+}
+
+func (cfg *Config) feature(name changes.Name) *bool {
+	switch name {
+	case changes.RowEdit:
+		return &cfg.FeaturePostgresRowEdit
+	case changes.RowDelete:
+		return &cfg.FeaturePostgresRowDelete
+	case changes.Truncate:
+		return &cfg.FeaturePostgresTruncate
+	case changes.Drop:
+		return &cfg.FeaturePostgresDrop
+	case changes.RedisEdit:
+		return &cfg.FeatureRedisKeyEdit
+	case changes.RedisDelete:
+		return &cfg.FeatureRedisKeyDelete
+	}
+	return new(bool)
+}
+
+// FeatureOn reports a switch the server itself turned on.
+func (cfg Config) FeatureOn(name changes.Name) bool {
+	return *cfg.feature(name)
 }
 
 // loadDevAssetDir resolves the optional development frontend asset directory.
@@ -321,6 +382,9 @@ func (c Config) validate() error {
 	if err := validateBootstrapAddress(c.BootstrapAddress, c.Address); err != nil {
 		return err
 	}
+	if _, err := c.BootstrapSources(); err != nil {
+		return err
+	}
 	if c.BootstrapTTL <= 0 {
 		return errors.New("REDGRES_BOOTSTRAP_TTL: must be positive")
 	}
@@ -355,6 +419,9 @@ func (c Config) validate() error {
 				return err
 			}
 		}
+	}
+	if !pathpkg.IsAbs(c.LogsSocket) || strings.ContainsRune(c.LogsSocket, 0) {
+		return errors.New("REDGRES_LOGS_SOCKET: must be an absolute path")
 	}
 	if c.BootstrapUFWRemoveCmd != "" {
 		if err := validateOptionalScriptPath(c.BootstrapUFWRemoveCmd); err != nil {
@@ -435,6 +502,32 @@ func validateBootstrapAddress(address, mainAddress string) error {
 		return errors.New("REDGRES_BOOTSTRAP_ADDRESS: must differ from REDGRES_ADDRESS")
 	}
 	return nil
+}
+
+// BootstrapSources parses REDGRES_BOOTSTRAP_ALLOW_FROM. Nil means unrestricted.
+func (c Config) BootstrapSources() ([]netip.Prefix, error) {
+	if strings.TrimSpace(c.BootstrapAllowFrom) == "" {
+		return nil, nil
+	}
+	invalid := errors.New("REDGRES_BOOTSTRAP_ALLOW_FROM: must be a comma-separated list of IP addresses or CIDR ranges")
+	var out []netip.Prefix
+	for _, item := range strings.Split(c.BootstrapAllowFrom, ",") {
+		item = strings.TrimSpace(item)
+		if addr, err := netip.ParseAddr(item); err == nil {
+			if addr.Zone() != "" {
+				return nil, invalid
+			}
+			addr = addr.Unmap()
+			out = append(out, netip.PrefixFrom(addr, addr.BitLen()))
+			continue
+		}
+		prefix, err := netip.ParsePrefix(item)
+		if err != nil || prefix.Addr().Is4In6() {
+			return nil, invalid
+		}
+		out = append(out, prefix.Masked())
+	}
+	return out, nil
 }
 
 func validateBaseURL(raw string, production bool, bootstrapHTTP bool) error {
@@ -529,6 +622,37 @@ func (c *Config) loadBackupCatalog() error {
 		}
 	}
 	c.BackupCatalogDir = raw
+	return nil
+}
+
+// loadHelperSockets reads where the root helpers of ADR-016 listen.
+func (c *Config) loadHelperSockets() error {
+	c.TerminalSocket = envOr("REDGRES_TERMINAL_SOCKET", DefaultTerminalSocket)
+	if !pathpkg.IsAbs(c.TerminalSocket) || pathpkg.Clean(c.TerminalSocket) != c.TerminalSocket || strings.ContainsRune(c.TerminalSocket, 0) {
+		return errors.New("REDGRES_TERMINAL_SOCKET: must be a clean absolute path")
+	}
+	return nil
+}
+
+func (c *Config) loadBackupRun() error {
+	c.BackupKeep = DefaultBackupKeep
+	if raw := strings.TrimSpace(os.Getenv("REDGRES_BACKUP_KEEP")); raw != "" {
+		keep, err := strconv.Atoi(raw)
+		if err != nil || keep < 1 || keep > 365 {
+			return errors.New("REDGRES_BACKUP_KEEP: must be between 1 and 365")
+		}
+		c.BackupKeep = keep
+	}
+	c.BackupRestoreTest = true
+	if v, err := envBool("REDGRES_BACKUP_RESTORE_TEST"); err != nil {
+		return err
+	} else if v != nil {
+		c.BackupRestoreTest = *v
+	}
+	c.BackupOffHostCommand = strings.TrimSpace(os.Getenv("REDGRES_BACKUP_OFFHOST_COMMAND"))
+	if command := c.BackupOffHostCommand; command != "" && (!pathpkg.IsAbs(command) || pathpkg.Clean(command) != command || strings.ContainsRune(command, 0)) {
+		return errors.New("REDGRES_BACKUP_OFFHOST_COMMAND: must be a clean absolute path without arguments")
+	}
 	return nil
 }
 

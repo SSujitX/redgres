@@ -1,8 +1,12 @@
 package postgresadmin
 
 import (
+	"context"
+	"maps"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestMaskedProjectConnectionURLBothPorts(t *testing.T) {
@@ -96,5 +100,36 @@ func TestProjectConnectionURLRequiresHostAndPort(t *testing.T) {
 	}
 	if _, err := ProjectConnectionURL("db.example.com", "", "project_a_role", "secret", "project_a"); err == nil {
 		t.Fatal("expected missing port to fail")
+	}
+}
+
+// The owner of a database can give it defaults. None of them may decide how the
+// administrator works there.
+func TestSessionsIgnoreTheDefaultsOfTheDatabase(t *testing.T) {
+	pool, err := pgxpool.New(context.Background(), "postgres://admin@127.0.0.1:1/postgres")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	catalog := PoolCatalog{pool: pool}
+	project := map[string]string{
+		"local_preload_libraries": "", "transaction_timeout": "0", "idle_session_timeout": "0", "idle_in_transaction_session_timeout": "0",
+	}
+	administrator := maps.Clone(project)
+	maps.Copy(administrator, map[string]string{
+		"role": "none", "quote_all_identifiers": "off", "statement_timeout": "0", "lock_timeout": "0",
+		"default_transaction_read_only": "off", "search_path": tableSearchPath,
+	})
+	for name, want := range map[string]struct {
+		got, want map[string]string
+	}{
+		"project":       {catalog.targetConfig("app").RuntimeParams, project},
+		"administrator": {catalog.administratorConfig("app").RuntimeParams, administrator},
+	} {
+		for key, value := range want.want {
+			if got, ok := want.got[key]; !ok || got != value {
+				t.Errorf("%s: %s = %q, sent %v, want %q", name, key, got, ok, value)
+			}
+		}
 	}
 }

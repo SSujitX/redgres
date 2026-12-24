@@ -1,6 +1,11 @@
-import { useId } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import type { UrlReach } from "../../api/postgresAccess";
 import { displayText } from "../../text/displayText";
 import { copyText } from "../../text/copyText";
+import CopyButton from "../../components/CopyButton";
+import NameText from "../../components/NameText";
+import { LeaveQuestion, useOneTime } from "../../components/OneTime";
+import UrlReachNote from "../../components/UrlReachNote";
 
 export type ShownCredential = {
   username: string;
@@ -9,107 +14,189 @@ export type ShownCredential = {
   url?: string;
   directUrl?: string;
   pooledUrl?: string;
+  /** From where the URLs work. */
+  reach?: UrlReach;
 };
+
+type Row = { label: string; copyName: string; value: string; about?: string };
 
 type CredentialTicketProps = {
   credential: ShownCredential;
   onDismiss: () => void;
+  /** Clears a one-time password when the owner leaves without it. */
+  onLeave?: () => void;
+  /** Goes to where other computers can be let in. */
+  onElsewhere?: () => void;
   kind?: "redis" | "postgres" | "pgadmin";
   rotateWarning?: boolean;
+  /** Why an action that opened the ticket did not finish, such as a blocked copy. */
+  notice?: string;
 };
 
 export default function CredentialTicket({
   credential,
   onDismiss,
+  onLeave = onDismiss,
+  onElsewhere = () => {},
   kind = "redis",
   rotateWarning = false,
+  notice = "",
 }: CredentialTicketProps) {
   const titleId = useId();
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const [copyNotice, setCopyNotice] = useState<{ ok: boolean; label: string } | null>(null);
+  const [passwordCopied, setPasswordCopied] = useState(false);
+  const oneTime = kind === "redis";
+  const { question, stay, leave } = useOneTime(oneTime, passwordCopied, onLeave);
+
+  useEffect(() => {
+    titleRef.current?.focus();
+  }, []);
+
+  async function copy(label: string, value: string) {
+    const ok = await copyText(value);
+    setCopyNotice({ ok, label });
+    if (ok && value.includes(credential.password)) {
+      setPasswordCopied(true);
+    }
+  }
+
   const postgres = kind === "postgres";
   const pgadmin = kind === "pgadmin";
   const identityLabel = pgadmin ? "Email" : "Username";
   const identityCopy = pgadmin ? "Copy email" : "Copy username";
-  const title = pgadmin
-    ? "This pgAdmin password is still saved."
-    : postgres
-      ? "This PostgreSQL password is still saved."
-      : "This Redis password is shown now.";
+  const title = pgadmin ? (
+    "pgAdmin login"
+  ) : postgres ? (
+    <>
+      Connect as{" "}
+      <span className="bidi-isolate identifier">
+        <NameText value={credential.username} />
+      </span>
+    </>
+  ) : (
+    "This password is shown once. Copy it now."
+  );
   const semantics = pgadmin
-    ? "Redgres can show this login again from the server file. It is not a one-time Redis credential."
+    ? "Redgres can show this login again from the server file."
     : postgres
-      ? "Redgres can show this password again from the encrypted vault. It is not a one-time Redis credential."
-      : "This is a one-time Redis credential. Redgres cannot show the password again after you dismiss this ticket.";
+      ? "Redgres can show this password again from the encrypted vault."
+      : "Redgres cannot show this Redis password again after you close this ticket. If you lose it, rotate it.";
+
+  const urls: Row[] = [];
+  if (postgres && credential.directUrl) {
+    urls.push({
+      label: "Direct URL",
+      copyName: "Copy Direct URL",
+      value: credential.directUrl,
+      about: "For migrations and long sessions",
+    });
+  }
+  if (postgres && credential.pooledUrl) {
+    urls.push({
+      label: "Pooled URL",
+      copyName: "Copy Pooled URL",
+      value: credential.pooledUrl,
+      about: "For short web app requests",
+    });
+  }
+  if (!postgres && credential.url) {
+    urls.push({ label: "URL", copyName: "Copy URL", value: credential.url });
+  }
+  const parts: Row[] = [
+    { label: identityLabel, copyName: identityCopy, value: credential.username },
+    { label: "Password", copyName: "Copy password", value: credential.password },
+  ];
+  if (pgadmin && credential.masterPassword) {
+    parts.push({ label: "Master password", copyName: "Copy master password", value: credential.masterPassword });
+  }
+
+  function copyButton(row: Row) {
+    return (
+      <dd className="ticket-copy">
+        <CopyButton
+          label={row.copyName}
+          copied={copyNotice?.ok === true && copyNotice.label === row.label}
+          onClick={() => void copy(row.label, row.value)}
+        />
+      </dd>
+    );
+  }
 
   return (
-    <section className="credential-ticket" role="alertdialog" aria-labelledby={titleId} aria-modal="true">
-      <h2 id={titleId}>{title}</h2>
+    <section
+      className={oneTime ? "credential-ticket credential-ticket-once" : "credential-ticket"}
+      role="alertdialog"
+      aria-labelledby={titleId}
+    >
+      <h2 id={titleId} ref={titleRef} tabIndex={-1}>
+        {title}
+      </h2>
       <p className="muted-copy">{semantics}</p>
       {rotateWarning ? (
         <p className="form-warning">
           Update every application using this project user. The previous password stops working.
         </p>
       ) : null}
-      <dl className="fact-list">
-        <div>
-          <dt>{identityLabel}</dt>
-          <dd className="bidi-isolate identifier">{displayText(credential.username)}</dd>
-          <button type="button" className="text-button" onClick={() => void copyText(credential.username)}>
-            {identityCopy}
-          </button>
-        </div>
-        <div>
-          <dt>Password</dt>
-          <dd className="bidi-isolate identifier">{displayText(credential.password)}</dd>
-          <button type="button" className="text-button" onClick={() => void copyText(credential.password)}>
-            Copy password
-          </button>
-        </div>
-        {pgadmin && credential.masterPassword ? (
-          <div>
-            <dt>Master password</dt>
-            <dd className="bidi-isolate identifier">{displayText(credential.masterPassword)}</dd>
-            <button type="button" className="text-button" onClick={() => void copyText(credential.masterPassword ?? "")}>
-              Copy master password
-            </button>
-          </div>
-        ) : null}
-        {postgres ? (
-          <>
-            {credential.directUrl ? (
-              <div>
-                <dt>Direct URL</dt>
-                <dd className="bidi-isolate identifier">{displayText(credential.directUrl)}</dd>
-                <button type="button" className="text-button" onClick={() => void copyText(credential.directUrl ?? "")}>
-                  Copy Direct URL
-                </button>
+      {notice ? (
+        <p className="form-error" role="alert">
+          {notice}
+        </p>
+      ) : null}
+      {urls.length > 0 ? (
+        <>
+          <dl className="ticket-rows ticket-urls">
+            {urls.map((row) => (
+              <div key={row.label}>
+                <dt>{row.label}</dt>
+                {row.about ? <dd className="ticket-about muted-copy">{row.about}</dd> : null}
+                <dd className="ticket-value bidi-isolate identifier">
+                  <span className="ticket-url" role="group" aria-label={row.label} tabIndex={0}>
+                    {displayText(row.value)}
+                  </span>
+                </dd>
+                {copyButton(row)}
               </div>
-            ) : null}
-            {credential.pooledUrl ? (
-              <div>
-                <dt>Pooled URL</dt>
-                <dd className="bidi-isolate identifier">{displayText(credential.pooledUrl)}</dd>
-                <button type="button" className="text-button" onClick={() => void copyText(credential.pooledUrl ?? "")}>
-                  Copy Pooled URL
-                </button>
-              </div>
-            ) : null}
-          </>
-        ) : credential.url ? (
-          <div>
-            <dt>URL</dt>
-            <dd className="bidi-isolate identifier">{displayText(credential.url)}</dd>
-            <button type="button" className="text-button" onClick={() => void copyText(credential.url ?? "")}>
-              Copy URL
-            </button>
+            ))}
+          </dl>
+          <UrlReachNote
+            engine={postgres ? "postgres" : "redis"}
+            count={urls.length}
+            reach={credential.reach}
+            onElsewhere={onElsewhere}
+          />
+        </>
+      ) : null}
+      <dl className="ticket-rows">
+        {parts.map((row) => (
+          <div key={row.label}>
+            <dt>{row.label}</dt>
+            <dd className="ticket-value bidi-isolate identifier">
+              {row.value === credential.username ? <NameText value={row.value} /> : displayText(row.value)}
+            </dd>
+            {copyButton(row)}
           </div>
-        ) : null}
+        ))}
       </dl>
-      <p className="form-warning">
-        Copied values remain in the operating system clipboard history outside Redgres control.
-      </p>
-      <button type="button" className="primary-button" onClick={onDismiss}>
-        I have copied it — dismiss
-      </button>
+      {copyNotice?.ok ? (
+        <p className="visually-hidden" role="status">
+          {copyNotice.label} copied.
+        </p>
+      ) : null}
+      {copyNotice && !copyNotice.ok ? (
+        <p className="form-error" role="alert">
+          The browser blocked the copy. Select the {copyNotice.label.toLowerCase()} above and copy it yourself.
+        </p>
+      ) : null}
+      {question ? (
+        <LeaveQuestion id={`${titleId}-leave`} what="password" titleRef={titleRef} onStay={stay} onLeave={leave} />
+      ) : null}
+      <div className="ticket-foot" hidden={question !== null}>
+        <button type="button" className="primary-button" onClick={onDismiss}>
+          {oneTime ? "I have copied it" : "Done"}
+        </button>
+        <p className="muted-copy">What you copy stays in your computer&rsquo;s clipboard, outside Redgres.</p>
+      </div>
     </section>
   );
 }

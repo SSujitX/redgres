@@ -1,31 +1,38 @@
-import { FormEvent, useEffect, useId, useRef, useState } from "react";
-import { changePassword, errorMessage } from "../../api/auth";
-import { formatRetryAfter } from "./LoginPage";
-import { useFocusTrap } from "../../hooks/useFocusTrap";
+import { useEffect, useId, useState, type RefObject, type KeyboardEvent } from "react";
+import { changePassword, errorMessage, type TerminalAfterChange } from "../../api/auth";
+import Dialog from "../../components/Dialog";
+import { lockoutMessage } from "./LockoutText";
+import { useLockout } from "./useLockout";
 
 type ChangePasswordDialogProps = {
   csrf: string;
+  returnFocusRef?: RefObject<HTMLElement | null>;
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (terminal?: TerminalAfterChange) => void;
 };
 
 const wrongCurrent = "Current password is incorrect.";
-const unavailable = "Password change is unavailable. Try again.";
+const unavailable = "Redgres did not answer, so your password may still be the old one.";
+const minimumLength = 15;
 
-export default function ChangePasswordDialog({ csrf, onClose, onSuccess }: ChangePasswordDialogProps) {
+export default function ChangePasswordDialog({
+  csrf,
+  returnFocusRef,
+  onClose,
+  onSuccess,
+}: ChangePasswordDialogProps) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
   const [fieldError, setFieldError] = useState("");
-  const [retryAfter, setRetryAfter] = useState<string | null>(null);
+  /** Fields the reader has finished with: a password still being typed is not a mistake yet. */
+  const [left, setLeft] = useState({ next: false, confirm: false });
+  const lockout = useLockout(() => setError(""));
   const [submitting, setSubmitting] = useState(false);
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  const titleId = useId();
   const errorId = useId();
-  const fieldErrorId = useId();
-
-  useFocusTrap(dialogRef, true);
+  const nextId = useId();
+  const confirmId = useId();
 
   // Clear secrets on unmount so they never linger in component state.
   useEffect(() => {
@@ -42,19 +49,13 @@ export default function ChangePasswordDialog({ csrf, onClose, onSuccess }: Chang
     setConfirm("");
     setError("");
     setFieldError("");
-    setRetryAfter(null);
     onClose();
   }
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault();
+  async function handleConfirm() {
     setError("");
     setFieldError("");
-    setRetryAfter(null);
-    if (next !== confirm) {
-      setFieldError("New passwords do not match.");
-      return;
-    }
+    lockout.clear();
     setSubmitting(true);
     try {
       const result = await changePassword(csrf, current, next);
@@ -62,17 +63,17 @@ export default function ChangePasswordDialog({ csrf, onClose, onSuccess }: Chang
         setCurrent("");
         setNext("");
         setConfirm("");
-        onSuccess();
+        onSuccess(result.body.terminal);
         return;
       }
       if (result.status === 403 && result.body.error?.code === "reauth_required") {
         setError(wrongCurrent);
       } else if (result.status === 422 && result.body.error?.fields?.new_password === "too_long") {
-        setFieldError("New password is too long.");
+        setFieldError("This password is too long.");
       } else if (result.status === 422) {
-        setFieldError("New password is too weak (use at least 15 characters, not equal to the username).");
+        setFieldError("Use at least 15 characters, and not your username.");
       } else if (result.status === 429) {
-        setRetryAfter(result.retryAfter);
+        lockout.start(result.retryAfter);
         setError(errorMessage(result.body, "Too many attempts. Try again later."));
       } else {
         setError(errorMessage(result.body, unavailable));
@@ -84,93 +85,108 @@ export default function ChangePasswordDialog({ csrf, onClose, onSuccess }: Chang
     }
   }
 
-  const retry = formatRetryAfter(retryAfter);
+  /** Enter says "done", so what is wrong may be said now. */
+  function showProblemsOnEnter(event: KeyboardEvent) {
+    if (event.key === "Enter") {
+      setLeft({ next: true, confirm: confirm !== "" });
+    }
+  }
+
+  // Characters as the server counts them, not UTF-16 units.
+  const tooShort = Array.from(next).length < minimumLength;
+  const nextProblem = left.next && next !== "" && tooShort ? `Use at least ${minimumLength} characters.` : fieldError;
+  const differs = left.confirm ? confirm !== next : !next.startsWith(confirm);
+  const confirmProblem = confirm !== "" && differs ? "The two passwords do not match." : "";
 
   return (
-    <div className="search-backdrop" onClick={close}>
-      <div
-        ref={dialogRef}
-        className="search-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-busy={submitting}
-        onClick={(event) => event.stopPropagation()}
-      >
-        <h2 id={titleId}>Change password</h2>
-        <p>You will sign in again with the new password.</p>
-        <form onSubmit={handleSubmit}>
-          <div className="field-stack">
-            <label htmlFor="change-current-password">Current password</label>
-            <input
-              id="change-current-password"
-              name="current_password"
-              type="password"
-              autoComplete="current-password"
-              value={current}
-              onChange={(event) => setCurrent(event.target.value)}
-              required
-              disabled={submitting}
-              aria-invalid={error ? true : undefined}
-              aria-describedby={error ? errorId : undefined}
-            />
-          </div>
-          <div className="field-stack">
-            <label htmlFor="change-new-password">New password</label>
-            <input
-              id="change-new-password"
-              name="new_password"
-              type="password"
-              autoComplete="new-password"
-              value={next}
-              onChange={(event) => setNext(event.target.value)}
-              required
-              minLength={15}
-              disabled={submitting}
-              aria-invalid={fieldError ? true : undefined}
-              aria-describedby={fieldError ? fieldErrorId : undefined}
-            />
-          </div>
-          <div className="field-stack">
-            <label htmlFor="change-confirm-password">Confirm new password</label>
-            <input
-              id="change-confirm-password"
-              name="confirm_password"
-              type="password"
-              autoComplete="new-password"
-              value={confirm}
-              onChange={(event) => setConfirm(event.target.value)}
-              required
-              disabled={submitting}
-              aria-invalid={fieldError ? true : undefined}
-              aria-describedby={fieldError ? fieldErrorId : undefined}
-            />
-          </div>
-          {fieldError ? (
-            <p id={fieldErrorId} className="form-warning" role="alert">
-              {fieldError}
-            </p>
-          ) : null}
-          {error ? (
-            <p id={errorId} className="form-error" role="alert">
-              {error}
-            </p>
-          ) : null}
-          {retry ? (
-            <p className="form-warning" role="status">
-              {retry.text}
-            </p>
-          ) : null}
-          <div className="form-actions">
-            <button type="button" className="text-button" onClick={close} disabled={submitting}>
-              Cancel
-            </button>
-            <button type="submit" className="primary-button" disabled={submitting || Boolean(retry?.disable)}>
-              Change password
-            </button>
-          </div>
-        </form>
+    <Dialog
+      title="Change password"
+      intro="You will sign in again with the new password. It also opens the terminal, if that is on. All API keys stop working."
+      confirmLabel="Change password"
+      incomplete={lockout.locked || current === "" || tooShort || confirm !== next}
+      submitting={submitting}
+      error={lockout.locked ? lockoutMessage(error) : error}
+      errorWait={lockout.locked ? lockout.text : ""}
+      errorId={errorId}
+      returnFocusRef={returnFocusRef}
+      onCancel={close}
+      onConfirm={() => void handleConfirm()}
+    >
+      <div className="field-stack">
+        <label htmlFor="change-current-password">Current password</label>
+        <input
+          id="change-current-password"
+          name="current_password"
+          type="password"
+          autoComplete="current-password"
+          value={current}
+          onChange={(event) => setCurrent(event.target.value)}
+          required
+          readOnly={submitting}
+          aria-invalid={error && !lockout.locked ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
+        />
       </div>
-    </div>
+      <div className="field-stack">
+        <label htmlFor="change-new-password">New password</label>
+        <input
+          id="change-new-password"
+          name="new_password"
+          type="password"
+          autoComplete="new-password"
+          value={next}
+          onChange={(event) => {
+            setNext(event.target.value);
+            setFieldError("");
+          }}
+          onBlur={() => setLeft((value) => ({ ...value, next: true }))}
+          onKeyDown={showProblemsOnEnter}
+          required
+          readOnly={submitting}
+          aria-invalid={nextProblem ? true : undefined}
+          aria-describedby={nextId}
+        />
+        {nextProblem ? (
+          <p id={nextId} className="field-problem" role="alert">
+            {nextProblem}
+          </p>
+        ) : (
+          <p id={nextId} className="field-hint">
+            At least {minimumLength} characters.
+          </p>
+        )}
+      </div>
+      <div className="field-stack">
+        <label htmlFor="change-confirm-password">Confirm new password</label>
+        <input
+          id="change-confirm-password"
+          name="confirm_password"
+          type="password"
+          autoComplete="new-password"
+          value={confirm}
+          onChange={(event) => setConfirm(event.target.value)}
+          onBlur={() => setLeft((value) => ({ ...value, confirm: true }))}
+          onKeyDown={showProblemsOnEnter}
+          required
+          readOnly={submitting}
+          aria-invalid={confirmProblem ? true : undefined}
+          aria-describedby={confirmProblem ? confirmId : undefined}
+        />
+        {confirmProblem ? (
+          <p id={confirmId} className="field-problem" role="alert">
+            {confirmProblem}
+          </p>
+        ) : null}
+      </div>
+      {/* The wait stands in the message beside the buttons. This is its voice, and what it says at the end. */}
+      <p className="visually-hidden" role="status">
+        {lockout.announcement}
+      </p>
+      {!lockout.locked && !error && lockout.text ? (
+        <p className="muted-copy" aria-hidden="true">
+          {lockout.text}
+        </p>
+      ) : null}
+    </Dialog>
   );
 }

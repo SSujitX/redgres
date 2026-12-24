@@ -25,6 +25,114 @@ fi
 EXPECTED_LINEAGE="$(/usr/bin/head -n1 "${LINEAGE_STATE}")"
 [[ -n "${EXPECTED_LINEAGE}" && "${LINEAGE}" == "${EXPECTED_LINEAGE}" ]] || exit 0
 
+# REDGRES_FOREIGN_FOLDER_BEGIN
+# For folders that another account can write to: the web process, postgres. It can
+# exchange a file or folder for a link at any moment, also between a check and the
+# use, so root opens nothing there. The account itself does, and a link it planted
+# leads only where it could go anyway. The source is deploy/lib/common.sh; after a
+# change run ./scripts/sync-install-summary-embed.sh
+
+# ARGS: FOLDER. Prints the first account on the way to it that can exchange what
+# follows, and root when only root can.
+redgres_folder_account() {
+  local at='' rest="${1#/}/" kind owner group
+  [[ "$1" == /* ]] || return 1
+  while :; do
+    read -r kind owner group < <(/usr/bin/stat -c '%A %U %G' -- "${at:-/}" 2>/dev/null) || return 1
+    if [[ "${owner}" != root ]]; then
+      printf '%s' "${owner}"
+      return 0
+    fi
+    if [[ "${kind}" == l* ]]; then
+      redgres_folder_account "$(/usr/bin/readlink -f -- "${at}")/${rest%/}"
+      return
+    fi
+    [[ "${kind}" == d* ]] || return 1
+    while [[ "${rest}" == /* ]]; do rest="${rest#/}"; done
+    # In a sticky folder nobody else can exchange a folder of root.
+    if [[ "${kind}" != *[tT] || -z "${rest}" ]]; then
+      [[ "${kind}" != d???????w? ]] || return 1
+      if [[ "${kind}" == d????w* && "${group}" != root ]]; then
+        printf '%s' "${group}"
+        return 0
+      fi
+    fi
+    [[ -n "${rest}" ]] || break
+    at+="/${rest%%/*}"
+    rest="${rest#*/}"
+  done
+  printf 'root'
+}
+
+# ARGS: ACCOUNT COMMAND [ARG...]. No environment of root and, in a session of its
+# own, no way to type into the terminal. Give it an input: other programs of that
+# account can read from the terminal through it.
+redgres_run_as() {
+  local account="$1" group
+  shift
+  if [[ "${EUID}" -ne 0 || "${account}" == root ]]; then
+    "$@"
+    return
+  fi
+  group="$(/usr/bin/id -g -- "${account}" 2>/dev/null)" || return 1
+  (cd / && exec /usr/bin/setsid -w /usr/bin/setpriv --reuid="${account}" --regid="${group}" --clear-groups \
+    /usr/bin/env -i PATH=/usr/bin:/bin "$@")
+}
+
+# ARGS: FILE. Prints a regular file, 1 MB at most. Does not wait for the other end of a pipe.
+redgres_read_file() {
+  local account
+  account="$(redgres_folder_account "${1%/*}")" || return 1
+  redgres_run_as "${account}" /usr/bin/dd "if=$1" bs=64K count=16 iflag=nofollow,nonblock,fullblock status=none </dev/null 2>/dev/null
+}
+
+# ARGS: FILE MODE OWNER[:GROUP]. Stdin becomes FILE, whole or not at all. The owner
+# counts where only root can write; elsewhere the file belongs to who can.
+redgres_write_file() {
+  local file="$1" mode="$2" owner="$3" account why
+  if ! account="$(redgres_folder_account "${file%/*}")"; then
+    printf '%s\n' "${file} was not written: its folder is missing, or anyone can write to it." >&2
+    return 1
+  fi
+  [[ "${EUID}" -eq 0 && "${account}" == root ]] || owner=''
+  # shellcheck disable=SC2016
+  why="$(redgres_run_as "${account}" /bin/bash -c '
+    umask 077
+    next="$(/usr/bin/mktemp "$1.XXXXXX")" || exit 1
+    /usr/bin/cat >"${next}" && { [[ -z "$3" ]] || /usr/bin/chown "$3" "${next}"; } &&
+      /usr/bin/chmod "$2" "${next}" && /usr/bin/mv -fT -- "${next}" "$1" && exit 0
+    /usr/bin/rm -f -- "${next}"
+    exit 1' redgres-write "${file}" "${mode}" "${owner}" 2>&1)" && return 0
+  # In a folder of the web process, it can also write to this output.
+  printf '%s\n' "${file} was not written: $(redgres_plain "${why}")" >&2
+  [[ "${account}" == root ]] ||
+    printf '%s\n' "Its folder is in the hands of ${account}: look there for a folder or a link that does not belong." >&2
+  return 1
+}
+
+# ARGS: TEXT. For everything that another account wrote and root's terminal shows: no
+# control characters, nothing that turns the direction of the text, 300 letters.
+redgres_plain() {
+  printf '%s' "${1:0:300}" | /usr/bin/iconv -c -f UTF-8 -t UTF-8 2>/dev/null | LC_ALL=C /usr/bin/tr -d '\000-\037\177' |
+    LC_ALL=C /usr/bin/sed 's/\xc2[\x80-\x9f]//g; s/\xe2\x80[\xa8-\xae]//g; s/\xe2\x81[\xa6-\xa9]//g' || true
+}
+
+# ARGS: KEY [FILE]. A setting as the service gets it: the last line counts. The web
+# process can write to the file.
+redgres_env_value() {
+  local file="${2:-${REDGRES_ENV_FILE:-/etc/redgres/redgres.env}}" value
+  [[ -f "${file}" ]] || return 0
+  value="$(/usr/bin/head -c 262144 -- "${file}" | /usr/bin/tr -d '\000' | LC_ALL=C grep -a "^$1=" | /usr/bin/tail -n1 || true)"
+  value="$(redgres_plain "${value#*=}")"
+  value="${value#"${value%%[! ]*}"}"
+  value="${value%"${value##*[! ]}"}"
+  if [[ "${value}" == \"*\" || "${value}" == \'*\' ]] && [[ "${#value}" -gt 1 ]]; then
+    value="${value:1:${#value}-2}"
+  fi
+  printf '%s' "${value}"
+}
+# REDGRES_FOREIGN_FOLDER_END
+
 redgres_tls_load_targets() {
   local key value metadata
   [[ -f "${TARGETS_FILE}" && ! -L "${TARGETS_FILE}" ]] || return 0
@@ -67,26 +175,18 @@ redgres_tls_readable_as() {
 }
 
 redgres_tls_atomic_install() {
-  local src="$1" dest="$2" mode="$3" owner="${4:-}" tmp
-  tmp="$(/usr/bin/mktemp "${dest}.XXXXXX")" || return 1
-  if ! /usr/bin/install -m "${mode}" "${src}" "${tmp}"; then
-    rm -f "${tmp}"
-    return 1
-  fi
-  if [[ -n "${owner}" ]] && ! /usr/bin/chown "${owner}:${owner}" "${tmp}"; then
-    rm -f "${tmp}"
-    return 1
-  fi
-  /usr/bin/mv -fT -- "${tmp}" "${dest}"
+  local src="$1" dest="$2" mode="$3" owner="${4:-root}"
+  redgres_write_file "${dest}" "${mode}" "${owner}:" <"${src}"
 }
 
 TLS_TXN_DIR=""
 TLS_TXN_COMMITTED=0
 TLS_TXN_DESTS=()
 TLS_TXN_BACKUPS=()
+TLS_TXN_KINDS=()
 
 redgres_tls_txn_backup() {
-  local dest="$1" index backup fail_after=0
+  local dest="$1" index backup kind='' fail_after=0
   [[ ! -L "${dest}" ]] || return 1
   index="${#TLS_TXN_DESTS[@]}"
   backup="${TLS_TXN_DIR}/${index}"
@@ -97,31 +197,44 @@ redgres_tls_txn_backup() {
   fi
   if [[ -e "${dest}" ]]; then
     [[ -f "${dest}" ]] || return 1
-    /usr/bin/cp --preserve=mode,ownership,timestamps -- "${dest}" "${backup}" || return 1
+    kind="$(/usr/bin/stat -c '%a %u:%g' -- "${dest}")" || return 1
+    redgres_read_file "${dest}" >"${backup}" || return 1
   else
     backup=""
   fi
   # Keep the arrays aligned: no fallible operation may occur between appends.
   TLS_TXN_DESTS+=("${dest}")
   TLS_TXN_BACKUPS+=("${backup}")
+  TLS_TXN_KINDS+=("${kind}")
+}
+
+# ARGS: INDEX. Stdin becomes that file of the transaction, with its mode and owner.
+redgres_tls_replace() {
+  local mode owner
+  read -r mode owner <<<"${TLS_TXN_KINDS[$1]}"
+  redgres_write_file "${TLS_TXN_DESTS[$1]}" "${mode}" "${owner}"
 }
 
 redgres_tls_txn_restore() {
-  local i dest backup tmp
+  local i dest account
   for ((i=${#TLS_TXN_DESTS[@]}-1; i>=0; i--)); do
     dest="${TLS_TXN_DESTS[$i]}"
-    backup="${TLS_TXN_BACKUPS[$i]}"
-    if [[ -n "${backup}" ]]; then
-      tmp="$(/usr/bin/mktemp "${dest}.restore.XXXXXX")" || continue
-      if /usr/bin/cp --preserve=mode,ownership,timestamps -- "${backup}" "${tmp}"; then
-        /usr/bin/mv -fT -- "${tmp}" "${dest}" || rm -f -- "${tmp}"
-      else
-        rm -f -- "${tmp}"
-      fi
-    else
-      rm -f -- "${dest}"
+    if [[ -n "${TLS_TXN_BACKUPS[$i]}" ]]; then
+      redgres_tls_replace "${i}" <"${TLS_TXN_BACKUPS[$i]}" || true
+    elif account="$(redgres_folder_account "${dest%/*}")"; then
+      redgres_run_as "${account}" /usr/bin/rm -f -- "${dest}" </dev/null || true
     fi
   done
+}
+
+# Debian has a program for its clusters; on AlmaLinux each version has its unit. A host
+# without either has nothing to reload. ARGS: MAJOR CLUSTER
+redgres_tls_reload_postgres() {
+  if command -v pg_ctlcluster >/dev/null 2>&1; then
+    pg_ctlcluster "$1" "$2" reload >/dev/null 2>&1
+  elif command -v systemctl >/dev/null 2>&1 && systemctl cat "postgresql-$1.service" >/dev/null 2>&1; then
+    systemctl reload "postgresql-$1.service" >/dev/null 2>&1
+  fi
 }
 
 redgres_tls_txn_exit() {
@@ -131,10 +244,10 @@ redgres_tls_txn_exit() {
     if [[ "${TLS_PGBOUNCER}" == "1" ]] && command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet pgbouncer; then
       systemctl reload pgbouncer >/dev/null 2>&1 || true
     fi
-    if [[ -n "${TLS_POSTGRES_CLUSTER}" ]] && command -v pg_ctlcluster >/dev/null 2>&1; then
+    if [[ -n "${TLS_POSTGRES_CLUSTER}" ]]; then
       version="${TLS_POSTGRES_CLUSTER%%/*}"
       cluster="${TLS_POSTGRES_CLUSTER#*/}"
-      pg_ctlcluster "${version}" "${cluster}" reload >/dev/null 2>&1 || true
+      redgres_tls_reload_postgres "${version}" "${cluster}" || true
     fi
   fi
   [[ -z "${TLS_TXN_DIR}" ]] || rm -rf -- "${TLS_TXN_DIR}"
@@ -173,6 +286,12 @@ redgres_tls_install_pair() {
 }
 
 redgres_tls_pair_matches
+# redgres access apply changes the same files and holds this lock meanwhile.
+if [[ "${TARGETS_FILE}" == "/etc/redgres/tls-targets" ]]; then
+  /usr/bin/mkdir -p -m 0700 /run/redgres-access
+  exec 9>/run/redgres-access/lock
+  /usr/bin/flock -w 1200 9
+fi
 TLS_TXN_DIR="$(/usr/bin/mktemp -d "${CERT_DIR}/.renew-copy.XXXXXX")"
 trap redgres_tls_txn_exit EXIT
 
@@ -195,18 +314,15 @@ if [[ "${TLS_PGBOUNCER}" == "1" && -d /etc/pgbouncer ]]; then
   fi
 fi
 if [[ "${TLS_PGBOUNCER}" == "1" && -f "${PGBOUNCER_INI}" && ! -L "${PGBOUNCER_INI}" ]]; then
-  grep -q '^client_tls_cert_file[[:space:]]*=' "${PGBOUNCER_INI}" || exit 1
-  grep -q '^client_tls_key_file[[:space:]]*=' "${PGBOUNCER_INI}" || exit 1
-  tmp="$(/usr/bin/mktemp "${PGBOUNCER_INI}.XXXXXX")"
   redgres_tls_txn_backup "${PGBOUNCER_INI}"
+  old=$((${#TLS_TXN_DESTS[@]} - 1))
+  grep -q '^client_tls_cert_file[[:space:]]*=' "${TLS_TXN_BACKUPS[$old]}" || exit 1
+  grep -q '^client_tls_key_file[[:space:]]*=' "${TLS_TXN_BACKUPS[$old]}" || exit 1
   /usr/bin/awk -v c="${pgb_chain}" -v k="${pgb_key}" '
     /^client_tls_cert_file[[:space:]]*=/ { print "client_tls_cert_file = " c; next }
     /^client_tls_key_file[[:space:]]*=/ { print "client_tls_key_file = " k; next }
     { print }
-  ' "${PGBOUNCER_INI}" >"${tmp}"
-  /usr/bin/chmod --reference="${PGBOUNCER_INI}" "${tmp}" 2>/dev/null || /usr/bin/chmod 640 "${tmp}"
-  /usr/bin/chown --reference="${PGBOUNCER_INI}" "${tmp}" 2>/dev/null
-  /usr/bin/mv -fT "${tmp}" "${PGBOUNCER_INI}"
+  ' "${TLS_TXN_BACKUPS[$old]}" | redgres_tls_replace "${old}"
   if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet pgbouncer; then
     if ! systemctl reload pgbouncer >/dev/null 2>&1; then
       exit 1
@@ -229,16 +345,9 @@ if [[ -n "${TLS_POSTGRES_CLUSTER}" ]]; then
   fi
   snippet="${maindir}/conf.d/redgres-ssl.conf"
   redgres_tls_txn_backup "${snippet}"
-  next="$(/usr/bin/mktemp "${snippet}.next.XXXXXX")"
-  printf '%s\n' "ssl = on" "ssl_cert_file = '${pg_chain}'" "ssl_key_file = '${pg_key}'" >"${next}"
-  /usr/bin/chmod --reference="${snippet}" "${next}" 2>/dev/null || /usr/bin/chmod 644 "${next}"
-  /usr/bin/chown --reference="${snippet}" "${next}" 2>/dev/null
-  /usr/bin/mv -fT "${next}" "${snippet}"
-  if command -v pg_ctlcluster >/dev/null 2>&1; then
-    if ! pg_ctlcluster "${version}" "${cluster}" reload >/dev/null 2>&1; then
-      exit 1
-    fi
-  fi
+  printf '%s\n' "ssl = on" "ssl_cert_file = '${pg_chain}'" "ssl_key_file = '${pg_key}'" |
+    redgres_tls_replace "$((${#TLS_TXN_DESTS[@]} - 1))"
+  redgres_tls_reload_postgres "${version}" "${cluster}" || exit 1
   redgres_tls_verify_served_pair 5432
 fi
 TLS_TXN_COMMITTED=1

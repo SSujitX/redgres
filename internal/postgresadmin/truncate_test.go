@@ -53,7 +53,7 @@ func truncateCatalog() *MemoryCatalog {
 			projectRow("project_a", "project_a_role"),
 			projectRow("postgres", "postgres"),
 			{Name: "closed_db", Owner: "project_a_role", AllowConn: false},
-			{Name: "templ_db", Owner: "project_a_role", AllowConn: true, IsTemplate: true},
+			{Name: "templ_db", Owner: "project_a_role", AllowConn: true, IsTemplate: true, OwnerIsSuperuser: true},
 		},
 		Tables: map[string][]TableItem{
 			"project_a": {
@@ -152,7 +152,7 @@ func TestServiceTruncateEmptyCatalogNameNoSQL(t *testing.T) {
 
 func TestServiceTruncateSuccess(t *testing.T) {
 	cat := truncateCatalog()
-	svc := NewService(cat, NewPolicy(config.Config{}))
+	svc := signedIn(cat, NewPolicy(config.Config{}))
 	got, err := svc.Truncate(context.Background(), "project_a")
 	if err != nil {
 		t.Fatal(err)
@@ -168,7 +168,7 @@ func TestServiceTruncateSuccess(t *testing.T) {
 func TestServiceTruncateMapsCanaryErrors(t *testing.T) {
 	cat := truncateCatalog()
 	cat.TruncateErr = errors.New("postgresql://canary:secret@127.0.0.1/db")
-	svc := NewService(cat, NewPolicy(config.Config{}))
+	svc := signedIn(cat, NewPolicy(config.Config{}))
 	_, err := svc.Truncate(context.Background(), "project_a")
 	if !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("err = %v", err)
@@ -185,7 +185,7 @@ func TestServiceTruncateLockConflictNoSecondSQL(t *testing.T) {
 		TruncateStarted: make(chan struct{}, 1),
 		TruncateHold:    make(chan struct{}),
 	}
-	svc := NewService(cat, NewPolicy(config.Config{}))
+	svc := signedIn(cat, NewPolicy(config.Config{}))
 	done := make(chan error, 1)
 	go func() {
 		_, err := svc.Truncate(context.Background(), "project_a")

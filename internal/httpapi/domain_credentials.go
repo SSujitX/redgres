@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/cloudflare"
@@ -55,39 +56,79 @@ func (s *Server) resolveCloudflareBearer(ctx context.Context) (string, error) {
 	return "", errors.New("cloudflare credentials are not configured")
 }
 
-func hashOAuthState(state string) string {
-	sum := sha256.Sum256([]byte(state))
+func hashOAuthValue(value string) string {
+	sum := sha256.Sum256([]byte(value))
 	return hex.EncodeToString(sum[:])
-}
-
-func (s *Server) saveOAuthPending(ctx context.Context, sessionID int64, stateHash, codeVerifier string) error {
-	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO domain_oauth_pending (session_id, state_hash, code_verifier, created_at)
-		 VALUES (?, ?, ?, ?)
-		 ON CONFLICT(session_id) DO UPDATE SET state_hash = excluded.state_hash, code_verifier = excluded.code_verifier, created_at = excluded.created_at`,
-		sessionID, stateHash, codeVerifier, time.Now().UTC().Format(time.RFC3339Nano))
-	return err
 }
 
 const oauthPendingMaxAge = 10 * time.Minute
 
-func (s *Server) loadOAuthPending(ctx context.Context, sessionID int64) (stateHash, codeVerifier string, err error) {
-	var createdAt string
-	err = s.db.QueryRowContext(ctx,
-		`SELECT state_hash, code_verifier, created_at FROM domain_oauth_pending WHERE session_id = ?`, sessionID).
-		Scan(&stateHash, &codeVerifier, &createdAt)
-	if err != nil {
-		return "", "", err
-	}
-	if t, parseErr := time.Parse(time.RFC3339Nano, createdAt); parseErr != nil || time.Since(t) > oauthPendingMaxAge {
-		s.clearOAuthPending(ctx, sessionID)
-		return "", "", errors.New("oauth pending expired")
-	}
-	return stateHash, codeVerifier, nil
+// oauthPending is one OAuth flow in progress. The session token hash identifies
+// the session that started it, because SQLite reuses session row ids.
+type oauthPending struct {
+	sessionID        int64
+	sessionTokenHash []byte
+	stateHash        string
+	bindingHash      string
+	codeVerifier     string
+	createdAt        time.Time
 }
 
-func (s *Server) clearOAuthPending(ctx context.Context, sessionID int64) {
-	_, _ = s.db.ExecContext(ctx, `DELETE FROM domain_oauth_pending WHERE session_id = ?`, sessionID)
+// oauthFlows holds at most one pending flow, in memory: a restart within the ten
+// minutes only means that the owner starts the connection again.
+type oauthFlows struct {
+	mu      sync.Mutex
+	pending *oauthPending
+}
+
+// start replaces any earlier flow, so at most one can complete.
+func (f *oauthFlows) start(p oauthPending) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pending = &p
+}
+
+func (f *oauthFlows) current() (oauthPending, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.pending == nil {
+		return oauthPending{}, false
+	}
+	return *f.pending, true
+}
+
+// consume succeeds for exactly one caller.
+func (f *oauthFlows) consume(p oauthPending) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.pending == nil || f.pending.stateHash != p.stateHash {
+		return false
+	}
+	f.pending = nil
+	return true
+}
+
+// oauthSessionOwner returns the owner of the session that started the flow, but
+// only while that same session is still valid. It does not extend the session.
+func (s *Server) oauthSessionOwner(ctx context.Context, p oauthPending, now time.Time) (string, error) {
+	var username, idleRaw, absoluteRaw string
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT o.username, s.idle_expires_at, s.absolute_expires_at
+		 FROM sessions s JOIN owners o ON o.id = s.owner_id
+		 WHERE s.id = ? AND s.token_hash = ?`, p.sessionID, p.sessionTokenHash).
+		Scan(&username, &idleRaw, &absoluteRaw); err != nil {
+		return "", err
+	}
+	for _, raw := range []string{idleRaw, absoluteRaw} {
+		expires, err := time.Parse(time.RFC3339Nano, raw)
+		if err != nil {
+			return "", err
+		}
+		if now.After(expires) {
+			return "", errors.New("session expired")
+		}
+	}
+	return username, nil
 }
 
 func (s *Server) removeCloudflareCredentialFiles() {
@@ -117,7 +158,11 @@ func (s *Server) revokeOAuthIfPresent(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	_ = cloudflare.RevokeOAuthToken(ctx, s.oauthEndpoints(), client.ClientID, client.ClientSecret, tok.RefreshToken)
+	token := tok.RefreshToken
+	if token == "" {
+		token = tok.AccessToken
+	}
+	_ = cloudflare.RevokeOAuthToken(ctx, s.oauthEndpoints(), client.ClientID, client.ClientSecret, token)
 }
 
 func (s *Server) cloudflareClientFromConfig(ctx context.Context) (cloudflare.Client, error) {

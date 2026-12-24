@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { apiRequest, subscribeCsrf } from "./client";
+import { apiRequest, errorMessage, loadMessage, subscribeCsrf } from "./client";
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -127,5 +127,59 @@ describe("apiRequest CSRF recovery", () => {
 
     expect(result.status).toBe(403);
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("errorMessage", () => {
+  it("shows no invisible characters of a name in a refusal", () => {
+    const message = "The value for na\u202eme\u0007 does not fit its type, integer. Nothing was saved.";
+    expect(errorMessage({ error: { code: "validation_error", message } }, "Failed")).toBe(
+      "The value for na\uFFFDme\uFFFD does not fit its type, integer. Nothing was saved.",
+    );
+    expect(errorMessage({}, "Failed")).toBe("Failed.");
+  });
+
+  it("leaves it to the button to say that one can try again", () => {
+    const say = (message: string) => errorMessage({ error: { message } }, "Failed");
+    expect(say("The tables are in use. No rows were removed. Try again.")).toBe("The tables are in use. No rows were removed.");
+    expect(say("Too many wrong passwords. Try again later.")).toBe("Too many wrong passwords. Try again later.");
+  });
+});
+
+describe("loadMessage", () => {
+  const answer = (status: number, message?: string) => ({
+    status,
+    body: message === undefined ? {} : { error: { code: "x", message } },
+    retryAfter: null,
+  });
+
+  // TestConsoleKnowsTheseMessages in internal/httpapi keeps them the words of the server.
+  it.each([
+    ["PostgreSQL is unavailable", "PostgreSQL did not answer, so the rows cannot be shown."],
+    ["Redis is unavailable", "Redis did not answer, so the rows cannot be shown."],
+    ["Control-plane storage is unavailable", "Redgres could not reach its own data, so the rows cannot be shown."],
+    [
+      "Backup status is unavailable",
+      "Redgres could not read the result of the last backup, so the rows cannot be shown.",
+    ],
+    ["The logs of this server are unavailable", "Redgres could not read the logs, so the rows cannot be shown."],
+  ])("says what “%s” means", (message, text) => {
+    expect(loadMessage(answer(503, message), "the rows cannot be shown")).toBe(text);
+  });
+
+  it("says that nobody answered, also when the tunnel answers in the place of Redgres", () => {
+    const text = "Redgres did not answer, so the rows cannot be shown.";
+    expect(loadMessage(null, "the rows cannot be shown")).toBe(text);
+    expect(loadMessage(answer(502), "the rows cannot be shown")).toBe(text);
+    expect(loadMessage(answer(500), "the rows cannot be shown")).toBe(text);
+  });
+
+  it("keeps what the server says about this one request", () => {
+    expect(loadMessage(answer(409, "This table has no primary key"), "the rows cannot be shown")).toBe(
+      "This table has no primary key.",
+    );
+    expect(loadMessage(answer(401, "Authentication required"), "the rows cannot be shown")).toBe(
+      "Your session has expired. Sign in again to continue.",
+    );
   });
 });

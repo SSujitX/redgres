@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/apikeys"
 	"github.com/SSujitX/redgres/internal/audit"
 )
 
@@ -18,17 +19,30 @@ type Owner struct {
 }
 
 func CreateOrReplaceOwner(db *sql.DB, username, password string, replace bool) (Owner, error) {
+	hash, err := HashOwnerPassword(username, password)
+	if err != nil {
+		return Owner{}, err
+	}
+	return StoreOwner(db, username, hash, replace)
+}
+
+// HashOwnerPassword checks a new owner password and returns what is stored of it.
+func HashOwnerPassword(username, password string) (string, error) {
+	if err := ValidateUsername(username); err != nil {
+		return "", err
+	}
+	if err := ValidatePassword(password, NormalizeUsername(username)); err != nil {
+		return "", err
+	}
+	return Hash(password)
+}
+
+// StoreOwner creates or replaces the owner with a hash from HashOwnerPassword.
+func StoreOwner(db *sql.DB, username, hash string, replace bool) (Owner, error) {
 	if err := ValidateUsername(username); err != nil {
 		return Owner{}, err
 	}
 	username = NormalizeUsername(username)
-	if err := ValidatePassword(password, username); err != nil {
-		return Owner{}, err
-	}
-	hash, err := Hash(password)
-	if err != nil {
-		return Owner{}, err
-	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 
 	tx, err := db.Begin()
@@ -52,6 +66,9 @@ func CreateOrReplaceOwner(db *sql.DB, username, password string, replace bool) (
 			return Owner{}, err
 		}
 		if _, err := tx.Exec(`DELETE FROM sessions WHERE owner_id = ?`, existing.ID); err != nil {
+			return Owner{}, err
+		}
+		if err := apikeys.DeleteAllTx(tx); err != nil {
 			return Owner{}, err
 		}
 		requestID, err := ownerAuditRequestID()

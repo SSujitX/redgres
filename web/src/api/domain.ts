@@ -63,6 +63,8 @@ export type DomainOkPayload = {
   tls?: Record<string, string>;
   bootstrap_still_open?: boolean;
   bootstrap_closed?: boolean;
+  /** Only on a disconnect, and only false: a root copy of the Cloudflare token may remain. */
+  root_copy_removed?: boolean;
   bootstrap_ufw_removed?: boolean;
   bootstrap_ufw_attempted?: boolean;
   request_id?: string;
@@ -73,6 +75,7 @@ export type DomainApplyInput = {
   originIP: string;
   hostnames: DomainHostnames;
   dnsProvider?: "cloudflare" | "manual";
+  replaceExisting?: boolean;
 };
 
 export async function fetchDomain(init: RequestInit = {}) {
@@ -96,6 +99,9 @@ export async function applyDomain(input: DomainApplyInput, csrf: string, init: R
   };
   if (input.dnsProvider === "manual") {
     body.dns_provider = "manual";
+  }
+  if (input.replaceExisting) {
+    body.replace_existing = true;
   }
   return apiRequest<DomainApplyPayload & ApiErrorBody>("/api/v1/domain/apply", {
     ...init,

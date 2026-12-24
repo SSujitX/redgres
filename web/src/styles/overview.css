@@ -1,0 +1,473 @@
+/* The wiring: the hub-and-nodes graph of the Redgres mark, drawn from live checks. */
+
+.wiring {
+  position: relative;
+}
+
+.wiring-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.wire path {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 1.5;
+}
+
+.wire circle {
+  fill: var(--surface);
+  stroke: var(--line-strong);
+  stroke-width: 1.5;
+}
+
+.wire-ok circle {
+  fill: var(--success-mark);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+
+.wire-ok path {
+  animation: wire-draw var(--motion-draw) var(--ease-out) backwards;
+}
+
+.wire-ok circle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: wire-land var(--motion-base) var(--ease-out) backwards;
+  animation-delay: calc(var(--motion-draw) * 0.55);
+}
+
+/* Parts of the token, so they are gone with it under reduced motion. */
+.wire-1 path {
+  animation-delay: calc(var(--motion-draw) * 0.1);
+}
+
+.wire-2 path {
+  animation-delay: calc(var(--motion-draw) * 0.2);
+}
+
+.wire-3 path {
+  animation-delay: calc(var(--motion-draw) * 0.3);
+}
+
+.wire-down path {
+  stroke: var(--danger);
+  stroke-dasharray: 5 6;
+}
+
+.wire-down rect {
+  fill: var(--danger);
+  stroke: var(--surface);
+  stroke-width: 2;
+  transform: rotate(45deg);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.wire-off path {
+  stroke-dasharray: 2 6;
+  stroke-linecap: round;
+}
+
+@keyframes wire-draw {
+  from {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes wire-land {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+}
+
+.status-map {
+  display: grid;
+  grid-template-columns: 208px minmax(56px, 128px) minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.status-hub {
+  display: flex;
+  grid-row: 1 / span 4;
+  align-items: center;
+  align-self: center;
+  gap: var(--space-4);
+}
+
+.status-hub-mark {
+  order: 2;
+  flex: none;
+  width: 56px;
+  height: 56px;
+  padding: 11px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.status-hub-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.status-hub h2,
+.status-node h2 {
+  font-size: var(--text-md);
+}
+
+.status-hub-copy .muted-copy,
+.status-node-title .muted-copy {
+  font-size: var(--text-sm);
+}
+
+.status-hub-copy > :last-child {
+  margin-top: var(--space-2);
+}
+
+.status-node {
+  grid-column: 3;
+  min-width: 0;
+  padding: 0 0 0 var(--space-4);
+}
+
+.status-node {
+  border-bottom: 1px solid var(--line);
+}
+
+.status-node:last-child {
+  border-bottom-color: transparent;
+}
+
+.status-node-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 72px;
+  margin-left: calc(var(--space-4) * -1);
+  padding-left: var(--space-4);
+}
+
+.status-node-mark {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  flex: none;
+  color: var(--ink-soft);
+}
+
+.status-node-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.redis-metrics {
+  display: grid;
+  /* With four columns, seven facts make two rows of about the same length. */
+  grid-template-columns: repeat(auto-fill, minmax(max(148px, (100% - 3 * var(--space-4)) / 4), 1fr));
+  gap: var(--space-3) var(--space-4);
+  padding: 0 0 18px 38px;
+}
+
+@media (min-width: 1024px) {
+  .redis-metrics {
+    grid-template-columns: repeat(3, minmax(max-content, 1fr)) minmax(132px, 1fr);
+  }
+}
+
+.redis-metrics dt {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.redis-metrics dd {
+  font-family: var(--font-ui);
+  font-size: var(--text-base);
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.redis-metrics-note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  padding: 0 0 18px 38px;
+  font-size: var(--text-sm);
+}
+
+.status-node > .form-warning {
+  margin: 0 0 18px 38px;
+}
+
+.expert-tools-compact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 0 0 18px 38px;
+}
+
+.expert-tools-compact .form-warning {
+  flex-basis: 100%;
+}
+
+/* The page is drawn before the answers are here; only these words wait. */
+.state-loading {
+  width: 84px;
+}
+
+.status-hub-copy .state-loading {
+  margin-block: calc(var(--space-2) + 5px) 5px;
+}
+
+.redis-metrics .loading-line {
+  width: 64px;
+  margin-block: 5px;
+}
+
+.overview-lower {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 288px;
+  align-items: start;
+  gap: var(--space-7);
+  margin-top: var(--space-8);
+}
+
+.overview-recent-audit > h2 {
+  margin-bottom: var(--space-3);
+}
+
+.recent-audit {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recent-audit-item {
+  display: grid;
+  grid-template-columns: minmax(150px, 1.1fr) minmax(0, 1.3fr) 84px auto;
+  align-items: center;
+  gap: 0 var(--space-4);
+  min-height: 45px;
+  /* Shows from the second line on. */
+  padding-block: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.recent-audit-loading .loading-line:first-child {
+  width: 70%;
+}
+
+.recent-audit-loading > :nth-child(3n) .loading-line:last-child {
+  width: 64%;
+}
+
+.recent-audit-target {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The stored action name stays in the full audit log; here the words are enough. */
+.recent-audit .action-text:has(.action-name) .identifier {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.recent-audit .when {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.recent-audit .action-name {
+  font-weight: 550;
+}
+
+.outcome {
+  text-transform: capitalize;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.outcome::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--success-mark);
+}
+
+.outcome-started::before {
+  border: 1.5px solid var(--faint);
+  background: none;
+}
+
+.outcome-failed {
+  color: var(--danger);
+  font-weight: 550;
+}
+
+.outcome-failed::before {
+  border-radius: 2px;
+  background: var(--danger);
+  transform: rotate(45deg);
+}
+
+.overview-quick-create {
+  padding: var(--space-5);
+  border-radius: var(--radius-surface);
+  background: var(--canvas);
+}
+
+.overview-quick-create .muted-copy {
+  margin: 6px 0 var(--space-4);
+}
+
+.overview-quick-create .primary-button {
+  width: 100%;
+}
+
+@media (max-width: 1179px) {
+  .status-map {
+    grid-template-columns: 184px minmax(40px, 80px) minmax(0, 1fr);
+  }
+
+  .overview-lower {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-6);
+  }
+
+  .overview-quick-create {
+    order: -1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0 var(--space-5);
+  }
+
+  .overview-quick-create .muted-copy {
+    grid-row: 2;
+    margin: 2px 0 0;
+  }
+
+  .overview-quick-create .primary-button {
+    grid-area: 1 / 2 / span 2;
+    width: auto;
+  }
+}
+
+/* On narrow screens the hub sits on top and the wires run down its left side. */
+@media (max-width: 767px) {
+  .status-node .state-loading {
+    margin-block: 5px;
+  }
+
+  .status-map {
+    display: block;
+  }
+
+  .status-hub {
+    align-items: flex-start;
+    gap: var(--space-3);
+    padding-bottom: var(--space-2);
+  }
+
+  .status-hub-mark {
+    order: 0;
+    width: 44px;
+    height: 44px;
+    padding: 8px;
+  }
+
+  .status-node {
+    margin-left: 44px;
+    padding-left: var(--space-3);
+  }
+
+  .status-node-head {
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    margin-left: calc(var(--space-3) * -1);
+    padding: 14px 0 14px var(--space-3);
+  }
+
+  .status-node-title {
+    flex: 1 1 calc(100% - 40px);
+  }
+
+  .status-node-head > :last-child {
+    margin-left: 34px;
+  }
+
+  .redis-metrics,
+  .redis-metrics-note,
+  .expert-tools-compact {
+    padding-left: 0;
+  }
+
+  .redis-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .redis-metrics dd {
+    white-space: normal;
+  }
+
+  .status-node > .form-warning {
+    margin-left: 0;
+  }
+
+  .overview-quick-create {
+    display: block;
+    padding: var(--space-4);
+  }
+
+  .overview-quick-create .muted-copy {
+    margin: 4px 0 var(--space-4);
+  }
+
+  .overview-quick-create .primary-button {
+    width: 100%;
+  }
+
+  .recent-audit-item {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px var(--space-3);
+    padding: 10px 0;
+  }
+
+  .recent-audit-item .outcome {
+    grid-area: 1 / 2;
+    justify-self: end;
+  }
+
+  .recent-audit .when {
+    grid-column: 1 / -1;
+    text-align: left;
+  }
+
+  .recent-audit-target {
+    grid-column: 1 / -1;
+  }
+}

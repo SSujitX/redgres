@@ -2750,7 +2750,7 @@ func TestRedisUserDelete200RequestIDOnly(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
 		t.Fatal(err)
 	}
-	if len(raw) != 1 {
+	if len(raw) != 2 || raw["acl_persisted"] != true {
 		t.Fatalf("success keys = %#v", raw)
 	}
 	id, _ := raw["request_id"].(string)
@@ -2898,7 +2898,11 @@ func assertAuditDeleteSafe(t *testing.T, srv *Server, outcome, username string) 
 	if strings.Contains(metadata, redisDeleteCanaryPass) || strings.Contains(metadata, ownerPassword) || strings.Contains(metadata, "canary-secret") || strings.Contains(metadata, `"reason"`) || strings.Contains(metadata, "reauth") || strings.Contains(metadata, "password") {
 		t.Fatalf("audit leaked secret or reason: %s", metadata)
 	}
-	if metadata != `{"username":"`+username+`"}` {
-		t.Fatalf("audit metadata = %s want username only", metadata)
+	want := `{"username":"` + username + `"}`
+	if outcome == "success" {
+		want = `{"persisted":true,"username":"` + username + `"}`
+	}
+	if metadata != want {
+		t.Fatalf("audit metadata = %s want %s", metadata, want)
 	}
 }

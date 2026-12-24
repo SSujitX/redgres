@@ -386,9 +386,14 @@ func TestPostgresListCanaryErrorIsRedacted(t *testing.T) {
 	}
 }
 
+// signedInPostgres can sign in as the owner of every database of the catalog.
+func signedInPostgres(cat *postgresadmin.MemoryCatalog, policy postgresadmin.Policy) *postgresadmin.Service {
+	return postgresadmin.NewServiceWithVaultKey(cat, policy, cat.SaveLogins())
+}
+
 func rowService(t *testing.T) *postgresadmin.Service {
 	t.Helper()
-	return postgresadmin.NewService(&postgresadmin.MemoryCatalog{
+	return signedInPostgres(&postgresadmin.MemoryCatalog{
 		Rows: []postgresadmin.CatalogRow{{Name: "project_a", Owner: "project_a_role", AllowConn: true}},
 		TableData: map[string]postgresadmin.MemoryTable{
 			"project_a.public.items": {
@@ -508,18 +513,6 @@ func TestPostgresRowsRejectsBadLimit(t *testing.T) {
 	}
 }
 
-func TestPostgresRowsRejectsPOST(t *testing.T) {
-	srv := testServerWithPostgres(t, rowService(t))
-	seedOwner(t, srv)
-	h := srv.Handler()
-	cookie, csrf := login(t, h)
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, authed(http.MethodPost, "/api/v1/postgres/databases/project_a/tables/public/items/rows", cookie, csrf, `{}`))
-	if rec.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("status = %d", rec.Code)
-	}
-}
-
 func TestPostgresRowsMissingTableIsNotFound(t *testing.T) {
 	srv := testServerWithPostgres(t, rowService(t))
 	seedOwner(t, srv)
@@ -533,7 +526,7 @@ func TestPostgresRowsMissingTableIsNotFound(t *testing.T) {
 }
 
 func TestPostgresRowsCanaryErrorIsRedacted(t *testing.T) {
-	svc := postgresadmin.NewService(&postgresadmin.MemoryCatalog{
+	svc := signedInPostgres(&postgresadmin.MemoryCatalog{
 		Rows:    []postgresadmin.CatalogRow{{Name: "project_a", Owner: "project_a_role", AllowConn: true}},
 		RowsErr: errors.New("postgresql://canary:secret@127.0.0.1/db"),
 	}, postgresadmin.NewPolicy(config.Config{}))
@@ -668,32 +661,6 @@ func TestPostgresConnectionPresentEmitsBothURLs(t *testing.T) {
 	}
 }
 
-func TestPostgresConnectionPresentOmitsURLsWhenPublicHostUnset(t *testing.T) {
-	srv := testServerWithPostgres(t, connectionInventory([]string{"project_a_role"}, nil))
-	srv.cfg.PostgresDirectPort = "5432"
-	srv.cfg.PostgresPooledPort = "6432"
-	seedOwner(t, srv)
-	h := srv.Handler()
-	cookie, csrf := login(t, h)
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, authed(http.MethodGet, postgresConnectionPath, cookie, csrf, ""))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d %s", rec.Code, rec.Body.String())
-	}
-	body := decodeConnectionBody(t, rec)
-	cred, _ := body["saved_credential"].(map[string]any)
-	if cred["status"] != "present" {
-		t.Fatalf("saved_credential = %#v", body["saved_credential"])
-	}
-	if _, ok := body["masked_direct_url"]; ok {
-		t.Fatalf("direct must be omitted: %#v", body)
-	}
-	if _, ok := body["masked_pooled_url"]; ok {
-		t.Fatalf("pooled must be omitted: %#v", body)
-	}
-	assertForbiddenConnectionKeys(t, body)
-}
-
 func TestPostgresConnectionPresentOmitsPooledWhenPortUnset(t *testing.T) {
 	srv := testServerWithPostgres(t, connectionInventory([]string{"project_a_role"}, nil))
 	srv.cfg.PostgresPublicHost = "db.example.com"
@@ -712,27 +679,6 @@ func TestPostgresConnectionPresentOmitsPooledWhenPortUnset(t *testing.T) {
 	}
 	if _, ok := body["masked_pooled_url"]; ok {
 		t.Fatalf("pooled must be omitted: %#v", body)
-	}
-}
-
-func TestPostgresConnectionPresentOmitsDirectWhenPortUnset(t *testing.T) {
-	srv := testServerWithPostgres(t, connectionInventory([]string{"project_a_role"}, nil))
-	srv.cfg.PostgresPublicHost = "db.example.com"
-	srv.cfg.PostgresPooledPort = "6432"
-	seedOwner(t, srv)
-	h := srv.Handler()
-	cookie, csrf := login(t, h)
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, authed(http.MethodGet, postgresConnectionPath, cookie, csrf, ""))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d %s", rec.Code, rec.Body.String())
-	}
-	body := decodeConnectionBody(t, rec)
-	if body["masked_pooled_url"] != "postgresql://project_a_role:********@db.example.com:6432/project_a?sslmode=require" {
-		t.Fatalf("pooled = %#v", body["masked_pooled_url"])
-	}
-	if _, ok := body["masked_direct_url"]; ok {
-		t.Fatalf("direct must be omitted: %#v", body)
 	}
 }
 

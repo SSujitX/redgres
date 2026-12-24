@@ -3,7 +3,23 @@ package postgresadmin
 import (
 	"context"
 	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
+
+const (
+	// DropWait bounds how long a request waits for DROP DATABASE. The statement
+	// itself is never interrupted: it runs on, bounded only by dropRunLimit.
+	DropWait = 28 * time.Second
+	// DropCleanupTimeout bounds removing the role and its vault row afterwards.
+	DropCleanupTimeout = 10 * time.Second
+	dropRunLimit       = time.Hour
+)
+
+// The server answers this when a drop that was still running earlier is done.
+const databaseMissingCode = "3D000"
 
 func (s *Service) SystemIdentifier(ctx context.Context) (string, error) {
 	if s == nil || s.catalog == nil {
@@ -35,14 +51,34 @@ func (s *Service) DropAfterValidation(ctx context.Context, database string, befo
 	if s == nil || s.catalog == nil {
 		return DropResult{}, ErrUnavailable
 	}
-	if err := s.lockDrop(database); err != nil {
+	unlock, err := s.lock(ctx, mutationDrop, databaseResource(database))
+	if err != nil {
 		return DropResult{}, err
 	}
-	defer s.unlockDrop(database)
+	// A drop that outlives this call keeps its locks until it is really over.
+	unlocks := []func(){unlock}
+	release := func() {
+		for _, unlock := range unlocks {
+			unlock()
+		}
+	}
+	handedOver := false
+	defer func() {
+		if !handedOver {
+			release()
+		}
+	}()
 	row, err := s.lookupDropTarget(ctx, database)
 	if err != nil {
 		return DropResult{}, err
 	}
+	// The owner may be dropped too, so a rotation must not revive its vault row.
+	unlockOwner, err := s.lock(ctx, mutationDrop, roleResource(row.Owner))
+	if err != nil {
+		return DropResult{}, err
+	}
+	unlocks = append(unlocks, unlockOwner)
+	owner := row.Owner
 	if beforeDrop != nil {
 		if err := beforeDrop(ctx); err != nil {
 			return DropResult{}, err
@@ -53,15 +89,51 @@ func (s *Service) DropAfterValidation(ctx context.Context, database string, befo
 		if err != nil {
 			return DropResult{}, err
 		}
+		if row.Owner != owner {
+			return DropResult{}, ErrNotFound
+		}
 	}
 	if err := s.catalog.TerminateSessions(ctx, row.Name); err != nil {
 		return DropResult{}, dropExecError(err)
 	}
-	if err := s.catalog.DropDatabase(ctx, row.Name); err != nil {
-		return DropResult{}, dropExecError(err)
+	// Nothing was dropped yet. Past this point a canceled request must not stop
+	// halfway: an interrupted DROP DATABASE leaves an unusable database.
+	if ctx.Err() != nil {
+		return DropResult{}, ErrUnavailable
+	}
+	done := make(chan error, 1)
+	go func() {
+		runCtx, cancel := detached(ctx, dropRunLimit)
+		defer cancel()
+		done <- s.catalog.DropDatabase(runCtx, row.Name)
+	}()
+	wait := time.NewTimer(s.dropWait)
+	defer wait.Stop()
+	select {
+	case err := <-done:
+		return s.finishDrop(ctx, row, err)
+	case <-wait.C:
+	}
+	handedOver = true
+	final := make(chan DropOutcome, 1)
+	go func() {
+		result, err := s.finishDrop(ctx, row, <-done)
+		release()
+		final <- DropOutcome{Result: result, Err: err}
+	}()
+	return DropResult{}, DropUnfinished{Final: final}
+}
+
+// finishDrop turns the answer to DROP DATABASE into a result and removes the
+// project role when it owns nothing else.
+func (s *Service) finishDrop(ctx context.Context, row CatalogRow, dropErr error) (DropResult, error) {
+	if dropErr != nil {
+		return DropResult{}, dropExecError(dropErr)
 	}
 	result := DropResult{Dropped: row.Name, Owner: row.Owner}
-	droppedRole, err := s.dropOwnerIfUnowned(ctx, row.Owner)
+	cleanupCtx, cancel := detached(ctx, DropCleanupTimeout)
+	defer cancel()
+	droppedRole, err := s.dropOwnerIfUnowned(cleanupCtx, row.Owner)
 	if err != nil {
 		return result, err
 	}
@@ -77,8 +149,11 @@ func (s *Service) lookupDropTarget(ctx context.Context, database string) (Catalo
 	if err != nil {
 		return CatalogRow{}, mapCatalogError(err)
 	}
-	if !s.policy.Manageable(row.Name, row.Owner, row.AllowConn, row.IsTemplate) {
+	if !s.policy.Manageable(row) {
 		return CatalogRow{}, ErrNotFound
+	}
+	if row.OwnerIsSuperuser {
+		return CatalogRow{}, ErrProtected
 	}
 	return row, nil
 }
@@ -107,29 +182,30 @@ func (s *Service) dropOwnerIfUnowned(ctx context.Context, owner string) (string,
 	return owner, nil
 }
 
-func (s *Service) lockDrop(database string) error {
-	// Lock order: truncateMu then dropMu.
-	s.truncateMu.Lock()
-	s.dropMu.Lock()
-	defer s.dropMu.Unlock()
-	defer s.truncateMu.Unlock()
-	if _, held := s.truncating[database]; held {
-		return TruncateInProgress{}
-	}
-	if s.dropping == nil {
-		s.dropping = map[string]struct{}{}
-	}
-	if _, held := s.dropping[database]; held {
-		return DropInProgress{}
-	}
-	s.dropping[database] = struct{}{}
-	return nil
-}
+const templateMarkSQL = `SELECT datistemplate FROM pg_catalog.pg_database WHERE datname = $1`
 
-func (s *Service) unlockDrop(database string) {
-	s.dropMu.Lock()
-	defer s.dropMu.Unlock()
-	delete(s.dropping, database)
+// clearTemplateMark makes a database droppable that its owner has marked as a
+// template: PostgreSQL drops no template.
+func (c PoolCatalog) clearTemplateMark(ctx context.Context, database string) error {
+	if c.pool == nil {
+		return ErrUnavailable
+	}
+	var marked bool
+	err := c.pool.QueryRow(ctx, templateMarkSQL, database).Scan(&marked)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !marked) {
+		return nil // DROP DATABASE says what is wrong
+	}
+	if err != nil {
+		return ErrUnavailable
+	}
+	quoted, err := QuoteIdentifier(database)
+	if err != nil {
+		return err
+	}
+	if _, err := c.pool.Exec(ctx, "ALTER DATABASE "+quoted+" IS_TEMPLATE false"); err != nil {
+		return ErrUnavailable
+	}
+	return nil
 }
 
 func (c PoolCatalog) DropDatabase(ctx context.Context, database string) error {
@@ -137,5 +213,20 @@ func (c PoolCatalog) DropDatabase(ctx context.Context, database string) error {
 	if err != nil {
 		return err
 	}
-	return c.execSimple(ctx, sql)
+	if err := c.clearTemplateMark(ctx, database); err != nil {
+		return err
+	}
+	pid, err := c.execUninterrupted(ctx, sql)
+	if pid == 0 {
+		return err
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == databaseMissingCode {
+		return nil
+	}
+	return c.settleDatabaseCommand(ctx, databaseCommand{
+		prefix:     "DROP DATABASE",
+		resultSQL:  databaseMissingSQL,
+		resultArgs: []any{database},
+	}, pid, err)
 }

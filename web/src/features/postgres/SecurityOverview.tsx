@@ -1,16 +1,26 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { loadMessage } from "../../api/client";
 import {
-  errorMessage,
   fetchPostgresSecurity,
   type PostgresSecurityConnection,
   type PostgresSecurityDatabase,
   type PostgresSecuritySummary,
 } from "../../api/postgres";
+import AddressText from "../../components/AddressText";
+import { IsolatedText } from "../../components/AuditText";
+import Icon from "../../components/icons";
+import LoadProblem from "../../components/LoadProblem";
+import NameText from "../../components/NameText";
+import type { SettingsPart } from "../../nav";
 import { displayText } from "../../text/displayText";
+import AccessLine from "./AccessLine";
+import { useServerAccess } from "./useServerAccess";
 
-const sessionExpired = "Your session has expired. Sign in again to continue.";
-const postgresUnavailable = "PostgreSQL is unavailable";
-const truncatedCopy = "Security overview truncated at 500 databases or connection groups.";
+const missing = "it is not known who can reach the databases";
+const retryEvery = 2_000;
+/** After a restart PostgreSQL may need a moment more. A refusal then is no news. */
+const retriesAfterRestart = 5;
+const truncatedCopy = "Only the first 500 databases and connection groups are shown.";
 
 type OverviewData = {
   summary: PostgresSecuritySummary;
@@ -22,7 +32,6 @@ type OverviewData = {
 
 type View =
   | { kind: "loading" }
-  | { kind: "session_expired" }
   | { kind: "unavailable"; copy: string }
   | { kind: "ok"; data: OverviewData };
 
@@ -103,8 +112,12 @@ function parseSummary(raw: unknown): PostgresSecuritySummary {
   };
 }
 
-function IsolatedId({ value }: { value: string }) {
-  return <span className="bidi-isolate identifier">{displayText(value)}</span>;
+function IsolatedId({ value, title, address = false }: { value: string; title?: string; address?: boolean }) {
+  return (
+    <span className="bidi-isolate identifier" title={title ?? displayText(value)}>
+      {address ? <AddressText value={value} /> : <NameText value={value} />}
+    </span>
+  );
 }
 
 function yesNo(value: boolean | undefined): string {
@@ -121,73 +134,105 @@ function metricText(value: number | undefined): string {
   return value == null ? "—" : String(value);
 }
 
-export default function SecurityOverview() {
+type SecurityOverviewProps = {
+  /** Where the owner opens PostgreSQL to other computers. */
+  onOpenSettings?: (part: SettingsPart) => void;
+  onSelectArticle?: (id: string, place?: string) => void;
+};
+
+export default function SecurityOverview({
+  onOpenSettings = () => {},
+  onSelectArticle = () => {},
+}: SecurityOverviewProps) {
   const [view, setView] = useState<View>({ kind: "loading" });
+  const access = useServerAccess();
+  const { settled } = access;
+  const [attempt, setAttempt] = useState(0);
+  const restarts = useRef(0);
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchPostgresSecurity({ signal: controller.signal })
-      .then((result) => {
-        if (controller.signal.aborted) {
-          return;
-        }
-        if (result.status === 401) {
-          setView({ kind: "session_expired" });
-          return;
-        }
-        if (result.status === 200 && Array.isArray(result.body.databases) && Array.isArray(result.body.connections)) {
-          setView({
-            kind: "ok",
-            data: {
-              summary: parseSummary(result.body.summary),
-              savedCredentialStatus: result.body.saved_credential?.status,
-              databases: result.body.databases.flatMap((row) => {
-                const parsed = parseDatabase(row);
-                return parsed ? [parsed] : [];
-              }),
-              connections: result.body.connections.flatMap((row) => {
-                const parsed = parseConnection(row);
-                return parsed ? [parsed] : [];
-              }),
-              truncated: result.body.truncated === true,
-            },
-          });
-          return;
-        }
-        setView({ kind: "unavailable", copy: errorMessage(result.body, postgresUnavailable) });
-      })
-      .catch((err) => {
-        if (controller.signal.aborted || isAbortError(err)) {
-          return;
-        }
-        setView({ kind: "unavailable", copy: postgresUnavailable });
-      });
+    let retries = settled > restarts.current ? retriesAfterRestart : 0;
+    restarts.current = settled;
+    let timer = 0;
+    // What was shown stays until the new answer. An error from before the restart does not.
+    setView((now) => (now.kind === "unavailable" ? { kind: "loading" } : now));
+
+    function fail(copy: string) {
+      if (retries > 0) {
+        retries -= 1;
+        timer = window.setTimeout(load, retryEvery);
+        return;
+      }
+      setView({ kind: "unavailable", copy });
+    }
+
+    function load() {
+      fetchPostgresSecurity({ signal: controller.signal })
+        .then((result) => {
+          if (controller.signal.aborted) {
+            return;
+          }
+          if (result.status === 200 && Array.isArray(result.body.databases) && Array.isArray(result.body.connections)) {
+            setView({
+              kind: "ok",
+              data: {
+                summary: parseSummary(result.body.summary),
+                savedCredentialStatus: result.body.saved_credential?.status,
+                databases: result.body.databases.flatMap((row) => {
+                  const parsed = parseDatabase(row);
+                  return parsed ? [parsed] : [];
+                }),
+                connections: result.body.connections.flatMap((row) => {
+                  const parsed = parseConnection(row);
+                  return parsed ? [parsed] : [];
+                }),
+                truncated: result.body.truncated === true,
+              },
+            });
+            return;
+          }
+          fail(loadMessage(result, missing));
+        })
+        .catch((err) => {
+          if (!controller.signal.aborted && !isAbortError(err)) {
+            fail(loadMessage(null, missing));
+          }
+        });
+    }
+
+    load();
     return () => {
+      window.clearTimeout(timer);
       controller.abort();
     };
-  }, []);
+  }, [settled, attempt]);
 
-  const alertCopy =
-    view.kind === "session_expired" ? sessionExpired : view.kind === "unavailable" ? view.copy : "";
+  // While PostgreSQL restarts it cannot answer, which the line above says already.
+  const restarting = access.state?.applying === true && view.kind === "unavailable";
+  const problem = view.kind === "unavailable" && !restarting ? view.copy : "";
 
   return (
     <article>
       <header className="page-header">
         <h1>Security overview</h1>
         <p>
-          All non-template databases, including protected names. Passwords are not revealed. Rotation is
-          not available.
+          Who can reach each database, and which project users can do more than they need. Marked answers are worth a
+          look.
         </p>
       </header>
-      {alertCopy ? (
-        <p className="form-warning" role="alert">
-          {alertCopy}
-        </p>
-      ) : null}
-      {view.kind === "loading" ? (
-        <p className="muted-copy" role="status">
-          Loading security overview.
-        </p>
+      {/* Below a page that did not load, a line that still loads or did not either says nothing more. */}
+      {problem && access.state === null ? null : (
+        <AccessLine access={access} onOpenSettings={onOpenSettings} onSelectArticle={onSelectArticle} />
+      )}
+      {problem ? <LoadProblem text={problem} onRetry={() => setAttempt((count) => count + 1)} /> : null}
+      {view.kind === "loading" || restarting ? (
+        <>
+          <p className="visually-hidden" role="status">
+            Loading security overview.
+          </p>
+          <OverviewSkeleton />
+        </>
       ) : null}
       {view.kind === "ok" ? <OverviewBody data={view.data} /> : null}
     </article>
@@ -195,19 +240,17 @@ export default function SecurityOverview() {
 }
 
 function OverviewBody({ data }: { data: OverviewData }) {
+  const open = data.summary.public_connect_count;
+  const missing = data.summary.missing_password_count;
   return (
     <>
-      <dl className="fact-list">
-        <Fact label="Databases" value={metricText(data.summary.database_count)} metric />
-        <Fact label="PUBLIC CONNECT" value={metricText(data.summary.public_connect_count)} metric />
-        <Fact label="Active connections" value={metricText(data.summary.active_connection_count)} metric />
-        <Fact label="Connection groups" value={metricText(data.summary.connection_group_count)} metric />
+      <dl className="stat-strip">
+        <Fact label="Databases" value={metricText(data.summary.database_count)} />
+        <Fact label="Anyone can connect" value={metricText(open)} attention={typeof open === "number" && open > 0} />
+        <Fact label="Active connections" value={metricText(data.summary.active_connection_count)} />
+        <Fact label="Connection groups" value={metricText(data.summary.connection_group_count)} />
         {data.savedCredentialStatus === "ok" ? (
-          <Fact
-            label="Missing vault entries"
-            value={metricText(data.summary.missing_password_count)}
-            metric
-          />
+          <Fact label="Missing vault entries" value={metricText(missing)} />
         ) : (
           <Fact label="Saved credential" value="Not available" />
         )}
@@ -217,49 +260,138 @@ function OverviewBody({ data }: { data: OverviewData }) {
           {truncatedCopy}
         </p>
       ) : null}
-      <h2>Databases</h2>
-      {data.databases.length === 0 ? (
-        <p className="muted-copy">No databases.</p>
-      ) : (
-        <DatabaseLedger rows={data.databases} />
-      )}
-      <h2>Connection groups</h2>
-      {data.connections.length === 0 ? (
-        <p className="muted-copy">No connection groups.</p>
-      ) : (
-        <ConnectionLedger rows={data.connections} />
-      )}
+      <section className="security-section">
+        <h2>Databases</h2>
+        {data.databases.length === 0 ? (
+          <p className="muted-copy">No databases.</p>
+        ) : (
+          <DatabaseLedger rows={data.databases} />
+        )}
+      </section>
+      <section className="security-section">
+        <h2>Connection groups</h2>
+        {data.connections.length === 0 ? (
+          <p className="muted-copy">No connection groups.</p>
+        ) : (
+          <ConnectionLedger rows={data.connections} />
+        )}
+      </section>
     </>
   );
 }
 
-function Fact({ label, value, metric }: { label: string; value: string; metric?: boolean }) {
+function Fact({ label, value, attention }: { label: string; value: string; attention?: boolean }) {
   return (
-    <div>
+    <div className={attention ? "stat-attention" : undefined}>
       <dt>{label}</dt>
-      <dd className={metric ? "metric" : undefined}>{value}</dd>
+      <dd className="metric">{value}</dd>
+    </div>
+  );
+}
+
+/** risk: a "Yes" here gives a project more reach than it needs. */
+function Answer({ value, risk }: { value: boolean | undefined; risk?: boolean }) {
+  const text = yesNo(value);
+  if (text === "Yes") {
+    return <span className={risk ? "answer-risk" : undefined}>{text}</span>;
+  }
+  return <span className="answer-no">{text}</span>;
+}
+
+/** The name, and whether Redgres leaves this database alone. A table has room for the lock only. */
+function DatabaseName({ row, compact = false }: { row: PostgresSecurityDatabase; compact?: boolean }) {
+  return (
+    <span className="security-name">
+      <span>
+        <IsolatedId
+          value={row.name ?? ""}
+          title={row.protected ? `${displayText(row.name ?? "")} (protected)` : undefined}
+        />
+      </span>
+      {row.protected && compact ? (
+        <>
+          <Icon name="lock" size={14} />
+          <span className="visually-hidden">Protected</span>
+        </>
+      ) : null}
+      {row.protected && !compact ? <span className="badge">Protected</span> : null}
+    </span>
+  );
+}
+
+/**
+ * What the owner role may do in the whole cluster; a project needs "Log in" and
+ * nothing else. PostgreSQL lets a superuser do the rest too, so that says it all.
+ */
+function Privileges({ row }: { row: PostgresSecurityDatabase }) {
+  const login = { label: "Log in", value: row.owner_can_login, risk: false };
+  const superuser = { label: "Superuser", value: row.owner_is_superuser, risk: true };
+  const flags = [
+    login,
+    superuser,
+    { label: "Create databases", value: row.owner_createdb, risk: true },
+    { label: "Create roles", value: row.owner_createrole, risk: true },
+    { label: "Replicate", value: row.owner_replication, risk: true },
+  ];
+  const granted = (superuser.value === true ? [login, superuser] : flags).filter((flag) => flag.value === true);
+  if (granted.length === 0) {
+    const known = flags.every((flag) => flag.value === false);
+    return <span className="answer-no">{known ? "—" : "Not available"}</span>;
+  }
+  return (
+    <span className="privileges">
+      {granted.map((flag, index) => (
+        <span key={flag.label} className={flag.risk && !row.protected ? "answer-risk" : undefined}>
+          {flag.label}
+          {index < granted.length - 1 ? <span className="visually-hidden">, </span> : null}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function OverviewSkeleton() {
+  return (
+    <div className="security-loading" aria-hidden="true">
+      <div className="stat-strip">
+        {["a", "b", "c", "d", "e"].map((key) => (
+          <div key={key}>
+            <span className="loading-line" />
+            <span className="loading-line" />
+          </div>
+        ))}
+      </div>
+      <div className="security-section">
+        <span className="loading-line" />
+        <div className="security-loading-rows">
+          {["a", "b", "c", "d", "e", "f"].map((key) => (
+            <div key={key}>
+              <span className="loading-line" />
+              <span className="loading-line" />
+              <span className="loading-line" />
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
 
 function DatabaseLedger({ rows }: { rows: PostgresSecurityDatabase[] }) {
   return (
-    <div className="audit-results">
-      <div className="audit-grid-wrap">
-        <table className="audit-grid">
+    <>
+      <div className="table-wrap" role="region" aria-label="Database security table" tabIndex={0}>
+        <table className="data-table table-pinned security-table">
           <caption className="visually-hidden">Database security</caption>
           <thead>
             <tr>
               <th scope="col">Database</th>
               <th scope="col">Owner</th>
-              <th scope="col">Protected</th>
-              <th scope="col">PUBLIC CONNECT</th>
-              <th scope="col">Superuser</th>
-              <th scope="col">Can log in</th>
-              <th scope="col">Create databases</th>
-              <th scope="col">Create roles</th>
-              <th scope="col">Replication</th>
-              <th scope="col">Connections</th>
+              <th scope="col">Anyone can connect</th>
+              <th scope="col">Owner privileges</th>
+              <th scope="col" className="cell-number">
+                Connections
+              </th>
               <th scope="col">Rotation eligible</th>
             </tr>
           </thead>
@@ -267,68 +399,53 @@ function DatabaseLedger({ rows }: { rows: PostgresSecurityDatabase[] }) {
             {rows.map((row, index) => (
               <tr key={row.name || index}>
                 <td>
-                  <IsolatedId value={row.name ?? ""} />
+                  <DatabaseName row={row} compact />
                 </td>
                 <td>
                   <IsolatedId value={row.owner ?? ""} />
                 </td>
-                <td>{row.protected ? <span className="ledger-badge">Protected</span> : "—"}</td>
-                <td>{yesNo(row.public_can_connect)}</td>
-                <td>{yesNo(row.owner_is_superuser)}</td>
-                <td>{yesNo(row.owner_can_login)}</td>
-                <td>{yesNo(row.owner_createdb)}</td>
-                <td>{yesNo(row.owner_createrole)}</td>
-                <td>{yesNo(row.owner_replication)}</td>
-                <td className="metric">{metricText(row.active_connections)}</td>
-                <td>{yesNo(row.rotation_eligible)}</td>
+                <td>
+                  <Answer value={row.public_can_connect} risk={!row.protected} />
+                </td>
+                <td className="cell-privileges">
+                  <Privileges row={row} />
+                </td>
+                <td className="metric cell-number">{metricText(row.active_connections)}</td>
+                <td>
+                  <Answer value={row.rotation_eligible} />
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <ol className="audit-stack" aria-label="Database security">
+      <ol className="stack-list" aria-label="Database security">
         {rows.map((row, index) => (
-          <li key={row.name || index} className="audit-stack-item">
+          <li key={row.name || index}>
             <dl>
-              <div>
+              <div className="stack-wide">
                 <dt>Database</dt>
                 <dd>
-                  <IsolatedId value={row.name ?? ""} />
+                  <DatabaseName row={row} />
                 </dd>
               </div>
-              <div>
+              <div className="stack-wide">
                 <dt>Owner</dt>
                 <dd>
                   <IsolatedId value={row.owner ?? ""} />
                 </dd>
               </div>
-              <div>
-                <dt>Protected</dt>
-                <dd>{row.protected ? <span className="ledger-badge">Protected</span> : "—"}</dd>
+              <div className="stack-wide">
+                <dt>Owner privileges</dt>
+                <dd>
+                  <Privileges row={row} />
+                </dd>
               </div>
               <div>
-                <dt>PUBLIC CONNECT</dt>
-                <dd>{yesNo(row.public_can_connect)}</dd>
-              </div>
-              <div>
-                <dt>Owner is superuser</dt>
-                <dd>{yesNo(row.owner_is_superuser)}</dd>
-              </div>
-              <div>
-                <dt>Owner can log in</dt>
-                <dd>{yesNo(row.owner_can_login)}</dd>
-              </div>
-              <div>
-                <dt>Owner can create databases</dt>
-                <dd>{yesNo(row.owner_createdb)}</dd>
-              </div>
-              <div>
-                <dt>Owner can create roles</dt>
-                <dd>{yesNo(row.owner_createrole)}</dd>
-              </div>
-              <div>
-                <dt>Owner replication</dt>
-                <dd>{yesNo(row.owner_replication)}</dd>
+                <dt>Anyone can connect</dt>
+                <dd>
+                  <Answer value={row.public_can_connect} risk={!row.protected} />
+                </dd>
               </div>
               <div>
                 <dt>Connections</dt>
@@ -336,21 +453,37 @@ function DatabaseLedger({ rows }: { rows: PostgresSecurityDatabase[] }) {
               </div>
               <div>
                 <dt>Rotation eligible</dt>
-                <dd>{yesNo(row.rotation_eligible)}</dd>
+                <dd>
+                  <Answer value={row.rotation_eligible} />
+                </dd>
               </div>
             </dl>
           </li>
         ))}
       </ol>
-    </div>
+    </>
   );
 }
 
+/** What the connections are doing: a word to read, not a name to copy. */
+function ConnectionState({ value }: { value?: string }) {
+  return value ? <IsolatedText value={value} /> : <span className="answer-no">—</span>;
+}
+
 function ConnectionLedger({ rows }: { rows: PostgresSecurityConnection[] }) {
+  const cells = (row: PostgresSecurityConnection) =>
+    [
+      ["Database", row.database],
+      ["Role", row.user],
+      ["Client", row.client],
+      ["Application", row.application],
+    ] as const;
+  const key = (row: PostgresSecurityConnection, index: number) =>
+    `${row.database}-${row.user}-${row.client}-${row.application}-${row.state}-${index}`;
   return (
-    <div className="audit-results">
-      <div className="audit-grid-wrap">
-        <table className="audit-grid">
+    <>
+      <div className="table-wrap" role="region" aria-label="Connection groups table" tabIndex={0}>
+        <table className="data-table connection-table">
           <caption className="visually-hidden">Connection groups</caption>
           <thead>
             <tr>
@@ -359,68 +492,44 @@ function ConnectionLedger({ rows }: { rows: PostgresSecurityConnection[] }) {
               <th scope="col">Client</th>
               <th scope="col">Application</th>
               <th scope="col">State</th>
-              <th scope="col">Count</th>
+              <th scope="col" className="cell-number">
+                Count
+              </th>
             </tr>
           </thead>
           <tbody>
             {rows.map((row, index) => (
-              <tr key={`${row.database}-${row.user}-${row.client}-${row.application}-${row.state}-${index}`}>
+              <tr key={key(row, index)}>
+                {cells(row).map(([label, value]) => (
+                  <td key={label}>
+                    {value ? <IsolatedId value={value} address={label === "Client"} /> : <span className="answer-no">—</span>}
+                  </td>
+                ))}
                 <td>
-                  <IsolatedId value={row.database ?? ""} />
+                  <ConnectionState value={row.state} />
                 </td>
-                <td>
-                  <IsolatedId value={row.user ?? ""} />
-                </td>
-                <td>
-                  <IsolatedId value={row.client ?? ""} />
-                </td>
-                <td>
-                  <IsolatedId value={row.application ?? ""} />
-                </td>
-                <td>
-                  <IsolatedId value={row.state ?? ""} />
-                </td>
-                <td className="metric">{metricText(row.count)}</td>
+                <td className="metric cell-number">{metricText(row.count)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <ol className="audit-stack" aria-label="Connection groups">
+      <ol className="stack-list" aria-label="Connection groups">
         {rows.map((row, index) => (
-          <li
-            key={`${row.database}-${row.user}-${row.client}-${row.application}-${row.state}-${index}`}
-            className="audit-stack-item"
-          >
+          <li key={key(row, index)}>
             <dl>
-              <div>
-                <dt>Database</dt>
-                <dd>
-                  <IsolatedId value={row.database ?? ""} />
-                </dd>
-              </div>
-              <div>
-                <dt>Role</dt>
-                <dd>
-                  <IsolatedId value={row.user ?? ""} />
-                </dd>
-              </div>
-              <div>
-                <dt>Client</dt>
-                <dd>
-                  <IsolatedId value={row.client ?? ""} />
-                </dd>
-              </div>
-              <div>
-                <dt>Application</dt>
-                <dd>
-                  <IsolatedId value={row.application ?? ""} />
-                </dd>
-              </div>
+              {cells(row).map(([label, value]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>
+                    {value ? <IsolatedId value={value} address={label === "Client"} /> : <span className="answer-no">—</span>}
+                  </dd>
+                </div>
+              ))}
               <div>
                 <dt>State</dt>
                 <dd>
-                  <IsolatedId value={row.state ?? ""} />
+                  <ConnectionState value={row.state} />
                 </dd>
               </div>
               <div>
@@ -431,6 +540,6 @@ function ConnectionLedger({ rows }: { rows: PostgresSecurityConnection[] }) {
           </li>
         ))}
       </ol>
-    </div>
+    </>
   );
 }

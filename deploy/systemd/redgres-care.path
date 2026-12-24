@@ -1,0 +1,12 @@
+[Unit]
+Description=Start the job for updates and restarts when the Redgres console asks
+Documentation=https://github.com/SSujitX/redgres
+
+[Path]
+# Not PathChanged: it misses a request that is written in the moment when the job
+# ends. The job removes every request, and waits a minute when it cannot.
+PathExists=/var/lib/redgres/server-care.request
+Unit=redgres-care.service
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest";
+import { auditActionName, auditOutcomeName, formatDay, formatUtc, keyOfActor } from "./auditText";
+
+describe("formatUtc", () => {
+  it("shortens a stored timestamp without changing the time", () => {
+    expect(formatUtc("2026-12-02T05:09:07.391236716Z")).toBe("2 Dec 2026, 05:09:07");
+    expect(formatUtc("2026-08-24T00:00:00Z")).toBe("24 Aug 2026, 00:00:00");
+  });
+
+  it("returns anything else unchanged", () => {
+    for (const value of ["", "yesterday", "2026-13-01T00:00:00Z", "2026-08-24T00:00:00+06:00"]) {
+      expect(formatUtc(value)).toBe(value);
+    }
+  });
+});
+
+// The keys of allowedMetadataKeys in internal/audit/audit.go.
+const recorded = [
+  "owner.login",
+  "owner.logout",
+  "owner.replace",
+  "owner.password_change",
+  "redis.user.create",
+  "redis.user.update",
+  "redis.user.enable",
+  "redis.user.disable",
+  "redis.user.rotate",
+  "redis.user.delete",
+  "redis.keys.update",
+  "redis.keys.expire",
+  "redis.keys.delete",
+  "settings.change",
+  "settings.storage",
+  "postgres.access",
+  "postgres.database.create",
+  "postgres.credential.reveal",
+  "postgres.credential.rotate",
+  "postgres.database.duplicate",
+  "postgres.rows.insert",
+  "postgres.rows.update",
+  "postgres.rows.delete",
+  "postgres.table.truncate",
+  "postgres.database.truncate",
+  "postgres.database.drop",
+  "server.update",
+  "server.clean",
+  "server.restart",
+  "server.reboot",
+  "server.upgrade",
+  "domain.token.set",
+  "domain.apply",
+  "domain.access.allow",
+  "domain.confirm_reachable",
+  "domain.disconnect",
+  "domain.oauth.client",
+  "domain.oauth.connect",
+  "domain.tls.issue",
+  "domain.manual.apply",
+  "domain.manual.access",
+  "apikey.create",
+  "apikey.delete",
+  "apikey.use",
+  "apikey.many_addresses",
+  "apikey.refused",
+  "terminal.open",
+  "terminal.end",
+  "terminal.password",
+  "tools.launch",
+  "tools.pgadmin.reveal",
+];
+
+describe("auditActionName", () => {
+  it("has words for every action the server records", () => {
+    expect(recorded.filter((action) => auditActionName(action) === null)).toEqual([]);
+  });
+
+  it("does not invent words for an unknown or inherited name", () => {
+    expect(auditActionName("future.action")).toBeNull();
+    expect(auditActionName("constructor")).toBeNull();
+  });
+});
+
+it("auditOutcomeName reads like words", () => {
+  expect(auditOutcomeName("no_answer")).toBe("no answer");
+  expect(auditOutcomeName("success")).toBe("success");
+});
+
+describe("keyOfActor", () => {
+  it("names the API key, and never takes a typed user name for one", () => {
+    expect(keyOfActor("key claude laptop", "postgres.rows.delete")).toBe("claude laptop");
+    expect(keyOfActor("admin", "postgres.rows.delete")).toBeNull();
+    expect(keyOfActor("key claude laptop", "owner.login")).toBeNull();
+  });
+});
+
+it("formatDay leaves out the time", () => {
+  expect(formatDay("2026-12-02T05:09:07.391236716Z")).toBe("2 Dec 2026");
+});

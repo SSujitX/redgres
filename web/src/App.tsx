@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   errorMessage,
   fetchSession,
@@ -6,15 +6,31 @@ import {
   parseExpertTools,
   parseToolLinks,
   type ExpertToolsStatus,
+  type TerminalAfterChange,
   type ToolLinks,
 } from "./api/auth";
-import AppShell from "./components/shell/AppShell";
+import { subscribeCsrf, subscribeSessionExpired } from "./api/client";
+import AppShell, { type OAuthResult } from "./components/shell/AppShell";
+import { turnTerminalOn } from "./features/terminal/commands";
 import LoginPage from "./features/auth/LoginPage";
+import { useSignOutEverywhere } from "./hooks/useSignOutEverywhere";
+import { parseServerSystem, ServerSystemContext, type ServerSystem } from "./serverSystem";
+
+const sessionExpired = "Your session has expired. Sign in again to continue.";
+const signedOutElsewhere = "You signed out in another tab.";
+
+/** For a terminal that did not take the new password over. It is the owner who has to act then. */
+const terminalNotices: Partial<Record<TerminalAfterChange, string>> = {
+  unchanged:
+    "Your password is changed, but the terminal still asks for the old one. This command on the server gives it the new one.",
+  unknown:
+    "Your password is changed, but the terminal did not answer. If you use it, it may still ask for the old password. This command on the server gives it the new one.",
+};
 
 type View =
   | { kind: "loading" }
-  | { kind: "login" }
-  | { kind: "shell"; username: string; csrf: string; toolLinks: ToolLinks; expertTools: ExpertToolsStatus; version?: string };
+  | { kind: "login"; notice?: string; command?: string }
+  | { kind: "shell"; username: string; csrf: string; toolLinks: ToolLinks; expertTools: ExpertToolsStatus; version?: string; system: ServerSystem };
 
 function shellFromSession(body: {
   owner?: { username?: string };
@@ -22,6 +38,7 @@ function shellFromSession(body: {
   tool_links?: unknown;
   expert_tools?: unknown;
   version?: unknown;
+  system?: unknown;
 }): View | null {
   if (!body.owner?.username || !body.csrf_token) {
     return null;
@@ -33,10 +50,18 @@ function shellFromSession(body: {
     toolLinks: parseToolLinks(body.tool_links),
     expertTools: parseExpertTools(body.expert_tools),
     version: typeof body.version === "string" && body.version !== "" ? body.version : undefined,
+    system: parseServerSystem(body.system),
   };
 }
 
+/** The Cloudflare callback returns to /?oauth=connected or /?oauth=failed. */
+function oauthResultFromSearch(search: string): OAuthResult | null {
+  const value = new URLSearchParams(search).get("oauth");
+  return value === "connected" || value === "failed" ? value : null;
+}
+
 export default function App() {
+  const [oauthResult, setOAuthResult] = useState(() => oauthResultFromSearch(window.location.search));
   const [view, setView] = useState<View>({ kind: "loading" });
   const [loggingOut, setLoggingOut] = useState(false);
   const [sessionError, setSessionError] = useState("");
@@ -65,6 +90,64 @@ export default function App() {
     return () => controller.abort();
   }, []);
 
+  useEffect(() => {
+    if (oauthResult) {
+      window.history.replaceState(window.history.state, "", window.location.pathname);
+    }
+  }, [oauthResult]);
+
+  const leaveShell = useCallback((notice: string) => {
+    setOAuthResult(null);
+    setView((current) => (current.kind === "shell" ? { kind: "login", notice } : current));
+  }, []);
+  const tellOtherTabs = useSignOutEverywhere(useCallback(() => leaveShell(signedOutElsewhere), [leaveShell]));
+
+  useEffect(() => {
+    const stopCsrf = subscribeCsrf((csrf) => {
+      setView((current) => (current.kind === "shell" ? { ...current, csrf } : current));
+    });
+    // Leaving the shell unmounts every page, which clears tickets and other
+    // sensitive state before the sign-in form appears.
+    const stopExpired = subscribeSessionExpired(() => leaveShell(sessionExpired));
+    return () => {
+      stopCsrf();
+      stopExpired();
+    };
+  }, [leaveShell]);
+
+  // The session can end on another computer while this tab is out of sight and asks for nothing.
+  const inShell = view.kind === "shell";
+  useEffect(() => {
+    if (!inShell) {
+      return;
+    }
+    function check() {
+      if (document.visibilityState === "visible") {
+        fetchSession().then(
+          ({ status, body }) => {
+            if (status === 401) {
+              leaveShell(sessionExpired);
+            } else if (status === 200 && body.csrf_token) {
+              // Every answer carries a new token, and the one before it no longer counts.
+              const csrf = body.csrf_token;
+              setView((current) => (current.kind === "shell" ? { ...current, csrf } : current));
+            }
+          },
+          () => {},
+        );
+      }
+    }
+    document.addEventListener("visibilitychange", check);
+    return () => document.removeEventListener("visibilitychange", check);
+  }, [inShell, leaveShell]);
+
+  function showSignedOut(notice?: string) {
+    tellOtherTabs();
+    setOAuthResult(null);
+    window.history.replaceState(window.history.state, "", "/");
+    setView(notice ? { kind: "login", notice, command: turnTerminalOn } : { kind: "login" });
+  }
+
   async function handleLogout() {
     if (view.kind !== "shell") {
       return;
@@ -73,12 +156,8 @@ export default function App() {
     setSessionError("");
     try {
       const result = await logout(view.csrf);
-      if (result.status === 200) {
-        setView({ kind: "login" });
-        return;
-      }
-      if (result.status === 401) {
-        setView({ kind: "login" });
+      if (result.status === 200 || result.status === 401) {
+        showSignedOut();
         return;
       }
       setSessionError(errorMessage(result.body, "Sign-out failed"));
@@ -98,6 +177,8 @@ export default function App() {
   if (view.kind === "login") {
     return (
       <LoginPage
+        notice={view.notice}
+        command={view.command}
         onSuccess={() => {
           setSessionError("");
           setView({ kind: "loading" });
@@ -127,16 +208,19 @@ export default function App() {
           {sessionError}
         </p>
       ) : null}
-      <AppShell
-        username={view.username}
-        csrf={view.csrf}
-        toolLinks={view.toolLinks}
-        expertTools={view.expertTools}
-        version={view.version}
-        onLogout={() => void handleLogout()}
-        onPasswordChanged={() => setView({ kind: "login" })}
-        loggingOut={loggingOut}
-      />
+      <ServerSystemContext.Provider value={view.system}>
+        <AppShell
+          username={view.username}
+          csrf={view.csrf}
+          toolLinks={view.toolLinks}
+          expertTools={view.expertTools}
+          version={view.version}
+          onLogout={() => void handleLogout()}
+          oauthResult={oauthResult}
+          onPasswordChanged={(terminal) => showSignedOut(terminal && terminalNotices[terminal])}
+          loggingOut={loggingOut}
+        />
+      </ServerSystemContext.Provider>
     </>
   );
 }

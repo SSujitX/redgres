@@ -1,0 +1,63 @@
+[Unit]
+Description=Updates, clean-up and restarts that the Redgres console asks for
+Documentation=https://github.com/SSujitX/redgres
+# At the start of the server it looks at these. Package scripts of a run that is
+# under way still find them while the server goes down.
+# PostgreSQL is postgresql.service on Ubuntu and Debian, and one per version on
+# AlmaLinux.
+After=network-online.target docker.service postgresql.service postgresql-17.service postgresql-18.service
+# The console could put something into its directory that ends the path unit. The
+# timer brings it back.
+Wants=redgres-care.path
+# The path unit gives up for good when a start is refused.
+StartLimitIntervalSec=0
+
+[Service]
+# Not oneshot: the start of the server would wait until the job is done.
+Type=exec
+# Runs as root. Do not write User=root, for the reason in redgres-backup.service.
+ExecStart=/opt/redgres/current/redgres care run
+StateDirectory=redgres-care
+StateDirectoryMode=0755
+# Package scripts create files that every account has to read.
+UMask=0022
+StandardOutput=journal
+StandardError=journal
+# What the command prints is a notice. What systemd says about every start and
+# end is less than that and stays out.
+SyslogLevel=notice
+LogLevelMax=notice
+# The account of the console can start this job all the time. Its lines must not
+# push older entries, such as sign-ins, out of the journal.
+LogRateLimitIntervalSec=10min
+LogRateLimitBurst=60
+
+# After a kill it comes back and says that the action was cut off.
+Restart=on-abnormal
+RestartSec=5s
+# Only the job is told to stop. dpkg or rpm gets the time to finish: cut off in the
+# middle, it leaves packages that do not work.
+KillMode=mixed
+TimeoutStopSec=15min
+OOMPolicy=continue
+CPUWeight=50
+IOWeight=50
+
+PrivateTmp=true
+ProtectControlGroups=true
+ProtectHostname=true
+ProtectKernelLogs=true
+# The rest of the usual list is missing on purpose. The scripts of packages run in
+# here, and they
+#   write to /usr, /etc, /boot and /home:    ProtectSystem, ProtectHome
+#   set up accounts, modes and capabilities: NoNewPrivileges, RestrictSUIDSGID,
+#                                            CapabilityBoundingSet
+#   ask the disks where the server starts:   PrivateDevices, DevicePolicy, ProtectClock
+#   load modules, profiles and sysctls:      ProtectKernelModules, ProtectKernelTunables
+#   run anything, also what makes its code:  MemoryDenyWriteExecute, SystemCallFilter,
+#                                            SystemCallArchitectures, RestrictNamespaces
+# What keeps this unit safe is that it takes six actions and no command, no package
+# name and no path (ADR-020).
+
+[Install]
+WantedBy=multi-user.target

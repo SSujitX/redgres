@@ -9,13 +9,24 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 
+	"github.com/SSujitX/redgres/internal/apikeys"
 	"github.com/SSujitX/redgres/internal/audit"
+	"github.com/SSujitX/redgres/internal/auth"
+	"github.com/SSujitX/redgres/internal/changes"
 	"github.com/SSujitX/redgres/internal/cloudflare"
 	"github.com/SSujitX/redgres/internal/config"
+	"github.com/SSujitX/redgres/internal/hostlogs"
+	"github.com/SSujitX/redgres/internal/hoststats"
+	"github.com/SSujitX/redgres/internal/hostsystem"
+	"github.com/SSujitX/redgres/internal/hostterm"
 	"github.com/SSujitX/redgres/internal/operations"
+	"github.com/SSujitX/redgres/internal/pgaccess"
 	"github.com/SSujitX/redgres/internal/postgresadmin"
 	"github.com/SSujitX/redgres/internal/redisadmin"
+	"github.com/SSujitX/redgres/internal/retention"
 	"github.com/SSujitX/redgres/internal/toolgate"
 
 	"github.com/go-chi/chi/v5"
@@ -28,15 +39,23 @@ type redisHealth interface {
 	ListUsers(ctx context.Context) (redisadmin.UserList, error)
 	GetUser(ctx context.Context, username string) (redisadmin.User, error)
 	CreateUser(ctx context.Context, username, keyPattern, preset, queueKind string, commands []string) (redisadmin.CreateResult, error)
-	UpdatePermissions(ctx context.Context, username, keyPattern, preset, queueKind string, commands []string) (redisadmin.User, error)
-	SetEnabled(ctx context.Context, username string, enabled bool) (redisadmin.User, error)
+	UpdatePermissions(ctx context.Context, username, keyPattern, preset, queueKind string, commands []string) (redisadmin.UpdateResult, error)
+	SetEnabled(ctx context.Context, username string, enabled bool) (redisadmin.UpdateResult, error)
 	RotateUser(ctx context.Context, username string) (redisadmin.RotateResult, error)
-	DeleteUser(ctx context.Context, username string) error
+	DeleteUser(ctx context.Context, username string) (persisted bool, err error)
+	ACLPersistence(ctx context.Context) string
 	Search(ctx context.Context, q string, limit int) (redisadmin.SearchResult, error)
+	KeyGroups(ctx context.Context, prefix string) (redisadmin.KeyGroups, error)
+	ListKeys(ctx context.Context, filter redisadmin.KeyFilter, cursor string, limit int) (redisadmin.KeyPage, error)
+	ReadKey(ctx context.Context, name, cursor string) (redisadmin.KeyValue, error)
+	EditKey(ctx context.Context, name, keyType string, changes []redisadmin.KeyChange) (redisadmin.KeyEdit, error)
+	SetKeyExpiry(ctx context.Context, name string, seconds *int64) (keyType string, err error)
+	DeleteKeys(ctx context.Context, names []string) (int64, error)
 }
 
 type Server struct {
 	cfg                  config.Config
+	cfgMu                sync.RWMutex
 	db                   *sql.DB
 	assets               fs.FS
 	log                  *slog.Logger
@@ -48,9 +67,37 @@ type Server struct {
 	bootstrapCloser      bootstrapCloser
 	tools                *toolgate.Memory
 	console              *toolgate.Origin
+	lockouts             lockoutNotices
 	domainActivity       domainActivity
 	domainMutationMu     sync.Mutex
 	domainMutationActive bool
+	domainTimeouts       domainTimeouts
+	oauth                oauthFlows
+	terminalStreams      atomic.Int32
+	terminalTimes        terminalTimes
+	terminalDir          string // of the root helper; only whether it exists can be seen
+	logs                 logsReader
+	logsSlots            chan struct{}
+	logsFailure          logsFailure
+	accessMu             sync.Mutex
+	accessRequestFile    string
+	accessResultFile     string
+	accessTimes          accessTimes
+	system               hostsystem.Family // of this server; the console shows its commands
+	stats                statsSource
+	statsFailure         logsFailure
+	care                 careHost
+	careTimes            careTimes
+	careFailures         map[string]*logsFailure // one for every file, so that two do not take turns
+	careMu               sync.Mutex
+	careWake             chan struct{}
+	retentionMu          sync.Mutex
+	pruneNow             chan struct{}
+	openAPI              object
+	keyUse               keyLimiter
+	keyFailures          countWindow
+	keyAddresses         keyAddressBook
+	keyNotices           lockoutNotices
 }
 
 // bootstrapCloser is the optional first-run public listener (OPS-008).
@@ -77,8 +124,32 @@ func New(cfg config.Config, db *sql.DB, assets fs.FS, logger *slog.Logger, postg
 	if db != nil {
 		ops = operations.NewStore(db)
 	}
-	s := &Server{cfg: cfg, db: db, assets: assets, log: logger, audit: audit.Store{DB: db}, operations: ops, postgres: postgres, redis: redis, tools: toolgate.NewMemory(), console: toolgate.NewOrigin("")}
+	s := &Server{cfg: cfg, db: db, assets: assets, log: logger, audit: audit.Store{DB: db}, operations: ops, postgres: postgres, redis: redis, console: toolgate.NewOrigin(""), domainTimeouts: defaultDomainTimeouts, terminalTimes: defaultTerminalTimes, terminalDir: hostterm.DefaultDir}
+	s.logs, s.logsSlots = hostlogs.Client{Socket: cfg.LogsSocket}, make(chan struct{}, maxLogsReads)
+	s.accessRequestFile, s.accessResultFile, s.accessTimes = pgaccess.RequestFile, pgaccess.ResultFile, defaultAccessTimes
+	s.system = hostsystem.Read("")
+	s.stats, s.care, s.careTimes, s.careWake = hoststats.New(), defaultCareHost(), defaultCareTimes, make(chan struct{}, 1)
+	s.careFailures = map[string]*logsFailure{"state": {}, "run": {}, "output": {}, "request": {}}
+	s.pruneNow = make(chan struct{}, 1)
+	s.tools = toolgate.NewMemory(func(console string) bool {
+		live, err := auth.SessionActive(db, []byte(console), time.Now())
+		return err == nil && live
+	})
 	s.refreshConsoleOrigin(context.Background())
+	if db != nil {
+		if err := (changes.Store{DB: db}).Ensure(); err != nil {
+			logger.Error("changes.store", "error", err)
+		}
+		if err := (apikeys.Store{DB: db}).Ensure(); err != nil {
+			logger.Error("apikeys.store", "error", err)
+		}
+		if err := (retention.Store{DB: db}).Ensure(); err != nil {
+			logger.Error("retention.store", "error", err)
+		}
+		if err := ensureCareStore(db); err != nil {
+			logger.Error("server_care.store", "error", err)
+		}
+	}
 	return s
 }
 
@@ -98,10 +169,14 @@ func (s *Server) refreshConsoleOrigin(ctx context.Context) {
 	if ctx != nil {
 		extra = s.configuredConsoleOrigin(ctx)
 	}
-	s.console.Set(toolgate.PreferredConsoleURL(s.cfg.BaseURL, extra))
+	s.console.Set(toolgate.PreferredConsoleURL(s.liveConfig().BaseURL, extra))
 }
 
 func (s *Server) Handler() http.Handler {
+	// Every PostgreSQL mutation must respect the durable duplicate locks.
+	if service, ok := s.postgres.(*postgresadmin.Service); ok && service != nil && s.operations != nil {
+		service.UseOperationLocks(s.operations)
+	}
 	r := chi.NewRouter()
 	r.Use(middleware.CleanPath)
 	r.Use(s.withRequestID)
@@ -109,7 +184,9 @@ func (s *Server) Handler() http.Handler {
 	r.Use(s.limitBody)
 	r.Use(s.recoverer)
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
-		if isAPIPath(r.URL.Path) {
+		// An MCP client looks for a sign-in service under /.well-known/ and must
+		// not get the page of the console.
+		if isAPIPath(r.URL.Path) || strings.HasPrefix(r.URL.Path, "/.well-known/") {
 			s.writeError(w, r, http.StatusNotFound, CodeNotFound, "Not found")
 			return
 		}
@@ -119,54 +196,12 @@ func (s *Server) Handler() http.Handler {
 		s.writeError(w, r, http.StatusMethodNotAllowed, CodeMethodNotAllowed, "Method not allowed")
 	})
 
-	r.Get("/api/v1/healthz", s.handleHealthz)
-	r.With(s.requireSession, s.requireCapability("platform.read")).Get("/api/v1/status", s.handleStatus)
-	r.With(s.requireSession, s.requireCapability("platform.read")).Get("/api/v1/search", s.handleSearch)
-	r.With(s.requireSession, s.requireCapability("platform.read")).Get("/api/v1/operations/{id}", s.handleGetOperation)
-	r.With(s.requireSession, s.requireCapability("platform.network")).Get("/api/v1/domain", s.handleDomainGet)
-	r.With(s.requireSession, s.requireCapability("platform.network"), s.requireMutation, s.serializeDomainMutation).Post("/api/v1/domain/token", s.handleDomainTokenSet)
-	r.With(s.requireSession, s.requireCapability("platform.network"), s.requireMutation, s.serializeDomainMutation).Post("/api/v1/domain/apply", s.handleDomainApply)
-	r.With(s.requireSession, s.requireCapability("platform.network"), s.requireMutation, s.serializeDomainMutation).Post("/api/v1/domain/access-policy", s.handleDomainAccessPolicy)
-	r.With(s.requireSession, s.requireCapability("platform.network"), s.requireMutation, s.serializeDomainMutation).Post("/api/v1/domain/confirm-reachable", s.handleDomainConfirmReachable)
-	r.With(s.requireSession, s.requireCapability("platform.network"), s.requireMutation, s.serializeDomainMutation).Post("/api/v1/domain/oauth-client", s.handleDomainOAuthClient)
-	r.With(s.requireSession, s.requireCapability("platform.network"), s.requireMutation, s.serializeDomainMutation).Post("/api/v1/domain/oauth/start", s.handleDomainOAuthStart)
-	r.With(s.requireSession, s.serializeDomainMutation).Get("/api/v1/domain/oauth/callback", s.handleDomainOAuthCallback)
-	r.With(s.requireSession, s.requireCapability("platform.network"), s.requireMutation, s.serializeDomainMutation).Post("/api/v1/domain/tls/issue", s.handleDomainTLSIssue)
-	r.With(s.requireSession, s.requireCapability("platform.network"), s.requireMutation, s.serializeDomainMutation).Post("/api/v1/domain/manual/verify", s.handleDomainManualVerify)
-	r.With(s.requireSession, s.requireCapability("platform.network"), s.requireMutation, s.serializeDomainMutation).Post("/api/v1/domain/manual/confirm-access", s.handleDomainManualConfirmAccess)
-	r.With(s.requireSession, s.requireCapability("platform.network"), s.requireMutation, s.serializeDomainMutation).Delete("/api/v1/domain", s.handleDomainDisconnect)
-	r.With(s.requireSession, s.requireCapability("platform.network"), s.requireMutation).Post("/api/v1/tools/{tool}/launch", s.handleToolLaunch)
-	r.With(s.requireSession, s.requireCapability("platform.network"), s.requireMutation).Post("/api/v1/tools/pgadmin/credentials/reveal", s.handlePgAdminReveal)
-	r.With(s.requireSession, s.requireCapability("redis.read")).Get("/api/v1/redis/status", s.handleRedisStatus)
-	r.With(s.requireSession, s.requireCapability("redis.read")).Get("/api/v1/redis/presets", s.handleRedisPresets)
-	r.With(s.requireSession, s.requireCapability("redis.read")).Get("/api/v1/redis/commands", s.handleRedisCommands)
-	r.With(s.requireSession, s.requireCapability("redis.read")).Get("/api/v1/redis/users", s.handleRedisUsers)
-	r.With(s.requireSession, s.requireCapability("redis.provision"), s.requireMutation).Post("/api/v1/redis/users", s.handleRedisUsersCreate)
-	r.With(s.requireSession, s.requireCapability("redis.read")).Get("/api/v1/redis/users/{username}", s.handleRedisUser)
-	r.With(s.requireSession, s.requireCapability("redis.provision"), s.requireMutation).Patch("/api/v1/redis/users/{username}", s.handleRedisUserPatch)
-	r.With(s.requireSession, s.requireCapability("redis.provision"), s.requireMutation).Post("/api/v1/redis/users/{username}/enable", s.handleRedisUserEnable)
-	r.With(s.requireSession, s.requireCapability("redis.provision"), s.requireMutation).Post("/api/v1/redis/users/{username}/disable", s.handleRedisUserDisable)
-	r.With(s.requireSession, s.requireCapability("redis.credentials"), s.requireMutation).Post("/api/v1/redis/users/{username}/credentials/rotate", s.handleRedisUserRotate)
-	r.With(s.requireSession, s.requireCapability("redis.destructive"), s.requireMutation).Delete("/api/v1/redis/users/{username}", s.handleRedisUserDelete)
-	r.Post("/api/v1/auth/login", s.handleLogin)
-	r.With(s.requireSession, s.requireMutation).Post("/api/v1/auth/logout", s.handleLogout)
-	r.With(s.requireSession, s.requireMutation).Post("/api/v1/auth/password", s.handleOwnerChangePassword)
-	r.With(s.requireSession).Get("/api/v1/session", s.handleSession)
-	r.With(s.requireSession, s.requireCapability("audit.read")).Get("/api/v1/audit", s.handleAuditEvents)
-	r.With(s.requireSession, s.requireCapability("postgres.read")).Get("/api/v1/postgres/databases", s.handlePostgresDatabases)
-	r.With(s.requireSession, s.requireCapability("postgres.provision"), s.requireMutation).Post("/api/v1/postgres/databases", s.handlePostgresDatabasesCreate)
-	r.With(s.requireSession, s.requireCapability("postgres.read")).Get("/api/v1/postgres/databases/{db}/tables/{schema}/{table}/primary-key", s.handlePostgresPrimaryKey)
-	r.With(s.requireSession, s.requireCapability("postgres.read")).Get("/api/v1/postgres/databases/{db}/tables/{schema}/{table}/rows", s.handlePostgresRows)
-	r.With(s.requireSession, s.requireCapability("postgres.destructive"), s.requireMutation).Delete("/api/v1/postgres/databases/{db}/tables/{schema}/{table}/rows", s.handlePostgresRowsDelete)
-	r.With(s.requireSession, s.requireCapability("postgres.read")).Get("/api/v1/postgres/databases/{db}/tables", s.handlePostgresTables)
-	r.With(s.requireSession, s.requireCapability("postgres.read")).Get("/api/v1/postgres/databases/{db}/connection", s.handlePostgresConnection)
-	r.With(s.requireSession, s.requireCapability("postgres.credentials"), s.requireMutation).Post("/api/v1/postgres/databases/{db}/connection/reveal", s.handlePostgresConnectionReveal)
-	r.With(s.requireSession, s.requireCapability("postgres.credentials"), s.requireMutation).Post("/api/v1/postgres/databases/{db}/credentials/rotate", s.handlePostgresCredentialsRotate)
-	r.With(s.requireSession, s.requireCapability("postgres.provision"), s.requireMutation).Post("/api/v1/postgres/databases/{db}/duplicate", s.handlePostgresDatabasesDuplicate)
-	r.With(s.requireSession, s.requireCapability("postgres.destructive"), s.requireMutation).Post("/api/v1/postgres/databases/{db}/truncate", s.handlePostgresDatabaseTruncate)
-	r.With(s.requireSession, s.requireCapability("postgres.destructive"), s.requireMutation).Delete("/api/v1/postgres/databases/{db}", s.handlePostgresDatabaseDrop)
-	r.With(s.requireSession, s.requireCapability("postgres.read")).Get("/api/v1/postgres/databases/{db}", s.handlePostgresDatabase)
-	r.With(s.requireSession, s.requireCapability("postgres.read")).Get("/api/v1/postgres/security", s.handlePostgresSecurity)
+	endpoints := s.endpoints()
+	s.openAPI = openAPIDocument(endpoints)
+	for _, e := range endpoints {
+		r.With(s.chain(e)...).Method(e.method, e.path, e.handler)
+	}
+	r.With(s.longRequest, s.requireKey).Method(http.MethodPost, mcpPath, s.mcpHandler(r, endpoints))
 	return r
 }
 

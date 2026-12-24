@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/SSujitX/redgres/internal/auth"
-	"github.com/SSujitX/redgres/internal/version"
+	"github.com/SSujitX/redgres/internal/buildinfo"
 )
 
 const (
@@ -23,18 +23,20 @@ const (
 	csrfInvalidMessage   = "CSRF token is invalid"
 	storageUnavailable   = "Control-plane storage is unavailable"
 	rateLimitedMessage   = "Too many login attempts. Try again later."
-	reauthLimitedMessage = "Too many reauthentication attempts. Try again later."
+	reauthLimitedMessage = "Too many wrong passwords. Try again later."
 )
 
 type ctxSessionKey struct{}
 
 var defaultCapabilities = []string{
-	"platform.read", "platform.network", "audit.read",
+	"platform.read", "platform.network", "platform.settings", "platform.terminal", "platform.logs", "platform.keys", "audit.read",
 	"postgres.read", "postgres.provision", "postgres.credentials", "postgres.destructive",
 	"redis.read", "redis.provision", "redis.credentials", "redis.destructive",
 }
 
-func (s *Server) requireSession(next http.Handler) http.Handler {
+// withSession lets signed-in requests through. A request the owner did not cause,
+// because a page repeats it by itself, does not count as use of the session.
+func (s *Server) withSession(next http.Handler, isUse func(*http.Request) bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, err := r.Cookie(sessionCookieName)
 		if err != nil || c.Value == "" {
@@ -50,9 +52,11 @@ func (s *Server) requireSession(next http.Handler) http.Handler {
 			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 			return
 		}
-		if err := auth.TouchSession(s.db, sess.ID, s.cfg.SessionTTL, time.Now().UTC()); err != nil {
-			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
-			return
+		if isUse(r) {
+			if err := auth.TouchSession(s.db, sess.ID, s.cfg.SessionTTL, time.Now().UTC()); err != nil {
+				s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
+				return
+			}
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxSessionKey{}, sess)))
 	})
@@ -79,8 +83,14 @@ func (s *Server) requireCapability(name string) func(http.Handler) http.Handler 
 	}
 }
 
+// requireMutation stops requests that another page made the owner's browser
+// send. A browser never adds the header of an API key by itself.
 func (s *Server) requireMutation(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, byKey := keyFrom(r); byKey {
+			next.ServeHTTP(w, r)
+			return
+		}
 		if !s.originAllowed(r) {
 			s.writeError(w, r, http.StatusForbidden, CodeCSRFInvalid, originFailedMessage)
 			return
@@ -107,9 +117,14 @@ func requestClientIP(r *http.Request) string {
 	return auth.EffectiveClientIP(r.RemoteAddr, cf)
 }
 
-func (s *Server) writeLoginRateLimited(w http.ResponseWriter, r *http.Request, remaining time.Duration, username, ip string) {
+// writeLoginRateLimited audits a lockout once, not once per refused request.
+// scope is empty when the whole IP is locked out: a client can invent a new
+// username per request, so usernames must not multiply the rows.
+func (s *Server) writeLoginRateLimited(w http.ResponseWriter, r *http.Request, remaining time.Duration, scope, username, ip string) {
 	w.Header().Set("Retry-After", strconv.Itoa(int(remaining.Seconds())+1))
-	_ = s.audit.Record(username, "owner.login", username, "rate_limited", requestID(r), ip, map[string]any{"username": username})
+	if s.lockouts.first(scope+"|"+ip, time.Now(), remaining) {
+		_ = s.audit.Record(username, "owner.login", username, "rate_limited", requestID(r), ip, map[string]any{"username": username})
+	}
 	s.writeError(w, r, http.StatusTooManyRequests, CodeRateLimited, rateLimitedMessage)
 }
 
@@ -141,13 +156,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		if auth.ValidateUsername(username) != nil {
 			auditUsername = "invalid_username"
 		}
-		s.writeLoginRateLimited(w, r, ipRemaining, auditUsername, ip)
+		s.writeLoginRateLimited(w, r, ipRemaining, "", auditUsername, ip)
 		return
 	}
 	if err := auth.ValidateUsername(username); err != nil {
 		if err := store.ReserveFailure("invalid_username", ip, now); err != nil {
 			if errors.Is(err, auth.ErrRateLimited) {
-				s.writeLoginRateLimited(w, r, auth.RateLimitRemaining(err), "invalid_username", ip)
+				s.writeLoginRateLimited(w, r, auth.RateLimitRemaining(err), "invalid_username", "invalid_username", ip)
 				return
 			}
 			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
@@ -166,7 +181,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := store.ReserveFailure(username, ip, now); err != nil {
 		if errors.Is(err, auth.ErrRateLimited) {
-			s.writeLoginRateLimited(w, r, auth.RateLimitRemaining(err), username, ip)
+			s.writeLoginRateLimited(w, r, auth.RateLimitRemaining(err), username, username, ip)
 			return
 		}
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
@@ -231,10 +246,11 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		"owner":        map[string]any{"username": sess.Username},
 		"csrf_token":   raw,
 		"capabilities": defaultCapabilities,
-		"tool_links":    s.sessionToolLinks(),
-		"expert_tools":  s.sessionExpertTools(),
-		"version":       version.Version,
-		"request_id":    requestID(r),
+		"tool_links":   s.sessionToolLinks(),
+		"expert_tools": s.sessionExpertTools(),
+		"version":      buildinfo.Version,
+		"system":       s.system,
+		"request_id":   requestID(r),
 	})
 }
 
@@ -283,16 +299,18 @@ func (s *Server) handleOwnerChangePassword(w http.ResponseWriter, r *http.Reques
 	// Success: the audit was recorded in the same transaction as the hash update
 	// and session deletion, so clear the cookie only after that commit succeeded.
 	s.clearSessionCookie(w)
-	s.writeJSON(w, r, http.StatusOK, map[string]any{"ok": true, "request_id": reqID})
+	terminal := s.changeTerminalPassword(r, body.CurrentPassword, body.NewPassword)
+	s.writeJSON(w, r, http.StatusOK, map[string]any{"ok": true, "terminal": terminal, "request_id": reqID})
 }
 
 func (s *Server) sessionToolLinks() map[string]string {
 	links := map[string]string{}
-	if s.cfg.PgAdminURL != "" {
-		links["pgadmin"] = s.cfg.PgAdminURL
+	cfg := s.liveConfig()
+	if cfg.PgAdminURL != "" {
+		links["pgadmin"] = cfg.PgAdminURL
 	}
-	if s.cfg.RedisInsightURL != "" {
-		links["redisinsight"] = s.cfg.RedisInsightURL
+	if cfg.RedisInsightURL != "" {
+		links["redisinsight"] = cfg.RedisInsightURL
 	}
 	return links
 }
@@ -311,7 +329,7 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, raw string, expires tim
 		Value:    raw,
 		Path:     "/",
 		HttpOnly: true,
-		Secure:   s.cfg.CookieSecure,
+		Secure:   s.liveConfig().CookieSecure,
 		SameSite: http.SameSiteStrictMode,
 		Expires:  expires,
 	})
@@ -323,7 +341,7 @@ func (s *Server) clearSessionCookie(w http.ResponseWriter) {
 		Value:    "",
 		Path:     "/",
 		HttpOnly: true,
-		Secure:   s.cfg.CookieSecure,
+		Secure:   s.liveConfig().CookieSecure,
 		SameSite: http.SameSiteStrictMode,
 		MaxAge:   -1,
 	})

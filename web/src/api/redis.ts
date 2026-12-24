@@ -1,4 +1,5 @@
 import { apiRequest, errorMessage, type ApiErrorBody } from "./client";
+import type { UrlReach } from "./postgresAccess";
 
 export type RedisStatusMetrics = {
   version: string;
@@ -15,6 +16,7 @@ export type RedisStatusPayload = {
   state?: string;
   reason?: string;
   metrics?: RedisStatusMetrics;
+  acl_persistence?: string;
   request_id?: string;
 };
 
@@ -67,13 +69,14 @@ export type RedisCreateCredential = {
   username?: string;
   password?: string;
   one_time?: boolean;
-  urls?: { primary?: string };
+  urls?: { primary?: string; reach?: UrlReach };
 };
 
 export type RedisCreateUserPayload = {
   resource?: { type?: string; name?: string };
   user?: RedisAclUserListItem;
   credential?: RedisCreateCredential;
+  acl_persisted?: boolean;
   request_id?: string;
 };
 
@@ -120,6 +123,7 @@ export async function createRedisUser(
 
 export type RedisToggleUserPayload = {
   user?: RedisAclUserDetail;
+  acl_persisted?: boolean;
   request_id?: string;
 };
 
@@ -224,6 +228,7 @@ export async function fetchRedisPresets(init: RequestInit = {}) {
 }
 
 export type RedisDeleteUserPayload = {
+  acl_persisted?: boolean;
   request_id?: string;
 };
 

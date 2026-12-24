@@ -22,9 +22,37 @@ This document is the authoritative Redgres service-version matrix. Other documen
 
 PostgreSQL 17 remains supported for existing deployments and compatibility testing; a fresh installation defaults to PostgreSQL 18. Redis 8.2 is the conservative production default because it has a published long support window. Redis 8.8 is the Redgres local latest-tested default ([ADR-008](decisions/ADR-008-service-version-policy.md)); it is not Hub `redis:latest`. On 2026-08-26 the official Redis image grouped `latest` with **8.10.1**, a series this matrix does not include. Discovery of a newer upstream series is not support (see §7). These are initial targets, not implementation evidence.
 
-PostgreSQL extension support is a second release-owned matrix keyed by PostgreSQL major, Ubuntu architecture and capability. The candidate registry and lifecycle are in [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md). A server major may be supported while a particular optional capability is unavailable; installer input cannot turn missing/unverified extension packaging into support. PgBouncer remains a separately pinned service, not an extension row.
+PostgreSQL extension support is a second release-owned matrix keyed by PostgreSQL major, architecture and capability. The candidate registry and lifecycle are in [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md). A server major may be supported while a particular optional capability is unavailable; installer input cannot turn missing/unverified extension packaging into support. PgBouncer remains a separately pinned service, not an extension row.
 
 PostgreSQL patch releases and Redis patch releases must be updated to an approved security/current patch within their selected major or series. Automation must pin the exact resolved package version and, for containers, the immutable image digest. Floating `postgres:latest`, `redis:latest`, unbounded package upgrades, prereleases, and unsupported repositories are forbidden.
+
+### Operating systems
+
+The full installation accepts these systems on amd64 and refuses every other one before the first change, relatives with an `ID_LIKE` included ([ADR-021](decisions/ADR-021-systems-redgres-runs-on.md)). `deploy/lib/platform.sh` holds the list and everything that differs. A system is released only after the rehearsal in [TESTING.md](TESTING.md#rehearsal-of-a-system).
+
+All seven passed it on 24 December 2026, in containers and on virtual machines. None of them has run on a rented server yet.
+
+| System | systemd | Docker Engine and Compose | Key of the PostgreSQL repository |
+|---|---|---|---|
+| Ubuntu 22.04 (jammy) | 249 | `docker.io`, `docker-compose-v2` | inside a script of `postgresql-common` |
+| Ubuntu 24.04 (noble) | 255 | `docker.io`, `docker-compose-v2` | file of `postgresql-common` |
+| Ubuntu 26.04 (resolute) | 259 | `docker.io`, `docker-compose-v2` | file of `postgresql-common` |
+| Debian 12 (bookworm) | 252 | `docker-ce`, `docker-ce-cli`, `containerd.io`, `docker-compose-plugin` from Docker's own repository | file of `postgresql-common` |
+| Debian 13 (trixie) | 257 | `docker.io`, `docker-cli`, `docker-compose` | file of `postgresql-common` |
+| AlmaLinux 9 (every 9.x) | 252 | `docker-ce`, `docker-ce-cli`, `containerd.io`, `docker-compose-plugin` from Docker's own repository | downloaded, fingerprint checked |
+| AlmaLinux 10 (every 10.x) | 257 | as on AlmaLinux 9 | downloaded, fingerprint checked |
+
+PostgreSQL 17 and 18 and PgBouncer come from the PostgreSQL project on all of them (`apt.postgresql.org`, on AlmaLinux `download.postgresql.org`), cloudflared from `pkg.cloudflare.com`, certbot from the system, on AlmaLinux from EPEL.
+
+What is different on one of them:
+
+- Units may use only what systemd 249 knows. Two settings of `redgres-logs.socket` (`PollLimitIntervalSec`, `PollLimitBurst`) are newer; an older systemd ignores them, and `MaxConnections=16` still limits the socket. The units for access from other computers, updates, the size of the logs and the journal of Redgres were started on systemd 249, 252 and 257.
+- A minimal Debian has no `sudo`, `ufw`, `rsyslog`, `python3` or `curl`. The installer brings the last two. Without UFW it adds no firewall rule and says so. Without rsyslog the logs come from the journal alone. Without `unattended-upgrades` nothing on Debian records that a restart is needed, so the updates page cannot say it.
+- AlmaLinux has its own names for many things. The installer gives PostgreSQL the layout of Debian, so that the rest of Redgres finds it in one place ([DEPLOYMENT.md](DEPLOYMENT.md#almalinux)).
+- AlmaLinux 10 has a `postgresql18-server` of its own, with other paths. The repository of the PostgreSQL project goes first (`priority=1`). AlmaLinux 9 has PostgreSQL as a module, which is switched off.
+- Docker writes its firewall rules with `iptables`. AlmaLinux 10 leaves that program out, and its kernel modules (`xt_addrtype`, `nft_compat` and others) are in `kernel-modules-extra`; the Docker package only recommends both. The installer brings `iptables-nft`, and that package for the kernel that runs and for the newest one. firewalld finds `iptables` only after it has read its settings again. The installer has it do that, but stops first when firewalld has rules that are not saved, because they would be lost. On a virtual machine with AlmaLinux 10, Docker started that way, and again after an update brought a newer kernel and the machine restarted into it.
+- On AlmaLinux SELinux stays on. A Docker engine that was there first and labels its containers for SELinux (`selinux-enabled` in `/etc/docker/daemon.json`, off by default) is refused before the first change.
+- SELinux in enforcing mode was tried on virtual machines with AlmaLinux 9 and 10 on GitHub ([step 9 of the rehearsal](TESTING.md#rehearsal-of-a-system)), not on a rented server: nothing was denied, and every file had the label of the policy, after the installation, a restart, an update and a rollback. The policy lets nobody mount over `/etc/shadow`, so the units of the helpers do not hide that file where SELinux is ([SECURITY.md](SECURITY.md#8-service-hardening)).
 
 ## 3. Selection and detection behavior
 
@@ -52,7 +80,7 @@ Version strings are necessary but insufficient. Startup/preflight also checks re
 - Redgres application updates never perform a PostgreSQL major upgrade implicitly.
 - Moving PostgreSQL 17 to 18 requires a separate operator-approved workflow using an appropriate method such as `pg_upgrade`, dump/restore, or logical replication, with current backups and rollback planning.
 - Redis series upgrades require release-note review, verified RDB/AOF/ACL backups, isolated restore/load testing, and explicit operator approval.
-- Patch updates may be automated only by a separately tested maintenance policy; they remain visible in the operation report and release manifest.
+- Patch updates may be automated only by a separately tested maintenance policy; they remain visible in the operation report and release manifest. The page **Updates and clean-up** of the console is not that automation: it installs patch versions of PostgreSQL, PgBouncer and Docker only when the owner chooses them, with the exact versions shown before ([ADR-020](decisions/ADR-020-live-stats-and-server-care.md)). A new major version of PostgreSQL that the package `postgresql` would bring is not offered.
 - Application rollback never rolls back PostgreSQL, Redis, or PgBouncer binaries or data formats automatically.
 
 ## 5. Installer and configuration ownership
@@ -83,7 +111,7 @@ Full-stack live install also starts installer-owned expert-tool images (not §6,
 
 | Tool | Pin | Notes |
 |---|---|---|
-| pgAdmin | `dpage/pgadmin4:9.17@sha256:2f4ce946ddf8360680d7eff4eaba1d91859eb6b4003e6623bad5c63a322c2f4d` | Loopback `127.0.0.1:5052`; gate on `5050`. Persistent data is a private bind mount owned by the image's `5050:5050` runtime identity. Digest from `docker pull` 2026-08-30. |
+| pgAdmin | `dpage/pgadmin4:9.17@sha256:2f4ce946ddf8360680d7eff4eaba1d91859eb6b4003e6623bad5c63a322c2f4d` | Network of the host, listening on loopback `127.0.0.1:5052` only, so that it reaches PostgreSQL and PgBouncer on `127.0.0.1`; its mail server is off; gate on `5050`. Persistent data is a private bind mount owned by the image's `5050:5050` runtime identity. Digest from `docker pull` 2026-08-30. |
 | Redis Insight | `redis/redisinsight:3.8.0@sha256:b5e19ee240abef6edb435871b90ff8a210995422e8e018ab61c0339d318a1f84` | Loopback `127.0.0.1:5542`; gate on `5540`. Persistent `/data` is a private bind mount owned by the image's `1000:1000` runtime identity. Digest from `docker pull` 2026-08-30. |
 
 Sources: [pgAdmin container deployment](https://www.pgadmin.org/docs/pgadmin4/latest/container_deployment.html); [Docker Hub `dpage/pgadmin4`](https://hub.docker.com/r/dpage/pgadmin4); [Redis Insight Docker installation](https://redis.io/docs/latest/operate/redisinsight/install/install-on-docker/) (mounted `/data` requires UID 1000 access); [Docker Hub `redis/redisinsight`](https://hub.docker.com/r/redis/redisinsight). These pins are installer artifacts only.
@@ -118,7 +146,7 @@ Discovery that an upstream version exists is not enough to claim support.
 
 ## 8. Local skippable live-test pins (not §6 evidence)
 
-This section freezes artifacts for **skippable** local live tests when Docker is available. It does **not** make any version production-supported. It does **not** pass §6 (four jobs, PgBouncer, TLS, backup, restore). [TESTING.md](TESTING.md) already treats skippable live tests as distinct from that matrix. Redis CI matrix jobs stay blocked until `redis-ui` has Git provenance. The disposable GHA `integration` job consumes all four Hub index snapshot pins (`18.6`×`8.8.2`, `18.6`×`8.2.9`, `17.11`×`8.8.2`, `17.11`×`8.2.9`). That YAML is not §6, not production support, and not a `RepoDigests` freeze. A local-only skippable PgBouncer console probe (`TestLivePgBouncerConsole`, enabled by `REDGRES_TEST_PGBOUNCER_PORT`) uses the container pin below; it is not part of the four-cell CI job.
+This section freezes artifacts for **skippable** local live tests when Docker is available. It does **not** make any version production-supported. It does **not** pass §6 (four jobs, PgBouncer, TLS, backup, restore). [TESTING.md](TESTING.md) already treats skippable live tests as distinct from that matrix. The `integration` jobs of `ci.yml` and `release.yml` consume all four Hub index snapshot pins (`18.6`×`8.8.2`, `18.6`×`8.2.9`, `17.11`×`8.8.2`, `17.11`×`8.2.9`). They are not §6, not production support, and not a `RepoDigests` freeze. A local-only skippable PgBouncer console probe (`TestLivePgBouncerConsole`, enabled by `REDGRES_TEST_PGBOUNCER_PORT`) uses the container pin below; it is not part of the four-cell CI job.
 
 First cell (local defaults: PostgreSQL 18 × Redis 8.8):
 

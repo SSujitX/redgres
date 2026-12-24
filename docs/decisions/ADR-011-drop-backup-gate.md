@@ -18,7 +18,7 @@ This slice defines schema **v1** types plus path-jail parse and a pure `Evaluate
 - Manifest `schema_version` = 1.
 - `backup_set_id` is 32 lowercase hex.
 - `completed_at` RFC3339Nano, not in the future, and age **≤24h** at evaluation time.
-- `cluster.system_identifier` is a decimal string of PostgreSQL `bigint`. The live value is `SELECT system_identifier FROM pg_control_system()` ([17 Table 9.88](https://www.postgresql.org/docs/17/functions-info.html), [18 Table 9.90](https://www.postgresql.org/docs/18/functions-info.html)). Catalog.SystemIdentifier is a freeze stub (`ErrUnavailable`) until the DROP writer implements that SQL.
+- `cluster.system_identifier` is a decimal string of PostgreSQL `bigint`. The live value is `SELECT system_identifier FROM pg_control_system()` ([17 Table 9.88](https://www.postgresql.org/docs/17/functions-info.html), [18 Table 9.90](https://www.postgresql.org/docs/18/functions-info.html)). `Catalog.SystemIdentifier` runs that SQL on the administrative pool.
 - PostgreSQL target artifact for DROP of database `D`: `kind=postgres.database`, `name=D`, `sha256` 64 lowercase hex, `size_bytes` ≥ 0, `path` relative and jail-local.
 - `off_host.completed=true` and `completed_at` ≤ `copied_at` ≤ evaluation `Now` for **this** set. Off-host age is **not** a second 24h window.
 - Restore evidence: `restore.isolated=true`, `restore.outcome=succeeded`, `restore.backup_set_id` equals the set id, `completed_at` ≤ `restore.completed_at` ≤ evaluation `Now`, and restore age ≤30d at evaluation time.
@@ -26,9 +26,13 @@ This slice defines schema **v1** types plus path-jail parse and a pure `Evaluate
 
 Truncate and row-delete stay ungated.
 
+### Dumps that did not restore
+
+A backup run goes on when one database fails (2026-12-23). `restore.outcome=succeeded` then speaks for the artifacts of kind `postgres.database` in the manifest. A dump that did not pass the test gets the kind `postgres.database.unverified`, and a database without a dump has no artifact. The predicate is unchanged: both cases are **Backup has no matching PostgreSQL artifact.** A new field was avoided because the parser refuses unknown fields, and an older release must still read the catalog after a rollback.
+
 ### Path defense
 
-Catalog directory is `REDGRES_BACKUP_CATALOG`. Production must be under `/var/lib/redgres`. Reject `?`, `#`, `%`, NUL without echoing the path. Unset is allowed at Load; HTTP DROP fail-closed `503` **Backup catalog is not configured.** is a later writer. Reuse `internal/securefile` (`OpenRegularUnder`, `filepath.IsLocal`). Reject `..`, absolute paths, NUL, `?`, `#`, `%`, symlink escape. Artifact bytes need not exist for Evaluate in this slice; checksum **format** is checked. Missing on-disk files fail closed only when a later slice verifies checksums.
+Catalog directory is `REDGRES_BACKUP_CATALOG`. Production must be under `/var/lib/redgres`. Reject `?`, `#`, `%`, NUL without echoing the path. Unset is allowed at Load; HTTP DROP fail-closed `503` **Redgres found no usable backup. The database was not deleted.** is a later writer. Reuse `internal/securefile` (`OpenRegularUnder`, `filepath.IsLocal`). Reject `..`, absolute paths, NUL, `?`, `#`, `%`, symlink escape. `EvaluateDropGate` checks the checksum **format** only; `VerifyPostgresDatabaseArtifact` then hashes the file in the jail, and a missing or different file fails closed.
 
 ### Parser bounds
 
@@ -40,6 +44,6 @@ Redis/SQLite artifacts are optional on the manifest for this DROP predicate.
 
 ## Consequences
 
-- HTTP DROP on `260f1ad` calls `EvaluateDropGate` after AUTH-006 and before PostgreSQL access. Unset/unusable catalog is `503` **Backup catalog is not configured.** (not BF-1). Live dump/copy/restore remains installer-recovery; OPS-004 stays Partial.
+- HTTP DROP runs the gate after AUTH-006, after it has locked the database and read the target and its policy from PostgreSQL, and before any destructive SQL. The target is read again after hashing. Hashing has its own bound inside the request (45s); when it expires, the answer is `503` and the database is untouched. Unset/unusable catalog is `503` **Redgres found no usable backup. The database was not deleted.** (not BF-1). `redgres backup run` writes the catalog ([BACKUP_RECOVERY.md](../BACKUP_RECOVERY.md)); the off-host copy is the owner's command.
 - OPS-004 Complete still requires live backup/restore evidence.
 - Transport credentials must never appear on the manifest.

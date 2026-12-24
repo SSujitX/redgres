@@ -1,0 +1,116 @@
+/*
+ * High contrast: the system paints every surface in its own color. Text, lines and icons come through by
+ * themselves; what only a surface shows has to be drawn again, by its shape. So every mark, switch and
+ * choice that is made of a background stands here. Charts and the menu do it in their own files.
+ */
+@media (forced-colors: active) {
+  /* Marks: full ones in the color of the text, open ones as a ring. Their shapes stay as they are. */
+  :is(
+      .status-ok,
+      .status-unavailable,
+      .answer-risk,
+      .outcome,
+      .log-live,
+      .terminal-lost,
+      .backup-good,
+      .backup-bad,
+      .token-help li,
+      .form-warning,
+      .form-error
+    )::before,
+  .log-line .log-level::before,
+  .nav-item .nav-item-open,
+  .topbar-health:is(.aggregate-health-healthy, .aggregate-health-unavailable) .health-mark {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+
+  :is(.outcome-started, .log-live-off)::before {
+    border-color: CanvasText;
+    background: none;
+  }
+
+  /* Its shapes are the same in color. */
+  .topbar-health .health-mark {
+    border-color: CanvasText;
+  }
+
+  /* What would be a card or a bar without a line around it. */
+  :is(.form-warning, .form-error, .success-note):not(.form-actions > *),
+  .storage-bar,
+  .owner-initial {
+    outline: 1px solid;
+  }
+
+  /* What floats is told from the page by its shadow alone. */
+  :is(.search-dialog, .search-dialog:focus),
+  .owner-dropdown,
+  .nav-drawer {
+    outline: 1px solid CanvasText;
+  }
+
+  .storage-bar > span {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+
+  .switch {
+    outline: 1px solid ButtonText;
+    outline-offset: -1px;
+    background: ButtonFace;
+    forced-color-adjust: none;
+  }
+
+  .switch > span {
+    background: ButtonText;
+  }
+
+  .switch[aria-checked="true"] {
+    background: Highlight;
+  }
+
+  .switch[aria-checked="true"] > span {
+    background: HighlightText;
+  }
+
+  .switch:disabled {
+    outline-color: GrayText;
+    opacity: 1;
+  }
+
+  .switch:disabled > span {
+    background: GrayText;
+  }
+
+  .switch:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  /* What is open or chosen in a list is told by its ground alone. */
+  :is(.browse-row, .strip-name, .data-index-item, .docs-link, .log-source, .view-link)[aria-current] {
+    outline: 1px solid;
+    outline-offset: -1px;
+  }
+
+  /* The ring around a field with the focus is a shadow, and there are none here. */
+  :is(input, select, textarea, .browse-row):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+
+  .segmented {
+    outline: 1px solid;
+  }
+
+  .segmented label:has(:checked) {
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+
+  .segmented label:has(:focus-visible) {
+    outline: 2px solid;
+    outline-offset: 2px;
+  }
+}

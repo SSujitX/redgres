@@ -16,7 +16,7 @@ This slice persists **only** `postgres.database.duplicate`. Other action names m
 ### HTTP
 
 - Duplicate **target** after enqueue is **always 202** `{ "operation": { "id", "status": "queued" }, "request_id" }`. Never wait for TEMPLATE. Never return a credential on that POST.
-- Implemented duplicate POST is **202 after InsertQueued**. Worker `postgresadmin.RunQueuedDuplicates` runs under `operations.MaxRuntime` (15m). `cmd/redgres` Open → `Reconcile(live Probe, Compensator)` → 1s `ListQueued` poller.
+- Implemented duplicate POST is **202 after InsertQueued**. Worker `postgresadmin.RunQueuedDuplicates` runs under `operations.MaxRuntime` (15m). `cmd/redgres` Open → `Reconcile(live Probe, Compensator)` → 1s `ListQueued` poller that repeats `Reconcile` every 30s on the same goroutine.
 - Persist intended `result_json` `{database,owner,source}` at `queued`. GET still omits `result` unless `succeeded`.
 - After `succeeded`, the operator uses existing Reveal. GET operations never includes passwords or credential URLs.
 - `GET /api/v1/operations/{id}` is session + `platform.read`, no CSRF. No collection GET, no cancel endpoint. Invalid id → 400; missing → 404; SQLite down → 503. `Cache-Control: no-store`.
@@ -32,28 +32,37 @@ This slice persists **only** `postgres.database.duplicate`. Other action names m
 
 `queued` → `canceled` only.
 
-Never `interrupted` → `running` to retry `CREATE DATABASE` (not idempotent). `indeterminate` is terminal.
+`indeterminate` → (`interrupted` | `failed`) only while the operation still holds its locks. Without locks `indeterminate` is final, because the names may have been reused.
+
+Never `interrupted` → `running` to retry `CREATE DATABASE` (not idempotent).
+
+Phases of a running duplicate only move forward and are stored before the work they name: `cloning` (role, copy, CONNECT lock, source check) → `transferring_ownership` (object owners, final source check) → `vaulting` (vault row, the last step). A worker failure before `CREATE ROLE` goes `running` → `failed` directly.
 
 Idempotent writes: same `(id, from, to)` is a no-op success. Illegal edges leave the row unchanged and return a typed error. Claim `queued`→`running` is one `UPDATE … WHERE status='queued'`.
 
-Worker bound: constant **15m** (`operations.MaxRuntime`). No new env key. No heartbeat. Single instance (ADR-005): startup Reconcile flips every `running` → `interrupted`.
+Worker bound: constant **15m** (`operations.MaxRuntime`). No new env key. No heartbeat. Single instance (ADR-005): Reconcile runs only at startup or on the worker goroutine between duplicates, so every `running` row it sees is orphaned and becomes `interrupted`.
 
-Retention: delete **terminal** rows older than **30d**; never delete non-terminal; cap **10 000** terminal by oldest `finished_at`.
+Retention: delete **terminal** rows older than **30d**; never delete non-terminal rows or rows that hold locks; cap **10 000** terminal by oldest `finished_at`.
 
 ### Locks
 
-PK `(resource_kind, resource_name)`. Duplicate holds `postgres.database/<source>`, `postgres.database/<new>`, `postgres.role/<new_owner>`. Insert locks in the same transaction as `queued`. Terminal status deletes locks in the same transaction as the status update. Unique violation maps to `operation_in_progress` in backend-integration. This slice does not replace postgresadmin in-process TryLock maps.
+PK `(resource_kind, resource_name)`. Duplicate holds `postgres.database/<source>`, `postgres.database/<new>`, `postgres.role/<new_owner>`. Insert locks in the same transaction as `queued`. Terminal status deletes locks in the same transaction as the status update. Unique violation maps to `operation_in_progress` in backend-integration. Locks of an unfinished or unresolved duplicate also block create, rotate, row delete, truncate, and drop on the same database or role (`409` `operation_in_progress`), and a running mutation blocks the enqueue. Both checks share one in-process mutex in `postgresadmin`; the worker is exempt from its own locks.
 
 Allow-list `resource_kind`: `postgres.database`, `postgres.role`, `redis.user`.
 
-### Restart Reconcile
+### Proof of origin
+
+`CREATE ROLE` and `COMMENT ON ROLE … IS 'redgres duplicate <operation id>'` commit together. The role is the operation's own only with that comment, and the clone only while that role owns it. Probe and Compensator ignore every other object with the same name.
+
+### Reconcile (startup and every 30s)
 
 1. `running` → `interrupted`
-2. Resume `compensating` (compensation only). Non-nil `Compensator` drops leftover clone/role/vault **before** terminal + lock release. Compensator error → `indeterminate` with `KeepLocks` (locks kept). Nil Compensator keeps fail-and-release (allowed only before 202).
-3. For each `interrupted` duplicate, a live `Probe` inspects clone/role/vault existence (`SavedRoleNames`, no decrypt).
-4. Probe: nothing created → `failed`; clone+role+vault complete → `succeeded`; partial → `compensating` then Compensator; cannot tell → `indeterminate`
-5. `queued` stays queued. `ListQueued` is the dispatcher seam (1s in-process poller after Open + live Reconcile).
-6. Prune terminal rows
+2. Resume `compensating` (compensation only). The Compensator drops the operation's clone, vault row, and role, in this order, **before** terminal + lock release. Compensator error → `indeterminate` with `KeepLocks`. Nil Compensator keeps fail-and-release (tests only).
+3. For each `interrupted` duplicate, a live `Probe` inspects clone, role, and vault row (`SavedRoleNames`, no decrypt).
+4. Nothing created → `failed`. Phase `vaulting` with clone, role, and vault row → `succeeded`. Anything else → `compensating`, then the Compensator. Cannot tell → `indeterminate` with `KeepLocks`.
+5. `indeterminate` that still holds locks: repeat the failed step (probe, or compensation when the phase is `compensating`). 24 hours (`ResolveWindow`) after the operation first became unresolved, the locks are released and the row stays `indeterminate` with a message to check for leftovers. The names stay protected by the existence checks of create and duplicate.
+6. `queued` stays queued. `ListQueued` is the dispatcher seam (1s in-process poller after Open + live Reconcile).
+7. Prune terminal rows
 
 `Reconcile(ctx, probe, compensator, now)`. Do not ship 202 with a nil Probe.
 

@@ -18,15 +18,81 @@ const vaultUnsyncedMessage = "The PostgreSQL password was changed but the vault 
 
 const duplicateInProgressMessage = "A database duplicate is already in progress."
 
-const truncateInProgressMessage = "A truncate is already in progress."
+const truncateInProgressMessage = "The tables are already being emptied."
 
-const dropInProgressMessage = "A drop is already in progress."
+const dropInProgressMessage = "The database is already being deleted."
 
-const roleDropFailedMessage = "The database was dropped but the project role could not be removed."
+const dropUnfinishedMessage = "PostgreSQL is still deleting this database and will finish on its own."
 
-const vaultDeleteFailedMessage = "The database and role were dropped but the vault row could not be removed."
+const mutationInProgressMessage = "Another change to this database or role is in progress."
 
-const tableListTruncatedMessage = "Table list is truncated. Truncate cannot run."
+const truncateBlockedMessage = "Another table that Redgres does not empty references these tables. No rows were removed."
+
+const truncateBusyMessage = "The tables are in use. No rows were removed. Try again."
+
+const rowsReferencedMessage = "Other rows reference the selected rows. No rows were deleted."
+
+const rowChangedMessage = "A row changed or was deleted since you loaded it. Nothing was saved. Discard your changes to see the rows as they are now."
+
+const rowsChangedMessage = "A row changed or was deleted since you loaded it. No rows were deleted. Refresh the rows and select them again."
+
+const rowGoneMessage = "This row changed or was deleted since you loaded it. Refresh the rows."
+
+const rowsBusyMessage = "Another session is using these rows. Nothing was saved. Try again."
+
+const deleteBusyMessage = "Another session is using these rows. No rows were deleted. Try again."
+
+const changeTooSlowMessage = "The change took too long and was stopped. Nothing was saved."
+
+const deleteTooSlowMessage = "This took too long and was stopped. No rows were deleted."
+
+const changeSkippedMessage = "A trigger in the database held the change back. Nothing was saved."
+
+const deleteSkippedMessage = "A trigger in the database held the change back. No rows were deleted."
+
+const refusedMessage = "PostgreSQL did not accept the change. Nothing was saved."
+
+const tableLockedMessage = "Another session has locked this table. Try again."
+
+const tableReferencedMessage = "Another table references this table. No rows were removed."
+
+const tableInheritedMessage = "Other tables inherit from this table and would be emptied with it. No rows were removed."
+
+const readNotAllowedMessage = "The role of this database may not read this table."
+
+const changeNotAllowedMessage = "The role of this database may not change this table. Nothing was saved."
+
+const deleteNotAllowedMessage = "The role of this database may not delete from this table. No rows were deleted."
+
+const truncateNotAllowedMessage = "The role of this database is not allowed to do this. No rows were removed."
+
+const changeReadOnlyMessage = "This database or its role is set to read only. Nothing was saved."
+
+const deleteReadOnlyMessage = "This database or its role is set to read only. No rows were deleted."
+
+const truncateReadOnlyMessage = "This database or its role is set to read only. No rows were removed."
+
+const truncateTooSlowMessage = "This took too long and was stopped. No rows were removed."
+
+const tableBusyMessage = "The table is in use. No rows were removed. Try again."
+
+const readTooSlowMessage = "This table is too big for that. Search or sort by one column that has an index."
+
+const changeUnknownMessage = "PostgreSQL did not answer in time. The change may have been saved. Load the rows again before you repeat it."
+
+const deleteUnknownMessage = "PostgreSQL did not answer in time. The rows may have been deleted. Load the rows again before you repeat it."
+
+const truncateUnknownMessage = "PostgreSQL did not answer in time. The rows may have been removed. Load the rows again before you repeat it."
+
+const compositeKeyMessage = "The primary key of this table is a composite type, so rows cannot be deleted by its value. No rows were deleted."
+
+const invalidKeyValuesMessage = "A primary key value does not match the column type. No rows were deleted."
+
+const roleDropFailedMessage = "The database was deleted, but its user could not be removed."
+
+const vaultDeleteFailedMessage = "The database and its user were deleted, but the saved password could not be removed."
+
+const tableListTruncatedMessage = "This database has more tables than Redgres can list, so it cannot empty them all at once."
 
 const isolationChangedMessage = "The source database ownership or CONNECT ACL changed during duplicate. The clone was rolled back."
 
@@ -63,6 +129,76 @@ func (DropInProgress) Error() string {
 
 func (DropInProgress) Unwrap() error {
 	return ErrOperationInProgress
+}
+
+// DropOutcome is the final result of a drop the caller stopped waiting for.
+type DropOutcome struct {
+	Result DropResult
+	Err    error
+}
+
+// DropUnfinished means DROP DATABASE is still running on the server. It cannot
+// be undone. Final delivers exactly one outcome when it is over.
+type DropUnfinished struct {
+	Final <-chan DropOutcome
+}
+
+func (DropUnfinished) Error() string {
+	return dropUnfinishedMessage
+}
+
+func (DropUnfinished) Unwrap() error {
+	return ErrOperationInProgress
+}
+
+// MutationInProgress is a 409 for a running create, row change or row delete.
+type MutationInProgress struct{}
+
+func (MutationInProgress) Error() string {
+	return mutationInProgressMessage
+}
+
+func (MutationInProgress) Unwrap() error {
+	return ErrOperationInProgress
+}
+
+// MutationBlocked is a 409 for a statement PostgreSQL rolled back because of
+// other data or sessions. Message is one of the fixed messages above.
+type MutationBlocked struct {
+	Message string
+}
+
+func (e MutationBlocked) Error() string {
+	return e.Message
+}
+
+func (MutationBlocked) Unwrap() error {
+	return ErrConflict
+}
+
+// OutcomeUnknown is a 503 for a change that PostgreSQL may have saved although its
+// answer was lost. Message is one of the fixed messages above.
+type OutcomeUnknown struct {
+	Message string
+}
+
+func (e OutcomeUnknown) Error() string {
+	return e.Message
+}
+
+func (OutcomeUnknown) Unwrap() error {
+	return ErrUnavailable
+}
+
+// ReadTooSlow is a 503 for a read PostgreSQL could not finish in time.
+type ReadTooSlow struct{}
+
+func (ReadTooSlow) Error() string {
+	return readTooSlowMessage
+}
+
+func (ReadTooSlow) Unwrap() error {
+	return ErrUnavailable
 }
 
 // RoleDropFailed is a 503 after DROP DATABASE succeeded but DROP ROLE failed.

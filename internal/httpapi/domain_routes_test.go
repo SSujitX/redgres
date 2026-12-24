@@ -29,6 +29,8 @@ type fakeCF struct {
 	records           map[string]cloudflare.Record
 	apps              map[string]cloudflare.AccessApp
 	policies          map[string]cloudflare.AccessPolicy
+	policyApps        map[string]string
+	nextPolicyID      int
 	deletedT          []string
 	deletedR          []string
 	deletedA          []string
@@ -46,11 +48,12 @@ type fakeCF struct {
 
 func newFakeCF() *fakeCF {
 	return &fakeCF{
-		zone:     cloudflare.Zone{ID: "zone-1", Name: "example.com", AccountID: "acct-1"},
-		tunnels:  map[string]cloudflare.Tunnel{},
-		records:  map[string]cloudflare.Record{},
-		apps:     map[string]cloudflare.AccessApp{},
-		policies: map[string]cloudflare.AccessPolicy{},
+		zone:       cloudflare.Zone{ID: "zone-1", Name: "example.com", AccountID: "acct-1"},
+		tunnels:    map[string]cloudflare.Tunnel{},
+		records:    map[string]cloudflare.Record{},
+		apps:       map[string]cloudflare.AccessApp{},
+		policies:   map[string]cloudflare.AccessPolicy{},
+		policyApps: map[string]string{},
 	}
 }
 
@@ -86,11 +89,21 @@ func (f *fakeCF) ConfigureIngressRoutes(_ context.Context, accountID, tunnelID s
 	return nil
 }
 
-func (f *fakeCF) CreateRecord(_ context.Context, zoneID, name, content string, proxied bool) (cloudflare.Record, error) {
-	return f.CreateDNSRecord(context.Background(), zoneID, name, "CNAME", content, proxied)
+func (f *fakeCF) FindExisting(context.Context, cloudflare.ExistingQuery) ([]cloudflare.Existing, error) {
+	return nil, nil
 }
 
-func (f *fakeCF) CreateDNSRecord(_ context.Context, zoneID, name, recordType, content string, proxied bool) (cloudflare.Record, error) {
+func (f *fakeCF) ListAccessPolicies(_ context.Context, _, appID string) ([]cloudflare.AccessPolicy, error) {
+	var out []cloudflare.AccessPolicy
+	for id, p := range f.policies {
+		if f.policyApps[id] == appID {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeCF) CreateDNSRecord(_ context.Context, zoneID, name, recordType, content string, proxied bool, _ string) (cloudflare.Record, error) {
 	f.nextRecID++
 	id := fmt.Sprintf("rec-%d", f.nextRecID)
 	r := cloudflare.Record{ID: id, Name: name, Type: recordType, Proxied: proxied}
@@ -111,8 +124,10 @@ func (f *fakeCF) CreateAccessPolicy(_ context.Context, accountID, appID string, 
 		return cloudflare.AccessPolicy{}, cloudflare.ErrNotFound
 	}
 	f.lastPolicyEmails = append([]string{}, emails...)
-	p := cloudflare.AccessPolicy{ID: "pol-1", Name: "Redgres allow"}
+	f.nextPolicyID++
+	p := cloudflare.AccessPolicy{ID: fmt.Sprintf("pol-%d", f.nextPolicyID), Name: cloudflare.AccessPolicyName}
 	f.policies[p.ID] = p
+	f.policyApps[p.ID] = appID
 	return p, nil
 }
 
@@ -527,10 +542,9 @@ func TestDomainDisconnectPendingBlocksChangesAndRetriesAfterLateCleanup(t *testi
 		t.Fatalf("apply = %d %s", rec.Code, rec.Body.String())
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
-	defer cancel()
-	req := authed(http.MethodDelete, "/api/v1/domain", cookie, csrf, "").WithContext(ctx)
-	rec := serve(handler, req)
+	srv.domainTimeouts.disconnect = 150 * time.Millisecond
+	rec := serve(handler, authed(http.MethodDelete, "/api/v1/domain", cookie, csrf, ""))
+	srv.domainTimeouts = defaultDomainTimeouts
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("timed-out disconnect = %d %s", rec.Code, rec.Body.String())
 	}

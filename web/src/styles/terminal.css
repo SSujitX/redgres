@@ -1,0 +1,595 @@
+/* The terminal: one frame that holds the question for the password first and the shell after it. */
+
+.terminal-frame {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-surface);
+  background: var(--terminal-ground);
+}
+
+.terminal-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  flex: none;
+  min-width: 0;
+  min-height: 48px;
+  padding: 5px var(--space-4);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.terminal-name {
+  flex: 0 1 auto;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.terminal-state {
+  flex: 0 0 auto;
+  font-size: var(--text-sm);
+}
+
+.terminal-state-short {
+  display: none;
+}
+
+/* As wide as a name and a state. */
+.terminal-bar-loading {
+  width: 200px;
+}
+
+.terminal-lost {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--warning);
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.terminal-lost::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 2px;
+  background: var(--warning-mark);
+  transform: rotate(45deg);
+}
+
+.terminal-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+/* The two text sizes belong together, between the buttons with a word. */
+.terminal-tools > :is(.terminal-commands-button + *, :last-child) {
+  margin-left: var(--space-2);
+}
+
+.terminal-commands-button .ui-icon {
+  color: var(--muted);
+}
+
+.terminal-commands-button[aria-expanded="true"] {
+  background: var(--surface-active);
+  color: var(--ink);
+}
+
+.terminal-size {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.terminal-size-small {
+  font-size: 13px;
+}
+
+/* For whoever comes with the keyboard and hears the page; out of sight for all others. */
+.terminal-aloud:not(:focus-visible, [aria-pressed="true"]) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* A message about the shell, between its name and its screen. */
+.terminal-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  flex: none;
+  padding: 10px var(--space-4);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.terminal-line code {
+  overflow-wrap: anywhere;
+}
+
+.terminal-line > p {
+  flex: 1 1 20rem;
+  min-width: 0;
+}
+
+/* ---------------------------------------------------- Before the shell */
+
+.terminal-gate {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+  padding: var(--space-6) var(--space-4);
+}
+
+.terminal-gate > *,
+.terminal-form > * {
+  max-width: 62ch;
+}
+
+.terminal-gate p {
+  color: var(--ink-soft);
+}
+
+.terminal-gate h2 + p,
+.terminal-form h2 + p {
+  margin-top: calc(var(--space-2) * -1);
+}
+
+.terminal-gate .form-warning,
+.terminal-gate .form-error {
+  color: var(--ink);
+}
+
+/* A sentence, a label and a field: the frame keeps its height when they come. */
+.terminal-gate-loading {
+  width: 100%;
+}
+
+.terminal-gate-loading .loading-line {
+  width: min(258px, 100%);
+  margin-block: 5px;
+}
+
+.terminal-gate-loading .loading-line:nth-of-type(3) {
+  width: 125px;
+  margin-top: 26px;
+}
+
+.terminal-gate-loading .loading-line:last-child {
+  width: min(300px, 100%);
+  height: 44px;
+  margin-block: 11px 0;
+  border-radius: var(--radius-control);
+}
+
+.terminal-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: 100%;
+}
+
+.terminal-form > .form-error {
+  width: fit-content;
+}
+
+.terminal-form-waiting code {
+  overflow-wrap: anywhere;
+}
+
+.terminal-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.terminal-form-row > .password-row {
+  flex: 0 1 300px;
+}
+
+.terminal-form-row input {
+  min-height: 44px;
+}
+
+.terminal-form-row > .primary-button {
+  min-height: 44px;
+  padding-inline: var(--space-5);
+}
+
+/* ------------------------------------------------------------ The shell */
+
+/* The shell takes the window below the top bar. Its last line, where the owner types, stays in view. */
+.workspace:has(> .terminal-page-open) {
+  padding-block: 0;
+}
+
+.terminal-page-open {
+  display: flex;
+  height: calc(var(--window-height, 100dvh) - var(--topbar-height));
+  min-height: 220px;
+  padding-block: var(--space-4);
+}
+
+.terminal-page-open > .terminal-frame {
+  flex: 1;
+}
+
+.terminal-body {
+  display: grid;
+  flex: 1;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
+}
+
+.terminal-view {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  padding: 10px 2px 8px var(--space-4);
+}
+
+.terminal-screen {
+  width: 100%;
+  height: 100%;
+}
+
+.terminal-screen .xterm .xterm-viewport {
+  background: transparent;
+}
+
+.terminal-screen .xterm .composition-view {
+  background: var(--surface-active);
+  color: var(--ink);
+}
+
+/* Inverted text, such as what was just pasted. xterm mixes a grey for it. */
+.terminal-screen .xterm-rows .xterm-bg-257:not([class*="xterm-fg-"]) {
+  color: var(--terminal-ground) !important;
+}
+
+.terminal-screen .xterm .xterm-scrollable-element > .shadow {
+  display: none;
+}
+
+.terminal-screen .xterm .xterm-scrollable-element > .scrollbar > .slider {
+  border: 4px solid transparent;
+  border-radius: 7px;
+  background-clip: padding-box !important;
+}
+
+/* Nothing can be typed: the screen steps back, and its text stays readable. */
+.terminal-screen-still {
+  opacity: 0.72;
+}
+
+.terminal-screen-still .xterm-rows .xterm-cursor {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.terminal-paste {
+  max-height: 40vh;
+  margin: 0;
+  padding: var(--space-3);
+  overflow: auto;
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ---------------------------------------------------------- Commands */
+
+.terminal-commands {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface);
+}
+
+.terminal-commands-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+  padding: var(--space-2) 6px var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--line);
+}
+
+.terminal-commands-head > .ui-icon {
+  color: var(--muted);
+}
+
+.terminal-commands-head > input {
+  flex: 1;
+  min-width: 0;
+  height: var(--control);
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.terminal-commands-head > input:focus-visible {
+  box-shadow: none;
+}
+
+.terminal-commands-head:has(input:focus-visible) {
+  box-shadow: inset 0 -1px 0 var(--focus);
+}
+
+.terminal-commands-list {
+  flex: 1;
+  min-height: 0;
+  padding: 0 var(--space-2) var(--space-3);
+  overflow-y: auto;
+  scroll-padding-top: 40px;
+}
+
+.terminal-commands-list > .muted-copy {
+  padding: var(--space-4) var(--space-2);
+}
+
+.terminal-commands-list h2 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: var(--space-3) var(--space-2) 6px;
+  background: var(--surface);
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.terminal-commands-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.terminal-command {
+  --press: 0.99;
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 8px var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  text-align: left;
+}
+
+.terminal-command-title {
+  font-weight: 550;
+  text-wrap: pretty;
+}
+
+.terminal-command > .command-effect {
+  font-size: var(--text-sm);
+}
+
+/* Whole, because it is what will stand at the prompt. */
+.terminal-command > code {
+  padding: 0;
+  background: none;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.terminal-command:disabled {
+  opacity: 0.5;
+}
+
+.terminal-command:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .terminal-command:hover:not(:disabled) {
+    background: var(--surface-hover);
+  }
+}
+
+.terminal-commands-foot {
+  flex: none;
+  padding: 10px var(--space-4);
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+@media (min-width: 1024px) {
+  .terminal-body-shared {
+    grid-template-columns: minmax(0, 1fr) 340px;
+  }
+
+  .terminal-commands {
+    border-left: 1px solid var(--line);
+  }
+}
+
+/* Below that the list stands under the terminal, whose last lines stay in view. */
+@media (max-width: 1023px) {
+  .terminal-body-shared {
+    grid-template-rows: minmax(96px, 1fr) minmax(0, 1.4fr);
+  }
+
+  .terminal-commands {
+    border-top: 1px solid var(--line);
+  }
+}
+
+/* Too low for both: the list covers the terminal until a command is chosen. */
+@media (max-width: 1023px) and (max-height: 559px) {
+  .terminal-body-shared {
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .terminal-body-shared > * {
+    grid-area: 1 / 1;
+  }
+
+  .terminal-body-shared > .terminal-view {
+    visibility: hidden;
+  }
+
+  .terminal-body-shared > .terminal-commands {
+    border-top: 0;
+  }
+
+  .terminal-commands-foot {
+    display: none;
+  }
+}
+
+/* --------------------------------------------------- Keys for a phone */
+
+.terminal-keys {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .terminal-keys {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    flex: none;
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+  }
+
+  .terminal-keys > button {
+    display: grid;
+    place-items: center;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    font-size: var(--text-sm);
+    font-weight: 550;
+  }
+
+  .terminal-keys > button:not(:first-child) {
+    border-left: 1px solid var(--line);
+  }
+
+  .terminal-keys > button:active,
+  .terminal-keys > button[aria-pressed="true"] {
+    background: var(--ink);
+    color: var(--surface);
+  }
+
+  .terminal-keys > button:disabled {
+    opacity: 0.45;
+  }
+
+  .terminal-leave-hint {
+    display: none;
+  }
+}
+
+/* A phone gives the whole width to the text. */
+@media (max-width: 767px) {
+  .workspace:has(> .terminal-page-open) {
+    padding-inline: 0;
+  }
+
+  .terminal-page-open {
+    padding-block: 0 env(safe-area-inset-bottom, 0px);
+  }
+
+  .terminal-page-open > .terminal-frame {
+    border-width: 1px 0 0;
+    border-radius: 0;
+  }
+
+  .terminal-page-open .terminal-view {
+    padding: var(--space-2) 0 6px 10px;
+  }
+
+  .terminal-page-open .terminal-bar {
+    gap: var(--space-2);
+    min-height: 52px;
+    padding: 4px 12px;
+  }
+
+  .terminal-tools > :is(.terminal-commands-button + *, :last-child) {
+    margin-left: 0;
+  }
+
+  /* The icon says it; its word is there for a screen reader. */
+  .terminal-commands-button > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .terminal-commands-button {
+    width: var(--control);
+    padding: 0;
+    border-color: transparent;
+    background: none;
+    box-shadow: none;
+  }
+
+  .terminal-gate {
+    padding-block: var(--space-5);
+  }
+
+  .terminal-form-row > * {
+    flex: 1 1 100%;
+  }
+}
+
+/* The name gives way to the state. Connected is the one state whose mark is enough: its word is for a screen reader. */
+@media (max-width: 479px) {
+  .terminal-state-long {
+    display: none;
+  }
+
+  .terminal-state-short {
+    display: inline;
+  }
+
+  /* What would be left of the name is not worth reading. The prompt has it. */
+  :is(.terminal-frame-lost, .terminal-frame-connecting) .terminal-name {
+    display: none;
+  }
+
+  .terminal-page-open .status-ok > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  /* Nothing can be put into a shell that ended. */
+  .terminal-frame-ended .terminal-commands-button {
+    display: none;
+  }
+}

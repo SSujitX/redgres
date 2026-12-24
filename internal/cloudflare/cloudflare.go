@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // BaseURL is the Cloudflare v4 API root.
@@ -27,6 +28,10 @@ var ErrNotFound = errors.New("cloudflare resource not found")
 
 // ErrTunnelNameInUse is returned when a non-orphan tunnel already uses the name.
 var ErrTunnelNameInUse = errors.New("cloudflare tunnel name already in use")
+
+// ErrResourceExists is returned when a DNS record or Access application that
+// this client did not create already uses the requested hostname.
+var ErrResourceExists = errors.New("cloudflare resource already exists")
 
 // Zone is the minimal zone identity the wizard needs.
 type Zone struct {
@@ -59,8 +64,8 @@ type AccessApp struct {
 
 // AccessPolicy is an allow policy attached to an Access application.
 type AccessPolicy struct {
-	ID   string
-	Name string
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // Client is the Cloudflare operations the wizard needs. A fake implements this
@@ -70,10 +75,11 @@ type Client interface {
 	CreateTunnel(ctx context.Context, accountID, name string) (Tunnel, error)
 	ConfigureIngress(ctx context.Context, accountID, tunnelID, hostname, originHTTP string) error
 	ConfigureIngressRoutes(ctx context.Context, accountID, tunnelID string, routes []IngressRoute) error
-	CreateRecord(ctx context.Context, zoneID, name, content string, proxied bool) (Record, error)
-	CreateDNSRecord(ctx context.Context, zoneID, name, recordType, content string, proxied bool) (Record, error)
+	FindExisting(ctx context.Context, q ExistingQuery) ([]Existing, error)
+	CreateDNSRecord(ctx context.Context, zoneID, name, recordType, content string, proxied bool, comment string) (Record, error)
 	CreateAccessApp(ctx context.Context, accountID, domain string) (AccessApp, error)
 	CreateAccessPolicy(ctx context.Context, accountID, appID string, emails []string) (AccessPolicy, error)
+	ListAccessPolicies(ctx context.Context, accountID, appID string) ([]AccessPolicy, error)
 	DeleteTunnel(ctx context.Context, accountID, tunnelID string) error
 	DeleteRecord(ctx context.Context, zoneID, recordID string) error
 	DeleteAccessApp(ctx context.Context, accountID, appID string) error
@@ -114,60 +120,120 @@ func (c *HTTPClient) base() string {
 
 func (c *HTTPClient) http() *http.Client {
 	if c.Client == nil {
-		return http.DefaultClient
+		return defaultHTTPClient
 	}
 	return c.Client
 }
 
+// defaultHTTPClient bounds a stalled connection. It never follows redirects:
+// the API does not use them, and a 307 would replay a secret-bearing body.
+var defaultHTTPClient = &http.Client{
+	Timeout:       30 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+const (
+	maxResponseBytes = 16 << 20
+	listPageSize     = 100
+	maxListPages     = 1000
+)
+
+type resultInfo struct {
+	TotalCount int `json:"total_count"`
+	TotalPages int `json:"total_pages"`
+}
+
 func (c *HTTPClient) call(ctx context.Context, method, path string, body, out any) error {
+	_, err := c.callInfo(ctx, method, path, body, out)
+	return err
+}
+
+func (c *HTTPClient) callInfo(ctx context.Context, method, path string, body, out any) (resultInfo, error) {
 	var rdr io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
 		if err != nil {
-			return err
+			return resultInfo{}, err
 		}
 		rdr = bytes.NewReader(raw)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.base()+path, rdr)
 	if err != nil {
-		return err
+		return resultInfo{}, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := c.http().Do(req)
 	if err != nil {
-		return err
+		return resultInfo{}, err
 	}
 	defer resp.Body.Close()
 
+	// The DNS delete response is documented without a success field, so its
+	// absence is not a failure on a 2xx status.
 	var env struct {
-		Success bool `json:"success"`
+		Success *bool `json:"success"`
 		Errors  []struct {
 			Code    int    `json:"code"`
 			Message string `json:"message"`
 		} `json:"errors"`
-		Result json.RawMessage `json:"result"`
+		Result     json.RawMessage `json:"result"`
+		ResultInfo resultInfo      `json:"result_info"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&env); err != nil {
-		return err
+	ok := resp.StatusCode >= 200 && resp.StatusCode < 300
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&env); err != nil {
+		if !ok {
+			return resultInfo{}, &APIError{StatusCode: resp.StatusCode, Message: "unreadable response"}
+		}
+		return resultInfo{}, err
 	}
-	if !env.Success {
+	if !ok || env.Success != nil && !*env.Success {
 		code, message := 0, "unknown error"
 		if len(env.Errors) > 0 {
 			code, message = env.Errors[0].Code, env.Errors[0].Message
 		}
 		if resp.StatusCode == http.StatusNotFound || code == 1038 || code == 1002 {
-			return ErrNotFound
+			return resultInfo{}, ErrNotFound
 		}
-		return &APIError{StatusCode: resp.StatusCode, Code: code, Message: message}
+		return resultInfo{}, &APIError{StatusCode: resp.StatusCode, Code: code, Message: message}
 	}
 	if out != nil && len(env.Result) > 0 {
 		if err := json.Unmarshal(env.Result, out); err != nil {
-			return err
+			return resultInfo{}, err
 		}
 	}
-	return nil
+	return env.ResultInfo, nil
+}
+
+// listAll reads every page of a list endpoint. path must already contain a
+// query string. It fails instead of returning a partial list, because callers
+// decide from it what may be deleted.
+func listAll[T any](ctx context.Context, c *HTTPClient, path string) ([]T, error) {
+	var all []T
+	for page := 1; page <= maxListPages; page++ {
+		var items []T
+		info, err := c.callInfo(ctx, http.MethodGet, fmt.Sprintf("%s&page=%d&per_page=%d", path, page, listPageSize), nil, &items)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, items...)
+		switch {
+		case len(items) == 0:
+			return all, nil
+		case info.TotalPages > 0:
+			if page >= info.TotalPages {
+				return all, nil
+			}
+		case info.TotalCount > 0:
+			if len(all) >= info.TotalCount {
+				return all, nil
+			}
+		case len(items) < listPageSize:
+			return all, nil
+		}
+	}
+	return nil, errors.New("cloudflare list has too many pages")
 }
 
 // DiscoverZone resolves a zone by name and returns its ID and account ID.
@@ -203,10 +269,7 @@ func (c *HTTPClient) CreateTunnel(ctx context.Context, accountID, name string) (
 		return Tunnel{}, err
 	}
 	if delErr := c.deleteOrphanTunnelByName(ctx, accountID, name); delErr != nil {
-		if errors.Is(delErr, ErrTunnelNameInUse) {
-			return Tunnel{}, err
-		}
-		return Tunnel{}, err
+		return Tunnel{}, delErr
 	}
 	return c.createTunnelOnce(ctx, accountID, name)
 }
@@ -218,13 +281,9 @@ type tunnelListItem struct {
 	Connections []any  `json:"connections"`
 }
 
-func (c *HTTPClient) listTunnelsByName(ctx context.Context, accountID, name string) ([]tunnelListItem, error) {
-	var result []tunnelListItem
-	path := "/accounts/" + accountID + "/cfd_tunnel?name=" + url.QueryEscape(name)
-	if err := c.call(ctx, http.MethodGet, path, nil, &result); err != nil {
-		return nil, err
-	}
-	return result, nil
+// listTunnels excludes deleted tunnels, which Cloudflare otherwise returns.
+func (c *HTTPClient) listTunnels(ctx context.Context, accountID, filter string) ([]tunnelListItem, error) {
+	return listAll[tunnelListItem](ctx, c, "/accounts/"+accountID+"/cfd_tunnel?is_deleted=false&"+filter)
 }
 
 func tunnelOrphan(item tunnelListItem) bool {
@@ -240,7 +299,7 @@ func tunnelOrphan(item tunnelListItem) bool {
 }
 
 func (c *HTTPClient) deleteOrphanTunnelByName(ctx context.Context, accountID, name string) error {
-	tunnels, err := c.listTunnelsByName(ctx, accountID, name)
+	tunnels, err := c.listTunnels(ctx, accountID, "name="+url.QueryEscape(name))
 	if err != nil {
 		return err
 	}
@@ -257,7 +316,7 @@ func (c *HTTPClient) deleteOrphanTunnelByName(ctx context.Context, accountID, na
 	}
 	var lastErr error
 	for _, item := range orphans {
-		if err := c.DeleteTunnel(ctx, accountID, item.ID); err != nil {
+		if err := c.DeleteTunnel(ctx, accountID, item.ID); err != nil && !errors.Is(err, ErrNotFound) {
 			lastErr = err
 		}
 	}
@@ -351,21 +410,25 @@ func (c *HTTPClient) DeleteTunnel(ctx context.Context, accountID, tunnelID strin
 	return c.call(ctx, http.MethodDelete, "/accounts/"+accountID+"/cfd_tunnel/"+tunnelID+"?cascade=true", nil, &result)
 }
 
-// VerifyTunnel checks a tunnel still exists.
+// VerifyTunnel checks a tunnel still exists. Cloudflare keeps answering for a
+// deleted tunnel and sets deleted_at.
 func (c *HTTPClient) VerifyTunnel(ctx context.Context, accountID, tunnelID string) error {
 	var result struct {
-		ID string `json:"id"`
+		ID        string  `json:"id"`
+		DeletedAt *string `json:"deleted_at"`
 	}
-	return c.call(ctx, http.MethodGet, "/accounts/"+accountID+"/cfd_tunnel/"+tunnelID, nil, &result)
-}
-
-// CreateRecord creates a proxied or grey-cloud CNAME record.
-func (c *HTTPClient) CreateRecord(ctx context.Context, zoneID, name, content string, proxied bool) (Record, error) {
-	return c.CreateDNSRecord(ctx, zoneID, name, "CNAME", content, proxied)
+	if err := c.call(ctx, http.MethodGet, "/accounts/"+accountID+"/cfd_tunnel/"+tunnelID, nil, &result); err != nil {
+		return err
+	}
+	if result.DeletedAt != nil && *result.DeletedAt != "" {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // CreateDNSRecord creates a DNS record of the given type (CNAME, A, or AAAA).
-func (c *HTTPClient) CreateDNSRecord(ctx context.Context, zoneID, name, recordType, content string, proxied bool) (Record, error) {
+// It never touches an existing record: a name collision is ErrResourceExists.
+func (c *HTTPClient) CreateDNSRecord(ctx context.Context, zoneID, name, recordType, content string, proxied bool, comment string) (Record, error) {
 	recordType = strings.ToUpper(strings.TrimSpace(recordType))
 	switch recordType {
 	case "CNAME", "A", "AAAA":
@@ -386,50 +449,18 @@ func (c *HTTPClient) CreateDNSRecord(ctx context.Context, zoneID, name, recordTy
 		"content": content,
 		"proxied": proxied,
 		"ttl":     1,
+		"comment": comment,
 	}
 	if err := c.call(ctx, http.MethodPost, "/zones/"+zoneID+"/dns_records", body, &result); err != nil {
-		if !isAlreadyExists(err) {
-			return Record{}, err
+		if isAlreadyExists(err) {
+			return Record{}, ErrResourceExists
 		}
-		if delErr := c.deleteDNSRecordsByNameType(ctx, zoneID, name, recordType); delErr != nil {
-			return Record{}, err
-		}
-		if err := c.call(ctx, http.MethodPost, "/zones/"+zoneID+"/dns_records", body, &result); err != nil {
-			return Record{}, err
-		}
+		return Record{}, err
+	}
+	if result.ID == "" {
+		return Record{}, errors.New("cloudflare dns record create returned empty id")
 	}
 	return Record{ID: result.ID, Name: result.Name, Type: recordType, Proxied: proxied}, nil
-}
-
-func (c *HTTPClient) deleteDNSRecordsByNameType(ctx context.Context, zoneID, name, recordType string) error {
-	var result []struct {
-		ID   string `json:"id"`
-		Name string `json:"name"`
-		Type string `json:"type"`
-	}
-	path := "/zones/" + zoneID + "/dns_records?name=" + url.QueryEscape(name) + "&type=" + url.QueryEscape(recordType)
-	if err := c.call(ctx, http.MethodGet, path, nil, &result); err != nil {
-		return err
-	}
-	deleted := 0
-	var lastErr error
-	for _, rec := range result {
-		if rec.ID == "" {
-			continue
-		}
-		if err := c.DeleteRecord(ctx, zoneID, rec.ID); err != nil {
-			lastErr = err
-			continue
-		}
-		deleted++
-	}
-	if lastErr != nil {
-		return lastErr
-	}
-	if deleted == 0 {
-		return errors.New("dns record already exists but no matching record was listed")
-	}
-	return nil
 }
 
 // DeleteRecord deletes a DNS record.
@@ -447,70 +478,24 @@ func (c *HTTPClient) VerifyRecord(ctx context.Context, zoneID, recordID string) 
 }
 
 // CreateAccessApp creates a self-hosted Access application (deny-by-default
-// until an operator adds an identity policy).
+// until an operator adds an identity policy). An existing application for the
+// same hostname is never touched: it is ErrResourceExists.
 func (c *HTTPClient) CreateAccessApp(ctx context.Context, accountID, domain string) (AccessApp, error) {
 	var result struct {
 		ID     string `json:"id"`
 		Domain string `json:"domain"`
 	}
-	body := map[string]string{"name": domain, "domain": domain, "type": "self_hosted"}
+	body := map[string]string{"name": AccessAppName(domain), "domain": domain, "type": "self_hosted"}
 	if err := c.call(ctx, http.MethodPost, "/accounts/"+accountID+"/access/apps", body, &result); err != nil {
-		if !isAlreadyExists(err) {
-			return AccessApp{}, err
+		if isAlreadyExists(err) {
+			return AccessApp{}, ErrResourceExists
 		}
-		if delErr := c.deleteAccessAppsByDomain(ctx, accountID, domain); delErr != nil {
-			return AccessApp{}, err
-		}
-		if err := c.call(ctx, http.MethodPost, "/accounts/"+accountID+"/access/apps", body, &result); err != nil {
-			return AccessApp{}, err
-		}
+		return AccessApp{}, err
+	}
+	if result.ID == "" {
+		return AccessApp{}, errors.New("cloudflare access app create returned empty id")
 	}
 	return AccessApp{ID: result.ID, Domain: result.Domain}, nil
-}
-
-func (c *HTTPClient) deleteAccessAppsByDomain(ctx context.Context, accountID, domain string) error {
-	var result []struct {
-		ID     string `json:"id"`
-		Domain string `json:"domain"`
-		Name   string `json:"name"`
-	}
-	if err := c.call(ctx, http.MethodGet, "/accounts/"+accountID+"/access/apps", nil, &result); err != nil {
-		return err
-	}
-	deleted := 0
-	var lastErr error
-	for _, app := range result {
-		if app.ID == "" {
-			continue
-		}
-		if !accessAppMatchesDomain(app.Domain, app.Name, domain) {
-			continue
-		}
-		if err := c.DeleteAccessApp(ctx, accountID, app.ID); err != nil {
-			lastErr = err
-			continue
-		}
-		deleted++
-	}
-	if lastErr != nil {
-		return lastErr
-	}
-	if deleted == 0 {
-		return errors.New("access app already exists but no matching app was listed")
-	}
-	return nil
-}
-
-func accessAppMatchesDomain(appDomain, appName, domain string) bool {
-	want := normalizeAccessDomain(domain)
-	return normalizeAccessDomain(appDomain) == want || normalizeAccessDomain(appName) == want
-}
-
-func normalizeAccessDomain(value string) string {
-	value = strings.TrimSpace(strings.ToLower(value))
-	value = strings.TrimPrefix(value, "https://")
-	value = strings.TrimPrefix(value, "http://")
-	return strings.TrimSuffix(value, "/")
 }
 
 // CreateAccessPolicy attaches an allow policy for exact emails to an Access app.
@@ -532,7 +517,7 @@ func (c *HTTPClient) CreateAccessPolicy(ctx context.Context, accountID, appID st
 		Name string `json:"name"`
 	}
 	body := map[string]any{
-		"name":       "Redgres allow",
+		"name":       AccessPolicyName,
 		"decision":   "allow",
 		"precedence": 1,
 		"include":    include,
@@ -545,6 +530,11 @@ func (c *HTTPClient) CreateAccessPolicy(ctx context.Context, accountID, appID st
 		return AccessPolicy{}, errors.New("cloudflare access policy create returned empty id")
 	}
 	return AccessPolicy{ID: result.ID, Name: result.Name}, nil
+}
+
+// ListAccessPolicies lists the policies attached to an Access application.
+func (c *HTTPClient) ListAccessPolicies(ctx context.Context, accountID, appID string) ([]AccessPolicy, error) {
+	return listAll[AccessPolicy](ctx, c, "/accounts/"+accountID+"/access/apps/"+appID+"/policies?")
 }
 
 // DeleteAccessApp deletes an Access application.

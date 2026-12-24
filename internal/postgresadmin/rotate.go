@@ -2,12 +2,17 @@ package postgresadmin
 
 import (
 	"context"
+	"errors"
 	"strconv"
+	"time"
 
 	"github.com/SSujitX/redgres/internal/secrets"
 )
 
-const vaultUpsertAttempts = 3
+const (
+	vaultUpsertAttempts = 3
+	vaultUpsertTimeout  = 25 * time.Second
+)
 
 const upsertCredentialSQL = `INSERT INTO public.project_credentials (role_name, encrypted_password, updated_at) VALUES ($1, $2, now()) ON CONFLICT (role_name) DO UPDATE SET encrypted_password = EXCLUDED.encrypted_password, updated_at = now()`
 
@@ -19,6 +24,27 @@ func formatAlterRolePassword(owner, password string) (string, error) {
 	return "ALTER ROLE " + quotedOwner + " WITH PASSWORD " + quoteStringLiteral(password) + " CONNECTION LIMIT " + strconv.Itoa(projectRoleConnectionLimit), nil
 }
 
+// lookupRotateTarget returns the database whose owner may get a new password.
+func (s *Service) lookupRotateTarget(ctx context.Context, name string) (CatalogRow, error) {
+	if s.policy.DatabaseDenied(name) {
+		return CatalogRow{}, ErrNotFound
+	}
+	row, err := s.catalog.Lookup(ctx, name)
+	if err != nil {
+		return CatalogRow{}, mapCatalogError(err)
+	}
+	if row.Owner == "" || !row.AllowConn || (row.IsTemplate && row.OwnerIsSuperuser) {
+		return CatalogRow{}, ErrNotFound
+	}
+	if !s.policy.Manageable(row) || s.policy.OwnerDenied(row.Owner) {
+		return CatalogRow{}, ErrProtected
+	}
+	if !row.OwnerCanLogin || row.OwnerIsSuperuser {
+		return CatalogRow{}, ErrProtected
+	}
+	return row, nil
+}
+
 func (s *Service) Rotate(ctx context.Context, name string) (CreatedDatabase, error) {
 	if err := ValidateIdentifier(name); err != nil {
 		return CreatedDatabase{}, err
@@ -26,21 +52,9 @@ func (s *Service) Rotate(ctx context.Context, name string) (CreatedDatabase, err
 	if s == nil || s.catalog == nil {
 		return CreatedDatabase{}, ErrUnavailable
 	}
-	if s.policy.DatabaseDenied(name) {
-		return CreatedDatabase{}, ErrNotFound
-	}
-	row, err := s.catalog.Lookup(ctx, name)
+	row, err := s.lookupRotateTarget(ctx, name)
 	if err != nil {
-		return CreatedDatabase{}, mapCatalogError(err)
-	}
-	if row.Owner == "" || !row.AllowConn || row.IsTemplate {
-		return CreatedDatabase{}, ErrNotFound
-	}
-	if !s.policy.Manageable(row.Name, row.Owner, row.AllowConn, row.IsTemplate) || s.policy.OwnerDenied(row.Owner) {
-		return CreatedDatabase{}, ErrProtected
-	}
-	if !row.OwnerCanLogin || row.OwnerIsSuperuser {
-		return CreatedDatabase{}, ErrProtected
+		return CreatedDatabase{}, err
 	}
 	if s.vaultKey == "" {
 		return CreatedDatabase{}, ErrUnavailable
@@ -57,42 +71,36 @@ func (s *Service) Rotate(ctx context.Context, name string) (CreatedDatabase, err
 	if err != nil {
 		return CreatedDatabase{}, ErrUnavailable
 	}
-	if !s.tryLockOwner(row.Owner) {
-		return CreatedDatabase{}, ErrOperationInProgress
+	unlock, err := s.lock(ctx, mutationRotate, roleResource(row.Owner), sharedDatabaseResource(row.Name))
+	if err != nil {
+		return CreatedDatabase{}, err
 	}
-	defer s.unlockOwner(row.Owner)
+	defer unlock()
+	// A drop can finish between the first lookup and the lock.
+	locked, err := s.lookupRotateTarget(ctx, name)
+	if err != nil {
+		return CreatedDatabase{}, err
+	}
+	if locked.Owner != row.Owner {
+		return CreatedDatabase{}, ErrNotFound
+	}
 
 	if err := s.catalog.AlterRolePassword(ctx, row.Owner, password); err != nil {
+		if errors.Is(err, errOutcomeUnknown) {
+			return CreatedDatabase{}, VaultUnsynced{Database: row.Name, Owner: row.Owner}
+		}
 		return CreatedDatabase{}, mapCatalogError(err)
 	}
 
-	var upsertErr error
+	// The old password is gone, so a canceled request must not stop the save.
+	vctx, cancel := detached(ctx, vaultUpsertTimeout)
+	defer cancel()
 	for i := 0; i < vaultUpsertAttempts; i++ {
-		upsertErr = s.catalog.UpsertCredential(ctx, row.Owner, token)
-		if upsertErr == nil {
+		if err := s.catalog.UpsertCredential(vctx, row.Owner, token); err == nil {
 			return CreatedDatabase{Database: row.Name, Owner: row.Owner, Password: password}, nil
 		}
 	}
 	return CreatedDatabase{}, VaultUnsynced{Database: row.Name, Owner: row.Owner}
-}
-
-func (s *Service) tryLockOwner(owner string) bool {
-	s.rotateMu.Lock()
-	defer s.rotateMu.Unlock()
-	if s.rotating == nil {
-		s.rotating = map[string]struct{}{}
-	}
-	if _, held := s.rotating[owner]; held {
-		return false
-	}
-	s.rotating[owner] = struct{}{}
-	return true
-}
-
-func (s *Service) unlockOwner(owner string) {
-	s.rotateMu.Lock()
-	defer s.rotateMu.Unlock()
-	delete(s.rotating, owner)
 }
 
 func (c PoolCatalog) AlterRolePassword(ctx context.Context, owner, password string) error {
@@ -100,20 +108,12 @@ func (c PoolCatalog) AlterRolePassword(ctx context.Context, owner, password stri
 	if err != nil {
 		return err
 	}
-	return c.execSimple(ctx, sql)
+	return c.adminTx(ctx, sql)
 }
 
 func (c PoolCatalog) UpsertCredential(ctx context.Context, role, encrypted string) error {
 	if err := ValidateIdentifier(role); err != nil {
 		return err
 	}
-	conn, connectCtx, closeConn, err := c.connectTarget(ctx, vaultDatabase)
-	if err != nil {
-		return ErrUnavailable
-	}
-	defer closeConn()
-	if _, err := conn.Exec(connectCtx, upsertCredentialSQL, role, encrypted); err != nil {
-		return ErrUnavailable
-	}
-	return nil
+	return c.execVault(ctx, upsertCredentialSQL, role, encrypted)
 }

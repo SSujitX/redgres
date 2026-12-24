@@ -33,3 +33,62 @@ SOFTWARE.
 ```
 
 Before updating these files, verify the upstream license and copyright notice have not changed.
+
+## Red Hat Display, Red Hat Text, Red Hat Mono
+
+`web/src/fonts/*.woff2` are the Latin subsets from `@fontsource-variable/red-hat-display`, `red-hat-text` and `red-hat-mono` 5.3.1.
+
+- Project: https://github.com/RedHatOfficial/RedHatFont
+- License: SIL Open Font License 1.1 (`web/src/fonts/OFL.txt`)
+
+## Phosphor Icons
+
+Icon paths in `web/src/components/icons.tsx` are copied from `@phosphor-icons/core` 2.1.1.
+
+- Project: https://github.com/phosphor-icons/core
+- License: MIT, Copyright (c) 2023 Phosphor Icons (the MIT text above applies)
+
+## Simple Icons
+
+The PostgreSQL and Redis marks in `web/src/components/icons.tsx` are copied from `simple-icons` 16.41.0 (CC0-1.0). They identify the software this console manages; the marks belong to their owners, who do not endorse Redgres.
+
+## xterm.js
+
+`@xterm/xterm` 6.0.0 and `@xterm/addon-fit` 0.11.0 are built into the console for the terminal page.
+
+- Project: https://github.com/xtermjs/xterm.js
+- License: MIT, Copyright (c) 2017-2019 The xterm.js authors, 2014-2016 SourceLair Private Company, 2012-2013 Christopher Jeffrey (the MIT text above applies)
+
+## coder/websocket
+
+`github.com/coder/websocket` 1.8.17 is part of the Redgres binary.
+
+- Project: https://github.com/coder/websocket
+- License: ISC
+
+```text
+Copyright (c) 2025 Coder
+
+Permission to use, copy, modify, and distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+```
+
+## Model Context Protocol Go SDK
+
+`github.com/modelcontextprotocol/go-sdk` 1.9.1 is compiled into the binary for the MCP server, with the modules it needs.
+
+- Project: https://github.com/modelcontextprotocol/go-sdk
+- License: Apache-2.0 for new parts, MIT for older ones, Copyright (c) 2024-2025 Model Context Protocol a Series of LF Projects, LLC
+- `github.com/google/jsonschema-go` 0.4.3: MIT, Copyright (c) 2025 JSON Schema Go Project Authors
+- `github.com/segmentio/encoding` 0.5.4 and `github.com/segmentio/asm` 1.1.3: MIT, Copyright (c) 2019 Segment.io, Inc. and (c) 2021 Segment
+- `github.com/yosida95/uritemplate/v3` 3.0.2: BSD-3-Clause, Copyright (C) 2016 Kohei YOSHIDA
+- `golang.org/x/oauth2` 0.35.0 and `golang.org/x/time` 0.15.0: BSD-3-Clause, Copyright 2009 The Go Authors

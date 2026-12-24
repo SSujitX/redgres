@@ -1,84 +1,107 @@
 package postgresadmin
 
-import "context"
+import (
+	"context"
+
+	"github.com/SSujitX/redgres/internal/secrets"
+)
 
 type MemoryTable struct {
+	Extension bool
+	// Details describes the columns; without it every column is plain text.
+	Details    []ColumnDetail
 	Columns    []string
 	Rows       []map[string]any
 	PrimaryKey []string
 }
 
 type MemoryCatalog struct {
-	Rows                          []CatalogRow
-	Err                           error
-	PingErr                       error
-	Tables                        map[string][]TableItem
-	TablesErr                     error
-	LastTablesDB                  string
-	TableData                     map[string]MemoryTable
-	RowsErr                       error
-	LastRowsKey                   string
-	PrimaryKeyErr                 error
-	LastPrimaryKeyKey             string
-	DeleteRowsCalls               int
-	DeleteRowsErr                 error
-	LastDeleteKey                 string
-	LastDeleteColumn              string
-	LastDeleteValues              []any
-	DeletedCount                  int64
-	TruncateCalls                 int
-	TruncateErr                   error
-	LastTruncateDB                string
-	LastTruncateTables            []TableItem
-	TruncateStarted               chan struct{}
-	TruncateHold                  chan struct{}
-	Connections                   []ConnectionGroup
-	ConnectionsErr                error
-	SavedRoles                    []string
-	VaultErr                      error
-	Ciphertexts                   map[string]string
-	CiphertextErr                 error
-	EncryptedPasswordCalls        []string
-	PooledConfigured              bool
-	PingPooledErr                 error
-	ExistingRoles                 []string
-	ExistsErr                     error
-	CreateRoleErr                 error
-	CreateDatabaseErr             error
-	GrantSetRoleErr               error
-	LockConnectErr                error
-	InsertCredentialErr           error
-	OwnedCount                    int
-	OwnedCountErr                 error
-	LastCreateRoleSQL             string
-	LastGrantSQL                  string
-	CreateRoleCalls               int
-	CreateDatabaseCalls           int
-	GrantCalls                    int
-	LockConnectCalls              int
-	InsertCalls                   int
-	AlterRolePasswordCalls        int
-	LastAlterRoleSQL              string
-	AlterRolePasswordErr          error
-	AlterStarted                  chan struct{}
-	AlterHold                     chan struct{}
-	UpsertCalls                   int
-	LastUpsertRole                string
-	LastUpsertToken               string
-	UpsertCredentialErr           error
-	UpsertFailTimes               int
-	DeleteCredentialCalls         int
-	DeleteCredentialErr           error
-	DropDatabaseCalls             int
-	DropCalls                     int
-	LastDropSQL                   string
-	LastDropName                  string
-	DropErr                       error
-	DropStarted                   chan struct{}
-	DropHold                      chan struct{}
-	DropRoleCalls                 int
-	DropRoleErr                   error
-	CreatedRoles                  []string
+	// LastLogin is the role project data was last read or changed as.
+	LastLogin              ProjectLogin
+	Rows                   []CatalogRow
+	Err                    error
+	PingErr                error
+	Tables                 map[string][]TableItem
+	TablesErr              error
+	LastTablesDB           string
+	TableData              map[string]MemoryTable
+	RowsErr                error
+	LastRowsKey            string
+	PrimaryKeyErr          error
+	LastPrimaryKeyKey      string
+	DeleteRowsCalls        int
+	DeleteRowsErr          error
+	LastDeleteKey          string
+	LastDeleteColumn       string
+	LastDeleteValues       []any
+	DeletedCount           int64
+	LastRowQuery           RowQuery
+	RowErr                 error
+	ChangeErr              error
+	LastChangeKey          string
+	LastChanges            []RowChange
+	LastDeleteRefs         []RowRef
+	LastTruncateTable      string
+	TruncateCalls          int
+	TruncateErr            error
+	LastTruncateDB         string
+	LastTruncateTables     []TableItem
+	TruncateStarted        chan struct{}
+	TruncateHold           chan struct{}
+	Connections            []ConnectionGroup
+	ConnectionsErr         error
+	SavedRoles             []string
+	VaultErr               error
+	Ciphertexts            map[string]string
+	CiphertextErr          error
+	EncryptedPasswordCalls []string
+	PooledConfigured       bool
+	PingPooledErr          error
+	ExistingRoles          []string
+	ExistsErr              error
+	CreateRoleErr          error
+	CreateDatabaseErr      error
+	GrantSetRoleErr        error
+	LockConnectErr         error
+	InsertCredentialErr    error
+	OwnedCount             int
+	OwnedCountErr          error
+	LastCreateRoleSQL      string
+	LastGrantSQL           string
+	CreateRoleCalls        int
+	CreateDatabaseCalls    int
+	GrantCalls             int
+	LockConnectCalls       int
+	InsertCalls            int
+	AlterRolePasswordCalls int
+	LastAlterRoleSQL       string
+	AlterRolePasswordErr   error
+	AlterStarted           chan struct{}
+	AlterHold              chan struct{}
+	UpsertCalls            int
+	LastUpsertRole         string
+	LastUpsertToken        string
+	UpsertCredentialErr    error
+	UpsertFailTimes        int
+	DeleteCredentialCalls  int
+	DeleteCredentialErr    error
+	DropDatabaseCalls      int
+	DropCalls              int
+	LastDropSQL            string
+	LastDropName           string
+	DropErr                error
+	DropStarted            chan struct{}
+	DropHold               chan struct{}
+	DropRoleCalls          int
+	DropRoleErr            error
+	CreatedRoles           []string
+	RoleMarkers            map[string]string
+	RoleMarkerErr          error
+	RoleInUse              bool
+	// CreateRoleLost and CreateDatabaseLost apply the change and then fail, like
+	// a lost reply whose outcome could not be established.
+	CreateRoleLost                bool
+	CreateDatabaseLost            bool
 	CreatedDatabases              []string
 	InsertedVault                 []string
 	DroppedRoles                  []string
@@ -166,55 +189,190 @@ func memoryTableKey(database, schema, table string) string {
 	return database + "." + schema + "." + table
 }
 
-func (m *MemoryCatalog) ListRows(_ context.Context, database, schema, table, _ string, offset, limit int) (RowPage, error) {
-	if err := ValidateIdentifier(database); err != nil {
-		return RowPage{}, err
+func (m *MemoryCatalog) TableSizes(_ context.Context, database string, _ []TableItem) error {
+	return ValidateIdentifier(database)
+}
+
+// memoryRowRef is the version MemoryCatalog gives the row at index.
+func memoryRowRef(index int) RowRef {
+	return RowRef{database: 5, table: 16384, file: 16390, offset: uint16(index + 1), xmin: 700}
+}
+
+func (t MemoryTable) details() []ColumnDetail {
+	if t.Details != nil {
+		return t.Details
 	}
-	if err := ValidateIdentifier(schema); err != nil {
-		return RowPage{}, err
+	out := make([]ColumnDetail, len(t.Columns))
+	for i, name := range t.Columns {
+		out[i] = ColumnDetail{Name: name, Type: "text", Nullable: true, Editable: true, Sortable: true}
 	}
-	if err := ValidateIdentifier(table); err != nil {
-		return RowPage{}, err
+	return out
+}
+
+// SaveLogins saves a password for the owner of every database and returns the
+// key of that vault.
+func (m *MemoryCatalog) SaveLogins() string {
+	key := secrets.DeriveVaultKey("memory")
+	if m.Ciphertexts == nil {
+		m.Ciphertexts = map[string]string{}
 	}
-	if catalogSchemaDenied(schema) {
-		return RowPage{}, ErrNotFound
+	for _, row := range m.Rows {
+		if _, ok := m.Ciphertexts[row.Owner]; ok || row.Owner == "" {
+			continue
+		}
+		token, err := secrets.Encrypt(key, []byte("password of "+row.Owner))
+		if err != nil {
+			panic(err)
+		}
+		m.Ciphertexts[row.Owner] = token
 	}
-	key := memoryTableKey(database, schema, table)
-	m.LastRowsKey = key
+	return key
+}
+
+func (m *MemoryCatalog) signIn(login ProjectLogin) string {
+	m.LastLogin = login
+	return login.Database
+}
+
+func (m *MemoryCatalog) memoryTable(database, schema, table string) (MemoryTable, error) {
+	if err := validateTablePath(database, schema, table); err != nil {
+		return MemoryTable{}, err
+	}
+	data, ok := m.TableData[memoryTableKey(database, schema, table)]
+	if !ok || len(data.Columns) == 0 {
+		return MemoryTable{}, ErrNotFound
+	}
+	return data, nil
+}
+
+func (m *MemoryCatalog) ListRows(_ context.Context, login ProjectLogin, schema, table string, query RowQuery) (RowPage, error) {
+	database := m.signIn(login)
+	m.LastRowsKey = memoryTableKey(database, schema, table)
+	m.LastRowQuery = query
 	if m.RowsErr != nil {
 		return RowPage{}, m.RowsErr
 	}
 	if m.Err != nil {
 		return RowPage{}, m.Err
 	}
-	data, ok := m.TableData[key]
-	if !ok || len(data.Columns) == 0 {
-		return RowPage{}, ErrNotFound
+	data, err := m.memoryTable(database, schema, table)
+	if err != nil {
+		return RowPage{}, err
 	}
-	if offset < 0 {
-		offset = 0
+	if _, _, err := rowSearchClause(data.details(), query); err != nil {
+		return RowPage{}, err
 	}
-	if limit <= 0 {
-		limit = defaultRowLimit
+	if _, err := rowOrderClause("t", data.details(), query); err != nil {
+		return RowPage{}, err
 	}
-	total := int64(len(data.Rows))
-	if offset > len(data.Rows) {
-		return RowPage{Columns: append([]string{}, data.Columns...), Rows: []map[string]any{}, Total: total, Offset: offset, Limit: limit}, nil
+	page := RowPage{
+		Columns:       append([]string{}, data.Columns...),
+		ColumnDetails: data.details(),
+		Total:         int64(len(data.Rows)),
+		TotalExact:    true,
+		Offset:        query.Offset,
+		Limit:         query.Limit,
 	}
-	end := offset + limit
-	if end > len(data.Rows) {
-		end = len(data.Rows)
+	for i := query.Offset; i < min(query.Offset+query.Limit, len(data.Rows)); i++ {
+		page.Rows = append(page.Rows, data.Rows[i])
+		page.Refs = append(page.Refs, memoryRowRef(i).String())
+		page.Cut = append(page.Cut, []string{})
 	}
-	page := data.Rows[offset:end]
-	out := make([]map[string]any, len(page))
-	copy(out, page)
-	return RowPage{
-		Columns: append([]string{}, data.Columns...),
-		Rows:    out,
-		Total:   total,
-		Offset:  offset,
-		Limit:   limit,
-	}, nil
+	return page, nil
+}
+
+func (m *MemoryCatalog) GetRow(_ context.Context, login ProjectLogin, schema, table string, ref RowRef) (RowDetail, error) {
+	database := m.signIn(login)
+	if m.RowErr != nil {
+		return RowDetail{}, m.RowErr
+	}
+	data, err := m.memoryTable(database, schema, table)
+	if err != nil {
+		return RowDetail{}, err
+	}
+	for i, row := range data.Rows {
+		if memoryRowRef(i) == ref {
+			return RowDetail{ColumnDetails: data.details(), Row: row, Ref: ref.String(), Cut: []string{}}, nil
+		}
+	}
+	return RowDetail{}, MutationBlocked{Message: rowGoneMessage}
+}
+
+func (m *MemoryCatalog) saveRows(login ProjectLogin, schema, table string, changes []RowChange, versioned bool) ([]string, error) {
+	database := m.signIn(login)
+	data, err := m.memoryTable(database, schema, table)
+	if err != nil {
+		return nil, err
+	}
+	if data.Extension {
+		return nil, ErrProtected
+	}
+	m.LastChangeKey = memoryTableKey(database, schema, table)
+	m.LastChanges = changes
+	columns, err := changedColumns(data.details(), changes)
+	if err != nil {
+		return nil, err
+	}
+	if m.ChangeErr != nil {
+		return nil, m.ChangeErr
+	}
+	for _, change := range changes {
+		if versioned && !data.holds(change.Ref) {
+			return nil, MutationBlocked{Message: rowChangedMessage}
+		}
+	}
+	return columns, nil
+}
+
+func (t MemoryTable) holds(ref RowRef) bool {
+	for i := range t.Rows {
+		if memoryRowRef(i) == ref {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *MemoryCatalog) InsertRow(_ context.Context, login ProjectLogin, schema, table string, values map[string]*string) ([]string, error) {
+	return m.saveRows(login, schema, table, []RowChange{{Set: values}}, false)
+}
+
+func (m *MemoryCatalog) UpdateRows(_ context.Context, login ProjectLogin, schema, table string, changes []RowChange) ([]string, error) {
+	return m.saveRows(login, schema, table, changes, true)
+}
+
+func (m *MemoryCatalog) DeleteRowVersions(_ context.Context, login ProjectLogin, schema, table string, refs []RowRef) (int64, error) {
+	database := m.signIn(login)
+	data, err := m.memoryTable(database, schema, table)
+	if err != nil {
+		return 0, err
+	}
+	if data.Extension {
+		return 0, ErrProtected
+	}
+	m.LastDeleteRefs = refs
+	if m.DeleteRowsErr != nil {
+		return 0, m.DeleteRowsErr
+	}
+	for _, ref := range refs {
+		if !data.holds(ref) {
+			return 0, MutationBlocked{Message: rowsChangedMessage}
+		}
+	}
+	return int64(len(refs)), nil
+}
+
+func (m *MemoryCatalog) TruncateTable(_ context.Context, login ProjectLogin, schema, table string) error {
+	database := m.signIn(login)
+	data, err := m.memoryTable(database, schema, table)
+	if err != nil {
+		return err
+	}
+	if data.Extension {
+		return ErrProtected
+	}
+	m.LastTruncateTable = memoryTableKey(database, schema, table)
+	return m.TruncateErr
 }
 
 func (m *MemoryCatalog) PrimaryKey(_ context.Context, database, schema, table string) ([]string, error) {
@@ -248,7 +406,8 @@ func (m *MemoryCatalog) PrimaryKey(_ context.Context, database, schema, table st
 	return append([]string{}, data.PrimaryKey...), nil
 }
 
-func (m *MemoryCatalog) DeleteRows(_ context.Context, database, schema, table, pkColumn string, values []any) (int64, error) {
+func (m *MemoryCatalog) DeleteRows(_ context.Context, login ProjectLogin, schema, table, pkColumn string, values []any) (int64, error) {
+	database := m.signIn(login)
 	if err := ValidateIdentifier(database); err != nil {
 		return 0, err
 	}
@@ -260,6 +419,9 @@ func (m *MemoryCatalog) DeleteRows(_ context.Context, database, schema, table, p
 	}
 	if catalogSchemaDenied(schema) {
 		return 0, ErrNotFound
+	}
+	if m.TableData[memoryTableKey(database, schema, table)].Extension {
+		return 0, ErrProtected
 	}
 	m.DeleteRowsCalls++
 	m.LastDeleteKey = memoryTableKey(database, schema, table)
@@ -277,7 +439,8 @@ func (m *MemoryCatalog) DeleteRows(_ context.Context, database, schema, table, p
 	return int64(len(values)), nil
 }
 
-func (m *MemoryCatalog) Truncate(_ context.Context, database string, tables []TableItem) error {
+func (m *MemoryCatalog) Truncate(_ context.Context, login ProjectLogin, tables []TableItem) error {
+	database := m.signIn(login)
 	if err := ValidateIdentifier(database); err != nil {
 		return err
 	}
@@ -404,7 +567,39 @@ func (m *MemoryCatalog) RoleExists(_ context.Context, name string) (bool, error)
 	return false, nil
 }
 
-func (m *MemoryCatalog) CreateRole(_ context.Context, owner, password string) error {
+func (m *MemoryCatalog) DatabaseOwner(_ context.Context, name string) (string, bool, error) {
+	if m.ExistsErr != nil {
+		return "", false, m.ExistsErr
+	}
+	for _, row := range m.Rows {
+		if row.Name == name {
+			return row.Owner, true, nil
+		}
+	}
+	return "", false, nil
+}
+
+func (m *MemoryCatalog) RoleMarker(ctx context.Context, name string) (string, bool, error) {
+	if m.RoleMarkerErr != nil {
+		return "", false, m.RoleMarkerErr
+	}
+	exists, err := m.RoleExists(ctx, name)
+	if err != nil || !exists {
+		return "", false, err
+	}
+	return m.RoleMarkers[name], true, nil
+}
+
+func (m *MemoryCatalog) RoleUnused(_ context.Context, name, _ string) (bool, error) {
+	for _, row := range m.Rows {
+		if row.Owner == name {
+			return false, nil
+		}
+	}
+	return !m.RoleInUse, nil
+}
+
+func (m *MemoryCatalog) CreateRole(_ context.Context, owner, password, marker string) error {
 	sql, err := formatCreateRole(owner, password)
 	if err != nil {
 		return err
@@ -415,6 +610,13 @@ func (m *MemoryCatalog) CreateRole(_ context.Context, owner, password string) er
 		return m.CreateRoleErr
 	}
 	m.CreatedRoles = append(m.CreatedRoles, owner)
+	if m.RoleMarkers == nil {
+		m.RoleMarkers = map[string]string{}
+	}
+	m.RoleMarkers[owner] = marker
+	if m.CreateRoleLost {
+		return errOutcomeUnknown
+	}
 	return nil
 }
 
@@ -438,6 +640,9 @@ func (m *MemoryCatalog) CreateDatabase(_ context.Context, database, owner string
 	}
 	m.CreatedDatabases = append(m.CreatedDatabases, database)
 	m.Rows = append(m.Rows, CatalogRow{Name: database, Owner: owner, AllowConn: true})
+	if m.CreateDatabaseLost {
+		return errOutcomeUnknown
+	}
 	return nil
 }
 
@@ -510,6 +715,7 @@ func (m *MemoryCatalog) DeleteCredential(_ context.Context, role string) error {
 	if m.DeleteCredentialErr != nil {
 		return m.DeleteCredentialErr
 	}
+	m.SavedRoles = withoutString(m.SavedRoles, role)
 	return nil
 }
 
@@ -572,7 +778,20 @@ func (m *MemoryCatalog) DropRole(_ context.Context, owner string) error {
 	if m.DropRoleErr != nil {
 		return m.DropRoleErr
 	}
+	m.CreatedRoles = withoutString(m.CreatedRoles, owner)
+	m.ExistingRoles = withoutString(m.ExistingRoles, owner)
+	delete(m.RoleMarkers, owner)
 	return nil
+}
+
+func withoutString(values []string, drop string) []string {
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		if value != drop {
+			out = append(out, value)
+		}
+	}
+	return out
 }
 
 func (m *MemoryCatalog) OwnershipSnapshot(_ context.Context, name string) (OwnershipSnapshot, error) {
@@ -627,6 +846,9 @@ func (m *MemoryCatalog) CreateDatabaseTemplate(_ context.Context, database, sour
 	}
 	m.CreatedDatabases = append(m.CreatedDatabases, database)
 	m.Rows = append(m.Rows, CatalogRow{Name: database, Owner: owner, AllowConn: true, OwnerCanLogin: true})
+	if m.CreateDatabaseLost {
+		return errOutcomeUnknown
+	}
 	return nil
 }
 

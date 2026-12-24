@@ -3,6 +3,7 @@ package auth
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestHashAndVerify(t *testing.T) {
@@ -60,5 +61,41 @@ func TestDummyHashVerifiesWithoutErrorPath(t *testing.T) {
 	if DummyHash() == "" {
 		t.Fatal("dummy hash missing")
 	}
-	VerifyUnknown("anything")
+	// The answer must not come faster than for a known name: a check takes many
+	// milliseconds, no check takes none.
+	fastest := func(check func()) time.Duration {
+		best := time.Hour
+		for range 3 {
+			start := time.Now()
+			check()
+			best = min(best, time.Since(start))
+		}
+		return best
+	}
+	known := fastest(func() { _ = Verify(DummyHash(), "anything") })
+	if unknown := fastest(func() { VerifyUnknown("anything") }); unknown < known/4 {
+		t.Fatalf("an unknown name answers in %v, a known one in %v", unknown, known)
+	}
+}
+
+// An unknown user name must cost exactly what a known one costs.
+func TestDummyHashHasTheCostOfARealOne(t *testing.T) {
+	real, err := Hash("a password for this test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, salt, sum, err := decode(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dummy, dummySalt, dummySum, err := decode(DummyHash())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dummy != p || len(dummySalt) != len(salt) || len(dummySum) != len(sum) {
+		t.Fatalf("dummy %+v with %d and %d bytes, real %+v with %d and %d", dummy, len(dummySalt), len(dummySum), p, len(salt), len(sum))
+	}
+	if err := Verify(DummyHash(), "anything"); err != ErrMismatchedHash {
+		t.Fatalf("verify = %v", err)
+	}
 }

@@ -1,93 +1,94 @@
 package postgresadmin
 
 import (
-	"encoding/hex"
 	"encoding/json"
-	"fmt"
-	"math"
+	"regexp"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
-func encodeCell(dataType string, value any) (any, error) {
-	if value == nil {
-		return nil, nil
+// encodeCell turns PostgreSQL's own text of a value into a JSON value. The text
+// is what makes a cell safe to send back: whatever is not a plain JSON number,
+// boolean or RFC 3339 time stays as PostgreSQL wrote it.
+func encodeCell(kind uint32, text string) any {
+	switch kind {
+	case pgtype.BoolOID:
+		return text == "true"
+	case pgtype.Int2OID, pgtype.Int4OID, pgtype.Int8OID:
+		if n, err := strconv.ParseInt(text, 10, 64); err == nil {
+			return encodeInteger(n)
+		}
+	case pgtype.Float4OID, pgtype.Float8OID:
+		switch text {
+		case "NaN", "Infinity", "-Infinity", "-0":
+			return text // no JSON number, or one a browser turns into 0
+		}
+		return json.Number(text)
+	case pgtype.ByteaOID:
+		return `\x` + text
+	case pgtype.TimestampOID:
+		return isoTimestamp(text, "")
+	case pgtype.TimestamptzOID:
+		return isoTimestamp(text, "Z")
 	}
-	kind := strings.ToLower(dataType)
-	switch v := value.(type) {
-	case bool:
-		return v, nil
-	case int:
-		return v, nil
-	case int32:
-		return int64(v), nil
-	case int64:
-		return v, nil
-	case float32:
-		return encodeFloat(float64(v))
-	case float64:
-		return encodeFloat(v)
-	case json.RawMessage:
-		if !json.Valid(v) {
-			return string(v), nil
-		}
-		return v, nil
-	case time.Time:
-		return v.UTC().Format(time.RFC3339Nano), nil
-	case []byte:
-		if strings.Contains(kind, "bytea") {
-			return encodeBytea(v), nil
-		}
-		if kind == "json" || kind == "jsonb" {
-			if json.Valid(v) {
-				return json.RawMessage(append([]byte(nil), v...)), nil
-			}
-		}
-		if !utf8.Valid(v) {
-			return nil, ErrUnavailable
-		}
-		return string(v), nil
-	case string:
-		if kind == "boolean" {
-			switch v {
-			case "t", "true":
-				return true, nil
-			case "f", "false":
-				return false, nil
-			}
-		}
-		if kind == "smallint" || kind == "integer" || kind == "bigint" {
-			n, err := strconv.ParseInt(v, 10, 64)
-			if err == nil {
-				return n, nil
-			}
-		}
-		if kind == "real" || kind == "double precision" {
-			f, err := strconv.ParseFloat(v, 64)
-			if err == nil {
-				return encodeFloat(f)
-			}
-		}
-		if kind == "json" || kind == "jsonb" {
-			if json.Valid([]byte(v)) {
-				return json.RawMessage(v), nil
-			}
-		}
-		return v, nil
-	default:
-		return fmt.Sprint(v), nil
-	}
+	return text
 }
 
-func encodeFloat(v float64) (any, error) {
-	if math.IsNaN(v) || math.IsInf(v, 0) {
-		return strconv.FormatFloat(v, 'f', -1, 64), nil
+var plainTimestamp = regexp.MustCompile(`^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(\.\d+)?$`)
+
+// isoTimestamp writes ordinary timestamps in the RFC 3339 shape. PostgreSQL's
+// text of a time zone value was taken in UTC and carries no offset, so one is
+// added. Infinity, years before Christ and years after 9999 have no such shape.
+func isoTimestamp(text, zone string) string {
+	if plainTimestamp.MatchString(text) {
+		return strings.Replace(text, " ", "T", 1) + zone
 	}
-	return v, nil
+	if zone == "" || !strings.Contains(text, ":") {
+		return text
+	}
+	if day, ok := strings.CutSuffix(text, " BC"); ok {
+		return day + "+00 BC"
+	}
+	return text + "+00"
 }
 
-func encodeBytea(raw []byte) string {
-	return `\x` + hex.EncodeToString(raw)
+// maxSafeInteger is the largest integer a JavaScript number holds exactly.
+const maxSafeInteger = 1<<53 - 1
+
+// encodeInteger returns a string outside the JavaScript safe range, because a
+// browser would silently round the number and later address another row.
+func encodeInteger(v int64) any {
+	if v > maxSafeInteger || v < -maxSafeInteger {
+		return strconv.FormatInt(v, 10)
+	}
+	return v
+}
+
+// cutCharacters returns at most limit characters and whether text had more.
+func cutCharacters(text string, limit int) (string, bool) {
+	if len(text) <= limit {
+		return text, false
+	}
+	count := 0
+	for i := range text {
+		if count == limit {
+			return text[:i], true
+		}
+		count++
+	}
+	return text, false
+}
+
+// cutBytes returns at most limit bytes and never half a character.
+func cutBytes(text string, limit int) (string, bool) {
+	if len(text) <= limit {
+		return text, false
+	}
+	for limit > 0 && !utf8.RuneStart(text[limit]) {
+		limit--
+	}
+	return text[:limit], true
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/SSujitX/redgres/internal/securefile"
+	"github.com/SSujitX/redgres/internal/tlsops"
 )
 
 // ReadOAuthClient loads OAuth client credentials from a 0600 JSON file.
@@ -33,18 +34,7 @@ func WriteOAuthClient(path string, cred OAuthClientCredentials) error {
 	if err != nil {
 		return err
 	}
-	f, err := securefile.OpenRegular(path, os.O_WRONLY|os.O_CREATE, 0o600)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	if err := f.Truncate(0); err != nil {
-		return err
-	}
-	if _, err := f.Write(raw); err != nil {
-		return err
-	}
-	return f.Sync()
+	return tlsops.WriteSecretFile(path, raw)
 }
 
 // ReadOAuthToken loads stored OAuth tokens.
@@ -69,18 +59,7 @@ func WriteOAuthToken(path string, tok OAuthTokenSet) error {
 	if err != nil {
 		return err
 	}
-	f, err := securefile.OpenRegular(path, os.O_WRONLY|os.O_CREATE, 0o600)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	if err := f.Truncate(0); err != nil {
-		return err
-	}
-	if _, err := f.Write(raw); err != nil {
-		return err
-	}
-	return f.Sync()
+	return tlsops.WriteSecretFile(path, raw)
 }
 
 // TokenExpired reports whether the access token should be refreshed.

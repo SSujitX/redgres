@@ -1,0 +1,215 @@
+#!/usr/bin/env bash
+# The part of run.sh that runs on the virtual machine, as root, from /root/vm.
+# usage: inside.sh prepare REPOSITORY COMMIT | install VERSION | host | kernel | selinux |
+#                  update VERSION | rollback VERSION | remove | trouble
+# Prints one line "ok ..." or "not ok ..." for each check, and never a password.
+set -uo pipefail
+cd /root/vm || exit 1
+# shellcheck disable=SC1091
+. /etc/os-release
+pg=18
+if [[ "${ID}" == almalinux ]]; then
+  pg_unit="postgresql-${pg}" pg_boot="postgresql-${pg}" firewall=firewalld
+else
+  pg_unit="postgresql@${pg}-main" pg_boot=postgresql firewall=ufw
+fi
+
+# is NAME WANT GOT
+is() {
+  if [[ "$3" == "$2" ]]; then echo "ok     $1"; else echo "not ok $1: $(head -c 600 <<<"$3" | tr '\n' ' ')"; fi
+}
+
+# try NAME COMMAND...: how it ended and how long it took; what it said only when it failed.
+try() {
+  local name="$1" start="${SECONDS}" rc=0
+  shift
+  "$@" >last.log 2>&1 </dev/null || rc=$?
+  if [[ "${rc}" -eq 0 ]]; then
+    echo "ok     ${name}, $((SECONDS - start)) s"
+  else
+    echo "not ok ${name}: ended with ${rc} after $((SECONDS - start)) s"
+    tail -n 40 last.log | ./console.py hide
+  fi
+  return "${rc}"
+}
+
+# UFW ends its unit after it has set the rules on some systems, so ask UFW itself.
+firewall_is_on() {
+  if [[ "${firewall}" == ufw ]]; then
+    ufw status | head -n 1
+  else
+    firewall-cmd --state 2>/dev/null
+  fi | sed 's/^Status: active$/on/; s/^running$/on/'
+}
+
+firewall_rules() {
+  if [[ "${firewall}" == ufw ]]; then
+    ufw show added
+  else
+    firewall-cmd --list-all-zones
+    firewall-cmd --permanent --list-all-zones
+  fi
+}
+
+release() {
+  echo "/root/release/redgres_$1_linux_amd64.tar.gz"
+}
+
+prepare() {
+  cloud-init status --wait >/dev/null 2>&1
+  echo "       ${PRETTY_NAME}, kernel $(uname -r), systemd $(systemctl --version | awk 'NR == 1 { print $2 }'), $(nproc) processors, $(free -m | awk '/^Mem:/ { print $2 }') MB"
+  is 'a machine with its own kernel' kvm "$(systemd-detect-virt)"
+  if [[ "${ID}" == almalinux ]]; then
+    is 'SELinux is enforcing' Enforcing "$(getenforce)"
+    is 'and stays so after a restart' SELINUX=enforcing "$(grep '^SELINUX=' /etc/selinux/config)"
+    try 'the firewall of the system' dnf -y install firewalld audit git
+    systemctl enable --now firewalld auditd >/dev/null 2>&1
+    is 'firewalld is on' on "$(firewall_is_on)"
+    is 'auditd records' active "$(systemctl is-active auditd)"
+    denials >denials.before
+    echo "       kinds of denials before Redgres: $(wc -l <denials.before)"
+    sed 's/^/       | /' denials.before
+  else
+    try 'the firewall of the system' bash -c 'export DEBIAN_FRONTEND=noninteractive
+      apt-get -o DPkg::Lock::Timeout=600 update && apt-get -o DPkg::Lock::Timeout=600 -y install ufw git'
+    ufw allow 22/tcp >/dev/null
+    ufw --force enable >/dev/null
+    is 'UFW is on' on "$(firewall_is_on)"
+  fi
+  # As the guide says: as root, with umask 022, in /root/redgres.
+  try 'a clone of the repository' bash -c "umask 022; mkdir /root/redgres && cd /root/redgres && git init -q &&
+    git fetch -q --depth 1 '$1' '$2' && git -c advice.detachedHead=false checkout -q FETCH_HEAD"
+}
+
+install_it() {
+  local start="${SECONDS}"
+  # On a terminal, because the installer shows the password of the owner only there.
+  script -qec "cd /root/redgres && ./deploy/install.sh --non-interactive --mode fresh-postgres --postgres-version ${pg} \
+    --redis-mode fresh --redis-version 8.2 --pgbouncer-mode fresh --release-tarball $(release "$1")" typescript >/dev/null </dev/null
+  local rc=$?
+  tr -d '\r' <typescript | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' >install.log
+  (umask 077 && sed -n 's/.*Owner login *admin \/ \([^ ]*\).*/\1/p' install.log | head -n 1 >owner.pass)
+  if [[ "${rc}" -ne 0 || ! -s owner.pass ]]; then
+    echo "not ok the installation: ended with ${rc} after $((SECONDS - start)) s"
+    tail -n 60 install.log | ./console.py hide
+    return 1
+  fi
+  echo "ok     the installation, $((SECONDS - start)) s"
+  /opt/redgres/current/redgres terminal on --password-stdin <owner.pass >last.log 2>&1
+  is 'turn on the terminal' 0 "$?"
+}
+
+# The state that a finished installation promises, also after a restart.
+host() {
+  local unit bad='' secret found
+  for _ in $(seq 60); do
+    curl -fsS -o /dev/null http://127.0.0.1:8790/api/v1/healthz 2>/dev/null && break
+    sleep 1
+  done
+  is 'healthz answers 200' 200 "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8790/api/v1/healthz)"
+  for unit in redgres "${pg_unit}" pgbouncer docker cloudflared-redgres.path redgres-tls-issue.path \
+    redgres-bootstrap-ufw-remove.path redgres-backup.timer redgres-logs.socket redgres-terminal.socket redgres-logs-tidy.timer \
+    redgres-logs-tidy.path redgres-access.path redgres-access.timer redgres-care.path redgres-care.timer systemd-journald@redgres; do
+    [[ "$(systemctl is-active "${unit}")" == active ]] || bad+="${unit} $(systemctl is-active "${unit}"), "
+  done
+  is 'every unit is active' '' "${bad}"
+  is 'the firewall is on' on "$(firewall_is_on)"
+  is 'they start with the system' enabled "$(systemctl is-enabled redgres docker "${pg_boot}" pgbouncer "${firewall}" 2>&1 | sort -u)"
+  is 'no failed unit' '' "$(systemctl --failed --no-legend --plain | awk '{ print $1 }')"
+  is 'the containers run' 'redgres-pgadmin redgres-redis redgres-redisinsight' "$(docker ps --format '{{.Names}}' | sort | xargs)"
+  is 'databases and console listen on this machine only' '' \
+    "$(ss -Hlnt | awk '{ print $4 }' | grep -E ':(5432|6432|6380|8790|5052|5542)$' | grep -v '^127\.0\.0\.1:\|^\[::1\]:')"
+  is 'the firewall opens none of them' '' "$(firewall_rules | grep -E '5432|6432|6380|8790')"
+  for secret in /etc/redgres/postgres.pass /etc/redgres/redis.pass; do
+    found="$(journalctl --namespace=+redgres --no-pager -o cat | cat - install.log | grep -cF -- "$(cat "${secret}")")"
+    is "${secret##*/} is in no log" 0 "${found}"
+  done
+  echo "       $(free -m | awk '/^Mem:/ { print "memory: " $3 " MB used, " $7 " MB available" }'), $(df -h --output=used / | tail -n 1 | xargs) on the disk"
+}
+
+# After a restart: the machine runs the kernel that the updates brought.
+kernel() {
+  # shellcheck disable=SC2012
+  is 'the newest kernel runs' "$(ls /boot/vmlinuz-* | sed 's/^.*vmlinuz-//' | grep -v rescue | sort -V | tail -n 1)" "$(uname -r)"
+}
+
+# Every kind of denial since this system started. What comes before auditd is in the journal.
+denials() {
+  {
+    LC_ALL=C ausearch --input-logs -m avc,user_avc,selinux_err -ts boot -i 2>/dev/null
+    journalctl -b -k -o cat --no-pager 2>/dev/null
+  } | grep -E 'avc: +denied|SELINUX_ERR|invalid_context' |
+    sed -E 's/^.*(avc: +denied|SELINUX_ERR)/\1/; s/ msg=audit\([^)]*\)//; s/ (pid|ppid|ino|dev|path)=[^ ]*//g' | sort -u
+}
+
+# AlmaLinux: nothing was denied, and every file has the label of the policy.
+selinux() {
+  [[ "${ID}" == almalinux ]] || return 0
+  is 'SELinux is enforcing' Enforcing "$(getenforce)"
+  is 'auditd records' active "$(systemctl is-active auditd)"
+  is 'SELinux denied nothing since the start of this system' '' "$(denials | grep -vxFf denials.before)"
+  is 'no domain was made permissive' '' "$(semanage permissive -l 2>/dev/null | sed -n '/[Cc]ustomized/,$p' | grep -v '[Cc]ustomized' | grep .)"
+  is 'every file has the label of the policy' '' "$(restorecon -Rnv /opt/redgres /etc/redgres /usr/libexec/redgres /usr/local/sbin \
+    /etc/postgresql /etc/pgbouncer /etc/yum.repos.d /etc/pki/rpm-gpg /etc/pki/tls /etc/logrotate.d /etc/systemd /etc/letsencrypt /etc/docker \
+    /var/lib/pgsql /var/lib/redgres /var/lib/redgres-* /var/log/postgresql /var/log/pgbouncer 2>/dev/null)"
+  echo '       what runs in which domain:'
+  ps -eo label=,comm= | awk '{ split($1, l, ":"); print l[3], $2 }' |
+    grep -E 'redgres|postgres|pgbouncer|dockerd|containerd|redis|cloudflared' | sort | uniq -c | sed 's/^/       /'
+}
+
+update() {
+  try "update to $1" bash -c "cd /root/redgres && ./deploy/install.sh update --non-interactive --release '$(release "$1")'"
+  is 'the new version runs' "$1" "$(basename "$(readlink /opt/redgres/current)")"
+}
+
+rollback() {
+  try "back to $1" "$(readlink -f /opt/redgres/current)/installer/install.sh" rollback --non-interactive --to "$1"
+  is 'the old version runs' "$1" "$(basename "$(readlink /opt/redgres/current)")"
+}
+
+# The whole uninstall as the guide has it, then a look for anything that is left.
+remove() {
+  local left
+  # The script downloads itself again when it comes through a pipe: the one of this commit.
+  cp /root/redgres/uninstall.sh uninstall.sh
+  try 'the uninstall' env REDGRES_UNINSTALL_URL="file://${PWD}/uninstall.sh" bash -c 'cat uninstall.sh | bash -s -- -y' || return 1
+  is 'no unit of Redgres' '' "$(systemctl list-unit-files --all --no-legend --plain | awk '{ print $1 }' | grep -E 'redgres|cloudflared')"
+  # Docker stays, and on AlmaLinux with it the key that its repository names.
+  left="$(find / -xdev \( -path /proc -o -path /sys -o -path /root/vm -o -path /root/release \) -prune -o -iname '*redgres*' -print 2>/dev/null)"
+  ! grep -qsF /etc/pki/rpm-gpg/redgres-docker.asc /etc/yum.repos.d/docker-ce.repo || left="$(grep -vx /etc/pki/rpm-gpg/redgres-docker.asc <<<"${left}")"
+  is 'no file of Redgres' '' "${left}"
+  left="$(ls -d /etc/postgresql /etc/pgbouncer /var/lib/pgsql /var/lib/postgresql /var/log/postgresql /var/log/pgbouncer 2>/dev/null)"
+  is 'no file of its databases' '' "${left}"
+  is 'no account of Redgres' '' "$(getent passwd | cut -d: -f1 | grep redgres; getent group | cut -d: -f1 | grep redgres)"
+  is 'no firewall rule of Redgres' '' "$(firewall_rules | grep -E 'redgres|8989|5432|6432|6380|8790')"
+  is 'the firewall is still on' on "$(firewall_is_on)"
+  is 'no container' '' "$(docker ps -aq)"
+  is 'no port of Redgres' '' "$(ss -Hlnt | awk '{ print $4 }' | grep -E ':(5432|6432|6380|8790|8989|5050|5052|5540|5542)$')"
+  if [[ "${ID}" == almalinux ]]; then
+    is 'no package of Redgres' '' "$(rpm -qa --qf '%{NAME}\n' 'postgresql*' pgbouncer cloudflared)"
+    try 'dnf still works' dnf -q makecache
+  else
+    is 'no package of Redgres' '' "$(dpkg-query -W -f '${Package} ${db:Status-Status}\n' 'postgresql*' pgbouncer cloudflared 2>/dev/null | awk '$2 == "installed" { print $1 }')"
+    try 'apt still works' apt-get -o DPkg::Lock::Timeout=300 update
+  fi
+  is 'no failed unit' '' "$(systemctl --failed --no-legend --plain | awk '{ print $1 }')"
+}
+
+# For the end of a job that found something.
+trouble() {
+  local unit
+  for unit in $(systemctl --failed --no-legend --plain | awk '{ print $1 }') docker "${pg_unit}" pgbouncer; do
+    [[ "$(systemctl is-active "${unit}")" != active ]] || continue
+    echo "== ${unit}"
+    journalctl --namespace=+redgres -b -u "${unit}" --no-pager -n 60 -o short 2>&1 | ./console.py hide
+  done
+  [[ ! -d /opt/redgres ]] || { echo '== the console'; journalctl --namespace=+redgres -b -u redgres --no-pager -n 40 -o cat 2>&1 | ./console.py hide; }
+}
+
+command="$1"
+shift
+case "${command}" in
+  install) install_it "$@" ;;
+  prepare | host | kernel | selinux | update | rollback | remove | trouble) "${command}" "$@" ;;
+  *) exit 2 ;;
+esac

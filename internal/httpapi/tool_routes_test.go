@@ -161,3 +161,50 @@ func TestPgAdminRevealRejectsDirectory(t *testing.T) {
 		t.Fatalf("directory reveal = %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestToolSessionEndsWithConsoleSession(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		end  func(t *testing.T, h http.Handler, cookie, csrf string)
+	}{
+		{"logout", func(t *testing.T, h http.Handler, cookie, csrf string) {
+			if rec := serve(h, authed(http.MethodPost, "/api/v1/auth/logout", cookie, csrf, "")); rec.Code != http.StatusOK {
+				t.Fatalf("logout = %d", rec.Code)
+			}
+		}},
+		{"password change", func(t *testing.T, h http.Handler, cookie, csrf string) {
+			body := `{"current_password":"` + ownerPassword + `","new_password":"another-owner-secret-42"}`
+			if rec := serve(h, authed(http.MethodPost, "/api/v1/auth/password", cookie, csrf, body)); rec.Code != http.StatusOK {
+				t.Fatalf("password change = %d %s", rec.Code, rec.Body.String())
+			}
+		}},
+		{"new sign-in", func(t *testing.T, h http.Handler, _, _ string) { login(t, h) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, _ := testServer(t, nil)
+			seedOwner(t, srv)
+			srv.cfg.PgAdminURL = "https://pgadmin.example.com"
+			h := srv.Handler()
+			cookie, csrf := login(t, h)
+			rec := serve(h, authed(http.MethodPost, "/api/v1/tools/pgadmin/launch", cookie, csrf, ""))
+			var body struct {
+				LaunchURL string `json:"launch_url"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			_, ticket, _ := strings.Cut(body.LaunchURL, "?ticket=")
+			token, err := srv.ToolStore().Consume(ticket, toolgate.ToolPgAdmin)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !srv.ToolStore().ValidSession(token, toolgate.ToolPgAdmin) {
+				t.Fatal("tool session should work while signed in")
+			}
+			tc.end(t, h, cookie, csrf)
+			if srv.ToolStore().ValidSession(token, toolgate.ToolPgAdmin) {
+				t.Fatal("tool session still works")
+			}
+		})
+	}
+}

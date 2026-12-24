@@ -42,11 +42,116 @@ _redgres_load_install_summary() {
 # Public scripts embed this block between REDGRES_INSTALL_SUMMARY_BEGIN/END markers.
 
 redgres_summary_env_value() {
-  local key="$1" file="${2:-/etc/redgres/redgres.env}" line
-  [[ -f "${file}" ]] || return 0
-  line="$(grep -E "^${key}=" "${file}" 2>/dev/null | tail -n1 || true)"
-  printf '%s' "${line#*=}"
+  redgres_env_value "$1" "${2:-/etc/redgres/redgres.env}"
 }
+
+# REDGRES_FOREIGN_FOLDER_BEGIN
+# For folders that another account can write to: the web process, postgres. It can
+# exchange a file or folder for a link at any moment, also between a check and the
+# use, so root opens nothing there. The account itself does, and a link it planted
+# leads only where it could go anyway. The source is deploy/lib/common.sh; after a
+# change run ./scripts/sync-install-summary-embed.sh
+
+# ARGS: FOLDER. Prints the first account on the way to it that can exchange what
+# follows, and root when only root can.
+redgres_folder_account() {
+  local at='' rest="${1#/}/" kind owner group
+  [[ "$1" == /* ]] || return 1
+  while :; do
+    read -r kind owner group < <(/usr/bin/stat -c '%A %U %G' -- "${at:-/}" 2>/dev/null) || return 1
+    if [[ "${owner}" != root ]]; then
+      printf '%s' "${owner}"
+      return 0
+    fi
+    if [[ "${kind}" == l* ]]; then
+      redgres_folder_account "$(/usr/bin/readlink -f -- "${at}")/${rest%/}"
+      return
+    fi
+    [[ "${kind}" == d* ]] || return 1
+    while [[ "${rest}" == /* ]]; do rest="${rest#/}"; done
+    # In a sticky folder nobody else can exchange a folder of root.
+    if [[ "${kind}" != *[tT] || -z "${rest}" ]]; then
+      [[ "${kind}" != d???????w? ]] || return 1
+      if [[ "${kind}" == d????w* && "${group}" != root ]]; then
+        printf '%s' "${group}"
+        return 0
+      fi
+    fi
+    [[ -n "${rest}" ]] || break
+    at+="/${rest%%/*}"
+    rest="${rest#*/}"
+  done
+  printf 'root'
+}
+
+# ARGS: ACCOUNT COMMAND [ARG...]. No environment of root and, in a session of its
+# own, no way to type into the terminal. Give it an input: other programs of that
+# account can read from the terminal through it.
+redgres_run_as() {
+  local account="$1" group
+  shift
+  if [[ "${EUID}" -ne 0 || "${account}" == root ]]; then
+    "$@"
+    return
+  fi
+  group="$(/usr/bin/id -g -- "${account}" 2>/dev/null)" || return 1
+  (cd / && exec /usr/bin/setsid -w /usr/bin/setpriv --reuid="${account}" --regid="${group}" --clear-groups \
+    /usr/bin/env -i PATH=/usr/bin:/bin "$@")
+}
+
+# ARGS: FILE. Prints a regular file, 1 MB at most. Does not wait for the other end of a pipe.
+redgres_read_file() {
+  local account
+  account="$(redgres_folder_account "${1%/*}")" || return 1
+  redgres_run_as "${account}" /usr/bin/dd "if=$1" bs=64K count=16 iflag=nofollow,nonblock,fullblock status=none </dev/null 2>/dev/null
+}
+
+# ARGS: FILE MODE OWNER[:GROUP]. Stdin becomes FILE, whole or not at all. The owner
+# counts where only root can write; elsewhere the file belongs to who can.
+redgres_write_file() {
+  local file="$1" mode="$2" owner="$3" account why
+  if ! account="$(redgres_folder_account "${file%/*}")"; then
+    printf '%s\n' "${file} was not written: its folder is missing, or anyone can write to it." >&2
+    return 1
+  fi
+  [[ "${EUID}" -eq 0 && "${account}" == root ]] || owner=''
+  # shellcheck disable=SC2016
+  why="$(redgres_run_as "${account}" /bin/bash -c '
+    umask 077
+    next="$(/usr/bin/mktemp "$1.XXXXXX")" || exit 1
+    /usr/bin/cat >"${next}" && { [[ -z "$3" ]] || /usr/bin/chown "$3" "${next}"; } &&
+      /usr/bin/chmod "$2" "${next}" && /usr/bin/mv -fT -- "${next}" "$1" && exit 0
+    /usr/bin/rm -f -- "${next}"
+    exit 1' redgres-write "${file}" "${mode}" "${owner}" 2>&1)" && return 0
+  # In a folder of the web process, it can also write to this output.
+  printf '%s\n' "${file} was not written: $(redgres_plain "${why}")" >&2
+  [[ "${account}" == root ]] ||
+    printf '%s\n' "Its folder is in the hands of ${account}: look there for a folder or a link that does not belong." >&2
+  return 1
+}
+
+# ARGS: TEXT. For everything that another account wrote and root's terminal shows: no
+# control characters, nothing that turns the direction of the text, 300 letters.
+redgres_plain() {
+  printf '%s' "${1:0:300}" | /usr/bin/iconv -c -f UTF-8 -t UTF-8 2>/dev/null | LC_ALL=C /usr/bin/tr -d '\000-\037\177' |
+    LC_ALL=C /usr/bin/sed 's/\xc2[\x80-\x9f]//g; s/\xe2\x80[\xa8-\xae]//g; s/\xe2\x81[\xa6-\xa9]//g' || true
+}
+
+# ARGS: KEY [FILE]. A setting as the service gets it: the last line counts. The web
+# process can write to the file.
+redgres_env_value() {
+  local file="${2:-${REDGRES_ENV_FILE:-/etc/redgres/redgres.env}}" value
+  [[ -f "${file}" ]] || return 0
+  value="$(/usr/bin/head -c 262144 -- "${file}" | /usr/bin/tr -d '\000' | LC_ALL=C grep -a "^$1=" | /usr/bin/tail -n1 || true)"
+  value="$(redgres_plain "${value#*=}")"
+  value="${value#"${value%%[! ]*}"}"
+  value="${value%"${value##*[! ]}"}"
+  if [[ "${value}" == \"*\" || "${value}" == \'*\' ]] && [[ "${#value}" -gt 1 ]]; then
+    value="${value:1:${#value}-2}"
+  fi
+  printf '%s' "${value}"
+}
+# REDGRES_FOREIGN_FOLDER_END
 
 # Domain wizard secret *paths* only. Files are created later by the UI/API.
 redgres_domain_secret_env_defaults() {
@@ -56,20 +161,50 @@ REDGRES_TUNNEL_TOKEN_FILE=/var/lib/redgres/secrets/cloudflared-tunnel-token
 REDGRES_CLOUDFLARE_OAUTH_CLIENT_FILE=/var/lib/redgres/secrets/cloudflare-oauth-client.json
 REDGRES_CLOUDFLARE_OAUTH_TOKEN_FILE=/var/lib/redgres/secrets/cloudflare-oauth-token.json
 REDGRES_CERTBOT_DNS_TOKEN_FILE=/var/lib/redgres/secrets/certbot-dns.ini
+EOF
+  if redgres_tls_helper_installed; then
+    redgres_tls_helper_env_lines
+  fi
+}
+
+# Only the full-stack installer puts the root helper on a host. Without it the
+# app must not queue requests that nothing will ever pick up.
+redgres_tls_helper_env_lines() {
+  cat <<'EOF'
 REDGRES_TLS_ISSUE_REQUEST_FILE=/var/lib/redgres/tls-issue.request
 REDGRES_TLS_ISSUE_RESULT_FILE=/var/lib/redgres-tls/issue.result
 EOF
+}
+
+redgres_tls_helper_installed() {
+  [[ -e "${REDGRES_SYSTEMD_UNIT_DIR:-/etc/systemd/system}/redgres-tls-issue.path" ]]
+}
+
+# An older app-only install wrote the helper paths anyway. Removes only the exact
+# lines Redgres wrote. Returns 0 when it changed the file.
+redgres_drop_tls_helper_env() {
+  local env_file="$1" tmp
+  ! redgres_tls_helper_installed || return 1
+  redgres_tls_helper_env_lines | grep -aFxqf - "${env_file}" || return 1
+  tmp="$(/usr/bin/mktemp "${env_file}.XXXXXX")" || return 1
+  redgres_tls_helper_env_lines | grep -aFxvf - "${env_file}" >"${tmp}" || true
+  /usr/bin/chmod --reference="${env_file}" "${tmp}" 2>/dev/null || /usr/bin/chmod 600 "${tmp}"
+  /usr/bin/chown --reference="${env_file}" "${tmp}" 2>/dev/null || true
+  /usr/bin/mv -fT "${tmp}" "${env_file}"
 }
 
 redgres_env_ensure_lines() {
   local env_file="$1"
   local line key added=0
   [[ -f "${env_file}" ]] || return 1
+  if [[ -s "${env_file}" && "$(tail -c 1 "${env_file}" | wc -l)" -eq 0 ]]; then
+    printf '\n' >>"${env_file}"
+  fi
   while IFS= read -r line || [[ -n "${line}" ]]; do
     [[ -n "${line}" ]] || continue
     key="${line%%=*}"
     [[ -n "${key}" && "${key}" != "${line}" ]] || continue
-    if grep -qE "^${key}=" "${env_file}"; then
+    if grep -aqE "^${key}=" "${env_file}"; then
       continue
     fi
     printf '%s\n' "${line}" >>"${env_file}"
@@ -80,7 +215,7 @@ redgres_env_ensure_lines() {
 
 redgres_migrate_tls_result_path() {
   local env_file="$1" tmp
-  grep -q '^REDGRES_TLS_ISSUE_RESULT_FILE=/var/lib/redgres/tls-issue.result$' "${env_file}" || return 1
+  grep -aq '^REDGRES_TLS_ISSUE_RESULT_FILE=/var/lib/redgres/tls-issue.result$' "${env_file}" || return 1
   tmp="$(mktemp "${env_file}.XXXXXX")" || return 1
   awk '{
     if ($0 == "REDGRES_TLS_ISSUE_RESULT_FILE=/var/lib/redgres/tls-issue.result") {
@@ -95,19 +230,31 @@ redgres_migrate_tls_result_path() {
 }
 
 redgres_ensure_secrets_dir() {
-  local dir="${REDGRES_SECRETS_DIR:-/var/lib/redgres/secrets}"
-  mkdir -p "${dir}"
-  if command -v getent >/dev/null 2>&1 && getent passwd redgres >/dev/null 2>&1; then
-    chown redgres:redgres "${dir}" 2>/dev/null || true
+  local dir="${REDGRES_SECRETS_DIR:-/var/lib/redgres/secrets}" account
+  if [[ -L "${dir}" ]]; then
+    printf '%s\n' "${dir} is a link, and Redgres does not make one. Nothing was changed there." >&2
+    return 1
   fi
-  chmod 700 "${dir}"
+  mkdir -p "${dir%/*}"
+  account="$(redgres_folder_account "${dir%/*}")" || return 1
+  # Not through a link, whatever stands there by now.
+  chown -h redgres:redgres "${dir}" 2>/dev/null || true
+  # shellcheck disable=SC2016
+  if ! redgres_run_as "${account}" /bin/bash -c '/usr/bin/mkdir -p -m 700 "$1" && /usr/bin/chmod 700 "$1"' redgres-secrets "${dir}" </dev/null; then
+    printf '%s\n' "${dir} is not a folder that the user ${account} can use." >&2
+    return 1
+  fi
+  if [[ "${account}" == root ]]; then
+    chown -h redgres:redgres "${dir}" 2>/dev/null || true
+  fi
 }
 
 redgres_ensure_domain_secret_env() {
   local env_file="${1:-/etc/redgres/redgres.env}" changed=0
-  redgres_ensure_secrets_dir
+  redgres_ensure_secrets_dir || true
   [[ -f "${env_file}" ]] || return 1
   redgres_migrate_tls_result_path "${env_file}" && changed=1
+  redgres_drop_tls_helper_env "${env_file}" && changed=1
   redgres_domain_secret_env_defaults | redgres_env_ensure_lines "${env_file}" && changed=1
   [[ "${changed}" -eq 1 ]]
 }
@@ -136,6 +283,40 @@ redgres_bootstrap_login_origin() {
   else
     printf 'http://127.0.0.1:%s' "${port}"
   fi
+}
+
+# Root-only work directory: the installer refuses an archive below /tmp.
+redgres_new_release_workdir() {
+  local RELEASE_JAIL='/var/lib/redgres-release'
+  [[ ! -L "${RELEASE_JAIL}" ]] || die "release jail must not be a symlink"
+  install -d -m 0700 -o root -g root "${RELEASE_JAIL}"
+  mktemp -d "${RELEASE_JAIL}/public.XXXXXX"
+}
+
+redgres_remove_release_workdir() {
+  case "$1" in
+    /var/lib/redgres-release/public.*) rm -rf -- "$1" ;;
+    *) printf '%s\n' 'refusing unsafe release cleanup target' >&2 ;;
+  esac
+}
+
+# Replaces an installed release through the installer packaged in the release:
+# snapshot, health gate, and restore on failure. Public scripts never swap an
+# installed release themselves. The archive must already match SHA256SUMS.
+# ARGS: WORKDIR ASSET REPAIR(0|1)
+redgres_apply_release_transaction() {
+  local workdir="$1" asset="$2" repair="$3" INSTALLER
+  INSTALLER="$(find "${workdir}/extract" -type f -path '*/installer/install.sh' | head -n1)"
+  [[ -n "${INSTALLER}" && -f "${INSTALLER}" ]] || die "release lacks its transactional installer"
+  # The installer subtree is covered by SHA256SUMS. It checks that its own tree
+  # is root-owned and not writable by anyone else.
+  chown -R root:root "${workdir}/extract"
+  chmod -R go-w "${workdir}/extract"
+  REDGRES_DOMAIN_RUNTIME_IF_MANAGED=1 REDGRES_DOMAIN_PACKAGES_OPTIONAL=1 \
+    REDGRES_EXPERT_TOOLS_IF_MANAGED=1 REDGRES_EXPERT_TOOLS_OPTIONAL=1 \
+    REDGRES_UPDATE_REPAIR="${repair}" \
+    /bin/bash -p "${INSTALLER}" update \
+    --non-interactive --release "${workdir}/${asset}"
 }
 
 redgres_assert_github_download_url() {
@@ -172,11 +353,11 @@ redgres_bootstrap_port_open() {
   addr="${1:-$(redgres_summary_env_value REDGRES_BOOTSTRAP_ADDRESS "${env_file}")}"
   port="$(redgres_bootstrap_port "${addr}")"
   if command -v ss >/dev/null; then
-    ss -ltn 2>/dev/null | grep -qE ":${port}\\b"
+    grep -qE ":${port}\\b" <<<"$(ss -ltn 2>/dev/null)"
     return $?
   fi
   if command -v netstat >/dev/null; then
-    netstat -ltn 2>/dev/null | grep -qE ":${port}\\b"
+    grep -qE ":${port}\\b" <<<"$(netstat -ltn 2>/dev/null)"
     return $?
   fi
   return 1
@@ -196,64 +377,65 @@ redgres_bootstrap_public_url() {
   fi
 }
 
+# ARGS: DATABASE QUERY. Prints the first value the query finds in the control state.
+# The web process controls that file, so what this prints is not to be trusted.
+redgres_state_value() {
+  local account
+  [[ -x /usr/bin/python3 ]] || return 1
+  account="$(redgres_folder_account "${1%/*}")" || return 1
+  redgres_run_as "${account}" /usr/bin/timeout 20 /usr/bin/python3 -I - "$1" "$2" 2>/dev/null <<'PY'
+import sqlite3, sys
+
+row = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True).execute(sys.argv[2]).fetchone()
+print(row[0] if row else "")
+PY
+}
+
 redgres_load_console_url() {
-  local sqlite env_file="/etc/redgres/redgres.env" db_path
+  local sqlite env_file="/etc/redgres/redgres.env" url
   sqlite="$(redgres_summary_env_value REDGRES_SQLITE_PATH "${env_file}")"
   [[ -n "${sqlite}" ]] || sqlite="/var/lib/redgres/redgres.db"
   [[ -f "${sqlite}" ]] || return 0
-  command -v python3 >/dev/null || return 0
-  db_path="${sqlite}"
-  printf '%s' "$(python3 - "${db_path}" <<'PY'
-import json, sqlite3, sys
+  url="$(redgres_state_value "${sqlite}" 'SELECT payload FROM domain_deployment WHERE id = 1' |
+    /usr/bin/python3 -I -c '
+import json, sys
 
-db = sys.argv[1]
 try:
-    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-    row = con.execute("SELECT payload FROM domain_deployment WHERE id = 1").fetchone()
-    if not row:
-        raise SystemExit(0)
-    d = json.loads(row[0])
+    d = json.load(sys.stdin)
+    zone = (d.get("zone_name") or "").strip()
+    console = (d.get("console_hostname") or d.get("hostname") or "").strip()
 except Exception:
     raise SystemExit(0)
-
-zone = (d.get("zone_name") or "").strip()
-console = (d.get("console_hostname") or d.get("hostname") or "").strip()
 if not console and zone:
     console = f"console.{zone}"
 if console:
     print(f"https://{console}")
-PY
-)"
+' 2>/dev/null)" || return 0
+  if [[ "${url}" =~ ^https://[A-Za-z0-9.-]+$ ]]; then
+    printf '%s' "${url}"
+  fi
+}
+
+# ARGS: OPT_ROOT OWNER(1 yes, 0 no, -1 unknown)
+redgres_summary_terminal() {
+  if [[ -e "${REDGRES_TERMINAL_DIR:-/var/lib/redgres-terminal}/password.json" ]]; then
+    printf '%s' 'on. It opens with your Redgres password.'
+  elif [[ "$2" -eq 0 ]]; then
+    printf 'off. To use it in the console, create the owner first, then: sudo %s/current/redgres terminal on' "$1"
+  else
+    printf 'off. To use it in the console: sudo %s/current/redgres terminal on' "$1"
+  fi
 }
 
 redgres_owner_configured() {
-  local sqlite env_file="/etc/redgres/redgres.env" db_path count
+  local sqlite env_file="/etc/redgres/redgres.env" count
   sqlite="$(redgres_summary_env_value REDGRES_SQLITE_PATH "${env_file}")"
   [[ -n "${sqlite}" ]] || sqlite="/var/lib/redgres/redgres.db"
   [[ -f "${sqlite}" ]] || return 1
-  if command -v python3 >/dev/null; then
-    db_path="${sqlite}"
-    count="$(python3 - "${db_path}" <<'PY'
-import sqlite3, sys
-
-db = sys.argv[1]
-try:
-    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-    row = con.execute("SELECT COUNT(*) FROM owners").fetchone()
-    print(row[0] if row else 0)
-except Exception:
-    print(0)
-PY
-)"
-    [[ "${count:-0}" -gt 0 ]]
-    return $?
-  fi
-  if command -v sqlite3 >/dev/null; then
-    count="$(sqlite3 "file:${sqlite}?mode=ro" "SELECT COUNT(*) FROM owners;" 2>/dev/null || echo 0)"
-    [[ "${count:-0}" -gt 0 ]]
-    return $?
-  fi
-  return 2
+  [[ -x /usr/bin/python3 ]] || return 2
+  count="$(redgres_state_value "${sqlite}" 'SELECT COUNT(*) FROM owners')" || return 1
+  # Compared as text: bash would run a command that stands in a number.
+  [[ "${count}" =~ ^[1-9][0-9]*$ ]]
 }
 
 redgres_fw_note() {
@@ -423,8 +605,8 @@ redgres_prompt_bootstrap_allow_ip() {
   local input="${REDGRES_BOOTSTRAP_ALLOW_TTY:-/dev/tty}" answer i
   [[ -r "${input}" ]] || return 1
   for i in 1 2 3; do
-    redgres_prompt_say 'First-run console (port 8989) opens only for your current public IP.'
-    redgres_prompt_say 'It closes after Domain & Network confirm. Not opened to the internet.'
+    redgres_prompt_say 'First-run console (port 8989) is limited to the public IP you enter.'
+    redgres_prompt_say 'It closes after Domain & Network confirm. Leave blank three times to skip the limit.'
     if [[ -w /dev/tty ]]; then
       printf '%s' 'Public IP you will browse from: ' >/dev/tty
     else
@@ -457,6 +639,100 @@ redgres_resolve_bootstrap_allow_from() {
   return 1
 }
 
+# Resolves the operator IP once, before anything is written, so the env file and
+# UFW agree and the operator is asked at most once. Empty means unknown.
+redgres_remember_bootstrap_source() {
+  local requested="${REDGRES_BOOTSTRAP_ALLOW_FROM:-}" from
+  [[ "${REDGRES_BOOTSTRAP_SOURCE_RESOLVED:-}" != "1" ]] || return 0
+  from="$(redgres_resolve_bootstrap_allow_from || true)"
+  if [[ -n "${requested}" && "${requested}" != "${from}" ]]; then
+    redgres_fw_note 'REDGRES_BOOTSTRAP_ALLOW_FROM ignored: the installer takes one IP address (no list or CIDR)'
+  fi
+  REDGRES_BOOTSTRAP_ALLOW_FROM="${from}"
+  REDGRES_BOOTSTRAP_SOURCE_RESOLVED=1
+}
+
+# An older release ignores REDGRES_BOOTSTRAP_ALLOW_FROM, so ask the installed
+# binary instead of assuming it checks the source.
+redgres_app_checks_bootstrap_source() {
+  local bin="${1:-/opt/redgres/current/redgres}"
+  [[ -f "${bin}" ]] && grep -aq 'REDGRES_BOOTSTRAP_ALLOW_FROM' "${bin}"
+}
+
+# When the first-run port closes for good. ARGS: TTL (a Go duration, empty for the
+# 30m default) SERVICE_START (as systemd prints it, or empty)
+redgres_bootstrap_closes() {
+  local ttl="${1:-30m}" started="$2" seconds=0 since at='' limit
+  if [[ "${ttl}" =~ ^(([0-9]{1,6})h)?(([0-9]{1,6})m)?(([0-9]{1,6})s)?$ ]]; then
+    seconds=$((10#${BASH_REMATCH[2]:-0} * 3600 + 10#${BASH_REMATCH[4]:-0} * 60 + 10#${BASH_REMATCH[6]:-0}))
+  fi
+  limit="${ttl}"
+  if ((seconds > 0 && seconds % 60 == 0)); then
+    limit="$((seconds / 60)) minutes"
+  fi
+  if ((seconds > 0)) && [[ -n "${started}" ]] && since="$(date -d "${started}" +%s 2>/dev/null)"; then
+    at="$(date -d "@$((since + seconds))" '+%H:%M %Z' 2>/dev/null)" || at=''
+  fi
+  if [[ -n "${at}" ]]; then
+    printf 'at %s, %s after the service started' "${at}" "${limit}"
+  else
+    printf '%s after the service started' "${limit}"
+  fi
+}
+
+redgres_service_started_at() {
+  command -v systemctl >/dev/null 2>&1 || return 0
+  systemctl show redgres.service -p ActiveEnterTimestamp --value 2>/dev/null || true
+}
+
+# The firewall of this host, for messages.
+redgres_firewall_name() {
+  if ! command -v ufw >/dev/null 2>&1 && command -v dnf >/dev/null 2>&1; then
+    printf 'firewalld'
+  else
+    printf 'UFW'
+  fi
+}
+
+# What really limits port 8989 right now. ARGS: ALLOWED_IP FIREWALL(on|off|not installed) APP_CHECKS(0|1)
+redgres_bootstrap_exposure() {
+  local from="$1" state="$2" app_checks="$3" firewall
+  firewall="$(redgres_firewall_name)"
+  if [[ -z "${from}" ]]; then
+    if [[ "${state}" == "on" ]]; then
+      printf 'no allowed IP is set in Redgres; %s is on and decides who can reach port 8989' "${firewall}"
+    else
+      printf 'port 8989 is OPEN to every source until the domain is confirmed (no allowed IP is set, %s %s)' "${firewall}" "${state}"
+    fi
+    return 0
+  fi
+  if [[ "${app_checks}" == "1" ]]; then
+    printf '8989/tcp from %s only (checked by Redgres; %s %s)' "${from}" "${firewall}" "${state}"
+  elif [[ "${state}" == "on" ]]; then
+    printf '8989/tcp from %s only (%s)' "${from}" "${firewall}"
+  else
+    printf 'port 8989 is OPEN to every source until the domain is confirmed (%s %s, and Redgres is not checking for %s)' "${firewall}" "${state}" "${from}"
+  fi
+}
+
+redgres_ufw_state() {
+  if [[ "$(redgres_firewall_name)" == firewalld ]]; then
+    if ! command -v firewall-cmd >/dev/null 2>&1; then
+      printf '%s' 'not installed'
+    elif firewall-cmd --state >/dev/null 2>&1; then
+      printf '%s' 'on'
+    else
+      printf '%s' 'off'
+    fi
+  elif ! command -v ufw >/dev/null 2>&1; then
+    printf '%s' 'not installed'
+  elif grep -q '^Status: active' <<<"$(ufw status 2>/dev/null)"; then
+    printf '%s' 'on'
+  else
+    printf '%s' 'off'
+  fi
+}
+
 redgres_ufw_bootstrap_allow_argv() {
   local from="$1"
   printf 'allow from %s to any port 8989 proto tcp comment redgres-bootstrap' "${from}"
@@ -468,37 +744,48 @@ redgres_ensure_app_identity() {
   [[ -n "${getent}" ]] || return 1
   "${getent}" group redgres >/dev/null || "${groupadd}" --system redgres
   "${getent}" passwd redgres >/dev/null || "${useradd}" --system --gid redgres --home-dir /var/lib/redgres --shell /usr/sbin/nologin redgres
-  mkdir -p /var/lib/redgres /var/lib/redgres/secrets /etc/redgres
-  chown redgres:redgres /var/lib/redgres
-  chmod 750 /var/lib/redgres
+  mkdir -p /var/lib/redgres /etc/redgres
+  redgres_set_state_folder /opt/redgres/current/redgres
+  redgres_ensure_secrets_dir || true
   chown root:redgres /etc/redgres
   chmod 750 /etc/redgres
 }
 
-redgres_restore_pgadmin_master_ownership() {
-  local master='/var/lib/redgres/secrets/pgadmin.master'
-  local hook='/var/lib/redgres/secrets/pgadmin-master-hook'
-  if [[ -f "${master}" && ! -L "${master}" ]]; then
-    chown 5050:redgres "${master}"
-    chmod 640 "${master}"
+# ARGS: BINARY. The containers have their folders inside the one of the web process,
+# and Docker looks the paths up at every start. In a sticky folder of root the web
+# process keeps its own files, but can put nothing else in the place of theirs. A
+# release that does not know this cannot start with it, so it gets its folder back.
+redgres_set_state_folder() {
+  local dir="${REDGRES_VAR_DIR:-/var/lib/redgres}" name
+  [[ -d "${dir}" && ! -L "${dir}" ]] || return 0
+  if ! grep -aq 'sqlite directory of root must be closed to others' "$1" 2>/dev/null ||
+    [[ ! -e "${dir}/redis" && ! -e "${dir}/pgadmin" && ! -e "${dir}/redisinsight" ]]; then
+    chown redgres:redgres "${dir}" 2>/dev/null || true
+    chmod 750 "${dir}"
+    return 0
   fi
-  if [[ -f "${hook}" && ! -L "${hook}" ]]; then
-    chown 5050:redgres "${hook}"
-    chmod 750 "${hook}"
-  fi
+  # In this order: until it belongs to root, the web process can change the mode.
+  chown root:redgres "${dir}" 2>/dev/null || true
+  chmod 1770 "${dir}"
+  # From here on nobody can exchange them, so this look is not too early.
+  for name in redis pgadmin redisinsight; do
+    [[ -e "${dir}/${name}" || -L "${dir}/${name}" ]] || continue
+    if [[ -L "${dir}/${name}" || "$(stat -c '%U' -- "${dir}/${name}")" == redgres ]]; then
+      printf '%s\n' "${dir}/${name} is not the folder the installer made: the web process put it there. Look at it before the containers start again." >&2
+    fi
+  done
 }
 
 redgres_chown_app_state() {
   local db='/var/lib/redgres/redgres.db'
-  chown redgres:redgres /var/lib/redgres 2>/dev/null || true
+  redgres_set_state_folder /opt/redgres/current/redgres
   if [[ -e "${db}" ]]; then
-    chown redgres:redgres "${db}" 2>/dev/null || true
-    chown redgres:redgres "${db}-wal" "${db}-shm" 2>/dev/null || true
+    # Not through a link: the web process can put one here.
+    chown -h redgres:redgres "${db}" 2>/dev/null || true
+    chown -h redgres:redgres "${db}-wal" "${db}-shm" 2>/dev/null || true
   fi
-  if [[ -d /var/lib/redgres/secrets ]]; then
-    chown -R redgres:redgres /var/lib/redgres/secrets
-  fi
-  redgres_restore_pgadmin_master_ownership
+  # What root left there. Never what belongs to a container.
+  find "${REDGRES_SECRETS_DIR:-/var/lib/redgres/secrets}" -mindepth 1 -maxdepth 1 ! -user redgres ! -user 5050 -execdir chown -h redgres:redgres '{}' + 2>/dev/null || true
   if [[ -f /etc/redgres/redgres.env ]]; then
     chown root:redgres /etc/redgres/redgres.env
     chmod 660 /etc/redgres/redgres.env
@@ -606,9 +893,10 @@ redgres_public_adopt_legacy_vault_secret() {
   configured=''
   if [[ -e "${env_file}" || -L "${env_file}" ]]; then
     [[ -f "${env_file}" && ! -L "${env_file}" ]] || return 1
-    configured="$(/usr/bin/grep '^REDGRES_LEGACY_VAULT_SECRET_FILE=' "${env_file}" 2>/dev/null || true)"
+    configured="$(/usr/bin/grep -a '^REDGRES_LEGACY_VAULT_SECRET_FILE=' "${env_file}" 2>/dev/null | /usr/bin/tail -n1 || true)"
+    # The unit of a newer version sets it itself, so the line does nothing.
+    ! /usr/bin/grep -qs 'REDGRES_LEGACY_VAULT_SECRET_FILE=' "${REDGRES_UNIT_PATH:-/etc/systemd/system/redgres.service}" || configured=''
   fi
-  [[ "${configured}" != *$'\n'* ]] || return 1
   if [[ ! -e "${manifest}" && ! -L "${manifest}" ]]; then
     [[ -z "${configured}" ]] && return 0
     return 1
@@ -667,6 +955,13 @@ redgres_public_adopt_legacy_vault_secret() {
   /usr/bin/rm -f "${manifest}" || return 1
 }
 
+# A journal of its own for redgres.service (ADR-018), for a version that reads it.
+# No release has the one without the other. ARGS: BINARY
+redgres_app_unit_journal_line() {
+  [[ -x "$1" && "$("$1" help 2>&1 || true)" == *'logs tidy'* ]] || return 0
+  printf 'LogNamespace=redgres\n'
+}
+
 redgres_app_unit_body() {
   local binary_path="$1"
   local vault_credential='' runtime_prelude='' exec_start="ExecStart=/usr/bin/env REDGRES_ENVIRONMENT=production REDGRES_LEGACY_VAULT_SECRET_FILE= ${binary_path} serve"
@@ -674,8 +969,9 @@ redgres_app_unit_body() {
   local vault_marker='/etc/redgres/secrets/legacy-vault-secret.managed'
   if redgres_public_vault_source_ready "${vault_source}" "${vault_marker}"; then
     vault_credential='LoadCredential=legacy-vault-secret:/etc/redgres/secrets/legacy-vault-secret'
+    # Not %d here: Ubuntu 22.04 has systemd 249, which does not know it.
     if redgres_public_binary_supports_systemd_vault_credential "${binary_path}"; then
-      exec_start="ExecStart=/usr/bin/env REDGRES_ENVIRONMENT=production REDGRES_LEGACY_VAULT_SECRET_FILE=%d/legacy-vault-secret ${binary_path} serve"
+      exec_start="ExecStart=/usr/bin/env REDGRES_ENVIRONMENT=production REDGRES_LEGACY_VAULT_SECRET_FILE=\${CREDENTIALS_DIRECTORY}/legacy-vault-secret ${binary_path} serve"
     else
       runtime_prelude=$'RuntimeDirectory=redgres-vault\nRuntimeDirectoryMode=0700\nExecStartPre=/usr/bin/install -m 0600 %d/legacy-vault-secret /run/redgres-vault/legacy-vault-secret'
       exec_start="ExecStart=/usr/bin/env REDGRES_ENVIRONMENT=production REDGRES_LEGACY_VAULT_SECRET_FILE=/run/redgres-vault/legacy-vault-secret ${binary_path} serve"
@@ -692,6 +988,7 @@ Type=simple
 User=redgres
 Group=redgres
 UMask=0077
+$(redgres_app_unit_journal_line "${binary_path}")
 EnvironmentFile=-/etc/redgres/redgres.env
 ${vault_credential}
 ${runtime_prelude}
@@ -709,110 +1006,148 @@ WantedBy=multi-user.target
 EOF
 }
 
-redgres_upgrade_pgadmin_master() {
-  local secrets='/var/lib/redgres/secrets'
-  local master="${secrets}/pgadmin.master"
-  local hook="${secrets}/pgadmin-master-hook"
-  local yml='/etc/redgres/expert-tools-compose.yml'
-  local pg_image ri_image need_rewrite=0
-  mkdir -p "${secrets}"
-  if [[ ! -f "${master}" || -L "${master}" ]]; then
-    umask 077
-    dd if=/dev/urandom bs=24 count=1 status=none | base64 | tr -d '\n' >"${master}"
-    printf '\n' >>"${master}"
-  fi
-  cat >"${hook}" <<'EOF'
-#!/bin/sh
-set -eu
-f=/run/redgres/pgadmin.master
-[ -f "$f" ] || exit 1
-[ ! -L "$f" ] || exit 1
-IFS= read -r key <"$f" || true
-[ -n "$key" ] || exit 1
-printf '%s' "$key"
-EOF
-  redgres_restore_pgadmin_master_ownership
-  if [[ -f /etc/redgres/redgres.env ]] && ! grep -qE '^REDGRES_PGADMIN_MASTER_PASSWORD_FILE=' /etc/redgres/redgres.env; then
-    printf '%s\n' 'REDGRES_PGADMIN_MASTER_PASSWORD_FILE=/var/lib/redgres/secrets/pgadmin.master' >>/etc/redgres/redgres.env
-  fi
-  [[ -f "${yml}" ]] || return 0
-  if grep -q 'MASTER_PASSWORD_REQUIRED' "${yml}"; then
-    need_rewrite=1
-  fi
-  if ! grep -q 'pgadmin.master:/run/redgres/pgadmin.master:ro' "${yml}"; then
-    need_rewrite=1
-  fi
-  if ! grep -q 'pgadmin-master-hook:/pgadmin4/redgres-master-hook:ro' "${yml}"; then
-    need_rewrite=1
-  fi
-  if ! grep -q 'MASTER_PASSWORD_HOOK' "${yml}"; then
-    need_rewrite=1
-  fi
-  if [[ -d /var/lib/redgres/pgadmin ]]; then
-    log "${YELLOW}Note: existing pgAdmin volume may still prompt for a master password until recreated (${BOLD}/var/lib/redgres/pgadmin${NC}${YELLOW}).${NC}"
-  fi
-  [[ "${need_rewrite}" -eq 1 ]] || return 0
-  pg_image="$(awk '/^[[:space:]]*image:[[:space:]]*dpage\/pgadmin4:/ { print $2; exit }' "${yml}")"
-  ri_image="$(awk '/^[[:space:]]*image:[[:space:]]*redis\/redisinsight:/ { print $2; exit }' "${yml}")"
-  [[ -n "${pg_image}" ]] || pg_image='dpage/pgadmin4:9.17@sha256:2f4ce946ddf8360680d7eff4eaba1d91859eb6b4003e6623bad5c63a322c2f4d'
-  [[ -n "${ri_image}" ]] || ri_image='redis/redisinsight:3.8.0@sha256:b5e19ee240abef6edb435871b90ff8a210995422e8e018ab61c0339d318a1f84'
-  cat >"${yml}" <<EOF
-services:
-  pgadmin:
-    image: ${pg_image}
-    container_name: redgres-pgadmin
-    restart: unless-stopped
-    env_file:
-      - /var/lib/redgres/secrets/pgadmin-compose.env
-    environment:
-      PGADMIN_CONFIG_AUTHENTICATION_SOURCES: "['webserver']"
-      PGADMIN_CONFIG_WEBSERVER_AUTO_CREATE_USER: "True"
-      PGADMIN_CONFIG_WEBSERVER_REMOTE_USER: "'X-Forwarded-User'"
-      PGADMIN_CONFIG_MASTER_PASSWORD_HOOK: "'/pgadmin4/redgres-master-hook'"
-    ports:
-      - "127.0.0.1:5052:80"
-    volumes:
-      - /var/lib/redgres/pgadmin:/var/lib/pgadmin
-      - /var/lib/redgres/secrets/pgadmin.master:/run/redgres/pgadmin.master:ro
-      - /var/lib/redgres/secrets/pgadmin-master-hook:/pgadmin4/redgres-master-hook:ro
-  redisinsight:
-    image: ${ri_image}
-    container_name: redgres-redisinsight
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:5542:5540"
-    volumes:
-      - /var/lib/redgres/redisinsight:/data
-EOF
-  chmod 644 "${yml}"
-}
-
 redgres_write_app_unit() {
   local binary_path="$1" unit_path="${2:-/etc/systemd/system/redgres.service}"
-  redgres_public_adopt_legacy_vault_secret || die 'legacy vault migration requires root authorization: stage the exact existing bytes as root:root 0600 under trusted ancestors, point legacy-vault-secret.adopt at that copy, and retry (docs/CONFIGURATION.md)'
+  redgres_public_adopt_legacy_vault_secret || die 'legacy vault migration requires root authorization: stage the exact existing bytes as root:root 0600 under trusted ancestors, point legacy-vault-secret.adopt at that copy, and retry (docs/CONFIGURATION.md). If this server never had one, delete the line REDGRES_LEGACY_VAULT_SECRET_FILE from /etc/redgres/redgres.env instead'
   mkdir -p "$(dirname "${unit_path}")"
-  redgres_app_unit_body "${binary_path}" >"${unit_path}"
+  # Beside, then renamed: a power failure must not leave an empty unit.
+  redgres_app_unit_body "${binary_path}" >"${unit_path}.next" &&
+    /usr/bin/sync "${unit_path}.next" && /usr/bin/mv -fT -- "${unit_path}.next" "${unit_path}"
 }
 
-redgres_install_bootstrap_ufw_helper() {
-  mkdir -p /usr/libexec/redgres /etc/systemd/system
-  cat >/usr/libexec/redgres/bootstrap-ufw-remove.sh <<'EOF'
+# REDGRES_BOOTSTRAP_UFW_HELPER_BEGIN
+# Copy of deploy/systemd/bootstrap-ufw-remove.sh. Edit that file, then run
+# ./scripts/sync-install-summary-embed.sh
+redgres_bootstrap_ufw_helper_body() {
+  cat <<'REDGRES_BOOTSTRAP_UFW_HELPER'
 #!/bin/bash
+# Removes every UFW or firewalld rule for the first-run console port 8989, then proves
+# none remain. Root only: redgres-bootstrap-ufw-remove.path starts it when the app
+# writes the request file. Rules for other ports are never touched.
 set -euo pipefail
 umask 077
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
-if command -v ufw >/dev/null 2>&1; then
-  i=0
-  while [[ "${i}" -lt 20 ]]; do
-    rule="$(ufw status numbered 2>/dev/null | grep -E '8989' | head -1 | grep -oE '[[:space:]]*[0-9]+' | tr -d ' ' || true)"
-    [[ -n "${rule}" ]] || break
-    ufw --force delete "${rule}" 2>/dev/null || break
-    i=$((i + 1))
-  done
-  ufw delete allow 8989/tcp 2>/dev/null || true
+export LC_ALL=C
+
+if [[ "${EUID}" -ne 0 ]]; then
+  printf '%s\n' 'bootstrap-ufw-remove: root is required; nothing was changed' >&2
+  exit 1
 fi
-rm -f /var/lib/redgres/bootstrap-ufw-remove.requested
-EOF
+
+state_dir=/var/lib/redgres
+request="${state_dir}/bootstrap-ufw-remove.requested"
+failed="${state_dir}/bootstrap-ufw-remove.failed"
+
+fail() {
+  printf 'bootstrap-ufw-remove: %s\n' "$1" >&2
+  # Renaming the request stops the path unit from retrying in a loop.
+  if [[ -e "${request}" || -L "${request}" ]]; then
+    rm -rf -- "${failed}"
+    mv -fT -- "${request}" "${failed}" || true
+  fi
+  exit 1
+}
+
+# First matching rule number. Only the destination ("To") column counts, so
+# 18989, an address, a source port, or a comment containing 8989 is no match.
+first_rule_number() {
+  awk '
+    /^\[ *[0-9]+\] / {
+      number = $0
+      sub(/^\[ */, "", number)
+      sub(/\].*/, "", number)
+      to = $0
+      sub(/^\[ *[0-9]+\] +/, "", to)
+      if (!match(to, / +(ALLOW|DENY|REJECT|LIMIT)( |$)/)) next
+      to = substr(to, 1, RSTART - 1)
+      count = split(to, word, / +/)
+      for (i = 1; i <= count; i++) {
+        if (word[i] == "8989" || word[i] == "8989/tcp" || word[i] == "8989/udp") {
+          print number
+          exit
+        }
+      }
+    }'
+}
+
+# An inactive UFW lists no numbered rules but would apply the saved ones as soon
+# as it is enabled, so those are removed by their own specification.
+first_saved_rule() {
+  awk '
+    /^ufw / {
+      sub(/^ufw /, "")
+      if ($1 == "route") next
+      sub(/ comment .*$/, "")
+      count = split($0, word, / +/)
+      after_to = 0
+      for (i = 1; i <= count; i++) {
+        if (word[i] == "from") after_to = 0
+        if (word[i] == "to") after_to = 1
+        if ((word[i] == "port" && after_to && word[i + 1] == "8989") ||
+            (index($0, " from ") == 0 && index($0, " to ") == 0 && word[i] ~ /^8989(\/(tcp|udp))?$/)) {
+          print
+          exit
+        }
+      }
+    }'
+}
+
+if command -v ufw >/dev/null 2>&1; then
+  for ((round = 0; ; round++)); do
+    status="$(ufw status numbered 2>/dev/null)" || fail 'ufw status failed'
+    if grep -q '^Status: inactive' <<<"${status}"; then
+      saved="$(ufw show added 2>/dev/null)" || fail 'ufw show added failed'
+      rule="$(first_saved_rule <<<"${saved}")"
+      read -r -a spec <<<"${rule}"
+      delete=(delete "${spec[@]}")
+    else
+      rule="$(first_rule_number <<<"${status}")"
+      delete=(delete "${rule}")
+    fi
+    [[ -n "${rule}" ]] || break
+    (( round < 200 )) || fail 'port 8989 rules remain after 200 deletions'
+    ufw --force "${delete[@]}" >/dev/null 2>&1 || fail 'ufw refused to delete a port 8989 rule'
+  done
+fi
+
+# Every open port and rich rule for 8989 as "ZONE<tab>OPTION<tab>VALUE".
+firewalld_rules() {
+  awk '
+    /^[^ \t]/ { zone = $1 }
+    $1 == "ports:" { for (i = 2; i <= NF; i++) if ($i ~ /^8989\//) print zone "\t--remove-port\t" $i }
+    $1 == "rule" && / port port="8989" protocol=/ { sub(/^[ \t]+/, ""); print zone "\t--remove-rich-rule\t" $0 }'
+}
+
+# ARGS: COMMAND [OPTION]
+close_in_firewalld() {
+  local all rules zone option value
+  all="$("$@" --list-all-zones 2>/dev/null)" || fail 'firewalld did not list its zones'
+  rules="$(firewalld_rules <<<"${all}")"
+  [[ -n "${rules}" ]] || return 0
+  while IFS=$'\t' read -r zone option value; do
+    "$@" --zone="${zone}" "${option}=${value}" >/dev/null 2>&1 || fail 'firewalld refused to delete a port 8989 rule'
+  done <<<"${rules}"
+  all="$("$@" --list-all-zones 2>/dev/null)" || fail 'firewalld did not list its zones'
+  [[ -z "$(firewalld_rules <<<"${all}")" ]] || fail 'port 8989 rules remain in firewalld'
+}
+
+if command -v firewall-cmd >/dev/null 2>&1; then
+  if firewall-cmd --state >/dev/null 2>&1; then
+    close_in_firewalld firewall-cmd
+    close_in_firewalld firewall-cmd --permanent
+  else
+    close_in_firewalld firewall-offline-cmd
+  fi
+fi
+
+rm -rf -- "${request}" "${failed}"
+REDGRES_BOOTSTRAP_UFW_HELPER
+}
+# REDGRES_BOOTSTRAP_UFW_HELPER_END
+
+redgres_install_bootstrap_ufw_helper() {
+  mkdir -p /usr/libexec/redgres /etc/systemd/system
+  redgres_bootstrap_ufw_helper_body >/usr/libexec/redgres/bootstrap-ufw-remove.sh
   chmod 0755 /usr/libexec/redgres/bootstrap-ufw-remove.sh
   chown root:root /usr/libexec/redgres/bootstrap-ufw-remove.sh 2>/dev/null || true
   cat >/etc/systemd/system/redgres-bootstrap-ufw-remove.service <<'EOF'
@@ -837,27 +1172,72 @@ WantedBy=multi-user.target
 EOF
   if command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload || true
-    systemctl enable --now redgres-bootstrap-ufw-remove.path >/dev/null 2>&1 || true
+    systemctl enable --now redgres-bootstrap-ufw-remove.path >/dev/null 2>&1 ||
+      printf '%s\n' 'redgres-bootstrap-ufw-remove.path did not start; see: systemctl status redgres-bootstrap-ufw-remove.path' >&2
   fi
 }
 
-redgres_ufw_restrict_bootstrap() {
-  local from=""
-  if ! command -v ufw >/dev/null 2>&1; then
-    redgres_fw_note 'ufw: not installed; bootstrap :8989 is not source-restricted'
+# The number marks the rule as ours: firewalld has no comments. ARGS: IP
+redgres_firewalld_bootstrap_rule() {
+  local family=ipv4
+  [[ "$1" != *:* ]] || family=ipv6
+  printf 'rule priority="8989" family="%s" source address="%s" port port="8989" protocol="tcp" accept' "${family}" "$1"
+}
+
+# In the zone that the connection of this address comes in by. ARGS: IP
+redgres_firewalld_restrict_bootstrap() {
+  local from="$1" rule device zone=''
+  if ! command -v firewall-cmd >/dev/null 2>&1; then
+    redgres_fw_note 'firewalld: not installed; no firewall rule limits port 8989'
     return 0
   fi
-  from="$(redgres_resolve_bootstrap_allow_from || true)"
   if [[ -z "${from}" ]]; then
-    redgres_fw_note 'ufw: operator source IP unknown; not opening 8989 to the world'
+    redgres_fw_note 'firewalld: operator source IP unknown; no 8989 rule added'
+    return 0
+  fi
+  rule="$(redgres_firewalld_bootstrap_rule "${from}")"
+  if ! firewall-cmd --state >/dev/null 2>&1; then
+    if firewall-offline-cmd --add-rich-rule="${rule}" >/dev/null 2>&1; then
+      redgres_fw_note "firewalld: not running, so it limits nothing; saved an allow rule for ${from} to 8989 for when it is"
+      return 0
+    fi
+  else
+    device="$(ip -o route get "${from}" 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p')"
+    [[ -z "${device}" ]] || zone="$(firewall-cmd --get-zone-of-interface="${device}" 2>/dev/null)" || zone=''
+    [[ -n "${zone}" ]] || zone="$(firewall-cmd --get-default-zone 2>/dev/null)" || zone=''
+    # No --reload: it would drop what others set only for now.
+    if [[ -n "${zone}" ]] && firewall-cmd --permanent --zone="${zone}" --add-rich-rule="${rule}" >/dev/null 2>&1 &&
+      firewall-cmd --zone="${zone}" --add-rich-rule="${rule}" >/dev/null 2>&1; then
+      redgres_fw_note "firewalld: allow 8989/tcp from ${from} only (zone ${zone})"
+      return 0
+    fi
+  fi
+  redgres_fw_note 'firewalld: failed to add source-restricted 8989 rule'
+  return 1
+}
+
+redgres_ufw_restrict_bootstrap() {
+  local from
+  redgres_remember_bootstrap_source
+  from="${REDGRES_BOOTSTRAP_ALLOW_FROM}"
+  if [[ "$(redgres_firewall_name)" == firewalld ]]; then
+    redgres_firewalld_restrict_bootstrap "${from}"
+    return
+  fi
+  if ! command -v ufw >/dev/null 2>&1; then
+    redgres_fw_note 'ufw: not installed; no firewall rule limits port 8989'
+    return 0
+  fi
+  if [[ -z "${from}" ]]; then
+    redgres_fw_note 'ufw: operator source IP unknown; no 8989 rule added'
     return 0
   fi
   # Never `ufw allow 8989/tcp` (that is 0.0.0.0/0).
-  if ufw allow from "${from}" to any port 8989 proto tcp comment 'redgres-bootstrap'; then
-    if ufw status 2>/dev/null | grep -q '^Status: active'; then
+  if ufw allow from "${from}" to any port 8989 proto tcp comment 'redgres-bootstrap' >/dev/null 2>&1; then
+    if grep -q '^Status: active' <<<"$(ufw status 2>/dev/null)"; then
       redgres_fw_note "ufw: allow 8989/tcp from ${from} only"
     else
-      redgres_fw_note "ufw: inactive; queued allow from ${from} to 8989 (enable UFW or a cloud firewall to enforce)"
+      redgres_fw_note "ufw: inactive, so it limits nothing; saved an allow rule for ${from} to 8989 for when it is enabled"
     fi
   else
     redgres_fw_note 'ufw: failed to add source-restricted 8989 rule'
@@ -870,15 +1250,90 @@ redgres_install_bootstrap_firewall() {
   redgres_ufw_restrict_bootstrap || true
 }
 
+# Terminal and Logs of the console need two root helpers. Their units come with
+# the release; an older release has none. ARGS: DEPLOY_DIR
+redgres_install_console_helpers() {
+  local dir="$1"
+  [[ -f "${dir}/lib/helper_units.sh" ]] || return 0
+  (
+    script_dir="${dir}"
+    # shellcheck disable=SC1091
+    source "${dir}/lib/common.sh"
+    # shellcheck disable=SC1091
+    source "${dir}/lib/app_install.sh"
+    # shellcheck disable=SC1091
+    source "${dir}/lib/helper_units.sh"
+    redgres_sync_helper_units /opt/redgres/current/redgres
+  )
+}
+
 # print_install_summary VERSION CHANNEL [MODE]
 # CHANNEL: stable | dev | upgrade
 # MODE: unchanged (dev only — already on this version, restarted)
+redgres_missing_connections() {
+  local key missing=''
+  for key in REDGRES_POSTGRES_HOST REDGRES_POSTGRES_DATABASE REDGRES_POSTGRES_USER REDGRES_POSTGRES_PASSWORD_FILE REDGRES_REDIS_ADMIN_URL_FILE; do
+    [[ -n "$(redgres_env_value "${key}" "${1:-/etc/redgres/redgres.env}")" ]] || missing+=" ${key}"
+  done
+  printf '%s' "${missing# }"
+}
+
+# ARGS: VERSION [ENV_FILE]. In place of the summary: nothing here is finished yet.
+redgres_print_missing_connections() {
+  local env_file="${2:-/etc/redgres/redgres.env}"
+  printf '\n  \033[0;33m\033[1mRedgres %s is installed, but it does NOT run yet.\033[0m\n' "$1"
+  printf '  It needs a PostgreSQL 17 or 18 and a Redis 8.2 or 8.8, and this installer brings neither.\n'
+  printf '  Not set in %s: %s\n\n' "${env_file}" "$(redgres_missing_connections "${env_file}")"
+  cat <<EOF
+  You have no PostgreSQL and Redis for it? Install everything, as root (sudo -i). That takes over what is here:
+
+    umask 022; cd && git clone https://github.com/SSujitX/redgres.git && cd redgres && ./deploy/install.sh
+
+  You have both? PostgreSQL must accept TLS.
+  This way has a limit: only the command above sets up the password vault. Without it the console shows
+  your databases, but cannot create or copy one, nor show or change its password.
+
+  1. A PostgreSQL user for the console. It may create databases and users, and is not a superuser.
+     This asks for its new password:
+
+    sudo -u postgres createuser --pwprompt --createdb --createrole redgres_admin
+
+  2. Two files that only Redgres can read. The first holds that password, the second one line
+     like redis://default:PASSWORD@127.0.0.1:6379/0 (rediss:// when Redis is on another server):
+
+    sudo install -o redgres -g redgres -m 600 /dev/null /etc/redgres/postgres.pass
+    sudo install -o redgres -g redgres -m 600 /dev/null /etc/redgres/redis.url
+    sudo nano /etc/redgres/postgres.pass
+    sudo nano /etc/redgres/redis.url
+
+  3. These lines in ${env_file}, with your values:
+
+    REDGRES_POSTGRES_HOST=127.0.0.1
+    REDGRES_POSTGRES_PORT=5432
+    REDGRES_POSTGRES_DATABASE=postgres
+    REDGRES_POSTGRES_USER=redgres_admin
+    REDGRES_POSTGRES_PASSWORD_FILE=/etc/redgres/postgres.pass
+    REDGRES_REDIS_ADMIN_URL_FILE=/etc/redgres/redis.url
+
+  4. The owner of the console, then the start. The last command answers "status":"ok" when it runs:
+
+    sudo /opt/redgres/current/redgres create-owner --username admin --sqlite-path /var/lib/redgres/redgres.db
+    sudo systemctl enable --now redgres
+    curl -fsS http://127.0.0.1:8790/api/v1/healthz
+
+  It does not answer? The reason: sudo journalctl --namespace=+redgres -u redgres -n 20
+  Then open $(redgres_env_value REDGRES_BASE_URL "${env_file}") within 30 minutes after the start.
+
+EOF
+}
+
 redgres_print_install_summary() {
   local version="$1" channel="${2:-stable}" mode="${3:-}"
   local listen pub boot_url console_url health_ok="" svc="" owner_ok=0 bport
   local opt="/opt/redgres" etc_dir="/etc/redgres" env_file="/etc/redgres/redgres.env"
-  local healthz="http://127.0.0.1:8790/api/v1/healthz"
+  local healthz="http://127.0.0.1:8790/api/v1/healthz" domain_step=' → Domain & Network for hostnames' sqlite
 
+  sqlite="$(redgres_summary_env_value REDGRES_SQLITE_PATH "${env_file}")"
   listen="$(redgres_summary_env_value REDGRES_ADDRESS "${env_file}")"
   [[ -n "${listen}" ]] || listen="127.0.0.1:8790"
   pub="$(redgres_public_ipv4)"
@@ -936,7 +1391,7 @@ redgres_print_install_summary() {
 
   if [[ "${channel}" == "stable" ]]; then
     printf '  \033[2mScope:\033[0m control-plane binary only — PostgreSQL, Redis, PgBouncer, and Docker are \033[1mnot\033[0m installed by this script.\n'
-    printf '  \033[2mFull stack wizard:\033[0m in development — preview with \033[1mgit clone\033[0m + \033[1mdeploy/install.sh --non-interactive --dry-run\033[0m (see docs/INSTALLER_SPEC.md).\n'
+    printf '  \033[2mFull stack:\033[0m on a fresh Ubuntu, Debian or AlmaLinux server, \033[1mgit clone\033[0m as root and run \033[1m./deploy/install.sh\033[0m to also install PostgreSQL and Redis (add --dry-run to preview).\n'
     printf '\n'
   elif [[ "${channel}" == "upgrade" ]]; then
     printf '  \033[2mScope:\033[0m application binary upgraded — config and SQLite preserved; PostgreSQL/Redis data only if installed separately.\n'
@@ -976,21 +1431,45 @@ redgres_print_install_summary() {
   fi
 
   if [[ "${baddr}" == 0.0.0.0:* || "${baddr}" == [::]:* ]]; then
-    printf '  \033[0;33mBootstrap\033[0m  Open the printed URL, then finish Domain & Network to close :8989.\n'
+    local allow_from app_checks=0
+    allow_from="$(redgres_summary_env_value REDGRES_BOOTSTRAP_ALLOW_FROM "${env_file}")"
+    if redgres_app_checks_bootstrap_source "${opt}/current/redgres"; then
+      app_checks=1
+    fi
+    if redgres_bootstrap_port_open; then
+      printf '  \033[0;33mBootstrap\033[0m  Open the printed URL now. Port %s closes for good %s.\n' "${bport}" \
+        "$(redgres_bootstrap_closes "$(redgres_summary_env_value REDGRES_BOOTSTRAP_TTL "${env_file}")" "$(redgres_service_started_at)")"
+    elif [[ -e "$(dirname "${sqlite:-/var/lib/redgres/redgres.db}")/bootstrap.closed" ]]; then
+      printf '  \033[0;33mBootstrap\033[0m  Port %s is closed for good.\n' "${bport}"
+    fi
+    printf '  \033[0;33mWay back in\033[0m ssh -L 8790:127.0.0.1:8790 root@%s  then open http://127.0.0.1:8790 on your own computer\n' "${pub:-SERVER}"
+    printf '  \033[0;33mAccess\033[0m     %s\n' "$(redgres_bootstrap_exposure "${allow_from}" "$(redgres_ufw_state)" "${app_checks}")"
+    printf '             Change the IP: REDGRES_BOOTSTRAP_ALLOW_FROM in %s, then systemctl restart redgres (and allow it in %s if on).\n' "${env_file}" "$(redgres_firewall_name)"
   fi
 
-  printf '  \033[2mDomain & TLS:\033[0m System → Domain & Network in the console.\n'
+  if redgres_tls_helper_installed; then
+    printf '  \033[2mDomain & TLS:\033[0m Server → Domain & Network in the console.\n'
+  else
+    domain_step=''
+    printf '  \033[0;33mDomain\033[0m     This install has no tunnel connector (cloudflared) and no certificate helper.\n'
+    printf '             Domain & Network can create the DNS records, tunnel, and Access apps at Cloudflare, but the\n'
+    printf '             hostnames will not reach this server and it cannot issue or renew certificates.\n'
+    printf '             For a working domain use the full stack: git clone, then ./deploy/install.sh as root.\n'
+  fi
   printf '\n'
   if [[ "${owner_ok}" -eq 1 ]]; then
-    printf '  \033[1mNext\033[0m       sign in at bootstrap URL → change password if prompted → Domain & Network for hostnames.\n'
+    printf '  \033[1mNext\033[0m       sign in at bootstrap URL → change password if prompted%s.\n' "${domain_step}"
   elif [[ "${owner_ok}" -eq -1 ]]; then
     printf '  \033[1mNext\033[0m       sign in at bootstrap URL (or create owner if this is a fresh host).\n'
   else
     printf '  \033[1mNext\033[0m       create owner:\n'
     printf '    %s/current/redgres create-owner --username admin --sqlite-path /var/lib/redgres/redgres.db\n' "${opt}"
-    printf '  \033[2mThen\033[0m       sign in at bootstrap URL → configure PostgreSQL/Redis in Settings → Domain & Network for hostnames.\n'
+    printf '  \033[2mThen\033[0m       sign in at bootstrap URL%s.\n' "${domain_step}"
   fi
   printf '\n'
+  if [[ -f /etc/systemd/system/redgres-terminal.socket ]]; then
+    printf '  \033[1mTerminal\033[0m   %s\n\n' "$(redgres_summary_terminal "${opt}" "${owner_ok}")"
+  fi
   printf '  \033[2mLoopback:\033[0m http://%s  (tunnel origin — not public)\n' "${listen}"
   case "${channel}" in
     dev) printf '  \033[2mChannel:\033[0m install-dev.sh  ·  stable: install.sh / upgrade.sh\n' ;;
@@ -1005,7 +1484,7 @@ REDGRES_INSTALL_SUMMARY
 _redgres_load_install_summary
 
 wait_for_healthz() {
-  redgres_wait_for_healthz "${HEALTHZ}" 20 || die "API check failed after install (check journalctl -u redgres)"
+  redgres_wait_for_healthz "${HEALTHZ}" 20 || die "API check failed after install (check journalctl --namespace=+redgres -u redgres)"
 }
 
 print_summary() {
@@ -1021,10 +1500,11 @@ write_unit() {
 }
 
 ensure_env_file() {
-  mkdir -p "${ETC_ROOT}" "${VAR_ROOT}/secrets"
+  mkdir -p "${ETC_ROOT}"
   redgres_ensure_app_identity
   if [[ ! -f "${ETC_ROOT}/redgres.env" ]]; then
     ORIGIN="$(redgres_bootstrap_login_origin 8989)"
+    redgres_remember_bootstrap_source
     cat >"${ETC_ROOT}/redgres.env" <<EOF
 REDGRES_ENVIRONMENT=development
 REDGRES_ADDRESS=127.0.0.1:8790
@@ -1032,6 +1512,7 @@ REDGRES_BOOTSTRAP_ADDRESS=0.0.0.0:8989
 REDGRES_BASE_URL=${ORIGIN}
 REDGRES_SQLITE_PATH=/var/lib/redgres/redgres.db
 REDGRES_COOKIE_SECURE=false
+REDGRES_BOOTSTRAP_ALLOW_FROM=${REDGRES_BOOTSTRAP_ALLOW_FROM}
 REDGRES_BOOTSTRAP_UFW_REMOVE_CMD=/usr/libexec/redgres/bootstrap-ufw-remove.sh
 EOF
     redgres_domain_secret_env_defaults >>"${ETC_ROOT}/redgres.env"
@@ -1064,8 +1545,14 @@ install_build_local() {
   ensure_env_file
   write_unit
   systemctl daemon-reload
+  if [[ -n "$(redgres_missing_connections "${ETC_ROOT}/redgres.env")" ]]; then
+    redgres_print_missing_connections "${VERSION}" "${ETC_ROOT}/redgres.env"
+    exit 1
+  fi
   systemctl enable redgres.service >/dev/null 2>&1 || true
   systemctl restart redgres.service
+  redgres_install_console_helpers "${WORKDIR}/src/deploy" ||
+    log "  ${YELLOW}Terminal, Logs, Updates and database access of the console were not set up.${NC}"
   wait_for_healthz
   print_summary "${VERSION}"
 }

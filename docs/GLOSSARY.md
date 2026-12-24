@@ -7,7 +7,9 @@
 - **Direct PostgreSQL** — client connection to PostgreSQL on 5432.
 - **Pooled PostgreSQL** — client connection through PgBouncer on 6432.
 - **Project role/user** — least-privilege PostgreSQL login associated with a project database.
-- **Redis ACL user** — Redis identity with password hashes, command permissions, and key patterns. `redis-admin` means ACL administration; `redis-insight` means RedisInsight data exploration.
+- **Redis ACL user** — Redis identity with password hashes, command permissions, and key patterns. In names of the code and the API, `redis-admin` means ACL administration and `redis-insight` the program Redis Insight.
+- **Empty** — remove every row and keep the table; `TRUNCATE` in SQL, `truncate` in routes and audit actions.
+- **Delete a database** — remove it with everything in it; `DROP DATABASE` in SQL, `drop` in audit actions.
 - **Preset** — versioned explicit Redis command list for a supported workload.
 - **Protected resource** — database, role, or Redis user Redgres must never mutate through ordinary workflows.
 - **Vault** — legacy `database_console_vault` PostgreSQL database holding Fernet-encrypted project passwords.
@@ -18,7 +20,19 @@
 - **DNS-only** — Cloudflare DNS record that resolves directly to the server; traffic is not HTTP-proxied by Cloudflare.
 - **One-time credential** — secret returned on create/rotate and not persistently recoverable from Redgres (Redis).
 - **Revealable credential** — PostgreSQL project secret intentionally encrypted in the vault and returned only by explicit reveal. pgAdmin login from the server password file uses the same UI pattern.
-- **Expert tool** — optional pgAdmin or RedisInsight instance. Opened from the signed-in Redgres UI via a one-time launch ticket; not a standalone Redgres session.
+- **Expert tool** — optional pgAdmin or Redis Insight instance. Opened from its own page in the console, **pgAdmin** or **Redis Insight**, via a one-time launch ticket; not a standalone Redgres session.
+- **Terminal** — a root shell on this server, shown in the console. It opens with the **owner password**, not with a Linux account password, after root turned it on with `redgres terminal on`.
+- **Root helper** — a process started by systemd as root for one job the web process may not do: `redgres-terminal` runs the shell, `redgres-logs` reads the logs, `redgres-logs-tidy` shortens them, `redgres-access` opens PostgreSQL to other computers and closes it again, `redgres-care` looks after the server, `redgres-backup` makes the backups, `redgres-tls-issue` gets the certificates, `redgres-bootstrap-ufw-remove` closes the setup port.
+- **Live stats** — how busy this server is, measured by Redgres itself and kept for one hour in memory ([ADR-020](decisions/ADR-020-live-stats-and-server-care.md)). Not the figures of Redis on Overview.
+- **System updates** — updates of the packages of the operating system, PostgreSQL, PgBouncer and Docker included. An **upgrade** is always the one of Redgres itself.
+- **Look** — finding out what could be updated or removed. It changes nothing on the server but its lists of packages.
+- **Plan** — the exact versions and files that the last look found. An update or a clean-up names it; if the server has changed since, nothing happens.
+- **Clean-up** — removing what can be fetched again or what nobody reads: downloaded packages, unused packages, old images, crash reports. On Live stats it is **Free up space**, which can also give back the memory that holds copies of files. Never databases, backups, logs or settings.
+- **Log source** — one log the console can show, from the fixed list in [API.md](API.md).
+- **API key** — a secret that lets a script or an AI assistant use the API instead of the owner's session, with chosen capabilities and an end ([ADR-017](decisions/ADR-017-api-keys-and-mcp.md)). Not the Cloudflare API token, and not a Redis key.
+- **MCP** — Model Context Protocol, the way AI assistants call tools. Redgres offers its API as tools at `/mcp`.
+- **Capability** — a named right such as `postgres.read`. The owner's session has all of them, an API key those it was made with.
+- **Service token** — Cloudflare Access' own pair of ID and secret for programs. A client outside the server needs one besides the API key.
 - **Tool gate** — loopback reverse proxy in `redgres serve` that consumes a launch ticket and then proxies the expert-tool container.
 - **RPO** — maximum accepted data loss measured in time.
 - **RTO** — target time to restore service.

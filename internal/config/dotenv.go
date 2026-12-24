@@ -7,7 +7,43 @@ import (
 	"strings"
 )
 
+// ApplyEnvFile loads the REDGRES_ entries of the service environment file for a
+// command started outside the service. Existing variables win, a missing file
+// is not an error, and every other name in the file is ignored.
+func ApplyEnvFile(path string) error {
+	_, err := loadDotEnvFile(path)
+	return err
+}
+
+// InstalledSQLitePath is where the installed service keeps its state, for a
+// command that somebody types without options. envPath is the environment file of
+// the service. Nothing else in it is used: the web process can write that file.
+func InstalledSQLitePath(envPath string) (string, error) {
+	const key = "REDGRES_SQLITE_PATH"
+	if path := os.Getenv(key); path != "" {
+		return path, nil
+	}
+	path := ProductionStateDirectory + "/redgres.db"
+	_, err := scanDotEnvFile(envPath, func(name, value string) error {
+		if name == key && value != "" {
+			path = value // the last one counts, as for systemd
+		}
+		return nil
+	})
+	return path, err
+}
+
 func loadDotEnvFile(path string) (bool, error) {
+	return scanDotEnvFile(path, func(key, value string) error {
+		if _, exists := os.LookupEnv(key); exists {
+			return nil
+		}
+		return os.Setenv(key, value)
+	})
+}
+
+// scanDotEnvFile calls each for every REDGRES_ entry. It reports whether there is a file.
+func scanDotEnvFile(path string, each func(key, value string) error) (bool, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -37,10 +73,7 @@ func loadDotEnvFile(path string) (bool, error) {
 			continue
 		}
 		value = unquoteDotEnvValue(strings.TrimSpace(value))
-		if _, exists := os.LookupEnv(key); exists {
-			continue
-		}
-		if err := os.Setenv(key, value); err != nil {
+		if err := each(key, value); err != nil {
 			return false, fmt.Errorf("dotenv: line %d: cannot apply entry", lineNo)
 		}
 	}

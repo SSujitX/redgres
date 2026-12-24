@@ -21,29 +21,51 @@ var allowedMetadataKeys = map[string]map[string]struct{}{
 	"owner.logout":                keySet("username"),
 	"owner.replace":               keySet("previous_username", "username"),
 	"owner.password_change":       keySet("username"),
-	"redis.user.create":           keySet("username", "preset", "key_pattern", "queue_kind"),
-	"redis.user.update":           keySet("username", "preset", "key_pattern", "queue_kind"),
-	"redis.user.enable":           keySet("username"),
-	"redis.user.disable":          keySet("username"),
-	"redis.user.rotate":           keySet("username"),
-	"redis.user.delete":           keySet("username"),
+	"redis.user.create":           keySet("username", "preset", "key_pattern", "queue_kind", "persisted"),
+	"redis.user.update":           keySet("username", "preset", "key_pattern", "queue_kind", "persisted"),
+	"redis.user.enable":           keySet("username", "persisted"),
+	"redis.user.disable":          keySet("username", "persisted"),
+	"redis.user.rotate":           keySet("username", "persisted"),
+	"redis.user.delete":           keySet("username", "persisted"),
+	"redis.keys.update":           keySet("type", "set", "removed"),
+	"redis.keys.expire":           keySet("type"),
+	"redis.keys.delete":           keySet("requested", "deleted"),
+	"postgres.access":             keySet("address", "sources", "reason"),
 	"postgres.database.create":    keySet("database", "owner"),
 	"postgres.credential.reveal":  keySet("database", "owner"),
 	"postgres.credential.rotate":  keySet("database", "owner"),
 	"postgres.database.duplicate": keySet("database", "owner", "source", "operation_id"),
 	"postgres.rows.delete":        keySet("database", "schema", "table", "deleted"),
+	"postgres.rows.update":        keySet("database", "schema", "table", "updated", "columns"),
+	"postgres.rows.insert":        keySet("database", "schema", "table", "inserted", "columns"),
+	"postgres.table.truncate":     keySet("database", "schema", "table"),
 	"postgres.database.truncate":  keySet("database", "truncated", "total_tables"),
 	"postgres.database.drop":      keySet("database", "owner", "dropped_role"),
 	"domain.token.set":            keySet("configured"),
-	"domain.apply":                keySet("zone", "hostname_count"),
-	"domain.access.allow":         keySet("email_count"),
+	"domain.apply":                keySet("zone", "hostname_count", "replaced_count", "leftover_count"),
+	"domain.access.allow":         keySet("email_count", "leftover_count"),
 	"domain.confirm_reachable":    keySet("bootstrap_closed"),
-	"domain.disconnect":           keySet("zone"),
+	"domain.disconnect":           keySet("zone", "root_copy_removed"),
 	"domain.oauth.client":         keySet("configured"),
 	"domain.oauth.connect":        keySet("configured"),
 	"domain.tls.issue":            keySet("hostname_count"),
 	"domain.manual.apply":         keySet("instruction_count"),
 	"domain.manual.access":        keySet("confirmed"),
+	"settings.change":             keySet("allowed"),
+	"settings.storage":            keySet("from", "to"),
+	"server.update":               keySet("databases", "updated", "failed"),
+	"server.clean":                keySet("removed", "freed", "freed_memory", "failed"),
+	"server.restart":              keySet("failed"),
+	"server.reboot":               keySet("failed"),
+	"server.upgrade":              keySet("failed"),
+	"terminal.open":               keySet("resumed"),
+	"terminal.end":                keySet(),
+	"terminal.password":           keySet(),
+	"apikey.create":               keySet("name", "capabilities", "expires_at"),
+	"apikey.delete":               keySet("name"),
+	"apikey.use":                  keySet("name"),
+	"apikey.many_addresses":       keySet("name"),
+	"apikey.refused":              keySet("name", "capability"),
 	"tools.launch":                keySet("tool"),
 	"tools.pgadmin.reveal":        keySet("tool"),
 }
@@ -70,6 +92,44 @@ func (s Store) Record(actor, action, target, outcome, requestID, clientIP string
 
 func RecordTx(tx *sql.Tx, actor, action, target, outcome, requestID, clientIP string, metadata map[string]any) error {
 	return record(tx, actor, action, target, outcome, requestID, clientIP, metadata)
+}
+
+// RecordOnce is Record for something that is found again and again: it records nothing
+// when the request has an event with this action, target and outcome already.
+func (s Store) RecordOnce(actor, action, target, outcome, requestID, clientIP string, metadata map[string]any) error {
+	var known bool
+	err := s.DB.QueryRow(`SELECT EXISTS (SELECT 1 FROM audit_events WHERE request_id IS ? AND action = ? AND target = ? AND outcome = ?)`,
+		nullIfEmpty(requestID), action, target, outcome).Scan(&known)
+	if err != nil || known {
+		return err
+	}
+	return s.Record(actor, action, target, outcome, requestID, clientIP, metadata)
+}
+
+// NoAnswer is the outcome of work that a job of root does and that nobody knows the
+// end of. "success" or "failure" can still follow.
+const NoAnswer = "no_answer"
+
+const recordAgain = `INSERT INTO audit_events (actor, action, target, outcome, request_id, client_ip, metadata, created_at)
+	SELECT actor, action, target, ?, request_id, client_ip, metadata, ? FROM audit_events AS begun WHERE outcome = 'started' AND `
+
+// End records how work ended that was recorded as "started" under this request ID,
+// with the same actor, target and metadata. It can be called again and again: work
+// has one end. Without a start nothing is recorded.
+func (s Store) End(action, requestID, outcome string) error {
+	_, err := s.DB.Exec(recordAgain+`request_id = ? AND action = ? AND NOT EXISTS (SELECT 1 FROM audit_events
+		WHERE request_id = begun.request_id AND action = begun.action AND outcome NOT IN ('started', ?)) LIMIT 1`,
+		outcome, time.Now().UTC().Format(time.RFC3339Nano), requestID, action, NoAnswer)
+	return err
+}
+
+// EndUnanswered records NoAnswer once for all work of this action that has no end,
+// except the request that still waits for one.
+func (s Store) EndUnanswered(action, waiting string) error {
+	_, err := s.DB.Exec(recordAgain+`action = ? AND request_id <> ? AND NOT EXISTS (SELECT 1 FROM audit_events
+		WHERE request_id = begun.request_id AND action = begun.action AND outcome <> 'started')`,
+		NoAnswer, time.Now().UTC().Format(time.RFC3339Nano), action, waiting)
+	return err
 }
 
 type executor interface {

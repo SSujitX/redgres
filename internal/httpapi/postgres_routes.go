@@ -2,22 +2,28 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
 	"time"
-	"unicode/utf8"
 
-	"github.com/SSujitX/redgres/internal/auth"
+	"github.com/SSujitX/redgres/internal/changes"
 	"github.com/SSujitX/redgres/internal/postgresadmin"
 	"github.com/go-chi/chi/v5"
 )
 
-const postgresCreateTimeout = 30 * time.Second
-const postgresRotateTimeout = 30 * time.Second
-const postgresDuplicateTimeout = 30 * time.Second
-const postgresRowsDeleteTimeout = 30 * time.Second
+// Handler bounds plus the detached work that may follow them (outcome checks,
+// compensation, vault save, post-drop cleanup) stay below 90 seconds, inside the
+// response budget of longRequest.
+const postgresCreateTimeout = 45 * time.Second
+const postgresRotateTimeout = 45 * time.Second
+const postgresRowsDeleteTimeout = 75 * time.Second
+
+// The duplicate POST only validates and enqueues. It is not a long request, so
+// it must answer before the ordinary 30 second write timeout.
+const postgresDuplicateTimeout = 20 * time.Second
 const postgresRowsDeleteOffMessage = "Row delete is turned off."
 const postgresRowsDeleteConfirmMessage = "Type the exact table name to confirm deletion"
 const postgresRowsDeletePKValuesMessage = "Select between 1 and 500 primary key values."
@@ -27,17 +33,22 @@ const postgresRotateVaultUnsyncedMessage = "The PostgreSQL password was changed 
 const postgresDuplicateInProgressMessage = "A database duplicate is already in progress."
 const postgresDuplicateIsolationMessage = "The source database ownership or CONNECT ACL changed during duplicate. The clone was rolled back."
 const postgresDuplicateSameNameMessage = "The copy must use a new database name."
-const postgresTruncateTimeout = 30 * time.Second
-const postgresTruncateOffMessage = "Truncate is turned off."
-const postgresTruncateConfirmMessage = "Type the exact database name to confirm truncate"
-const postgresTruncateInProgressMessage = "A truncate is already in progress."
-const postgresTruncateTableListMessage = "Table list is truncated. Truncate cannot run."
-const postgresDropTimeout = 30 * time.Second
-const postgresDropOffMessage = "Drop is turned off."
-const postgresDropConfirmMessage = "Type the exact database name to confirm drop"
-const postgresDropInProgressMessage = "A drop is already in progress."
-const postgresDropRoleFailedMessage = "The database was dropped but the project role could not be removed."
-const postgresDropVaultFailedMessage = "The database and role were dropped but the vault row could not be removed."
+const postgresTruncateTimeout = 75 * time.Second
+const postgresTruncateOffMessage = "Emptying tables is turned off."
+const postgresTruncateConfirmMessage = "Type the exact database name to confirm"
+const postgresTruncateInProgressMessage = "The tables are already being emptied."
+const postgresTruncateTableListMessage = "This database has more tables than Redgres can list, so it cannot empty them all at once."
+const postgresDropTimeout = 50 * time.Second
+
+// postgresBackupVerifyTimeout leaves time inside postgresDropTimeout to re-read
+// the target and end its sessions after the artifact was hashed.
+const postgresBackupVerifyTimeout = 45 * time.Second
+const postgresDropOffMessage = "Deleting databases is turned off."
+const postgresDropConfirmMessage = "Type the exact database name to confirm"
+const postgresDropInProgressMessage = "The database is already being deleted."
+const postgresDropUnfinishedMessage = "PostgreSQL is still deleting this database and will finish on its own. It cannot be undone. Refresh the list in a few minutes."
+const postgresDropRoleFailedMessage = "The database was deleted, but its user could not be removed."
+const postgresDropVaultFailedMessage = "The database and its user were deleted, but the saved password could not be removed."
 
 type postgresListBody struct {
 	postgresadmin.ListResult
@@ -63,8 +74,8 @@ func (s *Server) handlePostgresDatabases(w http.ResponseWriter, r *http.Request)
 }
 
 type postgresCreateRequest struct {
-	Database string `json:"database"`
-	Owner    string `json:"owner"`
+	Database string `json:"database" jsonschema:"Name of the new database: letters, digits and underscores"`
+	Owner    string `json:"owner" jsonschema:"Name of the new role that owns it"`
 }
 
 func (s *Server) handlePostgresDatabasesCreate(w http.ResponseWriter, r *http.Request) {
@@ -88,15 +99,15 @@ func (s *Server) handlePostgresDatabasesCreate(w http.ResponseWriter, r *http.Re
 		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, msg, fields)
 		return
 	}
-	policy := postgresadmin.NewPolicy(s.cfg)
+	policy := postgresadmin.NewPolicy(s.liveConfig())
 	if policy.DatabaseDenied(body.Database) || policy.OwnerDenied(body.Owner) {
 		s.writeError(w, r, http.StatusForbidden, CodeProtectedResource, "This PostgreSQL name is protected")
 		return
 	}
-	sess := sessionFrom(r)
+	actor := actorFrom(r)
 	meta := map[string]any{"database": body.Database, "owner": body.Owner}
 	if s.postgres == nil {
-		_ = s.audit.Record(sess.Username, "postgres.database.create", body.Database, "failure", requestID(r), requestClientIP(r), meta)
+		_ = s.audit.Record(actor, "postgres.database.create", body.Database, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
 		return
 	}
@@ -111,22 +122,9 @@ func (s *Server) handlePostgresDatabasesCreate(w http.ResponseWriter, r *http.Re
 		Username: created.Owner,
 		Password: created.Password,
 		OneTime:  false,
+		URLs:     s.postgresPlace(r.Context()).urls(created.Owner, created.Password, created.Database),
 	}
-	var urls postgresRevealURLs
-	if s.cfg.PostgresPublicHost != "" && s.cfg.PostgresDirectPort != "" {
-		if u, urlErr := postgresadmin.ProjectConnectionURL(s.cfg.PostgresPublicHost, s.cfg.PostgresDirectPort, created.Owner, created.Password, created.Database); urlErr == nil {
-			urls.Direct = u
-		}
-	}
-	if s.cfg.PostgresPublicHost != "" && s.cfg.PostgresPooledPort != "" {
-		if u, urlErr := postgresadmin.ProjectConnectionURL(s.cfg.PostgresPublicHost, s.cfg.PostgresPooledPort, created.Owner, created.Password, created.Database); urlErr == nil {
-			urls.Pooled = u
-		}
-	}
-	if urls.Direct != "" || urls.Pooled != "" {
-		cred.URLs = &urls
-	}
-	if err := s.audit.Record(sess.Username, "postgres.database.create", created.Database, "success", requestID(r), requestClientIP(r), map[string]any{"database": created.Database, "owner": created.Owner}); err != nil {
+	if err := s.audit.Record(actor, "postgres.database.create", created.Database, "success", requestID(r), requestClientIP(r), map[string]any{"database": created.Database, "owner": created.Owner}); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
 		return
 	}
@@ -159,6 +157,7 @@ type postgresConnectionBody struct {
 	postgresadmin.Connection
 	MaskedDirectURL string `json:"masked_direct_url,omitempty"`
 	MaskedPooledURL string `json:"masked_pooled_url,omitempty"`
+	Reach           reach  `json:"reach,omitempty"`
 	RequestID       string `json:"request_id"`
 }
 
@@ -179,15 +178,11 @@ func (s *Server) handlePostgresConnection(w http.ResponseWriter, r *http.Request
 	}
 	body := postgresConnectionBody{Connection: conn, RequestID: requestID(r)}
 	if conn.SavedCredential.Status == "present" {
-		if s.cfg.PostgresPublicHost != "" && s.cfg.PostgresDirectPort != "" {
-			if u, urlErr := postgresadmin.MaskedProjectConnectionURL(s.cfg.PostgresPublicHost, s.cfg.PostgresDirectPort, conn.Owner, conn.Database); urlErr == nil {
-				body.MaskedDirectURL = u
-			}
-		}
-		if s.cfg.PostgresPublicHost != "" && s.cfg.PostgresPooledPort != "" {
-			if u, urlErr := postgresadmin.MaskedProjectConnectionURL(s.cfg.PostgresPublicHost, s.cfg.PostgresPooledPort, conn.Owner, conn.Database); urlErr == nil {
-				body.MaskedPooledURL = u
-			}
+		place := s.postgresPlace(r.Context())
+		body.Reach = place.reach
+		body.MaskedDirectURL, _ = postgresadmin.MaskedProjectConnectionURL(place.host, place.direct, conn.Owner, conn.Database)
+		if place.pooled != "" {
+			body.MaskedPooledURL, _ = postgresadmin.MaskedProjectConnectionURL(place.host, place.pooled, conn.Owner, conn.Database)
 		}
 	}
 	s.writeJSON(w, r, http.StatusOK, body)
@@ -201,6 +196,7 @@ type postgresRevealResource struct {
 type postgresRevealURLs struct {
 	Direct string `json:"direct,omitempty"`
 	Pooled string `json:"pooled,omitempty"`
+	Reach  reach  `json:"reach" jsonschema:"server when the addresses work for programs on this server only, network when other computers can use them"`
 }
 
 type postgresRevealCredential struct {
@@ -235,24 +231,11 @@ func (s *Server) handlePostgresConnectionReveal(w http.ResponseWriter, r *http.R
 		Username: revealed.Owner,
 		Password: revealed.Password,
 		OneTime:  false,
+		URLs:     s.postgresPlace(r.Context()).urls(revealed.Owner, revealed.Password, revealed.Database),
 	}
-	var urls postgresRevealURLs
-	if s.cfg.PostgresPublicHost != "" && s.cfg.PostgresDirectPort != "" {
-		if u, urlErr := postgresadmin.ProjectConnectionURL(s.cfg.PostgresPublicHost, s.cfg.PostgresDirectPort, revealed.Owner, revealed.Password, revealed.Database); urlErr == nil {
-			urls.Direct = u
-		}
-	}
-	if s.cfg.PostgresPublicHost != "" && s.cfg.PostgresPooledPort != "" {
-		if u, urlErr := postgresadmin.ProjectConnectionURL(s.cfg.PostgresPublicHost, s.cfg.PostgresPooledPort, revealed.Owner, revealed.Password, revealed.Database); urlErr == nil {
-			urls.Pooled = u
-		}
-	}
-	if urls.Direct != "" || urls.Pooled != "" {
-		cred.URLs = &urls
-	}
-	sess := sessionFrom(r)
+	actor := actorFrom(r)
 	meta := map[string]any{"database": revealed.Database, "owner": revealed.Owner}
-	if err := s.audit.Record(sess.Username, "postgres.credential.reveal", revealed.Database, "success", requestID(r), requestClientIP(r), meta); err != nil {
+	if err := s.audit.Record(actor, "postgres.credential.reveal", revealed.Database, "success", requestID(r), requestClientIP(r), meta); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
 		return
 	}
@@ -264,7 +247,7 @@ func (s *Server) handlePostgresConnectionReveal(w http.ResponseWriter, r *http.R
 }
 
 type postgresRotateRequest struct {
-	Confirmation string `json:"confirmation"`
+	Confirmation string `json:"confirmation" jsonschema:"The name of the database again, to confirm"`
 }
 
 func (s *Server) handlePostgresCredentialsRotate(w http.ResponseWriter, r *http.Request) {
@@ -282,10 +265,10 @@ func (s *Server) handlePostgresCredentialsRotate(w http.ResponseWriter, r *http.
 		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, postgresRotateConfirmMessage, map[string]string{"confirmation": "invalid"})
 		return
 	}
-	sess := sessionFrom(r)
+	actor := actorFrom(r)
 	meta := map[string]any{"database": name}
 	if s.postgres == nil {
-		_ = s.audit.Record(sess.Username, "postgres.credential.rotate", name, "failure", requestID(r), requestClientIP(r), meta)
+		_ = s.audit.Record(actor, "postgres.credential.rotate", name, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
 		return
 	}
@@ -295,7 +278,7 @@ func (s *Server) handlePostgresCredentialsRotate(w http.ResponseWriter, r *http.
 	if err != nil {
 		var unsynced postgresadmin.VaultUnsynced
 		if errors.As(err, &unsynced) {
-			_ = s.audit.Record(sess.Username, "postgres.credential.rotate", unsynced.Database, "failure", requestID(r), requestClientIP(r), map[string]any{"database": unsynced.Database, "owner": unsynced.Owner})
+			_ = s.audit.Record(actor, "postgres.credential.rotate", unsynced.Database, "failure", requestID(r), requestClientIP(r), map[string]any{"database": unsynced.Database, "owner": unsynced.Owner})
 		}
 		s.writePostgresError(w, r, err)
 		return
@@ -304,22 +287,9 @@ func (s *Server) handlePostgresCredentialsRotate(w http.ResponseWriter, r *http.
 		Username: rotated.Owner,
 		Password: rotated.Password,
 		OneTime:  false,
+		URLs:     s.postgresPlace(r.Context()).urls(rotated.Owner, rotated.Password, rotated.Database),
 	}
-	var urls postgresRevealURLs
-	if s.cfg.PostgresPublicHost != "" && s.cfg.PostgresDirectPort != "" {
-		if u, urlErr := postgresadmin.ProjectConnectionURL(s.cfg.PostgresPublicHost, s.cfg.PostgresDirectPort, rotated.Owner, rotated.Password, rotated.Database); urlErr == nil {
-			urls.Direct = u
-		}
-	}
-	if s.cfg.PostgresPublicHost != "" && s.cfg.PostgresPooledPort != "" {
-		if u, urlErr := postgresadmin.ProjectConnectionURL(s.cfg.PostgresPublicHost, s.cfg.PostgresPooledPort, rotated.Owner, rotated.Password, rotated.Database); urlErr == nil {
-			urls.Pooled = u
-		}
-	}
-	if urls.Direct != "" || urls.Pooled != "" {
-		cred.URLs = &urls
-	}
-	if err := s.audit.Record(sess.Username, "postgres.credential.rotate", rotated.Database, "success", requestID(r), requestClientIP(r), map[string]any{"database": rotated.Database, "owner": rotated.Owner}); err != nil {
+	if err := s.audit.Record(actor, "postgres.credential.rotate", rotated.Database, "success", requestID(r), requestClientIP(r), map[string]any{"database": rotated.Database, "owner": rotated.Owner}); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
 		return
 	}
@@ -353,57 +323,9 @@ func (s *Server) handlePostgresTables(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, r, http.StatusOK, postgresTablesBody{TableListResult: result, RequestID: requestID(r)})
 }
 
-type postgresRowsBody struct {
-	postgresadmin.RowPage
-	RequestID string `json:"request_id"`
-}
-
 type postgresSecurityBody struct {
 	postgresadmin.SecurityOverview
 	RequestID string `json:"request_id"`
-}
-
-func (s *Server) handlePostgresRows(w http.ResponseWriter, r *http.Request) {
-	database, err := decodePathIdentifier(chi.URLParam(r, "db"))
-	if err != nil {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid database name")
-		return
-	}
-	schema, err := decodePathIdentifier(chi.URLParam(r, "schema"))
-	if err != nil {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid schema name")
-		return
-	}
-	table, err := decodePathIdentifier(chi.URLParam(r, "table"))
-	if err != nil {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid table name")
-		return
-	}
-	q := r.URL.Query().Get("q")
-	if utf8.RuneCountInString(q) > postgresadmin.MaxRowQueryRunes {
-		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "Query is too long", map[string]string{"q": "too_long"})
-		return
-	}
-	offset, ok := parseOptionalInt(r.URL.Query().Get("offset"), 0)
-	if !ok {
-		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "Invalid offset", map[string]string{"offset": "invalid"})
-		return
-	}
-	limit, ok := parseOptionalInt(r.URL.Query().Get("limit"), 0)
-	if !ok {
-		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "Invalid limit", map[string]string{"limit": "invalid"})
-		return
-	}
-	if s.postgres == nil {
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
-		return
-	}
-	result, err := s.postgres.Rows(r.Context(), database, schema, table, q, offset, limit)
-	if err != nil {
-		s.writePostgresError(w, r, err)
-		return
-	}
-	s.writeJSON(w, r, http.StatusOK, postgresRowsBody{RowPage: result, RequestID: requestID(r)})
 }
 
 type postgresPrimaryKeyBody struct {
@@ -412,19 +334,8 @@ type postgresPrimaryKeyBody struct {
 }
 
 func (s *Server) handlePostgresPrimaryKey(w http.ResponseWriter, r *http.Request) {
-	database, err := decodePathIdentifier(chi.URLParam(r, "db"))
-	if err != nil {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid database name")
-		return
-	}
-	schema, err := decodePathIdentifier(chi.URLParam(r, "schema"))
-	if err != nil {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid schema name")
-		return
-	}
-	table, err := decodePathIdentifier(chi.URLParam(r, "table"))
-	if err != nil {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid table name")
+	database, schema, table, ok := s.tablePath(w, r)
+	if !ok {
 		return
 	}
 	if s.postgres == nil {
@@ -443,9 +354,33 @@ func (s *Server) handlePostgresPrimaryKey(w http.ResponseWriter, r *http.Request
 }
 
 type postgresRowsDeleteRequest struct {
-	TableConfirmation string `json:"table_confirmation"`
-	OwnerPassword     string `json:"owner_password"`
-	PrimaryKeyValues  []any  `json:"primary_key_values"`
+	TableConfirmation string        `json:"table_confirmation" jsonschema:"The name of the table again, to confirm"`
+	OwnerPassword     string        `json:"owner_password"`
+	PrimaryKeyValues  []rowKeyValue `json:"primary_key_values,omitempty" jsonschema:"Values of a primary key of one column, 1 to 500. Send either this or refs"`
+	Refs              []string      `json:"refs,omitempty" jsonschema:"References from the answer that listed the rows, 1 to 500. A row that changed since then is not deleted"`
+}
+
+// rowKeyValue keeps a JSON scalar as its exact text. Decoding numbers to
+// float64 would round large keys and address another row.
+type rowKeyValue struct {
+	text  string
+	valid bool
+}
+
+func (v *rowKeyValue) UnmarshalJSON(raw []byte) error {
+	*v = rowKeyValue{}
+	switch raw[0] {
+	case '"':
+		if err := json.Unmarshal(raw, &v.text); err != nil {
+			return err
+		}
+	case 'n', '{', '[':
+		return nil
+	default: // number, true, false
+		v.text = string(raw)
+	}
+	v.valid = true
+	return nil
 }
 
 type postgresRowsDeleteResponse struct {
@@ -454,23 +389,12 @@ type postgresRowsDeleteResponse struct {
 }
 
 func (s *Server) handlePostgresRowsDelete(w http.ResponseWriter, r *http.Request) {
-	if !s.cfg.FeaturePostgresRowDelete {
+	if !s.changeAllowed(changes.RowDelete) {
 		s.writeError(w, r, http.StatusForbidden, CodeForbidden, postgresRowsDeleteOffMessage)
 		return
 	}
-	database, err := decodePathIdentifier(chi.URLParam(r, "db"))
-	if err != nil {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid database name")
-		return
-	}
-	schema, err := decodePathIdentifier(chi.URLParam(r, "schema"))
-	if err != nil {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid schema name")
-		return
-	}
-	table, err := decodePathIdentifier(chi.URLParam(r, "table"))
-	if err != nil {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid table name")
+	database, schema, table, ok := s.tablePath(w, r)
+	if !ok {
 		return
 	}
 	var body postgresRowsDeleteRequest
@@ -482,53 +406,46 @@ func (s *Server) handlePostgresRowsDelete(w http.ResponseWriter, r *http.Request
 		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, postgresRowsDeleteConfirmMessage, map[string]string{"table_confirmation": "invalid"})
 		return
 	}
-	if !validRowDeletePKValues(body.PrimaryKeyValues) {
-		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, postgresRowsDeletePKValuesMessage, map[string]string{"primary_key_values": "invalid"})
+	if body.Refs != nil && body.PrimaryKeyValues != nil {
+		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, postgresRowsDeleteOneKindMessage, map[string]string{"refs": "invalid"})
 		return
 	}
-	sess := sessionFrom(r)
-	meta := postgresRowsDeleteMeta(database, schema, table)
-	clientIP := requestClientIP(r)
-	if err := auth.Reauthenticate(s.db, sess.Username, body.OwnerPassword, clientIP, time.Now().UTC()); err != nil {
-		switch {
-		case errors.Is(err, auth.ErrRateLimited):
-			w.Header().Set("Retry-After", strconv.Itoa(int(auth.RateLimitRemaining(err).Seconds())+1))
-			_ = s.audit.Record(sess.Username, "postgres.rows.delete", database, "failure", requestID(r), clientIP, meta)
-			s.writeError(w, r, http.StatusTooManyRequests, CodeRateLimited, reauthLimitedMessage)
-			return
-		case errors.Is(err, auth.ErrReauthRequired):
-			_ = s.audit.Record(sess.Username, "postgres.rows.delete", database, "failure", requestID(r), clientIP, meta)
-			s.writeError(w, r, http.StatusForbidden, CodeReauthRequired, "Owner password is incorrect")
-			return
-		default:
-			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
+	var remove func(ctx context.Context) (int64, error)
+	if body.Refs != nil {
+		refs, ok := parseRowRefs(body.Refs, postgresadmin.MaxRowDeleteValues)
+		if !ok {
+			s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, postgresRowsDeleteRefsMessage, map[string]string{"refs": "invalid"})
 			return
 		}
+		remove = func(ctx context.Context) (int64, error) {
+			return s.postgres.DeleteRowVersions(ctx, database, schema, table, refs)
+		}
+	} else {
+		keys, ok := rowDeleteKeys(body.PrimaryKeyValues)
+		if !ok {
+			s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, postgresRowsDeletePKValuesMessage, map[string]string{"primary_key_values": "invalid"})
+			return
+		}
+		remove = func(ctx context.Context) (int64, error) {
+			return s.postgres.DeleteRows(ctx, database, schema, table, keys)
+		}
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), postgresRowsDeleteTimeout)
-	defer cancel()
-	if s.postgres == nil {
-		_ = s.audit.Record(sess.Username, "postgres.rows.delete", database, "failure", requestID(r), requestClientIP(r), meta)
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
+	meta := postgresTableMeta(database, schema, table)
+	if !s.reauthenticate(w, r, body.OwnerPassword, "postgres.rows.delete", database, meta) {
 		return
 	}
-	deleted, err := s.postgres.DeleteRows(ctx, database, schema, table, body.PrimaryKeyValues)
-	if err != nil {
-		_ = s.audit.Record(sess.Username, "postgres.rows.delete", database, "failure", requestID(r), requestClientIP(r), meta)
-		s.writePostgresError(w, r, err)
-		return
+	var deleted int64
+	if s.changeTable(w, r, "postgres.rows.delete", database, meta, postgresRowsDeleteTimeout, func(ctx context.Context) (map[string]any, error) {
+		var err error
+		deleted, err = remove(ctx)
+		return map[string]any{"deleted": deleted}, err
+	}) {
+		s.writeJSON(w, r, http.StatusOK, postgresRowsDeleteResponse{Deleted: deleted, RequestID: requestID(r)})
 	}
-	successMeta := postgresRowsDeleteMeta(database, schema, table)
-	successMeta["deleted"] = deleted
-	if err := s.audit.Record(sess.Username, "postgres.rows.delete", database, "success", requestID(r), requestClientIP(r), successMeta); err != nil {
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
-		return
-	}
-	s.writeJSON(w, r, http.StatusOK, postgresRowsDeleteResponse{Deleted: deleted, RequestID: requestID(r)})
 }
 
 type postgresTruncateRequest struct {
-	DatabaseConfirmation string `json:"database_confirmation"`
+	DatabaseConfirmation string `json:"database_confirmation" jsonschema:"The name of the database again, to confirm"`
 	OwnerPassword        string `json:"owner_password"`
 }
 
@@ -540,7 +457,7 @@ type postgresTruncateResponse struct {
 }
 
 func (s *Server) handlePostgresDatabaseTruncate(w http.ResponseWriter, r *http.Request) {
-	if !s.cfg.FeaturePostgresTruncate {
+	if !s.changeAllowed(changes.Truncate) {
 		s.writeError(w, r, http.StatusForbidden, CodeForbidden, postgresTruncateOffMessage)
 		return
 	}
@@ -558,35 +475,21 @@ func (s *Server) handlePostgresDatabaseTruncate(w http.ResponseWriter, r *http.R
 		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, postgresTruncateConfirmMessage, map[string]string{"database_confirmation": "invalid"})
 		return
 	}
-	sess := sessionFrom(r)
+	actor := actorFrom(r)
 	meta := map[string]any{"database": database}
-	clientIP := requestClientIP(r)
-	if err := auth.Reauthenticate(s.db, sess.Username, body.OwnerPassword, clientIP, time.Now().UTC()); err != nil {
-		switch {
-		case errors.Is(err, auth.ErrRateLimited):
-			w.Header().Set("Retry-After", strconv.Itoa(int(auth.RateLimitRemaining(err).Seconds())+1))
-			_ = s.audit.Record(sess.Username, "postgres.database.truncate", database, "failure", requestID(r), clientIP, meta)
-			s.writeError(w, r, http.StatusTooManyRequests, CodeRateLimited, reauthLimitedMessage)
-			return
-		case errors.Is(err, auth.ErrReauthRequired):
-			_ = s.audit.Record(sess.Username, "postgres.database.truncate", database, "failure", requestID(r), clientIP, meta)
-			s.writeError(w, r, http.StatusForbidden, CodeReauthRequired, "Owner password is incorrect")
-			return
-		default:
-			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
-			return
-		}
+	if !s.reauthenticate(w, r, body.OwnerPassword, "postgres.database.truncate", database, meta) {
+		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), postgresTruncateTimeout)
 	defer cancel()
 	if s.postgres == nil {
-		_ = s.audit.Record(sess.Username, "postgres.database.truncate", database, "failure", requestID(r), requestClientIP(r), meta)
+		_ = s.audit.Record(actor, "postgres.database.truncate", database, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
 		return
 	}
 	result, err := s.postgres.Truncate(ctx, database)
 	if err != nil {
-		_ = s.audit.Record(sess.Username, "postgres.database.truncate", database, "failure", requestID(r), requestClientIP(r), meta)
+		_ = s.audit.Record(actor, "postgres.database.truncate", database, "failure", requestID(r), requestClientIP(r), meta)
 		s.writePostgresError(w, r, err)
 		return
 	}
@@ -595,7 +498,7 @@ func (s *Server) handlePostgresDatabaseTruncate(w http.ResponseWriter, r *http.R
 		failed = []string{}
 	}
 	successMeta := map[string]any{"database": database, "truncated": result.Truncated, "total_tables": result.TotalTables}
-	if err := s.audit.Record(sess.Username, "postgres.database.truncate", database, "success", requestID(r), requestClientIP(r), successMeta); err != nil {
+	if err := s.audit.Record(actor, "postgres.database.truncate", database, "success", requestID(r), requestClientIP(r), successMeta); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
 		return
 	}
@@ -607,22 +510,20 @@ func (s *Server) handlePostgresDatabaseTruncate(w http.ResponseWriter, r *http.R
 	})
 }
 
-func postgresRowsDeleteMeta(database, schema, table string) map[string]any {
-	return map[string]any{"database": database, "schema": schema, "table": table}
-}
-
-func validRowDeletePKValues(values []any) bool {
+// rowDeleteKeys returns the keys as text, which PostgreSQL parses with the type
+// of the key column.
+func rowDeleteKeys(values []rowKeyValue) ([]any, bool) {
 	if len(values) < 1 || len(values) > postgresadmin.MaxRowDeleteValues {
-		return false
+		return nil, false
 	}
+	keys := make([]any, 0, len(values))
 	for _, value := range values {
-		switch value.(type) {
-		case string, float64, bool:
-		default:
-			return false
+		if !value.valid {
+			return nil, false
 		}
+		keys = append(keys, value.text)
 	}
-	return true
+	return keys, true
 }
 
 func (s *Server) handlePostgresSecurity(w http.ResponseWriter, r *http.Request) {
@@ -671,6 +572,21 @@ func (s *Server) writePostgresError(w http.ResponseWriter, r *http.Request, err 
 		s.writeError(w, r, http.StatusConflict, CodeOperationInProgress, postgresTruncateInProgressMessage)
 		return
 	}
+	var mutationInProgress postgresadmin.MutationInProgress
+	if errors.As(err, &mutationInProgress) {
+		s.writeError(w, r, http.StatusConflict, CodeOperationInProgress, mutationInProgress.Error())
+		return
+	}
+	var blocked postgresadmin.MutationBlocked
+	if errors.As(err, &blocked) {
+		s.writeError(w, r, http.StatusConflict, CodeConflict, blocked.Error())
+		return
+	}
+	var login postgresadmin.LoginRefused
+	if errors.As(err, &login) {
+		s.writeError(w, r, http.StatusConflict, CodeConflict, login.Error())
+		return
+	}
 	var roleDropFailed postgresadmin.RoleDropFailed
 	if errors.As(err, &roleDropFailed) {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, postgresDropRoleFailedMessage)
@@ -694,6 +610,21 @@ func (s *Server) writePostgresError(w http.ResponseWriter, r *http.Request, err 
 	var isolation postgresadmin.IsolationChanged
 	if errors.As(err, &isolation) {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, postgresDuplicateIsolationMessage)
+		return
+	}
+	var refused postgresadmin.RowRefusal
+	if errors.As(err, &refused) {
+		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, refused.Message, refused.Fields)
+		return
+	}
+	var unknown postgresadmin.OutcomeUnknown
+	if errors.As(err, &unknown) {
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeOutcomeUnknown, unknown.Error())
+		return
+	}
+	var tooSlow postgresadmin.ReadTooSlow
+	if errors.As(err, &tooSlow) {
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, tooSlow.Error())
 		return
 	}
 	var field postgresadmin.FieldError

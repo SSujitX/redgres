@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"log/slog"
 	"strings"
 
 	"github.com/SSujitX/redgres/internal/config"
@@ -62,7 +63,32 @@ func parseDomainHostnames(zone, legacyConsole string, hostnames map[string]strin
 		!validHostname(out.RedisInsight) {
 		return domainHostnames{}, errors.New("Invalid zone or hostname")
 	}
+	// Cloudflare appends the zone to a record name outside it, and one hostname
+	// cannot serve two purposes.
+	seen := map[string]struct{}{}
+	for _, host := range []string{out.Console, out.DB, out.RS, out.PgAdmin, out.RedisInsight} {
+		if _, dup := seen[host]; dup || host != zone && !strings.HasSuffix(host, "."+zone) {
+			return domainHostnames{}, errors.New("Invalid zone or hostname")
+		}
+		seen[host] = struct{}{}
+	}
 	return out, nil
+}
+
+// fieldFor names the API error field of a requested hostname.
+func (h domainHostnames) fieldFor(hostname string) string {
+	switch hostname {
+	case h.Console:
+		return "hostnames.console"
+	case h.DB:
+		return "hostnames.db"
+	case h.RS:
+		return "hostnames.rs"
+	case h.PgAdmin:
+		return "hostnames.pgadmin"
+	default:
+		return "hostnames.redisinsight"
+	}
 }
 
 func (d *deployment) normalizeLegacyHostnames() {
@@ -154,9 +180,16 @@ func (s *Server) activateToolPublicURLs(hosts domainHostnames) {
 	if hosts.PgAdmin == "" || hosts.RedisInsight == "" {
 		return
 	}
-	pg := "https://" + hosts.PgAdmin
-	ri := "https://" + hosts.RedisInsight
-	_, _ = config.PersistToolPublicURLs(s.cfg.EnvFile, pg, ri)
-	s.cfg.PgAdminURL = pg
-	s.cfg.RedisInsightURL = ri
+	s.setToolPublicURLs("https://"+hosts.PgAdmin, "https://"+hosts.RedisInsight)
+}
+
+// setToolPublicURLs stores the expert tool links; empty values remove them.
+func (s *Server) setToolPublicURLs(pg, ri string) {
+	if _, err := config.PersistToolPublicURLs(s.cfg.EnvFile, pg, ri); err != nil {
+		s.log.Warn("domain.tool_urls", slog.String("error", "expert tool links could not be persisted"))
+	}
+	s.updateConfig(func(c *config.Config) {
+		c.PgAdminURL = pg
+		c.RedisInsightURL = ri
+	})
 }

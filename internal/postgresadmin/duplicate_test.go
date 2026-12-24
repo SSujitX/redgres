@@ -37,7 +37,7 @@ func TestCreateDatabaseTemplateSQLShape(t *testing.T) {
 }
 
 func TestTerminateSessionsSQLIsParameterizedOnDatname(t *testing.T) {
-	if terminateDatabaseSQL != `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()` {
+	if terminateDatabaseSQL != `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid() AND backend_type = 'client backend'` {
 		t.Fatalf("sql = %s", terminateDatabaseSQL)
 	}
 	if strings.Contains(terminateDatabaseSQL, "datname = '") {
@@ -172,7 +172,7 @@ func TestServiceDuplicateProtectedSourceAndNewName(t *testing.T) {
 		}
 	})
 	t.Run("template-source", func(t *testing.T) {
-		cat := &MemoryCatalog{Rows: []CatalogRow{{Name: "project_a", Owner: "app_project_a", AllowConn: true, IsTemplate: true, OwnerCanLogin: true}}}
+		cat := &MemoryCatalog{Rows: []CatalogRow{{Name: "project_a", Owner: "app_project_a", AllowConn: true, IsTemplate: true, OwnerCanLogin: true, OwnerIsSuperuser: true}}}
 		svc := duplicateService(t, cat, key)
 		_, err := svc.Duplicate(context.Background(), "project_a", "project_a_copy", "app_project_a_copy")
 		if !errors.Is(err, ErrNotFound) {

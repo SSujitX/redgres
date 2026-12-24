@@ -54,6 +54,8 @@ func (i Issuer) Issue(ctx context.Context, hostnames []string) error {
 	}
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/tmp"}
+	// A child that outlives certbot keeps the output pipe open; do not wait for it.
+	cmd.WaitDelay = 5 * time.Second
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("certbot failed: %w", err)

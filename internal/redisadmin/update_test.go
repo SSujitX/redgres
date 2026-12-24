@@ -246,9 +246,10 @@ func TestUpdatePermissionsNilClientIsNotConfigured(t *testing.T) {
 
 func assertUpdateRules(t *testing.T, rules []string, pattern string, wantCmds []string) {
 	t.Helper()
-	if len(rules) < 5 {
-		t.Fatalf("rules too short: %#v", rules)
+	if len(rules) < 6 || rules[0] != "clearselectors" {
+		t.Fatalf("rules must start by clearing selectors: %#v", rules)
 	}
+	rules = rules[1:]
 	joined := strings.Join(rules, " ")
 	if rules[0] != "resetkeys" {
 		t.Fatalf("prefix rules = %#v", rules[:1])

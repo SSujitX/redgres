@@ -88,8 +88,8 @@ describe("DomainNetworkPage", () => {
     expect(await screen.findByText(/Disconnect cleanup is pending on the server/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Disconnect domain" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Issue TLS certificates" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Console is reachable — close bootstrap" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Add Access allow policy" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Close the setup address" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Allow these people" })).not.toBeInTheDocument();
   });
 
   it("labels prepared DB and legacy Redis certificate state without offering a no-op retry", async () => {
@@ -110,13 +110,9 @@ describe("DomainNetworkPage", () => {
     );
     render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
     expect(
-      await screen.findByText((_, element) =>
-        element?.textContent === "TLS: Certificate prepared; PostgreSQL TLS not applied"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText((_, element) =>
-        element?.textContent === "TLS: Certificate prepared; Redis TLS not applied"),
-    ).toBeInTheDocument();
+      await screen.findAllByText((_, element) =>
+        element?.tagName === "P" && element.textContent === "TLS: Certificate ready, not in use yet"),
+    ).toHaveLength(2);
     expect(screen.queryByRole("button", { name: "Issue TLS certificates" })).not.toBeInTheDocument();
   });
 
@@ -208,7 +204,7 @@ describe("DomainNetworkPage", () => {
       ),
     );
     render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
-    expect(await screen.findByText("Yes")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Status" })).toBeInTheDocument();
     expect(screen.queryByLabelText("API token")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Apply domain" })).not.toBeInTheDocument();
   });
@@ -224,7 +220,7 @@ describe("DomainNetworkPage", () => {
 
     render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
     expect(await screen.findByRole("heading", { name: "Domain & Network" })).toBeInTheDocument();
-    expect(await screen.findByText("No")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Zone")).toBeInTheDocument();
     for (const permission of CLOUDFLARE_TOKEN_PERMISSIONS) {
       expect(screen.getByText(permission)).toBeInTheDocument();
     }
@@ -248,7 +244,7 @@ describe("DomainNetworkPage", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
-    await screen.findByText("No");
+    await screen.findByLabelText("Zone");
 
     const input = screen.getByLabelText("API token");
     fireEvent.change(input, { target: { value: canary } });
@@ -297,7 +293,7 @@ describe("DomainNetworkPage", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<DomainNetworkPage csrf={stale} />);
-    await screen.findByText("No");
+    await screen.findByLabelText("Zone");
     const input = screen.getByLabelText("API token");
     fireEvent.change(input, { target: { value: canary } });
     fireEvent.click(screen.getByRole("button", { name: "Store token" }));
@@ -324,7 +320,7 @@ describe("DomainNetworkPage", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
-    await screen.findByText("No");
+    await screen.findByLabelText("Zone");
     const input = screen.getByLabelText("API token");
     fireEvent.change(input, { target: { value: canary } });
     fireEvent.click(screen.getByRole("button", { name: "Store token" }));
@@ -340,16 +336,16 @@ describe("DomainNetworkPage", () => {
       vi.fn(async () => jsonResponse(200, { configured: false, request_id: "r1" })),
     );
     render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
-    await screen.findByText("No");
+    await screen.findByLabelText("Zone");
 
     fireEvent.change(screen.getByLabelText("Zone"), { target: { value: "example.com" } });
-    expect((screen.getByPlaceholderText("console.example.com") as HTMLInputElement).value).toBe("console.example.com");
+    expect((screen.getByLabelText("Redgres console") as HTMLInputElement).value).toBe("console.example.com");
 
-    fireEvent.change(screen.getByPlaceholderText("console.example.com"), {
+    fireEvent.change(screen.getByLabelText("Redgres console"), {
       target: { value: "app.example.com" },
     });
     fireEvent.change(screen.getByLabelText("Zone"), { target: { value: "other.com" } });
-    expect((screen.getByPlaceholderText("console.example.com") as HTMLInputElement).value).toBe("app.example.com");
+    expect((screen.getByLabelText("Redgres console") as HTMLInputElement).value).toBe("app.example.com");
   });
 
   it("suggests console.<zone> and applies with CSRF", async () => {
@@ -396,31 +392,23 @@ describe("DomainNetworkPage", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
-    await screen.findByText("No");
+    await screen.findByLabelText("Zone");
 
     fireEvent.change(screen.getByLabelText("Zone"), { target: { value: "example.com" } });
-    fireEvent.change(screen.getByPlaceholderText("203.0.113.10"), {
+    fireEvent.change(screen.getByLabelText("Origin IP"), {
       target: { value: "203.0.113.10" },
     });
-    expect((screen.getByPlaceholderText("console.example.com") as HTMLInputElement).value).toBe("console.example.com");
+    expect((screen.getByLabelText("Redgres console") as HTMLInputElement).value).toBe("console.example.com");
     expect(screen.getByRole("button", { name: "Apply domain" })).toBeEnabled();
 
     fireEvent.click(screen.getByRole("button", { name: "Apply domain" }));
 
-    expect(await screen.findByRole("heading", { name: "Apply result" })).toBeInTheDocument();
-    expect(screen.getAllByText("tun-1").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText(/not a secret token/i).length).toBeGreaterThanOrEqual(1);
-    const applyResult = screen.getByRole("heading", { name: "Apply result" }).closest("section");
-    expect(applyResult).not.toBeNull();
-    expect(within(applyResult as HTMLElement).getByText(/Deny by default/)).toBeInTheDocument();
-    expect(within(applyResult as HTMLElement).getByText(/Still open/)).toBeInTheDocument();
-    await waitFor(() => {
-      expect(screen.getByText("Yes")).toBeInTheDocument();
-    });
-    const statusAfterApply = screen.getByRole("heading", { name: "Status" }).closest("section");
-    expect(statusAfterApply).not.toBeNull();
-    expect(within(statusAfterApply as HTMLElement).getByText(/belongs on the Ubuntu server/)).toBeInTheDocument();
-    expect(within(statusAfterApply as HTMLElement).getByText(/Add an Access allow policy first/)).toBeInTheDocument();
+    expect(await screen.findByText(/is connected\. Continue with the next step/)).toBeInTheDocument();
+    const status = (await screen.findByRole("heading", { name: "Status" })).closest("section") as HTMLElement;
+    expect(within(status).getByText("Nobody yet")).toBeInTheDocument();
+    expect(screen.getByText(/do not install cloudflared on this computer/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Allow these people" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Issue TLS certificates" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("API token")).not.toBeInTheDocument();
   });
 
@@ -442,14 +430,14 @@ describe("DomainNetworkPage", () => {
       if (url === "/api/v1/domain" && init?.method === "DELETE") {
         expect(new Headers(init.headers).get("X-CSRF-Token")).toBe("csrf".padEnd(64, "0"));
         configured = false;
-        return jsonResponse(200, { ok: true, request_id: "r5" });
+        return jsonResponse(200, { ok: true, root_copy_removed: false, request_id: "r5" });
       }
       throw new Error(`unexpected ${url}`);
     });
     vi.stubGlobal("fetch", fetchMock);
 
     render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
-    expect(await screen.findByText("Yes")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Status" })).toBeInTheDocument();
     const statusSection = screen.getByRole("heading", { name: "Status" }).closest("section");
     expect(statusSection).not.toBeNull();
     // Hostname appears in the fact list and again in the Access-allow copy.
@@ -457,24 +445,26 @@ describe("DomainNetworkPage", () => {
     expect(screen.queryByLabelText("API token")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Disconnect domain" }));
-    const dialog = await screen.findByRole("dialog", { name: "Disconnect domain" });
+    const dialog = await screen.findByRole("dialog", { name: "Disconnect this domain?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: "Disconnect domain" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog", { name: "Disconnect this domain?" })).not.toBeInTheDocument();
     });
     expect(screen.getByRole("button", { name: "Disconnect domain" })).toHaveFocus();
 
     fireEvent.click(screen.getByRole("button", { name: "Disconnect domain" }));
-    const dialogAgain = await screen.findByRole("dialog", { name: "Disconnect domain" });
+    const dialogAgain = await screen.findByRole("dialog", { name: "Disconnect this domain?" });
     fireEvent.change(within(dialogAgain).getByLabelText("Confirm hostname"), {
       target: { value: "console.example.com" },
     });
     fireEvent.click(within(dialogAgain).getByRole("button", { name: "Disconnect" }));
 
     await waitFor(() => {
-      expect(screen.getByText("No")).toBeInTheDocument();
+      expect(screen.getByLabelText("Zone")).toBeInTheDocument();
     });
-    expect(screen.queryByRole("dialog", { name: "Disconnect domain" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Disconnect this domain?" })).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("a copy of its Cloudflare token may still be on the server");
+    expect(screen.getByRole("heading", { name: "Domain & Network" })).toHaveFocus();
   });
 
   it("refreshes into pending cleanup state after a failed disconnect", async () => {
@@ -501,14 +491,14 @@ describe("DomainNetworkPage", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
-    await screen.findByText("Yes");
+    await screen.findByRole("heading", { name: "Status" });
     fireEvent.click(screen.getByRole("button", { name: "Disconnect domain" }));
-    const dialog = await screen.findByRole("dialog", { name: "Disconnect domain" });
+    const dialog = await screen.findByRole("dialog", { name: "Disconnect this domain?" });
     fireEvent.change(within(dialog).getByLabelText("Confirm hostname"), { target: { value: "console.example.com" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Disconnect" }));
     expect(await screen.findByText(/Disconnect cleanup is pending on the server/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Issue TLS certificates" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Console is reachable — close bootstrap" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Close the setup address" })).not.toBeInTheDocument();
   });
 
   it("surfaces forbidden without exposing secrets", async () => {
@@ -554,6 +544,8 @@ describe("DomainNetworkPage", () => {
           ok: true,
           bootstrap_still_open: false,
           bootstrap_closed: true,
+          bootstrap_ufw_attempted: true,
+          bootstrap_ufw_removed: false,
           request_id: "r3",
         });
       }
@@ -562,29 +554,31 @@ describe("DomainNetworkPage", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
-    expect(await screen.findByRole("button", { name: "Add Access allow policy" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Console is reachable — close bootstrap" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Allow these people" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Close the setup address" })).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Allowed email 1"), { target: { value: "owner@example.com" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add Access allow policy" }));
+    fireEvent.click(screen.getByRole("button", { name: "Allow these people" }));
 
-    expect(await screen.findByText("Allow policy configured")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Console is reachable — close bootstrap" })).toBeInTheDocument();
+    expect((await screen.findAllByText("Only allowed emails")).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Close the setup address" })).toBeInTheDocument();
     expect(screen.queryByLabelText("Allowed email 1")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Console is reachable — close bootstrap" }));
-    const dialog = await screen.findByRole("dialog", { name: "Close bootstrap listener" });
+    fireEvent.click(screen.getByRole("button", { name: "Close the setup address" }));
+    const dialog = await screen.findByRole("dialog", { name: "Close the setup address?" });
     fireEvent.change(within(dialog).getByLabelText("Confirm hostname"), {
       target: { value: "console.example.com" },
     });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Close bootstrap" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close address" }));
     await waitFor(() => {
-      expect(screen.getByText("Closed or not configured")).toBeInTheDocument();
+      expect(screen.getAllByText("Closed").length).toBeGreaterThan(0);
     });
-    expect(screen.queryByRole("button", { name: "Console is reachable — close bootstrap" })).not.toBeInTheDocument();
+    // The step is gone by now, but the open firewall rule still needs the owner.
+    expect(screen.getByRole("alert")).toHaveTextContent("its firewall rule could not be removed");
+    expect(screen.queryByRole("button", { name: "Close the setup address" })).not.toBeInTheDocument();
   });
 
-  it("keeps Apply result access in sync after allow policy", async () => {
+  it("shows who may sign in as soon as the policy is set", async () => {
     let configured = false;
     let access = "deny_by_default";
     const fetchMock = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
@@ -623,25 +617,21 @@ describe("DomainNetworkPage", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
-    await screen.findByText("No");
+    await screen.findByLabelText("Zone");
     fireEvent.change(screen.getByLabelText("Zone"), { target: { value: "example.com" } });
-    fireEvent.change(screen.getByPlaceholderText("203.0.113.10"), { target: { value: "203.0.113.10" } });
+    fireEvent.change(screen.getByLabelText("Origin IP"), { target: { value: "203.0.113.10" } });
     fireEvent.click(screen.getByRole("button", { name: "Apply domain" }));
-    expect(await screen.findByRole("heading", { name: "Apply result" })).toBeInTheDocument();
-    expect(within(screen.getByRole("heading", { name: "Apply result" }).closest("section") as HTMLElement).getByText(/Deny by default/)).toBeInTheDocument();
+    expect(await screen.findByText("Nobody yet")).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Allowed email 1"), { target: { value: "owner@example.com" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add Access allow policy" }));
+    fireEvent.click(screen.getByRole("button", { name: "Allow these people" }));
 
-    expect((await screen.findAllByText("Allow policy configured")).length).toBeGreaterThanOrEqual(1);
-    const applyResult = screen.getByRole("heading", { name: "Apply result" }).closest("section");
-    expect(applyResult).not.toBeNull();
-    expect(within(applyResult as HTMLElement).getByText("Allow policy configured")).toBeInTheDocument();
-    expect(within(applyResult as HTMLElement).queryByText(/Deny by default/)).not.toBeInTheDocument();
-    expect(within(applyResult as HTMLElement).getByText("tun-1")).toBeInTheDocument();
+    const status = screen.getByRole("heading", { name: "Status" }).closest("section") as HTMLElement;
+    await waitFor(() => expect(within(status).getByText("Only allowed emails")).toBeInTheDocument());
+    expect(within(status).getByText("tun-1")).toBeInTheDocument();
+    expect(within(status).getByText("Tunnel ID")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
-    expect(screen.queryByText(/Deny by default/)).not.toBeInTheDocument();
-    expect(screen.getAllByText("Allow policy configured").length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText("Nobody yet")).not.toBeInTheDocument();
   });
 
   it("completes manual DNS wizard through confirm-access to close bootstrap", async () => {
@@ -702,23 +692,23 @@ describe("DomainNetworkPage", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
-    await screen.findByText("No");
+    await screen.findByLabelText("Zone");
 
-    fireEvent.click(screen.getByLabelText("Manual DNS (instructions only)"));
+    fireEvent.click(screen.getByLabelText(/Manual DNS/));
     fireEvent.change(screen.getByLabelText("Zone"), { target: { value: "example.com" } });
-    fireEvent.change(screen.getByPlaceholderText("203.0.113.10"), {
+    fireEvent.change(screen.getByLabelText("Origin IP"), {
       target: { value: "203.0.113.10" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save manual plan" }));
 
-    expect(await screen.findByRole("heading", { name: "3. Manual DNS and Access" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Add the records and protect the console" })).toBeInTheDocument();
     expect(screen.getByText(manualInstructions[0])).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Console is reachable — close bootstrap" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Close the setup address" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Access configured manually" }));
 
-    expect((await screen.findAllByText("Allow policy configured")).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByRole("button", { name: "Console is reachable — close bootstrap" })).toBeInTheDocument();
+    expect((await screen.findAllByText("Only allowed emails")).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByRole("button", { name: "Close the setup address" })).toBeInTheDocument();
   });
 
   it("does not ask for OAuth after an API-token apply", async () => {
@@ -740,7 +730,7 @@ describe("DomainNetworkPage", () => {
     render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
     const statusSection = await screen.findByRole("heading", { name: "Status" });
     expect(within(statusSection.closest("section") as HTMLElement).getByText("API token")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Console is reachable — close bootstrap" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Close the setup address" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /Connect Cloudflare OAuth/ })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("OAuth client ID")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("OAuth client secret")).not.toBeInTheDocument();
@@ -754,12 +744,12 @@ describe("DomainNetworkPage", () => {
     );
     render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
     expect(await screen.findByLabelText("API token")).toBeInTheDocument();
-    expect(screen.getByLabelText(/API token — paste once/i)).toBeChecked();
+    expect(screen.getByLabelText(/Paste an API token/)).toBeChecked();
     expect(screen.queryByLabelText("OAuth client ID")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByLabelText(/OAuth — after the console hostname is live/i));
+    fireEvent.click(screen.getByLabelText(/Use OAuth/));
     expect(screen.queryByLabelText("API token")).not.toBeInTheDocument();
-    expect(screen.getAllByText(/cannot add the domain from this bootstrap URL/i).length).toBeGreaterThanOrEqual(1);
-    fireEvent.click(screen.getByLabelText(/API token — paste once/i));
+    expect(screen.getAllByText(/cannot add the domain from this setup address/i).length).toBeGreaterThanOrEqual(1);
+    fireEvent.click(screen.getByLabelText(/Paste an API token/));
     expect(screen.getByLabelText("API token")).toBeInTheDocument();
   });
 });

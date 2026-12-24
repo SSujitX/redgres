@@ -25,6 +25,23 @@ func TestEvaluateDropGateAllowsFreshMatchedSet(t *testing.T) {
 	}
 }
 
+// A dump that did not restore stays in the set under a kind of its own.
+func TestEvaluateDropGateIgnoresAnUnverifiedDump(t *testing.T) {
+	manifest := mustParse(t, "valid-fresh.json")
+	for i, artifact := range manifest.Artifacts {
+		if artifact.Kind == ArtifactKindPostgresDatabase {
+			manifest.Artifacts[i].Kind = ArtifactKindPostgresUnverified
+		}
+	}
+	result := EvaluateDropGate(DropGateInput{Database: "appdb", SystemIdentifier: "7439123456789012345", Now: evalNow, Manifest: manifest})
+	if result.Allowed || result.Reason != reasonNoArtifact {
+		t.Fatalf("result = %+v", result)
+	}
+	if err := VerifyPostgresDatabaseArtifact(t.Context(), t.TempDir(), manifest, "appdb"); err == nil {
+		t.Fatal("an unverified dump passed as an artifact")
+	}
+}
+
 func TestEvaluateDropGateRejectsImpossibleEvidenceChronology(t *testing.T) {
 	base := mustParse(t, "valid-fresh.json")
 	base.Restore.CompletedAt = base.CompletedAt.Add(time.Minute)

@@ -1,8 +1,11 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
-import { errorMessage, fetchSearch, type SearchGroup } from "../../api/search";
+import { loadMessage } from "../../api/client";
+import { fetchSearch, type SearchGroup } from "../../api/search";
 import { filterDocs, filterNav, type SectionId } from "../../nav";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
+import Icon, { EngineMark } from "../icons";
 import { displayText } from "../../text/displayText";
+import { useServerSystem } from "../../serverSystem";
 
 type NavigationSearchProps = {
   open: boolean;
@@ -10,14 +13,13 @@ type NavigationSearchProps = {
   onSelect: (id: SectionId) => void;
   onSelectDatabase: (name: string) => void;
   onSelectAclUser: (name: string) => void;
-  onSelectArticle: (id: string) => void;
+  onSelectArticle: (id: string, place?: string) => void;
   restoreFocusRef: RefObject<HTMLButtonElement | null>;
 };
 
 const debounceMs = 200;
 const maxQueryRunes = 128;
-const sessionExpired = "Your session has expired. Sign in again to continue.";
-const searchUnavailable = "Search is unavailable. Navigation results are still shown.";
+const missing = "only pages of this console are found";
 
 function queryRuneCount(value: string): number {
   return Array.from(value).length;
@@ -43,14 +45,14 @@ function resultCountText(
   tooLong: boolean,
 ): string {
   if (emptyQuery) {
-    return "Type at least one character to filter navigation.";
+    return "Type at least one character to search.";
   }
   if (tooLong) {
     return "Query is too long.";
   }
   const total = pages + databases + aclUsers;
   if (total === 0) {
-    return "No matching pages. Try Overview, PostgreSQL, or Redis.";
+    return "Nothing matches. Try the name of a page, database or ACL user.";
   }
   const kinds = [pages > 0, databases > 0, aclUsers > 0].filter(Boolean).length;
   if (kinds === 1) {
@@ -74,6 +76,7 @@ export default function NavigationSearch({
   onSelectArticle,
   restoreFocusRef,
 }: NavigationSearchProps) {
+  const system = useServerSystem();
   const [query, setQuery] = useState("");
   const [groups, setGroups] = useState<SearchGroup[] | null>(null);
   const [resourceError, setResourceError] = useState("");
@@ -120,18 +123,14 @@ export default function NavigationSearch({
             return;
           }
           setGroups(null);
-          if (result.status === 401) {
-            setResourceError(sessionExpired);
-            return;
-          }
-          setResourceError(errorMessage(result.body, searchUnavailable));
+          setResourceError(loadMessage(result, missing));
         })
         .catch((err) => {
           if (controller.signal.aborted || isAbortError(err)) {
             return;
           }
           setGroups(null);
-          setResourceError(searchUnavailable);
+          setResourceError(loadMessage(null, missing));
         })
         .finally(() => {
           if (!controller.signal.aborted) {
@@ -154,7 +153,7 @@ export default function NavigationSearch({
   const tooLong = runes > maxQueryRunes;
   const navResults = tooLong ? [] : filterNav(query).filter((entry) => entry.group !== "Documentation");
   const docNavHits = tooLong ? [] : filterNav(query).filter((entry) => entry.group === "Documentation");
-  const docArticleHits = tooLong ? [] : filterDocs(query);
+  const docArticleHits = tooLong ? [] : filterDocs(query, system);
   const postgres = groupById(groups, "postgres_databases");
   const postgresHits = (postgres?.hits ?? []).filter(
     (hit) => hit.type === "postgres_database" && typeof hit.label === "string" && hit.label !== "",
@@ -187,8 +186,8 @@ export default function NavigationSearch({
     onClose();
   }
 
-  function activateArticle(id: string) {
-    onSelectArticle(id);
+  function activateArticle(id: string, place?: string) {
+    onSelectArticle(id, place);
     onClose();
   }
 
@@ -224,10 +223,10 @@ export default function NavigationSearch({
   }
 
   return (
-    <div className="search-backdrop" role="presentation" onClick={onClose}>
+    <div className="search-backdrop palette-backdrop" role="presentation" onClick={onClose}>
       <div
         ref={dialogRef}
-        className="search-dialog"
+        className="search-dialog palette"
         role="dialog"
         aria-modal="true"
         aria-labelledby={`${inputId}-label`}
@@ -237,17 +236,23 @@ export default function NavigationSearch({
         <p id={`${inputId}-label`} className="visually-hidden">
           Search
         </p>
-        <input
+        <div className="palette-field">
+          <Icon name="search" size={20} />
+          <input
           ref={inputRef}
           id={inputId}
           className="search-input"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search pages, databases, and ACL users"
+          placeholder="Page, database, ACL user"
           aria-label="Search pages, databases, and ACL users"
           aria-describedby={countId}
           aria-invalid={tooLong || undefined}
-        />
+          />
+          <button type="button" className="icon-button" aria-label="Close search" title="Close search" onClick={onClose}>
+            <Icon name="close" />
+          </button>
+        </div>
         <p id={countId} className="search-hint" role="status" aria-live="polite">
           {statusText}
         </p>
@@ -259,19 +264,19 @@ export default function NavigationSearch({
         {trimmed !== "" && !tooLong ? (
           <div className="search-groups">
             <section className="search-group" aria-label="PostgreSQL databases">
-              <p className="nav-group-label">PostgreSQL databases</p>
+              <p className="search-group-name">PostgreSQL databases</p>
               {postgres?.status === "unavailable" ? (
-                <p className="form-warning">Unavailable</p>
+                <p className="form-warning">PostgreSQL did not answer.</p>
               ) : null}
               {postgres?.status === "not_configured" ? (
                 <p className="not-connected">
                   <span className="warning-mark" aria-hidden="true">
                     !
                   </span>
-                  Not configured
+                  Not set up
                 </p>
               ) : null}
-              {postgres?.truncated ? <p className="search-hint">Results truncated.</p> : null}
+              {postgres?.truncated ? <p className="search-hint">There are more. Type more letters.</p> : null}
               {postgresHits.length > 0 ? (
                 <ul className="search-results">
                   {postgresHits.map((hit) => {
@@ -284,6 +289,7 @@ export default function NavigationSearch({
                           data-search-result=""
                           onClick={() => activateDatabase(name)}
                         >
+                          <EngineMark service="postgres" />
                           <span className="bidi-isolate identifier">{displayText(name)}</span>
                           <span className="nav-result-group">PostgreSQL databases</span>
                         </button>
@@ -294,19 +300,19 @@ export default function NavigationSearch({
               ) : null}
             </section>
             <section className="search-group" aria-label="Redis ACL users">
-              <p className="nav-group-label">Redis ACL users</p>
+              <p className="search-group-name">Redis ACL users</p>
               {redis?.status === "unavailable" ? (
-                <p className="form-warning">Unavailable</p>
+                <p className="form-warning">Redis did not answer.</p>
               ) : null}
               {isNotConfiguredStatus(redis?.status) ? (
                 <p className="not-connected">
                   <span className="warning-mark" aria-hidden="true">
                     !
                   </span>
-                  Not configured
+                  Not set up
                 </p>
               ) : null}
-              {redis?.truncated ? <p className="search-hint">Results truncated.</p> : null}
+              {redis?.truncated ? <p className="search-hint">There are more. Type more letters.</p> : null}
               {redisHits.length > 0 ? (
                 <ul className="search-results">
                   {redisHits.map((hit) => {
@@ -319,6 +325,7 @@ export default function NavigationSearch({
                           data-search-result=""
                           onClick={() => activateAclUser(name)}
                         >
+                          <EngineMark service="redis" />
                           <span className="bidi-isolate identifier">{displayText(name)}</span>
                           <span className="nav-result-group">Redis ACL users</span>
                         </button>
@@ -329,7 +336,7 @@ export default function NavigationSearch({
               ) : null}
             </section>
             <section className="search-group" aria-label="Navigation">
-              <p className="nav-group-label">Navigation</p>
+              <p className="search-group-name">Navigation</p>
               {navResults.length > 0 ? (
                 <ul className="search-results">
                   {navResults.map((entry) => (
@@ -340,8 +347,9 @@ export default function NavigationSearch({
                         data-search-result=""
                         onClick={() => activateSection(entry.id)}
                       >
+                        <Icon name={entry.icon} />
                         <span>{entry.label}</span>
-                        <span className="nav-result-group">{entry.group}</span>
+                        {entry.group === entry.label ? null : <span className="nav-result-group">{entry.group}</span>}
                       </button>
                     </li>
                   ))}
@@ -349,7 +357,7 @@ export default function NavigationSearch({
               ) : null}
             </section>
             <section className="search-group" aria-label="Documentation">
-              <p className="nav-group-label">Documentation</p>
+              <p className="search-group-name">Documentation</p>
               {docNavHits.length > 0 || docArticleHits.length > 0 ? (
                 <ul className="search-results">
                   {docNavHits.map((entry) => (
@@ -360,21 +368,22 @@ export default function NavigationSearch({
                         data-search-result=""
                         onClick={() => activateSection(entry.id)}
                       >
+                        <Icon name={entry.icon} />
                         <span>{entry.label}</span>
-                        <span className="nav-result-group">{entry.group}</span>
                       </button>
                     </li>
                   ))}
                   {docArticleHits.map((hit) => (
-                    <li key={hit.id}>
+                    <li key={`${hit.id} ${hit.place ?? ""}`}>
                       <button
                         type="button"
                         className="nav-result"
                         data-search-result=""
-                        onClick={() => activateArticle(hit.id)}
+                        onClick={() => activateArticle(hit.id, hit.place)}
                       >
+                        <Icon name={hit.within === "Command" ? "terminal" : "docs"} />
                         <span>{hit.title}</span>
-                        <span className="nav-result-group">Documentation</span>
+                        <span className="nav-result-group">{hit.within}</span>
                       </button>
                     </li>
                   ))}
@@ -383,9 +392,6 @@ export default function NavigationSearch({
             </section>
           </div>
         ) : null}
-        <button type="button" className="text-button" onClick={onClose}>
-          Close search
-        </button>
       </div>
     </div>
   );

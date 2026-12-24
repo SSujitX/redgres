@@ -123,10 +123,20 @@ func statusStates(t *testing.T, rec *httptest.ResponseRecorder) map[string]strin
 // is applied before the server is constructed.
 func buildLiveHTTPServer(t *testing.T, cfgExtra func(*config.Config)) (http.Handler, string, string, string, string, string) {
 	t.Helper()
+	redisURLFile, ok := liveRedisEnv(t)
+	if !ok {
+		t.Skip(skipLiveEnv)
+	}
+	return buildLivePostgresHTTPServer(t, redisURLFile, cfgExtra)
+}
+
+// buildLivePostgresHTTPServer is the same server without Redis when
+// redisURLFile is empty.
+func buildLivePostgresHTTPServer(t *testing.T, redisURLFile string, cfgExtra func(*config.Config)) (http.Handler, string, string, string, string, string) {
+	t.Helper()
 	clearInheritedRedgresEnv(t)
-	pgHost, pgPort, pgPassFile, pgOK := livePostgresEnv(t)
-	redisURLFile, redisOK := liveRedisEnv(t)
-	if !pgOK || !redisOK {
+	pgHost, pgPort, pgPassFile, ok := livePostgresEnv(t)
+	if !ok {
 		t.Skip(skipLiveEnv)
 	}
 	provisionVault(t, pgHost, pgPort, pgPassFile)
@@ -165,6 +175,7 @@ func buildLiveHTTPServer(t *testing.T, cfgExtra func(*config.Config)) (http.Hand
 		LegacyVaultSecretFile:    secretFile,
 		RedisAdminURLFile:        redisURLFile,
 		RedisExpectedSeries:      liveRedisExpectedSeries(t),
+		FeaturePostgresRowEdit:   true,
 		FeaturePostgresRowDelete: true,
 		FeaturePostgresTruncate:  true,
 		FeaturePostgresDrop:      true,
@@ -371,7 +382,7 @@ func TestLiveHTTPOverRealServices(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("drop without catalog status = %d: %s", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "Backup catalog is not configured") {
+	if !strings.Contains(rec.Body.String(), "Redgres found no usable backup. The database was not deleted.") {
 		t.Fatalf("drop 503 message = %s", rec.Body.String())
 	}
 
