@@ -182,6 +182,7 @@ EOF
 }
 
 # ARGS: [PACKAGE]. Without one it finishes what an interrupted run left.
+# shellcheck disable=SC2120 # platform.sh gives the name
 redgres_record_end() {
   local dir names run=''
   dir="$(redgres_state_dir)"

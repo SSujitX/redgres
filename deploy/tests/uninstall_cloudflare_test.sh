@@ -62,9 +62,11 @@ already_removed_output="$(
   redgres_uninstall_exit_if_already_removed 0 "${clean_root}/missing"
 )" || already_removed_rc=$?
 [[ "${already_removed_rc}" -eq 10 ]]
-[[ "${already_removed_output}" == *'No installed Redgres footprint was detected'* ]]
-[[ "${already_removed_output}" == *'Cloudflare ownership cannot be verified'* ]]
-[[ "${already_removed_output}" == *'https://one.dash.cloudflare.com/networks/tunnels'* ]]
+[[ -z "${already_removed_output}" ]]
+# What it then says: that nobody can tell what is left at Cloudflare, and where to look.
+already_removed_text="$(sed -n '/^redgres_uninstall_exit_if_already_removed "/,/^esac/p' "${repo_root}/uninstall.sh")"
+[[ "${already_removed_text}" == *'nobody can tell what it had at Cloudflare'* ]]
+[[ "${already_removed_text}" == *'https://one.dash.cloudflare.com/networks/tunnels'* ]]
 (
   redgres_uninstall_local_footprint_present() { return 0; }
   [[ -z "$(redgres_uninstall_exit_if_already_removed 0 "${clean_root}/etc")" ]]
@@ -73,12 +75,11 @@ already_removed_output="$(
 
 already_removed_line="$(grep -n 'redgres_uninstall_exit_if_already_removed' "${repo_root}/uninstall.sh" | tail -n1 | cut -d: -f1)"
 confirm_line="$(grep -n '^[[:space:]]*confirm_uninstall$' "${repo_root}/uninstall.sh" | tail -n1 | cut -d: -f1)"
-disconnect_line="$(grep -n 'remote_cloudflare_disconnect$' "${repo_root}/uninstall.sh" | tail -n1 | cut -d: -f1)"
+disconnect_line="$(grep -n "redgres_uninstall_step 'Console stopped' step_console_stopped" "${repo_root}/uninstall.sh" | cut -d: -f1)"
 [[ -n "${confirm_line}" && -n "${already_removed_line}" && -n "${disconnect_line}" ]]
 (( confirm_line < already_removed_line ))
 (( already_removed_line < disconnect_line ))
-grep -q 'Warning: Cloudflare cleanup was not confirmed; continuing local purge' "${repo_root}/uninstall.sh"
-grep -q 'CF_REMOTE_INCOMPLETE=1' "${repo_root}/uninstall.sh"
+grep -A2 "redgres_uninstall_note 'Cloudflare did not confirm that everything is gone" "${repo_root}/uninstall.sh" | grep -q 'return 0'
 ! grep -q 'remote_cloudflare_disconnect || exit 1' "${repo_root}/uninstall.sh"
 ! grep -q 'purge_tls_certs || exit 1' "${repo_root}/uninstall.sh"
 
@@ -125,9 +126,11 @@ grep -qx 'stop cloudflared-redgres.path' "${systemctl_log}"
 grep -qx 'stop cloudflared-redgres.service' "${systemctl_log}"
 
 quiesce_line="$(grep -n 'redgres_uninstall_quiesce_cloudflare || return 1' "${repo_root}/uninstall.sh" | head -n1 | cut -d: -f1)"
-disconnect_line="$(grep -n 'remote_cloudflare_disconnect$' "${repo_root}/uninstall.sh" | head -n1 | cut -d: -f1)"
-[[ -n "${quiesce_line}" && -n "${disconnect_line}" ]]
-(( quiesce_line < disconnect_line ))
+[[ -n "${quiesce_line}" ]]
+# The console and the tunnel stand still before anything at Cloudflare is deleted.
+sed -n '/^step_console_stopped() {/,/^}/p' "${repo_root}/uninstall.sh" | awk '/redgres_quiesce_domain_tls \|\| return 1/ { still = 1 } /clean_domain/ { exit !still }'
+[[ "$(grep -n "step_console_stopped; then" "${repo_root}/uninstall.sh" | cut -d: -f1)" -lt "$(grep -n "' clean_domain || true" "${repo_root}/uninstall.sh" | cut -d: -f1)" ]]
+grep -A2 '^clean_domain() {' "${repo_root}/uninstall.sh" | grep -q 'remote_cloudflare_disconnect$'
 
 REDGRES_UNINSTALL_QUIESCE_GUARD=1
 redgres_uninstall_restore_quiesced

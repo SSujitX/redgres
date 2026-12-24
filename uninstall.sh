@@ -1140,17 +1140,38 @@ redgres_uninstall_recommended_elsewhere() {
       }' "${root}/var/lib/redgres-install/before" -
 }
 
+# The packages of PostgreSQL that stay for a cluster that stays, as a part of a pattern. Debian
+# deletes every cluster of a version together with its package. ARGS: [ROOT]
+redgres_uninstall_held_postgres() {
+  local cluster
+  [[ "${UNINSTALL_PURGE_POSTGRES}" -eq 0 ]] || return 0
+  if [[ -z "${UNINSTALL_OWNED_CLUSTER}" || "${UNINSTALL_DROP_FAILED:-0}" -ne 0 ]]; then
+    printf '|^postgresql'
+    return 0
+  fi
+  while IFS= read -r cluster; do
+    [[ -n "${cluster}" && " ${UNINSTALL_DROP_CLUSTERS[*]-} " != *" ${cluster} "* ]] || continue
+    if [[ ! "${cluster}" =~ ^([0-9]+)/ ]]; then
+      printf '|^postgresql'
+      return 0
+    fi
+    printf '|^postgresql(-[a-z-]+)?-?%s([^0-9]|$)' "${BASH_REMATCH[1]}"
+  done < <(redgres_uninstall_list_clusters "${1:-}")
+}
+
 # Decides which packages go at the end: only those that came with Redgres, and of these only
 # what nothing else needs. Needs the plan for the databases and for Docker.
-# Sets UNINSTALL_PACKAGES, and UNINSTALL_UNCLEAR when nobody can tell what needs them.
+# Sets UNINSTALL_PACKAGES, UNINSTALL_NEEDED (what something else needs by now), and
+# UNINSTALL_UNCLEAR when nobody can tell.
 # ARGS: [ROOT]
 redgres_uninstall_plan_packages() {
   local root="${1:-}" names held='^$' more
   UNINSTALL_PACKAGES=()
+  UNINSTALL_NEEDED=()
   UNINSTALL_UNCLEAR=0
   names="$(redgres_uninstall_brought "${root}" | grep -v '^gpg-pubkey-')"
   [[ -n "${names}" ]] || return 0
-  [[ "${UNINSTALL_PURGE_POSTGRES}" -eq 1 ]] || held+='|^postgresql'
+  held+="$(redgres_uninstall_held_postgres "${root}")"
   [[ "${UNINSTALL_KEEP_LIBPQ}" -eq 0 ]] || held+='|^postgresql.*-libs$'
   [[ "${UNINSTALL_PURGE_PGBOUNCER}" -eq 1 ]] || held+='|^pgbouncer$'
   [[ "${UNINSTALL_PURGE_CLOUDFLARED}" -eq 1 ]] || held+='|^cloudflared$'
@@ -1167,8 +1188,9 @@ redgres_uninstall_plan_packages() {
   while [[ -n "${names}" ]]; do
     # shellcheck disable=SC2086 # a name has no space
     more="$(redgres_uninstall_needed_elsewhere ${names} && redgres_uninstall_recommended_elsewhere "${root}" ${names})" ||
-      { UNINSTALL_UNCLEAR=1 && return 0; }
+      { UNINSTALL_UNCLEAR=1 && mapfile -t UNINSTALL_NEEDED <<<"${names}" && return 0; }
     [[ -n "${more}" ]] || break
+    mapfile -t -O "${#UNINSTALL_NEEDED[@]}" UNINSTALL_NEEDED < <(LC_ALL=C sort -u <<<"${more}")
     names="$(grep -Fxv -f <(printf '%s\n' "${more}") <<<"${names}")"
   done
   [[ -z "${names}" ]] || mapfile -t UNINSTALL_PACKAGES <<<"${names}"
@@ -1836,7 +1858,7 @@ redgres_uninstall_show_everything() {
   elif redgres_uninstall_backup_is_elsewhere "${VAR_ROOT}/backups"; then
     redgres_uninstall_say 'The last backup was also copied to another server.'
   else
-    redgres_uninstall_say 'No backup is known outside of this server. To keep them, copy this folder first:'
+    redgres_uninstall_say 'No backup is known outside of this server. To keep the backups, copy this folder first:'
     redgres_uninstall_say_command "${VAR_ROOT}/backups"
   fi
   redgres_uninstall_say 'There is no way back.' "${UI_BOLD:-}"
@@ -1873,16 +1895,17 @@ redgres_uninstall_choose_plain() {
 
 # The name has to be typed. ARGS: NAME
 redgres_uninstall_ask_name() {
-  local typed=''
+  # Not a local "typed": ui_ask has one of its own, and would set that.
+  UNINSTALL_TYPED=''
   redgres_uninstall_say "To go on, type the name of this server: $1"
   if [[ "${UI_OPEN}" -eq 1 ]]; then
-    ui_ask typed 'Server name' '' || return 1
+    ui_ask UNINSTALL_TYPED 'Server name' '' || return 1
   else
     printf '  Server name: ' >&"${UNINSTALL_OUT}"
-    IFS= read -r typed <&"${UNINSTALL_IN}" || return 1
-    typed="${typed//$'\r'/}"
+    IFS= read -r UNINSTALL_TYPED <&"${UNINSTALL_IN}" || return 1
+    UNINSTALL_TYPED="${UNINSTALL_TYPED//$'\r'/}"
   fi
-  [[ "${typed,,}" == "${1,,}" ]]
+  [[ "${UNINSTALL_TYPED,,}" == "${1,,}" ]]
 }
 
 if [[ "${REDGRES_UNINSTALL_FUNCTIONS_ONLY:-}" == "1" ]]; then
@@ -2866,7 +2889,7 @@ purge_tls_certs() {
   fi
   redgres_uninstall_delete_trusted_lineage "${lineage_file}" /usr/bin/certbot || rc=$?
   if [[ "${rc}" -ne 0 ]]; then
-    redgres_uninstall_note 'The certificate could not be deleted with certbot. Look at: certbot certificates'
+    redgres_uninstall_note 'certbot could not delete the certificate. If certbot stays, look at: certbot certificates'
     return 0
   fi
   lineage="$(/usr/bin/head -n1 "${lineage_file}")"
@@ -3331,7 +3354,6 @@ step_postgresql() {
 
 step_programs() {
   local left
-  local -a needed=()
   redgres_uninstall_enter_safe_cwd || true
   purge_redis_native
   purge_pgbouncer
@@ -3355,10 +3377,9 @@ step_programs() {
   if [[ -z "${left}" && "${#UNINSTALL_PACKAGES[@]}" -gt 0 ]]; then
     left="$(redgres_uninstall_installed_names | grep -Fx -f <(printf '%s\n' "${UNINSTALL_PACKAGES[@]}") || true)"
   fi
-  # Came with Redgres, and somebody else needs it by now.
-  mapfile -t needed < <(redgres_uninstall_brought | grep -v '^gpg-pubkey-' | grep -Fxv -f <(printf '%s\n' "${left}"))
-  if [[ "${#needed[@]}" -gt 0 && "${UNINSTALL_DOCKER}" == @(remove|none) && "${UNINSTALL_PURGE_POSTGRES}" -eq 1 ]]; then
-    UNINSTALL_STAYS+=("$(redgres_uninstall_count "${#needed[@]}" package)$([[ "${UNINSTALL_UNCLEAR}" -eq 0 ]] && printf ' that something else needs now' || printf ', because it is not clear what needs them') ($(redgres_uninstall_name_some 60 "${needed[@]}"))")
+  # What Docker needs is a part of Docker.
+  if [[ "${#UNINSTALL_NEEDED[@]}" -gt 0 && "${UNINSTALL_DOCKER}" == @(remove|none) ]]; then
+    UNINSTALL_STAYS+=("$(redgres_uninstall_count "${#UNINSTALL_NEEDED[@]}" package)$([[ "${UNINSTALL_UNCLEAR}" -eq 0 ]] && printf ' that something else needs now' || printf ', because it is not clear what needs them') ($(redgres_uninstall_name_some 60 "${UNINSTALL_NEEDED[@]}"))")
   fi
   [[ -n "${left}" ]] || return 0
   UNINSTALL_LEFT_PACKAGES="${left//$'\n'/ }"

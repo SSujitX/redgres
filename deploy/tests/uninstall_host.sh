@@ -36,6 +36,7 @@ case "${me}" in
   pg_lsclusters) cat "${R}/clusters" ;;
   pg_dropcluster)
     [[ ! -e "${R}/drop-fails" ]] || exit 1
+    [[ ! -e "${R}/slow" ]] || sleep 30
     [[ "$1" != --stop ]] || shift
     awk -v v="$1" -v n="$2" '!($1 == v && $2 == n)' "${R}/clusters" >"${R}/clusters.next"
     mv "${R}/clusters.next" "${R}/clusters"
@@ -79,7 +80,7 @@ case "${me}" in
       for word in "${@:4}"; do printf 'Purg %s [1.0]\n' "${word}"; done
       cat "${R}/more-goes" 2>/dev/null
     elif [[ " $* " == *' purge '* ]]; then
-      [[ ! -e "${R}/purge-fails" ]] || { echo 'E: Sub-process /usr/bin/dpkg returned an error code (1)'; exit 100; }
+      [[ ! -e "${R}/purge-fails" ]] || { cat "${R}/purge-fails"; exit 100; }
       for word in "$@"; do grep -Fxv -- "${word}" "${R}/packages" >"${R}/packages.next"; mv "${R}/packages.next" "${R}/packages"; done
       [[ " $* " != *' postgresql-common '* ]] || rm -rf "${R}/usr/share/postgresql-common"
     fi
@@ -175,21 +176,22 @@ done
 ln -s fake "${fake}/rpm"
 ln -s fake "${fake}/dnf"
 
-# App-only host unless the caller adds more. R is the fake root.
-new_host() {
+# Nothing of Redgres is here. R is the fake root.
+empty_host() {
   R="${work}/$1"
   export R
-  mkdir -p "${R}"/{opt/redgres/releases,etc/redgres/secrets,var/lib/redgres/secrets,var/lib/redgres-tls,usr/libexec/redgres,etc/systemd/system,root}
+  mkdir -p "${R}/proc/sys/"{kernel,net/ipv4} "${R}"/{etc/systemd/system,var/lib,root,tmp}
   : >"${R}/calls"
-  : >"${R}/clusters"
-  : >"${R}/packages"
-  : >"${R}/user"
-  : >"${R}/zones"
-  touch "${R}/"{needs,recommends,by-hand,images,volumes,networks,accounts}
-  mkdir -p "${R}/proc/sys/"{kernel,net/ipv4} "${R}/tmp"
+  touch "${R}/"{clusters,packages,zones,needs,recommends,by-hand,containers,images,volumes,networks,accounts}
   echo web1 >"${R}/proc/sys/kernel/hostname"
   echo 1 >"${R}/proc/sys/net/ipv4/ip_forward"
   printf '127.0.0.1 localhost\n' >"${R}/etc/hosts"
+}
+# App-only host unless the caller adds more.
+new_host() {
+  empty_host "$1"
+  mkdir -p "${R}"/{opt/redgres/releases,etc/redgres/secrets,var/lib/redgres/secrets,var/lib/redgres-tls,usr/libexec/redgres,etc/systemd/system,root}
+  : >"${R}/user"
   printf 'c1|redisinsight|\nc2|redgres-redis|redgres\n' >"${R}/containers"
   echo 'REDGRES_ENVIRONMENT=production' >"${R}/etc/redgres/redgres.env"
   local name
@@ -255,7 +257,7 @@ manifest() {
 # What the installer writes down since 1.4. BEFORE is a list of lines, the rest came with us.
 record() { # BEFORE PACKAGE...
   mkdir -p "${R}/var/lib/redgres-install"
-  printf '%s\n' "$1" >"${R}/var/lib/redgres-install/before"
+  printf '%s\n' "${1//path \//path ${R}/}" >"${R}/var/lib/redgres-install/before"
   printf '%s\n' "${@:2}" >"${R}/var/lib/redgres-install/brought"
   chmod 600 "${R}/var/lib/redgres-install/"{before,brought}
 }
@@ -265,9 +267,9 @@ prepare() {
     -e "s#0:600#$(id -u):600#g" \
     -e 's#\[\[ "${EUID}" -eq 0 \]\]#true#' -e 's#"${EUID}" -ne 0#1 -ne 1#' \
     -e "s#/usr/bin/certbot#${fake}/certbot#g" \
-    -e "s#\([\"' ]\|^\|}\)/\(opt\|etc\|var\|root\|run\)/#\1${R}/\2/#g" -e "s#\"/proc/\\\${pid}/#\"${R}/proc/\\\${pid}/#g" \
+    -e "s#\([<>\"' ]\|^\|}\)/\(opt\|etc\|var\|root\|run\)/#\1${R}/\2/#g" -e "s#\"/proc/\\\${pid}/#\"${R}/proc/\\\${pid}/#g" \
     -e "s#\([\"' ]\|=\)/usr/\(libexec/redgres\|local/bin/redgres\|share/postgresql-common\|share/keyrings\)#\1${R}/usr/\2#g" \
-    -e "s#\([<>]\)/proc/sys/#\1${R}/proc/sys/#g" -e "s#find / #find ${R}/ #" -e "s#/tmp/redgres-\(cmd\|dev\)#${R}/tmp/redgres-\1#g" \
+    -e "s#\([<>]\)/proc/sys/#\1${R}/proc/sys/#g" -e "s#find / #find ${R}/ #" -e "s#/tmp/redgres-\(cmd\|dev\|uninstall-log\)#${R}/tmp/redgres-\1#g" \
     "${repo}/uninstall.sh" >"${R}/uninstall.sh"
   [[ -z "${alma:-}" ]] || sed -i '/^redgres_uninstall_is_rhel() {/,/^}/s/^  .*/  true/' "${R}/uninstall.sh"
 }
