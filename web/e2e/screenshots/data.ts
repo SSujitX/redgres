@@ -76,7 +76,7 @@ const events = [
   event(4218, 3 * MINUTE + 12_000, "owner.login", "admin"),
   event(4217, 21 * MINUTE, "postgres.database.create", "bookings", "key deploy pipeline"),
   event(4216, 1.4 * HOUR, "postgres.rows.update", "shop.public.orders"),
-  event(4215, 2.1 * HOUR, "redis.user.create", "newsletter_queue"),
+  event(4215, 2.1 * HOUR, "redis.user.create", "mailing_queue"),
   event(4214, 18.6 * HOUR, "postgres.credential.rotate", "analytics"),
   event(4213, 19.2 * HOUR, "postgres.access", "2 addresses"),
   event(4212, 22.9 * HOUR, "server.update", "14 packages"),
@@ -89,7 +89,7 @@ const databases = [
   { name: "accounting", size: 88.2 * MIB, connections: 3 },
   { name: "analytics", size: 3.71 * GIB, connections: 9 },
   { name: "bookings", size: 9.4 * MIB, connections: 2 },
-  { name: "newsletter", size: 41.7 * MIB, connections: 4 },
+  { name: "mailing", size: 41.7 * MIB, connections: 4 },
   { name: "shop", size: 1.24 * GIB, connections: 18 },
   { name: "wiki", size: 126 * MIB, connections: 1 },
 ].map(({ name, size, connections }) => ({
@@ -173,7 +173,8 @@ const notes = [null, null, "Leave at the front desk", null, null, null, "Gift wr
 const orders = Array.from({ length: 50 }, (_, index) => {
   const id = 63_418 - index;
   const placed = index * 7.3 * MINUTE + 4 * MINUTE;
-  const state = index < 4 ? "paid" : index % 11 === 6 ? "returned" : index % 5 === 0 ? "packed" : "shipped";
+  // An order leaves the shop after about an hour and a half.
+  const state = index === 8 ? "cancelled" : index < 6 ? "paid" : index < 12 ? "packed" : "shipped";
   return {
     id,
     number: `SO-${id}`,
@@ -183,7 +184,7 @@ const orders = Array.from({ length: 50 }, (_, index) => {
     items: 1 + ((id * 31) % 6),
     country: countries[(id * 7) % countries.length],
     placed_at: ago(placed).replace("Z", "+00:00"),
-    shipped_at: state === "shipped" || state === "returned" ? ago(Math.max(placed - 3 * MINUTE, MINUTE)).replace("Z", "+00:00") : null,
+    shipped_at: state === "shipped" ? ago(placed - (78 + ((id * 13) % 9)) * MINUTE - ((id * 37) % 60) * 1000).replace("Z", "+00:00") : null,
     note: notes[index % notes.length],
   };
 });
@@ -253,7 +254,7 @@ const keyGroups = {
   groups: [
     { prefix: "analytics:", count: 214, deeper: true, printable: true },
     { prefix: "bookings:", count: 63, deeper: true, printable: true },
-    { prefix: "newsletter:", count: 1_508, deeper: true, printable: true },
+    { prefix: "mailing:", count: 1_508, deeper: true, printable: true },
     { prefix: "sessions:", count: 9_377, deeper: false, printable: true },
     { prefix: "shop:", count: 7_248, deeper: true, printable: true },
   ],
@@ -336,25 +337,22 @@ type Line = [seconds: number, level: "error" | "warning" | "info", origin: strin
 
 /** What PostgreSQL 18 writes on an ordinary morning, with one mistake in a query. */
 const written: Line[] = [
-  [3541, "info", "", "checkpoint starting: time"],
-  [3502, "info", "", "checkpoint complete: wrote 388 buffers (2.4%), wrote 2 SLRU buffers; 0 WAL file(s) added, 0 removed, 1 recycled; write=38.812 s, sync=0.021 s, total=38.859 s; sync files=71, longest=0.004 s, average=0.001 s; distance=6120 kB, estimate=8811 kB"],
-  [3310, "info", "app_analytics@analytics", "duration: 1284.310 ms  statement: SELECT date_trunc('day', placed_at) AS day, count(*), sum(total) FROM orders_daily GROUP BY 1 ORDER BY 1 DESC LIMIT 90"],
   [3241, "info", "", "checkpoint starting: time"],
   [3204, "info", "", "checkpoint complete: wrote 362 buffers (2.2%), wrote 1 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=36.204 s, sync=0.018 s, total=36.241 s; sync files=64, longest=0.005 s, average=0.001 s; distance=5402 kB, estimate=8470 kB"],
   [2988, "info", "", "automatic vacuum of table \"shop.public.stock_moves\": index scans: 1, pages: 0 removed, 18204 remain, 2911 scanned (15.99% of total), tuples: 24118 removed, 288340 remain"],
   [2941, "info", "", "checkpoint starting: time"],
   [2902, "info", "", "checkpoint complete: wrote 401 buffers (2.4%), wrote 2 SLRU buffers; 0 WAL file(s) added, 0 removed, 1 recycled; write=39.017 s, sync=0.024 s, total=39.060 s; sync files=69, longest=0.006 s, average=0.001 s; distance=6688 kB, estimate=8292 kB"],
-  [2411, "error", "app_newsletter@newsletter", "duplicate key value violates unique constraint \"subscriptions_email_hash_key\""],
-  [2411, "error", "app_newsletter@newsletter", "DETAIL: Key (email_hash)=(9b1c5f0e7a) already exists."],
-  [2411, "error", "app_newsletter@newsletter", "STATEMENT: INSERT INTO subscriptions (email_hash, list, created_at) VALUES ($1, $2, now())"],
+  [2411, "error", "app_mailing@mailing", "duplicate key value violates unique constraint \"subscriptions_email_hash_key\""],
+  [2411, "error", "app_mailing@mailing", "DETAIL: Key (email_hash)=(9b1c5f0e7a) already exists."],
+  [2411, "error", "app_mailing@mailing", "STATEMENT: INSERT INTO subscriptions (email_hash, list, created_at) VALUES ($1, $2, now())"],
   [2341, "info", "", "checkpoint starting: time"],
   [2303, "info", "", "checkpoint complete: wrote 377 buffers (2.3%), wrote 1 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=37.610 s, sync=0.019 s, total=37.655 s; sync files=66, longest=0.004 s, average=0.001 s; distance=5914 kB, estimate=8054 kB"],
   [1874, "info", "app_shop@shop", "duration: 742.118 ms  statement: SELECT p.id, p.name, sum(i.quantity) FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.placed_at > now() - interval '30 days' GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 20"],
   [1741, "info", "", "checkpoint starting: time"],
   [1702, "info", "", "checkpoint complete: wrote 390 buffers (2.4%), wrote 2 SLRU buffers; 0 WAL file(s) added, 0 removed, 1 recycled; write=38.904 s, sync=0.022 s, total=38.947 s; sync files=70, longest=0.005 s, average=0.001 s; distance=6233 kB, estimate=7872 kB"],
-  [1320, "error", "app_wiki@wiki", "column \"titel\" does not exist at character 8"],
+  [1320, "error", "app_wiki@wiki", "column \"titles\" does not exist at character 8"],
   [1320, "error", "app_wiki@wiki", "HINT: Perhaps you meant to reference the column \"pages.title\"."],
-  [1320, "error", "app_wiki@wiki", "STATEMENT: SELECT titel, updated_at FROM pages ORDER BY updated_at DESC LIMIT 10"],
+  [1320, "error", "app_wiki@wiki", "STATEMENT: SELECT titles, updated_at FROM pages ORDER BY updated_at DESC LIMIT 10"],
   [1141, "info", "", "checkpoint starting: time"],
   [1103, "info", "", "checkpoint complete: wrote 369 buffers (2.3%), wrote 1 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=37.112 s, sync=0.020 s, total=37.150 s; sync files=63, longest=0.004 s, average=0.001 s; distance=5711 kB, estimate=7656 kB"],
   [768, "warning", "app_analytics@analytics", "there is no transaction in progress"],
@@ -381,9 +379,8 @@ const prompt = "\u001b[1;32mroot@db-1\u001b[0m:\u001b[1;34m~\u001b[0m# ";
 const shellText = [
   `${prompt}uptime`,
   " 10:42:08 up 41 days,  7:12,  1 user,  load average: 0.42, 0.31, 0.20",
-  `${prompt}pg_lsclusters`,
-  "Ver Cluster Port Status Owner    Data directory              Log file",
-  "\u001b[32m18  main    5432 online postgres /var/lib/postgresql/18/main /var/log/postgresql/postgresql-18-main.log\u001b[0m",
+  `${prompt}pg_isready -h 127.0.0.1`,
+  "127.0.0.1:5432 - accepting connections",
   `${prompt}/opt/redgres/current/redgres backup status`,
   `last run:          succeeded, started ${ago(7.8 * HOUR)}`,
   `last backup:       ${backup.last_backup.completed_at}, 6 databases, ${backup.last_backup.size_bytes} bytes`,
@@ -392,6 +389,20 @@ const shellText = [
   `${prompt}df -h /`,
   "Filesystem      Size  Used Avail Use% Mounted on",
   "/dev/sda1        79G   37G   42G  48% /",
+  prompt,
+].join("\r\n");
+
+/** For the 46 letters that a line has on a phone. */
+const shortShellText = [
+  `${prompt}pg_isready -h 127.0.0.1`,
+  "127.0.0.1:5432 - accepting connections",
+  `${prompt}systemctl is-active redgres docker`,
+  "active",
+  "active",
+  `${prompt}ls /opt/redgres/releases`,
+  "1.2.3  1.3.0",
+  `${prompt}date`,
+  "Thu Dec 24 10:42:08 UTC 2026",
   prompt,
 ].join("\r\n");
 
@@ -480,7 +491,7 @@ export async function answerConsole(page: Page): Promise<string[]> {
     stream.onMessage((message) => {
       if (typeof message === "string" && (JSON.parse(message) as { type: string }).type === "attach") {
         stream.send(JSON.stringify({ type: "ready", offset: 0, replay: 0, reset: false, started_at: shellStarted, ends_at: ago(-12 * HOUR) }));
-        stream.send(Buffer.from(shellText));
+        stream.send(Buffer.from((page.viewportSize()?.width ?? 0) < 600 ? shortShellText : shellText));
       }
     });
   });

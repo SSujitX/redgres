@@ -40,6 +40,31 @@ const pictures: Picture[] = [
       await page.goto("/redis/keys");
       await page.getByRole("button", { name: "shop:settings" }).click();
       await expect(page.getByRole("region", { name: "Key shop:settings" }).getByText("free-shipping-from")).toBeVisible();
+      await page.evaluate(() => window.scrollTo(0, 0));
+    },
+  },
+  {
+    name: "probe-groups",
+    open: async (page) => {
+      await page.goto("/redis/keys");
+      await expect(page.getByRole("button", { name: "shop:settings" })).toBeVisible();
+      await page.evaluate(() => window.scrollTo(0, 0));
+    },
+  },
+  {
+    name: "probe-users",
+    open: async (page) => {
+      await page.goto("/redis");
+      await page.waitForTimeout(1500);
+    },
+  },
+  {
+    name: "probe-databases",
+    open: async (page) => {
+      await page.goto("/postgres");
+      await page.getByRole("list", { name: "Databases" }).getByRole("button", { name: /^shop/ }).click();
+      await page.waitForTimeout(1500);
+      await page.evaluate(() => window.scrollTo(0, 0));
     },
   },
   {
@@ -54,7 +79,14 @@ const pictures: Picture[] = [
     name: "logs",
     open: async (page) => {
       await page.goto("/logs");
-      await page.getByRole("navigation", { name: "Logs" }).getByRole("button", { name: "Database server" }).click();
+      const list = page.getByRole("navigation", { name: "Logs" });
+      const choice = page.getByRole("combobox", { name: "Log" });
+      await expect(list.or(choice)).toBeVisible();
+      if (await choice.isVisible()) {
+        await choice.selectOption({ label: "Database server" });
+      } else {
+        await list.getByRole("button", { name: "Database server" }).click();
+      }
       await expect(page.getByText(/^duration: 518\.904 ms/)).toBeVisible();
     },
   },
@@ -65,7 +97,7 @@ const pictures: Picture[] = [
       await page.goto("/terminal");
       await page.getByLabel("Your Redgres password").fill(terminalPassword);
       await page.keyboard.press("Enter");
-      await expect(page.locator(".xterm-rows")).toContainText("Mounted on");
+      await expect(page.locator(".xterm-rows")).toContainText(/Mounted on|UTC 2026/);
       await page.getByRole("button", { name: "Commands" }).click();
       await expect(page.locator(".terminal-commands")).toBeVisible();
     },
@@ -75,6 +107,9 @@ const pictures: Picture[] = [
     open: async (page) => {
       await page.goto("/api-keys");
       await expect(page.getByText("deploy pipeline")).toBeVisible();
+      // Otherwise the picture depends on the computer that makes it.
+      await page.getByRole("radio", { name: "macOS or Linux" }).check({ force: true });
+      await page.evaluate(() => window.scrollTo(0, 0));
     },
   },
   {
@@ -94,6 +129,7 @@ const pictures: Picture[] = [
   },
 ];
 
+const mostBytes = 250_000;
 const root = new URL("../../../", import.meta.url);
 
 function write(path: string, bytes: Buffer) {
@@ -153,8 +189,14 @@ for (const theme of themes) {
         const png = await page.screenshot({ animations: "disabled", caret: "hide" });
         expect(unknown).toEqual([]);
 
-        const webp = await toWebp(await context.newPage(), png, 0.9);
-        expect(webp.length, "bytes of the picture").toBeLessThan(300_000);
+        const encoder = await context.newPage();
+        let quality = 0.9;
+        let webp = await toWebp(encoder, png, quality);
+        while (webp.length > mostBytes && quality > 0.6) {
+          quality -= 0.05;
+          webp = await toWebp(encoder, png, quality);
+        }
+        expect(webp.length, "bytes of the picture").toBeLessThanOrEqual(mostBytes);
         write(`site/assets/screens/${file}.webp`, webp);
         if (readme && size === desktop) {
           write(`docs/images/${file}.webp`, webp);
