@@ -2,6 +2,7 @@
 # What the owner sees of uninstall.sh: the question, the steps and the end, in a real
 # terminal. The servers are the fake ones of uninstall_host.sh, the keys and the checks are
 # in uninstall_question_test.py. REDGRES_TEST_SCREENS is a folder for the screens as pages.
+# shellcheck disable=SC2154 # names of that file
 source "$(dirname "${BASH_SOURCE[0]}")/uninstall_host.sh"
 if ! command -v python3 >/dev/null 2>&1; then
   echo 'uninstall_question_test.sh needs python3' >&2

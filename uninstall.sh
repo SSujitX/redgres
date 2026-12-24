@@ -3690,20 +3690,20 @@ fi
 # ── The end ──────────────────────────────────────────────────────────────────
 
 show_what_stays() {
-  local busy again='apt-get purge' unneeded text
+  local busy again='apt-get purge' unneeded_too='apt-get autoremove --purge' unneeded text
   text="$(redgres_uninstall_stays_text)"
   [[ -z "${text}" ]] || redgres_uninstall_row Stays "${text}"
-  ! redgres_uninstall_is_rhel || again='dnf remove'
+  ! redgres_uninstall_is_rhel || { again='dnf remove' && unneeded_too='dnf autoremove'; }
   if [[ "${UNINSTALL_DOCKER}" == old ]]; then
     unneeded="$(redgres_uninstall_docker_packages)"
     redgres_uninstall_say "If nobody else needs Docker, this removes it. Read the lists before you agree:"
     redgres_uninstall_say_command "${UNINSTALL_SUDO}${again} ${unneeded//$'\n'/ }"
-    redgres_uninstall_say_command "${UNINSTALL_SUDO}${again%% *} autoremove"
+    redgres_uninstall_say_command "${UNINSTALL_SUDO}${unneeded_too}"
   elif [[ "${UNINSTALL_DOCKER}" == @(used|silent) ]]; then
     unneeded="$(redgres_uninstall_docker_packages)"
     redgres_uninstall_say 'When nobody needs Docker any more:'
     redgres_uninstall_say_command "${UNINSTALL_SUDO}${again} ${unneeded//$'\n'/ }"
-    redgres_uninstall_say_command "${UNINSTALL_SUDO}${again%% *} autoremove"
+    redgres_uninstall_say_command "${UNINSTALL_SUDO}${unneeded_too}"
   fi
   if command -v ss >/dev/null 2>&1; then
     busy="$(ss -tlnH 2>/dev/null | awk '{print $4}' | grep -oE ':(8790|8989|5432|6380|6432|5540|5050)$' | tr -d ':' | sort -un | tr '\n' ' ' || true)"

@@ -3,6 +3,7 @@
 # moved below a temporary root, and system commands replaced by fakes that keep a small
 # model of the host (clusters, packages, containers, accounts). Loaded by
 # uninstall_scope_test.sh and uninstall_question_test.sh.
+# shellcheck disable=SC2034 # the tests read rc and written
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

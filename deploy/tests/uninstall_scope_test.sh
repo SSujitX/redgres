@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # What uninstall.sh may delete, on the servers of uninstall_host.sh.
+# shellcheck disable=SC2034,SC2154 # names that both files use
 set -euo pipefail
 # shellcheck source=uninstall_host.sh
 source "$(dirname "${BASH_SOURCE[0]}")/uninstall_host.sh"
