@@ -964,6 +964,57 @@ func TestEveryRoleCanBeRefused(t *testing.T) {
 	}
 }
 
+// Whoever may create roles decides how they are in one another.
+func TestMembersOfPowerfulRoles(t *testing.T) {
+	var chain []string
+	links := [][2]string{{"boss", "c0"}}
+	for i := range 20_000 {
+		chain = append(chain, fmt.Sprintf("c%d", i))
+		if i > 0 {
+			links = append(links, [2]string{chain[i-1], chain[i]})
+		}
+	}
+	for name, test := range map[string]struct {
+		powerful, others []string
+		members          [][2]string
+		refused, letIn   []string
+	}{
+		"nobody":               {nil, []string{"shop"}, nil, nil, []string{"shop"}},
+		"a long chain":         {nil, append(chain, "shop"), links, chain, []string{"shop"}},
+		"a ring":               {nil, []string{"a", "b", "shop"}, [][2]string{{"a", "b"}, {"b", "a"}, {"boss", "b"}}, []string{"a", "b"}, []string{"shop"}},
+		"a ring of others":     {nil, []string{"a", "b"}, [][2]string{{"a", "b"}, {"b", "a"}}, nil, []string{"a", "b"}},
+		"in it twice":          {nil, []string{"a", "shop"}, [][2]string{{"boss", "a"}, {"boss", "a"}, {"redgres_admin", "a"}}, []string{"a"}, []string{"shop"}},
+		"the other way round":  {nil, []string{"shop"}, [][2]string{{"shop", "redgres_admin"}, {"shop", "boss"}}, nil, []string{"shop"}},
+		"a role of PostgreSQL": {[]string{"pg_write_server_files"}, []string{"pg_monitor", "a", "b"}, [][2]string{{"pg_write_server_files", "a"}, {"pg_monitor", "b"}}, []string{"a"}, []string{"b"}},
+		"any name":             {[]string{"+1 2"}, []string{"odd\nname", "caf\xe9 = !", " x"}, [][2]string{{"+1 2", "odd\nname"}, {"odd\nname", "caf\xe9 = !"}}, []string{"+1 2", "odd\nname", "caf\xe9 = !"}, []string{" x"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t)
+			f.roles, f.others, f.members = append(f.roles, test.powerful...), test.others, test.members
+			job := f.job()
+			c, err := job.cluster()
+			if err != nil {
+				t.Fatal(err)
+			}
+			refused, letIn, err := job.roles(context.Background(), c)
+			want := append([]string{"boss", "postgres", "redgres_admin"}, test.refused...)
+			if err != nil || !slices.Equal(refused, slices.Sorted(slices.Values(want))) || !slices.Equal(letIn, slices.Sorted(slices.Values(test.letIn))) {
+				t.Errorf("refused %.300q, let in %.300q, %v", refused, letIn, err)
+			}
+		})
+	}
+}
+
+// when fails the questions that contain a text.
+func when(text string, err error) func(query string) error {
+	return func(query string) error {
+		if strings.Contains(query, text) {
+			return fmt.Errorf("psql: %w: ", err)
+		}
+		return nil
+	}
+}
+
 // manyRoles are more than the rules can name in a file that the job can still read.
 func manyRoles() []string {
 	roles := []string{"postgres", "redgres_admin", "boss"}
@@ -976,22 +1027,44 @@ func manyRoles() []string {
 // Whoever may create roles can make the lists too long. The rules from before would
 // let in every superuser that comes after them.
 func TestTooManyRoles(t *testing.T) {
-	for name, create := range map[string]func(f *fakeServer){
-		"refused": func(f *fakeServer) { f.roles = manyRoles() },
-		"let in by name": func(f *fakeServer) {
+	const tooLong = "would get larger than"
+	for name, test := range map[string]struct {
+		create func(f *fakeServer)
+		log    string
+	}{
+		"refused": {func(f *fakeServer) { f.roles = manyRoles() }, tooLong},
+		"let in by name": {func(f *fakeServer) {
 			f.roles, f.others = append(f.roles, "odd\nname"), manyRoles()[3:]
-		},
+		}, tooLong},
+		"refused as members": {func(f *fakeServer) {
+			f.others = manyRoles()[3:]
+			for _, name := range f.others {
+				f.members = append(f.members, [2]string{"boss", name})
+			}
+		}, tooLong},
+		"more than the job reads": {func(f *fakeServer) {
+			for i := range maxRoles {
+				f.others = append(f.others, fmt.Sprintf("r%d", i))
+			}
+		}, "250000 roles"},
+		"more memberships than the job reads": {func(f *fakeServer) {
+			f.others = []string{"shop"}
+			f.members = slices.Repeat([][2]string{{"shop", "boss"}}, maxMembers+1)
+		}, "500000 memberships"},
+		"PostgreSQL does not get done with them": {func(f *fakeServer) {
+			f.noAnswer = when("pg_auth_members", context.DeadlineExceeded)
+		}, "deadline exceeded"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			closings(t, func(t *testing.T, f *fakeServer) {
 				id, few := f.result.ID, f.roles
-				create(f)
+				test.create(f)
 				f.mustApply()
 				f.wantClosed()
 				if got := f.result; got.ID != id || !got.Closing || got.Because != pgaccess.ReasonTooManyRoles || got.Failed != "" {
 					t.Errorf("result %+v", got)
 				}
-				if !strings.Contains(f.log.String(), "would get larger than") {
+				if !strings.Contains(f.log.String(), test.log) {
 					t.Errorf("log %s", f.log.String())
 				}
 
@@ -1008,7 +1081,7 @@ func TestTooManyRoles(t *testing.T) {
 					t.Errorf("opened again: %+v", got)
 				}
 
-				f.roles, f.others = few, nil
+				f.roles, f.others, f.members, f.noAnswer = few, nil, nil, nil
 				f.ask(true, home)
 				f.mustApply()
 				f.wantOpen(true)
@@ -1054,6 +1127,23 @@ func TestRulesThatCannotBeRenewedNow(t *testing.T) {
 		"PostgreSQL is down": func(f *fakeServer) func() {
 			f.postgres.up = false
 			return f.startPostgres
+		},
+		"PostgreSQL answers nothing": func(f *fakeServer) func() {
+			f.noAnswer = when("", context.DeadlineExceeded)
+			return func() { f.noAnswer = nil }
+		},
+		"PostgreSQL stops answering at the question about the roles": func(f *fakeServer) func() {
+			f.noAnswer = func(query string) error {
+				if strings.Contains(query, "current_setting") {
+					return nil
+				}
+				return context.DeadlineExceeded
+			}
+			return func() { f.noAnswer = nil }
+		},
+		"PostgreSQL goes down at the question about the roles": func(f *fakeServer) func() {
+			f.noAnswer = when("pg_auth_members", errors.New("no server"))
+			return func() { f.noAnswer = nil }
 		},
 		"PgBouncer is down": func(f *fakeServer) func() {
 			f.bouncer.up = false
