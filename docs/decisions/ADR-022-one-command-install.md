@@ -22,7 +22,6 @@ Every release archive already carries the whole installer (`installer/`), covere
 8. **The terminal of the console still needs the password typed on the server** (invariant 15): the web process could otherwise set it. If the owner chose the terminal, the installer waits for the account and then asks for its password once.
 9. **A failed run is continued with the same command.** The journal keeps the release and the answers, so nothing is asked twice.
 10. **`install.sh` installs releases, `install-dev.sh` installs what is not released yet.** The first never takes code from the branch. The second takes the newest commit of `master`, builds the same archive on the server and hands it to the same installer: same questions, same screen, same link. It says that this is for a test server and asks before it starts. The tools for the build (Go, Node) come in the exact versions of the repository, checked against pinned SHA-256 sums, into a folder that is deleted afterwards; the build runs without the rights of root. On a server that has Redgres it moves the application to that commit through the update transaction. `upgrade.sh` leads back to the newest release.
-11. **The uninstall takes back everything that the installation brought**, Docker included. Until now Docker always stayed. The installer writes down what was on the server before its first change and which packages its own runs added; the uninstall removes exactly the difference, except what somebody else uses by now ([INSTALLER_SPEC.md](../INSTALLER_SPEC.md#uninstall)). It never uses `autoremove`, which does not know who needs a package.
 
 ## Consequences
 
@@ -30,6 +29,7 @@ Every release archive already carries the whole installer (`installer/`), covere
 - There is an HTTP route that creates the owner. It is closed by the first of three things: the owner exists, the link was used, 30 minutes are over.
 - `install.sh --non-interactive` without another option now installs everything, where it installed the application alone. On a server that has a PostgreSQL it stops before the first change and names `--app-only`.
 - An older release keeps the look of its own installer.
+- **The uninstall takes back everything that the installation brought**, Docker included. Until now Docker always stayed. The installer writes down what was on the server before its first change and which packages its own runs added; the uninstall removes exactly the difference, except what somebody else uses by now ([INSTALLER_SPEC.md](../INSTALLER_SPEC.md#uninstall)). It never uses `autoremove`, which does not know who needs a package.
 - `install.sh` itself comes from `master`, like every script behind `curl … | bash`. It only chooses, checks and starts a release.
 
 ## Alternatives
