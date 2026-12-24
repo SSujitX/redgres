@@ -20,9 +20,10 @@ This is a sign-off record, not a substitute for automated evidence. Every checke
 - [ ] Protected PostgreSQL and Redis resources reject every mutation.
 - [ ] CSRF/origin/session/reauth/rate-limit suites pass.
 - [ ] The terminal opens only with the owner password, over HTTPS through the real tunnel or an SSH port forward; a changed owner password opens it and the old one does not; it is off after a fresh install unless the owner answered yes, and `terminal off` ends an open shell.
+- [ ] PostgreSQL answers other computers only after the owner opened it, only from the listed addresses and only with TLS; after closing, an outside probe finds 5432 and 6432 closed.
 - [ ] An API key works through the real domain with a Cloudflare service token and is refused without one; a key that only reads changes nothing; deleting it ends an assistant that is connected.
 - [ ] Logs show every installed source and no secret planted in the PostgreSQL, Redis, tunnel and application logs.
-- [ ] Dependency, secret, vulnerability, and SBOM checks pass or have approved exceptions.
+- [ ] Dependency, secret, and vulnerability checks pass or have approved exceptions; the missing SBOM is recorded as one.
 
 ## Data and recovery
 
@@ -33,7 +34,9 @@ This is a sign-off record, not a substitute for automated evidence. Every checke
 
 ## Deployment
 
-- [ ] Fresh and existing-postgres installer modes rehearsed.
+- [ ] The [rehearsal](TESTING.md#rehearsal-of-a-system) passed on every system of [COMPATIBILITY.md](COMPATIBILITY.md#operating-systems), on AlmaLinux with SELinux enforcing.
+- [ ] Updates, clean-up and restarts from the console do what they showed before, and nothing else.
+- [ ] Existing-postgres installer mode rehearsed, once it exists as a live install.
 - [ ] Selected and detected PostgreSQL/Redis/PgBouncer versions match the release compatibility matrix and exact artifacts/digests are recorded.
 - [ ] PostgreSQL and PgBouncer existing/fresh modes pass independently; existing PostgreSQL preserve mode proves zero unapproved package/config/restart/extension changes.
 - [ ] Every claimed optional PostgreSQL capability has exact package/extension versions, named-database scope, preload/restart result and restore evidence; unrequested databases and `template1` are unchanged.
