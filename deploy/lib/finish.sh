@@ -111,7 +111,8 @@ redgres_finish_copy() {
 }
 
 redgres_finish_headline() {
-  local name="Redgres $(redgres_installed_app_version) is ready" pad
+  local name pad
+  name="Redgres $(redgres_installed_app_version) is ready"
   redgres_width
   pad=$((REDGRES_WIDTH - 2 - ${#name} - ${#1}))
   ((pad >= 2)) || pad=2
@@ -239,7 +240,7 @@ redgres_finish_terminal() {
       /usr/bin/sleep 2 || true
       ! redgres_owner_exists "${db}" || break
     done
-    redgres_screen_end done
+    redgres_screen_end 'done'
   fi
   for try in 1 2 3; do
     [[ "${stopped}" -eq 0 ]] && redgres_owner_exists "${db}" || break
@@ -284,7 +285,7 @@ redgres_finish() {
   time="${REDGRES_TIME}"
   # Whether standard output is the terminal, which then has the whole end already.
   redgres_live && to_stdout=0
-  redgres_screen_end done
+  redgres_screen_end 'done'
   [[ ! -t 1 ]] || to_stdout=0
   REDGRES_LOG_PREFIX=''
   redgres_finish_output

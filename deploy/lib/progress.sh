@@ -273,7 +273,7 @@ redgres_step() {
     REDGRES_STEP_STARTED="${REDGRES_CLOCK}"
     REDGRES_PART_FROM=0 REDGRES_PART_TO=0 REDGRES_NOTE=''
     # Why an earlier command failed says nothing about this step.
-    [[ -z "${REDGRES_PROGRESS_DIR}" ]] || : >"${REDGRES_PROGRESS_DIR}/reason" >"${REDGRES_PROGRESS_DIR}/tail"
+    [[ -z "${REDGRES_PROGRESS_DIR}" ]] || /usr/bin/rm -f -- "${REDGRES_PROGRESS_DIR}/reason" "${REDGRES_PROGRESS_DIR}/tail"
     if redgres_live; then
       redgres_to_log ''
       redgres_to_log "== ${REDGRES_STEP_NAMES[i]}"
@@ -347,7 +347,7 @@ redgres_painter_start() {
 redgres_screen_end() {
   local i
   redgres_live || return 0
-  if [[ "$1" == done && "${REDGRES_STEP_AT}" -ge 0 ]]; then
+  if [[ "$1" == 'done' && "${REDGRES_STEP_AT}" -ge 0 ]]; then
     redgres_clock
     REDGRES_STEP_TIMES[REDGRES_STEP_AT]=$((REDGRES_CLOCK - REDGRES_STEP_STARTED))
   fi
@@ -399,7 +399,7 @@ redgres_draw_lines() {
   [[ "${state}" != failed || "${at}" -lt 0 ]] || last="${at}"
   for ((i = first; i <= last; i++)); do
     name="${REDGRES_STEP_NAMES[i]}"
-    if ((i < at)) || [[ "${state}" == done ]]; then
+    if ((i < at)) || [[ "${state}" == 'done' ]]; then
       name="${REDGRES_STEP_DONE_NAMES[i]:-${name}}"
       redgres_time "${times[i]:-0}"
       ui_cut "${name}" "$((width - ${#REDGRES_TIME} - 4))"
@@ -446,15 +446,15 @@ redgres_painter() {
   local LC_ALL="${REDGRES_UI_LOCALE:-C}"
   trap '' INT HUP TERM QUIT TTOU
   trap 'resized=1' WINCH
-  local boss=$$ nap resized=0 frame=0 most=0 line state=running at=-1 part=0 from=0 to=0 times='' note='' end
-  local wpart work=0 wnote='' percent width='' full_width rows=24 wanted i text last_state=''
+  local boss=$$ nap resized=0 frame=0 most=0 line state=running at=-1 part=0 from=0 to=0 spent='' note='' end
+  local wpart work=0 wnote='' percent width='' full_width rows=24 wanted i text
   local -a shown=() entry=()
   exec {nap}<> <(:)
   full_width=$((UI_COLS < 62 ? UI_COLS - 4 : 58))
   printf '\033[?25l' >&"${UI_OUT}"
   while :; do
     if IFS= read -r line <"${REDGRES_PROGRESS_DIR}/now" && [[ "${line}" == *'|.' ]]; then
-      IFS='|' read -r state at part from to times note end <<<"${line}"
+      IFS='|' read -r state at part from to spent note end <<<"${line}"
     fi
     wpart='' wnote='' work=0
     if IFS= read -r line <"${REDGRES_PROGRESS_DIR}/work" && [[ "${line}" == *'|.' ]]; then
@@ -469,7 +469,7 @@ redgres_painter() {
     ((REDGRES_PERMILLE <= most)) || most="${REDGRES_PERMILLE}"
     ((most <= 990)) || most=990
     percent=$((most / 10))
-    [[ "${state}" != done ]] || percent=100
+    [[ "${state}" != 'done' ]] || percent=100
 
     if ((resized || frame % 20 == 0)); then
       # The signal comes only to a foreground job, which this is not behind every pipe.
@@ -491,7 +491,7 @@ redgres_painter() {
     fi
 
     # shellcheck disable=SC2086
-    redgres_draw_lines "${state}" "${at}" "${percent}" "${wnote:-${note}}" "${frame}" "${width}" "${rows}" ${times}
+    redgres_draw_lines "${state}" "${at}" "${percent}" "${wnote:-${note}}" "${frame}" "${width}" "${rows}" ${spent}
     entry=("${REDGRES_LINES[@]}")
     if ((${#entry[@]} != ${#shown[@]} && ${#shown[@]} > 0)); then
       printf '\033[%dA\033[J' "${#shown[@]}" >&"${UI_OUT}"
