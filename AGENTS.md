@@ -72,7 +72,7 @@ Read-only parity sources are `D:\code\github\database-app` (PostgreSQL) and `D:\
 - Production paths are explicit, typed, bounded, cancellable where applicable, fail-closed, and tested for observable success/failure.
 - PostgreSQL/Redis claims require applicable compatibility-matrix jobs reporting detected full versions and immutable artifacts.
 - Never commit runtime SQLite/WAL, `.env`, certificates, tokens, binaries, backups, or credentials.
-- After editing `scripts/install-summary.sh`, run `bash scripts/sync-install-summary-embed.sh`; the public scripts embed it.
+- After editing `scripts/install-summary.sh`, `scripts/install-common.sh`, `deploy/lib/ui.sh`, the foreign-folder block of `deploy/lib/common.sh`, or a script in `deploy/systemd/`, run `bash scripts/sync-install-summary-embed.sh`; the public scripts embed them.
 - Update the canonical owner and one current `docs/TRACEABILITY.md` block with implementation; create no duplicate status ledger. UI work also needs shared tokens/shell, responsive/accessibility evidence, and independent UI review.
 - Local edits/commits are allowed by the active workflow. Pushing or changing production, DNS, Cloudflare, secrets, or legacy services requires separate explicit authorization.
 

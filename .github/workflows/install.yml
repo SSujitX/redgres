@@ -40,3 +40,7 @@ jobs:
         run: bash deploy/tests/interactive_logic_test.sh
       - name: the one command, through a pipe and in a terminal
         run: bash deploy/tests/one_command_test.sh
+      - name: the screen of the installation, with recorded output of apt, dnf and Docker
+        run: bash deploy/tests/progress_test.sh
+      - name: the question of the uninstaller in a terminal
+        run: bash deploy/tests/uninstall_question_test.sh

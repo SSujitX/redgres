@@ -1981,7 +1981,7 @@ else
 fi
 
 # Independent suites; each uses its own temporary directory.
-suites='ufw_helper_test.sh release_retry_test.sh install_state_test.sh uninstall_scope_test.sh uninstall_question_test.sh one_command_test.sh progress_test.sh'
+suites='ufw_helper_test.sh release_retry_test.sh install_state_test.sh uninstall_scope_test.sh uninstall_question_test.sh uninstall_cloudflare_test.sh one_command_test.sh progress_test.sh'
 for suite in ${suites}; do
   PATH="${original_path}" bash "${tests_dir}/${suite}" >"${tmpdir}/${suite}.out" 2>&1 &
   printf '%s\n' "$!" >"${tmpdir}/${suite}.pid"
