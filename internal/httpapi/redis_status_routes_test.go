@@ -141,7 +141,7 @@ func TestRedisStatusOKAllMetricKeys(t *testing.T) {
 	if _, ok := metrics["latency_ms"].(float64); !ok {
 		t.Fatalf("latency_ms missing or not a number: %#v", metrics["latency_ms"])
 	}
-	if len(metrics) != 8 {
+	if len(metrics) != len(want)+1 {
 		t.Fatalf("metrics keys = %#v", metrics)
 	}
 	id, _ := raw["request_id"].(string)

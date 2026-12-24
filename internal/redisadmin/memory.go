@@ -2,6 +2,8 @@ package redisadmin
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
 )
 
@@ -69,10 +71,19 @@ func (m *MemoryClient) ACLList(context.Context) ([]string, error) {
 	if m.ACLListErr != nil {
 		return nil, m.ACLListErr
 	}
-	if m.ACLLines == nil {
-		return []string{}, nil
+	// As Redis does: a password goes in as >word and is listed as #hash.
+	lines := make([]string, len(m.ACLLines))
+	for i, line := range m.ACLLines {
+		fields := strings.Split(line, " ")
+		for j, field := range fields {
+			if password, plain := strings.CutPrefix(field, ">"); plain {
+				sum := sha256.Sum256([]byte(password))
+				fields[j] = "#" + hex.EncodeToString(sum[:])
+			}
+		}
+		lines[i] = strings.Join(fields, " ")
 	}
-	return m.ACLLines, nil
+	return lines, nil
 }
 
 func (m *MemoryClient) ACLSetUser(_ context.Context, username string, rules ...string) error {

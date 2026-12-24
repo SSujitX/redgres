@@ -106,7 +106,7 @@ type redisCreateCredential struct {
 	Username string           `json:"username"`
 	Password string           `json:"password"`
 	URLs     *redisCreateURLs `json:"urls,omitempty"`
-	OneTime  bool             `json:"one_time"`
+	OneTime  bool             `json:"one_time" jsonschema:"true when Redgres could not save the password, so it cannot show it again"`
 }
 
 type redisUserCreateResponse struct {
@@ -225,7 +225,7 @@ func (s *Server) handleRedisUsersCreate(w http.ResponseWriter, r *http.Request) 
 		Username: created.User.Username,
 		Password: created.Password,
 		URLs:     s.redisURLs(created.User.Username, created.Password),
-		OneTime:  true,
+		OneTime:  !s.saveRedisPassword(r, created.User.Username, created.Password),
 	}
 	if err := s.audit.Record(actor, "redis.user.create", created.User.Username, "success", requestID(r), requestClientIP(r), meta); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
@@ -310,7 +310,7 @@ func (s *Server) handleRedisUserRotate(w http.ResponseWriter, r *http.Request) {
 		Username: rotated.User.Username,
 		Password: rotated.Password,
 		URLs:     s.redisURLs(rotated.User.Username, rotated.Password),
-		OneTime:  true,
+		OneTime:  !s.saveRedisPassword(r, rotated.User.Username, rotated.Password),
 	}
 	meta["persisted"] = rotated.Persisted
 	if err := s.audit.Record(actor, "redis.user.rotate", rotated.User.Username, "success", requestID(r), requestClientIP(r), meta); err != nil {
@@ -359,6 +359,7 @@ func (s *Server) handleRedisUserDelete(w http.ResponseWriter, r *http.Request) {
 		s.writeRedisEnableError(w, r, err)
 		return
 	}
+	s.forgetRedisPassword(r, username)
 	meta["persisted"] = persisted
 	if err := s.audit.Record(actor, "redis.user.delete", username, "success", requestID(r), requestClientIP(r), meta); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)

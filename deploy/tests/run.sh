@@ -1741,6 +1741,8 @@ postgres_control_err="$(
   grep -q 'REVOKE CONNECT ON DATABASE database_console_vault FROM PUBLIC' <<<"${sql}" || exit 1
   grep -q 'CREATE TABLE IF NOT EXISTS public.project_credentials' <<<"${sql}" || exit 1
   grep -q 'ALTER TABLE public.project_credentials OWNER TO redgres_admin' <<<"${sql}" || exit 1
+  grep -q 'CREATE TABLE IF NOT EXISTS public.redis_credentials' <<<"${sql}" || exit 1
+  grep -q 'ALTER TABLE public.redis_credentials OWNER TO redgres_admin' <<<"${sql}" || exit 1
   grep -q "${test_pass}" <<<"${sql}" || exit 1
   sql_capture="${tmpdir}/postgres-control.sql"
   redgres_postgres_control_exec() { /usr/bin/cat >"${sql_capture}"; }

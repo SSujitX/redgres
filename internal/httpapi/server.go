@@ -43,6 +43,7 @@ type redisHealth interface {
 	SetEnabled(ctx context.Context, username string, enabled bool) (redisadmin.UpdateResult, error)
 	RotateUser(ctx context.Context, username string) (redisadmin.RotateResult, error)
 	DeleteUser(ctx context.Context, username string) (persisted bool, err error)
+	HasPassword(ctx context.Context, username, password string) (bool, error)
 	ACLPersistence(ctx context.Context) string
 	Search(ctx context.Context, q string, limit int) (redisadmin.SearchResult, error)
 	KeyGroups(ctx context.Context, prefix string) (redisadmin.KeyGroups, error)

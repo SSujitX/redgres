@@ -1436,6 +1436,12 @@ CREATE TABLE IF NOT EXISTS public.project_credentials (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE public.project_credentials OWNER TO redgres_admin;
+CREATE TABLE IF NOT EXISTS public.redis_credentials (
+  username text PRIMARY KEY,
+  encrypted_password text NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.redis_credentials OWNER TO redgres_admin;
 EOSQL
 }
 

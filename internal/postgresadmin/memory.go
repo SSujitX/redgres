@@ -17,41 +17,43 @@ type MemoryTable struct {
 
 type MemoryCatalog struct {
 	// LastLogin is the role project data was last read or changed as.
-	LastLogin              ProjectLogin
-	Rows                   []CatalogRow
-	Err                    error
-	PingErr                error
-	Tables                 map[string][]TableItem
-	TablesErr              error
-	LastTablesDB           string
-	TableData              map[string]MemoryTable
-	RowsErr                error
-	LastRowsKey            string
-	PrimaryKeyErr          error
-	LastPrimaryKeyKey      string
-	DeleteRowsCalls        int
-	DeleteRowsErr          error
-	LastDeleteKey          string
-	LastDeleteColumn       string
-	LastDeleteValues       []any
-	DeletedCount           int64
-	LastRowQuery           RowQuery
-	RowErr                 error
-	ChangeErr              error
-	LastChangeKey          string
-	LastChanges            []RowChange
-	LastDeleteRefs         []RowRef
-	LastTruncateTable      string
-	TruncateCalls          int
-	TruncateErr            error
-	LastTruncateDB         string
-	LastTruncateTables     []TableItem
-	TruncateStarted        chan struct{}
-	TruncateHold           chan struct{}
-	Connections            []ConnectionGroup
-	ConnectionsErr         error
-	SavedRoles             []string
-	VaultErr               error
+	LastLogin          ProjectLogin
+	Rows               []CatalogRow
+	Err                error
+	PingErr            error
+	Tables             map[string][]TableItem
+	TablesErr          error
+	LastTablesDB       string
+	TableData          map[string]MemoryTable
+	RowsErr            error
+	LastRowsKey        string
+	PrimaryKeyErr      error
+	LastPrimaryKeyKey  string
+	DeleteRowsCalls    int
+	DeleteRowsErr      error
+	LastDeleteKey      string
+	LastDeleteColumn   string
+	LastDeleteValues   []any
+	DeletedCount       int64
+	LastRowQuery       RowQuery
+	RowErr             error
+	ChangeErr          error
+	LastChangeKey      string
+	LastChanges        []RowChange
+	LastDeleteRefs     []RowRef
+	LastTruncateTable  string
+	TruncateCalls      int
+	TruncateErr        error
+	LastTruncateDB     string
+	LastTruncateTables []TableItem
+	TruncateStarted    chan struct{}
+	TruncateHold       chan struct{}
+	Connections        []ConnectionGroup
+	ConnectionsErr     error
+	SavedRoles         []string
+	VaultErr           error
+	// RedisPasswords is the vault of the Redis users: ciphertext by name.
+	RedisPasswords         map[string]string
 	Ciphertexts            map[string]string
 	CiphertextErr          error
 	EncryptedPasswordCalls []string
@@ -524,6 +526,41 @@ func (m *MemoryCatalog) SavedRoleNames(_ context.Context, roles []string) (map[s
 		}
 	}
 	return out, nil
+}
+
+func (m *MemoryCatalog) RedisPasswordSaved(_ context.Context, username string) (bool, error) {
+	_, saved := m.RedisPasswords[username]
+	return saved, m.VaultErr
+}
+
+func (m *MemoryCatalog) EncryptedRedisPassword(_ context.Context, username string) (string, error) {
+	if m.VaultErr != nil {
+		return "", m.VaultErr
+	}
+	token, saved := m.RedisPasswords[username]
+	if !saved {
+		return "", ErrNotFound
+	}
+	return token, nil
+}
+
+func (m *MemoryCatalog) SaveRedisPassword(_ context.Context, username, encrypted string) error {
+	if m.VaultErr != nil {
+		return m.VaultErr
+	}
+	if m.RedisPasswords == nil {
+		m.RedisPasswords = map[string]string{}
+	}
+	m.RedisPasswords[username] = encrypted
+	return nil
+}
+
+func (m *MemoryCatalog) DeleteRedisPassword(_ context.Context, username string) error {
+	if m.VaultErr != nil {
+		return m.VaultErr
+	}
+	delete(m.RedisPasswords, username)
+	return nil
 }
 
 func (m *MemoryCatalog) SystemIdentifier(_ context.Context) (string, error) {

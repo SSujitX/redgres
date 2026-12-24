@@ -2,6 +2,9 @@ package redisadmin
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"errors"
 	"sort"
 	"strconv"
@@ -356,6 +359,34 @@ func (s *Service) RotateUser(ctx context.Context, username string) (RotateResult
 	// Rotation changes nothing in User. Reading it back could fail after the old
 	// password is already gone and would hide the only copy of the new one.
 	return RotateResult{User: user, Password: password, Persisted: s.persistACL(ctx)}, nil
+}
+
+// HasPassword says whether Redis lets this user in with this password. Redis keeps the
+// SHA-256 of each and lists it, so this needs no login. A saved password can be an old
+// one: somebody may have changed it with redis-cli.
+func (s *Service) HasPassword(ctx context.Context, username, password string) (bool, error) {
+	if s == nil || s.client == nil {
+		return false, ErrNotConfigured
+	}
+	lines, err := s.client.ACLList(ctx)
+	if err != nil {
+		return false, classifyRedisError(err)
+	}
+	sum := sha256.Sum256([]byte(password))
+	want := []byte("#" + hex.EncodeToString(sum[:]))
+	for _, line := range lines {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || fields[0] != "user" || fields[1] != username {
+			continue
+		}
+		for _, field := range fields[2:] {
+			if subtle.ConstantTimeCompare([]byte(field), want) == 1 {
+				return true, nil
+			}
+		}
+		return false, nil
+	}
+	return false, ErrNotFound
 }
 
 func (s *Service) DeleteUser(ctx context.Context, username string) (persisted bool, err error) {

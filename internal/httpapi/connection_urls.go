@@ -90,20 +90,28 @@ func (p postgresPlace) urls(owner, password, database string) *postgresRevealURL
 	return urls
 }
 
-func (s *Server) redisURLs(username, password string) *redisCreateURLs {
+// redisPlace is where programs find Redis, and from where that works.
+func (s *Server) redisPlace() (place config.RedisPlace, from reach, ok bool) {
 	cfg := s.liveConfig()
-	place := config.RedisPlace{TLS: true, Host: cfg.RedisPublicHost, Port: cfg.RedisPublicPort}
-	reach := reachNetwork
-	if place.Host == "" || place.Port == "" {
-		var err error
-		if place, err = cfg.RedisPlace(); err != nil {
-			s.log.Error("redis address", slog.String("error", err.Error()))
-			return nil
-		}
-		reach = reachOf(place.Host)
+	place = config.RedisPlace{TLS: true, Host: cfg.RedisPublicHost, Port: cfg.RedisPublicPort}
+	if place.Host != "" && place.Port != "" {
+		return place, reachNetwork, true
+	}
+	place, err := cfg.RedisPlace()
+	if err != nil {
+		s.log.Error("redis address", slog.String("error", err.Error()))
+		return place, "", false
+	}
+	return place, reachOf(place.Host), true
+}
+
+func (s *Server) redisURLs(username, password string) *redisCreateURLs {
+	place, from, ok := s.redisPlace()
+	if !ok {
+		return nil
 	}
 	return &redisCreateURLs{
 		Primary: redisadmin.ProjectConnectionURL(place.TLS, net.JoinHostPort(place.Host, place.Port), username, password),
-		Reach:   reach,
+		Reach:   from,
 	}
 }

@@ -25,6 +25,7 @@ type CatalogRow struct {
 }
 
 type Catalog interface {
+	RedisVault
 	List(ctx context.Context) ([]CatalogRow, error)
 	Lookup(ctx context.Context, name string) (CatalogRow, error)
 	ListTables(ctx context.Context, database string) ([]TableItem, error)
@@ -104,6 +105,10 @@ type Inventory interface {
 	PingPooled(ctx context.Context) error
 	Status(ctx context.Context) (ServerStatus, error)
 	PoolerStatus(ctx context.Context) (PoolerStatus, error)
+	RedisPasswordSaved(ctx context.Context, username string) SavedCredential
+	RedisPassword(ctx context.Context, username string) (string, error)
+	SaveRedisPassword(ctx context.Context, username, password string) error
+	ForgetRedisPassword(ctx context.Context, username string) error
 }
 
 type CreatedDatabase struct {

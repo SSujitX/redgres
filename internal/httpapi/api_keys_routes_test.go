@@ -287,6 +287,8 @@ var keyRoutes = map[string]string{
 	"DELETE /api/v1/redis/users/{username}":                  "redis.destructive",
 	"POST /api/v1/redis/users/{username}/enable":             "redis.provision",
 	"POST /api/v1/redis/users/{username}/disable":            "redis.provision",
+	"GET /api/v1/redis/users/{username}/connection":          "redis.read",
+	"POST /api/v1/redis/users/{username}/connection/reveal":  "redis.credentials",
 	"POST /api/v1/redis/users/{username}/credentials/rotate": "redis.credentials",
 	"GET /api/v1/redis/keys/groups":                          "redis.read",
 	"GET /api/v1/redis/keys":                                 "redis.read",

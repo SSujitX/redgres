@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"net/url"
+	"strings"
 )
 
 const passwordBytes = 24
@@ -14,6 +15,11 @@ func GeneratePassword() (string, error) {
 		return "", err
 	}
 	return base64.RawURLEncoding.EncodeToString(buf), nil
+}
+
+// MaskedProjectConnectionURL is the same address with stars for the password.
+func MaskedProjectConnectionURL(tls bool, hostport, username string) string {
+	return strings.Replace(ProjectConnectionURL(tls, hostport, username, "x"), ":x@", ":********@", 1)
 }
 
 // ProjectConnectionURL is what a program needs to connect as a Redis ACL user.

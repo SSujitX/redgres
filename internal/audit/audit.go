@@ -26,6 +26,7 @@ var allowedMetadataKeys = map[string]map[string]struct{}{
 	"redis.user.update":           keySet("username", "preset", "key_pattern", "queue_kind", "persisted"),
 	"redis.user.enable":           keySet("username", "persisted"),
 	"redis.user.disable":          keySet("username", "persisted"),
+	"redis.user.reveal":           keySet("username"),
 	"redis.user.rotate":           keySet("username", "persisted"),
 	"redis.user.delete":           keySet("username", "persisted"),
 	"redis.keys.update":           keySet("type", "set", "removed"),
