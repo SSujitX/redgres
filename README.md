@@ -25,7 +25,7 @@ Create a database, and it comes with its own user, a strong password and its con
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/rows-dark.webp">
-  <img src="docs/images/rows-light.webp" alt="The table orders of a database, opened below the list of its tables: rows with number, status, total, country and date" width="1440">
+  <img src="docs/images/rows-light.webp" alt="The table orders of a database with the first of its 63,418 rows: number, status, total, country and date, and a search above them" width="1440">
 </picture>
 
 Changing data is off until you turn it on in Settings, one kind at a time. You see every old value beside the new one and confirm with your password before anything is saved.
@@ -52,7 +52,7 @@ Give each application its own user, which reaches the keys with its prefix and r
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/terminal-dark.webp">
-  <img src="docs/images/terminal-light.webp" alt="The terminal with the answers of commands about the server, PostgreSQL and the last backup, and the list of commands beside it" width="1440">
+  <img src="docs/images/terminal-light.webp" alt="The terminal with commands about the server, PostgreSQL and the last backup and their answers, and a list of commands beside it" width="1440">
 </picture>
 
 Scripts and AI assistants can do the same through an [API and an MCP server](#api-and-ai-assistants). The console works on a phone, by keyboard alone, and in a light and a dark theme.
@@ -108,7 +108,7 @@ If a step fails, fix the cause and run the exact command that the installer prin
 
 ### Without questions
 
-In `/root/redgres`. Name every version: `17` or `18`, `8.2` or `8.8`, PgBouncer `fresh` or `disabled`.
+In the clone, `cd ~/redgres`. Name every version: `17` or `18`, `8.2` or `8.8`, PgBouncer `fresh` or `disabled`.
 
 ```bash
 sudo ./deploy/install.sh --non-interactive --mode fresh-postgres --postgres-version 18 --redis-mode fresh --redis-version 8.2 --pgbouncer-mode fresh
@@ -244,7 +244,7 @@ PostgreSQL clusters, Redis and PgBouncer that Redgres did not create are kept, w
 
 What it cannot do: protect a server on which somebody else is root. Whoever knows your password and reaches the console can do everything you can, and with the terminal turned on that is root. Backup sets on the server are not encrypted, so treat each copy as a secret.
 
-[docs/SECURITY.md](docs/SECURITY.md) has the whole model. Do not report a weakness in a public issue; [SECURITY.md](SECURITY.md) says how.
+[docs/SECURITY.md](docs/SECURITY.md) has the whole model. Do not report a weakness in a public issue; see [SECURITY.md](SECURITY.md).
 
 ## API and AI assistants
 
