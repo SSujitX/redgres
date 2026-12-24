@@ -3,6 +3,8 @@
 # Uses the real dispatcher with REDGRES_OPT_ROOT and a health URL that points at
 # a file, so health can be switched on and off without a service.
 set -euo pipefail
+# Only curl can ask a file for its health.
+[[ -x /usr/bin/curl ]] || { echo 'this test needs /usr/bin/curl'; exit 1; }
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 base="${HOME:-${repo}}"

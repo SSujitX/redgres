@@ -238,19 +238,27 @@ redgres_unit_file_ready() {
   /usr/bin/sync "$1.next" && /usr/bin/mv -fT -- "$1.next" "$1"
 }
 
+# Bash asks itself where the owner has removed curl: an update that nobody looked at is
+# never called done.
+redgres_healthz_answers() {
+  if [[ -x /usr/bin/curl ]]; then
+    /usr/bin/curl -fsS --connect-timeout 2 --max-time 5 "${REDGRES_HEALTHZ_URL}" >/dev/null 2>&1
+    return
+  fi
+  [[ "${REDGRES_HEALTHZ_URL}" =~ ^http://([^/:]+):([0-9]+)(/.*)$ ]] || return 1
+  # shellcheck disable=SC2016 # for the other bash
+  /usr/bin/timeout 5 /usr/bin/bash -c 'exec 3<>"/dev/tcp/$1/$2" && printf "GET %s HTTP/1.0\r\nHost: %s:%s\r\n\r\n" "$3" "$1" "$2" >&3 &&
+    IFS= read -r line <&3 && [[ "${line}" == HTTP/1.?" 200"* ]]' _ "${BASH_REMATCH[@]:1}" >/dev/null 2>&1
+}
+
 redgres_probe_healthz() {
-  local curl_bin='/usr/bin/curl'
   local i
   if [[ "${REDGRES_SKIP_HEALTHZ:-}" == "1" ]]; then
     redgres_log 'health_gate: skipped (REDGRES_SKIP_HEALTHZ=1)'
     return 0
   fi
-  if [[ ! -x "${curl_bin}" ]]; then
-    redgres_log 'health_gate: curl unavailable; skipped'
-    return 0
-  fi
   for ((i = 0; i < ${1:-30}; i++)); do
-    if "${curl_bin}" -fsS --connect-timeout 2 --max-time 5 "${REDGRES_HEALTHZ_URL}" >/dev/null 2>&1; then
+    if redgres_healthz_answers; then
       redgres_log 'health_gate: ok'
       return 0
     fi
