@@ -1068,9 +1068,36 @@ redgres_uninstall_was_here() {
   redgres_uninstall_has_record "${2:-}" && grep -qxF -- "$1" "${2:-}/var/lib/redgres-install/before"
 }
 
+# The rights of a folder that was empty before the installation, or nothing. ARGS: PATH [ROOT]
+redgres_uninstall_was_empty() {
+  redgres_uninstall_has_record "${2:-}" &&
+    awk -v path="$1" '$1 == "empty" && $2 == path && $3 ~ /^[0-7]+$/ { print $3; found = 1 } END { exit !found }' "${2:-}/var/lib/redgres-install/before"
+}
+
 # ARGS: PATH [ROOT]. True when the path came after the installation began.
 redgres_uninstall_is_new() {
-  redgres_uninstall_has_record "${2:-}" && ! redgres_uninstall_was_here "path $1" "${2:-}"
+  redgres_uninstall_has_record "${2:-}" && ! redgres_uninstall_was_here "path $1" "${2:-}" && ! redgres_uninstall_was_empty "$1" "${2:-}" >/dev/null
+}
+
+# Folders of packages that are gone: deletes one that is new, and empties one that was empty.
+# ARGS: PATH...
+redgres_uninstall_take_back() {
+  local path mode
+  for path in "$@"; do
+    [[ -d "${path}" && ! -L "${path}" ]] || continue
+    if redgres_uninstall_is_new "${path}"; then
+      rm -rf -- "${path}" 2>/dev/null || true
+    elif mode="$(redgres_uninstall_was_empty "${path}")"; then
+      find "${path}" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + 2>/dev/null || true
+      chmod "${mode}" "${path}" 2>/dev/null || true
+    fi
+  done
+}
+
+# ARGS: PACKAGE. True when it came with an install of ours, also when it is gone by now.
+redgres_uninstall_brought_before() {
+  redgres_uninstall_has_record && ! redgres_uninstall_was_here "package $1" &&
+    grep -qsxF -- "$1" /var/lib/redgres-install/brought
 }
 
 redgres_uninstall_installed_names() {
@@ -1473,10 +1500,11 @@ redgres_uninstall_stop_docker() {
 redgres_uninstall_clean_after_packages() {
   local path name
   redgres_uninstall_has_record || return 0
-  if ! redgres_uninstall_pkg_installed docker.io && ! redgres_uninstall_pkg_installed docker-ce && [[ "${UNINSTALL_DOCKER}" == remove ]]; then
-    for path in /var/lib/docker /var/lib/containerd /etc/docker; do
-      ! redgres_uninstall_is_new "${path}" || rm -rf -- "${path}" 2>/dev/null || true
-    done
+  if ! redgres_uninstall_pkg_installed docker.io && ! redgres_uninstall_pkg_installed docker-ce &&
+    redgres_uninstall_file_is_root_only "${STATE_ROOT}/docker-goes"; then
+    redgres_uninstall_take_back /var/lib/docker /var/lib/containerd /etc/docker
+    # containerd makes these for plugins that others would bring.
+    find /opt/containerd /etc/cni -depth -type d -empty -delete 2>/dev/null || true
     rm -rf /run/docker /run/containerd /run/docker.sock 2>/dev/null || true
     ! redgres_uninstall_is_new /etc/apt/sources.list.d/docker.sources ||
       redgres_uninstall_remove_repository /etc/apt/sources.list.d/docker.sources /etc/apt/keyrings/docker.asc
@@ -1484,9 +1512,13 @@ redgres_uninstall_clean_after_packages() {
       redgres_uninstall_remove_repository /etc/yum.repos.d/docker-ce.repo /etc/pki/rpm-gpg/redgres-docker.asc
   fi
   if ! redgres_uninstall_pkg_installed certbot && [[ -z "$(redgres_uninstall_other_certificates)" ]]; then
-    for path in /etc/letsencrypt /var/lib/letsencrypt /var/log/letsencrypt; do
-      ! redgres_uninstall_is_new "${path}" || rm -rf -- "${path}" 2>/dev/null || true
-    done
+    redgres_uninstall_take_back /etc/letsencrypt /var/lib/letsencrypt /var/log/letsencrypt
+  fi
+  redgres_uninstall_pkg_installed cloudflared || redgres_uninstall_take_back /usr/local/etc/cloudflared
+  # The package ssl-cert opened this folder for its group.
+  if redgres_uninstall_brought_before ssl-cert && ! redgres_uninstall_pkg_installed ssl-cert &&
+    [[ "$(stat -c '%U:%G:%a' /etc/ssl/private 2>/dev/null)" == root:ssl-cert:710 ]]; then
+    chown root:root /etc/ssl/private && chmod 700 /etc/ssl/private
   fi
   if redgres_uninstall_is_new /etc/apt/keyrings; then rmdir /etc/apt/keyrings 2>/dev/null || true; fi
   # The lists of packages from repositories that are gone.
@@ -3368,7 +3400,11 @@ step_programs() {
   # Again, because something can have changed since the question.
   redgres_uninstall_plan_docker
   redgres_uninstall_plan_packages
-  [[ "${UNINSTALL_DOCKER}" != remove ]] || redgres_uninstall_stop_docker
+  if [[ "${UNINSTALL_DOCKER}" == remove ]]; then
+    # For a run that is cut off: without Docker nobody could tell later whose data this is.
+    (umask 077 && : >"${STATE_ROOT}/docker-goes")
+    redgres_uninstall_stop_docker
+  fi
   if [[ "${#UNINSTALL_PACKAGES[@]}" -gt 0 ]]; then
     redgres_uninstall_remove_exactly "${UNINSTALL_PACKAGES[@]}" || true
   fi

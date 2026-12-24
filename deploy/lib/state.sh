@@ -152,8 +152,13 @@ redgres_record_before() {
     if /usr/bin/grep -qxF '127.0.1.1 redgres' /etc/hosts; then printf 'hosts-line\n'; fi
     for path in /etc/docker /var/lib/docker /var/lib/containerd /etc/letsencrypt /var/lib/letsencrypt \
       /var/log/letsencrypt /etc/apt/keyrings /etc/apt/sources.list.d/docker.sources /etc/yum.repos.d/docker-ce.repo \
-      /etc/dnf/modules.d/postgresql.module; do
-      if [[ -e "${path}" || -L "${path}" ]]; then printf 'path %s\n' "${path}"; fi
+      /etc/dnf/modules.d/postgresql.module /usr/local/etc/cloudflared; do
+      # A disk that is mounted for Docker, for example: what is in it later came with us.
+      if [[ -d "${path}" && ! -L "${path}" && -z "$(/usr/bin/ls -A "${path}")" ]]; then
+        printf 'empty %s %s\n' "${path}" "$(/usr/bin/stat -c %a "${path}")"
+      elif [[ -e "${path}" || -L "${path}" ]]; then
+        printf 'path %s\n' "${path}"
+      fi
     done
   } | redgres_record_write "${file}"
 }

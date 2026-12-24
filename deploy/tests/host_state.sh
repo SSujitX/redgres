@@ -148,6 +148,7 @@ files /etc/(passwd|shadow|group|gshadow|subuid|subgid)-	copy that the system kee
 files /etc/\.(pwd\.lock|updated)	lock of the list of accounts
 files /var/\.updated	lock of the list of accounts
 files /var/lib/(systemd/(timers(/stamp-(apt|dpkg|man|fstrim|e2scrub|motd|update|logrotate|dnf|unbound|raid|plocate|systemd|fwupd|snapd|sysstat|ua|esm|mdadm|xfs|apport)[^/]*)?|random-seed|credential\.secret|catalog/database|coredump|linger|rfkill|timesync(/clock)?|network(/.*)?)|logrotate(/.*)?|private/systemd(/.*)?|plocate(/.*)?|chrony(/.*)?|NetworkManager(/.*)?|cloud(/.*)?|dhcp(/.*)?|dhclient(/.*)?|selinux(/.*)?|authselect(/.*)?|fwupd(/.*)?|snapd(/.*)?|sss(/.*)?|landscape(/.*)?|ubuntu-advantage(/.*)?|amazon(/.*)?|misc(/.*)?|initramfs-tools(/.*)?|shim-signed(/.*)?|grub(/.*)?|os-prober(/.*)?)	what the system notes for itself
+files /usr/share/man/man[0-9]	empty folder of a minimal image, which the package manager removes
 files /(root|home/[^/]*)/\.(bash_history|lesshst|viminfo|cache(/.*)?|local(/.*)?|ssh(/.*)?|wget-hsts|gnupg(/.*)?)	what whoever works on the server leaves
 files /(boot(/.*)?|vmlinuz.*|initrd.*|usr/lib/modules(/.*)?)	a newer kernel of the system
 packages (linux-|kernel).*	a newer kernel of the system
@@ -172,6 +173,11 @@ compare_packages() {
     END { for (name in was) if (!(name in now)) print "packages\t" name "\tis gone" }' "${before}/packages" "${after}/packages"
 }
 
+# Files of a package that is new are a part of it, and it is in the list itself.
+new_packages() {
+  awk -F '\t' 'NR == FNR { was[$1] = 1; next } !($1 in was) { sub(/:.*/, "", $1); print $1 }' "${before}/packages" "${after}/packages"
+}
+
 # Files of a package that the system updated, or of a kernel it brought, are no trace.
 updated_packages() {
   awk -F '\t' '
@@ -180,18 +186,23 @@ updated_packages() {
 }
 
 compare_files() {
-  updated_packages >"${work}/updated"
+  { updated_packages && new_packages; } >"${work}/updated"
   cat "${before}/owners" "${after}/owners" | sort -u | awk -F '\t' '
     NR == FNR { updated[$1] = 1; next }
     { name = $2; sub(/:.*/, "", name) }
     name in updated { print $1 }' "${work}/updated" - >"${work}/updated-files"
   awk -F '\t' -v updated="${work}/updated-files" '
     BEGIN { while ((getline line < updated) > 0) skip[line] = 1 }
+    # Python, for example, writes into a folder that came with a package.
+    function in_new_folder(path) {
+      while (sub(/\/[^\/]*$/, "", path) && path != "") if (path in skip && !(path in meta)) return 1
+      return 0
+    }
     NR == FNR { meta[$1] = $2; body[$1] = $3; next }
     {
       now[$1] = 1
       if ($1 in skip) next
-      if (!($1 in meta)) { print "files\t" $1 "\tis new"; next }
+      if (!($1 in meta)) { if (!in_new_folder($1)) print "files\t" $1 "\tis new"; next }
       what = ""
       if (meta[$1] != $2) what = "was " meta[$1] ", is " $2
       if (body[$1] != $3) what = (what ? what ", and " : "") "has other content"
@@ -202,7 +213,8 @@ compare_files() {
 
 # Of a folder that is new or gone as a whole, only the folder.
 shorten() {
-  sort -t $'\t' -k1,1 -k3,3 -k2,2 | awk -F '\t' '
+  # A slash sorts first, so that a folder is right in front of what is in it.
+  tr / '\001' | sort -t $'\t' -k1,1 -k3,3 -k2,2 | tr '\001' / | awk -F '\t' '
     function flush() { if (line != "") print line (below ? " (with " below " in it)" : "") }
     {
       if ($1 == "files" && what == $3 && index($2, top "/") == 1 && ($3 == "is new" || $3 == "is gone")) { below++; next }

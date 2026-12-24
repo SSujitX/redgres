@@ -402,6 +402,29 @@ uninstall -y
 check 'folders that were here before stay' kept /var/lib/docker /etc/letsencrypt/renewal /etc/apt/keyrings
 check 'and accounts' test "$(cat "${R}/accounts")" == postgres
 
+complete record-empty-folders 'empty /var/lib/docker 711' 'empty /etc/apt/keyrings 755'
+mkdir -p "${R}/usr/local/etc/cloudflared" "${R}/opt/containerd/bin" "${R}/etc/cni/net.d"
+echo mine >"${R}/etc/cni/net.d/mine.conflist"
+uninstall -y
+check 'a folder that was empty before is empty again, with its rights' eval '[[ -d "${R}/var/lib/docker" && -z "$(ls -A "${R}/var/lib/docker")" && "$(stat -c %a "${R}/var/lib/docker")" == 711 ]] && kept /etc/apt/keyrings'
+check 'empty folders that containerd and cloudflared leave go' gone /opt/containerd /usr/local/etc/cloudflared
+check 'and a file of somebody else in one stays' kept /etc/cni/net.d/mine.conflist
+
+# Cut off after the packages of Docker were gone. Its data goes only when that run had begun it.
+for case in begun not-begun; do
+  complete "record-docker-${case}"
+  rm "${fake}/docker"
+  sed -i '/^\(docker\.io\|containerd\|runc\)$/d' "${R}/packages"
+  [[ "${case}" == not-begun ]] || (umask 077 && : >"${R}/var/lib/redgres-install/docker-goes")
+  uninstall -y
+  ln -s fake "${fake}/docker"
+  if [[ "${case}" == begun ]]; then
+    check 'the next run also deletes the data of Docker' gone /var/lib/docker /var/lib/containerd /etc/docker
+  else
+    check 'the data of a Docker that somebody else removed stays' kept /var/lib/docker/volumes
+  fi
+done
+
 complete record-docker-was-here 'package docker.io' 'package containerd' 'package runc'
 uninstall -y
 check 'a Docker that was here before stays' docker_stays

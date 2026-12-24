@@ -257,7 +257,8 @@ manifest() {
 # What the installer writes down since 1.4. BEFORE is a list of lines, the rest came with us.
 record() { # BEFORE PACKAGE...
   mkdir -p "${R}/var/lib/redgres-install"
-  printf '%s\n' "${1//path \//path ${R}/}" >"${R}/var/lib/redgres-install/before"
+  local before="${1//path \//path ${R}/}"
+  printf '%s\n' "${before//empty \//empty ${R}/}" >"${R}/var/lib/redgres-install/before"
   printf '%s\n' "${@:2}" >"${R}/var/lib/redgres-install/brought"
   chmod 600 "${R}/var/lib/redgres-install/"{before,brought}
 }
@@ -268,7 +269,7 @@ prepare() {
     -e 's#\[\[ "${EUID}" -eq 0 \]\]#true#' -e 's#"${EUID}" -ne 0#1 -ne 1#' \
     -e "s#/usr/bin/certbot#${fake}/certbot#g" \
     -e "s#\([<>\"' ]\|^\|}\)/\(opt\|etc\|var\|root\|run\)/#\1${R}/\2/#g" -e "s#\"/proc/\\\${pid}/#\"${R}/proc/\\\${pid}/#g" \
-    -e "s#\([\"' ]\|=\)/usr/\(libexec/redgres\|local/bin/redgres\|share/postgresql-common\|share/keyrings\)#\1${R}/usr/\2#g" \
+    -e "s#\([\"' ]\|=\)/usr/\(libexec/redgres\|local/bin/redgres\|local/etc/cloudflared\|share/postgresql-common\|share/keyrings\)#\1${R}/usr/\2#g" \
     -e "s#\([<>]\)/proc/sys/#\1${R}/proc/sys/#g" -e "s#find / #find ${R}/ #" -e "s#/tmp/redgres-\(cmd\|dev\|uninstall-log\)#${R}/tmp/redgres-\1#g" \
     "${repo}/uninstall.sh" >"${R}/uninstall.sh"
   [[ -z "${alma:-}" ]] || sed -i '/^redgres_uninstall_is_rhel() {/,/^}/s/^  .*/  true/' "${R}/uninstall.sh"
