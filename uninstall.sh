@@ -1277,7 +1277,7 @@ redgres_uninstall_docker_others() {
   awk -F'|' 'NF && $1 != "dpage/pgadmin4" && $1 != "redis/redisinsight" && !($1 == "redis" && $2 == "<none>") { print "image " $1 }' <<<"${rows}"
   rows="$(docker volume ls --format '{{.Name}}|{{.Labels}}' 2>/dev/null)" || return 1
   awk -F'|' -v n="${DOCKER_VOLUME_RE}" -v mounted=" ${mounted} " 'NF && $1 !~ n && $2 !~ /com\.docker\.compose\.project=redgres(,|$)/ &&
-    index(mounted, " " $1 " ") == 0 { print "volume " $1 }' <<<"${rows}"
+    index(mounted, " " $1 " ") == 0 { print $1 ~ /^[0-9a-f]+$/ && length($1) == 64 ? "a volume without a name" : "volume " $1 }' <<<"${rows}"
   rows="$(docker network ls --format '{{.Name}}|{{.Labels}}' 2>/dev/null)" || return 1
   awk -F'|' -v n="${DOCKER_VOLUME_RE}" 'NF && $1 !~ /^(bridge|host|none)$/ && $1 !~ n && $2 !~ /com\.docker\.compose\.project=redgres(,|$)/ { print "network " $1 }' <<<"${rows}"
   [[ "$(docker info --format '{{.Swarm.LocalNodeState}}' 2>/dev/null)" =~ ^(inactive)?$ ]] || printf 'swarm\n'
@@ -1513,6 +1513,7 @@ redgres_uninstall_clean_after_packages() {
   fi
   if ! redgres_uninstall_pkg_installed certbot && [[ -z "$(redgres_uninstall_other_certificates)" ]]; then
     redgres_uninstall_take_back /etc/letsencrypt /var/lib/letsencrypt /var/log/letsencrypt
+    ! redgres_uninstall_brought_before certbot || rm -f /var/lib/systemd/timers/stamp-certbot.timer /var/lib/systemd/timers/stamp-certbot-renew.timer
   fi
   redgres_uninstall_pkg_installed cloudflared || redgres_uninstall_take_back /usr/local/etc/cloudflared
   # The package ssl-cert opened this folder for its group.
@@ -3340,15 +3341,11 @@ step_services() {
 }
 
 step_containers() {
-  local containers images volumes networks
+  local compose containers images volumes networks
   command -v docker >/dev/null 2>&1 || return 0
   images="$(redgres_docker_images || true)"
-  if [[ -f "${ETC_ROOT}/redis-compose.yml" ]]; then
-    docker compose -f "${ETC_ROOT}/redis-compose.yml" down --volumes --remove-orphans 2>/dev/null || true
-  fi
-  if [[ -f "${ETC_ROOT}/expert-tools-compose.yml" ]]; then
-    docker compose -f "${ETC_ROOT}/expert-tools-compose.yml" down --volumes --remove-orphans 2>/dev/null || true
-  fi
+  # The containers first, and each with its unnamed volumes: compose would leave those of the
+  # containers in the other file, and then nobody could tell any more whose they were.
   # shellcheck disable=SC2086 # these are lists of IDs
   {
     containers="$(redgres_docker_containers || true)"
@@ -3356,6 +3353,10 @@ step_containers() {
       docker stop ${containers} >/dev/null 2>&1 || true
       docker rm -f -v ${containers} >/dev/null 2>&1 || true
     fi
+    for compose in redis-compose.yml expert-tools-compose.yml; do
+      [[ ! -f "${ETC_ROOT}/${compose}" ]] ||
+        docker compose -f "${ETC_ROOT}/${compose}" down --volumes 2>/dev/null || true
+    done
     [[ -z "${images}" ]] || docker rmi ${images} >/dev/null 2>&1 || true
     volumes="$(redgres_docker_volumes || true)"
     [[ -z "${volumes}" ]] || docker volume rm -f ${volumes} 2>/dev/null || true
@@ -3696,11 +3697,13 @@ show_what_stays() {
   if [[ "${UNINSTALL_DOCKER}" == old ]]; then
     unneeded="$(redgres_uninstall_docker_packages)"
     redgres_uninstall_say "If nobody else needs Docker, this removes it. Read the lists before you agree:"
-    redgres_uninstall_say_command "${UNINSTALL_SUDO}${again} ${unneeded//$'\n'/ } && ${UNINSTALL_SUDO}${again%% *} autoremove"
+    redgres_uninstall_say_command "${UNINSTALL_SUDO}${again} ${unneeded//$'\n'/ }"
+    redgres_uninstall_say_command "${UNINSTALL_SUDO}${again%% *} autoremove"
   elif [[ "${UNINSTALL_DOCKER}" == @(used|silent) ]]; then
     unneeded="$(redgres_uninstall_docker_packages)"
     redgres_uninstall_say 'When nobody needs Docker any more:'
-    redgres_uninstall_say_command "${UNINSTALL_SUDO}${again} ${unneeded//$'\n'/ } && ${UNINSTALL_SUDO}${again%% *} autoremove"
+    redgres_uninstall_say_command "${UNINSTALL_SUDO}${again} ${unneeded//$'\n'/ }"
+    redgres_uninstall_say_command "${UNINSTALL_SUDO}${again%% *} autoremove"
   fi
   if command -v ss >/dev/null 2>&1; then
     busy="$(ss -tlnH 2>/dev/null | awk '{print $4}' | grep -oE ':(8790|8989|5432|6380|6432|5540|5050)$' | tr -d ':' | sort -un | tr '\n' ' ' || true)"

@@ -446,6 +446,24 @@ for case in container image volume network; do
   check "and forwarding stays on for it (${case})" test "$(cat "${R}/proc/sys/net/ipv4/ip_forward")" -eq 1
 done
 
+# Images can ask for a volume that nobody named. Theirs go, and those of others keep Docker.
+unnamed="$(printf 'ab%.0s' {1..32})"
+for case in ours others; do
+  complete "record-unnamed-${case}"
+  touch "${R}/etc/redgres/"{redis,expert-tools}-compose.yml
+  printf '%s|com.docker.volume.anonymous=\n' "${unnamed}" >"${R}/volumes"
+  [[ "${case}" == others ]] || echo "c1|${unnamed}" >"${R}/mounts"
+  uninstall -y
+  if [[ "${case}" == ours ]]; then
+    check 'an unnamed volume of our own container goes with it' test ! -s "${R}/volumes"
+    check 'and does not keep Docker' left bash
+  else
+    check 'an unnamed volume of somebody else keeps Docker' docker_stays
+    check 'and is told in words' printed 'Docker (others use it: a volume without a name)'
+    check 'and is still there' grep -q "^${unnamed}|" "${R}/volumes"
+  fi
+done
+
 complete record-docker-silent
 : >"${R}/docker-silent"
 uninstall -y

@@ -130,7 +130,15 @@ case "${me}" in
       'info --format'*) echo inactive ;;
       'inspect -f {{.State.Running}}'*) grep -q "|${!#}|" "${R}/containers" && echo true ;;
       'exec -i redgres-redis'*) cat >"${R}/redis-in"; printf 'OK\r\n# Keyspace\r\ndb0:keys=1200,expires=0\r\ndb3:keys=4,expires=0\r\n' ;;
-      'rm -f -v '*) for word in "${@:4}"; do sed -i "/^${word}|/d" "${R}/containers"; done ;;
+      'rm -f -v '*)
+        for word in "${@:4}"; do
+          sed -i "/^${word}|/d" "${R}/containers"
+          # The unnamed volumes of a container go with it, and only here.
+          while IFS='|' read -r _ mounted; do sed -i "/^${mounted}|/d" "${R}/volumes"; done < <(grep "^${word}|" "${R}/mounts" 2>/dev/null)
+        done
+        ;;
+      'inspect -f {{range .Mounts}}'*) sed -n "s/^${!#}|//p" "${R}/mounts" 2>/dev/null ;;
+      'compose '*' down '*) sed -i '/|redgres$/d' "${R}/containers" ;;
       'rmi '*) for word in "${@:2}"; do sed -i "/^${word}|/d" "${R}/images"; done ;;
     esac
     ;;
