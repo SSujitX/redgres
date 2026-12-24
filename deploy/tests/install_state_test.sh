@@ -603,7 +603,7 @@ t 'an app without its databases is no finished installation' '
   out="$(redgres_print_missing_connections 1.0.0 "${env}")"
   # The full installer sets up the password vault, this one does not: say so.
   grep -q "password vault" <<<"${out}"
-  for word in "does NOT run yet" "deploy/install.sh" REDGRES_POSTGRES_HOST= REDGRES_REDIS_ADMIN_URL_FILE= "systemctl enable --now redgres" "create-owner"; do
+  for word in "does NOT run yet" "deploy/install.sh" REDGRES_POSTGRES_HOST= REDGRES_REDIS_ADMIN_URL_FILE= "systemctl enable --now redgres" "create-owner" "--createrole redgres_admin" REDGRES_POSTGRES_USER=redgres_admin; do
     [[ "${out}" == *"${word}"* ]] || { echo "not said: ${word}"; exit 1; }
   done
   printf "%s\n" REDGRES_POSTGRES_HOST=a REDGRES_POSTGRES_DATABASE=b REDGRES_POSTGRES_USER=c REDGRES_POSTGRES_PASSWORD_FILE=/d REDGRES_REDIS_ADMIN_URL_FILE=/e >"${env}"
