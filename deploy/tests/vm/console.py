@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The owner at the console of this virtual machine, over its API. Called by run.sh, as root.
 
-usage: console.py seed | data | url direct|pooled | open ADDRESS SOURCE | close | terminal |
+usage: console.py account | seed | data | url direct|pooled | open ADDRESS SOURCE | close | terminal |
                   backup | logs | updates | memory | reboot | rebooted | hide
 
 Prints one line "ok ..." or "not ok ..." for each check. The logs of the workflow are public,
@@ -299,6 +299,20 @@ def reboot():
     ok("the console takes the restart of the server", status == 202, why(status, data))
 
 
+def account():
+    """Creates the owner as the page behind the link does. The secret of the link is on standard input."""
+    token, password = sys.stdin.read().strip(), base64.urlsafe_b64encode(os.urandom(24)).decode()
+    status, data, _ = call("POST", "/setup/check", {"token": token})
+    ok("the link for the account works", status == 204, why(status, data))
+    status, data, _ = call("POST", "/setup", {"token": token, "username": "admin", "password": password})
+    if not ok("the account is created with the link", status == 200, why(status, data)):
+        sys.exit(1)
+    with open(os.open(HERE + "/owner.pass", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        f.write(password + "\n")
+    status, data, _ = call("POST", "/setup/check", {"token": token})
+    ok("it works only once", status == 403, why(status, data))
+
+
 def rebooted():
     r = care().get("run") or {}
     ok("the console says that the restart worked", r.get("action") == "reboot" and not r.get("failed") and not r.get("running"), {k: r.get(k) for k in ("action", "failed", "running", "waiting")})
@@ -316,12 +330,16 @@ def hide():
         for secret in filter(None, secrets):
             line = line.replace(secret, "[hidden]")
         line = re.sub(r"://[^/\s@]*@", "://[hidden]@", line)
-        print("       | " + ("[a line about a password]" if re.search("owner login|password *[:=]", line, re.I) else line.rstrip()[:300]))
+        line = re.sub(r"/setup#\S*", "/setup#[hidden]", line)
+        print("       | " + ("[a line about a password]" if re.search("owner login|password( *[:=]|  )", line, re.I) else line.rstrip()[:300]))
 
 
 command, rest = sys.argv[1], sys.argv[2:]
 if command == "hide":
     hide()
+    sys.exit()
+if command == "account":
+    account()
     sys.exit()
 if command == "url":
     print(saved()["urls"][rest[0]])
