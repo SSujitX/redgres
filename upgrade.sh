@@ -1264,7 +1264,8 @@ redgres_ufw_restrict_bootstrap() {
 
 redgres_install_bootstrap_firewall() {
   redgres_install_bootstrap_ufw_helper
-  redgres_ufw_restrict_bootstrap || true
+  # Closed for good, on an installation that kept its records. It needs no rule again.
+  [[ -e "${REDGRES_STATE_DIR:-/var/lib/redgres}/bootstrap.closed" ]] || redgres_ufw_restrict_bootstrap || true
 }
 
 # Terminal and Logs of the console need two root helpers. Their units come with

@@ -1052,7 +1052,7 @@ check 'the build has its own home, only the tools that came along, and can read 
 check 'it does not reach the address of the server that answers for its names' all '! grep -q "Allow=127" "${R}/unit"' '[[ "$(cat "${R}/build-names")" == "nameserver 192.0.2.53
 nameserver 2001:db8::53" ]]'
 new_server dev-older
-printf 'nameserver %s\n' 169.254.169.254 127.0.0.1 127.1 ::1 203.0.113.10 fe80::1%eth0 FE80::1 168.63.129.16 100.100.100.100 ::ffff:169.254.169.254 2852039166 2001:db8:dead::1 >"${R}/etc/resolv.conf"
+printf 'nameserver %s\n' 169.254.169.254 127.0.0.1 127.1 ::1 203.0.113.10 fe80::1%eth0 FE80::1 168.63.129.16 100.100.100.100 fd7a:115c:a1e0::53 FD7A:115C:A1E0:0:0:0:0:53 ::ffff:169.254.169.254 2852039166 2001:db8:dead::1 >"${R}/etc/resolv.conf"
 install_dev --yes --commit "${older}"
 check 'a name server that is this server, or that of a cloud, is not opened: the build asks others' all \
   '[[ "$(grep -o "IPAddressAllow=[^ ]*" "${R}/unit" | tr "\n" " ")" == "IPAddressAllow=1.1.1.1 IPAddressAllow=8.8.8.8 " ]]' \

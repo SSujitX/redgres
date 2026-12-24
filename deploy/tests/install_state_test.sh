@@ -571,6 +571,13 @@ for lib in deploy/lib/app_install.sh scripts/install-summary.sh; do
     grep -Fqx -- "offline ${rule}" "${W}/log"
     : >"${W}/log"; REDGRES_BOOTSTRAP_ALLOW_FROM=; [[ "$(redgres_ufw_restrict_bootstrap)" == *"no 8989 rule added"* && ! -s "${W}/log" ]]
     [[ "$(redgres_firewalld_bootstrap_rule 2001:db8::7)" == *"family=\"ipv6\" source address=\"2001:db8::7\" "* ]]'
+  t "port 8989 that has closed for good gets no new rule (${lib})" '
+    source "${REPO}/'"${lib}"'"
+    redgres_install_bootstrap_ufw_helper() { echo helper >>"${W}/log"; }
+    redgres_ufw_restrict_bootstrap() { echo rule >>"${W}/log"; }
+    REDGRES_STATE_DIR="${W}/state"; mkdir "${W}/state"
+    redgres_install_bootstrap_firewall; [[ "$(<"${W}/log")" == "helper"$'"'\\n'"'"rule" ]]
+    : >"${W}/state/bootstrap.closed"; : >"${W}/log"; redgres_install_bootstrap_firewall; [[ "$(<"${W}/log")" == helper ]]'
 done
 
 # --- tunnel connector ---
@@ -1456,6 +1463,23 @@ t 'nothing in redgres.env that the web process can write stops an update or a ro
   # A server from before the unit set it: there the line is in use.
   echo "ExecStart=/opt/redgres/current/redgres serve" >"${W}/unit"; poison vault >"${env}"
   fails redgres_adopt_legacy_vault_secret "${env}" "${W}/canonical" "${W}/adopt"'
+t 'an update is looked at also where curl is missing' '
+  # The same function, on a server whose owner has removed curl.
+  eval "$(declare -f redgres_healthz_answers | sed "s|/usr/bin/curl|/nowhere/curl|g")"
+  python3 - "${W}/port" <<"PY" &
+import http.server, sys
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200 if self.path == "/good" else 503); self.end_headers()
+    def log_message(self, *a): pass
+s = http.server.HTTPServer(("127.0.0.1", 0), H); open(sys.argv[1], "w").write(str(s.server_port)); s.serve_forever()
+PY
+  server=$!; trap "kill ${server}" EXIT
+  for _ in {1..50}; do [[ ! -s "${W}/port" ]] || break; sleep 0.1; done; port="$(cat "${W}/port")"
+  REDGRES_HEALTHZ_URL="http://127.0.0.1:${port}/good"; prints "health_gate: ok" redgres_probe_healthz 1
+  REDGRES_HEALTHZ_URL="http://127.0.0.1:${port}/bad"; fails redgres_probe_healthz 1; said "failed"
+  REDGRES_HEALTHZ_URL="http://127.0.0.1:1/good"; fails redgres_probe_healthz 1
+  REDGRES_HEALTHZ_URL="file:///etc/passwd"; fails redgres_probe_healthz 1'
 t 'settings that do not start give way to the last ones that did' "${releases}"'
   export REDGRES_ENV_FILE="${W}/etc/redgres.env"; env="${REDGRES_ENV_FILE}"
   mkdir -p "${REDGRES_OPT_ROOT}"
