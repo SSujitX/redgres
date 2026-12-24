@@ -27,7 +27,7 @@ Tagline: **One secure control plane for PostgreSQL and Redis.**
 
 - One Redgres instance managing one PostgreSQL cluster and one Redis instance.
 - One owner account with secure server-side sessions.
-- PostgreSQL project database/role lifecycle and safe reading and changing of rows.
+- PostgreSQL project database/role lifecycle, safe reading and changing of rows, and access from the computers the owner lists ([ADR-019](decisions/ADR-019-database-access-from-other-computers.md)).
 - Redis ACL user lifecycle with key-prefix and command isolation, and reading and changing keys and values.
 - Audit event viewer, system health, and links to protected expert tools.
 - A terminal on this server that opens with the owner password and is off until root turns it on, the logs of its services, and complete documentation in the console ([ADR-016](decisions/ADR-016-terminal-and-logs.md)).
