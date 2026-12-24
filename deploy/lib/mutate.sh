@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Live fresh-install mutation (OPS-001 Partial). Existing modes stay exit 2.
 # What differs between the systems stands in platform.sh.
-# Does not source operator --config. Does not print secrets. Does not apt-upgrade the system.
+# Does not source operator --config. Does not print secrets. Updates the system only when
+# the owner agreed, and never to another release of it.
 set -euo pipefail
 
 redgres_require_root() {
@@ -122,7 +123,7 @@ EOSQL
     /usr/bin/rm -f "${log}"
     return 0
   fi
-  redgres_cmd_log_safe "$(/usr/bin/tail -n 50 "${log}")" >&2
+  redgres_file_failed "${log}"
   /usr/bin/rm -f "${log}"
   return 1
 }
@@ -199,7 +200,7 @@ redgres_postgres_clusters() {
 # A cluster is ours only when this host's journal says this installer started
 # creating it. Any other cluster stops the install before the first change.
 redgres_refuse_foreign_postgres() {
-  local own="${postgres_version}/main" created='' cluster
+  local own="${postgres_version}/main" created='' cluster version
   if [[ "${REDGRES_INSTALL_RESUME:-0}" -eq 1 ]]; then
     created="$(redgres_journal_get cluster_state || true)"
   fi
@@ -208,9 +209,12 @@ redgres_refuse_foreign_postgres() {
     [[ "${cluster}" == "${own}" && -n "${created}" ]] ||
       redgres_die "refusing fresh-postgres: this host already has PostgreSQL cluster ${cluster}, which this installer did not create"
   done < <(redgres_postgres_clusters)
-  if [[ -z "${created}" ]] && redgres_postgres_datadir_used "${postgres_version}"; then
-    redgres_die "refusing fresh-postgres: $(redgres_postgres_datadir "${postgres_version}") already exists"
-  fi
+  # Before the owner was asked it can become either of them.
+  for version in ${postgres_version:-18 17}; do
+    if [[ -z "${created}" ]] && redgres_postgres_datadir_used "${version}"; then
+      redgres_die "refusing fresh-postgres: $(redgres_postgres_datadir "${version}") already exists"
+    fi
+  done
 }
 
 redgres_refuse_foreign_pgbouncer() {
@@ -387,10 +391,10 @@ redgres_ensure_postgres_cluster() {
 redgres_apt_handle_log() {
   local log="$1" rc="$2"
   if [[ "${rc}" -ne 0 ]]; then
-    redgres_log 'apt-get failed'
-    redgres_cmd_log_safe "$(/usr/bin/tail -n 50 "${log}")" >&2
+    redgres_show_failure apt-get "${log}"
     return 1
   fi
+  [[ -z "${REDGRES_LOG_FD:-}" ]] || redgres_file_to_log "${log}"
   if /usr/bin/grep -q 'NO_PUBKEY' "${log}"; then
     redgres_log 'apt update: using cached PGDG index (signature key missing)'
   fi
@@ -415,13 +419,22 @@ redgres_apt_run() {
 }
 
 redgres_apt_get() {
-  local log rc attempt=0
+  local log rc attempt=0 note="${REDGRES_NOTE:-}" load=400
+  # An update of the lists is nothing but downloads.
+  [[ "$1" != update ]] || load=1000
   log="$(/usr/bin/mktemp /tmp/redgres-cmd.XXXXXX)" || return 1
   # shellcheck disable=SC2064
   trap "rm -f $(printf '%q' "${log}")" RETURN
+  REDGRES_COMMAND_OUTPUT="${log}"
   while :; do
     rc=0
-    if [[ "${REDGRES_INSTALL_VERBOSE:-}" == '1' ]]; then
+    if redgres_live; then
+      if { redgres_apt_run -o APT::Status-Fd=3 "$@" 3>&1 >"${log}" 2>&1; } | redgres_apt_progress "${load}"; then
+        rc=0
+      else
+        rc="${PIPESTATUS[0]}"
+      fi
+    elif [[ "${REDGRES_INSTALL_VERBOSE:-}" == '1' ]]; then
       if redgres_apt_run "$@" 2>&1 | /usr/bin/tee "${log}" | redgres_cmd_log_safe_stream; then
         rc=0
       else
@@ -435,9 +448,13 @@ redgres_apt_get() {
     fi
     attempt=$((attempt + 1))
     (( attempt <= ${REDGRES_APT_LOCK_TRIES:-60} )) || break
-    [[ "${attempt}" -ne 1 ]] || redgres_log 'waiting for another apt/dpkg run to finish (up to 10 minutes)'
+    if [[ "${attempt}" -eq 1 ]]; then
+      redgres_log 'waiting for another apt/dpkg run to finish (up to 10 minutes)'
+      redgres_note "${REDGRES_LOCK_NOTE}"
+    fi
     /usr/bin/sleep "${REDGRES_APT_LOCK_SLEEP:-10}"
   done
+  [[ "${attempt}" -eq 0 ]] || redgres_note "${note}"
   if ! redgres_apt_handle_log "${log}" "${rc}"; then
     /usr/bin/rm -f "${log}"
     return 1
@@ -1416,7 +1433,7 @@ redgres_create_postgres_admin() {
     redgres_log 'postgres control role and encrypted vault ready (password not logged)'
     return 0
   fi
-  redgres_cmd_log_safe "$(/usr/bin/tail -n 50 "${log}")" >&2
+  redgres_file_failed "${log}"
   /usr/bin/rm -f "${log}"
   redgres_die 'postgres admin role failed'
 }
@@ -1430,20 +1447,45 @@ redgres_live_resume_command() {
   printf '%q ' "${words[@]}"
 }
 
+# The command that goes on after a failure. The script that started this one names its own,
+# because it takes its folder away when it ends.
+redgres_continue_command() {
+  if [[ -n "${REDGRES_INSTALL_AGAIN:-}" ]]; then
+    printf '%s' "${REDGRES_INSTALL_AGAIN}" | LC_ALL=C /usr/bin/tr -d '\000-\037\177'
+  else
+    redgres_live_resume_command
+  fi
+}
+
 redgres_live_install_on_exit() {
-  local rc="$1" stage
+  local rc="$1" stage command=''
   trap - EXIT
+  # Another Ctrl+C now would leave the terminal without its cursor.
+  trap '' HUP INT TERM
+  # An interrupted command had no chance to hand over what it wrote.
+  [[ ! -f "${REDGRES_COMMAND_OUTPUT:-}" ]] || redgres_file_to_log "${REDGRES_COMMAND_OUTPUT}"
   /usr/bin/rm -f /tmp/redgres-cmd.*
   [[ -z "${REDGRES_LIVE_DOWNLOAD_DIR:-}" ]] || /usr/bin/rm -rf -- "${REDGRES_LIVE_DOWNLOAD_DIR}"
-  if [[ "${rc}" -ne 0 && "$(redgres_journal_get state || true)" == 'incomplete' ]]; then
-    stage="$(redgres_journal_get stage || true)"
-    {
-      printf '\nThe install stopped before it finished (step: %s). Nothing was removed.\n' "${stage:-start}"
-      printf 'Fix the problem shown above, then continue where it stopped with:\n  '
-      redgres_live_resume_command
-      printf '\n'
-    } >&2 || true
+  if [[ "${rc}" -ne 0 && "${REDGRES_CANCELLED:-0}" -ne 1 ]]; then
+    REDGRES_LOG_PREFIX=''
+    if [[ "$(redgres_journal_get state || true)" == 'incomplete' ]]; then
+      stage="$(redgres_journal_get stage || true)"
+      command="$(redgres_continue_command)"
+      redgres_to_log "The installation stopped (step: ${stage:-start}, status ${rc})."
+    fi
+    if [[ "${REDGRES_SCREEN}" == live ]]; then
+      redgres_screen_end failed
+      redgres_failure "${rc}" "${command}" || true
+    elif [[ -n "${command}" ]]; then
+      {
+        printf '\nThe install stopped before it finished (step: %s). Nothing was removed.\n' "${stage:-start}"
+        printf 'Fix the problem shown above, then continue where it stopped with:\n  %s\n' "${command}"
+        [[ -z "${REDGRES_LOG_FD}" ]] || printf 'Full log: %s\n' "$(redgres_install_log)"
+      } >&2 || true
+    fi
   fi
+  redgres_screen_close
+  redgres_log_close
   exit "${rc}"
 }
 
@@ -1455,12 +1497,102 @@ redgres_live_install_traps() {
   trap 'exit 143' TERM
 }
 
+# The version of the archive that is there, or of the one that will be downloaded. It
+# stays the same when the installation goes on later.
+redgres_name_release() {
+  local version
+  if [[ -n "${release_tarball:-}" ]]; then
+    version="$(redgres_version_from_release_basename "${release_tarball##*/}" 2>/dev/null || true)"
+    REDGRES_RELEASE="${version}"
+  elif [[ -z "${REDGRES_RELEASE:-}" && -x /usr/bin/curl ]]; then
+    REDGRES_RELEASE="$(redgres_latest_release_version 5 2>/dev/null || true)"
+  fi
+  [[ "${REDGRES_RELEASE:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || REDGRES_RELEASE=''
+}
+
+redgres_live_title() {
+  REDGRES_TITLE="Redgres${REDGRES_RELEASE:+ ${REDGRES_RELEASE}}"
+  REDGRES_TITLE_NOTE="$(redgres_system_name)"
+  redgres_to_log "${REDGRES_TITLE} on ${REDGRES_TITLE_NOTE} (${REDGRES_OS_CODENAME:-}, $(/usr/bin/uname -r))"
+  # The script that started this one has shown it already.
+  [[ "${REDGRES_INSTALL_TITLE_SHOWN:-}" != 1 ]] || return 0
+  if [[ "${REDGRES_SCREEN}" == live ]]; then
+    redgres_ui ui_title "${REDGRES_TITLE}" "${REDGRES_TITLE_NOTE}"
+  else
+    printf '\n  %s on %s\n' "${REDGRES_TITLE}" "${REDGRES_TITLE_NOTE}"
+  fi
+}
+
+# What the packages, the images and two empty databases take, with room to start with.
+REDGRES_MIN_DISK_MB=6000
+REDGRES_MIN_MEMORY_MB=900
+
+redgres_refuse_small_server() {
+  local dir free memory
+  for dir in /usr /var/lib; do
+    free="$(/usr/bin/df -Pm -- "${dir}" 2>/dev/null | /usr/bin/awk 'NR == 2 { print $4 }')" || free=''
+    [[ ! "${free}" =~ ^[0-9]+$ ]] || ((free >= REDGRES_MIN_DISK_MB)) ||
+      redgres_die "The disk is too full: ${dir} has ${free} MB free, and Redgres needs $((REDGRES_MIN_DISK_MB / 1000)) GB. Nothing was changed"
+  done
+  memory="$(/usr/bin/awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)" || memory=''
+  [[ ! "${memory}" =~ ^[0-9]+$ ]] || ((memory >= REDGRES_MIN_MEMORY_MB)) ||
+    redgres_die "This server has ${memory} MB of memory, and PostgreSQL, Redis and the console need 1 GB. Nothing was changed"
+}
+
+# Everything that can refuse this server comes before the first question, so nobody
+# answers for nothing.
+redgres_look_at_server() {
+  if [[ "${REDGRES_SCREEN}" == live ]]; then
+    redgres_wait_line 'Looking at this server'
+  else
+    printf '\n  Looking at this server\n'
+  fi
+  redgres_refuse_foreign_postgres
+  pgbouncer_mode="${pgbouncer_mode:-fresh}" redgres_refuse_foreign_pgbouncer
+  redgres_docker_preflight
+  pgbouncer_mode="${pgbouncer_mode:-fresh}" redgres_live_preflight_ports
+  # On a run that goes on, most of it is there already.
+  [[ "${REDGRES_INSTALL_RESUME}" -eq 1 ]] || redgres_refuse_small_server
+  redgres_note 'package lists'
+  redgres_package_refresh ||
+    redgres_die "$(redgres_package_refresh_command) failed, so nothing can be installed. Does this server reach the internet?"
+  if redgres_may_ask; then
+    redgres_note 'waiting updates'
+    redgres_count_updates
+    redgres_log "updates of the system: ${REDGRES_UPDATES} waiting, ${REDGRES_UPDATES_SECURITY} for security"
+  fi
+  redgres_screen_end done
+}
+
+# The steps that are shown, each with about the seconds it takes on a small server. The
+# percentage comes from them.
+redgres_live_steps() {
+  local -a steps=()
+  if [[ "${system_update}" == yes ]] && ! redgres_journal_started packages; then
+    steps+=('system|System updates|System updated|60')
+  fi
+  steps+=('packages|Packages|Packages|75'
+    "redis|Redis ${redis_version}|Redis ${redis_version}|15"
+    "postgres|PostgreSQL ${postgres_version}|PostgreSQL ${postgres_version}|10")
+  [[ "${pgbouncer_mode}" != fresh ]] || steps+=('pgbouncer|PgBouncer|PgBouncer|3')
+  steps+=('tools|Database tools|Database tools|60'
+    'network|Network tools|Network tools|25'
+    'application|Console|Console|20')
+  redgres_steps "${steps[@]}"
+}
+
+# Before its container is made, so that the screen can say how far the download is. If
+# this does not work, Docker Compose downloads it as before. ARGS: IMAGE
+redgres_live_pull() {
+  redgres_live || return 0
+  redgres_pull_image "$1" || redgres_log "${1%%@*} was not downloaded in the first try; Docker Compose tries again"
+}
+
 redgres_live_install() {
-  local pkg release_path tool
   [[ "${mode}" == "fresh-postgres" ]] || redgres_not_implemented 'live existing-postgres is not implemented'
   [[ "${redis_mode}" == "fresh" ]] || redgres_not_implemented 'live existing redis is not implemented'
   case "${pgbouncer_mode}" in
-    disabled|fresh) ;;
+    disabled|fresh|'') ;;
     *) redgres_not_implemented 'live existing pgbouncer is not implemented' ;;
   esac
 
@@ -1472,44 +1604,35 @@ redgres_live_install() {
     redgres_update_verify_checksum "${release_tarball}"
   fi
   redgres_journal_begin
-  redgres_refuse_foreign_postgres
-  redgres_refuse_foreign_pgbouncer
-  redgres_docker_preflight
-  redgres_live_preflight_ports
-
-  tool="$(redgres_package_tool) failed"
-  if redgres_color_ok; then
-    printf '\n  \033[0;36m\033[1mRedgres install\033[0m\n'
-    printf '  \033[2m%s %s (%s)  postgres=%s  redis=%s  pgbouncer=%s\033[0m\n' \
-      "${REDGRES_OS_ID}" "${REDGRES_OS_VERSION_ID}" "${REDGRES_OS_CODENAME}" \
-      "${postgres_version}" "${redis_version}" "${pgbouncer_mode}"
-  else
-    printf '\n  Redgres install\n'
-    printf '  %s %s (%s)  postgres=%s  redis=%s  pgbouncer=%s\n' \
-      "${REDGRES_OS_ID}" "${REDGRES_OS_VERSION_ID}" "${REDGRES_OS_CODENAME}" \
-      "${postgres_version}" "${redis_version}" "${pgbouncer_mode}"
+  redgres_live_install_traps
+  redgres_screen_open
+  redgres_log_open
+  redgres_name_release
+  redgres_live_title
+  redgres_look_at_server
+  if redgres_may_ask; then
+    redgres_ask_selection
   fi
-  REDGRES_LOG_PREFIX='    '
+  redgres_recommended_answers
+  redgres_remember_bootstrap_source
+  if redgres_may_ask; then
+    redgres_ask_to_start
+  fi
 
-  redgres_section 1 8 'Preflight'
-  redgres_log "os=${REDGRES_OS_ID} ${REDGRES_OS_VERSION_ID} (${REDGRES_OS_CODENAME}) postgres=${postgres_version}"
+  [[ "${REDGRES_SCREEN}" != live ]] || printf '\n' >&"${UI_OUT}"
+  REDGRES_LOG_PREFIX='    '
+  redgres_live_steps
+  redgres_to_log "os=${REDGRES_OS_ID} ${REDGRES_OS_VERSION_ID} (${REDGRES_OS_CODENAME}) postgres=${postgres_version} redis=${redis_version} pgbouncer=${pgbouncer_mode} terminal=${terminal_choice} system-update=${system_update}"
   if [[ "${REDGRES_INSTALL_RESUME}" -eq 1 ]]; then
     local stopped_at
     stopped_at="$(redgres_journal_get stage || true)"
     redgres_log "resuming the unfinished install (stopped at: ${stopped_at:-start}); finished steps are checked again"
   fi
-  redgres_remember_bootstrap_source
   REDGRES_LIVE_INSTALL_ACTIVE=1
-  redgres_live_install_traps
   redgres_journal_start
   redgres_maybe_set_hostname
 
-  redgres_section 2 8 'Packages'
-  redgres_journal_stage packages
-  if [[ "${REDGRES_INSTALL_RESUME}" -eq 1 ]]; then
-    redgres_package_finish_interrupted || redgres_die 'dpkg --configure -a failed'
-  fi
-  redgres_package_refresh || redgres_die "$(redgres_package_refresh_command) failed"
+  # What was here first. Before the first package, and once.
   redgres_record_postgres_packages
   redgres_record_cloudflared_package
   redgres_record_repository postgres_repository /etc/apt/sources.list.d/pgdg.sources
@@ -1518,80 +1641,161 @@ redgres_live_install() {
   else
     redgres_record_repository cloudflared_repository /etc/apt/sources.list.d/cloudflared.list
   fi
+
+  if [[ "${system_update}" == yes ]] && ! redgres_journal_started packages; then
+    redgres_live_system_update
+  fi
+  redgres_live_packages
+  redgres_live_redis
+  redgres_live_postgres
+  redgres_live_pgbouncer
+  redgres_live_tools
+  redgres_live_network
+  redgres_live_application
+  redgres_finish
+}
+
+redgres_finish_interrupted_packages() {
+  [[ "${REDGRES_INSTALL_RESUME}" -eq 1 ]] || return 0
+  redgres_package_finish_interrupted || redgres_die 'dpkg --configure -a failed'
+}
+
+redgres_live_system_update() {
+  redgres_step system
+  redgres_journal_stage system
+  redgres_finish_interrupted_packages
+  redgres_part 100
+  redgres_upgrade_system || redgres_die 'The updates of the system could not be installed. To install Redgres without them, add --system-update no'
+}
+
+redgres_live_packages() {
+  local pkg tool upto=36
+  tool="$(redgres_package_tool) failed"
+  redgres_step packages
+  redgres_journal_stage packages
+  redgres_finish_interrupted_packages
+  redgres_part 8
   redgres_package_candidate python3 >/dev/null || redgres_die 'python3 package is unavailable'
   redgres_package_install python3 || redgres_die "${tool}"
   [[ -x /usr/bin/python3 ]] || redgres_die 'python3 runtime is unavailable'
+  redgres_part 12
   redgres_install_base_packages || redgres_die "${tool}"
+  redgres_part 22
   redgres_enable_postgres_repository || redgres_die 'the repository of the PostgreSQL project could not be set up'
+  redgres_part 30 'package lists'
   redgres_package_refresh || redgres_die "$(redgres_package_refresh_command) failed"
   for pkg in $(redgres_postgres_packages "${postgres_version}" | /usr/bin/tac); do
+    redgres_part "${upto}"
     redgres_package_install "${pkg}" || redgres_die "${tool}"
+    upto=60
   done
+  redgres_part 95
   redgres_install_docker_packages || redgres_die "${tool}"
+  redgres_part 100
   if [[ "${pgbouncer_mode}" == "fresh" ]]; then
     redgres_manifest_set pgbouncer 1
     redgres_package_install pgbouncer || redgres_die "${tool}"
   fi
   redgres_ensure_identity
+}
 
-  redgres_section 3 8 'Redis'
+redgres_live_redis() {
+  local image
+  redgres_step redis
   redgres_journal_stage redis
   redgres_manifest_set redis_container redgres-redis
   redgres_write_redis_conf
-  redgres_write_redis_compose "$(redgres_redis_image_pin "${redis_version}")"
+  image="$(redgres_redis_image_pin "${redis_version}")"
+  redgres_write_redis_compose "${image}"
+  redgres_part 5 'starting Docker'
   redgres_run_quiet 'docker enable' /usr/bin/systemctl enable docker || redgres_die 'docker enable failed'
   redgres_run_quiet 'docker start' /usr/bin/systemctl start docker || redgres_die 'docker did not start'
   redgres_wait_docker
-  redgres_compose_up 'redis compose' /etc/redgres/redis-compose.yml || redgres_die 'redis compose failed'
+  redgres_part 75
+  redgres_live_pull "${image}"
+  redgres_part 100 'starting'
+  redgres_compose_up 'redis compose' /etc/redgres/redis-compose.yml || redgres_die 'The container of Redis could not be started'
   redgres_wait_redis_container
   redgres_redis_health
   redgres_redis_acl_save redgres-redis || redgres_die 'Redis cannot write its user file, so users would be lost at the next restart'
-  redgres_ensure_redisinsight
+}
 
-  redgres_section 4 8 'PostgreSQL'
+redgres_live_postgres() {
+  redgres_step postgres
   redgres_journal_stage postgres
+  redgres_part 50 'making the cluster'
   redgres_ensure_postgres_cluster
   redgres_low_memory_postgres
+  redgres_part 80 'starting with TLS'
   redgres_enable_postgres_loopback_ssl
   redgres_postgres_health
+  redgres_part 100 'account of the console'
   redgres_create_postgres_admin
-  redgres_ensure_pgadmin
+}
 
-  redgres_section 5 8 'PgBouncer'
+redgres_live_pgbouncer() {
   redgres_journal_stage pgbouncer
   if [[ "${pgbouncer_mode}" == "fresh" ]]; then
+    redgres_step pgbouncer
     redgres_configure_fresh_pgbouncer
   else
-    redgres_log 'skipped (disabled)'
+    redgres_log 'PgBouncer: skipped (disabled)'
   fi
   redgres_write_redis_admin_url
   redgres_write_default_env
   redgres_write_tls_targets "${postgres_version}" "${pgbouncer_mode}"
+}
 
-  redgres_section 6 8 'Firewall'
+redgres_live_tools() {
+  redgres_step tools
+  redgres_journal_stage tools
+  redgres_part 45 'Redis Insight'
+  redgres_live_pull "$(redgres_redisinsight_image_pin)"
+  redgres_part 50 'starting Redis Insight'
+  redgres_ensure_redisinsight
+  redgres_part 95 'pgAdmin'
+  redgres_live_pull "$(redgres_pgadmin_image_pin)"
+  redgres_part 100 'starting pgAdmin'
+  redgres_ensure_pgadmin
+}
+
+redgres_live_network() {
+  redgres_step network
   redgres_journal_stage firewall
+  redgres_part 5 'firewall'
   redgres_install_bootstrap_firewall
-
-  redgres_section 7 8 'Domain runtime'
   redgres_journal_stage domain
-  redgres_install_domain_runtime || redgres_log 'domain runtime: units/packages not fully applied'
+  redgres_part 100 'package lists'
+  if redgres_install_domain_runtime; then
+    # The update of the application below brings the same again.
+    REDGRES_SKIP_DOMAIN_PACKAGES=1
+  else
+    redgres_log 'domain runtime: units/packages not fully applied'
+  fi
+}
 
-  redgres_section 8 8 'Application'
+redgres_live_application() {
+  local release_path
+  redgres_step application
   redgres_journal_stage application
+  redgres_part 40
   if [[ -n "${release_tarball:-}" ]]; then
     release_path="${release_tarball}"
     redgres_log 'release: local archive (--release-tarball)'
   else
-    release_path="$(redgres_download_latest_release)"
+    release_path="$(redgres_download_release "${REDGRES_RELEASE:-}")"
     REDGRES_LIVE_DOWNLOAD_DIR="$(/usr/bin/dirname "${release_path}")"
   fi
   REDGRES_DOMAIN_PACKAGES_OPTIONAL=1
   REDGRES_EXPERT_TOOLS_OPTIONAL=1
+  redgres_part 95 'starting'
   redgres_update_apply "${release_path}" "${REDGRES_INSTALL_RESUME}"
+  redgres_part 100 'tidying up'
   redgres_record_resolved_packages
-  # Last, because the password it creates is shown only in the report below.
-  redgres_owner_bootstrap "$(redgres_opt_current_link)/redgres"
+  # An older release has no link for the first account, so it is made here.
+  redgres_makes_setup_link || redgres_owner_bootstrap "$(redgres_opt_current_link)/redgres"
   redgres_chown_app_state
+  redgres_package_clean || redgres_log 'the downloaded package files were not removed'
   redgres_journal_set state complete
   redgres_log "live install result=installed mode=${mode} postgres=${postgres_version} redis=${redis_version} pgbouncer=${pgbouncer_mode} os=${REDGRES_OS_CODENAME}"
   if redgres_database_open; then
@@ -1599,6 +1803,4 @@ redgres_live_install() {
   else
     redgres_log "listeners bound to 127.0.0.1 only; $(redgres_firewall_name) public DB ports not opened"
   fi
-  REDGRES_LOG_PREFIX=''
-  redgres_finish_report
 }

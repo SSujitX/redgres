@@ -3,6 +3,8 @@
 # everything else (ADR-022). Needs common.sh and ui.sh.
 #
 #   redgres_screen_open                  finds out what can be shown here
+#   redgres_screen_close                 gives the terminal back, whatever happened
+#   redgres_failure TEXT...              what is below the step that failed
 #   redgres_log_open                     starts /var/log/redgres-install.log
 #   redgres_wait_line TEXT               one line with a spinner, until redgres_screen_end
 #   redgres_steps KEY|NAME|NAME WHEN DONE|WEIGHT...   the steps to come
@@ -36,7 +38,8 @@ REDGRES_NOTE=''
 REDGRES_CLOCK=0
 REDGRES_STARTED=0
 REDGRES_STEP_STARTED=0
-REDGRES_COMMAND_OUTPUT=''
+# When another program holds the lock of the packages.
+REDGRES_LOCK_NOTE='waiting for another update to end'
 
 redgres_install_log() {
   printf '%s' "${REDGRES_INSTALL_LOG:-/var/log/redgres-install.log}"
@@ -61,14 +64,96 @@ redgres_ui() {
   "$@"
 }
 
+redgres_terminal_open() {
+  [[ "${UI_OPEN}" -ne 1 ]] || return 0
+  REDGRES_UI_LOCALE="$(redgres_ui_locale "${REDGRES_CALLER_LOCALE:-}")"
+  redgres_ui ui_open
+}
+
 redgres_screen_open() {
   REDGRES_SCREEN=plain
   [[ "${REDGRES_INSTALL_VERBOSE:-}" != 1 ]] || return 0
-  REDGRES_UI_LOCALE="$(redgres_ui_locale "${REDGRES_CALLER_LOCALE:-}")"
-  redgres_ui ui_open || return 0
+  redgres_terminal_open || return 0
   REDGRES_SCREEN=ui
   [[ ! -t 1 ]] || REDGRES_SCREEN=live
   redgres_progress_dir
+}
+
+redgres_screen_close() {
+  redgres_screen_end failed
+  ui_close
+  [[ -z "${REDGRES_PROGRESS_DIR}" ]] || /usr/bin/rm -rf -- "${REDGRES_PROGRESS_DIR}"
+  REDGRES_PROGRESS_DIR=''
+}
+
+# How wide the text below the title is.
+redgres_width() {
+  REDGRES_WIDTH=$((UI_COLS < 62 ? UI_COLS - 4 : 58))
+}
+
+# ARGS: TEXT [INDENT]. Whole words, as many on a line as there is room for. A word that
+# is longer than a line stays whole: it can be a link or a path.
+redgres_paragraph() {
+  local LC_ALL="${REDGRES_UI_LOCALE:-C}" word line='' indent="${2:-  }"
+  local -a words=()
+  redgres_width
+  read -r -d '' -a words <<<"$1" || true
+  for word in ${words[@]+"${words[@]}"}; do
+    if [[ -n "${line}" ]] && ((${#line} + 1 + ${#word} > REDGRES_WIDTH + 2 - ${#indent})); then
+      printf '%s%s\n' "${indent}" "${line}" >&"${UI_OUT}"
+      line=''
+    fi
+    line+="${line:+ }${word}"
+  done
+  [[ -z "${line}" ]] || printf '%s%s\n' "${indent}" "${line}" >&"${UI_OUT}"
+}
+
+# ARGS: LABEL VALUE. A command or a path to copy: never cut, whatever the width.
+redgres_fact() {
+  printf '  %s%s%s%*s%s\n' "${UI_DIM}" "$1" "${UI_OFF}" "$((UI_LABEL_WIDTH - ${#1}))" '' "$2" >&"${UI_OUT}"
+}
+
+# The last lines that a failed command wrote and that say something. ARGS: FILE COUNT
+redgres_telling_lines() {
+  local all telling
+  all="$(/usr/bin/grep -av -e '^[[:space:]]*$' -e '^Reading ' -e '^Building ' -e '^(Reading database' -e '^Preparing to unpack' -e '^Selecting previously' "$1" || true)"
+  telling="$(/usr/bin/grep -aiE '^(E|Err|W):|error|fail|cannot|could not|unable|denied|refused|no space|not found|timed? ?out' <<<"${all}" || true)"
+  /usr/bin/tail -n "$2" <<<"${telling:-${all}}"
+}
+
+# ARGS: STATUS COMMAND. Below the step that failed: why, the last lines of the output, and
+# how to go on. COMMAND is empty when nothing was changed.
+redgres_failure() {
+  local status="$1" command="$2" reason='' line
+  if [[ -n "${REDGRES_PROGRESS_DIR}" && -s "${REDGRES_PROGRESS_DIR}/reason" ]]; then
+    reason="$(redgres_plain "$(/usr/bin/head -c 2000 "${REDGRES_PROGRESS_DIR}/reason" | /usr/bin/tr '\n' ' ')")"
+  fi
+  case "${status}" in
+    129) reason='The connection was closed' ;;
+    130) reason='Stopped with Ctrl+C' ;;
+    143) reason='Another program stopped the installation' ;;
+  esac
+  reason="${reason:-This step ended with an error (status ${status})}"
+  [[ "${reason}" == *[.!?] ]] || reason+='.'
+  printf '\n' >&"${UI_OUT}"
+  redgres_paragraph "${reason}"
+  if [[ -n "${REDGRES_PROGRESS_DIR}" && -s "${REDGRES_PROGRESS_DIR}/tail" && "${status}" -lt 129 ]]; then
+    printf '\n' >&"${UI_OUT}"
+    while IFS= read -r line; do
+      redgres_ui ui_cut "$(redgres_plain "${line//$'\t'/ }")" "$((UI_COLS - 5))"
+      printf '    %s%s%s\n' "${UI_DIM}" "${UI_CUT}" "${UI_OFF}" >&"${UI_OUT}"
+    done < <(redgres_telling_lines "${REDGRES_PROGRESS_DIR}/tail" 4)
+  fi
+  if [[ -n "${command}" ]]; then
+    printf '\n' >&"${UI_OUT}"
+    redgres_paragraph 'What is installed stays. This command goes on from here:'
+    printf '\n  %s%s%s\n' "${UI_BOLD}" "${command}" "${UI_OFF}" >&"${UI_OUT}"
+  fi
+  if [[ -n "${REDGRES_LOG_FD}" ]]; then
+    printf '\n' >&"${UI_OUT}"
+    redgres_fact 'Full log' "$(redgres_install_log)"
+  fi
+  printf '\n' >&"${UI_OUT}"
 }
 
 # Whether something draws at this moment.
@@ -303,6 +388,8 @@ redgres_draw_lines() {
   if ((last > 0 && rows < last + 5)); then
     first=$((at < 0 ? 0 : at)) last="${first}"
   fi
+  # Why it failed comes right below the step that did.
+  [[ "${state}" != failed || "${at}" -lt 0 ]] || last="${at}"
   for ((i = first; i <= last; i++)); do
     name="${REDGRES_STEP_NAMES[i]}"
     if ((i < at)) || [[ "${state}" == done ]]; then
@@ -333,15 +420,13 @@ redgres_draw_lines() {
       REDGRES_LINES+=("${mark} ${UI_BOLD}${name}${UI_OFF}${rest}")
     fi
   done
-  ((${#REDGRES_STEP_KEYS[@]} > 0)) || return 0
+  ((${#REDGRES_STEP_KEYS[@]} > 0)) && [[ "${state}" != failed ]] || return 0
   redgres_elapsed
   local room=$((width - 16))
   filled=$((room * percent / 100))
   printf -v bar '%*s' "${filled}" ''
   printf -v rest '%*s' "$((room - filled))" ''
-  mark="${UI_ACCENT}"
-  [[ "${state}" != failed ]] || mark="${UI_DIM}"
-  printf -v bar '%s%s%s%s%s%s  %3d%%%s%*s%s' "${mark}" "${bar// /${UI_FULL}}" "${UI_OFF}" \
+  printf -v bar '%s%s%s%s%s%s  %3d%%%s%*s%s' "${UI_ACCENT}" "${bar// /${UI_FULL}}" "${UI_OFF}" \
     "${UI_DIM}" "${rest// /${UI_EMPTY}}" "${UI_OFF}" "${percent}" "${UI_DIM}" 10 "${REDGRES_TIME}" "${UI_OFF}"
   REDGRES_LINES+=('' "${bar}")
 }
@@ -492,7 +577,7 @@ redgres_dnf_progress() {
           ;;
         Cleanup | Erasing | Obsoleting)
           permille=$((load + permille * (950 - load) / 1000))
-          text='removing the former versions'
+          text='removing the versions before'
           ;;
         *)
           permille=$((load + permille * (950 - load) / 1000))
@@ -502,7 +587,7 @@ redgres_dnf_progress() {
           ;;
       esac
     elif [[ "${line}" == 'Waiting for process with pid '* ]]; then
-      redgres_work 0 'another update of this server is running, waiting' keep
+      redgres_work 0 "${REDGRES_LOCK_NOTE}" keep
       continue
     else
       continue
@@ -530,4 +615,85 @@ redgres_file_progress() {
     fi
     /usr/bin/sleep 0.2
   done
+}
+
+# ARGS: IMAGE, as NAME:TAG@DIGEST. Asks the engine itself, which names the bytes of every
+# layer; `docker pull` and Docker Compose only say so to a terminal.
+redgres_pull_image() {
+  local name="${1%%@*}" digest="${1#*@}"
+  [[ "${digest}" =~ ^sha256:[0-9a-f]{64}$ && -x /usr/bin/python3 ]] || return 1
+  redgres_log "loading the image $1"
+  /usr/bin/python3 -I - "${name%:*}" "${digest}" "$(redgres_image_bytes "$1")" "${REDGRES_PROGRESS_DIR}/work" "${REDGRES_PART}" \
+    "${REDGRES_DOCKER_SOCKET:-/var/run/docker.sock}" <<'PY'
+import http.client
+import json
+import signal
+import socket
+import sys
+import urllib.parse
+
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+name, digest, known, work, part, path = sys.argv[1:]
+known, said = int(known), None
+
+
+class Layer:
+    size = loaded = unpacked = 0
+
+
+class Engine(http.client.HTTPConnection):
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.settimeout(300)
+        self.sock.connect(path)
+
+
+def tell(layers, total):
+    """Loading is the longer part, unpacking the rest."""
+    global said
+    loaded = min(sum(layer.loaded for layer in layers), total)
+    unpacked = min(sum(layer.size * layer.unpacked for layer in layers), total)
+    mb = 1000000
+    note = f"downloading {loaded // mb} of {max(1, total // mb)} MB" if loaded < total * 0.995 else "unpacking"
+    now = f"{part}|{int(700 * loaded / total + 300 * unpacked / total)}|{note}|."
+    if now != said:
+        said = now
+        with open(work, "w") as file:
+            file.write(now + "\n")
+
+
+try:
+    engine = Engine("localhost")
+    engine.request("POST", "/images/create?" + urllib.parse.urlencode({"fromImage": name, "tag": digest}))
+    answer = engine.getresponse()
+    if answer.status != 200:
+        sys.exit(f"the engine answered {answer.status}: {answer.read(2000).decode(errors='replace').strip()}")
+    layers = {}
+    for line in answer:
+        event = json.loads(line)
+        if "error" in event:
+            sys.exit(f"the image was not loaded: {event['error']}")
+        status, detail = event.get("status", ""), event.get("progressDetail") or {}
+        if "id" not in event or status.startswith("Pulling from"):
+            print(status)
+            continue
+        layer = layers.setdefault(event["id"], Layer())
+        if status == "Downloading":
+            layer.size = max(layer.size, detail.get("total", 0))
+            layer.loaded = max(layer.loaded, min(detail.get("current", 0), layer.size))
+        elif status in ("Verifying Checksum", "Download complete"):
+            layer.loaded = layer.size
+        elif status == "Extracting" and detail.get("total"):
+            layer.unpacked = min(1, detail.get("current", 0) / detail["total"])
+        elif status == "Pull complete":
+            layer.loaded, layer.unpacked = layer.size, 1
+        elif status == "Already exists":
+            # Then less than the whole image comes.
+            known = 0
+        total = max(known, sum(layer.size for layer in layers.values()))
+        if total:
+            tell(layers.values(), total)
+except (OSError, http.client.HTTPException, ValueError) as error:
+    sys.exit(f"the image was not loaded: {error}")
+PY
 }

@@ -64,6 +64,17 @@ redgres_is_rhel() {
   [[ "${REDGRES_OS_FAMILY}" == rhel ]]
 }
 
+# The system in the words of its makers, for the first line of the screen.
+redgres_system_name() {
+  local name="${REDGRES_OS_ID:-}"
+  case "${name}" in
+    ubuntu) name=Ubuntu ;;
+    debian) name=Debian ;;
+    almalinux) name=AlmaLinux ;;
+  esac
+  printf '%s %s' "${name}" "${REDGRES_OS_VERSION_ID:-}"
+}
+
 redgres_os_architecture() {
   if redgres_is_rhel; then
     # What the system was built for: AlmaLinux 10 has one for older processors too,
@@ -98,6 +109,56 @@ redgres_drop_dead_pgdg() {
 redgres_package_refresh() {
   if redgres_is_rhel; then redgres_dnf makecache; else redgres_drop_dead_pgdg && redgres_apt_get update; fi
 }
+
+# --- updates of the system ---
+
+# Counts what an upgrade would install now. Sets REDGRES_UPDATES and, where the system
+# says so, REDGRES_UPDATES_SECURITY. Counts like the console does (internal/carejob).
+redgres_count_updates() {
+  local text='' found=''
+  REDGRES_UPDATES=0 REDGRES_UPDATES_SECURITY=0
+  if redgres_is_rhel; then
+    text="$(redgres_dnf_run -q repoquery --upgrades --latest-limit=1 --qf '%{name}.%{arch}' 2>/dev/null)" || return 0
+    REDGRES_UPDATES="$(LC_ALL=C /usr/bin/sort -u <<<"${text}" | /usr/bin/grep -c '\.' || true)"
+    text="$(redgres_dnf_run -q repoquery --upgrades --security --latest-limit=1 --qf '%{name}.%{arch}' 2>/dev/null)" || return 0
+    REDGRES_UPDATES_SECURITY="$(LC_ALL=C /usr/bin/sort -u <<<"${text}" | /usr/bin/grep -c '\.' || true)"
+  else
+    text="$("$(redgres_apt_bin)" -s --with-new-pkgs upgrade </dev/null 2>/dev/null)" || return 0
+    found="$(/usr/bin/awk '/^Inst / { all++; if ($0 ~ /(Ubuntu|UbuntuESM|UbuntuESMApps|Debian-Security|Debian):[0-9.]*\/[a-z0-9-]+-security[ ,)]/) security++ }
+      END { print all + 0, security + 0 }' <<<"${text}")"
+    REDGRES_UPDATES="${found% *}" REDGRES_UPDATES_SECURITY="${found#* }"
+  fi
+}
+
+# Changed configuration files stay as they are. Never another release of the system,
+# never a restart, and nothing that is installed goes.
+redgres_upgrade_system() {
+  if redgres_is_rhel; then redgres_dnf upgrade; else redgres_apt_get upgrade --with-new-pkgs -y; fi
+}
+
+# The package files that were downloaded, which nothing needs any more.
+redgres_package_clean() {
+  if redgres_is_rhel; then redgres_dnf clean packages; else redgres_apt_get clean; fi
+}
+
+# Whether an update only counts after the server was restarted.
+redgres_restart_wanted() {
+  local text newest
+  if ! redgres_is_rhel; then
+    [[ -e "${REDGRES_RUN_DIR:-/run}/reboot-required" ]]
+    return
+  fi
+  text="$(redgres_dnf_run -C -q needs-restarting -r 2>/dev/null || true)"
+  [[ "${text}" != *'Reboot is required'* ]] || return 0
+  [[ "${text}" != *'Reboot should not be necessary'* ]] || return 1
+  # That is a plugin and can be missing. The newest kernel comes first, and one that does
+  # not run waits for a restart. A kernel from elsewhere is in no package.
+  text="$(/usr/bin/rpm -q --last kernel-core 2>/dev/null || true)"
+  newest="${text%%[[:space:]]*}"
+  [[ "${text}" == *"kernel-core-$(/usr/bin/uname -r)"* && "${newest}" != "kernel-core-$(/usr/bin/uname -r)" ]]
+}
+
+# --- installing ---
 
 # Prints the version that would be installed; fails when there is none.
 redgres_package_candidate() {

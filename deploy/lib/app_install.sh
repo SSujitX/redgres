@@ -204,7 +204,7 @@ redgres_write_default_env() {
 REDGRES_ENVIRONMENT=production
 REDGRES_ADDRESS=127.0.0.1:8790
 REDGRES_BOOTSTRAP_ADDRESS=0.0.0.0:8989
-REDGRES_BOOTSTRAP_ALLOW_FROM=${REDGRES_BOOTSTRAP_ALLOW_FROM}
+REDGRES_BOOTSTRAP_ALLOW_FROM=${REDGRES_BOOTSTRAP_ALLOW_FROM:-${REDGRES_BOOTSTRAP_NOBODY:-}}
 REDGRES_BASE_URL=${base}
 REDGRES_SQLITE_PATH=/var/lib/redgres/redgres.db
 REDGRES_COOKIE_SECURE=false
@@ -420,7 +420,23 @@ redgres_resolve_bootstrap_allow_from() {
 redgres_remember_bootstrap_source() {
   local requested="${REDGRES_BOOTSTRAP_ALLOW_FROM:-}" from
   [[ "${REDGRES_BOOTSTRAP_SOURCE_RESOLVED:-}" != "1" ]] || return 0
-  from="$(redgres_resolve_bootstrap_allow_from || true)"
+  REDGRES_BOOTSTRAP_NOBODY=''
+  if [[ "${requested}" == 127.0.0.1 ]]; then
+    # The owner said before that nobody comes in this way, or nobody could be named.
+    from='' requested=''
+    REDGRES_BOOTSTRAP_NOBODY=127.0.0.1
+  elif from="$(redgres_bootstrap_allow_from)"; then
+    :
+  elif [[ "${assume_yes:-0}" -eq 1 || "${REDGRES_INSTALL_RESUME:-0}" -eq 1 ]]; then
+    REDGRES_BOOTSTRAP_NOBODY=127.0.0.1
+  elif [[ "${UI_OPEN:-0}" -eq 1 ]] && from="$(redgres_ask_address)"; then
+    [[ -n "${from}" ]] || REDGRES_BOOTSTRAP_NOBODY=127.0.0.1
+  else
+    from="$(redgres_resolve_bootstrap_allow_from || true)"
+  fi
+  # Nobody is known who may reach port 8989, so nobody may: SSH is the way in. Only a run
+  # with --non-interactive that could ask nobody leaves it open, as its documentation says.
+  [[ -n "${from}" || "${non_interactive:-1}" -eq 1 && "${assume_yes:-0}" -ne 1 ]] || REDGRES_BOOTSTRAP_NOBODY=127.0.0.1
   if [[ -n "${requested}" && "${requested}" != "${from}" ]]; then
     redgres_fw_note 'REDGRES_BOOTSTRAP_ALLOW_FROM ignored: the installer takes one IP address (no list or CIDR)'
   fi

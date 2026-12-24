@@ -74,6 +74,7 @@ redgres_run_quiet() {
   log="$(/usr/bin/mktemp /tmp/redgres-cmd.XXXXXX)" || return 1
   # shellcheck disable=SC2064
   trap "rm -f $(printf '%q' "${log}")" RETURN
+  REDGRES_COMMAND_OUTPUT="${log}"
   # Not `if cmd; then ... fi; rc=$?`: after a false `if` with no else, $? is 0.
   if [[ "${REDGRES_INSTALL_VERBOSE:-}" == '1' ]]; then
     if "$@" 2>&1 | /usr/bin/tee "${log}" | redgres_cmd_log_safe_stream; then rc=0; else rc="${PIPESTATUS[0]}"; fi
@@ -257,7 +258,7 @@ redgres_not_implemented() {
 
 # The live screen of an installation shows the reason itself, once it has stopped.
 redgres_say_why() {
-  printf '%s\n' "$*" >&2
+  [[ "${REDGRES_SCREEN:-off}" == live && -t 2 ]] || printf '%s\n' "$*" >&2
   [[ -z "${REDGRES_LOG_FD:-}" || -n "${REDGRES_PAINTER:-}" ]] || redgres_to_log "$*"
   [[ -z "${REDGRES_PROGRESS_DIR:-}" ]] || printf '%s\n' "$*" >"${REDGRES_PROGRESS_DIR}/reason" 2>/dev/null || true
 }
