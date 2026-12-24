@@ -159,6 +159,8 @@ curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh |
 
 **Redgres does not run right after this.** It does not know your databases yet, so the installer ends with an error code and prints what to do: put the two passwords into files, name both connections in `/etc/redgres/redgres.env`, create the owner, and start it with `sudo systemctl enable --now redgres`.
 
+This way also sets up no password vault. The console shows your databases, but it cannot create or copy one, nor show or change its password. Only the full installation can do that.
+
 It also installs no `cloudflared` and no certificate helper. **Domain & Network** can then create the DNS records, tunnel, and Access apps at Cloudflare, but the hostnames do not reach this server and it cannot issue certificates. Use the full installation for a working domain, or the way in through SSH that [First sign-in](#first-sign-in) describes.
 
 A chosen version, and the latest one without questions:
@@ -236,7 +238,7 @@ PostgreSQL clusters, Redis and PgBouncer that Redgres did not create are kept, w
 ## Security in plain words
 
 - **The console listens on the server only.** You reach it through a Cloudflare Tunnel with Cloudflare Access, or through SSH. The one exception is port 8989 during the first setup.
-- **The databases are closed.** PostgreSQL and PgBouncer let in only the addresses you name, only over TLS, and never an administrator. Redis stays on the server.
+- **The databases are closed.** PostgreSQL and PgBouncer let in only the addresses you name, only over TLS, and never an administrator. When Redgres can no longer renew these rules, it closes them to other computers by itself. Redis stays on the server.
 - **Passwords of databases are stored encrypted**, and shown when you ask. They never go into logs, the audit log or the address of a page.
 - **Your own password is asked for** before data is changed, a database is dropped, the terminal opens or the server is updated. After repeated wrong passwords the sign-in is locked for a while.
 - **Dropping a database** also needs a backup from the last 24 hours that passed its restore test and was copied off the server.

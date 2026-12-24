@@ -43,7 +43,7 @@ case "${me}" in
   setsid) exec "${@:2}" ;;
   setpriv)
     while [[ "$1" == --* ]]; do shift; done
-    [[ " $* " != *' psql '* ]] || { printf 'orders\npostgres\n'; exit 0; }
+    [[ " $* " != *' psql '* ]] || { cat "${R}/databases" 2>/dev/null || printf 'orders\0postgres\0'; exit 0; }
     # A folder of root is closed to the account.
     for word in "$@"; do [[ ! -e "${word%/*}/.root-only" ]] || exit 1; done
     exec "$@"
@@ -59,6 +59,7 @@ case "${me}" in
   apt-get)
     if [[ " $* " == *' purge '* ]]; then
       for word in "$@"; do grep -Fxv -- "${word}" "${R}/packages" >"${R}/packages.next"; mv "${R}/packages.next" "${R}/packages"; done
+      [[ " $* " != *' postgresql-common '* ]] || rm -rf "${R}/usr/share/postgresql-common"
     fi
     ;;
   rpm)
@@ -84,7 +85,10 @@ case "${me}" in
     unit="${!#}"
     case "$1" in
       show) cat "${R}/show/${unit}" 2>/dev/null ;;
-      disable) rm -f "${R}/enabled/${unit}" "${R}/active/${unit}" ;;
+      disable)
+        rm -f "${R}/enabled/${unit}" "${R}/active/${unit}"
+        [[ ! -e "${R}/on-disable" ]] || bash "${R}/on-disable"
+        ;;
       is-enabled) [[ -e "${R}/enabled/${unit}" ]] || exit 1 ;;
       is-active) [[ -e "${R}/active/${unit}" ]] || exit 3 ;;
     esac
@@ -184,7 +188,7 @@ prepare() {
     -e 's#\[\[ "${EUID}" -eq 0 \]\]#true#' -e 's#"${EUID}" -ne 0#1 -ne 1#' \
     -e "s#/usr/bin/certbot#${fake}/certbot#g" \
     -e "s#\([\"' ]\|^\|}\)/\(opt\|etc\|var\|root\)/#\1${R}/\2/#g" -e "s#\"/proc/\\\${pid}/#\"${R}/proc/\\\${pid}/#g" \
-    -e "s#\([\"' ]\|=\)/usr/\(libexec/redgres\|local/bin/redgres\)#\1${R}/usr/\2#g" \
+    -e "s#\([\"' ]\|=\)/usr/\(libexec/redgres\|local/bin/redgres\|share/postgresql-common\|share/keyrings\)#\1${R}/usr/\2#g" \
     "${repo}/uninstall.sh" >"${R}/uninstall.sh"
   [[ -z "${alma:-}" ]] || sed -i '/^redgres_uninstall_is_rhel() {/,/^}/s/^  .*/  true/' "${R}/uninstall.sh"
 }
@@ -437,6 +441,64 @@ $(sed 's/^/firewall-cmd --permanent /' <<<"${want}")"
   check "a full uninstall removes the rules from firewalld, ${state}" test "$(grep 'rich-rule' "${R}/calls")" = "${want}"
 done
 
+# The names come from others and must not write to the terminal of root.
+new_host names
+full_stack_files 18
+cluster 18 main 5432
+printf 'shop\033[2J\0a\nb\0back\\033[0m\0caf\303\251\302\2332J\0' >"${R}/databases"
+mkdir -p "${R}/var/lib/postgresql/18/x"$'\e]0;y\n'
+: >"${R}/var/lib/postgresql/18/x"$'\e]0;y\n'/PG_VERSION
+uninstall -y
+check 'the name of a database carries no control characters' printed 'databases: shop?[2J, a?b, back?033[0m, café?2J'
+check 'nor does that of a cluster, which still counts' printed 'kept (not created by Redgres): 18/x?]0;y?'
+check 'nor the closing words' printed 'it did not create: 18/x?]0;y?'
+check 'only the colours of the script are left' test "$(sed 's/\x1b\[[0-9;]*m//g' "${R}/out" | grep -c $'[\x01-\x08\x0b-\x1f\x7f]')" -eq 0
+
+# The repositories. apt-get update fails for an entry whose key went with postgresql-common.
+apt_files() {
+  mkdir -p "${R}"/{etc/apt/{sources.list.d,keyrings},usr/share/{keyrings,postgresql-common/pgdg}}
+  : >"${R}/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc"
+  touch "${R}/usr/share/keyrings/cloudflare-main.gpg" "${R}/etc/apt/keyrings/"{docker,apt.postgresql.org}.asc
+  echo "Signed-By: ${R}/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc" >"${R}/etc/apt/sources.list.d/pgdg.sources"
+  echo "deb [signed-by=${R}/usr/share/keyrings/cloudflare-main.gpg] https://x any main" >"${R}/etc/apt/sources.list.d/cloudflared.list"
+  echo "Signed-By: ${R}/etc/apt/keyrings/docker.asc" >"${R}/etc/apt/sources.list.d/docker.sources"
+  echo cloudflared >>"${R}/packages"
+}
+for record in none installed preexisting; do
+  new_host "repositories-${record}"
+  full_stack_files 18
+  cluster 18 main 5432
+  apt_files
+  [[ "${record}" == none ]] || manifest postgres_cluster=18/main postgres_packages=installed pgbouncer=1 "postgres_repository=${record}" "cloudflared_repository=${record}"
+  uninstall -y
+  if [[ "${record}" == preexisting ]]; then
+    check 'a repository that was there before stays, with its key' kept /etc/apt/sources.list.d/{pgdg.sources,cloudflared.list} /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc /usr/share/keyrings/cloudflare-main.gpg
+  else
+    check "a full uninstall removes the repositories of Redgres with their keys (record: ${record})" gone /etc/apt/sources.list.d/{pgdg.sources,cloudflared.list} /etc/apt/keyrings/apt.postgresql.org.asc /usr/share/postgresql-common /usr/share/keyrings/cloudflare-main.gpg
+  fi
+  check "that of Docker stays (${record})" kept /etc/apt/sources.list.d/docker.sources /etc/apt/keyrings/docker.asc
+done
+new_host repositories-needed
+full_stack_files 18
+cluster 18 main 5432
+cluster 17 other 5433
+apt_files
+uninstall -y
+check 'a PostgreSQL that stays keeps its repository and the key' kept /etc/apt/sources.list.d/pgdg.sources /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+new_host repositories-shared
+full_stack_files 18
+cluster 18 main 5432
+apt_files
+cp "${R}/etc/apt/sources.list.d/"{pgdg,other}.sources
+sed 's/any main/any beta/' "${R}/etc/apt/sources.list.d/cloudflared.list" >"${R}/etc/apt/sources.list.d/other.list"
+uninstall -y
+check 'a key that another entry names stays' kept /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc /usr/share/keyrings/cloudflare-main.gpg
+check 'and the entries of Redgres go' gone /etc/apt/sources.list.d/{pgdg.sources,cloudflared.list}
+new_host repositories-of-others
+apt_files
+uninstall -y --purge-all-databases
+check 'without the databases of Redgres the repository of PostgreSQL is not its own' kept /etc/apt/sources.list.d/pgdg.sources
+
 new_host links
 full_stack_files 18
 cluster 18 main 5432
@@ -531,6 +593,12 @@ alma_host() { # NAME
   alma_cluster 18
   alma_files
 }
+alma_process() { # FOLDER it runs in
+  mkdir -p "${R}/proc/77/ns"
+  ln -s "$(readlink /proc/self/ns/pid)" "${R}/proc/77/ns/pid"
+  ln -s "$1" "${R}/proc/77/cwd"
+  echo 77 >"${R}/running"
+}
 # The usual way, a drop-in; the command; a file; a server that is off and one that runs.
 for how in environment command file off no-disk running; do
   alma_host "alma-elsewhere-${how}"
@@ -546,7 +614,7 @@ for how in environment command file off no-disk running; do
       echo "PGDATA='${R}${where}'" >"${R}/etc/pg17.env"
       alma_unit postgresql@shop.service "${shown}" "EnvironmentFiles=${R}/etc/pg17.env (ignore_errors=no)" ;;
     off | no-disk) alma_unit postgresql-17.service "${shown}" "Environment=PGDATA=${R}${where}" ;;
-    running) mkdir -p "${R}/proc/77/ns"; ln -s "$(readlink /proc/self/ns/pid)" "${R}/proc/77/ns/pid"; ln -s "${R}${where}" "${R}/proc/77/cwd"; echo 77 >"${R}/running" ;;
+    running) alma_process "${R}${where}" ;;
   esac
   [[ "${how}" == @(off|running) ]] || : >"${R}/enabled/$(ls "${R}/show")"
   [[ "${how}" != no-disk ]] || rm "${R}${where}/PG_VERSION"
@@ -566,12 +634,50 @@ uninstall -y
 check 'AlmaLinux: a PostgreSQL in a container holds nothing back' called '^dnf .*remove.*postgresql18-server'
 
 alma_host alma-strange-name
-mkdir -p "${R}/proc/77/ns"
-ln -s "$(readlink /proc/self/ns/pid)" "${R}/proc/77/ns/pid"
-ln -s $'/tmp/\e]0;x' "${R}/proc/77/cwd"
-echo 77 >"${R}/running"
+alma_data $'/srv/\e]0;x' 17
+alma_process "${R}"$'/srv/\e]0;x'
 uninstall -y
-check 'AlmaLinux: the name of a folder writes no commands to the terminal' printed 'kept (not created by Redgres): /tmp/?]0;x'
+check 'AlmaLinux: the name of a folder writes no commands to the terminal' printed "kept (not created by Redgres): ${R}/srv/?]0;x"
+
+# Anybody can start a program called postgres, in a folder with any name.
+alma_host alma-chosen
+mkdir -p "${R}/tmp/a"$'\n'"${R}/srv/dumps" "${R}/srv/dumps"
+touch "${R}/srv/dumps/keep" "${R}/tmp/a"$'\n'"${R}/srv/dumps/PG_VERSION"
+alma_process "${R}/tmp/a"$'\n'"${R}/srv/dumps"
+uninstall -y --purge-all-databases
+check 'AlmaLinux: a line break in a folder names no second one' kept /srv/dumps/keep
+check 'AlmaLinux: and the list has it on one line' printed "/tmp/a?${R}/srv/dumps"
+alma_host alma-no-data
+mkdir -p "${R}/srv/dumps"
+touch "${R}/srv/dumps/keep"
+alma_process "${R}/srv/dumps"
+uninstall -y --purge-all-databases
+check 'AlmaLinux: a folder without PG_VERSION is no data folder' kept /srv/dumps/keep
+check 'AlmaLinux: and holds no package back' called '^dnf .*remove.*postgresql18-server'
+if [[ "${EUID}" -eq 0 ]]; then
+  for what in folder file link; do
+    alma_host "alma-not-theirs-${what}"
+    alma_data /srv/dumps 17
+    touch "${R}/srv/dumps/keep"
+    case "${what}" in
+      folder) chown 4321 "${R}/srv/dumps" ;;
+      file) chown 4321 "${R}/srv/dumps/PG_VERSION" ;;
+      link) mv "${R}/srv/dumps/PG_VERSION" "${R}/srv/17"; ln -s ../17 "${R}/srv/dumps/PG_VERSION" ;;
+    esac
+    alma_unit shop-db.service "Environment=PGDATA=${R}/srv/dumps"
+    uninstall -y --purge-all-databases
+    check "AlmaLinux: a folder that is not of the account of the server is not emptied (${what})" kept /srv/dumps/keep
+    check "AlmaLinux: and the list says why (${what})" printed "kept (not a data folder of the account postgres): ${R}/srv/dumps"
+  done
+fi
+# It was a data folder when the list was made, and is none any more after the question.
+alma_host alma-later
+alma_data /srv/dumps 17
+touch "${R}/srv/dumps/keep"
+alma_unit shop-db.service "Environment=PGDATA=${R}/srv/dumps"
+echo "rm -f '${R}/srv/dumps/PG_VERSION'" >"${R}/on-disable"
+uninstall -y --purge-all-databases
+check 'AlmaLinux: the look is repeated right before the folder is emptied' kept /srv/dumps/keep
 
 alma_host alma-own
 alma_data /var/lib/pgsql/data 13
@@ -627,7 +733,7 @@ rm -r "${R}/var/lib/pgsql/18/data"
 ln -s "${R}/srv/of-root" "${R}/var/lib/pgsql/18/data"
 uninstall -y
 check 'AlmaLinux: a link in place of the data does not lead root elsewhere' kept /srv/of-root/keep
-check 'AlmaLinux: postgres deletes its data itself' called '^setpriv --reuid=postgres --regid=postgres --clear-groups env -i PATH=/usr/bin:/bin find .*/18/data/ '
+check 'AlmaLinux: postgres deletes its data itself' called '&& "\$@" _ .*/18/data bash -c find '
 
 alma_host alma-ports
 printf '%s\n' 4711 /var/lib/pgsql/18/data 1790000000 5433 /run/postgresql >"${R}/var/lib/pgsql/18/data/postmaster.pid"

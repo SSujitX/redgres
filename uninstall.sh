@@ -235,10 +235,25 @@ redgres_uninstall_owned_cluster() {
   printf '%s\n' "${cluster}"
 }
 
+# Names from outside, one on each line. A control character could hide lines of this script
+# or fake them, and printf %b makes one of a backslash.
+redgres_uninstall_plain() {
+  LC_ALL=C tr '\001-\011\013-\037\134\177' '?' |
+    LC_ALL=C sed -E 's/\xc2[\x80-\x9f]|\xe2(\x80[\x8e\x8f\xaa-\xae]|\x81[\xa6-\xa9])/?/g'
+}
+
 # A session of its own, as in deploy/lib/common.sh: postgres must not be able to type
 # into the terminal of root.
 redgres_uninstall_as_postgres() {
   (cd / && exec setsid -w setpriv --reuid=postgres --regid=postgres --clear-groups env -i PATH=/usr/bin:/bin "$@")
+}
+
+# Runs a command inside a data folder, only when it is one of the account postgres. The look
+# and the command have the same folder, even if its name leads elsewhere in between.
+# ARGS: FOLDER COMMAND...
+redgres_uninstall_in_data() {
+  redgres_uninstall_as_postgres bash -c 'cd -- "$1" 2>/dev/null || exit 1
+    [[ -O . && -f PG_VERSION && ! -L PG_VERSION && -O PG_VERSION ]] && shift && "$@"' _ "$@"
 }
 
 # Data folder that a unit gives its PostgreSQL: in its environment, in a file, or in the
@@ -269,13 +284,13 @@ redgres_uninstall_postgres_units() {
 }
 
 # Data folders of the servers that run now. Those in a container are not of this host.
+# Anybody can start something of this name, in a folder with any name.
 redgres_uninstall_running_data() {
   local pid
   for pid in $(pgrep -x 'postgres|postmaster' 2>/dev/null || true); do
     [[ "$(readlink "/proc/${pid}/ns/pid" 2>/dev/null)" == "$(readlink /proc/self/ns/pid)" ]] || continue
-    readlink "/proc/${pid}/cwd" 2>/dev/null || true
-    # Anybody can start something of this name, in a folder with any name.
-  done | LC_ALL=C tr '\001-\011\013-\037\177' '?' | LC_ALL=C sort -u
+    [[ ! -f "/proc/${pid}/cwd/PG_VERSION" ]] || readlink -z "/proc/${pid}/cwd" 2>/dev/null || true
+  done | LC_ALL=C tr '\n\0' '?\n' | redgres_uninstall_plain | LC_ALL=C sort -u
 }
 
 # Data folder of every PostgreSQL on AlmaLinux. An empty folder of a package is none, but
@@ -311,6 +326,7 @@ redgres_uninstall_list_clusters() {
     for path in "${root}"/etc/postgresql/*/*/postgresql.conf "${root}"/var/lib/postgresql/*/*/PG_VERSION; do
       [[ -e "${path}" ]] || continue
       path="${path%/*}"
+      path="${path//$'\n'/?}"
       printf '%s/%s\n' "$(basename "${path%/*}")" "${path##*/}"
     done
     if [[ -z "${root}" ]] && redgres_uninstall_is_rhel; then
@@ -319,7 +335,7 @@ redgres_uninstall_list_clusters() {
         printf '%s\n' "${path}"
       done < <(redgres_uninstall_list_rhel_data)
     fi
-  } | LC_ALL=C sort -u
+  } | redgres_uninstall_plain | LC_ALL=C sort -u
 }
 
 redgres_uninstall_pgbouncer_is_ours() {
@@ -363,6 +379,8 @@ redgres_uninstall_plan() {
   UNINSTALL_PURGE_POSTGRES=0
   UNINSTALL_POSTGRES_MAJOR=''
   UNINSTALL_KEEP_LIBPQ=0
+  UNINSTALL_REMOVE_POSTGRES_REPOSITORY=0
+  UNINSTALL_REMOVE_CLOUDFLARED_REPOSITORY=0
   UNINSTALL_PURGE_PGBOUNCER=0
   UNINSTALL_PURGE_NATIVE_REDIS=0
   UNINSTALL_PURGE_CLOUDFLARED=0
@@ -370,7 +388,8 @@ redgres_uninstall_plan() {
   UNINSTALL_OWNED_CLUSTER="${owned}"
   while IFS= read -r cluster; do
     [[ -n "${cluster}" ]] || continue
-    if [[ "${all}" -eq 1 ]] || { [[ "${cluster}" == "${owned}" ]] && redgres_uninstall_cluster_in_place "${cluster}"; }; then
+    if [[ "${all}" -eq 1 && "${cluster}" != /* ]] || { [[ "${all}" -eq 1 ]] && redgres_uninstall_in_data "${cluster}" true; } ||
+      { [[ "${cluster}" == "${owned}" ]] && redgres_uninstall_cluster_in_place "${cluster}"; }; then
       UNINSTALL_DROP_CLUSTERS+=("${cluster}")
     else
       UNINSTALL_KEEP_CLUSTERS+=("${cluster}")
@@ -400,6 +419,12 @@ redgres_uninstall_plan() {
     ! redgres_uninstall_other_tunnel_exists "${root}"; then
     UNINSTALL_PURGE_CLOUDFLARED=1
   fi
+  if redgres_uninstall_is_full_stack "${root}" &&
+    [[ "$(redgres_uninstall_record_value "${manifest}" postgres_repository)" != 'preexisting' ]]; then
+    UNINSTALL_REMOVE_POSTGRES_REPOSITORY=1
+  fi
+  [[ "$(redgres_uninstall_record_value "${manifest}" cloudflared_repository)" == 'preexisting' ]] ||
+    UNINSTALL_REMOVE_CLOUDFLARED_REPOSITORY=1
   return 0
 }
 
@@ -434,8 +459,9 @@ redgres_uninstall_cluster_databases() {
     port="$(pg_lsclusters -h 2>/dev/null | awk -v v="${cluster%%/*}" -v n="${cluster#*/}" '$1 == v && $2 == n && $4 ~ /^online/ { print $3; exit }')"
   fi
   if [[ "${port}" =~ ^[0-9]+$ ]] &&
-    names="$(redgres_uninstall_as_postgres timeout 15 psql -w -X -A -t -q -p "${port}" -d postgres \
-      -c 'SELECT datname FROM pg_database WHERE NOT datistemplate ORDER BY datname' </dev/null 2>/dev/null)"; then
+    names="$(redgres_uninstall_as_postgres timeout 15 psql -w -X -A -t -q -0 -p "${port}" -d postgres \
+      -c 'SELECT datname FROM pg_database WHERE NOT datistemplate ORDER BY datname' </dev/null 2>/dev/null |
+      LC_ALL=C tr '\n\0' '?\n' | redgres_uninstall_plain)"; then
     printf '%s\n' "${names}" | awk 'NF { printf "%s%s", (n++ ? ", " : ""), $0 } END { print "" }'
   else
     printf '%s\n' '(names unavailable: the cluster is not running)'
@@ -451,7 +477,9 @@ redgres_uninstall_print_plan() {
     printf '  PostgreSQL cluster to DELETE: %s\n    databases: %s\n' "${cluster}" "$(redgres_uninstall_cluster_databases "${cluster}")"
   done
   for cluster in "${UNINSTALL_KEEP_CLUSTERS[@]+"${UNINSTALL_KEEP_CLUSTERS[@]}"}"; do
-    [[ "${cluster}" == "${UNINSTALL_OWNED_CLUSTER}" ]] && why='its unit uses another data folder' || why='not created by Redgres'
+    why='not created by Redgres'
+    [[ "${PURGE_ALL_DATABASES:-0}" -eq 0 ]] || why='not a data folder of the account postgres'
+    [[ "${cluster}" != "${UNINSTALL_OWNED_CLUSTER}" ]] || why='its unit uses another data folder'
     printf '  PostgreSQL cluster kept (%s): %s\n' "${why}" "${cluster}"
   done
   if [[ "${UNINSTALL_KEEP_LIBPQ}" -eq 1 ]]; then
@@ -501,8 +529,10 @@ redgres_uninstall_drop_rhel_cluster() {
   fi
   ! grep -Fxq -- "$(realpath -m -- "${data}")" <<<"$(redgres_uninstall_running_data)" || return 0
   # What is in there, not the folder: it can be a disk of its own, or a link. As postgres,
-  # because that account can put a link here, to anything.
-  redgres_uninstall_as_postgres find "${data}/" -mindepth 1 -maxdepth 1 -execdir rm -rf -- {} + 2>/dev/null || true
+  # because that account can put a link here, to anything. PG_VERSION last, so that a run
+  # that was cut short finds the folder again.
+  redgres_uninstall_in_data "${data}" \
+    bash -c 'find . -mindepth 1 -maxdepth 1 ! -name PG_VERSION -execdir rm -rf -- {} +; rm -f PG_VERSION' 2>/dev/null || true
   [[ "$1" != /* ]] || return 0
   rm -rf -- "/etc/postgresql/${1%%/*}/main"
   rmdir "/etc/postgresql/${1%%/*}" /etc/postgresql 2>/dev/null || true
@@ -535,7 +565,8 @@ redgres_uninstall_drop_postgres_clusters() {
 # tolower(), not IGNORECASE: Ubuntu's default awk is mawk, which ignores it.
 redgres_uninstall_cmd_log_safe() {
   printf '%s\n' "$1" | awk 'tolower($0) ~ /requirepass|password|auth |masterauth/ { next }
-    { gsub(/:\/\/[^\/[:space:]]+:[^@\/[:space:]]+@/, "://[redacted]@"); gsub(/token=[^[:space:]]+/, "token=[redacted]"); print }'
+    { gsub(/:\/\/[^\/[:space:]]+:[^@\/[:space:]]+@/, "://[redacted]@"); gsub(/token=[^[:space:]]+/, "token=[redacted]"); print }' |
+    redgres_uninstall_plain
 }
 
 # Capture apt-get. Success is quiet; failure dumps a secret-safe tail.
@@ -616,6 +647,12 @@ redgres_uninstall_purge_postgresql_packages() {
   done < <(dpkg-query -W -f '${Package}\t${Status}\n' 2>/dev/null || true)
   [[ "${#pkgs[@]}" -gt 0 ]] || return 0
   redgres_uninstall_apt_get purge -y "${pkgs[@]}"
+}
+
+# The key only when no other entry names it. ARGS: FILE KEY
+redgres_uninstall_remove_repository() {
+  rm -f "$1"
+  grep -RqsF -- "$2" /etc/apt/sources.list /etc/apt/sources.list.d /etc/yum.repos.d || rm -f "$2"
 }
 
 redgres_uninstall_apt_get() {
@@ -1948,6 +1985,12 @@ purge_tls_local_copies() {
 purge_cloudflared_package() {
   [[ "${UNINSTALL_PURGE_CLOUDFLARED}" -eq 1 ]] || return 0
   redgres_uninstall_purge_installed cloudflared || true
+  [[ "${UNINSTALL_REMOVE_CLOUDFLARED_REPOSITORY}" -eq 1 ]] && ! redgres_uninstall_pkg_installed cloudflared || return 0
+  if redgres_uninstall_is_rhel; then
+    redgres_uninstall_remove_repository /etc/yum.repos.d/cloudflared.repo /etc/pki/rpm-gpg/cloudflare.asc
+  else
+    redgres_uninstall_remove_repository /etc/apt/sources.list.d/cloudflared.list /usr/share/keyrings/cloudflare-main.gpg
+  fi
 }
 
 redgres_docker_containers() {
@@ -2195,7 +2238,7 @@ remove_firewalld_rules() { # COMMAND [--permanent]
 # Never wipe /var/lib/postgresql while postgresql-* is still installed — that
 # breaks a later fresh pg_createcluster (initdb Permission denied on 18/main).
 purge_postgresql() {
-  local remaining
+  local remaining keys="/usr/share/postgresql-common/pgdg" saved
   if [[ "${#UNINSTALL_DROP_CLUSTERS[@]}" -gt 0 ]]; then
     UNINSTALL_DROP_FAILED=0
     redgres_uninstall_drop_postgres_clusters "${UNINSTALL_DROP_CLUSTERS[@]}" || UNINSTALL_DROP_FAILED=1
@@ -2211,16 +2254,30 @@ purge_postgresql() {
   fi
   stop_systemd_unit postgresql.service
   stop_systemd_unit postgresql@.service
+  saved="$(mktemp -d /tmp/redgres-uninstall-keys.XXXXXX)" || return 0
+  cp -a "${keys}/." "${saved}/" 2>/dev/null || true
   redgres_uninstall_purge_postgresql_packages || true
   if redgres_uninstall_postgres_packages_present; then
+    rm -rf "${saved}"
     printf '%b\n' "         ${YELLOW}postgresql packages still installed; leaving /var/lib/postgresql for retry${NC}" >&2
     return 0
   fi
   redgres_uninstall_remove_postgres_leftovers
-  # On AlmaLinux the installer made these itself.
-  rm -f /etc/logrotate.d/redgres-postgresql
-  # The library that stays gets its updates from there.
-  [[ "${UNINSTALL_KEEP_LIBPQ}" -eq 1 ]] || rm -f /etc/yum.repos.d/redgres-postgresql.repo /etc/pki/rpm-gpg/redgres-pgdg.asc
+  if redgres_uninstall_is_rhel; then
+    # The installer made these itself. The library that stays gets its updates from there.
+    rm -f /etc/logrotate.d/redgres-postgresql
+    [[ "${UNINSTALL_KEEP_LIBPQ}" -eq 1 ]] ||
+      redgres_uninstall_remove_repository /etc/yum.repos.d/redgres-postgresql.repo /etc/pki/rpm-gpg/redgres-pgdg.asc
+  else
+    [[ "${UNINSTALL_REMOVE_POSTGRES_REPOSITORY}" -eq 0 ]] ||
+      redgres_uninstall_remove_repository /etc/apt/sources.list.d/pgdg.sources /etc/apt/keyrings/apt.postgresql.org.asc
+    # Its key was in postgresql-common. For an entry of the owner it has to stay: without
+    # it every apt-get update fails.
+    if [[ ! -e "${keys}" ]] && grep -RqsF -- "${keys}/" /etc/apt/sources.list /etc/apt/sources.list.d; then
+      install -d -m 0755 "${keys}" && cp -a "${saved}"/* "${keys}/" 2>/dev/null || true
+    fi
+  fi
+  rm -rf "${saved}"
 }
 
 purge_redis_native() {

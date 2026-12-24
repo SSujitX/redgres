@@ -23,8 +23,14 @@ const (
 	accessRunning     = "The last change is still being made. Try again in a moment."
 	accessUnwritten   = "The change could not be given to the server. Nothing was changed."
 
+	accessClosedItself = "closed by Redgres itself"
+
 	askedOpen  = "open"
 	askedClose = "close"
+
+	// accessRenewal is how old the rules may get. The job renews them every hour, so two
+	// runs did not.
+	accessRenewal = 2*time.Hour + 15*time.Minute
 
 	certificateSelfSigned = "self_signed"
 	certificateTrusted    = "trusted"
@@ -42,6 +48,8 @@ type postgresAccess struct {
 	Applying         bool     `json:"applying"`
 	Asked            string   `json:"asked"` // what the last request wanted; empty when there was none
 	Failed           string   `json:"failed"`
+	ClosedBecause    string   `json:"closed_because"`    // why Redgres closed it by itself; empty when it did not
+	NotRenewedSince  string   `json:"not_renewed_since"` // how old the rules are, once the job has missed two runs
 	Address          string   `json:"address"`
 	SuggestedAddress string   `json:"suggested_address"`
 	Sources          []string `json:"sources"`
@@ -71,6 +79,7 @@ func (s *Server) postgresAccessState(r *http.Request) (postgresAccess, error) {
 		Open:             result.Open,
 		Asked:            accessAsked(!result.Closing),
 		Failed:           result.Failed,
+		ClosedBecause:    result.Because,
 		SuggestedAddress: s.suggestedAddress(r.Context()),
 		Sources:          result.Sources,
 		DirectPort:       cfg.PostgresPort,
@@ -87,6 +96,9 @@ func (s *Server) postgresAccessState(r *http.Request) (postgresAccess, error) {
 	}
 	if result.Open {
 		state.Address = s.openAddress(r.Context(), result)
+		if !result.Renewed.IsZero() && time.Since(result.Renewed) > accessRenewal {
+			state.NotRenewedSince = result.Renewed.UTC().Format(time.RFC3339)
+		}
 	}
 	if s.databaseHostname(r.Context()) != "" {
 		state.Certificate = certificateTrusted
@@ -274,6 +286,7 @@ func auditSources(sources []string) string {
 // accessEnds is what the files of the console and the job say about the requests.
 type accessEnds struct {
 	answered, outcome string // the request that the job answered last
+	because           string // why the job closed the server by itself after that
 	asked             string // the last request of the console
 	waits             bool   // the job may still answer it in time
 }
@@ -285,7 +298,7 @@ func (s *Server) accessEnds() (ends accessEnds, ok bool) {
 	if err != nil {
 		return ends, false
 	}
-	ends.answered, ends.outcome = result.ID, "success"
+	ends.answered, ends.outcome, ends.because = result.ID, "success", result.Because
 	if result.Failed != "" {
 		ends.outcome = "failure"
 	}
@@ -300,9 +313,17 @@ func (s *Server) auditAccessEnds(ends accessEnds) error {
 	if ends.waits {
 		waiting = ends.asked
 	}
+	if ends.because == "" {
+		return errors.Join(
+			s.audit.End(accessAction, ends.answered, ends.outcome),
+			s.audit.EndUnanswered(accessAction, waiting),
+		)
+	}
+	// The outcome is the one of this closing. How the request before it ended was
+	// recorded then, or nobody knows it any more.
 	return errors.Join(
-		s.audit.End(accessAction, ends.answered, ends.outcome),
 		s.audit.EndUnanswered(accessAction, waiting),
+		s.audit.RecordOnce("redgres", accessAction, accessClosedItself, ends.outcome, ends.answered, "", map[string]any{"reason": ends.because}),
 	)
 }
 

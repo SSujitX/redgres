@@ -291,6 +291,70 @@ func TestTheAuditLogTellsHowAccessReallyEnded(t *testing.T) {
 	expect()
 }
 
+// Nobody asked for this closing, so it is an event of its own, with the ID of the
+// request that it ends.
+func TestTheAuditLogTellsThatRedgresClosedAccess(t *testing.T) {
+	const opened, meta = "open to every address ", ` {"address":"203.0.113.7","sources":"0.0.0.0/0"}`
+	const itself, reason = "closed by Redgres itself ", ` {"reason":"too_many_roles"}`
+	for name, tc := range map[string]struct {
+		seen bool // Redgres was there when the job answered the request
+		want []string
+	}{
+		"seen":     {true, []string{opened + "started" + meta, opened + "success" + meta, itself + "failure" + reason, itself + "success" + reason}},
+		"not seen": {false, []string{opened + "started" + meta, opened + "no_answer" + meta, itself + "failure" + reason, itself + "success" + reason}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := accessServer(t)
+			h := srv.Handler()
+			cookie, csrf := login(t, h)
+			accessIn(t, putAccess(h, cookie, csrf, everyoneBody), http.StatusAccepted)
+			asked, err := pgaccess.ReadRequest(srv.accessRequestFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.seen {
+				jobSays(t, srv, pgaccess.Result{ID: asked.ID, Open: true, Host: asked.Host, Sources: asked.Sources})
+				stop := auditAccess(t, srv)
+				waitForAudit(t, srv, tc.want[:2]...)
+				stop()
+			}
+			// Closing fails, and a later run finishes it.
+			result := pgaccess.Result{ID: asked.ID, Open: true, Closing: true, Because: pgaccess.ReasonTooManyRoles, Failed: pgaccess.ReasonPgBouncer}
+			jobSays(t, srv, result)
+			stop := auditAccess(t, srv)
+			waitForAudit(t, srv, tc.want[:3]...)
+			result.Open, result.Failed = false, ""
+			jobSays(t, srv, result)
+			waitForAudit(t, srv, tc.want...)
+			stop()
+			auditAccess(t, srv)
+			time.Sleep(20 * srv.accessTimes.poll)
+			waitForAudit(t, srv, tc.want...)
+		})
+	}
+}
+
+func TestPostgresAccessSaysWhyItIsClosedAndHowOldTheRulesAre(t *testing.T) {
+	srv := accessServer(t)
+	h := srv.Handler()
+	cookie, _ := login(t, h)
+	jobSays(t, srv, pgaccess.Result{ID: strings.Repeat("a", 32), Closing: true, Because: pgaccess.ReasonTooManyRoles})
+	if got := readAccess(t, h, cookie); got.Open || !got.Available || got.ClosedBecause != "too_many_roles" || got.Failed != "" || got.NotRenewedSince != "" {
+		t.Errorf("%+v", got)
+	}
+	old := time.Now().Add(-3 * time.Hour).UTC().Truncate(time.Second)
+	for renewed, want := range map[time.Time]string{
+		time.Now().Add(-2 * time.Hour): "", // one run missed
+		old:                            old.Format(time.RFC3339),
+		{}:                             "", // written by a version before this one
+	} {
+		jobSays(t, srv, pgaccess.Result{ID: strings.Repeat("a", 32), Open: true, Host: "203.0.113.7", Sources: []string{"0.0.0.0/0"}, Renewed: renewed})
+		if got := readAccess(t, h, cookie); got.NotRenewedSince != want || got.ClosedBecause != "" {
+			t.Errorf("renewed %s: %+v", renewed, got)
+		}
+	}
+}
+
 // The loop can miss the whole waiting time, when the server stood still.
 func TestAMissedWaitingTimeStillEndsInTheAuditLog(t *testing.T) {
 	srv := accessServer(t)

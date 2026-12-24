@@ -1,6 +1,6 @@
 # Cloudflare Tunnel (cloudflared) wiring for Redgres
 
-Status: **OPS-009 Partial** — `deploy/install.sh` live install and `/opt/redgres` update install the official `cloudflared` apt package ([pkg.cloudflare.com](https://pkg.cloudflare.com/) `any` suite), Redgres units, and enable `cloudflared-redgres.path`. Apply writes the connector token; the path unit starts the connector. No live Cloudflare/`cloudflared` e2e evidence in CI.
+The installer and every update install the `cloudflared` package of Cloudflare and the units of Redgres. Apply in the console writes the token of the tunnel, and `cloudflared-redgres.path` starts the connector. What was tried with a real Cloudflare account is in [TRACEABILITY.md](TRACEABILITY.md).
 
 Primary Cloudflare references:
 
@@ -8,7 +8,7 @@ Primary Cloudflare references:
 - [Downloads / Linux packages](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) and [pkg.cloudflare.com](https://pkg.cloudflare.com/)
 - Prefer `TUNNEL_TOKEN` env over `--token` on argv (avoids process-list exposure; Wrangler/tunnel guidance)
 
-## What Redgres already does on apply
+## What Redgres does on apply
 
 `POST /api/v1/domain/apply` (after a per-zone API token is stored):
 
@@ -20,9 +20,9 @@ Primary Cloudflare references:
 
 Without `cloudflared` running with that token, the public hostname will not reach Redgres.
 
-## Exact server setup (Ubuntu and Debian)
+## Setup by hand
 
-Run as root on the Redgres host. Paths below match production defaults; if you change `REDGRES_TUNNEL_TOKEN_FILE`, edit the unit `LoadCredential=` and path unit paths to match.
+Only for a server where the installer did not do it, or to check what it did. Run as root. Paths below match production defaults; if you change `REDGRES_TUNNEL_TOKEN_FILE`, edit the unit `LoadCredential=` and path unit paths to match.
 
 ### 1. Paths and Redgres env
 
@@ -44,9 +44,9 @@ Canonical bind must already answer on loopback before the tunnel is useful:
 curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8790/api/v1/healthz
 ```
 
-### 2. Install cloudflared (official apt repo)
+### 2. Install cloudflared
 
-`deploy/install.sh` live install and update do this. Official source is the **`any` suite** on [pkg.cloudflare.com](https://pkg.cloudflare.com/) (the same for every supported Ubuntu and Debian). The installer pins the apt Candidate version (same as other host packages).
+On Ubuntu and Debian the source is the **`any` suite** on [pkg.cloudflare.com](https://pkg.cloudflare.com/) (the same for every supported Ubuntu and Debian). On AlmaLinux the source is `https://pkg.cloudflare.com/cloudflared/rpm`; the installer writes it to `/etc/yum.repos.d/cloudflared.repo`.
 
 ```bash
 mkdir -p --mode=0755 /usr/share/keyrings
@@ -80,7 +80,7 @@ How the connector gets the token:
 3. `cloudflared-run.sh` exports `TUNNEL_TOKEN` and execs `cloudflared tunnel --no-autoupdate run` — **no `--token` on argv** (avoids process-list exposure). “Never on argv” does **not** mean the token exists only inside systemd.
 4. `cloudflared-redgres.service` has `ConditionPathExists` on the token file and is enabled so boot starts the connector when the file already exists.
 5. The connector does not run as root. The app user controls the token file, so the unit uses `DynamicUser=yes`: a throwaway account without capabilities that cannot read `/etc/redgres`, `/var/lib/redgres`, or the original token file, only its own systemd copy. `/usr/libexec/redgres` must therefore be mode `0755`. An update installs this unit on existing hosts and restarts a running connector once, which interrupts the tunnel for a few seconds.
-6. `cloudflared-redgres.path` uses **PathChanged only** (not PathExists). PathExists + the oneshot restart retriggers in a loop once the file exists (register/unregister, Error 1033). PathChanged restarts only when apply rewrites the token.
+6. `cloudflared-redgres.path` uses **PathChanged only** (not PathExists). PathExists + the oneshot restart retriggers in a loop once the file exists (register/unregister, Error 1033). PathChanged restarts only when apply rewrites the token. systemd can give a path unit up; `redgres-logs-tidy.service` starts it again every hour.
 
 ### 4. Enable connector + path watcher
 

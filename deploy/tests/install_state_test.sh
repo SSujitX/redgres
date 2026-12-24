@@ -341,6 +341,20 @@ t 'the PGDG key is the file of the package, or on Ubuntu 22.04 the one inside it
   [[ "$(tr "\n" "|" <"${W}/keys/p.asc")" == "-----BEGIN PGP PUBLIC KEY BLOCK-----||abc|-----END PGP PUBLIC KEY BLOCK-----|" ]]
   : >"${f}.asc"
   [[ "$(redgres_pgdg_key "${W}/pgdg" "${W}/keys/p.asc")" == "${f}.asc" ]]'
+t 'the entry that an older uninstall left without its key is removed, any other stays' '
+  f="${W}/pgdg.sources"; k="${W}/apt.postgresql.org.asc"; redgres_drop_dead_pgdg "${f}"
+  echo "Signed-By: ${k}" >"${f}"; : >"${k}"; redgres_drop_dead_pgdg "${f}"; [[ -e "${f}" ]]
+  rm "${k}"; redgres_drop_dead_pgdg "${f}"; [[ ! -e "${f}" ]]
+  echo "Signed-By: ${W}/own.asc" >"${f}"; redgres_drop_dead_pgdg "${f}"; [[ -e "${f}" ]]'
+t 'a repository that was there before is recorded, and stays as it is' '
+  redgres_pgdg_key() { echo /shipped.asc; }; REDGRES_OS_CODENAME=noble REDGRES_OS_ARCH=amd64; f="${W}/pgdg.sources"
+  redgres_record_repository postgres_repository "${f}"; [[ "$(redgres_manifest_get postgres_repository)" == installed ]]
+  redgres_enable_pgdg "${f}"; redgres_record_repository postgres_repository "${f}"; [[ "$(redgres_manifest_get postgres_repository)" == installed ]]
+  : >"${W}/own.asc"; rm "$(redgres_manifest_file)"
+  printf "%s\n" "Types: deb" "URIs: https://apt.postgresql.org/pub/repos/apt" "Suites: noble-pgdg noble-pgdg-testing" "Components: main" "Signed-By: ${W}/own.asc" >"${f}"; cp "${f}" "${W}/before"
+  redgres_record_repository postgres_repository "${f}"; [[ "$(redgres_manifest_get postgres_repository)" == preexisting ]]
+  redgres_enable_pgdg "${f}"; cmp "${f}" "${W}/before"
+  sed -i "s/noble/jammy/g" "${f}"; redgres_enable_pgdg "${f}"; grep -qx "Suites: noble-pgdg" "${f}"'
 t 'a signing key is saved only when it is exactly the expected one' '
   eval "$(declare -f redgres_install_signing_key | sed "s#/usr/bin/curl#fake_curl#")"
   redgres_apt_install() { :; }; fake_curl() { : >"${W}/downloaded"; }
@@ -587,6 +601,8 @@ t 'an app without its databases is no finished installation' '
   source "${REPO}/scripts/install-summary.sh"; env="${W}/etc/redgres.env"; echo "REDGRES_POSTGRES_HOST=" >"${env}"
   [[ "$(redgres_missing_connections "${env}")" == "REDGRES_POSTGRES_HOST REDGRES_POSTGRES_DATABASE REDGRES_POSTGRES_USER REDGRES_POSTGRES_PASSWORD_FILE REDGRES_REDIS_ADMIN_URL_FILE" ]]
   out="$(redgres_print_missing_connections 1.0.0 "${env}")"
+  # The full installer sets up the password vault, this one does not: say so.
+  grep -q "password vault" <<<"${out}"
   for word in "does NOT run yet" "deploy/install.sh" REDGRES_POSTGRES_HOST= REDGRES_REDIS_ADMIN_URL_FILE= "systemctl enable --now redgres" "create-owner"; do
     [[ "${out}" == *"${word}"* ]] || { echo "not said: ${word}"; exit 1; }
   done
