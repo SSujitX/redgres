@@ -2449,7 +2449,24 @@ redgres_fetch_tool() {
   redgres_settled "$1" "$(redgres_megabytes "$(stat -c %s -- "$4")"), checked"
 }
 
-# What the account of the build runs. /mnt is the folder with the downloads, and /var/tmp is
+# Root unpacks what the build needs, for the build to read: the tar of Ubuntu 26.04 cannot
+# do it in a unit like the one below, and so no package can change the tools either.
+redgres_unpack_for_build() {
+  local each
+  redgres_waiting 'Unpacking'
+  for each in go node source; do
+    tar --no-same-owner --no-same-permissions -xzf "${WORKDIR}/build/${each}.tar.gz" -C "${WORKDIR}/build" ||
+      die 'The downloads could not be unpacked. Is the disk full?' 'Nothing was changed.'
+    rm -f -- "${WORKDIR}/build/${each}.tar.gz"
+  done
+  chown -R root:root "${WORKDIR}/build"
+  chmod -R go=rX "${WORKDIR}/build"
+  redgres_waited
+  [[ -f "${WORKDIR}/build/redgres-${WANTED}/deploy/build-release.sh" ]] ||
+    die "The source is not that of commit ${WANTED:0:8}." 'Nothing of it was used, and nothing was changed. Run the same command again.'
+}
+
+# What the account of the build runs. /mnt is the folder that root filled, and /var/tmp is
 # its own: systemd deletes it when the unit ends, whatever ends it.
 redgres_build_script() {
   cat <<'BUILD'
@@ -2457,14 +2474,12 @@ set -euo pipefail
 exec 3>&1 >&2
 umask 022
 cd /var/tmp
-export HOME=/var/tmp/home TMPDIR=/var/tmp/short PATH="/var/tmp/go/bin:/var/tmp/node/bin:/usr/bin:/bin"
+export HOME=/var/tmp/home TMPDIR=/var/tmp/short PATH="/mnt/go/bin:/mnt/$3/bin:/usr/bin:/bin"
 # Exactly the versions that came along, and nothing sent that the build does not need.
 export GOTOOLCHAIN=local GOTELEMETRY=off npm_config_audit=false npm_config_fund=false npm_config_update_notifier=false
-mkdir home short node source
-tar -xzf /mnt/go.tar.gz
-tar -xzf /mnt/node.tar.gz -C node --strip-components=1
-tar -xzf /mnt/source.tar.gz -C source
-cd "source/redgres-$1"
+mkdir home short
+cp -r "/mnt/redgres-$1" source
+cd source
 bash deploy/build-release.sh "$2" 3>&-
 cd dist/release
 cat SHA256SUMS "redgres_$2_linux_amd64.tar.gz" >&3
@@ -2492,9 +2507,10 @@ redgres_start_build() {
   while read -r server; do
     properties+=(-p "IPAddressAllow=${server}")
   done < <(awk '$1 == "nameserver" && $2 ~ /^[0-9A-Fa-f:.]+$/ { print $2 }' /etc/resolv.conf 2>/dev/null)
+  : | tee "${WORKDIR}/built" >"${WORKDIR}/build.log"
   UNIT="redgres-build-$$.service"
   systemd-run --quiet --pipe --wait --collect --unit="${UNIT}" "${properties[@]}" \
-    /bin/bash /mnt/build.sh "${WANTED}" "${VERSION}" </dev/null >"${WORKDIR}/built" 2>"${WORKDIR}/build.log" &
+    /bin/bash /mnt/build.sh "${WANTED}" "${VERSION}" "node-v${NODE_VERSION}-linux-x64" </dev/null >"${WORKDIR}/built" 2>"${WORKDIR}/build.log" &
   WORKER="$!"
 }
 
@@ -2511,7 +2527,7 @@ redgres_clock() {
 
 # Sets STEP to what the build is doing, after the lines that build-release.sh prints.
 redgres_build_step() {
-  STEP='unpacking'
+  STEP='starting'
   ! grep -q '^Building web assets' "${WORKDIR}/build.log" || STEP='the web pages'
   ! grep -q '^Building linux/amd64 binary' "${WORKDIR}/build.log" || STEP='the program'
 }
@@ -2554,8 +2570,8 @@ redgres_build() {
   redgres_fetch_tool "Go ${GO_VERSION}" "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" "${GO_SHA256}" "${WORKDIR}/build/go.tar.gz"
   redgres_fetch_tool "Node ${NODE_VERSION}" "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.gz" \
     "${NODE_SHA256}" "${WORKDIR}/build/node.tar.gz"
-  chmod -R go=rX "${WORKDIR}/build"
   since="${SECONDS}"
+  redgres_unpack_for_build
   redgres_start_build
   redgres_watch_build
   wait "${WORKER}" || rc="$?"

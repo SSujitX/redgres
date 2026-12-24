@@ -1011,7 +1011,7 @@ for property in DynamicUser=yes PrivateTmp=yes NoNewPrivileges=yes 'CapabilityBo
 done
 check 'the build has its own home, only the tools that came along, and can read its folder' all \
   'grep -qx "HOME=${R}/var/tmp/home" "${R}/build-env"' 'grep -qx "GOTOOLCHAIN=local" "${R}/build-env"' '! grep -q "SUDO_USER" "${R}/build-env"' \
-  'grep -qx "${R}/var/tmp/source/redgres-${newest}" "${R}/build-env"' '[[ "$(cat "${R}/build-folder")" == "644 755 " ]]'
+  'grep -qx "${R}/var/tmp/source" "${R}/build-env"' '[[ "$(cat "${R}/build-folder")" == "644 755 " ]]'
 new_server dev-older
 install_dev --yes --commit "${older}"
 check '--commit takes another commit of master' started_with "--yes --release-tarball WORK/redgres_0.0.0-dev.${older:0:8}_linux_amd64.tar.gz"
@@ -1058,6 +1058,11 @@ new_server dev-build-fails
 install_dev --yes
 check 'a build that fails: its last lines, and nothing stays' all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "it ended with 7"' 'printed "npm error no space left"' \
   'printed "line 20"' 'not_printed "line 19"'
+new_server dev-other-source
+mkdir -p "${R}/x/redgres-${older}"
+tar -C "${R}/x" -czf "${R}/web/${newest}" "redgres-${older}"
+install_dev --yes
+check 'the source of another commit is not built' all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "The source is not that of commit ${newest:0:8}."' '[[ ! -e "${R}/unit" ]]'
 for kind in changed link device setuid version no-sum two-sums other-name nothing; do
   # Only root unpacks such a bit.
   [[ "${kind}" != setuid || "${EUID}" -eq 0 ]] || continue
