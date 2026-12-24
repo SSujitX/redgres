@@ -103,6 +103,9 @@ html {
 }
 
 body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
   margin: 0;
   background: var(--surface);
   color: var(--ink);
@@ -201,6 +204,10 @@ pre code {
   overflow-wrap: break-word;
 }
 
+main {
+  padding-bottom: var(--row);
+}
+
 .page {
   width: min(1360px, 100% - 2 * var(--gutter));
   margin-inline: auto;
@@ -269,7 +276,7 @@ pre code {
 }
 
 .site-footer {
-  margin-top: var(--row);
+  margin-top: auto;
   border-top: 1px solid var(--line);
   background: var(--canvas);
   color: var(--muted);
@@ -297,7 +304,7 @@ pre code {
   display: grid;
   grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
   gap: 32px var(--between);
-  align-items: end;
+  align-items: start;
   padding-block: 56px 48px;
 }
 
@@ -524,6 +531,10 @@ a.shot:focus-visible {
   white-space: pre-wrap;
 }
 
+.command pre span {
+  white-space: nowrap;
+}
+
 .copy {
   flex: none;
   min-width: 84px;
@@ -559,13 +570,6 @@ table {
   border-collapse: collapse;
   font-size: 16px;
   line-height: 24px;
-}
-
-caption {
-  padding-block: 4px 24px;
-  color: var(--muted);
-  font-size: 15px;
-  text-align: left;
 }
 
 th,
@@ -667,15 +671,19 @@ thead th {
   width: 40%;
 }
 
+.compare {
+  margin-top: 24px;
+}
+
 .compare table {
   min-width: 1040px;
   table-layout: fixed;
 }
 
-.compare th:first-child {
+.compare tr > :first-child {
   position: sticky;
   left: 0;
-  width: 152px;
+  width: 168px;
   background: var(--surface);
 }
 
@@ -763,6 +771,11 @@ thead th {
     height: 44px;
   }
 
+  .compare tr > :first-child {
+    width: 124px;
+    padding-right: 16px;
+  }
+
   /* One part after the other, each with its names. */
   .parts thead,
   .versions thead {
@@ -818,6 +831,10 @@ thead th {
 }
 
 @media (max-width: 359px) {
+  .brand {
+    padding-block: 4px;
+  }
+
   .brand img {
     width: 98px;
     height: 36px;
