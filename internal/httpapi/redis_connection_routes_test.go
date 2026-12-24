@@ -1,11 +1,14 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/SSujitX/redgres/internal/config"
 	"github.com/SSujitX/redgres/internal/postgresadmin"
@@ -164,6 +167,53 @@ func TestARedisPasswordThatNoLongerWorksIsNotShown(t *testing.T) {
 	if n := f.reveals(); n != 0 {
 		t.Fatalf("%d records of a password that was not shown", n)
 	}
+}
+
+// slowVault lets the first password wait until the second is saved, or for a moment.
+type slowVault struct {
+	postgresadmin.Inventory
+	calls   atomic.Int32
+	waiting chan struct{}
+	second  chan struct{}
+}
+
+func (v *slowVault) SaveRedisPassword(ctx context.Context, username, password string) error {
+	first := v.calls.Add(1) == 1
+	if first {
+		close(v.waiting)
+		select {
+		case <-v.second:
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+	err := v.Inventory.SaveRedisPassword(ctx, username, password)
+	if !first {
+		close(v.second)
+	}
+	return err
+}
+
+func TestTwoRotationsAtOnceLeaveThePasswordThatWorks(t *testing.T) {
+	f := newRedisConnectionFixture(t)
+	f.credential(http.MethodPost, "/api/v1/redis/users", redisCreateBody, http.StatusCreated)
+	vault := &slowVault{Inventory: f.srv.postgres, waiting: make(chan struct{}), second: make(chan struct{})}
+	f.srv.postgres = vault
+	const rotate = "/api/v1/redis/users/project_a/credentials/rotate"
+	codes := make(chan int, 2)
+	send := func() {
+		rec := httptest.NewRecorder()
+		f.h.ServeHTTP(rec, authed(http.MethodPost, rotate, f.cookie, f.csrf, ""))
+		codes <- rec.Code
+	}
+	go send()
+	<-vault.waiting
+	go send()
+	for range 2 {
+		if code := <-codes; code != http.StatusOK {
+			t.Fatalf("a rotation = %d", code)
+		}
+	}
+	f.credential(http.MethodPost, redisRevealPath, "", http.StatusOK)
 }
 
 func TestARedisUserFromBeforeHasNoSavedPassword(t *testing.T) {

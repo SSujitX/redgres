@@ -139,6 +139,23 @@ describe("the connection URL of a Redis user", () => {
     expect(await details.findByRole("button", { name: "Copy URL" })).toHaveTextContent("Copy");
   });
 
+  it("does not copy the old password when a new one is made before the answer came", async () => {
+    let answer = (_: Response) => {};
+    stubApi({ reveal: () => new Promise<Response>((resolve) => (answer = resolve)) });
+    render(<AclUsersPage csrf="c" />);
+    const details = await openUser();
+    fireEvent.click(await details.findByRole("button", { name: "Copy URL" }));
+    fireEvent.click(details.getByRole("button", { name: "Rotate" }));
+    fireEvent.change(screen.getByLabelText("Confirm username"), { target: { value: "app_a" } });
+    fireEvent.click(screen.getByRole("button", { name: "Rotate now" }));
+    await screen.findByRole("alertdialog", { name: "Connect as app_a" });
+    const old = "redis://app_a:the-old-password@127.0.0.1:6380/0";
+    await act(async () => answer(Response.json({ credential: { username: "app_a", password: "the-old-password", urls: { primary: old } } })));
+    expect(clipboard).toEqual([]);
+    expect(screen.queryByText("URL copied.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Copied")).not.toBeInTheDocument();
+  });
+
   it("shows nothing when another user was opened before the answer came", async () => {
     let answer = (_: Response) => {};
     stubApi({ reveal: () => new Promise<Response>((resolve) => (answer = resolve)) });

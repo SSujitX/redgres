@@ -107,6 +107,8 @@ func (s *Server) handleRedisUserReveal(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	s.redisPasswords.Lock()
+	defer s.redisPasswords.Unlock()
 	password, err := "", error(postgresadmin.ErrUnavailable)
 	if s.postgres != nil {
 		password, err = s.postgres.RedisPassword(r.Context(), username)

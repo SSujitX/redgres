@@ -70,7 +70,7 @@ func TestAssistantSeesOnlyWhatItsKeyCanDo(t *testing.T) {
 	reader := f.assistant(f.key("reader", "redis.read"))
 	names, tools := toolNames(t, reader)
 	want := []string{"redgres_backup_status", "redgres_change_switches", "redgres_get_redis_user", "redgres_list_redis_keys", "redgres_list_redis_users", "redgres_operation",
-		"redgres_read_redis_key", "redgres_redis_commands", "redgres_redis_key_groups", "redgres_redis_presets", "redgres_redis_status", "redgres_server_care", "redgres_server_stats", "redgres_status", "redgres_storage"}
+		"redgres_read_redis_key", "redgres_redis_commands", "redgres_redis_key_groups", "redgres_redis_presets", "redgres_redis_status", "redgres_redis_user_connection", "redgres_server_care", "redgres_server_stats", "redgres_status", "redgres_storage"}
 	slices.Sort(names)
 	if !slices.Equal(names, want) {
 		t.Fatalf("tools = %q", names)

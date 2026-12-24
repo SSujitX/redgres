@@ -746,6 +746,10 @@ export default function AclUsersPage({
       return;
     }
     const username = detail.username;
+    // A copy that is still on its way would bring the password that stops working now.
+    revealAbort.current?.abort();
+    setCopying(false);
+    setCopied(false);
     setRotating(true);
     setRotateError("");
     setActionError("");

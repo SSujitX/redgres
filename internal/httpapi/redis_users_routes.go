@@ -198,6 +198,8 @@ func (s *Server) handleRedisUsersCreate(w http.ResponseWriter, r *http.Request) 
 		s.writeDecodeError(w, r, err)
 		return
 	}
+	s.redisPasswords.Lock()
+	defer s.redisPasswords.Unlock()
 	ctx, cancel := context.WithTimeout(r.Context(), redisUsersTimeout)
 	defer cancel()
 	actor := actorFrom(r)
@@ -291,6 +293,8 @@ func (s *Server) handleRedisUserRotate(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid username")
 		return
 	}
+	s.redisPasswords.Lock()
+	defer s.redisPasswords.Unlock()
 	ctx, cancel := context.WithTimeout(r.Context(), redisUsersTimeout)
 	defer cancel()
 	actor := actorFrom(r)
@@ -345,6 +349,8 @@ func (s *Server) handleRedisUserDelete(w http.ResponseWriter, r *http.Request) {
 	if !s.reauthenticate(w, r, body.OwnerPassword, "redis.user.delete", username, map[string]any{"username": username}) {
 		return
 	}
+	s.redisPasswords.Lock()
+	defer s.redisPasswords.Unlock()
 	ctx, cancel := context.WithTimeout(r.Context(), redisUsersTimeout)
 	defer cancel()
 	meta := map[string]any{"username": username}

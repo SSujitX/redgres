@@ -64,6 +64,7 @@ type Server struct {
 	operations           operations.Store
 	postgres             postgresadmin.Inventory
 	redis                redisHealth
+	redisPasswords       sync.Mutex // a password in Redis and the same in the vault
 	cloudflare           cloudflare.Client
 	bootstrapCloser      bootstrapCloser
 	tools                *toolgate.Memory
