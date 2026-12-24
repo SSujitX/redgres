@@ -1476,7 +1476,7 @@ redgres_uninstall_stop_docker() {
       while IFS= read -r rule; do
         read -r -a words <<<"${rule}"
         "${tool}" -w -t "${table}" -D "${words[@]:1}" 2>/dev/null || true
-      done < <("${tool}" -w -t "${table}" -S 2>/dev/null | grep '^-A ' | grep -E ' docker0( |$)|^-A DOCKER| -j DOCKER')
+      done < <("${tool}" -w -t "${table}" -S 2>/dev/null | grep '^-A ' | grep -E ' docker0( |$)|^-A DOCKER[ -]| -j DOCKER( |-|$)')
       for rule in -F -X; do
         while IFS= read -r chain; do
           "${tool}" -w -t "${table}" "${rule}" "${chain}" 2>/dev/null || true
@@ -1767,9 +1767,10 @@ redgres_uninstall_some_lines() {
 
 # The programs in the words of the owner, the rest as a number.
 redgres_uninstall_programs_text() {
-  local words=" ${UNINSTALL_PACKAGES[*]-} " rest="${#UNINSTALL_PACKAGES[@]}" text='' row match
+  local words=" ${UNINSTALL_PACKAGES[*]-} " rest="${#UNINSTALL_PACKAGES[@]}" text='' them='it' row match
   while IFS='|' read -r row match; do
     [[ "${words}" =~ ${match} ]] || continue
+    [[ -z "${text}" ]] || them='them'
     text+="${text:+, }${row}"
     rest=$((rest - 1))
   done <<EOF
@@ -1787,7 +1788,7 @@ EOF
     [[ "${UNINSTALL_PURGE_CLOUDFLARED}" -eq 0 ]] || text+="${text:+, }cloudflared"
     [[ "${UNINSTALL_PURGE_NATIVE_REDIS}" -eq 0 ]] || text+="${text:+, }Redis"
   elif ((rest > 0)); then
-    text+="${text:+ and }$(redgres_uninstall_count "${rest}" package)${text:+ that came with them}"
+    text+="${text:+ and }$(redgres_uninstall_count "${rest}" package)${text:+ that came with ${them}}"
   fi
   printf '%s' "${text}"
 }
@@ -3280,7 +3281,10 @@ step_console_stopped() {
 }
 
 clean_domain() {
-  if [[ "${KEEP_REMOTE}" -eq 0 ]]; then
+  if [[ "${KEEP_REMOTE}" -eq 0 && ! -e "${VAR_ROOT}/redgres.db" ]] && redgres_uninstall_file_is_root_only "${STATE_ROOT}/domain-done"; then
+    CF_API_STATUS=no_domain
+  elif [[ "${KEEP_REMOTE}" -eq 0 ]]; then
+    rm -f "${STATE_ROOT}/domain-done"
     remote_cloudflare_disconnect
     purge_tls_certs
   else
@@ -3289,6 +3293,10 @@ clean_domain() {
   purge_tls_local_copies
   # Now, because Python can go with the packages.
   plan_cloudflare_followup
+  # For a run that is cut off: when the console is gone, nobody could tell any more.
+  if [[ "${KEEP_REMOTE}" -eq 0 && "${#CF_FOLLOWUP[@]}" -eq 0 && "${APP_ONLY}" -eq 0 ]] && redgres_uninstall_has_record; then
+    (umask 077 && : >"${STATE_ROOT}/domain-done")
+  fi
   REDGRES_UNINSTALL_QUIESCE_GUARD=0
 }
 
@@ -3407,6 +3415,8 @@ step_programs() {
     # For a run that is cut off: without Docker nobody could tell later whose data this is.
     (umask 077 && : >"${STATE_ROOT}/docker-goes")
     redgres_uninstall_stop_docker
+  elif [[ "${UNINSTALL_DOCKER}" != none ]]; then
+    rm -f "${STATE_ROOT}/docker-goes"
   fi
   if [[ "${#UNINSTALL_PACKAGES[@]}" -gt 0 ]]; then
     redgres_uninstall_remove_exactly "${UNINSTALL_PACKAGES[@]}" || true

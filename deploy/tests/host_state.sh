@@ -98,8 +98,11 @@ save_docker() {
 }
 
 save_settings() {
+  local own=.
+  # A container has only these for itself. It shares the rest with every other one.
+  ! systemd-detect-virt -c -q 2>/dev/null || own='^(net\.|kernel\.(shm|msg|sem|domainname)|fs\.mqueue\.)'
   # What counts or changes by itself says nothing.
-  sysctl -a 2>/dev/null | grep -Ev '^(fs\.(dentry-state|file-nr|inode-|quota|aio-nr|binfmt)|kernel\.(random|ns_last_pid|pty\.nr|hostname|spl|perf_event_max|sched_domain)|net\.netfilter\.nf_conntrack_count|dev\.|sunrpc\.|user\.)'
+  sysctl -a 2>/dev/null | grep -E "${own}" | grep -Ev '^(fs\.(dentry-state|file-nr|inode-|quota|aio-nr|binfmt)|kernel\.(random|ns_last_pid|pty\.nr|hostname|spl|perf_event_max|sched_domain)|net\.netfilter\.nf_conntrack_count|dev\.|sunrpc\.|user\.)'
 }
 
 save_kernel() {

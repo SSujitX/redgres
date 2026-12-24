@@ -426,6 +426,20 @@ for case in begun not-begun; do
   fi
 done
 
+# Cut off after the console was gone. What it had at Cloudflare was settled by that run, or not.
+for case in settled open; do
+  complete "record-domain-${case}"
+  rm -r "${R}/etc/redgres" "${R}/var/lib/redgres"
+  [[ "${case}" == open ]] || (umask 077 && : >"${R}/var/lib/redgres-install/domain-done")
+  uninstall -y
+  if [[ "${case}" == settled ]]; then
+    check 'the next run does not ask again about Cloudflare' not_printed 'Look at Cloudflare yourself'
+  else
+    check 'a run that cannot know it says where to look at Cloudflare' printed 'Look at Cloudflare yourself'
+  fi
+  check "and it finishes (${case})" gone /var/lib/redgres-install
+done
+
 complete record-docker-was-here 'package docker.io' 'package containerd' 'package runc'
 uninstall -y
 check 'a Docker that was here before stays' docker_stays

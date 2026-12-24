@@ -168,7 +168,7 @@ case "${me}" in
     esac
     ;;
   hostnamectl) echo "$2" >"${R}/proc/sys/kernel/hostname" ;;
-  iptables) [[ "$*" != *'-t nat -S' ]] || printf '%s\n' '-P PREROUTING ACCEPT' '-N DOCKER' '-N MINE' '-A PREROUTING -m addrtype --dst-type LOCAL -j DOCKER' '-A PREROUTING -j MINE' ;;
+  iptables) [[ "$*" != *'-t nat -S' ]] || printf '%s\n' '-P PREROUTING ACCEPT' '-N DOCKER' '-N MINE' '-N DOCKER_MINE' '-A PREROUTING -m addrtype --dst-type LOCAL -j DOCKER' '-A PREROUTING -j MINE' '-A OUTPUT -j DOCKER_MINE' '-A DOCKER_MINE -j RETURN' ;;
   ufw) echo 'Status: inactive' ;;
   firewall-cmd | firewall-offline-cmd)
     [[ "${me}" == firewall-offline-cmd || ! -e "${R}/firewalld-stopped" ]] || exit 252
