@@ -89,6 +89,50 @@ func TestNotesOfARealRelease(t *testing.T) {
 	}
 }
 
+// The same release in the form of scripts/changelog.py, with a summary and all its commits:
+//
+//	changelog.py notes 1.3.0 v1.3.0 v1.2.3
+func TestNotesOfTheReleaseScript(t *testing.T) {
+	body := releaseText(t, "1.3.0-script")
+	n := readNotes(body)
+	if len(body) <= maxNoteBody || n.Cut {
+		t.Errorf("%d bytes, cut %v: only commits are missing", len(body), n.Cut)
+	}
+	if got := asMarked(n.Summary); !strings.HasPrefix(got, "A new console for PostgreSQL, Redis and the server") || !strings.HasSuffix(got, "It runs on seven Linux systems.") {
+		t.Errorf("%s", got)
+	}
+	// Every item of the text is there, and nothing of what follows.
+	text, _, _ := strings.Cut(body, "<details>")
+	wanted, got := strings.Count(text, "\n- "), 0
+	for _, s := range n.Sections {
+		got += len(s.Items)
+	}
+	if got != wanted || got < 60 {
+		t.Errorf("%d items, want %d", got, wanted)
+	}
+	for kind, title := range map[servercare.NoteKind]string{
+		servercare.NoteUpgrade: "Upgrade notes", servercare.NoteAdded: "Added", servercare.NoteChanged: "Changed", servercare.NoteFixed: "Fixed", servercare.NoteSecurity: "Security", servercare.NoteRemoved: "Removed",
+	} {
+		_, part, _ := strings.Cut(text, "\n### "+title+"\n")
+		part, _, _ = strings.Cut(part, "\n### ")
+		if got, want := len(section(n, kind)), strings.Count(part, "\n- "); got != want {
+			t.Errorf("%s: %d items, want %d", title, got, want)
+		}
+	}
+	for _, s := range n.Sections {
+		for _, item := range s.Items {
+			if raw := asMarked(item); !strings.Contains(text, "\n- "+raw+"\n") {
+				t.Errorf("not what the release says: %s", raw)
+			}
+		}
+	}
+
+	// When a section itself does not fit, the page has to say so.
+	if n := readNotes("### Added\n" + strings.Repeat("- one of very many changes\n", maxNoteBody/20)); !n.Cut {
+		t.Error("half a list is taken for the whole one")
+	}
+}
+
 func TestNotesInAnOlderForm(t *testing.T) {
 	for _, body := range []string{releaseText(t, "1.2.3"), "", "Only a sentence.", "## What's Changed\n* All of it by @somebody"} {
 		if n := readNotes(body); n.Sections != nil || n.Summary != nil || n.Cut {

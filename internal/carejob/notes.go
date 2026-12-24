@@ -137,10 +137,10 @@ var (
 // with lists. It ends at the first thing that is not a part of it, such as the list of
 // commits. A text without any known section gives nothing.
 func readNotes(body string) (n servercare.ReleaseNotes) {
-	if len(body) > maxNoteBody {
+	half := len(body) > maxNoteBody
+	if half {
 		// The last line may be half a line.
 		body = body[:strings.LastIndexByte(body[:maxNoteBody], '\n')+1]
-		n.Cut = true
 	}
 	var (
 		kind    servercare.NoteKind
@@ -206,10 +206,13 @@ lines:
 			end()
 			known, ok := noteKinds[strings.ToLower(heading[1])]
 			if !ok {
+				half = false
 				break lines
 			}
 			kind = known
 		case noteRule.MatchString(line), strings.HasPrefix(strings.ToLower(words), "<details"):
+			// What is missing are commits, and no notes.
+			half = false
 			break lines
 		case kind == "":
 			// Only the first paragraph.
@@ -243,7 +246,7 @@ lines:
 	}
 	var cut bool
 	n.Summary, cut = marked(strings.Join(summary, " "))
-	n.Cut = n.Cut || cut
+	n.Cut = n.Cut || cut || half
 	return n
 }
 

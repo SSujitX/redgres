@@ -1,0 +1,654 @@
+A new console for PostgreSQL, Redis and the server under them: rows and keys that can be changed, live stats, logs, updates, a terminal, an API with an MCP server, and a backup every night that is restored as a test. It runs on seven Linux systems.
+
+### Upgrade notes
+
+- Redis on servers installed with 1.2.3 or earlier keeps its ACL users in memory only: a Redis restart deletes them. After updating, run the `redis-acl-persist` command that the update prints. Redis restarts for a few seconds.
+- The logs of the server are now kept below 1 GB together: the journal, PostgreSQL, PgBouncer, and the copies `rsyslog` makes. The oldest go first, and the first run starts with the update. If you need older lines, copy them off the server before; afterwards choose another limit in Settings. The audit log keeps one year and at most 100,000 events; it had no limit before.
+- Dropping a database now needs a backup from the last 24 hours that passed its restore test and was copied off the server. Put your copy command in `/etc/redgres-offhost` and name it in `REDGRES_BACKUP_OFFHOST_COMMAND` first ([BACKUP_RECOVERY.md](https://github.com/SSujitX/redgres/blob/v1.3.0/docs/BACKUP_RECOVERY.md)).
+- On a full installation the update turns on a daily backup at about 02:30. It keeps the newest 7 sets in `/var/lib/redgres/backups`; look whether the disk has room for them, or lower `REDGRES_BACKUP_KEEP`.
+- Reading and changing rows now signs in to the database as its own project user, no longer as the PostgreSQL administrator. A database whose saved password is missing or no longer works shows its tables, but its rows only after **Rotate**.
+- Databases on servers installed with 1.2.3 or earlier have no text encoding (`SQL_ASCII`): they count and sort bytes and accept broken text. New installations and new project databases get UTF-8. Existing databases stay as they are; a dump and a restore into a new project database moves one ([OPERATIONS.md](https://github.com/SSujitX/redgres/blob/v1.3.0/docs/OPERATIONS.md#databases-without-a-text-encoding)).
+- Redgres writes to a journal of its own, so its lines cannot push out those of the system. Read it with `journalctl --namespace=+redgres -u redgres`; without the option you see the older lines only.
+- Updating restarts the Cloudflare Tunnel connector once, because it no longer runs as root.
+- The terminal of the console is off after an update. To use it, run `sudo /opt/redgres/current/redgres terminal on` once on the server and type your Redgres password. It works over HTTPS or an SSH port forward, never on port 8989.
+- The log of the Redis container is limited only after the container was made again. The update does not restart Redis; it prints the command.
+- `uninstall.sh` now deletes only the PostgreSQL cluster, PgBouncer, and Redis that Redgres created. `--purge-all-databases` is the explicit way to delete everything.
+- For scripts: TLS issuance answers `202` and continues in the background; read the result from `GET /api/v1/domain`.
+
+### Added
+
+- The console has a new design, in a light and a dark theme, for phone, tablet and desktop. It works with the keyboard alone, asks before a password that is shown once is lost, and explains in plain words what each action does. The menu has a section for PostgreSQL, Redis and the server, each a tree that opens and closes. pgAdmin and Redis Insight stand with their engine.
+- A terminal: a root shell on the server, in the console. It asks for your Redgres password at every connect. A small root service checks it against its own copy of the hash, so the web process cannot open a shell by itself. When you change your password, the terminal follows. The installer asks whether to turn it on; the default is no. A lost connection or an update of Redgres does not end the work. Every opening is in the audit log.
+- A Logs page: Redgres, backups, PostgreSQL, PgBouncer, Redis, pgAdmin, Redis Insight, the tunnel, certificates, sign-ins, the kernel and the system, each on its own, live, with filters for level, time and text. Known kinds of secrets are hidden.
+- Logs and records can no longer fill the disk. Health and backups shows how much of the disk is free, and in Settings you choose how much space the logs may have and how long the audit log is kept. Updates keep the running version and the two before it, and remove older ones.
+- Every password of a database or Redis user now comes with its connection URLs, direct and pooled. They name an address that really answers, and say whether it answers other computers or programs on the server only.
+- PostgreSQL can be opened to other computers in the console, under Settings: for the addresses you enter, with your password, encrypted. The URLs then name your domain or the IP address of the server. It is closed until you open it, and one click closes it again. An opening that fails, or is cut off by a power failure, is taken back; closing never opens anything again. When Redgres can no longer keep the rules against administrators up to date, it closes access by itself and says why. Settings says when no firewall of the server backs the list of addresses. The audit log says to whom it was opened and how that ended.
+- Live stats: processor, memory, disks, network, the services of Redgres and the busiest processes, now and over the last hour. An API key that may read the platform sees them too, with the names and accounts of the busiest processes.
+- Updates and clean-up: the console shows which updates of the system wait, which of them restart the databases, and what can go to make room. It installs exactly what you saw, restarts a service or the server, and updates Redgres. Each action asks for your password; updates that restart the databases are a separate choice.
+- **Free up space** on Live stats gives back memory and room on the disk in one step, shows the size of each part before, and what was freed after. No program is stopped. If nothing can be freed, it says why.
+- The whole menu is in view from 640px of window height on, and it ends at the lower edge of the window: API and MCP, Settings and Documentation stay there while a group opens or closes. The health of the server is in the top bar, with its word at every width and a mark of its own shape for each state. The version is in the owner menu.
+- The full installation also runs on Ubuntu 22.04, Debian 12 and 13, and AlmaLinux 9 and 10, there with SELinux enforcing.
+- On AlmaLinux 9 and 10, updates and clean-up use `dnf`, access from other computers uses firewalld, and Logs, Live stats and the documentation show the files and commands of that system.
+- API keys: scripts can use the same API as the console, with the rights you choose for each key and an end date. A key only reads unless you allow more, and can never open the terminal, make keys or turn on data changes. The audit log names the key behind every change, and says when one key is used from many addresses. The API describes itself at `/api/v1/openapi.json`.
+- An MCP server at `/mcp`: Claude, Cursor, Codex and other AI assistants can work with the server through 47 tools, as far as their key allows. The API and MCP page has the settings for each client.
+- Complete documentation inside the console: 33 articles and 177 server commands, each with what it does and whether it changes or interrupts something. A command can be copied or put into the terminal.
+- Databases, tables and Redis users open at full width below their list, no longer in a panel at the side.
+- Rows can be added, changed, sorted and deleted, and one table can be emptied. Changes wait until you have seen every old value next to the new one and entered your password. A row that someone else changed in the meantime is not overwritten.
+- A Keys page for Redis: groups, search, every value, changes with the same review, expiry times, and deleting keys.
+- Settings: one page for everything that can be changed. Access to PostgreSQL from other computers, a switch for each kind of data change, the space for logs and records, and your password. All switches start turned off. Settings on the server still win.
+- A daily backup of every PostgreSQL database, Redis and the Redgres state. Each set is restored into throwaway copies before it counts as good. Install and update turn it on; Health and backups shows the last result; an optional command of yours copies each set off the server. A database that cannot be dumped or restored does not stop the backup of the others: the run counts as failed and names it, and its last good dump is kept.
+- Pages have their own address, so reload, bookmarks, and Back work.
+- `install.sh --release-tarball` installs a local release. A failed install prints the command that continues it. Updates can be retried, and `--repair` reinstalls the running version.
+- The console is always reachable through an SSH port forward, also after the domain was disconnected.
+
+### Fixed
+
+- Redis: every ACL change is saved to disk, and rules left by hand-written selectors are cleared. The console warns when Redis cannot save them.
+- The application-only installer no longer reports success with a console that cannot start. Without PostgreSQL and Redis in the settings it says what is missing, how to start Redgres then, and ends with an error code. It names the PostgreSQL user `redgres_admin`, which can create databases and users, in place of the superuser `postgres`.
+- An update or rollback that a power failure cut off no longer leaves the server stuck: run the same command again, and it first brings back the release that ran before.
+- The triggers for the tunnel, the certificates and the setup port come back within an hour when something stopped them, and a rollback starts them all again.
+- PostgreSQL: duplicating a database keeps sequence ownership; a clone interrupted by a restart is never reported as finished without proof; other changes to the same database wait for it; large integer keys are exact; extension tables are not truncated.
+- pgAdmin could not reach PostgreSQL or PgBouncer, because its container had a network of its own and the databases listen on the server only. The next update corrects it.
+- A project database that is marked as a template stays visible in the console.
+- A change of a row whose answer was lost says that it may have been saved, instead of that it failed.
+- Domain: connecting with Cloudflare OAuth works from a normal browser; a failed apply removes what it created; existing DNS records and Access apps are never replaced without confirmation; port 8989 is really closed; a disconnect can be finished with a new token.
+- Sessions: an expired session returns to the sign-in form and clears shown passwords; signing out also ends access to pgAdmin and Redis Insight, including open connections, and clears every other tab of the console; a sign-in lockout ends without a reload.
+- Long operations are no longer cut off by the server's write timeout. Dropping a large or busy database is not cancelled halfway; Redgres says when PostgreSQL is still working and records the final result.
+- Domain & Network no longer stays blocked, and a disconnect no longer stays pending, when the root TLS helper is missing. Replacing existing Cloudflare records or Access apps first writes them to the server log.
+- Installer: command failures that were hidden now stop the install; passwords are filtered from logs with Ubuntu's default `awk`; the first-run port is limited to the operator's address by the listener as well as the firewall; another Cloudflare tunnel on the server keeps running. A working Docker engine is used as it is. A server that cannot change its host name, or has no public address of its own, no longer stops the install. The installer says when port 8989 closes for good and how to sign in through SSH afterwards. It notices a service that was enabled but did not start.
+- Uninstall keeps a cloudflared package it did not bring, runs the local script instead of a download, no longer calls `apt-get autoremove`, and checks reliably whether a cluster was really deleted. It takes the package repositories it added along with their keys; a leftover entry without its key made `apt-get update` report errors.
+- Servers installed before 1.1.6 get the record of their PostgreSQL cluster with the next update. Without it, renewed certificates did not reach PostgreSQL.
+- A rollback was always refused on a server without the TLS helper. It works there now.
+- The health mark follows the server while the console is open, and says **No answer** instead of staying green when the server does not answer.
+- Back opens the database, Redis user or key again that was open. Their names stay out of the history of the browser.
+- What you open stands clear of the top bar, and checkboxes fit the dark theme.
+- In dialogs, an error no longer hides the field to correct. Phones no longer zoom into the page when a field is touched. Marks, switches and choices are visible in the high contrast colors of the system. Long commands in the documentation break between names, not inside them.
+- When something cannot be loaded, the console says what is wrong and what that means, with one **Try again** beside it.
+- Tables are emptied and databases are deleted: the buttons, questions and messages no longer say truncate or drop. The API and the audit log keep their names.
+- The console no longer says Degraded because PgBouncer or Redis was never set up, and Security overview no longer counts PostgreSQL's own database as something to fix.
+
+### Security
+
+- Built with Go 1.27.5, which fixes six flaws in Go's own library that Redgres could be reached through.
+- Code stored in a project database, such as a cast, an operator or a trigger, could run with the rights of the PostgreSQL administrator when its rows were read or changed in the console. It now runs only as the user of that database.
+- Someone who had taken over the web process could write lines into `redgres.env` that made every later update and rollback fail, or that sent control characters to root's terminal. Neither works any more: an update goes on with the last settings that worked, and says so.
+- Someone who had taken over the web process could also stop every update and rollback with a link in the place of one of its request files, or a pipe in the place of the tunnel token. Neither stops them now, nor does a trigger that does not start.
+- Someone who had taken over the web process could plant a link in its folder and, at the next update, installation or `create-owner` on the server, be given a file or folder of root, and with it the server. Root no longer opens the state of the web process or follows links at these places. The same is closed for the files of pgAdmin, for the folders of the containers, and for the user `postgres` when a certificate is installed or renewed.
+- Uninstalling follows no link that the accounts `postgres` or `redgres` left in their folders, and no longer runs a compose file from the folder of the web process. With one, somebody who had taken over that process could have had containers and volumes of another project removed.
+- GitHub Actions are pinned to commits, and a release is published only after the Go, web, and installer tests pass, including the live PostgreSQL and Redis tests, and only from the default branch.
+
+<details>
+<summary><b>All 527 commits since 1.2.3</b></summary>
+
+**New (88)**
+
+- **[72afb152](https://github.com/SSujitX/redgres/commit/72afb1527d9484a0c0abd3781bbf8d105bd33dfb)** feat(site): pictures show the page itself, and an opened database with its URLs
+- **[41a30465](https://github.com/SSujitX/redgres/commit/41a30465ee4adf2afef508487bde964ec2e12343)** feat(console): say when Redgres closed access by itself, and when its rules are old
+- **[18936516](https://github.com/SSujitX/redgres/commit/189365164fc5511d841eab8a0f2d3afb156cb7b8)** feat(site): the website shows the new console
+- **[43bd8f12](https://github.com/SSujitX/redgres/commit/43bd8f12714eefc0daea4cddc1374c23e5e5ba60)** feat(securefile): Discard removes or renames what stands in place of a request
+- **[7ce54ed2](https://github.com/SSujitX/redgres/commit/7ce54ed2823f901821f53627eeacf48c67b55600)** feat(console): closing tells the truth, and typed addresses are not lost
+- **[76ea3636](https://github.com/SSujitX/redgres/commit/76ea3636f245ed1b937823f5a81360bb2d4527c6)** feat(api): access says what was asked for, and names the firewall
+- **[9920a68b](https://github.com/SSujitX/redgres/commit/9920a68bf0b4ff0d40d71b40bd3f6bc5e7311fd6)** feat(docs): the console shows the commands of the server's system
+- **[eadddac7](https://github.com/SSujitX/redgres/commit/eadddac7a7d9017449f69a46b57fac031299aad7)** feat(installer): accept AlmaLinux 9 and 10
+- **[29c111fa](https://github.com/SSujitX/redgres/commit/29c111fa25f713d52cdc6fbc74531a263d243bc8)** feat(api): the session names the system of the server
+- **[bcf6fdae](https://github.com/SSujitX/redgres/commit/bcf6fdae8aff97da8319df932c7ce63b3009f951)** feat(backup): find the programs and the port of PostgreSQL on AlmaLinux
+- **[939c2066](https://github.com/SSujitX/redgres/commit/939c2066d08fc2b25f723e3de5675ba370cc8df0)** feat(stats): find PostgreSQL on AlmaLinux
+- **[666ee72e](https://github.com/SSujitX/redgres/commit/666ee72e0ac4d138588df5dd2bfb12d459ea2991)** feat(logs): show certificates, firewall and packages on AlmaLinux
+- **[5008ec64](https://github.com/SSujitX/redgres/commit/5008ec64477aee8702c9825435ee4d200883340f)** feat(logs): shorten the system logs of AlmaLinux
+- **[22002f45](https://github.com/SSujitX/redgres/commit/22002f451837f7b5df19b1594b8af77dea22218d)** feat(uninstall): remove the PostgreSQL rules from firewalld
+- **[6b99781b](https://github.com/SSujitX/redgres/commit/6b99781b678acf7d13b122e778ef5493ef4a3d63)** feat(access): open PostgreSQL in firewalld as well
+- **[31d73902](https://github.com/SSujitX/redgres/commit/31d7390264eaf974b3e87739a96c0f9d02964572)** feat(care): dnf beside apt, with the same promises
+- **[af336e8e](https://github.com/SSujitX/redgres/commit/af336e8ef7dbf3315d5d1a0c232af5b524f4a6bb)** feat(web): Live stats can free up memory and disk, and the menu runs to its end
+- **[a6eacb33](https://github.com/SSujitX/redgres/commit/a6eacb332c01eaa83af0a00f96f9922abefd8929)** feat(hostsystem): one place that knows the family of the system
+- **[378b3cff](https://github.com/SSujitX/redgres/commit/378b3cff4c57b9c8d11ba12e6e69eba6eb9a0515)** feat(care): a clean-up can also give back the memory that holds copies of files
+- **[df540ddf](https://github.com/SSujitX/redgres/commit/df540ddf4c39d62d55bc87e22d4891bc7f43d44d)** feat(hostsystem): one place that knows the family of the system
+- **[094afa69](https://github.com/SSujitX/redgres/commit/094afa69ee949638be757c7ff8fbb4b8cb490c43)** feat(server): say for each update which one service it belongs to
+- **[b1417bb7](https://github.com/SSujitX/redgres/commit/b1417bb70a643e4d967fc523552fc823af52e203)** feat(deploy): one place for what differs between systems
+- **[130a6178](https://github.com/SSujitX/redgres/commit/130a6178dc951bc501ed6a8688e1a8eead4a8839)** feat(server): live stats and server care over HTTP
+- **[ab830c58](https://github.com/SSujitX/redgres/commit/ab830c586f5d39c7d536e5099879dcbde43414bd)** feat(hostlogs): hide secrets in the output of a program
+- **[3e47ecba](https://github.com/SSujitX/redgres/commit/3e47ecba1f6b5e10c5984d7d5e12db6fcaa00973)** feat(installer): bring the root job with install, update, rollback and uninstall
+- **[204d4859](https://github.com/SSujitX/redgres/commit/204d48593946bb5cb2e7c4a8c0e7103b53f4428d)** feat(server): give redgres.service a journal of its own
+- **[77d168ad](https://github.com/SSujitX/redgres/commit/77d168adfc05301ea022ed259d0ec46d05c808f5)** feat(web): name the actions on the server in the audit log
+- **[9da21773](https://github.com/SSujitX/redgres/commit/9da2177369a04e4537b71221beb5c96e9f028ba8)** feat(web): say on Overview how the server is doing
+- **[08a8d4a3](https://github.com/SSujitX/redgres/commit/08a8d4a314d854eec3316fd8a488c6a5f9416569)** feat(web): install updates, clean up and restart from the console
+- **[6baf8f9b](https://github.com/SSujitX/redgres/commit/6baf8f9ba0d72f743ffaf3766031deb015f4592f)** feat(web): show the last hour of the server and what uses it
+- **[52d0ad43](https://github.com/SSujitX/redgres/commit/52d0ad43a36458bf1ebfa2471cc6631611abd36f)** feat(web): read the stats and the care of the server
+- **[9119717f](https://github.com/SSujitX/redgres/commit/9119717f2dd387cc830920142e457a8ef131a8aa)** feat(server): the root job for updates, clean-up and restarts
+- **[4ed03299](https://github.com/SSujitX/redgres/commit/4ed0329938a7dcd734c8be575f1eb6c5a2e8dadb)** feat(hoststats): measure the server without more rights
+- **[e063afaf](https://github.com/SSujitX/redgres/commit/e063afaf7922af31e4a92ea45d9142ce8305692f)** feat(web): say on the tool pages what to enter the first time and what is missing
+- **[a7f6e637](https://github.com/SSujitX/redgres/commit/a7f6e63737de24ed120724215683e461571b568c)** feat(web): put everything the owner can change on one Settings page
+- **[ba512fdd](https://github.com/SSujitX/redgres/commit/ba512fdd35bc97978d907a362474df2995529e9d)** feat(server): agree on live stats, updates and clean-up
+- **[45d1639e](https://github.com/SSujitX/redgres/commit/45d1639ee7d1c6bf7d22dd5521f056de0d656ae9)** feat(web): make Server a tree and give pgAdmin and Redis Insight pages of their own
+- **[ab8acdaf](https://github.com/SSujitX/redgres/commit/ab8acdafa8504ceae6d8ecf451c28616ff15b942)** feat(installer): bring the job that opens PostgreSQL to every server
+- **[097194d2](https://github.com/SSujitX/redgres/commit/097194d2629a72306f835c940e36cb2ef9d82ecb)** feat(web): name the pages of the new menu and make room for Settings
+- **[e06dcf0b](https://github.com/SSujitX/redgres/commit/e06dcf0b4a34da73d146fbf4cfa06f22675126dc)** feat(access): open PostgreSQL to other computers from a root job
+- **[34cc4159](https://github.com/SSujitX/redgres/commit/34cc415959a671b8b721bb8b4ff2c67a6a80ae61)** feat(web): one arrow for every list and one name for every size
+- **[656eb7e0](https://github.com/SSujitX/redgres/commit/656eb7e04116c8ddcdadb6bfff529a63af804e88)** feat(web): open PostgreSQL to other computers and show URLs first
+- **[4b47f559](https://github.com/SSujitX/redgres/commit/4b47f559b5905950e7a361a01cc75357453388c5)** feat(installer): ask whether to turn the terminal on
+- **[e4447f40](https://github.com/SSujitX/redgres/commit/e4447f40e48c85c137d83f60f484aa8e09254a2f)** feat(web): ask for the Redgres password in the terminal
+- **[1424cacb](https://github.com/SSujitX/redgres/commit/1424cacbbe2b616988fb0ad0dae1d30add5d9534)** feat(postgres): give every credential URLs that work, and let the owner open the database
+- **[8e348070](https://github.com/SSujitX/redgres/commit/8e34807083637ecc604afb598475a46b618b6ed7)** feat(web): show disk space in System and let the owner limit logs and records
+- **[a1404358](https://github.com/SSujitX/redgres/commit/a140435838494f8783ad1e96866443dc1123307d)** feat(terminal): open the terminal with the owner password
+- **[9387d1f6](https://github.com/SSujitX/redgres/commit/9387d1f6393f73530735dd07022b24a2e3a6dcc0)** feat(logs): shorten the logs of the server to the limit of the owner
+- **[856410e4](https://github.com/SSujitX/redgres/commit/856410e40ffcea6631902bf86cb84f6ec5440c41)** feat(pgaccess): name what opens the database to other computers
+- **[e0a82a0a](https://github.com/SSujitX/redgres/commit/e0a82a0ac1ff7c8272ea09e2215794436b7b4e04)** feat(installer): limit logs, container logs and old releases on the host
+- **[a30a3f83](https://github.com/SSujitX/redgres/commit/a30a3f83415f5b69db00286006f9ada6f0d3afb4)** feat(storage): let the owner limit the logs and the audit log
+- **[7468ab3b](https://github.com/SSujitX/redgres/commit/7468ab3baa6ba4f1298f13a0ced60ef41997edfa)** feat(retention): name the limits for logs and records
+- **[a737b8d4](https://github.com/SSujitX/redgres/commit/a737b8d4386a60bd2d2985c64057b1412d54878c)** feat(web): show PostgreSQL and Redis as trees that fold in the menu
+- **[5c12a98d](https://github.com/SSujitX/redgres/commit/5c12a98d6656af6564323aae2b8a3650a7e6fb1f)** feat(web): use the shared command parts and tidy the API page
+- **[c57980b3](https://github.com/SSujitX/redgres/commit/c57980b3e6627871bdb9668c2941bc2914cc055e)** feat(web): add the page API and MCP
+- **[7fe347c7](https://github.com/SSujitX/redgres/commit/7fe347c74aefe6570d9209f144eb76b34375bade)** feat(console): share one way to show a command
+- **[37a3f28f](https://github.com/SSujitX/redgres/commit/37a3f28f3873af92590daddc6db2c5b0bea1b57e)** feat(api): add API keys, a described API and an MCP server
+- **[92e9ada7](https://github.com/SSujitX/redgres/commit/92e9ada7e525c8f6fea9036874540f6030fb63ad)** feat(web): read every log of the server on one page, with tests for terminal and logs
+- **[10f0d863](https://github.com/SSujitX/redgres/commit/10f0d863c662419b1b65bcea2cc47da5812f7197)** feat(logs): do not count a page that follows a log as use of the session
+- **[6ab6d42f](https://github.com/SSujitX/redgres/commit/6ab6d42f146531440e214a9bea95eebc05252130)** feat(web): add the terminal and the logs of the server
+- **[d3aa3708](https://github.com/SSujitX/redgres/commit/d3aa3708136b1cac16f93574054a4be851a5fb62)** feat(web): write the complete documentation of the console and the server
+- **[ded34ebf](https://github.com/SSujitX/redgres/commit/ded34ebfb821d47241199b4f35ddeb81c8b5101e)** feat(web): add every server command as data
+- **[939d762f](https://github.com/SSujitX/redgres/commit/939d762f15d09ce1477d65cf35ab4a58d8a8afc3)** feat(api): serve the logs of this server
+- **[322151d5](https://github.com/SSujitX/redgres/commit/322151d5d44f54c372d622dd83070827f5483b2d)** feat(logs): start the log helper from a socket
+- **[ebad5b18](https://github.com/SSujitX/redgres/commit/ebad5b180c3c9946d005c05b3d361ccb24445315)** feat(logs): read the logs of this server in a root helper
+- **[ba98483e](https://github.com/SSujitX/redgres/commit/ba98483e339271db93f8fa911680cda9f54beddb)** feat(installer): set up the helpers behind Terminal and Logs
+- **[af58f794](https://github.com/SSujitX/redgres/commit/af58f7946cd677f03176a8be472dd1c493657542)** feat(terminal): serve a root shell to the console through its own helper
+- **[4c7f18d5](https://github.com/SSujitX/redgres/commit/4c7f18d5d8bdb7a5ae2dbb6f4fc108f9c20dd83a)** feat: add the shared start of the root helpers
+- **[73909f92](https://github.com/SSujitX/redgres/commit/73909f9262c410508e22b63a5fd0ab97aeed3d94)** feat(redis): list keys in the order of their names
+- **[41ab64ae](https://github.com/SSujitX/redgres/commit/41ab64ae2698d5f3577755fabcac8c02d15f0126)** feat(web): refresh rows and the open key
+- **[01148be6](https://github.com/SSujitX/redgres/commit/01148be6980f4d1606a794cfa8b3d24ed9d7bb1b)** feat(web): open databases, tables and keys below, with reviewed changes
+- **[854c28d6](https://github.com/SSujitX/redgres/commit/854c28d6059f03a1986318c433b74d8e1dae6931)** feat(api): browse, edit and delete Redis keys (REDIS-009, REDIS-010)
+- **[7524ef22](https://github.com/SSujitX/redgres/commit/7524ef224c5bac325f5893c55bd6efbb872a0367)** feat(redis): read and change keys in the adapter
+- **[a4684481](https://github.com/SSujitX/redgres/commit/a4684481d8ef8d3291e7bb4e42e9240a45300fcb)** feat(postgres): read, add, change and remove single rows
+- **[fddf4c19](https://github.com/SSujitX/redgres/commit/fddf4c192985db4ff1bba07d5b6445bc4ffb2200)** feat(settings): let the owner decide what the console may change
+- **[2a301754](https://github.com/SSujitX/redgres/commit/2a30175487f513c240af10a764a101318d4b86aa)** feat(web): settle the console after the second design review
+- **[0e46ada6](https://github.com/SSujitX/redgres/commit/0e46ada68137dfb12b4b499ec1217309ba8f2dfe)** feat(installer): set up the daily backup on install and update
+- **[1b0b9abf](https://github.com/SSujitX/redgres/commit/1b0b9abfc993fce738680f746162031d893c8bf6)** feat(ui): give Databases and ACL users one shared layout
+- **[53798749](https://github.com/SSujitX/redgres/commit/537987493d9eef0a5a91482c9b188c5f899cecee)** feat(ui): redesign Domain, System, Backups and Expert tools
+- **[19f59161](https://github.com/SSujitX/redgres/commit/19f591614e1f7f08a4de1984507a2a3214bef930)** feat(ui): redesign Redis ACL users and presets
+- **[45a3bfdd](https://github.com/SSujitX/redgres/commit/45a3bfdd6ab6526cce2955fab81e3b1f8beb6a41)** feat(ui): redesign documentation
+- **[8fdbc3ad](https://github.com/SSujitX/redgres/commit/8fdbc3ad6d2271e78dcfc9d6e17663287f55a109)** feat(ui): redesign audit log
+- **[5f90b375](https://github.com/SSujitX/redgres/commit/5f90b3758fe2deb40f145f6eebd50f05e0638708)** feat(ui): redesign Databases, Security overview, tickets and dialogs
+- **[a991ebc9](https://github.com/SSujitX/redgres/commit/a991ebc9f390460201799031672ecfff1e0d6c0c)** feat(ui): new design foundation, shell, sign-in and Overview
+- **[323cea55](https://github.com/SSujitX/redgres/commit/323cea554addb5d173044fcc29edb3ab1236d456)** feat(backup): add status API, settings and systemd units
+- **[35906cd4](https://github.com/SSujitX/redgres/commit/35906cd47e2c8c8b518a3305697bac0896bade89)** feat(backup): add the scheduled backup producer
+- **[449309c8](https://github.com/SSujitX/redgres/commit/449309c8f8c7abbdf3ec5fdc8c29f92c88829623)** feat(ui): show backup, restore-test and off-server copy status on System
+- **[9483cf3e](https://github.com/SSujitX/redgres/commit/9483cf3e7bc5500c177168746320b9e04aa84d83)** feat(ui): warn when Redis keeps ACL users in memory only
+
+**Fixed (232)**
+
+- **[c5c149db](https://github.com/SSujitX/redgres/commit/c5c149db0ef727b9eb9156d6760e35913bdd735e)** fix(uninstall): no empty file stays in /tmp when the script cannot be downloaded
+- **[25474f60](https://github.com/SSujitX/redgres/commit/25474f60c88e6be337fc1d6a8e3f91a340371807)** fix(uninstall): read the pipe to its end, so that curl reports no write error
+- **[b8c1210f](https://github.com/SSujitX/redgres/commit/b8c1210f4cffad3873fd6676345078529c40fbe1)** fix(installer): the uninstall leaves no copy of itself, no timer stamps and no dnf cache
+- **[982dd0ba](https://github.com/SSujitX/redgres/commit/982dd0bab5364cf34916ce7b7aa69ba8e8a31328)** fix(backup,logs): no SELinux denial each time a helper starts docker
+- **[03b6249f](https://github.com/SSujitX/redgres/commit/03b6249f5cabd7b9d65bee09ea4ad92e6314be6c)** fix(installer): a release has the SELinux labels that the policy gives it
+- **[c286b5a1](https://github.com/SSujitX/redgres/commit/c286b5a1d54b1f8eacb4b7c8c7b13f398db6951b)** fix(installer): the helpers for logs and for access start where SELinux is on
+- **[4de04f71](https://github.com/SSujitX/redgres/commit/4de04f71758f99ffae33970be1f23235a8ae8ef8)** fix(web): nothing peeks out below the top bar, and checkboxes fit both themes
+- **[5ee39aec](https://github.com/SSujitX/redgres/commit/5ee39aecd348bc5a0448459314a7fa6d1999c811)** fix(installer): Docker starts on AlmaLinux 10
+- **[a9224784](https://github.com/SSujitX/redgres/commit/a92247846f5ee42ee8bbb9d6006bb318cde5a534)** fix(access): follow the memberships of roles in Go, not in PostgreSQL
+- **[b9e8c30e](https://github.com/SSujitX/redgres/commit/b9e8c30eb48a911b00f34ae51d701b569be1bebc)** fix(web): the usual gap beside a message on Logs and on Health and backups
+- **[2a45f7fe](https://github.com/SSujitX/redgres/commit/2a45f7fefa884190e36cdcccc28791f8e4644bc4)** fix(installer): the console never needs a superuser, and a power failure leaves no empty unit
+- **[5ac1e02c](https://github.com/SSujitX/redgres/commit/5ac1e02c45afbfeb91681e473f6b9887fabd6afb)** fix(installer): a power failure no longer leaves an empty service file
+- **[c91b1617](https://github.com/SSujitX/redgres/commit/c91b161738ceb45817068a16a802188876721a08)** fix(domain): the values of the steps go below their titles only where there is no room beside them
+- **[97c13244](https://github.com/SSujitX/redgres/commit/97c1324401e52a22e554142359b9964c7fc03fb7)** fix(web): a question has the focus on its first button, and Checking fits every screen
+- **[bac2c65b](https://github.com/SSujitX/redgres/commit/bac2c65b9e6fa744597f6dd0ee858a7f246336e0)** fix(site): commands break between words, the comparison fits a phone, short pages end at the bottom
+- **[86a9cc6f](https://github.com/SSujitX/redgres/commit/86a9cc6fc156b6d28811487dc026d7eff9cbe31e)** fix(commands): a quote that stands alone stays with the word before it
+- **[c6026f95](https://github.com/SSujitX/redgres/commit/c6026f957341c5db9d3991d6662c3ca3ccdc0dd6)** fix(shell): Checking health is not cut off at 320px
+- **[03a7425f](https://github.com/SSujitX/redgres/commit/03a7425ff2f1b2227cbaa90f3abd392c4043200c)** fix(domain): the value of every finished step stands at the same place
+- **[70c6503a](https://github.com/SSujitX/redgres/commit/70c6503a0aaca4577393037adef8af292cc9524d)** fix(api): the page of keys does not move when the keys arrive
+- **[6cb85f64](https://github.com/SSujitX/redgres/commit/6cb85f64d48fb577526c076704a7451313f841d6)** fix(settings): a switch never moves once it can be used
+- **[5dfe0a6b](https://github.com/SSujitX/redgres/commit/5dfe0a6b1d8a01d0ceff9cb392e730cd7d65d5a2)** fix(docs): name the part about access that closed by itself in the contents
+- **[9e12ca8e](https://github.com/SSujitX/redgres/commit/9e12ca8e2a0d0fd68738a56306b4fd1d94e59860)** fix: tables are emptied and databases deleted, in every button, title and article
+- **[730dfbe5](https://github.com/SSujitX/redgres/commit/730dfbe5ee2f60ddc2a0a63a8f18cc82ec9aec63)** fix(ui): every page ends at the same right edge
+- **[31b75eea](https://github.com/SSujitX/redgres/commit/31b75eeabaab73d20ef9c2d86ad54e694bc4a8b8)** fix(commands): a long command breaks between names, not inside them
+- **[40e63cfe](https://github.com/SSujitX/redgres/commit/40e63cfeb16d8c6c5ba54a93a84db031a6713df0)** fix(search): the hint fits on a phone
+- **[143dbbce](https://github.com/SSujitX/redgres/commit/143dbbce41b696a58593b364e5c9161f20d0cac8)** fix(docs): the open article stands above the fade, links have room for a finger
+- **[cc586e71](https://github.com/SSujitX/redgres/commit/cc586e712320d08377db4db9bf941c05d611d065)** fix(login): no strip beside the drawing, logo and theme button on the edges
+- **[eb55c6ce](https://github.com/SSujitX/redgres/commit/eb55c6ced06d974d73a990a6f13bc5e4230293cb)** fix(shell): the health is a word at every width, and a shape for each state
+- **[86e28faa](https://github.com/SSujitX/redgres/commit/86e28faa1a86c482a63c8c32d344214b67db3f46)** fix(shell): the menu ends at the lower edge of every window
+- **[a6be2bd5](https://github.com/SSujitX/redgres/commit/a6be2bd5d21d0161796ec27a4790dde2721289da)** fix(web): buttons go below a long name, and UTC stays with its time
+- **[ddb13e73](https://github.com/SSujitX/redgres/commit/ddb13e732872aa284b0982afc17411b21ca469c3)** fix(ui): one hover everywhere, always weaker than what is chosen
+- **[ecd036a2](https://github.com/SSujitX/redgres/commit/ecd036a27b3ad2ba302fbe64331ccd7bd8a53453)** fix(web): give audit entries of two lines room and show them whole
+- **[5e58b54a](https://github.com/SSujitX/redgres/commit/5e58b54a89711dce4f8cae1006b93b1c778f8b19)** fix(web): nothing moves with the first letter typed into a value
+- **[4dec749a](https://github.com/SSujitX/redgres/commit/4dec749a660736347d22f4cde5c6c698b867f6ea)** fix(web): break table and group names between words, show a long open name from its start
+- **[9d5f93ed](https://github.com/SSujitX/redgres/commit/9d5f93edacf9ecd4f8ce7fdba6d404763c50865c)** fix(web): one long key no longer pushes the other columns away
+- **[a7d4d9e9](https://github.com/SSujitX/redgres/commit/a7d4d9e97b8fd33086678b6a27050a8837419ea6)** fix(web): keep the Security overview in place while it loads
+- **[9a491ca1](https://github.com/SSujitX/redgres/commit/9a491ca1a8423dc61b88a60db1cb2b16294822d7)** fix(web): keep IP addresses whole and both security tables in their frame
+- **[b00f2d53](https://github.com/SSujitX/redgres/commit/b00f2d53b663e8b01ef8daab4b75cc905cb6fb58)** fix(web): one sentence and one button for what could not be loaded
+- **[157ba386](https://github.com/SSujitX/redgres/commit/157ba386fb247079eb7c74ce79b4b803a23076de)** fix(web): nothing moves on Live stats and Updates when the first answer arrives
+- **[30c3664f](https://github.com/SSujitX/redgres/commit/30c3664fe96fe357b4d26184e44fc059159b2983)** fix(web): the mark of a result stands beside its first line
+- **[d3c8dcbe](https://github.com/SSujitX/redgres/commit/d3c8dcbe3eea7810a7065eda01d387d704c97e85)** fix: memory that was freed a moment ago waits alone, and the rest can go
+- **[6bd1a88a](https://github.com/SSujitX/redgres/commit/6bd1a88a4ad21e5a022d4bffb8366d83bda329ba)** fix(web): what grows above the password never pushes it under the buttons
+- **[3d6d0865](https://github.com/SSujitX/redgres/commit/3d6d0865ba2f2dcfc8ebcc8b17f9827f4934541b)** fix(installer): clear what a cut-off update had unpacked
+- **[ff1c1f5a](https://github.com/SSujitX/redgres/commit/ff1c1f5ad03937729eb68e8977a795e0549da4f3)** fix(uninstall): empty only real data folders, print names safely, take the repositories along
+- **[c8189548](https://github.com/SSujitX/redgres/commit/c8189548e07ea5f6a9568c2ebeef0bb15d28fc9f)** fix(access): close access when the rules cannot be renewed any more
+- **[16d51058](https://github.com/SSujitX/redgres/commit/16d510587a029ea8a788895f5c8ab502dd95ea20)** fix(postgres): new project databases get UTF-8 on servers without an encoding
+- **[5ad3a63d](https://github.com/SSujitX/redgres/commit/5ad3a63d171a66b5345a1f4ed8f10d1d06879986)** fix(deploy): give new PostgreSQL clusters UTF-8
+- **[5d527ef7](https://github.com/SSujitX/redgres/commit/5d527ef73cd29be352b13d05eece606472299257)** fix(installer): name the menu group where Domain &amp; Network stands now
+- **[91d4facc](https://github.com/SSujitX/redgres/commit/91d4facc1382031495c414357bd5dfb1832ad063)** fix(web): bring a chosen part up again when the browser moved the page itself
+- **[1c8a4153](https://github.com/SSujitX/redgres/commit/1c8a4153eeb3fb151c1bf4908e547ef9cb449347)** fix(installer): do not call an app without its databases installed
+- **[11720a0b](https://github.com/SSujitX/redgres/commit/11720a0bf4ed0a7b66443d5a43485d359319188a)** fix(installer): lead out of an update that a power failure cut off
+- **[0ec85ae3](https://github.com/SSujitX/redgres/commit/0ec85ae3e6e89db3d070afee5112253ee202795a)** fix(installer): the hourly job brings back the watchers for the tunnel, certificates and the setup port
+- **[fbead5ed](https://github.com/SSujitX/redgres/commit/fbead5ed7de9f6d52c029283d05865344dcb2c96)** fix(uninstall): on AlmaLinux, keep the client library that others need
+- **[cc8f8f54](https://github.com/SSujitX/redgres/commit/cc8f8f540a00ff590f50aabd4ff1d65e22161759)** fix(site): the preview image had a broken character and named only Ubuntu
+- **[90a8e8e2](https://github.com/SSujitX/redgres/commit/90a8e8e2e6f74f4361cc46cd2c0a9e3961737f48)** fix(installer): fall back to complete settings without asking anything
+- **[9c879465](https://github.com/SSujitX/redgres/commit/9c8794659ab34f0a9a318e2923c5c311303a3930)** fix(uninstall): root trusts neither conf.d nor a compose file of others
+- **[c3b59162](https://github.com/SSujitX/redgres/commit/c3b59162c4d37f76d87922a6bbbcbda01b714240)** fix(web): know the disk of the databases on AlmaLinux
+- **[f2ae8eef](https://github.com/SSujitX/redgres/commit/f2ae8eefa217c8b7f8189f69d64e248075006bb3)** fix(care): a package server cannot hide that an update removes a package
+- **[734bfe99](https://github.com/SSujitX/redgres/commit/734bfe99039452751a3f497a461f167270723ef4)** fix(installer): on AlmaLinux, refuse a host whose PostgreSQL has its data elsewhere
+- **[d679f6c6](https://github.com/SSujitX/redgres/commit/d679f6c60a149b201b480b7eb9e00bf683038da8)** fix(uninstall): on AlmaLinux, spare a PostgreSQL elsewhere and follow no link as root
+- **[5ed0776a](https://github.com/SSujitX/redgres/commit/5ed0776abd677d7fc47fdea8c932f8ff39e291e0)** fix(access): PgBouncer of AlmaLinux has its socket in /run/pgbouncer
+- **[edb0326f](https://github.com/SSujitX/redgres/commit/edb0326f92c440878e9527b53747aa53bd1c5b73)** fix(web): center the word beside the health mark without a transform
+- **[2f9361b4](https://github.com/SSujitX/redgres/commit/2f9361b499feca472e68b8aae64074fe4c0b2b41)** fix(access): nothing the console can replace stops the job or blinds it
+- **[780654c7](https://github.com/SSujitX/redgres/commit/780654c7bcb56f74fe5ba8e7ba11235651a87257)** fix(web): keep the word beside the health mark inside the window
+- **[64d31d20](https://github.com/SSujitX/redgres/commit/64d31d20edec4d8d55f2e1b7d47137e59a563a2b)** fix(care): a folder in place of the request does not block the console
+- **[68c3cf82](https://github.com/SSujitX/redgres/commit/68c3cf8234f4e9232709f692fd463c1b1009f77b)** fix(installer): do not end a fresh installation on a cut pipe
+- **[6d7dcb8f](https://github.com/SSujitX/redgres/commit/6d7dcb8fd33f792aa6c0884adcd38e5455a24c92)** fix(care): a downloaded package must be the one that was agreed
+- **[96bd9ed5](https://github.com/SSujitX/redgres/commit/96bd9ed519ee59b10522b3944d27ea8bd2c5d244)** fix(installer): do not let a trigger that fails end an update or a rollback
+- **[7eb5cc56](https://github.com/SSujitX/redgres/commit/7eb5cc561e1898dab2ab69fccb1bd5da2c128b83)** fix(web): dialogs and menus have an edge in high contrast, and lists and searches show their words on phones
+- **[50ab5dad](https://github.com/SSujitX/redgres/commit/50ab5dadc5eb590176251f1763305f33ef3c40a7)** fix(web): Settings says once that something could not be loaded
+- **[cf357c35](https://github.com/SSujitX/redgres/commit/cf357c35a96c22f26c6d6d4fe9ff905b3d2caf58)** fix(web): the health mark is never green when nobody knows, and Back returns to what was open
+- **[26b98f07](https://github.com/SSujitX/redgres/commit/26b98f07b145511dd8041d5b797190fb71adca4f)** fix(web): the field with the focus stays above the buttons, and controls work for fingers and in high contrast
+- **[83d69905](https://github.com/SSujitX/redgres/commit/83d69905d4ba0d9dac2eed32ecc4ea0490623699)** fix(web): clearer words after a clean-up that found something else
+- **[554743eb](https://github.com/SSujitX/redgres/commit/554743ebbc18f5c7b8f49c1c90a57960b0f4086b)** fix(web): lead to the right part, and say in the window what can be freed and why not
+- **[95d4c53a](https://github.com/SSujitX/redgres/commit/95d4c53a5728d3923489a6aaa3998ae14e29ddf1)** fix(access): a later run never adds firewall rules back after a closing
+- **[c7251561](https://github.com/SSujitX/redgres/commit/c7251561a468845a8e70f13cb86504353c362e95)** fix(installer): start the former release with settings that work
+- **[e6d3083d](https://github.com/SSujitX/redgres/commit/e6d3083d9b17ff6cae61a269e8d57f40dab686f2)** fix(web): keep a dialog's buttons on one line and its field in view after an error
+- **[640f5d93](https://github.com/SSujitX/redgres/commit/640f5d93275d1ec90223fe8c6761d57f2ad2bae2)** fix(care): held packages show up when they name no maker
+- **[4678ec9a](https://github.com/SSujitX/redgres/commit/4678ec9ae49b2155f3b4bec3acfb0528b00bcea7)** fix(installer): the access job looks every hour and brings its trigger back
+- **[fc8d611f](https://github.com/SSujitX/redgres/commit/fc8d611f42c81563d6ab5f3d9433c1e702a58a89)** fix(access): closing never opens anything again
+- **[9680cb93](https://github.com/SSujitX/redgres/commit/9680cb939920f03798eb19cda572ff19f2c28a13)** fix(installer): name the archives of the PostgreSQL log on AlmaLinux as on Debian
+- **[cafd4f7c](https://github.com/SSujitX/redgres/commit/cafd4f7ce6f2d9f6088f3a2a10e622a3d698a651)** fix(httpapi): a clock that was put back does not block the server actions
+- **[41b6054c](https://github.com/SSujitX/redgres/commit/41b6054c8645b5042187c238bb9834dfd056faa5)** fix(care): finish a cut installation and remove old kernels with dnf
+- **[c7c203d4](https://github.com/SSujitX/redgres/commit/c7c203d47bdc90bfcdc090907b892a1d931d4c8f)** fix(installer): keep redgres.env from stopping an update or reaching the terminal
+- **[ccd94aef](https://github.com/SSujitX/redgres/commit/ccd94aeff4232c6628f93570e79c12236bf9e5bb)** fix(deploy): do not miss a request that comes when the root job ends
+- **[d8464ee7](https://github.com/SSujitX/redgres/commit/d8464ee7066aed29261246d2088b2292cdca30ed)** fix(server): installs and removes only what the owner saw, also after a wait
+- **[76dde47c](https://github.com/SSujitX/redgres/commit/76dde47cc1a1c318a821e478851acb535cf1ce5e)** fix(httpapi): whoever removes a request to the root job decides about it
+- **[e34e8b23](https://github.com/SSujitX/redgres/commit/e34e8b23b2afa2ec60894f4b18927d17ccf32c92)** fix(installer): give PgBouncer of AlmaLinux its own folder, and test the AlmaLinux paths
+- **[e916eb1a](https://github.com/SSujitX/redgres/commit/e916eb1a6dd337b7b106b7540b246ff0a022c5ef)** fix(logs): show entries of dnf that take several lines
+- **[d9595374](https://github.com/SSujitX/redgres/commit/d9595374ea8b308ecc65a4a966a80c818bdb30cd)** fix(access): ask systemd whether firewalld runs
+- **[9b6df4f9](https://github.com/SSujitX/redgres/commit/9b6df4f99c97ee43a3308e5dbe5e8e75455ce103)** fix(care): an update never takes a package from another maker
+- **[82f44858](https://github.com/SSujitX/redgres/commit/82f4485899d81f7ec7afe3005f2a81c0bdd4f187)** fix(care): dnf holds the lock of rpm from reading to the end, and does only what was agreed
+- **[550c5063](https://github.com/SSujitX/redgres/commit/550c506382c87075a5e7e1985b98589ef07c183e)** fix(installer): only root can take the lock of an update or rollback
+- **[75ef95a9](https://github.com/SSujitX/redgres/commit/75ef95a99215767cd8e34c89d69aa1e7252c8490)** fix(web): say which updates are never marked as security, and what frees less than shown
+- **[8cb65d8a](https://github.com/SSujitX/redgres/commit/8cb65d8ab09b54f0fda871430ab6461381cb2ed5)** fix(installer): say why a file was not written, and test the installer as root
+- **[783bfe1e](https://github.com/SSujitX/redgres/commit/783bfe1e6d243a219622dd0d6947d2e301b83f0b)** fix(server): apt 3 added the server of PostgreSQL to an update of its client
+- **[303eaa13](https://github.com/SSujitX/redgres/commit/303eaa133f81a649abfea667f59ce5a0c6a15a01)** fix(server): say where a version that did not start wrote why
+- **[b9b7617c](https://github.com/SSujitX/redgres/commit/b9b7617c3320d30ea33c15a80c963c11ce50b8d5)** fix(access): find PgBouncer again after a restart, and wait long enough for the job
+- **[89abde23](https://github.com/SSujitX/redgres/commit/89abde23751ecddbb73877af49db7a33f0cdd5c8)** fix(server): no tunnel to restart before there is a domain
+- **[eec991c2](https://github.com/SSujitX/redgres/commit/eec991c2534561363efb4770e0d23fa501586965)** fix(web): room below a heading of two lines on a phone
+- **[628a826a](https://github.com/SSujitX/redgres/commit/628a826a181f991ecdbaea1a2f3fd5ba098d545a)** fix(access): wait once for logins at both servers, not one after the other
+- **[12b2c645](https://github.com/SSujitX/redgres/commit/12b2c6456257fb8644f1b5dd2bc7bfe7286637b0)** fix(web): keep versions, times and long rows of the server pages in one piece
+- **[2505790a](https://github.com/SSujitX/redgres/commit/2505790a455858eaaac8485b7e8499e709a57921)** fix(installer): a full uninstall takes the access rules of PgBouncer along
+- **[97803b45](https://github.com/SSujitX/redgres/commit/97803b4584a398b753957b02df1f3690c6e053c6)** fix(logs): show a line once when both journals have one in the same microsecond
+- **[b9b54c58](https://github.com/SSujitX/redgres/commit/b9b54c5800b938708530ee3910241aad08d0122b)** fix(httpapi): record how access to PostgreSQL really ended
+- **[f8fb3289](https://github.com/SSujitX/redgres/commit/f8fb32892bf4a2cfb6c281b878af1192424f2d1a)** fix(web): fit the server pages to what the server really sends
+- **[1e9d4a21](https://github.com/SSujitX/redgres/commit/1e9d4a21e69f7a00f7841995bc25f9afb4ce0565)** fix(web): plainer words and a calmer last action on the updates page
+- **[44badedf](https://github.com/SSujitX/redgres/commit/44badedfacdae3a36db52ebbf6b704f2f442c2ca)** fix(web): one sentence for a server that hides everything
+- **[d317d3c4](https://github.com/SSujitX/redgres/commit/d317d3c4be87f8eeb21188c5b973301eb0555b27)** fix(hoststats): count the disk under a container's root once
+- **[6c5d21d6](https://github.com/SSujitX/redgres/commit/6c5d21d6eedaa808133ec9623d9fba78a702778a)** fix(deploy): pass the vault key in a way systemd 249 knows
+- **[d03fc833](https://github.com/SSujitX/redgres/commit/d03fc833a2e0b04140ac66947e8482fdb35908e5)** fix(web): say who may connect and how it ended in plain words
+- **[d0bff42e](https://github.com/SSujitX/redgres/commit/d0bff42e2d221d5bb2f926030b9acd980bd657d5)** fix(server): take the sockets in /run away from the two log jobs
+- **[8be3c70e](https://github.com/SSujitX/redgres/commit/8be3c70e1575781b2174459ec2418530414c7e37)** fix(audit): let an API key push out only its own events
+- **[763bad37](https://github.com/SSujitX/redgres/commit/763bad370a757861b9f67733ef9b4c15caece636)** fix(access): end connections that log in while the addresses change
+- **[30d9c862](https://github.com/SSujitX/redgres/commit/30d9c8620de2b793f422e3f88cf017cee65c868b)** fix(web): let a chosen part of Settings keep the focus
+- **[1e41602e](https://github.com/SSujitX/redgres/commit/1e41602e6e1ac1a8dc7c0ccab26836b65bbdf45a)** fix(deploy): name the page that reveals the login of pgAdmin
+- **[96f83394](https://github.com/SSujitX/redgres/commit/96f8339471a17f853935b8323270b8e9420b07d7)** fix(logs): keep the newest lines when logrotate runs, and read the journal of Redgres
+- **[89370ee3](https://github.com/SSujitX/redgres/commit/89370ee39cc8484919ddb6954f08a2a05f50a49c)** fix(deploy): work in foreign folders as their owner, never as root
+- **[d3ca25ef](https://github.com/SSujitX/redgres/commit/d3ca25efd1ef3c66db64839b03bea6e0a3abb7c9)** fix(access): say at once when another program has the port
+- **[bea37df9](https://github.com/SSujitX/redgres/commit/bea37df9087bc5c256b71c0062e4b822674d9958)** fix(access): let the second look run as often as the job does
+- **[c5c78c0a](https://github.com/SSujitX/redgres/commit/c5c78c0ae6978f57feeb2795ebd18a6e49eb8b28)** fix(web): keep the longest page of the menu on one line when it is open
+- **[69144c77](https://github.com/SSujitX/redgres/commit/69144c777970fc5bedce1f6af10948b33582d4b6)** fix(pgaccess): read only a plain file and name the widest network first
+- **[c9c92ff3](https://github.com/SSujitX/redgres/commit/c9c92ff3945088a0b87c103ab3b075bf21d2deba)** fix(access): do not miss a request written right after an answer
+- **[e70952a4](https://github.com/SSujitX/redgres/commit/e70952a47f690b91feed0c4c13795109a3c6cf54)** fix(deploy): do not follow links of the web process as root
+- **[5588c13b](https://github.com/SSujitX/redgres/commit/5588c13b044b1fd63616766458232fbb157432f2)** fix(owner): never open the state of the service as root
+- **[269c6c26](https://github.com/SSujitX/redgres/commit/269c6c260e2e48d8222c9e0f98f70d14e2877040)** fix(web): put the names of URLs first and keep the access buttons in place
+- **[6931a928](https://github.com/SSujitX/redgres/commit/6931a92840cd7f44c20435da695829d80f1ceb2d)** fix(retention): shorten the audit log every hour
+- **[5d882771](https://github.com/SSujitX/redgres/commit/5d88277138e31af21a8abf4601a8615b1ec6478e)** fix(logs): never empty the journal to reach the limit
+- **[a5c87729](https://github.com/SSujitX/redgres/commit/a5c87729d135ce3d9a8cbb204fb34334c7409a70)** fix(installer): show the Redis log notice for every way Docker words a missing limit
+- **[0e72d4c2](https://github.com/SSujitX/redgres/commit/0e72d4c26cc77393963194f7a1fff6d7db50eddf)** fix(installer): let a host without the TLS helper go back to a former release
+- **[1938c3a9](https://github.com/SSujitX/redgres/commit/1938c3a95048c54fa305e3a6221fa83df85297ef)** fix(web): bring the menu tree to one axis and keep its line still
+- **[7298127c](https://github.com/SSujitX/redgres/commit/7298127c6782cec24e761d2acdd4f318e6bf16bf)** fix(web): let only the characters of a key into the file every shell runs
+- **[3faf83b8](https://github.com/SSujitX/redgres/commit/3faf83b85a5f39af33e79d4f8f545c3d1928bd4a)** fix(terminal): read every line that says how a visitor came
+- **[852f9f38](https://github.com/SSujitX/redgres/commit/852f9f382042c9ec9d2267e9435b2ab5c3144fd7)** fix(logs): keep the password of an address hidden when it holds a comment sign
+- **[ca4eef9f](https://github.com/SSujitX/redgres/commit/ca4eef9f04fffc612a933936749c015037d299a4)** fix(web): even out the measure, the menu in low windows and the copy buttons
+- **[5c2c1af7](https://github.com/SSujitX/redgres/commit/5c2c1af7af5959b8da097a3904e3ec4187111543)** fix(web): ask for the key instead of writing it into a command, and say what a key can really reach
+- **[2302bacc](https://github.com/SSujitX/redgres/commit/2302bacc0db8b4fcc1c66574e2764024b2527bcc)** fix(web): sign out in every tab at once
+- **[bd19d1ba](https://github.com/SSujitX/redgres/commit/bd19d1ba5e1cfc9de1f793fcacbdd06d8217a1b4)** fix(api): note a key used from many addresses and judge the way in by every header
+- **[4d65ba44](https://github.com/SSujitX/redgres/commit/4d65ba44e0023e51ae8b3d4c13c176f83a7a5f41)** fix(logs): hide secrets behind SQL comments, bound parameters and column lists
+- **[4353aaa2](https://github.com/SSujitX/redgres/commit/4353aaa28a8f5b3d4d84d769c1df2f7adfde1480)** fix(web): show API examples for PowerShell on Windows
+- **[55dd0966](https://github.com/SSujitX/redgres/commit/55dd09660236bfa9d45d31492602b4970d904fdb)** fix(api): take only this server for this server, and note at most 20 addresses of a key a day
+- **[699cddbf](https://github.com/SSujitX/redgres/commit/699cddbf23b3f34559f70e0f2d05fba10980beec)** fix(logs): bound the time one record may take to hide its secrets
+- **[251fd25a](https://github.com/SSujitX/redgres/commit/251fd25a7d8c2c94f1b8b602935639166afb3108)** fix(web): fit every page into the narrow menu of a low window
+- **[2ba70f4d](https://github.com/SSujitX/redgres/commit/2ba70f4d2d04be493514442119e0124cd77733a7)** fix(web): wrap long lines of settings at their own edge
+- **[39a2e32e](https://github.com/SSujitX/redgres/commit/39a2e32e3e576082cdca42b53ce5648e5fb0d0ed)** fix(web): leave room above a full list of keys, and test the search words
+- **[334c0e6d](https://github.com/SSujitX/redgres/commit/334c0e6d346f5fcf52d4199f9f18de1025a5c90b)** fix(terminal): leave commands that need SSH out of its list
+- **[d26c6773](https://github.com/SSujitX/redgres/commit/d26c67733085cf685c0567fe3b2ba6441fd02e06)** fix(auth): a locked form does not mark its fields as wrong
+- **[5b4add4e](https://github.com/SSujitX/redgres/commit/5b4add4e0fd6a3f20deae9aa82183aa8d58c9f3b)** fix(shell): reach every page in a low window
+- **[333325c9](https://github.com/SSujitX/redgres/commit/333325c92026d4d98789ad9f4fe0c3680dc475ec)** fix(docs): keep commands whole and mark the one that was searched for
+- **[c89a7dfd](https://github.com/SSujitX/redgres/commit/c89a7dfd5e6966d9ecee22fa6486b821ac870831)** fix(logs): show where a line comes from and what is cut
+- **[847b0d9f](https://github.com/SSujitX/redgres/commit/847b0d9f8e4debe085822ce7562f70a27e6bc34a)** fix(terminal): one sentence for a lock, and a page that fits every window
+- **[3a5eaed3](https://github.com/SSujitX/redgres/commit/3a5eaed32f54e717794a5dbb99b4d88f7f98046e)** fix(terminal): end the shell even when the helper does not answer
+- **[3c834524](https://github.com/SSujitX/redgres/commit/3c83452478326d42722e2c4ee3beb4b94b3f59e1)** fix(logs): hide secrets in time linear to the text
+- **[16c79df5](https://github.com/SSujitX/redgres/commit/16c79df593db61af659252a42845d7314d78722d)** fix(terminal): say in the answer to a wrong password that it locked the terminal
+- **[6be5ba3b](https://github.com/SSujitX/redgres/commit/6be5ba3b59297adfb20e4629108d70c182d8daf0)** fix(docs): name the unit type in the PostgreSQL service commands
+- **[f1b7cb1b](https://github.com/SSujitX/redgres/commit/f1b7cb1b91cd162a04ac431c55b843311cbd8819)** fix(installer): notice a unit that did not start, and renew a helper left from before a rollback
+- **[9e08dbb9](https://github.com/SSujitX/redgres/commit/9e08dbb902a55dadc11a36684344f10dce534737)** fix(terminal): notice a connection that never answers or died without a word
+- **[d0cd6a76](https://github.com/SSujitX/redgres/commit/d0cd6a76d15096c5203daadeb8c55adf1d1b3288)** fix(installer): let pgAdmin reach the databases of the server
+- **[19d2dde0](https://github.com/SSujitX/redgres/commit/19d2dde00c226aa50dfbf357bd2029efb583670c)** fix(redis): make every page of the key list move on
+- **[98f97332](https://github.com/SSujitX/redgres/commit/98f97332769416805e99aa94fa622b883eaf6b44)** fix(postgres): survive wild statistics and say when an outcome is unknown
+- **[477899d1](https://github.com/SSujitX/redgres/commit/477899d122c255ac52dce122df84b2acbdf587ee)** fix(postgres): keep a project database in the console when it is a template
+- **[1d6da4d4](https://github.com/SSujitX/redgres/commit/1d6da4d4a9de17e1f6921e830f0e8d327c6b78f4)** fix(backup): one database no longer stops the backup of the others
+- **[36329905](https://github.com/SSujitX/redgres/commit/36329905e796b7ea08be599c74a5315a08a74d45)** fix(web): keep the list of subjects apart from the filter on phones
+- **[7ba67b8a](https://github.com/SSujitX/redgres/commit/7ba67b8a74dd018830060a06b7de40d9a84076d1)** fix(logs): keep the place of a page while a log is away
+- **[998ecd54](https://github.com/SSujitX/redgres/commit/998ecd545f6464114c7ae2e252eef850f90457d6)** fix(web): keep the question about leaving above open dialogs
+- **[918bb782](https://github.com/SSujitX/redgres/commit/918bb7823bdf83cb08188db7254d212d60799e1a)** fix(postgres): count every part of a notice from project code
+- **[b6c01749](https://github.com/SSujitX/redgres/commit/b6c01749c88e0d48c0d43f06221a1baf9c25316d)** fix(backup): never leave a project database out without saying so
+- **[ca1960fb](https://github.com/SSujitX/redgres/commit/ca1960fbe3ee9cf229066316c8d1774f648a0a94)** fix(web): keep what was typed, the focus and the layout in place
+- **[cb190981](https://github.com/SSujitX/redgres/commit/cb1909817204fda8d3791820ce2ce395cd8feab3)** fix(web): forget key groups at sign-out and clean names in refusals
+- **[e284048e](https://github.com/SSujitX/redgres/commit/e284048edebfc251392150a03fc1a859a20287bf)** fix(security): close what the third review found in reading and changing data
+- **[f7133f5d](https://github.com/SSujitX/redgres/commit/f7133f5d115870daa55d9b3ffa78110fc0117096)** fix(backup): keep the settings of one database from stopping the backup of all
+- **[5dcdb23e](https://github.com/SSujitX/redgres/commit/5dcdb23e4537f23ce94ea67eeea9ec43ac38e603)** fix(web): give a single URL and the search row their full width
+- **[13607d45](https://github.com/SSujitX/redgres/commit/13607d45af728a4a5bcb59fd6a8f84747c2887bd)** fix(postgres): show row counts for tables that were never analyzed
+- **[39e14835](https://github.com/SSujitX/redgres/commit/39e14835dd98c73736037849372e9f4070349a2f)** fix(web): keep dialogs, focus and layout steady while data is changed
+- **[6a74c83b](https://github.com/SSujitX/redgres/commit/6a74c83b7a83092166f647d00d7b65c900a30fad)** fix(redis): stop a large reply before memory is set aside for it
+- **[0e5b3547](https://github.com/SSujitX/redgres/commit/0e5b3547132336cac5ef827bc0864e7d56c1b794)** fix(postgres): keep project code out of Redgres' own questions
+- **[c3ecb006](https://github.com/SSujitX/redgres/commit/c3ecb0067740f3ac7878bd3a499a703637f50aec)** fix(redis): bound what one key can load and refuse a key of another type
+- **[60bfa4a3](https://github.com/SSujitX/redgres/commit/60bfa4a346a95e574b19e5060b9232557de39c37)** fix(postgres): read and change rows as the project's own role
+- **[cd487c06](https://github.com/SSujitX/redgres/commit/cd487c0673a960c1028114df4fd0ca0c60577382)** fix(web): say when a Cloudflare token copy may remain after a disconnect
+- **[f4997b1f](https://github.com/SSujitX/redgres/commit/f4997b1f2fe06cb8e046584a35c702cd847346c2)** fix(installer): report a finished install as installed
+- **[72975149](https://github.com/SSujitX/redgres/commit/729751498ef49c33d712b03a25ae18c56af95bc4)** fix(ui): end every message with a full stop
+- **[0cd1830e](https://github.com/SSujitX/redgres/commit/0cd1830e3db8a1a85f73c4f9ab2f41b593ec65c8)** fix(postgres): count only project databases as open or without a password
+- **[d83c3b4c](https://github.com/SSujitX/redgres/commit/d83c3b4cf18205e2282f06ed9f6cb5ae7e291103)** fix(postgres): say plainly that a drop was refused for lack of a backup
+- **[126d0bdb](https://github.com/SSujitX/redgres/commit/126d0bdb5885667217d45d5d5d3525a4f7d3cccf)** fix(ui): correct wording and states that contradicted the page
+- **[660d6579](https://github.com/SSujitX/redgres/commit/660d65799796e5db9a347a814cbb92ce28bf3abd)** fix(backup): share only the dumps Redgres may drop
+- **[056fb55b](https://github.com/SSujitX/redgres/commit/056fb55bf3c5ae997c856261ece9414311747011)** fix(backup): close the gaps found by the second security review
+- **[dd5ff623](https://github.com/SSujitX/redgres/commit/dd5ff62305a0296c574e360d9cb3d32779cd9d06)** fix(ui): ask before leaving a one-time password, and finish the shell keyboard paths
+- **[0d9f810e](https://github.com/SSujitX/redgres/commit/0d9f810ed1c6430b0c11bd1c237814d73ed49428)** fix(ui): share one service row, and keep content during a refresh
+- **[86bf5388](https://github.com/SSujitX/redgres/commit/86bf5388537a63cdf80ccb17fd7999cccc9150e4)** fix(ui): use the same names, dates and sizes on every page
+- **[58e86f31](https://github.com/SSujitX/redgres/commit/58e86f31610617cb24168f0406690a666e436e69)** fix(ui): one press rule, and stronger control borders on request
+- **[3696d4af](https://github.com/SSujitX/redgres/commit/3696d4afcf84e88a16b1e1b750710b1e7f4ad0f4)** fix(ui): give every dialog one behaviour and copy URLs in place
+- **[bd685e85](https://github.com/SSujitX/redgres/commit/bd685e8524e43e6b482bd317f901ef1cd002b9cd)** fix(ui): put every preset's command count in the same place
+- **[53b326de](https://github.com/SSujitX/redgres/commit/53b326ded9055db94244a00d8c76b4802ed06c38)** fix(ui): show the Security overview without scrolling sideways
+- **[301ca96e](https://github.com/SSujitX/redgres/commit/301ca96e4b949718caa8315d79d44ea795ac6de4)** fix(installer): read command output fully before searching it
+- **[bf638909](https://github.com/SSujitX/redgres/commit/bf6389090f486091e2a350c258febe20381af42d)** fix(uninstall): say how many containers were removed
+- **[54fd990e](https://github.com/SSujitX/redgres/commit/54fd990ee1408e13bc81d953c221f8cdbc525169)** fix(installer): tie the daily backup to the installed version
+- **[aeb02ef2](https://github.com/SSujitX/redgres/commit/aeb02ef2e511e236dd04b59ba826038e3975471a)** fix(installer): show the console address the application was given
+- **[c6f39de5](https://github.com/SSujitX/redgres/commit/c6f39de5c27517ef8e9aab07167ff85e5c8d5605)** fix(installer): keep going when the host name cannot change, and hide pull progress
+- **[c152ee0c](https://github.com/SSujitX/redgres/commit/c152ee0c97af63c597e95a9d0a5441fce878723d)** fix(ui): finish the merged pages at every size
+- **[53535321](https://github.com/SSujitX/redgres/commit/535353212e3ea00c3a924139bac7097bc8189cdd)** fix(ui): polish Redis, audit and documentation pages
+- **[4d87a375](https://github.com/SSujitX/redgres/commit/4d87a375c66480e161361bf0f0cfa3d01ccc6815)** fix(uninstall): remove only what Redgres brought, and run the local script
+- **[18894ebd](https://github.com/SSujitX/redgres/commit/18894ebda3927599c39145df7e2a7abbc252d387)** fix(tunnel): run the Cloudflare connector without root
+- **[8e1cca6e](https://github.com/SSujitX/redgres/commit/8e1cca6e7c481e9c7964dd1ad0fcbac5ebcd39e0)** fix(ui): give focus back after a fallback copy
+- **[e64013b2](https://github.com/SSujitX/redgres/commit/e64013b2be74b07bd614c5e31683aec0f7264b9d)** fix(installer): never replace a Docker engine that was here first
+- **[627413f8](https://github.com/SSujitX/redgres/commit/627413f82072ad6189972ff7f05cc192ce0c2424)** fix(installer): be honest about app-only domains and the first-run port
+- **[5dd0d7ed](https://github.com/SSujitX/redgres/commit/5dd0d7edd8ecb6f2e3145d522611704e4e50860e)** fix(domain): do not wait forever for a missing root helper
+- **[d9a18550](https://github.com/SSujitX/redgres/commit/d9a18550fe06d4617735599116dfd16a634b89b3)** fix(postgres): never cancel a running DROP DATABASE
+- **[513887b1](https://github.com/SSujitX/redgres/commit/513887b141a9c0a67b393ccd7e2efdbc1b1bff1f)** fix(backup): lock the restore test in a sandbox with its own account
+- **[141cf310](https://github.com/SSujitX/redgres/commit/141cf3102ceb96ca7cb53884163df2d7923e1f66)** fix(backup): keep CAP\_SETUID in the hardened unit
+- **[cb31c6c6](https://github.com/SSujitX/redgres/commit/cb31c6c62401e5449d84cc327f2b090ed4bb859e)** fix(backup): report a cancelled restore test once; complete the runbook
+- **[aba20ff2](https://github.com/SSujitX/redgres/commit/aba20ff26486a0da01fc722baee5a39c28224318)** fix(backup): say why a tool could not run
+- **[4660c8c1](https://github.com/SSujitX/redgres/commit/4660c8c19df198e00cc2fac7ee69593ef17f0a23)** fix(ui): keep hidden table labels from widening the page
+- **[a5de13f2](https://github.com/SSujitX/redgres/commit/a5de13f2d8d942927f3fcff0630c47594f7d4067)** fix(postgres): audit a drop as done when only the role cleanup failed
+- **[2e72593b](https://github.com/SSujitX/redgres/commit/2e72593b99d9dca823fc6422b8bca4d3045d904f)** fix(db): let SQLite open the sealed snapshot on Linux
+- **[d66b91da](https://github.com/SSujitX/redgres/commit/d66b91da5b1f94c59ab77bcd617e6eba0b7b946a)** fix(postgres): check lost outcomes on their own connection
+- **[ea336580](https://github.com/SSujitX/redgres/commit/ea33658043d0bdcff953f0d5f8b9fc0fdc59f0c1)** fix(domain): keep the pending OAuth flow in memory instead of a migration
+- **[1335e66b](https://github.com/SSujitX/redgres/commit/1335e66b0f5aa8d873219a444a3a3fa7e9fb1d92)** fix(deploy): leave a Cloudflare tunnel that is not ours running
+- **[e48fa5ef](https://github.com/SSujitX/redgres/commit/e48fa5ef512106d69ad4c72e2aacc96b42d5a590)** fix(deploy): persist Redis users, resume installs, retry updates, close 8989
+- **[b06f1c95](https://github.com/SSujitX/redgres/commit/b06f1c9588c78799b6d477010577fd7dd0affd35)** fix(uninstall): delete only what Redgres created and keep app-only data
+- **[a9ef8c8f](https://github.com/SSujitX/redgres/commit/a9ef8c8f66d53c0dcdf6a3827c6b495e5b33b1b2)** fix(domain): keep the owner's way back in after a disconnect
+- **[66a5281e](https://github.com/SSujitX/redgres/commit/66a5281e9f011d4a25754f7ca2d76aa0b1e6c7dc)** fix(http): read live settings under the config lock
+- **[2d567316](https://github.com/SSujitX/redgres/commit/2d5673160def60e517ed064a21c26fc488b60492)** fix(postgres): make clone, compensation, locks, timeouts and row keys correct
+- **[c7708087](https://github.com/SSujitX/redgres/commit/c7708087ed6bfac7e60ba4c531fca4b3b7fca380)** fix(ui): handle session expiry, page addresses and long domain work
+- **[4f71de6e](https://github.com/SSujitX/redgres/commit/4f71de6e2a255f9db46ae0ca942ab0980bc1d721)** fix(ui): report blocked copies and guard one-time tickets
+- **[85f6cd61](https://github.com/SSujitX/redgres/commit/85f6cd61ffeb17dfa4dbe92f4735a382210c72cd)** fix(ui): load the theme script from a file
+- **[373e8bbb](https://github.com/SSujitX/redgres/commit/373e8bbb20d0ea509882f897cd7f9f416e1de883)** fix(domain): harden OAuth callback, async TLS, apply compensation and conflicts
+- **[a91a498f](https://github.com/SSujitX/redgres/commit/a91a498f5033dd73d942b7e73704c370b4dbb0dd)** fix(tlsops): replace secret files atomically and bound certbot output wait
+- **[a3da1e36](https://github.com/SSujitX/redgres/commit/a3da1e3690730228146b6afe8bf653b85a26b07d)** fix(auth): end tool access with the console session and bound the audit log
+- **[4b6ea143](https://github.com/SSujitX/redgres/commit/4b6ea14392fc537d04821c63128735016580b82c)** fix(bootstrap): enforce the operator source address in the listener
+- **[78152f44](https://github.com/SSujitX/redgres/commit/78152f44542d6b80e4b2855a9ba6b06a7122731f)** fix(redis): save ACL changes so users survive a Redis restart
+- **[b83d0368](https://github.com/SSujitX/redgres/commit/b83d03681ebbe07730335d9713043e1c6fa2d276)** fix(operations): retry unresolved duplicates and prove success by phase
+- **[2792d282](https://github.com/SSujitX/redgres/commit/2792d2829a9a4ed19e4dec9c8bfb387031ad301a)** fix(http): let long mutations outlive the server write timeout
+
+**Faster (2)**
+
+- **[8a5929c1](https://github.com/SSujitX/redgres/commit/8a5929c1e66b74967c852e0dec067bdcbc1f0155)** perf(server): a restart does not read the packages again
+- **[5a157e5b](https://github.com/SSujitX/redgres/commit/5a157e5bca9ad67d2ef52dceff84ae4f12515614)** perf(auth): hash nothing when the program starts
+
+**Reworked (5)**
+
+- **[d9458bce](https://github.com/SSujitX/redgres/commit/d9458bcee3b30ff26cbea655d523ac025fc9d828)** refactor(web): drop properties that nothing reads
+- **[d87aa225](https://github.com/SSujitX/redgres/commit/d87aa2258274755bc99f9c4a3d34ec7e7b3d7cf6)** refactor(access): the order of the lines decides, not who is in the other list
+- **[6e1dfe2a](https://github.com/SSujitX/redgres/commit/6e1dfe2ad32cab0994a48a85c819a0d9ec377ddc)** refactor(stats): one file says that PostgreSQL is installed
+- **[fa8a0997](https://github.com/SSujitX/redgres/commit/fa8a0997186ec1f9e993529f687018d1ee78a096)** refactor(web): break long names and URLs without a lookbehind
+- **[7b5cbb04](https://github.com/SSujitX/redgres/commit/7b5cbb04b2d8a84b4e6a85f2039f2bd040dc8c00)** refactor(logs): remove an unused limit
+
+**Tests (65)**
+
+- **[2c669a82](https://github.com/SSujitX/redgres/commit/2c669a829abb881d6e8be2c3934a915bb4c77f4e)** test(integration): Docker picks the port of the restore target
+- **[7184eea4](https://github.com/SSujitX/redgres/commit/7184eea40bd7b9851bb9112ce351236bf0fcf390)** test(care): the fake server locks the request, as two readers need it
+- **[1cea415d](https://github.com/SSujitX/redgres/commit/1cea415d2bace0c7d5120ca45606733537596c47)** test(e2e): let the page see its new height before the test scrolls
+- **[61274a41](https://github.com/SSujitX/redgres/commit/61274a415418f6d6b872d268e8c183cc79c02f6a)** test(vm): measure the restart itself
+- **[0dfa70f6](https://github.com/SSujitX/redgres/commit/0dfa70f6db9a24632dbd8a6ac37e222296ddad58)** test: the race detector finds nothing in the terminal, and no limit in seconds
+- **[e75d468c](https://github.com/SSujitX/redgres/commit/e75d468c019a9c5caa7a7889a27fce18f23bafa1)** test(live): the long error of a project stays out of the log of the server
+- **[a965e001](https://github.com/SSujitX/redgres/commit/a965e00147f4219cc50a35c5f9a8a7d9e772ef1e)** test: a late certificate result, and a host that has PostgreSQL already
+- **[29a33660](https://github.com/SSujitX/redgres/commit/29a33660d8ac26b585d2f7e43b331a10ca900cf3)** test(stats): the share of a process lies between what the kernel says before and after
+- **[51aa8edd](https://github.com/SSujitX/redgres/commit/51aa8edd5ad0d4e915aed2f9355fe8e668893d26)** test: the certificate helper and the busy process do not depend on the machine
+- **[35cd4ea1](https://github.com/SSujitX/redgres/commit/35cd4ea111b1355b422816467e1a6ca971abcef6)** test(uninstall): the program that named a folder ends before the deletion
+- **[6924f40b](https://github.com/SSujitX/redgres/commit/6924f40b94cee0c346577f99551831cf424a513e)** test(care): waiting for apt does not depend on how busy the computer is; dnf in two lines of the docs
+- **[1822697c](https://github.com/SSujitX/redgres/commit/1822697c59dc30a254bfd4b986ca810a5a91e37d)** test(web): phone pictures, believable orders, files below 250 KB
+- **[3e3f6cab](https://github.com/SSujitX/redgres/commit/3e3f6cab9c2abaaef68eb2b02f9698e624e23ff3)** test(web): a script that makes the published pictures of the console
+- **[9bd288ee](https://github.com/SSujitX/redgres/commit/9bd288eebfe3b2e01d1bb2cea15aa28e47bae314)** test(httpapi): Windows can refuse to read a file that is being replaced
+- **[1453f524](https://github.com/SSujitX/redgres/commit/1453f524814e6dfb95ecc47560a03d70bacf5fed)** test: look up a command by the whole of its text
+- **[7b13eea6](https://github.com/SSujitX/redgres/commit/7b13eea6b4794c3a0372e2f57d384e33f69d1735)** test(e2e): choose the field before typing, because a low window opens the dialog at its top
+- **[e8234a73](https://github.com/SSujitX/redgres/commit/e8234a73be7c815004cf9603145fbcf3e307a308)** test(web): find the repair command also when its address may break
+- **[3f771b35](https://github.com/SSujitX/redgres/commit/3f771b35896b1124c955ed29a6fde011d6bb6c3c)** test(e2e): check that an open page keeps no session alive, which it never did
+- **[a4576e4e](https://github.com/SSujitX/redgres/commit/a4576e4e2af01017b7c71eea6743f3cb132489bf)** test(e2e): jumps, changed sizes and long lists of the server pages
+- **[56e1bd95](https://github.com/SSujitX/redgres/commit/56e1bd957e10f28d60699f2997079450e3d0c4a6)** test(uninstall): keep the list of fakes as it was, for an easier merge
+- **[66f81d9d](https://github.com/SSujitX/redgres/commit/66f81d9d7ae1eb24d74126d9c1dd78fb80e7ba58)** test(installer): the text about port 8989 with both firewalls
+- **[c3ee42df](https://github.com/SSujitX/redgres/commit/c3ee42df3fc519f04c7ef5219cf9c4ff87be60bb)** test(logs): the oldest archive of three has to go
+- **[2943ac29](https://github.com/SSujitX/redgres/commit/2943ac2951a4532fbbc10457ce035d5370d16150)** test(server): a note from before the server restarted
+- **[108a302d](https://github.com/SSujitX/redgres/commit/108a302d6cbc2aee2be2b459fc7b8cdbb872163d)** test(web): the menu, the health and the free-up window as they are now
+- **[8d7ab25f](https://github.com/SSujitX/redgres/commit/8d7ab25ff866e6500bd45d0f57c34a7e666aa034)** test(care): waiting for dnf does not depend on how busy the computer is
+- **[a01d9047](https://github.com/SSujitX/redgres/commit/a01d9047e212f9482e5933da94a9987d69936ec6)** test(care): folders of dnf's cache, links in it, and its exit codes
+- **[7dc93976](https://github.com/SSujitX/redgres/commit/7dc93976343f778be82b3a344549f867373e3718)** test(installer): do not take a random file name for a restart of Redis
+- **[24e40dac](https://github.com/SSujitX/redgres/commit/24e40dac6f7fbb19225d101b04816964e25fd12b)** test(care): dnf against a server in memory; docs and unit name both families
+- **[c1d74d27](https://github.com/SSujitX/redgres/commit/c1d74d27e179825269c10ade0a6fee8c9752baca)** test(web): Free up in a browser at every size
+- **[1c8eb499](https://github.com/SSujitX/redgres/commit/1c8eb4995eff09f36d9cb89bb33d5807c4b7b20c)** test(deploy): run the install tests as root and as a user
+- **[6c021e5a](https://github.com/SSujitX/redgres/commit/6c021e5acd528927aa54e65eec965a66722fe313)** test(server): the updates of a real 24.04 server with old databases
+- **[f4e3f39e](https://github.com/SSujitX/redgres/commit/f4e3f39e6ce8471f8f83fdbdf0a65f37a2da2b47)** test(server): keep the message about the other journal out of an older case
+- **[7ede6411](https://github.com/SSujitX/redgres/commit/7ede64118ddcada1d489bef92fee818a19ebfba4)** test(web): check the trees, the row heights and the tool pages in a browser
+- **[c5bb8b0b](https://github.com/SSujitX/redgres/commit/c5bb8b0bc299e1dba766f92a6d88d939307a394d)** test(installer): check the shared lock also without the Go sources
+- **[2fd1245c](https://github.com/SSujitX/redgres/commit/2fd1245c1bd5f4ed5f1158a89106dea753af2239)** test(e2e): a small server with real services
+- **[164991de](https://github.com/SSujitX/redgres/commit/164991ded624e77ad83ade6777522b18d37b993a)** test(server): an image that a container has under another name
+- **[b651dc47](https://github.com/SSujitX/redgres/commit/b651dc47660e8bcbe9d5a9ded5c4b15f32111b8a)** test(server): a plan that nobody saw, and which failure is told
+- **[34e49874](https://github.com/SSujitX/redgres/commit/34e498745606fcaef4da7471a97a28ee7b9c15c8)** test(e2e): live stats, updates and clean-up
+- **[6f578e69](https://github.com/SSujitX/redgres/commit/6f578e69db0236316cac818d1fe35ca42439a16e)** test(server): the root job against a fake server, real apt output and hostile files
+- **[d08af723](https://github.com/SSujitX/redgres/commit/d08af723030c9a55f7a8d54a2f54e819b05c0f61)** test(web): check a chosen part of Settings for one visit only
+- **[fa181872](https://github.com/SSujitX/redgres/commit/fa181872b94ed8fb14b182e0f526feaa598edd9f)** test(web): make sure a revealed pgAdmin login goes with its page
+- **[bb57c700](https://github.com/SSujitX/redgres/commit/bb57c700e55d6ca917a58d89d98c01b14843aeaf)** test(web): follow the menu to the server tree and the tool pages
+- **[af47a7d4](https://github.com/SSujitX/redgres/commit/af47a7d42064cd64bf7ee8971e0021f99f463c3d)** test(web): cover the ways from Logs, Audit and a database to their settings
+- **[7ac19292](https://github.com/SSujitX/redgres/commit/7ac19292c1ba47d767355e625a298bc1d02749fb)** test(web): follow the settings to their page, and lead there from Logs, Audit and Health
+- **[fc008a9e](https://github.com/SSujitX/redgres/commit/fc008a9e1005f4a98a45077d42625a318fe30413)** test(terminal): cover the hint without root, and fix the helper fixture
+- **[15388a82](https://github.com/SSujitX/redgres/commit/15388a8223f59fa78a890bfa2d3a70c9dbadad28)** test(web): use the code the server sends for a PostgreSQL it does not manage
+- **[b5f4e129](https://github.com/SSujitX/redgres/commit/b5f4e12907e03c0caa6077e24dc31cfda3ffb87d)** test(logs): wait for both children before the reader leaves
+- **[1218ec04](https://github.com/SSujitX/redgres/commit/1218ec0484dddf255a1daab0df60e64115b4d99a)** test(web): let React finish before a test looks at the page
+- **[18c3fa59](https://github.com/SSujitX/redgres/commit/18c3fa59186b7a25e550014c5f2be61a0a4c4c62)** test(web): wait for the first list of keys before it changes
+- **[295f8b8e](https://github.com/SSujitX/redgres/commit/295f8b8e6bb37549916215ad1a95a6aaaace6984)** test(web): cover the page API and MCP, mocked and against a real server
+- **[6acd9eae](https://github.com/SSujitX/redgres/commit/6acd9eae9f7a684232988c762eb9bf2afdbf6b24)** test(console): check the lost connection, the low window and the list of commands
+- **[ae359fcc](https://github.com/SSujitX/redgres/commit/ae359fcc7ba401c42cf8496216ecd4bfdc7c094c)** test(auth): notice when an unknown name is answered without a check
+- **[a6c6e445](https://github.com/SSujitX/redgres/commit/a6c6e4456fb683491c552aec1b8a6b06b3cd8d59)** test(logs): start writing after the first page was read
+- **[7355629d](https://github.com/SSujitX/redgres/commit/7355629de7fe50d6bc71689dba6af9825ce9ea0c)** test(redis): expect the new wording for a huge entry
+- **[22fae3c8](https://github.com/SSujitX/redgres/commit/22fae3c8287db511286832d02ffd4cdc5cfe9a33)** test(logs): refuse to serve without root
+- **[730e7c9a](https://github.com/SSujitX/redgres/commit/730e7c9a830432a931659881f13b8146c96a6e66)** test(web): check every article at five widths in the browser
+- **[c882ec59](https://github.com/SSujitX/redgres/commit/c882ec5982a92f80cb56d1dbeba3c5bec31b8971)** test(web): check the search icon where the top bar covers it
+- **[b98a8b69](https://github.com/SSujitX/redgres/commit/b98a8b69467fbd1c1b8676f00a5a7c7d177fd773)** test(integration): exercise the key routes against a real Redis
+- **[2210fafc](https://github.com/SSujitX/redgres/commit/2210fafc268c243328a5eb410dd9805e98b6dc90)** test(integration): prove row changes on live PostgreSQL
+- **[800dd609](https://github.com/SSujitX/redgres/commit/800dd60960589426a274c467afca4acf403c0133)** test(integration): expect the current wording of a drop without a backup
+- **[cfcf9377](https://github.com/SSujitX/redgres/commit/cfcf93773edbefc4438bb10ae3684060368639e8)** test(ui): expect a healthy badge when PgBouncer is not set up
+- **[b55e9cb7](https://github.com/SSujitX/redgres/commit/b55e9cb72330c9d46c00f0d3e84db0483eb94c75)** test(database): do not depend on inode reuse for the replaced snapshot
+- **[80c90ff6](https://github.com/SSujitX/redgres/commit/80c90ff604a21abc2f36eeaed7149adffdfc09d7)** test(web): match the shell browser tests to the new navigation
+- **[1e4237fa](https://github.com/SSujitX/redgres/commit/1e4237fa453934b12c9addca6af070d3ee1154bc)** test(postgres): cover durable locks, exact row keys and bounds over HTTP
+- **[5704c35d](https://github.com/SSujitX/redgres/commit/5704c35dd345056f83ff7f7a7289b3fde3a60490)** test(bootstrap): skip the in-flight shutdown check on Windows
+
+**Documentation (118)**
+
+- **[4671ad34](https://github.com/SSujitX/redgres/commit/4671ad3427e5924d829ebf530da2036456f6e260)** docs: the evidence for release 1.3.0
+- **[5ac58ffa](https://github.com/SSujitX/redgres/commit/5ac58ffac5bc9cdffc1782ab4438f06bf17f2bc8)** docs: version 1.3.0, and all seven systems passed their rehearsal
+- **[9b945ce2](https://github.com/SSujitX/redgres/commit/9b945ce29138fc630e33f5d72e87db798a0f356f)** docs: the installation was tried on seven virtual machines, with SELinux enforcing
+- **[e6718b06](https://github.com/SSujitX/redgres/commit/e6718b06d3d2c22c3deffa56d621062ee68a5a8b)** docs: a line about checkboxes for the changelog
+- **[770791c2](https://github.com/SSujitX/redgres/commit/770791c27857f10b15e14cd3b3d9535d633799d8)** docs(adr-019): the limit for memberships
+- **[af99fb77](https://github.com/SSujitX/redgres/commit/af99fb77d4d3721a3139a91403a2e8fc55dcd190)** docs: how to report a vulnerability, and the console no longer names Ubuntu alone
+- **[d9c89d07](https://github.com/SSujitX/redgres/commit/d9c89d078872bbbbe9de95ad5d832699283f9b4e)** docs: the final pictures, with a Redis version that the installer brings
+- **[e734ed4c](https://github.com/SSujitX/redgres/commit/e734ed4cd98cfcefec6099b11e233c3988103f42)** docs: two changes of the console for the changelog
+- **[616520f5](https://github.com/SSujitX/redgres/commit/616520f587443c83533d2fb841bd3a1c0cec24bc)** docs: the application alone gets its own PostgreSQL user, not a superuser
+- **[6e163e0e](https://github.com/SSujitX/redgres/commit/6e163e0e3df762808277a63c2d1dfc5feed84b92)** docs: the application alone needs a PostgreSQL user of its own
+- **[d879ab4d](https://github.com/SSujitX/redgres/commit/d879ab4d85011bc1f7f8cd53189ee0626827d911)** docs: pictures of the console as it will be released
+- **[bc5de51b](https://github.com/SSujitX/redgres/commit/bc5de51bc559bbf98d31ed8dad381f7c4c23c2bf)** docs(installer): say exactly what an entry without its key does
+- **[670674b9](https://github.com/SSujitX/redgres/commit/670674b944560400e699327523f077a30bedee4c)** docs(ux): the word while the health is asked
+- **[363f5f20](https://github.com/SSujitX/redgres/commit/363f5f20349117e3c566df28348dc09a857a5053)** docs(changelog): the menu ends at the lower edge, commands break between names
+- **[956ef50b](https://github.com/SSujitX/redgres/commit/956ef50b89de3f9f493308c550ecc08a2c45be7d)** docs: the server's sentences about emptying and deleting, and both words in the glossary
+- **[81c9c6a1](https://github.com/SSujitX/redgres/commit/81c9c6a12cd32bb04e0855407c71cbf9e58ecadf)** docs(operations): the warnings of ANALYZE are expected
+- **[3e5da1c8](https://github.com/SSujitX/redgres/commit/3e5da1c8acfdfe043e427ffed9fa6f1c1eab241b)** docs(ui): where the published pictures come from
+- **[c8551ce6](https://github.com/SSujitX/redgres/commit/c8551ce693bae09ad080ce89c37e7e7c0e7cfba7)** docs(site): alternative texts say what the pictures show
+- **[ce93b9cb](https://github.com/SSujitX/redgres/commit/ce93b9cb7fd3a69371f535d37dc9afa31c0a836e)** docs(changelog): the uninstaller takes its repositories along
+- **[2c16ee24](https://github.com/SSujitX/redgres/commit/2c16ee24d29fa5bebf552c3b2343928dc1982c5b)** docs(agents): routes, rules and facts for the terminal, logs, API keys, open ports, server care and the seven systems
+- **[7c840b3b](https://github.com/SSujitX/redgres/commit/7c840b3b478ec6b9c3f6e16d035107fe9b63dab1)** docs(readme): new order, pictures of the console, and what Redgres is not
+- **[cce6ad56](https://github.com/SSujitX/redgres/commit/cce6ad56198e6dff3153514c6f37173f51332073)** docs: ports of the databases point to ADR-019; one stale mark less in the installer spec
+- **[03485240](https://github.com/SSujitX/redgres/commit/034852405e9affff2b5329ea9bc2c898d6c09f57)** docs: glossary, index, UI files and the domain runbook as they are now
+- **[1f5d1eb1](https://github.com/SSujitX/redgres/commit/1f5d1eb15724d3fe08a4a045439fb85948eb085e)** docs: terminal, API keys, open ports, server care and the seven systems in risks, checklist, roadmap and charter
+- **[f08b0e97](https://github.com/SSujitX/redgres/commit/f08b0e97996a653ec05c4b30e85c26c932b78814)** docs(testing): the commands, workflows and variables as they are, and what is not there yet
+- **[930472fd](https://github.com/SSujitX/redgres/commit/930472fd09ccf390b22576b40e2563f1744ab6df)** docs(installer): what it does, without the marks of old slices; both families of systems
+- **[68187b42](https://github.com/SSujitX/redgres/commit/68187b424905a6a2f88888a2cb34a3bfb522b0a4)** docs(changelog): what an owner notices since 1.2.3, once, with the notes to read before the update first
+- **[66c598f2](https://github.com/SSujitX/redgres/commit/66c598f2636fd9e5198b1419446c08a121ac3a8b)** docs(operations): the update, the owner password and the rollback with their commands; how to give an old database UTF-8
+- **[238ef512](https://github.com/SSujitX/redgres/commit/238ef51234030dd73ddb504954c9e5c45f7a9973)** docs(postgresql): what exists today; where the tools of AlmaLinux are
+- **[dcce5af9](https://github.com/SSujitX/redgres/commit/dcce5af9030d5128c62d6eb4a5ae0f3af17a461f)** docs(migration): the older consoles by their ports, without the state of old slices
+- **[a60b8bed](https://github.com/SSujitX/redgres/commit/a60b8bedbff51f0abb81a28c388e3ba2f9caa10e)** docs(config): an example name instead of a real one
+- **[a3a4ed18](https://github.com/SSujitX/redgres/commit/a3a4ed1820170e4d5c0881d23caf23bf0ad17cdd)** docs(installer): say that the application alone brings no password vault
+- **[a4ef91b8](https://github.com/SSujitX/redgres/commit/a4ef91b8745a892db044abf6567f8efea26468ce)** docs(network): names, ports and firewall as this release sets them; example.com for the domain of the owner
+- **[dfd5d958](https://github.com/SSujitX/redgres/commit/dfd5d95875ea39123e87ee140e9110d9a33289d8)** docs(data): where the secrets really are, and how the vault is used
+- **[394b41c4](https://github.com/SSujitX/redgres/commit/394b41c473cbb5fb5bdf27b601778bac256d735b)** docs(security): the rules once, the route contracts in API.md; all capabilities and all root units
+- **[91334ab1](https://github.com/SSujitX/redgres/commit/91334ab102d797defe369b48e3d1d1e73c0bb1e3)** docs(deployment): files, owners, ports and firewalls as the installer sets them
+- **[6a966f21](https://github.com/SSujitX/redgres/commit/6a966f21784e3fba26428a3f8d5fc1148d740f85)** docs(architecture): how it is built now; the contract of each route stays in API.md
+- **[f328fda5](https://github.com/SSujitX/redgres/commit/f328fda53de3dae0017eb5d8f3aa16ae1f5d33b1)** docs(configuration): every key is in use; the start checks and the owner command as they are
+- **[a1f6e729](https://github.com/SSujitX/redgres/commit/a1f6e7299986dc79979d68086515cc3b70e76810)** docs(api): what the routes do now, without the plans and the comparisons with the old program
+- **[d1c5585d](https://github.com/SSujitX/redgres/commit/d1c5585d4865f3e239dbcb654f1d720eb56dfbd5)** docs(adr): the lock of rpm is traced on AlmaLinux 10 too
+- **[95b87469](https://github.com/SSujitX/redgres/commit/95b87469756df8547e24d45446cc9a6334d97193)** docs(adr): why nothing comes between comparing and installing with dnf
+- **[5ff0aede](https://github.com/SSujitX/redgres/commit/5ff0aede1e0b8c60b458acbc70242b0927f94a3c)** docs(changelog): name what uninstalling no longer trusts
+- **[a3caaf10](https://github.com/SSujitX/redgres/commit/a3caaf107d8a783f02948fadc849c47306a2e909)** docs: names, links and folders that could get past the access job
+- **[a5ca1911](https://github.com/SSujitX/redgres/commit/a5ca19112d47e990da66acb5606dabe711a62dda)** docs: name Debian and AlmaLinux beside Ubuntu on the site and in the README
+- **[77ac7555](https://github.com/SSujitX/redgres/commit/77ac7555d4d64185a1bb58131f00713aa5262a0e)** docs: who reads the health and when, what Back opens again, high contrast, and fields on phones
+- **[126b2f82](https://github.com/SSujitX/redgres/commit/126b2f82b23d6da68bc95f422335eeb89e44d6c6)** docs: SELinux in enforcing mode was not tried on a real kernel
+- **[0bbcea96](https://github.com/SSujitX/redgres/commit/0bbcea9608a107d7e8911f1a83bf7bb3aa8dc293)** docs(installer): name the source of cloudflared on AlmaLinux with the other packages there
+- **[43ff414b](https://github.com/SSujitX/redgres/commit/43ff414b43de1bbb3f9c25e639844dfe353be2b6)** docs: Free up space, and the ways to a part of the server pages
+- **[b895b934](https://github.com/SSujitX/redgres/commit/b895b9344f2142021b877c1cd19d7d3cd622b0f2)** docs: closing never goes back, the hourly run, and the firewall
+- **[8d058192](https://github.com/SSujitX/redgres/commit/8d058192313e9f9b8d66cee0a11bb917e2450ae9)** docs: repair and make room on AlmaLinux
+- **[31a6972a](https://github.com/SSujitX/redgres/commit/31a6972a951660e207f050d8936869488a576e14)** docs(web): what else runs dnf
+- **[3c909042](https://github.com/SSujitX/redgres/commit/3c909042d035dc339afe790257549ffc436421fb)** docs: what API keys see since the live stats
+- **[f65e4f78](https://github.com/SSujitX/redgres/commit/f65e4f78508a81405f143dbe5b3ecf2f71427fba)** docs: how Redgres is laid out on AlmaLinux, and what is still open
+- **[a6340ceb](https://github.com/SSujitX/redgres/commit/a6340ceb6f6838b906ee3ca3ab52728123e89ef7)** docs: what the root job compares again, and what it refuses for ten minutes
+- **[566b3f98](https://github.com/SSujitX/redgres/commit/566b3f98df1b04fd62673d3e4cd960c2f7581596)** docs: access and logs on AlmaLinux
+- **[8958e4a7](https://github.com/SSujitX/redgres/commit/8958e4a7383816a61af54715a05bac3ebf20dbe2)** docs(adr): what dnf does differently, and what does not happen here
+- **[4815c040](https://github.com/SSujitX/redgres/commit/4815c040d0ef2b40d13750dfc7cd32c772beb6b1)** docs: say which rehearsals are still open
+- **[e0c0cf8f](https://github.com/SSujitX/redgres/commit/e0c0cf8f22aa3971241603428d297bfd5ba545f8)** docs: where PostgreSQL is opened, and what counts as another computer
+- **[50d89ba0](https://github.com/SSujitX/redgres/commit/50d89ba0459c366073648f0fcfff834a5b5177d4)** docs: name the page and the system as they are called
+- **[5867d497](https://github.com/SSujitX/redgres/commit/5867d4972275012d14cf77ca916317af8d65cd4c)** docs(web): show the commands that read the journal of Redgres
+- **[a80bd17f](https://github.com/SSujitX/redgres/commit/a80bd17f6340cc0eeb64b77f1c935c8dbcf8d5df)** docs: list the systems the full installation accepts
+- **[7a5df818](https://github.com/SSujitX/redgres/commit/7a5df818480ab0ab49439c4641e85c1d26dfdd99)** docs: record the merged server work, and which part is still open
+- **[46b55fc1](https://github.com/SSujitX/redgres/commit/46b55fc14da34f9cd59965d568adfcba603d2433)** docs(web): say "the system" where Ubuntu was only an example
+- **[4d174b47](https://github.com/SSujitX/redgres/commit/4d174b4788af81accefc6b6db734fd05a478c68d)** docs: say what the audit log keeps and how access ends
+- **[bff30290](https://github.com/SSujitX/redgres/commit/bff30290f43fdbc39c985f6d35bfcce72e6c032f)** docs: name the one meeting with logrotate that no lock covers
+- **[abef10af](https://github.com/SSujitX/redgres/commit/abef10af2de69cbba0ee5658bbe114ab62856847)** docs(access): say how long a change of addresses can take
+- **[f281ab13](https://github.com/SSujitX/redgres/commit/f281ab1309c0630424b68631177db9463fc4cd93)** docs: live stats and server care over HTTP
+- **[ca993c6e](https://github.com/SSujitX/redgres/commit/ca993c6e73beebbcb71850bcfeb024c71f767c0d)** docs: say what the journal of Redgres and the lock of logrotate hold
+- **[f853eb42](https://github.com/SSujitX/redgres/commit/f853eb42243191f1921d4950dbe76f2b7da08545)** docs: the root job for updates, clean-up and restarts
+- **[0e63b17b](https://github.com/SSujitX/redgres/commit/0e63b17b1a659f7683a90afd377d56ac34ed2202)** docs: the two pages of the server
+- **[813c14fb](https://github.com/SSujitX/redgres/commit/813c14fb4b09042a520a7496cc63dac7262dbfd9)** docs(web): explain the live stats, updates and clean-up
+- **[aef0e01d](https://github.com/SSujitX/redgres/commit/aef0e01de7347c1669e4f4c050bc111c0b7888ec)** docs: name the pages of the new menu, and what the tool pages show
+- **[96261c97](https://github.com/SSujitX/redgres/commit/96261c97b55e907ab71ef9b7964ebfb45b599bae)** docs: which folders are foreign to root, and where the files of pgAdmin are
+- **[69d033d1](https://github.com/SSujitX/redgres/commit/69d033d12384d8691d3c48a17b07c157ba9e5986)** docs: decide on which systems Redgres installs
+- **[712df40b](https://github.com/SSujitX/redgres/commit/712df40b613f5795039eeb3abfa3b1e838c70653)** docs: describe Settings and what the other pages still show
+- **[0c4c1032](https://github.com/SSujitX/redgres/commit/0c4c10323de815ab4a26a9c53739ddaa7f4b0a73)** docs: who opens the control state, and why not root
+- **[6040ef06](https://github.com/SSujitX/redgres/commit/6040ef06e9bebf48eba222b7b71ba5c8807ea015)** docs: say how PostgreSQL is opened, closed and closed by hand
+- **[1b32cf82](https://github.com/SSujitX/redgres/commit/1b32cf82e8aa34dd2b4611502daeaefa91bc3a89)** docs(deploy): say what terminal on does in the comment of the helpers
+- **[019f60e5](https://github.com/SSujitX/redgres/commit/019f60e5a09b77798fa10ae0c278ed03272d3807)** docs: say in the changelog where settings and tools stand now
+- **[e60da344](https://github.com/SSujitX/redgres/commit/e60da3443bbad439e3cd29459a594aa568b62861)** docs: one password for the console and the terminal
+- **[3ed97988](https://github.com/SSujitX/redgres/commit/3ed9798844617753c9db6d58be907bd9166607e8)** docs: describe the URLs of a ticket and access from other computers
+- **[77b58718](https://github.com/SSujitX/redgres/commit/77b58718badd50828b9e2335f91aa5a86853bd8d)** docs(web): say how other computers reach PostgreSQL, and test the switch
+- **[4062c571](https://github.com/SSujitX/redgres/commit/4062c571f14cd41145c0649b0c2fc9a14a4d123c)** docs: record how the logs are shortened and what the terminal asks for
+- **[083b0b4a](https://github.com/SSujitX/redgres/commit/083b0b4a4c1ed5439fd5ec8e03879d55c992847e)** docs(operations): say what is kept on the server and what to do when the disk is full
+- **[0593d44c](https://github.com/SSujitX/redgres/commit/0593d44c95d625c5afc03a694c5924558e746e6b)** docs: decide how much space logs and records may take
+- **[8cd78bd3](https://github.com/SSujitX/redgres/commit/8cd78bd3b32be1548b5924563fec8a2a3f5302d7)** docs: record the hardening, the redesign, the terminal, the logs, the API and MCP
+- **[6681aab9](https://github.com/SSujitX/redgres/commit/6681aab96bd5e26fbd5ba47a530f824b722c7b55)** docs: record the corrected key, log and page rules
+- **[cdadba83](https://github.com/SSujitX/redgres/commit/cdadba834223e624b394fbcefc21b08ac41fa14c)** docs: say how long a log line is searched for secrets and what counts as this server
+- **[e9366459](https://github.com/SSujitX/redgres/commit/e936645936503bc147b1ab90b3bdee40137f21b6)** docs: explain API keys, assistants and scripts in the console
+- **[11f206a0](https://github.com/SSujitX/redgres/commit/11f206a028d37199b4dcc221c3a9dc5d077a0cac)** docs: say when the list of commands covers the terminal
+- **[05ba7d9a](https://github.com/SSujitX/redgres/commit/05ba7d9a29419a3ea0d079bd487382458eeb6ff5)** docs: describe the reworked terminal, logs and documentation pages
+- **[732d1f23](https://github.com/SSujitX/redgres/commit/732d1f23426018511940fa7753efe6c165f24923)** docs: name the right copyright holder
+- **[d19fdd8c](https://github.com/SSujitX/redgres/commit/d19fdd8c1d1273511f5e03061fec17fd23c380db)** docs: describe API keys and the MCP server where they belong
+- **[ca80acd9](https://github.com/SSujitX/redgres/commit/ca80acd97b810008d32712466db5a0b15e2cfa72)** docs: state the API key contract exactly
+- **[9367e506](https://github.com/SSujitX/redgres/commit/9367e506f173658ed06392f8bf351d798f008e32)** docs: decide API keys and the MCP server
+- **[5c5f283a](https://github.com/SSujitX/redgres/commit/5c5f283a47dc7c86a9d7f3ee7700094f653d35f3)** docs: mention the terminal and the logs in the README and the checklists
+- **[8b058bf6](https://github.com/SSujitX/redgres/commit/8b058bf6ef8c90213dd61592a4d76088cb5a38e0)** docs: describe the terminal, the logs page and their root helpers where they belong
+- **[6b948c78](https://github.com/SSujitX/redgres/commit/6b948c78c3ec3f71c987784982bd1e3873ec12e3)** docs: say which backup sets are kept in addition
+- **[1ac76fe7](https://github.com/SSujitX/redgres/commit/1ac76fe7fb7c8d520c5e1f4ff4bc8697b6f1c59e)** docs: say what the API keeps about keys, sizes, backups and lost answers
+- **[0af7c376](https://github.com/SSujitX/redgres/commit/0af7c376744cd1c75f2725820e118bc71c058af1)** docs: describe the complete in-app documentation and its search
+- **[4d787e69](https://github.com/SSujitX/redgres/commit/4d787e69a7071716c89f66714bab3f425c29238e)** docs: correct ports, log files and paths to what this release does
+- **[74c3ebc5](https://github.com/SSujitX/redgres/commit/74c3ebc5151cec5a20be4c96bfa421d160b70c64)** docs: decide how the console gets a terminal and the server's logs
+- **[8d319e44](https://github.com/SSujitX/redgres/commit/8d319e44a9f0970580b5be8957169b9d664fd041)** docs: describe how rows are read as the project role
+- **[b516a8ce](https://github.com/SSujitX/redgres/commit/b516a8ceb3e8895b4d218622f932c7ab32ddac2d)** docs: describe data changes, the project role and the new layout
+- **[0eb7d0a8](https://github.com/SSujitX/redgres/commit/0eb7d0a8c8cdf0cd3ed569db9a1b355b8f897f60)** docs: describe the row change routes as built
+- **[b0cbafce](https://github.com/SSujitX/redgres/commit/b0cbafcecec48483815d72e7ec1e6ee481f2e7d8)** docs(ui): describe the redesigned interface
+- **[677fcc25](https://github.com/SSujitX/redgres/commit/677fcc25ff08b414aeb14f84983b374c58d26484)** docs(api): name the ticket button as the page does
+- **[97fec1b7](https://github.com/SSujitX/redgres/commit/97fec1b783903d57fa693edc61ac8e431c4d1753)** docs(security): describe the unprivileged tunnel connector
+- **[d85f2fe3](https://github.com/SSujitX/redgres/commit/d85f2fe36ddab29a3afe22ad8ba9559b28995956)** docs(backup): explain how a hostile dump is contained; test the sandbox
+- **[6e0a6f32](https://github.com/SSujitX/redgres/commit/6e0a6f326ff39280674e3bf395fbb07062bac8e0)** docs(backup): clarify two restore steps
+- **[5bbabf25](https://github.com/SSujitX/redgres/commit/5bbabf2531936d9c587e413ad90d2d742b710b2b)** docs(backup): describe the backup sets and add a restore runbook
+- **[41e93b80](https://github.com/SSujitX/redgres/commit/41e93b80a057e169d336d156ca2b4cd480f5b4aa)** docs(api): describe the backup status endpoint
+- **[0704355d](https://github.com/SSujitX/redgres/commit/0704355dddb67a4ca749177043bd6d556aaade05)** docs(changelog): describe the pending release
+- **[64f176fe](https://github.com/SSujitX/redgres/commit/64f176fe2633908ae72f884f26ae43951112ff8f)** docs(site): install as root so the clone passes the trust checks
+- **[5ed20c68](https://github.com/SSujitX/redgres/commit/5ed20c68811eac5a64cec1bcb0cc28d32b11a32d)** docs(deploy): describe resume, repair, Redis users and uninstall scope
+- **[212e3ef7](https://github.com/SSujitX/redgres/commit/212e3ef7d86627ea9e3e0f22b079f29484d90d71)** docs(postgres): describe clone, recovery, locks, bounds and drop gate as built
+- **[f9f71652](https://github.com/SSujitX/redgres/commit/f9f71652ae66008b9ecf0f2043b6f0a2ce9019eb)** docs(ui): describe page addresses, session expiry and domain notices
+- **[c6d806dd](https://github.com/SSujitX/redgres/commit/c6d806dd16666250a8388bfdafa3f7b9228e0aac)** docs(domain): match API, network and security docs to the domain flow
+
+**Build and release (15)**
+
+- **[74232dc2](https://github.com/SSujitX/redgres/commit/74232dc2ea2035b53a5a13799609aece08282927)** ci: the virtual machines start by hand only
+- **[1af521f6](https://github.com/SSujitX/redgres/commit/1af521f63272e97b096be3644df6b24012073add)** ci: rehearse the installation on seven real virtual machines
+- **[01e71174](https://github.com/SSujitX/redgres/commit/01e71174539dc99b013ac6201b594787a569c67b)** style(site): the pictures end between two parts, never inside one
+- **[df06ccd5](https://github.com/SSujitX/redgres/commit/df06ccd56b7fbe6b394ae51f5969c038d23a3a19)** style(site): no picture ends in the middle of a line
+- **[1925d3ed](https://github.com/SSujitX/redgres/commit/1925d3edea1c442e83c4f517c77c81f1e57ee0c8)** ci(release): the comment names where the notes come from
+- **[06cab1b7](https://github.com/SSujitX/redgres/commit/06cab1b7fa48b44d80c07bf9b90d7e1bdd283a38)** ci: name the made-up test values that the secret scan finds
+- **[826076f7](https://github.com/SSujitX/redgres/commit/826076f749dbc27fed14aa2c5ffc997714d30317)** chore: the frontend rule names what the app uses; no real domain in a test
+- **[f497a97d](https://github.com/SSujitX/redgres/commit/f497a97d2c9dace5949b2a3d0a9c05368a3384f5)** style(site): drop a rule nothing uses
+- **[63fec683](https://github.com/SSujitX/redgres/commit/63fec683eec0beef09f7d694fb15c9242a9f0740)** ci(release): the notes of a release are its section in the changelog
+- **[9d7ff303](https://github.com/SSujitX/redgres/commit/9d7ff3031ecc08640a015a6c4497263ccdd170d6)** style(web): give both notices on Health and backups the same distance
+- **[a9a3d6c9](https://github.com/SSujitX/redgres/commit/a9a3d6c9b1e04668d8b48fe1d090ecc23a6dfbca)** style(web): give pgAdmin and Redis Insight their own marks everywhere
+- **[52b6527e](https://github.com/SSujitX/redgres/commit/52b6527efb8373248e96a9f30b4eac76b9f001e9)** build: use Go 1.27.5
+- **[10b4e183](https://github.com/SSujitX/redgres/commit/10b4e1833e8cd252cc9d5de28232ec667a3269f3)** chore(web): ignore the TypeScript build cache
+- **[8f033106](https://github.com/SSujitX/redgres/commit/8f0331063b2b86b20116631650364acde51413f5)** ci(release): require the live PostgreSQL and Redis tests
+- **[97ace650](https://github.com/SSujitX/redgres/commit/97ace650c18ff4f44d4b39614e6215cc7807f2ff)** ci(release): gate publishing on tests and pin actions to commits
+
+**Other (2)**
+
+- **[b52ba404](https://github.com/SSujitX/redgres/commit/b52ba4046cccb5d394e814e9eaeb16a8b3ef9978)** wip: one sentence and one button for what could not be loaded
+- **[087d65a0](https://github.com/SSujitX/redgres/commit/087d65a093d992190377fc943814230bc4adcd10)** wip: the memory waits alone, and the state says for how long
+
+**[Compare the code](https://github.com/SSujitX/redgres/compare/v1.2.3...v1.3.0)**
+
+</details>
+
+---
+
+### Install
+
+Everything on a new server:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash
+```
+
+Update a server that has Redgres:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/upgrade.sh | sudo bash
+```
+
+[All releases](https://redgres.com/changelog/) · `redgres_1.3.0_linux_amd64.tar.gz` and `SHA256SUMS` are below.
