@@ -2105,7 +2105,9 @@ UNINSTALL_LOG=''
 UNINSTALL_OUT=1
 UNINSTALL_IN=0
 # In front of the commands that are printed. A minimal Debian has no sudo.
-UNINSTALL_AGAIN="curl -fsSL ${REDGRES_UNINSTALL_URL} | sudo bash"
+UNINSTALL_SUDO='sudo '
+command -v sudo >/dev/null 2>&1 || UNINSTALL_SUDO=''
+UNINSTALL_AGAIN="curl -fsSL ${REDGRES_UNINSTALL_URL} | ${UNINSTALL_SUDO}bash"
 [[ "$#" -eq 0 ]] || UNINSTALL_AGAIN+=" -s -- $*"
 UNINSTALL_TMP="$(mktemp -d /tmp/redgres-uninstall-log.XXXXXX)" || { printf 'Error: /tmp cannot be written. Nothing was changed.\n' >&2; exit 1; }
 DOMAIN_SNAPSHOT="${UNINSTALL_TMP}/domain"
@@ -3577,7 +3579,7 @@ elif ! ui_open; then
     UNINSTALL_OUT=2 UNINSTALL_STAGE=told
     redgres_uninstall_say 'Nothing was changed: there is no terminal to ask in.'
     redgres_uninstall_say 'To remove Redgres with its databases without a question, add -y:'
-    redgres_uninstall_say_command "curl -fsSL ${REDGRES_UNINSTALL_URL} | sudo bash -s -- -y"
+    redgres_uninstall_say_command "curl -fsSL ${REDGRES_UNINSTALL_URL} | ${UNINSTALL_SUDO}bash -s -- -y"
     redgres_uninstall_say 'To keep the databases, add -y --app-only. To see first what would go, add --list.'
     exit 1
   fi
@@ -3694,11 +3696,11 @@ show_what_stays() {
   if [[ "${UNINSTALL_DOCKER}" == old ]]; then
     unneeded="$(redgres_uninstall_docker_packages)"
     redgres_uninstall_say "If nobody else needs Docker, this removes it. Read the lists before you agree:"
-    redgres_uninstall_say_command "sudo ${again} ${unneeded//$'\n'/ } && sudo ${again%% *} autoremove"
+    redgres_uninstall_say_command "${UNINSTALL_SUDO}${again} ${unneeded//$'\n'/ } && ${UNINSTALL_SUDO}${again%% *} autoremove"
   elif [[ "${UNINSTALL_DOCKER}" == @(used|silent) ]]; then
     unneeded="$(redgres_uninstall_docker_packages)"
     redgres_uninstall_say 'When nobody needs Docker any more:'
-    redgres_uninstall_say_command "sudo ${again} ${unneeded//$'\n'/ } && sudo ${again%% *} autoremove"
+    redgres_uninstall_say_command "${UNINSTALL_SUDO}${again} ${unneeded//$'\n'/ } && ${UNINSTALL_SUDO}${again%% *} autoremove"
   fi
   if command -v ss >/dev/null 2>&1; then
     busy="$(ss -tlnH 2>/dev/null | awk '{print $4}' | grep -oE ':(8790|8989|5432|6380|6432|5540|5050)$' | tr -d ':' | sort -un | tr '\n' ' ' || true)"
@@ -3737,7 +3739,7 @@ show_console_end() {
     redgres_uninstall_say 'Other computers can still connect to PostgreSQL. How to close it by hand is in docs/OPERATIONS.md, "PostgreSQL for other computers".' "${UI_WARN:-}"
   fi
   redgres_uninstall_say 'To install the console again, with the same data:'
-  redgres_uninstall_say_command "curl -fsSL ${REDGRES_UNINSTALL_URL%/*}/install.sh | sudo bash -s -- --app-only"
+  redgres_uninstall_say_command "curl -fsSL ${REDGRES_UNINSTALL_URL%/*}/install.sh | ${UNINSTALL_SUDO}bash -s -- --app-only"
 }
 
 redgres_uninstall_say

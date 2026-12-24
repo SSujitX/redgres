@@ -170,7 +170,7 @@ esac
 exit 0
 FAKE
 chmod +x "${fake}/fake"
-for name in pg_lsclusters pg_dropcluster pg_ctlcluster setsid setpriv pgrep dpkg-query dpkg apt-get docker systemctl id getent userdel groupdel hostnamectl ip iptables ip6tables ctr apt-mark ufw firewall-cmd firewall-offline-cmd ss curl certbot; do
+for name in pg_lsclusters pg_dropcluster pg_ctlcluster setsid setpriv pgrep dpkg-query dpkg apt-get docker systemctl id getent userdel groupdel hostnamectl ip iptables ip6tables ctr apt-mark ufw firewall-cmd firewall-offline-cmd ss curl certbot sudo; do
   ln -s fake "${fake}/${name}"
 done
 ln -s fake "${fake}/rpm"
