@@ -610,6 +610,7 @@ redgres_recover_unfinished() {
   local file="${REDGRES_OPT_ROOT}/.unfinished" link previous='' backup='' dest=''
   REDGRES_UNFINISHED=0
   [[ -f "${file}" ]] || return 0
+  /usr/bin/rm -rf -- "${REDGRES_OPT_ROOT}/releases"/.incoming.*
   link="$(redgres_opt_current_link)"
   { IFS= read -r previous; IFS= read -r backup; IFS= read -r dest; } <"${file}" || true
   if redgres_probe_healthz 15; then
