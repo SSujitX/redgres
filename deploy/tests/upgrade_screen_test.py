@@ -274,6 +274,17 @@ def the_last_steps_fail(server):
     assert "was not installed" not in t.everything() and "as before" not in t.everything() and server.version() == "1.4.1", t.everything()
 
 
+def the_last_steps_fail_and_it_does_not_answer(server):
+    server.write("ends-badly", "Terminal: the socket did not start\n")
+    server.write("down", "")
+    t = server.start()
+    status = t.finish()
+    save(t, "no-answer")
+    text = t.everything()
+    assert status == 1 and re.search(r"  ✗ 1\.4\.1 is installed, but it does not answer +\d+s", text), text
+    assert "Redgres does not answer now." in text and "1.4.1 runs" not in text and "was not installed" not in text, text
+
+
 def the_log_is_no_link(server):
     os.makedirs(server.root + "/var/lib/redgres-install", 0o755)
     server.write("target", "keep\n")
@@ -297,7 +308,7 @@ CASES = [
     (an_older_clone_installed_it, {"installed": "1.4.1"}), (the_last_one_was_cut_off, {"installed": "1.4.1"}),
     (it_does_not_start, {}), (ctrl_c_while_it_installs, {}), (ctrl_c_while_it_downloads, {}), (no_network, {}), (another_download, {}),
     (read_by_a_program, {}), (all_of_it, {}), (narrow_and_without_colours, {}), (the_log_is_no_link, {}),
-    (the_last_steps_fail, {}), (the_folder_of_the_log_is_a_link, {}),
+    (the_last_steps_fail, {}), (the_last_steps_fail_and_it_does_not_answer, {}), (the_folder_of_the_log_is_a_link, {}),
 ]
 
 

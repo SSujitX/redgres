@@ -88,7 +88,12 @@ echo "chown $*" >>"${R}/calls"
 FAKE
 cat >"${work}/bin/ip" <<'FAKE'
 #!/bin/sh
-[ "$*" != '-o addr show scope global' ] || echo '2: eth0    inet 203.0.113.10/24 brd 203.0.113.255 scope global eth0'
+case "$*" in
+  '-o addr show scope global') echo '2: eth0    inet 203.0.113.10/24 brd 203.0.113.255 scope global eth0' ;;
+  'route get 127.'* | 'route get ::1' | 'route get 203.0.113.10') echo "local $3 dev lo src $3 uid 0" ;;
+  'route get 2001:db8:dead:'*) echo 'RTNETLINK answers: Network is unreachable' >&2 && exit 2 ;;
+  'route get '*) echo "$3 via 203.0.113.1 dev eth0 src 203.0.113.10 uid 0" ;;
+esac
 FAKE
 cat >"${work}/bin/findmnt" <<'FAKE'
 #!/bin/sh
@@ -102,6 +107,7 @@ printf '%s\n' "$*" >"${R}/unit"
 while [[ "$1" == -* ]]; do
   if [[ "$1" == -p ]]; then
     [[ "$2" != BindReadOnlyPaths=*:/mnt ]] || { from="${2#*=}" && ln -sfn "${from%:/mnt}" "${R}/mnt"; }
+    [[ "$2" != BindReadOnlyPaths=*/etc/resolv.conf ]] || { from="${2#*=}" && cat "${from%%:*}" >"${R}/build-names"; }
     shift
   fi
   shift
@@ -1036,18 +1042,22 @@ check 'it fetches that commit, and the tools from their makers' test "$(grep '^c
 https://go.dev/dl/go${go_version}.linux-amd64.tar.gz
 https://nodejs.org/dist/v${node_version}/node-v${node_version}-linux-x64.tar.gz"
 check 'without a screen each step is a line' all 'printed "Building: the web pages"' 'printed "This is code that no release has yet."' '! grep -q $'"'\\033'"' "${R}/out"'
-for property in DynamicUser=yes PrivateTmp=yes NoNewPrivileges=yes 'CapabilityBoundingSet= ' ProtectSystem=strict ProtectHome=yes IPAddressDeny=localhost IPAddressDeny=172.16.0.0/12 IPAddressDeny=fc00::/7 IPAddressDeny=203.0.113.10 \
+for property in DynamicUser=yes PrivateTmp=yes NoNewPrivileges=yes 'CapabilityBoundingSet= ' ProtectSystem=strict ProtectHome=yes IPAddressDeny=localhost IPAddressDeny=172.16.0.0/12 IPAddressDeny=fc00::/7 IPAddressDeny=203.0.113.10 IPAddressDeny=168.63.129.16 \
   IPAddressAllow=192.0.2.53 IPAddressAllow=2001:db8::53 'RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK' SystemCallArchitectures=native KillSignal=SIGKILL; do
   check "the build has no rights: ${property}" grep -Fq -- "-p ${property}" "${R}/unit"
 done
 check 'the build has its own home, only the tools that came along, and can read its folder' all \
   'grep -qx "HOME=${R}/var/tmp/home" "${R}/build-env"' 'grep -qx "GOTOOLCHAIN=local" "${R}/build-env"' '! grep -q "SUDO_USER" "${R}/build-env"' \
   'grep -qx "${R}/var/tmp/source" "${R}/build-env"' '[[ "$(cat "${R}/build-folder")" == "644 755 " ]]'
-check 'it does not reach the address of the server that answers for its names' all '! grep -q "Allow=127" "${R}/unit"' 'grep -Fq -- "-p BindReadOnlyPaths=${R}/run/systemd/resolve/resolv.conf:${R}/etc/resolv.conf" "${R}/unit"'
+check 'it does not reach the address of the server that answers for its names' all '! grep -q "Allow=127" "${R}/unit"' '[[ "$(cat "${R}/build-names")" == "nameserver 192.0.2.53
+nameserver 2001:db8::53" ]]'
 new_server dev-older
-printf 'nameserver 127.0.0.1\n' >"${R}/etc/resolv.conf"
+printf 'nameserver %s\n' 169.254.169.254 127.0.0.1 127.1 ::1 203.0.113.10 fe80::1%eth0 FE80::1 168.63.129.16 ::ffff:169.254.169.254 2852039166 2001:db8:dead::1 >"${R}/etc/resolv.conf"
 install_dev --yes --commit "${older}"
-check 'a name server without anything behind it stays open' all 'grep -Fq -- "-p IPAddressAllow=127.0.0.1" "${R}/unit"' '! grep -q "resolv.conf" "${R}/unit"'
+check 'a name server that is this server, or that of a cloud, is not opened: the build asks others' all \
+  '[[ "$(grep -o "IPAddressAllow=[^ ]*" "${R}/unit" | tr "\n" " ")" == "IPAddressAllow=1.1.1.1 IPAddressAllow=8.8.8.8 " ]]' \
+  '[[ "$(cat "${R}/build-names")" == "nameserver 1.1.1.1
+nameserver 8.8.8.8" ]]'
 check '--commit takes another commit of master' started_with "--yes --release-tarball WORK/redgres_0.0.0-dev.${older:0:8}_linux_amd64.tar.gz"
 
 new_server dev-stranger

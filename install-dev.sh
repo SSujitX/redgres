@@ -2489,38 +2489,57 @@ cat SHA256SUMS "redgres_$2_linux_amd64.tar.gz" >&3
 BUILD
 }
 
+# The name servers of the build. systemd opens an address with all its ports, so none is this
+# server itself, or the link-local address where a cloud tells a server its secrets (Azure has
+# another one for that). Prints one a line.
+redgres_build_name_servers() {
+  local file=/etc/resolv.conf server found=0
+  # Behind the address of systemd-resolved are the real ones.
+  if grep -qs '^nameserver 127\.0\.0\.5[34]' "${file}"; then
+    file=/run/systemd/resolve/resolv.conf
+  fi
+  while read -r server; do
+    case "${server,,}" in
+      169.254.* | fe[89ab]* | 168.63.129.16) continue ;;
+    esac
+    [[ "${server}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ || "${server}" =~ ^[0-9A-Fa-f]*:[0-9A-Fa-f:]+$ ]] || continue
+    [[ "$(ip route get "${server}" 2>/dev/null)" =~ ^[0-9A-Fa-f] ]] || continue
+    printf '%s\n' "${server}"
+    found=1
+  done < <(awk '$1 == "nameserver" { print $2 }' "${file}" 2>/dev/null)
+  ((found == 1)) || printf '%s\n' 1.1.1.1 8.8.8.8
+}
+
 # The build runs the code of some hundred packages of npm and Go. So it gets an account that
 # systemd makes for this one unit, without rights, without a way to more, without a view of
 # what belongs to others, and with the internet but not the services of this server, of its
-# containers or of a private network. All its programs end with the unit. What it says and what it built come out through
-# two files that root made: root never opens a folder of that account (ADR-022).
+# containers or of a private network. All its programs end with the unit. What it says and
+# what it built come out through two files that root made: root never opens a folder of that
+# account (ADR-022).
 # PrivateTmp has to be named: without it a newer systemd puts /var/tmp into memory.
 redgres_start_build() {
-  local property server resolv=/etc/resolv.conf
+  local property server
   local -a properties=()
   for property in DynamicUser=yes PrivateTmp=yes NoNewPrivileges=yes CapabilityBoundingSet= \
     ProtectSystem=strict ProtectHome=yes PrivateDevices=yes ProtectProc=invisible ProtectControlGroups=yes \
     ProtectKernelTunables=yes ProtectKernelModules=yes ProtectKernelLogs=yes ProtectHostname=yes ProtectClock=yes \
     RestrictNamespaces=yes RestrictSUIDSGID=yes RestrictRealtime=yes LockPersonality=yes \
     "RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK" SystemCallArchitectures=native \
-    "BindReadOnlyPaths=${WORKDIR}/build:/mnt" WorkingDirectory=/var/tmp \
+    "BindReadOnlyPaths=${WORKDIR}/build:/mnt" "BindReadOnlyPaths=${WORKDIR}/resolv.conf:/etc/resolv.conf" WorkingDirectory=/var/tmp \
     IPAddressDeny=localhost IPAddressDeny=link-local IPAddressDeny=10.0.0.0/8 IPAddressDeny=172.16.0.0/12 \
-    IPAddressDeny=192.168.0.0/16 IPAddressDeny=100.64.0.0/10 IPAddressDeny=fc00::/7 \
+    IPAddressDeny=192.168.0.0/16 IPAddressDeny=100.64.0.0/10 IPAddressDeny=fc00::/7 IPAddressDeny=168.63.129.16 \
     KillSignal=SIGKILL RuntimeMaxSec=3600 LimitFSIZE=2G OOMScoreAdjust=1000; do
     properties+=(-p "${property}")
   done
   while read -r server; do
     properties+=(-p "IPAddressDeny=${server}")
   done < <(ip -o addr show scope global 2>/dev/null | awk '{ sub(/\/.*/, "", $4); print $4 }')
-  # An address that is open is open on every port. So the build asks the name servers behind
-  # 127.0.0.53, not that address of this server.
-  if grep -qs '^nameserver 127\.0\.0\.5[34]' "${resolv}" && grep -qs '^nameserver ' /run/systemd/resolve/resolv.conf; then
-    resolv=/run/systemd/resolve/resolv.conf
-    properties+=(-p "BindReadOnlyPaths=${resolv}:/etc/resolv.conf")
-  fi
+  : >"${WORKDIR}/resolv.conf"
+  chmod 644 "${WORKDIR}/resolv.conf"
   while read -r server; do
     properties+=(-p "IPAddressAllow=${server}")
-  done < <(awk '$1 == "nameserver" && $2 ~ /^[0-9A-Fa-f:.]+$/ { print $2 }' "${resolv}" 2>/dev/null)
+    printf 'nameserver %s\n' "${server}" >>"${WORKDIR}/resolv.conf"
+  done < <(redgres_build_name_servers)
   : | tee "${WORKDIR}/built" >"${WORKDIR}/build.log"
   UNIT="redgres-build-$$.service"
   systemd-run --quiet --pipe --wait --collect --unit="${UNIT}" "${properties[@]}" \

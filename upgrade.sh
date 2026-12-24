@@ -1681,10 +1681,16 @@ written="/proc/$$/fd/${LOG_FD}"
 
 if [[ "${rc}" -ne 0 ]]; then
   now="$(redgres_installed_now)"
+  answers=1
+  redgres_spin 'Asking Redgres whether it runs'
+  redgres_wait_for_healthz "${HEALTHZ}" 10 || answers=0
+  redgres_spin_end
   # The new version runs already when what comes after it fails, such as the daily backup.
-  if [[ "${now}" == "${VERSION}" && "${FORMER}" != "${VERSION}" ]]; then
+  if [[ "${now}" == "${VERSION}" && "${FORMER}" != "${VERSION}" && "${answers}" -eq 1 ]]; then
     printf '\n%s\n\n' "$(redgres_look_line '!' "${LOOK_WARN}" "${VERSION} runs, but not everything is set up" "${took}")"
     ending='Run the same command again: it adds the rest.'
+  elif [[ "${now}" == "${VERSION}" && "${FORMER}" != "${VERSION}" ]]; then
+    printf '\n%s\n\n' "$(redgres_look_line "${LOOK_NO}" "${LOOK_BAD}" "${VERSION} is installed, but it does not answer" "${took}")"
   else
     printf '\n%s\n\n' "$(redgres_look_line "${LOOK_NO}" "${LOOK_BAD}" "${VERSION} was not installed" "${took}")"
     ending="Redgres $(redgres_plain "${now:-}") runs, as before. Correct the problem above, then run the same command again."
@@ -1695,7 +1701,7 @@ if [[ "${rc}" -ne 0 ]]; then
     done
     printf '\n'
   fi
-  if redgres_wait_for_healthz "${HEALTHZ}" 10; then
+  if [[ "${answers}" -eq 1 ]]; then
     redgres_look_text "${ending}"
   else
     redgres_look_text 'Redgres does not answer now. Correct the problem above, then run the same command again. PostgreSQL and Redis were not touched.'
