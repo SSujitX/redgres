@@ -5,8 +5,6 @@ name: Install on virtual machines
 
 on:
   workflow_dispatch:
-  push:
-    branches: [vm-rehearsal]
 
 permissions:
   contents: read
