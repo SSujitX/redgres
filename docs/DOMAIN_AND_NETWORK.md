@@ -20,13 +20,39 @@ Never publish Redis itself as `redis.example.com`: that name is for Redis Insigh
 
 ### Browser applications
 
-- Bind origins to `127.0.0.1` only, except the self-closing first-run bootstrap ([ADR-012](decisions/ADR-012-ui-bootstrap.md)).
+- Bind origins to `127.0.0.1` only, except [the setup address](#the-setup-address) of the console.
 - Publish through one remotely managed Cloudflare Tunnel with multiple hostname-to-service routes.
 - Require Cloudflare Access policies for every administration hostname.
 - Keep application authentication even behind Access; Cloudflare is an outer control, not the only login.
 - Trust `CF-Connecting-IP` only from a connection of this server itself ([SECURITY.md](SECURITY.md)); no other forwarding header counts.
 
-**First-run bootstrap ([ADR-012](decisions/ADR-012-ui-bootstrap.md)):** the Redgres console alone gets a temporary `0.0.0.0:8989` listener, source-restricted to the operator's IP. Domain & Network apply leaves bootstrap open under Access deny-by-default; the operator adds an Access allow email, confirms in **Close the setup address** that the console hostname is reachable through Tunnel + Access, then Redgres closes the listener and a root helper removes the firewall rule. pgAdmin and Redis Insight never get a public listener.
+### The setup address
+
+`http://ADDRESS:8989` is the console of a new server before it has a domain: a second listener of Redgres on `0.0.0.0:8989`, over plain HTTP ([ADR-012](decisions/ADR-012-ui-bootstrap.md), [ADR-024](decisions/ADR-024-setup-address-until-the-domain-works.md)). pgAdmin and Redis Insight never get one.
+
+**Who can open it.** Only the addresses in `REDGRES_BOOTSTRAP_ALLOW_FROM`. The installer enters the one address that the owner installed from. Redgres checks it itself, so this also holds without a firewall. Where there is one, the installer adds a rule for the address. When the installer does not know the address, nobody can open port 8989 from another computer, and the first page opens through SSH. An empty list lets everybody in; the installer does not leave it empty.
+
+**When it closes.** For good, as soon as one of these happens:
+
+- The owner signs in at the console's own address, through the tunnel, after **Allow these people** (with manual DNS: **Access configured manually**). Then it closes by itself.
+- The owner closes it by hand, in the step **Close the setup address** on **Domain & Network**. This is needed only when the way to the console is not a Cloudflare Tunnel, or when closing by itself failed.
+- A time limit is over, if there is one.
+
+**The time limit.** There is none while only chosen addresses can open it: every entry in `REDGRES_BOOTSTRAP_ALLOW_FROM` is a single address or a small network, IPv4 `/24` or longer, IPv6 `/64` or longer. Then it stays open, also after a restart. When the list is empty or one entry is larger, it closes 30 minutes after the service started. `REDGRES_BOOTSTRAP_TTL` sets another limit, and that one always counts.
+
+Closing writes `bootstrap.closed` next to the control state, so no restart opens the port again, and a root helper removes every firewall rule for it.
+
+**It is not encrypted.** Whoever can listen on the way reads every password that is typed or shown there. The console says so on that address. Set up the domain first, and change the owner password when it works.
+
+**It does not open any more?** Then it has closed, or the internet address of the owner has changed. The way through SSH always works, with `http://127.0.0.1:8790` in the browser:
+
+```bash
+ssh -L 8790:127.0.0.1:8790 root@SERVER
+```
+
+When `/var/lib/redgres/bootstrap.closed` exists, it has closed, and no setting opens it again. If not, let the new address in: put it into `REDGRES_BOOTSTRAP_ALLOW_FROM` in `/etc/redgres/redgres.env`, run `systemctl restart redgres`, and allow it in the firewall if one is on. A server of 1.3.0 or older closed its port 30 minutes after the start.
+
+**To close it without a domain**, put `REDGRES_BOOTSTRAP_TTL=1m` into the same file and restart. One minute later it is closed for good, and SSH is the way in.
 
 ### PostgreSQL
 
@@ -43,9 +69,9 @@ Never publish Redis itself as `redis.example.com`: that name is for Redis Insigh
 
 ## Public inbound ports
 
-A fresh server has only `22/tcp`, and `8989/tcp` for the address of the owner during the first setup. `5432/tcp` and `6432/tcp` follow when the owner opens them. No other port of Redgres is ever open to other computers. Limit SSH to known addresses where possible, with keys and without passwords.
+A fresh server has only `22/tcp`, and `8989/tcp` for the address of the owner until the domain works ([the setup address](#the-setup-address)). `5432/tcp` and `6432/tcp` follow when the owner opens them. No other port of Redgres is ever open to other computers. Limit SSH to known addresses where possible, with keys and without passwords.
 
-HTTP UI origin ports must not appear in public firewall allow rules or bind to `0.0.0.0`/`::`, except the temporary, source-restricted, self-closing Redgres bootstrap on `8989` ([ADR-012](decisions/ADR-012-ui-bootstrap.md)).
+HTTP UI origin ports must not appear in public firewall allow rules or bind to `0.0.0.0`/`::`, except [the setup address](#the-setup-address) on `8989`.
 
 ## DNS/TLS ownership
 
@@ -60,12 +86,12 @@ HTTP UI origin ports must not appear in public firewall allow rules or bind to `
 
 The **Domain & Network** page implements token-first Cloudflare apply or manual DNS instructions:
 
-1. **Cloudflare path:** choose API token (paste once) or OAuth (only after the live console hostname). API token apply `{zone, origin_ip, hostnames}` creates the tunnel, proxied CNAME, grey-cloud db/rs **A or AAAA**, and deny-by-default Access apps; durably saves the deployment, then queues Let's Encrypt for db/rs. A preflight reports DNS records and Access apps that Redgres did not create before any change; they are replaced only with `replace_existing`. TLS reuses a valid matching canonical or suffixed Certbot lineage before ACME, persists host-bound cooldowns, transactionally applies PostgreSQL/PgBouncer certificates, and ignores unrelated renewals. `rs` remains `certificate_prepared` until Redis TLS is actually applied. Disconnect is retryable/acknowledged, removes the root renewal credential, and preserves lineage/cooldown. A leftover tunnel named `redgres-{console}` with status `inactive` or `down` and no connections is replaced; a healthy/connected tunnel conflicts. A later TLS issue runs in the background and is followed through GET `/domain`. Access allow emails → operator confirms console reachable → bootstrap closes. The wizard does not ask for OAuth after an API-token apply.
-2. **Manual DNS path:** apply with `dns_provider:manual` returns operator instructions; `POST /manual/confirm-access` attests Access configured manually; `POST /manual/verify` checks public DNS for db/rs; then confirm-reachable closes bootstrap.
+1. **Cloudflare path:** choose API token (paste once) or OAuth (only after the live console hostname). API token apply `{zone, origin_ip, hostnames}` creates the tunnel, proxied CNAME, grey-cloud db/rs **A or AAAA**, and deny-by-default Access apps; durably saves the deployment, then queues Let's Encrypt for db/rs. A preflight reports DNS records and Access apps that Redgres did not create before any change; they are replaced only with `replace_existing`. TLS reuses a valid matching canonical or suffixed Certbot lineage before ACME, persists host-bound cooldowns, transactionally applies PostgreSQL/PgBouncer certificates, and ignores unrelated renewals. `rs` remains `certificate_prepared` until Redis TLS is actually applied. Disconnect is retryable/acknowledged, removes the root renewal credential, and preserves lineage/cooldown. A leftover tunnel named `redgres-{console}` with status `inactive` or `down` and no connections is replaced; a healthy/connected tunnel conflicts. A later TLS issue runs in the background and is followed through GET `/domain`. Access allow emails → the owner signs in at the console's host name → [the setup address](#the-setup-address) closes. The wizard does not ask for OAuth after an API-token apply.
+2. **Manual DNS path:** apply with `dns_provider:manual` returns operator instructions; `POST /manual/confirm-access` attests Access configured manually; `POST /manual/verify` checks public DNS for db/rs. The setup address closes as on the Cloudflare path.
 
-Confirm-reachable is operator attestation only (no server-side HTTP probe) per [ADR-013](decisions/ADR-013-confirm-reachable-attestation.md). Live acceptance: [agents/OPS-009-LIVE-ACCEPTANCE.md](agents/OPS-009-LIVE-ACCEPTANCE.md).
+Redgres never tests the console's host name from the server ([ADR-013](decisions/ADR-013-confirm-reachable-attestation.md)). The proof is the owner's sign-in there, or the owner's word on the button. Live acceptance: [agents/OPS-009-LIVE-ACCEPTANCE.md](agents/OPS-009-LIVE-ACCEPTANCE.md).
 
-Wizard secrets stay server-side (`0600` under `/var/lib/redgres/secrets`); never SQLite, browser storage, logs, or audit. The installer writes the path keys in `redgres.env`; the files are created when the owner pastes a token or apply writes the tunnel token. Token-first apply (bootstrap host is not a valid OAuth callback); OAuth runs on the live console hostname. Capability is `platform.network`. Disconnect deletes only wizard-created tunnel/DNS/Access objects. Bootstrap closes on confirm-reachable success, with a 30-minute hard-cap timer. Mutations: session + CSRF + origin + audit allow-list. Store token uses the same CSRF path as other mutations; a stale header (`CSRF token is invalid`) is recovered by one `/session` refresh and retry. A missing token-file path is `400`, not CSRF.
+Wizard secrets stay server-side (`0600` under `/var/lib/redgres/secrets`); never SQLite, browser storage, logs, or audit. The installer writes the path keys in `redgres.env`; the files are created when the owner pastes a token or apply writes the tunnel token. Token-first apply (bootstrap host is not a valid OAuth callback); OAuth runs on the live console hostname. Capability is `platform.network`. Disconnect deletes only wizard-created tunnel/DNS/Access objects. Mutations: session + CSRF + origin + audit allow-list. Store token uses the same CSRF path as other mutations; a stale header (`CSRF token is invalid`) is recovered by one `/session` refresh and retry. A missing token-file path is `400`, not CSRF.
 
 Apply uses the API token file for bootstrap and reuses it for Access and certbot DNS-01. Steady-state Cloudflare mutations use OAuth only when the owner later connects OAuth (`resolveCloudflareBearer`). The OAuth callback is a GET bound to the starting browser and session by a callback-only cookie, state and PKCE; it needs no session cookie or CSRF header. See [API.md](API.md) and [CONFIGURATION.md](CONFIGURATION.md).
 

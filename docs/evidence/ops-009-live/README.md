@@ -18,7 +18,7 @@ Store **redacted** operator evidence here after running [OPS-009-LIVE-ACCEPTANCE
 | G3 cloudflared + console | | ☐ |
 | G4 OAuth connect | | ☐ |
 | G5 certbot (CF path only) | | ☐ |
-| G6 confirm-reachable + UFW | | ☐ |
+| G6 setup address closed + UFW | | ☐ |
 | G7 Playwright e2e | CI run link | ☐ |
 | G8 Security sign-off | | ☐ |
 | G9 Disconnect + Complete | | ☐ |

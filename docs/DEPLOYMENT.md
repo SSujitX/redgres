@@ -94,13 +94,13 @@ SELinux stays enforcing. Redgres sets no rule and no exception: its files have t
 
 | Service | Manager | Bind/listener |
 |---|---|---|
-| Redgres | systemd | `127.0.0.1:8790`; `0.0.0.0:8989` during the first setup only |
+| Redgres | systemd | `127.0.0.1:8790`; `0.0.0.0:8989` until the domain works ([the setup address](DOMAIN_AND_NETWORK.md#the-setup-address)) |
 | Doors to the expert tools | inside Redgres | `127.0.0.1:5050` (pgAdmin), `127.0.0.1:5540` (Redis Insight) |
 | Terminal and Logs helpers | systemd, started on demand as root | Unix sockets in `/run`, no network port |
 | Limit for the server logs (`redgres-logs-tidy`) | systemd timer and path unit, as root | none |
 | Updates, clean-up and restarts from the console (`redgres-care`) | systemd path unit, timer and start of the server, as root | none; asks the package servers and `api.github.com` |
 | Access job (`redgres-access`) | systemd, root, started by a request of the console, every hour by a timer, and at every start of the server | none |
-| Certificates (`redgres-tls-issue`), backups (`redgres-backup`), closing port 8989 (`redgres-bootstrap-ufw-remove`) | systemd path units and a timer, as root | none |
+| Certificates (`redgres-tls-issue`), backups (`redgres-backup`), removing the firewall rule of port 8989 (`redgres-bootstrap-ufw-remove`) | systemd path units and a timer, as root | none |
 | PostgreSQL 17 or 18 | systemd | `127.0.0.1:5432` |
 | PgBouncer | systemd | `127.0.0.1:6432` |
 | Redis 8.2 or 8.8, without TLS | Docker | `127.0.0.1:6380` |
@@ -159,7 +159,7 @@ Where UFW is active, opening PostgreSQL adds one rule per address for 5432 and 6
 
 On AlmaLinux the same holds for firewalld. Its rules have no comments, so those of Redgres are rich rules with the priority `15432`, in force and saved, in every zone that a computer can come in through. firewalld is never turned on. While it is off no rule is added, and closing removes the saved ones.
 
-During the first setup port 8989 is open for the address of the owner only. On Ubuntu and Debian that is a UFW rule with the comment `redgres-bootstrap`. On AlmaLinux it is a rich rule of firewalld with the priority 8989, in the zone of the network interface, both saved and in force. When the console has its own address, a root helper removes every rule for 8989, in all zones.
+Until the domain works, port 8989 is open for the address of the owner only ([the setup address](DOMAIN_AND_NETWORK.md#the-setup-address)). On Ubuntu and Debian that is a UFW rule with the comment `redgres-bootstrap`. On AlmaLinux it is a rich rule of firewalld with the priority 8989, in the zone of the network interface, both saved and in force. When the port closes, a root helper removes every rule for 8989, in all zones.
 
 ## 8. Host resource guidance
 

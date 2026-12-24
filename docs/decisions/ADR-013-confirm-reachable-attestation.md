@@ -2,6 +2,7 @@
 
 Status: Accepted
 Date: 2026-08-28
+Changed by: [ADR-024](ADR-024-setup-address-until-the-domain-works.md) (a sign-in over the domain closes the address by itself; the button stays, and there is still no check from the server)
 
 ## Context
 

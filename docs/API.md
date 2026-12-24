@@ -52,7 +52,7 @@ Core error codes: `unauthorized`, `forbidden`, `csrf_invalid`, `rate_limited`, `
 | POST | `/api/v1/tools/{tool}/launch` | Mint a one-time expert-tool launch URL (`pgadmin` or `redisinsight`; `platform.network` + CSRF; ADR-014) |
 | POST | `/api/v1/tools/pgadmin/credentials/reveal` | Reveal saved pgAdmin email/password (`platform.network` + CSRF; `no-store`) |
 
-Session cookie name: `redgres_session` (opaque 64-hex token, `Path=/`, `HttpOnly`, `SameSite=Strict`, `Secure` from `REDGRES_COOKIE_SECURE`). Mutations send `X-CSRF-Token`.
+Session cookie name: `redgres_session` (opaque 64-hex token, `Path=/`, `HttpOnly`, `SameSite=Strict`, `Secure` from `REDGRES_COOKIE_SECURE`, and always when the browser came with `https`). Mutations send `X-CSRF-Token`.
 
 **POST `/api/v1/setup/check`** and **POST `/api/v1/setup`** belong to the page `/setup`, where the owner of a new server creates the account ([ADR-022](decisions/ADR-022-one-command-install.md)). Root makes the link `ORIGIN/setup#TOKEN` with `redgres setup-link` ([CONFIGURATION.md](CONFIGURATION.md#owner-bootstrap-cli)). The token is 32 random bytes as base64url without padding, 43 characters. It works once, for 30 minutes, and only while there is no owner.
 
@@ -76,6 +76,8 @@ The message of `setup_link_invalid` is always `This link does not work. It was u
 ```
 
 Generic failure is `401` `unauthorized` with message `Invalid username or password.` Effective client IP for lockout and audit is `RemoteAddr` host; when that host is loopback and `CF-Connecting-IP` is exactly one `net.ParseIP`-valid IP (trim space; reject empty, ports, commas, multiple values, non-IP), that header IP is used. Non-loopback `RemoteAddr` ignores `CF-Connecting-IP`. `X-Forwarded-For`, `X-Real-IP`, and `True-Client-IP` are never trusted. Five recent failures for one normalized username + effective client IP use the existing exponential lockout (15-minute cap). A failure attempt is reserved in one SQLite transaction before Argon2id `Verify` / `VerifyUnknown`; if the reserved count would exceed the threshold, the response is `429` `rate_limited` without hashing. Concurrent password hashing is serialized in-process to one Argon2id. Twenty recent failed username attempts from one **non-loopback** effective client IP within 15 minutes trigger IP-wide spray lockout for 15 minutes, including syntactically invalid usernames without storing the raw invalid value. Loopback identity (missing or invalid `CF-Connecting-IP` on a loopback `RemoteAddr`) does not apply IP-wide spray. Lockout is `429` `rate_limited` plus `Retry-After`. Login-attempt read/write/retention failure is `503` `dependency_unavailable`; a failed password is never returned as `401` unless its attempt was persisted. Successful login clears failures and records success in one transaction for that username + IP stream only, not failures for other usernames at the same IP, and fails closed if that transaction fails. At most 1,000 recent login/reauth attempt rows are retained. Bad origin is `403` `csrf_invalid`.
+
+<a id="sign-in-over-the-domain"></a>A sign-in over the domain also closes [the setup address](DOMAIN_AND_NETWORK.md#the-setup-address), port 8989, when it is still open ([ADR-024](decisions/ADR-024-setup-address-until-the-domain-works.md)). All of this has to be true: the login succeeded, its `Origin` is exactly `https://{console hostname}` of the stored deployment, it came from a loopback `RemoteAddr` with exactly one `CF-Connecting-IP` header, Access lets people in as `confirm-reachable` requires, and the deployment is not `disconnect_pending`. Then the same happens as after [`confirm-reachable`](#confirm-reachable), only that the login does not wait for the root helper. The audit log gets, besides `owner.login`, the event `domain.confirm_reachable` with `bootstrap_closed: true` and `how: sign-in`; the button records `how: button`. The answer of the login does not say so and never changes. A failure to close is audited as `failure` and logged on the server, the port stays open, and the next such sign-in tries again.
 
 **POST `/api/v1/auth/logout`** requires session + origin + CSRF. Success `200`: `{"ok":true,"request_id":"…"}` and clears the cookie (`MaxAge=-1`).
 
@@ -631,7 +633,7 @@ GET answers, newest key first:
 }
 ```
 
-`endpoint.https` is `null` until a domain is connected. `secure` is `false` when the console was opened over the first-run address; keys can then be deleted but not made. A key that expired stays in the list for 30 days and gives its name free.
+`endpoint.https` is `null` until a domain is connected. `secure` is `false` when the console was opened over the setup address; keys can then be deleted but not made. A key that expired stays in the list for 30 days and gives its name free.
 
 POST takes `{"name":"claude laptop","capabilities":["postgres.read"],"expires_in_days":90,"owner_password":"…"}`. A name has 1 to 60 characters, letters, digits, space, `.`, `_` and `-`, starts and ends with a letter or digit, and is used once. `expires_in_days` is a whole number from 1 to 365. Errors: `400` `validation_error` with `fields`, `403` `insecure_transport`, `403` `reauth_required`, `409` `conflict` for a name in use (`fields.name` `taken`) or at 50 working keys, `429`. Success is `201` with `{"key":{…as above…},"secret":"rgk_…","request_id":"…"}`. The secret is in this answer and nowhere else.
 
@@ -694,7 +696,7 @@ All require a session cookie and the `platform.network` capability; mutations al
 | POST | `/api/v1/domain/tls/issue` | Start certbot DNS-01 for db + rs hostnames; `202`, result through GET |
 | POST | `/api/v1/domain/manual/verify` | Public DNS check for manual mode db/rs |
 | POST | `/api/v1/domain/manual/confirm-access` | Operator attests manual Access configured (manual DNS only) |
-| POST | `/api/v1/domain/confirm-reachable` | Close bootstrap; waits for the root UFW helper |
+| POST | `/api/v1/domain/confirm-reachable` | Close the setup address by hand; waits for the root UFW helper |
 | DELETE | `/api/v1/domain` | Delete persisted resources; revoke OAuth if present |
 
 **POST `/api/v1/domain/apply`** body (Cloudflare):
@@ -756,7 +758,7 @@ Manual mode: `"dns_provider":"manual"` with the same hostname map returns `{inst
 
 **POST `/api/v1/domain/manual/confirm-access`** operator attests Access was configured manually (manual DNS mode only). Success `{ok:true, access:"allow"}`.
 
-**POST `/api/v1/domain/confirm-reachable`** body `{}`. Operator attests the console hostname works through Tunnel + Access; **does not probe reachability automatically**. Requires Cloudflare Access allow policy **or** manual Access confirmation (`POST /manual/confirm-access`). Schedules graceful bootstrap shutdown when open. Success `200`:
+<a id="confirm-reachable"></a>**POST `/api/v1/domain/confirm-reachable`** body `{}`. Closes the setup address by hand, where no [sign-in over the domain](#sign-in-over-the-domain) has closed it. The owner attests that the console hostname works through Tunnel + Access; **does not probe reachability automatically**. Requires Cloudflare Access allow policy **or** manual Access confirmation (`POST /manual/confirm-access`). Schedules graceful shutdown of port 8989 when open. Success `200`:
 
 ```json
 {
@@ -769,7 +771,7 @@ Manual mode: `"dns_provider":"manual"` with the same hostname map returns `{inst
 }
 ```
 
-`bootstrap_closed` is `true` when this call scheduled close of an open bootstrap listener (force Close remains the hard-cap timer path). The handler also writes `bootstrap.closed` next to SQLite (so a systemd restart does not reopen `:8989`) and rewrites `/etc/redgres/redgres.env` to empty `REDGRES_BOOTSTRAP_ADDRESS`, `REDGRES_COOKIE_SECURE=true`, and `https://{console_hostname}` `REDGRES_BASE_URL`. The app never changes the firewall itself: writing `bootstrap-ufw-remove.requested` starts the root path unit. When `REDGRES_BOOTSTRAP_UFW_REMOVE_CMD` is set, `bootstrap_ufw_attempted` is `true` and the call waits up to 8 seconds; `bootstrap_ufw_removed` is `true` only when the helper removed the request file and left no `bootstrap-ufw-remove.failed`. No Access allow yet → `409` `conflict`. No deployment → `404`. The UI requires typing the exact hostname before calling this endpoint.
+`bootstrap_closed` is `true` when this call scheduled the close of an open listener. A [time limit](CONFIGURATION.md#core), where there is one, closes it at once and drops its connections. The handler also writes `bootstrap.closed` next to SQLite (so a systemd restart does not reopen `:8989`) and rewrites `/etc/redgres/redgres.env` to empty `REDGRES_BOOTSTRAP_ADDRESS`, `REDGRES_COOKIE_SECURE=true`, and `https://{console_hostname}` `REDGRES_BASE_URL`. The app never changes the firewall itself: writing `bootstrap-ufw-remove.requested` starts the root path unit. When `REDGRES_BOOTSTRAP_UFW_REMOVE_CMD` is set, `bootstrap_ufw_attempted` is `true` and the call waits up to 8 seconds; `bootstrap_ufw_removed` is `true` only when the helper removed the request file and left no `bootstrap-ufw-remove.failed`. No Access allow yet → `409` `conflict`. No deployment → `404`. The UI requires typing the exact hostname before calling this endpoint.
 
 **POST `/api/v1/domain/access-policy`** body `{"emails":["owner@example.com"]}`. Creates an Access **allow** policy on the wizard’s Access app (exact email selectors; trimmed/lowercased; deduped; max 8), verifies the policy via API reflection, then persists the policy id. Success `200`:
 
@@ -1067,7 +1069,7 @@ Dialog and result in the interface: [UX.md, Empty and delete](UX.md#empty-and-de
 | `closed_because` | Why Redgres closed access by itself: `too_many_roles` or `not_managed`. It could no longer renew the rules that keep powerful roles out. Empty when it did not. `asked` is `close` then, and `failed` says what went wrong with this closing. The next opening clears it |
 | `not_renewed_since` | When those rules were renewed last, once that is more than two hours and a quarter ago while access is open. Empty otherwise |
 | `address` | What the URLs name while it is open: the host name of the database with a certificate, otherwise the address the owner confirmed |
-| `suggested_address` | What to offer the owner: that host name, the address given for the domain, or the address of the first setup. Can be empty |
+| `suggested_address` | What to offer the owner: that host name, the address given for the domain, or that of the setup address. Can be empty |
 | `firewall` | Whether the firewall of the server (UFW, on AlmaLinux firewalld) backs the list of addresses: `on`, `off`, or `none` when it is not installed. Without it other addresses reach the ports and are turned away by PostgreSQL and PgBouncer alone. Empty when it did not answer |
 | `certificate` | `trusted` once PostgreSQL shows the certificate of the domain, otherwise `self_signed` |
 | `your_address` | Where this request came from. Empty for the server itself |

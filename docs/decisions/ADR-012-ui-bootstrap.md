@@ -2,6 +2,7 @@
 
 Status: Accepted
 Date: 2026-08-27
+Changed by: [ADR-024](ADR-024-setup-address-until-the-domain-works.md) (no time limit while only chosen addresses can open it; a sign-in over the domain closes it)
 
 ## Context
 

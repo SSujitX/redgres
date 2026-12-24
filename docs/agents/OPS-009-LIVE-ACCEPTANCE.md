@@ -2,7 +2,7 @@
 
 **Purpose:** Operator-executed evidence gate for OPS-009 Complete. Code is validated with fakes in CI; this runbook proves the critical path against **real** Cloudflare, certbot, cloudflared, and UFW on **one throwaway host** and **one dedicated test zone**.
 
-**Authority:** PRD OPS-009, [DOMAIN_AND_NETWORK.md](../DOMAIN_AND_NETWORK.md), [CLOUDFLARED.md](../CLOUDFLARED.md), [CONFIGURATION.md](../CONFIGURATION.md), [ADR-013](../decisions/ADR-013-confirm-reachable-attestation.md).
+**Authority:** PRD OPS-009, [DOMAIN_AND_NETWORK.md](../DOMAIN_AND_NETWORK.md), [CLOUDFLARED.md](../CLOUDFLARED.md), [CONFIGURATION.md](../CONFIGURATION.md), [ADR-013](../decisions/ADR-013-confirm-reachable-attestation.md), [ADR-024](../decisions/ADR-024-setup-address-until-the-domain-works.md).
 
 **Agents must not** run this runbook against production DNS, real customer zones, or commit secrets. **You** execute; agents update code/docs from failures you report.
 
@@ -28,7 +28,7 @@ zone: <test-zone.example.com>   # dedicated test zone, not production
 | VM | a system of [COMPATIBILITY.md](../COMPATIBILITY.md#operating-systems), public IPv4, sudo. The commands below are those of Ubuntu |
 | Zone | Cloudflare-managed test zone; you can delete all wizard-created resources |
 | Redgres | Built from baseline commit; `REDGRES_ENVIRONMENT=production` paths under `/var/lib/redgres` |
-| Bootstrap | `REDGRES_BOOTSTRAP_ADDRESS=0.0.0.0:8989`; UFW allow `8989/tcp` from your IP only |
+| Setup address | `REDGRES_BOOTSTRAP_ADDRESS=0.0.0.0:8989`; `REDGRES_BOOTSTRAP_ALLOW_FROM` your IP; no `REDGRES_BOOTSTRAP_TTL`; UFW allow `8989/tcp` from your IP only |
 | Loopback app | `REDGRES_ADDRESS=127.0.0.1:8790`, `curl http://127.0.0.1:8790/api/v1/healthz` → 200 |
 
 ### Secrets layout (production paths)
@@ -58,10 +58,10 @@ Run gates in this order on the **Cloudflare API token path**. OAuth callback use
 |---|---|---|
 | 1 | G1 | Apply + Access allow; **keep** deployment |
 | 2 | G2 | Scope pin only (documentation) |
-| 3 | G3 | cloudflared + console through Access |
+| 3 | G3 | cloudflared + console through Access. Do the setup of G6 before: the sign-in here closes the setup address |
 | 4 | G4 | OAuth connect (after G3) |
 | 5 | G5 | certbot DNS-01 (Cloudflare path only) |
-| 6 | G6 | confirm-reachable + UFW |
+| 6 | G6 | Setup address closed, UFW rule gone |
 | 7 | G7 | Playwright (agents/CI) |
 | 8 | G8 | Security sign-off |
 | 9 | G9 | Disconnect teardown + TRACEABILITY Complete |
@@ -76,13 +76,13 @@ Full **G1 disconnect proof** is step 9, not during the journey.
 
 ### Steps (Cloudflare API token path)
 
-1. Sign in on bootstrap URL `http://<server-ip>:8989` (UFW-restricted).
+1. Sign in on the setup address `http://<server-ip>:8989` (UFW-restricted).
 2. Domain & Network → Cloudflare API → paste token → Apply with:
    - `zone`: test zone
    - `origin_ip`: server public IPv4 (or IPv6 for AAAA-only test — run twice if testing both)
    - `hostnames`: `console.<zone>`, `db.<zone>`, `redis.<zone>`
 3. Add the email → **Allow these people**.
-4. **Do not** confirm-reachable yet. **Do not** disconnect yet.
+4. **Do not** close the setup address yet, neither by hand nor with a sign-in at `https://console.<zone>`. **Do not** disconnect yet.
 5. Cloudflare dashboard: confirm tunnel, proxied console CNAME, grey-cloud db/redis **A or AAAA** (one type per origin IP), Access app (deny default + allow policy).
 
 ### Pass criteria
@@ -160,7 +160,7 @@ Follow [CLOUDFLARED.md](../CLOUDFLARED.md):
 
 ### Steps
 
-1. Open wizard from `https://console.<zone>` (not bootstrap `:8989`) if bootstrap still open.
+1. Open the wizard from `https://console.<zone>`. The setup address is closed since G3.
 2. Create Cloudflare OAuth app; redirect URI: `https://console.<zone>/api/v1/domain/oauth/callback`
 3. UI step 4 → paste client ID/secret → **Connect Cloudflare** (or API `oauth-client`, `oauth/start`, browser authorize, callback).
 4. Verify: API token file removed; OAuth token file exists mode 0600; GET `/domain` → `credential: oauth`.
@@ -205,27 +205,27 @@ Follow [CLOUDFLARED.md](../CLOUDFLARED.md):
 
 ---
 
-## Gate G6 — UFW bootstrap rule removal
+## Gate G6 — The setup address closes
 
-**Proves:** confirm-reachable makes the root path unit remove every port 8989 rule.
+**Proves:** the sign-in over the domain closes port 8989 by itself, and the root path unit removes every rule for it.
 
-### Setup
+### Setup (before the sign-in of G3)
 
-- Bootstrap listener open; UFW rule allowing `8989/tcp` from operator IP.
+- The setup address answers your IP, more than 30 minutes after the service started and after one `systemctl restart redgres`; UFW rule allowing `8989/tcp` from your IP.
 - Installer-written `REDGRES_BOOTSTRAP_UFW_REMOVE_CMD=/usr/libexec/redgres/bootstrap-ufw-remove.sh`; `systemctl is-active redgres-bootstrap-ufw-remove.path` prints `active`.
 - Add an unrelated rule for `18989/tcp` to prove other ports are left alone.
 
 ### Steps
 
-1. Complete G3 (console reachable through Access) — **human verification** per [ADR-013](../decisions/ADR-013-confirm-reachable-attestation.md).
-2. UI → **Close the setup address** (type the hostname).
-3. API response: `bootstrap_closed: true`, `bootstrap_ufw_attempted: true`, `bootstrap_ufw_removed: true` (when helper succeeds).
+1. Sign in at `https://console.<zone>` (G3, step 4). Close nothing by hand.
+2. **Domain & Network** there says that the setup address is closed, and GET `/domain` answers `bootstrap_still_open: false`.
+3. The way by hand, on another run or when step 2 fails: **Close the setup address** (type the hostname). API response: `bootstrap_closed: true`, `bootstrap_ufw_attempted: true`, `bootstrap_ufw_removed: true` (when helper succeeds).
 4. `sudo ufw status numbered` — no `8989` rule (IPv4 or IPv6); the `18989` rule is still there. Neither `/var/lib/redgres/bootstrap-ufw-remove.requested` nor `.failed` exists.
-5. `:8989` refused from internet; loopback app still on 8790.
+5. `:8989` refused from internet, also after `systemctl restart redgres`; loopback app still on 8790.
 
 ### Evidence
 
-- `G6-confirm-response-redacted.txt`
+- `G6-domain-status-redacted.txt` (GET `/domain` after the sign-in; the response of the way by hand, if you used it)
 - `G6-ufw-status-after.txt`
 
 ---

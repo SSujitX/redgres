@@ -17,6 +17,8 @@ Cloudflare edge ── Tunnel ──► 127.0.0.1:8790 redgres serve (account re
 Programs of the projects ── TLS, only from allowed addresses ──► PostgreSQL 5432, PgBouncer 6432
 ```
 
+Until the domain works, `internal/bootstrap` also serves the console on port 8989, unencrypted and for the owner's address only ([the setup address](DOMAIN_AND_NETWORK.md#the-setup-address)).
+
 The tunnel carries the console and the expert tools only. PostgreSQL stays closed to other computers until the owner opens it ([ADR-019](decisions/ADR-019-database-access-from-other-computers.md)); Redis stays inside the server.
 
 ## 2. Parts

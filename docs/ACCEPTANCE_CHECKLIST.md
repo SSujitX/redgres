@@ -16,6 +16,7 @@ This is a sign-off record, not a substitute for automated evidence. Every checke
 
 - [ ] External scan sees only approved public ports.
 - [ ] UI origins bind loopback only and require Cloudflare Access plus Redgres auth.
+- [ ] The [setup address](DOMAIN_AND_NETWORK.md#the-setup-address) answers the owner's address only, and still does after more than 30 minutes and a restart. The first sign-in over the domain closes it, the firewall rule for 8989 is gone, and no restart opens it again.
 - [ ] Credential responses are POST/no-store and absent from browser persistence/logs/audit/SQLite.
 - [ ] Protected PostgreSQL and Redis resources reject every mutation.
 - [ ] CSRF/origin/session/reauth/rate-limit suites pass.

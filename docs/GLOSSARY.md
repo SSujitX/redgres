@@ -1,7 +1,8 @@
 # Glossary
 
 - **Owner** — the authenticated Redgres operator. Version 1 has one owner; authorization still uses internal capabilities.
-- **Setup link** — the address with a secret behind the `#` that opens the page where the owner creates the account. Root makes it with `redgres setup-link`; it works once and for 30 minutes ([ADR-022](decisions/ADR-022-one-command-install.md)). Not the setup address, which is port 8989 itself.
+- **Setup link** — the address with a secret behind the `#` that opens the page where the owner creates the account. Root makes it with `redgres setup-link`; it works once and for 30 minutes ([ADR-022](decisions/ADR-022-one-command-install.md)). Not the setup address, for which these limits do not hold.
+- **Setup address** — `http://ADDRESS:8989`, the console of a new server before it has a domain: not encrypted, only for the address of the owner, closed for good when the domain works ([DOMAIN_AND_NETWORK.md](DOMAIN_AND_NETWORK.md#the-setup-address)). In code, settings and the API it is called `bootstrap`.
 - **Project database** — a manageable PostgreSQL database owned by a restricted project role.
 - **Control plane** — Redgres administration interface and state; not the application data path.
 - **Data plane** — PostgreSQL/Redis traffic used by applications.
@@ -23,7 +24,7 @@
 - **Revealable credential** — password of a project role or a Redis ACL user, intentionally encrypted in the vault and returned only by explicit reveal; for Redis only while it still works. pgAdmin login from the server password file uses the same UI pattern.
 - **Expert tool** — optional pgAdmin or Redis Insight instance. Opened from its own page in the console, **pgAdmin** or **Redis Insight**, via a one-time launch ticket; not a standalone Redgres session.
 - **Terminal** — a root shell on this server, shown in the console. It opens with the **owner password**, not with a Linux account password, after root turned it on with `redgres terminal on`.
-- **Root helper** — a process started by systemd as root for one job the web process may not do: `redgres-terminal` runs the shell, `redgres-logs` reads the logs, `redgres-logs-tidy` shortens them, `redgres-access` opens PostgreSQL to other computers and closes it again, `redgres-care` looks after the server, `redgres-backup` makes the backups, `redgres-tls-issue` gets the certificates, `redgres-bootstrap-ufw-remove` closes the setup port.
+- **Root helper** — a process started by systemd as root for one job the web process may not do: `redgres-terminal` runs the shell, `redgres-logs` reads the logs, `redgres-logs-tidy` shortens them, `redgres-access` opens PostgreSQL to other computers and closes it again, `redgres-care` looks after the server, `redgres-backup` makes the backups, `redgres-tls-issue` gets the certificates, `redgres-bootstrap-ufw-remove` removes the firewall rule of the setup address.
 - **Live stats** — how busy this server is, measured by Redgres itself and kept for one hour in memory ([ADR-020](decisions/ADR-020-live-stats-and-server-care.md)). Not the figures of Redis on Overview.
 - **System updates** — updates of the packages of the operating system, PostgreSQL, PgBouncer and Docker included. An **upgrade** is always the one of Redgres itself.
 - **Look** — finding out what could be updated or removed. It changes nothing on the server but its lists of packages.

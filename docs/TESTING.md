@@ -6,6 +6,7 @@
 
 - Auth hash/session/CSRF/lockout, expiration and token-at-rest behavior.
 - Configuration precedence and production fail-closed validation.
+- The setup address: when it has a time limit and when it has none (empty list, single addresses, small and large networks, `REDGRES_BOOTSTRAP_TTL`), who it lets in, and that a closed one stays closed after a restart.
 - Identifier/prefix/username validation.
 - URL encoding and TLS parameters.
 - Protected resource policy.
@@ -19,6 +20,7 @@
 - Every route auth requirement, method, content type, body limit, unknown fields.
 - Origin/Referer and CSRF matrix.
 - Cookie attributes and session rotation/expiry.
+- Which sign-in closes the setup address: a good one at the console's host name, through the tunnel, with Access allowed. Every other one leaves it open, and a failure to close leaves the sign-in good.
 - Stable error codes and request IDs.
 - `Cache-Control: no-store` on every credential-bearing response and error path.
 - Protected/destructive confirmations and reauthentication.

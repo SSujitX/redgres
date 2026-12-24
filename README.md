@@ -231,9 +231,9 @@ The installer ends with a link, `http://ADDRESS:8989/setup#…`. Open it, choose
 sudo /opt/redgres/current/redgres setup-link
 ```
 
-This address is not encrypted. It accepts only the IP address you installed from; the installer says which one. To change it, edit `REDGRES_BOOTSTRAP_ALLOW_FROM` in `/etc/redgres/redgres.env` and run `systemctl restart redgres`.
+This address is not encrypted, so set up your domain first and change your password when it works. The address accepts only the IP address you installed from; the installer says which one.
 
-**Port 8989 closes for good 30 minutes after the service starts**, or earlier when you confirm your domain. It does not open again, also not after a restart. From then on, or whenever the address does not open, go in through SSH from your own computer:
+**Port 8989 stays open for you until you sign in at your own domain.** Then it closes by itself, for good. After that, or when your own IP address has changed, go in through SSH from your own computer:
 
 ```bash
 ssh -L 8790:127.0.0.1:8790 root@SERVER
@@ -242,6 +242,8 @@ ssh -L 8790:127.0.0.1:8790 root@SERVER
 Keep that session open and go to `http://127.0.0.1:8790` in Chrome, Edge or Firefox. Safari does not keep you signed in there. If you have no account yet, put `/setup#` and the rest of your link behind that address.
 
 To reach the console on a domain of your own, open **Domain & Network**. With a domain at Cloudflare it sets up the tunnel, the DNS records, the certificates and who may enter. For DNS elsewhere it lists what to enter.
+
+[The setup address](docs/DOMAIN_AND_NETWORK.md#the-setup-address) says how to let another IP address in, and how to give port 8989 a time limit.
 
 ## Update and roll back
 
@@ -297,7 +299,7 @@ The first removes everything, the second only the console. To delete **every** P
 
 ## Security in plain words
 
-- **The console listens on the server only.** You reach it through a Cloudflare Tunnel with Cloudflare Access, or through SSH. The one exception is port 8989 during the first setup.
+- **The console listens on the server only.** You reach it through a Cloudflare Tunnel with Cloudflare Access, or through SSH. The one exception is port 8989: until your domain works, it is open for your own IP address, without encryption.
 - **The databases are closed.** PostgreSQL and PgBouncer let in only the addresses you name, only over TLS, and never an administrator. When Redgres can no longer renew these rules, it closes them to other computers by itself. Redis stays on the server.
 - **Passwords of databases are stored encrypted**, and shown when you ask. They never go into logs, the audit log or the address of a page.
 - **Your own password is asked for** before data is changed, a database is dropped, the terminal opens or the server is updated. After repeated wrong passwords the sign-in is locked for a while.
@@ -326,7 +328,7 @@ The console has this help, with every command, under **Documentation**. These ar
 |---|---|
 | The service is `failed` or `activating` | `journalctl --namespace=+redgres -u redgres -n 200 --no-pager` |
 | `healthz` is refused | `ss -lntp \| grep 8790`, then the same journal |
-| Port 8989 is closed | Normal after 30 minutes. Use your domain, or [SSH](#first-sign-in) |
+| Port 8989 does not open | Normal after you signed in at your domain, and on a server installed with 1.3.0 or older, where it closed after 30 minutes. Otherwise your IP address has changed. In each case use [SSH](#first-sign-in) |
 | You forgot your password | [Set a new one](#a-lost-password) |
 | `pg_isready` fails | `pg_lsclusters`, then the [log of PostgreSQL](#postgresql-redis-and-pgbouncer) |
 | The Redis container has exited | `docker logs redgres-redis --tail 100` |

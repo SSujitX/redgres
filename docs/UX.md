@@ -184,6 +184,7 @@ It answers one question: is everything on this server reachable?
 - If the service state cannot be read, the page says so with **Try again** for all of it, and shows no wiring, no recent audit and no quick create.
 - PostgreSQL, PgBouncer and Redis show seven figures each, the version first and the latency last, in the same columns. PostgreSQL and PgBouncer come from one request, Redis from another. If one fails, **Metrics unavailable** and the reason stand in its place, never zeros. The number of databases and their size come from the list of the Databases page, may arrive later than the rest, and say **Unknown** when it fails. From 90% of its memory limit on, Redis says so, and what it does when it is full: refuse to store more, or delete keys.
 - If Redis has no ACL file, the page warns that users created here are lost when Redis restarts.
+- On an address that is not encrypted, one quiet note below the title says so and leads to **Domain & Network**. Over HTTPS and through SSH it is not there.
 - **Recent audit** lists the eight newest events. Its failure leaves the rest of the page alone.
 - **Quick create** offers **Create database** only while PostgreSQL direct is reachable. Until that is known its place stays empty.
 - **This server** is one line below the services: processor, memory, the fullest disk, how many updates wait, and the way to **Live stats**. Its place is there from the start. What cannot be read is left out without a message, because the page behind the link says why.
@@ -309,9 +310,12 @@ It answers how a program connects as this user. The reasons are in [ADR-023](dec
 
 - One row, **URL**, with stars for the password. **Copy** fetches the real URL and puts it in the clipboard without showing it. The button then says **Copied**. If the browser refuses the clipboard, the credential ticket opens so that the owner can copy there.
 - Below it: "The copied URL contains the real password." A URL that works on this server only says so and leads to the documentation about SSH tunnels, because the port of Redis stays closed.
-- **Reveal**, in the row of actions, opens the ticket with the URL, the user name and the password. It changes nothing.
-- Copy and Reveal need a saved password. Without one the row has no **Copy**, there is no **Reveal**, and the page says why. Redgres has no password for this user that works: it was made with 1.3 or earlier, or its password was changed elsewhere. **Rotate** makes a new one and saves it, and the old one stops working. Or the vault cannot be reached now. Or this installation has no vault; then Rotate shows the new password once.
-- Whether the saved password still works is known only when it is fetched. When Redis no longer takes it, it is not shown, and the page says from then on that there is none.
+- For a disabled user the row says that Redis refuses the URL until the user is enabled, and nothing says that it works.
+- While the connection loads, its place and **Reveal** are there already, so nothing below moves and **Rotate** stays where it is.
+- **Reveal**, in the row of actions, opens the ticket with the URL, the user name and the password, below the name as on the database page. It changes nothing. Closing the ticket brings the focus back to what opened it.
+- Copy and Reveal need a saved password. Without one the row has no **Copy**, there is no **Reveal**, and the page says why. Redgres has no password for this user that works: it was made with 1.3 or earlier, or its password was changed elsewhere. **Rotate** makes a new one and saves it, and the old one stops working. Or the vault cannot be reached now, with **Try again**. Or this installation has no vault; then Rotate shows the new password once.
+- Whether the saved password still works is known only when it is fetched. When Redis no longer takes it, it is not shown, and the page says from then on that there is none, and the focus goes to **Rotate** in that sentence.
+- If only the connection could not be loaded, **Try again** loads only that. The rules and the actions stay.
 - A protected user has neither the row nor the button.
 
 ### Presets and custom permissions
@@ -449,11 +453,11 @@ It is a sequence. The current step is open, finished steps shrink to their title
 3. **Name the addresses**: zone, server address and five host names suggested from the zone.
 4. **Say who may sign in**: up to eight e-mail addresses.
 5. **Get the certificates**: issue them, or wait until the shown time if Let's Encrypt limits requests.
-6. **Close the setup address**: type the console's host name to confirm that it works.
+6. **Close the setup address**: open the console at its own address and sign in there. That closes port 8989 by itself and ends this step. Closing it by hand is the second way, and asks for the console's host name.
 
 With manual DNS, step 2 falls away, and **Add the records and protect the console** replaces steps 4 and 5. If the owner chose OAuth, **Connect Cloudflare OAuth** comes before the certificates.
 
-- Redgres does not test the console address. Closing the setup address rests on the owner's word.
+- Redgres does not test the console's address. The owner's sign-in there is the proof that it works; closing by hand rests on the owner's word ([ADR-024](decisions/ADR-024-setup-address-until-the-domain-works.md)).
 - Token and secret fields are cleared after sending. A stored token is never shown again.
 - If Cloudflare already has entries for these names, nothing changes until the owner confirms **Replace existing Cloudflare entries** by typing the console's host name.
 - "Cloudflare OAuth is connected." shows only when the server holds the credential, whatever the return address says.

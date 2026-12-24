@@ -12,6 +12,7 @@ One command installs everything, and one screen shows how far it is. You create 
 
 - For scripts: `install.sh` now installs PostgreSQL, Redis, PgBouncer and the console. It installed the application alone before; that is `--app-only` now. On a server that has a PostgreSQL it changes nothing and says so.
 - For new installations: when the installer cannot tell which address you browse from, port 8989 now lets nobody in, and the first page opens through SSH. Before, it was open to everybody then. `REDGRES_BOOTSTRAP_ALLOW_FROM` names the address.
+- For new installations: the setup address on port 8989 has no time limit any more while only one address may open it. It closes when you sign in at your domain, so without a domain it stays open for that address. For a limit as before, put `REDGRES_BOOTSTRAP_TTL=30m` into `/etc/redgres/redgres.env` and restart Redgres. On a server where it has closed, it stays closed.
 - Servers with less than about 2 GB of memory that were installed with 1.3.0 or older: Redis has 64 MB there, and when that is full it deletes the keys that were not used for the longest time. The upgrade does not change it. The documentation in the console says how to give it more ("If Redis is full").
 - Redis users that you made before this version have no saved password, because Redgres never kept it. To get their URL on the page, choose **Rotate** once. That stops their old password at once, so put the new URL into the application right after.
 
@@ -29,6 +30,10 @@ One command installs everything, and one screen shows how far it is. You create 
 - The page of a Redis user shows its connection URL at any time, as the page of a database does: **Copy** puts the whole URL into the clipboard, **Reveal** shows the password. New and rotated passwords are saved in the encrypted vault for that. One that no longer works in Redis is never shown. An API key that may show and renew passwords in Redis could only renew them before; now it can read the saved ones too.
 - A new installation fits PostgreSQL and Redis to the memory of the server: a quarter each, an eighth below about 2 GB. A full Redis refuses to store more and deletes nothing. Overview warns when it is 90% full, and says what happens then.
 - `upgrade.sh` says in a few lines which version was here, which one runs now, what you have to do, and how to get back. Everything else is in `/var/lib/redgres-install/upgrade.log`; `--verbose` shows it.
+
+### Changed
+
+- The setup address of a new server, port 8989, no longer closes 30 minutes after the start in the middle of your work. It stays open for the address you installed from, also after a restart, until you sign in at your own domain. Then it closes by itself, for good. It is not encrypted, so Overview says so there and leads to **Domain & Network**. The link that creates your account still works for 30 minutes only.
 
 ### Fixed
 
