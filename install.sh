@@ -1265,7 +1265,7 @@ redgres_missing_connections() {
 
 # ARGS: VERSION [ENV_FILE]. In place of the summary: nothing here is finished yet.
 redgres_print_missing_connections() {
-  local env_file="${2:-/etc/redgres/redgres.env}"
+  local env_file="${2:-/etc/redgres/redgres.env}" server
   printf '\n  \033[0;33m\033[1mRedgres %s is installed, but it does NOT run yet.\033[0m\n' "$1"
   printf '  It needs a PostgreSQL 17 or 18 and a Redis 8.2 or 8.8, and this installer brings neither.\n'
   printf '  Not set in %s: %s\n\n' "${env_file}" "$(redgres_missing_connections "${env_file}")"
@@ -1307,9 +1307,15 @@ redgres_print_missing_connections() {
     curl -fsS http://127.0.0.1:8790/api/v1/healthz
 
   It does not answer? The reason: sudo journalctl --namespace=+redgres -u redgres -n 20
-  Then open $(redgres_env_value REDGRES_BASE_URL "${env_file}") within 30 minutes after the start.
-
 EOF
+  # What the installers write when they do not know the address: port 8989 is for nobody.
+  if [[ "$(redgres_env_value REDGRES_BOOTSTRAP_ALLOW_FROM "${env_file}")" == 127.0.0.1 ]]; then
+    server="$(redgres_public_ipv4 || true)"
+    printf '  Then, on your own computer: ssh -L 8790:127.0.0.1:8790 root@%s\n' "${server:-SERVER}"
+    printf '  While that is open: http://127.0.0.1:8790\n\n'
+  else
+    printf '  Then open %s within 30 minutes after the start.\n\n' "$(redgres_env_value REDGRES_BASE_URL "${env_file}")"
+  fi
 }
 
 redgres_print_install_summary() {

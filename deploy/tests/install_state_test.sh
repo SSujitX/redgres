@@ -649,6 +649,17 @@ t 'an app without its databases is no finished installation' '
   for word in "does NOT run yet" "master/install.sh | sudo bash" REDGRES_POSTGRES_HOST= REDGRES_REDIS_ADMIN_URL_FILE= "systemctl enable --now redgres" "create-owner" "--createrole redgres_admin" REDGRES_POSTGRES_USER=redgres_admin; do
     [[ "${out}" == *"${word}"* ]] || { echo "not said: ${word}"; exit 1; }
   done
+  # Port 8989 is only named when somebody may use it.
+  redgres_public_ipv4() { echo 203.0.113.9; }
+  for from in 198.51.100.20 127.0.0.1; do
+    printf "%s\n" REDGRES_BASE_URL=http://203.0.113.9:8989 "REDGRES_BOOTSTRAP_ALLOW_FROM=${from}" >"${env}"
+    out="$(redgres_print_missing_connections 1.0.0 "${env}" | tail -n 3)"
+    if [[ "${from}" == 127.0.0.1 ]]; then
+      [[ "${out}" != *:8989* && "${out}" == *"ssh -L 8790:127.0.0.1:8790 root@203.0.113.9"* && "${out}" == *"http://127.0.0.1:8790"* ]]
+    else
+      [[ "${out}" == *"Then open http://203.0.113.9:8989 within 30 minutes"* ]]
+    fi
+  done
   printf "%s\n" REDGRES_POSTGRES_HOST=a REDGRES_POSTGRES_DATABASE=b REDGRES_POSTGRES_USER=c REDGRES_POSTGRES_PASSWORD_FILE=/d REDGRES_REDIS_ADMIN_URL_FILE=/e >"${env}"
   [[ -z "$(redgres_missing_connections "${env}")" ]]
   # Both installers end with an error then, and when Redgres does not answer.
