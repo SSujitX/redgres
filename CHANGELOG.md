@@ -1,8 +1,12 @@
 # Changelog
 
-All notable changes to Redgres will be documented here. The project intends to follow Semantic Versioning after its first public release.
+What each release brings, in plain words. The text of the GitHub release, <https://redgres.com/changelog/> and the update page of the console are made from this file.
+
+What is not released yet stands under "Unreleased": one to three sentences about the whole, then the sections, one line for each point. "Upgrade notes" is what somebody has to know or do before the upgrade, and what may break. The release turns it into the new version (`scripts/changelog.py`).
 
 ## Unreleased
+
+One command installs everything, and one screen shows how far it is. You create your account in the browser.
 
 ### Upgrade notes
 
@@ -22,6 +26,8 @@ All notable changes to Redgres will be documented here. The project intends to f
 - After an upgrade, the summary no longer says that port 8989 is open when it is closed for good. It names the way in that works, and the rollback command that needs no clone.
 
 ## 1.3.0 (2026-12-24)
+
+A new console for PostgreSQL, Redis and the server under them: rows and keys that can be changed, live stats, logs, updates, a terminal, an API with an MCP server, and a backup every night that is restored as a test. It runs on seven Linux systems.
 
 ### Upgrade notes
 
@@ -72,6 +78,7 @@ All notable changes to Redgres will be documented here. The project intends to f
 - Someone who had taken over the web process could also stop every update and rollback with a link in the place of one of its request files, or a pipe in the place of the tunnel token. Neither stops them now, nor does a trigger that does not start.
 - Someone who had taken over the web process could plant a link in its folder and, at the next update, installation or `create-owner` on the server, be given a file or folder of root, and with it the server. Root no longer opens the state of the web process or follows links at these places. The same is closed for the files of pgAdmin, for the folders of the containers, and for the user `postgres` when a certificate is installed or renewed.
 - Uninstalling follows no link that the accounts `postgres` or `redgres` left in their folders, and no longer runs a compose file from the folder of the web process. With one, somebody who had taken over that process could have had containers and volumes of another project removed.
+- GitHub Actions are pinned to commits, and a release is published only after the Go, web, and installer tests pass, including the live PostgreSQL and Redis tests, and only from the default branch.
 
 ### Fixed
 
@@ -98,10 +105,6 @@ All notable changes to Redgres will be documented here. The project intends to f
 - When something cannot be loaded, the console says what is wrong and what that means, with one **Try again** beside it.
 - Tables are emptied and databases are deleted: the buttons, questions and messages no longer say truncate or drop. The API and the audit log keep their names.
 - The console no longer says Degraded because PgBouncer or Redis was never set up, and Security overview no longer counts PostgreSQL's own database as something to fix.
-
-### Release process
-
-- GitHub Actions are pinned to commits, and a release is published only after the Go, web, and installer tests pass, including the live PostgreSQL and Redis tests, and only from the default branch.
 
 ## 1.2.3 and earlier
 

@@ -2362,7 +2362,9 @@ release_clean_err="$(
   sync_version="${deploy_dir%/*}/scripts/sync-version.sh"
   ! /usr/bin/grep -q 'chmod +x' "${release_workflow}" || exit 1
   /usr/bin/grep -Fq 'bash ./scripts/set-version.sh "${{ steps.ver.outputs.version }}"' "${release_workflow}" || exit 1
-  /usr/bin/grep -Fq 'bash ./scripts/generate-release-notes.sh \' "${release_workflow}" || exit 1
+  /usr/bin/grep -Fq 'python3 scripts/changelog.py check' "${release_workflow}" || exit 1
+  /usr/bin/grep -Fq 'python3 scripts/changelog.py release "${{ steps.ver.outputs.version }}"' "${release_workflow}" || exit 1
+  /usr/bin/grep -Fq 'python3 scripts/changelog.py notes "${{ steps.ver.outputs.version }}"' "${release_workflow}" || exit 1
   /usr/bin/grep -Fq 'bash ./deploy/build-release.sh "${{ steps.ver.outputs.version }}"' "${release_workflow}" || exit 1
   [[ "$(/usr/bin/grep -Fc 'git status --porcelain --untracked-files=no' "${release_workflow}")" -eq 2 ]] || exit 1
   /usr/bin/grep -Fq 'vcs.revision=${REVISION}' "${release_workflow}" || exit 1
@@ -2393,23 +2395,11 @@ else
 fi
 
 release_notes_rc=0
-release_notes_err="$(
-  set -x
-  notes="${tmpdir}/release-notes"
-  /usr/bin/mkdir -p "${notes}/scripts" || exit 1
-  /usr/bin/cp "${deploy_dir%/*}/scripts/generate-release-notes.sh" "${notes}/scripts/" || exit 1
-  printf '%s\n' '# Changelog' '' '## Unreleased' '' '- later' '' '## 9.8.7 (2030-01-02)' '' '### Fixed' '' \
-    '- this one ([BACKUP.md](docs/BACKUP.md))' '' '## 9.8.6' '' '- before' >"${notes}/CHANGELOG.md"
-  got="$(GITHUB_REPOSITORY=SSujitX/redgres GITHUB_SERVER_URL=https://github.com bash "${notes}/scripts/generate-release-notes.sh" v9.8.6 v9.8.7 patch 9.8.6 9.8.7)" || exit 1
-  [[ "${got}" == '### Fixed'* ]] || exit 1
-  /usr/bin/grep -Fq '[BACKUP.md](https://github.com/SSujitX/redgres/blob/v9.8.7/docs/BACKUP.md)' <<<"${got}" || exit 1
-  /usr/bin/grep -Fq '/compare/v9.8.6...v9.8.7' <<<"${got}" || exit 1
-  if /usr/bin/grep -Eq 'later|before' <<<"${got}"; then exit 1; fi
-)" 2>&1 || release_notes_rc=$?
+release_notes_err="$(/usr/bin/python3 "${deploy_dir}/tests/changelog_test.py" 2>&1)" || release_notes_rc=$?
 if [[ "${release_notes_rc}" -eq 0 ]]; then
-  pass 'release notes are the section of that version in the changelog'
+  pass 'the changelog makes the release, its notes and the page of the website'
 else
-  fail "release notes (rc=${release_notes_rc})"
+  fail "changelog (rc=${release_notes_rc})"
   printf '%s\n' "${release_notes_err}" >&2
 fi
 

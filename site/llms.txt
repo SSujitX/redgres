@@ -26,6 +26,7 @@ Applications connect to PostgreSQL and Redis directly, with any driver or ORM, P
 
 - [Home](https://redgres.com/): what the console does, with pictures, what it is not, and what is tested
 - [Install](https://redgres.com/install/): the commands to install, sign in, update, go back and remove
+- [Changelog](https://redgres.com/changelog/): what each release brings and what to know before an upgrade
 - [Compare](https://redgres.com/compare/): beside Supabase, Neon, Prisma and Drizzle, with sources and the date
 - [Sponsor](https://redgres.com/sponsor/): how to support the work, ssujitxx@gmail.com
 

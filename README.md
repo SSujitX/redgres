@@ -41,6 +41,7 @@
   <a href="#screenshots">Screenshots</a> ·
   <a href="#install">Install</a> ·
   <a href="#documentation">Documentation</a> ·
+  <a href="https://redgres.com/changelog/">Changelog</a> ·
   <a href="https://github.com/SSujitX/redgres/releases">Releases</a> ·
   <a href="https://redgres.com/compare/">Comparison</a>
 </p>
@@ -426,7 +427,7 @@ sudo ufw status verbose
 - [docs/DOMAIN_AND_NETWORK.md](docs/DOMAIN_AND_NETWORK.md) and [docs/CLOUDFLARED.md](docs/CLOUDFLARED.md): names, ports, tunnel.
 - [docs/CONFIGURATION.md](docs/CONFIGURATION.md): every setting.
 - [docs/INSTALLER_SPEC.md](docs/INSTALLER_SPEC.md) and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): what the installer does and where everything lies.
-- [docs/API.md](docs/API.md): the HTTP API. [CHANGELOG.md](CHANGELOG.md): what is new.
+- [docs/API.md](docs/API.md): the HTTP API. [Changelog](https://redgres.com/changelog/): what each release brings.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to work on Redgres. It is written in Go and React.
 
 ## Sponsor
