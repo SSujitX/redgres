@@ -478,6 +478,20 @@ test.describe("global search", () => {
     }
   });
 
+  test("the hint of the search is not cut on a phone", async ({ shellPage }) => {
+    await shellPage.setViewportSize({ width: 320, height: 700 });
+    await shellPage.getByRole("button", { name: "Search", exact: true }).click();
+    const field = shellPage.getByLabel("Search pages, databases, and ACL users");
+    await expect(field).toBeFocused();
+    const spare = await field.evaluate((node: HTMLInputElement) => {
+      const { fontWeight, fontSize, fontFamily } = getComputedStyle(node);
+      const pen = document.createElement("canvas").getContext("2d")!;
+      pen.font = `${fontWeight} ${fontSize} ${fontFamily}`;
+      return node.clientWidth - pen.measureText(node.placeholder).width;
+    });
+    expect(spare).toBeGreaterThanOrEqual(0);
+  });
+
   test("mobile search opens full-screen", async ({ shellPage }) => {
     await shellPage.setViewportSize({ width: 360, height: 800 });
 
