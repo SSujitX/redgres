@@ -64,8 +64,8 @@
             changed, relatives of these included.
           </p>
           <p>
-            Everything runs on this one server. For both databases and the tools, 4 processors and 8 GB of memory are a
-            careful start.
+            Everything runs on this one server. With both databases and the tools on it, start with 4 processors and
+            8&nbsp;GB of memory.
           </p>
         </div>
         <div class="about">
@@ -123,28 +123,28 @@
               <span id="root-name">A root shell</span>
               <button type="button" class="copy" data-copy="root" aria-describedby="root-name" hidden>Copy</button>
             </div>
-            <pre tabindex="0" aria-labelledby="root-name"><code id="root">sudo -i</code></pre>
+            <pre><code id="root">sudo -i</code></pre>
           </div>
           <div class="command">
             <div class="command-head">
               <span id="clone-name">Clone into /root/redgres and start</span>
               <button type="button" class="copy" data-copy="clone" aria-describedby="clone-name" hidden>Copy</button>
             </div>
-            <pre tabindex="0" aria-labelledby="clone-name"><code id="clone">umask 022; cd &amp;&amp; git clone https://github.com/SSujitX/redgres.git &amp;&amp; cd redgres &amp;&amp; ./deploy/install.sh</code></pre>
+            <pre><code id="clone">umask 022; cd &amp;&amp; git clone https://github.com/SSujitX/redgres.git &amp;&amp; cd redgres &amp;&amp; ./deploy/install.sh</code></pre>
           </div>
           <div class="command">
             <div class="command-head">
               <span id="git-name">Only if git is missing, on Ubuntu or Debian</span>
               <button type="button" class="copy" data-copy="git" aria-describedby="git-name" hidden>Copy</button>
             </div>
-            <pre tabindex="0" aria-labelledby="git-name"><code id="git">apt-get update &amp;&amp; apt-get install -y git</code></pre>
+            <pre><code id="git">apt-get update &amp;&amp; apt-get install -y git</code></pre>
           </div>
           <div class="command">
             <div class="command-head">
               <span id="git-alma-name">The same on AlmaLinux</span>
               <button type="button" class="copy" data-copy="git-alma" aria-describedby="git-alma-name" hidden>Copy</button>
             </div>
-            <pre tabindex="0" aria-labelledby="git-alma-name"><code id="git-alma">dnf install -y git</code></pre>
+            <pre><code id="git-alma">dnf install -y git</code></pre>
           </div>
         </div>
       </section>
@@ -211,7 +211,7 @@
               <span id="ssh-name">On your own computer</span>
               <button type="button" class="copy" data-copy="ssh" aria-describedby="ssh-name" hidden>Copy</button>
             </div>
-            <pre tabindex="0" aria-labelledby="ssh-name"><code id="ssh">ssh -L 8790:127.0.0.1:8790 root@SERVER</code></pre>
+            <pre><code id="ssh">ssh -L 8790:127.0.0.1:8790 root@SERVER</code></pre>
           </div>
           <p>
             Leave it open and go to <code>http://127.0.0.1:8790</code> in Chrome, Edge or Firefox. Safari does not keep you
@@ -255,14 +255,14 @@
               <span id="pin-name">In /root/redgres: PostgreSQL 18, Redis 8.2 and PgBouncer</span>
               <button type="button" class="copy" data-copy="pin" aria-describedby="pin-name" hidden>Copy</button>
             </div>
-            <pre tabindex="0" aria-labelledby="pin-name"><code id="pin">./deploy/install.sh --non-interactive --mode fresh-postgres --postgres-version 18 --redis-mode fresh --redis-version 8.2 --pgbouncer-mode fresh</code></pre>
+            <pre><code id="pin">./deploy/install.sh --non-interactive --mode fresh-postgres --postgres-version 18 --redis-mode fresh --redis-version 8.2 --pgbouncer-mode fresh</code></pre>
           </div>
           <div class="command">
             <div class="command-head">
               <span id="dry-name">The same as a preview, which changes nothing</span>
               <button type="button" class="copy" data-copy="dry" aria-describedby="dry-name" hidden>Copy</button>
             </div>
-            <pre tabindex="0" aria-labelledby="dry-name"><code id="dry">./deploy/install.sh --non-interactive --dry-run --mode fresh-postgres --postgres-version 18 --redis-mode fresh --redis-version 8.2 --pgbouncer-mode fresh</code></pre>
+            <pre><code id="dry">./deploy/install.sh --non-interactive --dry-run --mode fresh-postgres --postgres-version 18 --redis-mode fresh --redis-version 8.2 --pgbouncer-mode fresh</code></pre>
           </div>
         </div>
       </section>
@@ -286,7 +286,7 @@
               <span id="app-name">The latest release, without cloning</span>
               <button type="button" class="copy" data-copy="app" aria-describedby="app-name" hidden>Copy</button>
             </div>
-            <pre tabindex="0" aria-labelledby="app-name"><code id="app">curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash</code></pre>
+            <pre><code id="app">curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash</code></pre>
           </div>
         </div>
       </section>
@@ -305,21 +305,21 @@
               <span id="upgrade-name">Update Redgres</span>
               <button type="button" class="copy" data-copy="upgrade" aria-describedby="upgrade-name" hidden>Copy</button>
             </div>
-            <pre tabindex="0" aria-labelledby="upgrade-name"><code id="upgrade">curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/upgrade.sh | sudo bash</code></pre>
+            <pre><code id="upgrade">curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/upgrade.sh | sudo bash</code></pre>
           </div>
           <div class="command">
             <div class="command-head">
               <span id="releases-name">The versions you can go back to</span>
               <button type="button" class="copy" data-copy="releases" aria-describedby="releases-name" hidden>Copy</button>
             </div>
-            <pre tabindex="0" aria-labelledby="releases-name"><code id="releases">ls /opt/redgres/releases</code></pre>
+            <pre><code id="releases">ls /opt/redgres/releases</code></pre>
           </div>
           <div class="command">
             <div class="command-head">
               <span id="rollback-name">Go back to one of them, as root</span>
               <button type="button" class="copy" data-copy="rollback" aria-describedby="rollback-name" hidden>Copy</button>
             </div>
-            <pre tabindex="0" aria-labelledby="rollback-name"><code id="rollback">"$(readlink -f /opt/redgres/current)/installer/install.sh" rollback --non-interactive --to VERSION</code></pre>
+            <pre><code id="rollback">"$(readlink -f /opt/redgres/current)/installer/install.sh" rollback --non-interactive --to VERSION</code></pre>
           </div>
           <p>
             Going back changes the program and nothing else. It does not check whether the older version can read what the
@@ -342,14 +342,14 @@
               <span id="remove-app-name">Only the application. Databases, settings and backups stay</span>
               <button type="button" class="copy" data-copy="remove-app" aria-describedby="remove-app-name" hidden>Copy</button>
             </div>
-            <pre tabindex="0" aria-labelledby="remove-app-name"><code id="remove-app">curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/uninstall.sh | sudo bash -s -- -y --app-only</code></pre>
+            <pre><code id="remove-app">curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/uninstall.sh | sudo bash -s -- -y --app-only</code></pre>
           </div>
           <div class="command">
             <div class="command-head">
               <span id="remove-all-name">Everything Redgres created, with its data and backups. It lists them and asks first</span>
               <button type="button" class="copy" data-copy="remove-all" aria-describedby="remove-all-name" hidden>Copy</button>
             </div>
-            <pre tabindex="0" aria-labelledby="remove-all-name"><code id="remove-all">curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/uninstall.sh | sudo bash</code></pre>
+            <pre><code id="remove-all">curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/uninstall.sh | sudo bash</code></pre>
           </div>
         </div>
       </section>
@@ -365,14 +365,14 @@
               <span id="status-name">Is it running?</span>
               <button type="button" class="copy" data-copy="status" aria-describedby="status-name" hidden>Copy</button>
             </div>
-            <pre tabindex="0" aria-labelledby="status-name"><code id="status">systemctl status redgres.service --no-pager</code></pre>
+            <pre><code id="status">systemctl status redgres.service --no-pager</code></pre>
           </div>
           <div class="command">
             <div class="command-head">
               <span id="journal-name">Its last 200 lines</span>
               <button type="button" class="copy" data-copy="journal" aria-describedby="journal-name" hidden>Copy</button>
             </div>
-            <pre tabindex="0" aria-labelledby="journal-name"><code id="journal">journalctl --namespace=+redgres -u redgres -n 200 --no-pager</code></pre>
+            <pre><code id="journal">journalctl --namespace=+redgres -u redgres -n 200 --no-pager</code></pre>
           </div>
           <p>
             The <a href="https://github.com/SSujitX/redgres#if-something-goes-wrong">README</a> has the commands for PostgreSQL, Redis, PgBouncer, the

@@ -234,18 +234,21 @@ const key = (name: string, type: string, length: number, size: number, ttl: numb
   preview,
 });
 
-const settingsKey = key("shop:settings", "hash", 8, 612, null);
-
 const keys = [
+  key("analytics:daily:2026-12-23", "hash", 18, 1.1 * KIB, 13 * DAY),
+  key("analytics:popular-pages", "zset", 340, 21.7 * KIB, null),
+  key("bookings:free:2026-12-28", "set", 9, 608, 4.2 * HOUR),
+  key("bookings:reminders", "zset", 63, 4.9 * KIB, null),
+  key("mailing:queue", "list", 1_208, 164 * KIB, null),
+  key("mailing:sent:2026-12-24", "string", 4, 72, 30 * DAY, "1304"),
+  key("sessions:1c7e40", "hash", 5, 392, 18 * MINUTE),
+  key("sessions:39fa02", "hash", 5, 392, 26 * MINUTE),
   key("shop:cart:1f0c94", "hash", 3, 296, 5.2 * HOUR),
-  key("shop:cart:27ab10", "hash", 1, 184, 1.7 * HOUR),
-  key("shop:cart:8d42e7", "hash", 6, 512, 23.1 * HOUR),
+  key("shop:currency", "string", 3, 56, null, "EUR"),
   key("shop:featured", "list", 12, 344, null),
   key("shop:rates:eur", "hash", 31, 1.4 * KIB, 41 * MINUTE),
   key("shop:recent-orders", "stream", 1_000, 88.4 * KIB, null),
   key("shop:search:popular", "zset", 200, 9.6 * KIB, 12 * HOUR),
-  settingsKey,
-  key("shop:stock:low", "set", 17, 928, 8 * MINUTE),
   key("shop:visits:2026-12-24", "string", 6, 72, 30 * DAY, "184392"),
 ];
 
@@ -262,23 +265,6 @@ const keyGroups = {
   scanned: 18_412,
   db_size: 18_412,
   complete: true,
-  request_id: requestId,
-};
-
-const settingsValue = {
-  key: settingsKey,
-  text: null,
-  entries: Object.entries({
-    currency: "EUR",
-    "free-shipping-from": "60.00",
-    "invoice-prefix": "SO-",
-    locale: "en-IE",
-    "low-stock-below": "12",
-    "max-items-per-order": "40",
-    "open-hours": "08:00-18:00",
-    "tax-rate": "23",
-  }).map(([field, value]) => ({ field, value, cut: false, printable: true })),
-  cursor: "",
   request_id: requestId,
 };
 
@@ -396,8 +382,7 @@ const shellText = [
 const shortShellText = [
   `${prompt}pg_isready -h 127.0.0.1`,
   "127.0.0.1:5432 - accepting connections",
-  `${prompt}systemctl is-active redgres docker`,
-  "active",
+  `${prompt}systemctl is-active redgres`,
   "active",
   `${prompt}ls /opt/redgres/releases`,
   "1.2.3  1.3.0",
@@ -462,7 +447,6 @@ const answers: [RegExp, unknown][] = [
   [/^\/redis\/status$/, redisStatus],
   [/^\/redis\/keys$/, { keys, cursor: "", request_id: requestId }],
   [/^\/redis\/keys\/groups$/, keyGroups],
-  [/^\/redis\/keys\/value$/, settingsValue],
   [/^\/server\/stats$/, calmStats],
   [/^\/server\/stats\/history$/, calmHistory],
   [/^\/server\/care$/, care],

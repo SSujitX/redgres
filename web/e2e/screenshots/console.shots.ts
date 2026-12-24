@@ -16,11 +16,10 @@ type Picture = {
   open: (page: Page) => Promise<void>;
 };
 
-async function openOrders(page: Page) {
+async function openShop(page: Page) {
   await page.goto("/postgres");
   await page.getByRole("list", { name: "Databases" }).getByRole("button", { name: /^shop/ }).click();
-  await page.getByRole("region", { name: "Tables" }).getByRole("button", { name: /^orders/ }).click();
-  await expect(page.getByRole("region", { name: "Rows for public.orders" }).getByText("SO-63418")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Tables" }).getByRole("button", { name: /^orders/ })).toBeVisible();
 }
 
 const pictures: Picture[] = [
@@ -33,38 +32,30 @@ const pictures: Picture[] = [
       await expect(page.getByText("41.3 GB free")).toBeVisible();
     },
   },
-  { name: "rows", readme: true, open: openOrders },
+  {
+    name: "database",
+    readme: true,
+    open: async (page) => {
+      await openShop(page);
+      await expect(page.getByText("db.example.com:6432")).toBeVisible();
+      await page.evaluate(() => window.scrollTo(0, 0));
+    },
+  },
+  {
+    name: "rows",
+    readme: true,
+    open: async (page) => {
+      await openShop(page);
+      await page.getByRole("region", { name: "Tables" }).getByRole("button", { name: /^orders/ }).click();
+      await expect(page.getByRole("region", { name: "Rows for public.orders" }).getByText("SO-63418")).toBeVisible();
+    },
+  },
   {
     name: "keys",
     open: async (page) => {
       await page.goto("/redis/keys");
-      await page.getByRole("button", { name: "shop:settings" }).click();
-      await expect(page.getByRole("region", { name: "Key shop:settings" }).getByText("free-shipping-from")).toBeVisible();
-      await page.evaluate(() => window.scrollTo(0, 0));
-    },
-  },
-  {
-    name: "probe-groups",
-    open: async (page) => {
-      await page.goto("/redis/keys");
-      await expect(page.getByRole("button", { name: "shop:settings" })).toBeVisible();
-      await page.evaluate(() => window.scrollTo(0, 0));
-    },
-  },
-  {
-    name: "probe-users",
-    open: async (page) => {
-      await page.goto("/redis");
-      await page.waitForTimeout(1500);
-    },
-  },
-  {
-    name: "probe-databases",
-    open: async (page) => {
-      await page.goto("/postgres");
-      await page.getByRole("list", { name: "Databases" }).getByRole("button", { name: /^shop/ }).click();
-      await page.waitForTimeout(1500);
-      await page.evaluate(() => window.scrollTo(0, 0));
+      await expect(page.getByText("mailing:queue")).toBeVisible();
+      await expect(page.getByText("9,377")).toBeVisible();
     },
   },
   {
@@ -117,14 +108,6 @@ const pictures: Picture[] = [
     open: async (page) => {
       await page.goto("/settings");
       await expect(page.getByText("198.51.100.24").first()).toBeVisible();
-    },
-  },
-  {
-    name: "backups",
-    open: async (page) => {
-      await page.goto("/system");
-      await expect(page.getByRole("heading", { name: "Backups", exact: true })).toBeVisible();
-      await expect(page.getByText("Passed")).toBeVisible();
     },
   },
 ];

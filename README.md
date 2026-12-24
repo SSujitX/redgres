@@ -24,6 +24,11 @@ One PostgreSQL and one Redis on your own Linux server, with a console in the bro
 Create a database, and it comes with its own user, a strong password and its connection URLs, direct and through PgBouncer. Duplicate it, renew its password, see who may connect. Open it to look at its tables, and search, sort and change the rows.
 
 <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/database-dark.webp">
+  <img src="docs/images/database-light.webp" alt="The database shop, opened: its size, the direct and the pooled connection URL with the password hidden, and its twelve tables with their number of rows" width="1440">
+</picture>
+
+<picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/rows-dark.webp">
   <img src="docs/images/rows-light.webp" alt="The table orders of a database with the first of its 63,418 rows: number, status, total, country and date, and a search above them" width="1440">
 </picture>

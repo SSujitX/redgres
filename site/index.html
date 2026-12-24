@@ -93,13 +93,29 @@
 
       <section class="row page" aria-labelledby="databases">
         <div class="words">
-          <h2 id="databases">Databases, and the rows in them</h2>
+          <h2 id="databases">A database, ready to connect</h2>
           <p>
-            A new database comes with its own user, a strong password and its connection URLs, direct and through PgBouncer.
-            Open one to see its tables, and to search, sort and page through the rows.
+            A new database comes with its own user, a strong password and two connection URLs: a direct one, and a pooled one
+            through PgBouncer.
           </p>
+          <p>Show or renew the password later, duplicate the database, or see who may connect to it.</p>
+        </div>
+        <a class="shot shot-low" href="assets/screens/database-light.webp">
+          <picture>
+            <source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="assets/screens/phone-database-dark.webp" width="390" height="844" />
+            <source media="(max-width: 599px)" srcset="assets/screens/phone-database-light.webp" width="390" height="844" />
+            <source media="(prefers-color-scheme: dark)" srcset="assets/screens/database-dark.webp" />
+            <img src="assets/screens/database-light.webp" width="1440" height="900" loading="lazy" decoding="async" alt="The database shop, opened: its size, the direct and the pooled connection URL with the password hidden, and its twelve tables with their number of rows." />
+          </picture>
+        </a>
+      </section>
+
+      <section class="row page" aria-labelledby="rows">
+        <div class="words">
+          <h2 id="rows">Its tables, and the rows in them</h2>
+          <p>Open a table to search, sort and page through its rows.</p>
           <p>
-            Changing rows is off until you turn it on. Then you see every old value beside the new one before anything is
+            Changing them is off until you turn it on. Then you see every old value beside the new one before anything is
             saved, and confirm with your password. A row that changed in the meantime is not overwritten.
           </p>
         </div>
@@ -108,7 +124,7 @@
             <source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="assets/screens/phone-rows-dark.webp" width="390" height="844" />
             <source media="(max-width: 599px)" srcset="assets/screens/phone-rows-light.webp" width="390" height="844" />
             <source media="(prefers-color-scheme: dark)" srcset="assets/screens/rows-dark.webp" />
-            <img src="assets/screens/rows-light.webp" width="1440" height="900" loading="lazy" decoding="async" alt="The table orders of a database with the first of its 63,418 rows: number, status, total, country and date, and a search above them." />
+            <img src="assets/screens/rows-light.webp" width="1440" height="900" loading="lazy" decoding="async" alt="The table orders with the first of its 63,418 rows: number, status, total, country and date, and a search above them." />
           </picture>
         </a>
       </section>
@@ -121,7 +137,7 @@
             allow: those for a cache, for reading, for a queue, or a list you choose.
           </p>
           <p>
-            Keys are listed in groups. Open one to read its value, whatever its type, and to change it with the same review
+            Keys are listed in groups. Open a key to read its value, whatever its type, and to change it with the same review
             as a row.
           </p>
         </div>
@@ -130,7 +146,7 @@
             <source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="assets/screens/phone-keys-dark.webp" width="390" height="844" />
             <source media="(max-width: 599px)" srcset="assets/screens/phone-keys-light.webp" width="390" height="844" />
             <source media="(prefers-color-scheme: dark)" srcset="assets/screens/keys-dark.webp" />
-            <img src="assets/screens/keys-light.webp" width="1440" height="900" loading="lazy" decoding="async" alt="An opened Redis key, the hash shop:settings, with its eight fields and their values, and buttons to delete it or change when it expires." />
+            <img src="assets/screens/keys-light.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Redis keys in five groups with the number of keys in each, and below them the keys with type, size, memory and when they expire." />
           </picture>
         </a>
       </section>
@@ -201,22 +217,38 @@
         <div class="words">
           <h2 id="backups">Backups that were restored once</h2>
           <p>
-            Every night Redgres saves all databases, Redis and its own state, and restores the set into a throwaway copy.
-            Only then does it count as good. Seven sets are kept.
+            A backup counts as good only after it was restored. The console shows the last one, its test and its copy.
           </p>
-          <p>
-            They stay on the same server until you name a command that copies them to another one. Without that, a lost
-            server is a lost backup.
-          </p>
+          <p>Without a copy elsewhere, a lost server is a lost backup. That part needs a command from you.</p>
         </div>
-        <a class="shot" href="assets/screens/backups-light.webp">
-          <picture>
-            <source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="assets/screens/phone-backups-dark.webp" width="390" height="844" />
-            <source media="(max-width: 599px)" srcset="assets/screens/phone-backups-light.webp" width="390" height="844" />
-            <source media="(prefers-color-scheme: dark)" srcset="assets/screens/backups-dark.webp" />
-            <img src="assets/screens/backups-light.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Health and backups: five services that answer, the last backup of six databases, its restore test, which passed, and the copy on another server." />
-          </picture>
-        </a>
+        <div class="about">
+          <table class="versions">
+            <thead>
+              <tr>
+                <th scope="col">Step</th>
+                <th scope="col">What happens</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Every night, about 02:30</th>
+                <td>All databases, Redis with its users, and the state of Redgres are saved</td>
+              </tr>
+              <tr>
+                <th scope="row">Then the test</th>
+                <td>The set is restored into a throwaway PostgreSQL and a throwaway Redis on the same server</td>
+              </tr>
+              <tr>
+                <th scope="row">Then the copy</th>
+                <td>Your own command gets the set and takes it to another server</td>
+              </tr>
+              <tr>
+                <th scope="row">Kept</th>
+                <td>The newest 7 sets. You can choose another number</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <section class="row page" aria-labelledby="api">
@@ -347,14 +379,14 @@
               <span id="run-root-name">On the server: a root shell</span>
               <button type="button" class="copy" data-copy="run-root" aria-describedby="run-root-name" hidden>Copy</button>
             </div>
-            <pre tabindex="0" aria-labelledby="run-root-name"><code id="run-root">sudo -i</code></pre>
+            <pre><code id="run-root">sudo -i</code></pre>
           </div>
           <div class="command">
             <div class="command-head">
               <span id="run-install-name">Clone Redgres and start the installer</span>
               <button type="button" class="copy" data-copy="run-install" aria-describedby="run-install-name" hidden>Copy</button>
             </div>
-            <pre tabindex="0" aria-labelledby="run-install-name"><code id="run-install">umask 022; cd &amp;&amp; git clone https://github.com/SSujitX/redgres.git &amp;&amp; cd redgres &amp;&amp; ./deploy/install.sh</code></pre>
+            <pre><code id="run-install">umask 022; cd &amp;&amp; git clone https://github.com/SSujitX/redgres.git &amp;&amp; cd redgres &amp;&amp; ./deploy/install.sh</code></pre>
           </div>
         </div>
       </section>

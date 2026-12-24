@@ -46,7 +46,7 @@
   /* Words stand in the first column, what they are about in the second, on every page. */
   --words: 336px;
   --between: 64px;
-  --row: 88px;
+  --row: 72px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -72,21 +72,21 @@
   :root {
     --words: 288px;
     --between: 48px;
-    --row: 72px;
+    --row: 64px;
   }
 }
 
 @media (max-width: 1023px) {
   :root {
     --gutter: 28px;
-    --row: 64px;
+    --row: 56px;
   }
 }
 
 @media (max-width: 767px) {
   :root {
     --gutter: 16px;
-    --row: 48px;
+    --row: 44px;
   }
 }
 
@@ -198,7 +198,7 @@ code {
 
 pre code {
   font-size: inherit;
-  overflow-wrap: normal;
+  overflow-wrap: break-word;
 }
 
 .page {
@@ -369,8 +369,40 @@ pre code {
   background: var(--canvas);
 }
 
+.shot picture {
+  display: block;
+}
+
 .shot img {
   width: 100%;
+}
+
+/* Beside the words only the page itself shows, without the menu that is the same everywhere. The link opens all of it.
+   The pictures are 1440 by 900 and 390 by 844. */
+@media (min-width: 600px) {
+  .row .shot {
+    aspect-ratio: 1174 / 838;
+  }
+
+  .row .shot-low {
+    aspect-ratio: 1174 / 572;
+  }
+
+  .row .shot img {
+    width: calc(100% * 1440 / 1174);
+    max-width: none;
+    margin: calc(-100% * 62 / 1174) 0 0 calc(-100% * 256 / 1174);
+  }
+}
+
+@media (max-width: 599px) {
+  .row .shot {
+    aspect-ratio: 390 / 700;
+  }
+
+  .row .shot img {
+    margin-top: calc(-100% * 56 / 390);
+  }
 }
 
 a.shot {
@@ -483,16 +515,13 @@ a.shot:focus-visible {
   line-height: 20px;
 }
 
+/* A long command goes on in the next line, moved in a little. Copying it gives one line. */
 .command pre {
-  overflow-x: auto;
-  padding: 16px 20px;
+  padding: 16px 20px 16px calc(20px + 2ch);
   font-size: 14px;
   line-height: 24px;
-  tab-size: 2;
-}
-
-.command pre:focus-visible {
-  outline-offset: -3px;
+  text-indent: -2ch;
+  white-space: pre-wrap;
 }
 
 .copy {
@@ -533,7 +562,7 @@ table {
 }
 
 caption {
-  padding-bottom: 12px;
+  padding-block: 4px 24px;
   color: var(--muted);
   font-size: 15px;
   text-align: left;
@@ -569,7 +598,6 @@ thead th {
 
 .parts th {
   position: relative;
-  width: 40%;
   padding-left: 44px;
   font-weight: 400;
 }
@@ -619,6 +647,16 @@ thead th {
 
 .parts tbody tr.hub th::after {
   top: 52px;
+}
+
+@media (min-width: 768px) {
+  .parts th:first-child {
+    width: 46%;
+  }
+
+  .parts th + td {
+    width: 18%;
+  }
 }
 
 .parts code {
@@ -717,7 +755,7 @@ thead th {
   }
 
   .command pre {
-    padding: 14px 16px;
+    padding: 14px 16px 14px calc(16px + 2ch);
     font-size: 13.5px;
   }
 
@@ -769,9 +807,25 @@ thead th {
     display: none;
   }
 
+  .site-nav ul {
+    gap: 16px;
+  }
+
   .actions .button {
     flex: 1;
     white-space: nowrap;
+  }
+}
+
+@media (max-width: 359px) {
+  .brand img {
+    width: 98px;
+    height: 36px;
+  }
+
+  .site-header .page,
+  .site-nav ul {
+    gap: 12px;
   }
 }
 
