@@ -1327,7 +1327,9 @@ t 'the next command leads out of an update that was cut off' "${releases}"'
   done
   # In a repair the release itself was moved away.
   mv "${rel}/1.0.0" "${rel}/1.0.0.before-repair.abc"; mkdir "${rel}/1.0.0"
+  mkdir "${rel}/.incoming.half"
   redgres_note_unfinished "${rel}/1.0.0" "${rel}/1.0.0.before-repair.abc" "${rel}/1.0.0"; redgres_recover_unfinished >/dev/null
+  [[ ! -e "${rel}/.incoming.half" ]]
   works; [[ "$(left)" == "1.0.0 1.1.0 " ]]
   # The new one runs: it is only finished.
   ln -sfn "${rel}/1.1.0" "${cur}"; redgres_note_unfinished "${rel}/1.0.0"; GOOD=1.1.0; redgres_recover_unfinished >"${W}/out"
