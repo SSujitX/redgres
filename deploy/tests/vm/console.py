@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """The owner at the console of this virtual machine, over its API. Called by run.sh, as root.
 
-usage: console.py account | seed | data | url direct|pooled | open ADDRESS SOURCE | close | terminal |
+usage: console.py account | seed | data | redis present|missing | url direct|pooled | open ADDRESS SOURCE | close | terminal |
                   backup | logs | updates | memory | reboot | rebooted | hide
 
 Prints one line "ok ..." or "not ok ..." for each check. The logs of the workflow are public,
 so an answer of the API is never printed: only its status and the code of its error.
 """
-import base64, http.client, json, os, re, socket, subprocess, sys, time
+import base64, http.client, json, os, re, socket, subprocess, sys, time, urllib.parse
 
 HOST = "127.0.0.1:8790"
 ORIGIN = "http://" + HOST
@@ -122,6 +122,28 @@ def data():
     ok("the key is there", out == "hello", out)
     out = redis("GET", "other:greeting")
     ok("a key of others is refused", "NOPERM" in out, out)
+
+
+def redis_url(was):
+    """The URL on the page of a Redis user. A user from before 1.4 has no saved password until Rotate."""
+    path = "/redis/users/" + REDIS_USER
+    status, data, _ = call("GET", path + "/connection")
+    ok("the password of the Redis user is " + was, (data.get("saved_credential") or {}).get("status") == was, (why(status, data), data.get("saved_credential")))
+    if was == "missing":
+        status, data, _ = call("POST", path + "/connection/reveal", {})
+        ok("so it cannot be shown", status == 404, why(status, data))
+        status, data, _ = call("POST", path + "/credentials/rotate", {})
+        if not ok("Rotate makes a new one and saves it", status == 200 and data["credential"].get("one_time") is False, why(status, data)):
+            return
+        save({**saved(), "redis": {k: data["credential"][k] for k in ("username", "password")}})
+    status, data, _ = call("POST", path + "/connection/reveal", {})
+    if not ok("show the URL of the Redis user again", status == 200 and data["credential"]["password"] == saved()["redis"]["password"], why(status, data)):
+        return
+    url = urllib.parse.urlsplit(data["credential"]["urls"]["primary"])
+    s = socket.create_connection((url.hostname, url.port), 10)
+    s.sendall(("AUTH %s %s\r\nGET %s:greeting\r\nQUIT\r\n" % (url.username, url.password, REDIS_USER)).encode())
+    out = s.makefile("rb").read().decode()
+    ok("a program on this server connects with it", url.scheme == "redis" and out.split("\r\n")[:3] == ["+OK", "$5", "hello"], (url.scheme, out[:80]))
 
 
 # --- access from other computers ---
@@ -349,6 +371,8 @@ if command == "open":
     access(True, {"open": True, "address": rest[0], "sources": rest[1:], "owner_password": owner()})
 elif command == "close":
     access(False, {"open": False})
+elif command == "redis":
+    redis_url(rest[0])
 else:
     {"seed": seed, "data": data, "terminal": terminal, "backup": backup, "logs": logs,
      "updates": updates, "memory": memory, "reboot": reboot, "rebooted": rebooted}[command]()

@@ -171,6 +171,7 @@ rehearse() {
   first_setup
   step 'a project' ./vm/console.py seed || true
   step 'its data' ./vm/console.py data || true
+  step 'the URL of its Redis user' ./vm/console.py redis present || true
   other_computers || true
   step 'terminal' ./vm/console.py terminal || true
   step 'backup' ./vm/console.py backup || true
