@@ -30,15 +30,7 @@ func PersistToolPublicURLs(envPath, pgAdminURL, redisInsightURL string) (rewritt
 		return false, err
 	}
 	next := rewriteToolPublicURLsEnv(string(raw), pg, ri)
-	f, err := os.OpenFile(envPath, os.O_WRONLY|os.O_TRUNC, 0)
-	if err != nil {
-		return false, err
-	}
-	defer f.Close()
-	if _, err := f.WriteString(next); err != nil {
-		return false, err
-	}
-	if err := f.Sync(); err != nil {
+	if err := overwriteEnv(envPath, raw, next); err != nil {
 		return false, err
 	}
 	return true, nil

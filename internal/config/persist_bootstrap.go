@@ -35,15 +35,7 @@ func PersistBootstrapClosed(envPath, httpsOrigin string) (rewritten bool, err er
 		return false, err
 	}
 	next := rewriteBootstrapClosedEnv(string(raw), origin)
-	f, err := os.OpenFile(envPath, os.O_WRONLY|os.O_TRUNC, 0)
-	if err != nil {
-		return false, err
-	}
-	defer f.Close()
-	if _, err := f.WriteString(next); err != nil {
-		return false, err
-	}
-	if err := f.Sync(); err != nil {
+	if err := overwriteEnv(envPath, raw, next); err != nil {
 		return false, err
 	}
 	return true, nil
