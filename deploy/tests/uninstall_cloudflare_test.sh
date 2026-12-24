@@ -130,7 +130,9 @@ quiesce_line="$(grep -n 'redgres_uninstall_quiesce_cloudflare || return 1' "${re
 # The console and the tunnel stand still before anything at Cloudflare is deleted.
 sed -n '/^step_console_stopped() {/,/^}/p' "${repo_root}/uninstall.sh" | awk '/redgres_quiesce_domain_tls \|\| return 1/ { still = 1 } /clean_domain/ { exit !still }'
 [[ "$(grep -n "step_console_stopped; then" "${repo_root}/uninstall.sh" | cut -d: -f1)" -lt "$(grep -n "' clean_domain || true" "${repo_root}/uninstall.sh" | cut -d: -f1)" ]]
-grep -A2 '^clean_domain() {' "${repo_root}/uninstall.sh" | grep -q 'remote_cloudflare_disconnect$'
+# Cloudflare first: its token and the certificate are still there then.
+sed -n '/^clean_domain() {/,/^}/p' "${repo_root}/uninstall.sh" |
+  awk '/^ +remote_cloudflare_disconnect$/ { asked = 1 } /purge_tls/ && !asked { early = 1 } END { exit !asked || early }'
 
 REDGRES_UNINSTALL_QUIESCE_GUARD=1
 redgres_uninstall_restore_quiesced
