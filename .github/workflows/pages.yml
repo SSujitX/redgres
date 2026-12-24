@@ -1,4 +1,5 @@
 # Public marketing site only (`site/`). Never publish docs/ (operator/agent material).
+# The page with the changelog is filled from CHANGELOG.md, released versions only.
 name: pages
 
 on:
@@ -7,8 +8,16 @@ on:
     paths:
       - "site/**"
       - "web/public/assets/**"
+      - "CHANGELOG.md"
+      - "scripts/changelog.py"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
+  # release.yml, after a release: the commit it made, not the one it started from.
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -28,6 +37,9 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
       - name: assemble site
         run: |
           mkdir -p _site/assets
@@ -37,6 +49,7 @@ jobs:
             web/public/assets/redgres-favicon-light.png \
             web/public/assets/redgres-favicon-dark.png \
             _site/assets/
+          python3 scripts/changelog.py page _site/changelog/index.html
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

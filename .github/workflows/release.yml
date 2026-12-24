@@ -9,13 +9,18 @@
 # PostgreSQL 17/18 and Redis 8.2/8.8, on the exact commit being released. The publish
 # job, where no npm package may run an install script, then:
 #   1. Computes next X.Y.Z from VERSION + bump
-#   2. Writes VERSION and syncs web/package*.json via scripts/
+#   2. Writes VERSION, syncs web/package*.json, and turns "Unreleased" in CHANGELOG.md
+#      into this version with today's date (scripts/changelog.py)
 #   3. Commits those files and creates annotated tag vX.Y.Z locally
 #   4. Builds linux/amd64 tarball + SHA256SUMS from that commit
 #   5. Pushes the commit and tag, so a failed build leaves neither behind. The push
 #      is rejected if the branch moved since the gate ran; run the workflow again.
-#   6. Creates the GitHub Release with the section of this version in CHANGELOG.md + assets
-#      (install.sh / upgrade.sh download those assets)
+#   6. Creates the GitHub Release: the notes of this version, every commit folded away, and
+#      the assets (install.sh / upgrade.sh download those; the console shows the notes)
+#   7. Publishes the website again, so that redgres.com/changelog/ has the release
+#
+# The gate stops at once when "Unreleased" has no notes. Before a release, write them:
+# .cursor/commands/release-redgres.md
 #
 # Actions are pinned to commit SHAs. The first three match ci.yml; softprops is
 # tag v3.1.0, resolved with: git ls-remote https://github.com/softprops/action-gh-release 'v3*'
@@ -60,6 +65,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: the notes of the release are written
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          # "current" releases the version of the file, whose notes can have their heading already.
+          if [[ "$BUMP" == current ]] && grep -q "^## $(cat VERSION) (" CHANGELOG.md; then exit 0; fi
+          python3 scripts/changelog.py check
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
@@ -244,10 +256,11 @@ jobs:
           } >>"$GITHUB_OUTPUT"
           echo "bump ${BUMP}: ${CURRENT} -> ${VER} (tag ${TAG}; previous=${PREV_TAG:-none})"
 
-      - name: Write VERSION and sync packages
+      - name: Write VERSION, sync packages, and date the notes
         run: |
           set -euo pipefail
           bash ./scripts/set-version.sh "${{ steps.ver.outputs.version }}"
+          python3 scripts/changelog.py release "${{ steps.ver.outputs.version }}" "$(date -u +%F)"
 
       - name: Commit VERSION and tag (local)
         run: |
@@ -257,27 +270,22 @@ jobs:
           BUMP="${{ steps.ver.outputs.bump }}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add VERSION web/package.json web/package-lock.json
+          git add VERSION CHANGELOG.md web/package.json web/package-lock.json
           if git diff --cached --quiet; then
-            echo "VERSION already at ${VER}; no package commit needed"
+            echo "VERSION and notes already at ${VER}; nothing to commit"
           else
             git commit -m "chore(release): ${BUMP} VERSION to ${VER}"
           fi
           git tag -a "${TAG}" -m "Redgres ${TAG}"
 
-      - name: Build categorized release notes
+      - name: Build release notes
         id: notes
         env:
           # The name of a tag may hold what a shell runs, so it never stands inside the script.
           PREV_TAG: ${{ steps.ver.outputs.previous_tag }}
         run: |
           set -euo pipefail
-          bash ./scripts/generate-release-notes.sh \
-            "${PREV_TAG}" \
-            "${{ steps.ver.outputs.tag }}" \
-            "${{ steps.ver.outputs.bump }}" \
-            "${{ steps.ver.outputs.current }}" \
-            "${{ steps.ver.outputs.version }}" \
+          python3 scripts/changelog.py notes "${{ steps.ver.outputs.version }}" "${{ steps.ver.outputs.tag }}" "${PREV_TAG}" \
             >"${RUNNER_TEMP}/release-notes.md"
           echo "path=${RUNNER_TEMP}/release-notes.md" >>"$GITHUB_OUTPUT"
           echo "---- release notes preview ----"
@@ -309,10 +317,21 @@ jobs:
           name: Redgres ${{ steps.ver.outputs.tag }}
           prerelease: ${{ github.event.inputs.prerelease }}
           body_path: ${{ steps.notes.outputs.path }}
-          generate_release_notes: true
           files: |
             dist/release/redgres_${{ steps.ver.outputs.version }}_linux_amd64.tar.gz
             dist/release/SHA256SUMS
           fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # A push with the token of a workflow starts no other workflow, so the website is called.
+  website:
+    needs: linux-amd64
+    if: ${{ !inputs.prerelease }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml
+    with:
+      ref: ${{ github.ref_name }}
