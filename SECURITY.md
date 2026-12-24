@@ -1,9 +1,9 @@
 # Security policy
 
-Do not report a vulnerability in a public issue. Before public launch, configure a monitored private security contact and GitHub private vulnerability reporting, then replace this paragraph with the final contact procedure.
+Please do not report a vulnerability in a public issue. [Report it privately on GitHub](https://github.com/SSujitX/redgres/security/advisories/new): only you and the maintainer see the report. You need a GitHub account for it.
 
-Include the affected version/commit, impact, reproduction steps, and any known mitigation. Do not include real credentials or customer data.
+Say which version of Redgres you use (`/opt/redgres/current/redgres version`), what somebody could do with the fault, and the steps that show it. Leave out real passwords, tokens and customer data.
 
-The target database-service matrix is documented in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). Published security-support claims will begin with the first release and identify exact maintained Redgres release lines; until then, no Redgres release should be treated as production-supported.
+Fixes go into the newest release only. [CHANGELOG.md](CHANGELOG.md) lists them under **Security**.
 
-The security architecture and threat model are documented in [docs/SECURITY.md](docs/SECURITY.md).
+Redgres is young, and few production servers have run it so far. [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) says which versions of PostgreSQL, Redis and Linux it is tested with, and [docs/SECURITY.md](docs/SECURITY.md) how it is protected and against whom.
