@@ -4,7 +4,7 @@
  * `test` and `expect` from this file gets a `shellPage` fixture with
  * session/status/audit mocked and the authenticated shell rendered.
  */
-import { test as base, expect, type Page, type Route } from "@playwright/test";
+import { test as base, expect, type Locator, type Page, type Route } from "@playwright/test";
 import { calmHistory, calmStats, quietState } from "./server-data";
 
 // ---------------------------------------------------------------------------
@@ -318,6 +318,32 @@ export const test = base.extend<ShellFixtures>({
     await use(page);
   },
 });
+
+/** The text of an element, cut where the browser goes to the next line. */
+export function linesOf(element: Locator): Promise<string[]> {
+  return element.evaluate((node) => {
+    const lines: string[] = [];
+    const texts = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    let top = Number.NEGATIVE_INFINITY;
+    for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+      for (let at = 0; at < (text.textContent ?? "").length; at += 1) {
+        range.setStart(text, at);
+        range.setEnd(text, at + 1);
+        const box = range.getBoundingClientRect();
+        if (box.width === 0) {
+          continue;
+        }
+        if (Math.abs(box.top - top) > 8) {
+          lines.push("");
+          top = box.top;
+        }
+        lines[lines.length - 1] += range.toString();
+      }
+    }
+    return lines;
+  });
+}
 
 export { expect };
 export { interceptShellAPIs, STORAGE_BODY };

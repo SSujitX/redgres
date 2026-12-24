@@ -1,13 +1,12 @@
 import { useId, useRef, useState, type RefObject } from "react";
 import { errorMessage } from "../../api/client";
 import { parsePostgresAccess, setPostgresAccess, withoutFirewall, type PostgresAccess } from "../../api/postgresAccess";
+import AddressText from "../../components/AddressText";
 import { wrongOwnerPassword } from "../../components/DestructiveDialog";
-import BreakAfter from "../../components/BreakAfter";
 import Dialog from "../../components/Dialog";
 import Icon from "../../components/icons";
 import NameField from "../../components/NameField";
 import PasswordField from "../../components/PasswordField";
-import { displayText } from "../../text/displayText";
 import {
   containerNetwork,
   everyAddress,
@@ -255,7 +254,7 @@ export default function AccessDialog({ csrf, state, draft, returnFocusRef, onSen
                     <span>
                       {offer.label}{" "}
                       <span className="identifier">
-                        <BreakAfter mark=":" text={displayText(offer.source)} />
+                        <AddressText value={offer.source} />
                       </span>
                     </span>
                   </button>

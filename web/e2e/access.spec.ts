@@ -3,7 +3,7 @@
  * documented viewport.
  */
 import type { Locator, Page, Route } from "@playwright/test";
-import { test, expect } from "./e2e-fixtures";
+import { linesOf, test, expect } from "./e2e-fixtures";
 
 const viewports = [
   { width: 360, height: 800 },
@@ -142,6 +142,7 @@ test.describe("access from other computers", () => {
       await dialog.getByRole("button", { name: "Cancel" }).click();
       await mockAccess(page, [open]);
       await expectNothingSticksOut(page, await openSettings(page));
+      await expectWholeAddresses(section.locator(".address"), 4);
     });
   }
 
@@ -220,6 +221,110 @@ test.describe("access from other computers", () => {
     await openSettings(page);
     expect(await section.locator(".spinner").evaluate((icon) => getComputedStyle(icon).animationName)).toBe("none");
   });
+});
+
+/** An address goes to the next line only after a colon, so an IPv4 one never does. */
+async function expectWholeAddresses(addresses: Locator, count: number) {
+  await expect(addresses).toHaveCount(count);
+  for (const address of await addresses.all()) {
+    const lines = await linesOf(address);
+    expect(lines.slice(0, -1).filter((line) => !line.endsWith(":")), lines.join(" | ")).toEqual([]);
+  }
+}
+
+const longAddress = "2001:db8:85a3:8d3:1319:8a2e:370:7348/128";
+
+async function mockSecurity(page: Page, names: string[], ready: Promise<void> = Promise.resolve()) {
+  await page.route("**/api/v1/postgres/security", async (route) => {
+    await ready;
+    await json(route, {
+      summary: {
+        database_count: names.length,
+        public_connect_count: 0,
+        active_connection_count: 9,
+        connection_group_count: 4,
+        missing_password_count: 0,
+      },
+      databases: names.map((name) => ({
+        name,
+        owner: `${name}_app`,
+        protected: name === "shop",
+        public_can_connect: false,
+        owner_is_superuser: false,
+        owner_can_login: true,
+        owner_createdb: true,
+        owner_createrole: false,
+        owner_replication: false,
+        active_connections: 4,
+        rotation_eligible: true,
+      })),
+      connections: ["172.18.0.4/32", "255.255.255.255/32", longAddress, "local"].map((client, index) => ({
+        database: names[index % names.length],
+        user: `${names[index % names.length]}_app`,
+        client,
+        application: ["node", "psql", "pgAdmin 4 - CONN:5012345", ""][index],
+        state: ["idle", "idle in transaction", "idle in transaction (aborted)", "active"][index],
+        count: 1200 + index,
+      })),
+      saved_credential: { status: "ok", reason: "" },
+      truncated: false,
+    });
+  });
+}
+
+test.describe("the security overview", () => {
+  for (const viewport of [...viewports, { width: 1024, height: 768 }]) {
+    test(`shows its tables and addresses whole at ${viewport.width}x${viewport.height}`, async ({ shellPage: page }) => {
+      await page.setViewportSize(viewport);
+      await mockAccess(page, [open]);
+      for (const names of [["shop", "crm"], ["shop", database]]) {
+        await mockSecurity(page, names);
+        await page.goto("/postgres/security");
+        await expect(page.locator(".stat-strip dd").nth(2)).toHaveText("9");
+        if (viewport.width < 768) {
+          await expectWholeAddresses(page.getByRole("list", { name: "Connection groups" }).locator(".address"), 3);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+          continue;
+        }
+        const tables = await page.locator(".security-section .table-wrap").evaluateAll((frames) =>
+          frames.map((frame) => ({
+            over: frame.scrollWidth - frame.clientWidth,
+            starts: Array.from(frame.querySelectorAll("thead th")).map((head) => Math.round(head.getBoundingClientRect().left)),
+            // How far a cell's content reaches past its cell, and how near it comes to the line below.
+            out: Math.max(...Array.from(frame.querySelectorAll("th, td")).map((cell) => cell.scrollWidth - cell.clientWidth)),
+            room: Math.min(
+              ...Array.from(frame.querySelectorAll("tbody td")).map((cell) => {
+                const texts = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+                const range = document.createRange();
+                let lowest = 0;
+                for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+                  // Words for a screen reader are outside of the box that hides them.
+                  if (!text.parentElement!.closest(".visually-hidden")) {
+                    range.selectNodeContents(text);
+                    lowest = Math.max(lowest, range.getBoundingClientRect().bottom);
+                  }
+                }
+                return cell.getBoundingClientRect().bottom - lowest;
+              }),
+            ),
+          })),
+        );
+        expect(tables.map((table) => table.out)).toEqual([0, 0]);
+        expect(Math.min(...tables.map((table) => table.room))).toBeGreaterThanOrEqual(8);
+        const [answers, connections] = tables;
+        expect(connections.over).toBe(0);
+        if (viewport.width >= 1280) {
+          expect(answers.over).toBe(0);
+          expect(connections.starts.slice(0, 3)).toEqual(answers.starts.slice(0, 3));
+        } else {
+          // It scrolls, and by so much that nobody takes it for a mistake.
+          expect(answers.over).toBeGreaterThan(40);
+        }
+        await expectWholeAddresses(page.getByRole("region", { name: "Connection groups table" }).locator(".address"), 3);
+      }
+    });
+  }
+
 });
 
 test.describe("connection URLs", () => {

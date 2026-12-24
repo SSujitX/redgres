@@ -6,6 +6,7 @@ import {
   type PostgresSecurityDatabase,
   type PostgresSecuritySummary,
 } from "../../api/postgres";
+import AddressText from "../../components/AddressText";
 import { IsolatedText } from "../../components/AuditText";
 import Icon from "../../components/icons";
 import NameText from "../../components/NameText";
@@ -112,11 +113,10 @@ function parseSummary(raw: unknown): PostgresSecuritySummary {
   };
 }
 
-function IsolatedId({ value, title }: { value: string; title?: string }) {
-  const shown = displayText(value);
+function IsolatedId({ value, title, address = false }: { value: string; title?: string; address?: boolean }) {
   return (
-    <span className="bidi-isolate identifier" title={title ?? shown}>
-      <NameText value={value} />
+    <span className="bidi-isolate identifier" title={title ?? displayText(value)}>
+      {address ? <AddressText value={value} /> : <NameText value={value} />}
     </span>
   );
 }
@@ -308,10 +308,12 @@ function Answer({ value, risk }: { value: boolean | undefined; risk?: boolean })
 function DatabaseName({ row, compact = false }: { row: PostgresSecurityDatabase; compact?: boolean }) {
   return (
     <span className="security-name">
-      <IsolatedId
-        value={row.name ?? ""}
-        title={row.protected ? `${displayText(row.name ?? "")} (protected)` : undefined}
-      />
+      <span>
+        <IsolatedId
+          value={row.name ?? ""}
+          title={row.protected ? `${displayText(row.name ?? "")} (protected)` : undefined}
+        />
+      </span>
       {row.protected && compact ? (
         <>
           <Icon name="lock" size={14} />
@@ -487,7 +489,7 @@ function ConnectionLedger({ rows }: { rows: PostgresSecurityConnection[] }) {
   return (
     <>
       <div className="table-wrap" role="region" aria-label="Connection groups table" tabIndex={0}>
-        <table className="data-table">
+        <table className="data-table connection-table">
           <caption className="visually-hidden">Connection groups</caption>
           <thead>
             <tr>
@@ -506,7 +508,7 @@ function ConnectionLedger({ rows }: { rows: PostgresSecurityConnection[] }) {
               <tr key={key(row, index)}>
                 {cells(row).map(([label, value]) => (
                   <td key={label}>
-                    {value ? <IsolatedId value={value} /> : <span className="answer-no">—</span>}
+                    {value ? <IsolatedId value={value} address={label === "Client"} /> : <span className="answer-no">—</span>}
                   </td>
                 ))}
                 <td>
@@ -525,7 +527,9 @@ function ConnectionLedger({ rows }: { rows: PostgresSecurityConnection[] }) {
               {cells(row).map(([label, value]) => (
                 <div key={label}>
                   <dt>{label}</dt>
-                  <dd>{value ? <IsolatedId value={value} /> : <span className="answer-no">—</span>}</dd>
+                  <dd>
+                    {value ? <IsolatedId value={value} address={label === "Client"} /> : <span className="answer-no">—</span>}
+                  </dd>
                 </div>
               ))}
               <div>

@@ -121,6 +121,11 @@ code,
   overflow-wrap: anywhere;
 }
 
+/* An address breaks only where AddressText lets it: after a colon of an IPv6 one. */
+.address {
+  overflow-wrap: normal;
+}
+
 code {
   padding: 1px 5px;
   border-radius: 5px;

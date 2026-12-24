@@ -297,7 +297,7 @@ export default function ExpertToolsPage({
               <li key={event.id} className="recent-audit-item">
                 <ActionText value={event.action ?? ""} />
                 <span className="recent-audit-target">
-                  <span className="tool-event-from">from</span> <RecordedText value={event.client_ip ?? ""} identifier />
+                  <span className="tool-event-from">from</span> <RecordedText value={event.client_ip ?? ""} address />
                 </span>
                 <WhenStamp value={event.created_at ?? ""} />
               </li>

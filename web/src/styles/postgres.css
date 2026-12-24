@@ -409,27 +409,31 @@
   text-align: right;
 }
 
-/* Fixed columns: a long name is cut, with the whole of it in its title, instead of pushing answers away. */
-.security-table {
-  min-width: 940px;
+.security-section .table-wrap {
+  container-type: inline-size;
+}
+
+/* Fixed columns: a long name takes more lines instead of pushing the answers away. The names
+   have the same two columns in both tables, so they stand below each other. */
+:is(.security-table, .connection-table) {
   table-layout: fixed;
 }
 
-.security-table :is(th, td) {
-  overflow: hidden;
-  text-overflow: ellipsis;
+:is(.security-table, .connection-table) td {
+  padding-block: 8px;
+  white-space: normal;
 }
 
-.security-table th:nth-child(1) {
+:is(.security-table, .connection-table) th:nth-child(1) {
   width: 23%;
 }
 
-.security-table th:nth-child(2) {
+:is(.security-table, .connection-table) th:nth-child(2) {
   width: 18%;
 }
 
 .security-table th:nth-child(3) {
-  width: 160px;
+  width: 152px;
 }
 
 .security-table th:nth-child(5) {
@@ -440,9 +444,62 @@
   width: 130px;
 }
 
-.security-table .cell-privileges {
-  padding-block: 10px;
-  white-space: normal;
+/* An IPv6 address needs two lines, an IPv4 network one. */
+.connection-table th:nth-child(3) {
+  width: 192px;
+}
+
+.connection-table th:nth-child(5) {
+  width: 142px;
+}
+
+.connection-table th:nth-child(6) {
+  width: 72px;
+}
+
+/* Where the answers do not fit any more, the table is wider than its frame by so much
+   that it shows, and scrolls. It is never wider by a few pixels. */
+@container (max-width: 879px) {
+  .security-table {
+    min-width: 940px;
+  }
+
+  /* Six short columns fit into a tablet, with less room between them. */
+  .connection-table :is(th, td) {
+    padding-inline: 10px;
+  }
+
+  .connection-table :is(th, td):first-child {
+    padding-left: 14px;
+  }
+
+  .connection-table :is(th, td):last-child {
+    padding-right: 14px;
+  }
+
+  .connection-table th:nth-child(1) {
+    width: auto;
+  }
+
+  .connection-table th:nth-child(2) {
+    width: auto;
+  }
+
+  .connection-table th:nth-child(3) {
+    width: 152px;
+  }
+
+  .connection-table th:nth-child(4) {
+    width: 94px;
+  }
+
+  .connection-table th:nth-child(5) {
+    width: 92px;
+  }
+
+  .connection-table th:nth-child(6) {
+    width: 64px;
+  }
 }
 
 .security-name {
@@ -451,12 +508,12 @@
   gap: var(--space-2);
 }
 
-.security-table .security-name > .identifier {
-  overflow: hidden;
-  text-overflow: ellipsis;
+.security-name > :first-child {
+  min-width: 0;
 }
 
 .security-name > .ui-icon {
+  flex: none;
   color: var(--muted);
 }
 

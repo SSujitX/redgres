@@ -306,7 +306,7 @@ function AuditResults({ events, gridRef }: { events: AuditEvent[]; gridRef: RefO
                   <OutcomeText value={event.outcome ?? ""} />
                 </td>
                 <td>
-                  <RecordedText value={event.client_ip ?? ""} identifier />
+                  <RecordedText value={event.client_ip ?? ""} address />
                 </td>
                 <td>
                   <RequestId value={event.request_id ?? ""} onCopied={setCopied} />
@@ -353,7 +353,7 @@ function AuditResults({ events, gridRef }: { events: AuditEvent[]; gridRef: RefO
               <div>
                 <dt>Source address</dt>
                 <dd>
-                  <RecordedText value={event.client_ip ?? ""} identifier />
+                  <RecordedText value={event.client_ip ?? ""} address />
                 </dd>
               </div>
               <div>

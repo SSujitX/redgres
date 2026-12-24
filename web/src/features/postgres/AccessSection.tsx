@@ -1,8 +1,7 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { withoutFirewall, type PostgresAccess } from "../../api/postgresAccess";
-import NameText from "../../components/NameText";
+import AddressText from "../../components/AddressText";
 import type { SectionId } from "../../nav";
-import { displayText } from "../../text/displayText";
 import { headingPlace } from "../docs/places";
 import SettingRow from "../settings/SettingRow";
 import AccessDialog, { NoFirewall, type AccessDraft } from "./AccessDialog";
@@ -161,7 +160,7 @@ function Facts({ state, onNavigate }: { state: PostgresAccess; onNavigate: (id: 
           <dt>Address of this server</dt>
           <dd>
             <span className="bidi-isolate identifier">
-              <NameText value={state.address} />
+              <AddressText value={state.address} />
             </span>
             <span className="access-detail">
               {state.pooled_port
@@ -217,7 +216,9 @@ function Sources({ sources, yours }: { sources: string[]; yours: string }) {
       <ul ref={listRef} className="access-sources" tabIndex={-1}>
         {shown.map(shortSource).map((source) => (
           <li key={source}>
-            <span className="bidi-isolate identifier">{displayText(source)}</span>
+            <span className="bidi-isolate identifier">
+              <AddressText value={source} />
+            </span>
             {source === yours ? <span className="muted-copy"> your address</span> : null}
             {source === containerNetwork ? <span className="muted-copy"> containers on this server</span> : null}
           </li>

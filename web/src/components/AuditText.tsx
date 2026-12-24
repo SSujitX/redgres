@@ -1,26 +1,35 @@
 import { auditActionName, auditOutcomeName, formatMinute, formatUtc, keyOfActor } from "../text/auditText";
 import { displayText } from "../text/displayText";
+import AddressText from "./AddressText";
 import NameText from "./NameText";
 
-export function IsolatedText({ value, identifier }: { value: string; identifier?: boolean }) {
-  return identifier ? (
+type RecordedValue = {
+  value: string;
+  /** A name to copy or compare. */
+  identifier?: boolean;
+  /** An IP address, which breaks in fewer places than a name. */
+  address?: boolean;
+};
+
+export function IsolatedText({ value, identifier, address }: RecordedValue) {
+  return identifier || address ? (
     <span className="bidi-isolate identifier">
-      <NameText value={value} />
+      {address ? <AddressText value={value} /> : <NameText value={value} />}
     </span>
   ) : (
     <span className="bidi-isolate">{displayText(value)}</span>
   );
 }
 
-export function RecordedText({ value, identifier }: { value: string; identifier?: boolean }) {
+export function RecordedText({ value, identifier, address }: RecordedValue) {
   if (value.trim() === "") {
     return (
-      <span className={identifier ? "bidi-isolate identifier" : "bidi-isolate"}>
+      <span className={identifier || address ? "bidi-isolate identifier" : "bidi-isolate"}>
         —<span className="visually-hidden"> Not recorded</span>
       </span>
     );
   }
-  return <IsolatedText value={value} identifier={identifier} />;
+  return <IsolatedText value={value} identifier={identifier} address={address} />;
 }
 
 /** `brief` leaves out the seconds. The whole time is in the title. */

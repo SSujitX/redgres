@@ -80,7 +80,8 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `RotateDialog` | A `Dialog` that takes the typed name, for both engines |
 | `CopyButton` | Copy with an icon. It becomes "Copied" in the same place and at the same size, also when longer words stood there. When the browser refuses, the text beside it begins with "The browser did not allow copying." (`copyRefused`) and says what to do |
 | `UrlText` | A URL in the page. It wraps after a separator, not inside a name |
-| `NameText` | A database, role, user or key name that may be long. It wraps after `_`, `.`, `-` or `:`, not inside a word |
+| `NameText` | A database, role, table, user or key name that may be long. It wraps after `_`, `.`, `-` or `:`, not inside a word |
+| `AddressText` | An IP address or a network. An IPv4 one stays in one piece with its mask, an IPv6 one wraps only after a colon, and a host name wraps like a name |
 | `.command-line` | A command the owner runs in a terminal, on its own line |
 | `CommandText` | The text of a command that may wrap: each line on its own, the rest of a long line indented past the start of that line, options and paths in one piece. A web address that is longer than the line breaks after a `/` |
 | `CopyCommand` | One command with **Copy** beside it, for a page that waits until the owner has run it |
@@ -188,6 +189,7 @@ One title, at most one sentence that helps the owner, at most one primary action
 ### Stored data
 
 - The data is the content, so it carries no decoration: hairlines between rows, no zebra, no icons in cells. Numbers stand right, NULL is a small muted word, and long values are cut in the grid and whole in the row.
+- A table fits its frame, or is wider by so much that it shows. It never scrolls by a few pixels.
 - A changed cell keeps its place and gets the `warning-soft` ground; a removed row is struck through, an added one stands on top. The bar below says how many changes wait.
 - The editor lies over its cell, so no column or row changes its size while someone types.
 - Every change goes through one of three gates: the review, the typed name, or the list of what is deleted. They stay when a permission is on.
