@@ -280,7 +280,7 @@ It lists what is on this server: the databases with their size, Redis, the backu
 
 After "Everything" the server is what it was before the installation. Docker, PostgreSQL, PgBouncer and the packages that came with them go only if Redgres brought them and nothing else needs them. Databases, containers and packages of others stay, and the end says what stays and why. A clone of this repository at `/root/redgres` or `~/redgres` is deleted, too.
 
-If you installed with 1.3.0 or older, Docker and the packages that came with it stay, because that installer did not write down what was there before. The end shows the command that removes them.
+If you installed with 1.3.0 or older, Docker and the packages that came with it stay, because that installer did not write down what was there before. The end shows the commands that remove them.
 
 To see the whole list without changing anything, add `--list`. For scripts, without a question:
 
