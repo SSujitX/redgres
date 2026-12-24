@@ -3,6 +3,8 @@ import { errorMessage } from "../../api/client";
 import { fetchKeyGroups, type KeyGroups } from "../../api/redisKeys";
 import Icon, { EngineMark } from "../../components/icons";
 import { confirmLeave } from "../../components/leaveGuard";
+import NameText from "../../components/NameText";
+import { namesFade } from "../../components/ItemStrip";
 import { displayText } from "../../text/displayText";
 import { countOf, formatCount } from "../../text/formatCount";
 import IndexList from "../data/IndexList";
@@ -98,10 +100,13 @@ export default function KeysPage({
     }
   }, [level]);
 
-  // A long path shows its end, which is where the reader is.
+  // A long path shows its end, which is where the reader is. A last step that is longer than the strip begins at its start.
   useEffect(() => {
-    if (pathRef.current) {
-      pathRef.current.scrollLeft = pathRef.current.scrollWidth;
+    const strip = pathRef.current;
+    const last = strip?.lastElementChild;
+    if (strip && last) {
+      strip.scrollLeft = strip.scrollWidth;
+      strip.scrollLeft += Math.min(0, last.getBoundingClientRect().left - strip.getBoundingClientRect().left - namesFade);
     }
   }, [prefix, openKey]);
 
@@ -223,7 +228,7 @@ export default function KeysPage({
                   : groups.groups.map((group) => ({
                       key: group.prefix,
                       name: group.prefix,
-                      content: displayText(group.prefix.slice(level.length)),
+                      content: <NameText value={group.prefix.slice(level.length)} />,
                       count: group.count.toLocaleString("en-US"),
                       current: group.prefix === leaf,
                       fixed: group.printable === false,

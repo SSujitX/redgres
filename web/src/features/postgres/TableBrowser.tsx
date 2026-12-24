@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { errorMessage, fetchPostgresTables, type TableItem } from "../../api/postgres";
 import { confirmLeave } from "../../components/leaveGuard";
-import { displayText } from "../../text/displayText";
+import NameText from "../../components/NameText";
 import IndexList from "../data/IndexList";
 import type { ChangePermissions } from "../data/useChangeSwitches";
 import RowSheet, { type ChosenTable } from "./RowSheet";
@@ -92,8 +92,12 @@ export default function TableBrowser({
                     name: `${table.schema}.${table.name}`,
                     content: (
                       <>
-                        {oneSchema ? null : <span className="table-schema">{displayText(table.schema)}</span>}
-                        {displayText(table.name)}
+                        {oneSchema ? null : (
+                          <span className="table-schema">
+                            <NameText value={table.schema} />
+                          </span>
+                        )}
+                        <NameText value={table.name} />
                       </>
                     ),
                     // In full, so that the lengths can be compared down the column.

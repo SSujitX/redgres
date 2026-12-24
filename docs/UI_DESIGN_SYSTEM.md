@@ -110,7 +110,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `.care-more-open` | The way to fold a long list again. It stays at the lower edge of the window while the list is in view |
 | `.care-run` | What the server does now, or how it ended, with a ground of its own; `.care-run-past` is the quiet line it becomes |
 | `.browse` and `.browse-row` | A full-width list of things to open, for databases and ACL users |
-| `ItemStrip` | Stands above an opened thing: the way back, and its neighbours in the list. One Tab stop, arrow keys between the neighbours |
+| `ItemStrip` | Stands above an opened thing: the way back, and its neighbours in the list. One Tab stop, arrow keys between the neighbours. The open one stands in the middle; a name longer than the strip begins at its start |
 | `useInspectorFocus` | Moves focus into what was opened and back to its row |
 | `IndexList` | Names in ruled columns, read downwards like the index of a book, each with its number. Tables and key groups. While it loads it keeps the length it had last time |
 | `.sheet` with `DataGrid` | Stored data: rows, keys, the parts of a key. Header, tools, grid, bar. One Tab stop, arrow keys between cells. The header, and each row's checkbox and number, stay in view |

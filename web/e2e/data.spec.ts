@@ -3,7 +3,7 @@
  * Redis, in a real browser at every documented viewport.
  */
 import type { Locator, Page, Route } from "@playwright/test";
-import { test, expect } from "./e2e-fixtures";
+import { linesOf, test, expect } from "./e2e-fixtures";
 
 const viewports = [
   { width: 360, height: 800 },
@@ -225,6 +225,8 @@ for (const { width, height } of viewports) {
   });
 }
 
+const longName = "customer_portal_reporting_archive_production_europe_west";
+
 for (const { width, height } of viewports.slice(2)) {
   test(`one long key leaves every column where it is at ${width}x${height}`, async ({ shellPage: page }) => {
     await stubData(page);
@@ -276,6 +278,66 @@ test("a long field of a hash leaves its value in view", async ({ shellPage: page
     const frame = view.locator(".row-grid-wrap");
     expect(await frame.evaluate((node) => node.scrollWidth - node.clientWidth), `at ${width}px`).toBe(0);
     expect((await view.getByRole("columnheader", { name: "Value" }).boundingBox())!.width).toBeGreaterThan(110);
+  }
+});
+
+test("a long name breaks between its words, and the strip shows it from its start", async ({ shellPage: page }) => {
+  await stubData(page);
+  const names = ["crm", "queue", "report", longName, "shop", "wiki"];
+  await page.route("**/api/v1/postgres/databases", (route) =>
+    route.fulfill({ json: { databases: names.map((name) => ({ name, owner: `${name}_app` })), truncated: false } }),
+  );
+  await page.route(`**/api/v1/postgres/databases/${longName}**`, (route) => {
+    const path = new URL(route.request().url()).pathname;
+    return path.endsWith("/tables")
+      ? route.fulfill({
+          json: {
+            tables: ["table_with_a_name_that_is_rather_long_2026", "invoice-line-items.archive-of-the-year"].map((name) => ({
+              schema: "reporting",
+              name,
+              estimated_rows: 1_204_800,
+            })),
+            truncated: false,
+          },
+        })
+      : route.fulfill({ json: { database: { name: longName, owner: `${longName}_app` }, saved_credential: { status: "missing", reason: "" } } });
+  });
+  await page.route("**/api/v1/redis/keys/groups**", (route) =>
+    route.fulfill({
+      json: {
+        prefix: "",
+        groups: ["storefront:", "session-of-the-european-storefront-that-has-a-long-name:"].map((prefix) => ({ prefix, count: 50, deeper: false, printable: true })),
+        single: 0,
+        scanned: 100,
+        db_size: 100,
+        complete: true,
+      },
+    }),
+  );
+  const brokenInside = async (list: Locator) => {
+    const items = list.locator(".data-index-item > .identifier");
+    await expect(items).toHaveCount(2);
+    const lines = (await Promise.all((await items.all()).map(linesOf))).map((item) => item.slice(0, -1));
+    expect(lines.flat().filter((line) => !/[_.:-]$/.test(line))).toEqual([]);
+    return lines.flat().length;
+  };
+  for (const [width, height] of [[360, 800], [768, 1024]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.goto("/postgres");
+    await page.locator(".browse-row", { hasText: longName }).click();
+    // They are long enough to break, or this proves nothing.
+    expect(await brokenInside(page.getByRole("region", { name: "Tables" }))).toBeGreaterThan(0);
+    const strip = await page.locator(".strip-names").evaluate((node) => {
+      const current = node.querySelector('[aria-current="true"]')!.getBoundingClientRect();
+      const around = node.getBoundingClientRect();
+      return { start: current.left - around.left, room: around.width - current.width };
+    });
+    expect(strip.room).toBeLessThan(0);
+    // Clear of the fade, and not far from it.
+    expect(strip.start).toBeGreaterThanOrEqual(32);
+    expect(strip.start).toBeLessThanOrEqual(40);
+    await page.goto("/redis/keys");
+    expect(await brokenInside(page.getByRole("region", { name: "Groups" }))).toBeGreaterThan(0);
   }
 });
 

@@ -2,6 +2,9 @@ import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { displayText } from "../text/displayText";
 import Icon from "./icons";
 
+/** Where names fade out at the edge of a strip, with a little room: `scroll-padding-inline` in data.css. */
+export const namesFade = 36;
+
 /**
  * Stands above what was opened from a list: the way back, and the others in that
  * list. Those are one Tab stop, and the arrow keys move between them.
@@ -31,7 +34,7 @@ export default function ItemStrip({
     if (strip && current) {
       const around = strip.getBoundingClientRect();
       const at = current.getBoundingClientRect();
-      strip.scrollLeft += at.left - around.left - (around.width - at.width) / 2;
+      strip.scrollLeft += at.left - around.left - Math.max(namesFade, (around.width - at.width) / 2);
     }
   }, [selected, names.length]);
 

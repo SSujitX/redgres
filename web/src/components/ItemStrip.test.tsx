@@ -39,3 +39,22 @@ it("is one Tab stop, and the arrow keys move between the names", () => {
   fireEvent.keyDown(name("wiki"), { key: "Home" });
   expect(name("crm")).toHaveFocus();
 });
+
+it("puts the open name in the middle, and a name longer than the strip at its start", () => {
+  const box = (left: number, width: number) => ({ left, width }) as DOMRect;
+  const widths = { short: 100, long: 700 };
+  const at = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const name = this.textContent as keyof typeof widths;
+    return this.classList.contains("strip-name") ? box(1000, widths[name]) : box(200, 400);
+  });
+  const strip = (selected: string) => (
+    <ItemStrip key={selected} label="Databases" back="All" names={["short", "long"]} selected={selected} onBack={() => {}} onSelect={() => {}} />
+  );
+  const { rerender } = render(strip("short"));
+  // From 1000 to the middle of 200 to 600.
+  expect(screen.getByRole("toolbar").scrollLeft).toBe(650);
+  rerender(strip("long"));
+  // To 236, where the fade at the edge ends.
+  expect(screen.getByRole("toolbar").scrollLeft).toBe(764);
+  at.mockRestore();
+});
