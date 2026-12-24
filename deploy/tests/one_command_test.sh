@@ -507,6 +507,21 @@ for where in ("question", "download", "installer"):
             if where == "download":
                 assert not runs(f"{root}/downloading"), "the download still runs"
 
+@test("sudo-rs sends HUP to the script alone: the installer in front of it ends, too")
+def _():
+    root = server("hup-alone", installer_asks="")
+    t = start(root)
+    t.wait("1.3.0")
+    t.type(ENTER)
+    while started(root, "echo") is None:
+        t.read(time.monotonic() + 0.1)
+    script = subprocess.run(["pgrep", "-P", str(t.pid), "-x", "bash"], capture_output=True, text=True).stdout.split()
+    is_(len(script), 1)
+    os.kill(int(script[0]), signal.SIGHUP)
+    t.finish(10)
+    assert "ended with 129,echo" in t.text(), t.text()
+    is_(left(root), NOTHING)
+
 @test("a message in the middle of the screen begins on a line of its own")
 def _():
     root = server("bad")

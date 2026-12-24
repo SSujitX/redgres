@@ -1887,7 +1887,7 @@ redgres_check_server() {
     [[ "${APP_ONLY}" -eq 1 ]] ||
       die "Redgres does not install on this system: $(redgres_plain "${name:-unknown}")." "It needs ${REDGRES_SYSTEMS}." 'Nothing was changed.'
   fi
-  [[ -d /run/systemd/system ]] || die 'Redgres needs systemd, and this system runs without it, as most containers do.' 'Nothing was changed.'
+  [[ -d /run/systemd/system ]] || die 'Redgres needs systemd, and this system runs without it.' 'Nothing was changed.'
   for tool in curl tar sha256sum; do
     command -v "${tool}" >/dev/null || missing+=("${tool/sha256sum/coreutils}")
   done
@@ -1922,7 +1922,7 @@ redgres_read_journal() {
   while :; do
     read -r owner mode < <(stat -c '%u %a' -- "${path}" 2>/dev/null) || owner=''
     [[ -n "${owner}" && ! -L "${path}" && ("${owner}" == 0 || "${owner}" == "${EUID}") && $((8#${mode} & 8#022)) -eq 0 ]] ||
-      die "Somebody other than root could have changed ${path}." 'It is part of the record of an earlier installation. Look at it first. Nothing was changed.'
+      die "Somebody other than root could have changed ${path}." 'It is part of the record of an earlier installation. Look at it first.' 'Nothing was changed.'
     [[ "${path}" != / ]] || break
     path="${path%/*}"
     path="${path:-/}"
@@ -1966,7 +1966,7 @@ redgres_find_postgres() {
 redgres_refuse_postgres() {
   redgres_find_postgres || return 0
   redgres_stop "This server has a PostgreSQL already (${FOUND})." \
-    'The full installation brings its own and never takes over another. Nothing was changed.' '' \
+    'The full installation brings its own and never takes over another.' 'Nothing was changed.' '' \
     'To install Redgres alone and connect it to your databases:' '' \
     "  $(redgres_public_command "${SCRIPT}" --app-only)"
 }
@@ -2142,9 +2142,9 @@ redgres_download_failed() {
   if [[ "$2" -eq 22 && "${status}" -eq 404 ]]; then
     die "There is no $1 to download." "What there is: https://github.com/${REPO}/releases" 'Nothing was changed.'
   elif [[ "$2" -eq 22 ]]; then
-    die "$1 could not be downloaded: the other side answered with the error ${status}." 'Nothing was changed. Try the same command again later.'
+    die "$1 could not be downloaded: the answer was error ${status}." 'Nothing was changed. Try the same command again later.'
   fi
-  die "$1 could not be downloaded (curl error $2)." "Look at the network$([[ "$2" -ne 23 ]] || printf ' and the space on the disk') of this server, then run the same command again. Nothing was changed."
+  die "$1 could not be downloaded (curl error $2)." "Look at the network$([[ "$2" -ne 23 ]] || printf ' and the space on the disk') of this server," 'then run the same command again. Nothing was changed.'
 }
 
 # ARGS: ARCHIVE. Succeeds when SHA256SUMS next to it has exactly one line for it, and it fits.
@@ -2171,11 +2171,40 @@ redgres_unpack_archive() {
 
 # --- the installer inside the archive ---
 
+# ARGS: COMMAND... Runs a program that asks and answers to signals itself. bash holds a signal
+# back until the program in front of it ends, and sudo-rs sends one to this script alone: with
+# the terminal closed, both would wait for ever. So the program runs beside the script, which
+# passes the signal on. Its input is never the pipe that this script came through.
+redgres_run_program() {
+  local rc=0 last program signal=''
+  trap 'signal=HUP' HUP
+  trap 'signal=TERM' TERM
+  # Ctrl+C reaches both.
+  trap 'signal=INT' INT
+  # A program beside a script would never see Ctrl+C otherwise.
+  env --default-signal=INT,QUIT "$@" </dev/null &
+  program="$!"
+  while :; do
+    last=0
+    wait "${program}" || last="$?"
+    [[ "${last}" -eq 127 ]] || rc="${last}"
+    [[ -n "${signal}" ]] || break
+    if [[ "${signal}" != INT ]]; then
+      # Most send it to all, and then it knows already.
+      sleep 1
+      kill "-${signal}" "${program}" 2>/dev/null || true
+    fi
+    signal=''
+  done
+  redgres_traps
+  return "${rc}"
+}
+
 # ARGS: VERSION ARCHIVE. Runs it with the answers that were given, and ends as it ends.
 redgres_run_installer() {
   local installer="${WORKDIR}/extract/installer/install.sh" rc=0 old=0 again ignored=''
   local -a flags=()
-  grep -q -e '--release-tarball' "${installer}" 2>/dev/null || die "Redgres $1 brings no installer that this script can start. Nothing was changed."
+  grep -q -e '--release-tarball' "${installer}" 2>/dev/null || die "Redgres $1 brings no installer that this script can start." 'Nothing was changed.'
   again="$(redgres_command)"
   # Up to 1.3.0 it asks its own questions, and stops at an option it does not know.
   grep -q -e '--system-update' "${installer}" || old=1
@@ -2212,11 +2241,11 @@ redgres_run_installer() {
     no) flags+=(--pgbouncer-mode disabled) ;;
   esac
 
-  # It opens the terminal itself. Its input is never the pipe that this script came through.
+  # It opens the terminal itself.
   ui_close
   HANDED_OVER=1
-  REDGRES_INSTALL_AGAIN="${again}" REDGRES_INSTALL_TITLE_SHOWN=1 \
-    /bin/bash -p "${installer}" "${flags[@]}" --release-tarball "$2" </dev/null || rc="$?"
+  export REDGRES_INSTALL_AGAIN="${again}" REDGRES_INSTALL_TITLE_SHOWN=1
+  redgres_run_program /bin/bash -p "${installer}" "${flags[@]}" --release-tarball "$2" || rc="$?"
   if [[ "${old}" -eq 1 && "${rc}" -ne 0 ]]; then
     redgres_read_journal
     # The command it names lies in the folder that goes away now.
@@ -2276,7 +2305,7 @@ EOF
   fi
 
   redgres_install_console_helpers "${WORKDIR}/extract/installer" ||
-    log "  Terminal, Logs, Updates and database access of the console were not set up. Run the same command with --force to try once more."
+    log '  Terminal, Logs, Updates and database access of the console were not set up.\n  Run the same command with --force to try once more.'
 
   if [[ -n "${MISSING}" ]]; then
     redgres_print_missing_connections "${version}" "${ETC_ROOT}/redgres.env"
@@ -2284,7 +2313,7 @@ EOF
   fi
   redgres_wait_for_healthz "${HEALTHZ}" 30 ||
     die "Redgres ${version} is installed, but it does not answer." 'The reason: journalctl --namespace=+redgres -u redgres -n 20' \
-      "Correct the setting it names in ${ETC_ROOT}/redgres.env, then: systemctl restart redgres"
+      "Correct the setting it names in ${ETC_ROOT}/redgres.env, then:" 'systemctl restart redgres'
   redgres_print_install_summary "${version}" "$3"
   exit 0
 }
@@ -2430,7 +2459,8 @@ redgres_continue_release() {
       "  $(redgres_public_command install-dev.sh)" '' 'Or remove what is there, and start again:' '' "  $(redgres_public_command uninstall.sh)"
   fi
   [[ -z "${WANTED}" || "${WANTED}" == "${VERSION}" ]] ||
-    redgres_stop "The installation of Redgres ${VERSION} was stopped here, so ${WANTED} cannot begin." 'Continue it without --version, or remove what is there first:' '' \
+    redgres_stop "The installation of Redgres ${VERSION} was stopped here." "So ${WANTED} cannot begin." \
+      'Continue it without --version, or remove what is there first:' '' \
       "  $(redgres_public_command uninstall.sh)"
   stopped_at="$(redgres_stopped_at)"
   redgres_open_screen 1
