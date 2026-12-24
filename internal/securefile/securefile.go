@@ -162,26 +162,59 @@ func VerifyRegularPath(path string, file *os.File) error {
 	if err != nil {
 		return err
 	}
-	if !opened.Mode().IsRegular() {
+	return VerifySameRegular(path, opened)
+}
+
+// VerifySameRegular checks that path still names the regular file opened describes,
+// without opening it.
+func VerifySameRegular(path string, opened fs.FileInfo) error {
+	if opened == nil || !opened.Mode().IsRegular() {
 		return ErrNotRegular
 	}
-	dir := filepath.Dir(path)
-	if err := verifyRealAncestors(dir); err != nil {
-		return err
-	}
-	root, err := openVerifiedRoot(dir)
+	root, current, err := lstatRegular(path)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	current, err := root.Lstat(filepath.Base(path))
-	if err != nil {
-		return err
-	}
-	if !current.Mode().IsRegular() || !os.SameFile(opened, current) {
+	if !os.SameFile(opened, current) {
 		return ErrNotRegular
 	}
 	return nil
+}
+
+// ChmodRegular gives a regular file the permissions mode, without opening it. A
+// missing file is an error that matches fs.ErrNotExist.
+func ChmodRegular(path string, mode fs.FileMode) error {
+	root, current, err := lstatRegular(path)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if current.Mode().Perm() == mode {
+		return nil
+	}
+	return root.Chmod(filepath.Base(path), mode)
+}
+
+// lstatRegular returns what a regular file is, and its folder, which the caller closes.
+func lstatRegular(path string) (*os.Root, fs.FileInfo, error) {
+	dir := filepath.Dir(path)
+	if err := verifyRealAncestors(dir); err != nil {
+		return nil, nil, err
+	}
+	root, err := openVerifiedRoot(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	current, err := root.Lstat(filepath.Base(path))
+	if err == nil && !current.Mode().IsRegular() {
+		err = ErrNotRegular
+	}
+	if err != nil {
+		_ = root.Close()
+		return nil, nil, err
+	}
+	return root, current, nil
 }
 
 func rejectDestructiveFlags(flag int) error {
