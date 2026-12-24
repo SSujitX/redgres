@@ -30,7 +30,7 @@ All notable changes to Redgres will be documented here. The project intends to f
 - Live stats: processor, memory, disks, network, the services of Redgres and the busiest processes, now and over the last hour. An API key that may read the platform sees them too, with the names and accounts of the busiest processes.
 - Updates and clean-up: the console shows which updates of the system wait, which of them restart the databases, and what can go to make room. It installs exactly what you saw, restarts a service or the server, and updates Redgres. Each action asks for your password; updates that restart the databases are a separate choice.
 - **Free up space** on Live stats gives back memory and room on the disk in one step, shows the size of each part before, and what was freed after. No program is stopped. If nothing can be freed, it says why.
-- The whole menu is in view from 640px of window height on. The health of the server moved from its lower end to the top bar, and the version to the owner menu.
+- The whole menu is in view from 640px of window height on, and it ends at the lower edge of the window: API and MCP, Settings and Documentation stay there while a group opens or closes. The health of the server is in the top bar, with its word at every width and a mark of its own shape for each state. The version is in the owner menu.
 - The full installation also runs on Ubuntu 22.04, Debian 12 and 13, and AlmaLinux 9 and 10.
 - On AlmaLinux 9 and 10, updates and clean-up use `dnf`, access from other computers uses firewalld, and Logs, Live stats and the documentation show the files and commands of that system.
 - API keys: scripts can use the same API as the console, with the rights you choose for each key and an end date. A key only reads unless you allow more, and can never open the terminal, make keys or turn on data changes. The audit log names the key behind every change, and says when one key is used from many addresses. The API describes itself at `/api/v1/openapi.json`.
@@ -74,7 +74,7 @@ All notable changes to Redgres will be documented here. The project intends to f
 - A rollback was always refused on a server without the TLS helper. It works there now.
 - The health mark follows the server while the console is open, and says **No answer** instead of staying green when the server does not answer.
 - Back opens the database, Redis user or key again that was open. Their names stay out of the history of the browser.
-- In dialogs, an error no longer hides the field to correct. Phones no longer zoom into the page when a field is touched. Marks, switches and choices are visible in the high contrast colors of the system.
+- In dialogs, an error no longer hides the field to correct. Phones no longer zoom into the page when a field is touched. Marks, switches and choices are visible in the high contrast colors of the system. Long commands in the documentation break between names, not inside them.
 - The console no longer says Degraded because PgBouncer or Redis was never set up, and Security overview no longer counts PostgreSQL's own database as something to fix.
 
 ### Release process

@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -71,28 +72,51 @@ func TestAgainstFreeAndDf(t *testing.T) {
 	}
 }
 
-// One process keeps one core busy. It must take the share of one core, and the
-// server at least as much.
+// One process keeps a core busy. It must take the share that the kernel counts for
+// it, and the server at least as much. On a machine with other work that is less than
+// one core, and others may be busier.
 func TestABusyProcess(t *testing.T) {
 	busy := exec.Command("/bin/sh", "-c", "while :; do :; done")
 	if err := busy.Start(); err != nil {
 		t.Skip(err)
 	}
 	defer func() { _ = busy.Process.Kill(); _ = busy.Wait() }()
+	r := newReader("/")
+	spent := func() (seconds float64, at time.Time) {
+		p, ok := parseProcess(r.read("proc/" + strconv.Itoa(busy.Process.Pid) + "/stat"))
+		if !ok {
+			t.Fatal("the busy process is gone")
+		}
+		return float64(p.ticks) / 100, time.Now()
+	}
+	// The sampler looks somewhere between the two looks before and between the two after,
+	// so its share lies between the least and the most that these four allow.
 	s := New()
+	used0, at0 := spent()
 	now(t, s)
+	used1, at1 := spent()
 	time.Sleep(2 * time.Second)
+	used2, at2 := spent()
 	stats := now(t, s)
+	used3, at3 := spent()
+	const ticks = 0.03 // the kernel counts in hundredths of a second
 	core := 100 / float64(stats.CPU.Cores)
-	if len(stats.Processes) == 0 || stats.Processes[0].PID != busy.Process.Pid {
-		t.Fatalf("not the busiest: %+v", stats.Processes)
+	least := (used2 - used1 - ticks) / at3.Sub(at0).Seconds() * core
+	most := (used3 - used0 + ticks) / at2.Sub(at1).Seconds() * core
+	at := slices.IndexFunc(stats.Processes, func(p Process) bool { return p.PID == busy.Process.Pid })
+	if at < 0 {
+		t.Fatalf("not among the busiest: %+v", stats.Processes)
 	}
-	// Less than all of the core when others want it as well.
-	if p := stats.Processes[0]; *p.CPUPercent < core/2 || *p.CPUPercent > core*1.1 || p.Name != "sh" {
-		t.Errorf("%v percent, one core is %v: %+v", *p.CPUPercent, core, p)
+	if p := stats.Processes[at]; p.Name != "sh" || p.CPUPercent == nil || *p.CPUPercent < least || *p.CPUPercent > most {
+		t.Errorf("%+v, the kernel says between %v and %v percent, one core is %v", p, least, most, core)
 	}
-	if *stats.CPU.Percent < core/2 {
-		t.Errorf("the server is at %v percent", *stats.CPU.Percent)
+	for i, p := range stats.Processes[:at] {
+		if *p.CPUPercent < *stats.Processes[i+1].CPUPercent {
+			t.Errorf("process %d comes before a busier one", p.PID)
+		}
+	}
+	if *stats.CPU.Percent < least-core/10 {
+		t.Errorf("the server is at %v percent, one process at %v or more", *stats.CPU.Percent, least)
 	}
 }
 

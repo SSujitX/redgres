@@ -3124,6 +3124,13 @@ fi
 
 tls_helper_rc=0
 (
+  # A host may have an account postgres; this test writes no file of another account.
+  mkdir -p "${tmpdir}/tls-helpers/systemd"
+  for helper in issue-tls.sh redgres-copy-certs.sh; do
+    grep -q '/usr/bin/getent passwd' "${deploy_dir}/systemd/${helper}" || exit 1
+    sed 's#/usr/bin/getent passwd#/usr/bin/false#' "${deploy_dir}/systemd/${helper}" >"${tmpdir}/tls-helpers/systemd/${helper}"
+  done
+  deploy_dir="${tmpdir}/tls-helpers"
   req="${tmpdir}/tls-issue.request"
   result="${tmpdir}/tls-issue.result"
   creds="${tmpdir}/certbot-dns.ini"

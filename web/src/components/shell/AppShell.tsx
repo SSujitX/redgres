@@ -578,7 +578,6 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                 openCreate={postgresCreateIntent}
                 onCreateIntentConsumed={() => setPostgresCreateIntent(false)}
                 onOpened={(name) => keepOpened(name ? { database: name } : {})}
-                onNavigate={go}
                 onOpenSettings={openSettings}
               />
             ) : (

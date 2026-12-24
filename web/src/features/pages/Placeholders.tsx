@@ -81,7 +81,7 @@ export function SectionPage({
   onTryCommand,
 }: PageProps) {
   if (section === "postgres-security") {
-    return <SecurityOverview csrf={csrf} onNavigate={onNavigate} onOpenSettings={onOpenSettings} onSelectArticle={onSelectArticle} />;
+    return <SecurityOverview onOpenSettings={onOpenSettings} onSelectArticle={onSelectArticle} />;
   }
 
   if (section === "audit") {
