@@ -162,6 +162,43 @@ test("lists answer the pointer, and a button that waits does not", async ({ shel
   expect(await ground()).toBe(before);
 });
 
+test("links, choices, switches and search fields answer the pointer, and what is chosen stays the strongest", async ({ shellPage: page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await mockLogs(page);
+  const style = (control: Locator, name: string) => control.evaluate((node, property) => getComputedStyle(node).getPropertyValue(property), name);
+  const answers = async (control: Locator, name: string) => {
+    await page.mouse.move(640, 2);
+    const calm = await style(control, name);
+    await control.hover();
+    await expect.poll(() => style(control, name), `${name} of ${await control.textContent()}`).not.toBe(calm);
+  };
+  await page.goto("/");
+  await answers(page.getByRole("button", { name: "Live stats" }), "text-decoration-color");
+  await page.goto("/settings");
+  await answers(page.getByRole("combobox", { name: "Audit log" }), "border-top-color");
+  await page.goto("/redis/keys");
+  await answers(page.getByRole("searchbox", { name: "Search keys" }), "border-top-color");
+  await page.goto("/logs");
+  await answers(page.getByRole("searchbox", { name: "Find in this log" }), "border-top-color");
+  const [chosen, other] = [page.locator(".log-levels label").first(), page.locator(".log-levels label").nth(1)];
+  await answers(other, "background-color");
+  // Between the row and the chosen one.
+  const alpha = await style(other, "background-color");
+  expect(alpha).not.toBe(await style(chosen, "background-color"));
+  expect(await style(chosen, "background-color")).toBe("rgb(255, 255, 255)");
+  await chosen.hover();
+  expect(await style(chosen, "background-color")).toBe("rgb(255, 255, 255)");
+
+  const names = ["postgres_row_edit", "postgres_row_delete"];
+  await page.route("**/api/v1/settings/changes", (route) =>
+    route.fulfill({ json: { switches: names.map((name, index) => ({ name, allowed: index === 0, set_by: "console" })) } }),
+  );
+  await page.goto("/settings");
+  await answers(page.getByRole("switch", { name: "Change rows" }), "background-color");
+  await answers(page.getByRole("switch", { name: "Delete rows" }), "background-color");
+});
+
 /** Whether two controls look different, for whoever sees only the colours of the system. */
 async function look(control: Locator): Promise<string> {
   return (await control.screenshot()).toString("base64");
@@ -208,17 +245,30 @@ test.describe("in the colours of the system", () => {
     expect(await edge(page.locator(".nav-drawer"))).toBe("solid");
   });
 
-  test("a chosen segment differs from the others", async ({ shellPage: page }) => {
-    await mockLogs(page);
-    await page.goto("/logs");
-    await expect(page.getByRole("radio", { name: "All" })).toBeChecked();
-    const grounds = await page
-      .locator(".log-levels label")
-      .evaluateAll((labels) => labels.map((label) => getComputedStyle(label).backgroundColor));
-    expect(grounds).toHaveLength(3);
-    expect(grounds[0]).not.toBe(grounds[1]);
-    expect(grounds[1]).toBe(grounds[2]);
-  });
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`a chosen segment differs from the others and can be read, ${colorScheme}`, async ({ shellPage: page }) => {
+      await page.emulateMedia({ colorScheme, forcedColors: "active", reducedMotion: "reduce" });
+      await mockLogs(page);
+      await page.goto("/logs");
+      await expect(page.getByRole("radio", { name: "All" })).toBeChecked();
+      const labels = page.locator(".log-levels label");
+      const grounds = await labels.evaluateAll((all) => all.map((label) => getComputedStyle(label).backgroundColor));
+      expect(grounds).toHaveLength(3);
+      expect(grounds[0]).not.toBe(grounds[1]);
+      expect(grounds[1]).toBe(grounds[2]);
+      const [chosen, system] = await labels.first().evaluate((label) => {
+        const probe = document.body.appendChild(document.createElement("i"));
+        probe.style.cssText = "forced-color-adjust: none; color: HighlightText; background: Highlight";
+        const colors = [label, probe].map((node) => [getComputedStyle(node).color, getComputedStyle(node).backgroundColor]);
+        probe.remove();
+        return colors;
+      });
+      expect(chosen).toEqual(system);
+      // The other rows of choices take the same rule. The pointer must not bring back a colour of the page.
+      await labels.first().hover();
+      expect(await labels.first().evaluate((label) => getComputedStyle(label).backgroundColor)).toBe(system[1]);
+    });
+  }
 
   test("the health mark is drawn, and each state has its own shape", async ({ shellPage: page }) => {
     await page.setViewportSize({ width: 768, height: 1024 });

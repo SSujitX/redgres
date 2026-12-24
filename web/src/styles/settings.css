@@ -124,6 +124,17 @@
   background: var(--accent);
 }
 
+/* Not in high contrast, where it has the colors of the system. */
+@media (hover: hover) and (pointer: fine) and (forced-colors: none) {
+  .switch:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--faint), var(--ink) 18%);
+  }
+
+  .switch[aria-checked="true"]:hover:not(:disabled) {
+    background: var(--accent-hover);
+  }
+}
+
 .switch[aria-checked="true"] > span {
   transform: translateX(16px);
 }

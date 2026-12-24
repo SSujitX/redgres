@@ -109,6 +109,13 @@ a {
   text-decoration-color: var(--line-strong);
 }
 
+/* Every underlined word to press answers in the same way: its line takes the color of the text. */
+@media (hover: hover) and (pointer: fine) {
+  :is(a, .link-button, .doc-link):hover:not(:disabled, [aria-disabled="true"]) {
+    text-decoration-color: currentcolor;
+  }
+}
+
 code,
 .identifier {
   font-family: var(--font-mono);
@@ -294,12 +301,13 @@ button {
   transition: none !important;
 }
 
-:where(button, .nav-item, .brand-home, .text-button) {
+:where(button, a) {
   -webkit-tap-highlight-color: transparent;
   transition:
     background-color var(--motion-fast) ease,
     border-color var(--motion-fast) ease,
     color var(--motion-fast) ease,
+    text-decoration-color var(--motion-fast) ease,
     transform var(--motion-fast) var(--ease-out);
 }
 
@@ -464,9 +472,15 @@ select {
   }
 }
 
+/* Every field and every list answers the pointer in the same way, wherever it stands. */
 @media (hover: hover) and (pointer: fine) {
-  :where(.field-stack, .value-field, .domain-page, .login-form) :where(input:not([type="checkbox"], [type="radio"], [readonly]), textarea):hover,
-  :root select:hover:not(:disabled, :focus-visible, [aria-disabled="true"]) {
+  :root
+    :is(input:not([type="checkbox"], [type="radio"], [readonly]), select, textarea):hover:not(
+      :disabled,
+      :focus-visible,
+      [aria-disabled="true"],
+      [aria-invalid="true"]
+    ) {
     border-color: var(--faint);
   }
 }

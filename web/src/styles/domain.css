@@ -275,17 +275,6 @@
   min-height: 24px;
   font-weight: 550;
   text-decoration: underline;
-  text-decoration-color: var(--line-strong);
-  transition:
-    text-decoration-color var(--motion-fast) ease,
-    transform var(--motion-fast) var(--ease-out);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .token-help a:hover {
-    text-decoration-color: currentColor;
-    text-decoration-thickness: 2px;
-  }
 }
 
 .token-help ul {

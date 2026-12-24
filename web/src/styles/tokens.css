@@ -9,6 +9,8 @@
   --surface-sunken: #f4f6f8;
   --surface-hover: #f3f5f8;
   --surface-active: #ebeef2;
+  /* On the canvas, for a row of the menu under the mouse: weaker than the open page. */
+  --canvas-hover: #eff2f5;
 
   /* Ink, taken from the wordmark */
   --ink: #17202a;
@@ -126,6 +128,7 @@
   --surface-sunken: #101317;
   --surface-hover: #1b2026;
   --surface-active: #242a32;
+  --canvas-hover: #1b2026;
 
   --ink: #edf0f3;
   --ink-soft: #c5ccd4;

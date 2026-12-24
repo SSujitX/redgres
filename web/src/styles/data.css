@@ -766,9 +766,13 @@
     background: var(--surface-hover);
   }
 
-  .sheet .link-button:hover,
   .value-field-acts button:hover {
     text-decoration-color: currentColor;
+  }
+
+  /* The line between the field and its list belongs to both. */
+  .sheet-search > input:hover:not(:focus-visible, [aria-invalid="true"]) + select:not(:focus-visible) {
+    border-left-color: var(--faint);
   }
 }
 

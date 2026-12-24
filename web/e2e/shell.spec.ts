@@ -22,6 +22,16 @@ const pages = [
   "API and MCP", "Settings", "Documentation",
 ];
 
+/** How far two colours of the browser, written as rgb(), are apart. */
+function contrast(one: string, other: string): number {
+  const light = (color: string) => {
+    const [r, g, b] = color.match(/[\d.]+/g)!.map((part) => Number(part) / 255).map((part) => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
+  };
+  const [low, high] = [light(one), light(other)].sort((a, b) => a - b);
+  return high / low;
+}
+
 const viewports = [
   { name: "320x800", width: 320, height: 800 },
   { name: "360x800", width: 360, height: 800 },
@@ -600,6 +610,29 @@ test.describe("page navigation", () => {
     // The name of the open page is bold, and the longest one still fits.
     await nav.getByRole("link", { name: "Updates and clean-up" }).click();
     await expect(nav.getByRole("link", { name: "Updates and clean-up" })).toHaveCSS("height", "24px");
+  });
+
+  test("the row under the mouse is weaker than the open page, in both themes", async ({ shellPage }) => {
+    await shellPage.setViewportSize({ width: 1280, height: 800 });
+    const nav = shellPage.getByRole("navigation", { name: "Primary" });
+    for (const colorScheme of ["light", "dark"] as const) {
+      await shellPage.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      const row = nav.getByRole("link", { name: "Keys" });
+      await row.hover();
+      const [ground, hover, open] = await Promise.all([
+        shellPage.evaluate(() => {
+          const probe = document.body.appendChild(document.createElement("i"));
+          probe.style.color = "var(--canvas)";
+          const { color } = getComputedStyle(probe);
+          probe.remove();
+          return color;
+        }),
+        row.evaluate((node) => getComputedStyle(node).backgroundColor),
+        nav.getByRole("link", { name: "Overview", exact: true }).evaluate((node) => getComputedStyle(node).backgroundColor),
+      ]);
+      expect(contrast(hover, ground), colorScheme).toBeGreaterThan(1.04);
+      expect(contrast(open, ground), colorScheme).toBeGreaterThan(contrast(hover, ground));
+    }
   });
 
   test("a menu that is higher than the window scrolls to its end, and the health stays in view", async ({ shellPage }) => {

@@ -27,7 +27,8 @@ Tokens live in `web/src/styles/tokens.css`; feature code never uses raw color va
 |---|---:|---:|---|
 | `surface` | `#FFFFFF` | `#14181D` | The workspace |
 | `canvas` | `#F7F8FA` | `#0F1215` | Sidebar and the rare quiet block |
-| `surface-raised`, `-sunken`, `-hover`, `-active` | | | Floating things, wells, and the hover and pressed state of a row |
+| `surface-raised`, `-sunken`, `-hover`, `-active` | | | Floating things, wells, a row under the pointer, and a row that is chosen or pressed |
+| `canvas-hover` | `#EFF2F5` | `#1B2026` | A row of the menu under the pointer |
 | `ink` / `ink-soft` / `muted` | `#17202A` / `#3A4653` / `#5A6673` | `#EDF0F3` / `#C5CCD4` / `#97A2AE` | Text, from the wordmark |
 | `line` / `line-strong` | `#E6EAEE` / `#D0D7DE` | `#252C34` / `#37414C` | Hairlines / control borders |
 | `accent` | ink | ink | Primary buttons. Ink, so that no engine or status color ever means "click me" |
@@ -211,7 +212,7 @@ One title, at most one sentence that helps the owner, at most one primary action
 ### High contrast
 
 - With `forced-colors: active` the system removes grounds and shadows and paints text, borders and icons by itself. What only a ground or a shadow shows is drawn again in `forced-colors.css`, the last stylesheet: marks, switches, segments, the open entry of a list, the storage bar, messages, the focus ring of fields, and an edge around dialogs, menus and the drawer.
-- Use system colors there (`CanvasText`, `Highlight`, `ButtonText`), and `forced-color-adjust: none` only on the mark itself. States that differ by color alone need a shape: the health mark is a dot, an open diamond and a full diamond.
+- Use system colors there (`CanvasText`, `Highlight`, `ButtonText`), and `forced-color-adjust: none` only on the mark itself. A theme sets its own ground through a token or a custom property, not through a stronger rule: that one would win here too (`.segmented` and `--chosen`).
 - A new mark or control that is made of a ground gets its line there. The menu and the charts have theirs in their own files.
 
 ### Status and metrics
@@ -242,7 +243,7 @@ Motion explains where something came from or confirms a press. It is never decor
 | What | How |
 |---|---|
 | Press | scale 0.975, `--motion-fast`. Wide rows (navigation, results, list rows, choices) use 0.99, because the same scale moves their edges further |
-| Hover | color only, `--motion-fast`, only for a real pointer |
+| Hover | color only, `--motion-fast`, only for a real pointer. It is always weaker than what is chosen or open: a row takes `surface-hover` and `surface-active`, a choice in a row of choices half of the ground of the chosen one. The line below a word to press takes the color of the text, the border of a field or list gets darker |
 | Menu | fades and scales from 0.96 at its trigger, `--motion-base` |
 | Dialog | fades, rises 6px and scales from 0.98, `--motion-base`; a phone sheet rises 24px. Cancel and Escape fade it out in `--motion-fast` |
 | Drawer | slides, `--motion-base`, `--ease-drawer` |

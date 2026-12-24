@@ -79,7 +79,7 @@
 
 @media (hover: hover) and (pointer: fine) {
   .brand-home:hover {
-    background: var(--surface-active);
+    background: var(--canvas-hover);
   }
 }
 
@@ -164,7 +164,7 @@
 }
 
 :root[data-theme="dark"] .nav-item-active {
-  background: var(--surface-raised);
+  background: var(--surface-active);
 }
 
 .nav-item-active .ui-icon:where(:not(.engine-mark)) {
@@ -188,7 +188,8 @@
 
 @media (hover: hover) and (pointer: fine) {
   .nav-item:hover:not(.nav-item-active) {
-    background: var(--surface-active);
+    background: var(--canvas-hover);
+    color: var(--ink);
   }
 
   .nav-item:hover:not(.nav-item-active) .ui-icon:where(:not(.engine-mark)) {
