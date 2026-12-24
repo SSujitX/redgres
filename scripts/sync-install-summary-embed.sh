@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Embed the block for foreign folders of deploy/lib/common.sh into the scripts that
 # run without the libraries, deploy/systemd/bootstrap-ufw-remove.sh into scripts/install-summary.sh and
-# uninstall.sh, deploy/lib/ui.sh into uninstall.sh, then scripts/install-summary.sh into install.sh, upgrade.sh, and
-# install-dev.sh. The public scripts run through curl | bash and need every copy inline.
+# uninstall.sh, then scripts/install-summary.sh into install.sh, upgrade.sh, and
+# install-dev.sh, deploy/lib/ui.sh into the two that install and into uninstall.sh, and
+# scripts/install-common.sh into the two that install.
+# The public scripts run through curl | bash and need every copy inline.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -16,6 +18,8 @@ FOREIGN_BEGIN='# REDGRES_FOREIGN_FOLDER_BEGIN'
 FOREIGN_END='# REDGRES_FOREIGN_FOLDER_END'
 UI_BEGIN='# REDGRES_UI_BEGIN'
 UI_END='# REDGRES_UI_END'
+COMMON_BEGIN='# REDGRES_INSTALL_COMMON_BEGIN'
+COMMON_END='# REDGRES_INSTALL_COMMON_END'
 
 [[ -f "${SRC}" ]] || { echo "missing ${SRC}" >&2; exit 1; }
 [[ -f "${HELPER_SRC}" ]] || { echo "missing ${HELPER_SRC}" >&2; exit 1; }
@@ -70,6 +74,12 @@ embed_ui() {
   printf '%s\n' "${UI_END}"
 }
 
+embed_common() {
+  printf '%s\n' "${COMMON_BEGIN}"
+  cat "${ROOT}/scripts/install-common.sh"
+  printf '%s\n' "${COMMON_END}"
+}
+
 embed_foreign() {
   awk -v b="${FOREIGN_BEGIN}" -v e="${FOREIGN_END}" '$0 == b { on = 1 } on { print } $0 == e { exit }' "${ROOT}/deploy/lib/common.sh"
 }
@@ -85,4 +95,9 @@ for name in install.sh upgrade.sh install-dev.sh; do
   target="${ROOT}/${name}"
   [[ -f "${target}" ]] || { echo "missing ${target}" >&2; exit 1; }
   sync_file "${target}" "${BEGIN}" "${END}" embed_block
+done
+
+for name in install.sh install-dev.sh; do
+  sync_file "${ROOT}/${name}" "${UI_BEGIN}" "${UI_END}" embed_ui
+  sync_file "${ROOT}/${name}" "${COMMON_BEGIN}" "${COMMON_END}" embed_common
 done

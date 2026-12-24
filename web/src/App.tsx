@@ -13,6 +13,8 @@ import { subscribeCsrf, subscribeSessionExpired } from "./api/client";
 import AppShell, { type OAuthResult } from "./components/shell/AppShell";
 import { turnTerminalOn } from "./features/terminal/commands";
 import LoginPage from "./features/auth/LoginPage";
+import SetupPage from "./features/auth/SetupPage";
+import { useSetupLink } from "./features/auth/useSetupLink";
 import { useSignOutEverywhere } from "./hooks/useSignOutEverywhere";
 import { parseServerSystem, ServerSystemContext, type ServerSystem } from "./serverSystem";
 
@@ -65,6 +67,7 @@ export default function App() {
   const [view, setView] = useState<View>({ kind: "loading" });
   const [loggingOut, setLoggingOut] = useState(false);
   const [sessionError, setSessionError] = useState("");
+  const { link: setupLink, leave: leaveSetup } = useSetupLink();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -76,6 +79,8 @@ export default function App() {
         if (result.status === 200) {
           const next = shellFromSession(result.body);
           if (next) {
+            // With an account there is nothing to set up.
+            leaveSetup();
             setView(next);
             return;
           }
@@ -88,7 +93,7 @@ export default function App() {
         }
       });
     return () => controller.abort();
-  }, []);
+  }, [leaveSetup]);
 
   useEffect(() => {
     if (oauthResult) {
@@ -174,30 +179,32 @@ export default function App() {
     );
   }
 
+  /** The browser has a new session: open the console with it. */
+  function enterConsole() {
+    setSessionError("");
+    leaveSetup();
+    setView({ kind: "loading" });
+    void fetchSession()
+      .then((result) => {
+        if (result.status === 200) {
+          const next = shellFromSession(result.body);
+          if (next) {
+            setView(next);
+            return;
+          }
+        }
+        setView({ kind: "login" });
+      })
+      .catch(() => {
+        setView({ kind: "login" });
+      });
+  }
+
   if (view.kind === "login") {
-    return (
-      <LoginPage
-        notice={view.notice}
-        command={view.command}
-        onSuccess={() => {
-          setSessionError("");
-          setView({ kind: "loading" });
-          void fetchSession()
-            .then((result) => {
-              if (result.status === 200) {
-                const next = shellFromSession(result.body);
-                if (next) {
-                  setView(next);
-                  return;
-                }
-              }
-              setView({ kind: "login" });
-            })
-            .catch(() => {
-              setView({ kind: "login" });
-            });
-        }}
-      />
+    return setupLink ? (
+      <SetupPage link={setupLink} onCreated={enterConsole} />
+    ) : (
+      <LoginPage notice={view.notice} command={view.command} onSuccess={enterConsole} />
     );
   }
 

@@ -540,6 +540,91 @@ a.shot:focus-visible {
   font-weight: 600;
 }
 
+/* The changelog: each kind of change opens and closes */
+
+.release .words time {
+  font-variant-numeric: tabular-nums;
+}
+
+.about .release-summary {
+  color: var(--ink);
+}
+
+.release details {
+  max-width: 720px;
+  border-top: 1px solid var(--line);
+}
+
+.release details + details {
+  margin-top: 0;
+}
+
+.release details:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.release summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  color: var(--ink);
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+
+.release summary::-webkit-details-marker {
+  display: none;
+}
+
+.release summary::before {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin: 0 5px 0 3px;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+  transition: transform 150ms ease-out;
+  content: "";
+}
+
+.release details[open] > summary::before {
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.release .count {
+  color: var(--muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.release details ul {
+  padding: 0 0 20px 25px;
+}
+
+.release details li + li {
+  margin-top: 12px;
+}
+
+.release li,
+.release li code {
+  overflow-wrap: anywhere;
+}
+
+@media (hover: hover) {
+  .release summary:hover::before {
+    border-color: var(--ink);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .release summary::before {
+    transition: none;
+  }
+}
+
 /* Commands */
 
 .command {

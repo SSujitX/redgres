@@ -30,6 +30,15 @@ export function Troubleshooting() {
           ssh -L 8790:127.0.0.1:8790 root@SERVER
         </Example>
       </Case>
+      <Case see="The link to create my account does not work">
+        <p>
+          It works once and for 30 minutes. If you have an account already, sign in. If not, make a new link:{" "}
+          <DocLink to="first-steps" at="If the link does not work">
+            If the link does not work
+          </DocLink>
+          .
+        </p>
+      </Case>
       <Case see="The console does not open on my domain">
         <ol>
           <li>Open it through SSH as above. If that fails too, the console itself is down: read its log.</li>

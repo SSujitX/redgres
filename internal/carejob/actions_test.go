@@ -467,22 +467,8 @@ func TestUpgrade(t *testing.T) {
 		if s.sys.Exists(scriptCopy) {
 			t.Errorf("%s: the copy of the script is still there", name)
 		}
-		if r := s.lastState().Release; c.failed == servercare.FailedChanged && (r.Latest != "1.5.0" || r.Newer != newer("1.5.0", r.Installed)) {
+		if r := s.lastState().Release; c.failed == servercare.FailedChanged && (r.Latest != "1.5.0" || r.Newer != servercare.Newer("1.5.0", r.Installed)) {
 			t.Errorf("%s: the console still shows %+v", name, r)
-		}
-	}
-}
-
-func TestNewer(t *testing.T) {
-	for _, c := range []struct {
-		a, b string
-		want bool
-	}{
-		{"1.10.0", "1.9.9", true}, {"1.9.9", "1.10.0", false}, {"2.0.0", "1.99.99", true}, {"1.4.0", "1.4.0", false},
-		{"1.5.0", "1.4.0-3-gabc", true}, {"", "1.0.0", false}, {"1.0.0", "dev", false}, {"01.0.0", "1.0.0", false},
-	} {
-		if newer(c.a, c.b) != c.want {
-			t.Errorf("%s newer than %s: %v", c.a, c.b, !c.want)
 		}
 	}
 }

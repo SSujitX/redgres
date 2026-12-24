@@ -159,7 +159,18 @@ export default function UpdatesPage({ csrf, part = null, focusNonce = 0, onServi
               onCleanUp={showCleanUp}
             />
           ) : null}
-          {state ? <RedgresRelease release={state.release} busy={busy} onAsk={ask} /> : null}
+          {state ? (
+            <RedgresRelease
+              // After an upgrade by hand or on this page it is another one.
+              key={state.release.installed}
+              release={state.release}
+              busy={busy}
+              upgraded={news && run?.action === "upgrade" && !isBusy(run) && !run.failed && run.version === state.release.installed}
+              onAsk={ask}
+              onNavigate={onNavigate}
+              onSelectArticle={onSelectArticle}
+            />
+          ) : null}
           {state ? <SystemUpdates key={state.plan} state={state} os={os} busy={busy} onAsk={ask} /> : null}
           {state && !unsupported ? <CleanUp key={`clean ${state.plan}`} state={state} busy={busy} onAsk={ask} /> : null}
           <Restarts state={state} busy={busy} onAsk={ask} />
@@ -230,16 +241,15 @@ function CareSkeleton() {
       <p className="visually-hidden" role="status">
         Loading what is waiting on this server.
       </p>
-      {["Redgres", "System updates", "Clean-up", "Restart"].map((title) => (
-        <section key={title} className="care-section" aria-hidden="true">
-          <div className="care-head">
-            <h2>{title}</h2>
-          </div>
-          <p className="care-state">
-            <span className="loading-line" />
-          </p>
-        </section>
-      ))}
+      {/* The notes of a newer version can be long. What stands below them comes with them, so that nothing moves. */}
+      <section className="care-section" aria-hidden="true">
+        <div className="care-head">
+          <h2>Redgres</h2>
+        </div>
+        <p className="care-state">
+          <span className="loading-line" />
+        </p>
+      </section>
     </>
   );
 }

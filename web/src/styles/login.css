@@ -96,9 +96,25 @@ html:has(.login-page) {
   translate: 0 -50%;
 }
 
-.login-form .primary-button {
+.login-form > :is(.primary-button, .text-button) {
   min-height: 44px;
   margin-top: 6px;
+}
+
+/* Its line is there from the start, and what it says changes in place. */
+.password-verdict {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.password-verdict > .ui-icon {
+  color: var(--success-mark);
+}
+
+/* A heading that takes the focus because the form went away is read, not used. */
+.login-panel-heading:focus {
+  outline: none;
 }
 
 .login-art {

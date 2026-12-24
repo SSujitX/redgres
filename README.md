@@ -41,6 +41,7 @@
   <a href="#screenshots">Screenshots</a> ·
   <a href="#install">Install</a> ·
   <a href="#documentation">Documentation</a> ·
+  <a href="https://redgres.com/changelog/">Changelog</a> ·
   <a href="https://github.com/SSujitX/redgres/releases">Releases</a> ·
   <a href="https://redgres.com/compare/">Comparison</a>
 </p>
@@ -375,10 +376,10 @@ sudo systemctl restart redgres.service
 
 ### A lost password
 
-This makes a new password for the owner and prints it to the terminal only. It ends every session. A terminal of the console that is on asks for the new password too.
+This makes a new password for the owner and prints it with your user name, to the terminal only. It ends every session. Version 1.3.0 also needs `--username` with your user name. A terminal of the console that is on asks for the new password too.
 
 ```bash
-sudo /opt/redgres/current/redgres create-owner --generate --replace --username admin --sqlite-path /var/lib/redgres/redgres.db
+sudo /opt/redgres/current/redgres create-owner --generate --replace --sqlite-path /var/lib/redgres/redgres.db
 ```
 
 ### The terminal of the console
@@ -432,7 +433,7 @@ sudo ufw status verbose
 - [docs/DOMAIN_AND_NETWORK.md](docs/DOMAIN_AND_NETWORK.md) and [docs/CLOUDFLARED.md](docs/CLOUDFLARED.md): names, ports, tunnel.
 - [docs/CONFIGURATION.md](docs/CONFIGURATION.md): every setting.
 - [docs/INSTALLER_SPEC.md](docs/INSTALLER_SPEC.md) and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): what the installer does and where everything lies.
-- [docs/API.md](docs/API.md): the HTTP API. [CHANGELOG.md](CHANGELOG.md): what is new.
+- [docs/API.md](docs/API.md): the HTTP API. [Changelog](https://redgres.com/changelog/): what each release brings.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to work on Redgres. It is written in Go and React.
 
 ## Sponsor

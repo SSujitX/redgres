@@ -1,8 +1,12 @@
 # Changelog
 
-All notable changes to Redgres will be documented here. The project intends to follow Semantic Versioning after its first public release.
+What each release brings, in plain words. The text of the GitHub release, <https://redgres.com/changelog/> and the update page of the console are made from this file.
+
+What is not released yet stands under "Unreleased": one to three sentences about the whole, then the sections, one line for each point. "Upgrade notes" is what somebody has to know or do before the upgrade, and what may break. The release turns it into the new version (`scripts/changelog.py`).
 
 ## Unreleased
+
+One command installs everything, and one screen shows how far it is. You create your account in the browser.
 
 ### Upgrade notes
 
@@ -14,7 +18,8 @@ All notable changes to Redgres will be documented here. The project intends to f
 - One screen shows the installation: each step on one line and a percentage that comes from what `apt`, `dnf` and Docker report. All other output is in `/var/log/redgres-install.log`. When a step fails you see the reason, and the same command continues where it stopped.
 - The installer can install the waiting updates of the system first and removes the downloaded package files afterwards. It never restarts the server.
 - `install-dev.sh` installs code that is not released yet, directly from `master`, on a server for tests. It needs no preparation any more: it brings the tools for the build, builds, and deletes them again. `install.sh` installs releases only.
-- You create your account in the browser, with a link that works once and for 30 minutes. `redgres setup-link` makes another one. No generated password has to be copied any more; `redgres create-owner` stays for a lost password.
+- Updates and clean-up shows what a newer Redgres changes before you install it: first what you have to know, from every version between, then what is new, what the upgrade touches, and when the last good backup was. The menu, the owner menu and Overview say quietly that a version is out.
+- You create your account in the browser, with a link that works once and for 30 minutes. The server keeps only a hash of it, and `redgres setup-link` makes another one. No generated password has to be copied any more; `redgres create-owner` stays for a lost password and for servers without a browser at hand. It keeps your user name now, unless you give another.
 - `uninstall.sh` shows what is on the server, with sizes and numbers, and lets you choose: cancel, only the console, or everything, which needs the name of the server typed. `--list` shows it and changes nothing. In a script, add `-y`; without a terminal and without `-y` it changes nothing.
 - After removing everything the server is what it was before: Docker, PostgreSQL and every package that came with Redgres go, too, unless something else needs them. The installer writes down what was there first, so this holds for new installations. On older ones Docker stays, and the end shows the commands that remove it.
 
@@ -24,6 +29,8 @@ All notable changes to Redgres will be documented here. The project intends to f
 - After an upgrade, the summary no longer says that port 8989 is open when it is closed for good. It names the way in that works, and the rollback command that needs no clone.
 
 ## 1.3.0 (2026-12-24)
+
+A new console for PostgreSQL, Redis and the server under them: rows and keys that can be changed, live stats, logs, updates, a terminal, an API with an MCP server, and a backup every night that is restored as a test. It runs on seven Linux systems.
 
 ### Upgrade notes
 
@@ -74,6 +81,7 @@ All notable changes to Redgres will be documented here. The project intends to f
 - Someone who had taken over the web process could also stop every update and rollback with a link in the place of one of its request files, or a pipe in the place of the tunnel token. Neither stops them now, nor does a trigger that does not start.
 - Someone who had taken over the web process could plant a link in its folder and, at the next update, installation or `create-owner` on the server, be given a file or folder of root, and with it the server. Root no longer opens the state of the web process or follows links at these places. The same is closed for the files of pgAdmin, for the folders of the containers, and for the user `postgres` when a certificate is installed or renewed.
 - Uninstalling follows no link that the accounts `postgres` or `redgres` left in their folders, and no longer runs a compose file from the folder of the web process. With one, somebody who had taken over that process could have had containers and volumes of another project removed.
+- GitHub Actions are pinned to commits, and a release is published only after the Go, web, and installer tests pass, including the live PostgreSQL and Redis tests, and only from the default branch.
 
 ### Fixed
 
@@ -100,10 +108,6 @@ All notable changes to Redgres will be documented here. The project intends to f
 - When something cannot be loaded, the console says what is wrong and what that means, with one **Try again** beside it.
 - Tables are emptied and databases are deleted: the buttons, questions and messages no longer say truncate or drop. The API and the audit log keep their names.
 - The console no longer says Degraded because PgBouncer or Redis was never set up, and Security overview no longer counts PostgreSQL's own database as something to fix.
-
-### Release process
-
-- GitHub Actions are pinned to commits, and a release is published only after the Go, web, and installer tests pass, including the live PostgreSQL and Redis tests, and only from the default branch.
 
 ## 1.2.3 and earlier
 

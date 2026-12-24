@@ -27,7 +27,7 @@ The user is the owner of one server. The main tasks: see whether everything is r
 | – | **Settings** | `/settings` |
 | – | **Documentation** | `/docs` |
 
-A dash marks a page that stands alone in the menu.
+A dash marks a page that stands alone in the menu. `/setup` is outside the console and in no menu: the link of a new server opens it ([Creating the account](#creating-the-account)).
 
 - Reload, bookmarks, Back and Forward work. An unknown path shows Overview.
 - Back and Forward also open again what was open on that page: the database, the ACL user, or the Redis key with its search. Pressing the page in the menu shows its list.
@@ -39,7 +39,7 @@ A dash marks a page that stands alone in the menu.
 
 - The sidebar, 1024px and wider, holds the wordmark (opens Overview) and the navigation, and nothing below it. Its ground reaches the end of every page.
 - PostgreSQL, Redis and Server hold their pages like the branches of a tree. Pressing the name folds the pages away and brings them back. All three start open, and one opens by itself when one of its pages is opened from anywhere: Overview, Search, Back. Folded around the open page, its name takes the place of that page in the menu and is marked as current. A fold lasts until the next reload and is stored nowhere.
-- A green dot at **Terminal** says that a shell is open. While Terminal is folded away, the dot stands at **Server**.
+- A green dot at **Terminal** says that a shell is open, and a dot in the color of the text at **Updates and clean-up** that a newer Redgres is out. While the page is folded away, its dot stands at **Server**. A screen reader hears it with the name.
 - The title in the browser tab is the group and the page as the menu names them, or the title of the open article.
 - Navigation entries are links. Ctrl/Cmd-click or a middle click opens the page in a new tab; a plain click stays in the console.
 - The rail, 768 to 1023px, holds icons only and always shows every page. A label appears on hover and on keyboard focus. In a window too low for all icons the rail scrolls, and the labels are left to screen readers.
@@ -62,7 +62,7 @@ A dash marks a page that stands alone in the menu.
 
 ### Owner menu
 
-- It contains **Change password** and **Sign out**. The version of Redgres stands below the menu and is not an item of it; a screen reader hears it as the description of the menu.
+- It contains **Change password** and **Sign out**. The version of Redgres stands below the menu, with the newer one when there is one ("Redgres 1.3.0, 1.4.0 is out"). It is not an item of the menu; a screen reader hears it as its description.
 - Down opens it at the first item, Up at the last.
 - Arrow keys move and wrap; Home and End jump.
 - Escape closes it and returns focus to its button. Tab closes it and moves on. A click outside closes it too.
@@ -97,6 +97,18 @@ A dash marks a page that stands alone in the menu.
 - If the session ends on the server, the next request closes the console, clears the same things, and shows **Your session has expired. Sign in again to continue.**
 - Changing the password asks for the current one and the new one twice, with at least 15 characters. It ends all sessions, so the owner signs in again.
 - A stale CSRF token is refreshed and the request repeated once, without a message.
+
+### Creating the account
+
+- The link that root made opens `/setup`. What stands behind the `#` leaves the address before anything is drawn, and stays in the memory of the page only.
+- **Create your account**: the username is filled in with `admin` and can be changed, and the password has the focus. It is typed once, because it can be shown. Both fields are named so that a password manager offers a password and saves it.
+- The line below the password says what is still missing while it is typed: "At least 15 characters.", "7 more characters.", "Long enough." It becomes an error only when the form is sent. What the server refuses stands at its field, and nothing has to be typed again.
+- While the link is checked the button says **Checking your link**, and typing is possible already. **Create account** opens the console, signed in.
+- **This link does not work**: it was used, replaced or is too old; the page cannot know which. It shows the command that makes a new link, and the way to sign in. **This link is not complete**: the part behind the `#` is missing or cut; no request is sent.
+- Opening another link in the same tab checks that one.
+- When Redgres does not answer, the page says that, with **Try again**, and does not blame the link. After too many attempts it counts down like sign-in and then checks again by itself.
+- Somebody who is signed in lands in the console.
+- The sign-in page looks the same with and without an account.
 
 ## Behaviour shared by all pages
 
@@ -387,7 +399,13 @@ It answers three questions: is this server fine, what uses it, and is something 
 It answers whether everything is up to date, what would happen, and what is happening. Path `/updates`, [ADR-020](decisions/ADR-020-live-stats-and-server-care.md).
 
 - The sentence below the title says how many updates wait, how many of them are for security, whether the server needs a restart, and how long ago Redgres looked. **Look again** needs no password.
-- **Redgres**: what is installed, the newest release, what is new, **Upgrade to** that version.
+- **Redgres**: what is installed and since when that release exists, and the newest release.
+  - When there is a newer one, the page says first what it is about, then **Before you upgrade** with all upgrade notes of every version between, then **What is new**. Several versions stand under their own names. What is new shows three changes, and one of every kind there is; **Show all** opens the rest. Upgrade notes are never folded.
+  - Without upgrade notes the page says "The notes name nothing that you have to do." When notes cannot be shown, it says that and links to them. The two never look the same.
+  - **What the upgrade touches** says what goes on, what stays, what is replaced, what happens when the new version does not start, and when the last good backup was. The backup stands out only when there is none, it is older than 36 hours, or a database is missing in it. It never blocks.
+  - The window names the version, repeats the first sentence of each upgrade note, and takes **I have read the notes** and the password. Without upgrade notes there is no box.
+  - After the upgrade **What came with it** is open for ten minutes, and later when asked.
+- That a newer Redgres is out is also told by a dot at **Updates and clean-up** in the menu (at **Server** while that is folded), by the version in the owner menu, and by one entry in the line **This server** on Overview. There is no banner and no message, and all of it is gone when the version is installed.
 - **System updates**: each package with the version it has and the one it gets; the part that differs stands out. **All updates** or **Security only**. PostgreSQL, PgBouncer, Docker and cloudflared do not say which of their updates are for security; when such updates wait, that stands right below the choice, and the window of **Security only** names what it leaves out. The list is exactly what would be installed. A long list opens in part; **Show fewer** then stays in view and leads back to its start. What restarts PostgreSQL, PgBouncer or Redis stands apart below a box that is not checked and names what goes down. The page takes the name of the system from the server.
 - **Clean-up** (`care-clean`) and **Restart** (`care-restart`) can be opened from elsewhere: their heading comes to stand below the top bar and gets the focus, as the parts of Settings do.
 - **Clean-up**: the four parts on the disk with their size and what they are. A part with nothing in it cannot be chosen. The memory is only on **Live stats**.

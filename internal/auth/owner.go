@@ -26,10 +26,16 @@ func CreateOrReplaceOwner(db *sql.DB, username, password string, replace bool) (
 	return StoreOwner(db, username, hash, replace)
 }
 
+// DefaultOwnerName is the user name of an owner that nobody gave a name.
+const DefaultOwnerName = "admin"
+
 // HashOwnerPassword checks a new owner password and returns what is stored of it.
+// Without a username the owner keeps the present one, and StoreOwner compares with it.
 func HashOwnerPassword(username, password string) (string, error) {
-	if err := ValidateUsername(username); err != nil {
-		return "", err
+	if username != "" {
+		if err := ValidateUsername(username); err != nil {
+			return "", err
+		}
 	}
 	if err := ValidatePassword(password, NormalizeUsername(username)); err != nil {
 		return "", err
@@ -38,7 +44,13 @@ func HashOwnerPassword(username, password string) (string, error) {
 }
 
 // StoreOwner creates or replaces the owner with a hash from HashOwnerPassword.
+// Without a username an owner keeps the present one, and a first one is called
+// DefaultOwnerName.
 func StoreOwner(db *sql.DB, username, hash string, replace bool) (Owner, error) {
+	keep := username == ""
+	if keep {
+		username = DefaultOwnerName
+	}
 	if err := ValidateUsername(username); err != nil {
 		return Owner{}, err
 	}
@@ -58,9 +70,24 @@ func StoreOwner(db *sql.DB, username, hash string, replace bool) (Owner, error) 
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return Owner{}, err
 	}
-	if err == nil {
+	found := err == nil
+	if keep {
+		name := username
+		if found {
+			name = existing.Username
+		}
+		if err := Verify(hash, name); err == nil {
+			return Owner{}, ErrWeakPassword
+		} else if !errors.Is(err, ErrMismatchedHash) {
+			return Owner{}, err
+		}
+	}
+	if found {
 		if !replace {
 			return Owner{}, ErrOwnerExists
+		}
+		if keep {
+			username = existing.Username
 		}
 		if _, err := tx.Exec(`UPDATE owners SET username = ?, password_hash = ? WHERE id = ?`, username, []byte(hash), existing.ID); err != nil {
 			return Owner{}, err
@@ -102,6 +129,14 @@ func StoreOwner(db *sql.DB, username, hash string, replace bool) (Owner, error) 
 		return Owner{}, err
 	}
 	id, _ := res.LastInsertId()
+	requestID, err := ownerAuditRequestID()
+	if err != nil {
+		return Owner{}, err
+	}
+	if err := audit.RecordTx(tx, username, "owner.create", username, "success", requestID, "",
+		map[string]any{"username": username, "how": "command"}); err != nil {
+		return Owner{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return Owner{}, err
 	}

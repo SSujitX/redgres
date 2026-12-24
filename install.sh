@@ -1,48 +1,25 @@
 #!/usr/bin/env bash
-# Redgres public application installer (control-plane binary + systemd only).
-# Does NOT install PostgreSQL, Redis, PgBouncer, Docker, or extensions.
+# Installs a release of Redgres with PostgreSQL, Redis and PgBouncer (ADR-022).
 #
 #   curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash
-#   curl -fsSL .../install.sh | sudo bash -s -- v=1.0.0
-#   curl -fsSL .../install.sh | sudo bash -s -- --non-interactive
+#   curl -fsSL .../install.sh | sudo bash -s -- --help
 #
-# Full stack (PostgreSQL + Redis + application) on a fresh Ubuntu, Debian or AlmaLinux server:
-#   sudo -i; git clone https://github.com/SSujitX/redgres.git && cd redgres && ./deploy/install.sh
-# --force replaces the release of an existing install through the same transaction as
-# upgrade.sh (snapshot, health check, restore on failure). Prefer upgrade.sh to move forward.
-
+# It checks the server, lets the owner choose a release, downloads its archive, checks it
+# against SHA256SUMS, and starts the installer inside it, which asks the other questions.
+# --app-only installs the application alone, for a server with its own databases.
+# Code that is not released yet comes with install-dev.sh, never from here.
+#
+# The blocks between BEGIN and END are copies: ./scripts/sync-install-summary-embed.sh
+# shellcheck disable=SC2034 # the blocks have more in them than this script uses
 set -euo pipefail
 
-RED='\033[0;31m'; GREEN='\033[0;32m'; CYAN='\033[0;36m'; YELLOW='\033[0;33m'
-BOLD='\033[1m'; DIM='\033[2m'; NC='\033[0m'
+SCRIPT=install.sh
+SCRIPT_FILE="${BASH_SOURCE[0]:-}"
+WANTED_OPTION=--version
+# The oldest release that the full installation offers. Those before have no terminal, logs
+# and updates in the console, and lack corrections of its security.
+LOWEST_RELEASE=1.3.0
 
-REPO="SSujitX/redgres"
-OPT_ROOT="/opt/redgres"
-ETC_ROOT="/etc/redgres"
-VAR_ROOT="/var/lib/redgres"
-UNIT_PATH="/etc/systemd/system/redgres.service"
-API="https://api.github.com/repos/${REPO}"
-HEALTHZ="http://127.0.0.1:8790/api/v1/healthz"
-
-die() { printf '%b\n' "${RED}Error: $*${NC}" >&2; exit 1; }
-log() { printf '%b\n' "$*"; }
-
-_redgres_load_install_summary() {
-  local _self="${BASH_SOURCE[0]}" _dir
-  # curl | bash: BASH_SOURCE is not a real file. dirname becomes "." and would
-  # source a stale checkout scripts/install-summary.sh from cwd (e.g. ~/redgres).
-  if [[ -n "${_self}" && -f "${_self}" ]]; then
-    _dir="$(cd "$(dirname "${_self}")" 2>/dev/null && pwd || true)"
-    if [[ -n "${_dir}" && -f "${_dir}/scripts/install-summary.sh" ]]; then
-      # shellcheck source=/dev/null
-      source "${_dir}/scripts/install-summary.sh"
-      if declare -F redgres_ensure_domain_secret_env >/dev/null 2>&1; then
-        return 0
-      fi
-    fi
-  fi
-  # shellcheck source=/dev/null
-  source /dev/stdin <<'REDGRES_INSTALL_SUMMARY'
 # REDGRES_INSTALL_SUMMARY_BEGIN
 # Shared install/upgrade finish summary.
 # Canonical source: edit here, then run: ./scripts/sync-install-summary-embed.sh
@@ -1263,6 +1240,7 @@ redgres_install_console_helpers() {
   local dir="$1"
   [[ -f "${dir}/lib/helper_units.sh" ]] || return 0
   (
+    # shellcheck disable=SC2034 # for the files below
     script_dir="${dir}"
     # shellcheck disable=SC1091
     source "${dir}/lib/common.sh"
@@ -1287,14 +1265,14 @@ redgres_missing_connections() {
 
 # ARGS: VERSION [ENV_FILE]. In place of the summary: nothing here is finished yet.
 redgres_print_missing_connections() {
-  local env_file="${2:-/etc/redgres/redgres.env}"
+  local env_file="${2:-/etc/redgres/redgres.env}" server
   printf '\n  \033[0;33m\033[1mRedgres %s is installed, but it does NOT run yet.\033[0m\n' "$1"
   printf '  It needs a PostgreSQL 17 or 18 and a Redis 8.2 or 8.8, and this installer brings neither.\n'
   printf '  Not set in %s: %s\n\n' "${env_file}" "$(redgres_missing_connections "${env_file}")"
   cat <<EOF
-  You have no PostgreSQL and Redis for it? Install everything, as root (sudo -i). That takes over what is here:
+  You have no PostgreSQL and Redis for it? Install everything. That takes over what is here:
 
-    umask 022; cd && git clone https://github.com/SSujitX/redgres.git && cd redgres && ./deploy/install.sh
+    curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash
 
   You have both? PostgreSQL must accept TLS.
   This way has a limit: only the command above sets up the password vault. Without it the console shows
@@ -1329,9 +1307,15 @@ redgres_print_missing_connections() {
     curl -fsS http://127.0.0.1:8790/api/v1/healthz
 
   It does not answer? The reason: sudo journalctl --namespace=+redgres -u redgres -n 20
-  Then open $(redgres_env_value REDGRES_BASE_URL "${env_file}") within 30 minutes after the start.
-
 EOF
+  # What the installers write when they do not know the address: port 8989 is for nobody.
+  if [[ "$(redgres_env_value REDGRES_BOOTSTRAP_ALLOW_FROM "${env_file}")" == 127.0.0.1 ]]; then
+    server="$(redgres_public_ipv4 || true)"
+    printf '  Then, on your own computer: ssh -L 8790:127.0.0.1:8790 root@%s\n' "${server:-SERVER}"
+    printf '  While that is open: http://127.0.0.1:8790\n\n'
+  else
+    printf '  Then open %s within 30 minutes after the start.\n\n' "$(redgres_env_value REDGRES_BASE_URL "${env_file}")"
+  fi
 }
 
 redgres_print_install_summary() {
@@ -1398,7 +1382,7 @@ redgres_print_install_summary() {
 
   if [[ "${channel}" == "stable" ]]; then
     printf '  \033[2mScope:\033[0m control-plane binary only — PostgreSQL, Redis, PgBouncer, and Docker are \033[1mnot\033[0m installed by this script.\n'
-    printf '  \033[2mFull stack:\033[0m on a fresh Ubuntu, Debian or AlmaLinux server, \033[1mgit clone\033[0m as root and run \033[1m./deploy/install.sh\033[0m to also install PostgreSQL and Redis (add --dry-run to preview).\n'
+    printf '  \033[2mEverything:\033[0m on a new server, \033[1minstall.sh\033[0m without --app-only installs PostgreSQL and Redis, too.\n'
     printf '\n'
   elif [[ "${channel}" == "upgrade" ]]; then
     printf '  \033[2mScope:\033[0m application binary upgraded — config and SQLite preserved; PostgreSQL/Redis data only if installed separately.\n'
@@ -1410,12 +1394,18 @@ redgres_print_install_summary() {
   fi
 
   # Once closed, port 8989 never opens again, so nothing below may send anybody there.
-  local printed_open=0 closed=0 sign_in='sign in at bootstrap URL'
+  local printed_open=0 closed=0 ssh_only=0 way='Way back in' allow_from sign_in='sign in at bootstrap URL'
+  allow_from="$(redgres_summary_env_value REDGRES_BOOTSTRAP_ALLOW_FROM "${env_file}")"
+  # What the installers write when they do not know the address: port 8989 is for nobody.
+  if [[ "${allow_from}" == 127.0.0.1 ]]; then
+    ssh_only=1 way='Open      '
+    sign_in="sign in at ${console_url:-http://127.0.0.1:8790 through SSH}"
+  fi
   if ! redgres_bootstrap_port_open && [[ -e "$(dirname "${sqlite:-/var/lib/redgres/redgres.db}")/bootstrap.closed" ]]; then
     closed=1
     sign_in="sign in at ${console_url:-http://127.0.0.1:8790 through SSH}"
   fi
-  if redgres_bootstrap_port_open; then
+  if redgres_bootstrap_port_open && [[ "${ssh_only}" -eq 0 ]]; then
     if [[ -n "${base_url}" ]]; then
       printf '  \033[1mOpen\033[0m       %s\n' "${base_url}"
       printed_open=1
@@ -1433,7 +1423,7 @@ redgres_print_install_summary() {
     printf '  \033[1mConsole\033[0m    %s\n' "${console_url}"
   fi
 
-  if [[ "${printed_open}" -eq 0 && -n "${pub}" && ( "${baddr}" == 0.0.0.0:* || "${baddr}" == [::]:* ) ]]; then
+  if [[ "${printed_open}" -eq 0 && "${ssh_only}" -eq 0 && -n "${pub}" && ( "${baddr}" == 0.0.0.0:* || "${baddr}" == "[::]:"* ) ]]; then
     if redgres_bootstrap_port_open; then
       printf '  \033[1mOpen\033[0m       http://%s:%s\n' "${pub}" "${bport}"
       printed_open=1
@@ -1442,21 +1432,22 @@ redgres_print_install_summary() {
     fi
   fi
 
-  if [[ "${baddr}" == 0.0.0.0:* || "${baddr}" == [::]:* ]]; then
-    local allow_from app_checks=0
-    allow_from="$(redgres_summary_env_value REDGRES_BOOTSTRAP_ALLOW_FROM "${env_file}")"
+  if [[ "${baddr}" == 0.0.0.0:* || "${baddr}" == "[::]:"* ]]; then
+    local app_checks=0
     if redgres_app_checks_bootstrap_source "${opt}/current/redgres"; then
       app_checks=1
     fi
-    if redgres_bootstrap_port_open; then
+    if [[ "${ssh_only}" -eq 1 && "${closed}" -eq 0 ]]; then
+      printf '  \033[0;33mBootstrap\033[0m  Port %s lets nobody in, because your address is not known here.\n' "${bport}"
+    elif redgres_bootstrap_port_open; then
       printf '  \033[0;33mBootstrap\033[0m  Open the printed URL now. Port %s closes for good %s.\n' "${bport}" \
         "$(redgres_bootstrap_closes "$(redgres_summary_env_value REDGRES_BOOTSTRAP_TTL "${env_file}")" "$(redgres_service_started_at)")"
     elif [[ "${closed}" -eq 1 ]]; then
       printf '  \033[0;33mBootstrap\033[0m  Port %s is closed for good.\n' "${bport}"
     fi
-    printf '  \033[0;33mWay back in\033[0m ssh -L 8790:127.0.0.1:8790 root@%s  then open http://127.0.0.1:8790 on your own computer\n' "${pub:-SERVER}"
+    printf '  \033[0;33m%s\033[0m ssh -L 8790:127.0.0.1:8790 root@%s  then open http://127.0.0.1:8790 on your own computer\n' "${way}" "${pub:-SERVER}"
     if [[ "${closed}" -eq 0 ]]; then
-      printf '  \033[0;33mAccess\033[0m     %s\n' "$(redgres_bootstrap_exposure "${allow_from}" "$(redgres_ufw_state)" "${app_checks}")"
+      [[ "${ssh_only}" -eq 1 ]] || printf '  \033[0;33mAccess\033[0m     %s\n' "$(redgres_bootstrap_exposure "${allow_from}" "$(redgres_ufw_state)" "${app_checks}")"
       printf '             Change the IP: REDGRES_BOOTSTRAP_ALLOW_FROM in %s, then systemctl restart redgres (and allow it in %s if on).\n' "${env_file}" "$(redgres_firewall_name)"
     fi
   fi
@@ -1468,7 +1459,7 @@ redgres_print_install_summary() {
     printf '  \033[0;33mDomain\033[0m     This install has no tunnel connector (cloudflared) and no certificate helper.\n'
     printf '             Domain & Network can create the DNS records, tunnel, and Access apps at Cloudflare, but the\n'
     printf '             hostnames will not reach this server and it cannot issue or renew certificates.\n'
-    printf '             For a working domain use the full stack: git clone, then ./deploy/install.sh as root.\n'
+    printf '             A working domain needs the full installation: install.sh without --app-only.\n'
   fi
   printf '\n'
   if [[ "${owner_ok}" -eq 1 ]]; then
@@ -1493,233 +1484,1083 @@ redgres_print_install_summary() {
   printf '\n'
 }
 # REDGRES_INSTALL_SUMMARY_END
-REDGRES_INSTALL_SUMMARY
+# REDGRES_UI_BEGIN
+#!/usr/bin/env bash
+# Questions in the terminal: a list to choose from, a line to type (ADR-022).
+# install.sh at the root of the repository carries a copy, because it runs alone:
+# after a change run ./scripts/sync-install-summary-embed.sh
+#
+#   ui_open                              finds the terminal; fails when there is none
+#   ui_title TEXT NOTE                   the first line of a screen
+#   ui_select VAR LABEL DEFAULT ROW...   ROW is VALUE|TEXT|NOTE; arrows, a number, Enter
+#   ui_ask VAR LABEL DEFAULT [CHECK]     a line to type; CHECK VALUE says whether it will do
+#   ui_answer LABEL TEXT                 the line that stays when a question is answered
+#   ui_line TEXT                         a line of plain text
+#   ui_close                             gives the terminal back; safe to call at any time.
+#                                        Whoever calls ui_open calls it in a trap, too
+#
+# Between the two, what is typed does not show and disturbs nothing.
+#
+# Everything goes to the terminal itself, so it also works in `curl … | sudo bash`,
+# where standard input is the script.
+# shellcheck disable=SC2034 # the marks and colours are for whoever loads this
+set -euo pipefail
+
+UI_OPEN=0
+UI_COLS=80
+UI_LABEL_WIDTH=18
+UI_SETTINGS=''
+
+# The size comes from bash itself, which asks again after each program that ran.
+ui_size() {
+  local cols=''
+  shopt -s checkwinsize
+  (:)
+  cols="${COLUMNS:-}"
+  [[ "${cols}" =~ ^[1-9][0-9]{0,3}$ ]] || cols="$(tput cols 2>/dev/null </dev/tty || true)"
+  [[ "${cols}" =~ ^[1-9][0-9]{0,3}$ ]] || cols=80
+  ((cols >= 40)) || cols=40
+  UI_COLS="${cols}"
 }
-_redgres_load_install_summary
 
-[[ "${EUID}" -eq 0 ]] || die "Run with sudo"
-
-REQUESTED_VERSION="${REDGRES_VERSION:-}"
-NONINTERACTIVE=0
-RELEASE_JSON=""
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    v=*|version=*|--version=*) REQUESTED_VERSION="${1#*=}" ;;
-    --version|-v) shift; REQUESTED_VERSION="${1:-}" ;;
-    latest|LATEST) REQUESTED_VERSION="" ;;
-    v[0-9]*|[0-9]*.[0-9]*) REQUESTED_VERSION="$1" ;;
-    --force) FORCE=1 ;;
-    --non-interactive|-y) NONINTERACTIVE=1 ;;
-    *) die "unknown install arg: $1 (use v=1.0.0, --non-interactive, or REDGRES_VERSION=1.0.0)" ;;
-  esac
-  shift || true
-done
-FORCE="${FORCE:-0}"
-[[ "${REDGRES_NONINTERACTIVE:-}" == "1" ]] && NONINTERACTIVE=1
-
-normalize_tag() {
-  local raw="$1"
-  raw="$(printf '%s' "${raw}" | tr -d '[:space:]')"
-  [[ -z "${raw}" || "${raw}" == "latest" || "${raw}" == "LATEST" ]] && { printf ''; return 0; }
-  case "${raw}" in
-    v*) printf '%s' "${raw}" ;;
-    *) printf 'v%s' "${raw}" ;;
-  esac
-}
-
-INSTALLED=0
-if [[ -x "${OPT_ROOT}/current/redgres" && -f "${ETC_ROOT}/redgres.env" && -f "${UNIT_PATH}" ]]; then
-  INSTALLED=1
-  if [[ "${FORCE}" -ne 1 ]]; then
-    die "Redgres already installed at ${OPT_ROOT}. Use upgrade.sh to move forward, or re-run with --force (application only)."
+ui_open() {
+  [[ "${UI_OPEN}" -eq 0 ]] || return 0
+  [[ "${TERM:-dumb}" != dumb ]] || return 1
+  { exec {UI_IN}</dev/tty; } 2>/dev/null || return 1
+  { exec {UI_OUT}>/dev/tty; } 2>/dev/null || return 1
+  UI_OPEN=1
+  UI_BOLD=$'\033[1m' UI_DIM=$'\033[2m' UI_OFF=$'\033[0m'
+  UI_ACCENT=$'\033[36m' UI_GOOD=$'\033[32m' UI_BAD=$'\033[31m' UI_WARN=$'\033[33m'
+  if [[ -n "${NO_COLOR:-}" ]]; then
+    UI_ACCENT='' UI_GOOD='' UI_BAD='' UI_WARN=''
   fi
-  log "${YELLOW}Existing install detected; --force replaces the application release and restores it if the new one is not healthy.${NC}"
-elif [[ -e "${OPT_ROOT}/releases" ]]; then
-  log "${YELLOW}Unfinished install detected; continuing it.${NC}"
-fi
-
-command -v curl >/dev/null || die "curl is required"
-command -v tar >/dev/null || die "tar is required"
-command -v sha256sum >/dev/null || die "sha256sum is required"
-
-resolve_release() {
-  local tag="$1" url body
-  if [[ -n "${RELEASE_JSON}" ]]; then
-    printf '%s' "${RELEASE_JSON}"
-    return 0
-  fi
-  if [[ -z "${tag}" ]]; then
-    url="${API}/releases/latest"
+  # A letter of several bytes counts as one only where bash knows the encoding.
+  local probe='›'
+  if [[ "${#probe}" -eq 1 ]]; then
+    UI_POINT='›' UI_OK='✓' UI_NO='✗' UI_FULL='█' UI_EMPTY='░' UI_DOTS='…'
+    UI_SPIN=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
   else
-    url="${API}/releases/tags/${tag}"
+    UI_POINT='>' UI_OK='+' UI_NO='x' UI_FULL='#' UI_EMPTY='-' UI_DOTS='...'
+    UI_SPIN=('-' "\\" '|' '/')
   fi
-  body="$(curl -fsSL -H 'Accept: application/vnd.github+json' "${url}")" || die "GitHub release not found: ${tag:-latest}"
-  RELEASE_JSON="${body}"
-  printf '%s' "${body}"
+  UI_SETTINGS="$(ui_stty -g || true)"
+  ui_stty -echo || true
+  # What was typed before the first question is no answer to it.
+  local key
+  while IFS= read -rsn1 -t 0.01 key <&"${UI_IN}"; do :; done
+  ui_size
 }
 
-release_version_from_json() {
-  local json="$1" ver
-  ver="$(printf '%s' "${json}" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
-  ver="${ver#v}"
-  [[ -n "${ver}" ]] || return 1
-  printf '%s' "${ver}"
+# Behind `curl … | sudo` this script is a background job of its terminal, and a job
+# that changes the settings is stopped, unless it ignores the signal for that.
+ui_stty() {
+  (trap '' TTOU && exec stty "$@" <&"${UI_IN}" 2>/dev/null)
 }
 
-pick_release_tag() {
-  local latest_ver choice pinned json
-  if [[ -n "${REQUESTED_VERSION}" ]]; then
-    TAG="$(normalize_tag "${REQUESTED_VERSION}")"
-    return 0
-  fi
-  if [[ "${NONINTERACTIVE}" -eq 1 ]]; then
-    TAG=""
-    return 0
-  fi
+ui_close() {
+  [[ "${UI_OPEN}" -eq 1 ]] || return 0
+  [[ -z "${UI_SETTINGS}" ]] || ui_stty "${UI_SETTINGS}" || true
+  { printf '\033[?25h%s' "${UI_OFF}" >&"${UI_OUT}"; } 2>/dev/null || true
+}
 
-  json="$(curl -fsSL -H 'Accept: application/vnd.github+json' "${API}/releases/latest")" || die "GitHub did not name the latest release. It may be limiting requests from this address: wait an hour and try again"
-  RELEASE_JSON="${json}"
-  latest_ver="$(release_version_from_json "${json}" || true)"
-  [[ -n "${latest_ver}" ]] || latest_ver="unknown"
+ui_put() {
+  printf '%b' "$*" >&"${UI_OUT}"
+}
 
-  log ""
-  log "  ${BOLD}Redgres version${NC}"
-  log "    1) Latest release (${latest_ver}) ${DIM}[default]${NC}"
-  log "    2) Pin a version (e.g. 1.0.0)"
-  if [[ -e /dev/tty ]]; then
-    read -r -p "  Choice [1]: " choice </dev/tty || choice="1"
-  else
-    choice="1"
+# ARGS: TEXT WIDTH. Sets UI_CUT, so that no line ever wraps: a wrapped line would
+# make the next redraw start one line too low.
+ui_cut() {
+  UI_CUT="$1"
+  (($2 > 0)) || { UI_CUT='' && return 0; }
+  if ((${#UI_CUT} > $2)); then
+    UI_CUT="${UI_CUT:0:$(($2 > ${#UI_DOTS} ? $2 - ${#UI_DOTS} : $2))}"
+    (($2 <= ${#UI_DOTS})) || UI_CUT+="${UI_DOTS}"
   fi
-  choice="${choice:-1}"
-  case "${choice}" in
-    2)
-      if [[ -e /dev/tty ]]; then
-        read -r -p "  Version: " pinned </dev/tty || pinned=""
-      else
-        pinned=""
-      fi
-      [[ -n "${pinned}" ]] || die "no version entered"
-      TAG="$(normalize_tag "${pinned}")"
-      RELEASE_JSON=""
+}
+
+ui_line() {
+  ui_cut "$1" "$((UI_COLS - 3))"
+  printf '  %s\033[K\n' "${UI_CUT}" >&"${UI_OUT}"
+}
+
+ui_title() {
+  local gap width=$((UI_COLS < 62 ? UI_COLS - 4 : 58))
+  ui_cut "$2" "$((width - ${#1} - 2))"
+  gap=$((width - ${#1} - ${#UI_CUT}))
+  printf '\n  %s%s%s%*s%s%s%s\033[K\n\n' "${UI_BOLD}" "$1" "${UI_OFF}" "${gap}" '' "${UI_DIM}" "${UI_CUT}" "${UI_OFF}" >&"${UI_OUT}"
+}
+
+ui_answer() {
+  ui_cut "$2" "$((UI_COLS - UI_LABEL_WIDTH - 3))"
+  printf '  %s%-*s%s%s\033[K\n' "${UI_DIM}" "${UI_LABEL_WIDTH}" "$1" "${UI_OFF}" "${UI_CUT}" >&"${UI_OUT}"
+}
+
+# Sets UI_KEY to up, down, enter, a digit, or nothing for every other key.
+ui_key() {
+  local key='' rest=''
+  UI_KEY=''
+  IFS= read -rsn1 key <&"${UI_IN}" || return 1
+  case "${key}" in
+    '') UI_KEY=enter ;;
+    $'\033')
+      # The rest of an arrow key follows at once; a lone Escape has none.
+      IFS= read -rsn2 -t 0.05 rest <&"${UI_IN}" || true
+      case "${rest}" in
+        '[A' | 'OA') UI_KEY=up ;;
+        '[B' | 'OB') UI_KEY=down ;;
+      esac
       ;;
-    *)
-      TAG=""
-      ;;
+    k) UI_KEY=up ;;
+    j) UI_KEY=down ;;
+    [1-9]) UI_KEY="${key}" ;;
   esac
 }
 
-ASSET_NAME=""
-TARBALL_URL=""
-SUMS_URL=""
-VERSION_FILE=""
-
-pick_assets() {
-  local json="$1"
-  VERSION_FILE="$(printf '%s' "${json}" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
-  VERSION_FILE="${VERSION_FILE#v}"
-  [[ -n "${VERSION_FILE}" ]] || die "release tag_name missing"
-  ASSET_NAME="redgres_${VERSION_FILE}_linux_amd64.tar.gz"
-  TARBALL_URL="$(printf '%s' "${json}" | tr ',' '\n' | sed -n "s/.*\"browser_download_url\"[[:space:]]*:[[:space:]]*\"\\([^\"]*${ASSET_NAME}\\)\".*/\\1/p" | head -n1)"
-  SUMS_URL="$(printf '%s' "${json}" | tr ',' '\n' | sed -n 's/.*"browser_download_url"[[:space:]]*:[[:space:]]*"\([^"]*SHA256SUMS\)".*/\1/p' | head -n1)"
-  [[ -n "${TARBALL_URL}" ]] || die "release asset ${ASSET_NAME} not found"
-  [[ -n "${SUMS_URL}" ]] || die "release asset SHA256SUMS not found"
-  redgres_assert_github_download_url "${TARBALL_URL}" "${ASSET_NAME}" "v${VERSION_FILE}" || die "release URL is not the expected GitHub asset"
-  redgres_assert_github_download_url "${SUMS_URL}" "SHA256SUMS" "v${VERSION_FILE}" || die "SHA256SUMS URL is not the expected GitHub asset"
+ui_select_rows() {
+  local -n ui_rows="$1"
+  local at="$2" i text note width=0 mark
+  for i in "${!ui_rows[@]}"; do
+    text="${ui_rows[i]#*|}"
+    text="${text%%|*}"
+    ((${#text} <= width)) || width="${#text}"
+  done
+  for i in "${!ui_rows[@]}"; do
+    text="${ui_rows[i]#*|}"
+    note="${text#*|}"
+    text="${text%%|*}"
+    ui_cut "${text}" "$((UI_COLS - 6))"
+    text="${UI_CUT}"
+    ui_cut "${note}" "$((UI_COLS - 9 - width))"
+    if [[ "${i}" -eq "${at}" ]]; then
+      mark="${UI_ACCENT}${UI_POINT} ${UI_BOLD}"
+    else
+      mark='  '
+    fi
+    printf '  %s%-*s%s   %s%s%s\033[K\n' "${mark}" "${width}" "${text}" "${UI_OFF}" "${UI_DIM}" "${UI_CUT}" "${UI_OFF}" >&"${UI_OUT}"
+  done
 }
 
-log ""
-log "  ${CYAN}${BOLD}Redgres application installer${NC}"
-log "  ${DIM}Control-plane binary only — PostgreSQL/Redis/PgBouncer/Docker are separate${NC}"
-[[ "${INSTALLED}" -eq 1 ]] || log "  It needs a PostgreSQL 17 or 18 and a Redis 8.2 or 8.8 that you already have. Without them, use ${BOLD}deploy/install.sh${NC} instead (README, \"Full stack\")."
-log ""
-
-pick_release_tag
-
-RELEASE_JSON="$(resolve_release "${TAG:-}")"
-pick_assets "${RELEASE_JSON}"
-
-WORKDIR="$(redgres_new_release_workdir)"
-trap 'redgres_remove_release_workdir "${WORKDIR}"' EXIT
-cd "${WORKDIR}"
-
-log "  Downloading ${ASSET_NAME}..."
-curl -fsSL -o "${ASSET_NAME}" "${TARBALL_URL}"
-curl -fsSL -o SHA256SUMS "${SUMS_URL}"
-
-grep -E "^[0-9a-f]{64}  ${ASSET_NAME}\$" SHA256SUMS >/dev/null || die "SHA256SUMS missing exact entry for ${ASSET_NAME}"
-sha256sum -c SHA256SUMS --ignore-missing >/dev/null 2>&1 || {
-  expected="$(awk -v f="${ASSET_NAME}" '$2==f {print $1}' SHA256SUMS)"
-  actual="$(sha256sum "${ASSET_NAME}" | awk '{print $1}')"
-  [[ "${expected}" == "${actual}" ]] || die "release checksum verification failed"
+ui_select() {
+  local ui_name="$1" label="$2" default="$3" at=0 i count text
+  shift 3
+  # shellcheck disable=SC2034
+  local -a ui_choices=("$@")
+  count="$#"
+  for i in "${!ui_choices[@]}"; do
+    [[ "${ui_choices[i]%%|*}" != "${default}" ]] || at="${i}"
+  done
+  ui_size
+  printf '\033[?25l  %s%s%s\033[K\n' "${UI_BOLD}" "${label}" "${UI_OFF}" >&"${UI_OUT}"
+  ui_select_rows ui_choices "${at}"
+  while :; do
+    ui_key || { ui_close && return 1; }
+    case "${UI_KEY}" in
+      up) at=$(((at + count - 1) % count)) ;;
+      down) at=$(((at + 1) % count)) ;;
+      enter) break ;;
+      [1-9]) ((UI_KEY <= count)) || continue && at=$((UI_KEY - 1)) ;;
+      *) continue ;;
+    esac
+    printf '\033[%dA' "${count}" >&"${UI_OUT}"
+    ui_select_rows ui_choices "${at}"
+    [[ "${UI_KEY}" != [1-9] ]] || break
+  done
+  printf '\033[%dA\033[J\033[?25h' "$((count + 1))" >&"${UI_OUT}"
+  text="${ui_choices[at]#*|}"
+  ui_answer "${label}" "${text%%|*}"
+  printf -v "${ui_name}" '%s' "${ui_choices[at]%%|*}"
 }
 
-mkdir -p extract
-tar --no-same-owner -xzf "${ASSET_NAME}" -C extract
-BIN="$(find extract -type f -name redgres | head -n1)"
-VERF="$(find extract -type f -name VERSION | head -n1)"
-[[ -n "${BIN}" && -x "${BIN}" ]] || die "archive missing redgres binary"
-[[ -n "${VERF}" ]] || die "archive missing VERSION"
-VERSION_FILE="$(tr -d '\r\n' <"${VERF}")"
+ui_ask() {
+  local ui_name="$1" label="$2" default="$3" check="${4:-}" typed key room
+  ui_size
+  room=$((UI_COLS - ${#label} - ${#default} - 10))
+  while :; do
+    typed=''
+    printf '\033[?25h' >&"${UI_OUT}"
+    while :; do
+      # The end of a long line is what somebody who types wants to see.
+      printf '\r  %s%s%s%s  %s\033[K' "${UI_BOLD}" "${label}" "${UI_OFF}" "${default:+ ${UI_DIM}[${default}]${UI_OFF}}" \
+        "${typed:$((${#typed} > room ? ${#typed} - room : 0))}" >&"${UI_OUT}"
+      IFS= read -rsn1 key <&"${UI_IN}" || return 1
+      case "${key}" in
+        '') break ;;
+        $'\177' | $'\b') typed="${typed%?}" ;;
+        $'\033') IFS= read -rsn2 -t 0.05 key <&"${UI_IN}" || true ;;
+        [[:graph:]]) typed+="${key}" ;;
+      esac
+    done
+    printf '\r\033[J' >&"${UI_OUT}"
+    typed="${typed:-${default}}"
+    if [[ -z "${check}" ]] || "${check}" "${typed}"; then
+      break
+    fi
+    ui_line "${UI_CHECK_SAYS:-That will not do.}"
+  done
+  ui_answer "${label}" "${typed:-none}"
+  printf -v "${ui_name}" '%s' "${typed}"
+}
+# REDGRES_UI_END
+# REDGRES_INSTALL_COMMON_BEGIN
+# shellcheck shell=bash disable=SC2034 # the script around it uses the rest
+# What install.sh (releases) and install-dev.sh (unreleased code) share: the options, the
+# checks of the server, the screen, downloads, and the start of the installer that every
+# archive carries (ADR-022). Both run through curl | bash, so each has a copy.
+# Edit here, then run ./scripts/sync-install-summary-embed.sh
+#
+# Only functions and fixed values: nothing may happen before the whole script has arrived.
+# Needs scripts/install-summary.sh and deploy/lib/ui.sh. The script around it sets SCRIPT
+# and SCRIPT_FILE and has redgres_usage and redgres_own_option.
 
-if [[ "${INSTALLED}" -eq 1 ]]; then
-  redgres_apply_release_transaction "${WORKDIR}" "${ASSET_NAME}" 1 ||
-    die "install failed; the previous release was restored. Fix the problem above and run the same command again."
-  redgres_print_install_summary "${VERSION_FILE}" stable
-  exit 0
-fi
+REPO="SSujitX/redgres"
+RAW="https://raw.githubusercontent.com/${REPO}/master"
+API="https://api.github.com/repos/${REPO}"
+OPT_ROOT="/opt/redgres"
+ETC_ROOT="/etc/redgres"
+UNIT_PATH="/etc/systemd/system/redgres.service"
+JOURNAL="/var/lib/redgres-install/journal"
+RELEASE_FOLDER="/var/lib/redgres-release"
+HEALTHZ="http://127.0.0.1:8790/api/v1/healthz"
+VERSION_PATTERN='^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$'
+# The same as in deploy/lib/platform.sh, which checks again.
+REDGRES_SYSTEMS='Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, or AlmaLinux 9 or 10'
 
-DEST="${OPT_ROOT}/releases/${VERSION_FILE}"
-mkdir -p "${ETC_ROOT}"
-redgres_ensure_app_identity
-redgres_public_adopt_legacy_vault_secret || die 'legacy vault migration requires root authorization before changing the current release (docs/CONFIGURATION.md)'
-mkdir -p "${DEST}"
-install -m 0755 "${BIN}" "${DEST}/redgres"
-install -m 0644 "${VERF}" "${DEST}/VERSION"
-ln -sfn "${DEST}" "${OPT_ROOT}/current"
+WORKDIR='' WORKER='' UNIT='' HANDED_OVER=0 SCREEN=0 SYSTEM=''
+# 1 while the title is the last thing on the screen: it brought the empty line along.
+TITLED=0
 
-if [[ ! -f "${ETC_ROOT}/redgres.env" ]]; then
-  ORIGIN="$(redgres_bootstrap_login_origin 8989)"
+# --- messages ---
+
+# ARGS: COLOUR LINE... On the error output, after the terminal is as it was.
+redgres_say() {
+  local colour="$1" off='' line
+  shift
+  if [[ "${UI_OPEN}" -eq 1 ]]; then
+    { printf '\r\033[J' >&"${UI_OUT}"; } 2>/dev/null || true
+    ui_close
+  fi
+  if [[ -t 2 && -z "${NO_COLOR:-}" && "${TERM:-dumb}" != dumb ]]; then off=$'\033[0m'; else colour=''; fi
+  {
+    [[ "${TITLED}" -eq 1 && -t 1 ]] || printf '\n'
+    printf '  %s%s%s\n' "${colour}" "$1" "${off}"
+    for line in "${@:2}"; do printf '%s\n' "${line:+  ${line}}"; done
+    printf '\n'
+  } >&2 2>/dev/null || true
+}
+
+# For what went wrong, and for what is simply so. Both end the script with 1.
+die() {
+  redgres_say $'\033[31m' "$@"
+  exit 1
+}
+redgres_stop() {
+  redgres_say $'\033[1m' "$@"
+  exit 1
+}
+log() { printf '%b\n' "$*"; }
+
+# A line that stays: on the screen, or in the plain output.
+redgres_settled() {
+  TITLED=0
+  if [[ "${SCREEN}" -eq 1 ]]; then ui_answer "$1" "$2"; else printf '  %-18s%s\n' "$1" "$2"; fi
+}
+redgres_line() {
+  TITLED=0
+  if [[ "${SCREEN}" -eq 1 ]]; then ui_line "$1"; else printf '  %s\n' "$1"; fi
+}
+
+# 2026-12-24 is 24 Dec 2026.
+redgres_day() {
+  local -a months=(x Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec)
+  [[ "$1" =~ ^([0-9]{4})-([01][0-9])-([0-3][0-9])$ ]] || return 0
+  printf '%d %s %s' "$((10#${BASH_REMATCH[3]}))" "${months[$((10#${BASH_REMATCH[2]}))]:-}" "${BASH_REMATCH[1]}"
+}
+
+# --- options ---
+
+redgres_shared_usage() {
+  cat <<'EOF'
+  --yes, -y                 take the recommended answers, ask nothing
+  --postgres 17|18          the version of PostgreSQL
+  --redis 8.2|8.8           the version of Redis
+  --pgbouncer yes|no        many programs share a few connections
+  --terminal yes|no         a root shell in the console
+  --system-update yes|no    first install the waiting updates of the system
+  --verbose                 show all output instead of one screen
+  --app-only                Redgres alone, for a server with its own databases
+  --force                   with --app-only: replace the installed version
+EOF
+}
+
+# ARGS: VARIABLE OPTION VALUE ALLOWED...
+redgres_take() {
+  local allowed
+  for allowed in "${@:4}"; do
+    if [[ "$3" == "${allowed}" ]]; then
+      printf -v "$1" '%s' "$3"
+      return 0
+    fi
+  done
+  die "$2 takes ${4} or ${5}." 'Nothing was changed.'
+}
+
+# Sets one variable for each option. WANTED is what --version or --commit names.
+redgres_options() {
+  YES=0 POSTGRES='' REDIS='' PGBOUNCER='' TERMINAL='' SYSTEM_UPDATE='' VERBOSE=0 APP_ONLY=0 FORCE=0 WANTED=''
+  local taken
+  [[ "${REDGRES_NONINTERACTIVE:-}" != 1 ]] || YES=1
+  while (($# > 0)); do
+    [[ "$1" != --?*=* ]] || set -- "${1%%=*}" "${1#*=}" "${@:2}"
+    taken=2
+    case "$1" in
+      --postgres) redgres_take POSTGRES "$1" "${2:-}" 17 18 ;;
+      --redis) redgres_take REDIS "$1" "${2:-}" 8.2 8.8 ;;
+      --pgbouncer) redgres_take PGBOUNCER "$1" "${2:-}" yes no ;;
+      --terminal) redgres_take TERMINAL "$1" "${2:-}" yes no ;;
+      --system-update) redgres_take SYSTEM_UPDATE "$1" "${2:-}" yes no ;;
+      *)
+        taken=1
+        case "$1" in
+          --yes | -y | --non-interactive) YES=1 ;;
+          --verbose) VERBOSE=1 ;;
+          --app-only) APP_ONLY=1 ;;
+          # It has always meant the application, and nothing else.
+          --force) FORCE=1 APP_ONLY=1 ;;
+          --help | -h)
+            redgres_usage
+            exit 0
+            ;;
+          *)
+            redgres_own_option "$@" ||
+              die "${SCRIPT} does not know $(redgres_plain "$1")." "All options: curl -fsSL ${RAW}/${SCRIPT} | bash -s -- --help"
+            ;;
+        esac
+        ;;
+    esac
+    shift "${taken}"
+  done
+  if [[ "${APP_ONLY}" -eq 1 && -n "${POSTGRES}${REDIS}${PGBOUNCER}${TERMINAL}${SYSTEM_UPDATE}" ]]; then
+    die '--app-only installs Redgres alone, so it takes no option for the rest.' 'Nothing was changed.'
+  fi
+}
+
+# Prints "sudo ", or nothing in a root shell: a Debian may have no sudo.
+redgres_sudo_word() {
+  [[ "${EUID}" -eq 0 && -z "${SUDO_USER:-}" ]] || printf 'sudo '
+}
+
+# ARGS: SCRIPT OPTIONS... Prints the command that runs one of the public scripts.
+redgres_public_command() {
+  printf 'curl -fsSL %s/%s | %s%sbash' "${RAW}" "$1" "$(redgres_sudo_word)" "${ALLOW:-}"
+  (($# == 1)) || printf ' -s --'
+  (($# == 1)) || printf ' %q' "${@:2}"
+}
+
+# Prints the command that starts this script again. ARGS: what to add to the options.
+redgres_command() {
+  local ALLOW=''
+  local -a words=()
+  [[ ! "${REDGRES_BOOTSTRAP_ALLOW_FROM:-}" =~ ^[0-9A-Fa-f:.]+$ ]] || ALLOW="REDGRES_BOOTSTRAP_ALLOW_FROM=${REDGRES_BOOTSTRAP_ALLOW_FROM} "
+  [[ "${APP_ONLY}" -eq 0 ]] || words+=(--app-only)
+  [[ "${FORCE}" -eq 0 ]] || words+=(--force)
+  [[ "${YES}" -eq 0 ]] || words+=(--yes)
+  [[ -z "${WANTED}" ]] || words+=("${WANTED_OPTION}" "${WANTED}")
+  [[ -z "${POSTGRES}" ]] || words+=(--postgres "${POSTGRES}")
+  [[ -z "${REDIS}" ]] || words+=(--redis "${REDIS}")
+  [[ -z "${PGBOUNCER}" ]] || words+=(--pgbouncer "${PGBOUNCER}")
+  [[ -z "${TERMINAL}" ]] || words+=(--terminal "${TERMINAL}")
+  [[ -z "${SYSTEM_UPDATE}" ]] || words+=(--system-update "${SYSTEM_UPDATE}")
+  [[ "${VERBOSE}" -eq 0 ]] || words+=(--verbose)
+  words+=("$@")
+  if [[ -n "${SCRIPT_FILE}" && -f "${SCRIPT_FILE}" ]]; then
+    printf '%s%sbash %q' "$(redgres_sudo_word)" "${ALLOW}" "$(readlink -f -- "${SCRIPT_FILE}")"
+    ((${#words[@]} == 0)) || printf ' %q' "${words[@]}"
+  else
+    redgres_public_command "${SCRIPT}" "${words[@]}"
+  fi
+}
+
+# --- the server ---
+
+# ARGS: ID VERSION_ID CODENAME. Prints the name of a system Redgres installs on.
+redgres_system_name() {
+  case "$1 $2 $3" in
+    'ubuntu 22.04 jammy' | 'ubuntu 24.04 noble' | 'ubuntu 26.04 resolute') printf 'Ubuntu %s' "$2" ;;
+    'debian 12 bookworm' | 'debian 13 trixie') printf 'Debian %s' "$2" ;;
+    'almalinux 9 ' | 'almalinux 9.'[0-9]*' ' | 'almalinux 10 ' | 'almalinux 10.'[0-9]*' ') printf 'AlmaLinux %s' "$2" ;;
+    *) return 1 ;;
+  esac
+}
+
+# What needs no change to find out. The application alone runs on other systems, too.
+redgres_check_server() {
+  local tool install='apt-get install -y' name
+  local -a missing=()
+  [[ "${EUID}" -eq 0 ]] || die 'This needs root. Put sudo before bash:' '' "  $(redgres_command)"
+  [[ "$(uname -m)" == x86_64 ]] || die "Redgres is built for amd64 (x86_64), and this server is $(uname -m)." 'Nothing was changed.'
+  # shellcheck disable=SC1091
+  if ! SYSTEM="$(. /etc/os-release && redgres_system_name "${ID:-}" "${VERSION_ID:-}" "${VERSION_CODENAME:-}")" 2>/dev/null; then
+    # shellcheck disable=SC1091
+    name="$(. /etc/os-release && printf '%s' "${PRETTY_NAME:-${ID:-}}")" 2>/dev/null || name=''
+    [[ "${APP_ONLY}" -eq 1 ]] ||
+      die "Redgres does not install on this system: $(redgres_plain "${name:-unknown}")." "It needs ${REDGRES_SYSTEMS}." 'Nothing was changed.'
+  fi
+  [[ -d /run/systemd/system ]] || die 'Redgres needs systemd, and this system runs without it.' 'Nothing was changed.'
+  for tool in curl tar sha256sum; do
+    command -v "${tool}" >/dev/null || missing+=("${tool/sha256sum/coreutils}")
+  done
+  command -v apt-get >/dev/null || install='dnf install -y'
+  ((${#missing[@]} == 0)) || die "This needs ${missing[*]}. Install it first:" '' "  ${install} ${missing[*]}"
+}
+
+# The version of the application that is installed, or nothing.
+redgres_installed_version() {
+  local version
+  [[ -x "${OPT_ROOT}/current/redgres" && -f "${ETC_ROOT}/redgres.env" && -f "${UNIT_PATH}" ]] || return 0
+  version="$(head -c 64 "${OPT_ROOT}/current/VERSION" 2>/dev/null | tr -d '[:space:]' || true)"
+  [[ "${version}" =~ ^[A-Za-z0-9._-]+$ ]] || version='of an unknown version'
+  printf '%s' "${version}"
+}
+
+# ARGS: VERSION, as installed. Succeeds when it is a whole Redgres, with its databases.
+redgres_is_complete() {
+  [[ -n "$1" && ("${STATE}" == complete || -z "$(redgres_missing_connections "${ETC_ROOT}/redgres.env")") ]]
+}
+
+redgres_journal_value() {
+  awk -v key="$1=" 'index($0, key) == 1 { value = substr($0, length(key) + 1) } END { print value }' "${JOURNAL}"
+}
+
+# The record that deploy/lib/state.sh keeps of an installation. Read only when nobody but
+# root could have written it, as there. Sets STATE to none, complete or incomplete.
+redgres_read_journal() {
+  local path="${JOURNAL}" owner mode
+  STATE=none
+  [[ -e "${JOURNAL}" || -L "${JOURNAL}" ]] || return 0
+  while :; do
+    read -r owner mode < <(stat -c '%u %a' -- "${path}" 2>/dev/null) || owner=''
+    [[ -n "${owner}" && ! -L "${path}" && ("${owner}" == 0 || "${owner}" == "${EUID}") && $((8#${mode} & 8#022)) -eq 0 ]] ||
+      die "Somebody other than root could have changed ${path}." 'It is part of the record of an earlier installation. Look at it first.' 'Nothing was changed.'
+    [[ "${path}" != / ]] || break
+    path="${path%/*}"
+    path="${path:-/}"
+  done
+  [[ -f "${JOURNAL}" ]] || die "${JOURNAL} is not a file. Nothing was changed."
+  STATE=incomplete
+  [[ "$(redgres_journal_value state)" != complete ]] || STATE=complete
+}
+
+# For a record without the release or the commit: it goes on only when that is named.
+redgres_stop_unnamed() {
+  redgres_stop 'An installation was stopped here, and its record does not say of what.' \
+    "The command that it showed when it stopped goes on with it: it has ${WANTED_OPTION}." \
+    'Or remove what is there, and start again:' '' "  $(redgres_public_command uninstall.sh)"
+}
+
+# In words, where the installation stopped.
+redgres_stopped_at() {
+  local stage
+  stage="$(redgres_journal_value stage)"
+  case "${stage}" in
+    packages) stage='the packages' ;;
+    redis) stage=Redis ;;
+    postgres) stage=PostgreSQL ;;
+    pgbouncer) stage=PgBouncer ;;
+    firewall) stage='the firewall' ;;
+    domain) stage='the tools for a domain' ;;
+    application) stage='the application' ;;
+    *) [[ "${stage}" =~ ^[a-z][a-z_-]{0,24}$ ]] || return 0 ;;
+  esac
+  printf ' that stopped at %s' "${stage//_/ }"
+}
+
+# Succeeds when the full installation would meet a PostgreSQL that is not its own, and sets
+# FOUND. The installer itself looks closer; this one can name the way out.
+redgres_find_postgres() {
+  local path
+  for path in /etc/postgresql/*/*/postgresql.conf /var/lib/postgresql/*/*/PG_VERSION /var/lib/pgsql/*/data/PG_VERSION /var/lib/pgsql/data/PG_VERSION; do
+    if [[ -e "${path}" ]]; then
+      FOUND="${path%/*}"
+      return 0
+    fi
+  done
+  (exec 3<>/dev/tcp/127.0.0.1/5432) 2>/dev/null || return 1
+  FOUND='port 5432 answers'
+}
+
+redgres_refuse_postgres() {
+  redgres_find_postgres || return 0
+  redgres_stop "This server has a PostgreSQL already (${FOUND})." \
+    'The full installation brings its own and never takes over another.' 'Nothing was changed.' '' \
+    'To install Redgres alone and connect it to your databases:' '' \
+    "  $(redgres_public_command "${SCRIPT}" --app-only)"
+}
+
+# ARGS: VERSION, as installed. What is neither a new server nor a whole Redgres has another
+# way than the full installation.
+redgres_refuse_the_rest() {
+  if [[ "${STATE}" == complete ]]; then
+    redgres_stop 'The databases of Redgres are here, but the application is not.' 'To bring it back:' '' \
+      "  $(redgres_public_command "${SCRIPT}" --app-only)" '' 'Nothing was changed.'
+  elif [[ -n "$1" ]] && redgres_find_postgres; then
+    # The application alone, not connected yet, next to a PostgreSQL that it can have.
+    redgres_print_missing_connections "$1" "${ETC_ROOT}/redgres.env"
+    exit 1
+  fi
+  redgres_refuse_postgres
+}
+
+# --- the screen ---
+
+redgres_stopped() {
+  trap '' HUP INT TERM
+  [[ "${HANDED_OVER}" -eq 1 ]] || redgres_say '' 'Stopped. Nothing was changed.'
+  exit "$1"
+}
+
+redgres_leave() {
+  local rc="$?"
+  trap '' HUP INT TERM
+  trap - EXIT
+  if [[ -n "${WORKER}" ]]; then
+    { kill "${WORKER}" && wait "${WORKER}"; } 2>/dev/null || true
+  fi
+  [[ -z "${UNIT}" ]] || systemctl stop "${UNIT}" >/dev/null 2>&1 || true
+  ui_close || true
+  if [[ -n "${WORKDIR}" ]]; then
+    cd / || true
+    redgres_remove_release_workdir "${WORKDIR}" || true
+    # The folder around it, unless an update of an installed Redgres uses it.
+    rmdir -- "${RELEASE_FOLDER}" 2>/dev/null || true
+  fi
+  exit "${rc}"
+}
+
+redgres_traps() {
+  trap redgres_leave EXIT
+  trap 'redgres_stopped 129' HUP
+  trap 'redgres_stopped 130' INT
+  trap 'redgres_stopped 143' TERM
+}
+
+# ARGS: 1 when there is something to ask, else 0. Without a terminal nothing is guessed.
+redgres_open_screen() {
+  redgres_traps
+  # With --yes the output may go to a file, and then belongs there.
+  if [[ "${YES}" -eq 0 || -t 1 ]] && ui_open; then
+    SCREEN=1
+  elif [[ "$1" -eq 1 && "${YES}" -eq 0 ]]; then
+    die 'There is no terminal to ask in. Add --yes to take the recommended answers:' '' "  $(redgres_command --yes)" '' 'Nothing was changed.'
+  fi
+}
+
+redgres_title() {
+  TITLED=1
+  if [[ "${SCREEN}" -eq 1 ]]; then ui_title "$1" "$2"; else printf '\n  %s on %s\n\n' "$1" "$2"; fi
+}
+
+# What the script waits for, until redgres_waited. Only on the screen.
+redgres_waiting() {
+  [[ "${SCREEN}" -eq 1 ]] || return 0
+  ui_cut "$1${UI_DOTS}" "$((UI_COLS - 3))"
+  printf '\033[?25l\r  %s%s%s\033[K' "${UI_DIM}" "${UI_CUT}" "${UI_OFF}" >&"${UI_OUT}"
+}
+redgres_waited() {
+  [[ "${SCREEN}" -eq 0 ]] || printf '\r\033[K\033[?25h' >&"${UI_OUT}"
+}
+
+# --- downloads ---
+
+redgres_new_workdir() {
+  # Between the folder and its name in WORKDIR, a Ctrl+C would leave it behind.
+  trap '' HUP INT TERM
+  WORKDIR="$(redgres_new_release_workdir)"
+  redgres_traps
+}
+
+CURL=(curl -fsSL --proto '=https' --retry 3 --retry-max-time 120 --connect-timeout 20 --speed-limit 1 --speed-time 60)
+
+# ARGS: URL FILE. The headers stay in FILE.headers: they hold the size and the answer.
+redgres_get() {
+  "${CURL[@]}" -D "$2.headers" -o "$2" "$1" 2>/dev/null
+}
+
+redgres_header() {
+  awk -v want="$1" '
+    want == "status" && /^HTTP\// { value = $2 }
+    want == "size" && tolower($1) == "content-length:" { value = $2 }
+    END { print value + 0 }' "$2" 2>/dev/null || printf 0
+}
+
+redgres_megabytes() {
+  printf '%d.%d MB' "$(($1 / 1000000))" "$(($1 % 1000000 / 100000))"
+}
+
+# ARGS: URL [HINT...]. Sets ANSWER to what the API of GitHub says. Fails when it does not
+# know what was asked for. HINT is for when one address has asked too often.
+redgres_ask_github() {
+  local status rc=0
+  redgres_waiting 'Asking GitHub'
+  ANSWER="$(curl -fsSL --proto '=https' --retry 2 --retry-max-time 30 --connect-timeout 20 --max-time 60 \
+    -H 'Accept: application/vnd.github+json' -w '\n%{http_code}' "$1" 2>/dev/null)" || rc="$?"
+  redgres_waited
+  status="${ANSWER##*$'\n'}"
+  ANSWER="${ANSWER%$'\n'*}"
+  case "${rc} ${status}" in
+    0\ *) return 0 ;;
+    '22 404' | '22 422') return 1 ;;
+    '22 403' | '22 429') die 'GitHub limits how often one address may ask, and that is reached now.' "${@:2}" 'Nothing was changed.' ;;
+    22\ *) die "GitHub answered with the error $(redgres_plain "${status}")." 'Nothing was changed. Try the same command again later.' ;;
+  esac
+  die "GitHub cannot be reached from this server (curl error ${rc})." 'Look at its network and its name servers, then run the same command again.' 'Nothing was changed.'
+}
+
+# ARGS: LABEL TEXT. A line that is written again and again, until redgres_waited.
+redgres_progress() {
+  ui_cut "$2" "$((UI_COLS - UI_LABEL_WIDTH - 3))"
+  printf '\033[?25l\r  %s%-*s%s%s\033[K' "${UI_DIM}" "${UI_LABEL_WIDTH}" "$1" "${UI_OFF}" "${UI_CUT}" >&"${UI_OUT}"
+}
+
+# ARGS: LABEL PERCENT
+redgres_bar() {
+  local width=$((UI_COLS - UI_LABEL_WIDTH - 9)) full empty
+  ((width <= 20)) || width=20
+  printf -v full '%*s' "$(($2 * width / 100))" ''
+  printf -v empty '%*s' "$((width - $2 * width / 100))" ''
+  printf '\033[?25l\r  %s%-*s%s%s%s%s%s%s%s %3d%%\033[K' "${UI_DIM}" "${UI_LABEL_WIDTH}" "$1" "${UI_OFF}" \
+    "${UI_ACCENT}" "${full// /${UI_FULL}}" "${UI_OFF}" "${UI_DIM}" "${empty// /${UI_EMPTY}}" "${UI_OFF}" "$2" >&"${UI_OUT}"
+}
+
+# ARGS: LABEL URL FILE. Like redgres_get, and shows how much has arrived: in percent, or in
+# MB when the other side does not say how much there is.
+redgres_get_shown() {
+  local label="$1" url="$2" file="$3" percent=-1 now have size rc=0
+  if [[ "${SCREEN}" -eq 0 ]]; then
+    redgres_get "${url}" "${file}"
+    return
+  fi
+  # Not through redgres_get: this is the process that redgres_leave has to end.
+  "${CURL[@]}" -D "${file}.headers" -o "${file}" "${url}" 2>/dev/null &
+  WORKER="$!"
+  while kill -0 "${WORKER}" 2>/dev/null; do
+    size="$(redgres_header size "${file}.headers")"
+    have="$(stat -c %s -- "${file}" 2>/dev/null || printf 0)"
+    now=0
+    ((size == 0)) || now=$((have * 100 / size))
+    if ((size == 0 && have > 0)); then
+      redgres_progress "${label}" "$(redgres_megabytes "${have}")"
+    elif ((now > percent)); then
+      percent=$((now > 100 ? 100 : now))
+      redgres_bar "${label}" "${percent}"
+    fi
+    sleep 0.1
+  done
+  wait "${WORKER}" || rc="$?"
+  WORKER=''
+  redgres_waited
+  return "${rc}"
+}
+
+# ARGS: WHAT CURL_STATUS HEADERS
+redgres_download_failed() {
+  local status
+  status="$(redgres_header status "$3")"
+  if [[ "$2" -eq 22 && "${status}" -eq 404 ]]; then
+    die "There is no $1 to download." "What there is: https://github.com/${REPO}/releases" 'Nothing was changed.'
+  elif [[ "$2" -eq 22 ]]; then
+    die "$1 could not be downloaded: the answer was error ${status}." 'Nothing was changed. Try the same command again later.'
+  fi
+  die "$1 could not be downloaded (curl error $2)." "Look at the network$([[ "$2" -ne 23 ]] || printf ' and the space on the disk') of this server," 'then run the same command again. Nothing was changed.'
+}
+
+# ARGS: ARCHIVE. Succeeds when SHA256SUMS next to it has exactly one line for it, and it fits.
+redgres_archive_matches() {
+  local expected actual name="${1##*/}"
+  expected="$(awk -v name="${name}" 'length($0) == 66 + length(name) && substr($0, 65) == "  " name { print substr($0, 1, 64) }' "${1%/*}/SHA256SUMS")"
+  actual="$(sha256sum <"$1")"
+  [[ "${expected}" =~ ^[0-9a-f]{64}$ && "${expected}" == "${actual%% *}" ]]
+}
+
+# ARGS: ARCHIVE VERSION. Unpacks into WORKDIR/extract, for root alone to change.
+redgres_unpack_archive() {
+  local into="${WORKDIR}/extract" version
+  mkdir -p -- "${into}"
+  tar --no-same-owner -xzf "$1" -C "${into}" || die 'The archive could not be unpacked. Is the disk full? Nothing was changed.'
+  chown -R root:root "${into}"
+  chmod -R go-w "${into}"
+  version="$(tr -d '\r\n' <"${into}/VERSION" 2>/dev/null || true)"
+  [[ -f "${into}/redgres" && -x "${into}/redgres" && "${version}" == "$2" ]] ||
+    die "The archive does not hold Redgres $2. Nothing was changed."
+  # A link could lead what root writes later to another place. No archive of Redgres has one.
+  [[ -z "$(find "${into}" ! -type f ! -type d -o -perm /6000)" ]] || die 'The archive holds more than files. Nothing was changed.'
+}
+
+# --- the installer inside the archive ---
+
+# ARGS: COMMAND... Runs a program that asks and answers to signals itself. bash holds a signal
+# back until the program in front of it ends, and sudo-rs sends one to this script alone: with
+# the terminal closed, both would wait for ever. So the program runs beside the script, which
+# passes the signal on. Its input is never the pipe that this script came through.
+redgres_run_program() {
+  local rc=0 last program signal=''
+  trap 'signal=HUP' HUP
+  trap 'signal=TERM' TERM
+  # Ctrl+C reaches both.
+  trap 'signal=INT' INT
+  # A program beside a script would never see Ctrl+C otherwise.
+  env --default-signal=INT,QUIT "$@" </dev/null &
+  program="$!"
+  while :; do
+    last=0
+    wait "${program}" || last="$?"
+    [[ "${last}" -eq 127 ]] || rc="${last}"
+    [[ -n "${signal}" ]] || break
+    if [[ "${signal}" != INT ]]; then
+      # Most send it to all, and then it knows already.
+      sleep 1
+      kill "-${signal}" "${program}" 2>/dev/null || true
+    fi
+    signal=''
+  done
+  redgres_traps
+  return "${rc}"
+}
+
+# ARGS: VERSION ARCHIVE. Runs it with the answers that were given, and ends as it ends.
+redgres_run_installer() {
+  local installer="${WORKDIR}/extract/installer/install.sh" rc=0 old=0 again ignored=''
+  local -a flags=()
+  grep -q -e '--release-tarball' "${installer}" 2>/dev/null || die "Redgres $1 brings no installer that this script can start." 'Nothing was changed.'
+  again="$(redgres_command)"
+  # Up to 1.3.0 it asks its own questions, and stops at an option it does not know.
+  grep -q -e '--system-update' "${installer}" || old=1
+  if [[ "${old}" -eq 1 ]]; then
+    # It wants the answers of an unfinished installation again, and with --non-interactive
+    # all of them. Then these are the ones it recommends.
+    if [[ "${STATE}" == incomplete ]]; then
+      POSTGRES="${POSTGRES:-$(redgres_journal_value postgres_version)}"
+      REDIS="${REDIS:-$(redgres_journal_value redis_version)}"
+      case "$(redgres_journal_value pgbouncer_mode)" in
+        fresh) PGBOUNCER="${PGBOUNCER:-yes}" ;;
+        disabled) PGBOUNCER="${PGBOUNCER:-no}" ;;
+      esac
+    fi
+    flags+=(--mode fresh-postgres --redis-mode fresh)
+    if [[ "${YES}" -eq 1 ]]; then
+      flags+=(--non-interactive)
+      POSTGRES="${POSTGRES:-18}" REDIS="${REDIS:-8.2}" PGBOUNCER="${PGBOUNCER:-yes}"
+      [[ "${TERMINAL}" != yes ]] || ignored='--terminal'
+    fi
+    [[ "${SYSTEM_UPDATE}" != yes ]] || ignored+="${ignored:+ and }--system-update"
+    [[ -z "${ignored}" ]] || redgres_line "Redgres $1 does not know ${ignored}. It goes on without."
+    [[ "${VERBOSE}" -eq 0 ]] || export REDGRES_INSTALL_VERBOSE=1
+  else
+    [[ "${YES}" -eq 0 ]] || flags+=(--yes)
+    [[ -z "${TERMINAL}" ]] || flags+=(--terminal "${TERMINAL}")
+    [[ -z "${SYSTEM_UPDATE}" ]] || flags+=(--system-update "${SYSTEM_UPDATE}")
+    [[ "${VERBOSE}" -eq 0 ]] || flags+=(--verbose)
+  fi
+  [[ -z "${POSTGRES}" ]] || flags+=(--postgres-version "${POSTGRES}")
+  [[ -z "${REDIS}" ]] || flags+=(--redis-version "${REDIS}")
+  case "${PGBOUNCER}" in
+    yes) flags+=(--pgbouncer-mode fresh) ;;
+    no) flags+=(--pgbouncer-mode disabled) ;;
+  esac
+
+  # It opens the terminal itself.
+  ui_close
+  HANDED_OVER=1
+  export REDGRES_INSTALL_AGAIN="${again}" REDGRES_INSTALL_TITLE_SHOWN=1
+  redgres_run_program /bin/bash -p "${installer}" "${flags[@]}" --release-tarball "$2" || rc="$?"
+  if [[ "${old}" -eq 1 && "${rc}" -ne 0 ]]; then
+    redgres_read_journal
+    # The command it names lies in the folder that goes away now.
+    [[ "${STATE}" != incomplete ]] || redgres_say $'\033[1m' 'To continue, use this command instead of the one above:' '' "  ${again}"
+  fi
+  exit "${rc}"
+}
+
+# --- the application alone ---
+
+# Sets ALLOWED to the address that may use port 8989. --yes asks for none: when it is not
+# known, the port lets nobody in, and SSH is the way.
+redgres_find_address() {
+  if [[ "${YES}" -eq 1 ]]; then
+    redgres_prompt_bootstrap_allow_ip() { return 1; }
+  fi
   redgres_remember_bootstrap_source
+  ALLOWED="${REDGRES_BOOTSTRAP_ALLOW_FROM}"
+  [[ "${YES}" -eq 0 || -n "${ALLOWED}" ]] || ALLOWED=127.0.0.1
+}
+
+# The settings of a new installation.
+redgres_write_app_settings() {
+  local origin
+  origin="$(redgres_bootstrap_login_origin 8989)"
   cat >"${ETC_ROOT}/redgres.env.next" <<EOF
 REDGRES_ENVIRONMENT=production
 REDGRES_ADDRESS=127.0.0.1:8790
 REDGRES_BOOTSTRAP_ADDRESS=0.0.0.0:8989
-REDGRES_BASE_URL=${ORIGIN}
+REDGRES_BASE_URL=${origin}
 REDGRES_SQLITE_PATH=/var/lib/redgres/redgres.db
 REDGRES_COOKIE_SECURE=false
-REDGRES_BOOTSTRAP_ALLOW_FROM=${REDGRES_BOOTSTRAP_ALLOW_FROM}
+REDGRES_BOOTSTRAP_ALLOW_FROM=${ALLOWED}
 REDGRES_BOOTSTRAP_UFW_REMOVE_CMD=/usr/libexec/redgres/bootstrap-ufw-remove.sh
 EOF
   redgres_domain_secret_env_defaults >>"${ETC_ROOT}/redgres.env.next"
   mv -fT "${ETC_ROOT}/redgres.env.next" "${ETC_ROOT}/redgres.env"
-fi
-redgres_ensure_domain_secret_env "${ETC_ROOT}/redgres.env" || true
-chmod 0660 "${ETC_ROOT}/redgres.env"
-chown root:redgres "${ETC_ROOT}/redgres.env"
+}
 
-redgres_write_app_unit "${OPT_ROOT}/current/redgres" "${UNIT_PATH}"
-redgres_install_bootstrap_firewall
-redgres_chown_app_state
+# ARGS: VERSION ARCHIVE CHANNEL. For a server that has its own databases.
+redgres_install_application() {
+  local version="$1" DEST MISSING ALLOWED=''
+  ui_close
+  HANDED_OVER=1
+  redgres_find_address
+  DEST="${OPT_ROOT}/releases/${version}"
+  mkdir -p "${ETC_ROOT}"
+  redgres_ensure_app_identity
+  redgres_public_adopt_legacy_vault_secret || die 'legacy vault migration requires root authorization before changing the current release (docs/CONFIGURATION.md)'
+  mkdir -p "${DEST}"
+  install -m 0755 "${WORKDIR}/extract/redgres" "${DEST}/redgres"
+  install -m 0644 "${WORKDIR}/extract/VERSION" "${DEST}/VERSION"
+  ln -sfn "${DEST}" "${OPT_ROOT}/current"
 
-systemctl daemon-reload
-MISSING="$(redgres_missing_connections "${ETC_ROOT}/redgres.env")"
-if [[ -n "${MISSING}" ]]; then
-  # It would only fail at every start.
-  systemctl disable --now redgres.service >/dev/null 2>&1 || true
-else
-  systemctl enable redgres.service >/dev/null
-  systemctl restart redgres.service || true
-fi
+  [[ -f "${ETC_ROOT}/redgres.env" ]] || redgres_write_app_settings
+  redgres_ensure_domain_secret_env "${ETC_ROOT}/redgres.env" || true
+  chmod 0660 "${ETC_ROOT}/redgres.env"
+  chown root:redgres "${ETC_ROOT}/redgres.env"
 
-INSTALLER="$(find extract -type f -path '*/installer/install.sh' | head -n1)"
-redgres_install_console_helpers "${WORKDIR}/${INSTALLER%/install.sh}" ||
-  log "  ${YELLOW}Terminal, Logs, Updates and database access of the console were not set up. Run the installer again with --force to try once more.${NC}"
+  redgres_write_app_unit "${OPT_ROOT}/current/redgres" "${UNIT_PATH}"
+  redgres_install_bootstrap_firewall
+  redgres_chown_app_state
 
-if [[ -n "${MISSING}" ]]; then
-  redgres_print_missing_connections "${VERSION_FILE}" "${ETC_ROOT}/redgres.env"
-  exit 1
-fi
-redgres_wait_for_healthz "${HEALTHZ}" 30 ||
-  die "Redgres ${VERSION_FILE} is installed, but it does not answer. The reason: journalctl --namespace=+redgres -u redgres -n 20. Correct the setting it names in ${ETC_ROOT}/redgres.env, then: systemctl restart redgres"
-redgres_print_install_summary "${VERSION_FILE}" stable
+  systemctl daemon-reload
+  MISSING="$(redgres_missing_connections "${ETC_ROOT}/redgres.env")"
+  if [[ -n "${MISSING}" ]]; then
+    # It would only fail at every start.
+    systemctl disable --now redgres.service >/dev/null 2>&1 || true
+  else
+    systemctl enable redgres.service >/dev/null
+    systemctl restart redgres.service || true
+  fi
+
+  redgres_install_console_helpers "${WORKDIR}/extract/installer" ||
+    log '  Terminal, Logs, Updates and database access of the console were not set up.\n  Run the same command with --force to try once more.'
+
+  if [[ -n "${MISSING}" ]]; then
+    redgres_print_missing_connections "${version}" "${ETC_ROOT}/redgres.env"
+    exit 1
+  fi
+  redgres_wait_for_healthz "${HEALTHZ}" 30 ||
+    die "Redgres ${version} is installed, but it does not answer." 'The reason: journalctl --namespace=+redgres -u redgres -n 20' \
+      "Correct the setting it names in ${ETC_ROOT}/redgres.env, then:" 'systemctl restart redgres'
+  redgres_print_install_summary "${version}" "$3"
+  exit 0
+}
+
+# ARGS: VERSION ARCHIVE CHANNEL. Replaces the application of an installed Redgres, and
+# brings the old one back when the new one is not healthy.
+redgres_replace_application() {
+  ui_close
+  HANDED_OVER=1
+  redgres_apply_release_transaction "${WORKDIR}" "${2##*/}" 1 ||
+    die 'This did not work, and the previous version was restored.' 'Correct the problem above and run the same command again.'
+  redgres_print_install_summary "$1" "$3"
+  exit 0
+}
+# REDGRES_INSTALL_COMMON_END
+
+redgres_usage() {
+  cat <<EOF
+Installs Redgres, a console for PostgreSQL and Redis, with both of them.
+
+  curl -fsSL ${RAW}/install.sh | sudo bash
+  curl -fsSL ${RAW}/install.sh | sudo bash -s -- OPTIONS
+
+  --version 1.4.0           this release instead of the newest, also v=1.4.0
+$(redgres_shared_usage)
+  --help                    this text
+
+Without options it asks. When it was stopped, the same command continues.
+EOF
+}
+
+# ARGS: the options from here on. Fails when the first one is none of install.sh.
+redgres_own_option() {
+  local version
+  case "$1" in
+    --version | -v)
+      taken=2
+      version="${2:-}"
+      ;;
+    v=* | version=*) version="${1#*=}" ;;
+    v[0-9]* | [0-9]*.[0-9]*) version="$1" ;;
+    latest | LATEST) return 0 ;;
+    *) return 1 ;;
+  esac
+  redgres_want_version "${version}"
+}
+
+redgres_want_version() {
+  local version="${1#v}"
+  case "${version}" in latest | LATEST) return 0 ;; esac
+  [[ "${version}" =~ ${VERSION_PATTERN} ]] || die 'A version looks like 1.4.0.' "What there is: https://github.com/${REPO}/releases"
+  WANTED="${version}"
+}
+
+# Succeeds when version $1 is $2 or newer.
+redgres_at_least() {
+  [[ "$(printf '%s\n' "$1" "$2" | sort -V | head -n 1)" == "$2" ]]
+}
+
+# Reads what GitHub says about the releases. Prints "VERSION DAY" for each one that the full
+# installation can take, the newest first: no draft, nothing before LOWEST_RELEASE, and with
+# both files under exactly the addresses they are fetched from later.
+redgres_read_releases() {
+  local line value version='' day='' found='' plain=1 name
+  {
+    # In a text of the answer every quotation mark has a backslash, so none of these is one.
+    # "||": without a match the list is empty, which is no error here.
+    grep -oE '"(tag_name|draft|prerelease|published_at|browser_download_url)"[[:space:]]*:[[:space:]]*("[^"\\]*"|true|false)' || true
+    printf '"tag_name":""\n'
+  } | while IFS= read -r line; do
+    value="${line#*:}"
+    value="${value//[\"[:space:]]/}"
+    case "${line}" in
+      '"tag_name"'*)
+        name="redgres_${version}_linux_amd64.tar.gz"
+        if [[ "${plain}" -eq 1 && "${version}" =~ ${VERSION_PATTERN} && "${found}" == *" ${name} "* && "${found}" == *' SHA256SUMS '* ]] &&
+          redgres_at_least "${version}" "${LOWEST_RELEASE}"; then
+          printf '%s %s\n' "${version}" "${day}"
+        fi
+        version='' day='' found=' ' plain=1
+        [[ "${value}" != v* ]] || version="${value#v}"
+        ;;
+      '"draft"'* | '"prerelease"'*) [[ "${value}" == false ]] || plain=0 ;;
+      '"published_at"'*) day="${value%%T*}" ;;
+      *)
+        name="${value##*/}"
+        ! redgres_assert_github_download_url "${value}" "${name}" "v${version}" || found+="${name} "
+        ;;
+    esac
+  done | sort -rV
+}
+
+# Sets VERSION: the one that was named, the newest, or the one the owner chooses.
+redgres_choose_release() {
+  local version day note
+  local -a rows=()
+  if [[ -n "${WANTED}" ]]; then
+    VERSION="${WANTED}"
+  else
+    redgres_ask_github "${API}/releases" "Wait an hour, or look at https://github.com/${REPO}/releases" \
+      'and name the version, which needs no question to GitHub:' '' "  $(WANTED="${LOWEST_RELEASE}" redgres_command)" '' || ANSWER=''
+    while read -r version day; do
+      [[ -n "${version}" && "${#rows[@]}" -lt 6 ]] || break
+      note="$(redgres_day "${day}")"
+      ((${#rows[@]} > 0)) || note="newest${note:+, ${note}}"
+      rows+=("${version}|${version}|${note}")
+    done < <(redgres_read_releases <<<"${ANSWER}")
+    ((${#rows[@]} > 0)) || die 'GitHub names no release that can be installed.' "What there is: https://github.com/${REPO}/releases" 'Nothing was changed.'
+    VERSION="${rows[0]%%|*}"
+    if [[ "${YES}" -eq 0 && "${#rows[@]}" -gt 1 ]]; then
+      TITLED=0
+      ui_select VERSION Redgres "${VERSION}" "${rows[@]}" || exit 1
+      return 0
+    fi
+  fi
+  redgres_settled Redgres "${VERSION}"
+}
+
+# Downloads and checks the release VERSION. Sets ARCHIVE.
+redgres_fetch_release() {
+  local asset="redgres_${VERSION}_linux_amd64.tar.gz" from="https://github.com/${REPO}/releases/download/v${VERSION}" name
+  for name in "${asset}" SHA256SUMS; do
+    redgres_assert_github_download_url "${from}/${name}" "${name}" "v${VERSION}" || die 'The address of the download is not the expected one.'
+  done
+  redgres_new_workdir
+  ARCHIVE="${WORKDIR}/${asset}"
+  [[ "${SCREEN}" -eq 1 ]] || redgres_line "Downloading Redgres ${VERSION}"
+  redgres_get "${from}/SHA256SUMS" "${WORKDIR}/SHA256SUMS" || redgres_download_failed "Redgres ${VERSION}" "$?" "${WORKDIR}/SHA256SUMS.headers"
+  redgres_get_shown Download "${from}/${asset}" "${ARCHIVE}" || redgres_download_failed "Redgres ${VERSION}" "$?" "${ARCHIVE}.headers"
+  redgres_archive_matches "${ARCHIVE}" ||
+    die "The download of Redgres ${VERSION} is not what SHA256SUMS says." 'Nothing of it was used, and nothing was changed. Run the same command again.'
+  redgres_unpack_archive "${ARCHIVE}" "${VERSION}"
+  redgres_settled Download "$(redgres_megabytes "$(stat -c %s -- "${ARCHIVE}")"), checked"
+}
+
+# An installation that was stopped goes on with the release it began with.
+redgres_continue_release() {
+  local stopped_at
+  VERSION="$(redgres_journal_value release)"
+  # The installers up to 1.3.0 did not write it down.
+  grep -q '^release=' "${JOURNAL}" || VERSION=1.3.0
+  VERSION="${VERSION:-${WANTED}}"
+  [[ -n "${VERSION}" ]] || redgres_stop_unnamed
+  if [[ ! "${VERSION}" =~ ${VERSION_PATTERN} ]]; then
+    redgres_stop 'An installation of code that is not released yet was stopped here.' 'Continue it with the script that began it:' '' \
+      "  $(redgres_public_command install-dev.sh)" '' 'Or remove what is there, and start again:' '' "  $(redgres_public_command uninstall.sh)"
+  fi
+  [[ -z "${WANTED}" || "${WANTED}" == "${VERSION}" ]] ||
+    redgres_stop "The installation of Redgres ${VERSION} was stopped here." "So ${WANTED} cannot begin." \
+      'Continue it without --version, or remove what is there first:' '' \
+      "  $(redgres_public_command uninstall.sh)"
+  stopped_at="$(redgres_stopped_at)"
+  redgres_open_screen 1
+  redgres_title Redgres "${SYSTEM}"
+  redgres_line "Continuing the installation of Redgres ${VERSION}${stopped_at}."
+}
+
+redgres_install_everything() {
+  local installed
+  [[ -z "${WANTED}" ]] || redgres_at_least "${WANTED}" "${LOWEST_RELEASE}" ||
+    redgres_stop "Redgres ${WANTED} can only be installed alone, with --app-only." "The full installation begins with ${LOWEST_RELEASE}. Nothing was changed."
+  redgres_read_journal
+  if [[ "${STATE}" == incomplete ]]; then
+    redgres_continue_release
+  else
+    installed="$(redgres_installed_version)"
+    if redgres_is_complete "${installed}"; then
+      redgres_stop "Redgres ${installed} is installed already. Nothing was changed." 'To update it:' '' "  $(redgres_public_command upgrade.sh)"
+    fi
+    redgres_refuse_the_rest "${installed}"
+    redgres_open_screen 1
+    redgres_title Redgres "${SYSTEM}"
+    redgres_choose_release
+  fi
+  redgres_fetch_release
+  redgres_run_installer "${VERSION}" "${ARCHIVE}"
+}
+
+redgres_install_alone() {
+  local installed
+  installed="$(redgres_installed_version)"
+  if [[ -n "${installed}" && "${FORCE}" -eq 0 ]]; then
+    redgres_stop "Redgres ${installed} is installed already. Nothing was changed." 'To update it:' '' "  $(redgres_public_command upgrade.sh)" '' \
+      'To replace it with another version, add --force.'
+  fi
+  redgres_open_screen "$([[ -n "${WANTED}" ]] && printf 0 || printf 1)"
+  redgres_title 'Redgres, the application alone' "${SYSTEM:-this system}"
+  if [[ -n "${installed}" ]]; then
+    redgres_line "Version ${installed} is replaced, and comes back if the new one is not healthy."
+  else
+    [[ ! -e "${OPT_ROOT}/releases" ]] || redgres_line 'An installation was stopped here. It goes on.'
+    redgres_line 'It needs a PostgreSQL 17 or 18 and a Redis 8.2 or 8.8 that you have.'
+  fi
+  redgres_choose_release
+  redgres_fetch_release
+  [[ -z "${installed}" ]] || redgres_replace_application "${VERSION}" "${ARCHIVE}" stable
+  redgres_install_application "${VERSION}" "${ARCHIVE}" stable
+}
+
+redgres_main() {
+  umask 022
+  redgres_options "$@"
+  [[ -z "${REDGRES_VERSION:-}" || -n "${WANTED}" ]] || redgres_want_version "${REDGRES_VERSION}"
+  redgres_check_server
+  if [[ "${APP_ONLY}" -eq 1 ]]; then redgres_install_alone; else redgres_install_everything; fi
+}
+
+# Nothing ran up to here, and a line that arrives without its end does nothing either.
+{ redgres_main "$@"; }

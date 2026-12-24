@@ -86,6 +86,7 @@ The installer accepts a system only after this cycle passed on a host with syste
 2. A second install refuses because Redgres is there; an update to the same version changes nothing. Files, rights, units, and the cluster identifier stay the same.
 3. Update to a newer release.
 4. Update to a release whose program does not start: the version before comes back by itself and is healthy.
+   `deploy/tests/upgrade_keeps_databases_test.sh --throwaway NEW_RELEASE.tar.gz` runs steps 3 to 5 and proves that they leave the databases alone. PostgreSQL, PgBouncer, Docker and Redis stay the same processes, connections from before stay open, no write of a program that writes ten times a second fails, and rows, roles, keys, ACL users and settings are the same. It begins with an installed former release and is for a server that may be thrown away.
 5. Rollback to the first version, and update again.
 6. A backup with its restore test, and the hourly shortening of the logs.
 7. The API of the console against the running services: databases, roles, rows, keys, users, backups, logs, terminal, access from other computers, updates and clean-up. Data from before the first step is still there.
@@ -107,10 +108,12 @@ The `Makefile` has a target for each. A build with the embedded page is `npm run
 
 | Workflow | Starts | Runs |
 |---|---|---|
-| [`install.yml`](../.github/workflows/install.yml) | push to `master` and pull request | a dry run of the installer, the check that the embedded copies in the scripts are the same, the test of the questions |
+| [`install.yml`](../.github/workflows/install.yml) | push to `master` and pull request | a dry run of the installer, the check that the embedded copies in the scripts are the same, the test of the questions and of the changelog |
 | [`ci.yml`](../.github/workflows/ci.yml) | by hand | `backend`, `cross-compile` (`linux/amd64`, `linux/arm64`), `frontend` with `npm audit`, `embedded-build`, `secret-scan` (gitleaks), `vulnerability` (`govulncheck`), `installer`, `integration`, `playwright` |
 | [`systems.yml`](../.github/workflows/systems.yml) | by hand, before a release | the [rehearsal](#rehearsal-of-a-system) on seven virtual machines, one for each system, with two releases built from the commit |
-| [`release.yml`](../.github/workflows/release.yml) | by hand, from the default branch only | before anything is published, with a read-only token: `gate` (web tests and build, `go vet`, `go test ./...`, all installer tests, embedded copies) and `integration`, which fails when the live tests were skipped |
+| [`release.yml`](../.github/workflows/release.yml) | by hand, from the default branch only | before anything is published, with a read-only token: `gate` (the notes in `CHANGELOG.md` are written, web tests and build, `go vet`, `go test ./...`, all installer tests, embedded copies) and `integration`, which fails when the live tests were skipped |
+
+After the tests, `release.yml` dates the notes in `CHANGELOG.md`, tags and builds, publishes the GitHub release with the notes and every commit folded away, and calls [`pages.yml`](../.github/workflows/pages.yml), which fills <https://redgres.com/changelog/> from the same file. `scripts/changelog.py` makes all of it, `deploy/tests/changelog_test.py` tests it.
 
 `integration` runs four cells, PostgreSQL 17 and 18 with Redis 8.2 and 8.8, on the images that [COMPATIBILITY.md](COMPATIBILITY.md) section 8 pins. `deploy/tests/run.sh` checks that both files name the same digests, and that npm runs with `--ignore-scripts` in the job that can write. The cells have no PgBouncer and no TLS, so they are not the whole matrix of section 6.
 

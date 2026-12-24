@@ -30,6 +30,7 @@ export function keyOfActor(actor: string, action: string): string | null {
 }
 
 const actions: Record<string, string> = {
+  "owner.create": "Create the account in the browser",
   "owner.login": "Sign in",
   "owner.logout": "Sign out",
   "owner.password_change": "Change password",

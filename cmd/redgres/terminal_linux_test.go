@@ -33,6 +33,13 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
+	if len(os.Args) > 2 && os.Args[1] == "setup-link" && os.Args[2] == storeSetupLinkCommand {
+		if err := setupLink(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	if len(os.Args) > 2 && os.Args[1] == "terminal" && os.Args[2] == readOwnerCommand {
 		if err := runTerminal(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, err)

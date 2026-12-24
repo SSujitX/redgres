@@ -25,6 +25,15 @@
     forced-color-adjust: none;
   }
 
+  /* Two marks of one color, so the other one is a ring. */
+  .nav-item:not(.nav-tree-name) > .nav-item-new,
+  .nav-tree-name > .nav-item-new {
+    border: 2px solid CanvasText;
+    background: Canvas;
+    box-shadow: 0 0 0 2px Canvas;
+    forced-color-adjust: none;
+  }
+
   :is(.outcome-started, .log-live-off)::before {
     border-color: CanvasText;
     background: none;

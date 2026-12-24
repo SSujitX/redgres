@@ -9,7 +9,6 @@ import (
 	"path"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -99,12 +98,11 @@ func (j *Job) see(ctx context.Context, boot Boot, old servercare.State, refresh 
 	if err != nil {
 		return state, d, err
 	}
+	state.Release.Settle(j.installedRelease())
 	if refresh {
 		state.At = time.Now().UTC()
-		state.Release = j.newest(ctx)
+		state.Release = j.newest(ctx, state.Release)
 	}
-	state.Release.Installed = j.installedRelease()
-	state.Release.Newer = newer(state.Release.Latest, state.Release.Installed)
 
 	state.Packages, state.HeldBack = cut(found.Packages, servercare.MaxPackages), cut(found.HeldBack, servercare.MaxPackages)
 	state.PackageCount = len(found.Packages)
@@ -234,25 +232,4 @@ func filled(s servercare.State) servercare.State {
 		}
 	}
 	return s
-}
-
-// newer compares versions such as 1.10.2. What is not one is never newer.
-func newer(latest, installed string) bool {
-	a, okA := numbers(latest)
-	b, okB := numbers(installed)
-	return okA && okB && slices.Compare(a, b) > 0
-}
-
-var releaseVersion = regexp.MustCompile(`^([0-9]{1,6})\.([0-9]{1,6})\.([0-9]{1,6})(?:[.+-][0-9A-Za-z.+-]{1,64})?$`)
-
-func numbers(version string) ([]int, bool) {
-	m := releaseVersion.FindStringSubmatch(version)
-	if m == nil {
-		return nil, false
-	}
-	parts := make([]int, 3)
-	for i := range parts {
-		parts[i], _ = strconv.Atoi(m[i+1])
-	}
-	return parts, true
 }

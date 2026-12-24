@@ -32,6 +32,9 @@ beforeEach(() => {
     if (away) {
       throw new TypeError("Failed to fetch");
     }
+    if (url.endsWith("/api/v1/backup")) {
+      return Response.json({ configured: false });
+    }
     const action = url.split("?")[0].split("/server/care")[1]?.slice(1);
     if (init?.method === "POST") {
       const response = answer();
@@ -73,7 +76,7 @@ it("answers at the top whether something is waiting", async () => {
   expect(screen.getAllByRole("status")[0]).toHaveTextContent(
     "14 updates are waiting, 7 of them for security. The server needs a restart. Looked 3 hours ago.",
   );
-  expect(section("Redgres")).toHaveTextContent("1.4.0 is out, 1.3.0 is installed.");
+  expect(section("Redgres")).toHaveTextContent("1.4.0 is out, released 22 Dec 2026. 1.3.0 is installed");
   expect(section(/^System updates/)).toHaveTextContent("System updates Ubuntu 24.04.3 LTS");
   expect(section(/^System updates/)).toHaveTextContent("One package is held back and stays as it is: ubuntu-pro-client.");
 });

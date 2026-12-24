@@ -10,7 +10,7 @@ Before planning or editing:
 2. Read the applicable `docs/TRACEABILITY.md` row and current slice. Freeze the PRD IDs, acceptance criteria, non-goals, invariants/ADRs, parity needs, and migration/rollback impact. Target prose is not implementation evidence.
 3. Load only the relevant route below, locating its heading/endpoint first. Use `docs/INDEX.md` only when no route fits; `README.md` is optional human guidance.
 
-Open `Redgres.code-workspace`. Use one writing command per checkout: `/start-redgres` for new work, `/resume-redgres` for an unfinished slice, `/status-redgres` for reports, or `/fix-redgres <issue>` for one reproduced issue.
+Open `Redgres.code-workspace`. Use one writing command per checkout: `/start-redgres` for new work, `/resume-redgres` for an unfinished slice, `/status-redgres` for reports, `/fix-redgres <issue>` for one reproduced issue, or `/release-redgres` to propose a release.
 
 ## Boundary and language
 
@@ -37,7 +37,7 @@ Read-only parity sources are `D:\code\github\database-app` (PostgreSQL) and `D:\
 | Migration/cutover | `docs/MIGRATION.md`; `docs/ROADMAP.md`; `docs/TESTING.md`; affected ADRs |
 | Tests/release evidence | `docs/TESTING.md`; `docs/ACCEPTANCE_CHECKLIST.md`; `docs/TRACEABILITY.md` |
 | Documentation in the console | `web/src/features/docs/`; `docs/UX.md` |
-| Release notes | `CHANGELOG.md`, "Unreleased" |
+| Release notes; proposing a release | `CHANGELOG.md`, "Unreleased"; `scripts/changelog.py`; `.cursor/commands/release-redgres.md` |
 | Public GitHub Pages | `site/` only; never publish `docs/` |
 
 ## Invariants

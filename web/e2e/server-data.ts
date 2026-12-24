@@ -208,6 +208,86 @@ export const waitingPackages = [
   pack("postgresql-18", "18.0-1.pgdg24.04+3", "18.1-1.pgdg24.04+2", false, ["postgresql"]),
 ];
 
+/* The notes of releases, as the root job reads them from GitHub. */
+
+type Span = { text: string; bold?: boolean; code?: boolean; link?: string };
+
+/** `code`, **bold** and [a link](https://…) become spans, as in the job. */
+export function spans(text: string): Span[] {
+  return text
+    .split(/(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\))/)
+    .filter(Boolean)
+    .map((part) => {
+      const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(part);
+      return link
+        ? { text: link[1], link: link[2] }
+        : part.startsWith("`")
+          ? { text: part.slice(1, -1), code: true }
+          : part.startsWith("**")
+            ? { text: part.slice(2, -2), bold: true }
+            : { text: part };
+    });
+}
+
+const section = (kind: string, ...items: string[]) => ({ kind, items: items.map(spans) });
+
+export const notes130 = {
+  version: "1.3.0",
+  at: "2026-11-18T09:12:00Z",
+  sections: [
+    section("upgrade", "Updating restarts the Cloudflare Tunnel connector once, because it no longer runs as root."),
+    section("added", "A terminal: a root shell on the server, in the console.", "A Keys page for Redis: groups, search, every value, and deleting keys."),
+    section("fixed", "Sessions end on the server as well when you sign out."),
+  ],
+};
+
+export const notes140 = {
+  version: "1.4.0",
+  at: "2026-12-22T14:05:00Z",
+  summary: spans("One command installs everything, and the account is made in the browser. The console says what an upgrade changes before you start it."),
+  sections: [
+    section(
+      "upgrade",
+      "For scripts: `install.sh` now installs PostgreSQL, Redis, PgBouncer and the console. It installed the application alone before; that is `--app-only` now. On a server that has a PostgreSQL it changes nothing and says so.",
+      "`redgres create-owner` stays for a lost password only. The first account is made with a link that works once, see [OPERATIONS.md](https://github.com/SSujitX/redgres/blob/v1.4.0/docs/OPERATIONS.md).",
+    ),
+    section(
+      "added",
+      "One command installs everything. No clone and no root shell first. You choose the release, PostgreSQL, Redis, PgBouncer and the terminal with the arrow keys, from the versions that were tested, or take the recommended ones with `--yes`.",
+      "One screen shows the installation: each step on one line and a percentage that comes from what `apt`, `dnf` and Docker report. When a step fails you see the reason, and the same command continues where it stopped.",
+      "The installer can install the waiting updates of the system first. It never restarts the server.",
+      "**Updates and clean-up** shows what a newer Redgres changes, and what you have to know before.",
+    ),
+    section("changed", "The website has a changelog with every release, at [redgres.com](https://redgres.com/changelog/)."),
+    section(
+      "fixed",
+      "`upgrade.sh` completes an installation that was made with an older clone of the repository.",
+      "After an upgrade, the summary no longer says that port 8989 is open when it is closed for good.",
+      "A long name of a database no longer pushes the button out of its row.",
+    ),
+  ],
+};
+
+export const notes141 = {
+  version: "1.4.1",
+  at: "2026-12-23T08:30:00Z",
+  summary: spans("Small corrections of the installer."),
+  sections: [section("fixed", "The progress line no longer jumps in a narrow terminal.", "A server without IPv6 gets the right address in the link.")],
+};
+
+export const notes150 = {
+  version: "1.5.0",
+  at: "2026-12-24T07:00:00Z",
+  summary: spans("PostgreSQL 19 can be installed, and backups can go to S3."),
+  sections: [
+    section("upgrade", "The timer of the backup now runs at 03:10. If you start something of your own after it, move that too. Look at `systemctl list-timers`."),
+    section("added", "PostgreSQL 19 for new installations. An existing one stays as it is.", "Backups can be copied to any storage that speaks S3.", "A search in the audit log."),
+    section("security", "The session of the console ends when its address changes to another country."),
+  ],
+};
+
+export const severalReleases = { installed: "1.3.0", latest: "1.5.0", newer: true, notes: [notes150, notes141, notes140, notes130] };
+
 export const waitingState = {
   at: iso(serverNow - 3.2 * 3_600_000),
   plan: "1".repeat(32),
@@ -239,7 +319,7 @@ export const waitingState = {
     { part: "crashes", bytes: 0, count: 0, items: null },
     { part: "memory", bytes: 2.3 * GIB, count: 1, items: null },
   ],
-  release: { installed: "1.3.0", latest: "1.4.0", newer: true },
+  release: { installed: "1.3.0", latest: "1.4.0", newer: true, notes: [notes140, notes130] },
 };
 
 /** The same server a moment later: the downloads are gone, and there is more of the rest. */
@@ -269,7 +349,7 @@ export const quietState = {
   reboot_for: null,
   restart_needed: null,
   clean: ["downloads", "packages", "images", "crashes", "memory"].map((part) => ({ part, bytes: 0, count: 0, items: null })),
-  release: { installed: "1.4.0", latest: "1.4.0", newer: false },
+  release: { installed: "1.4.0", latest: "1.4.0", newer: false, from: "1.3.0", notes: [notes140] },
 };
 
 /** The first look at the server failed, so nothing is known. Go writes no time as the year 1. */
@@ -283,6 +363,7 @@ export const unseenState = {
   release: { installed: "", newer: false },
 };
 
+/** Its job is from before the notes, so it wrote none. */
 export const foreignState = {
   ...quietState,
   failed: "not_supported",
