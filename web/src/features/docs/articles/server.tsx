@@ -781,8 +781,9 @@ export function Updates() {
       <p>The first takes away only the program. Your databases go on, and installing again brings the console back.</p>
       <Cmd id="remove-app" />
       <p>
-        The second deletes everything Redgres made, with all data and all backups on this server. Copy a backup set and
-        the settings to another place first.
+        The second shows what is on the server and lets you choose. "Everything" deletes all that Redgres made, with all
+        data and all backups on this server, and the programs that came with it. What others use stays. Copy a backup
+        set and the settings to another place first.
       </p>
       <Cmd id="files-secrets-copy" />
       <Cmd id="remove-everything" />
