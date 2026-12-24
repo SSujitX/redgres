@@ -58,6 +58,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 - Radius: 6px for a part inside a control, 8px controls, 12px surfaces, 16px dialogs.
 - Only things that float (menus, dialogs, tooltips) have a shadow.
 - Controls are 36px high for a mouse, and 44px for touch and on every screen under 768px (`--control`). Text fields in a form are 40px, those in a toolbar (search, filter) 36px, and the page-size menu 28px. All of them grow to 44px in the same cases.
+- What stands closer than 44px for touch, like a link in a text, keeps its look and gets the room around it (`.link-button`, `.doc-link`).
 - Every text field and list has letters of 16px (`--text-md`) for touch and under 768px, the sign-in included; with smaller ones iOS zooms into the page. One rule in `components.css` says so for all of them. Do not set a size of its own on a field for these cases.
 - Page content is at most 1720px wide (`--content-width`) and centred in the space beside the sidebar. The top bar uses the same two edges (`--edge-space`). The measure is the same on every page, so nothing moves sideways between them; text keeps its own shorter measure.
 - Icons: Phosphor, regular weight, solid for the current page (`Icon`). PostgreSQL and Redis use their own marks (`EngineMark`), and the server has one of the same weight for the menu (`TreeMark`). No two pages of the menu share an icon. An icon button without visible text needs an accessible name and a `title`; the rail shows its own label instead.
@@ -126,7 +127,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `.open-more` | What is needed rarely, closed under its name: the settings and data removal of a database |
 | `.loading-line` and the page skeletons | The first load. A skeleton has the shape of the content it stands for, and it does not move. What is known before the answer (service names, labels) is already real text |
 
-`.table-wrap`, `.row-grid-wrap` and `.ticket-url` fade at the edge while there is more to scroll to, and so do the navigation, the list of logs and the contents beside an article at their lower edge, in browsers that support scroll-driven animation. The fade is as wide as what is out of sight, at most 40px, so nothing that ends there looks turned off.
+`.table-wrap`, `.row-grid-wrap` and `.ticket-url` fade at the edge while there is more to scroll to, and so do the navigation, the list of logs and the contents beside an article at their lower edge, in browsers that support scroll-driven animation. The fade is as wide as what is out of sight, at most 40px, so nothing that ends there looks turned off. What is opened or gets the focus in such a list stands above it.
 
 ## 3. Authenticated application shell
 

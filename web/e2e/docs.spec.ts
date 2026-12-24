@@ -124,6 +124,27 @@ test.describe("documentation", () => {
     await expect(list.getByRole("button", { name: "Examples" })).toBeInViewport();
   });
 
+  test("the open article stands above the fade of the list", async ({ shellPage: page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/docs");
+    await openArticle(page, "first-steps");
+    const hidden = await page.locator(".docs-index").evaluate(async (list) => {
+      const wrong: string[] = [];
+      for (const entry of [...list.querySelectorAll<HTMLElement>("[data-article]")].reverse()) {
+        list.scrollTop = 0;
+        entry.click();
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        const below = list.scrollHeight - list.clientHeight - list.scrollTop;
+        const over = entry.getBoundingClientRect().bottom - (list.getBoundingClientRect().bottom - Math.min(40, below));
+        if (entry.getAttribute("aria-current") !== "true" || over > 0) {
+          wrong.push(`${entry.dataset.article}: ${over}`);
+        }
+      }
+      return wrong;
+    });
+    expect(hidden).toEqual([]);
+  });
+
   test.describe("on a phone", () => {
     test.use({ hasTouch: true, viewport: { width: 360, height: 800 } });
 
@@ -140,6 +161,21 @@ test.describe("documentation", () => {
           );
         expect(small, id).toEqual([]);
       }
+    });
+
+    test("a link in a text has the room of a finger around it", async ({ shellPage: page }) => {
+      await page.goto("/docs");
+      await openArticle(page, "backups");
+      const reach = await page.locator(".doc-article .doc-link").evaluateAll((links) =>
+        links.map((link) => {
+          link.scrollIntoView({ block: "center" });
+          const box = link.getBoundingClientRect();
+          const middle = (box.top + box.bottom) / 2;
+          return [middle - 20, middle + 20].every((y) => document.elementFromPoint(box.left + 6, y) === link);
+        }),
+      );
+      expect(reach.length).toBeGreaterThan(0);
+      expect(reach).not.toContain(false);
     });
   });
 });

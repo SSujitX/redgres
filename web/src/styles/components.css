@@ -950,9 +950,11 @@ label {
   }
 }
 
-/* The same for a list that goes on below: the pages, the logs, the articles beside an open one. */
+/* The same for a list that goes on below: the pages, the logs, the articles beside an open one. What gets the focus in
+   it stands above the fade. */
 @supports (animation-timeline: scroll()) {
   :is(.app-nav, .log-sources, .docs-page-reading .docs-index) {
+    scroll-padding-bottom: 40px;
     mask-image: linear-gradient(to top, transparent, black var(--edge));
     animation: more-to-the-side linear both;
     animation-timeline: scroll(self block);
