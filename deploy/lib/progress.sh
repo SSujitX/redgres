@@ -10,6 +10,7 @@
 #   redgres_steps KEY|NAME|NAME WHEN DONE|WEIGHT...   the steps to come
 #   redgres_step KEY                     the step before is done, this one begins
 #   redgres_part PERCENT [NOTE]          the part before is done; this one fills the step up to PERCENT
+#   redgres_part_of KEY PERCENT [NOTE]   the same, only while that step runs
 #   redgres_note NOTE                    another note for the same part
 #   redgres_screen_end done|failed       stops the painter and gives the output back
 #
@@ -273,6 +274,8 @@ redgres_step() {
     REDGRES_STEP_AT="${i}"
     REDGRES_STEP_STARTED="${REDGRES_CLOCK}"
     REDGRES_PART_FROM=0 REDGRES_PART_TO=0 REDGRES_NOTE=''
+    # What the last command of the step before said belongs to that step.
+    REDGRES_PART=$((REDGRES_PART + 1))
     # Why an earlier command failed says nothing about this step.
     [[ -z "${REDGRES_PROGRESS_DIR}" ]] || /usr/bin/rm -f -- "${REDGRES_PROGRESS_DIR}/reason" "${REDGRES_PROGRESS_DIR}/tail"
     if redgres_live; then
@@ -295,6 +298,12 @@ redgres_part() {
   REDGRES_PART=$((REDGRES_PART + 1))
   REDGRES_NOTE="${2:-}"
   redgres_tell running
+}
+
+# For what an update of the application does as well, or a later step. ARGS: KEY PERCENT [NOTE]
+redgres_part_of() {
+  redgres_live && ((REDGRES_STEP_AT >= 0)) && [[ "${REDGRES_STEP_KEYS[REDGRES_STEP_AT]}" == "$1" ]] || return 0
+  redgres_part "${@:2}"
 }
 
 redgres_note() {
@@ -643,7 +652,7 @@ import urllib.parse
 
 signal.signal(signal.SIGINT, signal.SIG_DFL)
 name, digest, known, work, part, path = sys.argv[1:]
-known, said, came, came_at = int(known), None, 0, time.monotonic()
+known, said, came, came_at, unpacking = int(known), None, 0, time.monotonic(), False
 
 
 class Layer:
@@ -659,14 +668,16 @@ class Engine(http.client.HTTPConnection):
 
 def tell(layers, total):
     """Loading is the longer part, unpacking the rest."""
-    global said, came, came_at
+    global said, came, came_at, unpacking
     loaded = min(sum(layer.loaded for layer in layers), total)
     unpacked = min(sum(layer.size * layer.unpacked for layer in layers), total)
     mb = 1000000
     # Not every engine says for every image how much has come.
     note = f"downloading {loaded // mb} of" if loaded >= mb else "downloading"
-    note = f"{note} {max(1, total // mb)} MB" if loaded < total * 0.995 else "unpacking"
-    if loaded > came or note == "unpacking":
+    # A small part that turns up late changes nothing any more.
+    unpacking = loaded >= total * (0.9 if unpacking else 0.995)
+    note = "unpacking" if unpacking else f"{note} {max(1, total // mb)} MB"
+    if loaded > came or unpacking:
         came, came_at = loaded, time.monotonic()
     # The engine counts in whole MiB, and waits for hours when a connection is dead.
     elif loaded and time.monotonic() - came_at > 600:

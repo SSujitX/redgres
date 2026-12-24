@@ -23,7 +23,7 @@ redgres_console_way() {
   allowed="$(redgres_env_value REDGRES_BOOTSTRAP_ALLOW_FROM)"
   REDGRES_WAY=public REDGRES_ORIGIN="${base}"
   # The first-run port serves this server alone, or it has closed for good.
-  if [[ "${allowed}" == 127.0.0.1 || "${REDGRES_SERVER}" == 127.0.0.1 ]] || (redgres_port_free 8989) >/dev/null 2>&1; then
+  if [[ "${allowed}" == 127.0.0.1 || "${REDGRES_SERVER}" == 127.0.0.1 ]] || ! redgres_port_used 8989; then
     REDGRES_WAY=ssh REDGRES_ORIGIN=http://127.0.0.1:8790
   fi
   [[ "${REDGRES_SERVER}" != 127.0.0.1 ]] || REDGRES_SERVER=SERVER

@@ -2655,7 +2655,7 @@ finish_without_terminal() {
     printf '%s\n' REDGRES_BASE_URL=http://203.0.113.10:8989 REDGRES_BOOTSTRAP_ALLOW_FROM=198.51.100.20 >"${REDGRES_ENV_FILE}"
     redgres_opt_current_link() { printf '/opt/redgres/current'; }
     redgres_app_checks_bootstrap_source() { return 0; }
-    redgres_port_free() { return 1; }
+    redgres_port_used() { :; }
     redgres_pkg_version() { printf 'stub-pkg'; }
     redgres_installed_app_version() { printf '1.0.5'; }
     redgres_ufw_on_off() { printf 'off'; }

@@ -676,13 +676,13 @@ t 'the log says when the port closes, and the end how to get in through SSH' '
   echo "REDGRES_BOOTSTRAP_TTL=45m" >"${W}/etc/redgres.env"
   out="$(redgres_finish_facts http://203.0.113.9:8989)"
   [[ "${out}" == *"at 16:47 UTC, 45 minutes after the service started"* ]]
-  busy() { redgres_port_free() { return 1; }; }; busy
+  busy() { redgres_port_used() { :; }; }; busy
   way() { printf "REDGRES_BASE_URL=%s\nREDGRES_BOOTSTRAP_ALLOW_FROM=%s\n" "$1" "$2" >"${W}/etc/redgres.env"; redgres_console_way; echo "${REDGRES_WAY} ${REDGRES_ORIGIN} $(redgres_ssh_command)"; }
   redgres_bootstrap_base_url() { echo http://127.0.0.1:8989; }
   [[ "$(way http://203.0.113.9:8989 198.51.100.7)" == "public http://203.0.113.9:8989 ssh -L 8790:127.0.0.1:8790 root@203.0.113.9" ]]
   # Nobody was allowed, or the port has closed: only SSH.
   [[ "$(way http://203.0.113.9:8989 127.0.0.1)" == "ssh http://127.0.0.1:8790 ssh -L 8790:127.0.0.1:8790 root@203.0.113.9" ]]
-  redgres_port_free() { :; }; [[ "$(way http://203.0.113.9:8989 198.51.100.7)" == "ssh http://127.0.0.1:8790 "* ]]; busy
+  redgres_port_used() { return 1; }; [[ "$(way http://203.0.113.9:8989 198.51.100.7)" == "ssh http://127.0.0.1:8790 "* ]]; busy
   # The web process can write that file: anything but an address of ours is not used.
   for base in https://203.0.113.9:8989 http://203.0.113.9:8989/x "http://a.example.org:8989" "http://203.0.113.9:8989;id"; do
     [[ "$(way "${base}" 198.51.100.7)" == "ssh http://127.0.0.1:8790 ssh -L 8790:127.0.0.1:8790 root@SERVER" ]] || { echo "${base}"; exit 1; }
@@ -1478,7 +1478,7 @@ t 'what the web process wrote reaches the terminal of root without control chara
   controls "${env}" >/dev/null
   redgres_app_checks_bootstrap_source() { return 0; }; redgres_service_started_at() { :; }
   redgres_installed_app_version() { echo 1; }; redgres_ufw_on_off() { echo on; }
-  redgres_port_free() { return 1; }; REDGRES_OWNER_KEPT=0 REDGRES_SETUP_LINK="" REDGRES_FINISH_OWNER_PASSWORD=""
+  redgres_port_used() { :; }; REDGRES_OWNER_KEPT=0 REDGRES_SETUP_LINK="" REDGRES_FINISH_OWNER_PASSWORD=""
   redgres_have_owner_tty() { return 1; }; redgres_makes_setup_link() { return 0; }; redgres_restart_wanted() { return 1; }; redgres_opt_current_link() { echo /c; }
   UI_COLS=80; UI_BOLD="" UI_DIM="" UI_OFF="" UI_GOOD="" UI_WARN="" UI_OK="+" REDGRES_HAS_TERMINAL=0
   exec {UI_OUT}>"${W}/out"; redgres_console_way; redgres_finish_screen 1s; redgres_finish_facts "${REDGRES_ORIGIN}" >>"${W}/out" 2>&1

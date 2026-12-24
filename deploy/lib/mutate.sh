@@ -28,13 +28,17 @@ redgres_find_ss() {
   return 1
 }
 
-redgres_port_free() {
+redgres_port_used() {
   local port="$1"
   local ss_bin listeners
   ss_bin="$(redgres_find_ss)" || redgres_die 'ss is unavailable'
   listeners="$("${ss_bin}" -H -lnt)" || redgres_die 'ss failed'
-  if printf '%s\n' "${listeners}" | /usr/bin/awk -v port="${port}" 'BEGIN { found=0 } $4 ~ (":" port "$") { found=1 } END { exit found ? 0 : 1 }'; then
-    redgres_die "port ${port} is already in use"
+  printf '%s\n' "${listeners}" | /usr/bin/awk -v port="${port}" 'BEGIN { found=0 } $4 ~ (":" port "$") { found=1 } END { exit found ? 0 : 1 }'
+}
+
+redgres_port_free() {
+  if redgres_port_used "$1"; then
+    redgres_die "port $1 is already in use"
   fi
 }
 
@@ -1568,18 +1572,19 @@ redgres_look_at_server() {
 
 # The steps that are shown, each with about the seconds it takes on a small server. The
 # percentage comes from them.
+# The weights are the seconds that each step took on Ubuntu 24.04 with fast downloads.
 redgres_live_steps() {
   local -a steps=()
   if [[ "${system_update}" == yes ]] && ! redgres_journal_started packages; then
     steps+=('system|System updates|System updated|60')
   fi
-  steps+=('packages|Packages|Packages|75'
-    "redis|Redis ${redis_version}|Redis ${redis_version}|15"
-    "postgres|PostgreSQL ${postgres_version}|PostgreSQL ${postgres_version}|10")
+  steps+=('packages|Packages|Packages|55'
+    "redis|Redis ${redis_version}|Redis ${redis_version}|18"
+    "postgres|PostgreSQL ${postgres_version}|PostgreSQL ${postgres_version}|30")
   [[ "${pgbouncer_mode}" != fresh ]] || steps+=('pgbouncer|PgBouncer|PgBouncer|3')
-  steps+=('tools|Database tools|Database tools|60'
-    'network|Network tools|Network tools|25'
-    'application|Console|Console|20')
+  steps+=('tools|Database tools|Database tools|35'
+    'network|Network tools|Network tools|30'
+    'application|Console|Console|10')
   redgres_steps "${steps[@]}"
 }
 
@@ -1678,22 +1683,22 @@ redgres_live_packages() {
   redgres_step packages
   redgres_journal_stage packages
   redgres_finish_interrupted_packages
-  redgres_part 8
+  redgres_part 3
   redgres_package_candidate python3 >/dev/null || redgres_die 'python3 package is unavailable'
   redgres_package_install python3 || redgres_die "${tool}"
   [[ -x /usr/bin/python3 ]] || redgres_die 'python3 runtime is unavailable'
-  redgres_part 12
+  redgres_part 5
   redgres_install_base_packages || redgres_die "${tool}"
-  redgres_part 22
+  redgres_part 13
   redgres_enable_postgres_repository || redgres_die 'the repository of the PostgreSQL project could not be set up'
-  redgres_part 30 'package lists'
+  redgres_part 28 'package lists'
   redgres_package_refresh || redgres_die "$(redgres_package_refresh_command) failed"
   for pkg in $(redgres_postgres_packages "${postgres_version}" | /usr/bin/tac); do
     redgres_part "${upto}"
     redgres_package_install "${pkg}" || redgres_die "${tool}"
-    upto=60
+    upto=56
   done
-  redgres_part 95
+  redgres_part 93
   redgres_install_docker_packages || redgres_die "${tool}"
   redgres_part 100
   if [[ "${pgbouncer_mode}" == "fresh" ]]; then
@@ -1715,7 +1720,7 @@ redgres_live_redis() {
   redgres_run_quiet 'docker enable' /usr/bin/systemctl enable docker || redgres_die 'docker enable failed'
   redgres_run_quiet 'docker start' /usr/bin/systemctl start docker || redgres_die 'docker did not start'
   redgres_wait_docker
-  redgres_part 75
+  redgres_part 85
   redgres_live_pull "${image}"
   redgres_part 100 'starting'
   redgres_compose_up 'redis compose' /etc/redgres/redis-compose.yml || redgres_die 'The container of Redis could not be started'
@@ -1727,10 +1732,10 @@ redgres_live_redis() {
 redgres_live_postgres() {
   redgres_step postgres
   redgres_journal_stage postgres
-  redgres_part 50 'making the cluster'
+  redgres_part 65 'making the cluster'
   redgres_ensure_postgres_cluster
   redgres_low_memory_postgres
-  redgres_part 80 'starting with TLS'
+  redgres_part 95 'starting with TLS'
   redgres_enable_postgres_loopback_ssl
   redgres_postgres_health
   redgres_part 100 'account of the console'
@@ -1753,9 +1758,9 @@ redgres_live_pgbouncer() {
 redgres_live_tools() {
   redgres_step tools
   redgres_journal_stage tools
-  redgres_part 45 'Redis Insight'
+  redgres_part 34 'Redis Insight'
   redgres_live_pull "$(redgres_redisinsight_image_pin)"
-  redgres_part 50 'starting Redis Insight'
+  redgres_part 40 'starting Redis Insight'
   redgres_ensure_redisinsight
   redgres_part 95 'pgAdmin'
   redgres_live_pull "$(redgres_pgadmin_image_pin)"
@@ -1766,13 +1771,15 @@ redgres_live_tools() {
 redgres_live_network() {
   redgres_step network
   redgres_journal_stage firewall
-  redgres_part 5 'firewall'
+  redgres_part 3 'firewall'
   redgres_install_bootstrap_firewall
   redgres_journal_stage domain
-  redgres_part 100 'package lists'
   if redgres_install_domain_runtime; then
     # The update of the application below brings the same again.
     REDGRES_SKIP_DOMAIN_PACKAGES=1
+    # No packages come after these. Later the first look of redgres-care has the lock.
+    redgres_part 100 'tidying up'
+    redgres_package_clean || redgres_log 'the downloaded package files were not removed'
   else
     redgres_log 'domain runtime: units/packages not fully applied'
   fi
@@ -1796,7 +1803,7 @@ redgres_live_application() {
   redgres_update_apply "${release_path}" "${REDGRES_INSTALL_RESUME}"
   redgres_part 100 'tidying up'
   redgres_record_resolved_packages
-  redgres_package_clean || redgres_log 'the downloaded package files were not removed'
+  [[ "${REDGRES_SKIP_DOMAIN_PACKAGES:-}" == 1 ]] || redgres_package_clean || redgres_log 'the downloaded package files were not removed'
   redgres_log "live install result=installed mode=${mode} postgres=${postgres_version} redis=${redis_version} pgbouncer=${pgbouncer_mode} os=${REDGRES_OS_CODENAME}"
   if redgres_database_open; then
     redgres_log 'PostgreSQL is open to other computers, as the console set it before this run'

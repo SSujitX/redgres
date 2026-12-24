@@ -86,7 +86,7 @@ redgres_update_apply() { pretend_step 'the update'; }
 redgres_finish_app_binary() { printf '%s/redgres' "${PRETEND}"; }
 redgres_installed_app_version() { printf '1.4.0'; }
 redgres_service_started_at() { /usr/bin/date; }
-redgres_port_free() { return 1; }
+redgres_port_used() { :; }
 redgres_app_checks_bootstrap_source() { return 0; }
 redgres_ufw_state() { printf '%s' "${PRETEND_FIREWALL:-off}"; }
 redgres_pkg_version() { printf '1.0'; }

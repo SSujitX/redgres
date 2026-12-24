@@ -778,13 +778,17 @@ redgres_enable_cloudflared_repository() {
 
 redgres_install_domain_packages() {
   redgres_enable_cloudflared_repository || return 1
+  redgres_part_of network 15 'package lists'
   redgres_package_refresh || return 1
+  redgres_part_of network 45
   redgres_package_install cloudflared || return 1
+  redgres_part_of network 80
   # Where AlmaLinux finds certbot. Its own repositories do not have it.
   if redgres_is_rhel; then
     redgres_package_install epel-release || return 1
   fi
   redgres_package_install certbot || return 1
+  redgres_part_of network 95
   redgres_package_install python3-certbot-dns-cloudflare || return 1
 }
 
