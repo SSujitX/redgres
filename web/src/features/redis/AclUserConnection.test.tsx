@@ -195,6 +195,24 @@ describe("the connection URL of a Redis user", () => {
     expect(screen.queryByText("Copied")).not.toBeInTheDocument();
   });
 
+  it("does not say that there is no password when that answer is older than the new one", async () => {
+    const answers: ((response: Response) => void)[] = [];
+    stubApi({ connection: () => new Promise<Response>((resolve) => answers.push(resolve)) });
+    render(<AclUsersPage csrf="c" />);
+    const details = await openUser();
+    fireEvent.click(details.getByRole("button", { name: "Rotate" }));
+    fireEvent.change(screen.getByLabelText("Confirm username"), { target: { value: "app_a" } });
+    fireEvent.click(screen.getByRole("button", { name: "Rotate now" }));
+    await screen.findByRole("alertdialog", { name: "Connect as app_a" });
+    await waitFor(() => expect(answers).toHaveLength(2));
+    const answer = (status: string) =>
+      Response.json({ username: "app_a", saved_credential: { status }, masked_url: masked, reach: "server" });
+    await act(async () => answers[1](answer("present")));
+    await act(async () => answers[0](answer("missing")));
+    expect(details.getByText(masked)).toBeInTheDocument();
+    expect(details.queryByText(/has no password for this user/)).not.toBeInTheDocument();
+  });
+
   it("shows nothing when another user was opened before the answer came", async () => {
     let answer = (_: Response) => {};
     stubApi({ reveal: () => new Promise<Response>((resolve) => (answer = resolve)) });

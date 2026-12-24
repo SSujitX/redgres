@@ -246,6 +246,7 @@ export default function AclUsersPage({
   const listAbort = useRef<AbortController | null>(null);
   const toggleAbort = useRef<AbortController | null>(null);
   const revealAbort = useRef<AbortController | null>(null);
+  const connectionAbort = useRef<AbortController | null>(null);
   const rotateAbort = useRef<AbortController | null>(null);
   const editAbort = useRef<AbortController | null>(null);
   const deleteAbort = useRef<AbortController | null>(null);
@@ -335,6 +336,7 @@ export default function AclUsersPage({
       selectionAbort.current?.abort();
       toggleAbort.current?.abort();
       revealAbort.current?.abort();
+      connectionAbort.current?.abort();
       rotateAbort.current?.abort();
       editAbort.current?.abort();
       deleteAbort.current?.abort();
@@ -350,6 +352,7 @@ export default function AclUsersPage({
   /** The connection of the user that was open, and what was said about it. */
   function clearConnection() {
     revealAbort.current?.abort();
+    connectionAbort.current?.abort();
     setConnection(null);
     setConnectionError("");
     setLoadingConnection(false);
@@ -389,15 +392,15 @@ export default function AclUsersPage({
     setLoadingDetail(true);
     setLoadingConnection(true);
     void loadDetail(username, controller);
-    void loadConnection(username, controller);
+    void loadConnection(username);
   }
 
   /** The user that is open stays as it is meanwhile. */
   function loadConnectionAgain() {
-    if (selected && selectionAbort.current) {
+    if (selected) {
       setConnectionError("");
       setLoadingConnection(true);
-      void loadConnection(selected, selectionAbort.current);
+      void loadConnection(selected);
     }
   }
 
@@ -494,7 +497,11 @@ export default function AclUsersPage({
     }
   }
 
-  async function loadConnection(username: string, controller: AbortController) {
+  async function loadConnection(username: string) {
+    // An answer from before a rotation must not replace the one after it.
+    connectionAbort.current?.abort();
+    const controller = new AbortController();
+    connectionAbort.current = controller;
     try {
       const result = await fetchRedisUserConnection(username, { signal: controller.signal });
       if (controller.signal.aborted) {
@@ -815,9 +822,7 @@ export default function AclUsersPage({
         setTicket(shown);
         setTicketRotated(true);
         setNotSaved(result.body.acl_persisted === false ? username : null);
-        if (selectionAbort.current) {
-          void loadConnection(username, selectionAbort.current);
-        }
+        void loadConnection(username);
         return;
       }
       setRotateError(errorMessage(result.body, noAnswer));
