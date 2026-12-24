@@ -344,12 +344,12 @@ export const test = base.extend<ShellFixtures>({
 export function cutByTheBar(part: Locator): Promise<string[]> {
   return part.evaluate((node) => {
     const bar = document.querySelector(".topbar")!.getBoundingClientRect().bottom;
-    return Array.from(document.querySelectorAll(".workspace *"))
-      .filter((item) => !item.contains(node) && item.compareDocumentPosition(node) === Node.DOCUMENT_POSITION_FOLLOWING)
-      .filter((item) => item.checkVisibility({ visibilityProperty: true }) && !item.closest(".visually-hidden, .docs-index"))
-      .map((item) => ({ name: `${item.tagName} ${item.className}`, ...item.getBoundingClientRect().toJSON() }))
-      .filter(({ top, bottom, height }) => height > 0 && top < bar - 0.01 && bottom > bar + 0.01)
-      .map(({ name, top, bottom }) => `${name}: ${top} to ${bottom}, the bar ends at ${bar}`);
+    // The places first: they leave a handful of the thousands of elements for the slow questions.
+    return Array.from(document.querySelectorAll(".workspace *"), (item) => ({ item, box: item.getBoundingClientRect() }))
+      .filter(({ box }) => box.height > 0 && box.top < bar - 0.01 && box.bottom > bar + 0.01)
+      .filter(({ item }) => item.compareDocumentPosition(node) === Node.DOCUMENT_POSITION_FOLLOWING)
+      .filter(({ item }) => item.checkVisibility({ visibilityProperty: true }) && !item.closest(".visually-hidden, .docs-index"))
+      .map(({ item, box }) => `${item.tagName} ${item.className}: ${box.top} to ${box.bottom}, the bar ends at ${bar}`);
   });
 }
 

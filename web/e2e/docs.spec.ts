@@ -41,6 +41,7 @@ test.describe("documentation", () => {
   }
 
   test("the top bar cuts through nothing above what a link leads to", async ({ shellPage: page }) => {
+    test.slow(); // four hundred places, each measured for itself
     for (const width of [360, 1280]) {
       await page.setViewportSize({ width, height: 800 });
       await page.goto("/docs");
