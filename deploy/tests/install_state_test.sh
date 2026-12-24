@@ -601,6 +601,8 @@ t 'an app without its databases is no finished installation' '
   source "${REPO}/scripts/install-summary.sh"; env="${W}/etc/redgres.env"; echo "REDGRES_POSTGRES_HOST=" >"${env}"
   [[ "$(redgres_missing_connections "${env}")" == "REDGRES_POSTGRES_HOST REDGRES_POSTGRES_DATABASE REDGRES_POSTGRES_USER REDGRES_POSTGRES_PASSWORD_FILE REDGRES_REDIS_ADMIN_URL_FILE" ]]
   out="$(redgres_print_missing_connections 1.0.0 "${env}")"
+  # The full installer sets up the password vault, this one does not: say so.
+  grep -q "password vault" <<<"${out}"
   for word in "does NOT run yet" "deploy/install.sh" REDGRES_POSTGRES_HOST= REDGRES_REDIS_ADMIN_URL_FILE= "systemctl enable --now redgres" "create-owner"; do
     [[ "${out}" == *"${word}"* ]] || { echo "not said: ${word}"; exit 1; }
   done

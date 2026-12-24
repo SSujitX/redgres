@@ -1288,6 +1288,8 @@ redgres_print_missing_connections() {
     umask 022; cd && git clone https://github.com/SSujitX/redgres.git && cd redgres && ./deploy/install.sh
 
   You have both? PostgreSQL must accept TLS, and the user must be an administrator.
+  This way has a limit: only the command above sets up the password vault. Without it the console shows
+  your databases, but cannot create or copy one, nor show or change its password.
 
   1. Two files that only Redgres can read. The first holds the password, the second one line
      like redis://default:PASSWORD@127.0.0.1:6379/0 (rediss:// when Redis is on another server):

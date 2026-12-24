@@ -182,7 +182,7 @@ The installer automatically rolls back a failed application symlink/unit deploym
 
 The web process can write to `redgres.env`, so its content never decides whether an update or rollback runs. Settings that keep the service down give way to the last ones that worked, and are kept as `redgres.env.refused` ([OPERATIONS.md](OPERATIONS.md#releaseupdate-procedure)).
 
-The root `install.sh` (application only) ends with an error code as long as Redgres does not answer. Without a connection to PostgreSQL and Redis in `redgres.env` it installs the files, leaves the service off, and prints the missing settings, the command that starts it, and the full-stack command.
+The root `install.sh` (application only) ends with an error code as long as Redgres does not answer. Without a connection to PostgreSQL and Redis in `redgres.env` it installs the files, leaves the service off, and prints the missing settings, the command that starts it, and the full-stack command. It creates no vault, neither `database_console_vault` nor its key: on such a server create, copy, reveal and rotate answer `503`, and the message says so.
 
 **This Partial (OPS-005):** `rollback --non-interactive --dry-run --to VERSION` prints `data_reversal: skipped` and does not switch `current`. Live rollback without `--dry-run` switches `current` to an existing `releases/<VERSION>` and rewrites a target-version-compatible unit; a pre-1.1.9 target receives a service-private `0600` runtime copy derived from the unchanged root-owned credential source. It never reverses PostgreSQL/Redis/vault/credentials/DNS/schema automatically. This Partial is not Complete.
 
