@@ -4,12 +4,6 @@ All notable changes to Redgres will be documented here. The project intends to f
 
 ## Unreleased
 
-### Changed
-
-- The installation of `deploy/install.sh` is one screen now. You choose with the arrow keys, then a bar shows how far it is, counted from what `apt`, `dnf` and Docker really report. Everything else goes to `/var/log/redgres-install.log`. The server is checked before the first question. At the end stands one link that creates your account in the browser. No password is shown any more; those of pgAdmin are in the console.
-- The installation can install the waiting updates of the system first. It never restarts the server.
-- New options: `--yes` takes the recommended answers, `--terminal yes|no`, `--system-update yes|no`, `--verbose` for plain lines. After a failure or Ctrl+C the installer prints one command that goes on with the same answers.
-
 ### Fixed
 
 - `upgrade.sh` completes an installation that was made with an older clone of this repository. Its installer takes the newest program, but not the helpers of the console, and the upgrade then said "Already up to date".
