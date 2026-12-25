@@ -175,6 +175,18 @@ func TestALowWindowShowsTheStepThatWorks(t *testing.T) {
 	}
 }
 
+func TestAHintLosesItsLastSentencesFirst(t *testing.T) {
+	for cols, want := range map[int]string{
+		62: "  You can close this window. The restore goes on.         2s\n",
+		44: "  You can close this window.            2s\n",
+	} {
+		terminal := termtest.New(cols, 10)
+		s, _ := screenOf(t, terminal, modern)
+		s.Draw(func() []string { return []string{s.Hint("You can close this window. The restore goes on.", "2s")} })
+		same(t, terminal.Text(), want)
+	}
+}
+
 func TestWideLettersKeepTheColumns(t *testing.T) {
 	terminal := termtest.New(60, 24)
 	s, _ := screenOf(t, terminal, modern)

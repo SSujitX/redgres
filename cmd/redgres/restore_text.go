@@ -127,6 +127,8 @@ func kindText(kind string) string {
 	switch kind {
 	case "ACL":
 		return "rights on"
+	case "DEFAULT ACL":
+		return "default rights on"
 	case "REDIS USER":
 		return "Redis user"
 	}

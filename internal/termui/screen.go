@@ -303,9 +303,18 @@ func (s *Screen) Steps(steps []Step, frame int, below ...string) []string {
 	return append(lines, below...)
 }
 
-// Hint makes a line for Draw of a dim text and a note at its right end.
+// Hint makes a line for Draw of a dim text and a note at its right end. In a
+// narrow window the text loses its last sentences first.
 func (s *Screen) Hint(text, note string) string {
-	text = s.cut(s.clean(text), s.room()-cells(note)-2)
+	text, space := s.clean(text), s.room()-cells(note)-2
+	for cells(text) > space {
+		end := strings.LastIndex(text, ". ")
+		if end < 0 {
+			break
+		}
+		text = text[:end+1]
+	}
+	text = s.cut(text, space)
 	return margin + s.Dim + pad(text, s.room()-cells(note)) + note + s.Off
 }
 
