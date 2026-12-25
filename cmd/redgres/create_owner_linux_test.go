@@ -54,7 +54,7 @@ func TestCreateOwnerAsRootWritesAsTheService(t *testing.T) {
 		t.Fatalf("the database is %v of %d:%d", info.Mode(), stat.Uid, stat.Gid)
 	}
 	nothingOfRoot(t, path, uid)
-	if err := setOwner(t, "-sqlite-path", path); !errors.Is(err, auth.ErrOwnerExists) || err.Error() != auth.ErrOwnerExists.Error() {
+	if err := setOwner(t, "-sqlite-path", path); !errors.Is(err, auth.ErrOwnerExists) || !strings.HasPrefix(err.Error(), auth.ErrOwnerExists.Error()+" and was not changed") {
 		t.Fatalf("a second owner: %v", err)
 	}
 

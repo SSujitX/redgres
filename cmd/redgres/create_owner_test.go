@@ -90,7 +90,11 @@ func TestCreateOwnerFindsTheStateOfTheInstalledService(t *testing.T) {
 	}
 	first := mustOwnerHash(t, state)
 	err := createOwner([]string{"--generate"})
-	if err == nil || !strings.Contains(err.Error(), "owner already exists and was not changed") || !strings.Contains(err.Error(), "create-owner --generate --replace --sqlite-path "+state) {
+	if err == nil || err.Error() != "owner already exists and was not changed. To give it a new password, add --replace" {
+		t.Errorf("err = %v", err)
+	}
+	// Without quotes a path with a space ends early, and the rest of it must not be lost.
+	if err := createOwner([]string{"--generate", "--replace", "--sqlite-path", state, "backup/redgres.db"}); err == nil || !strings.Contains(err.Error(), "options only") {
 		t.Errorf("err = %v", err)
 	}
 	if mustOwnerHash(t, state) != first {

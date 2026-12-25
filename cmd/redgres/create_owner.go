@@ -39,6 +39,9 @@ func createOwner(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	if fs.NArg() > 0 {
+		return errors.New("create-owner takes options only: redgres create-owner -h")
+	}
 	if *sqlitePath == "" {
 		var err error
 		if *sqlitePath, err = ownerState(); err != nil {
@@ -87,7 +90,7 @@ func createOwner(args []string) error {
 	}
 	stored, err := storeOwner(context.Background(), *sqlitePath, *username, hash, *replace)
 	if errors.Is(err, auth.ErrOwnerExists) {
-		return fmt.Errorf("%w and was not changed. This command gives it a new password: %s", err, newPasswordCommand(*sqlitePath))
+		return fmt.Errorf("%w and was not changed. To give it a new password, add --replace", err)
 	} else if err != nil {
 		return err
 	}
@@ -116,7 +119,7 @@ func ownerState() (string, error) {
 	}
 	path, err := config.InstalledSQLitePath(installedSettings)
 	if err != nil {
-		return "", fmt.Errorf("the settings of Redgres could not be read. Put sudo in front, or give --sqlite-path: %w", err)
+		return "", fmt.Errorf("the place of the account is not known. Put sudo in front, or give --sqlite-path: %w", err)
 	}
 	return path, nil
 }
