@@ -64,6 +64,7 @@ type stateSaid struct {
 	// OldOwner is nil when there is none that this server could use.
 	OldOwner *backupwork.Owner `json:"old_owner,omitempty"`
 	Owner    string            `json:"owner,omitempty"` // the name of the present one
+	Same     bool              `json:"same,omitempty"`  // it is the old one, name and password
 	// Other says that an account is here that must not be replaced.
 	Other bool `json:"other,omitempty"`
 	// NoLog says that the log of the old one was asked for and cannot be read.
@@ -223,10 +224,12 @@ func (w *stateWork) here(events []audit.Event, said *stateSaid) error {
 			return fmt.Errorf("bring the account: %w", err)
 		}
 	}
-	err = db.QueryRow(`SELECT username FROM owners LIMIT 1`).Scan(&said.Owner)
+	var hash string
+	err = db.QueryRow(`SELECT username, password_hash FROM owners LIMIT 1`).Scan(&said.Owner, &hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
+	said.Same = said.OldOwner != nil && *said.OldOwner == backupwork.Owner{Name: said.Owner, Hash: hash}
 	return err
 }
 

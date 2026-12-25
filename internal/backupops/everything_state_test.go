@@ -284,6 +284,30 @@ func TestTheAccountOfBeforeTakesOnlyThePlaceThatRootNamed(t *testing.T) {
 	}
 }
 
+// The name alone does not say that the password of the old server fits.
+func TestTheAccountIsTheOldOneWithItsNameAndItsPassword(t *testing.T) {
+	path, db := controlState(t, "alice")
+	owner, err := auth.GetOwner(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash := string(owner.PasswordHash)
+	for _, tc := range []struct {
+		old  *backupwork.Owner
+		same bool
+	}{
+		{&backupwork.Owner{Name: "alice", Hash: hash}, true},
+		{&backupwork.Owner{Name: "alice", Hash: cheapHash(t)}, false},
+		{&backupwork.Owner{Name: "older", Hash: hash}, false},
+		{nil, false},
+	} {
+		said := stateSaid{OldOwner: tc.old}
+		if err := (&stateWork{Path: path}).here(nil, &said); err != nil || said.Owner != "alice" || said.Same != tc.same {
+			t.Errorf("%+v: %+v, %v", tc.old, said, err)
+		}
+	}
+}
+
 // The child reads a foreign file, so what it says can be the words of whoever made that.
 // Root would compute the hash that it names.
 func TestTheWordsOfTheReaderAreNotBelieved(t *testing.T) {

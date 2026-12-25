@@ -427,11 +427,8 @@ func (j *restoreJob) checkOrder(ctx context.Context, e *everything, _ *chosen) e
 		}
 	}
 	e.Cluster, e.Series, e.Restart = p.cluster, p.RedisChanges, p.RedisChanges
-	if j.run.Parts = nil; !later && e.Order.Owner == nil {
-		why := backupwork.FailedNotStarted // root did not type its password
-		if p.OldOwner == "" {
-			why = backupwork.FailedMissing
-		}
+	j.run.Parts = nil
+	if why := p.withoutAccount(e.Order); why != "" {
 		j.stayBehind(backupwork.StepAccount, why, "")
 	}
 	return nil
