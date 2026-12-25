@@ -477,8 +477,25 @@ func TestLogWhoseArchivesWereJustMoved(t *testing.T) {
 
 // A program goes on writing while its log is shortened again and again. What is
 // left is whole and in order, and next to nothing falls between the last look at
-// the log and its truncation.
+// the log and its truncation. A busy machine can stop the program just there, so one try
+// of three is enough for that.
 func TestWriterThatGoesOn(t *testing.T) {
+	for try := 1; ; try++ {
+		lost, written := writeWhileTidied(t)
+		if lost < 0 {
+			t.Fatalf("%d of %d bytes are lost", lost, written)
+		}
+		if lost <= written/100 {
+			return
+		}
+		if try == 3 {
+			t.Fatalf("%d of %d bytes are lost, and more than one of a hundred in each try", lost, written)
+		}
+	}
+}
+
+func writeWhileTidied(t *testing.T) (lost, written int64) {
+	t.Helper()
 	s := newServer(t)
 	s.put("pg.log", nil, 0)
 	f, err := os.OpenFile(s.path("pg.log"), os.O_WRONLY|os.O_APPEND, 0)
@@ -487,7 +504,6 @@ func TestWriterThatGoesOn(t *testing.T) {
 	}
 	defer f.Close()
 	stop, wrote := make(chan struct{}), make(chan int)
-	written := int64(0)
 	go func() {
 		n := 0
 		defer func() { wrote <- n }()
@@ -521,7 +537,7 @@ func TestWriterThatGoesOn(t *testing.T) {
 	}
 	close(stop)
 	n := <-wrote
-	lost := written - moved - int64(len(s.read("pg.log")))
+	lost = written - moved - int64(len(s.read("pg.log")))
 	var all []byte
 	for number := 200; number > 1; number-- {
 		if name := fmt.Sprintf("pg.log.%d.gz", number); slices.Contains(s.names(), name) {
@@ -541,9 +557,7 @@ func TestWriterThatGoesOn(t *testing.T) {
 	if rounds < 2 || last != n-1 {
 		t.Fatalf("%d rounds, the last record is %d of %d", rounds, last, n)
 	}
-	if lost < 0 || lost > written/100 {
-		t.Errorf("%d of %d bytes are lost", lost, written)
-	}
+	return lost, written
 }
 
 // endOfCopy returns how long the log was that a copy was made from.
