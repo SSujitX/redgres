@@ -1,0 +1,233 @@
+import { apiRequest, loadMessage, type ApiErrorBody, type ApiResult } from "./client";
+
+/** What the restore test said about a backup, or about one database in it. */
+export type BackupTest = "passed" | "failed" | "not_tested" | "running";
+
+export type BackupRun = {
+  id: string;
+  by: string;
+  running: boolean;
+  /** Asked for and not begun yet. */
+  waiting: boolean;
+  step: string;
+  /** Databases. */
+  done: number;
+  total: number;
+  started_at: string | null;
+  ended_at: string | null;
+  failed: string;
+  /** There as soon as the backup is complete, which is before its test ends. */
+  backup_id: string;
+  need_bytes: number;
+  free_bytes: number;
+};
+
+export type RestoreAction = "restore" | "exchange" | "delete";
+export type RestoreWhat = "database" | "redis";
+export type RestoreWay = "beside" | "replace" | "back";
+
+export type RestoreRun = {
+  id: string;
+  action: RestoreAction;
+  what: RestoreWhat;
+  way: string;
+  database: string;
+  kept_id: string;
+  backup_id: string;
+  backup_at: string | null;
+  running: boolean;
+  waiting: boolean;
+  can_stop: boolean;
+  step: string;
+  done: number;
+  total: number;
+  started_at: string | null;
+  ended_at: string | null;
+  failed: string;
+  /** Foreign text that belongs to `failed`: the name of an extension, or a kind of object. */
+  detail: string;
+  need_bytes: number;
+  free_bytes: number;
+  /** The database that has the data of the backup, and the one that was left beside it. */
+  name: string;
+  kept_name: string;
+  keys: number;
+  new_password: boolean;
+  /** At most 50 of what needs more rights than a project has. `left_count` is all of it. */
+  left_out: { kind: string; name: string }[];
+  left_count: number;
+};
+
+export type BackupFile = {
+  id: string;
+  name: string;
+  size_bytes: number;
+  received_bytes: number;
+  state: "sending" | "complete" | "opening" | "failed";
+  done_bytes: number;
+  failed: string;
+  need_bytes: number;
+  free_bytes: number;
+};
+
+export type BackupDatabase = {
+  name: string;
+  size_bytes: number | null;
+  test: BackupTest;
+  /** Why it cannot be restored from this backup, or empty. */
+  restore: string;
+};
+
+export type Backup = {
+  id: string;
+  made_at: string;
+  /** Empty for one from before 1.5.0. */
+  by: "timer" | "owner" | "file" | "";
+  /** Where it was made, when it came from a file. */
+  server: string;
+  /** When one from a file is removed. */
+  until: string | null;
+  size_bytes: number;
+  /** The exact size of the download, or null when there is none. */
+  file_bytes: number | null;
+  test: BackupTest;
+  newest_good: boolean;
+  /** Deleted databases whose last good backup this is. */
+  last_of: string[];
+  databases: BackupDatabase[];
+  missing: { name: string; reason: string }[];
+  outside: { kind: string; name: string }[];
+  redis: { keys: number; users: number } | null;
+};
+
+export type DeletedDatabase = { name: string; backup_id: string; at: string; until: string };
+
+export type Kept = {
+  id: string;
+  what: RestoreWhat;
+  /** `before` was there until a restore took its place, `copy` came from a backup and is not in use. */
+  state: "before" | "copy";
+  name: string;
+  of: string;
+  /** The time of its content. */
+  state_at: string;
+  /** The time of the backup that the present one came from. */
+  present_at: string | null;
+  made_at: string;
+  size_bytes: number;
+  keys: number;
+};
+
+export type Backups = {
+  available: boolean;
+  problem: "" | "app_only" | "off" | "job_missing";
+  keep_days: number;
+  backup: BackupRun | null;
+  usual_seconds: number;
+  /** By the clock of this browser: from when on another one can be made by hand. 0 when it need not wait. */
+  nextFrom: number;
+  restore: RestoreRun | null;
+  file: BackupFile | null;
+  backups: Backup[];
+  deleted: DeletedDatabase[];
+  kept: Kept[];
+  /** Null when nobody can tell how much is free. */
+  room: { free_bytes: number; backups_bytes: number } | null;
+  /** Null when PostgreSQL does not answer. `needed` is empty when no version of its major is known to be safe. */
+  postgres: { version: string; ready: boolean; needed: string } | null;
+  downloaded: { backup_id: string; at: string } | null;
+};
+
+export type BackupsAnswer = { backups: Backups } | { backups: null; error: string };
+
+const missing = "the backups cannot be shown";
+
+export async function fetchBackups(live: boolean, signal?: AbortSignal): Promise<BackupsAnswer> {
+  const result = await apiRequest<Partial<Backups> & { wait_seconds?: number } & ApiErrorBody>(
+    `/api/v1/backups${live ? "?live=1" : ""}`,
+    { signal },
+  );
+  const { status, body } = result;
+  if (status !== 200 || typeof body.available !== "boolean" || !Array.isArray(body.backups)) {
+    return { backups: null, error: loadMessage(result, missing) };
+  }
+  const { wait_seconds: wait = 0, request_id: _id, error: _error, ...rest } = body;
+  return { backups: { ...(rest as Backups), nextFrom: wait > 0 ? Date.now() + wait * 1000 : 0 } };
+}
+
+export type Accepted = { id?: string } & ApiErrorBody;
+
+function post<T>(path: string, body: object, csrf: string): Promise<ApiResult<T & ApiErrorBody>> {
+  return apiRequest(`/api/v1/backups/${path}`, { method: "POST", csrf, body: JSON.stringify(body) });
+}
+
+export function runBackup(csrf: string) {
+  return post<Accepted>("run", {}, csrf);
+}
+
+/** Ends the backup or the restore with this ID. */
+export function stopRun(id: string, csrf: string) {
+  return post<Accepted>("stop", { id }, csrf);
+}
+
+export type RestoreRequest =
+  | { backup_id: string; what: "database"; database: string; way: RestoreWay }
+  | { backup_id: string; what: "redis"; way: "replace" };
+
+export function restoreBackup(request: RestoreRequest, ownerPassword: string, csrf: string) {
+  return post<Accepted>("restore", { ...request, owner_password: ownerPassword }, csrf);
+}
+
+/** What was kept and what is in use change places. */
+export function exchangeKept(id: string, ownerPassword: string, csrf: string) {
+  return post<Accepted>(`kept/${id}/exchange`, { owner_password: ownerPassword }, csrf);
+}
+
+export function deleteKept(id: string, nameConfirmation: string, ownerPassword: string, csrf: string) {
+  return post<Accepted>(`kept/${id}/delete`, { name_confirmation: nameConfirmation, owner_password: ownerPassword }, csrf);
+}
+
+/** `lastOf` repeats what the page showed, so that nothing more goes than the owner read. */
+export function deleteBackup(id: string, lastOf: string[], ownerPassword: string, csrf: string) {
+  return post<Accepted>(`${id}/delete`, { owner_password: ownerPassword, last_of: lastOf }, csrf);
+}
+
+export type DownloadTicket = { ticket?: string; name?: string; size_bytes?: number } & ApiErrorBody;
+
+export function askForFile(id: string, filePassword: string, ownerPassword: string, csrf: string) {
+  return post<DownloadTicket>(`${id}/download`, { file_password: filePassword, owner_password: ownerPassword }, csrf);
+}
+
+/** Works once, for a minute and in this session. */
+export function downloadPath(ticket: string): string {
+  return `/api/v1/backups/download/${encodeURIComponent(ticket)}`;
+}
+
+export type FilePlace = { id?: string; received_bytes?: number; piece_bytes?: number } & ApiErrorBody;
+
+/** Begins to send a file, or goes on with the one of the same name and size. */
+export function beginFile(file: { name: string; size: number }, csrf: string, signal?: AbortSignal) {
+  return apiRequest<FilePlace>("/api/v1/backups/file", {
+    method: "POST",
+    csrf,
+    signal,
+    body: JSON.stringify({ name: file.name, size_bytes: file.size }),
+  });
+}
+
+export function sendPiece(id: string, offset: number, piece: ArrayBuffer, csrf: string, signal?: AbortSignal) {
+  return apiRequest<FilePlace>(`/api/v1/backups/file/${id}?offset=${offset}`, { method: "PUT", csrf, signal, body: piece });
+}
+
+export function forgetFile(id: string, csrf: string) {
+  return apiRequest<ApiErrorBody>(`/api/v1/backups/file/${id}`, { method: "DELETE", csrf });
+}
+
+export function openFile(id: string, filePassword: string, ownerPassword: string, csrf: string, signal?: AbortSignal) {
+  return apiRequest<ApiErrorBody>(`/api/v1/backups/file/${id}/open`, {
+    method: "POST",
+    csrf,
+    signal,
+    body: JSON.stringify({ file_password: filePassword, owner_password: ownerPassword }),
+  });
+}

@@ -59,6 +59,18 @@
   overflow-wrap: anywhere;
 }
 
+/* Where a database came from that a restore left behind. */
+.browse-row-kept {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.browse-below {
+  margin-top: var(--space-5);
+}
+
 .browse-row-about {
   grid-area: about;
   min-width: 0;

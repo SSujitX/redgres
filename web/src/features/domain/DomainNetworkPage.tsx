@@ -18,13 +18,14 @@ import {
   type DomainStatusPayload,
 } from "../../api/domain";
 import { loadMessage } from "../../api/client";
+import Choice from "../../components/Choice";
 import Dialog from "../../components/Dialog";
 import Icon from "../../components/icons";
 import LoadProblem from "../../components/LoadProblem";
 import NameField from "../../components/NameField";
 import ServiceLead from "../../components/ServiceRow";
 import { isPrivateConnection } from "../../connection";
-import { Choice, DomainEndpointField, Step, type StepState } from "./DomainParts";
+import { DomainEndpointField, Step, type StepState } from "./DomainParts";
 import { DOMAIN_ENDPOINTS, type DomainEndpointDef } from "./endpoints";
 import { displayText } from "../../text/displayText";
 import type { OAuthResult } from "../../components/shell/AppShell";

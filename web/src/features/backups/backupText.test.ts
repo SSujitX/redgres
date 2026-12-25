@@ -1,0 +1,176 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { backup, backupRun, backups, backupsNow, calmBackups, nightRun } from "../../../e2e/backups-data";
+import type { Backups } from "../../api/backups";
+import {
+  backupEnd,
+  backupStep,
+  bestToTake,
+  contentsOf,
+  dayOf,
+  freeName,
+  isAllSaved,
+  moment,
+  momentIn,
+  originOf,
+  restoreReason,
+  roomText,
+  takenWith,
+  testOf,
+  warningOf,
+  type Phrase,
+} from "./backupText";
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: new Date(backupsNow) });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const plain = (text: Phrase) =>
+  (typeof text === "string" ? text : text.map((part) => (typeof part === "string" ? part : part.join(" and "))).join("")).replaceAll("\u00a0", " ");
+const [last, , failed] = backups;
+const calm: Backups = { ...calmBackups, file: null, nextFrom: 0 };
+
+it("names a time by its day, in UTC", () => {
+  expect(plain(moment("2026-12-25T02:41:07Z"))).toBe("Today, 02:41 UTC");
+  expect(plain(moment("2026-12-24T23:59:59Z"))).toBe("Yesterday, 23:59 UTC");
+  expect(plain(moment("2026-12-22T02:44:01Z"))).toBe("22 Dec, 02:44 UTC");
+  expect(plain(moment("2025-12-25T02:41:07Z"))).toBe("25 Dec 2025, 02:41 UTC");
+  expect(plain(momentIn("2026-12-25T02:41:07Z"))).toBe("today, 02:41 UTC");
+  expect(plain(momentIn("2026-12-22T02:44:01Z"))).toBe("22 Dec, 02:44 UTC");
+  expect(dayOf("2027-01-21T02:44:01Z")).toBe("21 Jan 2027");
+  expect(moment("nonsense")).toBe("nonsense");
+});
+
+it("says what a backup holds, where it came from and what its test said", () => {
+  expect(contentsOf(last)).toBe("12 databases and Redis");
+  expect(contentsOf({ databases: last.databases.slice(0, 1), redis: null })).toBe("1 database");
+  expect(backups.map(originOf)).toEqual([
+    "Every night",
+    "Made by hand",
+    "Every night",
+    "Every night",
+    "Every night",
+    "From your computer, made on db1. Stays until 30 Dec",
+    "Made before 1.5.0, single databases only",
+  ]);
+  // Nobody knows yet who made the one that is being tested.
+  expect(originOf(backup(8, backupsNow, { by: "", test: "running" }))).toBe("");
+  expect(testOf(last)).toEqual({ text: "Passed", mark: "good" });
+  expect(testOf(failed)).toEqual({ text: "Failed for 1 database", mark: "bad" });
+  expect(testOf(backup(8, backupsNow, { test: "failed", databases: [], missing: [{ name: "crm", reason: "restore_failed" }] })).text).toBe("Failed for 1 database");
+  expect(testOf(backup(8, backupsNow, { test: "not_tested" })).mark).toBe("unknown");
+});
+
+it("says each step in words, and counts only where the server counts", () => {
+  const at = (step: string, more = {}) => backupStep({ ...backupRun, step, ...more }, undefined);
+  expect(at("databases")).toBe("Saving the databases, 3 of 12.");
+  expect(at("databases", { total: 0 })).toBe("Saving the databases.");
+  expect(at("testing")).toBe("Testing that it can be restored, 3 of 12.");
+  expect(backupStep({ ...backupRun, step: "testing" }, last)).toBe("Testing that it can be restored, 3 of 12. You can download it already.");
+  expect(at("", { running: false, waiting: true })).toBe("The server begins within some seconds.");
+  expect(at("waiting")).toBe("Waiting until the server is done with something else.");
+});
+
+it("tells a backup that is there from one that is not", () => {
+  const end = (more: object, list = backups) => {
+    const { title, ...rest } = backupEnd({ ...nightRun, ...more }, list);
+    return { ...rest, title: plain(title) };
+  };
+  expect(end({}).title).toBe("The backup is done and passed its test.");
+  expect(end({ failed: "off_host_failed" })).toMatchObject({ kind: "partly", title: "The backup is done, but it was not copied off this server." });
+  expect(end({ failed: "retention_failed" }).kind).toBe("partly");
+  expect(end({ failed: "cancelled", backup_id: "" })).toMatchObject({ kind: "stopped", title: "The backup was stopped. Nothing was kept of it." });
+  expect(end({ failed: "cancelled" }).title).toContain("It is in the list");
+  expect(end({ failed: "postgres_backup_failed" }, [{ ...last, missing: [{ name: "blog", reason: "no_connections" }] }])).toMatchObject({
+    kind: "partly",
+    title: "The backup is done, but without blog.",
+    reason: { text: "It accepts no connections." },
+  });
+  expect(end({ failed: "restore_test_failed", backup_id: failed.id }).title).toBe("The backup is done, but the restore test failed for crm.");
+  const full = end({ failed: "disk_full", backup_id: "", need_bytes: 9 * 1024 ** 3, free_bytes: 4 * 1024 ** 3 });
+  expect(full).toMatchObject({ kind: "failed", title: "The backup did not work, and the older ones are still there." });
+  expect(plain(full.reason?.text ?? "")).toBe("The disk is full: 9 GB are needed, 4 GB are free.");
+  expect(end({ failed: "something new", backup_id: "" }, []).title).toBe("The backup did not work.");
+});
+
+it("has words for every code of the contract", () => {
+  const unknown = restoreReason("something new");
+  for (const code of [
+    "busy no_space postgres_too_old redis_too_old backup_missing backup_damaged not_allowed old_backup name_taken too_many_kept",
+    "extension_missing dump_refused rows_differ redis_failed redis_memory kept_missing postgres_unavailable interrupted not_started",
+  ].flatMap((line) => line.split(" "))) {
+    expect(restoreReason(code).text, code).not.toBe(unknown.text);
+  }
+  expect(restoreReason("extension_missing", { detail: "postgis" }).text).toBe("It needs the extension postgis, which is not installed on this server.");
+  expect(plain(roomText(1024 ** 3, 2.5 * 1024 ** 3))).toBe("1 GB is needed, 2.5 GB are free.");
+});
+
+it("makes the same names as the server", () => {
+  expect(freeName("storefront", "from", "2026-12-25T02:41:07Z", [])).toBe("storefront_from_20261225");
+  expect(freeName("storefront", "before", "2026-12-25T02:41:07Z", ["storefront_before_20261225", "storefront_before_20261225_2"])).toBe(
+    "storefront_before_20261225_3",
+  );
+  const long = freeName("ü".repeat(31), "from", "2026-12-25T02:41:07Z", []);
+  expect(new TextEncoder().encode(long).length).toBeLessThanOrEqual(63);
+  expect(long).toBe(`${"ü".repeat(24)}_from_20261225`);
+});
+
+it("shows one warning, the most serious first", () => {
+  const of = (more: Partial<Backups>, told = false, overdue = false) => plain(warningOf({ ...calm, ...more }, told, overdue)?.text ?? "");
+  expect(of({})).toBe("");
+  const broken = { backup: { ...nightRun, failed: "redis_unavailable", backup_id: "" } };
+  const stale = { backups: [backup(1, "2026-12-22T14:00:00Z")], postgres: { version: "18.6", ready: false, needed: "18.7" } };
+  expect(of({ ...broken, ...stale })).toBe("The last backup did not work. Redis did not answer. The older ones are still there.");
+  // Its own panel says it while that is news.
+  expect(of(broken, true)).toBe("");
+  expect(of(stale)).toBe("There is no backup from the last 3 days.");
+  const without = { ...last, databases: last.databases.slice(1), missing: [{ name: "analytics", reason: "dump_failed" }] };
+  expect(of({ backups: [without, ...backups.slice(1)] })).toBe(
+    "The last backup is without analytics: it could not be saved. Its last good backup is from yesterday, 16:20 UTC.",
+  );
+  expect(of({ backups: [without] })).toContain("There is no good backup of it.");
+  expect(of({ backups: [failed] })).toBe("The restore test failed for crm. Do not rely on this backup of it.");
+  expect(of({ postgres: stale.postgres })).toBe(
+    "PostgreSQL 18.6 cannot restore safely. Update it to 18.7 now, so that it is ready when you need it.",
+  );
+  expect(of({ postgres: { version: "19.1", ready: false, needed: "" } })).toBe("Redgres cannot restore databases into PostgreSQL 19.1.");
+  expect(of({ postgres: null })).toBe("PostgreSQL does not answer, so no database can be restored right now. This page keeps asking.");
+  expect(of({ room: { free_bytes: 1024 ** 3, backups_bytes: 0 } })).toBe("The last backup took 1.2 GB, and only 1 GB is free. The next one may not fit.");
+  expect(of({ room: null })).toBe("");
+  // A new server has none yet, and an old one should.
+  expect(of({ backup: null, backups: [] })).toBe("");
+  expect(of({ backup: null, backups: [] }, false, true)).toBe("No backup was ever made, although one is due every night.");
+  // An old file that was opened here is no reason to worry.
+  expect(of({ backups: [last, backup(6, "2026-12-01T00:00:00Z", { by: "file", test: "failed" })] })).toBe("");
+});
+
+it("claims that everything is saved only as long as that is true", () => {
+  const saved = (more: Partial<Backups>, overdue = false) => isAllSaved({ ...calm, ...more }, overdue);
+  expect(saved({})).toBe(true);
+  expect(saved({ backup: { ...nightRun, failed: "disk_full", backup_id: "" } })).toBe(false);
+  expect(saved({ backup: { ...nightRun, failed: "cancelled", backup_id: "" } })).toBe(true);
+  expect(saved({ backups: [backup(1, "2026-12-22T14:00:00Z")] })).toBe(false);
+  expect(saved({ backups: [failed] })).toBe(false);
+  expect(saved({ backups: [{ ...last, missing: [{ name: "blog", reason: "dump_failed" }] }] })).toBe(false);
+  expect(saved({ backup: null, backups: [] })).toBe(true);
+  expect(saved({ backup: null, backups: [] }, true)).toBe(false);
+});
+
+it("offers the newest good backup to take away, and else the newest that has a file", () => {
+  const bad = backup(8, backupsNow, { test: "failed" });
+  const none = backup(9, backupsNow, { file_bytes: null });
+  expect(bestToTake([none, bad, ...backups])).toBe(last);
+  expect(bestToTake([none, bad, backups[3]])).toBe(bad);
+  expect(bestToTake([none])).toBeUndefined();
+});
+
+it("knows whether the newest backup was taken away with a database in it, whatever day it is", () => {
+  const taken = (id: string, database = "storefront", at = "2026-12-24T23:59:00Z") => takenWith(database, { ...calm, downloaded: { backup_id: id, at } });
+  expect(taken(last.id)).toBe(last);
+  expect(taken(backups[1].id)).toBeUndefined();
+  expect(taken(last.id, "metrics")).toBeUndefined();
+  expect(takenWith("storefront", { ...calm, downloaded: null })).toBeUndefined();
+  expect(takenWith("storefront", { ...calm, backups: [], downloaded: null })).toBeUndefined();
+});

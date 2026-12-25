@@ -13,6 +13,7 @@ import LoadProblem from "../../components/LoadProblem";
 import RecentAudit, { RecentAuditSkeleton } from "../../components/RecentAudit";
 import { ServiceMarkIcon } from "../../components/ServiceRow";
 import { indexById, presentation, SERVICES, StateText, type Tone } from "../../components/serviceStatus";
+import BackupLine from "../backups/BackupLine";
 import ServerLine from "../server/ServerLine";
 import ExpertToolsSection from "../system/ExpertToolsSection";
 import {
@@ -208,6 +209,7 @@ export default function OverviewPage({
         </p>
       ) : null}
       {statusError ? <LoadProblem text={statusError} onRetry={refresh} /> : null}
+      {onNavigate ? <BackupLine asked={serverAsked} onNavigate={onNavigate} /> : null}
       {waiting ? (
         <p className="visually-hidden" role="status">
           Loading component status.

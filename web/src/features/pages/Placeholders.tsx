@@ -1,10 +1,10 @@
 import type { ExpertToolsStatus, ToolLinks } from "../../api/auth";
 import type { OAuthResult } from "../../components/shell/AppShell";
-import type { HealthView } from "../../components/shell/HealthReader";
 import type { PagePart, SectionId, SettingsPart, UpdatesPart } from "../../nav";
 import type { PageId } from "../../route";
 import ApiPage from "../api/ApiPage";
 import AuditPage from "../audit/AuditPage";
+import BackupsPage from "../backups/BackupsPage";
 import DocsPage from "../docs/DocsPage";
 import DomainNetworkPage from "../domain/DomainNetworkPage";
 import LogsPage from "../logs/LogsPage";
@@ -17,7 +17,6 @@ import StatsPage from "../server/StatsPage";
 import UpdatesPage from "../server/UpdatesPage";
 import SettingsPage from "../settings/SettingsPage";
 import ExpertToolsPage from "../system/ExpertToolsPage";
-import SystemPage from "../system/SystemPage";
 import TerminalPage from "../terminal/TerminalPage";
 
 type PageProps = {
@@ -27,9 +26,6 @@ type PageProps = {
   toolLinks?: ToolLinks;
   expertTools?: ExpertToolsStatus;
   oauthResult?: OAuthResult | null;
-  health: HealthView;
-  /** The owner asks for the health of the server. */
-  onReadHealth: () => void;
   /** A page saw a service stop or come back, or did something to one. */
   onServicesChanged: () => void;
   focusUsername?: string | null;
@@ -43,6 +39,7 @@ type PageProps = {
   focusPlace?: string | null;
   focusNonce?: number;
   onSelectArticle?: (id: string, place?: string) => void;
+  onSelectDatabase?: (name: string) => void;
   onBackToDocs?: () => void;
   onNavigate?: (id: SectionId) => void;
   /** The part of a page to show first, when another page led there. */
@@ -60,8 +57,6 @@ export function SectionPage({
   toolLinks = {},
   expertTools = {},
   oauthResult = null,
-  health,
-  onReadHealth,
   onServicesChanged,
   focusUsername = null,
   onOpenedUser,
@@ -72,6 +67,7 @@ export function SectionPage({
   focusPlace = null,
   focusNonce = 0,
   onSelectArticle = () => {},
+  onSelectDatabase = () => {},
   onBackToDocs = () => {},
   onNavigate = () => {},
   shownPart = null,
@@ -109,8 +105,16 @@ export function SectionPage({
     return <PresetsPage />;
   }
 
-  if (section === "system") {
-    return <SystemPage health={health} onRead={onReadHealth} onOpenSettings={onOpenSettings} onSelectArticle={onSelectArticle} />;
+  if (section === "backups") {
+    return (
+      <BackupsPage
+        csrf={csrf}
+        onNavigate={onNavigate}
+        onOpenUpdates={onOpenUpdates}
+        onSelectArticle={onSelectArticle}
+        onSelectDatabase={onSelectDatabase}
+      />
+    );
   }
 
   if (section === "stats") {
@@ -119,6 +123,7 @@ export function SectionPage({
         csrf={csrf}
         onServicesChanged={onServicesChanged}
         onNavigate={onNavigate}
+        onOpenSettings={onOpenSettings}
         onOpenUpdates={onOpenUpdates}
         onSelectArticle={onSelectArticle}
       />

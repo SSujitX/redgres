@@ -15,6 +15,12 @@ describe("page paths", () => {
     }
   });
 
+  it("leads the old address of the backups to their page", () => {
+    expect(pageFromPath("/system")).toBe("backups");
+    expect(pageFromPath("/system/")).toBe("backups");
+    expect(pagePath("backups")).toBe("/backups");
+  });
+
   it("opens Overview for unknown paths and never reads a resource name", () => {
     expect(pageFromPath("/nope")).toBe("overview");
     expect(pageFromPath("/postgres/project_a")).toBe("overview");

@@ -349,7 +349,7 @@
   bottom: 0;
 }
 
-/* A shell is open and stays open while another page is shown. */
+/* A shell that stays open, or a file on its way, while another page is shown. */
 .nav-item-mark {
   width: 8px;
   height: 8px;

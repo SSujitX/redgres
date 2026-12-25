@@ -29,6 +29,11 @@
 - **System updates** — updates of the packages of the operating system, PostgreSQL, PgBouncer and Docker included. An **upgrade** is always the one of Redgres itself.
 - **Look** — finding out what could be updated or removed. It changes nothing on the server but its lists of packages.
 - **Plan** — the exact versions and files that the last look found. An update or a clean-up names it; if the server has changed since, nothing happens.
+- **Backup** — everything Redgres needs to bring the databases with their users and passwords, Redis and its own records back, saved at one moment on this server. Redgres makes one every night and tests that it can be restored.
+- **Backup file** — a backup to take away: one file, locked with a password of its own that Redgres does not keep, and openable without Redgres ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md)).
+- **Restore test** — restoring a backup into a closed copy of PostgreSQL and counting what is there. It touches nothing that runs.
+- **Restore beside, in place** — make a copy of one database that no application uses, or let it take the place of the present one. The present one is then kept.
+- **Kept database** — the one from before a restore, or a copy from a backup. Only the owner deletes it.
 - **Clean-up** — removing what can be fetched again or what nobody reads: downloaded packages, unused packages, old images, crash reports. On Live stats it is **Free up space**, which can also give back the memory that holds copies of files. Never databases, backups, logs or settings.
 - **Log source** — one log the console can show, from the fixed list in [API.md](API.md).
 - **API key** — a secret that lets a script or an AI assistant use the API instead of the owner's session, with chosen capabilities and an end ([ADR-017](decisions/ADR-017-api-keys-and-mcp.md)). Not the Cloudflare API token, and not a Redis key.

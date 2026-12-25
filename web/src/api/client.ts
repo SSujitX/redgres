@@ -119,7 +119,7 @@ export async function apiRequest<T>(
   const headers = new Headers(init.headers);
   headers.set("Accept", "application/json");
   if (init.body != null) {
-    headers.set("Content-Type", "application/json");
+    headers.set("Content-Type", typeof init.body === "string" ? "application/json" : "application/octet-stream");
   }
   if (init.csrf) {
     headers.set("X-CSRF-Token", init.csrf);

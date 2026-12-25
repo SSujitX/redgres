@@ -442,6 +442,12 @@
   border-radius: 3px;
 }
 
+.disks-logs {
+  margin-top: var(--space-3);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
 .this-server dl {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1100,6 +1106,7 @@
   align-items: flex-start;
   gap: 10px;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 /* As tall as a line, so it stands beside the first one. */
@@ -1117,6 +1124,7 @@
 }
 
 .care-run-time {
+  flex: none;
   margin-left: auto;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -1131,6 +1139,7 @@
   max-width: 76ch;
   margin-top: 2px;
   color: var(--ink-soft);
+  overflow-wrap: anywhere;
 }
 
 .care-run > .copy-command {

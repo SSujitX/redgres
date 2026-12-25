@@ -26,7 +26,7 @@ func TestGateRequiresLaunch(t *testing.T) {
 
 	denied := httptest.NewRecorder()
 	gate.ServeHTTP(denied, httptest.NewRequest(http.MethodGet, "/", nil))
-	if denied.Code != http.StatusSeeOther || denied.Header().Get("Location") != "https://console.example.com/system" {
+	if denied.Code != http.StatusSeeOther || denied.Header().Get("Location") != "https://console.example.com/" {
 		t.Fatalf("deny = %d %s", denied.Code, denied.Header().Get("Location"))
 	}
 
@@ -106,7 +106,7 @@ func TestGateDenyFollowsLiveOrigin(t *testing.T) {
 	origin.Set("https://console.redgres.com")
 	again := httptest.NewRecorder()
 	gate.ServeHTTP(again, httptest.NewRequest(http.MethodGet, "/", nil))
-	if again.Code != http.StatusSeeOther || again.Header().Get("Location") != "https://console.redgres.com/system" {
+	if again.Code != http.StatusSeeOther || again.Header().Get("Location") != "https://console.redgres.com/" {
 		t.Fatalf("live origin deny = %d %s", again.Code, again.Header().Get("Location"))
 	}
 }

@@ -127,7 +127,7 @@ func (s *Server) endpoints() []endpoint {
 				{"before", false, text("Position from an earlier answer")},
 				{"after", false, text("Position from an earlier answer")},
 			}},
-		{method: "GET", path: "/api/v1/audit", handler: s.handleAuditEvents, keys: true, tool: "redgres_audit_log", effect: effectRead, capabilities: []string{"audit.read"},
+		{method: "GET", path: "/api/v1/audit", handler: s.handleAuditEvents, keys: true, tool: "redgres_audit_log", effect: effectRead, capabilities: []string{"audit.read"}, isUse: notLive,
 			summary: "Who did what in Redgres, newest first", answer: answers[auditEventsBody](),
 			query: []queryParam{
 				{"limit", false, number("Events", 1, audit.MaxListLimit)},
