@@ -194,6 +194,18 @@ A database that is missing here, or has the kind `postgres.database.unverified`,
 
 ### 8.2 Restore one PostgreSQL database
 
+The page **Backups** does this without the commands below, through a root job (`internal/backupops/restore_*.go`, [ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md) points 12 to 17). The warning above does not hold for it: no code from the dump gets the rights of the superuser, or those of the project.
+
+- It needs PostgreSQL 18.7 or 17.12, and on the disk of the data directory the size of the database, `max_wal_size` and 2 GiB. When less than 1 GiB is left while it works, it ends and takes back what it made.
+- `pg_restore` runs in the sandbox of section 4. It signs in as `redgres_restore_<8 hex digits>`, a login that is a member of nothing and owns an empty database of the same name. A first run without rows shows what such a login cannot restore. That is left out and named: event triggers, subscriptions, functions in C and a few more kinds. When anything else fails, nothing is restored.
+- The rows of each table are counted against the inventory. Only then does the database go to the project and get its name, together with its settings, grants, default rights, comment and limits.
+- To put it in the place of the present one, it pauses the pool of PgBouncer, ends the sessions and renames both databases in one transaction. The present one stays as `shop_before_<date>`: it belongs to `redgres_admin`, and no application gets in.
+- Before every change the job writes down what it is about to do, in `/var/lib/redgres-backup/private/journal.json`. After a power cut the next start of the server finishes that or takes it back, by name and OID. While this file is there, do not rename or drop databases by hand.
+
+`/var/lib/redgres-backup/kept.json` lists the databases that restores left beside a project. One that you drop or rename by hand leaves the list with the next restore.
+
+By hand, when Redgres does not run or PostgreSQL is older:
+
 This keeps the damaged database under another name until you are satisfied. Replace `shop` and the file name with the values from 8.1.
 
 ```bash
