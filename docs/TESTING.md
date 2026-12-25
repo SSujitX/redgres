@@ -127,6 +127,7 @@ The live tests in `./integration` skip without their variables, and accept addre
 | `REDGRES_TEST_PGBOUNCER_PORT` | the admin console of PgBouncer and its line in `/status` |
 | `REDGRES_TEST_TLS_POSTGRES_PORT`, `_CA`; `REDGRES_TEST_TLS_REDIS_URL_FILE` | TLS with a known and an unknown certificate |
 | `REDGRES_TEST_BACKUP_HOST=disposable` | `TestLiveBackupOfAHostileDatabase` in `internal/backupops`: a real backup with its restore test, after the owner of a database changed every default that could stop it. Root on a throwaway Ubuntu with PostgreSQL from apt.postgresql.org in the cluster of `/etc/redgres/tls-targets`, and the users `redgres` and `redgres-restore` |
+| `REDGRES_TEST_REDIS_RESTORE=disposable` | `TestLiveRedis…` in `internal/backupops`: a dump comes back in containers of `redis:8.2.9` and `redis:8.8.2`, from one to the other as well, with every kind of data; what is refused; and a power cut after each step or a kill at each call of Docker, after which Redis has the old data or the new, never less. Root on a throwaway system with `/usr/bin/docker`, which one test replaces for a while, and an engine that nobody else needs |
 
 Playwright (`web/e2e`, Chromium) answers the calls of the API itself, so it needs no server: every page at the documented sizes and at 200% zoom, keyboard and focus, dialogs, credentials that are not stored, and the workflows of data, settings, updates, terminal and domain. The one exception, against a real server, is under [Deployment tests](#deployment-tests).
 
