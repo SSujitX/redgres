@@ -115,7 +115,10 @@ var (
 // checkRDB has the program that comes with this Redis read the whole dump.
 func (r *redisRestorer) checkRDB(ctx context.Context, rdb *os.File, dump *checkedDump) error {
 	sum := sha256.New()
-	dumped := io.TeeReader(contextReader{ctx, io.NewSectionReader(rdb, 0, dump.size)}, sum)
+	dumped := func() io.Reader {
+		sum.Reset()
+		return io.TeeReader(contextReader{ctx, io.NewSectionReader(rdb, 0, dump.size)}, sum)
+	}
 	var out tailBuffer
 	// It holds one key at a time, and one key can be nearly everything.
 	err := r.run(ctx, dumped, &out, []string{"--read-only", "--memory=" + strconv.FormatInt(dump.used+256<<20, 10), "--entrypoint=redis-check-rdb"}, "/dev/stdin")
@@ -372,8 +375,12 @@ func (r *redisRestorer) fill(ctx context.Context, rdb *os.File, users string) er
 	}()
 	defer reader.Close()
 	if _, err := docker(ctx, reader, "cp", "-", r.container+":/data"); err != nil {
-		if ctx.Err() != nil {
+		var known *restoreError
+		switch {
+		case ctx.Err() != nil:
 			return ctx.Err()
+		case errors.As(err, &known): // from the other end of the pipe
+			return known
 		}
 		return failedf(backupwork.FailedRedis, "copy the dump into Redis: %w", err)
 	}
@@ -549,21 +556,35 @@ func (r *redisRestorer) box(ctx context.Context, script string, args ...string) 
 
 // run starts the image of Redis once, locked in, with one name for all. So whatever a
 // killed job left running ends before the next one begins.
-func (r *redisRestorer) run(ctx context.Context, stdin io.Reader, stdout io.Writer, options []string, args ...string) error {
+func (r *redisRestorer) run(ctx context.Context, stdin func() io.Reader, stdout io.Writer, options []string, args ...string) error {
 	_, _, image, err := r.inspect(ctx)
 	if err != nil {
 		return err
 	}
 	name := r.container + "-restore"
-	_, _ = docker(ctx, nil, "rm", "--force", name)
 	all := []string{"run", "--rm", "--name=" + name, "--pull=never", "--network=none", "--cap-drop=ALL", "--security-opt=no-new-privileges",
 		"--pids-limit=64", "--oom-score-adj=1000", "--log-driver=none", "--user=" + strconv.Itoa(redisUID) + ":" + strconv.Itoa(redisUID)}
 	if stdin != nil {
 		all = append(all, "--interactive")
 	}
-	command := tool{path: dockerBinary, stdin: stdin, stdout: stdout, clean: stdin == nil}
-	command.args = slices.Concat(all, options, []string{image}, args)
-	return command.run(ctx)
+	for try := 1; ; try++ {
+		_, _ = docker(ctx, nil, "rm", "--force", name)
+		command := tool{path: dockerBinary, stdout: stdout, clean: stdin == nil, args: slices.Concat(all, options, []string{image}, args)}
+		if stdin != nil {
+			command.stdin = stdin()
+		}
+		// 125 is from Docker, and nothing was started: it may still have been making
+		// the container that a killed job had asked for.
+		err := command.run(ctx)
+		if err == nil || try == 5 || !strings.Contains(err.Error(), "exit status 125") {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
 }
 
 var errSignIn = errors.New("Redis does not accept its administrator")
