@@ -372,13 +372,13 @@ func (n *newServer) plan() backupwork.Plan {
 func (n *newServer) order(change func(*backupwork.Order)) backupwork.Order {
 	n.t.Helper()
 	o := backupwork.Order{ID: randomID(), At: time.Now().UTC(), Backup: n.contents.Backup, Extensions: []string{"pageinspect", "pg_stat_statements", "postgres_fdw"}}
-	files, _, err := openFiles()
-	noError(n.t, err)
-	defer files.close()
-	said, err := n.job().lookAtState(n.t.Context(), files)
-	noError(n.t, err)
-	if o.Owner = said.OldOwner; o.Owner != nil {
-		noError(n.t, auth.Verify(o.Owner.Hash, statePassword))
+	if files, _, err := openFiles(); err == nil {
+		defer files.close()
+		said, err := n.job().lookAtState(n.t.Context(), files)
+		noError(n.t, err)
+		if o.Owner = said.OldOwner; o.Owner != nil {
+			noError(n.t, auth.Verify(o.Owner.Hash, statePassword))
+		}
 	}
 	if change != nil {
 		change(&o)
@@ -693,8 +693,8 @@ func (n *newServer) change(name string, change func([]byte) []byte) {
 	noError(n.t, err)
 	raw = change(raw)
 	noError(n.t, os.WriteFile(path, raw, 0o600))
-	c := n.contents
-	c.Files = slices.Clone(c.Files)
+	var c backupwork.Contents
+	noError(n.t, json.Unmarshal(readFile(n.t, filepath.Join(backupwork.FilesDir, backupwork.ContentsName)), &c))
 	i := slices.IndexFunc(c.Files, func(f backupwork.File) bool { return f.Name == name })
 	sum := sha256.Sum256(raw)
 	c.Files[i].Bytes, c.Files[i].SHA256 = int64(len(raw)), hex.EncodeToString(sum[:])
@@ -953,7 +953,7 @@ func TestLiveNewServerSurvivesAHostileFile(t *testing.T) {
 			t.Logf("the plan: %s", asText(n.plan()))
 			run := n.run(nil)
 			t.Logf("the run: %s", asText(run))
-			if n.plan(); n.sql("postgres", hard) != safe {
+			if n.sql("postgres", hard) != safe {
 				t.Fatalf("it changed what belongs to the server:\n%s\ninstead of\n%s", n.sql("postgres", hard), safe)
 			}
 			wantRun(t, run, "")

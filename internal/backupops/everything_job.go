@@ -451,10 +451,11 @@ func (j *restoreJob) closeEverything(e *everything) error {
 			e.Whole, e.All = true, nil
 		}
 		for _, one := range j.run.Databases {
-			if i := slices.IndexFunc(e.All, func(o backupwork.Outcome) bool { return o.Name == one.Name }); i >= 0 {
-				e.All[i] = one
-			} else {
+			i := slices.IndexFunc(e.All, func(o backupwork.Outcome) bool { return o.Name == one.Name })
+			if i < 0 {
 				e.All = append(e.All, one)
+			} else if one.Failed != backupwork.FailedName { // one that is here did not come again
+				e.All[i] = one
 			}
 		}
 	}
