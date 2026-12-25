@@ -163,7 +163,8 @@ offer care-app_2 care-dep_2 care-new_1`)
 	if n, err := a.Done(ctx, all); n != 4 || err != nil {
 		t.Errorf("%d of %d, %v", n, len(all), err)
 	}
-	// What came along goes again when nothing needs it, and only that.
+	// What came along goes again when nothing needs it, and only that. The apt of Debian 12
+	// forgets it of a package that is updated by its name.
 	if auto := shell(t, "apt-mark showauto 'care-*' | sort | xargs"); auto != "care-dep care-more care-new" {
 		t.Errorf("automatic: %s", auto)
 	}

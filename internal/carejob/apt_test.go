@@ -284,13 +284,13 @@ func TestWaitsForAnotherInstallation(t *testing.T) {
 func TestInstallNamesExactVersions(t *testing.T) {
 	a, sys, seen := newApt(t,
 		answer{part: "-s --no-remove install", text: "Inst libc6 [2.39-1] (2.39-2 X:1/y [amd64])\nInst linux-image-6.8.0-52-generic (6.8.0-52.53 X:1/y [amd64])\nInst nano [7.1] (7.2 X:1/y [amd64])\nConf half (1 X:1/y [amd64])\n"},
-		answer{part: "install", text: "Setting up nano\n"}, answer{part: "apt-mark"})
+		answer{part: "install", text: "Setting up nano\n"}, answer{part: "apt-mark showauto", text: "libc6\n"}, answer{part: "apt-mark"})
 	want := []servercare.Package{{Name: "half", From: "1", To: "1"}, libc, {Name: "linux-image-6.8.0-52-generic", To: "6.8.0-52.53"}, nano}
 	if err := errors.Join(a.Download(t.Context(), want), a.Install(t.Context(), want)); err != nil {
 		t.Fatal(err)
 	}
 	const named = " --no-remove install libc6=2.39-2 linux-image-6.8.0-52-generic=6.8.0-52.53 nano=7.2"
-	ends := []string{" -y --download-only" + named, " -s" + named, " -y --no-download" + named, "apt-mark auto linux-image-6.8.0-52-generic"}
+	ends := []string{" -y --download-only" + named, " -s" + named, "apt-mark showauto libc6 nano", " -y --no-download" + named, "apt-mark auto linux-image-6.8.0-52-generic libc6"}
 	if len(sys.ran) != len(ends) {
 		t.Fatalf("%q", sys.ran)
 	}
@@ -299,7 +299,7 @@ func TestInstallNamesExactVersions(t *testing.T) {
 			t.Error(sys.ran[i])
 		}
 		for _, option := range []string{"--force-confdef", "--force-confold", "Allow-Downgrades=false", "Upgrade-By-Source-Package=false", "Purge=false", "AutomaticRemove=false"} {
-			if i < 3 && !strings.Contains(sys.ran[i], option) {
+			if !strings.HasPrefix(end, "apt-mark") && !strings.Contains(sys.ran[i], option) {
 				t.Errorf("%s is missing: %s", option, sys.ran[i])
 			}
 		}
@@ -334,6 +334,7 @@ func TestInstallLooksAgainBeforeEveryTry(t *testing.T) {
 				_, _ = io.WriteString(out, agreed)
 			case strings.Contains(line, " -s "):
 				_, _ = io.WriteString(out, c.second)
+			case strings.HasPrefix(line, "apt-mark "):
 			default:
 				if tries++; tries == 1 {
 					_, _ = io.WriteString(out, "E: Could not get lock /var/lib/dpkg/lock-frontend\n")

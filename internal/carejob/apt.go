@@ -511,6 +511,7 @@ func (a *apt) Install(ctx context.Context, want []servercare.Package) error {
 	// From here on dpkg must come to its end, also when the server goes down.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), installTime)
 	defer cancel()
+	var automatic []string
 	_, err := a.do(ctx, dpkgLock, func() error {
 		now, err := a.Resolve(ctx, want)
 		if err != nil {
@@ -519,27 +520,41 @@ func (a *apt) Install(ctx context.Context, want []servercare.Package) error {
 		if !slices.EqualFunc(now, want, same) {
 			return fail(servercare.FailedChanged, errors.New("apt would install something else by now"))
 		}
+		automatic = a.automatic(ctx, want)
 		return nil
 	}, append([]string{"-y", "--no-download", "--no-remove", "install"}, targets(want)...)...)
-	a.markAutomatic(ctx, want)
+	if len(automatic) > 0 {
+		if _, err := a.ask(ctx, aptMark, append([]string{"auto"}, automatic...)...); err != nil {
+			fmt.Fprintln(a.out, notMarked)
+		}
+	}
 	return err
 }
 
-// markAutomatic tells apt that nobody wished for the packages that came along. It
-// would never call them unused, because Install names them.
-func (a *apt) markAutomatic(ctx context.Context, want []servercare.Package) {
-	args := []string{"auto"}
+const notMarked = "It is not noted which of these packages only came along with others. A clean-up will not offer them."
+
+// automatic names the packages that nobody wished for: those that come along now, and
+// those that came that way before. apt would never call them unused, because Install
+// names them: the new ones for every apt, the others for the one of Debian 12.
+func (a *apt) automatic(ctx context.Context, want []servercare.Package) []string {
+	var names, here []string
 	for _, p := range want {
-		if p.From == "" {
-			args = append(args, p.Name)
+		switch p.From {
+		case "":
+			names = append(names, p.Name)
+		case p.To:
+		default:
+			here = append(here, p.Name)
 		}
 	}
-	if len(args) == 1 {
-		return
+	if len(here) == 0 {
+		return names
 	}
-	if _, err := a.ask(ctx, aptMark, args...); err != nil {
-		fmt.Fprintln(a.out, "The new packages are not marked as installed automatically. A clean-up will not offer them.")
+	text, err := a.ask(ctx, aptMark, append([]string{"showauto"}, here...)...)
+	if err != nil {
+		fmt.Fprintln(a.out, notMarked)
 	}
+	return append(names, strings.Fields(text)...)
 }
 
 func (a *apt) Tidy() {
