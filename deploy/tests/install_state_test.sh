@@ -1086,10 +1086,11 @@ t 'a rollback to a version without restores does the same' "${steps}"'
   rm "${W}/calls"; ln -sfn "${releases}/1.4.0" "${link}"; ( redgres_rollback_apply 1.5.0 ) >"${W}/out"
   [[ "$(readlink "${link}")" == "${releases}/1.5.0" ]]; ! grep "^drop_backup_requests" "${W}/calls" || exit 1'
 t 'an installation does not begin while a restore runs' "${restore_state}"'
-  for look in refuse_foreign_postgres refuse_foreign_pgbouncer docker_preflight live_preflight_ports refuse_small_server; do eval "redgres_${look}() { :; }"; done
+  for look in refuse_foreign_postgres refuse_foreign_pgbouncer docker_preflight live_preflight_ports refuse_small_server package_refresh; do eval "redgres_${look}() { echo ${look} >>\"${W}/calls\"; }"; done
   REDGRES_SCREEN=off REDGRES_INSTALL_RESUME=0
   echo "{\"started_at\":\"x\"}" >"${run}"; echo active >"${W}/state"; fails redgres_look_at_server; said "A restore is running"
-  echo inactive >"${W}/state"; redgres_look_at_server >/dev/null'
+  ! grep "refuse_\|package_refresh" "${W}/calls" || exit 1
+  echo inactive >"${W}/state"; redgres_look_at_server >/dev/null; grep -q "^package_refresh" "${W}/calls"'
 t 'an older version finds no request that it would be started for again and again' '
   export REDGRES_VAR_DIR="${W}/var"; systemctl() { echo "$*" >>"${W}/calls"; }
   rm -r "${W}/var/redis"; touch "${W}/var/"{backup.request,restore.request,backup.stop,server-care.request}
