@@ -414,6 +414,11 @@ main {
   --tall-phone: 718;
 }
 
+.row .shot-backups {
+  --tall: 626;
+  --tall-phone: 468;
+}
+
 .row .shot-api {
   --tall: 564;
 }

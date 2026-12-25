@@ -63,6 +63,8 @@ type everything struct {
 	GivenUp *givenUp `json:"given_up,omitempty"`
 	// All is how each database came back, over all orders for these files.
 	All []backupwork.Outcome `json:"all,omitempty"`
+	// Moved is the rest of what the console is told about all orders together.
+	Moved backupwork.Moved `json:"moved,omitzero"`
 }
 
 type givenUp struct {
@@ -137,7 +139,7 @@ func (j *restoreJob) everything(ctx context.Context) error {
 		if e.Order.Backup != order.Backup {
 			e = &everything{}
 		}
-		e = &everything{Order: *order, Cluster: e.Cluster, Whole: e.Whole, All: e.All, NewPasswords: e.NewPasswords, Run: backupwork.RestoreRun{StartedAt: time.Now().UTC(), BootID: j.boot,
+		e = &everything{Order: *order, Cluster: e.Cluster, Whole: e.Whole, All: e.All, Moved: e.Moved, NewPasswords: e.NewPasswords, Run: backupwork.RestoreRun{StartedAt: time.Now().UTC(), BootID: j.boot,
 			Request: backupwork.Request{ID: order.ID, At: order.At, Action: backupwork.Restore, Backup: order.Backup, What: backupwork.WhatEverything}}}
 		if err := e.save(); err != nil {
 			return err
@@ -451,17 +453,7 @@ func (j *restoreJob) closeEverything(e *everything) error {
 	if e.GivenUp != nil {
 		j.run.Failed, j.run.Detail, j.run.NeedBytes, j.run.FreeBytes = e.GivenUp.Failed, e.GivenUp.Detail, e.GivenUp.Need, e.GivenUp.Free
 	} else {
-		if len(e.Order.Only) == 0 {
-			e.Whole, e.All = true, nil
-		}
-		for _, one := range j.run.Databases {
-			i := slices.IndexFunc(e.All, func(o backupwork.Outcome) bool { return o.Name == one.Name })
-			if i < 0 {
-				e.All = append(e.All, one)
-			} else if one.Failed != backupwork.FailedName { // one that is here did not come again
-				e.All[i] = one
-			}
-		}
+		e.add(j.run)
 	}
 	e.Before, e.Redis = nil, nil // the key of before is a secret
 	e.Order.Owner = nil
@@ -472,10 +464,36 @@ func (j *restoreJob) closeEverything(e *everything) error {
 	return j.closeOrder(e)
 }
 
+// add puts a run that got to its end to those before it.
+func (e *everything) add(run backupwork.RestoreRun) {
+	if len(e.Order.Only) == 0 {
+		e.Whole, e.All = true, nil
+		e.Moved = backupwork.Moved{Backup: run.Backup, BackupAt: run.BackupAt, EndedAt: *run.EndedAt}
+	}
+	for _, one := range run.Databases {
+		i := slices.IndexFunc(e.All, func(o backupwork.Outcome) bool { return o.Name == one.Name })
+		if i < 0 {
+			e.All = append(e.All, one)
+		} else if one.Failed != backupwork.FailedName { // one that is here did not come again
+			e.All[i] = one
+		}
+	}
+	e.Moved.LeftOut, e.Moved.LeftCount = addLeft(e.Moved.LeftOut, e.Moved.LeftCount, run.LeftOut)
+	e.Moved.LeftCount += run.LeftCount - len(run.LeftOut)
+}
+
 // closeOrder tells the console that it is over. The order goes last: as long as it is
 // there, the next start does all of this again.
 func (j *restoreJob) closeOrder(e *everything) error {
 	j.run = e.Run
+	if e.Whole {
+		moved := e.Moved
+		moved.Databases, moved.FilesUntil = e.All, e.Run.EndedAt.Add(backupwork.EverythingLife)
+		if err := writeRecord(backupwork.MovedFile, moved); err != nil {
+			return err
+		}
+		done()
+	}
 	if err := writeRecord(backupwork.RestoreRunFile, e.Run); err != nil {
 		return err
 	}

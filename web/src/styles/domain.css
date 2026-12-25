@@ -176,7 +176,7 @@
 }
 
 /* The value of every finished step stands at the same place: beside the title, and below it where that is too narrow. */
-.step-head h2 {
+.step-head > :is(h2, h3) {
   flex: none;
   max-width: 100%;
   font-size: var(--text-md);
@@ -188,7 +188,7 @@
   overflow-wrap: anywhere;
 }
 
-.step-todo .step-head h2 {
+.step-todo .step-head > :is(h2, h3) {
   color: var(--muted);
 }
 

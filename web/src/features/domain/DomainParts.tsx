@@ -7,18 +7,23 @@ export type StepState = "done" | "current" | "todo";
 
 const spokenState: Record<StepState, string> = { done: "Done", current: "Now", todo: "Later" };
 
-/** One node on the wire. Finished steps shrink to a line; later ones wait without content. */
+/**
+ * One node on the wire. Finished steps shrink to a line; later ones wait without content. `heading` is one level below
+ * the title of the page.
+ */
 export function Step({
   number,
   title,
   state,
   summary,
+  heading: Heading = "h2",
   children,
 }: {
   number: number;
   title: string;
   state: StepState;
   summary?: string;
+  heading?: "h2" | "h3";
   children?: ReactNode;
 }) {
   const headingId = useId();
@@ -29,7 +34,7 @@ export function Step({
       </span>
       <div className="step-body">
         <div className="step-head">
-          <h2 id={headingId}>{title}</h2>
+          <Heading id={headingId}>{title}</Heading>
           <span className="visually-hidden">{spokenState[state]}</span>
           {summary ? <p className="muted-copy">{summary}</p> : null}
         </div>

@@ -2,7 +2,6 @@ import DestructiveDialog, { type DestructiveDialogState } from "../../components
 import { momentIn } from "../backups/backupText";
 import type { DropRefusal } from "../backups/dropRefusal";
 import { displayText } from "../../text/displayText";
-import { cannotBeUndone } from "../../text/cannotBeUndone";
 
 type DropDatabaseDialogProps = DestructiveDialogState & {
   database: string;
@@ -35,7 +34,8 @@ export default function DropDatabaseDialog({
         <>
           This deletes <span className="identifier bidi-isolate">{displayText(database)}</span> and everything in it.
           Open connections are closed. Its user is removed too, unless it owns another database.
-          This is DROP DATABASE in PostgreSQL. {cannotBeUndone}
+          This is DROP DATABASE in PostgreSQL. For 30&nbsp;days you can bring it back on the page Backups, without what
+          was written since the last backup.
         </>
       }
       nameLabel="Confirm database name"

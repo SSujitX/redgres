@@ -3,7 +3,8 @@
  * then, because no secret is kept in the browser. This one word stands with the address of the page, so that it can say
  * how to go on.
  */
-type Remembered = "" | "sending" | "sent";
+const words = ["sending", "sent", "done", "no-account"] as const;
+type Remembered = "" | (typeof words)[number];
 
 const key = "setupFile";
 
@@ -13,6 +14,6 @@ export function rememberUpload(word: Remembered) {
 }
 
 export function rememberedUpload(): Remembered {
-  const word = (window.history.state as Record<string, unknown> | null)?.[key];
-  return word === "sending" || word === "sent" ? word : "";
+  const remembered = (window.history.state as Record<string, unknown> | null)?.[key];
+  return words.find((word) => word === remembered) ?? "";
 }

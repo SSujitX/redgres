@@ -213,10 +213,16 @@ for state in runs 'cut off' 'cannot end'; do
   cluster 18 main 5432
   echo '{"id":"0123456789abcdef0123456789abcdef","action":"restore","backup":"fedcba9876543210fedcba9876543210","started_at":"x"}' >"${R}/var/lib/redgres-backup/restore.json"
   mkdir "${R}/active"
-  [[ "${state}" != runs ]] || : >"${R}/active/redgres-restore.service"
+  if [[ "${state}" == runs ]]; then
+    : >"${R}/active/redgres-restore.service"
+    # The web process can write there. Whoever opens this one waits for another who does.
+    rm "${R}/var/lib/redgres/backup.stop"
+    mkfifo "${R}/var/lib/redgres/backup.stop"
+    (sleep 20; [[ ! -p "${R}/var/lib/redgres/backup.stop" ]] || timeout 5 cat "${R}/var/lib/redgres/backup.stop") >/dev/null 2>&1 &
+  fi
   # What the job does when it finds its own ID.
   [[ "${state}" == 'cannot end' ]] || cat >"${R}/on-start" <<'JOB'
-cp "${R}/var/lib/redgres/backup.stop" "${R}/told"; ls "${R}/opt/redgres" >"${R}/there"
+[[ -p "${R}/var/lib/redgres/backup.stop" ]] || cp "${R}/var/lib/redgres/backup.stop" "${R}/told"; ls "${R}/opt/redgres" >"${R}/there"
 echo '{"started_at":"x","ended_at":"y"}' >"${R}/var/lib/redgres-backup/restore.json"
 JOB
   uninstall -y --app-only

@@ -629,7 +629,7 @@ func TestDomainApplyConflictWhenTunnelNameInUse(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `"conflict"`) {
 		t.Fatalf("body = %s", rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "already exists") {
+	if !strings.Contains(rec.Body.String(), "Another server is still connected to this domain") {
 		t.Fatalf("body = %s", rec.Body.String())
 	}
 }

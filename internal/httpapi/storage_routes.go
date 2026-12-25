@@ -44,10 +44,13 @@ type storageAudit struct {
 }
 
 type storageBody struct {
-	Disk      *storageDisk `json:"disk"`
-	Logs      storageLogs  `json:"logs"`
-	Audit     storageAudit `json:"audit"`
-	RequestID string       `json:"request_id"`
+	Disk  *storageDisk `json:"disk"`
+	Logs  storageLogs  `json:"logs"`
+	Audit storageAudit `json:"audit"`
+	// InstalledAt is when the state of Redgres was made here. The audit log can begin
+	// long before, on the server from which it was restored.
+	InstalledAt string `json:"installed_at"`
+	RequestID   string `json:"request_id"`
 }
 
 func (s *Server) stateDir() string { return filepath.Dir(s.cfg.SQLitePath) }
@@ -55,7 +58,9 @@ func (s *Server) stateDir() string { return filepath.Dir(s.cfg.SQLitePath) }
 func (s *Server) handleStorage(w http.ResponseWriter, r *http.Request) {
 	settings, err := retention.Store{DB: s.db}.Load()
 	events, oldest, extentErr := s.audit.Extent(r.Context())
-	if errors.Join(err, extentErr) != nil {
+	var installed string
+	installedErr := s.db.QueryRowContext(r.Context(), `SELECT min(applied_at) FROM schema_migrations`).Scan(&installed)
+	if errors.Join(err, extentErr, installedErr) != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
@@ -66,7 +71,8 @@ func (s *Server) handleStorage(w http.ResponseWriter, r *http.Request) {
 			KeepDays: settings[retention.AuditKeepDays], ChoicesDays: retention.AuditChoicesDays,
 			MaxEvents: audit.RetentionRows, Events: events, OldestAt: oldest,
 		},
-		RequestID: requestID(r),
+		InstalledAt: installed,
+		RequestID:   requestID(r),
 	})
 }
 

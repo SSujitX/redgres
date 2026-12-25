@@ -69,6 +69,10 @@
     <td width="50%" valign="top"><a href="docs/images/stats-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/stats-dark.webp"><img src="docs/images/stats-light.webp" alt="Live stats: charts of the last hour for processor, memory, network and disk, and the services with what each of them uses" width="1440"></picture></a><br><strong>Live stats</strong><br>The server and each service, now and over the last hour</td>
   </tr>
   <tr>
+    <td width="50%" valign="top"><a href="docs/images/backups-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/backups-dark.webp"><img src="docs/images/backups-light.webp" alt="The page Backups: the last backup, its restore test and the copy outside the server, and a list of earlier backups, each with Restore, Download and Delete" width="1440"></picture></a><br><strong>Backups</strong><br>Made every night, and each one is restored once as a test</td>
+    <td width="50%" valign="top"><a href="docs/images/restore-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/restore-dark.webp"><img src="docs/images/restore-light.webp" alt="A window that restores the database shop from a backup of today, beside the present database or in its place" width="1440"></picture></a><br><strong>Bringing one back</strong><br>Beside the present database, or in its place with an undo</td>
+  </tr>
+  <tr>
     <td width="50%" valign="top"><a href="docs/images/logs-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/logs-dark.webp"><img src="docs/images/logs-light.webp" alt="The log of PostgreSQL with times, errors and warnings, and a list of the other logs beside it" width="1440"></picture></a><br><strong>Logs</strong><br>Every service in one place, live, with filters</td>
     <td width="50%" valign="top"><a href="docs/images/terminal-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/terminal-dark.webp"><img src="docs/images/terminal-light.webp" alt="The terminal with commands about the server, PostgreSQL and the last backup and their answers, and a list of commands beside it" width="1440"></picture></a><br><strong>Terminal</strong><br>A root shell in the browser, off until you turn it on</td>
   </tr>
@@ -98,7 +102,7 @@ Give each application its own user, which reaches the keys with its prefix and r
 
 - **Live stats:** processor, memory, disks and network, now and over the last hour, and what PostgreSQL, Redis and the busiest processes use.
 - **Updates and clean-up:** which updates of the system wait and which of them restart a database. The console installs what you choose, frees disk space and memory, restarts a service or the server, and updates Redgres.
-- **Backups:** every night all databases, Redis and the state of Redgres, each set restored into a throwaway copy before it counts as good. Name a command of your own to copy the sets to another server.
+- **Backups:** every night all databases, Redis and the state of Redgres, each restored into a throwaway copy before it counts as good. Bring back one database, beside the present one or in its place, and undo it if you like. Download a backup as one locked file, and [a new server gets everything back from it](#backups-and-another-server).
 - **Logs:** PostgreSQL, PgBouncer, Redis, the tunnel, sign-ins, the kernel and more, live, with filters. Together they stay below the size you choose.
 - **Terminal:** a root shell in the browser. It is off until you turn it on.
 - **Audit log:** every change with who, what, when and from where, for up to a year.
@@ -109,7 +113,7 @@ Scripts and AI assistants can do the same through an [API and an MCP server](#ap
 
 - **No service for others.** It has one owner, no teams, and no customers who sign up.
 - **No replication, failover or cluster.** It is one server. If that is down, so are the databases.
-- **No recovery to a chosen minute.** You can go back to the last nightly backup.
+- **No recovery to a chosen minute.** You can go back to a backup: one is made every night, and one when you ask for it.
 - **No SQL editor of its own.** The full installation brings pgAdmin and Redis Insight for that, and opens them from the menu.
 - **No adoption of an existing cluster by the installer**, and no upgrade from PostgreSQL 17 to 18.
 
@@ -267,6 +271,22 @@ ls /opt/redgres/releases
 
 A rollback changes the application only. It does not undo anything in PostgreSQL, Redis or the stored passwords, and does not check whether the older release can read a newer SQLite schema. It works without a clone, because every release carries its installer; in a clone, `./deploy/install.sh rollback` does the same.
 
+## Backups and another server
+
+The page **Backups** shows what is saved and whether its restore test passed. Three things you do there:
+
+- **Restore** brings back one database. Beside the present one, you can take back a few rows. In its place, the present one is kept, and **Undo** puts it back. A deleted database can come back for 30 days, with its user and password.
+- **Download** makes one file, locked with a password you choose. Do this now and then: the backups lie on the same disk as the databases.
+- **Open a file** takes such a file back into the console, also one from another server.
+
+To move to another server, or after the old one is lost, install Redgres there. On its first page choose **Restore from a backup file** instead of creating an account; it then shows the command that asks for the password of the file. Or copy the file to the server yourself and run:
+
+```bash
+sudo /opt/redgres/current/redgres restore FILE
+```
+
+The databases, their users and passwords, Redis and your account come back. The domain, API keys and the files of your applications do not. The console explains each step under **Documentation**, "Move to another server".
+
 ## Uninstall
 
 Over SSH, not in the terminal of the console:
@@ -279,7 +299,7 @@ It lists what is on this server: the databases with their size, Redis, the backu
 
 - **Cancel.** Nothing is changed.
 - **Only the console, keep the databases.** PostgreSQL, Redis, the settings, the saved passwords, the backups and the Cloudflare Tunnel stay. `install.sh` with `--app-only` puts the console back on top.
-- **Everything.** You type the name of the server to confirm. There is no way back, so copy `/var/lib/redgres/backups` to another place first if you want to keep it.
+- **Everything.** You type the name of the server to confirm. There is no way back, so download a backup first, or copy `/var/lib/redgres/backups` to another place.
 
 After "Everything" the server is what it was before the installation. Docker, PostgreSQL, PgBouncer and the packages that came with them go only if Redgres brought them and nothing else needs them. Databases, containers and packages of others stay, and the end says what stays and why. A clone of this repository at `/root/redgres` or `~/redgres` is deleted, too.
 
@@ -303,10 +323,10 @@ The first removes everything, the second only the console. To delete **every** P
 - **The databases are closed.** PostgreSQL and PgBouncer let in only the addresses you name, only over TLS, and never an administrator. When Redgres can no longer renew these rules, it closes them to other computers by itself. Redis stays on the server.
 - **Passwords of databases and Redis users are stored encrypted**, and shown when you ask. They never go into logs, the audit log or the address of a page.
 - **Your own password is asked for** before data is changed, a database is dropped, the terminal opens or the server is updated. After repeated wrong passwords the sign-in is locked for a while.
-- **Dropping a database** also needs a backup from the last 24 hours that passed its restore test and was copied off the server.
+- **Dropping a database** also needs a backup from the last 24 hours that passed its restore test and that you have outside the server, too: downloaded, or copied by a command of yours. For 30 days the database can come back.
 - **Every change is in the audit log**, without the values.
 
-What it cannot do: protect a server on which somebody else is root. Whoever knows your password and reaches the console can do everything you can, and with the terminal turned on that is root. Backup sets on the server are not encrypted, so treat each copy as a secret.
+What it cannot do: protect a server on which somebody else is root. Whoever knows your password and reaches the console can do everything you can, and with the terminal turned on that is root. The backups on the server are not encrypted, so treat each copy as a secret. The file that you download is locked with a password of its own. Redgres does not keep that password, and without it nobody can open the file.
 
 [docs/SECURITY.md](docs/SECURITY.md) has the whole model. Do not report a weakness in a public issue; see [SECURITY.md](SECURITY.md).
 
@@ -431,7 +451,7 @@ sudo ufw status verbose
 
 - In the console, under **Documentation**: every page, task and server command, searchable.
 - [docs/OPERATIONS.md](docs/OPERATIONS.md): daily work, disk space, updates, incidents.
-- [docs/BACKUP_RECOVERY.md](docs/BACKUP_RECOVERY.md): what a backup holds, the copy to another server, how to restore.
+- [docs/BACKUP_RECOVERY.md](docs/BACKUP_RECOVERY.md): what a backup holds, the copy to another server, how to restore, also by hand.
 - [docs/DOMAIN_AND_NETWORK.md](docs/DOMAIN_AND_NETWORK.md) and [docs/CLOUDFLARED.md](docs/CLOUDFLARED.md): names, ports, tunnel.
 - [docs/CONFIGURATION.md](docs/CONFIGURATION.md): every setting.
 - [docs/INSTALLER_SPEC.md](docs/INSTALLER_SPEC.md) and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): what the installer does and where everything lies.

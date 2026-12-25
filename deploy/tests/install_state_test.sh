@@ -557,7 +557,9 @@ t 'PgBouncer of AlmaLinux runs as its own account, and the manifest says so' "${
   redgres_pgbouncer_ini | grep -qx "client_tls_key_file = /etc/pki/tls/private/ssl-cert-snakeoil.key"
   redgres_pgbouncer_ini | grep -qx "unix_socket_dir = /var/run/pgbouncer"
   REDGRES_OS_FAMILY=debian; redgres_write_tls_targets 18 fresh; grep -qx "pgbouncer_user=postgres" "${W}/etc/tls-targets"
-  redgres_pgbouncer_ini | grep -qx "client_tls_key_file = /etc/ssl/private/ssl-cert-snakeoil.key"'
+  redgres_pgbouncer_ini | grep -qx "client_tls_key_file = /etc/ssl/private/ssl-cert-snakeoil.key"
+  # Otherwise nobody gets a connection for 15 seconds after PostgreSQL is back.
+  redgres_pgbouncer_ini | grep -qx "server_login_retry = 1"'
 # Both copies of the firewall functions.
 for lib in deploy/lib/app_install.sh scripts/install-summary.sh; do
   t "firewalld opens port 8989 for one address, saved and at once (${lib})" '
@@ -1006,6 +1008,8 @@ t 'backups and restores that the console asks for follow the installed version' 
   [[ "$(ls "${W}/units" | tr "\n" " ")" == "redgres-backup.service redgres-backup.timer " && "$(ls "${W}/on")" == redgres-backup.timer ]]
   grep -qx "disable --now redgres-backup.path redgres-restore.path" "${W}/calls"; grep -qx "disable --now redgres-restore.service" "${W}/calls"
   [[ "$(cat "${W}/var/backup/kept.json")" == kept ]]
+  # systemd would list one that failed for ever.
+  [[ "$(sed -n "/^daemon-reload$/,\$p" "${W}/calls" | grep -c "^reset-failed .*redgres-restore.service$")" -eq 1 ]]
   : >"${W}/calls"; redgres_sync_backup_units "${W}/old" >"${W}/out"; ! grep "restore" "${W}/calls" "${W}/out"'
 restore_state='
   export REDGRES_BACKUP_STATE_DIR="${W}/var" REDGRES_RESTORE_WAIT_TRIES=1; run="${W}/var/restore.json"
@@ -1045,6 +1049,48 @@ t 'a restore that was cut off is finished before an older version comes, or that
   echo active >"${W}/state"; fails redgres_finish_restore; said "A restore is running"
   # A version that has no such job left nothing that it could finish.
   rm "${W}/unit"; redgres_finish_restore'
+# Everything an update and a rollback do on a server, written down in the order they do it.
+steps='
+  releases="${W}/releases"; link="${W}/current"; mkdir -p "${releases}/1.5.0" "${W}/from"; ln -s "${releases}/1.5.0" "${link}"
+  program() { printf "#!/bin/sh\necho usage: redgres [serve, %s] >&2; exit 2\n" "$2" >"$1/redgres"; chmod +x "$1/redgres"; }
+  program "${releases}/1.5.0" "backup run, backup restore-job"
+  redgres_opt_releases_dir() { printf "%s" "${releases}"; }; redgres_opt_current_link() { printf "%s" "${link}"; }
+  redgres_extract_release_staging() { cp -r "${W}/from/." "$2/"; }
+  redgres_locate_extracted_binary() { printf "%s/redgres" "$1"; }; redgres_locate_extracted_version() { printf "%s/VERSION" "$1"; }
+  for step in lock_releases refuse_while_restoring env_sane recover_unfinished update_verify_checksum adopt_legacy_vault_secret chmod_opt_layout \
+    finish_restore snapshot_rollback_runtime restore_rollback_runtime clear_requests drop_backup_requests note_unfinished forget_unfinished \
+    write_unit_file release_state_folder ensure_domain_secret_env update_expert_tools install_domain_runtime install_bootstrap_ufw_helper \
+    ensure_backup_env answers start_triggers sync_backup_units ensure_postgres_extensions sync_helper_units prune_releases prune_release_downloads \
+    redis_acl_notice redis_log_limit; do
+    eval "redgres_${step}() { echo ${step} \"\$(basename \"\$(readlink \"\${link}\")\")\" >>\"\${W}/calls\"; }"
+  done
+  systemctl() { echo "$*" >>"${W}/calls"; [[ "$1" != is-active ]]; }
+  at() { local line; line="$(grep -nx "$1" "${W}/calls" | head -n1)"; [[ -n "${line}" ]] || { echo "not there: $1" >&2; return 1; }; echo "${line%%:*}"; }
+  # The restore is finished while the console still runs, and its requests go when it cannot
+  # write another one, both while the version that knows them is the current one.
+  put_in_order() { [[ "$(at "finish_restore 1.5.0")" -lt "$(at "stop redgres.service")" && "$(at "stop redgres.service")" -lt "$(at "drop_backup_requests 1.5.0")" ]]; }
+  REDGRES_OPT_ROOT=/opt/redgres REDGRES_UNFINISHED=0
+'
+t 'an update to a version without restores finishes the last one, and leaves no request' "${steps}"'
+  program "${W}/from" "backup run"; echo 1.4.0 >"${W}/from/VERSION"
+  ( redgres_update_apply "${W}/any.tar.gz" ) >"${W}/out"; [[ "$(readlink "${link}")" == "${releases}/1.4.0" ]]; put_in_order
+  # One that has them does it itself.
+  rm "${W}/calls"; program "${W}/from" "backup run, backup restore-job"; echo 1.5.1 >"${W}/from/VERSION"
+  ( redgres_update_apply "${W}/any.tar.gz" ) >"${W}/out"; [[ "$(readlink "${link}")" == "${releases}/1.5.1" ]]
+  ! grep -E "^(finish_restore|drop_backup_requests)" "${W}/calls" || exit 1
+  # After it runs, and before the units that a restore could begin by.
+  [[ "$(at "answers 1.5.1")" -lt "$(at "ensure_postgres_extensions 1.5.1")" ]]'
+t 'a rollback to a version without restores does the same' "${steps}"'
+  mkdir "${releases}/1.4.0"; program "${releases}/1.4.0" "backup run"
+  ( redgres_rollback_apply 1.4.0 ) >"${W}/out"; [[ "$(readlink "${link}")" == "${releases}/1.4.0" ]]; put_in_order
+  rm "${W}/calls"; ln -sfn "${releases}/1.4.0" "${link}"; ( redgres_rollback_apply 1.5.0 ) >"${W}/out"
+  [[ "$(readlink "${link}")" == "${releases}/1.5.0" ]]; ! grep "^drop_backup_requests" "${W}/calls" || exit 1'
+t 'an installation does not begin while a restore runs' "${restore_state}"'
+  for look in refuse_foreign_postgres refuse_foreign_pgbouncer docker_preflight live_preflight_ports refuse_small_server package_refresh; do eval "redgres_${look}() { echo ${look} >>\"${W}/calls\"; }"; done
+  REDGRES_SCREEN=off REDGRES_INSTALL_RESUME=0
+  echo "{\"started_at\":\"x\"}" >"${run}"; echo active >"${W}/state"; fails redgres_look_at_server; said "A restore is running"
+  ! grep "refuse_\|package_refresh" "${W}/calls" || exit 1
+  echo inactive >"${W}/state"; redgres_look_at_server >/dev/null; grep -q "^package_refresh" "${W}/calls"'
 t 'an older version finds no request that it would be started for again and again' '
   export REDGRES_VAR_DIR="${W}/var"; systemctl() { echo "$*" >>"${W}/calls"; }
   rm -r "${W}/var/redis"; touch "${W}/var/"{backup.request,restore.request,backup.stop,server-care.request}
@@ -1059,7 +1105,13 @@ t 'the units of backups and restores say what the jobs rely on' '
     # A start that is skipped leaves the request, and the path unit tries without end.
     ! grep "^Condition" "${units}/redgres-${name}.service" || exit 1
     grep -qx "Unit=redgres-${name}.service" "${units}/redgres-${name}.path"
+    # A job that leaves its request is not started without end.
+    grep -qx "TriggerLimitIntervalSec=1min" "${units}/redgres-${name}.path"; grep -qx "TriggerLimitBurst=30" "${units}/redgres-${name}.path"
   done
+  # A backup takes as long as the databases are large, and a restore needs time to take back
+  # what it began. Its secrets and the settings of Redis are in /etc/redgres.
+  grep -qx "TimeoutStartSec=infinity" "${units}/redgres-backup.service"; grep -qx "TimeoutStopSec=5min" "${units}/redgres-restore.service"
+  grep -qx "ReadWritePaths=/var/lib/redgres -/etc/redgres" "${units}/redgres-restore.service"; grep -qx "ReadWritePaths=/var/lib/redgres" "${units}/redgres-backup.service"
   for line in "ExecStart=/opt/redgres/current/redgres backup restore-job" Type=exec KillMode=mixed Restart=on-abnormal OOMPolicy=continue WantedBy=multi-user.target; do
     grep -qx "${line}" "${units}/redgres-restore.service" || { echo "${line}"; exit 1; }
   done

@@ -199,8 +199,8 @@ export default function SetupPage({ link, onCreated }: SetupPageProps) {
     return (
       <AuthFrame heading={heading} headingRef={headingRef} sentence={says}>
         <div className="login-form">
-          <CopyCommand text={command} label="Copy the command for the server" />
-          <a className="text-button" href="/">
+          {command ? <CopyCommand text={command} label="Copy the command for the server" /> : null}
+          <a className={command ? "text-button" : "primary-button"} href="/">
             Sign in
           </a>
         </div>
@@ -309,11 +309,11 @@ export default function SetupPage({ link, onCreated }: SetupPageProps) {
 const sentence = "This console has one account, and it is yours.";
 
 /** What stands in place of the form, and the command that helps. */
-function noForm(state: LinkState | ""): { heading: string; says: string; command: string } {
+function noForm(state: LinkState | ""): { heading: string; says: string; command?: string } {
   if (state === "restoring") {
     return {
       heading: "A backup is being restored",
-      says: "It brings your account back, so there is nothing to create here. This command shows on your server how far it is, and goes on when it has stopped.",
+      says: "No account can be made until it has ended. The window on your server then says how to sign in. This command shows there how far it is, and goes on when it has stopped.",
       command: restoreEverything,
     };
   }
@@ -337,6 +337,14 @@ function noForm(state: LinkState | ""): { heading: string; says: string; command
         heading: "The file is on the server",
         says: "This page was loaded again and cannot follow it any more. This command asks on your server for the password of the file, or shows how far the restore is.",
         command: restoreEverything,
+      };
+    case "done":
+      return { heading: "The restore is over", says: "Sign in with the name and password of your old server. Overview says what came back." };
+    case "no-account":
+      return {
+        heading: "The restore is over",
+        says: "The account of your old server did not come along. This command makes a link for a new one.",
+        command: makeSetupLink,
       };
     default:
       return {

@@ -74,16 +74,24 @@ func (j *restoreJob) bringRedis(ctx context.Context, e *everything, files *chose
 
 // leave names what did not come along. A stage that begins again names it once more.
 func (j *restoreJob) leave(database string, left []backupwork.Left) {
+	left = slices.Clone(left)
+	for i := range left {
+		left[i].Database = database
+	}
+	j.run.LeftOut, j.run.LeftCount = addLeft(j.run.LeftOut, j.run.LeftCount, left)
+}
+
+func addLeft(all []backupwork.Left, count int, left []backupwork.Left) ([]backupwork.Left, int) {
 	for _, one := range left {
-		one.Database = database
-		if slices.Contains(j.run.LeftOut, one) {
+		if slices.Contains(all, one) {
 			continue
 		}
-		j.run.LeftCount++
-		if len(j.run.LeftOut) < backupwork.MaxLeft {
-			j.run.LeftOut = append(slices.Clone(j.run.LeftOut), one)
+		count++
+		if len(all) < backupwork.MaxLeft {
+			all = append(slices.Clone(all), one)
 		}
 	}
+	return all, count
 }
 
 // lost reports whether the session with PostgreSQL is gone, so that an error says
@@ -211,11 +219,13 @@ func (j *restoreJob) bringDatabases(ctx context.Context, e *everything, files *c
 		j.at(backupwork.StepDatabases, len(j.run.Databases), len(names))
 		one := backupwork.Outcome{Name: name}
 		err := j.bringDatabase(ctx, e, files, can, name)
+		// Its login is here also when the database is not, and that can still come.
+		if _, d, _ := files.dumpOf(name); d != nil {
+			one.NewPassword = e.NewPasswords[d.Owner] || j.run.NewPassword
+		}
 		var known *restoreError
 		switch {
 		case err == nil:
-			_, d, _ := files.dumpOf(name)
-			one.NewPassword = e.NewPasswords[d.Owner] || j.run.NewPassword
 			j.log.Info("a database is back", "database", name)
 		case errors.As(err, &known) && known.code == reasonGoOn:
 			return known.err

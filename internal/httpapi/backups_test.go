@@ -100,6 +100,7 @@ func newBackupsFixture(t *testing.T) *backupsFixture {
 		unitFiles:     []string{unitFile},
 		backupRequest: filepath.Join(state, "backup.request"), restoreRequest: filepath.Join(state, "restore.request"), stop: filepath.Join(state, "backup.stop"),
 		backupRun: filepath.Join(root, "backup.json"), restoreRun: filepath.Join(root, "restore.json"), kept: filepath.Join(root, "kept.json"), deleted: filepath.Join(root, "deleted.json"),
+		moved:  filepath.Join(root, "moved.json"),
 		opened: filepath.Join(state, "opened"), incoming: filepath.Join(state, "incoming"),
 		boot: func() (string, time.Time) { return thisBoot, time.Now().Add(-24 * time.Hour) },
 		job:  func(unit string) (bool, bool) { return f.runs[unit].Load(), true },
@@ -882,6 +883,33 @@ func TestRestoreAsksTheJobAndTellsHowItWent(t *testing.T) {
 	f.noSecrets(ownerPassword)
 }
 
+func TestHowEverythingCameHereOutlivesTheNextRestore(t *testing.T) {
+	f := newBackupsFixture(t)
+	if f.list().Moved != nil {
+		t.Fatal("nothing came here")
+	}
+	came := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
+	f.say(f.srv.backups.host.moved, backupwork.Moved{Backup: setC, BackupAt: came.Add(-time.Hour), EndedAt: came, FilesUntil: came.Add(backupwork.EverythingLife),
+		Databases: []backupwork.Outcome{{Name: "billing", NewPassword: true}, {Name: "crm", Failed: backupwork.FailedExtension, Detail: strings.Repeat("v", 300)}, {Name: "storefront", Failed: backupwork.FailedExtension, Detail: "vector", NewPassword: true}},
+		LeftOut:   []backupwork.Left{{Kind: "EVENT TRIGGER", Name: "audit_ddl", Database: "billing"}}, LeftCount: 51})
+	ended := time.Now().UTC()
+	f.say(f.srv.backups.host.restoreRun, backupwork.RestoreRun{Request: backupwork.Request{ID: runA, Action: backupwork.Restore, Backup: setC, What: backupwork.WhatEverything},
+		StartedAt: ended.Add(-time.Minute), EndedAt: &ended, Failed: backupwork.FailedNoSpace, BootID: thisBoot})
+	moved := f.list().Moved
+	if moved == nil || moved.BackupID != setC || !moved.EndedAt.Equal(came) || !moved.BackupAt.Equal(came.Add(-time.Hour)) || !moved.FilesUntil.Equal(came.Add(24*time.Hour)) || moved.LeftCount != 51 || len(moved.LeftOut) != 1 {
+		t.Fatalf("%+v", moved)
+	}
+	want := []restoredDatabase{{Name: "billing", NewPassword: true}, {Name: "crm", Failed: backupwork.FailedExtension, Detail: strings.Repeat("v", 200)},
+		{Name: "storefront", NewPassword: true}} // it is here by now
+	if !slices.Equal(moved.Databases, want) {
+		t.Fatalf("%+v", moved.Databases)
+	}
+	f.write(f.srv.backups.host.moved, "{")
+	if f.list().Moved != nil || !strings.Contains(f.log.String(), "moved") {
+		t.Fatal("a broken record")
+	}
+}
+
 func TestRestoreRefusesWhatCannotWork(t *testing.T) {
 	f := newBackupsFixture(t)
 	f.add(testSet{id: setA, at: daysAgo(1), databases: map[string]string{"storefront": "a", "shop_old": "b", "by_hand": "c"}})
@@ -1064,6 +1092,9 @@ func TestABackupStaysWhenAJobBeginsDuringThePassword(t *testing.T) {
 func TestABackupFromTheFutureIsNotTheNewestGoodOne(t *testing.T) {
 	f := newBackupsFixture(t)
 	f.add(testSet{id: setA, at: daysAgo(-400)})
+	if !f.item(setA).NewestGood {
+		t.Error("the only good one can be deleted")
+	}
 	f.add(testSet{id: setB, at: daysAgo(1)})
 	if f.item(setA).NewestGood || !f.item(setB).NewestGood {
 		t.Fatal("a clock that was wrong decides what is kept")

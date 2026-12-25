@@ -112,7 +112,7 @@ func TestStorage(t *testing.T) {
 	}
 	got, raw := f.get()
 	const start = `"logs":{"limit_mb":1024,"choices_mb":[256,512,1024,2048,5120],"used":{"system_bytes":314572800,"database_bytes":7}},` +
-		`"audit":{"keep_days":365,"choices_days":[30,90,180,365],"max_events":100000,"events":0,"oldest_at":null},"request_id":"`
+		`"audit":{"keep_days":365,"choices_days":[30,90,180,365],"max_events":100000,"events":0,"oldest_at":null},"installed_at":"`
 	if !strings.Contains(raw, start) {
 		t.Fatalf("start = %s", raw)
 	}
@@ -131,6 +131,10 @@ func TestStorage(t *testing.T) {
 	}
 	if at, err := time.Parse(time.RFC3339, *got.Audit.OldestAt); err != nil || time.Since(at).Round(time.Hour) != 12*24*time.Hour {
 		t.Fatalf("oldest = %s", raw)
+	}
+	// The log of an old server can come here, and this one is as young as before.
+	if at, err := time.Parse(time.RFC3339, got.InstalledAt); err != nil || time.Since(at) > time.Hour {
+		t.Fatalf("installed = %s", raw)
 	}
 }
 

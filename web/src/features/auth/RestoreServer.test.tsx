@@ -30,8 +30,19 @@ function stubServer() {
     key: "",
     begun: [] as unknown[],
     pieces: [] as number[],
+    /** So many pieces come through, and then the line is gone. */
+    stopAfter: Infinity,
     asked: 0,
+    /** Holds back the next answer about the file until the test calls what this returns. */
+    wait() {
+      let go = () => {};
+      held = new Promise<void>((resolve) => {
+        go = resolve;
+      });
+      return go;
+    },
   };
+  let held: Promise<void> | null = null;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -45,6 +56,7 @@ function stubServer() {
       if (init?.method === "POST") {
         const body = JSON.parse(String(init.body)) as { name?: string; size_bytes?: number };
         server.begun.push(body);
+        await held;
         if (server.post) {
           return server.post();
         }
@@ -66,6 +78,9 @@ function stubServer() {
           return server.put();
         }
         const offset = Number(url.searchParams.get("offset"));
+        if (server.pieces.length >= server.stopAfter) {
+          throw new TypeError("Failed to fetch");
+        }
         server.pieces.push(offset);
         file.received = offset + (init.body as ArrayBuffer).byteLength;
         return json(200, { received_bytes: file.received });
@@ -189,6 +204,80 @@ describe("a backup file on the first page of a new server", () => {
     expect(server.begun[1]).toEqual({ token, name: "other.age", size_bytes: 40 });
   });
 
+  it.each([
+    ["while it is sent", 1, /The server has a part of redgres-db1-2026-12-25\.age\. The other file takes its place\./],
+    ["when all of it is there", 3, /The server has redgres-db1-2026-12-25\.age\. The other file takes its place\./],
+  ])("asks before another file takes the place of one that was just sent: %s", async (_when, arriving, says) => {
+    const server = stubServer();
+    await openRestore();
+    server.stopAfter = arriving;
+    await choose(backupFile());
+    await screen.findByText(arriving === 3 ? "Waiting for the password." : /The connection was lost/);
+    await choose(backupFile("other.age"));
+    const question = await screen.findByRole("dialog", { name: "Send the other file?" });
+    expect(question.textContent).toMatch(says);
+    expect(server.begun).toHaveLength(2);
+    expect(server.file?.name).toBe(name);
+
+    server.stopAfter = Infinity;
+    fireEvent.click(within(question).getByRole("button", { name: "Send the other file" }));
+    await waitFor(() => expect(server.file).toEqual({ name: "other.age", size: 40, received: 40 }));
+  });
+
+  it("goes on with the same file at the place that was reached, when it is chosen while it is sent", async () => {
+    const server = stubServer();
+    await openRestore();
+    server.stopAfter = 2;
+    await choose(backupFile());
+    await screen.findByText(/The connection was lost/);
+    server.stopAfter = Infinity;
+    await choose(backupFile());
+    await screen.findByText("Waiting for the password.");
+    expect(server.pieces).toEqual([0, 16, 32]);
+    expect(server.begun).toHaveLength(2);
+  });
+
+  it("takes a file with the same name and another size for another one", async () => {
+    const server = stubServer();
+    server.file = { name, size: 40, received: 16 };
+    await openRestore();
+    await choose(backupFile(name, "a longer one than before"));
+    expect(await screen.findByRole("dialog", { name: "Send the other file?" })).toBeTruthy();
+    expect(server.pieces).toEqual([]);
+  });
+
+  it.each([
+    [40, "Waiting for the password."],
+    [32, /are here\. Choose the same file again/],
+  ])("keeps the file that is there when the other one is refused (%i of 40)", async (received, says) => {
+    const server = stubServer();
+    server.file = { name, size: 40, received };
+    await openRestore();
+    server.post = () => failure(409, "conflict", "There is not enough room for this file", { reason: "no_space", need_bytes: `${9 * GIB}`, free_bytes: `${4 * GIB}` });
+    await choose(backupFile("other.age"));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Send the other file" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("The other file needs 9\u00a0GB on the server, and 4\u00a0GB are free.");
+    expect(screen.getByText(says)).toBeTruthy();
+    // Beside the name of the file that is there, "this file" would be that one.
+    await choose(new File([], "empty.age"));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("The other file is empty."));
+  });
+
+  it("says that it asks what is there when the answer takes a while", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const server = stubServer();
+    server.file = { name, size: 40, received: 40 };
+    const late = server.wait();
+    await openRestore();
+    expect(screen.queryByText("Asking the server what is here.")).toBeNull();
+    await later(600);
+    expect(screen.getByText("Asking the server what is here.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Choose file" })).toBeTruthy();
+    late();
+    expect(await screen.findByText("Waiting for the password.")).toBeTruthy();
+    expect(screen.queryByText(/Asking the server/)).toBeNull();
+  });
+
   it("takes a file that was chosen before the server said what it has", async () => {
     const server = stubServer();
     server.file = { name, size: 40, received: 16 };
@@ -217,7 +306,7 @@ describe("a backup file on the first page of a new server", () => {
 
   it.each([
     ["an empty one", new File([], name), "This file is empty."],
-    ["any other one", new File(["%PDF-1.7 and some more letters"], "holiday.pdf"), "This is not a backup file of Redgres."],
+    ["any other one", new File(["%PDF-1.7 and some more letters"], "holiday.pdf"), "This file is not a backup of Redgres."],
   ])("refuses %s before it is sent", async (_what, file, says) => {
     const server = stubServer();
     await openRestore();
@@ -234,7 +323,7 @@ describe("a backup file on the first page of a new server", () => {
     ],
     [
       () => failure(400, "validation_error", "This file cannot be sent", { name: "invalid" }),
-      "The server cannot use the name of this file. Give it a shorter one, without unusual characters.",
+      "This file has a name that the server cannot use. Give it a shorter one, without unusual characters.",
     ],
     [() => failure(429, "rate_limited", "Too many attempts. Try again later."), "Too many attempts. Try again later."],
     [() => new Response("<html>", { status: 502 }), "Redgres did not answer. Try it again."],
@@ -294,7 +383,7 @@ describe("a backup file on the first page of a new server", () => {
     await later(4_000);
     expect(screen.getByText("Restoring Redis.")).toBeTruthy();
     await later(60_000);
-    expect(screen.getByText(/A restore starts it again, so this page keeps asking/)).toBeTruthy();
+    expect(screen.getByText("The server does not answer right now. It starts again during a restore, so this page keeps asking.")).toBeTruthy();
     server.get = () => new Response("Bad gateway", { status: 502 });
     await later(300_000);
     expect(screen.getByText(/has not answered for some minutes/)).toBeTruthy();
@@ -303,6 +392,17 @@ describe("a backup file on the first page of a new server", () => {
     server.restore = { state: "done", account: true, databases: [] };
     await later(2_000);
     expect(screen.getByText(/Everything is back/)).toBeTruthy();
+  });
+
+  it("does not speak of a restore while it waits for the password", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const server = stubServer();
+    server.file = { name, size: 40, received: 40 };
+    await openRestore();
+    await screen.findByText("Waiting for the password.");
+    server.get = () => new Response("Bad gateway", { status: 502 });
+    await later(10_000);
+    expect(screen.getByText("The server does not answer right now. This page keeps asking.")).toBeTruthy();
   });
 
   it("names what is missing, and how to get an account when the old one did not come along", async () => {
@@ -317,6 +417,20 @@ describe("a backup file on the first page of a new server", () => {
     expect((await screen.findByText(/2 of 3 databases are back/)).textContent).toMatch(/without geo\. Overview says why\. The account of your old server did not come along/);
     expect(screen.getByText(wholeCommand("sudo /opt/redgres/current/redgres setup-link"))).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+  });
+
+  it("says before the password and after the restore that nothing hides them on the way without a domain", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const server = stubServer();
+    server.file = { name, size: 40, received: 40 };
+    vi.stubGlobal("location", new URL(`http://203.0.113.7:8989/setup#${token}`));
+    await openRestore();
+    expect((await screen.findByText(/asks for the password/)).textContent).toMatch(/press Ctrl\+C there first\. The command asks for the password, because this page is not encrypted\.$/);
+
+    server.restore = { state: "done", account: true, databases: [] };
+    await later(2_000);
+    expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
+    expect(screen.getByText("This address is not encrypted. Change your password once your domain works.")).toBeTruthy();
   });
 
   it("follows a restore that failed, because the server can begin again", async () => {
@@ -357,6 +471,16 @@ describe("a backup file on the first page of a new server", () => {
     expect(screen.getByRole("alert").textContent).toBe("The file goes on in another window, or it is older than a day.");
     fireEvent.click(screen.getByRole("button", { name: "Go on in this window" }));
     expect(await screen.findByText("Waiting for the password.")).toBeTruthy();
+  });
+
+  it("says when another window took the file over while it was sent", async () => {
+    const server = stubServer();
+    await openRestore();
+    server.put = noKey;
+    server.get = noKey;
+    await choose(backupFile());
+    expect(await screen.findByRole("button", { name: "Go on in this window" })).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toBe("The file goes on in another window, or it is older than a day.");
   });
 
   it("tells that an account was made meanwhile", async () => {
@@ -408,6 +532,7 @@ describe("a backup file on the first page of a new server", () => {
     };
     await choose(backupFile());
     await screen.findByText(/The connection was lost/);
+    expect(window.history.state).toEqual({ setupFile: "sending" });
     fireEvent.click(screen.getByRole("button", { name: "Create a new account instead" }));
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Create a new account" }));
     await screen.findByRole("button", { name: "Create account" });
@@ -416,6 +541,9 @@ describe("a backup file on the first page of a new server", () => {
     fireEvent.click(screen.getByRole("button", { name: "Restore from a backup file" }));
     expect(await screen.findByText(/Choose the same file again/)).toBeTruthy();
     expect(calls).toBe(2);
+    // A part of the file is there, so it is asked again.
+    fireEvent.click(screen.getByRole("button", { name: "Create a new account instead" }));
+    expect((await screen.findByRole("dialog", { name: "Create a new account instead?" })).textContent).toContain("What has arrived of the file stays on the server for a day.");
   });
 });
 
@@ -423,11 +551,28 @@ describe("the first page after it was loaded again", () => {
   it.each([
     ["sending", "This page has forgotten your link", "sudo /opt/redgres/current/redgres setup-link"],
     ["sent", "The file is on the server", "sudo /opt/redgres/current/redgres restore"],
+    ["no-account", "The restore is over", "sudo /opt/redgres/current/redgres setup-link"],
   ])("says how to go on with a file: %s", async (word, heading, command) => {
     stubServer();
     window.history.replaceState({ setupFile: word }, "", "/setup");
     render(<App />);
     expect(await screen.findByRole("heading", { name: heading })).toBeTruthy();
     expect(screen.getByText(wholeCommand(command))).toBeTruthy();
+  });
+
+  it.each([
+    [true, "Sign in with the name and password of your old server. Overview says what came back."],
+    [false, "The account of your old server did not come along. This command makes a link for a new one."],
+  ])("knows that everything is back (account: %s)", async (account, says) => {
+    const server = stubServer();
+    server.file = { name, size: 40, received: 40 };
+    server.restore = { state: "done", account, databases: [] };
+    await openRestore();
+    await screen.findByText(/Everything is back/);
+    cleanup();
+    render(<App />);
+    expect(await screen.findByText(says)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Sign in" }).className).toBe(account ? "primary-button" : "text-button");
+    expect(screen.queryByText(/redgres restore/)).toBeNull();
   });
 });

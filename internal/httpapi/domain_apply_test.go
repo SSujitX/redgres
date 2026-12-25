@@ -218,7 +218,7 @@ func TestDomainApplyDetectsActiveTunnelBeforeAnyChange(t *testing.T) {
 	_, handler, cookie, csrf, api := newCFServer(t)
 	api.seedTunnel("redgres-console.example.com", "healthy")
 	rec := serve(handler, authed(http.MethodPost, "/api/v1/domain/apply", cookie, csrf, applyBody(t, true)))
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "A Cloudflare tunnel with this hostname already exists") {
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "Another server is still connected to this domain. Disconnect the domain there, or turn that server off, then try again.") {
 		t.Fatalf("apply = %d %s", rec.Code, rec.Body.String())
 	}
 	if got := api.mutations(); len(got) != 0 {

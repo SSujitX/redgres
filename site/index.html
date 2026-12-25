@@ -216,13 +216,25 @@
 
       <section class="row page" aria-labelledby="backups">
         <div class="words">
-          <h2 id="backups">Backups that were restored once</h2>
+          <h2 id="backups">Backups that come back</h2>
           <p>
-            A backup counts as good only after it was restored. The console shows the last one, its test and its copy.
+            A backup counts as good only after it was restored once. You bring back one database in the console, and
+            what you have now is kept, so you can undo it.
           </p>
-          <p>Without a copy elsewhere, a lost server is a lost backup. That part needs a command from you.</p>
+          <p>
+            Download one now and then. It is a single locked file, and a new server gets the databases, users, passwords
+            and Redis back from it.
+          </p>
         </div>
         <div class="about">
+          <a class="shot shot-backups" href="assets/screens/backups-light.webp">
+            <picture>
+              <source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="assets/screens/phone-backups-dark.webp" width="390" height="844" />
+              <source media="(max-width: 599px)" srcset="assets/screens/phone-backups-light.webp" width="390" height="844" />
+              <source media="(prefers-color-scheme: dark)" srcset="assets/screens/backups-dark.webp" />
+              <img src="assets/screens/backups-light.webp" width="1440" height="900" loading="lazy" alt="Backups: the last one with its restore test and the copy outside the server, and a list of earlier ones, each with Restore, Download and Delete." />
+            </picture>
+          </a>
           <table class="versions">
             <thead>
               <tr>
@@ -232,20 +244,28 @@
             </thead>
             <tbody>
               <tr>
-                <th scope="row">Every night, about 02:30</th>
+                <th scope="row">Every night, or when you ask</th>
                 <td>All databases, Redis with its users, and the state of Redgres are saved</td>
               </tr>
               <tr>
                 <th scope="row">Then the test</th>
-                <td>The set is restored into a throwaway PostgreSQL and a throwaway Redis on the same server</td>
+                <td>The backup is restored into a throwaway PostgreSQL and a throwaway Redis on the same server</td>
               </tr>
               <tr>
-                <th scope="row">Then the copy</th>
-                <td>Your own command gets the set and takes it to another server</td>
+                <th scope="row">A copy elsewhere</th>
+                <td>You download it, locked with a password you choose, or a command of yours takes it away</td>
+              </tr>
+              <tr>
+                <th scope="row">One database back</th>
+                <td>Beside the present one, to look first, or in its place, with an undo</td>
+              </tr>
+              <tr>
+                <th scope="row">Everything back</th>
+                <td>A new server takes the file on its first page</td>
               </tr>
               <tr>
                 <th scope="row">Kept</th>
-                <td>The newest 7 sets. You can choose another number</td>
+                <td>One of each of the last 7 days, or as many as you choose. A deleted database for 30 days</td>
               </tr>
             </tbody>
           </table>
@@ -394,7 +414,7 @@
           <ul>
             <li>No service for others: it has one owner, no teams, and no customers who sign up.</li>
             <li>No replication, no failover, no cluster. If the server is down, so are the databases.</li>
-            <li>No recovery to a chosen minute. You can go back to the last nightly backup.</li>
+            <li>No recovery to a chosen minute. You can go back to a backup: one every night, and one when you ask.</li>
             <li>No SQL editor of its own. For queries it installs pgAdmin, and <code>psql</code> works in the terminal.</li>
             <li>No upgrade from PostgreSQL 17 to 18, and no adoption of a cluster that is on the server already.</li>
             <li>No sign-in, file storage or generated API for your application. <a href="compare/">Supabase and Neon have those</a>.</li>

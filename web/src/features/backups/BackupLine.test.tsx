@@ -5,14 +5,15 @@ import BackupLine from "./BackupLine";
 const now = "2026-12-25T14:11:00Z";
 const good = { configured: true, last_run: { outcome: "succeeded" }, last_backup: { completed_at: "2026-12-25T02:41:07Z", failed_databases: [] } };
 let status: object | null;
-let oldest: string | null;
+let installed: string;
 
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date(now), toFake: ["Date"] });
-  oldest = "2026-12-24T09:00:00Z";
+  installed = "2026-12-24T09:00:00Z";
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) =>
     String(input).endsWith("/storage")
-      ? Response.json({ audit: { oldest_at: oldest } })
+      ? // This audit log came from an older server.
+        Response.json({ audit: { oldest_at: "2026-02-03T08:15:00Z" }, installed_at: installed })
       : status
         ? Response.json(status)
         : new Response("", { status: 503 }),
@@ -36,7 +37,7 @@ it.each<[string, object | null]>([
   ["all is well", good],
   ["nobody set backups up", { configured: false }],
   ["the server does not say", null],
-  ["a new server has none yet", { configured: true, last_run: null, last_backup: null }],
+  ["a new server has none yet, also with the audit log of an old one", { configured: true, last_run: null, last_backup: null }],
 ])("says nothing when %s", async (_, body) => {
   await show(body);
   expect(document.body).toHaveTextContent(/^$/);
@@ -54,7 +55,7 @@ it.each<[string, object]>([
 });
 
 it("says that there is none when the server is old enough for one", async () => {
-  oldest = "2026-12-20T09:00:00Z";
+  installed = "2026-12-20T09:00:00Z";
   await show({ configured: true, last_run: null, last_backup: null });
   expect(screen.getByRole("status")).toHaveTextContent("There is no backup yet. Backups");
 });
