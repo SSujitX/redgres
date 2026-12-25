@@ -50,6 +50,7 @@ done
 """
 
 PROGRAM = r"""#!/bin/bash
+# usage: redgres restore [FILE]
 [[ "$*" != *canary* ]] || exit 9
 case "$1" in
   setup-link)
@@ -166,7 +167,8 @@ def lines_with(screen, *wanted):
 @case
 def questions_progress_and_end(server):
     server.env["PRETEND_NAP"] = "0.12"
-    screen = server.start()
+    # The long path of the program here breaks two lines, which are whole on a server with its 24.
+    screen = server.start(rows=26)
     screen.wait("Looking at this server")
     screen.wait("the one before it")
     lines_with(screen, "Redgres 1.4.0", "Ubuntu 24.04", "› 18   recommended, the newest", "  17   the one before it")
@@ -194,9 +196,9 @@ def questions_progress_and_end(server):
     server.save(screen, "end")
     assert status == 0, screen.text()
     lines_with(screen, "✓ Redgres 1.4.0 is ready", f"\n  {LINK}\n", "The link works once, for ", "198.51.100.24.",
-               "Another link", " setup-link\n", "ssh -L 8790:127.0.0.1:8790 root@203.0.113.10", f"  {server.log}")
+               "Another link", " setup-link\n", "\n  From a backup", " restore FILE\n", "ssh -L 8790:127.0.0.1:8790 root@203.0.113.10", f"  {server.log}")
     assert "%" not in screen.text() and "password" not in screen.text().lower()
-    assert len(screen.text().split("\n")) <= 24 and not screen.scrolled, "more than one screen"
+    assert len(screen.text().split("\n")) <= 26 and not screen.scrolled, "more than one screen"
     assert "100%" in screen.raw
     journal = server.journal()
     assert journal["state"] == "complete" and journal["postgres_version"] == "17", journal
@@ -527,13 +529,35 @@ def ctrl_c_while_it_waits_for_the_account(server):
 
 
 @case
+def a_restore_of_everything_does_not_wait_for_the_account(server):
+    order = server.box / "order.json"
+    screen = server.start("--yes", "--terminal", "yes", REDGRES_RESTORE_ORDER_FILE=str(order))
+    screen.wait("Waiting for your account", 60)
+    order.touch()
+    assert screen.finish(20) == 0, screen.text()
+    lines_with(screen, LINK, "The terminal stays off. This turns it on:", "redgres terminal on")
+    server.check(screen)
+
+
+@case
+def a_release_without_the_restore_of_everything(server):
+    program = server.box / "redgres"
+    program.write_text(program.read_text().replace("restore [FILE]", ""))
+    screen = server.start("--yes")
+    assert screen.finish() == 0, screen.text()
+    lines_with(screen, LINK, "Another link")
+    assert "From a backup" not in screen.text()
+    server.check(screen)
+
+
+@case
 def the_account_is_there(server):
     (server.box / "owner").touch()
     screen = server.start("--yes")
     assert screen.finish() == 0, screen.text()
     server.save(screen, "account-kept")
     lines_with(screen, "Your account was kept. Sign in:\n  http://203.0.113.10:8989\n")
-    assert "setup-link" not in screen.text()
+    assert "setup-link" not in screen.text() and "From a backup" not in screen.text()
     server.check(screen)
 
 

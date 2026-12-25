@@ -75,6 +75,8 @@ Dependency direction is inward: transport depends on use cases; use cases depend
 
 `internal/httpapi/catalogue.go` lists every route once: method, path, handler, capabilities, whether an API key may use it, its parameters, body and answer. The router, the OpenAPI document (`openapi.go`) and the MCP tools (`mcp.go`) are made from this list ([ADR-017](decisions/ADR-017-api-keys-and-mcp.md)). A new route is closed to keys until its entry says `keys: true`, and `TestKeysOpenTheseRoutesOnly` compares the running router with a list written by hand. A handler asks `actorFrom` who acts and `reauthenticate` for the owner password; both know keys, so a handler never looks at the way of signing in itself. `internal/apikeys` stores the keys.
 
+`internal/termui` draws the screen of a command that root runs on the server, in the look of the installer (`deploy/lib/ui.sh`): lines that stay, a picture that changes in place, a choice with the arrow keys, a password that is not shown. Without a terminal it writes plain lines and asks nothing. `cmd/redgres/restore*.go` uses it for `redgres restore` ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md)): that command opens the file, shows what would happen and writes the order; `redgres-restore.service` does the work.
+
 `internal/hostsystem` says which of the seven systems this is ([ADR-021](decisions/ADR-021-systems-redgres-runs-on.md)) and holds what differs: names of units, folders, log files, commands. The rest of the program asks it and never tests for a system itself. In the scripts, `deploy/lib/platform.sh` and `deploy/lib/platform_rhel.sh` do the same.
 
 `internal/platform` collects what several services say. `Collect` probes the control state, PostgreSQL, PgBouncer and Redis through functions that the HTTP layer passes in, so it imports neither adapter: without an adapter a part is `not_configured`, with an answer `ok`, otherwise `unavailable`. It only pings; the numbers of a service come from the page of that service. `ResourceGroups` does the same for the search.
@@ -89,6 +91,7 @@ Dependency direction is inward: transport depends on use cases; use cases depend
 - SQLite: `modernc.org/sqlite` `v1.57.0`, without cgo.
 - Linux: `golang.org/x/sys` `v0.47.0`, among others for the sealed memory file in which a SQLite copy is checked.
 - Passwords: `golang.org/x/crypto` `v0.55.0` (`argon2.IDKey`), and `golang.org/x/term` `v0.45.0` to type one.
+- The screen of `redgres restore`: `golang.org/x/text` `v0.41.0` (BSD-3-Clause), only in `internal/termui`, for how many columns a letter takes. `pgx` brings the same module into the binary.
 - The file of a downloaded backup: `filippo.io/age` `v1.4.0` (BSD-3-Clause), only in `internal/backupfile` ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md)). It brings `filippo.io/hpke` `v0.4.0` (BSD-3-Clause) into the binary, for a kind of key that Redgres does not use. Files are locked with a password alone (scrypt).
 - Fernet: `internal/secrets` is a small package on the standard library. `github.com/fernet/fernet-go` is not used: it has no tagged stable version and does not say why a token fails. The format is in [DATA_AND_SECRETS.md](DATA_AND_SECRETS.md#legacy-fernet-compatibility).
 - Logging: standard `log/slog`, structured to journald with redaction, in a journal of its own (`LogNamespace=redgres`).
