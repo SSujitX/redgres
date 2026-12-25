@@ -21,7 +21,7 @@ type chosen struct {
 	dir       *os.Root
 	app       *account
 	madeAt    time.Time
-	inventory *backupwork.Inventory // nil before 1.5.0
+	inventory *backupwork.Inventory // nil before 1.4.0
 	files     []chosenFile
 }
 

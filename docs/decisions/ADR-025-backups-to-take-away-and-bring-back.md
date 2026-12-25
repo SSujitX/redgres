@@ -21,7 +21,7 @@ The first draft was tried out on real servers and attacked from three sides (sec
 
 ### The rule behind everything
 
-1. **Whatever stands in a backup is foreign**, on this server and in a file. Nothing in it gets more rights than one project has, no SQL from it runs as superuser, and root does not trust its checksums, only that they fit. So it does not matter who could have changed a backup, no backup needs a second record of root, and the ones from before 1.5.0 can be used as well.
+1. **Whatever stands in a backup is foreign**, on this server and in a file. Nothing in it gets more rights than one project has, no SQL from it runs as superuser, and root does not trust its checksums, only that they fit. So it does not matter who could have changed a backup, no backup needs a second record of root, and the ones from before 1.4.0 can be used as well.
 
 ### What the owner gets
 
@@ -31,7 +31,7 @@ The first draft was tried out on real servers and attacked from three sides (sec
 ### Making and keeping
 
 4. **Back up now** needs no password: it only adds something. The console writes a request, a systemd path unit starts the same job as the timer. Between the end of one run by hand and the next lies a pause, ten minutes or as long as the run took. The page shows the step ("Saving the databases, 3 of 12"), not a percentage, and a run can be stopped.
-5. **A backup gets an inventory**, `inventory.json`: what a new server has to know (versions, databases with owner, size, encoding, locale, limits, settings, grants and extensions, their roles with password verifiers, the rows of the vault as they are, encrypted). The manifest stays schema v1, so 1.4 can still read it. The inventory, the Redis dump and users and the copy of the control state are handed to the account `redgres` like the dumps of projects: it can read all of that from the running services today. What belongs to the PostgreSQL superuser stays with root and is only named.
+5. **A backup gets an inventory**, `inventory.json`: what a new server has to know (versions, databases with owner, size, encoding, locale, limits, settings, grants and extensions, their roles with password verifiers, the rows of the vault as they are, encrypted). The manifest stays schema v1, so 1.3 can still read it. The inventory, the Redis dump and users and the copy of the control state are handed to the account `redgres` like the dumps of projects: it can read all of that from the running services today. What belongs to the PostgreSQL superuser stays with root and is only named.
 6. **Kept are** the newest backup of each of the last `REDGRES_BACKUP_KEEP` days and the two newest of all, and as before the newest that passed its test and the newest good one of each database. The last good backup of a **deleted** database stays for 30 days.
 7. **Delete** removes one backup, with the owner password. The newest one that passed its test cannot be deleted, and the last one of a deleted database only after a second question.
 

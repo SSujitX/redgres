@@ -153,7 +153,7 @@ func (h *liveHost) fileOf(folder, name string, old oldServer, live *liveRedis, s
 	noError(h.t, err)
 	in, err := backupwork.ReadInventory(bytes.NewReader(raw))
 	noError(h.t, err)
-	in.Server, in.Redgres, in.Redis = "old.example", "1.5.0", live.version()
+	in.Server, in.Redgres, in.Redis = "old.example", "1.4.0", live.version()
 	keys, err := live.countKeys(h.t.Context())
 	noError(h.t, err)
 	in.Vault = append(in.Vault, h.savedOfRedis()...)

@@ -163,7 +163,7 @@ make_release() { # VERSION
   { printf '#!/bin/sh\n' && head -c 1200000 /dev/urandom | base64; } >"${stage}/redgres"
   fake_installer "$1" >"${stage}/installer/install.sh"
   cp "${repo}/deploy/lib/ui.sh" "${stage}/installer/lib/"
-  # The restores of the console came with 1.5 (ADR-025).
+  # The restores of the console came with 1.4.0 (ADR-025); this server counts from 1.5.
   [[ "$1" != 1.5.* ]] || { mkdir "${stage}/installer/systemd" && : >"${stage}/installer/systemd/redgres-restore.service"; }
   # What an odd umask of the builder would leave.
   chmod 777 "${stage}/redgres" "${stage}/installer/lib" "${stage}/installer/install.sh"

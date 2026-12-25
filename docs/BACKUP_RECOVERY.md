@@ -52,7 +52,7 @@ Only when no database at all could be dumped or restored does the whole run coun
 
 ## 3. What a set contains
 
-Sets live in `<REDGRES_BACKUP_CATALOG>/sets/<32 hex id>/`, directories 0700 and files 0600. The directory, the manifest, the inventory, the dumps of the databases whose owner role `redgres_admin` belongs to, Redis with its users and the SQLite state belong to `redgres`. They change hands when the run no longer writes there, the directory last. The web application makes the download from them and checks a dump before a DROP. It can read nothing there that it cannot read from the running services as well ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md), point 5). That holds for the dump of such a database that did not restore as well: it is in the download, marked as not verified. Everything else belongs to `root`: the globals, the dump of the credential vault, `postgres`, and databases of any other role. In sets from before 1.5.0, Redis, SQLite and dumps that did not restore belong to `root` too.
+Sets live in `<REDGRES_BACKUP_CATALOG>/sets/<32 hex id>/`, directories 0700 and files 0600. The directory, the manifest, the inventory, the dumps of the databases whose owner role `redgres_admin` belongs to, Redis with its users and the SQLite state belong to `redgres`. They change hands when the run no longer writes there, the directory last. The web application makes the download from them and checks a dump before a DROP. It can read nothing there that it cannot read from the running services as well ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md), point 5). That holds for the dump of such a database that did not restore as well: it is in the download, marked as not verified. Everything else belongs to `root`: the globals, the dump of the credential vault, `postgres`, and databases of any other role. In sets from before 1.4.0, Redis, SQLite and dumps that did not restore belong to `root` too.
 
 | File | Contents |
 |---|---|
@@ -62,13 +62,13 @@ Sets live in `<REDGRES_BACKUP_CATALOG>/sets/<32 hex id>/`, directories 0700 and 
 | `redis.rdb` | The RDB written by a `BGSAVE` that this run started and saw succeed |
 | `redis-users.acl` | `ACL LIST` output: Redis users with password hashes |
 | `redgres.sqlite` | Consistent SQLite control state (section 7) |
-| `inventory.json` | From 1.5.0. What another server has to know to bring this back |
+| `inventory.json` | From 1.4.0. What another server has to know to bring this back |
 
 **The inventory** describes the databases that belong to Redgres (owner, size, encoding, locale, limits, settings, grants, default rights, extensions, row counts up to 100,000), taken in the snapshot of the dump; their roles with SCRAM verifiers; and the saved passwords of these roles and of the Redis users, as they are in the vault, encrypted, with a fingerprint of the key. It names the databases and roles that somebody made without Redgres, and the databases without a dump. `internal/backupwork` has its form and its limits. What is over a limit, such as a comment of 100 KB, is left out and named in the log, and never costs the rest. The owner of a project can make any number of rights, so one database gets 1 MiB apart from the names of its tables: without room, first its rights on extensions go, then its default rights, and at last it is only named as made without Redgres. When all together are over 32 MiB, the largest databases lose the row counts first.
 
-When the inventory cannot be made at all, for example because the roles cannot be read, the backup has none and the log says so. Such a backup is like one from before 1.5.0: it cannot be downloaded, and its databases can be brought back only while they still exist.
+When the inventory cannot be made at all, for example because the roles cannot be read, the backup has none and the log says so. Such a backup is like one from before 1.4.0: it cannot be downloaded, and its databases can be brought back only while they still exist.
 
-It is not an artifact in the manifest. Version 1.4 reads the set as before, also after a rollback, and removes the file together with its set. With 1020 databases, one more artifact would make the manifest too long for 1.4. So nothing checks the inventory against a checksum on this server, and nothing trusts it either.
+It is not an artifact in the manifest. Version 1.3 reads the set as before, also after a rollback, and removes the file together with its set. With 1020 databases, one more artifact would make the manifest too long for 1.3. So nothing checks the inventory against a checksum on this server, and nothing trusts it either.
 
 A set does **not** contain `/etc/redgres` (configuration, passwords, `secrets/legacy-vault-secret`), TLS keys, Cloudflare tokens, PostgreSQL configuration files, `template0` and `template1`, or extension packages. Without `legacy-vault-secret` the passwords in the vault, of project roles and of Redis users, cannot be read again. Keep these files separately, encrypted, and not next to the sets.
 

@@ -119,7 +119,7 @@ func (j *backupJob) dailyDue(started time.Time) bool {
 		return false
 	}
 	served := j.last().DailyAt
-	if served.IsZero() { // the first ones after an update from 1.4
+	if served.IsZero() { // the first ones after an update from 1.3
 		served = started.Add(-time.Minute)
 	}
 	due := info.ModTime()
