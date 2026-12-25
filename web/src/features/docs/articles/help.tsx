@@ -136,13 +136,21 @@ export function Troubleshooting() {
         <Cmd id="ports-redgres" />
         <Cmd id="postgres-access-rules" />
       </Case>
-      <Case see="“Redgres found no usable backup. The database was not deleted.”">
+      <Case see="A database is not deleted because of its backup">
         <p>
-          Deleting a database needs a backup of the last 24 hours, a restore test that passed, and a copy on another server. The
-          message may also read “Backup is older than 24 hours.”, “Restore evidence is missing or stale.” or “Off-host
-          copy is incomplete.” Set up the copy once, then make a backup. See <DocLink to="backups" />.
+          The last backup must be from the last 24 hours, have passed its restore test, and have left this server. Make one
+          on the page <Ui>Backups</Ui>, wait for its test, and download it. See{" "}
+          <DocLink to="postgres-databases" at="Delete a database">
+            Delete a database
+          </DocLink>
+          .
         </p>
-        <Cmd id="backup-status" />
+      </Case>
+      <Case see="Rows or a whole database were deleted by mistake">
+        <p>
+          A backup of an earlier night still has them. <DocLink to="restore" /> shows how to take back single rows, a
+          database, or one that is gone. What was written since then stays.
+        </p>
       </Case>
       <H2>PgBouncer</H2>
       <Case see="Port 5432 works and port 6432 does not">
@@ -198,10 +206,11 @@ export function Troubleshooting() {
         </p>
       </Case>
       <H2>Backups and disk</H2>
-      <Case see="“The last backup run failed.” or “There is no backup from the last 36 hours.”">
+      <Case see="“The last backup did not work.” or “There is no backup from the last … hours.”">
         <p>
-          The log names the step. <DocLink to="backups" at="If a backup fails">
-            If a backup fails
+          The page <Ui>Backups</Ui> says why, and the log names the step.{" "}
+          <DocLink to="backups" at="If something is wrong">
+            If something is wrong
           </DocLink>{" "}
           explains the codes.
         </p>
@@ -213,8 +222,8 @@ export function Troubleshooting() {
           <li>Find out what takes the space.</li>
           <li>Shorten the logs. That is always safe.</li>
           <li>
-            Keep fewer backups: set <code>REDGRES_BACKUP_KEEP</code> to a smaller number. The next backup deletes the
-            old ones.
+            Delete old backups on the page <Ui>Backups</Ui>, or keep them for fewer days with{" "}
+            <code>REDGRES_BACKUP_KEEP</code>.
           </li>
           <li>Get a bigger disk if the databases themselves have grown.</li>
         </ol>
@@ -325,8 +334,8 @@ export function Words() {
           the Cloudflare token, and not a Redis key.
         </Term>
         <Term name="Audit">The list of what was done in this console, when and from where.</Term>
-        <Term name="Backup set">
-          One complete backup: all databases, Redis, and the state of the console, with checksums.
+        <Term name="Backup">
+          What was saved in one go: all databases with their users, Redis, and the records of the console.
         </Term>
         <Term name="Capability">
           One right of an API key, such as <code>postgres.read</code>.
@@ -338,6 +347,9 @@ export function Words() {
           All databases of one PostgreSQL server together. This server has one cluster, called main.
         </Term>
         <Term name="Container">A program that runs apart from the rest of the system, here with Docker.</Term>
+        <Term name="Copy outside this server">
+          A backup that you downloaded, or that a command of yours sent away.
+        </Term>
         <Term name="Direct">A connection to PostgreSQL itself, on port 5432.</Term>
         <Term name="Empty">Delete every row and keep the table. SQL calls this TRUNCATE.</Term>
         <Term name="Eviction">Redis removes a key because its memory is full.</Term>
@@ -353,7 +365,6 @@ export function Words() {
         <Term name="MCP">
           Model Context Protocol, the way AI assistants use the tools of other programs. Redgres offers its API as such tools.
         </Term>
-        <Term name="Off-host copy">A copy of the backup on another server.</Term>
         <Term name="Owner">You: the one person who signs in to this console.</Term>
         <Term name="pgAdmin">A complete tool for PostgreSQL, for your own SQL and the structure of tables.</Term>
         <Term name="PgBouncer">A program that shares a few PostgreSQL connections among many clients.</Term>
@@ -366,7 +377,7 @@ export function Words() {
         </Term>
         <Term name="Protected">Belongs to PostgreSQL, Redis or Redgres and cannot be changed here.</Term>
         <Term name="Redis Insight">A complete tool for Redis, for commands of your own and special types of values.</Term>
-        <Term name="Restore test">Redgres restores a new backup into a throwaway copy to prove that it works.</Term>
+        <Term name="Restore test">Redgres restores each new backup into a closed copy, to prove that it works.</Term>
         <Term name="Role">The word of PostgreSQL for a user.</Term>
         <Term name="Root">The administrator of Linux, who may do everything on this server.</Term>
         <Term name="Rotate">Replace a password with a new one.</Term>

@@ -13,7 +13,6 @@ import {
 } from "../../api/backups";
 import { errorMessage } from "../../api/client";
 import CopyCommand from "../../components/CopyCommand";
-import { headingPlace } from "../docs/places";
 import { repair } from "../server/MissingHelper";
 import { sinceThen } from "../server/words";
 import BackupFacts, { FactsSkeleton, KeepingText } from "./BackupFacts";
@@ -357,7 +356,7 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
             <button
               type="button"
               className="link-button"
-              onClick={() => onSelectArticle("restore", headingPlace("Restore everything on a new server"))}
+              onClick={() => onSelectArticle("move-server")}
             >
               How it works
             </button>

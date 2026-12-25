@@ -84,14 +84,14 @@ test.describe("documentation", () => {
     await page.goto("/docs");
     await openArticle(page, "backups");
     await expect(title(page)).toHaveText("Backups");
-    await page.getByRole("region", { name: "Article" }).getByRole("button", { name: "Restoring a backup" }).last().click();
-    await expect(title(page)).toHaveText("Restoring a backup");
+    await page.getByRole("region", { name: "Article" }).getByRole("button", { name: "Bring back a database" }).last().click();
+    await expect(title(page)).toHaveText("Bring back a database");
     await page.goBack();
     await expect(title(page)).toHaveText("Backups");
     await page.goForward();
-    await expect(title(page)).toHaveText("Restoring a backup");
+    await expect(title(page)).toHaveText("Bring back a database");
     await page.reload();
-    await expect(title(page)).toHaveText("Restoring a backup");
+    await expect(title(page)).toHaveText("Bring back a database");
     expect(new URL(page.url()).pathname + new URL(page.url()).search + new URL(page.url()).hash).toBe("/docs");
     await page.goBack();
     await page.goBack();
@@ -172,7 +172,7 @@ test.describe("documentation", () => {
     for (const width of [360, 1280]) {
       await page.setViewportSize({ width, height: 800 });
       await page.goto("/docs");
-      for (const id of ["postgres-connect", "backups", "restore", "commands"]) {
+      for (const id of ["postgres-connect", "backups", "restore", "open-backup-file", "restore-by-hand", "commands"]) {
         await openArticle(page, id);
         expect(await cutNames(page.locator(".doc-article .command-text")), `${id} at ${width}px`).toEqual([]);
       }

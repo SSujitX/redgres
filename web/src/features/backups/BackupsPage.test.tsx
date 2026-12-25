@@ -16,6 +16,8 @@ import {
   restored,
   restoreRun,
 } from "../../../e2e/backups-data";
+import { lookupDoc } from "../docs/catalog";
+import { headingPlace } from "../docs/places";
 import BackupsPage from "./BackupsPage";
 import { fileSender } from "./fileSender";
 import { fileTaker } from "./fileTaker";
@@ -107,6 +109,18 @@ const refusal = (error: object, status = 409) => () => Response.json({ error }, 
 const fact = (name: string) => text(screen.getByText(name, { selector: "dt" }).parentElement as HTMLElement);
 
 /* ---------------------------------------------------------- What it shows */
+
+it("leads to the articles that have the way on, at headings that are there", async () => {
+  body = { ...calmBackups, restore: { ...restored, way: "beside", name: "storefront_from_20261225", kept_name: "" } };
+  await open();
+  press("How it works");
+  expect(go.onSelectArticle).toHaveBeenLastCalledWith("move-server");
+  expect(lookupDoc("move-server")).toBeDefined();
+  press("How to take them back");
+  const heading = "Take back only some rows";
+  expect(go.onSelectArticle).toHaveBeenLastCalledWith("restore", headingPlace(heading));
+  expect(lookupDoc("restore")?.headings).toContain(heading);
+});
 
 it("answers the three questions, and lists every backup with what can be done", async () => {
   await open();

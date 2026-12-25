@@ -108,7 +108,21 @@ A dash marks a page that stands alone in the menu. `/setup` is outside the conso
 - Opening another link in the same tab checks that one.
 - When Redgres does not answer, the page says that, with **Try again**, and does not blame the link. After too many attempts it counts down like sign-in and then checks again by itself.
 - Somebody who is signed in lands in the console.
+- Below the form, after a line with **or**, stands **Restore from a backup file**.
 - The sign-in page looks the same with and without an account.
+
+### Restoring everything on a new server
+
+**Restore from a backup file** puts three steps in the place of the form, as in **Domain & Network**: **Choose your file**, **Type its password on the server**, **Sign in** ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md) points 20 to 22). The first address of a server is not encrypted, so this page never asks for the password of the file. The file is locked on its way.
+
+- The first step sends the file in pieces, with a bar and the numbers beside it. After a lost connection it goes on by itself, and when the server is busy it keeps trying. What ends it stands there with its reason: no room, with both numbers, a name or a file that cannot be one of a backup.
+- The second step shows the command for the server and waits. When the command has the password, the step says what is being restored: "2 of 12 databases". The console starts again meanwhile and can be away for minutes. A calm line says so; it is never an error.
+- The third step has **Sign in** and says which name and password to use. At an address without encryption it adds that the password should change once the domain works. When no account came along, it has the command that makes a link for a new one. Databases that did not come back are named, and that the window on the server and Overview say why.
+- When the restore stops, the page says that the window on the server has the reason, shows the command that starts it once more, and offers another file.
+- **Create a new account instead** leads back to the form. When a file or a part of one has arrived, it asks first, and says that what has arrived stays for a day. Choosing another file than the one that is there asks as well.
+- The right to go on with a file stays in the memory of the page, like the link. A reload loses it. The page then says that it has forgotten the link and how to go on: open the link again and choose the same file, which goes on where it stopped. When the whole file had arrived, it shows the command for the server instead, because nothing more is needed here.
+- A second window can take the file over: **Go on in this window**. The other one stops and says so.
+- A server with only the application, or without the units of the backups, says that in place of the steps.
 
 ## Behaviour shared by all pages
 
@@ -188,6 +202,7 @@ It answers one question: is everything on this server reachable?
 - **Recent audit** lists the eight newest events. Its failure leaves the rest of the page alone.
 - **Quick create** offers **Create database** only while PostgreSQL direct is reachable. Until that is known its place stays empty.
 - **Backups** is one line below the title, and only when something is wrong: none for more than 36 hours, one that did not work, or a database without a good one. A new server without a backup is fine; one whose audit log goes back more than 36 hours is not. It leads to [Backups](#backups).
+- After everything of another server came here from a file, one panel says **Restored from the backup of today, 02:41 UTC**: which databases did not come back, each with its reason and, for a day, the command that adds them; which have a new password; what was left out; and what only the owner can do, with the ways there: applications, domain, other computers, API keys. **Done** closes it on this browser. After 30 days it goes by itself.
 - **This server** is one line below the services: processor, memory, the fullest disk, how many updates wait, and the way to **Live stats**. Its place is there from the start. What cannot be read is left out without a message, because the page behind the link says why.
 - **Refresh** reads the services, their figures, the server and the recent audit again.
 
@@ -416,7 +431,7 @@ It answers whether there is a backup, whether it can be restored, and whether th
 - In the list of databases a kept one reads "kept from before the restore" or "copy from a backup". Opened, it has the way to this page in place of **Delete database**.
 - Below that list **Deleted one by mistake?** opens the same window with the deleted database chosen, or with none when there are several. It is there only when one can come back.
 - When the newest backup was downloaded and has the database, the window that deletes it offers **I have the file from today, 02:41 UTC**, and also when only the server knows of the download. A word for one backup does not count for the next. When the server still refuses because of the backup, the window says what to do, and leads to this page where that helps.
-- Overview has one line, and only when something is wrong. The menu has a dot only while a file is on its way or waits. No page has a badge or a number for backups that is always there.
+- Overview has one line, and only when something is wrong, and the panel after a restore of everything ([Overview](#overview)). While that restore runs, this page shows its steps too, without a button to stop it: root started it, and root stops it. The menu has a dot only while a file is on its way or waits. No page has a badge or a number for backups that is always there.
 
 ## Live stats
 
@@ -602,6 +617,7 @@ Who may connect, what this console may change, and how much it keeps, on one pag
 - A command opened from Search has a quiet ground until the next press, so that it can be found in the list.
 - **All commands** lists every command on one page, by subject, with the field **Filter commands** at the top. While something is typed there, the list of subjects is hidden. The contents have no filter: five groups are quick to read, and Search finds the rest.
 - An article with four headings or more lists them under **In this article**, from 1540px beside the text. **Previous** and **Next** at the end follow the order of the contents.
+- Five articles belong to backups: **Backups**, **Bring back a database**, **Move to another server**, **Open a backup file without Redgres** and **Restore by hand**, which is for the day the console does not run. The page Backups leads to the third one, and after a copy was made to **Take back only some rows** in the second.
 - Articles name buttons, pages and logs exactly as the console does, and commands exactly as the installed release does.
 - From 1280px the article stands beside the contents, which stay in view and scroll on their own. Below, it replaces them and **Back to documentation** returns.
 - An article is a step in the browser history: Back returns to the list, on the article it came from, and a reload keeps the article open.

@@ -51,14 +51,17 @@ export function PostgresDatabases() {
       <H2>Delete a database</H2>
       <p>
         <Ui>Delete database</Ui> stands in the same place. It deletes the database with everything in it. PostgreSQL calls
-        this DROP DATABASE. Redgres allows it only if
-        there is a backup from the last 24 hours that passed its restore test and was copied to another server.
+        this DROP DATABASE. Redgres allows it only if the last backup is from the last 24 hours, passed its restore test,
+        and has left this server. So choose <Ui>Back up now</Ui> on the page <Ui>Backups</Ui>, download the new backup,
+        then delete the database.
       </p>
       <p>
-        If the backup is missing, make one and try again. The copy to another server has to be set up once:{" "}
-        <DocLink to="backups" />.
+        If it was a mistake, the database can come back for 30 days:{" "}
+        <DocLink to="restore" at="A database that was deleted">
+          A database that was deleted
+        </DocLink>
+        .
       </p>
-      <Cmd id="backup-run" />
       <H2>What can go wrong</H2>
       <Terms>
         <Term name="This server does not allow it.">
@@ -581,8 +584,8 @@ export function Credentials() {
       <Cmd id="postgres-terminate-user" />
       <H2>Do not lose the vault key</H2>
       <p>
-        The key that opens the vault is a file on this server, and no backup holds it. Without it the databases and Redis
-        still work, but no saved password can be shown again. Keep a copy:{" "}
+        The key that opens the vault is a file on this server. Without it the databases and Redis still work, but no saved
+        password can be shown again. A backup that you download has it as well. If you keep none, keep a copy of the key:{" "}
         <DocLink to="files-settings" at="Keep the keys somewhere safe">
           Keep the keys somewhere safe
         </DocLink>

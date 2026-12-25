@@ -149,7 +149,7 @@ export function RestoreRunPanel({
         <LeftOut run={run} />
         <p className="care-run-step">
           Only some rows are missing?{" "}
-          <button type="button" className="link-button" onClick={() => go.onSelectArticle("restore", headingPlace("Restore one database"))}>
+          <button type="button" className="link-button" onClick={() => go.onSelectArticle("restore", headingPlace("Take back only some rows"))}>
             How to take them back
           </button>
         </p>
