@@ -82,13 +82,13 @@ Dependency direction is inward: transport depends on use cases; use cases depend
 ## 4. Backend stack
 
 - Go: `go 1.27.5` in `go.mod`, which CI and release read too. This version is required because `govulncheck` finds six flaws in the standard library of 1.27.4 that this code reaches.
-- Router: `github.com/go-chi/chi/v5` `v5.3.2`. WebSocket of the terminal: `github.com/coder/websocket` `v1.8.17`.
+- Router: `github.com/go-chi/chi/v5` `v5.5.0`. WebSocket of the terminal: `github.com/coder/websocket` `v1.8.17`.
 - MCP server: `github.com/modelcontextprotocol/go-sdk` `v1.9.1` (Apache-2.0, older parts MIT; the official SDK) and `github.com/google/jsonschema-go` `v0.4.3` (MIT), [ADR-017](decisions/ADR-017-api-keys-and-mcp.md). Only the stateless Streamable HTTP server is used. They bring `segmentio/encoding`, `segmentio/asm`, `yosida95/uritemplate/v3`, `golang.org/x/oauth2` and `golang.org/x/time` into the binary; no OAuth code runs, because no client and no token check of the SDK is used.
 - PostgreSQL: `github.com/jackc/pgx/v5` `v5.10.0` (`pgxpool`, MIT), only in `internal/postgresadmin` (section 7).
 - Redis: `github.com/redis/go-redis/v9` `v9.22.0` (BSD-2-Clause), only in `internal/redisadmin` (section 8). `SetLogger` runs once from `init`, so that a late dial of a pool cannot race with it.
 - SQLite: `modernc.org/sqlite` `v1.57.0`, without cgo.
-- Linux: `golang.org/x/sys` `v0.47.0`, among others for the sealed memory file in which a SQLite copy is checked.
-- Passwords: `golang.org/x/crypto` `v0.55.0` (`argon2.IDKey`), and `golang.org/x/term` `v0.45.0` to type one.
+- Linux: `golang.org/x/sys` `v0.51.0`, among others for the sealed memory file in which a SQLite copy is checked.
+- Passwords: `golang.org/x/crypto` `v0.62.0` (`argon2.IDKey`), and `golang.org/x/term` `v0.49.0` to type one.
 - The file of a downloaded backup: `filippo.io/age` `v1.4.0` (BSD-3-Clause), only in `internal/backupfile` ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md)). It brings `filippo.io/hpke` `v0.4.0` (BSD-3-Clause) into the binary, for a kind of key that Redgres does not use. Files are locked with a password alone (scrypt).
 - Fernet: `internal/secrets` is a small package on the standard library. `github.com/fernet/fernet-go` is not used: it has no tagged stable version and does not say why a token fails. The format is in [DATA_AND_SECRETS.md](DATA_AND_SECRETS.md#legacy-fernet-compatibility).
 - Logging: standard `log/slog`, structured to journald with redaction, in a journal of its own (`LogNamespace=redgres`).
