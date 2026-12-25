@@ -91,7 +91,7 @@ It asks for the password of the file, shows what is in it and what cannot come b
 
 - **The account of the old server** comes along when you type its password. Enter alone makes a new account instead, with a link at the end.
 - **The installation still waits for your account** in another window: it ends that by itself, and then the restore begins.
-- **A database that cannot come back** does not stop the others. The command names it with the reason. When an extension was missing, install its package, then run the command with `--only`. It needs no password again: the opened files stay for a day in `/var/lib/redgres-backup/private/everything/files`, where only root can read them. When everything came back they are removed at once.
+- **A database that cannot come back** does not stop the others. The command names it with the reason. When an extension was missing, install its package, then run the command with `--only`. It needs no password again: the opened files stay for a day in `/var/lib/redgres-backup/private/everything/files`, where only root can read them. When everything came back they are removed at once. After they are gone, name the file as well: `restore FILE --only shop`.
 - **In a script**, `--yes` takes everything as it is shown, also extensions with full rights, and refuses where somebody would have to decide. The passwords come through standard input, first that of the file, then that of the old account. Without the second one there is a new account:
 
   ```bash
