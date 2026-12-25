@@ -38,6 +38,7 @@ const (
 type Screen struct {
 	Look
 	out  io.Writer
+	ask  *os.File                // for questions, when out is no terminal
 	size func() (cols, rows int) // nil without a terminal
 	keys *keyboard               // nil when nobody can type
 
@@ -50,7 +51,13 @@ type Screen struct {
 // Open finds out what can be shown and whether somebody can answer. The caller closes
 // it, whatever happens.
 func Open(in, out *os.File, env func(string) string) *Screen {
-	return open(out, sizeOf(out), openKeyboard(in), env)
+	size := sizeOf(out)
+	s := open(out, size, openKeyboard(in), env)
+	if s.keys != nil && size == nil {
+		// In a file nobody would see the question that waits for an answer.
+		s.ask, _ = os.OpenFile("/dev/tty", os.O_WRONLY, 0)
+	}
+	return s
 }
 
 // New is Open for something that is no file of the system, as in a test. size is nil when
@@ -85,6 +92,9 @@ func (s *Screen) Close() {
 	if s.Live() {
 		s.print(unhide)
 	}
+	if s.ask != nil {
+		_ = s.ask.Close()
+	}
 }
 
 // Live reports whether something can be drawn again here. Otherwise all lines are plain.
@@ -100,6 +110,15 @@ func (s *Screen) Types() bool { return s.keys != nil }
 func (s *Screen) Shows(text string) bool { return s.clean(text) == text }
 
 func (s *Screen) print(text string) { _, _ = io.WriteString(s.out, text) }
+
+// line prints a part of a question where nothing can be drawn again.
+func (s *Screen) line(text string) {
+	if s.ask != nil {
+		_, _ = s.ask.WriteString(text)
+		return
+	}
+	s.print(text)
+}
 
 func (s *Screen) measure() {
 	cols, rows := s.size()

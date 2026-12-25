@@ -18,8 +18,9 @@ const (
 	margin    = "  "
 	narrowest = 40
 
-	// maxText bounds a text that somebody else wrote.
-	maxText = 300
+	// maxText bounds a text that somebody else wrote. A sentence with the names of 20
+	// databases fits.
+	maxText = 2000
 )
 
 // Look is what differs between terminals.

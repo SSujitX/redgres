@@ -116,7 +116,7 @@ func (s *Screen) Secret(ctx context.Context, name string, said func() []string) 
 	s.keys.forget()
 	question := func() {
 		if !s.Live() {
-			s.print(margin + s.clean(name) + ": ")
+			s.line(margin + s.clean(name) + ": ")
 			return
 		}
 		text := margin + s.Bold + s.cut(s.clean(name), s.cols-len(margin)-3) + s.Off
@@ -131,7 +131,7 @@ func (s *Screen) Secret(ctx context.Context, name string, said func() []string) 
 	if s.Live() {
 		s.Draw(said)
 	} else if said != nil {
-		s.print(strings.Join(append(said(), ""), "\n"))
+		s.line(strings.Join(append(said(), ""), "\n"))
 	}
 	question()
 	defer func() {
@@ -139,7 +139,7 @@ func (s *Screen) Secret(ctx context.Context, name string, said func() []string) 
 			s.print(hide + "\r" + clearBelow)
 			s.Draw(nil)
 		} else {
-			s.print("\n")
+			s.line("\n")
 		}
 	}()
 	var typed []byte
