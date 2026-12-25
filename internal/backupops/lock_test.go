@@ -35,9 +35,10 @@ func TestOnlyOneJobHoldsTheLock(t *testing.T) {
 	if _, err := lockAs(stopped, dir, "backup", time.Hour); !errors.Is(err, context.Canceled) {
 		t.Errorf("a stopped wait = %v", err)
 	}
+	held := release
 	go func() {
 		time.Sleep(700 * time.Millisecond)
-		release()
+		held()
 	}()
 	release, err = lockAs(ctx, dir, "backup", time.Minute)
 	if err != nil {

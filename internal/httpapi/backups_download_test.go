@@ -342,7 +342,7 @@ func TestABrowserThatLeavesFreesTheDownload(t *testing.T) {
 func TestALineThatStandsStillEndsTheDownload(t *testing.T) {
 	bothVersions(t, func(t *testing.T, http2 bool) {
 		f := newBackupsFixture(t)
-		f.srv.backups.download.wait = 3 * time.Second // the key from the password takes a part of it
+		f.srv.backups.download.wait = 8 * time.Second // the key from the password takes a part of it, seconds with the race detector
 		f.add(testSet{id: setA, at: daysAgo(1), databases: map[string]string{"storefront": noise(24)}})
 		server, client := f.realServer(http2)
 		stuck := f.fetch(server, client, f.ticket(setA).Ticket)

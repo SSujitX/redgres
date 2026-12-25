@@ -126,11 +126,11 @@ func without(p backupwork.Plan, name, failed, detail string) backupwork.Plan {
 	return p
 }
 
+// Once for all tests, because some run several commands at the same time.
+func init() { followPause = 2 * time.Millisecond }
+
 func newTestServer(t *testing.T, cols int) *testServer {
 	t.Helper()
-	before := followPause
-	followPause = 2 * time.Millisecond
-	t.Cleanup(func() { followPause = before })
 	s := &testServer{T: t, dir: t.TempDir(), room: func() int64 { return 71 << 30 }, terminal: termtest.New(cols, 60), plan: wholePlan(), ended: make(chan int, 1), packages: "postgresql-18-postgis-3",
 		way: setupWay{origin: "http://203.0.113.10:8989", local: "http://127.0.0.1:8790", forward: "ssh -L 8790:127.0.0.1:8790 root@203.0.113.10"}}
 	body, err := lockedBackup()
