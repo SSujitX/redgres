@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
-import { backup, backupRun, backups, backupsNow, keptCopy, keptDatabase, keptRedis, longName, mockBackups, nightRun, restored, restoreRun } from "./backups-data";
-import { test, expect } from "./e2e-fixtures";
+import { backup, backupRun, backups, backupsNow, everythingRestored, keptCopy, keptDatabase, keptRedis, longName, mockBackups, nightRun, restored, restoreRun } from "./backups-data";
+import { expect, interceptShellAPIs, test } from "./e2e-fixtures";
 
 const sizes = [
   { width: 360, height: 800 },
@@ -161,6 +161,40 @@ test.describe("on a phone", () => {
     for (const button of await page.locator("main button:not(.link-button)").all()) {
       expect((await button.boundingBox())!.height, (await button.textContent()) ?? "").toBeGreaterThanOrEqual(44);
     }
+    // In both lists the one that deletes stands at the right edge, away from the others.
+    for (const actions of await page.locator(".backup-kept-actions, .backup-actions").filter({ hasText: "Delete" }).all()) {
+      const [edge, last, before] = [await actions.boundingBox(), await actions.locator("button").last().boundingBox(), await actions.locator("button").nth(-2).boundingBox()];
+      expect(edge!.x + edge!.width).toBeCloseTo(last!.x + last!.width, 0);
+      expect(last!.x - before!.x - before!.width).toBeGreaterThan(24);
+    }
+  });
+
+  test("what was started far below stands in view at the top", async ({ shellPage: page }) => {
+    const server = await mockBackups(page);
+    server.answer = (path) => ({ json: path.endsWith("/download") ? { ticket: "one-use", name: "a.age", size_bytes: 3 } : { id: "7".repeat(32) } });
+    await page.route("**/api/v1/backups/download/one-use", (route) => route.abort());
+    await page.goto("/backups");
+    const button = row(page, "22 Dec").getByRole("button", { name: /^Download/ });
+    await button.click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Password for the file").fill("correct horse battery");
+    await dialog.getByLabel("Your Redgres password").fill(password);
+    await page.keyboard.press("Enter");
+    await expect(now(page)).toContainText("Your browser saves a.age");
+    await expect(now(page)).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("heading", { level: 1 })).toBeInViewport({ ratio: 1 });
+    await expect(page.locator(".backup-page")).toBeFocused();
+    // Both ways to a second download show that they are off.
+    for (const off of [button, page.getByRole("button", { name: "Download the newest" })]) {
+      await expect(off).toHaveAttribute("aria-disabled", "true");
+      expect(Number(await off.evaluate((node) => getComputedStyle(node).opacity))).toBeLessThan(0.6);
+    }
+
+    await page.getByRole("button", { name: "Bring it back: shop_old" }).click();
+    await dialog.getByLabel("Your Redgres password").fill(password);
+    await page.keyboard.press("Enter");
+    await expect(now(page).filter({ hasText: "Restoring shop_old" })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("heading", { level: 1 })).toBeInViewport({ ratio: 1 });
   });
 });
 
@@ -395,4 +429,31 @@ test("the marks have shapes of their own when the system draws the colours", asy
     });
   const shapes = [await shape(".backup-facts > .backup-bad"), await shape(".backup-facts > .backup-old")];
   expect(new Set(shapes).size).toBe(2);
+});
+
+test("Overview says what is left to do after a restore of a server, until it is closed in this browser", async ({ page }) => {
+  await page.clock.setFixedTime(new Date(backupsNow));
+  await interceptShellAPIs(page);
+  const databases = everythingRestored.databases.map((one) => (one.name === "crm" ? { ...one, failed: "extension_missing", detail: "postgis" } : one));
+  await mockBackups(page, { restore: { ...everythingRestored, databases } });
+  await page.goto("/");
+  const panel = page.getByRole("region", { name: /Restored from the backup of today/ });
+  await expect(panel).toContainText("crm. It needs the extension postgis.");
+  await expect(panel.locator(".command-line")).toHaveText("sudo /opt/redgres/current/redgres restore --only=crm");
+  for (const [width, height] of [[360, 800], [768, 1024], [1280, 800], [1600, 1000]]) {
+    await page.setViewportSize({ width, height });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${width}px`).toBeLessThanOrEqual(0);
+  }
+
+  await panel.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+  await page.goBack();
+  await panel.getByRole("button", { name: "Done" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByRole("main")).toBeFocused();
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await expect(panel).toHaveCount(0);
 });

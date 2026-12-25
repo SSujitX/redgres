@@ -29,7 +29,8 @@ export type RestoreWay = "beside" | "replace" | "back";
 export type RestoreRun = {
   id: string;
   action: RestoreAction;
-  what: RestoreWhat;
+  /** `everything` is what root started with a backup file of another server. */
+  what: RestoreWhat | "everything";
   way: string;
   database: string;
   kept_id: string;
@@ -54,9 +55,14 @@ export type RestoreRun = {
   keys: number;
   new_password: boolean;
   /** At most 50 of what needs more rights than a project has. `left_count` is all of it. */
-  left_out: { kind: string; name: string }[];
+  left_out: { kind: string; name: string; database?: string }[];
   left_count: number;
+  /** How each came back, in a restore of everything. */
+  databases: RestoredDatabase[];
 };
+
+/** `failed` is a code of a restore, and empty when the database is back. */
+export type RestoredDatabase = { name: string; failed: string; detail: string; new_password: boolean };
 
 export type BackupFile = {
   id: string;

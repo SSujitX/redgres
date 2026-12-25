@@ -175,7 +175,7 @@ func (j *restoreJob) startConsoleAgain(ctx context.Context, e *everything) error
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), consoleTime)
 	defer cancel()
 	if err := restartConsole(ctx); err != nil {
-		return fmt.Errorf("start the console again: %w", err)
+		return failedf(backupwork.FailedInterrupted, "start the console again: %w", err)
 	}
 	done()
 	e.Restart = false

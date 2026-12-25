@@ -1195,6 +1195,10 @@ func TestRestoreJobProcess(t *testing.T) {
 	}
 	h := &liveHost{cfg: liveConfig(), redis: os.Getenv("REDGRES_TEST_REDIS_CONTAINER")}
 	h.cfg.RedisAdminURLFile = os.Getenv("REDGRES_TEST_REDIS_FILE")
+	if dir := os.Getenv("REDGRES_TEST_NEW_SERVER"); dir != "" {
+		useNewServer(dir)
+		h.cfg.SQLitePath = liveState
+	}
 	j, err := h.job(slog.New(slog.NewTextHandler(os.Stdout, nil)))
 	if err == nil {
 		err = j.serve(context.Background())

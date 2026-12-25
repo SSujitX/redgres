@@ -480,7 +480,7 @@ func TestBackupsSayWhyThereAreNone(t *testing.T) {
 	if body := f.list(); body.Available || body.Problem != problemJobMissing || len(body.Backups) != 1 {
 		t.Errorf("without the jobs: %+v", body)
 	}
-	f.refused(f.call(http.MethodPost, backupsPath+"/run", "{}"), http.StatusServiceUnavailable, CodeDependencyUnavailable, "")
+	f.refused(f.call(http.MethodPost, backupsPath+"/run", "{}"), http.StatusServiceUnavailable, CodeDependencyUnavailable, problemJobMissing)
 	f.srv.cfg.BackupCatalogDir = ""
 	if body := f.list(); body.Available || body.Problem != problemOff || len(body.Backups) != 0 || body.Backups == nil {
 		t.Errorf("without a catalog: %+v", body)
@@ -489,7 +489,7 @@ func TestBackupsSayWhyThereAreNone(t *testing.T) {
 	if body := f.list(); body.Available || body.Problem != problemAppOnly {
 		t.Errorf("with PostgreSQL elsewhere: %+v", body)
 	}
-	f.refused(f.post("/"+setA+"/delete", ""), http.StatusServiceUnavailable, CodeDependencyUnavailable, "")
+	f.refused(f.post("/"+setA+"/delete", ""), http.StatusServiceUnavailable, CodeDependencyUnavailable, problemAppOnly)
 }
 
 // The job goes on when one database does not restore, and its evidence speaks for the

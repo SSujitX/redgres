@@ -119,6 +119,11 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
     setOpen(null);
     complain("");
     accept(taken);
+    showTop();
+  }
+
+  /** What runs stands at the top, and the focus leaves a window for there and not for a button far below. */
+  function showTop() {
     opener.current = pageRef.current;
     window.scrollTo({ top: 0 });
   }
@@ -386,7 +391,7 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
           go={go}
           onReady={(ticket) => {
             setOpen(null);
-            window.scrollTo({ top: 0 });
+            showTop();
             void fileTaker.take(open.backup, ticket, server.downloaded);
           }}
         />
@@ -487,7 +492,7 @@ function arrived({ name, size, received }: Sending): BackupFile {
   return { id: "", name, size_bytes: size, received_bytes: received, state, done_bytes: 0, failed: "", need_bytes: 0, free_bytes: 0 };
 }
 
-const noRestore = { ...notBegun, way: "", database: "", kept_id: "", backup_id: "", backup_at: null, can_stop: false, detail: "", name: "", kept_name: "", keys: 0, new_password: false, left_out: [], left_count: 0 };
+const noRestore = { ...notBegun, way: "", database: "", kept_id: "", backup_id: "", backup_at: null, can_stop: false, detail: "", name: "", kept_name: "", keys: 0, new_password: false, left_out: [], left_count: 0, databases: [] };
 
 function newRestore(id: string, request: RestoreRequest, from: Backup): RestoreRun {
   const database = request.what === "database" ? request.database : "";
