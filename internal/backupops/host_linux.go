@@ -31,6 +31,13 @@ func ownerOf(info fs.FileInfo) int {
 	return -1
 }
 
+func linksOf(info fs.FileInfo) uint64 {
+	if stat, ok := info.Sys().(*syscall.Stat_t); ok {
+		return uint64(stat.Nlink)
+	}
+	return 0
+}
+
 // diskFree returns the space available to unprivileged writers and an
 // identifier that is equal for paths on the same filesystem.
 func diskFree(path string) (int64, uint64, error) {
