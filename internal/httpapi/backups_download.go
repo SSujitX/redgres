@@ -182,7 +182,7 @@ func (s *Server) vaultKeySize() int64 {
 
 // downloadSize is the exact size of the file, or nil when there can be none.
 func (s *Server) downloadSize(b *storedBackup, vaultKey int64) *int64 {
-	if len(b.contents) == 0 || vaultKey < 0 {
+	if len(b.contents) == 0 || len(b.shut) > 0 || vaultKey < 0 {
 		return nil
 	}
 	// Several pages can ask at once.
@@ -331,6 +331,9 @@ func (s *Server) handleBackupDownload(w http.ResponseWriter, r *http.Request) {
 			reason = "from_file"
 		}
 		s.writeErrorFields(w, r, http.StatusConflict, CodeConflict, backupNoFile, map[string]string{"reason": reason})
+		return
+	case len(one.shut) > 0:
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, backupUnreadable)
 		return
 	}
 	if !s.reauthenticate(w, r, body.OwnerPassword, auditBackupDownload, one.madeAt.Format(time.RFC3339), map[string]any{"backup": one.id}) {

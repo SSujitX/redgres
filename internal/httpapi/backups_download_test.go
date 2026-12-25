@@ -185,11 +185,13 @@ func TestATicketBelongsToItsSessionAndTheNewestWins(t *testing.T) {
 }
 
 // realServer listens as the service does, with short limits that a download has to
-// outlive. HTTP/2 is what a browser speaks to a proxy in front.
+// outlive. Without IdleTimeout the short one would hold for a connection whose answer
+// is still on the way. HTTP/2 is what a browser speaks to a proxy in front.
 func (f *backupsFixture) realServer(http2 bool) (*httptest.Server, *http.Client) {
 	f.Helper()
 	server := httptest.NewUnstartedServer(f.h)
 	server.Config.ReadTimeout, server.Config.WriteTimeout = 300*time.Millisecond, 300*time.Millisecond
+	server.Config.IdleTimeout = time.Minute
 	if http2 {
 		server.EnableHTTP2 = true
 		server.StartTLS()
@@ -286,6 +288,26 @@ func TestADamagedBackupNeverEndsCleanly(t *testing.T) {
 		}
 		if strings.Contains(f.log.String(), `"msg":"panic"`) {
 			t.Fatalf("logged as a panic: %s", f.log.String())
+		}
+	})
+}
+
+// The browser believes the length in front, and so must the page.
+func TestADownloadOfAnotherLengthIsNoCopy(t *testing.T) {
+	bothVersions(t, func(t *testing.T, http2 bool) {
+		f := newBackupsFixture(t)
+		f.add(testSet{id: setA, at: daysAgo(1)})
+		server, client := f.realServer(http2)
+		ticket := f.ticket(setA)
+		f.srv.backups.download.ready.size++
+		res := f.fetch(server, client, ticket.Ticket)
+		defer res.Body.Close()
+		if n, err := io.Copy(io.Discard, res.Body); err == nil {
+			t.Fatalf("%d bytes and a clean end", n)
+		}
+		f.waitForDownloads("started", "failure")
+		if f.list().Downloaded != nil {
+			t.Fatal("it counts as downloaded")
 		}
 	})
 }
@@ -460,6 +482,17 @@ func TestADownloadedBackupLetsTheOwnerDeleteADatabase(t *testing.T) {
 	f.refused(other, http.StatusForbidden, CodeForbidden, "not_downloaded") // it is not in the file
 
 	// All other conditions hold as before.
+	unverified := func(m *backup.Manifest) {
+		for i := range m.Artifacts {
+			if m.Artifacts[i].Name == "storefront" {
+				m.Artifacts[i].Kind = backup.ArtifactKindPostgresUnverified
+			}
+		}
+	}
+	current(unverified) // it is in the file as well, but nobody knows whether it can be restored
+	if got := errorOf(t, drop(`"have_file":true,`)); got.Message != "Backup has no matching PostgreSQL artifact." {
+		t.Errorf("%+v", got)
+	}
 	for want, change := range map[string]func(*backup.Manifest){
 		"Backup is older than 24 hours.":              func(m *backup.Manifest) { m.CompletedAt = daysAgo(2) },
 		"Restore evidence is missing or stale.":       func(m *backup.Manifest) { m.Restore.Outcome = backup.RestoreOutcomeFailed },
@@ -481,6 +514,22 @@ func TestADownloadedBackupLetsTheOwnerDeleteADatabase(t *testing.T) {
 	if rec := drop(`"have_file":true,`); rec.Code != http.StatusOK || f.cat.DropCalls != 1 {
 		t.Fatalf("%d %s, %d drops", rec.Code, rec.Body, f.cat.DropCalls)
 	}
+}
+
+// A key can delete a database when it may, but only the owner knows what is on his
+// computer.
+func TestAKeyCannotSayThatSomebodyHasTheFile(t *testing.T) {
+	f := newKeyFixture(t)
+	f.srv.cfg.FeaturePostgresDrop = true
+	key := f.key("script", "postgres.destructive")
+	drop := func(more string) *httptest.ResponseRecorder {
+		return f.send(keyRequest(http.MethodDelete, "/api/v1/postgres/databases/project_a", key, `{"database_confirmation":"project_a"`+more+`}`))
+	}
+	got := f.expect(drop(`,"have_file":true`), http.StatusBadRequest, CodeValidationError)
+	if got.Fields["have_file"] != "not_with_key" {
+		t.Fatalf("%+v", got)
+	}
+	f.expect(drop(`,"have_file":false`), http.StatusServiceUnavailable, CodeDependencyUnavailable) // it has no backup
 }
 
 func TestDownloadNamesAreHarmless(t *testing.T) {

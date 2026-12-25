@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -19,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -295,6 +297,12 @@ func TestAPieceMayBeBiggerThanOtherBodies(t *testing.T) {
 	if got.Fields["piece_bytes"] != strconv.Itoa(backupwork.PieceBytes) || f.list().File.ReceivedBytes != 0 {
 		t.Fatalf("%+v", got)
 	}
+	// One that says so itself is not read at all.
+	big := f.request(http.MethodPut, filePath+"/"+id+"?offset=0", "")
+	big.Body, big.ContentLength = io.NopCloser(unread{t}), backupwork.PieceBytes+1
+	answer := httptest.NewRecorder()
+	f.h.ServeHTTP(answer, big)
+	f.refused(answer, http.StatusRequestEntityTooLarge, CodeValidationError, "")
 	// Without a length in front it is counted on the way.
 	req := f.request(http.MethodPut, filePath+"/"+id+"?offset=0", "")
 	req.Body, req.ContentLength = io.NopCloser(strings.NewReader(piece+"x")), -1
@@ -307,6 +315,13 @@ func TestAPieceMayBeBiggerThanOtherBodies(t *testing.T) {
 	if rec := f.call(http.MethodPost, filePath, `{"size_bytes":5,"name":"`+strings.Repeat("x", 70<<10)+`"}`); rec.Code < 400 || rec.Code >= 500 || !strings.Contains(rec.Body.String(), "large") {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
+}
+
+type unread struct{ *testing.T }
+
+func (u unread) Read([]byte) (int, error) {
+	u.Error("the body is read")
+	return 0, io.EOF
 }
 
 // send speaks to a real server. The body comes as slowly as it is written.
@@ -472,6 +487,59 @@ func TestAFileNeverFillsTheDisk(t *testing.T) {
 	}
 }
 
+// Opening a big file takes long, and a database can grow in that time.
+func TestAnOpeningStopsBeforeTheDiskIsFull(t *testing.T) {
+	f := newBackupsFixture(t)
+	const size = 12 << 20
+	id := f.arrived(fileName, f.downloaded(testSet{id: setA, at: daysAgo(3), databases: map[string]string{"storefront": noise(12)}}))
+	asked := 0
+	f.srv.backups.host.free = func(dir string) *int64 {
+		free := int64(diskReserve + 100<<20)
+		if dir == f.srv.backups.host.opened {
+			if asked++; asked > 2 {
+				free = diskReserve - 1
+			}
+		}
+		return &free
+	}
+	failed := f.opened(id)
+	if failed == nil || failed.Failed != backupwork.FailedNoSpace || failed.NeedBytes < size+diskReserve || failed.FreeBytes >= failed.NeedBytes || failed.FreeBytes < diskReserve {
+		t.Fatalf("%+v", failed)
+	}
+	if asked != 3 || len(f.folder(f.srv.backups.host.opened)) != 0 {
+		t.Fatalf("asked %d times, %v", asked, f.folder(f.srv.backups.host.opened))
+	}
+	asked = -1000
+	if got := f.opened(id); got != nil {
+		t.Fatalf("the file has to be sent again: %+v", got)
+	}
+}
+
+// fullDisk takes half of what is written and then has no room.
+type fullDisk struct{ *os.File }
+
+func (f fullDisk) WriteAt(p []byte, at int64) (int, error) {
+	n, _ := f.File.WriteAt(p[:len(p)/2], at)
+	return n, syscall.ENOSPC
+}
+
+func TestAPieceThatDoesNotFitIsTakenBack(t *testing.T) {
+	file, err := os.Create(filepath.Join(t.TempDir(), "file"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if err := writePiece(file, 0, []byte("0123")); err != nil {
+		t.Fatal(err)
+	}
+	if err := writePiece(fullDisk{file}, 4, []byte("4567")); !errors.Is(err, syscall.ENOSPC) {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(file.Name()); string(data) != "0123" {
+		t.Fatalf("%q", data)
+	}
+}
+
 func TestAFileThatIsNoGoodBackup(t *testing.T) {
 	f := newBackupsFixture(t)
 	good := f.downloaded(testSet{id: setA, at: daysAgo(3)})
@@ -483,12 +551,14 @@ func TestAFileThatIsNoGoodBackup(t *testing.T) {
 	sum := sha256.Sum256(raw)
 	contents := backupwork.Contents{Kind: backupwork.ContentsKind, Version: 1, Backup: setA, MadeAt: daysAgo(3), Tested: testPassed,
 		Files: []backupwork.File{{Name: backupwork.InventoryName, Bytes: int64(len(raw)), SHA256: hex.EncodeToString(sum[:])}}}
-	newer := contents
+	newer, late := contents, contents
 	newer.Version = 2
+	late.MadeAt = time.Date(9999, 12, 31, 23, 59, 59, 0, time.FixedZone("", -86340)) // no JSON in UTC
 	for want, file := range map[string][]byte{
-		failedNoBackup: []byte("holiday pictures"),
-		failedDamaged:  damaged,
-		failedNewer:    lockedFile(t, newer, backupwork.InventoryName, string(raw)),
+		failedNoBackup:       []byte("holiday pictures"),
+		failedNoBackup + " ": lockedFile(t, late, backupwork.InventoryName, string(raw)),
+		failedDamaged:        damaged,
+		failedNewer:          lockedFile(t, newer, backupwork.InventoryName, string(raw)),
 		// It is whole, but a database in it has no dump.
 		failedDamaged + " ": lockedFile(t, contents, backupwork.InventoryName, string(raw)),
 	} {
@@ -608,6 +678,143 @@ func TestAFileOfABackupThatIsStillHereMakesNoSecond(t *testing.T) {
 	}
 	if got := f.list().Backups; len(got) != 1 || got[0].By != backupwork.ByTimer || got[0].Until != nil || len(f.folder(f.srv.backups.host.opened)) != 0 {
 		t.Fatalf("%+v", got)
+	}
+}
+
+func TestAFileHelpsWhenTheBackupHereIsDamaged(t *testing.T) {
+	f := newBackupsFixture(t)
+	f.add(testSet{id: setB, at: daysAgo(9)})
+	dir := f.add(testSet{id: setA, at: daysAgo(3)})
+	file := f.call(http.MethodGet, backupsPath+"/download/"+f.ticket(setA).Ticket, "").Body.Bytes()
+	dump := filepath.Join(dir, "postgres-0001.dump")
+	good, err := os.ReadFile(dump)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for what, damage := range map[string]func(){
+		"another byte": func() { f.write(dump, "X"+string(good[1:])) },
+		"no dump":      func() { _ = os.Remove(dump) },
+	} {
+		damage()
+		if got := f.opened(f.arrived(fileName, file)); got != nil {
+			t.Fatalf("%s: %+v", what, got)
+		}
+		list := f.list().Backups
+		if len(list) != 2 || list[0].ID != setA || list[0].By != backupwork.ByFile || list[0].Until == nil || list[0].NewestGood || !list[1].NewestGood {
+			t.Fatalf("%s: %+v", what, list)
+		}
+		if got, err := os.ReadFile(filepath.Join(f.srv.backups.host.opened, setA, "postgres-0001.dump")); err != nil || !bytes.Equal(got, good) {
+			t.Fatalf("%s: %q %v", what, got, err)
+		}
+		if !strings.Contains(f.log.String(), "takes the place") {
+			t.Errorf("%s: nothing says why", what)
+		}
+		// What is deleted is the one that the list shows.
+		if rec := f.post("/"+setA+"/delete", `"last_of":[]`); rec.Code != http.StatusOK {
+			t.Fatal(rec.Body)
+		}
+		if item := f.item(setA); item.By != backupwork.ByTimer || len(f.folder(f.srv.backups.host.opened)) != 0 {
+			t.Fatalf("%s: %+v", what, item)
+		}
+		f.write(dump, string(good))
+	}
+
+	// A restore takes the one that is whole.
+	f.write(dump, "X"+string(good[1:]))
+	if got := f.opened(f.arrived(fileName, file)); got != nil {
+		t.Fatalf("%+v", got)
+	}
+	if rec := f.post("/restore", restoreFields(setA, "database", "storefront", "beside")); rec.Code != http.StatusAccepted {
+		t.Fatal(rec.Body)
+	}
+	if request, _, err := readCareFile[backupwork.Request](f.srv.backups.host.restoreRequest, 1<<10); err != nil || !request.Opened || request.Backup != setA {
+		t.Fatalf("%+v %v", request, err)
+	}
+}
+
+func TestARestoreKeepsTheOpenedBackupThatItReads(t *testing.T) {
+	f := newBackupsFixture(t)
+	host := f.srv.backups.host
+	file := f.downloaded(testSet{id: setA, at: daysAgo(3)})
+	if got := f.opened(f.arrived(fileName, file)); got != nil {
+		t.Fatalf("%+v", got)
+	}
+	mark := filepath.Join(host.opened, setA, "mark")
+	f.write(mark, "")
+	if rec := f.post("/restore", restoreFields(setA, "database", "storefront", "beside")); rec.Code != http.StatusAccepted {
+		t.Fatal(rec.Body)
+	}
+	id := f.arrived(fileName, file)
+	stays := func(when string) {
+		t.Helper()
+		if rec := f.open(id, filePassword); rec.Code != http.StatusAccepted {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+		for deadline := time.Now().Add(10 * time.Second); !slices.Contains(f.folder(filepath.Join(host.opened, halfOpened+id)), backupwork.ContentsName); time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("it is not unlocked")
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+		if _, err := os.Stat(mark); err != nil || f.list().File.State != fileOpening {
+			t.Fatalf("%s: %v %+v", when, err, f.list().File)
+		}
+	}
+	stays("while the restore is asked for")
+	f.srv.stopIncoming() // and it can be ended
+	if got := f.list().File; got == nil || got.Failed != backupwork.FailedInterrupted {
+		t.Fatalf("%+v", got)
+	}
+
+	request, _, err := readCareFile[backupwork.Request](host.restoreRequest, 1<<10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.runs[restoreUnit].Store(true)
+	run := backupwork.RestoreRun{Request: *request, StartedAt: time.Now(), Step: backupwork.StepRestoring, BootID: thisBoot}
+	f.say(host.restoreRun, run)
+	if err := os.Remove(host.restoreRequest); err != nil {
+		t.Fatal(err)
+	}
+	stays("while it runs")
+	ended := time.Now()
+	run.EndedAt = &ended
+	f.say(host.restoreRun, run)
+	f.runs[restoreUnit].Store(false)
+	if got := f.openingEnds(); got != nil {
+		t.Fatalf("%+v", got)
+	}
+	f.gone(mark)
+	f.item(setA)
+}
+
+func TestNothingIsClearedDuringARestore(t *testing.T) {
+	f := newBackupsFixture(t)
+	f.srv.backups.times.clean = 10 * time.Millisecond
+	host := f.srv.backups.host
+	if got := f.opened(f.arrived(fileName, f.downloaded(testSet{id: setA, at: daysAgo(3)}))); got != nil {
+		t.Fatalf("%+v", got)
+	}
+	f.runs[restoreUnit].Store(true)
+	run := backupwork.RestoreRun{Request: backupwork.Request{ID: runA, Action: backupwork.Restore, What: backupwork.WhatRedis, Backup: setA, Opened: true}, StartedAt: time.Now(), BootID: thisBoot}
+	f.say(host.restoreRun, run)
+	old := time.Now().Add(-backupwork.OpenedLife - time.Hour)
+	if err := os.Chtimes(filepath.Join(host.opened, setA, backupwork.ContentsName), old, old); err != nil {
+		t.Fatal(err)
+	}
+	defer f.watch()()
+	time.Sleep(200 * time.Millisecond)
+	if got := f.folder(host.opened); !slices.Equal(got, []string{setA}) {
+		t.Fatalf("opened = %v", got)
+	}
+	ended := time.Now()
+	run.EndedAt = &ended
+	f.say(host.restoreRun, run)
+	f.runs[restoreUnit].Store(false)
+	for deadline := time.Now().Add(10 * time.Second); len(f.folder(host.opened)) > 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("it is never cleared")
+		}
 	}
 }
 

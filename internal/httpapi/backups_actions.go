@@ -302,8 +302,11 @@ func (s *Server) whyNoRestore(ctx context.Context, from *storedBackup, request b
 		return backupwork.FailedMissing
 	}
 	if request.What == backupwork.WhatRedis {
-		if !from.hasRedis {
+		switch {
+		case from.redisFile == "":
 			return backupwork.FailedMissing
+		case from.isShut(from.redisFile):
+			return backupwork.FailedNotAllowed
 		}
 		return ""
 	}

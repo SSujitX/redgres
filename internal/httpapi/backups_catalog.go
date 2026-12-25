@@ -41,6 +41,9 @@ const (
 
 	// maxNamed bounds the lists of names in one backup.
 	maxNamed = 1024
+	// brokenLife is after how long one that could not be read is tried again: a disk
+	// can fail once.
+	brokenLife = time.Minute
 )
 
 // storedBackup is what the page and a download need to know of a backup.
@@ -50,14 +53,19 @@ type storedBackup struct {
 	madeAt time.Time
 	until  time.Time // when one from a file goes
 	server string
-	test   string
+	test   string // failed also when only one of its databases did
+	good   bool   // the restore test ended well, which is what the job goes by
 	bytes  int64
 
 	databases []storedDatabase
 	missing   []backupwork.Forgotten
 	outside   []backupwork.Outside
 	redis     *backupwork.RedisData // nil when nobody knows what it holds
-	hasRedis  bool
+	redisFile string                // empty without one
+
+	// shut are the files that still belong to root. The console cannot send them, and
+	// the restore job does not take them.
+	shut []string
 
 	// contents is what a download holds, in its order and without the files that are
 	// made for it. It is empty when there can be none.
@@ -70,14 +78,26 @@ type storedBackup struct {
 }
 
 type storedDatabase struct {
-	name     string
-	bytes    *int64 // on the disk; nil when nobody knows
-	verified bool
+	name  string
+	file  string
+	bytes *int64 // on the disk; nil when nobody knows
+	test  string
 }
 
 func (b *storedBackup) fromFile() bool { return b.by == backupwork.ByFile }
 
 func (b *storedBackup) described() bool { return b.inventoryBytes > 0 }
+
+func (b *storedBackup) isShut(file string) bool { return slices.Contains(b.shut, file) }
+
+// add takes a database in. One that did not pass its test says something about the
+// whole backup, but nothing about the others.
+func (b *storedBackup) add(db storedDatabase) {
+	b.databases = append(b.databases, db)
+	if db.test == testFailed {
+		b.test = testFailed
+	}
+}
 
 func (b *storedBackup) database(name string) *storedDatabase {
 	for i := range b.databases {
@@ -88,7 +108,7 @@ func (b *storedBackup) database(name string) *storedDatabase {
 	return nil
 }
 
-// knownBackups remembers what was read, also that it could not be.
+// knownBackups remembers what was read, and for a while that it could not be.
 type knownBackups struct {
 	mu     sync.Mutex
 	folder map[string]*knownFolder
@@ -96,11 +116,28 @@ type knownBackups struct {
 
 type knownFolder struct {
 	head, inventory fs.FileInfo // nil for a file that is not there
+	at              time.Time   // when it was read
 	backup          *storedBackup
+	// shut are the files that could not be opened. The job hands a backup over one
+	// file after the other, and that changes nothing in the ones above.
+	shut   []string
+	failed string // what the log says about it
 }
 
-func (k *knownFolder) same(head, inventory fs.FileInfo) bool {
-	return k != nil && sameVersion(k.head, head) && sameVersion(k.inventory, inventory)
+// holds reports whether what is known of the folder is still true.
+func (k *knownFolder) holds(dir string, head, inventory fs.FileInfo, now time.Time) bool {
+	return k != nil && sameVersion(k.head, head) && sameVersion(k.inventory, inventory) &&
+		(k.backup != nil || careAge(now, k.at) < brokenLife) &&
+		!slices.ContainsFunc(k.shut, func(name string) bool { return opens(filepath.Join(dir, name)) })
+}
+
+func opens(path string) bool {
+	file, err := securefile.OpenRegular(path, os.O_RDONLY, 0)
+	if err != nil {
+		return false
+	}
+	_ = file.Close()
+	return true
 }
 
 func sameVersion(a, b fs.FileInfo) bool {
@@ -124,15 +161,16 @@ func (s *Server) storedBackups(run *backupwork.BackupRun, running bool, now time
 		testing = run.Backup
 	}
 	if sets, err := openSets(s.cfg.BackupCatalogDir); err == nil {
-		out = s.readFolders(sets, filepath.Join(s.cfg.BackupCatalogDir, setsFolder), setManifest, readStoredSet, testing, seen)
+		out = s.readFolders(sets, filepath.Join(s.cfg.BackupCatalogDir, setsFolder), setManifest, readStoredSet, testing, now, seen)
 		_ = sets.Close()
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		s.noteBackupFailure("catalog", err)
 	}
 	if opened, err := securefile.OpenDir(b.host.opened); err == nil {
-		for _, one := range s.readFolders(opened, b.host.opened, backupwork.ContentsName, readOpenedBackup, "", seen) {
-			twice := slices.ContainsFunc(out, func(own *storedBackup) bool { return own.id == one.id })
-			if !twice && one.until.After(now) {
+		for _, one := range s.readFolders(opened, b.host.opened, backupwork.ContentsName, readOpenedBackup, "", now, seen) {
+			if one.until.After(now) {
+				// Both are only there when the one of this server is damaged.
+				out = slices.DeleteFunc(out, func(own *storedBackup) bool { return own.id == one.id })
 				out = append(out, one)
 			}
 		}
@@ -158,7 +196,7 @@ func openSets(catalog string) (*os.Root, error) {
 
 // readFolders reads each folder in parent, which path leads to, that is named by
 // the ID of a backup. head is the file that makes it one.
-func (s *Server) readFolders(parent *os.Root, path, head string, read func(dir, id string) (*storedBackup, error), testing string, seen map[string]*knownFolder) []*storedBackup {
+func (s *Server) readFolders(parent *os.Root, path, head string, read func(dir, id string) (*storedBackup, error), testing string, at time.Time, seen map[string]*knownFolder) []*storedBackup {
 	entries, err := fs.ReadDir(parent.FS(), ".")
 	if err != nil {
 		s.noteBackupFailure("catalog", err)
@@ -171,23 +209,35 @@ func (s *Server) readFolders(parent *os.Root, path, head string, read func(dir, 
 			continue
 		}
 		dir := filepath.Join(path, id)
-		now := &knownFolder{}
+		now := &knownFolder{at: at}
 		folder, err := securefile.OpenDirIn(parent, id)
 		if err == nil {
 			now.head, now.inventory = fileIn(folder, head), fileIn(folder, backupwork.InventoryName)
 			_ = folder.Close()
 		}
-		if before := s.backups.sets.folder[dir]; before.same(now.head, now.inventory) {
+		if before := s.backups.sets.folder[dir]; before.holds(dir, now.head, now.inventory, at) {
 			now = before
 		} else {
 			if err == nil && now.head == nil {
 				err = fs.ErrNotExist
 			}
+			for _, file := range []struct {
+				name string
+				info fs.FileInfo
+			}{{backupwork.InventoryName, now.inventory}, {head, now.head}} {
+				if file.info != nil && !opens(filepath.Join(dir, file.name)) {
+					now.shut, err = append(now.shut, file.name), fmt.Errorf("%s cannot be opened", file.name)
+				}
+			}
 			if err == nil {
 				now.backup, err = read(dir, id)
 			}
-			if err != nil && id != testing {
-				s.log.Error("backup left out of the list", "backup", id, "error", err.Error())
+			if err == nil {
+				now.shut = now.backup.shut
+			} else if id != testing {
+				if now.failed = err.Error(); before == nil || before.failed != now.failed {
+					s.log.Error("backup left out of the list", "backup", id, "error", now.failed)
+				}
 			}
 		}
 		seen[dir] = now
@@ -221,14 +271,26 @@ func readStoredSet(dir, id string) (*storedBackup, error) {
 	if manifest.BackupSetID != id {
 		return nil, errors.New("the manifest belongs to another backup")
 	}
+	if !backupwork.ValidTime(manifest.CompletedAt) {
+		return nil, errors.New("the manifest has an impossible date")
+	}
 	out := &storedBackup{id: id, madeAt: manifest.CompletedAt.UTC(), test: testNone}
 	if manifest.Restore.BackupSetID == id {
 		switch manifest.Restore.Outcome {
 		case backup.RestoreOutcomeSucceeded:
-			out.test = testPassed
+			out.test, out.good = testPassed, true
 		case backup.RestoreOutcomeFailed:
 			out.test = testFailed
 		}
+	}
+	testOf := func(dump backup.Artifact) string {
+		switch {
+		case dump.Kind == backup.ArtifactKindPostgresUnverified:
+			return testFailed
+		case out.good:
+			return testPassed
+		}
+		return testNone // also when the test ended before it came to this one
 	}
 	dumps, others := map[string]backup.Artifact{}, map[string]backup.Artifact{}
 	for _, artifact := range manifest.Artifacts {
@@ -236,11 +298,8 @@ func readStoredSet(dir, id string) (*storedBackup, error) {
 		switch artifact.Kind {
 		case backup.ArtifactKindPostgresDatabase, backup.ArtifactKindPostgresUnverified:
 			dumps[artifact.Path] = artifact
-			if backupwork.ValidName(artifact.Name) && out.database(artifact.Name) == nil {
-				out.databases = append(out.databases, storedDatabase{name: artifact.Name, verified: artifact.Kind == backup.ArtifactKindPostgresDatabase})
-			}
 		case backup.ArtifactKindRedisRDB:
-			others[redisDataFile], out.hasRedis = artifact, true
+			others[redisDataFile], out.redisFile = artifact, artifact.Path
 		case backup.ArtifactKindRedisACL:
 			others[redisUsersFile] = artifact
 		case backup.ArtifactKindRedgresSQLite:
@@ -249,6 +308,12 @@ func readStoredSet(dir, id string) (*storedBackup, error) {
 	}
 	inventory, size, err := readInventoryIn(dir)
 	if errors.Is(err, fs.ErrNotExist) {
+		for _, artifact := range manifest.Artifacts {
+			if dump, ok := dumps[artifact.Path]; ok && backupwork.ValidName(dump.Name) && out.database(dump.Name) == nil {
+				out.add(storedDatabase{name: dump.Name, file: dump.Path, test: testOf(dump)})
+			}
+		}
+		out.findShut(dir)
 		return out, nil
 	}
 	if err != nil {
@@ -259,15 +324,15 @@ func readStoredSet(dir, id string) (*storedBackup, error) {
 	if !slices.Contains([]backupwork.By{backupwork.ByTimer, backupwork.ByOwner}, out.by) {
 		out.by = backupwork.ByUnknown
 	}
-	out.databases = nil // the dumps also hold what belongs to the server
+	// Not all dumps: the others belong to the server.
 	for _, db := range inventory.Databases {
 		dump, ok := dumps[db.File]
 		if !ok || dump.Name != db.Name {
 			return nil, errors.New("a database has no dump in the manifest")
 		}
-		verified := dump.Kind == backup.ArtifactKindPostgresDatabase
-		out.databases = append(out.databases, storedDatabase{name: db.Name, bytes: &db.Bytes, verified: verified})
-		out.contents = append(out.contents, backupwork.File{Name: db.File, Bytes: dump.SizeBytes, SHA256: dump.SHA256, Database: db.Name, Verified: verified})
+		test := testOf(dump)
+		out.add(storedDatabase{name: db.Name, file: db.File, bytes: &db.Bytes, test: test})
+		out.contents = append(out.contents, backupwork.File{Name: db.File, Bytes: dump.SizeBytes, SHA256: dump.SHA256, Database: db.Name, Verified: test == testPassed})
 	}
 	for _, name := range []string{redisDataFile, redisUsersFile, recordsFile} {
 		artifact, ok := others[name]
@@ -276,7 +341,28 @@ func readStoredSet(dir, id string) (*storedBackup, error) {
 		}
 		out.contents = append(out.contents, backupwork.File{Name: name, Bytes: artifact.SizeBytes, SHA256: artifact.SHA256})
 	}
+	out.findShut(dir)
 	return out, nil
+}
+
+// findShut tries all files that a restore or a download would read.
+func (b *storedBackup) findShut(dir string) {
+	var files []string
+	for _, db := range b.databases {
+		files = append(files, db.file)
+	}
+	for _, f := range b.contents {
+		files = append(files, f.Name)
+	}
+	if b.redisFile != "" {
+		files = append(files, b.redisFile)
+	}
+	slices.Sort(files)
+	for _, name := range slices.Compact(files) {
+		if !opens(filepath.Join(dir, filepath.FromSlash(name))) {
+			b.shut = append(b.shut, name)
+		}
+	}
 }
 
 // readOpenedBackup reads one that came from a file.
@@ -309,7 +395,9 @@ func readOpenedBackup(dir, id string) (*storedBackup, error) {
 	for _, f := range contents.Files {
 		out.bytes += f.Bytes
 		dumps[f.Name] = f
-		out.hasRedis = out.hasRedis || f.Name == redisDataFile
+		if f.Name == redisDataFile {
+			out.redisFile = f.Name
+		}
 	}
 	out.describe(inventory, size)
 	for _, db := range inventory.Databases {
@@ -317,7 +405,14 @@ func readOpenedBackup(dir, id string) (*storedBackup, error) {
 		if !ok || dump.Database != db.Name {
 			return nil, errors.New("a database has no dump in the file")
 		}
-		out.databases = append(out.databases, storedDatabase{name: db.Name, bytes: &db.Bytes, verified: dump.Verified})
+		test := testFailed
+		switch {
+		case out.test == testNone:
+			test = testNone
+		case dump.Verified:
+			test = testPassed
+		}
+		out.add(storedDatabase{name: db.Name, file: db.File, bytes: &db.Bytes, test: test})
 	}
 	return out, nil
 }
@@ -381,8 +476,8 @@ type keptCopies struct {
 	back       map[string]*storedBackup // the same, of those from which a deleted one can come back
 }
 
-// copiesOf goes by the rules of the job that removes old backups: the newest good
-// dump of a database counts, or the newest of any kind when none is good.
+// copiesOf goes by the rules of the job that removes old backups: the newest dump of
+// a database that passed its test counts, or the newest of any kind when none did.
 func copiesOf(list []*storedBackup, now time.Time) keptCopies {
 	own := slices.DeleteFunc(slices.Clone(list), func(b *storedBackup) bool { return b.fromFile() || b.test == testRunning })
 	// A clock that was wrong must not make an old backup the newest for ever.
@@ -391,14 +486,14 @@ func copiesOf(list []*storedBackup, now time.Time) keptCopies {
 	})
 	copies := keptCopies{last: map[string]*storedBackup{}, back: map[string]*storedBackup{}}
 	for _, one := range own {
-		if copies.newestGood == nil && one.test == testPassed && !one.madeAt.After(now) {
+		if copies.newestGood == nil && one.good && !one.madeAt.After(now) {
 			copies.newestGood = one
 		}
 	}
-	for _, verified := range []bool{true, false} {
+	for _, good := range []bool{true, false} {
 		for _, one := range own {
 			for _, db := range one.databases {
-				if db.verified != verified {
+				if (db.test == testPassed) != good {
 					continue
 				}
 				if copies.last[db.name] == nil {

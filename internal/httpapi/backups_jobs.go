@@ -180,6 +180,13 @@ func (v jobView) recorded(run *jobRun) bool {
 	return v.backup != nil && v.backup.ID == run.id || v.restore != nil && v.restore.ID == run.id
 }
 
+// reads reports whether a restore that is asked for or under way takes something from
+// the opened backup with this ID.
+func (v jobView) reads(id string) bool {
+	from := func(request backupwork.Request) bool { return request.Opened && request.Backup == id }
+	return v.asked.busy() && from(v.ask.restoreRequest()) || v.last.busy() && v.recorded(v.last) && from(v.restore.Request)
+}
+
 // viewJob follows careNow.
 func (s *Server) viewJob(job jobName, ask *jobAsked, now time.Time) jobView {
 	b, view := s.backups, jobView{ask: ask}

@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,6 +48,8 @@ const (
 	maxPieceReaders = 4
 	// diskReserve is left for PostgreSQL and Redis: they stop when the disk is full.
 	diskReserve = 1 << 30
+	// roomEvery is after how much of a file the disk is looked at again.
+	roomEvery = 4 << 20
 
 	maxFileName  = 255
 	maxFileBytes = 1 << 50
@@ -405,20 +409,32 @@ func (s *Server) appendPiece(file *incomingFile, at int64, piece []byte) error {
 	if err != nil {
 		return err
 	}
-	_, err = out.WriteAt(piece, at)
-	if err == nil {
-		err = out.Sync()
-	}
-	if err != nil {
-		return errors.Join(err, out.Truncate(at), out.Close())
-	}
-	if err := out.Close(); err != nil {
+	if err := errors.Join(writePiece(out, at, piece), out.Close()); err != nil {
 		return err
 	}
 	if at+int64(len(piece)) < file.Bytes {
 		return nil
 	}
 	return os.Rename(path, s.incomingPath(file.ID, endingFile))
+}
+
+type pieceFile interface {
+	io.WriterAt
+	Sync() error
+	Truncate(size int64) error
+}
+
+// writePiece takes a piece back that did not fit: how much has arrived is told by the
+// size of the file.
+func writePiece(out pieceFile, at int64, piece []byte) error {
+	_, err := out.WriteAt(piece, at)
+	if err == nil {
+		err = out.Sync()
+	}
+	if err != nil {
+		return errors.Join(err, out.Truncate(at))
+	}
+	return nil
 }
 
 func (s *Server) handleBackupFile(w http.ResponseWriter, r *http.Request) {
@@ -634,8 +650,9 @@ func (s *Server) unlockIncoming(ctx context.Context, file *incomingFile, passwor
 	if err := securefile.EnsureRealDir(b.host.opened, 0o700); err != nil {
 		return "", 0, 0, err
 	}
-	if free := b.host.free(b.host.opened); free != nil && *free < total+diskReserve {
-		return "", total + diskReserve, *free, errNoRoom
+	needed = total + diskReserve
+	if room := b.host.free(b.host.opened); room != nil && *room < needed {
+		return "", needed, *room, errNoRoom
 	}
 	opened, err := securefile.OpenDir(b.host.opened)
 	if err != nil {
@@ -655,30 +672,130 @@ func (s *Server) unlockIncoming(ctx context.Context, file *incomingFile, passwor
 	if err != nil {
 		return "", 0, 0, err
 	}
-	err = reader.Extract(ctx, folder, func(done int64) { b.incoming.done.Store(done) })
+	// It can take long, and the databases grow meanwhile.
+	extracting, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	looked := int64(0)
+	err = reader.Extract(extracting, folder, func(done int64) {
+		b.incoming.done.Store(done)
+		if done-looked < roomEvery {
+			return
+		}
+		looked = done
+		if room := b.host.free(b.host.opened); room != nil && *room < diskReserve {
+			free = *room + done
+			stop(errNoRoom)
+		}
+	})
+	if err != nil && errors.Is(context.Cause(extracting), errNoRoom) {
+		err = errNoRoom
+	}
+	if errors.Is(err, syscall.ENOSPC) {
+		free = b.incoming.done.Load()
+	}
 	if err = errors.Join(err, folder.Close()); err != nil {
-		return "", total + diskReserve, 0, err
+		return "", needed, free, err
 	}
 	// What the list could not show is of no use to a restore either.
 	if _, err := readOpenedBackup(filepath.Join(b.host.opened, half), contents.Backup); err != nil {
 		return "", 0, 0, fmt.Errorf("%w: %w", backupfile.ErrDamaged, err)
 	}
+	wrong := s.compareHere(ctx, contents)
 	if err := ctx.Err(); err != nil {
 		return "", 0, 0, err
 	}
-	if s.hasStoredSet(contents.Backup) {
+	if wrong == nil {
 		// It never left this server. The one that is there does not end after a week.
 		return contents.Backup, 0, 0, opened.RemoveAll(half)
 	}
-	if err := opened.RemoveAll(contents.Backup); err != nil {
-		return "", 0, 0, err
+	if !errors.Is(wrong, fs.ErrNotExist) {
+		s.log.Warn("the one from the file takes the place of a backup in the list", slog.String("backup", contents.Backup), slog.String("error", wrong.Error()))
 	}
-	return contents.Backup, 0, 0, opened.Rename(half, contents.Backup)
+	return contents.Backup, 0, 0, s.placeOpened(ctx, opened, half, contents.Backup)
 }
 
-func (s *Server) hasStoredSet(id string) bool {
-	one := findBackup(s.storedBackups(nil, false, time.Now()), id)
-	return one != nil && !one.fromFile()
+// compareHere returns nil when this server still has the backup of the file with
+// every byte. A damaged one is no reason to throw away what the owner brings back.
+func (s *Server) compareHere(ctx context.Context, contents backupwork.Contents) error {
+	dir := filepath.Join(s.cfg.BackupCatalogDir, setsFolder, contents.Backup)
+	folder, err := securefile.OpenDir(dir)
+	if err != nil {
+		return err
+	}
+	_ = folder.Close()
+	own, err := readStoredSet(dir, contents.Backup)
+	if err != nil {
+		return err
+	}
+	recorded := map[string]string{}
+	for _, f := range own.contents {
+		recorded[f.Name] = f.SHA256
+	}
+	for _, f := range contents.Files {
+		if f.Name == backupwork.VaultKeyName || f.Name == backupwork.ReadmeName {
+			continue // these were made for the file
+		}
+		if f.Name != backupwork.InventoryName && recorded[f.Name] != f.SHA256 {
+			return fmt.Errorf("%s is another one in the manifest", f.Name)
+		}
+		sum, err := sumOf(ctx, filepath.Join(dir, f.Name))
+		if err != nil {
+			return fmt.Errorf("%s: %w", f.Name, err)
+		}
+		if sum != f.SHA256 {
+			return fmt.Errorf("%s is damaged", f.Name)
+		}
+	}
+	return nil
+}
+
+func sumOf(ctx context.Context, path string) (string, error) {
+	file, err := securefile.OpenRegular(path, os.O_RDONLY, 0)
+	if err != nil {
+		return "", errors.New("it cannot be opened")
+	}
+	defer file.Close()
+	sum, buffer := sha256.New(), make([]byte, 1<<20)
+	for ctx.Err() == nil {
+		n, err := file.Read(buffer)
+		sum.Write(buffer[:n])
+		if err == io.EOF {
+			return hex.EncodeToString(sum.Sum(nil)), nil
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+	return "", ctx.Err()
+}
+
+// placeOpened puts what was unlocked in the place of an older one with the same ID.
+// It waits while a restore reads that one.
+func (s *Server) placeOpened(ctx context.Context, opened *os.Root, half, id string) error {
+	b := s.backups
+	for {
+		if placed, err := s.tryToPlace(opened, half, id); placed || err != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(b.times.poll):
+		}
+	}
+}
+
+func (s *Server) tryToPlace(opened *os.Root, half, id string) (placed bool, err error) {
+	s.backups.mu.Lock() // no restore begins meanwhile
+	defer s.backups.mu.Unlock()
+	_, restore, err := s.settleJobs(time.Now())
+	if err != nil || restore.reads(id) {
+		return false, err
+	}
+	if err := opened.RemoveAll(id); err != nil {
+		return false, err
+	}
+	return true, opened.Rename(half, id)
 }
 
 // stopIncoming ends the opening of a file, because the service ends, and waits until

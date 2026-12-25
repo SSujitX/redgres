@@ -269,7 +269,7 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 			if policy.DatabaseDenied(db.name) {
 				continue
 			}
-			state := backupDatabase{Name: db.name, SizeBytes: db.bytes, Test: one.testOf(db)}
+			state := backupDatabase{Name: db.name, SizeBytes: db.bytes, Test: db.test}
 			if live != nil {
 				state.Restore = whyNotRestored(one, db.name, *live, kept)
 			}
@@ -289,18 +289,6 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 		body.Room = &backupRoom{FreeBytes: *free, BackupsBytes: total}
 	}
 	s.writeJSON(w, r, http.StatusOK, body)
-}
-
-// testOf is how the restore test of one database ended. One that failed does not
-// say anything about the others.
-func (b *storedBackup) testOf(db storedDatabase) string {
-	switch {
-	case !db.verified:
-		return testFailed
-	case b.test == testNone:
-		return testNone
-	}
-	return testPassed
 }
 
 func versionText(number int) string {
@@ -401,6 +389,8 @@ func whyNotRestored(b *storedBackup, name string, live postgresadmin.Projects, k
 		return notOnThisServer
 	case !there && !b.described():
 		return oldBackup
+	case b.database(name) != nil && b.isShut(b.database(name).file):
+		return notOnThisServer
 	case there && keptOf(kept, name) >= backupwork.MaxKept:
 		return backupwork.FailedTooMany
 	}
@@ -417,11 +407,11 @@ func keptOf(kept []backupwork.Kept, database string) (n int) {
 }
 
 // downloadOf is when a backup was sent to the owner completely, or zero. It is also
-// zero when its file does not hold a good dump of the database: one that somebody
-// made without Redgres is in the backup, but not in the file.
+// zero when its file does not hold the database: one that somebody made without
+// Redgres is in the backup, but not in the file.
 func (s *Server) downloadOf(id, database string) (time.Time, error) {
 	one := findBackup(s.storedBackups(nil, false, time.Now()), id)
-	if one == nil || !slices.ContainsFunc(one.contents, func(f backupwork.File) bool { return f.Database == database && f.Verified }) {
+	if one == nil || !slices.ContainsFunc(one.contents, func(f backupwork.File) bool { return f.Database == database }) {
 		return time.Time{}, nil
 	}
 	var at int64

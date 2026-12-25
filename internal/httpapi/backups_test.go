@@ -143,7 +143,8 @@ type testSet struct {
 	id        string
 	at        time.Time
 	databases map[string]string // name to the content of its dump
-	failed    []string          // these did not pass their test
+	failed    []string          // these did not pass their test, and the others did
+	broken    bool              // the test itself did not work
 	untested  bool
 	old       bool // from before 1.5.0
 	change    func(*backupwork.Inventory)
@@ -159,7 +160,7 @@ func (f *backupsFixture) add(set testSet) string {
 		f.Fatal(err)
 	}
 	outcome := backup.RestoreOutcomeSucceeded
-	if len(set.failed) > 0 {
+	if set.broken {
 		outcome = backup.RestoreOutcomeFailed
 	}
 	if set.untested {
@@ -167,7 +168,7 @@ func (f *backupsFixture) add(set testSet) string {
 	}
 	manifest := backup.Manifest{SchemaVersion: backup.SchemaVersion, BackupSetID: set.id, CompletedAt: set.at.UTC(),
 		Cluster: backup.ClusterIdentity{SystemIdentifier: dropGateSystemID},
-		Restore: backup.RestoreEvidence{Isolated: outcome != "", Outcome: outcome, BackupSetID: set.id, CompletedAt: set.at.Add(time.Minute).UTC()}}
+		Restore: backup.RestoreEvidence{Isolated: outcome == backup.RestoreOutcomeSucceeded, Outcome: outcome, BackupSetID: set.id, CompletedAt: set.at.Add(time.Minute).UTC()}}
 	artifact := func(kind, name, path, content string) {
 		f.write(filepath.Join(dir, path), content)
 		sum := sha256.Sum256([]byte(content))
@@ -454,6 +455,195 @@ func TestBackupsSayWhyThereAreNone(t *testing.T) {
 		t.Errorf("with PostgreSQL elsewhere: %+v", body)
 	}
 	f.refused(f.post("/"+setA+"/delete", ""), http.StatusServiceUnavailable, CodeDependencyUnavailable, "")
+}
+
+// The job goes on when one database does not restore, and its evidence speaks for the
+// others.
+func TestATestSaysOnlyWhatItSaw(t *testing.T) {
+	f := newBackupsFixture(t)
+	two := map[string]string{"storefront": "a", "shop_old": "b"}
+	f.add(testSet{id: setA, at: daysAgo(1), databases: two, failed: []string{"shop_old"}})
+	f.add(testSet{id: setB, at: daysAgo(2), databases: two, broken: true})
+	f.add(testSet{id: setC, at: daysAgo(3), databases: two, untested: true})
+	f.add(testSet{id: setD, at: daysAgo(4), databases: two})
+	for id, want := range map[string][3]string{ // of the backup, shop_old and storefront
+		setA: {testFailed, testFailed, testPassed},
+		setB: {testFailed, testNone, testNone},
+		setC: {testNone, testNone, testNone},
+		setD: {testPassed, testPassed, testPassed},
+	} {
+		item := f.item(id)
+		if got := [3]string{item.Test, item.Databases[0].Test, item.Databases[1].Test}; got != want {
+			t.Errorf("%s = %v, want %v", id, got, want)
+		}
+		// Another server repeats what stands in the file.
+		file := f.call(http.MethodGet, backupsPath+"/download/"+f.ticket(id).Ticket, "").Body.Bytes()
+		reader, _ := openBackupFile(t, file)
+		contents := reader.Contents()
+		if contents.Tested != want[0] || contents.Files[1].Verified != (want[1] == testPassed) || contents.Files[2].Verified != (want[2] == testPassed) {
+			t.Errorf("the file of %s says %+v", id, contents)
+		}
+		other := newBackupsFixture(t)
+		if failed := other.opened(other.arrived(fileName, file)); failed != nil {
+			t.Fatalf("%+v", failed)
+		}
+		item = other.item(id)
+		if item.Test != want[0] || (item.Databases[0].Test == testPassed) != (want[1] == testPassed) || (item.Databases[1].Test == testPassed) != (want[2] == testPassed) {
+			t.Errorf("on another server %s = %+v", id, item)
+		}
+	}
+	// The one that the job keeps as the newest good one.
+	if !f.item(setA).NewestGood {
+		t.Error("one bad database takes the evidence for the others away")
+	}
+}
+
+func TestAnUntestedBackupIsNoGoodCopy(t *testing.T) {
+	f := newBackupsFixture(t)
+	both := map[string]string{"storefront": "a", "shop_old": "b"}
+	tested := f.add(testSet{id: setA, at: daysAgo(5), databases: both})
+	f.add(testSet{id: setB, at: daysAgo(4), databases: both, untested: true})
+	f.add(testSet{id: setC, at: daysAgo(3), databases: both, broken: true})
+	f.add(testSet{id: setD, at: daysAgo(1)})
+	if got := f.item(setA).LastOf; !slices.Equal(got, []string{"shop_old"}) {
+		t.Errorf("the last tested one is the last of %v", got)
+	}
+	if b, c := f.item(setB).LastOf, f.item(setC).LastOf; len(b)+len(c) != 0 {
+		t.Errorf("last of %v, %v", b, c)
+	}
+	if deleted := f.list().Deleted; len(deleted) != 1 || deleted[0].BackupID != setA {
+		t.Errorf("deleted = %+v", deleted)
+	}
+	f.refused(f.post("/"+setA+"/delete", `"last_of":[]`), http.StatusConflict, CodeConflict, "changed")
+	// Without a tested one, the newest of any kind counts.
+	if err := os.RemoveAll(tested); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.item(setC).LastOf; !slices.Equal(got, []string{"shop_old"}) {
+		t.Errorf("the newest one is the last of %v", got)
+	}
+}
+
+func TestADateThatNobodyCanWriteDownIsRefused(t *testing.T) {
+	f := newBackupsFixture(t)
+	f.add(testSet{id: setA, at: daysAgo(1)})
+	dir := f.add(testSet{id: setB, at: daysAgo(2)})
+	manifest, err := os.ReadFile(filepath.Join(dir, setManifest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const late = "9999-12-31T23:59:59-23:59" // the year 10000 in UTC
+	f.write(filepath.Join(dir, setManifest), strings.Replace(string(manifest), daysAgo(2).Format(time.RFC3339), late, 1))
+	if body := f.list(); len(body.Backups) != 1 || body.Backups[0].ID != setA {
+		t.Fatalf("%+v", body.Backups)
+	}
+}
+
+func TestAnAnswerThatCannotBeWritten(t *testing.T) {
+	f := newBackupsFixture(t)
+	rec := httptest.NewRecorder()
+	f.srv.writeJSON(rec, f.request(http.MethodGet, backupsPath, ""), http.StatusOK, map[string]any{"at": time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)})
+	if got := errorOf(t, rec); rec.Code != http.StatusInternalServerError || got.Code != CodeInternal || strings.Contains(got.Message, "PostgreSQL") {
+		t.Errorf("%d %+v", rec.Code, got)
+	}
+	if !strings.Contains(f.log.String(), "answer not written") || !strings.Contains(f.log.String(), "year") {
+		t.Errorf("log = %s", f.log.String())
+	}
+}
+
+// A disk can fail once. What was wrong for a moment is not wrong until the next start.
+func TestABrokenBackupIsTriedAgain(t *testing.T) {
+	f := newBackupsFixture(t)
+	dir := f.add(testSet{id: setA, at: daysAgo(1)})
+	path := filepath.Join(dir, setManifest)
+	good, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := func(content []byte) { // the same file as before, for whoever does not read it
+		t.Helper()
+		f.write(path, string(content))
+		if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put([]byte("[" + string(good[1:])))
+	now := time.Now()
+	for _, later := range []time.Duration{0, time.Second, 2 * brokenLife, 4 * brokenLife} {
+		if got := f.srv.storedBackups(nil, false, now.Add(later)); len(got) != 0 {
+			t.Fatalf("after %s: %+v", later, got)
+		}
+	}
+	if lines := strings.Count(f.log.String(), "left out"); lines != 1 {
+		t.Errorf("%d lines in the log", lines)
+	}
+	put(good)
+	if got := f.srv.storedBackups(nil, false, now.Add(4*brokenLife+time.Second)); len(got) != 0 {
+		t.Error("it is read every time")
+	}
+	if got := f.srv.storedBackups(nil, false, now.Add(6*brokenLife)); len(got) != 1 {
+		t.Error("it is not tried again")
+	}
+}
+
+// The job hands a backup over one file after the other. That changes neither their
+// size nor their time.
+func TestFilesThatStillBelongToRoot(t *testing.T) {
+	if runtime.GOOS != "linux" || os.Geteuid() == 0 {
+		t.Skip("needs Linux and a user who cannot read everything")
+	}
+	f := newBackupsFixture(t)
+	dir := f.add(testSet{id: setA, at: daysAgo(1), databases: map[string]string{"shop": "a", "storefront": "b"}, failed: []string{"shop"}})
+	old := f.add(testSet{id: setC, at: daysAgo(9), old: true, databases: map[string]string{"storefront": "c"}})
+	f.cat.Rows = append(f.cat.Rows, postgresadmin.CatalogRow{Name: "shop", Owner: "app_shop", AllowConn: true})
+	mode := func(path string, mode os.FileMode) {
+		t.Helper()
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mode(filepath.Join(old, redisDataFile), 0)
+	for _, name := range []string{backupwork.InventoryName, setManifest} {
+		mode(filepath.Join(dir, name), 0)
+		f.restart()
+		for range 3 {
+			if got := f.list().Backups; len(got) != 1 {
+				t.Fatalf("without %s: %+v", name, got)
+			}
+		}
+		if lines := strings.Count(f.log.String(), name+" cannot be opened"); lines != 1 {
+			t.Errorf("%d lines about %s", lines, name)
+		}
+		mode(filepath.Join(dir, name), 0o600)
+		if got := f.list().Backups; len(got) != 2 {
+			t.Fatalf("%s is there again: %+v", name, got)
+		}
+	}
+
+	dump := filepath.Join(dir, "postgres-0001.dump")
+	mode(dump, 0)
+	f.restart()
+	item := f.item(setA)
+	if item.FileBytes != nil || item.Databases[0].Restore != notOnThisServer || item.Databases[1].Restore != "" {
+		t.Errorf("%+v", item)
+	}
+	f.refused(f.post("/restore", restoreFields(setA, "database", "shop", "beside")), http.StatusConflict, CodeConflict, "not_allowed")
+	f.refused(f.post("/restore", restoreFields(setC, "redis", "", "replace")), http.StatusConflict, CodeConflict, "not_allowed")
+	f.refused(f.askDownload(setA), http.StatusServiceUnavailable, CodeDependencyUnavailable, "")
+	if got := f.audited(); len(got) != 0 {
+		t.Errorf("the password was asked for nothing: %q", got)
+	}
+	mode(dump, 0o600)
+	if item := f.item(setA); item.FileBytes == nil || item.Databases[0].Restore != "" {
+		t.Errorf("%+v", item)
+	}
+	if rec := f.askDownload(setA); rec.Code != http.StatusOK {
+		t.Error(rec.Body)
+	}
 }
 
 func TestABrokenBackupIsLeftOutAndReadOnce(t *testing.T) {
@@ -771,7 +961,7 @@ func TestKeptOnesChangePlacesOrAreDeleted(t *testing.T) {
 func TestDeleteABackup(t *testing.T) {
 	f := newBackupsFixture(t)
 	newest := f.add(testSet{id: setA, at: daysAgo(1)})
-	bad := f.add(testSet{id: setB, at: daysAgo(0), failed: []string{"storefront"}})
+	bad := f.add(testSet{id: setB, at: daysAgo(0), broken: true})
 	last := f.add(testSet{id: setC, at: daysAgo(3), databases: map[string]string{"shop_old": "x", "storefront": "y"}})
 	outside := filepath.Join(f.TempDir(), "outside")
 	f.write(outside, "keep")
@@ -813,6 +1003,26 @@ func TestDeleteABackup(t *testing.T) {
 	got := f.audited()
 	if len(got) != 3 || !strings.Contains(got[1], `success {"backup":"`+setB+`","last_of":0}`) || !strings.Contains(got[2], `success {"backup":"`+setC+`","last_of":1}`) {
 		t.Fatalf("%q", got)
+	}
+}
+
+// The timer does not ask the console, and checking the password takes a moment.
+func TestABackupStaysWhenAJobBeginsDuringThePassword(t *testing.T) {
+	f := newBackupsFixture(t)
+	f.add(testSet{id: setA, at: daysAgo(1)})
+	dir := f.add(testSet{id: setB, at: daysAgo(2)})
+	f.say(f.srv.backups.host.backupRun, backupwork.BackupRun{ID: runA, StartedAt: time.Now().Add(-time.Minute), BootID: thisBoot})
+	looks := 0
+	f.srv.backups.host.job = func(unit string) (bool, bool) {
+		if unit != backupUnit {
+			return false, true
+		}
+		looks++
+		return looks > 1, true
+	}
+	f.refused(f.post("/"+setB+"/delete", ""), http.StatusConflict, CodeOperationInProgress, "")
+	if _, err := os.Stat(filepath.Join(dir, setManifest)); err != nil || looks != 2 {
+		t.Fatalf("looked %d times: %v", looks, err)
 	}
 }
 
