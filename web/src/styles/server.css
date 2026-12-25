@@ -1,11 +1,12 @@
 /* The server: how it is doing, and what looks after it. */
 
-/* On a phone the sentence below the title needs a second line with the first answer. The room is there from the start. */
+/* Where the sentence below the title may need a second line with the first answer, the room is there from the start. It is
+   about 440px long, and not of the same length on every system. */
 :is(.stats-page, .care-page) .page-header-copy {
   container: page-lead / inline-size;
 }
 
-@container page-lead (max-width: 400px) {
+@container page-lead (max-width: 480px) {
   .page-header-copy > p:first-of-type {
     min-height: 2lh;
   }
