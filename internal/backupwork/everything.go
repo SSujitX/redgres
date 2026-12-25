@@ -129,8 +129,9 @@ type Plan struct {
 	NeedBytes int64 `json:"need_bytes"`
 	FreeBytes int64 `json:"free_bytes"`
 
-	// Restored says that these files were restored on this server already. Then only an
-	// order with Only is possible, and databases that are here have FailedName.
+	// Restored says that these files were restored on this server already, and that it was
+	// not emptied since. Then only an order with Only is possible, and databases that are
+	// here have FailedName.
 	Restored bool `json:"restored,omitempty"`
 
 	// Refused says why nothing can be restored here: a Failed constant, with a name in
@@ -149,7 +150,8 @@ type PlannedDatabase struct {
 	Name  string `json:"name"`
 	Bytes int64  `json:"bytes"`
 	// Failed says why this one cannot come back here, a Failed constant, with a name in
-	// Detail. The others are restored without it.
+	// Detail. The others are restored without it. FailedMissing is for one that the old
+	// server had and could not save.
 	Failed string `json:"failed,omitempty"`
 	Detail string `json:"detail,omitempty"`
 	// Approve names its extensions that only a superuser can make here. The code of such

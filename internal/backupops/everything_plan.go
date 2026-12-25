@@ -61,7 +61,11 @@ func planner(cfg config.Config) (*restoreJob, error) {
 	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
 		return nil, errors.New("only root on the Linux host can restore everything")
 	}
-	return newRestoreJob(cfg, slog.New(slog.DiscardHandler))
+	j, err := newRestoreJob(cfg, slog.New(slog.DiscardHandler))
+	if err == nil {
+		j.redis.look = true
+	}
+	return j, err
 }
 
 // planned is a plan with the files that it is about.
@@ -113,10 +117,26 @@ func openFiles() (_ *chosen, _ *backupwork.Contents, err error) {
 	if err == nil {
 		err = c.complete()
 	}
+	// No file has the dumps of more, and the record of the restore has to hold them all.
+	if in := c.inventory; err == nil && max(len(in.Databases), len(in.Missing)) > backupwork.MaxFiles {
+		err = fmt.Errorf("the inventory names %d databases, and %d without a dump", len(in.Databases), len(in.Missing))
+	}
 	if err != nil {
 		return nil, nil, failedf(backupwork.FailedDamaged, "%w", err)
 	}
 	return c, contents, nil
+}
+
+// unsaved names the databases that the old server had and that are not in the file. They
+// stay there, and somebody has to know that.
+func (c *chosen) unsaved() (names []string) {
+	for _, one := range c.inventory.Missing {
+		if backupwork.ValidName(one.Name) && !slices.Contains(names, one.Name) &&
+			!slices.ContainsFunc(c.inventory.Databases, func(d backupwork.Database) bool { return d.Name == one.Name }) {
+			names = append(names, one.Name)
+		}
+	}
+	return names
 }
 
 // complete checks that all files are there with their size. Their checksums were right
@@ -291,6 +311,13 @@ func (j *restoreJob) planPostgres(ctx context.Context, p *planned) error {
 		}
 		p.Databases = append(p.Databases, one)
 	}
+	for _, name := range p.files.unsaved() {
+		one := backupwork.PlannedDatabase{Name: name, Failed: backupwork.FailedMissing}
+		if slices.Contains(present, name) {
+			one.Failed = backupwork.FailedName
+		}
+		p.Databases = append(p.Databases, one)
+	}
 	room, err := j.server.room(ctx, size+dumpSizeOf(p.files))
 	p.NeedBytes, p.FreeBytes = room.need, room.free
 	return err
@@ -402,16 +429,18 @@ func (j *restoreJob) planRedis(ctx context.Context, p *planned) error {
 	if err != nil {
 		return err
 	}
-	used := keys > 0 || strings.TrimSpace(functions) != ""
-	if used || p.present > 0 {
-		note, err := readEverything()
-		if err != nil {
-			return err
-		}
-		if note.Whole && note.Order.Backup == p.Backup && note.Cluster == p.cluster {
-			p.Restored = true
-			return nil // Redis is not touched again
-		}
+	empty := p.present == 0 && keys == 0 && strings.TrimSpace(functions) == ""
+	note, err := readEverything()
+	if err != nil {
+		return err
+	}
+	// A server that is empty although something came back was emptied since, and can take
+	// everything once more. When nothing could come, single databases still can.
+	if note.Whole && note.Order.Backup == p.Backup && note.Cluster == p.cluster && !(empty && note.brought()) {
+		p.Restored = true
+		return nil // Redis is not touched again
+	}
+	if !empty {
 		detail := keptRedis
 		if p.present > 0 {
 			detail = strconv.Itoa(p.present)

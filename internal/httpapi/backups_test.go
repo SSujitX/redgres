@@ -904,6 +904,15 @@ func TestHowEverythingCameHereOutlivesTheNextRestore(t *testing.T) {
 	if !slices.Equal(moved.Databases, want) {
 		t.Fatalf("%+v", moved.Databases)
 	}
+	// A foreign file can name as many as one can hold, and as many without a dump.
+	long := backupwork.Moved{Backup: setC, EndedAt: came}
+	for i := range 2 * backupwork.MaxFiles {
+		long.Databases = append(long.Databases, backupwork.Outcome{Name: fmt.Sprintf("%s%05d", strings.Repeat("<", backupwork.MaxName-5), i), Failed: backupwork.FailedMissing, Detail: strings.Repeat("<", backupwork.MaxName)})
+	}
+	f.say(f.srv.backups.host.moved, long)
+	if moved := f.list().Moved; moved == nil || len(moved.Databases) != len(long.Databases) {
+		t.Errorf("a long list is not shown: %s", f.log.String())
+	}
 	f.write(f.srv.backups.host.moved, "{")
 	if f.list().Moved != nil || !strings.Contains(f.log.String(), "moved") {
 		t.Fatal("a broken record")

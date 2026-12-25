@@ -115,7 +115,10 @@ func (j *restoreJob) bringRoles(ctx context.Context, e *everything, files *chose
 		return err
 	}
 	in, mark := files.inventory, roleMark+e.Order.ID
-	made := map[string]bool{}
+	made, owners := map[string]bool{}, map[string]bool{}
+	for _, d := range in.Databases {
+		owners[d.Owner] = true
+	}
 	e.NewPasswords = map[string]bool{}
 	for i, role := range in.Roles {
 		if err := ctx.Err(); err != nil {
@@ -146,7 +149,9 @@ func (j *restoreJob) bringRoles(ctx context.Context, e *everything, files *chose
 			if err := j.server.admin.QueryRow(ctx, `SELECT COALESCE(rolpassword, '') = $2 FROM pg_authid WHERE rolname = $1`, role.Name, role.Verifier).Scan(&same); err != nil {
 				return withoutText(err)
 			}
-			e.NewPasswords[role.Name] = role.Login && !same
+			if role.Login && !same && owners[role.Name] {
+				e.NewPasswords[role.Name] = true
+			}
 			continue
 		}
 		var left []backupwork.Left
@@ -162,7 +167,7 @@ func (j *restoreJob) bringRoles(ctx context.Context, e *everything, files *chose
 			left = []backupwork.Left{{Kind: "ROLE", Name: plain(role.Name)}}
 		} else {
 			made[role.Name] = true
-			if renewed {
+			if renewed && owners[role.Name] {
 				e.NewPasswords[role.Name] = true
 			}
 		}
@@ -203,6 +208,7 @@ func (j *restoreJob) bringDatabases(ctx context.Context, e *everything, files *c
 		for _, d := range files.inventory.Databases {
 			names = append(names, d.Name)
 		}
+		names = append(names, files.unsaved()...)
 	}
 	if err := j.openPostgres(ctx, bootWait); err != nil {
 		return err
@@ -368,11 +374,8 @@ func (j *restoreJob) takeBack(ctx context.Context, e *everything) error {
 	ctx, cancel := context.WithTimeout(ctx, restoreMaxTime)
 	defer cancel()
 	j.at(backupwork.StepCleaning, 0, 0)
-	if j.journal.Run.ID != "" {
-		if _, err := j.settle(ctx); err != nil {
-			return err
-		}
-		j.closeJournal()
+	if err := j.cleanUp(ctx); err != nil {
+		return err
 	}
 	j.closePostgres()
 	if err := j.openPostgres(ctx, bootWait); err != nil {

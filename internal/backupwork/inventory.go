@@ -13,6 +13,9 @@ const (
 	InventoryKind = "redgres.inventory"
 	ContentsKind  = "redgres.backup-file"
 
+	// MaxFiles is how many files a downloaded backup can have.
+	MaxFiles = 1100
+
 	maxInventory = 32 << 20
 	maxContents  = 4 << 20
 	// maxText bounds each text in an inventory, maxParts all settings or all rights
@@ -197,7 +200,7 @@ func ReadContents(r io.Reader) (*Contents, error) {
 	if err := decode(r, maxContents, &c); err != nil {
 		return nil, err
 	}
-	if c.Kind != ContentsKind || c.Version != 1 || !ValidID(c.Backup) || !ValidTime(c.MadeAt) || len(c.Files) == 0 || len(c.Files) > 1100 {
+	if c.Kind != ContentsKind || c.Version != 1 || !ValidID(c.Backup) || !ValidTime(c.MadeAt) || len(c.Files) == 0 || len(c.Files) > MaxFiles {
 		return nil, ErrInventory
 	}
 	seen := map[string]bool{ContentsName: true}

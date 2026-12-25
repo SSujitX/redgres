@@ -61,6 +61,8 @@ const (
 	// DeletedLife is how long the last good backup of a deleted database is kept.
 	DeletedLife = 30 * 24 * time.Hour
 
+	// MaxRecord is how large a file of a root job can be. The console reads as much.
+	MaxRecord = 8 << 20
 	// MaxKept is how many databases a restore may leave behind for one project.
 	MaxKept = 3
 	// PieceBytes is the most that a browser sends at once.

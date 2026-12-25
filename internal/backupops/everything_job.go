@@ -61,8 +61,10 @@ type everything struct {
 
 	// GivenUp says why everything has to go again. Once it is set, nothing else is done.
 	GivenUp *givenUp `json:"given_up,omitempty"`
-	// All is how each database came back, over all orders for these files.
-	All []backupwork.Outcome `json:"all,omitempty"`
+	// All is how each database came back, over all orders for these files, and Keys how
+	// many keys of Redis did.
+	All  []backupwork.Outcome `json:"all,omitempty"`
+	Keys int64                `json:"keys,omitempty"`
 	// Moved is the rest of what the console is told about all orders together.
 	Moved backupwork.Moved `json:"moved,omitzero"`
 }
@@ -81,6 +83,11 @@ func readEverything() (*everything, error) {
 
 func (e *everything) open() bool { return e.Order.ID != "" && e.Run.EndedAt == nil }
 
+// brought reports whether something came back that can be seen on the server.
+func (e *everything) brought() bool {
+	return e.Keys > 0 || slices.ContainsFunc(e.All, func(o backupwork.Outcome) bool { return o.Failed == "" })
+}
+
 // save writes the record. Without it nothing is changed.
 func (e *everything) save() error {
 	dir, err := os.OpenRoot(backupwork.EverythingDir)
@@ -88,11 +95,21 @@ func (e *everything) save() error {
 		return err
 	}
 	defer dir.Close()
-	if err := writeJSON(dir, noteName, e, 0o600, nil, nil); err != nil {
+	if err := writeJSON(dir, noteName, e, 0o600, nil, small(dir)); err != nil {
 		return err
 	}
 	done()
 	return nil
+}
+
+// ordered reports whether a restore of everything is not at its end. Until then the
+// console lets nobody make an account, and no request would start the job again.
+func ordered() bool {
+	if _, err := os.Lstat(backupwork.OrderFile); err == nil {
+		return true
+	}
+	e, err := readEverything()
+	return err == nil && e.open()
 }
 
 // readOrder returns nil without an order. One that cannot be read is removed: only root
@@ -139,7 +156,7 @@ func (j *restoreJob) everything(ctx context.Context) error {
 		if e.Order.Backup != order.Backup {
 			e = &everything{}
 		}
-		e = &everything{Order: *order, Cluster: e.Cluster, Whole: e.Whole, All: e.All, Moved: e.Moved, NewPasswords: e.NewPasswords, Run: backupwork.RestoreRun{StartedAt: time.Now().UTC(), BootID: j.boot,
+		e = &everything{Order: *order, Cluster: e.Cluster, Whole: e.Whole, All: e.All, Keys: e.Keys, Moved: e.Moved, NewPasswords: e.NewPasswords, Run: backupwork.RestoreRun{StartedAt: time.Now().UTC(), BootID: j.boot,
 			Request: backupwork.Request{ID: order.ID, At: order.At, Action: backupwork.Restore, Backup: order.Backup, What: backupwork.WhatEverything}}}
 		if err := e.save(); err != nil {
 			return err
@@ -198,11 +215,13 @@ func (j *restoreJob) goOn(service context.Context, e *everything) error {
 		}
 	}()
 	var release func()
-	if e.GivenUp == nil {
+	if e.GivenUp == nil && e.Stage < len(stagesOf(e)) { // otherwise only the end is not written down
 		var err error
 		if release, err = j.lock(ctx); err == nil {
 			defer release()
-			err = j.bringEverything(ctx, e)
+			if err = j.cleanUp(ctx); err == nil {
+				err = j.bringEverything(ctx, e)
+			}
 		}
 		if err != nil {
 			if service.Err() != nil {
@@ -229,6 +248,22 @@ func (j *restoreJob) goOn(service context.Context, e *everything) error {
 		}
 	}
 	return j.closeEverything(e)
+}
+
+// cleanUp ends what an earlier try left open, because PostgreSQL went away in the middle
+// of a database. The journal has room for one, and nobody else knows its name.
+func (j *restoreJob) cleanUp(ctx context.Context) error {
+	if j.journal.Run.ID == "" {
+		return nil
+	}
+	run := j.run
+	_, err := j.settle(ctx)
+	j.run = run
+	if err != nil {
+		return failedf(backupwork.FailedPostgres, "clean up after a database: %w", err)
+	}
+	j.closeJournal()
+	return nil
 }
 
 // stuck decides what an error means. It returns one when the same is tried again later.
@@ -467,7 +502,7 @@ func (j *restoreJob) closeEverything(e *everything) error {
 // add puts a run that got to its end to those before it.
 func (e *everything) add(run backupwork.RestoreRun) {
 	if len(e.Order.Only) == 0 {
-		e.Whole, e.All = true, nil
+		e.Whole, e.All, e.Keys = true, nil, run.Keys
 		e.Moved = backupwork.Moved{Backup: run.Backup, BackupAt: run.BackupAt, EndedAt: *run.EndedAt}
 	}
 	for _, one := range run.Databases {

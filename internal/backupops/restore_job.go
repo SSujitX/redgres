@@ -27,10 +27,8 @@ const (
 
 	jobWait    = 2 * time.Hour    // for the backup under way
 	serverWait = 30 * time.Minute // for updates of the server and of Redgres
-	bootWait   = 5 * time.Minute  // for PostgreSQL after a start of the server
 	killedWait = 5 * time.Second  // a program that a killed job was just starting keeps its locks for a moment
 	idlePoll   = 2 * time.Second
-	stuckPause = time.Minute
 	jobTries   = 10
 
 	// Held by redgres-care.service, and by the installer, an upgrade and a rollback for
@@ -40,6 +38,8 @@ const (
 )
 
 var (
+	bootWait   = 5 * time.Minute // for PostgreSQL after a start of the server
+	stuckPause = time.Minute
 	// settleTime is how long applications have to connect again before PgBouncer gets
 	// its usual settings back.
 	settleTime = 3 * time.Second
@@ -88,14 +88,20 @@ func RunRestoreJob(ctx context.Context, settings func() (config.Config, error), 
 		rest(ctx) // the path unit starts the job again for as long as the request is there
 		return err
 	}
+	return j.keepServing(ctx)
+}
+
+func (j *restoreJob) keepServing(ctx context.Context) error {
 	for try := 1; ; try++ {
-		// It does not give up while applications wait in PgBouncer.
-		if err = j.serve(ctx); err == nil || ctx.Err() != nil || try >= jobTries && j.journal.Paused == "" {
+		// It does not give up while applications wait in PgBouncer, or everything is on
+		// its way here.
+		err := j.serve(ctx)
+		if err == nil || ctx.Err() != nil || try >= jobTries && j.journal.Paused == "" && !ordered() {
 			return err
 		}
 		// Something may be left to finish or to clean up, and nobody else would start the
 		// job for that.
-		log.Error("the job cannot go on and tries again", "error", err)
+		j.log.Error("the job cannot go on and tries again", "error", err)
 		rest(ctx)
 	}
 }
