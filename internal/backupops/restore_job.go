@@ -622,7 +622,7 @@ func (j *restoreJob) end(err error) {
 func reasonOf(err error) *restoreError {
 	var why *restoreError
 	var refused *pgconn.ConnectError
-	var network net.Error
+	var network *net.OpError // not net.Error: the error of a file is one too
 	switch {
 	case errors.As(err, &why):
 		return why
