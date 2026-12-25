@@ -89,6 +89,7 @@ Dependency direction is inward: transport depends on use cases; use cases depend
 - SQLite: `modernc.org/sqlite` `v1.57.0`, without cgo.
 - Linux: `golang.org/x/sys` `v0.47.0`, among others for the sealed memory file in which a SQLite copy is checked.
 - Passwords: `golang.org/x/crypto` `v0.55.0` (`argon2.IDKey`), and `golang.org/x/term` `v0.45.0` to type one.
+- The file of a downloaded backup: `filippo.io/age` `v1.4.0` (BSD-3-Clause), only in `internal/backupfile` ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md)). It brings `filippo.io/hpke` `v0.4.0` (BSD-3-Clause) into the binary, for a kind of key that Redgres does not use. Files are locked with a password alone (scrypt).
 - Fernet: `internal/secrets` is a small package on the standard library. `github.com/fernet/fernet-go` is not used: it has no tagged stable version and does not say why a token fails. The format is in [DATA_AND_SECRETS.md](DATA_AND_SECRETS.md#legacy-fernet-compatibility).
 - Logging: standard `log/slog`, structured to journald with redaction, in a journal of its own (`LogNamespace=redgres`).
 
