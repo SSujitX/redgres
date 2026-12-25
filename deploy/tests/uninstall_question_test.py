@@ -58,8 +58,8 @@ save(screen, "question")
 check("the question fits a screen of 24 lines", not screen.scrolled, screen)
 check("no line is longer than the screen", max(map(len, text.splitlines())) < 80, screen)
 for wanted in ("Remove Redgres", "web1", "A full removal deletes:", "PostgreSQL 18     15 databases, ", "and 1",
-               "1,204 keys", "2 sets, ", "newest 20", "pgAdmin, Redis Insight", "Docker, PostgreSQL 18, PgBouncer",
-               "Stays ", "PostgreSQL 16/main (not from Redgres)", "No copy of the backups is known outside this server",
+               "1,204 keys", "Backups           2, ", "newest 20", "pgAdmin, Redis Insight", "Docker, PostgreSQL 18, PgBouncer",
+               "Stays ", "PostgreSQL 16/main (not from Redgres)", "Backups go too. Download them first in the console, under Backups, or copy:",
                "/var/lib/redgres/backups", "There is no way back.", "› Cancel", "Only the console, keep the databases", "Everything"):
     check(f"the question shows: {wanted.strip()}", wanted in text, screen)
 check("the vault of the console is not named", "database_console_vault" not in text, screen)

@@ -1461,11 +1461,11 @@ redgres_uninstall_backup_text() {
     done
     ((n == 0)) || echo "${n} ${newest} $(du -s -B1 . 2>/dev/null | cut -f1)"' _ "$1" 2>/dev/null)" || return 0
   [[ "${found}" =~ ^([0-9]+)\ ([0-9]+)\ ([0-9]+)$ ]] || return 0
-  printf '%s, %s, newest %s' "$(redgres_uninstall_count "${BASH_REMATCH[1]}" set)" "$(redgres_uninstall_human_size "${BASH_REMATCH[3]}")" \
+  printf '%s, %s, newest %s' "${BASH_REMATCH[1]}" "$(redgres_uninstall_human_size "${BASH_REMATCH[3]}")" \
     "$(date -d "@${BASH_REMATCH[2]}" '+%Y-%m-%d %H:%M')"
 }
 
-# True when the last backup was copied to another server.
+# True when a copy of the last backup is known outside this server.
 redgres_uninstall_backup_is_elsewhere() {
   redgres_uninstall_as redgres timeout 5 head -c 65536 "$1/status.json" 2>/dev/null | tr -d ' \n\t' |
     grep -q '"off_host":{[^}]*"completed":true'
@@ -1971,7 +1971,7 @@ redgres_uninstall_old_name() {
 }
 
 redgres_uninstall_show_everything() {
-  local text='A full removal deletes:'
+  local text='A full removal deletes:' page=''
   [[ "${FORCE}" -eq 0 || "${LIST_ONLY}" -eq 1 ]] || text='This will be deleted:'
   redgres_uninstall_say "${text}"
   redgres_uninstall_rows "${UNINSTALL_ROWS[@]+"${UNINSTALL_ROWS[@]}"}"
@@ -1981,12 +1981,17 @@ redgres_uninstall_show_everything() {
     redgres_uninstall_row Stays "${text}"
   fi
   redgres_uninstall_say
+  # Only a console with the page Backups can give one to download. The question has to
+  # fit a screen of 24 lines, so this is one line each.
+  [[ ! -f /etc/systemd/system/redgres-restore.service ]] || page=1
   if [[ -z "${UNINSTALL_HAS_BACKUPS}" ]]; then
-    redgres_uninstall_say 'There is no backup. Whoever wants to keep the data makes one in the console first.'
+    redgres_uninstall_say "There is no backup. To keep the data, make one in the console first${page:+, under Backups}."
   elif redgres_uninstall_backup_is_elsewhere "${VAR_ROOT}/backups"; then
-    redgres_uninstall_say 'The last backup was also copied to another server.'
+    redgres_uninstall_say 'The backups go too. A copy of the last one is outside this server.'
   else
-    redgres_uninstall_say 'No copy of the backups is known outside this server. To keep them, copy:'
+    text='The backups go too. To keep them, copy:'
+    [[ -z "${page}" ]] || text='Backups go too. Download them first in the console, under Backups, or copy:'
+    redgres_uninstall_say "${text}"
     redgres_uninstall_say_command "${VAR_ROOT}/backups"
   fi
   redgres_uninstall_say
@@ -2157,7 +2162,7 @@ redgres_uninstall_database_open() {
 UNINSTALL_LOCAL_PATHS=(
   "${OPT_ROOT}" "${ETC_ROOT}" "${VAR_ROOT}" "${BACKUP_ROOT}" "${LIBEXEC_ROOT}" "${STATE_ROOT}"
   /var/lib/redgres-tls /var/lib/redgres-release /var/lib/redgres-terminal /var/lib/redgres-care /var/log/redgres /etc/ssl/redgres
-  /var/lib/redgres-access
+  /var/lib/redgres-access /var/lib/redgres-backup
   /etc/letsencrypt/renewal-hooks/deploy/redgres-copy-certs.sh
   /usr/local/bin/redgres "${UNIT_PATH}"
   /etc/systemd/system/redgres-bootstrap-ufw-remove.service
@@ -2173,6 +2178,9 @@ UNINSTALL_LOCAL_PATHS=(
   /etc/systemd/system/redgres-access-again.service
   /etc/systemd/system/redgres-backup.service
   /etc/systemd/system/redgres-backup.timer
+  /etc/systemd/system/redgres-backup.path
+  /etc/systemd/system/redgres-restore.path
+  /etc/systemd/system/redgres-restore.service
   /etc/systemd/system/redgres-terminal.socket
   /etc/systemd/system/redgres-terminal.service
   /etc/systemd/system/redgres-logs.socket
@@ -3395,6 +3403,27 @@ clean_domain() {
   REDGRES_UNINSTALL_QUIESCE_GUARD=0
 }
 
+# As redgres_restore_open in deploy/lib/release.sh.
+restore_is_open() {
+  [[ -f /var/lib/redgres-backup/restore.json ]] && ! grep -q '"ended_at":' /var/lib/redgres-backup/restore.json
+}
+
+# Tells the job to end its restore, as the console does, and waits until it has taken
+# back what was half done. One that was cut off before is started again for that.
+end_open_restore() {
+  local id tries
+  restore_is_open || return 0
+  id="$(grep -o '"id": *"[0-9a-f]\{32\}"' /var/lib/redgres-backup/restore.json | head -n1 | grep -o '[0-9a-f]\{32\}' || true)"
+  redgres_uninstall_as redgres bash -c 'umask 077; printf %s "$2" >"$1"' _ "${VAR_ROOT}/backup.stop" "${id}" 2>/dev/null || true
+  systemctl start redgres-restore.service 2>/dev/null || true
+  for ((tries = 0; tries < 150; tries++)); do
+    restore_is_open && systemctl is-active --quiet redgres-restore.service || break
+    sleep 2
+  done
+  ! restore_is_open ||
+    redgres_uninstall_note 'A restore was cut off, and what it had begun is still there. Look for databases and roles with names like redgres_restore_1a2b3c4d.'
+}
+
 step_services() {
   local rc=0
   # The tunnel and TLS helpers belong to the kept config; without the stored
@@ -3402,7 +3431,12 @@ step_services() {
   if command -v systemctl >/dev/null 2>&1; then
     # The backup needs the binary, and must not run while the databases go away.
     stop_systemd_unit redgres-backup.timer
+    stop_systemd_unit redgres-backup.path
     stop_systemd_unit redgres-backup.service
+    # So does the restore, which would leave half of it in a database that stays.
+    stop_systemd_unit redgres-restore.path
+    [[ "${APP_ONLY}" -eq 0 ]] || end_open_restore
+    stop_systemd_unit redgres-restore.service
     # Stopped in the middle of a change, it needs the binary to take the change back.
     stop_systemd_unit redgres-access.timer
     stop_systemd_unit redgres-access.path
@@ -3543,6 +3577,9 @@ step_files() {
     /etc/systemd/system/redgres-access-again.service \
     /etc/systemd/system/redgres-backup.service \
     /etc/systemd/system/redgres-backup.timer \
+    /etc/systemd/system/redgres-backup.path \
+    /etc/systemd/system/redgres-restore.path \
+    /etc/systemd/system/redgres-restore.service \
     /etc/systemd/system/redgres-terminal.socket \
     /etc/systemd/system/redgres-terminal.service \
     /etc/systemd/system/redgres-logs.socket \
@@ -3577,6 +3614,10 @@ step_files() {
   rm -rf /var/lib/redgres-care "${VAR_ROOT}/server-care.request" 2>/dev/null || true
   # Also with kept state: a later install must not apply an old request again.
   rm -rf /var/lib/redgres-access "${VAR_ROOT}/postgres-access.request" 2>/dev/null || true
+  rm -rf "${VAR_ROOT}"/{backup.request,restore.request,backup.stop} 2>/dev/null || true
+  # Backups that came from a file. Only the console removes them after some days, and
+  # an opened one holds the passwords of the projects.
+  rm -rf "${VAR_ROOT}"/{incoming,opened} 2>/dev/null || true
 
   if [[ "${APP_ONLY}" -eq 1 ]]; then
     # The records of the installer stay for a full removal later.
@@ -3587,13 +3628,13 @@ step_files() {
     fi
     if [[ "${PURGE_STATE}" -eq 1 ]]; then
       redgres_uninstall_purge_state_dir "${VAR_ROOT}" "${FULL_STACK}" 2>/dev/null || true
-      rm -rf /var/lib/redgres-tls /var/lib/redgres-release /var/lib/redgres-terminal 2>/dev/null || true
+      rm -rf /var/lib/redgres-tls /var/lib/redgres-release /var/lib/redgres-terminal /var/lib/redgres-backup 2>/dev/null || true
     fi
     remove_own_accounts
     return 0
   fi
 
-  rm -rf "${ETC_ROOT}" "${VAR_ROOT}" /var/lib/redgres-tls /var/lib/redgres-release /var/lib/redgres-terminal 2>/dev/null || true
+  rm -rf "${ETC_ROOT}" "${VAR_ROOT}" /var/lib/redgres-tls /var/lib/redgres-release /var/lib/redgres-terminal /var/lib/redgres-backup 2>/dev/null || true
   rm -rf "${BACKUP_ROOT}" /var/log/redgres 2>/dev/null || true
   # What the installer wrote, and the folders it built in.
   rm -f /tmp/redgres-cmd.* 2>/dev/null || true

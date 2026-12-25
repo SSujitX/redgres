@@ -30,6 +30,7 @@ check 'before-manifest install: PostgreSQL packages stay while a foreign cluster
 check 'before-manifest install: its PgBouncer is purged' called '^apt-get .*purge.*pgbouncer'
 check 'a Redis installed on the host by someone else stays' not_called '^apt-get .*purge.*redis'
 check 'the databases are named before anything is deleted' printed '1 database, 16 MB: orders'
+check 'without a backup it says where to make one' printed 'make one in the console first, under Backups.'
 check "an operator's own redisinsight container stays" not_called '^docker (rm|stop).* c1'
 check 'the Redgres Redis container is removed' called '^docker rm .*c2'
 
@@ -186,7 +187,11 @@ check '--app-only keeps config, state, and the vault key' kept /etc/redgres/redg
 check '--app-only does not touch the tunnel' not_called '^systemctl (stop|disable).*cloudflared'
 check '--app-only keeps the tunnel unit and its script' kept /etc/systemd/system/cloudflared-redgres.service /usr/libexec/redgres/cloudflared-run.sh
 check '--app-only keeps the redgres user' not_called '^userdel redgres$'
-check '--app-only removes the daily backup' gone /etc/systemd/system/redgres-backup.service /etc/systemd/system/redgres-backup.timer
+check '--app-only removes the jobs for backups and restores' gone /etc/systemd/system/redgres-backup.{service,timer,path} /etc/systemd/system/redgres-restore.{service,path}
+check 'and what they were asked for, with the files that came from a browser' gone /var/lib/redgres/{backup.request,restore.request,backup.stop,incoming,opened}
+check 'and keeps what root wrote about restores, like the other records' kept /var/lib/redgres-backup/restore.json
+check 'and starts no restore job when nothing was cut off' not_called '^systemctl start redgres-restore'
+check 'and stops what would start a restore before the job' test "$(grep -E '^systemctl stop redgres-restore' "${R}/calls" | head -1)" = 'systemctl stop redgres-restore.path'
 check '--app-only removes the helpers of Terminal and Logs' gone /etc/systemd/system/redgres-terminal.{socket,service} /etc/systemd/system/redgres-logs.socket /etc/systemd/system/redgres-logs@.service
 check '--app-only removes the job that limits the logs' gone /etc/systemd/system/redgres-logs-tidy.{service,timer,path}
 check 'and stops its timer and path before it' test "$(grep -E '^systemctl stop redgres-logs-tidy' "${R}/calls" | head -2 | grep -c service)" -eq 0
@@ -200,6 +205,29 @@ check '--app-only keeps the terminal password like the other secrets' kept /var/
 check 'and its restore-test account' called '^userdel redgres-restore$'
 check 'and stops it before anything else' test "$(grep -E '^systemctl (stop|disable)' "${R}/calls" | head -1 | grep -c redgres-backup)" -eq 1
 check '--app-only touches no database, package, or container' not_called '^(pg_dropcluster|apt-get|docker (rm|stop|compose))'
+
+# The databases stay, so nothing of a restore may be left in them.
+for state in runs 'cut off' 'cannot end'; do
+  new_host "app-only-restore-${state// /-}"
+  full_stack_files 18
+  cluster 18 main 5432
+  echo '{"id":"0123456789abcdef0123456789abcdef","action":"restore","backup":"fedcba9876543210fedcba9876543210","started_at":"x"}' >"${R}/var/lib/redgres-backup/restore.json"
+  mkdir "${R}/active"
+  [[ "${state}" != runs ]] || : >"${R}/active/redgres-restore.service"
+  # What the job does when it finds its own ID.
+  [[ "${state}" == 'cannot end' ]] || cat >"${R}/on-start" <<'JOB'
+cp "${R}/var/lib/redgres/backup.stop" "${R}/told"; ls "${R}/opt/redgres" >"${R}/there"
+echo '{"started_at":"x","ended_at":"y"}' >"${R}/var/lib/redgres-backup/restore.json"
+JOB
+  uninstall -y --app-only
+  if [[ "${state}" == 'cannot end' ]]; then
+    check 'a restore that cannot be ended is named, with what it left' printed 'names like redgres_restore_1a2b3c4d'
+  else
+    check "--app-only first ends a restore (${state}), as the console does" test "$(cat "${R}/told")" = 0123456789abcdef0123456789abcdef
+    check 'while its program is still there' test -s "${R}/there"
+  fi
+  check "and then removes the console (${state})" gone /opt/redgres /etc/systemd/system/redgres-restore.service
+done
 
 new_host app-only-open
 full_stack_files 18
@@ -326,7 +354,7 @@ full_stack_files 18
 cluster 18 main 5432
 uninstall -y --app-only --purge-config --purge-state
 check 'app-only purge deletes app config, state, and secrets' gone /etc/redgres/redgres.env /var/lib/redgres/redgres.db /var/lib/redgres/secrets/cloudflare-api-token
-check 'and the terminal password' gone /var/lib/redgres-terminal
+check 'and the terminal password, and what root wrote about restores' gone /var/lib/redgres-terminal /var/lib/redgres-backup
 check 'app-only purge keeps what the kept databases need' kept /etc/redgres/redis.conf /etc/redgres/postgres.pass /etc/redgres/pgadmin/pgadmin.master /etc/redgres/secrets/legacy-vault-secret /var/lib/redgres/redis/data/users.acl /var/lib/redgres/secrets/pgadmin.master
 
 new_host from-the-web-terminal
@@ -339,6 +367,7 @@ printf '0::/user.slice/user-0.slice/session-3.scope\n' >"${R}/cgroup"
 REDGRES_UNINSTALL_CGROUP="${R}/cgroup" uninstall -y
 check 'the same host is removed over SSH, with the terminal password' gone /opt/redgres /var/lib/redgres-terminal
 check 'a full uninstall removes the job for updates and restarts' gone /etc/systemd/system/redgres-care.{service,timer,path} /var/lib/redgres-care
+check 'and those for backups and restores, with all that they wrote down' gone /etc/systemd/system/redgres-{backup,restore}.{service,timer,path} /var/lib/redgres-backup
 check 'a full uninstall removes the job that limits the logs, not the logs' gone /etc/systemd/system/redgres-logs-tidy.{service,timer,path}
 check 'and when its timers last ran, not those of others' eval 'gone /var/lib/systemd/timers/stamp-redgres-care.timer && kept /var/lib/systemd/timers/stamp-certbot.timer'
 check 'and the journal of Redgres with its limit' gone /etc/systemd/journald@redgres.conf /var/log/journal/0123456789abcdef0123456789abcdef.redgres
