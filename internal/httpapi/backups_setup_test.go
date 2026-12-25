@@ -238,7 +238,7 @@ func TestNobodyMakesAnAccountDuringARestoreOfEverything(t *testing.T) {
 
 	run.Failed, run.EndedAt = backupwork.FailedInterrupted, &ended
 	f.say(f.srv.backups.host.restoreRun, run)
-	closed("failed")
+	setup.expect("after it failed", setup.check(token), http.StatusNoContent, "")
 	if got := setup.state(key); got.State != fileFailed || got.Failed != backupwork.FailedInterrupted {
 		t.Fatalf("%+v", got)
 	}

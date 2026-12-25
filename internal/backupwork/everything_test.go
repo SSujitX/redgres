@@ -16,6 +16,7 @@ func TestAnOrderSaysOnlyWhatRootCanDecide(t *testing.T) {
 		"no time":                 func(o *Order) { o.At = time.Time{} },
 		"a name that is none":     func(o *Order) { o.Only = []string{"a\x00b"} },
 		"a skipped name too long": func(o *Order) { o.Skip = []string{strings.Repeat("a", 64)} },
+		"an extension of no name": func(o *Order) { o.Extensions = []string{""} },
 		"an owner without a hash": func(o *Order) { o.Owner = &Owner{Name: "admin"} },
 		"an owner with one database": func(o *Order) {
 			o.Only, o.Owner = []string{"shop"}, owner
@@ -26,7 +27,7 @@ func TestAnOrderSaysOnlyWhatRootCanDecide(t *testing.T) {
 			t.Errorf("%s: the order was taken", name)
 		}
 	}
-	good.Owner, good.ReplaceOwner, good.Skip = owner, "admin", []string{"geo"}
+	good.Owner, good.ReplaceOwner, good.Skip, good.Extensions = owner, "admin", []string{"geo"}, []string{"uuid-ossp"}
 	if err := good.Validate(); err != nil {
 		t.Fatal(err)
 	}
