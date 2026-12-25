@@ -596,6 +596,27 @@ func TestLiveRedisSurvivesAKill(t *testing.T) {
 	}
 }
 
+func TestLiveRedisRemovesWhatAKilledJobLeft(t *testing.T) {
+	live := newLiveRedis(t, redis82)
+	left := live.container + "-restore"
+	live.docker(nil, "run", "-d", "--name="+left, "--network=none", "--entrypoint=sleep", redis82, "600")
+	volume := strings.TrimSpace(live.docker(nil, "inspect", "--format={{range .Mounts}}{{.Name}}{{end}}", left))
+	if len(volume) != 64 {
+		t.Fatalf("the container has the volume %q", volume)
+	}
+	if err := live.recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, gone := range [][]string{{"container", "inspect", left}, {"volume", "inspect", volume}} {
+		if _, err := docker(t.Context(), nil, gone...); err == nil {
+			t.Errorf("the %s is still there", gone[0])
+		}
+	}
+	if files := live.files(); files != "appendonlydir users.acl" {
+		t.Errorf("Redis has the files %s", files)
+	}
+}
+
 // TestLiveRedisChild is the program that TestLiveRedisSurvivesAKill kills.
 func TestLiveRedisChild(t *testing.T) {
 	job := strings.Split(os.Getenv("REDGRES_TEST_CHILD"), "|")
