@@ -8,9 +8,12 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/SSujitX/redgres/internal/backupwork"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgproto3"
 )
 
 func TestEveryErrorOfARestoreHasAReason(t *testing.T) {
@@ -24,6 +27,9 @@ func TestEveryErrorOfARestoreHasAReason(t *testing.T) {
 		"the end of the server":       {context.Canceled, backupwork.FailedInterrupted},
 		"PostgreSQL shuts down":       {&pgconn.PgError{Code: "57P01"}, backupwork.FailedPostgres},
 		"PostgreSQL does not answer":  {&net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}, backupwork.FailedPostgres},
+		"PostgreSQL starts again":     {withoutText(&pgconn.PgError{Code: "57P03"}), backupwork.FailedPostgres},
+		"no extension without it":     {noExtension("geo", withoutText(&pgconn.PgError{Code: "57P01"})), backupwork.FailedPostgres},
+		"no extension":                {noExtension("geo", withoutText(&pgconn.PgError{Code: "42501"})), backupwork.FailedExtension},
 		"it took too long":            {context.DeadlineExceeded, backupwork.FailedInternal},
 		"something nobody thought of": {errors.New("x"), backupwork.FailedInternal},
 	} {
@@ -33,6 +39,59 @@ func TestEveryErrorOfARestoreHasAReason(t *testing.T) {
 	}
 	if text := reasonOf(withoutText(&pgconn.PgError{Code: "23505", Message: "a row", Detail: "a row"})).Error(); text != "PostgreSQL refused it (SQLSTATE 23505)" {
 		t.Errorf("the log would say %q", text)
+	}
+}
+
+func TestASessionThatEndsWithoutAWordIsAnOutage(t *testing.T) {
+	listener, err := net.Listen("tcp", loopback+":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	asked := make(chan func(), 1) // what happens at the first question, before the end
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			server := pgproto3.NewBackend(conn, conn)
+			if _, err := server.ReceiveStartupMessage(); err == nil {
+				server.Send(&pgproto3.AuthenticationOk{})
+				server.Send(&pgproto3.ReadyForQuery{TxStatus: 'I'})
+				if server.Flush() == nil {
+					_, _ = server.Receive()
+					(<-asked)()
+				}
+			}
+			_ = conn.Close()
+		}
+	}()
+	open := func() *pgx.Conn {
+		conn, err := pgx.Connect(t.Context(), "postgres://x@"+listener.Addr().String()+"/x?sslmode=disable")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return conn
+	}
+	var one int
+	conn := open()
+	asked <- func() {}
+	for what, err := range map[string]error{
+		"the question that was asked": conn.QueryRow(t.Context(), `SELECT 1`).Scan(&one),
+		"the next one":                conn.QueryRow(t.Context(), `SELECT 1`).Scan(&one),
+		"a transaction":               pgx.BeginFunc(t.Context(), conn, func(pgx.Tx) error { return nil }),
+	} {
+		if !gone(fmt.Errorf("x: %w", withoutText(err))) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	// The end of the job looks the same to the session.
+	ctx, cancel := context.WithCancel(t.Context())
+	conn = open()
+	asked <- func() { cancel(); time.Sleep(50 * time.Millisecond) }
+	if err := conn.QueryRow(ctx, `SELECT 1`).Scan(&one); reasonOf(withoutText(err)).code != backupwork.FailedInterrupted {
+		t.Errorf("a question that was given up: %v", err)
 	}
 }
 

@@ -6,8 +6,11 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -19,15 +22,61 @@ import (
 // when lets something happen as soon as a word is in the journal. The job waits
 // meanwhile. The answer ends that and says whether it came to it.
 func (h *liveHost) when(word string, do func()) (happened func() bool) {
+	return once(func() bool {
+		raw, _ := os.ReadFile(journalFile)
+		return bytes.Contains(raw, []byte(`"`+word+`":`))
+	}, do)
+}
+
+// once is when for any moment.
+func once(now func() bool, do func()) (happened func() bool) {
 	was, yes := done, false
 	done = func() {
-		was()
-		if raw, _ := os.ReadFile(journalFile); !yes && bytes.Contains(raw, []byte(`"`+word+`":`)) {
+		if was(); !yes && now() {
 			yes = true
 			do()
 		}
 	}
 	return func() bool { done = was; return yes }
+}
+
+// inTheMiddle is when for the time in which pg_restore works with an option. It stands
+// still meanwhile, with its session open.
+func (h *liveHost) inTheMiddle(option string, do func()) (happened func() bool) {
+	stop, over := make(chan struct{}), make(chan bool, 1)
+	go func() {
+		yes := false
+		defer func() { over <- yes }()
+		for !yes {
+			select {
+			case <-stop:
+				return
+			case <-time.After(time.Millisecond):
+			}
+			comms, _ := filepath.Glob("/proc/[0-9]*/comm")
+			for _, comm := range comms {
+				if raw, _ := os.ReadFile(comm); yes || string(raw) != "pg_restore\n" {
+					continue
+				}
+				if raw, _ := os.ReadFile(filepath.Join(filepath.Dir(comm), "cmdline")); !bytes.Contains(raw, []byte("\x00"+option+"\x00")) {
+					continue
+				}
+				if pid, err := strconv.Atoi(filepath.Base(filepath.Dir(comm))); err == nil && syscall.Kill(pid, syscall.SIGSTOP) == nil {
+					yes = h.hasSession(do)
+					_ = syscall.Kill(pid, syscall.SIGCONT)
+				}
+			}
+		}
+	}()
+	return func() bool { close(stop); return <-over }
+}
+
+func (h *liveHost) hasSession(do func()) bool {
+	if n, err := psqlQuiet(h.postgres, "postgres", `SELECT count(*) FROM pg_stat_activity WHERE usename ~ '^redgres_restore_'`); err != nil || strings.TrimSpace(n) == "0" {
+		return false
+	}
+	do()
+	return true
 }
 
 // doWhile is do, and something happens in the middle of it.

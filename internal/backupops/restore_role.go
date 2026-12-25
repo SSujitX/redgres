@@ -132,6 +132,9 @@ func (s *server) joinGroups(ctx context.Context, role backupwork.Role, allowed b
 			if ctx.Err() != nil {
 				return left, ctx.Err()
 			}
+			if gone(err) {
+				return left, err
+			}
 			yes = err == nil
 		}
 		if !yes {

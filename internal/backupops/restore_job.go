@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -621,11 +622,17 @@ func reasonOf(err error) *restoreError {
 	case errors.Is(err, context.Canceled):
 		return &restoreError{code: backupwork.FailedInterrupted, err: err}
 	case errors.Is(err, context.DeadlineExceeded): // it would also pass for a network error
-	case hasCode(err, "57P01", "57P02", "57P03", "08006") || errors.As(err, &refused) || errors.As(err, &network):
+	case hasCode(err, "57P01", "57P02", "57P03", "08006") || errors.As(err, &refused) || errors.As(err, &network),
+		// After a crash PostgreSQL ends its sessions without a word, and then they stay closed.
+		errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, pgconn.ErrConnClosed):
 		return &restoreError{code: backupwork.FailedPostgres, err: err}
 	}
 	return &restoreError{code: backupwork.FailedInternal, err: err}
 }
+
+// gone reports whether an error comes from PostgreSQL going away. Then it says nothing
+// about what was asked for.
+func gone(err error) bool { return reasonOf(err).code == backupwork.FailedPostgres }
 
 // openPool lets the applications go on that wait in PgBouncer, when there are any. The
 // journal names their database until that has worked: a pool that stays shut is an

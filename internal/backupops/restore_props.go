@@ -84,6 +84,9 @@ func (s *server) set(ctx context.Context, as, subject string, values []string) (
 		if ctx.Err() != nil {
 			return left, ctx.Err()
 		}
+		if gone(err) {
+			return left, err
+		}
 		if err != nil {
 			left = append(left, backupwork.Left{Kind: leftSetting, Name: plain(name)})
 		}
@@ -178,6 +181,9 @@ func defaultRights(ctx context.Context, conn *pgx.Conn, p *piece) (left []backup
 		if err := together(ctx, conn, p.Owner, statements...); err != nil {
 			if ctx.Err() != nil {
 				return left, ctx.Err()
+			}
+			if gone(err) {
+				return left, err
 			}
 			left = append(left, backupwork.Left{Kind: "DEFAULT ACL", Name: plain(d.On + " in " + d.Schema)})
 		}
