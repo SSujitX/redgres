@@ -1,4 +1,5 @@
 import { Fragment, type ReactNode } from "react";
+import type { MissingPart } from "../../api/backups";
 import { IsolatedText } from "../../components/AuditText";
 import CopyCommand from "../../components/CopyCommand";
 import Icon, { type IconName } from "../../components/icons";
@@ -6,7 +7,7 @@ import { tunnelAddress, tunnelCommand } from "../../connection";
 import type { SectionId, UpdatesPart } from "../../nav";
 import { headingPlace } from "../docs/places";
 import { duration } from "../server/words";
-import { moment, type Phrase, type Way } from "./backupText";
+import { moment, whyPart, type Phrase, type Way } from "./backupText";
 
 /** The ways from here to other pages. */
 export type Go = {
@@ -32,6 +33,19 @@ export function Names({ values }: { values: readonly string[] }) {
       {index === shown.length - 1 && more > 0 ? ` and ${more} more` : ""}
     </Fragment>
   ));
+}
+
+/** The account or the audit log of the old server, when they did not come along. */
+export function MissingParts({ parts, go }: { parts: readonly MissingPart[]; go: Omit<Go, "onSelectDatabase"> }) {
+  return parts.map((part) => {
+    const { text, way } = whyPart(part);
+    return (
+      <p key={part.name} className="care-run-step">
+        {text}
+        <WayButton way={way} go={go} />
+      </p>
+    );
+  });
 }
 
 export function Said({ text }: { text: Phrase }) {

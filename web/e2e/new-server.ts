@@ -94,6 +94,8 @@ async function answer(server: NewServer, route: Route) {
     total: 0,
     failed: "",
     databases: [],
+    parts: [],
+    left_count: 0,
     account: false,
   };
   return route.fulfill({ json: { ...state, ...server.restore, request_id: requestId } });

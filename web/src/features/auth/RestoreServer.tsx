@@ -8,13 +8,13 @@ import ProgressBar from "../../components/ProgressBar";
 import { isPrivateConnection } from "../../connection";
 import { displayText } from "../../text/displayText";
 import { countOf } from "../../text/formatCount";
-import { Names } from "../backups/BackupParts";
-import { everythingStep } from "../backups/backupText";
+import { Name } from "../backups/BackupParts";
+import { canStillCome, everythingStep, whyAway, whyPart } from "../backups/backupText";
 import type { Sending } from "../backups/fileSender";
 import { Step, type StepState } from "../domain/DomainParts";
 import { plainSize, sizeOf } from "../server/words";
 import AuthFrame from "./AuthFrame";
-import { makeSetupLink, restoreEverything } from "./commands";
+import { makeSetupLink, newOwnerPassword, restoreEverything } from "./commands";
 import type { SetupUpload } from "./useSetupFile";
 
 type RestoreServerProps = {
@@ -271,31 +271,56 @@ function silentWords(ms: number, restoring: boolean): string {
   return `The server does not answer right now. ${restoring ? "It starts again during a restore, so this" : "This"} page keeps asking.`;
 }
 
-function SignIn({ server: { databases, account } }: { server: SetupFile }) {
-  const missing = databases.filter(({ failed }) => failed !== "").map(({ name }) => name);
+function SignIn({ server: { databases, parts, left_count: left, account } }: { server: SetupFile }) {
+  const missing = databases.filter(({ failed }) => failed !== "");
+  /** The account of the old server is here, and no other one. */
+  const came = account && !parts.some(({ name }) => name === "account");
+  const [all, areBack] = came && parts.length === 0 && left === 0 ? ["Everything", "is back."] : ["All databases", "are back."];
   return (
     <>
       <p role="status">
-        {missing.length === 0 ? (
-          account ? "Everything is back." : "All databases are back."
-        ) : (
-          <>
-            {databases.length - missing.length} of {countOf(databases.length, "database")} are back, without <Names values={missing} />. Overview says why.
-          </>
-        )}{" "}
-        {account
-          ? "Use the name and password of your old server."
-          : "The account of your old server did not come along. This command makes a link for a new one."}
+        {missing.length === 0
+          ? `${all} ${areBack}`
+          : missing.every(({ failed }) => failed === "outside")
+            ? `${all} in the file ${areBack}`
+            : `${databases.length - missing.length} of ${countOf(databases.length, "database")} are back.`}
+        {came ? " Use the name and password of your old server." : ""}
       </p>
+      {missing.length > 0 ? (
+        <ul className="restore-away">
+          {missing.map((one) => (
+            <li key={one.name}>
+              <Name value={one.name} />. {whyAway(one).text}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {missing.some(canStillCome) ? <p>Overview shows how to add what can still come back.</p> : null}
+      {left > 0 ? (
+        <p>{left === 1 ? "One thing" : countOf(left, "thing")} did not come back. Overview says which, and why.</p>
+      ) : null}
+      {parts.map((part) => (
+        <p key={part.name}>{whyPart(part).text}</p>
+      ))}
       {account ? (
         <>
+          {came ? null : <p>Use the account of this server.</p>}
           <a className="primary-button" href="/">
             Sign in
           </a>
           {isPrivateConnection() ? null : <p>This address is not encrypted. Change your password once your domain works.</p>}
+          {came ? null : (
+            <>
+              <p>If you do not have its password, this command makes a new one.</p>
+              <CopyCommand text={newOwnerPassword} label="Copy the command for the server" />
+            </>
+          )}
         </>
       ) : (
-        <CopyCommand text={makeSetupLink} label="Copy the command for the server" />
+        <>
+          <p>This command makes a link for a new account.</p>
+          <CopyCommand text={makeSetupLink} label="Copy the command for the server" />
+        </>
       )}
     </>
   );

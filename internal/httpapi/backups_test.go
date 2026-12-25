@@ -891,6 +891,7 @@ func TestHowEverythingCameHereOutlivesTheNextRestore(t *testing.T) {
 	came := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
 	f.say(f.srv.backups.host.moved, backupwork.Moved{Backup: setC, BackupAt: came.Add(-time.Hour), EndedAt: came, FilesUntil: came.Add(backupwork.EverythingLife),
 		Databases: []backupwork.Outcome{{Name: "billing", NewPassword: true}, {Name: "crm", Failed: backupwork.FailedExtension, Detail: strings.Repeat("v", 300)}, {Name: "storefront", Failed: backupwork.FailedExtension, Detail: "vector", NewPassword: true}},
+		Parts:     []backupwork.Outcome{{Name: "account", Failed: backupwork.FailedNotAllowed, Detail: "bob"}},
 		LeftOut:   []backupwork.Left{{Kind: "EVENT TRIGGER", Name: "audit_ddl", Database: "billing"}}, LeftCount: 51})
 	ended := time.Now().UTC()
 	f.say(f.srv.backups.host.restoreRun, backupwork.RestoreRun{Request: backupwork.Request{ID: runA, Action: backupwork.Restore, Backup: setC, What: backupwork.WhatEverything},
@@ -901,8 +902,14 @@ func TestHowEverythingCameHereOutlivesTheNextRestore(t *testing.T) {
 	}
 	want := []restoredDatabase{{Name: "billing", NewPassword: true}, {Name: "crm", Failed: backupwork.FailedExtension, Detail: strings.Repeat("v", 200)},
 		{Name: "storefront", NewPassword: true}} // it is here by now
-	if !slices.Equal(moved.Databases, want) {
-		t.Fatalf("%+v", moved.Databases)
+	if !slices.Equal(moved.Databases, want) || !slices.Equal(moved.Parts, []partBody{{"account", backupwork.FailedNotAllowed, "bob"}}) {
+		t.Fatalf("%+v", moved)
+	}
+	// Every server has a database postgres. That it is here does not say that the tables of
+	// the old one are.
+	f.say(f.srv.backups.host.moved, backupwork.Moved{Backup: setC, EndedAt: came, Databases: []backupwork.Outcome{{Name: "postgres", Failed: backupwork.FailedOutside}, {Name: "storefront", Failed: backupwork.FailedOutside}}})
+	if moved := f.list().Moved; moved.Databases[0].Failed != backupwork.FailedOutside || moved.Databases[1].Failed != "" || moved.Parts == nil {
+		t.Fatalf("%+v", moved)
 	}
 	// A foreign file can name as many as one can hold, and as many without a dump.
 	long := backupwork.Moved{Backup: setC, EndedAt: came}

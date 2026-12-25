@@ -3,7 +3,7 @@
  * then, because no secret is kept in the browser. This one word stands with the address of the page, so that it can say
  * how to go on.
  */
-const words = ["sending", "sent", "done", "no-account"] as const;
+const words = ["sending", "sent", "done", "other-account", "no-account"] as const;
 type Remembered = "" | (typeof words)[number];
 
 const key = "setupFile";

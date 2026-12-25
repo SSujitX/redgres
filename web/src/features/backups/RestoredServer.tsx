@@ -6,7 +6,7 @@ import { isPrivateConnection } from "../../connection";
 import type { SectionId, SettingsPart, UpdatesPart } from "../../nav";
 import { restoreOnly } from "../auth/commands";
 import { headingPlace } from "../docs/places";
-import { Name, Names, WayButton } from "./BackupParts";
+import { MissingParts, Name, Names, WayButton } from "./BackupParts";
 import { canStillCome, momentIn, sinceMs, whyAway } from "./backupText";
 import { lastSeen } from "./lastSeen";
 import { LeftOut } from "./RunPanels";
@@ -61,6 +61,8 @@ export default function RestoredServer({ asked, onNavigate, onOpenSettings, onOp
     return null;
   }
   const away = moved.databases.filter(({ failed }) => failed !== "");
+  const partly = away.length > 0 || moved.parts.length > 0;
+  const go = { onNavigate, onOpenUpdates, onSelectArticle };
   const later = away.filter(canStillCome);
   const laterNames = later.map(({ name }) => name);
   /** Nothing is in the way of what the owner left out himself. */
@@ -68,9 +70,9 @@ export default function RestoredServer({ asked, onNavigate, onOpenSettings, onOp
   const inTime = sinceMs(moved.files_until) < 0;
   const renewed = moved.databases.filter(({ failed, new_password }) => failed === "" && new_password).map(({ name }) => name);
   return (
-    <section className={away.length > 0 ? "care-run restored-server restored-partly" : "care-run restored-server"} aria-labelledby="restored-server">
+    <section className={partly ? "care-run restored-server restored-partly" : "care-run restored-server"} aria-labelledby="restored-server">
       <h2 id="restored-server" className="care-run-title">
-        <Icon name={away.length > 0 ? "warning" : "check"} size={18} />
+        <Icon name={partly ? "warning" : "check"} size={18} />
         <span>Restored from the backup of {moved.backup_at ? momentIn(moved.backup_at) : "another server"}</span>
       </h2>
       {away.length > 0 ? (
@@ -82,7 +84,7 @@ export default function RestoredServer({ asked, onNavigate, onOpenSettings, onOp
               return (
                 <li key={one.name}>
                   <Name value={one.name} />. {text}
-                  <WayButton way={way} go={{ onNavigate, onOpenUpdates, onSelectArticle }} />
+                  <WayButton way={way} go={go} />
                 </li>
               );
             })}
@@ -106,6 +108,7 @@ export default function RestoredServer({ asked, onNavigate, onOpenSettings, onOp
           {later.length > 0 && inTime ? <CopyCommand text={restoreOnly(laterNames)} label="Copy the command that adds what is missing" /> : null}
         </div>
       ) : null}
+      <MissingParts parts={moved.parts} go={go} />
       {renewed.length > 0 ? (
         <p className="care-run-step">
           <Names values={renewed} /> {renewed.length === 1 ? "has" : "have"} a new password, which your application needs.{" "}

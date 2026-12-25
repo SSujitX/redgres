@@ -72,6 +72,8 @@ type setupFileState struct {
 	Total         int                `json:"total"`
 	Failed        string             `json:"failed"`
 	Databases     []restoredDatabase `json:"databases"`
+	Parts         []partBody         `json:"parts"`
+	LeftCount     int                `json:"left_count"`
 	Account       bool               `json:"account"`
 }
 
@@ -79,7 +81,7 @@ func (f *setupFixture) state(key string) (state setupFileState) {
 	f.t.Helper()
 	rec := f.send(withUploadKey(http.MethodGet, "", key, ""))
 	f.answers("state", rec, http.StatusOK, "")
-	if err := json.Unmarshal(rec.Body.Bytes(), &state); err != nil || state.Databases == nil {
+	if err := json.Unmarshal(rec.Body.Bytes(), &state); err != nil || state.Databases == nil || state.Parts == nil {
 		f.t.Fatalf("%v %s", err, rec.Body)
 	}
 	return state
@@ -255,8 +257,9 @@ func TestNobodyMakesAnAccountDuringARestoreOfEverything(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 
-	// Root has removed the file, and the account of the old server is here.
-	run.Failed = ""
+	// Root has removed the file, and an account is here. The page says that it is another
+	// one, and not to everybody how that is called.
+	run.Failed, run.Parts, run.LeftCount = "", []backupwork.Outcome{{Name: "account", Failed: backupwork.FailedNotAllowed, Detail: "bob"}}, 2
 	f.say(f.srv.backups.host.restoreRun, run)
 	if err := os.RemoveAll(f.srv.backups.host.incoming); err != nil {
 		t.Fatal(err)
@@ -264,7 +267,8 @@ func TestNobodyMakesAnAccountDuringARestoreOfEverything(t *testing.T) {
 	f.restart()
 	setup.expect("a new link after it", setup.check(token), http.StatusNoContent, "")
 	seedOwner(t, f.srv)
-	if got := setup.state(key); got.State != fileDone || got.Failed != "" || !got.Account || !slices.Equal([]string{got.Databases[0].Name, got.Databases[1].Failed}, []string{"storefront", backupwork.FailedExtension}) {
+	if got := setup.state(key); got.State != fileDone || got.Failed != "" || !got.Account || !slices.Equal([]string{got.Databases[0].Name, got.Databases[1].Failed}, []string{"storefront", backupwork.FailedExtension}) ||
+		!slices.Equal(got.Parts, []partBody{{Name: "account", Failed: backupwork.FailedNotAllowed}}) || got.LeftCount != 2 {
 		t.Fatalf("%+v", got)
 	}
 

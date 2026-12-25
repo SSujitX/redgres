@@ -98,6 +98,8 @@ function stubServer() {
         total: 0,
         failed: "",
         databases: [],
+        parts: [],
+        left_count: 0,
         account: false,
         ...server.restore,
       });
@@ -415,12 +417,60 @@ describe("a backup file on the first page of a new server", () => {
     server.restore = {
       state: "done",
       account: false,
-      databases: ["shop", "geo", "wiki"].map((one) => ({ name: one, failed: one === "geo" ? "extension_missing" : "", detail: "", new_password: false })),
+      databases: ["shop", "geo", "wiki"].map((one) => ({ name: one, failed: one === "geo" ? "extension_missing" : "", detail: "postgis", new_password: false })),
+      parts: [{ name: "account", failed: "not_started", detail: "" }],
     };
     await openRestore();
-    expect((await screen.findByText(/2 of 3 databases are back/)).textContent).toMatch(/without geo\. Overview says why\. The account of your old server did not come along/);
+    expect((await screen.findByText(/2 of 3 databases are back/)).textContent).toBe("2 of 3 databases are back.");
+    expect(screen.getByRole("listitem").textContent).toBe("geo. It needs the extension postgis.");
+    expect(screen.getByText("Overview shows how to add what can still come back.")).toBeTruthy();
+    expect(screen.getByText("The account of the old server did not come along. Its password was not typed, or did not fit.")).toBeTruthy();
     expect(screen.getByText(wholeCommand("sudo /opt/redgres/current/redgres setup-link"))).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+  });
+
+  it("says that a database is only on the old server, and that the file has no more", async () => {
+    const server = stubServer();
+    server.file = { name, size: 40, received: 40 };
+    server.restore = {
+      state: "done",
+      account: true,
+      databases: ["shop", "legacy"].map((one) => ({ name: one, failed: one === "legacy" ? "outside" : "", detail: "", new_password: false })),
+    };
+    await openRestore();
+    expect(await screen.findByText("Everything in the file is back. Use the name and password of your old server.")).toBeTruthy();
+    expect(screen.getByRole("listitem").textContent).toBe("legacy. It was made without Redgres or could not be described, so it is only on the old server and not in the file.");
+    expect(screen.queryByText(/Overview/)).toBeNull();
+  });
+
+  it.each([
+    [1, "One thing did not come back. Overview says which, and why."],
+    [3, "3 things did not come back. Overview says which, and why."],
+  ])("does not call it everything when %i single things were left out", async (left_count, says) => {
+    const server = stubServer();
+    server.file = { name, size: 40, received: 40 };
+    server.restore = { state: "done", account: true, databases: [], left_count };
+    await openRestore();
+    expect(await screen.findByText("All databases are back. Use the name and password of your old server.")).toBeTruthy();
+    expect(screen.getByText(says)).toBeTruthy();
+  });
+
+  it("does not speak of the old password when another account is here", async () => {
+    const server = stubServer();
+    server.file = { name, size: 40, received: 40 };
+    server.restore = { state: "done", account: true, databases: [], parts: [{ name: "account", failed: "internal", detail: "" }, { name: "records", failed: "backup_damaged", detail: "" }] };
+    await openRestore();
+    expect((await screen.findByText(/^All databases are back/)).textContent).toBe("All databases are back.");
+    expect(screen.getByText("The account of the old server did not come along. The logs say why.")).toBeTruthy();
+    expect(screen.getByText("The audit log of the old server did not come along. It is damaged in the file.")).toBeTruthy();
+    expect(screen.getByText("Use the account of this server.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
+    expect(screen.getByText(wholeCommand("sudo /opt/redgres/current/redgres create-owner --generate --replace --sqlite-path /var/lib/redgres/redgres.db"))).toBeTruthy();
+    expect(screen.queryByText(/your old server/)).toBeNull();
+    cleanup();
+    render(<App />);
+    expect(await screen.findByText(/Sign in with the account of this server\. If you do not have its password/)).toBeTruthy();
+    expect(screen.getByText(/create-owner/)).toBeTruthy();
   });
 
   it("says before the password and after the restore that nothing hides them on the way without a domain", async () => {
@@ -556,6 +606,7 @@ describe("the first page after it was loaded again", () => {
     ["sending", "This page has forgotten your link", "sudo /opt/redgres/current/redgres setup-link"],
     ["sent", "The file is on the server", "sudo /opt/redgres/current/redgres restore"],
     ["no-account", "The restore is over", "sudo /opt/redgres/current/redgres setup-link"],
+    ["other-account", "The restore is over", "sudo /opt/redgres/current/redgres create-owner --generate --replace --sqlite-path /var/lib/redgres/redgres.db"],
   ])("says how to go on with a file: %s", async (word, heading, command) => {
     stubServer();
     window.history.replaceState({ setupFile: word }, "", "/setup");
@@ -570,10 +621,10 @@ describe("the first page after it was loaded again", () => {
   ])("knows that everything is back (account: %s)", async (account, says) => {
     const server = stubServer();
     server.file = { name, size: 40, received: 40 };
-    server.restore = { state: "done", account, databases: [] };
+    server.restore = { state: "done", account, databases: [], parts: account ? [] : [{ name: "account", failed: "not_started", detail: "" }] };
     await openRestore();
     // Without the account it is not everything.
-    await screen.findByText(account ? /^Everything is back\./ : /^All databases are back\. The account of your old server did not come along\./);
+    await screen.findByText(account ? /^Everything is back\./ : /^All databases are back\.$/);
     cleanup();
     render(<App />);
     expect(await screen.findByText(says)).toBeTruthy();

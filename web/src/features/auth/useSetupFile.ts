@@ -268,7 +268,7 @@ export function useSetupFile(token: string, onRefused: (why: "refused" | "restor
       gone = 0;
       setServer(now);
       if (now.state === "done") {
-        rememberUpload(now.account ? "done" : "no-account");
+        rememberUpload(!now.account ? "no-account" : now.parts.some(({ name }) => name === "account") ? "other-account" : "done");
       }
       return now.state === "done" ? 0 : now.state === "failed" ? askSlowly : askEvery;
     }

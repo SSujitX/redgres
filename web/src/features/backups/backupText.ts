@@ -1,4 +1,4 @@
-import type { Backup, BackupRun, Backups, Kept, Left, RestoredDatabase, RestoreRun } from "../../api/backups";
+import type { Backup, BackupRun, Backups, Kept, Left, MissingPart, RestoredDatabase, RestoreRun } from "../../api/backups";
 import { formatMinute } from "../../text/auditText";
 import { displayText } from "../../text/displayText";
 import { countOf } from "../../text/formatCount";
@@ -529,6 +529,8 @@ export function whyAway({ failed, detail }: Pick<RestoredDatabase, "failed" | "d
       return { text: "There is a database with this name already." };
     case "backup_missing":
       return { text: "The old server could not save it in this backup." };
+    case "outside":
+      return { text: "It was made without Redgres or could not be described, so it is only on the old server and not in the file." };
     case "backup_damaged":
       return detail ? { text: `PostgreSQL did not accept this from its backup: ${thingIn(detail)}.`, way: "logs" } : { text: "Its backup is damaged." };
     default:
@@ -536,11 +538,30 @@ export function whyAway({ failed, detail }: Pick<RestoredDatabase, "failed" | "d
   }
 }
 
-const neverComes = ["backup_damaged", "backup_missing", "not_allowed", "dump_refused", "rows_differ", "name_taken"];
+const neverComes = ["backup_damaged", "backup_missing", "outside", "not_allowed", "dump_refused", "rows_differ", "name_taken"];
 
 /** Whether another try can end better when something on the server has changed. */
 export function canStillCome({ failed }: Pick<RestoredDatabase, "failed">): boolean {
   return failed !== "" && !neverComes.includes(failed);
+}
+
+/** What else than a database did not come along, and why. */
+export function whyPart({ name, failed, detail }: MissingPart): Reason {
+  const without = `${name === "account" ? "The account" : "The audit log"} of the old server did not come along.`;
+  switch (failed) {
+    case "not_started":
+      return { text: `${without} Its password was not typed, or did not fit.` };
+    case "backup_missing":
+      return { text: `${without} The file has none that this server can use.` };
+    case "not_allowed":
+      return { text: `${without} ${detail ? `The account ${displayText(detail)}` : "Another account"} was made on this server meanwhile.` };
+    case "backup_damaged":
+      return { text: `${without} It is damaged in the file.` };
+    case "no_space":
+      return { text: `${without} There was not enough room.`, way: "room" };
+    default:
+      return { text: `${without} The logs say why.`, way: "logs" };
+  }
 }
 
 /* ---------------------------------------------------------------- Names */

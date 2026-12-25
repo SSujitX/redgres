@@ -128,13 +128,14 @@ func (s *Server) currentIncoming() (*incomingFile, error) {
 }
 
 // usedUp says that all of the file is on this server already: it was sent to the first
-// page, and everything came back. While a database is missing, the owner may open it.
+// page, and everything in it came back. While a database of it is missing, the owner may
+// open it.
 func (s *Server) usedUp(file *incomingFile) bool {
 	moved, _, err := readCareFile[backupwork.Moved](s.backups.host.moved, maxRunFile)
 	if err != nil || moved == nil || !file.At.Before(moved.EndedAt) {
 		return false // movedHere reports the error
 	}
-	return !slices.ContainsFunc(moved.Databases, func(one backupwork.Outcome) bool { return one.Failed != "" })
+	return !slices.ContainsFunc(moved.Databases, backupwork.Outcome.Waits)
 }
 
 func (s *Server) loadIncoming() (*incomingFile, error) {

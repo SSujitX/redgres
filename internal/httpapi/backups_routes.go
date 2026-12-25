@@ -99,6 +99,7 @@ type restoreJobBody struct {
 	LeftOut     []backupwork.Left  `json:"left_out"`
 	LeftCount   int                `json:"left_count"`
 	Databases   []restoredDatabase `json:"databases"`
+	Parts       []partBody         `json:"parts"`
 }
 
 type restoredDatabase struct {
@@ -116,12 +117,28 @@ func restoredDatabases(outcomes []backupwork.Outcome) []restoredDatabase {
 	return databases
 }
 
+// partBody is what else than a database did not come along, see RestoreRun.Parts.
+type partBody struct {
+	Name   string `json:"name"`
+	Failed string `json:"failed"`
+	Detail string `json:"detail"`
+}
+
+func partsOf(outcomes []backupwork.Outcome) []partBody {
+	parts := make([]partBody, 0, len(outcomes))
+	for _, one := range outcomes {
+		parts = append(parts, partBody{one.Name, one.Failed, shortText(one.Detail)})
+	}
+	return parts
+}
+
 type movedBody struct {
 	BackupID   string             `json:"backup_id"`
 	BackupAt   *time.Time         `json:"backup_at"`
 	EndedAt    time.Time          `json:"ended_at"`
 	FilesUntil time.Time          `json:"files_until"`
 	Databases  []restoredDatabase `json:"databases"`
+	Parts      []partBody         `json:"parts"`
 	LeftOut    []backupwork.Left  `json:"left_out"`
 	LeftCount  int                `json:"left_count"`
 }
@@ -360,7 +377,7 @@ func restoreJobOf(view jobView) *restoreJobBody {
 		return nil
 	}
 	body := &restoreJobBody{ID: run.id, Running: run.running, Waiting: run.waiting, StartedAt: run.startedAt, EndedAt: run.endedAt, Failed: run.failed,
-		LeftOut: []backupwork.Left{}, Databases: []restoredDatabase{}}
+		LeftOut: []backupwork.Left{}, Databases: []restoredDatabase{}, Parts: []partBody{}}
 	request := view.ask.restoreRequest()
 	if view.recorded(run) {
 		of := view.restore
@@ -372,7 +389,7 @@ func restoreJobOf(view jobView) *restoreJobBody {
 			at := of.BackupAt.UTC()
 			body.BackupAt = &at
 		}
-		body.Databases = restoredDatabases(of.Databases)
+		body.Databases, body.Parts = restoredDatabases(of.Databases), partsOf(of.Parts)
 		if run.running {
 			body.Step, body.Done, body.Total, body.CanStop = of.Step, of.Done, of.Total, of.CanStop
 		}
@@ -420,14 +437,15 @@ func (s *Server) movedHere(live *postgresadmin.Projects) *movedBody {
 		return nil
 	}
 	body := &movedBody{BackupID: moved.Backup, EndedAt: moved.EndedAt.UTC(), FilesUntil: moved.FilesUntil.UTC(),
-		Databases: restoredDatabases(moved.Databases), LeftOut: orEmpty(moved.LeftOut), LeftCount: moved.LeftCount}
+		Databases: restoredDatabases(moved.Databases), Parts: partsOf(moved.Parts), LeftOut: orEmpty(moved.LeftOut), LeftCount: moved.LeftCount}
 	if !moved.BackupAt.IsZero() {
 		at := moved.BackupAt.UTC()
 		body.BackupAt = &at
 	}
 	if live != nil {
 		for i, one := range body.Databases {
-			if _, there := live.Databases[one.Name]; there {
+			// Every server has a database postgres, so that one says nothing about the old one.
+			if _, there := live.Databases[one.Name]; there && one.Name != "postgres" {
 				body.Databases[i].Failed, body.Databases[i].Detail = "", ""
 			}
 		}

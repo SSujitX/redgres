@@ -159,6 +159,7 @@ export const restoreRun: RestoreRun = {
   left_out: [],
   left_count: 0,
   databases: [],
+  parts: [],
 };
 
 /** The same, five minutes ago and through. */
@@ -194,6 +195,7 @@ export const movedServer: Moved = {
   ended_at: everythingRestored.ended_at ?? "",
   files_until: "2026-12-26T14:05:03Z",
   databases: everythingRestored.databases,
+  parts: [],
   left_out: [],
   left_count: 0,
 };

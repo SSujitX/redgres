@@ -6,7 +6,7 @@ import { countOf } from "../../text/formatCount";
 import { headingPlace } from "../docs/places";
 import RunningPanel from "../server/RunningPanel";
 import { duration, plainSize } from "../server/words";
-import { Ended, Name, Names, Said, WayButton, type Go } from "./BackupParts";
+import { Ended, MissingParts, Name, Names, Said, WayButton, type Go } from "./BackupParts";
 import { backupEnd, backupStep, contentsOf, everythingStep, momentIn, restoreReason, restoreStep, thingOf, whyLeft } from "./backupText";
 import type { Taking } from "./fileTaker";
 import { runs } from "./useBackups";
@@ -227,12 +227,13 @@ function EverythingPanel({ run, silentSince, go }: { run: RestoreRun; silentSinc
   }
   const away = run.databases.filter(({ failed }) => failed !== "").map(({ name }) => name);
   return (
-    <Ended kind={away.length > 0 ? "partly" : "done"} title={`${countOf(run.databases.length - away.length, "database")} came back from the backup file.`} {...ended}>
+    <Ended kind={away.length > 0 || run.parts.length > 0 ? "partly" : "done"} title={`${countOf(run.databases.length - away.length, "database")} came back from the backup file.`} {...ended}>
       {away.length > 0 ? (
         <p className="care-run-step">
           <Names values={away} /> did not. Overview says why.
         </p>
       ) : null}
+      <MissingParts parts={run.parts} go={go} />
       <LeftOut run={run} onSelectArticle={go.onSelectArticle} />
     </Ended>
   );

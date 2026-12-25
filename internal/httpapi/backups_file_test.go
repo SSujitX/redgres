@@ -924,7 +924,7 @@ func TestTheSentFileGoesWhenEverythingIsBack(t *testing.T) {
 	if got := f.list().File; got == nil || got.ID != id {
 		t.Fatalf("a database is missing, and the file is %+v", got)
 	}
-	missing.Databases[1].Failed = ""
+	missing.Databases[1].Failed = backupwork.FailedOutside // so it is not in the file
 	f.say(moved, missing)
 	if got := f.list().File; got != nil {
 		t.Fatalf("%+v", got)

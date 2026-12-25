@@ -1,4 +1,4 @@
-import type { FilePlace, RestoredDatabase } from "./backups";
+import type { FilePlace, MissingPart, RestoredDatabase } from "./backups";
 import { apiRequest, type ApiErrorBody } from "./client";
 
 /** `key` lets this page send the file and look how far it is. It is good for a day and nothing else. */
@@ -16,7 +16,11 @@ export type SetupFile = {
   total: number;
   failed: string;
   databases: RestoredDatabase[];
-  /** There is an account on this server. */
+  /** Without their `detail`. */
+  parts: MissingPart[];
+  /** How many single things did not come back, such as an event trigger. */
+  left_count: number;
+  /** There is an account on this server. That of the old one is it only when `parts` does not name it. */
   account: boolean;
 };
 

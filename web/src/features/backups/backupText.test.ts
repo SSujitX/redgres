@@ -21,6 +21,7 @@ import {
   whyGone,
   whyAway,
   whyLeft,
+  whyPart,
   type Phrase,
 } from "./backupText";
 
@@ -142,6 +143,18 @@ it("tells a damaged backup from one that PostgreSQL did not accept", () => {
     text: "PostgreSQL did not accept this from its backup: constraint orders orders_pkey.",
     way: "logs",
   });
+});
+
+it("names what else of the old server did not come along, and why", () => {
+  const said = (name: string, failed: string, detail = "") => whyPart({ name, failed, detail });
+  const account = "The account of the old server did not come along.";
+  expect(said("account", "not_started")).toEqual({ text: `${account} Its password was not typed, or did not fit.` });
+  expect(said("account", "backup_missing")).toEqual({ text: `${account} The file has none that this server can use.` });
+  expect(said("account", "not_allowed", "bob")).toEqual({ text: `${account} The account bob was made on this server meanwhile.` });
+  expect(said("account", "not_allowed")).toEqual({ text: `${account} Another account was made on this server meanwhile.` });
+  expect(said("records", "backup_damaged")).toEqual({ text: "The audit log of the old server did not come along. It is damaged in the file." });
+  expect(said("records", "no_space")).toEqual({ text: "The audit log of the old server did not come along. There was not enough room.", way: "room" });
+  expect(said("records", "internal")).toEqual({ text: "The audit log of the old server did not come along. The logs say why.", way: "logs" });
 });
 
 it("knows a hypertable of TimescaleDB, and leads to the way by hand", () => {
