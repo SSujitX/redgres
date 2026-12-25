@@ -19,9 +19,12 @@ const (
 	OutcomeSucceeded = "succeeded"
 	OutcomeFailed    = "failed"
 
-	// MaxRunDuration bounds one backup run. A run still marked running after
-	// this long was cut off by a crash or power loss.
+	// MaxRunDuration bounds one backup run, unless there is so much data that it says
+	// so itself. A run still marked running after this long was cut off by a crash or
+	// power loss.
 	MaxRunDuration = 12 * time.Hour
+	// maxLimit is more than any run gets.
+	maxLimit = 90 * 24 * time.Hour
 
 	// Room for the name of every database that fits into one set.
 	maxStatusBytes = 1 << 20
@@ -82,6 +85,9 @@ type RunStatus struct {
 	FinishedAt  *time.Time `json:"finished_at"`
 	Outcome     string     `json:"outcome"`
 	FailureCode *string    `json:"failure_code"`
+	// LimitSeconds is there while a run is under way that may take longer than
+	// MaxRunDuration.
+	LimitSeconds int `json:"limit_seconds,omitempty"`
 }
 
 type BackupStatus struct {
@@ -127,7 +133,7 @@ func LoadStatus(catalogDir string, now time.Time) (Status, error) {
 	if err := json.Unmarshal(raw, &status); err != nil || !status.valid() {
 		return Status{}, errInvalidStatus
 	}
-	if run := status.LastRun; run != nil && run.Outcome == OutcomeRunning && now.Sub(run.StartedAt) > MaxRunDuration {
+	if run := status.LastRun; run != nil && run.Outcome == OutcomeRunning && now.Sub(run.StartedAt) > run.limit() {
 		code := FailureInterrupted
 		run.Outcome, run.FailureCode = OutcomeFailed, &code
 	}
@@ -135,6 +141,10 @@ func LoadStatus(catalogDir string, now time.Time) (Status, error) {
 		b.FailedDatabases = []FailedDatabase{}
 	}
 	return status, nil
+}
+
+func (r *RunStatus) limit() time.Duration {
+	return min(max(MaxRunDuration, time.Duration(r.LimitSeconds)*time.Second), maxLimit)
 }
 
 func (s Status) valid() bool {

@@ -29,7 +29,7 @@ func (e *busyError) Error() string {
 }
 
 // by reports whether the lock is held by this command of redgres.
-func (e *busyError) by(command string) bool { return strings.HasPrefix(e.holder, command+" ") }
+func (e *busyError) by(command string) bool { return strings.HasPrefix(e.holder, command+" (") }
 
 // lockJobs takes the lock that lets only one job make, restore or remove backups
 // (ADR-025, point 25). dir is backupwork.PrivateDir, or another folder in tests.
@@ -78,14 +78,16 @@ func lockAs(ctx context.Context, dir, who string, wait time.Duration) (release f
 	}, nil
 }
 
-var plainWord = regexp.MustCompile(`^[a-z]{1,20}$`)
+var plainWord = regexp.MustCompile(`^[a-z][a-z-]{0,19}$`)
 
-// command is the first word after the name of the program: backup, restore, care.
+// command is what follows the name of the program: restore, or backup run. It ends
+// before the first option or path.
 func command() string {
-	if len(os.Args) > 1 && plainWord.MatchString(os.Args[1]) {
-		return os.Args[1]
+	words := []string{"redgres"}
+	for i := 1; i < len(os.Args) && i < 3 && plainWord.MatchString(os.Args[i]); i++ {
+		words = append(words, os.Args[i])
 	}
-	return "redgres"
+	return strings.Join(words[min(1, len(words)-1):], " ")
 }
 
 func holderOf(file *os.File) string {

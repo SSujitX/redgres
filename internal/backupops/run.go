@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/SSujitX/redgres/internal/backup"
+	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/release"
 )
 
@@ -17,7 +18,18 @@ const (
 	// spareBytes stays free on every disk a run writes to.
 	spareBytes         = 256 << 20
 	spaceCheckInterval = 250 * time.Millisecond
+
+	// prepareTimeout is for looking at the services before anything is written.
+	prepareTimeout = time.Hour
+	// slowBytesPerSecond is what the slowest server that a backup has to work on gets
+	// through. Limits grow with it: a fixed one would never let the largest database
+	// pass, and that is the one that matters most.
+	slowBytesPerSecond = 2 << 20
 )
+
+func growing(base time.Duration, bytes int64) time.Duration {
+	return base + time.Duration(bytes/slowBytesPerSecond)*time.Second
+}
 
 // failureError carries the allow-listed code recorded for a failed run.
 type failureError struct {
@@ -42,7 +54,10 @@ func failureCode(err error) string {
 	if errors.As(err, &known) {
 		err = known // of several failures, the first one counts
 	}
+	var busy *busyError
 	switch {
+	case errors.As(err, &busy), errors.Is(err, ErrAlreadyRunning): // for longer than this run waits
+		return backup.FailureTimedOut
 	case known != nil && known.code == backup.FailureOffHost: // its disk or time limit is not ours
 		return known.code
 	case errors.Is(err, syscall.ENOSPC):
@@ -60,6 +75,17 @@ func failureCode(err error) string {
 
 // space is what a source expects to write into the set and into scratch space.
 type space struct{ set, scratch int64 }
+
+// roomError says how much is missing on the disk.
+type roomError struct {
+	where      string
+	need, free int64
+}
+
+func (e *roomError) Error() string {
+	return fmt.Sprintf("not enough free disk space for the %s: %d MiB needed, %d MiB free", e.where, e.need>>20, e.free>>20)
+}
+func (e *roomError) Unwrap() error { return syscall.ENOSPC }
 
 // source is one service in the set. prepare runs before anything is written;
 // scratch is a private directory removed at the end of the run.
@@ -93,10 +119,13 @@ type runner struct {
 	restoreTest bool
 	offHost     func(ctx context.Context, setDir string) error // nil when not configured
 	version     string
+	by          backupwork.By
 	owner       *account
 	sources     []source
 	scratchRoot string
 	free        func(path string) (int64, uint64, error)
+	need        int64 // on the disk of the catalog, as estimated before the start
+	progress    *progress
 	out         io.Writer
 }
 
@@ -104,9 +133,11 @@ func (r *runner) logf(format string, args ...any) { fmt.Fprintf(r.out, format+"\
 
 // run performs one backup and records its result in the status file. A second
 // concurrent run returns ErrAlreadyRunning and leaves the first one's status.
-func (r *runner) run(ctx context.Context) (err error) {
-	ctx, cancel := context.WithTimeout(ctx, backup.MaxRunDuration)
-	defer cancel()
+//
+// The status answers whether the server is backed up every day. A run by hand is in it
+// with what it adds, never with a failure of its own: the last daily backup is as good
+// as before.
+func (r *runner) run(ctx context.Context) error {
 	catalog, err := openCatalog(r.catalogDir, r.owner)
 	if err != nil {
 		return err
@@ -114,47 +145,106 @@ func (r *runner) run(ctx context.Context) (err error) {
 	defer catalog.close()
 
 	started := time.Now().UTC()
-	status, statusErr := backup.LoadStatus(r.catalogDir, started)
-	if statusErr != nil {
-		status = backup.Status{}
-	}
+	status := r.lastStatus(started)
+	before := status.LastRun
 	status.LastRun = &backup.RunStatus{StartedAt: started, Outcome: backup.OutcomeRunning}
-	if err := catalog.saveStatus(status); err != nil {
-		return fmt.Errorf("write backup status: %w", err)
+	byHand := r.by == backupwork.ByOwner
+	if !byHand {
+		if err := catalog.saveStatus(status); err != nil {
+			return fmt.Errorf("write backup status: %w", err)
+		}
 	}
-
-	err = r.produce(ctx, catalog, &status)
-	finished := time.Now().UTC()
-	status.LastRun.FinishedAt = &finished
-	status.LastRun.Outcome = backup.OutcomeSucceeded
-	if err != nil {
-		code := failureCode(err)
-		status.LastRun.Outcome, status.LastRun.FailureCode = backup.OutcomeFailed, &code
-		err = fmt.Errorf("%s: %w", code, err)
+	current, err := r.produce(ctx, catalog, &status)
+	if byHand && !current {
+		return withCode(err)
 	}
+	if endRun(status.LastRun, err); byHand && err != nil {
+		status.LastRun = before
+	}
+	err = withCode(err)
 	if saveErr := catalog.saveStatus(status); saveErr != nil {
 		err = errors.Join(err, fmt.Errorf("write backup status: %w", saveErr))
 	}
 	return err
 }
 
-func (r *runner) produce(ctx context.Context, catalog *catalog, status *backup.Status) (err error) {
+func (r *runner) lastStatus(now time.Time) backup.Status {
+	status, err := backup.LoadStatus(r.catalogDir, now)
+	if err != nil {
+		return backup.Status{}
+	}
+	return status
+}
+
+func endRun(run *backup.RunStatus, err error) {
+	finished := time.Now().UTC()
+	run.FinishedAt, run.Outcome, run.LimitSeconds = &finished, backup.OutcomeSucceeded, 0
+	if err != nil {
+		code := failureCode(err)
+		run.Outcome, run.FailureCode = backup.OutcomeFailed, &code
+	}
+}
+
+func withCode(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%s: %w", failureCode(err), err)
+}
+
+// missed records a daily run that could not begin because of cause.
+func (r *runner) missed(started time.Time, cause error) error {
+	cause = withCode(cause)
+	catalog, err := openCatalog(r.catalogDir, r.owner)
+	if err != nil {
+		return errors.Join(cause, err)
+	}
+	defer catalog.close()
+	status := r.lastStatus(started)
+	status.LastRun = &backup.RunStatus{StartedAt: started}
+	endRun(status.LastRun, cause)
+	return errors.Join(cause, catalog.saveStatus(status))
+}
+
+// room says how much was needed and how much is free after a run that ended because
+// the disk was full. When the estimate would have fitted, it needs more than what is
+// free, or it would not have ended.
+func (r *runner) room(err error) (need, free int64) {
+	var room *roomError
+	if errors.As(err, &room) {
+		return room.need, room.free
+	}
+	free, _, err = r.free(r.catalogDir)
+	if err != nil {
+		return 0, 0
+	}
+	return max(r.need, free+spareBytes), free
+}
+
+// produce makes the backup. current says whether it has become the one that the DROP
+// gate reads.
+func (r *runner) produce(ctx context.Context, catalog *catalog, status *backup.Status) (current bool, err error) {
+	r.progress.at(backupwork.StepPreparing, 0, 0)
 	if err := catalog.removeLeftovers(); err != nil {
-		return failure(backup.FailureStorage, err)
+		return false, failure(backup.FailureStorage, err)
 	}
-	var need space
-	for _, src := range r.sources {
-		n, err := src.prepare(ctx)
-		if err != nil {
-			return err
+	need, err := r.prepare(ctx)
+	if err != nil {
+		return false, err
+	}
+	limit := max(backup.MaxRunDuration, growing(2*time.Hour, 3*need.set)) // dump, test, copy
+	if limit > backup.MaxRunDuration && r.by != backupwork.ByOwner {
+		status.LastRun.LimitSeconds = int(limit.Seconds())
+		if err := catalog.saveStatus(*status); err != nil {
+			return false, failure(backup.FailureStorage, err)
 		}
-		need.set += n.set
-		need.scratch += n.scratch
 	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
 	// Other accounts must traverse the scratch directory to reach their own.
 	scratch, err := os.MkdirTemp(r.scratchRoot, "redgres-backup-")
 	if err != nil {
-		return failure(backup.FailureStorage, err)
+		return false, failure(backup.FailureStorage, err)
 	}
 	defer func() {
 		if rmErr := os.RemoveAll(scratch); rmErr != nil && err == nil {
@@ -162,15 +252,15 @@ func (r *runner) produce(ctx context.Context, catalog *catalog, status *backup.S
 		}
 	}()
 	if err := os.Chmod(scratch, 0o711); err != nil {
-		return failure(backup.FailureStorage, err)
+		return false, failure(backup.FailureStorage, err)
 	}
 	if err := r.checkSpace(need, scratch); err != nil {
-		return err
+		return false, err
 	}
 
 	set, err := r.capture(ctx, catalog, scratch)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer set.close()
 	recordSet(status, set, nil)
@@ -183,7 +273,7 @@ func (r *runner) produce(ctx context.Context, catalog *catalog, status *backup.S
 	testErr := r.testRestore(ctx, set, scratch, status)
 	recordSet(status, set, nil)
 	if err := set.writeManifest(); err != nil {
-		return failure(backup.FailureStorage, err)
+		return false, failure(backup.FailureStorage, err)
 	}
 	var offHostErr error
 	if ctx.Err() == nil {
@@ -193,16 +283,18 @@ func (r *runner) produce(ctx context.Context, catalog *catalog, status *backup.S
 		offHostErr = r.copyOffHost(ctx, set, status)
 	}
 	if err := set.handOver(); err != nil {
-		return failure(backup.FailureStorage, err)
+		return false, failure(backup.FailureStorage, err)
 	}
 	if testErr == nil {
 		if err := catalog.publish(set); err != nil {
-			return failure(backup.FailureStorage, err)
+			return false, failure(backup.FailureStorage, err)
 		}
+		current = true
 	}
 	if err := errors.Join(testErr, offHostErr); err != nil && ctx.Err() != nil {
-		return err
+		return current, err
 	}
+	r.progress.at(backupwork.StepRemoving, 0, 0)
 	removed, lastGood, pruneErr := catalog.prune(ctx, r.keep, set)
 	recordSet(status, set, lastGood)
 	if len(removed) > 0 {
@@ -211,7 +303,21 @@ func (r *runner) produce(ctx context.Context, catalog *catalog, status *backup.S
 	if pruneErr != nil {
 		pruneErr = failure(backup.FailureRetention, pruneErr)
 	}
-	return errors.Join(testErr, set.failedErr(), offHostErr, pruneErr)
+	return current, errors.Join(testErr, set.failedErr(), offHostErr, pruneErr)
+}
+
+func (r *runner) prepare(ctx context.Context) (need space, err error) {
+	ctx, cancel := context.WithTimeout(ctx, prepareTimeout)
+	defer cancel()
+	for _, src := range r.sources {
+		n, err := src.prepare(ctx)
+		if err != nil {
+			return space{}, err
+		}
+		need.set += n.set
+		need.scratch += n.scratch
+	}
+	return need, nil
 }
 
 // recordSet describes the new set in the status. lastGood may still be unknown.
@@ -248,13 +354,10 @@ func (r *runner) checkSpace(need space, scratch string) error {
 		need.set += need.scratch
 		need.scratch = 0
 	}
-	for _, check := range []struct {
-		where      string
-		need, free int64
-	}{{"backup catalog", need.set + spareBytes, setFree}, {"restore test in /var/tmp", need.scratch + spareBytes, scratchFree}} {
+	r.need = need.set + spareBytes
+	for _, check := range []*roomError{{"backup catalog", r.need, setFree}, {"restore test in /var/tmp", need.scratch + spareBytes, scratchFree}} {
 		if check.free < check.need {
-			return failuref(backup.FailureDiskFull, "not enough free disk space for the %s: %d MiB needed, %d MiB free",
-				check.where, check.need>>20, check.free>>20)
+			return failure(backup.FailureDiskFull, check)
 		}
 	}
 	return nil
@@ -270,6 +373,7 @@ func (r *runner) capture(ctx context.Context, catalog *catalog, scratch string) 
 			err = errors.Join(err, set.close())
 		}
 	}()
+	set.progress = r.progress
 	set.manifest.Redgres = backup.RedgresIdentity{
 		Version: r.version, CompatibilityPolicyRevision: release.CompatibilityPolicyRevision,
 	}
@@ -283,12 +387,20 @@ func (r *runner) capture(ctx context.Context, catalog *catalog, scratch string) 
 		return nil, err
 	}
 	set.manifest.CompletedAt = time.Now().UTC()
+	inventory, err := r.inventory(set)
+	if err == nil {
+		err = set.describe(inventory)
+	}
+	if err != nil {
+		return nil, failure(backup.FailureStorage, err)
+	}
 	if err := set.writeManifest(); err != nil {
 		return nil, failure(backup.FailureStorage, err)
 	}
 	if err := set.place(); err != nil {
 		return nil, failure(backup.FailureStorage, err)
 	}
+	r.progress.complete(set.id)
 	return set, nil
 }
 
@@ -360,7 +472,10 @@ func (r *runner) copyOffHost(ctx context.Context, set *backupSet, status *backup
 	if !set.inPlace() {
 		return failuref(backup.FailureOffHost, "backup set was moved before the off-host copy")
 	}
-	if err := r.offHost(ctx, set.path()); err != nil {
+	r.progress.at(backupwork.StepCopying, 0, 0)
+	limited, cancel := context.WithTimeout(ctx, growing(offHostTimeout, set.sizeBytes()))
+	defer cancel()
+	if err := r.offHost(limited, set.path()); err != nil {
 		return failure(backup.FailureOffHost, err)
 	}
 	if !set.inPlace() {

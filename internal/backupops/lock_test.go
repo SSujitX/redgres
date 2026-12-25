@@ -80,3 +80,33 @@ func TestTheFolderOfTheLockBelongsToRootAlone(t *testing.T) {
 		t.Errorf("the link was followed: %v", left)
 	}
 }
+
+func TestTheConsoleCannotHoldTheLockOfTheCatalog(t *testing.T) {
+	requireLinux(t)
+	if os.Geteuid() != 0 {
+		t.Skip("needs root")
+	}
+	r := testRunner(t, &fakeSource{})
+	r.owner = &account{uid: 12345, gid: 12345}
+	mustRun(t, r)
+	path := filepath.Join(r.catalogDir, lockName)
+	if err := errors.Join(os.Remove(path), os.Symlink("/etc/shadow", path)); err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, r)
+	if err := errors.Join(os.Remove(path), os.WriteFile(path, nil, 0o600), os.Chown(path, 12345, 12345)); err != nil {
+		t.Fatal(err)
+	}
+	held, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	if err := lockFile(held); err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, r)
+	if info, err := os.Lstat(path); err != nil || ownerOf(info) != 0 || !info.Mode().IsRegular() {
+		t.Fatalf("lock = %v, %v", info, err)
+	}
+}
