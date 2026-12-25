@@ -188,7 +188,7 @@ export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopB
                   way={way}
                   copy={<Name value={freeName(chosen.name, "from", backup.made_at, taken)} />}
                   before={<Name value={freeName(chosen.name, "before", new Date().toISOString(), taken)} />}
-                  since={isToCome(backup.made_at) ? "the backup" : at}
+                  since={isToCome(backup.made_at) ? "the backup" : `${at},`}
                   onChoose={setChosenWay}
                 />
               )}

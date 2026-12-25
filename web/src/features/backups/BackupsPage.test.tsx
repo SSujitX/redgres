@@ -467,7 +467,7 @@ it("says what replacing means, and that it can be undone", async () => {
   await settle();
   choose("What", "database storefront");
   fireEvent.click(within(dialog()).getByRole("radio", { name: "In place of the present database" }));
-  expect(text(dialog())).toContain("What was written since today, 02:41 UTC is then only in the present database, which is kept as storefront_before_20261225.");
+  expect(text(dialog())).toContain("What was written since today, 02:41 UTC, is then only in the present database, which is kept as storefront_before_20261225.");
   expect(dialog()).toHaveTextContent("This waits for the backup that is running.");
   type("Your Redgres password", "owner pw");
   await confirm("Replace database");
@@ -506,7 +506,7 @@ it("makes a database here that comes from another server, and does not call it d
 const byFile = (made_at: string) => backup(9, made_at, { by: "file", server: "", until: ago(-60 * 24 * 7), file_bytes: null });
 
 it.each([
-  ["a minute newer", () => new Date(Date.parse(backups[0].made_at) + 60_000).toISOString(), "Today, 02:42 UTC, 11 hours ago, from a file", "today, 02:42 UTC"],
+  ["a minute newer", () => new Date(Date.parse(backups[0].made_at) + 60_000).toISOString(), "Today, 02:42 UTC, 11 hours ago, from a file", "today, 02:42 UTC,"],
   ["from the future", () => "2999-01-01T00:00:00Z", "1 Jan 2999, 00:00 UTC, from a file", "the backup"],
 ])("never chooses a backup from a file by itself when there is an own one, and names it: %s", async (_, madeAt, words, since) => {
   body.backups = [byFile(madeAt()), ...backups];
