@@ -3415,7 +3415,9 @@ end_open_restore() {
   local id tries
   restore_is_open || return 0
   id="$(grep -o '"id": *"[0-9a-f]\{32\}"' /var/lib/redgres-backup/restore.json | head -n1 | grep -o '[0-9a-f]\{32\}' || true)"
-  redgres_uninstall_as redgres bash -c 'umask 077; printf %s "$2" >"$1"' _ "${VAR_ROOT}/backup.stop" "${id}" 2>/dev/null || true
+  # Beside, then renamed: opening a pipe that lies there under this name would wait for ever.
+  redgres_uninstall_as redgres timeout 5 bash -c 'umask 077; next="$(mktemp "$1.XXXXXX")" || exit 1
+    printf %s "$2" >"${next}" && mv -fT -- "${next}" "$1" || rm -f -- "${next}"' _ "${VAR_ROOT}/backup.stop" "${id}" 2>/dev/null || true
   systemctl start redgres-restore.service 2>/dev/null || true
   for ((tries = 0; tries < 150; tries++)); do
     if ! restore_is_open || ! systemctl is-active --quiet redgres-restore.service; then break; fi
