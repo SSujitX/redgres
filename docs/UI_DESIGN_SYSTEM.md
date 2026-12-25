@@ -120,6 +120,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `.care-more-open` | The way to fold a long list again. It stays at the lower edge of the window while the list is in view |
 | `.care-run` | What the server does now, or how it ended, with a ground of its own; `.care-run-past` is the quiet line it becomes. `.care-run-partly` is for something that ended and is not complete |
 | `RunningPanel` (`features/server`) | The `.care-run` of something that runs: its name, a stopwatch for the eyes, the step in `role="status"`, and since when a silent server has not answered. Updates and clean-up and Backups share it |
+| `RestoredServer` (`features/backups`) | The panel on Overview after everything came from another server: `.care-run` in its quiet form, with `.restored-partly` when a database is missing. What is missing comes first, then what is left to do as a numbered list, and one button that closes it |
 | `useKeptFocus` (`features/backups`) | For a page whose panels come and go by themselves. When the element with the focus is taken away, the focus goes to the `.care-run` in its place, or else to the page |
 | `Said` (`features/backups`) | A sentence from `backupText.ts`. Names of databases in it are apart from the words, so they wrap where a name may and cannot hide what they say |
 | `BackupDialog` | Every window of the page Backups: what happens, the fields, the Redgres password last, the button named after the action. What the server would refuse stands in place of the password, and **Close** in place of the button |
@@ -188,6 +189,9 @@ Required responsive invariants:
 - One heading, one sentence, username, password with a show/hide control inside the field, and **Sign in**. Username has the focus. Messages appear above the fields they concern; after a refusal the password is focused and selected.
 - No service health, database names, dependency failures, password hints, or account creation on the sign-in page.
 - The setup page (`/setup`) is the same page in every measure: both draw `AuthFrame`, and their fields, buttons and edges stand on the same lines. It has what only it needs: one line below the password (`.password-verdict`) that is there from the start, so nothing moves while its words change.
+- **Restore from a backup file** is a quiet button of the full width below the form. The word **or** between the two stands in a hairline (`.login-or`). It is the second choice of the page and must not compete with the first.
+- The steps of a restore on `/setup` are the `Step` of Domain & Network, with its nodes and the wire between them, in the same 348px as the form. Only the step that is due is open. The panel stands at a fixed distance from the top of the window and not in its middle, so that the heading stays where it is while the steps change their height.
+- What waits says so beside a small turning ring (`Doing`), and never fills the step with a bar that knows nothing.
 - A link that does not work shows the command in `CopyCommand`, and **Sign in** as a quiet button of the full width.
 - Session expiry clears sensitive state before the form appears and says why.
 

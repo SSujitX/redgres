@@ -49,6 +49,10 @@ export const rhelCommands: Readonly<Record<string, Partial<Pick<ServerCommand, "
     text: "dnf install epel-release\ndnf install restic",
     note: "Installs a program that encrypts a copy and sends it to another server. It comes from EPEL, a collection of more packages for AlmaLinux.",
   },
+  "backup-file-age": {
+    text: "dnf install epel-release\ndnf install age",
+    note: "Installs age. It opens a downloaded backup on any computer, also without Redgres. It comes from EPEL, a collection of more packages for AlmaLinux.",
+  },
   "restore-choose": {
     text: "BACKUPS=/var/lib/redgres/backups\nID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[\"backup_set_id\"])' \"$BACKUPS/current.json\")\nSET=$BACKUPS/sets/$ID\nPG=/usr/pgsql-$(sed -n 's|^postgres_cluster=\\([0-9]*\\)/.*|\\1|p' /etc/redgres/tls-targets)/bin\nexport PGOPTIONS='-c role=none -c local_preload_libraries= -c default_transaction_read_only=off -c statement_timeout=0 -c lock_timeout=0 -c transaction_timeout=0 -c idle_session_timeout=0 -c idle_in_transaction_session_timeout=0'\necho \"$SET\"",
   },

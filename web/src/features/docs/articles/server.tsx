@@ -1,8 +1,6 @@
 import { logNames } from "../../logs/sources";
 import { Cmd, DatabaseFiles, DocLink, Example, H2, Lead, On, Term, Terms, Ui } from "../articleParts";
 
-const restoreGuide = "https://github.com/SSujitX/redgres/blob/master/docs/BACKUP_RECOVERY.md";
-
 export function Terminal() {
   return (
     <>
@@ -434,229 +432,6 @@ export function Services() {
   );
 }
 
-export function Backups() {
-  return (
-    <>
-      <Lead>
-        Redgres backs up all databases, Redis and its own state every night, and tests each backup by restoring it into a
-        throwaway copy. You have to do one thing yourself: send a copy to another server.
-      </Lead>
-      <H2>What happens every night</H2>
-      <ol>
-        <li>Between 02:30 and 03:00, in the time zone of the server, a backup begins. Your applications go on.</li>
-        <li>Everything is written into a new set with a checksum for each file.</li>
-        <li>The set is restored into a throwaway copy and compared. This is the restore test.</li>
-        <li>If you set up a copy command, the set is sent away.</li>
-        <li>Old sets are deleted. The newest 7 stay.</li>
-      </ol>
-      <p>
-        If the server was off at that time, the backup runs after the next start. This belongs to the full installation;
-        an installation of the application alone has no backups.
-      </p>
-      <H2>See whether it worked</H2>
-      <p>
-        <Ui>Backups</Ui> shows <Ui>Last backup</Ui>, <Ui>Restore test</Ui> and <Ui>Copy outside this server</Ui>. A warning appears
-        when a backup or its test failed, and when there is no backup from the last 36 hours.
-      </p>
-      <Cmd id="backup-status" />
-      <Cmd id="backup-next" />
-      <H2>Make a backup now</H2>
-      <p>Do this before an update, before you change a database by hand, and before you delete one.</p>
-      <Cmd id="backup-run" />
-      <Cmd id="backup-stop" />
-      <H2>What is in a set, and what is not</H2>
-      <Terms>
-        <Term name="In it">
-          All databases, the users with their password fingerprints, the vault, Redis with its users, and the owner
-          account and audit list of the console.
-        </Term>
-        <Term name="Not in it">
-          Everything below <code>/etc/redgres</code>, and so the vault key. Also certificates, the Cloudflare token, the
-          settings files of PostgreSQL, and files your applications keep on the disk.
-        </Term>
-      </Terms>
-      <p>
-        Keep the vault key separately:{" "}
-        <DocLink to="files-settings" at="Keep the keys somewhere safe">
-          Keep the keys somewhere safe
-        </DocLink>
-        .
-      </p>
-      <H2>Copy the backups off this server</H2>
-      <p>
-        The sets lie on the same disk as the databases. If the server is lost, they are lost with it. Redgres runs a
-        command of yours after each backup and gives it the directory of the set. The example uses restic, which encrypts
-        everything before it leaves.
-      </p>
-      <Cmd id="backup-offhost-restic" />
-      <Cmd id="backup-offhost-prepare" />
-      <p>
-        Put one line into each file. The first says where the copy goes, the second is a long password you make up. Keep
-        that password away from this server too: without it nobody can read the copy.
-      </p>
-      <p>
-        <code>editor</code> opens nano, unless you chose another editor. In nano, <kbd>Ctrl</kbd> <kbd>O</kbd> and{" "}
-        <kbd>Enter</kbd> save, and <kbd>Ctrl</kbd> <kbd>X</kbd> leaves.
-      </p>
-      <Example title="Edit both files">
-        {"editor /etc/redgres-offhost/repository\neditor /etc/redgres-offhost/password"}
-      </Example>
-      <Terms>
-        <Term name="A restic REST server">
-          <code>rest:https://backup.example.com/redgres</code>
-        </Term>
-        <Term name="Another server with SSH">
-          <code>sftp:backup@backup.example.com:/srv/redgres</code>. The backup cannot see the SSH keys of root, so the
-          copy command has to name the key and the known hosts file with the option <code>sftp.args</code> of restic.
-        </Term>
-      </Terms>
-      <Cmd id="backup-offhost-init" />
-      <Cmd id="backup-offhost-script" />
-      <Cmd id="backup-offhost-set" />
-      <p>
-        Now make a backup. <Ui>Copy on another server</Ui> must then show a time. The command must send the set over the
-        network: it runs without access to other disks. Redgres never deletes old copies on the other server.
-      </p>
-      <H2>If a backup fails</H2>
-      <p>The log and the status name a code. The older sets stay whole.</p>
-      <Cmd id="logs-backup" />
-      <Terms>
-        <Term name={<code>disk_full</code>}>
-          Not enough room for the set or for the test, which needs about twice the size of all databases. Free space, or
-          keep fewer sets with <code>REDGRES_BACKUP_KEEP</code>.
-        </Term>
-        <Term name={<><code>postgres_unavailable</code>, <code>redis_unavailable</code></>}>
-          The service did not answer. Start it, then run the backup again.
-        </Term>
-        <Term name={<><code>postgres_backup_failed</code>, <code>redis_backup_failed</code>, <code>sqlite_backup_failed</code></>}>
-          A tool failed. The log names the step and the database.
-        </Term>
-        <Term name={<code>restore_test_failed</code>}>
-          The set was written but could not be restored. Do not rely on it. The log names the database. If it says that
-          memory is short, Redis needs as much free memory as it uses.
-        </Term>
-        <Term name={<code>off_host_failed</code>}>
-          The set is good, the copy is not. Check the copy command and the other server.
-        </Term>
-        <Term name={<code>storage_failed</code>}>
-          The directory of the backups has the wrong owner or rights. It must belong to <code>redgres</code>.
-        </Term>
-        <Term name={<code>retention_failed</code>}>The set is good, but old sets could not be deleted. Watch the disk.</Term>
-        <Term name={<code>not_supported</code>}>
-          PostgreSQL or Redis is not on this server, or the port in the settings is not the one of the installed cluster.
-        </Term>
-        <Term name={<><code>cancelled</code>, <code>timed_out</code>, <code>interrupted</code></>}>
-          The run was stopped or the server went down. Run it again.
-        </Term>
-      </Terms>
-      <H2>What backups cannot do</H2>
-      <ul>
-        <li>They bring back the state of the last backup, not of any minute. Up to a day of work can be missing.</li>
-        <li>The sets are not encrypted. Whoever has one has all your data.</li>
-        <li>The restore test proves that the files are good, not that your application works with them.</li>
-        <li>
-          A complete removal of Redgres deletes the sets on this server as well.
-        </li>
-      </ul>
-      <p>
-        <DocLink to="restore" /> shows the way back.
-      </p>
-    </>
-  );
-}
-
-export function Restore() {
-  return (
-    <>
-      <Lead>
-        How to bring back one database, Redis, or the state of the console from a backup set. Do it over SSH or in the
-        terminal, in one shell from the first to the last command.
-      </Lead>
-      <H2>Before you begin</H2>
-      <ul>
-        <li>You lose what was written after the backup. Check first that this is really what you want.</li>
-        <li>Stop the application that uses the data.</li>
-        <li>The damaged data is put aside first, not deleted. You need room for both.</li>
-        <li>
-          If you think that somebody broke into an application, do not restore its database this way. A dump can hold
-          functions that run with full rights.
-        </li>
-      </ul>
-      <H2>Choose the set</H2>
-      <p>These commands take the newest set, check it and list what it holds.</p>
-      <Cmd id="restore-choose" />
-      <Cmd id="restore-check" />
-      <Cmd id="restore-contents" />
-      <p>
-        For an older set, list the sets, then type <code>SET=/var/lib/redgres/backups/sets/NAME</code>. For a copy from
-        another server, fetch its directory first and set SET to that.
-      </p>
-      <Cmd id="backup-sets" />
-      <H2>Restore one database</H2>
-      <p>
-        Name the database and its file, put the damaged one aside, and restore. Go on only when a command ended without an
-        error.
-      </p>
-      <Cmd id="restore-name" />
-      <Cmd id="restore-move-aside" />
-      <Cmd id="restore-database" />
-      <p>If it says that a role does not exist, the user was deleted as well. Bring it back, then restore again:</p>
-      <Cmd id="restore-role" />
-      <p>
-        Start your application and look at the data. Only when everything is right, delete the old copy. If the project had
-        been deleted in Redgres, its saved password is gone too: choose <Ui>Rotate</Ui> on the database.
-      </p>
-      <Cmd id="restore-delete-old" />
-      <H2>Restore Redis</H2>
-      <p>
-        This replaces all keys and all users except <code>default</code>. Redis is away until the last command. Run{" "}
-        <Ui>Choose the newest set</Ui> first, in the same shell.
-      </p>
-      <Cmd id="restore-redis-prepare" />
-      <Cmd id="restore-redis-load" />
-      <Cmd id="restore-redis-start" />
-      <p>
-        Check it: Redis must answer NOAUTH, and <Ui>ACL users</Ui> must list your users. The old data stays in{" "}
-        <code>/var/lib/redgres/redis/data.before-restore</code> until you delete it.
-      </p>
-      <p>
-        The users have the passwords from the time of the backup. For one that you rotated or deleted since, Redgres has no
-        password that works: choose <Ui>Rotate</Ui> on the user, and put the new URL into its application.
-      </p>
-      <Cmd id="redis-ping" />
-      <H2>Restore the state of the console</H2>
-      <p>
-        This brings back the owner account, the domain settings and the audit list. It is needed only if the file is
-        damaged. It does not touch PostgreSQL or Redis. Run <Ui>Choose the newest set</Ui> first.
-      </p>
-      <Cmd id="restore-console" />
-      <p>
-        API keys that you deleted after this backup work again, unless you changed your Redgres password since. Open{" "}
-        <Ui>API and MCP</Ui> and delete them once more.
-      </p>
-      <H2>Restore everything on a new server</H2>
-      <p>
-        If the whole server is lost, you need three things from elsewhere: a copy of a set, the vault key, and the guide.
-        This documentation is lost with the server, so save the guide now:{" "}
-        <a href={restoreGuide} target="_blank" rel="noreferrer">
-          Backup and recovery on GitHub
-        </a>
-        , section 8.3.
-      </p>
-      <H2>Afterwards</H2>
-      <ol>
-        <li>Check that your applications can sign in.</li>
-        <li>
-          <Ui>Reveal</Ui> the password of one database. This proves that the vault key fits.
-        </li>
-        <li>Make a new backup.</li>
-      </ol>
-      <Cmd id="backup-run" />
-      <p>Try all this once on a test server, before you need it.</p>
-    </>
-  );
-}
-
 export function Updates() {
   return (
     <>
@@ -796,8 +571,8 @@ export function Updates() {
       <Cmd id="install-app" />
       <p>
         The second shows what is on the server and lets you choose. "Everything" deletes all that Redgres made, with all
-        data and all backups on this server, and the programs that came with it. What others use stays. Copy a backup
-        set and the settings to another place first.
+        data and all backups on this server, and the programs that came with it. What others use stays. Download a
+        backup first.
       </p>
       <Cmd id="files-secrets-copy" />
       <Cmd id="remove-everything" />
@@ -842,7 +617,7 @@ export function FilesSettings() {
         <Term name={<code>/var/lib/redgres/redgres.db</code>}>
           The state of the console: owner account, sessions, domain and audit list. It holds no project passwords.
         </Term>
-        <Term name={<code>/var/lib/redgres/backups</code>}>The backup sets.</Term>
+        <Term name={<code>/var/lib/redgres/backups</code>}>The backups, one folder for each.</Term>
         <Term name={<code>/var/lib/redgres/secrets</code>}>The tokens for Cloudflare and the login of pgAdmin. Secret.</Term>
         <Term name={<code>/var/log/postgresql</code>}>The logs of PostgreSQL and PgBouncer.</Term>
       </Terms>
@@ -870,7 +645,9 @@ export function FilesSettings() {
         <Term name={<code>REDGRES_LOG_LEVEL</code>}>
           How much the console logs: <code>debug</code>, <code>info</code>, <code>warn</code> or <code>error</code>.
         </Term>
-        <Term name={<code>REDGRES_BACKUP_KEEP</code>}>How many backup sets stay, 1 to 365, usually 7.</Term>
+        <Term name={<code>REDGRES_BACKUP_KEEP</code>}>
+          For how many days the backups stay, 1 to 365, usually 7. Of each day it is the newest one.
+        </Term>
         <Term name={<code>REDGRES_BACKUP_RESTORE_TEST</code>}>
           <code>false</code> turns the restore test off. Databases can then no longer be deleted in the console.
         </Term>
@@ -913,8 +690,10 @@ export function FilesSettings() {
       <Cmd id="postgres-reload" />
       <H2>Keep the keys somewhere safe</H2>
       <p>
-        No backup holds <code>/etc/redgres</code>. Without the vault key, the saved passwords of all databases and Redis
-        users are lost after a loss of the server. Pack the directory, fetch it, and delete the file here.
+        A backup that you download has the vault key in it. The backups on this server do not, and neither do copies that
+        a command of yours sends away. Without the key nobody can read the saved passwords of the databases and Redis
+        users. So if you do not keep a downloaded backup elsewhere, pack this directory, fetch it, and delete the file
+        here.
       </p>
       <Cmd id="files-secrets-copy" />
       <Example title="On your own computer">scp root@SERVER:/root/redgres-settings.tar.gz .</Example>
@@ -1113,7 +892,7 @@ export function ServerHealth() {
         <li>
           Look at <Ui>Security overview</Ui>.
         </li>
-        <li>Once a quarter, restore a backup on a test server.</li>
+        <li>Download a backup, and restore a database beside the present one. Then you know the way before you need it.</li>
       </ol>
       <Cmd id="ssh-sign-ins" />
     </>
@@ -1137,7 +916,7 @@ export function DiskSpace() {
           <code>/var/lib/redgres/redgres.db</code>.
         </Term>
         <Term name="Backups">
-          Usually the newest 7 sets, in <code>/var/lib/redgres/backups</code>.
+          Usually the last 7 days, in <code>/var/lib/redgres/backups</code>.
         </Term>
         <Term name="Logs of the containers">
           At most 30 MB each for Redis, pgAdmin and Redis Insight. Docker keeps them in{" "}
@@ -1151,7 +930,8 @@ export function DiskSpace() {
           for good, so it asks for your Redgres password.
         </Term>
         <Term name="Backups">
-          Set <code>REDGRES_BACKUP_KEEP</code> to the number of sets. The next backup deletes the older ones. See{" "}
+          Delete single ones on the page <Ui>Backups</Ui>. To keep fewer in general, set{" "}
+          <code>REDGRES_BACKUP_KEEP</code> to the number of days. The next backup deletes the older ones. See{" "}
           <DocLink to="files-settings" at="Change a setting of Redgres">
             Change a setting of Redgres
           </DocLink>
@@ -1188,9 +968,9 @@ export function DiskSpace() {
           any more, the commands below do it.
         </li>
         <li>
-          If the backups are the largest part, keep fewer of them, and copy them to another server:{" "}
-          <DocLink to="backups" at="Copy the backups off this server">
-            Copy the backups off this server
+          If the backups are the largest part, download the newest one, then delete older ones and keep fewer days:{" "}
+          <DocLink to="backups" at="How long they stay">
+            How long they stay
           </DocLink>
           .
         </li>

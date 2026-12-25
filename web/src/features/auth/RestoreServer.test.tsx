@@ -319,6 +319,20 @@ describe("a backup file on the first page of a new server", () => {
     expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
   });
 
+  it("says before the password and after the restore that nothing hides them on the way without a domain", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const server = stubServer();
+    server.file = { name, size: 40, received: 40 };
+    vi.stubGlobal("location", new URL(`http://203.0.113.7:8989/setup#${token}`));
+    await openRestore();
+    expect((await screen.findByText(/asks for the password there/)).textContent).toMatch(/there, because this page is not encrypted\.$/);
+
+    server.restore = { state: "done", account: true, databases: [] };
+    await later(2_000);
+    expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
+    expect(screen.getByText("This address is not encrypted. Change your password once your domain works.")).toBeTruthy();
+  });
+
   it("follows a restore that failed, because the server can begin again", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const server = stubServer();

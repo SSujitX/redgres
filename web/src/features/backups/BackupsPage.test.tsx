@@ -16,6 +16,8 @@ import {
   restored,
   restoreRun,
 } from "../../../e2e/backups-data";
+import { lookupDoc } from "../docs/catalog";
+import { headingPlace } from "../docs/places";
 import BackupsPage from "./BackupsPage";
 import { fileSender } from "./fileSender";
 import { fileTaker } from "./fileTaker";
@@ -107,6 +109,18 @@ const refusal = (error: object, status = 409) => () => Response.json({ error }, 
 const fact = (name: string) => text(screen.getByText(name, { selector: "dt" }).parentElement as HTMLElement);
 
 /* ---------------------------------------------------------- What it shows */
+
+it("leads to the articles that have the way on, at headings that are there", async () => {
+  body = { ...calmBackups, restore: { ...restored, way: "beside", name: "storefront_from_20261225", kept_name: "" } };
+  await open();
+  press("How it works");
+  expect(go.onSelectArticle).toHaveBeenLastCalledWith("move-server");
+  expect(lookupDoc("move-server")).toBeDefined();
+  press("How to take them back");
+  const heading = "Take back only some rows";
+  expect(go.onSelectArticle).toHaveBeenLastCalledWith("restore", headingPlace(heading));
+  expect(lookupDoc("restore")?.headings).toContain(heading);
+});
 
 it("answers the three questions, and lists every backup with what can be done", async () => {
   await open();
@@ -512,6 +526,7 @@ it.each<[string, object, string]>([
   ["a deleted one", { way: "back", database: "shop_old", name: "shop_old", kept_name: "" }, "shop_old is here as it was today, 02:41 UTC.Its user and password are those of the backup."],
   ["a new password", { new_password: true }, "It has a new password, which your application needs."],
   ["things without rights", { left_out: [{ kind: "EVENT TRIGGER", name: "audit_ddl" }], left_count: 1 }, "1 thing needs full rights and was not restored: event trigger audit_ddl."],
+  ["rights and a user of Redis", { left_out: [{ kind: "ACL", name: "SCHEMA audit" }, { kind: "DEFAULT ACL", name: "TABLES for ops" }, { kind: "REDIS USER", name: "worker" }], left_count: 3 }, "3 things need full rights and were not restored: rights on SCHEMA audit, default rights on TABLES for ops, Redis user worker."],
   ["Redis", { what: "redis", database: "", name: "", keys: 48_210 }, "Redis is back as it was today, 02:41 UTC: 48,210 keys."],
   ["an undo", { action: "exchange", way: "", kept_name: keptCopy.name, database: "crm", name: "crm" }, "crm is again what it was before the restore."],
   ["a deletion", { action: "delete", way: "" }, "The kept database is deleted."],

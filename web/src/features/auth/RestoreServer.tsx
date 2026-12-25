@@ -283,9 +283,12 @@ function SignIn({ server: { databases, account } }: { server: SetupFile }) {
           : "The account of your old server did not come along. This command makes a link for a new one."}
       </p>
       {account ? (
-        <a className="primary-button" href="/">
-          Sign in
-        </a>
+        <>
+          <a className="primary-button" href="/">
+            Sign in
+          </a>
+          {isPrivateConnection() ? null : <p>This address is not encrypted. Change your password once your domain works.</p>}
+        </>
       ) : (
         <CopyCommand text={makeSetupLink} label="Copy the command for the server" />
       )}

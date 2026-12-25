@@ -336,8 +336,8 @@ func daysAgo(days int) time.Time {
 }
 
 func TestBackupsListSaysWhatIsInEachBackup(t *testing.T) {
-	f := newBackupsFixture(t)
-	f.add(testSet{id: setA, at: daysAgo(1), databases: map[string]string{"storefront": "new", "shop_old": "its last dump"}})
+	f, yesterday := newBackupsFixture(t), daysAgo(1)
+	f.add(testSet{id: setA, at: yesterday, databases: map[string]string{"storefront": "new", "shop_old": "its last dump"}})
 	f.add(testSet{id: setB, at: daysAgo(2), failed: []string{"storefront"}, databases: map[string]string{"storefront": "bad", "by_hand": "x"}})
 	f.add(testSet{id: setC, at: daysAgo(9), old: true, databases: map[string]string{"storefront": "old", "older": "y", "postgres": "z"}})
 	present := time.Now().Add(-time.Hour)
@@ -374,7 +374,7 @@ func TestBackupsListSaysWhatIsInEachBackup(t *testing.T) {
 	}
 
 	a := body.Backups[0]
-	if a.By != backupwork.ByTimer || a.Server != "" || a.Until != nil || a.Test != testPassed || !a.NewestGood || a.FileBytes == nil || !a.MadeAt.Equal(daysAgo(1)) {
+	if a.By != backupwork.ByTimer || a.Server != "" || a.Until != nil || a.Test != testPassed || !a.NewestGood || a.FileBytes == nil || !a.MadeAt.Equal(yesterday) {
 		t.Errorf("a = %+v", a)
 	}
 	if !slices.Equal(a.LastOf, []string{"shop_old"}) || len(a.Databases) != 2 || a.Databases[1].Restore != "" || *a.Databases[1].SizeBytes != 838860800 {
@@ -411,12 +411,12 @@ func TestBackupsListSaysWhatIsInEachBackup(t *testing.T) {
 
 // The last good backup can be much older than the end of its database.
 func TestTheLastBackupStaysFromWhenADatabaseWasMissed(t *testing.T) {
-	f := newBackupsFixture(t)
-	f.add(testSet{id: setA, at: daysAgo(20), databases: map[string]string{"shop_old": "a"}})
+	f, made, missed := newBackupsFixture(t), daysAgo(20), daysAgo(3)
+	f.add(testSet{id: setA, at: made, databases: map[string]string{"shop_old": "a"}})
 	until := func() time.Time {
 		t.Helper()
 		deleted := f.list().Deleted
-		if len(deleted) != 1 || !deleted[0].At.Equal(daysAgo(20)) {
+		if len(deleted) != 1 || !deleted[0].At.Equal(made) {
 			t.Fatalf("%+v", deleted)
 		}
 		return deleted[0].Until
@@ -433,8 +433,8 @@ func TestTheLastBackupStaysFromWhenADatabaseWasMissed(t *testing.T) {
 	fromNow("missed another one")
 	f.say(path, backupwork.DeletedList{Since: map[string]time.Time{"shop_old": daysAgo(-2)}})
 	fromNow("from the future")
-	f.say(path, backupwork.DeletedList{Since: map[string]time.Time{"shop_old": daysAgo(3)}})
-	if got := until(); !got.Equal(daysAgo(3).Add(backupwork.DeletedLife)) {
+	f.say(path, backupwork.DeletedList{Since: map[string]time.Time{"shop_old": missed}})
+	if got := until(); !got.Equal(missed.Add(backupwork.DeletedLife)) {
 		t.Errorf("until %s", got)
 	}
 	f.write(path, "[")

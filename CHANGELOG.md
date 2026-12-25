@@ -6,10 +6,14 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
-One command installs everything, one screen shows how far it is, and you create your account in the browser. After a crash Redgres no longer loses its own records, and the page of a Redis user shows its connection URL at any time.
+Backups you can download and bring back: one database with a click, or everything on a new server. One command installs Redgres, and you create your account in the browser. After a crash Redgres no longer loses its own records.
 
 ### Upgrade notes
 
+- **Health and backups** is now **Backups**. The state of the services is on Overview, and the disk space is on Live stats.
+- `REDGRES_BACKUP_KEEP` counts days now, not backups: of each of the last 7 days that have a backup, the newest one stays, and always the two newest of all. The last good backup of a deleted database stays for 30 days more. Backups that you start yourself take room as well, so look at the free space on the page **Backups** now and then.
+- To bring back a database, PostgreSQL has to be 18.7 or 17.12, because older ones have a security fault in the program that reads backups. The page says so when it is older, and leads to the updates.
+- On AlmaLinux the upgrade installs the package with the extensions of PostgreSQL (`postgresql18-contrib` or `postgresql17-contrib`), which a restored database may need. PostgreSQL is not restarted for it.
 - Redis users that you made before this version have no saved password, because Redgres never kept it. To get their URL on the page, choose **Rotate** once. That stops their old password at once, so put the new URL into the application right after.
 - API keys that may show and renew passwords in Redis could only renew them. Now they can also read the saved ones, also keys that you made before this version. Delete a key that should not.
 - Servers with less than about 2 GB of memory that were installed with 1.3.0 or older: Redis has 64 MB there, and when that is full it deletes the keys that were not used for the longest time. The upgrade does not change it. The documentation in the console says how to give it more ("If Redis is full").
@@ -18,6 +22,13 @@ One command installs everything, one screen shows how far it is, and you create 
 
 ### Added
 
+- A page **Backups**: what is saved, whether its test passed, and **Back up now**. It shows what it does at the moment, and you can stop it.
+- **Download** makes one file of a backup, locked with a password that you choose. It holds the databases made with Redgres, their users and passwords, and Redis. It does not hold files that your applications keep on the server, databases that somebody made without Redgres, and the domain. You can also open it without Redgres, with the free program `age`; the documentation says how.
+- **Restore** brings back one database: beside the present one, so that you can take back only some rows, or in its place. The present one is always kept, and **Undo** puts it back. Whatever a backup holds, it cannot reach the server or your other databases while it comes back; what would need more rights is left out and named. In its place, an application gets one error on its connection and connects again after about half a second.
+- A deleted database can come back for 30 days, with its user and its old password.
+- Redis can be brought back too, all keys together. What was there is kept until you delete it.
+- A new server takes the file on its first page, **Restore from a backup file**, or with `sudo /opt/redgres/current/redgres restore FILE`. It brings back the databases, users, passwords, Redis, your account and the audit log. Its password is typed on the server, because the first page is not encrypted. The work goes on when you close the window and after a restart of the server. One database that cannot come back does not stop the others.
+- Articles in the console: Backups, Bring back a database, Move to another server, Open a backup file without Redgres, Restore by hand.
 - One command installs everything: `curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash`. No clone and no root shell first. You choose the release, PostgreSQL, Redis, PgBouncer and the terminal with the arrow keys, from the versions that were tested, or take the recommended ones with `--yes`.
 - One screen shows the installation: each step on one line and a percentage that comes from what `apt`, `dnf` and Docker report. All other output is in `/var/lib/redgres-install/install.log`. When a step fails you see the reason, and the same command continues where it stopped.
 - The installer can install the waiting updates of the system first and removes the downloaded package files afterwards. It never restarts the server.
@@ -33,6 +44,9 @@ One command installs everything, one screen shows how far it is, and you create 
 
 ### Changed
 
+- Deleting a database accepts the newest backup as the copy outside the server when you downloaded it and say that you have the file. Before, only a copy command on the server counted.
+- An update, a restart of a service and a rollback wait while a restore runs, and say why.
+- New installations: PgBouncer connects again within a second after a restart of PostgreSQL, before after 15 seconds.
 - The setup address of a new server, port 8989, no longer closes 30 minutes after the start in the middle of your work. It stays open for the address you installed from, also after a restart, until you sign in at your own domain. Then it closes by itself, for good; without a Cloudflare Tunnel you close it under **Domain & Network**. On a server where it has closed, it stays closed. It is not encrypted, so Overview says so there and leads to **Domain & Network**.
 
 ### Fixed

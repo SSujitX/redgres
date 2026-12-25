@@ -95,7 +95,7 @@
   margin-top: var(--space-3);
 }
 
-.doc-article :is(ul, ol):not(.doc-toc ul) {
+.doc-article :is(ul, ol):where(:not(.doc-toc ul)) {
   margin-block: 0;
   padding-left: 1.5em;
 }

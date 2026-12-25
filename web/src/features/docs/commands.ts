@@ -16,6 +16,7 @@ export type CommandGroupId =
   | "redis"
   | "backups"
   | "restore"
+  | "by-hand"
   | "domain"
   | "network"
   | "updates"
@@ -45,6 +46,7 @@ export const commandGroups: readonly { id: CommandGroupId; title: string }[] = [
   { id: "redis", title: "Redis" },
   { id: "backups", title: "Backups" },
   { id: "restore", title: "Restore" },
+  { id: "by-hand", title: "Restore by hand" },
   { id: "domain", title: "Domain and certificates" },
   { id: "network", title: "Network and firewall" },
   { id: "updates", title: "Updates and removal" },
@@ -603,7 +605,7 @@ const debianCommands: readonly ServerCommand[] = [
     title: "Make a backup now",
     text: "systemctl start redgres-backup.service",
     effect: "changes",
-    note: "Writes a new set and tests it. The command returns when the backup is done, and shows an error if it failed. Your applications go on.",
+    note: "The same as “Back up now” on the page Backups. The command returns when the backup is done and tested, and shows an error if it failed. Your applications go on.",
   },
   {
     id: "backup-stop",
@@ -611,14 +613,14 @@ const debianCommands: readonly ServerCommand[] = [
     title: "Cancel the backup that is running",
     text: "systemctl stop redgres-backup.service",
     effect: "stops",
-    note: "Ends the running backup. Earlier sets stay as they are.",
+    note: "Ends the running backup. The earlier ones stay as they are.",
   },
   {
     id: "backup-sets",
     group: "backups",
-    title: "List the backup sets",
+    title: "List the folders of the backups",
     text: "ls -l /var/lib/redgres/backups/sets",
-    note: "The directory exists after the first backup.",
+    note: "Each backup has one, with a long number as its name. The directory exists after the first backup.",
   },
   {
     id: "backup-size",
@@ -675,38 +677,112 @@ const debianCommands: readonly ServerCommand[] = [
     note: "Changes one setting and restarts the console. The next backup is copied.",
   },
 
+  {
+    id: "backup-file-age",
+    group: "backups",
+    title: "Install the program that opens a backup file",
+    text: "apt-get install -y age",
+    effect: "changes",
+    note: "Installs age. It opens a downloaded backup on any computer, also without Redgres.",
+  },
+  {
+    id: "backup-file-open",
+    group: "backups",
+    title: "Open a backup file",
+    text: "install -d -m 0700 /root/backup && cd /root/backup &&\n  age -d -o backup.tar FILE &&\n  tar -xf backup.tar && rm backup.tar && ls -l",
+    effect: "changes",
+    note: "FILE is the downloaded file with its whole path, such as /root/redgres-db1-2026-12-25.age. It asks for the password that you chose at the download. When the password is wrong or the file is not complete, it says so and unpacks nothing.",
+  },
+  {
+    id: "backup-file-database",
+    group: "backups",
+    title: "Put a database from a backup file into another PostgreSQL",
+    text: 'pg_restore --no-owner --no-acl -d "host=HOSTNAME user=USER dbname=DATABASE" FILE',
+    effect: "changes",
+    note: "HOSTNAME is the server with the other PostgreSQL. DATABASE is a new, empty database there, and USER is its owner, whose password it asks for. FILE is the file of the database from README.txt, such as postgres-0003.dump.",
+  },
+  {
+    id: "backup-file-redis",
+    group: "backups",
+    title: "Look at the keys in a backup file",
+    text: "cd /root/backup && install -d redis && cp redis.rdb redis/dump.rdb &&\n  docker run -d --rm --name redgres-backup-redis --network none -v /root/backup/redis:/data redis:8.8.2 &&\n  sleep 3 && docker exec -it redgres-backup-redis redis-cli",
+    effect: "changes",
+    note: "SCAN 0 lists the first keys, and exit leaves. Then “docker stop redgres-backup-redis” ends this second Redis and removes it.",
+  },
+  {
+    id: "backup-file-delete",
+    group: "backups",
+    title: "Delete the opened backup file",
+    text: "cd / && rm -r /root/backup",
+    effect: "changes",
+    note: "What it held is no longer locked, and there are passwords in it. The downloaded file stays.",
+  },
+
   /* ----------------------------------------------------------- Restore */
   {
-    id: "restore-choose",
+    id: "restore-everything",
     group: "restore",
-    title: "Choose the newest set",
+    title: "Restore everything from a backup file",
+    text: "/opt/redgres/current/redgres restore",
+    effect: "changes",
+    overSsh: true,
+    note: "Works on a new server without databases. It asks for the password of the file, shows what is in it, and asks before it begins. If you copied the file here yourself, put its name behind the command. While a restore runs, the same command shows it again.",
+  },
+  {
+    id: "rows-name",
+    group: "restore",
+    title: "Name the copy, the database and their user",
+    text: "FROM=COPY\nTO=DATABASE\nROLE=PROJECT_USER\nread -rsp 'Password of this user: ' PGPASSWORD; export PGPASSWORD; echo",
+    note: "COPY is the name of the copy, such as shop_from_20261225. DATABASE is the one in use, and PROJECT_USER is the user of both. Only remembers this for the commands that follow, so run them all in the same shell.",
+  },
+  {
+    id: "rows-count",
+    group: "restore",
+    title: "Count the rows in the copy and in the database",
+    text: 'TABLE=NAME\nfor DB in "$FROM" "$TO"; do\n  psql -X -P pager=off -h 127.0.0.1 -U "$ROLE" -d "$DB" -c "SELECT current_database(), count(*) FROM $TABLE"\ndone',
+    note: "NAME is the name of the table, such as public.orders.",
+  },
+  {
+    id: "rows-take-back",
+    group: "restore",
+    title: "Take back the rows that are missing",
+    text: 'pg_dump -h 127.0.0.1 -U "$ROLE" --data-only --rows-per-insert=500 --on-conflict-do-nothing --table="$TABLE" "$FROM" |\n  grep -v \'^SELECT pg_catalog.setval(\' |\n  psql -X -q -o /dev/null -h 127.0.0.1 -U "$ROLE" -d "$TO" -v ON_ERROR_STOP=1 --single-transaction',
+    effect: "changes",
+    note: "Adds the rows of the copy whose key the database does not have. What is there stays as it is, so it can run again after an error. No message means that it worked.",
+  },
+
+  /* --------------------------------------------------- Restore by hand */
+  {
+    id: "restore-choose",
+    group: "by-hand",
+    title: "Choose the newest backup",
     text: "BACKUPS=/var/lib/redgres/backups\nID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[\"backup_set_id\"])' \"$BACKUPS/current.json\")\nSET=$BACKUPS/sets/$ID\nPG=/usr/lib/postgresql/$(pg_lsclusters --no-header | awk '$2 == \"main\" { print $1; exit }')/bin\nexport PGOPTIONS='-c role=none -c local_preload_libraries= -c default_transaction_read_only=off -c statement_timeout=0 -c lock_timeout=0 -c transaction_timeout=0 -c idle_session_timeout=0 -c idle_in_transaction_session_timeout=0'\necho \"$SET\"",
-    note: "Only remembers where things are, for the commands that follow. Run them all in the same shell. For an older set, change SET.",
+    note: "Only remembers where things are, for the commands that follow. SET is the folder of the backup. Run them all in the same shell. For an older backup, change SET.",
   },
   {
     id: "restore-check",
-    group: "restore",
+    group: "by-hand",
     title: "Check that the files are whole",
     text: "(cd \"$SET\" && python3 -c 'import json\nfor a in json.load(open(\"manifest.json\"))[\"artifacts\"]: print(a[\"sha256\"] + \"  \" + a[\"path\"])' | sha256sum -c)",
-    note: "Every line must end in OK. SET comes from “Choose the newest set”.",
+    note: "Every line must end in OK. SET comes from “Choose the newest backup”.",
   },
   {
     id: "restore-contents",
-    group: "restore",
+    group: "by-hand",
     title: "Show which file holds which database",
     text: "python3 -c 'import json,sys\nm = json.load(open(sys.argv[1]))\nprint(m[\"completed_at\"], \"restore test:\", m[\"restore\"][\"outcome\"])\nfor a in m[\"artifacts\"]: print(a[\"path\"], a[\"kind\"], a[\"name\"])' \"$SET/manifest.json\"",
-    note: "SET comes from “Choose the newest set”.",
+    note: "SET comes from “Choose the newest backup”.",
   },
   {
     id: "restore-name",
-    group: "restore",
+    group: "by-hand",
     title: "Name the database and its file",
     text: "DB=DATABASE\nDUMP=$SET/FILE\nsql() { runuser -u postgres -- \"$PG/psql\" -X -v ON_ERROR_STOP=1 \"$@\"; }\ncd /",
     note: "DATABASE is the name of the database. FILE is its file from the list before, such as postgres-0003.dump.",
   },
   {
     id: "restore-move-aside",
-    group: "restore",
+    group: "by-hand",
     title: "Put the damaged database aside",
     text: "sql -v db=\"$DB\" <<'SQL'\nALTER DATABASE :\"db\" ALLOW_CONNECTIONS false;\nSELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = :'db';\nSELECT :'db' || '_before_restore' AS old \\gset\nALTER DATABASE :\"db\" RENAME TO :\"old\";\nSQL",
     effect: "stops",
@@ -714,7 +790,7 @@ const debianCommands: readonly ServerCommand[] = [
   },
   {
     id: "restore-database",
-    group: "restore",
+    group: "by-hand",
     title: "Restore the database",
     text: 'runuser -u postgres -- "$PG/pg_restore" --create --exit-on-error --dbname=template1 <"$DUMP"',
     effect: "changes",
@@ -722,7 +798,7 @@ const debianCommands: readonly ServerCommand[] = [
   },
   {
     id: "restore-role",
-    group: "restore",
+    group: "by-hand",
     title: "Bring back a missing user",
     text: 'ROLE=PROJECT_USER\ngrep -E "^((CREATE|ALTER) ROLE $ROLE[ ;]|GRANT ($ROLE TO |[^ ]+ TO $ROLE[ ;]))" "$SET/postgres-globals.sql" | sql -q\nsql -v db="$DB" <<<\'DROP DATABASE IF EXISTS :"db";\'',
     effect: "changes",
@@ -730,7 +806,7 @@ const debianCommands: readonly ServerCommand[] = [
   },
   {
     id: "restore-delete-old",
-    group: "restore",
+    group: "by-hand",
     title: "Delete the damaged database",
     text: "sql -v db=\"${DB}_before_restore\" <<<'DROP DATABASE :\"db\";'",
     effect: "changes",
@@ -738,15 +814,15 @@ const debianCommands: readonly ServerCommand[] = [
   },
   {
     id: "restore-redis-prepare",
-    group: "restore",
-    title: "Put the Redis files of the set in place",
+    group: "by-hand",
+    title: "Put the Redis files of the backup in place",
     text: "COMPOSE=\"docker compose -f /etc/redgres/redis-compose.yml\"\nDATA=/var/lib/redgres/redis/data\n$COMPOSE down\nmv \"$DATA\" \"$DATA.before-restore\"\ninstall -d -o 999 -g 999 -m 0750 \"$DATA\"\ninstall -o 999 -g 999 -m 0600 \"$SET/redis.rdb\" \"$DATA/dump.rdb\"\n{ grep '^user default ' \"$DATA.before-restore/users.acl\"\n  sed '/^user default /d' \"$SET/redis-users.acl\"; } |\n  install -o 999 -g 999 -m 0600 /dev/stdin \"$DATA/users.acl\"",
     effect: "stops",
     note: "Redis stops until you have done the next two commands. The present data is kept in data.before-restore.",
   },
   {
     id: "restore-redis-load",
-    group: "restore",
+    group: "by-hand",
     title: "Load the Redis data",
     text: "$COMPOSE run --rm --detach --name redgres-redis-load redis redis-server --dir /data --appendonly no --save ''\nload() { docker exec redgres-redis-load redis-cli \"$@\"; }\nuntil load INFO persistence | grep -q '^loading:0'; do sleep 1; done\nload DBSIZE\nload CONFIG SET appendonly yes\nuntil load INFO persistence | grep -q '^aof_rewrite_in_progress:0' &&\n      load INFO persistence | grep -q '^aof_rewrite_scheduled:0'; do sleep 1; done\nload INFO persistence | grep '^aof_last_bgrewrite_status:ok'",
     effect: "changes",
@@ -754,7 +830,7 @@ const debianCommands: readonly ServerCommand[] = [
   },
   {
     id: "restore-redis-start",
-    group: "restore",
+    group: "by-hand",
     title: "Start Redis with the restored data",
     text: "docker stop redgres-redis-load\n$COMPOSE up --detach",
     effect: "changes",
@@ -762,7 +838,7 @@ const debianCommands: readonly ServerCommand[] = [
   },
   {
     id: "restore-console",
-    group: "restore",
+    group: "by-hand",
     title: "Restore the state of the console",
     text: 'DB_FILE=/var/lib/redgres/redgres.db\nsystemctl stop redgres\nfor f in "$DB_FILE" "$DB_FILE-wal" "$DB_FILE-shm"; do [ ! -e "$f" ] || mv "$f" "$f.before-restore"; done\ninstall -o redgres -g redgres -m 0600 "$SET/redgres.sqlite" "$DB_FILE"\nsystemctl start redgres',
     effect: "stops",
