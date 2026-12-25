@@ -54,7 +54,13 @@ func (s *server) bringRole(ctx context.Context, in *backupwork.Inventory, made m
 			saved = row.Password
 		}
 	}
-	if _, err := secrets.Decrypt(vaultKey, saved); role.Login && (saved != "" && err != nil || saved == "" && role.Verifier == "") {
+	known, err := secrets.Decrypt(vaultKey, saved)
+	if role.Login && err == nil && role.Verifier == "" { // it was not kept as SCRAM
+		if role.Verifier, err = verifierOf(string(known)); err != nil {
+			return false, nil, err
+		}
+	}
+	if role.Login && (saved != "" && err != nil || saved == "" && role.Verifier == "") {
 		password, err := postgresadmin.GeneratePassword()
 		if err != nil {
 			return false, nil, err

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io/fs"
 	"path"
@@ -98,6 +99,15 @@ func loadMigrations(sources fs.FS) ([]migration, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Version < out[j].Version })
 	return out, nil
+}
+
+// Newest is the last version of the schema in sources.
+func Newest(sources fs.FS) (int, error) {
+	known, err := loadMigrations(sources)
+	if err != nil || len(known) == 0 {
+		return 0, errors.Join(err, errors.New("no migrations found"))
+	}
+	return known[len(known)-1].Version, nil
 }
 
 func loadApplied(db *sql.DB) (map[int]appliedMigration, error) {

@@ -103,6 +103,12 @@ func (j *restoreJob) restore(ctx context.Context, req backupwork.Request) error 
 		return err
 	}
 	defer backup.close()
+	return j.restoreFrom(ctx, req, backup, nil)
+}
+
+// restoreFrom does it with a backup that is open. approved are the extensions that only
+// a superuser can make and that root said yes to.
+func (j *restoreJob) restoreFrom(ctx context.Context, req backupwork.Request, backup *chosen, approved []backupwork.Extension) error {
 	j.run.BackupAt = backup.madeAt
 	file, known, err := backup.dumpOf(req.Database)
 	if err != nil {
@@ -120,7 +126,7 @@ func (j *restoreJob) restore(ctx context.Context, req backupwork.Request) error 
 	case req.Way == backupwork.Back && known == nil:
 		return failedf(backupwork.FailedUnsupported, "the backup does not say what %q was like", req.Database)
 	case req.Way == backupwork.Back:
-		p = &piece{Database: *known}
+		p = &piece{Database: *known, approved: approved}
 	case live == nil:
 		return failedf(backupwork.FailedMissing, "%q does not exist any more", req.Database)
 	case j.keptOf(backupwork.WhatDatabase, req.Database) >= backupwork.MaxKept:
@@ -166,18 +172,11 @@ func (j *restoreJob) restore(ctx context.Context, req backupwork.Request) error 
 
 // owner makes sure that the role of a deleted database is there.
 func (j *restoreJob) owner(ctx context.Context, in *backupwork.Inventory, name string, groups bool) ([]backupwork.Left, error) {
-	if j.policy.OwnerDenied(name) || name == adminRole {
-		return nil, failedf(backupwork.FailedNotAllowed, "%q cannot own a project", name)
-	}
-	there, err := roleExists(ctx, j.server.admin, name)
-	if err != nil {
+	if err := j.mayOwn(ctx, name); err != nil {
 		return nil, err
 	}
-	if there {
-		ours, err := j.server.ours(ctx, name)
-		if err == nil && !ours {
-			err = failedf(backupwork.FailedNotAllowed, "the role %q exists and does not belong to Redgres", name)
-		}
+	there, err := roleExists(ctx, j.server.admin, name)
+	if err != nil || there {
 		return nil, err
 	}
 	i := slices.IndexFunc(in.Roles, func(r backupwork.Role) bool { return r.Name == name })
@@ -231,6 +230,13 @@ func (j *restoreJob) bring(ctx context.Context, p *piece, size int64, room room)
 }
 
 func (j *restoreJob) leaveOut(left []backupwork.Left) {
+	if j.all != nil {
+		j.leave(j.run.Name, left)
+		if err := j.all.keep(j); err != nil {
+			j.log.Error("what was left out may not be named", "error", err)
+		}
+		return
+	}
 	j.run.LeftCount = len(left)
 	j.run.LeftOut = left[:min(len(left), backupwork.MaxLeft)]
 }

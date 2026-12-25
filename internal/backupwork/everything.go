@@ -22,6 +22,9 @@ const (
 	// OrderFile is what root decided. The job begins when it is there, and removes it
 	// when it is at an end.
 	OrderFile = EverythingDir + "/order.json"
+	// StopOrderFile ends an order that is under way: root writes its ID into it. The job
+	// looks once a second, takes back what it has made, and removes the file.
+	StopOrderFile = EverythingDir + "/stop"
 
 	// EverythingLife is how long the opened files stay after the end, so that a
 	// database that could not come back can be added.
@@ -43,6 +46,9 @@ type Order struct {
 	Only []string `json:"only,omitempty"`
 	// Skip names the databases that root was told cannot come back here.
 	Skip []string `json:"skip,omitempty"`
+	// Extensions are those that only a superuser can make and that root said yes to
+	// after it saw their names, see PlannedDatabase.Approve.
+	Extensions []string `json:"extensions,omitempty"`
 	// Owner is the account of the old server when its password was typed and fits, with
 	// the hash of the password as the file has it. Without it the new server gets no
 	// account, and the command makes a setup link at the end.
@@ -62,7 +68,7 @@ func (o Order) Validate() error {
 		(o.Owner != nil && (o.Owner.Name == "" || o.Owner.Hash == "")) {
 		return ErrInvalid
 	}
-	for _, name := range slices.Concat(o.Only, o.Skip) {
+	for _, name := range slices.Concat(o.Only, o.Skip, o.Extensions) {
 		if !ValidName(name) {
 			return ErrInvalid
 		}
@@ -104,8 +110,13 @@ type Plan struct {
 	OldOwner     string `json:"old_owner,omitempty"`
 	PresentOwner string `json:"present_owner,omitempty"`
 
+	// NeedBytes and FreeBytes are on the disk, and with FailedMemory in Redis.
 	NeedBytes int64 `json:"need_bytes"`
 	FreeBytes int64 `json:"free_bytes"`
+
+	// Restored says that these files were restored on this server already. Then only an
+	// order with Only is possible, and databases that are here have FailedName.
+	Restored bool `json:"restored,omitempty"`
 
 	// Refused says why nothing can be restored here: a Failed constant, with a name in
 	// Detail. Then the rest of the plan is only for showing.
@@ -126,6 +137,10 @@ type PlannedDatabase struct {
 	// Detail. The others are restored without it.
 	Failed string `json:"failed,omitempty"`
 	Detail string `json:"detail,omitempty"`
+	// Approve names its extensions that only a superuser can make here. The code of such
+	// a one can do anything on this server, so root is asked about each name. Without a
+	// yes in Order.Extensions the database does not come back.
+	Approve []string `json:"approve,omitempty"`
 	// Untested says that its dump did not pass the restore test on the old server.
 	Untested bool `json:"untested,omitempty"`
 }
