@@ -172,6 +172,8 @@ func run(args []string) error {
 	go api.KeepAccessAudited(ctx)
 	go api.KeepServerHistory(ctx)
 	go api.WatchServerCare(ctx)
+	watched := make(chan struct{})
+	go func() { api.WatchBackups(ctx); close(watched) }()
 	startToolGates(cfg, api.ToolStore(), api.ConsoleOrigin(), log)
 
 	srv := &http.Server{
@@ -227,7 +229,9 @@ func run(args []string) error {
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		if err := srv.Shutdown(shutdownCtx); err != nil {
+		err := srv.Shutdown(shutdownCtx)
+		<-watched // it removes a backup file that is half opened
+		if err != nil {
 			return err
 		}
 		log.Info("shutdown complete")

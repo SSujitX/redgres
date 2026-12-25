@@ -157,6 +157,7 @@ case "${me}" in
         ;;
       is-enabled) [[ -e "${R}/enabled/${unit}" ]] || exit 1 ;;
       is-active) [[ -e "${R}/active/${unit}" ]] || exit 3 ;;
+      start) [[ ! -e "${R}/on-start" ]] || bash "${R}/on-start" ;;
     esac
     ;;
   id | getent)
@@ -217,11 +218,14 @@ new_host() {
     echo secret >"${R}/var/lib/redgres/secrets/${name}"
   done
   echo db >"${R}/var/lib/redgres/redgres.db"
-  for name in redgres.service cloudflared-redgres.service cloudflared-redgres.path redgres-tls-issue.path redgres-bootstrap-ufw-remove.path redgres-backup.service redgres-backup.timer redgres-terminal.socket redgres-terminal.service redgres-logs.socket redgres-logs@.service redgres-logs-tidy.service redgres-logs-tidy.timer redgres-logs-tidy.path redgres-care.service redgres-care.timer redgres-care.path redgres-access.path redgres-access.timer redgres-access.service redgres-access-again.service; do
+  for name in redgres.service cloudflared-redgres.service cloudflared-redgres.path redgres-tls-issue.path redgres-bootstrap-ufw-remove.path redgres-backup.service redgres-backup.timer redgres-backup.path redgres-restore.path redgres-restore.service redgres-terminal.socket redgres-terminal.service redgres-logs.socket redgres-logs@.service redgres-logs-tidy.service redgres-logs-tidy.timer redgres-logs-tidy.path redgres-care.service redgres-care.timer redgres-care.path redgres-access.path redgres-access.timer redgres-access.service redgres-access-again.service; do
     : >"${R}/etc/systemd/system/${name}"
   done
   mkdir -p "${R}/var/lib/redgres-terminal" "${R}/var/lib/redgres-care"
   echo '{}' | tee "${R}/var/lib/redgres-care/state.json" >"${R}/var/lib/redgres/server-care.request"
+  mkdir -p "${R}/var/lib/redgres-backup/private" "${R}/var/lib/redgres/"{incoming,opened/0123456789abcdef0123456789abcdef}
+  echo '{"id":"0123456789abcdef0123456789abcdef","started_at":"x","ended_at":"y"}' >"${R}/var/lib/redgres-backup/restore.json"
+  touch "${R}/var/lib/redgres/"{backup.request,restore.request,backup.stop} "${R}/var/lib/redgres/opened/0123456789abcdef0123456789abcdef/vault-key"
   mkdir -p "${R}/var/lib/redgres-access"
   echo '{"open":false}' >"${R}/var/lib/redgres-access/postgres.result"
   : >"${R}/var/lib/redgres/postgres-access.request"

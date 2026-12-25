@@ -156,7 +156,7 @@ type source struct {
 
 var sources = []source{
 	{id: "redgres", units: []string{"redgres.service"}, ownJournal: true},
-	{id: "backup", units: []string{"redgres-backup.service"}},
+	{id: "backup", units: []string{"redgres-backup.service", "redgres-restore.service"}},
 	{id: "terminal", units: []string{"redgres-terminal.service"}},
 	{id: "tunnel", units: []string{"cloudflared-redgres.service"}},
 	{id: "certificates", units: []string{"redgres-tls-issue.service", "certbot.service"},

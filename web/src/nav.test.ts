@@ -19,7 +19,7 @@ describe("visibleNavEntries", () => {
       ["Overview", ["Overview"]],
       ["PostgreSQL", ["Databases", "Security overview", "pgAdmin"]],
       ["Redis", ["Keys", "ACL users", "Permission presets", "Redis Insight"]],
-      ["Server", ["Live stats", "Health and backups", "Updates and clean-up", "Logs", "Audit", "Terminal", "Domain & Network"]],
+      ["Server", ["Live stats", "Backups", "Updates and clean-up", "Logs", "Audit", "Terminal", "Domain & Network"]],
       ["API and MCP", ["API and MCP"]],
       ["Settings", ["Settings"]],
       ["Documentation", ["Documentation"]],
@@ -52,7 +52,7 @@ describe("treeOf", () => {
     ["postgres-create", "postgres"],
     ["pgadmin", "postgres"],
     ["redis-insight", "redis"],
-    ["system", "server"],
+    ["backups", "server"],
     ["domain", "server"],
     ["overview", null],
     ["api-reference", null],
@@ -69,8 +69,8 @@ describe("filterNav", () => {
     ["api key", ["api-keys"]],
     ["new key", ["api-keys"]],
     ["token", ["api-keys"]],
-    ["backup", ["system"]],
-    ["system", ["stats", "system"]],
+    ["backup", ["backups"]],
+    ["restore", ["backups"]],
     ["pgadmin", ["pgadmin"]],
     ["insight", ["redis-insight"]],
     ["expert tools", ["pgadmin", "redis-insight"]],
@@ -86,7 +86,7 @@ describe("filterNav", () => {
   });
 
   it("finds all pages of a group by its name", () => {
-    expect(filterNav("server").map((entry) => entry.id)).toEqual(["stats", "system", "updates", "logs", "audit", "terminal", "domain"]);
+    expect(filterNav("server").map((entry) => entry.id)).toEqual(["stats", "backups", "updates", "logs", "audit", "terminal", "domain"]);
   });
 
   it("finds where to let another computer connect", () => {

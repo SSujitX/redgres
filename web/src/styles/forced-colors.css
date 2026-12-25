@@ -46,7 +46,6 @@
 
   /* What would be a card or a bar without a line around it. */
   :is(.form-warning, .form-error, .success-note):not(.form-actions > *),
-  .storage-bar,
   .owner-initial {
     outline: 1px solid;
   }
@@ -56,11 +55,6 @@
   .owner-dropdown,
   .nav-drawer {
     outline: 1px solid CanvasText;
-  }
-
-  .storage-bar > span {
-    background: CanvasText;
-    forced-color-adjust: none;
   }
 
   .switch {

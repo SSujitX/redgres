@@ -262,7 +262,7 @@ test.describe("live stats", () => {
           expect(same(await edges(page.locator(".timeline-ruler, .track-plot"))), label).toBe(1);
           expect(same(await edges(page.locator(".track-reading"))), label).toBe(1);
           const cut = await page
-            .locator(".track-reading *, .service-use :is(th, td), .disks *, .this-server *")
+            .locator(".track-reading *, .service-use :is(th, td), .disks :not(.link-button), .this-server *")
             .evaluateAll((items) => items.filter((item) => item.scrollWidth > item.clientWidth + 1 && getComputedStyle(item).display !== "inline").map((item) => item.className || item.textContent));
           expect(cut, label).toEqual([]);
         }

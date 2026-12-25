@@ -137,12 +137,12 @@ export type Problem = {
 
 export type Disk = Stats["disks"][number];
 
-export function freeShare(disk: Disk): number {
+export function freeShare(disk: Pick<Disk, "free_bytes" | "total_bytes">): number {
   return Math.max(0, disk.free_bytes) / disk.total_bytes;
 }
 
 /** The disk of the system has no name that would help. */
-export function diskName(disk: Disk): string {
+export function diskName(disk: Pick<Disk, "mount">): string {
   return disk.mount === "/" ? "Disk" : displayText(disk.mount);
 }
 

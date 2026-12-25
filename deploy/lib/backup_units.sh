@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Daily backup units (OPS-004 Partial). Full-stack hosts only: PostgreSQL and the
-# redgres-redis container must run here. Never touches existing backup sets.
+# The units behind backups and restores (OPS-004 Partial, ADR-025). Full-stack hosts
+# only: PostgreSQL and the redgres-redis container must run here. Never touches
+# existing backups, nor what the jobs wrote down in /var/lib/redgres-backup.
 # Needs common.sh, platform.sh, mutate.sh and app_install.sh to be sourced first.
 set -euo pipefail
 
@@ -93,6 +94,10 @@ redgres_install_backup_units() {
 redgres_sync_backup_units() {
   local binary="$1" usage dest_sys
   usage="$("${binary}" help 2>&1 || true)"
+  # First, because what is left of its path units would start a version that does not
+  # take their requests again and again.
+  redgres_sync_restore_units "${usage}" ||
+    redgres_log 'backups and restores that the console asks for: NOT set up. Run upgrade.sh with --repair to try again'
   if [[ "${usage}" == *'backup run'* ]]; then
     redgres_install_backup_units
     return
@@ -105,4 +110,60 @@ redgres_sync_backup_units() {
   fi
   /usr/bin/rm -f "${dest_sys}/redgres-backup.timer" "${dest_sys}/redgres-backup.service"
   systemctl daemon-reload >/dev/null 2>&1 || true
+}
+
+# ARGS: USAGE. The path units start a backup or a restore when the console asks for
+# one, and the restore job starts with the server to finish what was cut off. Each one
+# stays off when the owner disabled it.
+redgres_sync_restore_units() {
+  local usage="$1" src dest_sys unit new=1 failed=0 off=''
+  src="$(redgres_domain_unit_src)"
+  dest_sys="$(redgres_systemd_unit_dir)"
+  if [[ "${usage}" != *'backup restore-job'* ]]; then
+    [[ -f "${dest_sys}/redgres-restore.service" || -f "${dest_sys}/redgres-restore.path" || -f "${dest_sys}/redgres-backup.path" ]] || return 0
+    if command -v systemctl >/dev/null 2>&1; then
+      systemctl disable --now redgres-backup.path redgres-restore.path >/dev/null 2>&1 || true
+      # redgres_finish_restore came first, so at most it waits for this run to end.
+      systemctl disable --now redgres-restore.service >/dev/null 2>&1 || true
+    fi
+    /usr/bin/rm -f "${dest_sys:?}"/redgres-{backup.path,restore.path,restore.service}
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    redgres_log 'restores and "Back up now" in the console: OFF, because this version does not have them. Updating brings them back. What restores left beside is still there'
+    return 0
+  fi
+  redgres_backup_host_supported || return 0
+  redgres_ensure_restore_account || return 1
+  [[ ! -f "${dest_sys}/redgres-restore.service" ]] || new=0
+  for unit in redgres-restore.service redgres-backup.path redgres-restore.path; do
+    if [[ -f "${dest_sys}/${unit}" ]] && ! systemctl is-enabled --quiet "${unit}" 2>/dev/null; then
+      off+=" ${unit}"
+    fi
+  done
+  # redgres-backup.service too, which has to know that it can be started any time.
+  for unit in redgres-backup.service redgres-restore.service redgres-backup.path redgres-restore.path; do
+    redgres_install_file "${src}/${unit}" "${dest_sys}/${unit}" 0644 || return 1
+  done
+  command -v systemctl >/dev/null 2>&1 || return 0
+  systemctl daemon-reload || return 1
+  for unit in redgres-restore.service redgres-backup.path redgres-restore.path; do
+    if [[ " ${off} " == *" ${unit} "* ]]; then
+      redgres_log "backups and restores in the console: ${unit} left OFF, because it was disabled on this host. Turn it on: systemctl enable --now ${unit}"
+      continue
+    fi
+    if [[ "${unit}" == *.service ]]; then
+      systemctl enable "${unit}" >/dev/null 2>&1 && continue
+    else
+      redgres_start_trigger "${unit}" && continue
+    fi
+    # Without this file the next run tries again instead of taking it for an owner's
+    # choice.
+    /usr/bin/rm -f "${dest_sys:?}/${unit}"
+    failed=1
+  done
+  [[ "${failed}" -eq 0 ]] || return 1
+  if [[ "${off}" != *redgres-restore.service* ]]; then
+    # Finishes what an update found cut off, and otherwise ends at once.
+    systemctl start --no-block redgres-restore.service >/dev/null 2>&1 || true
+  fi
+  [[ "${new}" -eq 0 ]] || redgres_log 'restores and "Back up now" in the console: on (redgres-restore.path and redgres-backup.path)'
 }

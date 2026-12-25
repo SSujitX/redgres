@@ -1,0 +1,71 @@
+[Unit]
+Description=Bring back what is in a backup, when the Redgres console or root asks for it
+Documentation=https://github.com/SSujitX/redgres
+# Not redgres.service: a restore of everything starts it again, also when it is told
+# to stop, and systemd would let that start wait until this unit has stopped.
+After=network-online.target postgresql.service postgresql-17.service postgresql-18.service pgbouncer.service docker.service
+Wants=network-online.target
+# As in redgres-backup.service, also why there is no Condition.
+StartLimitIntervalSec=0
+
+[Service]
+# Not oneshot: the start of the server would wait until the restore is done.
+Type=exec
+# Runs as root. Do not write User=root, for the reason in redgres-backup.service.
+UMask=0077
+# See redgres-backup.service for this line, and do not add EnvironmentFile.
+Environment=REDGRES_ENVIRONMENT=production
+ExecStart=/opt/redgres/current/redgres backup restore-job
+StateDirectory=redgres-backup
+StateDirectoryMode=0755
+SyslogLevel=notice
+LogLevelMax=notice
+LogRateLimitIntervalSec=10min
+LogRateLimitBurst=200
+
+# After a kill it comes back, and finishes or cleans up what was cut off.
+Restart=on-abnormal
+RestartSec=5s
+# Only the job is told to stop. It ends its programs itself and then takes back what
+# is half done, so they must not be gone before it knows.
+KillMode=mixed
+TimeoutStopSec=5min
+# When memory runs short, the applications of the owner come first. A program of the
+# restore that is killed for that is a restore that failed, not a job that is gone.
+OOMScoreAdjust=500
+OOMPolicy=continue
+
+Nice=5
+CPUWeight=50
+IOWeight=50
+TasksMax=1024
+
+# The same rights as redgres-backup.service, and for the same reasons: the restore
+# runs behind the same walls as its test.
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_KILL CAP_SETGID CAP_SETUID CAP_SYS_ADMIN
+NoNewPrivileges=true
+ProtectSystem=strict
+# A restore of everything writes the vault key, and the settings of Redis when the
+# file needs the newer one.
+ReadWritePaths=/var/lib/redgres -/etc/redgres
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+LockPersonality=true
+RestrictNamespaces=mnt pid net ipc
+RestrictRealtime=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service @mount
+SystemCallErrorNumber=EPERM
+
+[Install]
+# At every start of the server: a power cut can have ended a restore halfway.
+WantedBy=multi-user.target

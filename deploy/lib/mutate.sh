@@ -65,6 +65,8 @@ redgres_pgbouncer_ini() { # USERLIST [OPEN]
     listen='*'
     auth=$'hba\nauth_hba_file = /etc/pgbouncer/redgres-hba.conf'
   fi
+  # server_login_retry: without it every short outage of PostgreSQL is one of 15 seconds
+  # for applications, because PgBouncer keeps a failed login that long.
   cat <<EOF
 [databases]
 * = host=127.0.0.1 port=5432
@@ -85,6 +87,7 @@ pool_mode = transaction
 max_client_conn = 200
 default_pool_size = 20
 ignore_startup_parameters = extra_float_digits
+server_login_retry = 1
 server_tls_sslmode = require
 client_tls_sslmode = require
 client_tls_cert_file = $(redgres_snakeoil_cert)
@@ -1589,6 +1592,7 @@ redgres_look_at_server() {
   else
     printf '\n  Looking at this server\n'
   fi
+  redgres_refuse_while_restoring
   redgres_refuse_foreign_postgres
   pgbouncer_mode="${pgbouncer_mode:-fresh}" redgres_refuse_foreign_pgbouncer
   redgres_docker_preflight
@@ -1726,7 +1730,7 @@ redgres_live_system_update() {
 }
 
 redgres_live_packages() {
-  local pkg tool upto=36
+  local pkg tool packages upto=36
   tool="$(redgres_package_tool) failed"
   redgres_step packages
   redgres_journal_stage packages
@@ -1741,10 +1745,13 @@ redgres_live_packages() {
   redgres_enable_postgres_repository || redgres_die 'the repository of the PostgreSQL project could not be set up'
   redgres_part 28 'package lists'
   redgres_package_refresh || redgres_die "$(redgres_package_refresh_command) failed"
-  for pkg in $(redgres_postgres_packages "${postgres_version}" | /usr/bin/tac); do
+  packages="$(redgres_postgres_packages "${postgres_version}")"
+  for pkg in $(/usr/bin/tac <<<"${packages}"); do
+    # The server comes last and takes longest.
+    [[ "${pkg}" != "${packages%%$'\n'*}" ]] || upto=56
     redgres_part "${upto}"
     redgres_package_install "${pkg}" || redgres_die "${tool}"
-    upto=56
+    upto=40
   done
   redgres_part 93
   redgres_install_docker_packages || redgres_die "${tool}"

@@ -209,13 +209,23 @@ redgres_install_base_packages() {
 
 # --- PostgreSQL and PgBouncer ---
 
-# The server first. ARGS: MAJOR
+# The server first. On Debian it brings the extensions along that AlmaLinux has in
+# contrib, such as pg_trgm. ARGS: MAJOR
 redgres_postgres_packages() {
   if redgres_is_rhel; then
-    printf '%s\n' "postgresql$1-server" "postgresql$1"
+    printf '%s\n' "postgresql$1-server" "postgresql$1-contrib" "postgresql$1"
   else
     printf '%s\n' "postgresql-$1" "postgresql-client-$1"
   fi
+}
+
+# For an update: a backup whose databases use such an extension can only come back
+# where it is installed.
+redgres_ensure_postgres_extensions() {
+  local major
+  redgres_is_rhel || return 0
+  major="$(/usr/bin/sed -n 's#^postgres_cluster=\([0-9]*\)/main$#\1#p' "${REDGRES_ETC_DIR:-/etc/redgres}/tls-targets" 2>/dev/null || true)"
+  [[ -z "${major}" ]] || redgres_rhel_add_contrib "${major}"
 }
 
 # The repository of the PostgreSQL project. No package may start a cluster of its own.

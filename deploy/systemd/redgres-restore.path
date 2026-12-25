@@ -1,0 +1,13 @@
+[Unit]
+Description=Start a restore when the Redgres console asks for one
+Documentation=https://github.com/SSujitX/redgres
+
+[Path]
+# As in redgres-backup.path.
+PathExists=/var/lib/redgres/restore.request
+Unit=redgres-restore.service
+TriggerLimitIntervalSec=1min
+TriggerLimitBurst=30
+
+[Install]
+WantedBy=multi-user.target redgres-logs-tidy.service

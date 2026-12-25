@@ -9,8 +9,6 @@ export type HealthView = {
   components: StatusComponent[] | null;
   error: string;
   loading: boolean;
-  /** How often there was an answer, or none. */
-  answers: number;
   state: HealthState;
 };
 
@@ -37,7 +35,7 @@ function stateOf(components: StatusComponent[]): HealthState {
  * back, when the server falls silent or answers again, and when the window comes back into view.
  */
 export class HealthReader {
-  private view: HealthView = { components: null, error: "", loading: true, answers: 0, state: "loading" };
+  private view: HealthView = { components: null, error: "", loading: true, state: "loading" };
   private readonly listeners = new Set<() => void>();
   private request: { controller: AbortController; byOwner: boolean } | null = null;
   private timer = 0;
@@ -137,13 +135,12 @@ export class HealthReader {
     this.request = null;
     this.answeredAt = Date.now();
     this.reached = result !== null && isAnswer(result);
-    const next = { loading: false, answers: this.view.answers + 1 };
     if (result?.status === 200 && isStatusPayload(result.body)) {
       const { components } = result.body;
-      this.set({ ...next, components, error: "", state: stateOf(components) });
+      this.set({ loading: false, components, error: "", state: stateOf(components) });
     } else {
       const error = loadMessage(result, "it is not known what is running");
-      this.set({ ...next, components: null, error, state: "unavailable" });
+      this.set({ loading: false, components: null, error, state: "unavailable" });
     }
     this.askAgainLater();
   }

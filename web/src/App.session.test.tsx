@@ -1,6 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { backups } from "../e2e/backups-data";
 import App from "./App";
+import { fileSender } from "./features/backups/fileSender";
+import { fileTaker } from "./features/backups/fileTaker";
 
 type Handler = (url: string, init?: RequestInit) => Response | Promise<Response> | undefined;
 
@@ -156,6 +159,33 @@ describe("session", () => {
     expect(screen.queryByText("You signed out in another tab.")).not.toBeInTheDocument();
   });
 
+  it("lets go of a backup file, its passwords and the download when the session ends", async () => {
+    let gone = false;
+    let pieces = 0;
+    stubServer((url, init) => {
+      if (init?.method === "PUT") {
+        pieces += 1;
+        return json(503, { error: { code: "dependency_unavailable", message: "Not now" } });
+      }
+      return gone && url === "/api/v1/session" ? unauthorized() : undefined;
+    });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    render(<App />);
+    await screen.findByRole("navigation", { name: "Primary" });
+    act(() => {
+      fileSender.send({ id: "f".repeat(32) }, new File(["0123456789"], "x.age"), "password of the file", "owner pw", csrf);
+      void fileTaker.take(backups[0], { ticket: "t", name: "x.age" }, null);
+    });
+    await waitFor(() => expect(pieces).toBe(1));
+    expect(fileTaker.snapshot()).not.toBeNull();
+    gone = true;
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(await screen.findByText(expired)).toBeInTheDocument();
+    expect(fileSender.snapshot()).toEqual({ sending: null, error: null });
+    expect(fileTaker.snapshot()).toBeNull();
+    click.mockRestore();
+  });
+
   it("asks for the session when the tab is seen again, and leaves when it ended", async () => {
     let gone = false;
     stubServer((url) => (gone && url === "/api/v1/session" ? unauthorized() : undefined));
@@ -283,11 +313,19 @@ describe("session", () => {
 
 describe("page addresses", () => {
   it("opens the page named by the address", async () => {
+    window.history.replaceState(null, "", "/backups");
+    stubServer();
+    render(<App />);
+    await waitFor(() => expect(document.title).toBe("Server · Backups \u2014 Redgres"));
+    expect(window.location.pathname).toBe("/backups");
+  });
+
+  it("leads an old link to the page that took its place", async () => {
     window.history.replaceState(null, "", "/system");
     stubServer();
     render(<App />);
-    await waitFor(() => expect(document.title).toBe("Server · Health and backups \u2014 Redgres"));
-    expect(window.location.pathname).toBe("/system");
+    await waitFor(() => expect(document.title).toBe("Server · Backups \u2014 Redgres"));
+    expect(window.location.pathname).toBe("/backups");
   });
 
   it("closes the password dialog when the owner goes back", async () => {
@@ -355,18 +393,16 @@ describe("page addresses", () => {
 });
 
 describe("health and persistence notices", () => {
-  it("updates the header when Health and backups is refreshed", async () => {
+  it("updates the header when Overview is refreshed", async () => {
     let postgres = "ok";
     stubServer((url) => (url === "/api/v1/status" ? json(200, statusBody(postgres)) : undefined));
     render(<App />);
     await screen.findByRole("heading", { name: "Overview" });
-    open("Health and backups");
-    await waitFor(() => expect(document.title).toBe("Server · Health and backups \u2014 Redgres"));
-    await waitFor(() => expect(screen.getAllByLabelText("Health: Healthy. Open Health and backups").length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.getAllByLabelText("Health: Healthy. Open Overview").length).toBeGreaterThan(0));
     postgres = "unavailable";
     fireEvent.click(await screen.findByRole("button", { name: "Refresh" }));
-    await waitFor(() => expect(screen.getAllByLabelText("Health: Degraded. Open Health and backups").length).toBeGreaterThan(0));
-    expect(screen.queryByLabelText("Health: Healthy. Open Health and backups")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByLabelText("Health: Degraded. Open Overview").length).toBeGreaterThan(0));
+    expect(screen.queryByLabelText("Health: Healthy. Open Overview")).not.toBeInTheDocument();
   });
 
   it("warns on Overview when Redis keeps users in memory only", async () => {

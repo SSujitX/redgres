@@ -536,7 +536,7 @@ export function Credentials() {
           The database was not made with Redgres, or its password was never saved here. Rotate makes a new one and saves
           it.
         </Term>
-        <Term name="Not available">Redgres cannot read the vault just now. Look at Health and backups.</Term>
+        <Term name="Not available">Redgres cannot read the vault just now. Look at Overview.</Term>
       </Terms>
       <H2>Redis passwords</H2>
       <p>

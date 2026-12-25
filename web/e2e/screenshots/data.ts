@@ -5,6 +5,7 @@
  * Everything is fixed, so that a second run gives the same pictures.
  */
 import type { Page, WebSocketRoute } from "@playwright/test";
+import { noBackups } from "../backups-data";
 import { calmHistory, calmStats, serverNow, waitingState } from "../server-data";
 
 const KIB = 1024;
@@ -462,6 +463,7 @@ const answers: [RegExp, unknown][] = [
   [/^\/status$/, status],
   [/^\/audit$/, { events, has_more: false, limit: 8, request_id: requestId }],
   [/^\/backup$/, backup],
+  [/^\/backups$/, { ...noBackups, request_id: requestId }],
   [/^\/storage$/, storage],
   [/^\/settings\/changes$/, switches],
   [/^\/postgres\/databases$/, { databases, truncated: false, request_id: requestId }],

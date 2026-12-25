@@ -3,7 +3,9 @@ Description=Back up PostgreSQL, Redis and Redgres state
 Documentation=https://github.com/SSujitX/redgres
 After=network-online.target postgresql.service postgresql-17.service postgresql-18.service docker.service
 Wants=network-online.target
-ConditionPathExists=/etc/redgres/redgres.env
+# The path unit gives up for good when a start is refused. No Condition here either:
+# a start that is skipped leaves the request, and the path unit tries without end.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
@@ -21,6 +23,11 @@ StateDirectoryMode=0755
 # The command has limits of its own, which grow with the databases.
 TimeoutStartSec=infinity
 TimeoutStopSec=2min
+# As in redgres-care.service: the account of the console can start this all the time.
+SyslogLevel=notice
+LogLevelMax=notice
+LogRateLimitIntervalSec=10min
+LogRateLimitBurst=200
 
 Nice=10
 IOSchedulingClass=best-effort

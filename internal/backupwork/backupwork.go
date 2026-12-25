@@ -144,6 +144,13 @@ func ValidName(name string) bool {
 	return name != "" && len(name) <= MaxName && utf8.ValidString(name) && !strings.ContainsRune(name, 0)
 }
 
+// ValidTime reports whether a foreign time can be that of a backup. The clock of a
+// server can be wrong by years, but in the year 10000 no date is JSON any more.
+func ValidTime(at time.Time) bool {
+	year := at.UTC().Year()
+	return year >= 1970 && year < 3000
+}
+
 func (r BackupRequest) Validate() error {
 	if !ValidID(r.ID) || r.At.IsZero() {
 		return ErrInvalid

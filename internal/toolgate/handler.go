@@ -132,7 +132,7 @@ func (g *Gate) deny(w http.ResponseWriter, r *http.Request) {
 	}
 	console = PreferredConsoleURL(console, "")
 	if console != "" {
-		http.Redirect(w, r, console+"/system", http.StatusSeeOther)
+		http.Redirect(w, r, console+"/", http.StatusSeeOther)
 		return
 	}
 	http.Error(w, "Open this tool from the Redgres console.", http.StatusForbidden)

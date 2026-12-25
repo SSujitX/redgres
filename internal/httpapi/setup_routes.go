@@ -48,29 +48,38 @@ func (s *Server) readSetup(w http.ResponseWriter, r *http.Request, limit int64, 
 // checkSetupLink answers the request and returns false unless the link is good.
 // An attempt counts before the link is looked at, and a good one clears them.
 func (s *Server) checkSetupLink(w http.ResponseWriter, r *http.Request, token string, now time.Time) bool {
-	ip := requestClientIP(r)
-	attempts := auth.AttemptStore{DB: s.db}
-	if err := attempts.ReserveSetupFailure(ip, now); err != nil {
-		remaining := auth.RateLimitRemaining(err)
-		if remaining <= 0 {
-			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
-			return false
-		}
-		if s.lockouts.first("setup|"+ip, now, remaining) {
-			_ = s.audit.Record("", "owner.create", "", "rate_limited", requestID(r), ip, map[string]any{"how": "browser"})
-		}
-		writeRetryAfter(w, remaining)
-		s.writeError(w, r, http.StatusTooManyRequests, CodeRateLimited, setupLimitedMessage)
+	if !s.reserveSetupAttempt(w, r, now) {
 		return false
 	}
 	err := auth.CheckSetupLink(s.db, token, now)
 	if err == nil {
-		err = attempts.RecordSetupSuccess(ip, now)
+		err = auth.AttemptStore{DB: s.db}.RecordSetupSuccess(requestClientIP(r), now)
 	}
 	if err != nil {
 		s.writeSetupError(w, r, err)
 	}
 	return err == nil
+}
+
+// reserveSetupAttempt counts an attempt of this address, or answers the request
+// and returns false when there were too many.
+func (s *Server) reserveSetupAttempt(w http.ResponseWriter, r *http.Request, now time.Time) bool {
+	ip := requestClientIP(r)
+	err := auth.AttemptStore{DB: s.db}.ReserveSetupFailure(ip, now)
+	if err == nil {
+		return true
+	}
+	remaining := auth.RateLimitRemaining(err)
+	if remaining <= 0 {
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
+		return false
+	}
+	if s.lockouts.first("setup|"+ip, now, remaining) {
+		_ = s.audit.Record("", "owner.create", "", "rate_limited", requestID(r), ip, map[string]any{"how": "browser"})
+	}
+	writeRetryAfter(w, remaining)
+	s.writeError(w, r, http.StatusTooManyRequests, CodeRateLimited, setupLimitedMessage)
+	return false
 }
 
 func (s *Server) writeSetupError(w http.ResponseWriter, r *http.Request, err error) {
@@ -94,7 +103,7 @@ func (s *Server) writeSetupError(w http.ResponseWriter, r *http.Request, err err
 // handleSetupCheck says whether a setup link still works. It changes nothing.
 func (s *Server) handleSetupCheck(w http.ResponseWriter, r *http.Request) {
 	var body setupCheckRequest
-	if !s.readSetup(w, r, maxSetupCheckBytes, &body) || !s.checkSetupLink(w, r, body.Token, time.Now().UTC()) {
+	if !s.readSetup(w, r, maxSetupCheckBytes, &body) || !s.checkSetupLink(w, r, body.Token, time.Now().UTC()) || !s.setupIsFree(w, r) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -104,7 +113,7 @@ func (s *Server) handleSetupCheck(w http.ResponseWriter, r *http.Request) {
 // is hashed only for somebody who has a good link.
 func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	var body setupRequest
-	if !s.readSetup(w, r, maxSetupBytes, &body) || !s.checkSetupLink(w, r, body.Token, time.Now().UTC()) {
+	if !s.readSetup(w, r, maxSetupBytes, &body) || !s.checkSetupLink(w, r, body.Token, time.Now().UTC()) || !s.setupIsFree(w, r) {
 		return
 	}
 	hash, err := auth.HashOwnerPassword(body.Username, body.Password)

@@ -6,7 +6,7 @@ import {
   useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { lookupDoc, navEntries, treeOf, type PagePart, type SectionId, type SettingsPart, type TreeId } from "../../nav";
+import { lookupDoc, navEntries, treeOf, type PagePart, type SectionId, type SettingsPart, type TreeId, type UpdatesPart } from "../../nav";
 import { pageFromPath, pagePath, type PageId } from "../../route";
 import { openBeside, useFocusTrap } from "../../hooks/useFocusTrap";
 import type { ExpertToolsStatus, TerminalAfterChange, ToolLinks } from "../../api/auth";
@@ -14,6 +14,8 @@ import Icon from "../icons";
 import BrandLogo from "../BrandLogo";
 import { confirmLeave, leaveNeedsAnswer, oneTimeTicketOpen } from "../leaveGuard";
 import NavigationSearch from "../search/NavigationSearch";
+import { fileSender } from "../../features/backups/fileSender";
+import { fileTaker } from "../../features/backups/fileTaker";
 import { indexLengths } from "../../features/data/indexLengths";
 import { terminalSession } from "../../features/terminal/session";
 import OverviewPage from "../../features/overview/OverviewPage";
@@ -115,6 +117,8 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
     () => () => {
       indexLengths.clear();
       terminalSession.forget();
+      fileSender.forget();
+      fileTaker.forget();
     },
     [],
   );
@@ -353,6 +357,10 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
     openPart({ page: "settings", part });
   }
 
+  function openUpdates(part: UpdatesPart) {
+    openPart({ page: "updates", part });
+  }
+
   function selectDatabase(name: string) {
     leave(() => {
       setFocusDatabase(name);
@@ -486,7 +494,14 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
               <kbd aria-hidden="true">/</kbd>
             </button>
             <div className="topbar-end">
-              <HealthButton state={health.state} onOpen={() => go("system")} />
+              <HealthButton
+                state={health.state}
+                onOpen={() => {
+                  // Whoever presses it wants to know how it is now.
+                  healthReader.refresh();
+                  go("overview");
+                }}
+              />
               <button
                 type="button"
                 className="icon-button help-button"
@@ -582,6 +597,9 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                 onCreateIntentConsumed={() => setPostgresCreateIntent(false)}
                 onOpened={(name) => keepOpened(name ? { database: name } : {})}
                 onOpenSettings={openSettings}
+                onOpenUpdates={openUpdates}
+                onNavigate={go}
+                onSelectArticle={selectArticle}
               />
             ) : (
               <SectionPage
@@ -592,8 +610,6 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                 toolLinks={toolLinks}
                 expertTools={expertTools}
                 oauthResult={oauthNotice}
-                health={health}
-                onReadHealth={healthReader.refresh}
                 onServicesChanged={healthReader.look}
                 focusUsername={focusUsername}
                 onOpenedUser={(name) => keepOpened(name ? { username: name } : {})}
@@ -604,10 +620,11 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                 focusPlace={focusPlace}
                 focusNonce={focusNonce}
                 onSelectArticle={selectArticle}
+                onSelectDatabase={selectDatabase}
                 onNavigate={go}
                 shownPart={shownPart}
                 onOpenSettings={openSettings}
-                onOpenUpdates={(part) => openPart({ page: "updates", part })}
+                onOpenUpdates={openUpdates}
                 onChangePassword={() => setPasswordOpen("page")}
                 onTryCommand={tryCommand}
                 onBackToDocs={() => {
@@ -683,7 +700,7 @@ function HealthButton({ state, onOpen }: { state: HealthState; onOpen: () => voi
       <button
         type="button"
         className={`topbar-health aggregate-health-${state}`}
-        aria-label={`${spoken}. Open Health and backups`}
+        aria-label={`${spoken}. Open Overview`}
         onClick={onOpen}
       >
         <span className="health-mark" aria-hidden="true" />

@@ -3,11 +3,9 @@ import { fetchBackupStatus, type BackupStatus } from "../../api/backup";
 import { WhenStamp } from "../../components/AuditText";
 import type { SectionId } from "../../nav";
 import { countOf } from "../../text/formatCount";
+import { staleAfter } from "../backups/backupText";
 import { headingPlace } from "../docs/places";
 import { duration, sinceThen } from "./words";
-
-/** The timer runs daily, so a healthy server never gets this old. The same as on Health and backups. */
-const staleAfterMs = 36 * 60 * 60 * 1000;
 
 type UpgradeEffectsProps = {
   onNavigate: (id: SectionId) => void;
@@ -74,7 +72,7 @@ function LastBackup({ onNavigate }: { onNavigate: (id: SectionId) => void }) {
   const backup = status && status !== "unknown" && status.configured ? status.last_backup : undefined;
   const at = Date.parse(backup?.completed_at ?? "") > 0 ? (backup?.completed_at ?? "") : "";
   const without = backup?.failed_databases?.length ?? 0;
-  const old = at !== "" && Date.now() - Date.parse(at) > staleAfterMs;
+  const old = at !== "" && Date.now() - Date.parse(at) > staleAfter;
   const known = status !== null && status !== "unknown";
   return (
     <div className="release-backup">
@@ -97,8 +95,8 @@ function LastBackup({ onNavigate }: { onNavigate: (id: SectionId) => void }) {
             )}
           </span>
         )}
-        <button type="button" className="link-button" onClick={() => onNavigate("system")}>
-          Health and backups
+        <button type="button" className="link-button" onClick={() => onNavigate("backups")}>
+          Backups
         </button>
       </dd>
     </div>

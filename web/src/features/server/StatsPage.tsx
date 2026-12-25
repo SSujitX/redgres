@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Stats } from "../../api/server";
-import type { SectionId, UpdatesPart } from "../../nav";
+import type { SectionId, SettingsPart, UpdatesPart } from "../../nav";
 import { displayText } from "../../text/displayText";
 import { headingPlace } from "../docs/places";
+import { useStorage } from "../system/useStorage";
 import { isBusy } from "./careText";
 import FreeUp from "./FreeUp";
 import Processes from "./Processes";
@@ -19,12 +20,13 @@ type StatsPageProps = {
   /** A service stopped or came back, or the server fell silent. */
   onServicesChanged?: () => void;
   onNavigate: (id: SectionId) => void;
+  onOpenSettings: (part: SettingsPart) => void;
   onOpenUpdates: (part: UpdatesPart) => void;
   onSelectArticle: (id: string, place?: string) => void;
 };
 
 /** How this server is doing: the last hour, what uses it now, and what is running out. */
-export default function StatsPage({ csrf, onServicesChanged, onNavigate, onOpenUpdates, onSelectArticle }: StatsPageProps) {
+export default function StatsPage({ csrf, onServicesChanged, onNavigate, onOpenSettings, onOpenUpdates, onSelectArticle }: StatsPageProps) {
   const [reader] = useState(() => new StatsReader());
   const { stats, points, everyMs, complete, live } = useSyncExternalStore(reader.subscribe, reader.snapshot);
 
@@ -36,6 +38,13 @@ export default function StatsPage({ csrf, onServicesChanged, onNavigate, onOpenU
       reader.stop();
     };
   }, [reader]);
+
+  const { storage } = useStorage();
+  // Where nothing can be measured, the size of the disk is known from elsewhere.
+  const disks = stats?.disks.length || !storage?.disk ? (stats?.disks ?? null) : [{ mount: "/", ...storage.disk }];
+  const space = (
+    <Disks disks={disks} logLimitMb={storage?.logs.limit_mb ?? null} onChangeLimit={() => onOpenSettings("records")} />
+  );
 
   const server = useCare(() => {});
   const { care, silentSince, news, look } = server;
@@ -108,12 +117,14 @@ export default function StatsPage({ csrf, onServicesChanged, onNavigate, onOpenU
       {nothing ? null : (
         <Timeline stats={stats} points={points} everyMs={everyMs} complete={complete} strained={strained} stale={lost} />
       )}
-      {blind ? null : (
+      {blind ? (
+        storage?.disk ? space : null
+      ) : (
         <>
           <div className="stats-columns" data-stale={lost || undefined}>
             <ServiceUse stats={stats} />
             <div className="stats-aside">
-              <Disks stats={stats} />
+              {space}
               <ThisServer stats={stats} />
             </div>
           </div>

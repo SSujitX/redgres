@@ -20,7 +20,7 @@ This slice defines schema **v1** types plus path-jail parse and a pure `Evaluate
 - `completed_at` RFC3339Nano, not in the future, and age **≤24h** at evaluation time.
 - `cluster.system_identifier` is a decimal string of PostgreSQL `bigint`. The live value is `SELECT system_identifier FROM pg_control_system()` ([17 Table 9.88](https://www.postgresql.org/docs/17/functions-info.html), [18 Table 9.90](https://www.postgresql.org/docs/18/functions-info.html)). `Catalog.SystemIdentifier` runs that SQL on the administrative pool.
 - PostgreSQL target artifact for DROP of database `D`: `kind=postgres.database`, `name=D`, `sha256` 64 lowercase hex, `size_bytes` ≥ 0, `path` relative and jail-local.
-- `off_host.completed=true` and `completed_at` ≤ `copied_at` ≤ evaluation `Now` for **this** set. Off-host age is **not** a second 24h window.
+- `off_host.completed=true` and `completed_at` ≤ `copied_at` ≤ evaluation `Now` for **this** set. Off-host age is **not** a second 24h window. Since 1.5.0 a finished download of this set from the console counts as that copy, when the owner confirms having the file ([ADR-025](ADR-025-backups-to-take-away-and-bring-back.md), point 8).
 - Restore evidence: `restore.isolated=true`, `restore.outcome=succeeded`, `restore.backup_set_id` equals the set id, `completed_at` ≤ `restore.completed_at` ≤ evaluation `Now`, and restore age ≤30d at evaluation time.
 - Evaluation `Now` must be non-zero. Fail closed if `Now` is the zero time, restore `completed_at` is zero, any required field is missing, extra JSON fields are present, or identity does not match.
 

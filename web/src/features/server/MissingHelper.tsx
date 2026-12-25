@@ -1,7 +1,8 @@
 import CopyCommand from "../../components/CopyCommand";
 import { headingPlace } from "../docs/places";
 
-const repair = "curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/upgrade.sh | sudo bash -s -- --repair";
+/** Installs the version that is here once more, with every helper that belongs to it. */
+export const repair = "curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/upgrade.sh | sudo bash -s -- --repair";
 
 /** What the helper is for, the command that adds it, and the way without it. */
 export default function MissingHelper({ onSelectArticle }: { onSelectArticle: (id: string, place?: string) => void }) {
