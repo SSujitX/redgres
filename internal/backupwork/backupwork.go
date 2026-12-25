@@ -35,6 +35,7 @@ const (
 	BackupRunFile  = Dir + "/backup.json"
 	RestoreRunFile = Dir + "/restore.json"
 	KeptFile       = Dir + "/kept.json"
+	DeletedFile    = Dir + "/deleted.json"
 	// PrivateDir holds the lock of the jobs, the record of what a restore made, and
 	// the opened files of a restore of everything.
 	PrivateDir = Dir + "/private"
@@ -264,7 +265,10 @@ type BackupRun struct {
 	Seconds int `json:"seconds,omitempty"`
 	// PauseUntil is when the next one by hand can begin.
 	PauseUntil *time.Time `json:"pause_until,omitempty"`
-	BootID     string     `json:"boot_id"`
+	// DailyAt is until when the job knows what became of the daily backups: when the
+	// last one began, or when one by hand was good that took the place of one.
+	DailyAt time.Time `json:"daily_at,omitzero"`
+	BootID  string    `json:"boot_id"`
 }
 
 // RestoreRun is the last action of the restore job or the one under way.
@@ -345,4 +349,10 @@ type Kept struct {
 
 type KeptList struct {
 	Kept []Kept `json:"kept"`
+}
+
+// DeletedList is about databases that have a backup and do not exist any more. Since is
+// when a backup first missed each. The last good one goes DeletedLife later.
+type DeletedList struct {
+	Since map[string]time.Time `json:"since"`
 }

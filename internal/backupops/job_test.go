@@ -43,9 +43,10 @@ func (j *backupJob) ask(t *testing.T, at time.Time) {
 	writeRequest(t, j.requestFile, backupwork.BackupRequest{ID: askedID, At: at})
 }
 
-func (j *backupJob) isDue(t *testing.T) {
+// isDue lets the timer be due, as systemd does with its own clock.
+func (j *backupJob) isDue(t *testing.T, at time.Time) {
 	t.Helper()
-	if err := os.WriteFile(j.timerStamp, nil, 0o644); err != nil {
+	if err := errors.Join(os.WriteFile(j.timerStamp, nil, 0o644), os.Chtimes(j.timerStamp, at, at)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -193,25 +194,104 @@ func TestTheDailyBackupIsNotLostToARequest(t *testing.T) {
 			t.Errorf("%s: %d backups, the last one by %s", what, made, last.By)
 		}
 	}
-	j.isDue(t)
-	j.ask(t, time.Now().Add(-time.Hour))
+	refused := func() { j.ask(t, time.Now().Add(-time.Hour)) }
+	good := func() {
+		j.rest(t, time.Now())
+		j.ask(t, time.Now())
+	}
+	j.isDue(t, time.Now().Add(-time.Hour))
+	refused()
+	run("an update from 1.4 long after the timer", 0, "")
+	j.isDue(t, time.Now())
+	refused()
 	run("a refused request at the same time", 1, backupwork.ByTimer)
+	refused()
+	run("another one right after it", 0, backupwork.ByTimer)
 
-	j.rest(t, time.Now())
-	j.ask(t, time.Now())
+	j.isDue(t, time.Now())
+	good()
 	run("a good one by hand at the same time", 1, backupwork.ByOwner)
+	refused()
+	run("a refused one after the good one", 0, backupwork.ByOwner)
 
-	j.rest(t, time.Now())
-	j.ask(t, time.Now())
+	j.isDue(t, time.Now())
+	good()
 	src.captureErr = failuref(backup.FailurePostgresBackup, "pg_dump failed")
 	run("one by hand that failed", 2, backupwork.ByTimer)
+	good()
+	run("one by hand that failed after a daily one that failed", 1, backupwork.ByOwner)
 
-	if err := os.Chtimes(j.timerStamp, time.Now(), time.Now().Add(-time.Hour)); err != nil {
+	// The server starts, and the unit waits for PostgreSQL and Docker first.
+	src.captureErr = nil
+	past := j.last()
+	past.DailyAt = time.Now().Add(-24 * time.Hour)
+	if err := writeRecord(j.runFile, past); err != nil {
 		t.Fatal(err)
 	}
-	j.rest(t, time.Now())
+	j.isDue(t, time.Now().Add(-10*time.Minute))
+	refused()
+	run("a refused request ten minutes after the timer", 1, backupwork.ByTimer)
+
+	j.isDue(t, time.Now().Add(time.Hour))
+	refused()
+	run("a timer from the future", 0, backupwork.ByTimer)
+}
+
+// status.json belongs to the application user.
+func TestTheConsoleGetsNoDailyBackupByChangingTheStatus(t *testing.T) {
+	src := &fakeSource{}
+	j, r := testJob(t, src)
+	j.isDue(t, time.Now())
+	if err := j.run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(r.catalogDir, backup.StatusName)); err != nil {
+		t.Fatal(err)
+	}
+	src.onCapture = func() { t.Error("a backup was made for a refused request") }
+	j.ask(t, time.Now().Add(-time.Hour))
+	if err := j.run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestADailyBackupThatTheEndOfTheServerPreventsIsInTheStatus(t *testing.T) {
+	src := &fakeSource{}
+	j, r := testJob(t, src)
+	if err := j.run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, shutdown := context.WithCancel(t.Context())
+	src.onCapture = func() {
+		j.isDue(t, time.Now())
+		shutdown()
+	}
 	j.ask(t, time.Now())
-	run("one by hand that failed long after the timer", 1, backupwork.ByOwner)
+	if err := j.run(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("run: %v", err)
+	}
+	if last := loadStatus(t, r).LastRun; last.Outcome != backup.OutcomeFailed || *last.FailureCode != backup.FailureCancelled {
+		t.Errorf("status = %+v", last)
+	}
+	if names := setNames(t, r); len(names) != 1 {
+		t.Errorf("sets = %v", names)
+	}
+}
+
+// The pause stands in this file alone.
+func TestWithoutItsRecordThereIsNoBackupByHand(t *testing.T) {
+	made := 0
+	j, _ := testJob(t, &fakeSource{onCapture: func() { made++ }})
+	if err := os.MkdirAll(j.runFile, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	j.ask(t, time.Now())
+	if err := j.run(t.Context()); err == nil || made != 0 {
+		t.Fatalf("by hand: %d backups, %v", made, err)
+	}
+	if err := j.run(t.Context()); err != nil || made != 1 {
+		t.Fatalf("the daily one: %d backups, %v", made, err)
+	}
 }
 
 func TestAFailingRunByHandLeavesTheStateOfTheNight(t *testing.T) {
@@ -303,6 +383,18 @@ func TestTheOwnerEndsARun(t *testing.T) {
 	}
 	if names := setNames(t, r); len(names) != 1 {
 		t.Errorf("sets = %v, want the one that was complete", names)
+	}
+
+	// Ending every one of them does not fill the disk.
+	for range 3 {
+		j.rest(t, time.Now())
+		j.ask(t, time.Now())
+		if err := j.run(t.Context()); !errors.Is(err, context.Canceled) {
+			t.Fatalf("run: %v", err)
+		}
+	}
+	if names := setNames(t, r); len(names) != 2 {
+		t.Errorf("sets = %v, want the two newest", names)
 	}
 }
 
@@ -495,7 +587,7 @@ func TestWhichBackupsAreKept(t *testing.T) {
 		},
 		"the last good one of a deleted database, for a while": {
 			{0, 1, true, "app", true}, {1, 1, true, "app", true}, {2, 1, true, "app", true}, {4, 1, true, "app -gone", false},
-			{28, 1, true, "app gone", true}, {29, 1, true, "app gone", false}, {31, 1, true, "app longgone", false},
+			{70, 1, true, "app gone", true}, {71, 1, true, "app gone", false}, {12, 1, true, "app longgone", false},
 		},
 		"of a deleted database that never restored the last one": {
 			{0, 1, true, "app", true}, {1, 1, true, "app", true}, {2, 1, true, "app", true},
@@ -521,7 +613,14 @@ func TestWhichBackupsAreKept(t *testing.T) {
 			defer c.close()
 			set := &backupSet{id: want[0], failed: []failedDatabase{{name: "shut"}}}
 			set.manifest.Artifacts = []backup.Artifact{{Kind: backup.ArtifactKindPostgresDatabase, Name: "app"}}
-			removed, _, err := c.prune(t.Context(), r.keep, set)
+			since := map[string]time.Time{"gone": day(28, 1), "longgone": day(30, 1)}
+			asked := func(names []string) map[string]time.Time {
+				if slices.Contains(names, "app") || slices.Contains(names, "shut") {
+					t.Errorf("%q are not deleted", names)
+				}
+				return since
+			}
+			removed, _, err := c.prune(t.Context(), r.keep, set, asked)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -532,6 +631,76 @@ func TestWhichBackupsAreKept(t *testing.T) {
 				t.Errorf("%d are left, want %d; removed %d of %d", len(got), len(want), len(removed), len(sets))
 			}
 		})
+	}
+}
+
+// Its backup failed for weeks before somebody deleted the database.
+func TestTheLastGoodBackupStaysForAMonthAfterTheDatabaseIsGone(t *testing.T) {
+	src := &fakeSource{closed: []string{"shut"}}
+	r := testRunner(t, src)
+	r.keep = 1
+	last := placeSet(t, r, day(40, 1), true, "app", "shut")
+	there := func() bool { return slices.Contains(setNames(t, r), last) }
+	if err := r.run(t.Context()); err == nil || !there() {
+		t.Fatalf("while it exists: %v, kept %v", err, there())
+	}
+	src.closed = nil
+	for range 2 {
+		if mustRun(t, r); !there() {
+			t.Fatal("it went with the first backup without the database")
+		}
+	}
+	since := func(at time.Time) {
+		t.Helper()
+		if err := writeRecord(r.deletedFile, backupwork.DeletedList{Since: map[string]time.Time{"shut": at}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	since(time.Now().Add(time.Hour)) // the clock was wrong
+	mustRun(t, r)
+	var list backupwork.DeletedList
+	if err := readRecord(r.deletedFile, &list); err != nil || len(list.Since) != 1 || list.Since["shut"].After(time.Now()) || !there() {
+		t.Fatalf("list = %+v, %v, kept %v", list, err, there())
+	}
+
+	// Somebody makes it again and deletes it again: the month begins anew.
+	since(time.Now().Add(-29 * 24 * time.Hour))
+	src.closed = []string{"shut"}
+	if err := r.run(t.Context()); err == nil {
+		t.Fatal("run succeeded")
+	}
+	src.closed = nil
+	mustRun(t, r)
+	if err := readRecord(r.deletedFile, &list); err != nil || time.Since(list.Since["shut"]) > time.Hour {
+		t.Fatalf("list = %+v, %v", list, err)
+	}
+	since(time.Now().Add(-31 * 24 * time.Hour))
+	if mustRun(t, r); there() {
+		t.Error("it is still there after a month")
+	}
+	if mustRun(t, r); readRecord(r.deletedFile, &list) != nil {
+		t.Fatal("no list")
+	}
+	list = backupwork.DeletedList{}
+	if err := readRecord(r.deletedFile, &list); err != nil || len(list.Since) != 0 {
+		t.Errorf("a database without a backup is still in the list: %+v, %v", list, err)
+	}
+}
+
+// The power went during its restore test. Nothing was removed then, and the next one
+// has no room.
+func TestABackupFromBeforeAPowerCutIsFinished(t *testing.T) {
+	r := testRunner(t, &fakeSource{})
+	r.keep = 1
+	oldest := placeSet(t, r, day(2, 1), true, "app")
+	placeSet(t, r, day(1, 1), true, "app")
+	placeSet(t, r, day(0, 1), false, "app")
+	r.free = func(string) (int64, uint64, error) { return 0, 1, nil }
+	if err := r.run(t.Context()); err == nil {
+		t.Fatal("run succeeded")
+	}
+	if names := setNames(t, r); len(names) != 2 || slices.Contains(names, oldest) {
+		t.Errorf("sets = %v, want them without %s", names, oldest)
 	}
 }
 

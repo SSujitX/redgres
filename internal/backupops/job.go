@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/backup"
@@ -60,10 +61,11 @@ func (j *backupJob) run(ctx context.Context) error {
 	}
 	refused := err != nil
 	if !refused {
-		if err = j.backUp(ctx, backupwork.ByOwner, asked.ID); err == nil || ctx.Err() != nil {
-			return err
+		if err = j.backUp(ctx, backupwork.ByOwner, asked.ID); err == nil {
+			return nil
 		}
 	}
+	// When the server goes down, this one ends at once too, and the status says so.
 	if j.dailyDue(started) {
 		j.logf("not made: %v. The daily backup is due as well and begins", err)
 		return j.backUp(ctx, backupwork.ByTimer, randomID())
@@ -105,12 +107,23 @@ func (j *backupJob) last() (run backupwork.BackupRun) {
 	return run
 }
 
-// dailyDue reports whether the timer was due with this start of the job or since.
-// While the job runs, systemd does not start it a second time, so the daily backup of
-// that day would otherwise be missing without a word.
+// dailyDue reports whether the timer was due since the last daily backup. While the job
+// runs, systemd does not start it a second time, so the backup of that day would
+// otherwise be missing without a word.
+//
+// status.json cannot answer this. It belongs to the application user, who could get a
+// daily backup for every request that is refused.
 func (j *backupJob) dailyDue(started time.Time) bool {
 	info, err := os.Lstat(j.timerStamp)
-	return err == nil && info.ModTime().After(started.Add(-time.Minute))
+	if err != nil {
+		return false
+	}
+	served := j.last().DailyAt
+	if served.IsZero() { // the first ones after an update from 1.4
+		served = started.Add(-time.Minute)
+	}
+	due := info.ModTime()
+	return due.After(served) && !due.After(time.Now())
 }
 
 // backUp makes one backup under the lock and tells the console about it. id is what
@@ -123,7 +136,7 @@ func (j *backupJob) backUp(ctx context.Context, by backupwork.By, id string) err
 	last := j.last()
 	boot, _ := hoststats.Boot()
 	p := &progress{path: j.runFile, logf: j.logf, run: backupwork.BackupRun{
-		ID: id, By: by, StartedAt: time.Now().UTC(), Seconds: last.Seconds, PauseUntil: last.PauseUntil, BootID: boot,
+		ID: id, By: by, StartedAt: time.Now().UTC(), Seconds: last.Seconds, PauseUntil: last.PauseUntil, DailyAt: last.DailyAt, BootID: boot,
 	}}
 	r.by, r.progress = by, p
 	ctx, stop := context.WithCancel(ctx)
@@ -139,10 +152,18 @@ func (j *backupJob) backUp(ctx context.Context, by backupwork.By, id string) err
 		p.run.StartedAt = time.Now().UTC()
 		if by == backupwork.ByOwner { // counts also when the power goes
 			p.run.PauseUntil = pause(p.run.StartedAt, 0)
+		} else {
+			p.run.DailyAt = p.run.StartedAt
 		}
-		err = r.run(ctx)
+		if p.at(backupwork.StepPreparing, 0, 0); by == backupwork.ByOwner && p.lost {
+			// The pause stands there alone. Without it the console gets one after another.
+			err = failuref(backup.FailureStorage, "%s cannot be written", filepath.Base(j.runFile))
+		} else {
+			err = r.run(ctx)
+		}
 		release()
 	} else if by == backupwork.ByTimer {
+		p.run.DailyAt = p.run.StartedAt
 		err = r.missed(p.run.StartedAt, err)
 	}
 
@@ -160,6 +181,9 @@ func (j *backupJob) backUp(ctx context.Context, by backupwork.By, id string) err
 	}
 	if begun && by == backupwork.ByOwner {
 		p.run.PauseUntil = pause(end, took)
+		if err == nil { // as good as a daily one
+			p.run.DailyAt = end
+		}
 	}
 	p.at("", 0, 0)
 	if err == nil {

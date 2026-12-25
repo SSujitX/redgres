@@ -18,7 +18,7 @@ func writeRecord(path string, value any) error {
 		return err
 	}
 	defer dir.Close()
-	return writeJSON(dir, filepath.Base(path), value, nil, func(temp string) error { return dir.Chmod(temp, 0o644) })
+	return writeJSON(dir, filepath.Base(path), value, 0o644, nil, nil)
 }
 
 // readRecord reads a file that writeRecord wrote. The error is fs.ErrNotExist when

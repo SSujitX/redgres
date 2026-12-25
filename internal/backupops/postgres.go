@@ -67,6 +67,7 @@ type postgresSource struct {
 	roles     []backupwork.Role
 	vault     []backupwork.Saved
 	outside   []backupwork.Outside
+	rolesErr  error
 }
 
 // dumpedDatabase is what the restore test needs to know about a dump.
@@ -173,14 +174,8 @@ func (p *postgresSource) prepare(ctx context.Context) (space, error) {
 	if err != nil {
 		return space{}, failuref(backup.FailurePostgresUnavailable, "read cluster details as the postgres OS user over the local socket: %w", err)
 	}
-	if err := json.Unmarshal([]byte(raw), &p.cluster); err != nil {
-		return space{}, failuref(backup.FailurePostgresUnavailable, "read cluster details: unexpected answer")
-	}
-	if p.kept != nil {
-		kept := p.kept()
-		leftOut := func(database clusterDatabase) bool { return database.isKept(kept) }
-		p.cluster.Skipped = slices.DeleteFunc(p.cluster.Skipped, leftOut)
-		p.cluster.Databases = slices.DeleteFunc(p.cluster.Databases, leftOut)
+	if err := p.readCluster(raw); err != nil {
+		return space{}, failuref(backup.FailurePostgresUnavailable, "read cluster details: %w", err)
 	}
 	major := p.cluster.Version / 10000
 	if !release.SupportedPostgreSQLMajor(major) {
@@ -202,6 +197,20 @@ func (p *postgresSource) prepare(ctx context.Context) (space, error) {
 	}
 	// The restore test holds one database at a time.
 	return space{set: total, scratch: 2*largest + throwawayOverhead}, nil
+}
+
+// readCluster takes over the answer of clusterSQL without what restores left behind.
+func (p *postgresSource) readCluster(answer string) error {
+	if err := json.Unmarshal([]byte(answer), &p.cluster); err != nil {
+		return errors.New("unexpected answer")
+	}
+	if p.kept != nil {
+		kept := p.kept()
+		leftOut := func(database clusterDatabase) bool { return database.isKept(kept) }
+		p.cluster.Skipped = slices.DeleteFunc(p.cluster.Skipped, leftOut)
+		p.cluster.Databases = slices.DeleteFunc(p.cluster.Databases, leftOut)
+	}
+	return nil
 }
 
 // isKept is about what a restore left beside a project. Its name alone proves nothing.
@@ -316,7 +325,6 @@ func (p *postgresSource) capture(ctx context.Context, set *backupSet, _ string) 
 		return failuref(backup.FailurePostgresBackup, "dump roles and other globals: %w", err)
 	}
 	for _, database := range p.cluster.Skipped {
-		p.nameOutside(database, "")
 		if database.Interrupted {
 			set.fail(database.Name, backup.ReasonInterruptedDrop, errors.New("a DROP DATABASE was interrupted, so it can only be dropped again"))
 		} else {
@@ -335,16 +343,13 @@ func (p *postgresSource) capture(ctx context.Context, set *backupSet, _ string) 
 		}
 		if err != nil {
 			last = fmt.Errorf("dump: %w", err)
-			p.nameOutside(database, "")
 			set.fail(database.Name, backup.ReasonDumpFailed, last)
 		}
 	}
 	if len(p.dumped) == 0 {
 		return failuref(backup.FailurePostgresBackup, "no database could be dumped, at last %w", last)
 	}
-	if err := p.describeRoles(ctx); err != nil {
-		return failuref(backup.FailurePostgresBackup, "read the roles for the inventory: %w", err)
-	}
+	p.rolesErr = p.describeRoles(ctx)
 	return nil
 }
 
@@ -372,17 +377,20 @@ func (p *postgresSource) dump(ctx context.Context, set *backupSet, target cluste
 		return err
 	}
 	artifact, err := set.add(ctx, backup.ArtifactKindPostgresDatabase, database, fileName, func(file *os.File) error {
-		return p.tool("pg_dump", nil, file, "--format=custom", "--no-password", "--lock-wait-timeout="+lockWait,
+		err := p.tool("pg_dump", nil, file, "--format=custom", "--no-password", "--lock-wait-timeout="+lockWait,
 			"--encoding="+strings.TrimSpace(encoding), "--snapshot="+strings.TrimSpace(snapshot), "--dbname="+p.conninfo(postgresSocketDir, database)).run(ctx)
+		if err != nil {
+			return err
+		}
+		if _, err := file.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+		return p.tool("pg_restore", file, io.Discard, "--list").run(ctx)
 	})
 	if err != nil {
 		return err
 	}
-	if err := p.readable(ctx, set, artifact); err != nil {
-		return errors.Join(err, set.remove(artifact))
-	}
 	p.dumped[database] = dumpedDatabase{rowCounts: counts, timeout: target.timeout()}
-	p.nameOutside(target, counts)
 	// The dump is good. What goes wrong here only misses in the inventory.
 	switch {
 	case database == vaultDatabase:
@@ -397,15 +405,6 @@ func (p *postgresSource) dump(ctx context.Context, set *backupSet, target cluste
 		p.logf("the inventory lacks %q: %v", database, err)
 	}
 	return nil
-}
-
-func (p *postgresSource) readable(ctx context.Context, set *backupSet, artifact backup.Artifact) error {
-	file, err := set.root.Open(artifact.Path)
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-	return p.tool("pg_restore", file, io.Discard, "--list").run(ctx)
 }
 
 // restoreTest gives every database a new cluster of its own. Code in a dump runs
