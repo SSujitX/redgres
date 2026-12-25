@@ -987,9 +987,16 @@ func TestKeptOnesChangePlacesOrAreDeleted(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	f.gone(host.restoreRequest)
+	about := func(action string, what backupwork.What, database, keptName string) {
+		t.Helper()
+		if r := f.list().Restore; r.Action != action || r.What != what || r.Database != database || r.KeptName != keptName {
+			t.Fatalf("%+v", r)
+		}
+	}
 	if rec := f.post("/kept/"+keptA+"/exchange", ""); rec.Code != http.StatusAccepted {
 		t.Fatal(rec.Body)
 	}
+	about("exchange", backupwork.WhatDatabase, "storefront", "")
 	take := func(action backupwork.Action, kept string) {
 		t.Helper()
 		request, _, err := readCareFile[backupwork.Request](host.restoreRequest, 1<<10)
@@ -1006,19 +1013,58 @@ func TestKeptOnesChangePlacesOrAreDeleted(t *testing.T) {
 	if r := f.list().Restore; r.Action != "exchange" || r.KeptID != keptA || r.Failed != "in_use" {
 		t.Fatalf("%+v", r)
 	}
+	about("exchange", backupwork.WhatDatabase, "storefront", "")
 	if rec := f.post("/kept/"+redis+"/delete", `"name_confirmation":"redis"`); rec.Code != http.StatusAccepted {
 		t.Fatal(rec.Body)
 	}
+	about("delete", backupwork.WhatRedis, "", "redis")
 	take(backupwork.Forget, redis)
-	if r := f.list().Restore; r.Action != "delete" {
-		t.Fatalf("%+v", r)
+	about("delete", backupwork.WhatRedis, "", "redis")
+	if rec := f.post("/kept/"+keptA+"/delete", `"name_confirmation":"storefront_before_20261225"`); rec.Code != http.StatusAccepted {
+		t.Fatal(rec.Body)
 	}
+	take(backupwork.Forget, keptA)
+	about("delete", backupwork.WhatDatabase, "storefront", "storefront_before_20261225")
 	made := `"made_at":"` + at.Format(time.RFC3339) + `"`
 	f.waitForAudit(
 		"admin backup.exchange [storefront_before_20261225] started {"+made+`,"of":"storefront"}`,
 		`admin backup.exchange [storefront_before_20261225] failure {"failed":"in_use",`+made+`,"of":"storefront"}`,
 		"admin backup.kept.delete [redis] started {"+made+"}",
-		`admin backup.kept.delete [redis] failure {"failed":"in_use",`+made+"}")
+		`admin backup.kept.delete [redis] failure {"failed":"in_use",`+made+"}",
+		"admin backup.kept.delete [storefront_before_20261225] started {"+made+`,"of":"storefront"}`,
+		`admin backup.kept.delete [storefront_before_20261225] failure {"failed":"in_use",`+made+`,"of":"storefront"}`)
+}
+
+// The request has only a number, and the kept one is gone from the list when it is over.
+func TestARestartOfTheConsoleForgetsNotWhatWasUndone(t *testing.T) {
+	f := newBackupsFixture(t)
+	host, at := f.srv.backups.host, daysAgo(1)
+	f.say(host.kept, backupwork.KeptList{Kept: []backupwork.Kept{
+		{ID: keptA, What: backupwork.WhatDatabase, State: backupwork.Before, Name: "storefront_before_20261225", Of: "storefront", StateAt: at, MadeAt: at},
+	}})
+	if rec := f.post("/kept/"+keptA+"/exchange", ""); rec.Code != http.StatusAccepted {
+		t.Fatal(rec.Body)
+	}
+	request, _, err := readCareFile[backupwork.Request](host.restoreRequest, 1<<10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(host.restoreRequest); err != nil {
+		t.Fatal(err)
+	}
+	ended := time.Now()
+	f.say(host.kept, backupwork.KeptList{})
+	f.say(host.restoreRun, backupwork.RestoreRun{Request: *request, StartedAt: ended, EndedAt: &ended, Name: "storefront", Kept: "storefront_from_20261224", BootID: thisBoot})
+	f.restart()
+	if r := f.list().Restore; r.Running || r.What != backupwork.WhatDatabase || r.Database != "storefront" || r.KeptName != "storefront_from_20261224" {
+		t.Fatalf("%+v", r)
+	}
+	// A run that this console did not ask for, because its own state is another one.
+	f, request.ID = newBackupsFixture(t), runA
+	f.say(f.srv.backups.host.restoreRun, backupwork.RestoreRun{Request: *request, StartedAt: ended, EndedAt: &ended, Kept: "redis", BootID: thisBoot})
+	if r := f.list().Restore; r.ID != runA || r.What != backupwork.WhatRedis || r.Database != "" {
+		t.Fatalf("%+v", r)
+	}
 }
 
 // A database from a file can be called like an address with a password in it. The audit

@@ -381,7 +381,30 @@ func restoreJobOf(view jobView) *restoreJobBody {
 	if request.Action == backupwork.Forget {
 		body.Action = "delete"
 	}
+	if request.Kept != "" {
+		body.aboutKept(view.ask)
+	}
 	return body
+}
+
+// aboutKept says what an exchange or a deletion is about. Its request has only the number
+// of the kept one, which is not in the list any more when the run is over.
+func (b *restoreJobBody) aboutKept(ask *jobAsked) {
+	name := b.KeptName
+	if ask != nil && ask.id == b.ID {
+		name = ask.target
+		b.Database, _ = ask.meta["of"].(string)
+		if b.Action == "delete" {
+			b.KeptName = name
+		}
+	}
+	switch name {
+	case "": // the job has not come so far, and the console did not ask it
+	case keptRedisName:
+		b.What = backupwork.WhatRedis
+	default:
+		b.What = backupwork.WhatDatabase
+	}
 }
 
 // movedHere says how everything of another server came here, or returns nil when
