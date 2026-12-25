@@ -380,7 +380,7 @@ Everything here is for the signed-in owner only; an API key gets `403` `console_
     "outside": [ { "kind": "database", "name": "legacy" } ],
     "redis": { "keys": 48210, "users": 4 }
   } ],
-  "deleted": [ { "name": "shop_old", "backup_id": "…", "at": "2026-12-22T02:44:00Z", "until": "2027-01-21T02:44:00Z" } ],
+  "deleted": [ { "name": "shop_old", "backup_id": "…", "at": "2026-12-22T02:44:00Z", "until": "2027-01-22T02:41:00Z" } ],
   "kept": [ {
     "id": "…", "what": "database", "state": "before", "name": "storefront_before_20261225", "of": "storefront",
     "state_at": "2026-12-25T14:05:00Z", "present_at": "2026-12-25T02:41:00Z", "made_at": "2026-12-25T14:05:00Z", "size_bytes": 838860800, "keys": 0
@@ -400,7 +400,7 @@ Lists are always there and never `null`; an object that does not exist is `null`
 - `file` is the file that the browser sends or that is being opened: `state` is `sending`, `complete`, `opening` or `failed`. `failed` is `wrong_password`, `not_a_backup`, `damaged`, `no_space`, `newer` (made by a newer form of the file) or `interrupted`. An opened file is a backup in the list and no longer here. When this server still has the same backup with every byte, nothing is added; when that one is damaged, the one from the file takes its place in the list.
 - `backups` are newest first. `by` is `timer`, `owner`, `file` or empty for one from before 1.5.0. `until` is when one from a file goes. `test` is `passed`, `failed`, `not_tested` or `running`. That of a backup is `failed` also when only one of its databases did not restore; the others in it are `passed` and count as good copies. A database that the test did not come to is `not_tested`, and so is all of a backup whose test did not end. `file_bytes` is the exact size of the download, or `null` when it cannot be downloaded: from before 1.5.0, it came from a file, or a part of it cannot be read. `newest_good` cannot be deleted. `last_of` names deleted databases of which it is the last good backup. In `databases`, `restore` is empty when it can be restored; else it says why not: `not_allowed` (made without Redgres, or its dump belongs to root, as one that did not restore does in backups from before 1.5.0), `old_backup` (from before 1.5.0, and the database does not exist any more) or `too_many_kept`. `size_bytes` of a database is its size on the disk, `null` when unknown.
 - `missing` are databases that this backup should hold and does not, `outside` those that somebody made without Redgres.
-- `deleted` are databases that do not exist any more and can come back, each with its newest good backup and until when that is kept.
+- `deleted` are databases that do not exist any more and can come back, each with its newest good backup and until when that is kept: 30 days after the first backup that missed the database, or 30 days from now when none did yet.
 - `kept` is what restores left behind. `state` is `before` (what was there until a restore) or `copy` (what came from a backup and is not in use). `state_at` is the time of its content, `present_at` that of the backup from which the present one came, or `null`.
 - `postgres.ready` is false when PostgreSQL is too old to restore safely; `needed` is the version of this major.
 

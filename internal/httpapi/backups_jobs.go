@@ -44,10 +44,10 @@ var backupUnitFiles = []string{"/etc/systemd/system/redgres-backup.path", "/etc/
 
 // backupHost is what the console reads and writes on the server. Tests replace it.
 type backupHost struct {
-	unitFiles                           []string
-	backupRequest, restoreRequest, stop string
-	backupRun, restoreRun, kept         string
-	opened, incoming                    string
+	unitFiles                            []string
+	backupRequest, restoreRequest, stop  string
+	backupRun, restoreRun, kept, deleted string
+	opened, incoming                     string
 
 	boot func() (id string, startedAt time.Time)
 	job  func(unit string) (runs, known bool)
@@ -60,7 +60,7 @@ func defaultBackupHost() backupHost {
 	return backupHost{
 		unitFiles:     backupUnitFiles,
 		backupRequest: backupwork.BackupRequestFile, restoreRequest: backupwork.RestoreRequestFile, stop: backupwork.StopFile,
-		backupRun: backupwork.BackupRunFile, restoreRun: backupwork.RestoreRunFile, kept: backupwork.KeptFile,
+		backupRun: backupwork.BackupRunFile, restoreRun: backupwork.RestoreRunFile, kept: backupwork.KeptFile, deleted: backupwork.DeletedFile,
 		opened: backupwork.OpenedDir, incoming: backupwork.IncomingDir,
 		boot: hoststats.Boot, job: hoststats.UnitRuns,
 		free: func(dir string) *int64 {
@@ -119,7 +119,7 @@ type backups struct {
 
 func newBackups() *backups {
 	b := &backups{host: defaultBackupHost(), times: defaultBackupTimes, wake: make(chan struct{}, 1), failures: map[string]*logsFailure{}}
-	for _, what := range []string{"catalog", "backup", "restore", "kept", "request", "postgres", "incoming", "clean"} {
+	for _, what := range []string{"catalog", "backup", "restore", "kept", "deleted", "request", "postgres", "incoming", "clean"} {
 		b.failures[what] = &logsFailure{}
 	}
 	b.download.slot, b.download.wait = make(chan struct{}, 1), 30*time.Second

@@ -243,9 +243,14 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 	if live != nil {
 		needed := restoreVersions[live.Version/10000]
 		body.Postgres = &backupPostgres{Version: versionText(live.Version), Ready: needed != 0 && live.Version >= needed, Needed: versionText(needed)}
+		missed := s.deletedSince()
 		for name, from := range copies.back {
 			if _, there := live.Databases[name]; !there && !policy.DatabaseDenied(name) {
-				body.Deleted = append(body.Deleted, deletedItem{Name: name, BackupID: from.id, At: from.madeAt, Until: from.madeAt.Add(backupwork.DeletedLife)})
+				since, ok := missed[name]
+				if !ok || since.After(now) {
+					since = now // the next backup is the first that misses it
+				}
+				body.Deleted = append(body.Deleted, deletedItem{Name: name, BackupID: from.id, At: from.madeAt, Until: since.Add(backupwork.DeletedLife).UTC()})
 			}
 		}
 		slices.SortFunc(body.Deleted, func(a, b deletedItem) int { return strings.Compare(a.Name, b.Name) })
@@ -379,6 +384,19 @@ func (s *Server) keptList() []backupwork.Kept {
 		return nil
 	}
 	return slices.DeleteFunc(list.Kept, func(one backupwork.Kept) bool { return !backupwork.ValidID(one.ID) })
+}
+
+// deletedSince is when the backup job first missed a database. It counts from there
+// how long the last good backup stays.
+func (s *Server) deletedSince() map[string]time.Time {
+	list, _, err := readCareFile[backupwork.DeletedList](s.backups.host.deleted, maxKeptFile)
+	if err != nil {
+		s.noteBackupFailure("deleted", err)
+	}
+	if list == nil {
+		return nil
+	}
+	return list.Since
 }
 
 // whyNotRestored says why a database of a backup cannot be restored, or nothing.

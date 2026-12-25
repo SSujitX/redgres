@@ -99,7 +99,7 @@ func newBackupsFixture(t *testing.T) *backupsFixture {
 	srv.backups.host = backupHost{
 		unitFiles:     []string{unitFile},
 		backupRequest: filepath.Join(state, "backup.request"), restoreRequest: filepath.Join(state, "restore.request"), stop: filepath.Join(state, "backup.stop"),
-		backupRun: filepath.Join(root, "backup.json"), restoreRun: filepath.Join(root, "restore.json"), kept: filepath.Join(root, "kept.json"),
+		backupRun: filepath.Join(root, "backup.json"), restoreRun: filepath.Join(root, "restore.json"), kept: filepath.Join(root, "kept.json"), deleted: filepath.Join(root, "deleted.json"),
 		opened: filepath.Join(state, "opened"), incoming: filepath.Join(state, "incoming"),
 		boot: func() (string, time.Time) { return thisBoot, time.Now().Add(-24 * time.Hour) },
 		job:  func(unit string) (bool, bool) { return f.runs[unit].Load(), true },
@@ -395,7 +395,7 @@ func TestBackupsListSaysWhatIsInEachBackup(t *testing.T) {
 		t.Errorf("c is the last of %v", c.LastOf)
 	}
 	// The one from before 1.5.0 cannot bring back a database that is gone.
-	if len(body.Deleted) != 1 || body.Deleted[0].Name != "shop_old" || body.Deleted[0].BackupID != setA || !body.Deleted[0].Until.Equal(daysAgo(1).Add(30*24*time.Hour)) {
+	if len(body.Deleted) != 1 || body.Deleted[0].Name != "shop_old" || body.Deleted[0].BackupID != setA {
 		t.Errorf("deleted = %+v", body.Deleted)
 	}
 	if len(body.Kept) != 1 || body.Kept[0].ID != keptA || body.Kept[0].PresentAt == nil {
@@ -406,6 +406,41 @@ func TestBackupsListSaysWhatIsInEachBackup(t *testing.T) {
 	}
 	if body.Postgres == nil || *body.Postgres != (backupPostgres{Version: "18.7", Ready: true, Needed: "18.7"}) {
 		t.Errorf("postgres = %+v", body.Postgres)
+	}
+}
+
+// The last good backup can be much older than the end of its database.
+func TestTheLastBackupStaysFromWhenADatabaseWasMissed(t *testing.T) {
+	f := newBackupsFixture(t)
+	f.add(testSet{id: setA, at: daysAgo(20), databases: map[string]string{"shop_old": "a"}})
+	until := func() time.Time {
+		t.Helper()
+		deleted := f.list().Deleted
+		if len(deleted) != 1 || !deleted[0].At.Equal(daysAgo(20)) {
+			t.Fatalf("%+v", deleted)
+		}
+		return deleted[0].Until
+	}
+	fromNow := func(why string) {
+		t.Helper()
+		if left := time.Until(until()); left > backupwork.DeletedLife || left < backupwork.DeletedLife-time.Minute {
+			t.Errorf("%s: %s left", why, left)
+		}
+	}
+	path := f.srv.backups.host.deleted
+	fromNow("no backup since")
+	f.say(path, backupwork.DeletedList{Since: map[string]time.Time{"older": daysAgo(3)}})
+	fromNow("missed another one")
+	f.say(path, backupwork.DeletedList{Since: map[string]time.Time{"shop_old": daysAgo(-2)}})
+	fromNow("from the future")
+	f.say(path, backupwork.DeletedList{Since: map[string]time.Time{"shop_old": daysAgo(3)}})
+	if got := until(); !got.Equal(daysAgo(3).Add(backupwork.DeletedLife)) {
+		t.Errorf("until %s", got)
+	}
+	f.write(path, "[")
+	fromNow("unreadable")
+	if !strings.Contains(f.log.String(), `"what":"deleted"`) {
+		t.Error("nothing about it in the log")
 	}
 }
 
