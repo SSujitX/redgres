@@ -27,6 +27,7 @@ const (
 	jobWait    = 2 * time.Hour    // for the backup under way
 	serverWait = 30 * time.Minute // for updates of the server and of Redgres
 	bootWait   = 5 * time.Minute  // for PostgreSQL after a start of the server
+	killedWait = 5 * time.Second  // a program that a killed job was just starting keeps its locks for a moment
 	idlePoll   = 2 * time.Second
 	stuckPause = time.Minute
 	jobTries   = 10
@@ -121,8 +122,12 @@ func (j *restoreJob) serve(ctx context.Context) error {
 		return err
 	}
 	defer private.Close()
-	if err := lockFile(private); err != nil {
-		return fmt.Errorf("be the only restore job: %w", err)
+	for deadline := time.Now().Add(killedWait); ; time.Sleep(50 * time.Millisecond) {
+		if err := lockFile(private); err == nil {
+			break
+		} else if !errors.Is(err, errLocked) || time.Now().After(deadline) {
+			return fmt.Errorf("be the only restore job: %w", err)
+		}
 	}
 	for ctx.Err() == nil {
 		if err := j.recover(ctx); err != nil {
