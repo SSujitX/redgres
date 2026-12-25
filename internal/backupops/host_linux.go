@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 const (
@@ -36,6 +38,26 @@ func linksOf(info fs.FileInfo) uint64 {
 		return uint64(stat.Nlink)
 	}
 	return 0
+}
+
+const labelName = "security.selinux"
+
+// ownLike gives a new file the owner and the SELinux label of the one at path.
+func ownLike(file *os.File, is fs.FileInfo, path string) error {
+	if stat, ok := is.Sys().(*syscall.Stat_t); ok {
+		if err := file.Chown(int(stat.Uid), int(stat.Gid)); err != nil {
+			return err
+		}
+	}
+	label := make([]byte, 256)
+	n, err := unix.Lgetxattr(path, labelName, label)
+	if errors.Is(err, unix.ENODATA) || errors.Is(err, unix.ENOTSUP) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return unix.Fsetxattr(int(file.Fd()), labelName, label[:n], 0)
 }
 
 // diskFree returns the space available to unprivileged writers and an

@@ -30,6 +30,9 @@ func runBackup(args []string) error {
 	if args[0] == "sandbox" {
 		return backupops.RunSandbox(args[1:])
 	}
+	if args[0] == "state" && len(args) == 1 {
+		return backupops.RunState(os.Stdin, os.Stdout)
+	}
 	if args[0] == "restore-job" {
 		return runRestoreJob(args[1:])
 	}

@@ -63,6 +63,7 @@ var allowedMetadataKeys = map[string]map[string]struct{}{
 	"backup.run":                  keySet("backup", "failed"),
 	"backup.stop":                 keySet(),
 	"backup.restore":              keySet("backup", "made_at", "way", "name", "kept", "failed"),
+	"backup.restore.everything":   keySet("backup", "made_at", "databases", "failed"),
 	"backup.exchange":             keySet("of", "made_at", "name", "kept", "failed"),
 	"backup.kept.delete":          keySet("of", "made_at", "name", "kept", "failed"),
 	"backup.delete":               keySet("backup", "last_of"),

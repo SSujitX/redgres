@@ -53,25 +53,32 @@ func openChosen(catalog, id string, opened bool, app *account) (_ *chosen, err e
 		}
 	}()
 	if opened {
-		err = c.readContents(id)
+		var contents *backupwork.Contents
+		if contents, err = c.readContents(); err == nil && contents.Backup != id {
+			err = errors.New("the contents belong to another backup")
+		}
 	} else {
 		err = c.readManifest(filepath.Join(path, id), id)
 	}
 	if err != nil {
 		return nil, failed(backupwork.FailedDamaged, err)
 	}
-	file, err := c.read(backupwork.InventoryName)
-	if errors.Is(err, fs.ErrNotExist) {
-		return c, nil
-	}
-	if err != nil {
+	if err = c.readInventory(); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
+	}
+	return c, nil
+}
+
+func (c *chosen) readInventory() error {
+	file, err := c.read(backupwork.InventoryName)
+	if err != nil {
+		return err
 	}
 	defer file.Close()
 	if c.inventory, err = backupwork.ReadInventory(file); err != nil {
-		return nil, failed(backupwork.FailedDamaged, err)
+		return failed(backupwork.FailedDamaged, err)
 	}
-	return c, nil
+	return nil
 }
 
 func (c *chosen) close() { _ = c.dir.Close() }
@@ -100,24 +107,21 @@ func (c *chosen) readManifest(path, id string) error {
 	return nil
 }
 
-func (c *chosen) readContents(id string) error {
+func (c *chosen) readContents() (*backupwork.Contents, error) {
 	file, err := c.read(backupwork.ContentsName)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer file.Close()
 	contents, err := backupwork.ReadContents(file)
 	if err != nil {
-		return err
-	}
-	if contents.Backup != id {
-		return errors.New("the contents belong to another backup")
+		return nil, err
 	}
 	c.madeAt = contents.MadeAt
 	for _, f := range contents.Files {
 		c.files = append(c.files, chosenFile{File: f, redis: f.Name == redisDumpName})
 	}
-	return nil
+	return contents, nil
 }
 
 // read opens a file of the backup. Only what belongs to the console is taken: what it
