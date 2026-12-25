@@ -340,6 +340,7 @@ func (c *restoreCommand) open(ctx context.Context, file *backupops.LockedFile) e
 	if file.Older > 0 {
 		c.screen.Fact("", "the newest of "+numberText(int64(file.Older)+1)+" that are here")
 	}
+	c.screen.Blank()
 	reader, err := c.unlock(ctx, file)
 	if err != nil {
 		return err
@@ -391,7 +392,6 @@ func (c *restoreCommand) open(ctx context.Context, file *backupops.LockedFile) e
 	case err != nil:
 		return err
 	}
-	c.screen.Blank()
 	c.screen.Note(termui.Good, "The password is right, and the file is complete.", "")
 	c.screen.Blank()
 	return nil
