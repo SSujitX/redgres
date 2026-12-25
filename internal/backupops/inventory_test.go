@@ -172,6 +172,25 @@ func TestAFloodOfRightsCostsOnlyWhoMadeIt(t *testing.T) {
 	}
 }
 
+func TestAFloodOfDefaultRightsCostsOnlyTheRights(t *testing.T) {
+	flood := aProject("evil", "postgres-0001.dump")
+	flood.Extensions = []backupwork.Extension{{Name: "hstore", Schema: "public", Version: "1.8"}}
+	for i := range 9000 {
+		flood.Defaults = append(flood.Defaults, backupwork.DefaultGrant{
+			Schema: fmt.Sprintf("s%050d", i), On: "TABLES", Grants: []backupwork.Grant{{To: "app_evil", Right: "SELECT"}},
+		})
+	}
+	in := backupwork.Inventory{Databases: []backupwork.Database{flood}, Roles: []backupwork.Role{{Name: "app_evil"}}}
+	var log []string
+	soundInventory(&in, nil, func(format string, args ...any) { log = append(log, fmt.Sprintf(format, args...)) })
+	if len(in.Databases) != 1 || in.Databases[0].Defaults != nil || len(in.Databases[0].Extensions) != 1 {
+		t.Fatalf("%d databases, outside %+v", len(in.Databases), in.Outside)
+	}
+	if len(log) != 1 || !strings.Contains(log[0], "default rights") {
+		t.Errorf("log = %q", log)
+	}
+}
+
 func TestATooLargeInventoryLosesItsLargestDatabasesAtLast(t *testing.T) {
 	in := backupwork.Inventory{Outside: []backupwork.Outside{{Kind: "role", Name: "stranger"}}}
 	for i := range 50 {
