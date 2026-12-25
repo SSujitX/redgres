@@ -32,12 +32,18 @@ func createOwner(args []string) error {
 	fs := flag.NewFlagSet("create-owner", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	username := fs.String("username", "", "owner username (default: the present one, or "+auth.DefaultOwnerName+" for the first owner)")
-	sqlitePath := fs.String("sqlite-path", envDefault("REDGRES_SQLITE_PATH", config.DefaultSQLitePath), "SQLite database path")
+	sqlitePath := fs.String("sqlite-path", "", "SQLite database path (default: that of the installed service)")
 	replace := fs.Bool("replace", false, "replace the existing owner")
 	generate := fs.Bool("generate", false, "generate a strong password and print it once to the controlling terminal")
 	passwordFifo := fs.String("password-fifo", "", "absolute named pipe to receive the generated password once")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *sqlitePath == "" {
+		var err error
+		if *sqlitePath, err = ownerState(); err != nil {
+			return err
+		}
 	}
 	if *username != "" {
 		if err := auth.ValidateUsername(*username); err != nil {
@@ -80,7 +86,9 @@ func createOwner(args []string) error {
 		return err
 	}
 	stored, err := storeOwner(context.Background(), *sqlitePath, *username, hash, *replace)
-	if err != nil {
+	if errors.Is(err, auth.ErrOwnerExists) {
+		return fmt.Errorf("%w and was not changed. This command gives it a new password: %s", err, newPasswordCommand(*sqlitePath))
+	} else if err != nil {
 		return err
 	}
 	if *passwordFifo != "" {
@@ -94,6 +102,23 @@ func createOwner(args []string) error {
 	}
 	fmt.Fprintf(os.Stderr, "The user name is %q.\n", stored)
 	return terminalFollows(*sqlitePath, password)
+}
+
+// ownerState is the control state for a command without --sqlite-path. On a server it is
+// that of the installed service, and never a new one in the folder where root happens to
+// be: the password would stay lost, and the folder would be closed to everybody else.
+func ownerState() (string, error) {
+	if path := os.Getenv("REDGRES_SQLITE_PATH"); path != "" {
+		return path, nil
+	}
+	if _, err := os.Stat(installedSettings); errors.Is(err, os.ErrNotExist) {
+		return config.DefaultSQLitePath, nil
+	}
+	path, err := config.InstalledSQLitePath(installedSettings)
+	if err != nil {
+		return "", fmt.Errorf("the settings of Redgres could not be read. Put sudo in front, or give --sqlite-path: %w", err)
+	}
+	return path, nil
 }
 
 // terminalFollows keeps the password of the terminal the same as the owner

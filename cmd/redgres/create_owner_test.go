@@ -1,11 +1,13 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/SSujitX/redgres/internal/auth"
+	"github.com/SSujitX/redgres/internal/config"
 	"github.com/SSujitX/redgres/internal/database"
 	"github.com/SSujitX/redgres/migrations"
 )
@@ -57,6 +59,49 @@ func TestCreateOwnerReplace(t *testing.T) {
 	}
 	if owner.Username != "operator" {
 		t.Fatalf("username = %q", owner.Username)
+	}
+}
+
+func TestCreateOwnerFindsTheStateOfTheInstalledService(t *testing.T) {
+	terminalFile(t)
+	t.Chdir(t.TempDir())
+	state := filepath.Join(t.TempDir(), "redgres.db")
+
+	// The settings of a server name a place below its own folder, or none.
+	settingsFile(t, "REDGRES_SQLITE_PATH=/var/lib/redgres/state/redgres.db")
+	if path, err := ownerState(); err != nil || path != "/var/lib/redgres/state/redgres.db" {
+		t.Errorf("the state is %q, %v", path, err)
+	}
+	settingsFile(t, "REDGRES_ENVIRONMENT=production")
+	if path, err := ownerState(); err != nil || path != "/var/lib/redgres/redgres.db" {
+		t.Errorf("the state is %q, %v", path, err)
+	}
+	settingsFile(t, "REDGRES_SQLITE_PATH=/etc/redgres.db")
+	if err := createOwner([]string{"--generate", "--replace"}); err == nil || !strings.Contains(err.Error(), "--sqlite-path") {
+		t.Errorf("a place outside the folder of the service: %v", err)
+	}
+	if made, err := os.ReadDir("."); err != nil || len(made) > 0 {
+		t.Errorf("something was made in the present folder: %v, %v", made, err)
+	}
+
+	t.Setenv("REDGRES_SQLITE_PATH", state)
+	if err := createOwner([]string{"--generate"}); err != nil {
+		t.Fatal(err)
+	}
+	first := mustOwnerHash(t, state)
+	err := createOwner([]string{"--generate"})
+	if err == nil || !strings.Contains(err.Error(), "owner already exists and was not changed") || !strings.Contains(err.Error(), "create-owner --generate --replace --sqlite-path "+state) {
+		t.Errorf("err = %v", err)
+	}
+	if mustOwnerHash(t, state) != first {
+		t.Error("the hash changed without --replace")
+	}
+
+	// Without an installed service it is the state of the development checkout.
+	t.Setenv("REDGRES_SQLITE_PATH", "")
+	installedSettings = filepath.Join(t.TempDir(), "none")
+	if path, err := ownerState(); err != nil || path != config.DefaultSQLitePath {
+		t.Errorf("the state is %q, %v", path, err)
 	}
 }
 
