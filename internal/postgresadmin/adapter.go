@@ -244,6 +244,22 @@ func readPasswordFile(path string, production bool) (string, error) {
 }
 
 func readSecretFile(path, envName string, production bool) ([]byte, error) {
+	raw, err := readSecretBytes(path, envName, production)
+	if err != nil {
+		return nil, err
+	}
+	trimmed := strings.TrimRight(string(raw), "\r\n")
+	for i := range raw {
+		raw[i] = 0
+	}
+	if trimmed == "" {
+		return nil, errors.New(envName + ": is empty")
+	}
+	out := []byte(trimmed)
+	return out, nil
+}
+
+func readSecretBytes(path, envName string, production bool) ([]byte, error) {
 	raw, err := securefile.ReadRegularInfo(path, func(info fs.FileInfo) error {
 		if production && info.Mode().Perm()&0o077 != 0 && !trustedSystemdVaultCredential(path, envName, info) {
 			return errors.New(envName + ": must not be group or world accessible")
@@ -259,15 +275,17 @@ func readSecretFile(path, envName string, production bool) ([]byte, error) {
 		}
 		return nil, errors.New(envName + ": is unavailable")
 	}
-	trimmed := strings.TrimRight(string(raw), "\r\n")
-	for i := range raw {
-		raw[i] = 0
+	return raw, nil
+}
+
+// VaultKeyFile returns the file with the key of the vault, byte for byte, for the
+// download of a backup. Without a vault it is nil.
+func VaultKeyFile(cfg config.Config) ([]byte, error) {
+	path := strings.TrimSpace(cfg.LegacyVaultSecretFile)
+	if path == "" {
+		return nil, nil
 	}
-	if trimmed == "" {
-		return nil, errors.New(envName + ": is empty")
-	}
-	out := []byte(trimmed)
-	return out, nil
+	return readSecretBytes(path, "REDGRES_LEGACY_VAULT_SECRET_FILE", cfg.Production())
 }
 
 func loadVaultKey(cfg config.Config) (string, error) {

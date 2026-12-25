@@ -19,6 +19,7 @@ type MemoryCatalog struct {
 	// LastLogin is the role project data was last read or changed as.
 	LastLogin          ProjectLogin
 	Rows               []CatalogRow
+	VersionNum         int
 	Err                error
 	PingErr            error
 	Tables             map[string][]TableItem
@@ -170,6 +171,13 @@ func (m *MemoryCatalog) List(context.Context) ([]CatalogRow, error) {
 	out := make([]CatalogRow, len(m.Rows))
 	copy(out, m.Rows)
 	return out, nil
+}
+
+func (m *MemoryCatalog) Projects(context.Context) ([]CatalogRow, int, error) {
+	if m.Err != nil {
+		return nil, 0, m.Err
+	}
+	return m.Rows, m.VersionNum, nil
 }
 
 func (m *MemoryCatalog) Lookup(_ context.Context, name string) (CatalogRow, error) {
