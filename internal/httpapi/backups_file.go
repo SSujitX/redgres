@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/SSujitX/redgres/internal/backup"
 	"github.com/SSujitX/redgres/internal/backupfile"
 	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/securefile"
@@ -41,6 +43,7 @@ const (
 	failedNoBackup = "not_a_backup"
 	failedDamaged  = "damaged"
 	failedNewer    = "newer"
+	failedDiffers  = "differs"
 
 	pieceWait = 120 * time.Second
 	// maxPieceReaders bounds the pieces that are in memory at the same time. A break
@@ -295,7 +298,7 @@ func (s *Server) beginFile(w http.ResponseWriter, r *http.Request, name string, 
 // useless reports a failure after which the same file cannot help any more: it has
 // to be sent again. A wrong password or a full disk says nothing about the file.
 func (f *incomingFile) useless() bool {
-	return f.Failed == failedDamaged || f.Failed == failedNoBackup || f.Failed == failedNewer
+	return f.Failed == failedDamaged || f.Failed == failedNoBackup || f.Failed == failedNewer || f.Failed == failedDiffers
 }
 
 // existingFolder is dir, or the first folder above it that is there.
@@ -597,6 +600,8 @@ func (s *Server) openIncoming(ctx context.Context, file *incomingFile, password 
 		failed = failedNoBackup
 	case errors.Is(err, backupfile.ErrNewer):
 		failed = failedNewer
+	case errors.Is(err, errDiffers):
+		failed = failedDiffers
 	case errors.Is(err, errNoRoom), errors.Is(err, syscall.ENOSPC):
 		failed, file.NeedBytes, file.FreeBytes = backupwork.FailedNoSpace, needed, free
 	case errors.Is(err, backupfile.ErrDamaged):
@@ -630,7 +635,10 @@ func (s *Server) endOpening(file *incomingFile, backupID, failed string) error {
 	return errors.Join(err, s.saveIncoming(file))
 }
 
-var errNoRoom = errors.New("not enough room for what is in the file")
+var (
+	errNoRoom  = errors.New("not enough room for what is in the file")
+	errDiffers = errors.New("the backup with this ID holds something else here")
+)
 
 func (s *Server) unlockIncoming(ctx context.Context, file *incomingFile, password string) (backupID string, needed, free int64, err error) {
 	locked, err := securefile.OpenRegular(s.incomingPath(file.ID, endingFile), os.O_RDONLY, 0)
@@ -700,44 +708,76 @@ func (s *Server) unlockIncoming(ctx context.Context, file *incomingFile, passwor
 	if _, err := readOpenedBackup(filepath.Join(b.host.opened, half), contents.Backup); err != nil {
 		return "", 0, 0, fmt.Errorf("%w: %w", backupfile.ErrDamaged, err)
 	}
+	if s.differsFromOpened(contents) {
+		return "", 0, 0, errDiffers
+	}
 	wrong := s.compareHere(ctx, contents)
 	if err := ctx.Err(); err != nil {
 		return "", 0, 0, err
 	}
-	if wrong == nil {
+	switch {
+	case wrong == nil:
 		// It never left this server. The one that is there does not end after a week.
 		return contents.Backup, 0, 0, opened.RemoveAll(half)
-	}
-	if !errors.Is(wrong, fs.ErrNotExist) {
+	case errors.Is(wrong, errDiffers):
+		return "", 0, 0, wrong
+	case !errors.Is(wrong, fs.ErrNotExist):
 		s.log.Warn("the one from the file takes the place of a backup in the list", slog.String("backup", contents.Backup), slog.String("error", wrong.Error()))
 	}
 	return contents.Backup, 0, 0, s.placeOpened(ctx, opened, half, contents.Backup)
 }
 
-// compareHere returns nil when this server still has the backup of the file with
-// every byte. A damaged one is no reason to throw away what the owner brings back.
+// ofBackup returns the files that every download of the same backup holds. The others
+// are made for each.
+func ofBackup(contents backupwork.Contents) []backupwork.File {
+	return slices.DeleteFunc(slices.Clone(contents.Files), func(f backupwork.File) bool {
+		return f.Name == backupwork.VaultKeyName || f.Name == backupwork.ReadmeName
+	})
+}
+
+// compareHere compares the file with the backup of this server that has the same ID. The
+// ID stands in every download and proves nothing, but what is recorded here does: a
+// file that says something else is errDiffers and takes no place, whatever state that
+// backup is in. nil means that it is here with every byte. Any other error says what is
+// missing or damaged here, so that the file helps.
 func (s *Server) compareHere(ctx context.Context, contents backupwork.Contents) error {
 	dir := filepath.Join(s.cfg.BackupCatalogDir, setsFolder, contents.Backup)
-	folder, err := securefile.OpenDir(dir)
-	if err != nil {
-		return err
+	folder, err := securefile.OpenDir(dir) // ParseManifest would make it
+	var manifest backup.Manifest
+	if err == nil {
+		_ = folder.Close()
+		manifest, err = backup.ParseManifest(dir, setManifest)
 	}
-	_ = folder.Close()
-	own, err := readStoredSet(dir, contents.Backup)
 	if err != nil {
+		if run, _, _ := readCareFile[backupwork.BackupRun](s.backups.host.backupRun, maxRunFile); run != nil && run.Backup == contents.Backup && run.EndedAt == nil {
+			return errDiffers // it still belongs to root, and nobody can have a file of it
+		}
 		return err
 	}
 	recorded := map[string]string{}
-	for _, f := range own.contents {
-		recorded[f.Name] = f.SHA256
+	for _, artifact := range manifest.Artifacts {
+		recorded[artifact.Path] = artifact.SHA256
 	}
-	for _, f := range contents.Files {
-		if f.Name == backupwork.VaultKeyName || f.Name == backupwork.ReadmeName {
-			continue // these were made for the file
+	// The manifest does not name the inventory.
+	_, _, lost := readInventoryIn(dir)
+	files := ofBackup(contents)
+	for _, f := range files {
+		if f.Name == backupwork.InventoryName {
+			if lost != nil {
+				continue
+			}
+			if recorded[f.Name], err = sumOf(ctx, filepath.Join(dir, f.Name)); err != nil {
+				return fmt.Errorf("%s: %w", f.Name, err)
+			}
 		}
-		if f.Name != backupwork.InventoryName && recorded[f.Name] != f.SHA256 {
-			return fmt.Errorf("%s is another one in the manifest", f.Name)
+		if recorded[f.Name] != f.SHA256 {
+			return fmt.Errorf("%s: %w", f.Name, errDiffers)
 		}
+	}
+	if lost != nil {
+		return fmt.Errorf("%s: %v", backupwork.InventoryName, lost) // also when it is not there
+	}
+	for _, f := range files {
 		sum, err := sumOf(ctx, filepath.Join(dir, f.Name))
 		if err != nil {
 			return fmt.Errorf("%s: %w", f.Name, err)
@@ -747,6 +787,22 @@ func (s *Server) compareHere(ctx context.Context, contents backupwork.Contents) 
 		}
 	}
 	return nil
+}
+
+// differsFromOpened is the same rule for one that came from a file before. When both are
+// the same, the new one takes its place, and the week begins again.
+func (s *Server) differsFromOpened(contents backupwork.Contents) bool {
+	file, err := securefile.OpenRegular(filepath.Join(s.backups.host.opened, contents.Backup, backupwork.ContentsName), os.O_RDONLY, 0)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	before, err := backupwork.ReadContents(file)
+	if err != nil {
+		return false
+	}
+	byName := func(a, b backupwork.File) int { return strings.Compare(a.Name, b.Name) }
+	return !slices.Equal(slices.SortedFunc(slices.Values(ofBackup(*before)), byName), slices.SortedFunc(slices.Values(ofBackup(contents)), byName))
 }
 
 func sumOf(ctx context.Context, path string) (string, error) {

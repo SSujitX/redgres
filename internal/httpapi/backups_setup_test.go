@@ -192,10 +192,22 @@ func TestGuessingTheKeyOfAFileIsLimited(t *testing.T) {
 	}
 	for range 10 { // an image on another page asks like this, and must not use up the count
 		req := httptest.NewRequest(http.MethodGet, setupFilePath, nil)
-		req.RemoteAddr = setupHTTP(setupFilePath, "").RemoteAddr
+		mine := setupHTTP(setupFilePath, "")
+		req.Host, req.RemoteAddr = mine.Host, mine.RemoteAddr
 		req.Header.Set("Sec-Fetch-Site", "cross-site")
 		setup.answers("without a key", setup.send(req), http.StatusForbidden, CodeSetupLinkInvalid)
 	}
+	// Its maker points the name of a page to this server. For the browser both are the same
+	// origin then, and it sends a key as well.
+	for range 10 {
+		for _, sent := range []string{"x", key} {
+			req := withUploadKey(http.MethodGet, "", sent, "")
+			req.Host = "evil.example:8790"
+			req.Header.Set("Origin", "http://"+req.Host)
+			setup.answers("a page with another name", setup.send(req), http.StatusForbidden, CodeCSRFInvalid)
+		}
+	}
+	setup.expect("the link of the owner", setup.check(token), http.StatusNoContent, "")
 	for i := range 5 {
 		req := withUploadKey([]string{http.MethodGet, http.MethodPut}[i%2], "?offset=20", strings.Repeat("A", 43), "")
 		setup.answers("a wrong key", setup.send(req), http.StatusForbidden, CodeSetupLinkInvalid)

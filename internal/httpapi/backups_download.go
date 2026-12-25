@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -22,6 +23,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/SSujitX/redgres/internal/audit"
+	"github.com/SSujitX/redgres/internal/auth"
 	"github.com/SSujitX/redgres/internal/backupfile"
 	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/postgresadmin"
@@ -36,6 +38,8 @@ const (
 	downloadPiece = 64 << 10
 	// slotWait is how long a download waits for the one before it to let go.
 	slotWait = 5 * time.Second
+	// ownerLook is how often a download looks whether the owner has another password.
+	ownerLook = 10 * time.Second
 
 	filePasswordMessage = "The password for the file needs 15 to 128 letters, digits and signs of an English keyboard, without a space at either end"
 	backupNotEncrypted  = "Others can read along on this address. Open the console over HTTPS, or through an SSH tunnel, for this."
@@ -53,13 +57,15 @@ type downloads struct {
 	// wait is what each piece may take, so that a slow line gets the whole file and
 	// one that stands still ends.
 	wait time.Duration
+	look time.Duration // ownerLook
 }
 
 // download is a file that can be fetched once. What locks it stands in send alone,
 // so nothing that could be printed holds the password.
 type download struct {
 	ticket  [sha256.Size]byte
-	session []byte // hash of its token
+	session []byte     // hash of its token
+	owner   auth.Owner // as it was when the password was right
 	expiry  *time.Timer
 
 	name   string
@@ -339,13 +345,18 @@ func (s *Server) handleBackupDownload(w http.ResponseWriter, r *http.Request) {
 	if !s.reauthenticate(w, r, body.OwnerPassword, auditBackupDownload, one.madeAt.Format(time.RFC3339), map[string]any{"backup": one.id}) {
 		return
 	}
+	owner, err := auth.LookupOwnerByUsername(s.db, sessionFrom(r).Username)
+	if err != nil {
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
+		return
+	}
 	file, err := s.prepareDownload(one, body.FilePassword)
 	if err != nil {
 		s.log.Error("backup not ready for the download", slog.String("backup", one.id), slog.String("error", err.Error()), slog.String("request_id", requestID(r)))
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, backupUnreadable)
 		return
 	}
-	file.session = sessionFrom(r).TokenHash
+	file.session, file.owner = sessionFrom(r).TokenHash, owner
 	name, size := file.name, file.size
 	ticket := s.backups.download.offer(file)
 	s.writeJSON(w, r, http.StatusOK, map[string]any{"ticket": ticket, "name": name, "size_bytes": size, "request_id": requestID(r)})
@@ -370,6 +381,9 @@ func (s *Server) handleBackupDownloadFile(w http.ResponseWriter, r *http.Request
 		return
 	}
 	defer end()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go s.endWithPassword(ctx, file.owner, cancel)
 	record := func(outcome string, meta map[string]any) error {
 		meta["backup"] = file.backup.id
 		return s.recordDownload(r, file, outcome, meta)
@@ -409,6 +423,26 @@ func (s *Server) handleBackupDownloadFile(w http.ResponseWriter, r *http.Request
 		panic(http.ErrAbortHandler)
 	}
 	s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, backupUnreadable)
+}
+
+// endWithPassword ends a download when the owner has got another password, also from
+// root in another process: somebody else may have asked for the file. That the session
+// has ended by itself says nothing: a big file can take longer than one lasts.
+func (s *Server) endWithPassword(ctx context.Context, asked auth.Owner, end func()) {
+	look := time.NewTicker(s.backups.download.look)
+	defer look.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-look.C:
+		}
+		owner, err := auth.LookupOwnerByUsername(s.db, asked.Username)
+		if errors.Is(err, sql.ErrNoRows) || err == nil && owner.PasswordHash != asked.PasswordHash {
+			end()
+			return
+		}
+	}
 }
 
 // recordDownload writes the event, and with it that a file was sent completely:

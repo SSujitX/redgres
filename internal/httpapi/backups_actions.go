@@ -388,9 +388,10 @@ func (s *Server) askAboutKept(w http.ResponseWriter, r *http.Request, action bac
 		s.writeRefused(w, r, backupwork.FailedKept)
 		return
 	}
-	target, meta := kept[at].Name, map[string]any{"of": kept[at].Of}
-	if kept[at].What == backupwork.WhatRedis {
-		target, meta = keptRedisName, map[string]any{}
+	target, meta := keptRedisName, map[string]any{}
+	if kept[at].What != backupwork.WhatRedis {
+		target = kept[at].Name
+		say(meta, "of", kept[at].Of)
 	}
 	if !confirmed(target) {
 		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "Type the name again to confirm", map[string]string{"name_confirmation": "invalid"})
@@ -438,7 +439,7 @@ func (s *Server) handleBackupDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	lastOf := []string{}
 	if !one.fromFile() {
-		copies := copiesOf(list, now)
+		copies := copiesOf(list)
 		if one == copies.newestGood {
 			s.writeErrorFields(w, r, http.StatusConflict, CodeConflict, backupNewest, map[string]string{"reason": "newest_good"})
 			return

@@ -259,7 +259,7 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 
 	list := s.storedBackups(run.backup, run.last.busy(), now)
 	kept := s.keptList()
-	live, policy, copies := s.liveProjects(r.Context()), postgresadmin.NewPolicy(s.cfg), copiesOf(list, now)
+	live, policy, copies := s.liveProjects(r.Context()), postgresadmin.NewPolicy(s.cfg), copiesOf(list)
 	body.Moved = s.movedHere(live)
 	if live != nil {
 		needed := restoreVersions[live.Version/10000]

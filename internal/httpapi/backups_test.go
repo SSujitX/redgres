@@ -1021,6 +1021,45 @@ func TestKeptOnesChangePlacesOrAreDeleted(t *testing.T) {
 		`admin backup.kept.delete [redis] failure {"failed":"in_use",`+made+"}")
 }
 
+// A database from a file can be called like an address with a password in it. The audit
+// log refuses such a text, and a request without an end would stop all others.
+func TestNoNameOfADatabaseStopsTheNextRequest(t *testing.T) {
+	const name = "redis://shop"
+	f := newBackupsFixture(t)
+	host, at := f.srv.backups.host, daysAgo(1)
+	f.add(testSet{id: setA, at: at, databases: map[string]string{name: "a"}})
+	f.say(host.kept, backupwork.KeptList{Kept: []backupwork.Kept{
+		{ID: keptA, What: backupwork.WhatDatabase, State: backupwork.Copy, Name: name + "_from_20261225", Of: name, StateAt: at, MadeAt: at},
+	}})
+	var want []string
+	made := `"made_at":"` + at.Format(time.RFC3339) + `"`
+	for _, one := range []struct{ path, fields, says string }{
+		{"/restore", restoreFields(setA, "database", name, "back"), "backup.restore [" + name + `] %s {"backup":"` + setA + `",` + made + `,"way":"back"}`},
+		{"/kept/" + keptA + "/exchange", "", "backup.exchange [" + name + "_from_20261225] %s {" + made + "}"},
+		{"/kept/" + keptA + "/delete", `"name_confirmation":"` + name + `_from_20261225"`, "backup.kept.delete [" + name + "_from_20261225] %s {" + made + "}"},
+	} {
+		if rec := f.post(one.path, one.fields); rec.Code != http.StatusAccepted {
+			t.Fatalf("%s: %d %s", one.path, rec.Code, rec.Body)
+		}
+		request, _, err := readCareFile[backupwork.Request](host.restoreRequest, 1<<10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(host.restoreRequest); err != nil {
+			t.Fatal(err)
+		}
+		ended := time.Now()
+		f.say(host.restoreRun, backupwork.RestoreRun{Request: *request, StartedAt: ended, EndedAt: &ended, Name: name, Kept: name + "_before_20261225", Failed: "postgres://" + name, BootID: thisBoot})
+		want = append(want, "admin "+fmt.Sprintf(one.says, "started"), "admin "+fmt.Sprintf(one.says, "failure"))
+	}
+	if rec := f.call(http.MethodPost, backupsPath+"/run", `{}`); rec.Code != http.StatusAccepted {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if got := f.audited(); !slices.Equal(got, append(want, "admin backup.run [server] started {}")) {
+		t.Fatalf("audit = %q", got)
+	}
+}
+
 func TestDeleteABackup(t *testing.T) {
 	f := newBackupsFixture(t)
 	newest := f.add(testSet{id: setA, at: daysAgo(1)})
@@ -1098,6 +1137,58 @@ func TestABackupFromTheFutureIsNotTheNewestGoodOne(t *testing.T) {
 	f.add(testSet{id: setB, at: daysAgo(1)})
 	if f.item(setA).NewestGood || !f.item(setB).NewestGood {
 		t.Fatal("a clock that was wrong decides what is kept")
+	}
+	// The page takes the first one that fits, and a file can claim any date.
+	if got := f.opened(f.arrived(fileName, newBackupsFixture(t).downloaded(testSet{id: setC, at: daysAgo(-300000)}))); got != nil {
+		t.Fatalf("%+v", got)
+	}
+	if list := f.list().Backups; len(list) != 3 || list[0].ID != setB || list[1].ID != setC {
+		t.Fatalf("%+v", list)
+	}
+}
+
+// An inventory can have 32 MiB, and only the size of each database is shown.
+func TestTheListRemembersOnlyWhatItShows(t *testing.T) {
+	heap := func() int64 {
+		runtime.GC()
+		runtime.GC()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		return int64(m.HeapAlloc)
+	}
+	f := newBackupsFixture(t)
+	dir := f.add(testSet{id: setA, at: daysAgo(1), change: func(in *backupwork.Inventory) {
+		tables := map[string]int64{}
+		for n := range 5000 {
+			tables[fmt.Sprintf("%0900d", n)] = 1
+		}
+		in.Databases[0].Tables = tables
+	}})
+	opened := filepath.Join(f.srv.backups.host.opened, setB)
+	if err := os.MkdirAll(opened, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	inventory, err := os.ReadFile(filepath.Join(dir, backupwork.InventoryName))
+	if err != nil || len(inventory) < 4<<20 {
+		t.Fatalf("%d bytes, %v", len(inventory), err)
+	}
+	f.write(filepath.Join(opened, backupwork.InventoryName), string(inventory))
+	sum := strings.Repeat("0", 64)
+	f.say(filepath.Join(opened, backupwork.ContentsName), backupwork.Contents{Kind: backupwork.ContentsKind, Version: 1, Backup: setB, MadeAt: daysAgo(1),
+		Files: []backupwork.File{{Name: backupwork.InventoryName, Bytes: 1, SHA256: sum}, {Name: "postgres-0001.dump", Bytes: 1, SHA256: sum, Database: "storefront"}}})
+	for what, read := range map[string]func() (*storedBackup, error){
+		"one of this server": func() (*storedBackup, error) { return readStoredSet(dir, setA) },
+		"one from a file":    func() (*storedBackup, error) { return readOpenedBackup(opened, setB) },
+	} {
+		before := heap()
+		one, err := read()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if kept := heap() - before; kept > 1<<20 || *one.databases[0].bytes != 838860800 {
+			t.Errorf("%s keeps %d KB, %+v", what, kept>>10, one.databases)
+		}
+		runtime.KeepAlive(one)
 	}
 }
 

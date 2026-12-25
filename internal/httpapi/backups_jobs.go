@@ -124,7 +124,7 @@ func newBackups() *backups {
 	for _, what := range []string{"catalog", "backup", "restore", "kept", "deleted", "moved", "request", "postgres", "incoming", "clean"} {
 		b.failures[what] = &logsFailure{}
 	}
-	b.download.slot, b.download.wait = make(chan struct{}, 1), 30*time.Second
+	b.download.slot, b.download.wait, b.download.look = make(chan struct{}, 1), 30*time.Second, ownerLook
 	b.incoming.readers = make(chan struct{}, maxPieceReaders)
 	return b
 }
@@ -377,7 +377,8 @@ func (a *jobAsked) end(db *sql.DB, run *jobRun, more map[string]any) error {
 	outcome, meta := "success", maps.Clone(a.meta)
 	maps.Copy(meta, more)
 	if run.failed != "" {
-		outcome, meta["failed"] = "failure", run.failed
+		outcome = "failure"
+		say(meta, "failed", run.failed)
 	}
 	if err := audit.RecordTx(tx, a.actor, a.action, a.target, outcome, a.requestID, a.clientIP, meta); err != nil {
 		return err
@@ -389,20 +390,25 @@ func (a *jobAsked) end(db *sql.DB, run *jobRun, more map[string]any) error {
 	return nil
 }
 
+// say adds a text that the console did not choose to what the audit log is told. The log
+// refuses one that looks like an address with a password in it. A database can have such
+// a name, and until a request has its end nothing else begins, so that text is left out.
+func say(meta map[string]any, key, text string) {
+	if text != "" && audit.Shows(text) {
+		meta[key] = text
+	}
+}
+
 // result is what the audit log says about the run of the request beside its failure.
 func (v jobView) result() map[string]any {
 	meta := map[string]any{}
 	switch {
 	case !v.recorded(v.asked):
-	case v.backup != nil && v.backup.Backup != "":
-		meta["backup"] = v.backup.Backup
+	case v.backup != nil:
+		say(meta, "backup", v.backup.Backup)
 	case v.restore != nil:
-		if v.restore.Name != "" {
-			meta["name"] = v.restore.Name
-		}
-		if v.restore.Kept != "" {
-			meta["kept"] = v.restore.Kept
-		}
+		say(meta, "name", v.restore.Name)
+		say(meta, "kept", v.restore.Kept)
 	}
 	return meta
 }

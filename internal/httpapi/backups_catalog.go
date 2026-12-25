@@ -147,9 +147,10 @@ func sameVersion(a, b fs.FileInfo) bool {
 	return os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
 }
 
-// storedBackups returns the backups on this server, newest first. One that cannot
-// be read is left out. The set that a run is testing still belongs to root; run
-// names it, so it is there without what is in it.
+// storedBackups returns the backups on this server, newest first. A date in the future
+// comes from a wrong clock or from a file, and must not make a backup the newest for ever:
+// those are the last. One that cannot be read is left out. The set that a run is testing
+// still belongs to root; run names it, so it is there without what is in it.
 func (s *Server) storedBackups(run *backupwork.BackupRun, running bool, now time.Time) []*storedBackup {
 	b := s.backups
 	b.sets.mu.Lock()
@@ -169,7 +170,7 @@ func (s *Server) storedBackups(run *backupwork.BackupRun, running bool, now time
 	if opened, err := securefile.OpenDir(b.host.opened); err == nil {
 		for _, one := range s.readFolders(opened, b.host.opened, backupwork.ContentsName, readOpenedBackup, "", now, seen) {
 			if one.until.After(now) {
-				// Both are only there when the one of this server is damaged.
+				// Both are only there when the one of this server is damaged: compareHere.
 				out = slices.DeleteFunc(out, func(own *storedBackup) bool { return own.id == one.id })
 				out = append(out, one)
 			}
@@ -180,7 +181,7 @@ func (s *Server) storedBackups(run *backupwork.BackupRun, running bool, now time
 	}
 	b.sets.folder = seen
 	slices.SortStableFunc(out, func(a, b *storedBackup) int {
-		return cmp.Or(b.madeAt.Compare(a.madeAt), strings.Compare(a.id, b.id))
+		return cmp.Or(cmp.Compare(rank(a.madeAt.After(now)), rank(b.madeAt.After(now))), b.madeAt.Compare(a.madeAt), strings.Compare(a.id, b.id))
 	})
 	return out
 }
@@ -331,7 +332,7 @@ func readStoredSet(dir, id string) (*storedBackup, error) {
 			return nil, errors.New("a database has no dump in the manifest")
 		}
 		test := testOf(dump)
-		out.add(storedDatabase{name: db.Name, file: db.File, bytes: &db.Bytes, test: test})
+		out.add(storedDatabase{name: db.Name, file: db.File, bytes: sizeOf(db), test: test})
 		out.contents = append(out.contents, backupwork.File{Name: db.File, Bytes: dump.SizeBytes, SHA256: dump.SHA256, Database: db.Name, Verified: test == testPassed})
 	}
 	for _, name := range []string{redisDataFile, redisUsersFile, recordsFile} {
@@ -412,9 +413,16 @@ func readOpenedBackup(dir, id string) (*storedBackup, error) {
 		case dump.Verified:
 			test = testPassed
 		}
-		out.add(storedDatabase{name: db.Name, file: db.File, bytes: &db.Bytes, test: test})
+		out.add(storedDatabase{name: db.Name, file: db.File, bytes: sizeOf(db), test: test})
 	}
 	return out, nil
+}
+
+// sizeOf is a number of its own. A pointer into db would keep all that the inventory says
+// about the database for as long as the backup is remembered.
+func sizeOf(db backupwork.Database) *int64 {
+	size := db.Bytes
+	return &size
 }
 
 func readInventoryIn(dir string) (*backupwork.Inventory, int64, error) {
@@ -477,13 +485,10 @@ type keptCopies struct {
 }
 
 // copiesOf goes by the rules of the job that removes old backups: the newest dump of
-// a database that passed its test counts, or the newest of any kind when none did.
-func copiesOf(list []*storedBackup, now time.Time) keptCopies {
+// a database that passed its test counts, or the newest of any kind when none did. The
+// list is in the order of storedBackups.
+func copiesOf(list []*storedBackup) keptCopies {
 	own := slices.DeleteFunc(slices.Clone(list), func(b *storedBackup) bool { return b.fromFile() || b.test == testRunning })
-	// A clock that was wrong must not make an old backup the newest for ever.
-	slices.SortStableFunc(own, func(a, b *storedBackup) int {
-		return cmp.Compare(rank(a.madeAt.After(now)), rank(b.madeAt.After(now)))
-	})
 	copies := keptCopies{last: map[string]*storedBackup{}, back: map[string]*storedBackup{}}
 	for _, one := range own {
 		if copies.newestGood == nil && one.good {
