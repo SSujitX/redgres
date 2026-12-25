@@ -296,7 +296,7 @@ func (c *restoreCommand) picture(rows []termui.Step, frame int, waits bool, why 
 	case why != byNothing:
 		hint = "You can close this window."
 	case c.stop:
-		hint = "The restore ends, and what it has made is removed."
+		hint = "The restore ends and removes what it has made."
 	}
 	below := []string{"", c.screen.Hint(hint, timeText(took))}
 	if waits {

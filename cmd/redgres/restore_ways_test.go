@@ -1261,7 +1261,7 @@ func TestWrongSettingsAreNamedWhileTheRestoreWaitsForThem(t *testing.T) {
 			t.Errorf("a restore that ends does not go on:\n%s", other.terminal.All())
 		}
 		other.misset.Store(false)
-		other.wait("The restore ends, and what")
+		other.wait("The restore ends and removes what it has made.")
 		other.stop()
 		other.end(130)
 	}
@@ -1284,7 +1284,7 @@ func TestARestoreIsStoppedByItsCommand(t *testing.T) {
 	other := newTestServer(t, 80)
 	other.dir = s.dir
 	other.begin("--stop")
-	other.wait("The restore ends, and what it has made is removed.")
+	other.wait("The restore ends and removes what it has made.")
 	if id, err := os.ReadFile(other.in(backupwork.StopOrderFile)); err != nil || strings.TrimSpace(string(id)) != order.ID {
 		t.Errorf("the job is told %q, %v", id, err)
 	}
