@@ -342,7 +342,7 @@ Nothing else comes out of the old control state. It is read by a program that ru
 
 **When it cannot go on,** because the disk is full, Redis cannot take the data, no database came back, or root ends it with the ID of the order in `private/everything/stop`, it removes what it made, puts the vault key back and leaves an empty server. A Redis that became 8.8 stays 8.8, because 8.2 cannot read its files any more. A PostgreSQL that does not answer or a job that holds the lock is tried again five times first. From step 7 on nothing is taken back: a step that fails five times is left out.
 
-**The unlocked files** go at once when everything is back. Otherwise they stay for a day, so that a missing database can be added, for example after its extension was installed. After that the next daily backup or restore removes them. `record.json` stays: it says that these files belong to this server, and without it single databases cannot be added.
+**The unlocked files** go at once when everything is back. Otherwise they stay for a day, so that a missing database can be added, for example after its extension was installed. After that the next daily backup or restore removes them. `record.json` stays: it says that these files belong to this server, and without it single databases cannot be added. How all of it came here, over the first restore and those that added a database, stays in `/var/lib/redgres-backup/moved.json` for the console.
 
 ## 9. DROP gate catalog (schema v1)
 

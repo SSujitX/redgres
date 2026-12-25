@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/secrets"
@@ -76,13 +78,37 @@ func TestAFileOfRootIsReplacedInOneStep(t *testing.T) {
 	}
 }
 
+// The console shows how the whole server came here, also after single databases of it
+// were added.
+func TestWhatCameLaterIsAddedToWhatCameFirst(t *testing.T) {
+	first, second, third := time.Unix(100, 0).UTC(), time.Unix(200, 0).UTC(), time.Unix(300, 0).UTC()
+	trigger := func(database string) backupwork.Left {
+		return backupwork.Left{Kind: "EVENT TRIGGER", Name: "audit_ddl", Database: database}
+	}
+	var e everything
+	e.add(backupwork.RestoreRun{Request: backupwork.Request{Backup: "b"}, BackupAt: first, EndedAt: &second,
+		Databases: []backupwork.Outcome{{Name: "billing", NewPassword: true}, {Name: "crm", Failed: backupwork.FailedExtension}, {Name: "wiki", Failed: backupwork.FailedRows}},
+		LeftOut:   []backupwork.Left{trigger("billing"), trigger("wiki")}, LeftCount: 60})
+	e.Order.Only = []string{"crm", "wiki"}
+	e.add(backupwork.RestoreRun{Request: backupwork.Request{Backup: "b"}, BackupAt: first, EndedAt: &third,
+		Databases: []backupwork.Outcome{{Name: "crm"}, {Name: "wiki", Failed: backupwork.FailedNoSpace}, {Name: "billing", Failed: backupwork.FailedName}},
+		LeftOut:   []backupwork.Left{trigger("crm"), trigger("wiki")}, LeftCount: 2})
+	if want := []backupwork.Outcome{{Name: "billing", NewPassword: true}, {Name: "crm"}, {Name: "wiki", Failed: backupwork.FailedNoSpace}}; !e.Whole || !slices.Equal(e.All, want) {
+		t.Errorf("%t %+v", e.Whole, e.All)
+	}
+	want := backupwork.Moved{Backup: "b", BackupAt: first, EndedAt: second, LeftOut: []backupwork.Left{trigger("billing"), trigger("wiki"), trigger("crm")}, LeftCount: 61}
+	if !reflect.DeepEqual(e.Moved, want) {
+		t.Errorf("%+v", e.Moved)
+	}
+}
+
 // What stands in the record has to be the same after it was read again: the next start
 // of the job knows nothing else.
 func TestTheRecordOfARestoreOfEverythingComesBackWhole(t *testing.T) {
 	e := everything{Order: backupwork.Order{ID: "a", Owner: &backupwork.Owner{Name: "sujit", Hash: "h"}}, Whole: true, Stage: 4, Tries: 2, Series: true, Restart: true,
 		Before: &vaultBefore{Key: []byte("key\n"), Rows: []backupwork.Saved{{Kind: savedPostgres, Name: "shop", Password: "g"}}},
 		Redis:  &redisChange{Folder: "f", Inode: "7"}, NewPasswords: map[string]bool{"shop": true}, GivenUp: &givenUp{Failed: "no_space", Need: 2, Free: 1},
-		All: []backupwork.Outcome{{Name: "shop", Failed: "damaged"}}}
+		All: []backupwork.Outcome{{Name: "shop", Failed: "damaged"}}, Moved: backupwork.Moved{Backup: "b", EndedAt: time.Unix(1, 0).UTC(), LeftCount: 3}}
 	raw, err := json.Marshal(e)
 	if err != nil {
 		t.Fatal(err)

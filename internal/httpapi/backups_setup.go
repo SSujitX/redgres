@@ -211,7 +211,7 @@ func (s *Server) handleSetupFileState(w http.ResponseWriter, r *http.Request) {
 		case run.Failed == "":
 			body.State = fileDone
 		}
-		body.Databases = restoredDatabases(run)
+		body.Databases = restoredDatabases(run.Databases)
 		s.writeJSON(w, r, http.StatusOK, body)
 		return
 	}

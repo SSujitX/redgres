@@ -25,6 +25,8 @@ const (
 	// StopOrderFile ends an order that is under way: root writes its ID into it. The job
 	// looks once a second, takes back what it has made, and removes the file.
 	StopOrderFile = EverythingDir + "/stop"
+	// MovedFile is for everybody to read, and holds a Moved.
+	MovedFile = Dir + "/moved.json"
 
 	// EverythingLife is how long the opened files stay after the end, so that a
 	// database that could not come back can be added.
@@ -86,6 +88,19 @@ func ReadOrder(r io.Reader) (*Order, error) {
 		return nil, err
 	}
 	return &o, nil
+}
+
+// Moved says how everything of another server came here, over all orders for its file.
+// The record of the last run forgets that with the next restore.
+type Moved struct {
+	Backup   string    `json:"backup"`
+	BackupAt time.Time `json:"backup_at,omitzero"`
+	EndedAt  time.Time `json:"ended_at"` // of the first order, which was for all of it
+	// FilesUntil is how long the opened files stay, so that a database can be added.
+	FilesUntil time.Time `json:"files_until"`
+	Databases  []Outcome `json:"databases"`
+	LeftOut    []Left    `json:"left_out,omitempty"` // cut at MaxLeft
+	LeftCount  int       `json:"left_count,omitempty"`
 }
 
 // Plan is what a restore of everything would do on this server. It is made before
