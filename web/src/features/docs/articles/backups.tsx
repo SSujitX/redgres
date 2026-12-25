@@ -225,9 +225,9 @@ export function Restore() {
       </p>
       <p>
         If it is a handful of rows, open the copy and the database on the page <Ui>Databases</Ui>, each in a tab of your
-        browser, and type the rows in with <Ui>Add row</Ui>. Values that were changed by mistake go back the same way. Allow it first:{" "}
+        browser, and type the rows in with <Ui>Add row</Ui>. Values that were changed by mistake go back the same way. Changes of rows have to be{" "}
         <DocLink to="postgres-rows" at="Allow changes first">
-          Allow changes first
+          allowed first
         </DocLink>
         .
       </p>

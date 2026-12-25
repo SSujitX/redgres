@@ -84,14 +84,14 @@ test.describe("documentation", () => {
     await page.goto("/docs");
     await openArticle(page, "backups");
     await expect(title(page)).toHaveText("Backups");
-    await page.getByRole("region", { name: "Article" }).getByRole("button", { name: "Bring back a database" }).last().click();
-    await expect(title(page)).toHaveText("Bring back a database");
+    await page.getByRole("region", { name: "Article" }).getByRole("button", { name: "Restore a database" }).last().click();
+    await expect(title(page)).toHaveText("Restore a database");
     await page.goBack();
     await expect(title(page)).toHaveText("Backups");
     await page.goForward();
-    await expect(title(page)).toHaveText("Bring back a database");
+    await expect(title(page)).toHaveText("Restore a database");
     await page.reload();
-    await expect(title(page)).toHaveText("Bring back a database");
+    await expect(title(page)).toHaveText("Restore a database");
     expect(new URL(page.url()).pathname + new URL(page.url()).search + new URL(page.url()).hash).toBe("/docs");
     await page.goBack();
     await page.goBack();

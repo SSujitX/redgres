@@ -371,9 +371,9 @@ export const docArticles: readonly DocArticle[] = [
   {
     id: "restore",
     group: "server",
-    title: "Bring back a database",
+    title: "Restore a database",
     summary: "Look at a copy first, replace what is damaged, or take back only some rows.",
-    keywords: ["restore", "recovery", "undo", "deleted", "rows", "copy", "redis", "mistake", "event trigger", "subscription", "pgbouncer", "timescaledb"],
+    keywords: ["bring back", "recovery", "undo", "deleted", "rows", "copy", "redis", "mistake", "event trigger", "subscription", "pgbouncer", "timescaledb"],
     headings: [
       "Choose where it goes",
       "Take back only some rows",
