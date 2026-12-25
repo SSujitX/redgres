@@ -3417,7 +3417,7 @@ end_open_restore() {
   redgres_uninstall_as redgres bash -c 'umask 077; printf %s "$2" >"$1"' _ "${VAR_ROOT}/backup.stop" "${id}" 2>/dev/null || true
   systemctl start redgres-restore.service 2>/dev/null || true
   for ((tries = 0; tries < 150; tries++)); do
-    restore_is_open && systemctl is-active --quiet redgres-restore.service || break
+    if ! restore_is_open || ! systemctl is-active --quiet redgres-restore.service; then break; fi
     sleep 2
   done
   ! restore_is_open ||
