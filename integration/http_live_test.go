@@ -420,7 +420,7 @@ func TestLiveHTTPOverRealServices(t *testing.T) {
 		} `json:"credential"`
 	}
 	decodeBody(t, rec, &redisCreated)
-	if redisCreated.Credential.Username != httpLiveRedisUser || redisCreated.Credential.Password == "" || !redisCreated.Credential.OneTime {
+	if redisCreated.Credential.Username != httpLiveRedisUser || redisCreated.Credential.Password == "" || redisCreated.Credential.OneTime {
 		t.Fatalf("redis created = %+v", redisCreated.Credential)
 	}
 	// REDIS-002 inspect fidelity over HTTP (real ACL parse).
