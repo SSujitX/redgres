@@ -108,6 +108,23 @@ func TestLiveRestoreJobOfRedis(t *testing.T) {
 	if len(h.kept()) != backupwork.MaxKept-1 {
 		t.Errorf("kept %+v", h.kept())
 	}
+	// Redis cannot read its own files any more, and then comes back from the backup. An
+	// exchange with what was there leaves the present data alone.
+	wantRun(t, h.do(keptRequest(backupwork.Forget, h.kept()[0].ID)), "")
+	live.docker(nil, "exec", live.container, "sh", "-c", "printf broken >/data/appendonlydir/"+redisBase)
+	live.docker(nil, "restart", live.container)
+	run = h.do(redisOf(id))
+	wantRun(t, run, "")
+	k = h.kept()
+	broken := k[len(k)-1]
+	if live.do("GET v") != "backup" || run.Keys != 2 || len(k) != backupwork.MaxKept-1 || broken.Keys != 0 || broken.Bytes == 0 {
+		t.Fatalf("the run says %+v, kept %+v", run, k)
+	}
+	wantRun(t, h.do(keptRequest(backupwork.Exchange, broken.ID)), backupwork.FailedRedis)
+	if live.do("GET v") != "backup" || len(h.kept()) != backupwork.MaxKept-1 {
+		t.Fatalf("kept %+v", h.kept())
+	}
+
 	path := filepath.Join(liveCatalog, setsName, id, redisDumpName)
 	raw, err := os.ReadFile(path)
 	if err != nil {

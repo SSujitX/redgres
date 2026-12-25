@@ -38,9 +38,9 @@ func (j *restoreJob) restoreRedis(ctx context.Context, req backupwork.Request) e
 		return err
 	}
 	now, id := time.Now().UTC(), randomID()
-	before, err := j.redis.countKeys(ctx)
+	before, err := j.presentKeys(ctx)
 	if err != nil {
-		return failed(backupwork.FailedRedis, err)
+		return err
 	}
 	out := backupwork.Kept{ID: id, What: backupwork.WhatRedis, State: backupwork.Before, Name: keptRedis, StateAt: now, MadeAt: now, Keys: before}
 	then := after{Run: j.run, Held: heldList{Held: append(slices.Clone(j.held.Held), held{ID: id, Folder: id}), Came: j.held.Came}}
@@ -50,6 +50,17 @@ func (j *restoreJob) restoreRedis(ctx context.Context, req backupwork.Request) e
 		_, err := j.redis.replace(ctx, file, nil, id)
 		return err
 	})
+}
+
+// presentKeys counts what Redis holds, and starts it for that when it is down. One that
+// cannot read its own files any more holds nothing, and is the best reason to go on.
+func (j *restoreJob) presentKeys(ctx context.Context) (int64, error) {
+	if _, err := j.redis.undo(ctx); errors.Is(err, errUnreadable) {
+		return 0, nil
+	} else if err != nil {
+		return 0, err
+	}
+	return j.redis.countKeys(ctx)
 }
 
 // changeRedis is what change is for databases. What Redis does by itself is brought to
@@ -88,9 +99,9 @@ func (j *restoreJob) exchangeRedis(ctx context.Context, in backupwork.Kept) erro
 	if err != nil {
 		return err
 	}
-	present, err := j.redis.countKeys(ctx)
+	present, err := j.presentKeys(ctx)
 	if err != nil {
-		return failed(backupwork.FailedRedis, err)
+		return err
 	}
 	now := time.Now().UTC()
 	out := backupwork.Kept{ID: randomID(), What: backupwork.WhatRedis, State: backupwork.Before, Name: keptRedis, StateAt: now, MadeAt: now, Keys: present}
