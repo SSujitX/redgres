@@ -1,0 +1,140 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"syscall"
+
+	"github.com/SSujitX/redgres/internal/backupops"
+	"github.com/SSujitX/redgres/internal/backupwork"
+	"github.com/SSujitX/redgres/internal/config"
+	"github.com/SSujitX/redgres/internal/hostsystem"
+)
+
+const (
+	restoreService = "redgres-restore.service"
+	unitFolder     = "/etc/systemd/system/"
+	systemctl      = "/usr/bin/systemctl"
+)
+
+// restoreServer is what `redgres restore` asks of the server. Tests have their own.
+type restoreServer struct {
+	title    string
+	ready    func() error
+	folder   string // backupwork.EverythingDir
+	record   string // backupwork.RestoreRunFile
+	incoming func() (*backupops.LockedFile, error)
+	plan     func(context.Context) (*backupwork.Plan, error)
+	oldOwner func(context.Context) (*backupwork.Owner, error)
+
+	start     func(context.Context) error
+	works     func(context.Context) bool // the job is there, also while it starts or ends
+	otherWork func() bool                // that the job waits for
+	end       func(process int) error    // another window of this command
+	room      func(*backupops.EverythingFolder) (int64, error)
+
+	// install is the command for the package of an extension of this major version of
+	// PostgreSQL, or empty.
+	install func(ctx context.Context, extension, major string) string
+	update  string // of the packages
+	way     func() (setupWay, error)
+	owned   func(context.Context) (bool, error) // whether the console has an account
+	link    func(context.Context) (string, error)
+}
+
+func thisServer() restoreServer {
+	family := hostsystem.Read("")
+	settings := sync.OnceValues(func() (config.Config, error) {
+		// Only a server with PostgreSQL and Redis has backups, so its path rules always apply.
+		if err := os.Setenv("REDGRES_ENVIRONMENT", config.EnvironmentProduction); err != nil {
+			return config.Config{}, err
+		}
+		return installedConfig()
+	})
+	s := restoreServer{
+		title: hostsystem.Title(""),
+		ready: func() error {
+			if _, err := os.Stat(unitFolder + restoreService); errors.Is(err, fs.ErrNotExist) {
+				return &refused{text: "Nothing can be restored here: this installation has no PostgreSQL and no Redis of its own."}
+			} else {
+				return err
+			}
+		},
+		folder:   backupwork.EverythingDir,
+		record:   backupwork.RestoreRunFile,
+		incoming: func() (*backupops.LockedFile, error) { return backupops.OpenSentFile(backupwork.IncomingDir) },
+		plan: func(ctx context.Context) (*backupwork.Plan, error) {
+			cfg, err := settings()
+			if err != nil {
+				return nil, err
+			}
+			return backupops.PlanEverything(ctx, cfg)
+		},
+		oldOwner: func(ctx context.Context) (*backupwork.Owner, error) {
+			cfg, err := settings()
+			if err != nil {
+				return nil, err
+			}
+			return backupops.OldOwner(ctx, cfg)
+		},
+		start: func(ctx context.Context) error {
+			// Not until its end: that can be hours away.
+			said, err := exec.CommandContext(ctx, systemctl, "start", "--no-block", restoreService).CombinedOutput()
+			if text := strings.TrimSpace(string(said)); err != nil && text != "" {
+				err = fmt.Errorf("%s: %w", text, err)
+			}
+			return err
+		},
+		works: func(ctx context.Context) bool {
+			said, err := exec.CommandContext(ctx, systemctl, "show", "--property=ActiveState", "--value", restoreService).Output()
+			switch strings.TrimSpace(string(said)) {
+			case "active", "activating", "reloading", "deactivating":
+				return err == nil
+			}
+			return false
+		},
+		otherWork: backupops.OtherWork,
+		end: func(process int) error {
+			other, err := os.FindProcess(process)
+			if err != nil {
+				return err
+			}
+			return other.Signal(syscall.SIGTERM)
+		},
+		room:    (*backupops.EverythingFolder).Room,
+		install: family.InstallExtension,
+		update:  "sudo apt-get update && sudo apt-get upgrade",
+		way: func() (setupWay, error) {
+			_, way, err := setupPlace("", "")
+			return way, err
+		},
+		owned: func(ctx context.Context) (bool, error) {
+			path, _, err := setupPlace("", "")
+			if err != nil {
+				return false, err
+			}
+			_, err = installedOwnerHash(ctx, path)
+			if errors.Is(err, errNoOwner) {
+				return false, nil
+			}
+			return err == nil, err
+		},
+		link: func(ctx context.Context) (string, error) {
+			path, way, err := setupPlace("", "")
+			if err != nil {
+				return "", err
+			}
+			return newSetupLink(ctx, path, way)
+		},
+	}
+	if family == hostsystem.RHEL {
+		s.update = "sudo dnf upgrade"
+	}
+	return s
+}

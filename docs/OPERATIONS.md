@@ -75,6 +75,34 @@ The settings are `REDGRES_BACKUP_*` in `/etc/redgres/redgres.env` ([CONFIGURATIO
 | `retention_failed` | The set is good, old sets could not be removed. Watch disk space. |
 | `cancelled`, `timed_out`, `interrupted` | The run was stopped, reached its limit or waited six hours for a restore, or ended with the host. Run again. |
 
+### Everything on a new server
+
+`redgres restore` brings a backup that was downloaded from another server back on an empty one: the databases, the PostgreSQL users with their passwords, Redis, the saved passwords, the audit log and the account ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md), points 20 to 24). Install Redgres on the new server first. The domain, access from other computers, settings and API keys do not come along.
+
+```bash
+sudo /opt/redgres/current/redgres restore redgres-db1-2026-12-25.age   # a file that you copied to the server
+sudo /opt/redgres/current/redgres restore                # the file that the browser sent
+sudo /opt/redgres/current/redgres restore --only shop    # one more database, from the files that are still here
+sudo /opt/redgres/current/redgres restore --stop         # end it, and remove what it has made
+journalctl -u redgres-restore.service --no-pager         # what the job did
+```
+
+It asks for the password of the file, shows what is in it and what cannot come back here, and asks. Nothing is changed before that answer. Then it asks nothing more: `redgres-restore.service` does the work, so the window can be closed, and after a restart of the server the work goes on. The same command shows it again, and for a day after the end how it went.
+
+- **The account of the old server** comes along when you type its password. Enter alone makes a new account instead, with a link at the end.
+- **The installation still waits for your account** in another window: it ends that by itself, and then the restore begins. It also waits for an update of the server or of Redgres, and says so.
+- **Extensions with full rights** are named before anything is changed, and you say yes or no to all of them or to each one. Enter alone takes only those that come with PostgreSQL. For any other, such as `pg_cron`, you have to choose "Use it"; without it, the databases that need it stay away and can be added later.
+- **A window that is gone**, because the connection broke off at a question: the same command in a new window offers to go on there and ends the old one. During the restore nothing depends on a window.
+- **One restore at a time.** A command about another file or another database is refused while one runs, and names the commands that show and end the running one.
+- **A database that cannot come back** does not stop the others. The command names it with the reason. When an extension was missing, install its package, then run the command with `--only`. It needs no password again: the opened files stay for a day in `/var/lib/redgres-backup/private/everything/files`, where only root can read them. When everything came back they are removed at once. After they are gone, name the file as well: `restore FILE --only shop`.
+- **In a script**, `--yes` takes everything as it is shown, also extensions with full rights, and refuses where somebody would have to decide. The passwords come through standard input, first that of the file, then that of the old account. Without the second one there is a new account. While standard input stays open and nothing comes, the command says what it waits for:
+
+  ```bash
+  printf '%s\n' "$file_password" "$account_password" | sudo /opt/redgres/current/redgres restore backup.age --yes
+  ```
+
+The command ends with 0 when everything is back that it announced, with 1 when something else is missing or when it refuses, with 2 when it was typed wrong, and with 130 when you left it or changed nothing.
+
 ## Disk space
 
 | What | Where | Kept | Change it |

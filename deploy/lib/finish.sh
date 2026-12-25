@@ -44,6 +44,11 @@ redgres_makes_setup_link() {
   grep -aq 'link-fifo' "$(redgres_finish_app_binary)"
 }
 
+# Whether the program knows the command for a file from another server.
+redgres_restores_everything() {
+  grep -aqF 'redgres restore [FILE]' "$(redgres_finish_app_binary)"
+}
+
 # Sets REDGRES_SETUP_LINK. The program writes the link once into a pipe that only root
 # can open.
 redgres_make_setup_link() {
@@ -203,6 +208,7 @@ redgres_finish_screen() {
     redgres_finish_copy "$(redgres_sudo)${bin} create-owner --generate --username admin --sqlite-path ${REDGRES_SQLITE_FILE:-/var/lib/redgres/redgres.db}"
   fi
   [[ -z "${until}" ]] || redgres_fact 'Another link' "$(redgres_sudo)${bin} setup-link"
+  [[ -z "${until}" ]] || ! redgres_restores_everything || redgres_fact 'From a backup' "$(redgres_sudo)${bin} restore FILE"
   [[ -n "${until}" ]] || redgres_finish_blank
   if [[ "${REDGRES_WAY}" != ssh ]]; then
     redgres_fact 'Through SSH' "$(redgres_ssh_command)"
@@ -263,6 +269,7 @@ EOF
 # web process (invariant 15).
 redgres_finish_terminal() {
   local db="${REDGRES_SQLITE_FILE:-/var/lib/redgres/redgres.db}" stopped=0 until=$((EPOCHSECONDS + 1800)) try rc command
+  local order="${REDGRES_RESTORE_ORDER_FILE:-/var/lib/redgres-backup/private/everything/order.json}"
   command="$(redgres_sudo)$(redgres_finish_app_binary) terminal on"
   [[ "${terminal_choice:-no}" == yes ]] && ! redgres_terminal_password_set || return 0
   if [[ "${UI_OPEN}" -ne 1 ]]; then
@@ -279,6 +286,8 @@ redgres_finish_terminal() {
     while [[ "${stopped}" -eq 0 ]] && ((EPOCHSECONDS < until)); do
       /usr/bin/sleep 2 || true
       ! redgres_owner_exists "${db}" || break
+      # A restore of everything was ordered in another window. It begins when this run has ended.
+      [[ ! -e "${order}" ]] || break
     done
     redgres_screen_end 'done'
   fi
