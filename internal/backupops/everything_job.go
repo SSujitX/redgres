@@ -83,7 +83,7 @@ func readEverything() (*everything, error) {
 
 func (e *everything) open() bool { return e.Order.ID != "" && e.Run.EndedAt == nil }
 
-// brought reports whether something came back that can be seen on the server.
+// brought reports whether something came back that could be seen on the server then.
 func (e *everything) brought() bool {
 	return e.Keys > 0 || slices.ContainsFunc(e.All, func(o backupwork.Outcome) bool { return o.Failed == "" })
 }
@@ -389,12 +389,13 @@ func (j *restoreJob) at(step backupwork.Step, n, total int) {
 
 // checkOrder looks at everything once more, now that no other job works.
 func (j *restoreJob) checkOrder(ctx context.Context, e *everything, _ *chosen) error {
-	p, err := j.plan(ctx)
+	later := len(e.Order.Only) > 0
+	p, err := j.plan(ctx, later)
 	if err != nil {
 		return err
 	}
 	defer p.close()
-	switch later := len(e.Order.Only) > 0; {
+	switch {
 	case p.Refused != "":
 		no := &restoreError{code: p.Refused, detail: p.Detail, err: errors.New("this server cannot take the file")}
 		if p.Refused == backupwork.FailedNoSpace || p.Refused == backupwork.FailedMemory {

@@ -129,9 +129,10 @@ type Plan struct {
 	NeedBytes int64 `json:"need_bytes"`
 	FreeBytes int64 `json:"free_bytes"`
 
-	// Restored says that these files were restored on this server already, and that it was
-	// not emptied since. Then only an order with Only is possible, and databases that are
-	// here have FailedName.
+	// Restored says that these files were restored on this server already, so that only an
+	// order with Only is possible, and databases that are here have FailedName. A server
+	// that was emptied since can take everything once more, and then it is false, except in
+	// a plan for single databases: these can be added all the same.
 	Restored bool `json:"restored,omitempty"`
 
 	// Refused says why nothing can be restored here: a Failed constant, with a name in

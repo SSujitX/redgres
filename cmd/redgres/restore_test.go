@@ -89,6 +89,7 @@ type testServer struct {
 
 	plan      backupwork.Plan
 	planError error
+	single    bool   // the last plan was for single databases
 	sent      string // path of what the browser sent
 	sentError error
 	way       setupWay
@@ -193,7 +194,10 @@ func (s *testServer) begin(args ...string) {
 			}
 			return file, err
 		},
-		plan: func(context.Context) (*backupwork.Plan, error) { return &s.plan, s.planError },
+		plan: func(_ context.Context, single bool) (*backupwork.Plan, error) {
+			s.single = single
+			return &s.plan, s.planError
+		},
 		oldOwner: func(context.Context) (*backupwork.Owner, error) {
 			hash, err := oldHash()
 			return &backupwork.Owner{Name: s.plan.OldOwner, Hash: hash}, err

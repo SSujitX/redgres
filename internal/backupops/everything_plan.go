@@ -25,15 +25,15 @@ import (
 const redisUsersName = "redis-users.acl" // in a backup
 
 // PlanEverything says what a restore of everything would do here with the files in
-// backupwork.FilesDir. It changes nothing. What stands in the way is in the plan. The
-// error is for a server that cannot be asked at all, and fs.ErrNotExist when there are
-// no opened files.
-func PlanEverything(ctx context.Context, cfg config.Config) (*backupwork.Plan, error) {
+// backupwork.FilesDir, or with single one that only adds databases to what came before. It
+// changes nothing. What stands in the way is in the plan. The error is for a server that
+// cannot be asked at all, and fs.ErrNotExist when there are no opened files.
+func PlanEverything(ctx context.Context, cfg config.Config, single bool) (*backupwork.Plan, error) {
 	j, err := planner(cfg)
 	if err != nil {
 		return nil, err
 	}
-	p, err := j.plan(ctx)
+	p, err := j.plan(ctx, single)
 	if err != nil {
 		return nil, err
 	}
@@ -72,6 +72,7 @@ func planner(cfg config.Config) (*restoreJob, error) {
 type planned struct {
 	backupwork.Plan
 	files   *chosen
+	single  bool   // for an order with Only
 	cluster string // system identifier of PostgreSQL
 	present int    // databases that somebody made
 }
@@ -172,8 +173,8 @@ func (c *chosen) named(name string) (chosenFile, error) {
 }
 
 // plan looks at the files and at this server.
-func (j *restoreJob) plan(ctx context.Context) (*planned, error) {
-	p := &planned{Plan: backupwork.Plan{Databases: []backupwork.PlannedDatabase{}}}
+func (j *restoreJob) plan(ctx context.Context, single bool) (*planned, error) {
+	p := &planned{Plan: backupwork.Plan{Databases: []backupwork.PlannedDatabase{}}, single: single}
 	p.Redgres.Here = buildinfo.Version
 	files, contents, err := openFiles()
 	if errors.Is(err, fs.ErrNotExist) {
@@ -434,9 +435,10 @@ func (j *restoreJob) planRedis(ctx context.Context, p *planned) error {
 	if err != nil {
 		return err
 	}
-	// A server that is empty although something came back was emptied since, and can take
-	// everything once more. When nothing could come, single databases still can.
-	if note.Whole && note.Order.Backup == p.Backup && note.Cluster == p.cluster && !(empty && note.brought()) {
+	// Single databases can be added whenever the record is about these files and this
+	// cluster: keys go by themselves, so an empty server says nothing about them. Everything
+	// can come once more when something of it had come back and the server is empty again.
+	if note.Whole && note.Order.Backup == p.Backup && note.Cluster == p.cluster && (p.single || !empty || !note.brought()) {
 		p.Restored = true
 		return nil // Redis is not touched again
 	}

@@ -186,7 +186,7 @@ func TestLiveNewServerIsLookedAtWhileItWorks(t *testing.T) {
 				break
 			}
 			j.redis.container = n.redis
-			if p, err := j.plan(ctx); err == nil {
+			if p, err := j.plan(ctx, false); err == nil {
 				p.close()
 				plans++
 			}

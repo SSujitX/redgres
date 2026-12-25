@@ -371,9 +371,12 @@ func (n *newServer) job() *restoreJob {
 	return j
 }
 
-func (n *newServer) plan() backupwork.Plan {
+// plan is what the command shows for a restore of everything.
+func (n *newServer) plan() backupwork.Plan { n.t.Helper(); return n.planFor(false) }
+
+func (n *newServer) planFor(single bool) backupwork.Plan {
 	n.t.Helper()
-	p, err := n.job().plan(n.t.Context())
+	p, err := n.job().plan(n.t.Context(), single)
 	noError(n.t, err)
 	p.close()
 	return p.Plan
@@ -794,7 +797,7 @@ func TestLiveNewServerRefusesBeforeItChangesAnything(t *testing.T) {
 	n.emptyAgain("at the end")
 
 	noError(t, os.Remove(filepath.Join(backupwork.FilesDir, backupwork.ContentsName)))
-	if _, err := n.job().plan(t.Context()); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := n.job().plan(t.Context(), false); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("without the contents: %v", err)
 	}
 	n.unlock()

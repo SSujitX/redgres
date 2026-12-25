@@ -734,6 +734,9 @@ func TestSingleDatabasesAreAddedLater(t *testing.T) {
 		if !slices.Equal(order.Only, []string{"geo"}) || order.Owner != nil || order.Skip != nil {
 			t.Errorf("the order is %+v", order)
 		}
+		if !s.single {
+			t.Error("the server is asked whether it can take everything")
+		}
 		s.over(order.ID, func(run *backupwork.RestoreRun) { run.Databases = []backupwork.Outcome{{Name: "geo"}} })
 		s.end(0)
 		said(t, s.terminal.All(), "✓ geo is back 6m 40s Full log")
@@ -804,8 +807,14 @@ func TestSingleDatabasesAreAddedLater(t *testing.T) {
 		s.begin(s.sent, "--only=shop")
 		s.answer("Password of the file", filePassword)
 		s.end(1)
-		said(t, s.terminal.All(), "This restores all of it: sudo /opt/redgres/current/redgres restore "+shellName(s.sent, s.screen.Shows))
+		said(t, s.terminal.All(), "PostgreSQL on this server was not restored from this file, and single databases are only added after that. This restores all of it: sudo /opt/redgres/current/redgres restore "+shellName(s.sent, s.screen.Shows))
 		s.untouched()
+	})
+	// Without a name the command would only show the end of the last one again.
+	t.Run("on another PostgreSQL than the one it was restored on", func(t *testing.T) {
+		s := begin(t, func(s *testServer) { s.plan.Restored = false }, "--only=geo")
+		s.end(1)
+		said(t, s.terminal.All(), "This restores all of it: sudo /opt/redgres/current/redgres restore FILE")
 	})
 	t.Run("one that failed", func(t *testing.T) {
 		s := begin(t, nil, "--only=geo")
@@ -820,7 +829,7 @@ func TestSingleDatabasesAreAddedLater(t *testing.T) {
 		again.begin()
 		again.wait("Cancel")
 		said(t, again.terminal.All(), "Adding geo did not work the last time. This file was restored here already. This adds what is missing. From")
-		if strings.Contains(again.terminal.All(), "nothing of it is left") {
+		if strings.Contains(again.terminal.All(), "nothing of it is left") || !again.single {
 			t.Error("a server with everything on it is called empty")
 		}
 		again.stop()

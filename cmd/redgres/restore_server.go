@@ -30,7 +30,7 @@ type restoreServer struct {
 	folder   string // backupwork.EverythingDir
 	record   string // backupwork.RestoreRunFile
 	incoming func() (*backupops.LockedFile, error)
-	plan     func(context.Context) (*backupwork.Plan, error)
+	plan     func(ctx context.Context, single bool) (*backupwork.Plan, error)
 	oldOwner func(context.Context) (*backupwork.Owner, error)
 
 	start     func(context.Context) error
@@ -69,12 +69,12 @@ func thisServer() restoreServer {
 		folder:   backupwork.EverythingDir,
 		record:   backupwork.RestoreRunFile,
 		incoming: func() (*backupops.LockedFile, error) { return backupops.OpenSentFile(backupwork.IncomingDir) },
-		plan: func(ctx context.Context) (*backupwork.Plan, error) {
+		plan: func(ctx context.Context, single bool) (*backupwork.Plan, error) {
 			cfg, err := settings()
 			if err != nil {
 				return nil, err
 			}
-			return backupops.PlanEverything(ctx, cfg)
+			return backupops.PlanEverything(ctx, cfg, single)
 		},
 		oldOwner: func(ctx context.Context) (*backupwork.Owner, error) {
 			cfg, err := settings()
