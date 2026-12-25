@@ -1027,7 +1027,7 @@ t 'an update and a rollback wait for no restore, and never begin while one runs'
   redgres_refuse_while_restoring; redgres_finish_restore; [[ ! -s "${W}/calls" ]]
   echo "{\"id\":\"a\",\"started_at\":\"x\"}" >"${run}"
   for state in active activating deactivating; do
-    echo "${state}" >"${W}/state"; fails redgres_refuse_while_restoring; said "A restore is running"; said "nothing was changed"
+    echo "${state}" >"${W}/state"; fails redgres_refuse_while_restoring; said "A restore is running"; said "nothing was changed"; said "sudo /opt/redgres/current/redgres restore"
   done
   # The service also runs for a moment when the server starts.
   echo active >"${W}/state"; echo "{\"started_at\":\"x\",\"ended_at\":\"y\"}" >"${run}"; redgres_refuse_while_restoring
