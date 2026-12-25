@@ -568,7 +568,8 @@ func (r *redisRestorer) run(ctx context.Context, stdin func() io.Reader, stdout 
 		all = append(all, "--interactive")
 	}
 	for try := 1; ; try++ {
-		_, _ = docker(ctx, nil, "rm", "--force", name)
+		// The image makes a volume for a container that brings none for /data.
+		_, _ = docker(ctx, nil, "rm", "--force", "--volumes", name)
 		command := tool{path: dockerBinary, stdout: stdout, clean: stdin == nil, args: slices.Concat(all, options, []string{image}, args)}
 		if stdin != nil {
 			command.stdin = stdin()
