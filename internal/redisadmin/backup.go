@@ -70,6 +70,15 @@ func (c *BackupClient) UsedMemory(ctx context.Context) (int64, error) {
 	return strconv.ParseInt(parseInfo(info)["used_memory"], 10, 64)
 }
 
+// Version is what the server calls itself, such as 8.2.9.
+func (c *BackupClient) Version(ctx context.Context) (string, error) {
+	info, err := c.info(ctx, "server")
+	if err != nil {
+		return "", err
+	}
+	return parseInfo(info)["redis_version"], nil
+}
+
 // Save runs BGSAVE and returns only after the server proves it: LASTSAVE moved
 // and the last background save reported ok.
 func (c *BackupClient) Save(ctx context.Context) (Snapshot, error) {
