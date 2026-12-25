@@ -11,8 +11,13 @@ import (
 	"github.com/SSujitX/redgres/internal/termui"
 )
 
-// followPause lies between two pictures. Tests make it shorter.
-var followPause = 100 * time.Millisecond
+var (
+	// followPause lies between two pictures. Tests make it shorter.
+	followPause = 100 * time.Millisecond
+	// fullAfter is how long the disk has to be full, and nothing to move, before the
+	// command says so.
+	fullAfter = time.Minute
+)
 
 const (
 	// So many pictures lie between two looks at the record.
@@ -149,6 +154,8 @@ func (c *restoreCommand) follow(ctx context.Context, shown shownRestore) error {
 	var told, starts int
 	var before string // what the job was seen at
 	waits := false    // for other work
+	full := false     // the disk, so that the job cannot go on
+	room := time.Now()
 	for frame := 0; ; frame++ {
 		if frame%readEvery == 0 {
 			if now, err := backupops.ReadEverythingRun(c.server.record); err == nil && now != nil && now.ID == shown.ID {
@@ -167,7 +174,23 @@ func (c *restoreCommand) follow(ctx context.Context, shown shownRestore) error {
 		if frame%lookEvery == lookEvery-1 {
 			waits = p.at == rowPrepare && c.server.otherWork()
 			if at := seenAt(run); at != before {
-				before, starts = at, 0
+				before, starts, room = at, 0, time.Now()
+			}
+			if !c.server.full() {
+				room = time.Now()
+			}
+			was := full
+			if full = time.Since(room) >= fullAfter; full && !was && !c.screen.Live() {
+				if told > 0 {
+					c.screen.Blank()
+				}
+				c.screen.Note(termui.Warn, c.fullText(p.removing), "")
+				if !c.stop && !p.removing {
+					c.screen.Blank()
+					c.screen.Text(roomToStop)
+					c.screen.Copy("", restoreAgain+" --stop")
+				}
+				c.screen.Blank()
 			}
 			if !c.server.works(ctx) && ctx.Err() == nil {
 				if starts++; starts > mostStarts {
@@ -185,7 +208,7 @@ func (c *restoreCommand) follow(ctx context.Context, shown shownRestore) error {
 		}
 		rows := p.rows(run)
 		if c.screen.Live() {
-			c.screen.Draw(func() []string { return c.picture(rows, frame, waits, time.Since(began)) })
+			c.screen.Draw(func() []string { return c.picture(rows, frame, waits, full, p.removing, time.Since(began)) })
 		} else {
 			for told < len(rows) && rows[told].State == termui.Done && !p.removing {
 				c.screen.Fact(rows[told].Name, orDone(rows[told].Note))
@@ -195,7 +218,13 @@ func (c *restoreCommand) follow(ctx context.Context, shown shownRestore) error {
 		select {
 		case <-ctx.Done():
 			c.screen.Draw(nil)
-			c.goesOn("The restore goes on without this window. This shows it again:")
+			first := "The restore goes on without this window. This shows it again:"
+			if full {
+				c.screen.Note(termui.Warn, c.fullText(p.removing), "")
+				c.screen.Blank()
+				first = "Make room first. Then this shows it again:"
+			}
+			c.goesOn(first)
 			return errGoesOn
 		case <-time.After(followPause):
 		}
@@ -216,14 +245,34 @@ func seenAt(run *backupwork.RestoreRun) string {
 	return string(run.Step) + " " + ofText(run) + " " + run.Name
 }
 
-func (c *restoreCommand) picture(rows []termui.Step, frame int, waits bool, took time.Duration) []string {
+// roomToStop is about --stop: on a full disk it cannot tell the job anything.
+const roomToStop = "Make room first. Then this ends it and removes what it has made:"
+
+func (c *restoreCommand) fullText(removing bool) string {
+	if c.stop || removing {
+		return "The disk of this server is full. When there is room, the restore ends by itself, and what it has made is removed."
+	}
+	return "The disk of this server is full. The restore goes on by itself when there is room."
+}
+
+func (c *restoreCommand) picture(rows []termui.Step, frame int, waits, full, removing bool, took time.Duration) []string {
 	hint := "You can close this window. The restore goes on."
-	if c.stop {
+	switch {
+	case full:
+		hint = "You can close this window."
+	case c.stop:
 		hint = "The restore ends, and what it has made is removed."
 	}
 	below := []string{"", c.screen.Hint(hint, timeText(took))}
 	if waits {
 		below = append(append([]string{""}, c.screen.Said(termui.Warn, "Other work on this server has to end first, such as an installation or an update. Then the restore begins by itself.")...), below...)
+	}
+	if full {
+		said := append([]string{""}, c.screen.Said(termui.Warn, c.fullText(removing))...)
+		if !c.stop && !removing {
+			said = append(append(append(said, ""), c.screen.Lines(roomToStop)...), c.screen.Lines(restoreAgain+" --stop")...)
+		}
+		below = append(said, below...)
 	}
 	return c.screen.Steps(rows, frame, below...)
 }

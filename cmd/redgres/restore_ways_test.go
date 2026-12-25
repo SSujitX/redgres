@@ -976,6 +976,141 @@ func TestOtherWorkThatTheRestoreWaitsForIsNamed(t *testing.T) {
 	s.end(130)
 }
 
+// tellFullDisks does not wait a minute until the command is sure of it.
+func tellFullDisks(t *testing.T, after time.Duration) {
+	before := fullAfter
+	fullAfter = after
+	t.Cleanup(func() { fullAfter = before })
+}
+
+func TestAFullDiskIsNamedForAsLongAsItIsFull(t *testing.T) {
+	tellFullDisks(t, 30*time.Millisecond)
+	const steps = `
+  ✓ Prepared
+  ✓ Saved passwords
+  ✓ Redis           48,210 keys
+  ⠋ Users           3 of 14
+    Databases
+    Your account
+
+`
+	const narrow = steps + `  ! The disk of this server is full. The restore goes on
+    by itself when there is room.
+
+  Make room first. Then this ends it and removes what it
+  has made:
+  sudo /opt/redgres/current/redgres restore --stop
+
+  You can close this window.                        6m 40s
+`
+	const wide = steps + `  ! The disk of this server is full. The restore goes on by
+    itself when there is room.
+
+  Make room first. Then this ends it and removes what it has
+  made:
+  sudo /opt/redgres/current/redgres restore --stop
+
+  You can close this window.                          6m 40s
+`
+	for cols, want := range map[int]string{60: narrow, 80: wide, 120: wide} {
+		s := newTestServer(t, cols)
+		s.begin()
+		order := s.goThrough()
+		s.is(order.ID, func(run *backupwork.RestoreRun) { run.Step, run.Done, run.Total = backupwork.StepUsers, 2, 14 })
+		s.wait("The restore goes on.")
+		s.full.Store(true)
+		s.wait("The disk of this server is full.")
+		if got := s.steady(); !strings.HasSuffix(got, want) {
+			t.Errorf("at %d columns the screen shows\n%s\ninstead of\n%s", cols, got, want)
+		}
+		s.full.Store(false)
+		for end := time.Now().Add(20 * time.Second); strings.Contains(s.terminal.All(), "is full"); time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("the note about the disk stays")
+			}
+		}
+		s.full.Store(true)
+		s.wait("The disk of this server is full.")
+		s.stop()
+		s.end(130)
+		said(t, s.terminal.All(), "! The disk of this server is full. The restore goes on by itself when there is room. "+
+			"Make room first. Then this shows it again: sudo /opt/redgres/current/redgres restore This ends it and removes what it has made: sudo /opt/redgres/current/redgres restore --stop")
+		s.secretFree()
+	}
+}
+
+func TestAFullDiskInOtherWindows(t *testing.T) {
+	tellFullDisks(t, 30*time.Millisecond)
+	s := newTestServer(t, 80)
+	s.full.Store(true)
+	out := s.plain(filePassword + "\n" + oldPassword + "\n")
+	s.begin("--yes")
+	order := s.ordered()
+	s.is(order.ID, func(run *backupwork.RestoreRun) { run.Step = backupwork.StepUsers })
+	for end := time.Now().Add(20 * time.Second); !strings.Contains(out.String(), "--stop"); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("the disk is not named:\n%s", out)
+		}
+	}
+	other := newTestServer(t, 80)
+	other.dir = s.dir
+	other.full.Store(true)
+	other.begin("--stop")
+	other.wait("The disk of this server is full.")
+	said(t, other.terminal.All(), "! The disk of this server is full. When there is room, the restore ends by itself, and what it has made is removed. You can close this window.")
+	if strings.Contains(other.terminal.All(), "goes on") {
+		t.Errorf("a restore that ends does not go on:\n%s", other.terminal.All())
+	}
+	s.over(order.ID, func(run *backupwork.RestoreRun) { run.Failed = backupwork.FailedStopped })
+	other.end(0)
+	s.end(1)
+	said(t, out.String(), "! The disk of this server is full. The restore goes on by itself when there is room. "+
+		"Make room first. Then this ends it and removes what it has made: sudo /opt/redgres/current/redgres restore --stop")
+	if got := strings.Count(out.String(), "is full"); got != 1 {
+		t.Errorf("a log says it %d times:\n%s", got, out)
+	}
+}
+
+func TestAFullDiskIsNotNamedWhileTheRestoreMoves(t *testing.T) {
+	tellFullDisks(t, time.Second)
+	s := newTestServer(t, 80)
+	s.full.Store(true)
+	s.begin()
+	order := s.goThrough()
+	s.is(order.ID, func(run *backupwork.RestoreRun) { run.Step = backupwork.StepUsers })
+	s.wait("The disk of this server is full.")
+	s.is(order.ID, func(run *backupwork.RestoreRun) { run.Step = backupwork.StepDatabases })
+	s.wait("You can close this window. The restore goes on.")
+	if all := s.terminal.All(); strings.Contains(all, "is full") {
+		t.Errorf("the screen shows\n%s", all)
+	}
+	// It is taken back, and then nothing of it goes on.
+	s.is(order.ID, func(run *backupwork.RestoreRun) { run.Step = backupwork.StepCleaning })
+	s.wait("Removing what was made")
+	s.wait("The disk of this server is full.")
+	said(t, s.terminal.All(), "! The disk of this server is full. When there is room, the restore ends by itself, and what it has made is removed. You can close this window.")
+	if strings.Contains(s.terminal.All(), "goes on") {
+		t.Errorf("a restore that ends does not go on:\n%s", s.terminal.All())
+	}
+	s.stop()
+	s.end(130)
+}
+
+func TestADiskThatIsFullForAMomentIsNotNamed(t *testing.T) {
+	s := newTestServer(t, 80)
+	s.full.Store(true)
+	s.begin()
+	order := s.goThrough()
+	s.is(order.ID, func(run *backupwork.RestoreRun) { run.Step = backupwork.StepUsers })
+	s.wait("⠋ Users")
+	time.Sleep(200 * time.Millisecond)
+	if all := s.terminal.All(); strings.Contains(all, "is full") || !strings.Contains(all, "The restore goes on.") {
+		t.Errorf("the screen shows\n%s", all)
+	}
+	s.stop()
+	s.end(130)
+}
+
 func TestARestoreIsStoppedByItsCommand(t *testing.T) {
 	s := newTestServer(t, 80)
 	s.begin("--stop")

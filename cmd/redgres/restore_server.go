@@ -36,6 +36,7 @@ type restoreServer struct {
 	start     func(context.Context) error
 	works     func(context.Context) bool // the job is there, also while it starts or ends
 	otherWork func() bool                // that the job waits for
+	full      func() bool                // the job has no room for its record
 	end       func(process int) error    // another window of this command
 	room      func(*backupops.EverythingFolder) (int64, error)
 
@@ -100,6 +101,7 @@ func thisServer() restoreServer {
 			return false
 		},
 		otherWork: backupops.OtherWork,
+		full:      func() bool { return backupops.DiskFull(backupwork.EverythingDir) },
 		end: func(process int) error {
 			other, err := os.FindProcess(process)
 			if err != nil {

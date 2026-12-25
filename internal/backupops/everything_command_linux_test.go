@@ -285,6 +285,16 @@ func TestFilesOfBeforeGoAndTheRecordOfTheJobStays(t *testing.T) {
 	}
 }
 
+func TestADiskWithRoomIsNotFull(t *testing.T) {
+	dir := t.TempDir()
+	if DiskFull(dir) || DiskFull(filepath.Join(dir, "none")) {
+		t.Error("the disk is said to be full")
+	}
+	if left, err := os.ReadDir(dir); len(left) > 0 || err != nil {
+		t.Errorf("the look leaves %v, %v", left, err)
+	}
+}
+
 func TestTheJobOnlyStaysWithWrongSettingsForAnOrder(t *testing.T) {
 	if _, err := os.Lstat(backupwork.Dir); os.Geteuid() != 0 || !errors.Is(err, fs.ErrNotExist) {
 		t.Skip("needs root on a machine without Redgres")

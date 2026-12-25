@@ -237,6 +237,9 @@ func TestLiveNewServerOutlastsAFullDisk(t *testing.T) {
 			t.Errorf("the disk is not full: %v", err)
 		}
 		_ = file.Close()
+		if !DiskFull(backupwork.EverythingDir) {
+			t.Error("the command would not see that the disk is full")
+		}
 	}
 	was, steps := done, 0
 	defer func() { done = was }()
