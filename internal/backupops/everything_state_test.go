@@ -240,3 +240,25 @@ func TestTheAccountOfBeforeTakesOnlyThePlaceThatRootNamed(t *testing.T) {
 		t.Fatalf("root agreed: %+v, %d ways in", said, link())
 	}
 }
+
+// The child reads a foreign file, so what it says can be the words of whoever made that.
+// Root would compute the hash that it names.
+func TestTheWordsOfTheReaderAreNotBelieved(t *testing.T) {
+	requireLinux(t)
+	for name, tc := range map[string]struct {
+		answer string
+		good   bool
+	}{
+		"an account":                   {`{"old_owner":{"name":"alice","hash":"` + cheapHash(t) + `"}}`, true},
+		"none":                         {`{"owner":"bob"}`, true},
+		"a hash that takes all memory": {`{"old_owner":{"name":"alice","hash":"$argon2id$v=19$m=4194304,t=9,p=1$c2FsdHNhbHRzYWx0c2FsdA$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g"}}`, false},
+		"a name that is none":          {`{"old_owner":{"name":"Al ice","hash":"` + cheapHash(t) + `"}}`, false},
+		"something else":               {`{"old_owner":`, false},
+	} {
+		j := &restoreJob{executable: script(t, "cat >/dev/null; echo '"+tc.answer+"'")}
+		said, err := j.state(t.Context(), stateWork{}, nil)
+		if (err == nil) != tc.good || !tc.good && said != (stateSaid{}) {
+			t.Errorf("%s: %+v, %v", name, said, err)
+		}
+	}
+}

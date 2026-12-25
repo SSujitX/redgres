@@ -61,7 +61,7 @@ func newLiveRedisWith(t *testing.T, image, memory string, volume ...string) *liv
 	}
 	live := &liveRedis{&redisRestorer{cfg: config.Config{RedisAdminURLFile: address}, container: name}, t}
 	t.Cleanup(func() {
-		_, _ = docker(context.Background(), nil, "rm", "-f", "-v", name, name+"-restore", name+"-hold")
+		_, _ = docker(context.Background(), nil, "rm", "-f", "-v", name, name+"-restore", name+"-look", name+"-hold")
 		_, _ = docker(context.Background(), nil, "volume", "rm", name+"-data", name+"-conf")
 	})
 	if len(volume) > 0 {

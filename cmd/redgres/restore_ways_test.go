@@ -432,14 +432,16 @@ func TestTheStepsInTheOrderOfTheJob(t *testing.T) {
 	const removing = "> Removing what was made"
 	for name, tc := range map[string]struct {
 		databases []backupwork.Outcome
+		skip      []string
 		want      string
 	}{
-		"stopped in the middle":       {all[:2], removing},
-		"none came back":              {outcomes(none), removing},
-		"too fast to be seen":         {all, "+ Prepared, + Saved passwords, + Redis 48,210 keys, + Users 14, + Databases 5, > Records"},
-		"root left all databases out": {outcomes(left), "+ Prepared, + Saved passwords, + Redis 48,210 keys, + Users 14, + Databases 0 of 5, > Records"},
+		"stopped in the middle":       {all[:2], nil, removing},
+		"none came back":              {outcomes(none), nil, removing},
+		"too fast to be seen":         {all, nil, "+ Prepared, + Saved passwords, + Redis 48,210 keys, + Users 14, + Databases 5, > Records"},
+		"root left all databases out": {outcomes(left), nil, "+ Prepared, + Saved passwords, + Redis 48,210 keys, + Users 14, + Databases 0 of 5, > Records"},
+		"none of them could come":     {outcomes(none), []string{"blog", "crm", "geo", "shop", "storefront"}, "+ Prepared, + Saved passwords, + Redis 48,210 keys, + Users 14, + Databases 0 of 5, > Records"},
 	} {
-		p, databases = progress{shown: shownRestore{Plan: wholePlan()}}, tc.databases
+		p, databases = progress{shown: shownRestore{Plan: wholePlan(), Skip: tc.skip}}, tc.databases
 		states(backupwork.StepDatabases, 1, 5)
 		if got := states(backupwork.StepCleaning, 0, 0); got != tc.want {
 			t.Errorf("%s: cleaning shows\n%s, not\n%s", name, got, tc.want)
@@ -585,6 +587,25 @@ func TestACommandAboutAnotherFileDoesNotShowTheOneThatRuns(t *testing.T) {
 	}
 	s.stop()
 	s.end(130)
+}
+
+func TestADatabaseThatTheOldServerCouldNotSaveIsNamedBeforeTheOrder(t *testing.T) {
+	s := newTestServer(t, 80)
+	s.plan.Databases = append(s.plan.Databases, backupwork.PlannedDatabase{Name: "wiki", Failed: backupwork.FailedMissing})
+	s.begin()
+	order := s.goThrough()
+	said(t, s.terminal.All(), "Contains 5 databases, ", "! wiki cannot come back here: the old server could not save it in this backup. All others are restored.")
+	if !slices.Equal(order.Skip, []string{"wiki"}) {
+		t.Errorf("the order is %+v", order)
+	}
+	s.over(order.ID, func(run *backupwork.RestoreRun) {
+		run.Databases = append(outcomes(nil), backupwork.Outcome{Name: "wiki", Failed: backupwork.FailedMissing})
+	})
+	s.end(0)
+	said(t, s.terminal.All(), "Everything is back, except wiki ", "! wiki did not come back: the old server could not save it in this backup.")
+	if strings.Contains(s.terminal.All(), "--only") {
+		t.Error("a command is offered that cannot bring it")
+	}
 }
 
 func TestTheNameOfEachDatabaseThatStaysAwayIsSaid(t *testing.T) {

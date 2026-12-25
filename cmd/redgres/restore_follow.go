@@ -75,7 +75,7 @@ func (p *progress) passedDatabases(run *backupwork.RestoreRun) bool {
 		return false
 	}
 	failed := func(one backupwork.Outcome) bool {
-		return one.Failed != "" && one.Failed != backupwork.FailedNotStarted
+		return one.Failed != "" && one.Failed != backupwork.FailedNotStarted && !slices.Contains(p.shown.Skip, one.Name)
 	}
 	back := func(one backupwork.Outcome) bool { return one.Failed == "" }
 	return slices.ContainsFunc(run.Databases, back) || !slices.ContainsFunc(run.Databases, failed)

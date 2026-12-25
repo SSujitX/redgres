@@ -167,8 +167,9 @@ it("leads to the page Backups when the opened files are gone", async () => {
 });
 
 it("offers no command for a database that can never come from this file", async () => {
-  await show(without({ wiki: { failed: "backup_damaged" } }));
+  await show(without({ wiki: { failed: "backup_damaged" }, crm: { failed: "backup_missing" } }));
   expect(words()).toContain("wiki. Its backup is damaged.");
+  expect(words()).toContain("crm. The old server could not save it in this backup.");
   expect(words()).not.toContain("can still come back");
 });
 

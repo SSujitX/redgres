@@ -508,7 +508,7 @@ export function whyAway({ failed, detail }: Pick<RestoredDatabase, "failed" | "d
     case "name_taken":
       return { text: "There is a database with this name already." };
     case "backup_missing":
-      return { text: "Its backup is damaged." };
+      return { text: "The old server could not save it in this backup." };
     case "backup_damaged":
       return detail ? { text: `PostgreSQL did not accept this from its backup: ${thingIn(detail)}.`, way: "logs" } : { text: "Its backup is damaged." };
     default:

@@ -92,10 +92,11 @@ func availableMemory() (int64, error) {
 	return kib << 10, nil
 }
 
-// confine runs cmd as the account in its own process group, so cancellation
-// reaches the children of a script as well.
+// confine runs cmd as the account in a session of its own. So cancellation reaches the
+// children of a script as well, and a program that somebody took over, with the rights of
+// another account, cannot ask or type anything in the terminal in which root runs this.
 func confine(cmd *exec.Cmd, as *account) {
-	attr := &syscall.SysProcAttr{Setpgid: true}
+	attr := &syscall.SysProcAttr{Setsid: true}
 	if as != nil && os.Geteuid() == 0 {
 		attr.Credential = &syscall.Credential{Uid: uint32(as.uid), Gid: uint32(as.gid)}
 	}

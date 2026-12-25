@@ -127,6 +127,9 @@ func (j *restoreJob) restore(ctx context.Context, req backupwork.Request) error 
 // restoreFrom does it with a backup that is open. approved are the extensions that only
 // a superuser can make and that root said yes to.
 func (j *restoreJob) restoreFrom(ctx context.Context, req backupwork.Request, backup *chosen, approved []backupwork.Extension) error {
+	if j.journal.Run.ID != "" { // the journal has room for one, and nobody else knows its name
+		return failedf(backupwork.FailedInternal, "what an earlier restore made is not cleaned up")
+	}
 	j.run.BackupAt = backup.madeAt
 	file, known, err := backup.dumpOf(req.Database)
 	if err != nil {

@@ -2,10 +2,13 @@ package backupops
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -86,19 +89,73 @@ func TestWhatCameLaterIsAddedToWhatCameFirst(t *testing.T) {
 		return backupwork.Left{Kind: "EVENT TRIGGER", Name: "audit_ddl", Database: database}
 	}
 	var e everything
-	e.add(backupwork.RestoreRun{Request: backupwork.Request{Backup: "b"}, BackupAt: first, EndedAt: &second,
+	e.add(backupwork.RestoreRun{Request: backupwork.Request{Backup: "b"}, BackupAt: first, EndedAt: &second, Keys: 8,
 		Databases: []backupwork.Outcome{{Name: "billing", NewPassword: true}, {Name: "crm", Failed: backupwork.FailedExtension}, {Name: "wiki", Failed: backupwork.FailedRows}},
 		LeftOut:   []backupwork.Left{trigger("billing"), trigger("wiki")}, LeftCount: 60})
 	e.Order.Only = []string{"crm", "wiki"}
 	e.add(backupwork.RestoreRun{Request: backupwork.Request{Backup: "b"}, BackupAt: first, EndedAt: &third,
 		Databases: []backupwork.Outcome{{Name: "crm"}, {Name: "wiki", Failed: backupwork.FailedNoSpace}, {Name: "billing", Failed: backupwork.FailedName}},
 		LeftOut:   []backupwork.Left{trigger("crm"), trigger("wiki")}, LeftCount: 2})
-	if want := []backupwork.Outcome{{Name: "billing", NewPassword: true}, {Name: "crm"}, {Name: "wiki", Failed: backupwork.FailedNoSpace}}; !e.Whole || !slices.Equal(e.All, want) {
-		t.Errorf("%t %+v", e.Whole, e.All)
+	if want := []backupwork.Outcome{{Name: "billing", NewPassword: true}, {Name: "crm"}, {Name: "wiki", Failed: backupwork.FailedNoSpace}}; !e.Whole || !slices.Equal(e.All, want) || e.Keys != 8 {
+		t.Errorf("%t %+v, %d keys", e.Whole, e.All, e.Keys)
 	}
 	want := backupwork.Moved{Backup: "b", BackupAt: first, EndedAt: second, LeftOut: []backupwork.Left{trigger("billing"), trigger("wiki"), trigger("crm")}, LeftCount: 61}
 	if !reflect.DeepEqual(e.Moved, want) {
 		t.Errorf("%+v", e.Moved)
+	}
+}
+
+// A server on which nothing came back is as empty as before, and so is one that was
+// emptied since. Only this tells them apart.
+func TestSomethingCameBackWhenItCanBeSeenOnTheServer(t *testing.T) {
+	lost := []backupwork.Outcome{{Name: "crm", Failed: backupwork.FailedExtension}}
+	for _, one := range []struct {
+		e    everything
+		want bool
+	}{
+		{everything{}, false},
+		{everything{All: lost}, false},
+		{everything{All: lost, Keys: 1}, true},
+		{everything{All: append(lost, backupwork.Outcome{Name: "shop"})}, true},
+	} {
+		if got := one.e.brought(); got != one.want {
+			t.Errorf("%+v: %t", one.e, got)
+		}
+	}
+}
+
+// The next start of the job can read each record that was written, or it would never get
+// any further.
+func TestARecordThatIsTooLargeDoesNotReplaceTheLastOne(t *testing.T) {
+	dir, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	write := func(size int) error {
+		return writeJSON(dir, noteName, strings.Repeat("x", size), 0o600, nil, small(dir))
+	}
+	const frame = 3 // the quotes and the end of the line
+	if err := errors.Join(write(1), write(backupwork.MaxRecord-frame)); err != nil {
+		t.Fatal(err)
+	}
+	if err := write(backupwork.MaxRecord - frame + 1); err == nil {
+		t.Error("it was written")
+	}
+	if info, err := dir.Stat(noteName); err != nil || info.Size() != backupwork.MaxRecord {
+		t.Errorf("the last one is gone: %v %v", info, err)
+	}
+	if entries, err := fs.ReadDir(dir.FS(), "."); err != nil || len(entries) != 1 {
+		t.Errorf("the folder has %v %v", entries, err)
+	}
+}
+
+// The journal has room for one, and only it knows the name of what a run made.
+func TestADatabaseWaitsUntilTheOneBeforeIsCleanedUp(t *testing.T) {
+	j := &restoreJob{}
+	j.journal.Run.ID = "of before"
+	if err := j.restoreFrom(t.Context(), backupwork.Request{ID: "next"}, nil, nil); reasonOf(err).code != backupwork.FailedInternal || j.journal.Run.ID != "of before" {
+		t.Errorf("%v, and the journal is of %q", err, j.journal.Run.ID)
 	}
 }
 
@@ -108,7 +165,7 @@ func TestTheRecordOfARestoreOfEverythingComesBackWhole(t *testing.T) {
 	e := everything{Order: backupwork.Order{ID: "a", Owner: &backupwork.Owner{Name: "sujit", Hash: "h"}}, Whole: true, Stage: 4, Tries: 2, Series: true, Restart: true,
 		Before: &vaultBefore{Key: []byte("key\n"), Rows: []backupwork.Saved{{Kind: savedPostgres, Name: "shop", Password: "g"}}},
 		Redis:  &redisChange{Folder: "f", Inode: "7"}, NewPasswords: map[string]bool{"shop": true}, GivenUp: &givenUp{Failed: "no_space", Need: 2, Free: 1},
-		All: []backupwork.Outcome{{Name: "shop", Failed: "damaged"}}, Moved: backupwork.Moved{Backup: "b", EndedAt: time.Unix(1, 0).UTC(), LeftCount: 3}}
+		All: []backupwork.Outcome{{Name: "shop", Failed: "damaged"}}, Keys: 5, Moved: backupwork.Moved{Backup: "b", EndedAt: time.Unix(1, 0).UTC(), LeftCount: 3}}
 	raw, err := json.Marshal(e)
 	if err != nil {
 		t.Fatal(err)
@@ -117,7 +174,7 @@ func TestTheRecordOfARestoreOfEverythingComesBackWhole(t *testing.T) {
 	if err := json.Unmarshal(raw, &again); err != nil {
 		t.Fatal(err)
 	}
-	if second, _ := json.Marshal(again); string(second) != string(raw) || string(again.Before.Key) != "key\n" || again.Redis.Inode != "7" {
+	if second, _ := json.Marshal(again); string(second) != string(raw) || string(again.Before.Key) != "key\n" || again.Redis.Inode != "7" || again.Keys != 5 {
 		t.Errorf("%s\ninstead of\n%s", second, raw)
 	}
 }

@@ -29,7 +29,7 @@ const (
 
 	// The list of what is kept, and what a run says about itself.
 	maxKeptFile = 1 << 20
-	maxRunFile  = 1 << 20
+	maxRunFile  = backupwork.MaxRecord
 )
 
 // jobName is one of the two jobs, as the control state names it.

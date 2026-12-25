@@ -67,6 +67,8 @@ var dumpVersions = map[string]int{"8.2": 12, "8.8": 14}
 type redisRestorer struct {
 	cfg       config.Config // how the administrator signs in
 	container string
+	// look is set for one that only looks at this Redis while a job can be at work.
+	look bool
 	// leftOut names the users of the last replace that did not come back, because
 	// Redgres gives nobody what they were allowed to do.
 	leftOut []backupwork.Left
@@ -663,14 +665,17 @@ func (r *redisRestorer) box(ctx context.Context, script string, args ...string) 
 	return strings.TrimSpace(out.String()), nil
 }
 
-// run starts the image of Redis once, locked in, with one name for all. So whatever a
-// killed job left running ends before the next one begins.
+// run starts the image of Redis once, locked in, with one name for all that a job does.
+// So whatever a killed one left running ends before the next one begins.
 func (r *redisRestorer) run(ctx context.Context, stdin func() io.Reader, stdout io.Writer, options []string, args ...string) error {
 	_, _, image, err := r.inspect(ctx)
 	if err != nil {
 		return err
 	}
 	name := r.container + "-restore"
+	if r.look {
+		name = r.container + "-look"
+	}
 	all := []string{"run", "--rm", "--name=" + name, "--pull=never", "--network=none", "--cap-drop=ALL", "--security-opt=no-new-privileges",
 		"--pids-limit=64", "--oom-score-adj=1000", "--log-driver=none", "--user=" + strconv.Itoa(redisUID) + ":" + strconv.Itoa(redisUID)}
 	if stdin != nil {
@@ -686,6 +691,11 @@ func (r *redisRestorer) run(ctx context.Context, stdin func() io.Reader, stdout 
 		// 125 is from Docker, and nothing was started: it may still have been making
 		// the container that a killed job had asked for.
 		err := command.run(ctx)
+		if r.look && ctx.Err() != nil { // nobody has to come back for it
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			_, _ = docker(ctx, nil, "rm", "--force", "--volumes", name)
+			cancel()
+		}
 		if err == nil || try == 5 || !strings.Contains(err.Error(), "exit status 125") {
 			return err
 		}

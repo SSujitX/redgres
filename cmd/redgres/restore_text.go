@@ -275,9 +275,11 @@ func (g absent) why() string {
 		return g.pick("it needs", "they need") + " the extension " + cmp.Or(g.detail, "of another program")
 	case backupwork.FailedNoSpace:
 		return "there was not enough room"
-	case backupwork.FailedDamaged, backupwork.FailedMissing:
+	case backupwork.FailedMissing:
+		return "the old server could not save " + g.pick("it", "them") + " in this backup"
+	case backupwork.FailedDamaged:
 		// The files are whole when there is something that PostgreSQL did not take from them.
-		if g.failed == backupwork.FailedDamaged && g.detail != "" {
+		if g.detail != "" {
 			return "PostgreSQL did not accept " + detailText(g.detail) + " from " + g.pick("its backup", "their backups")
 		}
 		return "the backup of " + g.pick("it", "them") + " is damaged"

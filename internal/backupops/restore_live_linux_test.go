@@ -171,19 +171,25 @@ func (h *liveHost) app1(database, statements string) string {
 // project makes a database and its role as the console does.
 func (h *liveHost) project(database, owner, password string) {
 	h.t.Helper()
+	if h.sql("postgres", `SELECT count(*) FROM pg_roles WHERE rolname = `+literal(owner)) == "0" {
+		h.login(owner, password)
+	}
+	h.sql("postgres", `SET ROLE redgres_admin; CREATE DATABASE `+ident(database)+` OWNER `+ident(owner))
+	h.sql("postgres", `REVOKE CONNECT ON DATABASE `+ident(database)+` FROM PUBLIC; GRANT CONNECT ON DATABASE `+ident(database)+` TO `+ident(owner))
+}
+
+// login makes a role and saves its password.
+func (h *liveHost) login(role, password string) {
+	h.t.Helper()
 	token, err := secrets.Encrypt(h.vaultKey, []byte(password))
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	if h.sql("postgres", `SELECT count(*) FROM pg_roles WHERE rolname = `+literal(owner)) == "0" {
-		h.sql("postgres", `SET ROLE redgres_admin;
-CREATE ROLE `+ident(owner)+` LOGIN CONNECTION LIMIT 20 PASSWORD `+literal(password)+`;
-COMMENT ON ROLE `+ident(owner)+` IS 'redgres create 1';
-GRANT `+ident(owner)+` TO redgres_admin WITH INHERIT TRUE, SET TRUE;`)
-		h.sql(vaultDatabase, `INSERT INTO public.project_credentials VALUES (`+literal(owner)+`, `+literal(token)+`, now())`)
-	}
-	h.sql("postgres", `SET ROLE redgres_admin; CREATE DATABASE `+ident(database)+` OWNER `+ident(owner))
-	h.sql("postgres", `REVOKE CONNECT ON DATABASE `+ident(database)+` FROM PUBLIC; GRANT CONNECT ON DATABASE `+ident(database)+` TO `+ident(owner))
+	h.sql("postgres", `SET ROLE redgres_admin;
+CREATE ROLE `+ident(role)+` LOGIN CONNECTION LIMIT 20 PASSWORD `+literal(password)+`;
+COMMENT ON ROLE `+ident(role)+` IS 'redgres create 1';
+GRANT `+ident(role)+` TO redgres_admin WITH INHERIT TRUE, SET TRUE;`)
+	h.sql(vaultDatabase, `INSERT INTO public.project_credentials VALUES (`+literal(role)+`, `+literal(token)+`, now())`)
 }
 
 // shop is a database with everything in it that the trial of the design had.

@@ -340,15 +340,17 @@ The order of the work, and why:
 3. The vault key of the old server takes the place of the present one, passwords that are saved here are encrypted with it, and `redgres.service` starts again, because it reads the key only at its start. All saved passwords arrive after that.
 4. Redis: data, users and their saved passwords. It comes before the databases because it takes minutes and ends everything when it fails.
 5. All logins, then their memberships among each other. A login that is here already stays as it is.
-6. The databases, one after the other. One that fails is named and does not stop the others.
+6. The databases, one after the other. One that fails is named and does not stop the others. The same goes for one that the old server had and could not save (`missing` in the inventory). The plan names it already.
 7. The audit log of the old server, before that of this one and at most as long as a log can be. Then `backup.restore.everything`.
 8. The account. Sessions, API keys and the setup link of this server end with it.
 
 Nothing else comes out of the old control state. It is read by a program that runs as `redgres`, because the file is foreign and the reader is large.
 
-**When it cannot go on,** because the disk is full, Redis cannot take the data, no database came back, or root ends it with the ID of the order in `private/everything/stop`, it removes what it made, puts the vault key back and leaves an empty server. A Redis that became 8.8 stays 8.8, because 8.2 cannot read its files any more. A PostgreSQL that does not answer or a job that holds the lock is tried again five times first. From step 7 on nothing is taken back: a step that fails five times is left out.
+**When it cannot go on,** because the disk is full, Redis cannot take the data, no database came back, or root ends it with the ID of the order in `private/everything/stop`, it removes what it made, puts the vault key back and leaves an empty server. A Redis that became 8.8 stays 8.8, because 8.2 cannot read its files any more. A PostgreSQL that does not answer or a job that holds the lock is tried again five times first. What such a try left of a database, by `journal.json` of 8.2, is removed before the next one begins. From step 7 on nothing is taken back: a step that fails five times is left out.
 
-**The unlocked files** and a file that was sent to the first page go at once when everything is back. Otherwise they stay for a day, so that a missing database can be added, for example after its extension was installed. After that the next daily backup or restore removes them. `record.json` stays: it says that these files belong to this server, and without it single databases cannot be added. How all of it came here, over the first restore and those that added a database, stays in `/var/lib/redgres-backup/moved.json` for the console.
+The job does not end while an order is open, because nothing else would start it again. When it can neither go on nor clean up, for example because it cannot write `record.json` on a full disk, it tries again once a minute, and `journalctl -u redgres-restore` says why.
+
+**The unlocked files** and a file that was sent to the first page go at once when everything is back. Otherwise they stay for a day, so that a missing database can be added, for example after its extension was installed. After that the next daily backup or restore removes them. `record.json` stays: it says that these files belong to this server, and without it single databases cannot be added. When something of them came back and somebody emptied the server since, the same file can be restored as a whole once more. How all of it came here, over the first restore and those that added a database, stays in `/var/lib/redgres-backup/moved.json` for the console.
 
 ## 9. DROP gate catalog (schema v1)
 
