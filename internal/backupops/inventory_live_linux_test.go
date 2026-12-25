@@ -205,6 +205,50 @@ INSERT INTO redis_credentials VALUES ('cache', 'gAAAD');`)
 	wantOwners(t, r, manifest, "inv_shop", `inv "Odd"`, "inv_wide")
 }
 
+// TestLiveFloodOfRights lets one project add functions to an extension and give rights
+// on them without end. The 36 MB that this takes cost only the project itself.
+func TestLiveFloodOfRights(t *testing.T) {
+	r, sql, out := liveBackup(t)
+	sql("postgres", `
+DO $$ BEGIN CREATE ROLE redgres_admin; EXCEPTION WHEN duplicate_object THEN END $$;
+ALTER ROLE redgres_admin LOGIN CREATEDB CREATEROLE;
+CREATE ROLE flood_evil; CREATE ROLE flood_honest; GRANT flood_evil, flood_honest TO redgres_admin;
+CREATE DATABASE flood_evil OWNER flood_evil; CREATE DATABASE flood_honest OWNER flood_honest;`)
+	t.Cleanup(func() {
+		sql("postgres", `DROP DATABASE flood_evil; DROP DATABASE flood_honest; DROP ROLE flood_evil, flood_honest;`)
+	})
+	sql("flood_honest", `SET ROLE flood_honest; CREATE SCHEMA app; CREATE TABLE app.t AS SELECT generate_series(1, 5) AS id;`)
+	sql("flood_evil", `SET ROLE flood_evil; CREATE EXTENSION hstore;
+SELECT repeat('x', 60) AS long \gset
+CREATE SCHEMA :long; CREATE DOMAIN :long.:long AS int;
+SELECT 'CREATE FUNCTION ' || f || ' RETURNS int LANGUAGE sql RETURN 1', 'ALTER EXTENSION hstore ADD FUNCTION ' || f, 'GRANT EXECUTE ON FUNCTION ' || f || ' TO redgres_admin'
+FROM generate_series(1, 3000) i, LATERAL (SELECT format('%s.f%s(%s)', :'long', i, repeat(:'long' || '.' || :'long' || ', ', 99) || 'int') AS f) \gexec`)
+
+	err := r.run(t.Context())
+	t.Logf("%v\n%s", err, out)
+	sets := setNames(t, r)
+	if len(sets) != 1 {
+		t.Fatalf("sets = %v", sets)
+	}
+	in := readInventory(t, r, sets[0])
+	if len(in.Databases) != 2 {
+		t.Fatalf("outside = %+v", in.Outside)
+	}
+	evil, honest := in.Databases[0], in.Databases[1]
+	if evil.Name != "flood_evil" || len(evil.Extensions) != 1 || evil.Extensions[0].Grants != nil {
+		t.Errorf("evil = %+v", evil)
+	}
+	wantJSON(t, "tables", honest.Tables, map[string]int64{"app.t": 5})
+	if !strings.Contains(out.String(), `the rights on extensions in "flood_evil" are too many`) {
+		t.Error("the log does not say what is missing")
+	}
+	for _, database := range loadStatus(t, r).LastBackup.FailedDatabases {
+		if database.Name != "flood_evil" {
+			t.Errorf("%s failed: %s", database.Name, database.Reason)
+		}
+	}
+}
+
 func wantJSON(t *testing.T, what string, got, want any) {
 	t.Helper()
 	a, err1 := json.Marshal(got)

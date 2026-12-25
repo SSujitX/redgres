@@ -1,6 +1,7 @@
 package backupops
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -145,9 +146,17 @@ func TestABackupIsNotWrittenIntoAFolderOfTheConsole(t *testing.T) {
 
 func TestABackupThatWasCutOffGoesToTheConsole(t *testing.T) {
 	r, c := consolesCatalog(t)
-	cut, old := fullSet(t, r, c, true), fullSet(t, r, c, false)
+	cut, old, theirs := fullSet(t, r, c, true), fullSet(t, r, c, false), fullSet(t, r, c, true)
 	foreign := filepath.Join(r.catalogDir, setsName, randomID())
-	if err := errors.Join(cut.close(), old.close(), os.Mkdir(foreign, 0o700)); err != nil {
+	// The console has this one already, and writes that the dump of the vault is a project's.
+	inventory := filepath.Join(theirs.path(), backupwork.InventoryName)
+	raw, err := os.ReadFile(inventory)
+	raw = bytes.ReplaceAll(raw, []byte("postgres-0001"), []byte("postgres-0002"))
+	theirs.manifest.CompletedAt = day(1, 1).UTC() // else it is too old to stay
+	if err := errors.Join(err, os.WriteFile(inventory, raw, 0o600), theirs.writeManifest(), theirs.handOver()); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(cut.close(), old.close(), theirs.close(), os.Mkdir(foreign, 0o700)); err != nil {
 		t.Fatal(err)
 	}
 	c.close()
@@ -155,13 +164,16 @@ func TestABackupThatWasCutOffGoesToTheConsole(t *testing.T) {
 	if err := r.run(t.Context()); err == nil {
 		t.Fatal("run succeeded")
 	}
-	if theirs := filesOf(t, r, cut.id); !slices.Equal(theirs, projectFiles) {
-		t.Errorf("it has %q", theirs)
+	if files := filesOf(t, r, cut.id); !slices.Equal(files, projectFiles) {
+		t.Errorf("it has %q", files)
 	}
-	if theirs := filesOf(t, r, old.id); !slices.Equal(theirs, oldFiles) {
-		t.Errorf("of one without an inventory it has %q", theirs)
+	if files := filesOf(t, r, old.id); !slices.Equal(files, oldFiles) {
+		t.Errorf("of one without an inventory it has %q", files)
 	}
-	if theirs := filesOf(t, r, filepath.Base(foreign)); len(theirs) != 0 {
-		t.Errorf("a folder without a manifest was handed over: %q", theirs)
+	if files := filesOf(t, r, filepath.Base(foreign)); len(files) != 0 {
+		t.Errorf("a folder without a manifest was handed over: %q", files)
+	}
+	if files := filesOf(t, r, theirs.id); !slices.Equal(files, projectFiles) {
+		t.Errorf("the console got what it asked for: %q", files)
 	}
 }
