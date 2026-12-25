@@ -72,7 +72,8 @@ func (s *Server) restoreOfEverything() (*backupwork.RestoreRun, error) {
 
 // setupIsFree answers the request and returns false while a restore of everything
 // is under way or was cut off: it brings an account of its own, and one that was
-// made meanwhile would stand in its way.
+// made meanwhile would stand in its way. One that failed has made the server empty
+// again, so then an account can be made, or a file be sent once more.
 func (s *Server) setupIsFree(w http.ResponseWriter, r *http.Request) bool {
 	run, err := s.restoreOfEverything()
 	if err != nil {
@@ -80,7 +81,7 @@ func (s *Server) setupIsFree(w http.ResponseWriter, r *http.Request) bool {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return false
 	}
-	if run != nil && (run.EndedAt == nil || run.Failed != "") {
+	if run != nil && run.EndedAt == nil {
 		s.writeError(w, r, http.StatusConflict, CodeOperationInProgress, setupRestoring)
 		return false
 	}
