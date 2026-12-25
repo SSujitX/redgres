@@ -60,8 +60,25 @@ func (p *progress) see(run *backupwork.RestoreRun) {
 	case backupwork.StepRecords, backupwork.StepAccount:
 		p.at = rowAccount
 	case backupwork.StepCleaning:
+		// The last step of a restore that worked, and the first of one that is taken back.
+		if p.at != rowAccount && p.passedDatabases(run) {
+			p.at = rowAccount // the steps between were too fast to be seen
+		}
 		p.removing = p.at != rowAccount
 	}
+}
+
+// passedDatabases reports whether the restore went on after the databases. It does not
+// when none came back, except when root left them out.
+func (p *progress) passedDatabases(run *backupwork.RestoreRun) bool {
+	if len(run.Databases) < max(1, len(p.shown.Plan.Databases)) {
+		return false
+	}
+	failed := func(one backupwork.Outcome) bool {
+		return one.Failed != "" && one.Failed != backupwork.FailedNotStarted
+	}
+	back := func(one backupwork.Outcome) bool { return one.Failed == "" }
+	return slices.ContainsFunc(run.Databases, back) || !slices.ContainsFunc(run.Databases, failed)
 }
 
 func (p *progress) rows(run *backupwork.RestoreRun) []termui.Step {
@@ -140,6 +157,9 @@ func (c *restoreCommand) follow(ctx context.Context, shown shownRestore) error {
 			}
 			if run != nil && run.EndedAt != nil {
 				c.screen.Draw(nil)
+				if told > 0 {
+					c.screen.Blank()
+				}
 				return c.end(ctx, run, shown)
 			}
 			p.see(run)

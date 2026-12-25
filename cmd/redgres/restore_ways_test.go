@@ -368,8 +368,9 @@ func TestTheRestoreGoesOnWithoutTheWindow(t *testing.T) {
 
 func TestTheStepsInTheOrderOfTheJob(t *testing.T) {
 	p := progress{shown: shownRestore{Plan: wholePlan()}}
+	var databases []backupwork.Outcome
 	states := func(step backupwork.Step, done, total int) string {
-		run := &backupwork.RestoreRun{Step: step, Done: done, Total: total}
+		run := &backupwork.RestoreRun{Step: step, Done: done, Total: total, Databases: databases}
 		p.see(run)
 		var out []string
 		for _, row := range p.rows(run) {
@@ -400,10 +401,26 @@ func TestTheStepsInTheOrderOfTheJob(t *testing.T) {
 			t.Errorf("%s shows\n%s, not\n%s", one.step, got, one.want)
 		}
 	}
-	p = progress{shown: shownRestore{Plan: wholePlan()}}
-	states(backupwork.StepDatabases, 1, 5)
-	if got := states(backupwork.StepCleaning, 0, 0); got != "> Removing what was made" {
-		t.Errorf("taking back shows %q", got)
+	all := outcomes(nil)
+	none, left := map[string]string{}, map[string]string{}
+	for _, one := range all {
+		none[one.Name], left[one.Name] = backupwork.FailedExtension, backupwork.FailedNotStarted
+	}
+	const removing = "> Removing what was made"
+	for name, tc := range map[string]struct {
+		databases []backupwork.Outcome
+		want      string
+	}{
+		"stopped in the middle":       {all[:2], removing},
+		"none came back":              {outcomes(none), removing},
+		"too fast to be seen":         {all, "+ Prepared, + Saved passwords, + Redis 48,210 keys, + Users 14, + Databases 5, > Records"},
+		"root left all databases out": {outcomes(left), "+ Prepared, + Saved passwords, + Redis 48,210 keys, + Users 14, + Databases 0 of 5, > Records"},
+	} {
+		p, databases = progress{shown: shownRestore{Plan: wholePlan()}}, tc.databases
+		states(backupwork.StepDatabases, 1, 5)
+		if got := states(backupwork.StepCleaning, 0, 0); got != tc.want {
+			t.Errorf("%s: cleaning shows\n%s, not\n%s", name, got, tc.want)
+		}
 	}
 }
 
