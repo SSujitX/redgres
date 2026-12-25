@@ -1504,8 +1504,8 @@ redgres_docker_networks() {
 
 # Stops Docker and takes back what it changed in the network, while iptables is still here.
 redgres_uninstall_stop_docker() {
-  local tool table chain rule
-  local -a words=()
+  local tool table chain rule ufw=0
+  local -a words=() settings=(/etc/sysctl.conf /etc/sysctl.d /run/sysctl.d /usr/lib/sysctl.d)
   systemctl stop docker.socket docker.service containerd.service 2>/dev/null || true
   ! command -v ip >/dev/null 2>&1 || ip link delete docker0 2>/dev/null || true
   for tool in iptables ip6tables; do
@@ -1525,9 +1525,14 @@ redgres_uninstall_stop_docker() {
   # Docker turned forwarding on and closed it for everybody else. Somebody who needs it since
   # then has it in a file.
   if redgres_uninstall_was_here 'ip_forward 0' &&
-    ! grep -RqsE '^[[:space:]]*net[./]ipv4[./]ip_forward[[:space:]]*=[[:space:]]*1' /etc/sysctl.conf /etc/sysctl.d /run/sysctl.d /usr/lib/sysctl.d; then
+    ! grep -RqsE '^[[:space:]]*net[./]ipv4[./]ip_forward[[:space:]]*=[[:space:]]*1' "${settings[@]}"; then
     printf '0\n' 2>/dev/null >/proc/sys/net/ipv4/ip_forward || true
-    if command -v iptables >/dev/null 2>&1 && [[ ! -e /etc/iptables/rules.v4 ]] && ! ufw status 2>/dev/null | grep -q '^Status: active'; then
+    ! ufw status 2>/dev/null | grep -q '^Status: active' || ufw=1
+    # With that the kernel lets others change routes again, which UFW or a file forbids.
+    [[ "${ufw}" -eq 0 ]] || settings+=(/etc/ufw/sysctl.conf)
+    ! grep -RqsE '^[[:space:]]*net[./]ipv4[./]conf[./]all[./]accept_redirects[[:space:]]*=[[:space:]]*0' "${settings[@]}" ||
+      printf '0\n' 2>/dev/null >/proc/sys/net/ipv4/conf/all/accept_redirects || true
+    if [[ "${ufw}" -eq 0 && ! -e /etc/iptables/rules.v4 ]] && command -v iptables >/dev/null 2>&1; then
       iptables -w -P FORWARD ACCEPT 2>/dev/null || true
     fi
   fi

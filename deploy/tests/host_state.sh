@@ -75,7 +75,7 @@ save_firewall() {
       { print tool, table, $0 }'
   done
   if have nft; then
-    nft list ruleset 2>/dev/null | sed -E 's/ counter packets [0-9]+ bytes [0-9]+//' |
+    nft list ruleset 2>/dev/null | sed -E 's/counter packets [0-9]+ bytes [0-9]+ ?//' |
       awk '/^table/ { table = $2 " " $3; next } /^\t(chain|set|map)/ { chain = $2; next } /^\t\ttype .* policy accept;/ { next }
         /^\t\t/ { gsub(/\t+/, " "); print "nft", table, chain $0 }'
   fi
@@ -83,7 +83,8 @@ save_firewall() {
 }
 
 save_units() {
-  systemctl list-unit-files --no-legend --plain 2>/dev/null | awk '{ print $1, $2 }'
+  # Without the session of whoever asks.
+  systemctl list-unit-files --no-legend --plain 2>/dev/null | awk '$2 != "transient" { print $1, $2 }'
   # What runs. A job that comes and goes by itself says nothing.
   systemctl list-units --no-legend --plain --type=service,socket,timer,path 2>/dev/null |
     awk '$3 == "active" || $3 == "failed" { print $1, $3 }' |
@@ -145,23 +146,30 @@ save() {
 # "SUBJECT NAME", a tab, the reason. The first that fits counts.
 reasons() {
   cat <<'EOF'
-files /var/log/(journal(/[^/]*)?(/(system|user-[0-9]+)(@[^/]*)?\.journal)?|dpkg\.log|alternatives\.log|apt(/.*)?|dnf.*|hawkey\.log|syslog|messages|auth\.log|secure|kern\.log|cron(\.log)?|daemon\.log|user\.log|maillog|mail\.log|debug|wtmp(\.db)?|btmp|lastlog|ufw\.log|firewalld|audit(/.*)?|cloud-init.*|unattended-upgrades(/.*)?|sssd(/.*)?|tuned(/.*)?|chrony(/.*)?|sysstat(/.*)?|sa(/.*)?|README|[^/]*(\.[0-9]+(\.gz)?|-[0-9]{8}))	logs of the system
+files /var/log/(journal(/[^/]*)?(/(system|user-[0-9]+)(@[^/]*)?\.journal)?|dpkg\.log|alternatives\.log|apt(/.*)?|dnf.*|hawkey\.log|syslog|messages|auth\.log|secure|kern\.log|cron(\.log)?|daemon\.log|user\.log|maillog|mail\.log|debug|wtmp(\.db)?|btmp|lastlog|ufw\.log|firewalld|audit(/.*)?|cloud-init.*|unattended-upgrades(/.*)?|sssd(/.*)?|tuned(/.*)?|chrony(/.*)?|sysstat(/.*)?|sa(/.*)?|dmesg|README|[^/]*(\.[0-9]+(\.gz)?|-[0-9]{8}))	logs of the system
 files /var/lib/(dpkg|rpm|dnf|apt|swcatalog|PackageKit|update-notifier|ubuntu-release-upgrader|unattended-upgrades|command-not-found|ucf|needrestart)(/.*)?	lists of the package manager
 files /usr/lib/sysimage(/.*)?	lists of the package manager
-files /var/cache/(debconf|man|ldconfig|fontconfig|app-info|swcatalog|PackageKit|snapd|cracklib)(/.*)?	caches that the system makes again
+files /var/cache/(debconf|man|ldconfig|fontconfig|app-info|swcatalog|PackageKit|snapd|cracklib|apparmor|fwupd|fwupdmgr|private/fwupdmgr)(/.*)?	caches that the system makes again
+files /usr/lib/python3[^/]*/(.*/)?__pycache__(/.*)?	caches that the system makes again
+files /usr/share/info/dir(\.old)?	caches that the system makes again
 files /etc/ld\.so\.cache	caches that the system makes again
 files /etc/(passwd|shadow|group|gshadow|subuid|subgid)-	copy that the system keeps of the list before its last change
 files /etc/selinux/[a-z]+/policy/policy\.[0-9]+	policy that SELinux builds again from its modules, which are compared by name
 files /etc/\.(pwd\.lock|updated)	lock of the list of accounts
 files /var/\.updated	lock of the list of accounts
 files /var/lib/(systemd/(timers(/stamp-(apt|dpkg|man|fstrim|e2scrub|motd|update|logrotate|dnf|unbound|raid|plocate|systemd|fwupd|snapd|sysstat|ua|esm|mdadm|xfs|apport)[^/]*)?|random-seed|credential\.secret|catalog/database|coredump|linger|rfkill|timesync(/clock)?|network(/.*)?)|logrotate(/.*)?|private/systemd(/.*)?|plocate(/.*)?|chrony(/.*)?|NetworkManager(/.*)?|cloud(/.*)?|dhcp(/.*)?|dhclient(/.*)?|selinux(/.*)?|rsyslog(/.*)?|authselect(/.*)?|fwupd(/.*)?|snapd(/.*)?|sss(/.*)?|landscape(/.*)?|ubuntu-advantage(/.*)?|amazon(/.*)?|misc(/.*)?|initramfs-tools(/.*)?|shim-signed(/.*)?|grub(/.*)?|os-prober(/.*)?)	what the system notes for itself
-files /usr/share/man/man[0-9]	empty folder of a minimal image, which the package manager removes
+files /(usr/share/man/man[0-9]|etc/apparmor\.d/disable)	empty folder of the image, which the package manager removes
+files /usr/share/(locale/[^/]+(/LC_MESSAGES)?|man/[^/]+(/man[0-9][^/]*)?)	empty folders for languages, which rpm leaves
+files /var/tmp/systemd-private-[^/]*(/.*)?	folder of a running service, with a new name at every start
 files /(root|home/[^/]*)/\.(bash_history|lesshst|viminfo|cache(/.*)?|local(/.*)?|ssh(/.*)?|wget-hsts|gnupg(/.*)?)	what whoever works on the server leaves
-files /(boot(/.*)?|vmlinuz.*|initrd.*|usr/lib/modules(/.*)?)	a newer kernel of the system
+files /(boot(/.*)?|vmlinuz.*|initrd.*|usr/lib/(modules|firmware/[0-9][^/]*)(/.*)?)	a newer kernel of the system
 packages (linux-|kernel).*	a newer kernel of the system
 kernel release .*	a newer kernel of the system
 units (motd-news|apt-news|esm-cache|ua-|fwupd|man-db|logrotate|fstrim|e2scrub|update-notifier|systemd-tmpfiles-clean|dpkg-db-backup|snapd).*	jobs of the system that come and go
+units (ldconfig|ufw|sssd-kcm|systemd-(fsck-root|hwdb-update|journal-catalog-update|machine-id-commit|sysusers|update-done))\.service active	jobs of the system that a start needs or not
 settings net\.(bridge|netfilter)\..*	a kernel module that stays loaded until the server restarts
+settings net\.ipv4\.(tcp_fastopen_key|tcp_mem|udp_mem) .*	a value that the kernel chooses at every start
+settings net\.ipv4\.conf\.(en|eth)[^.]*\.accept_redirects .*	UFW decides it for a network card, but only at a start
 EOF
 }
 
@@ -253,7 +261,7 @@ compare() {
     }
     {
       # Every kernel has settings of its own. Those that Docker or an installer changes count.
-      if (newer && $1 == "settings" && $2 !~ /forward|overcommit|somaxconn/) { print "a newer kernel of the system" >known; next }
+      if (newer && $1 == "settings" && $2 !~ /forward|all\.accept_redirects|overcommit|somaxconn/) { print "a newer kernel of the system" >known; next }
       for (i = 1; i <= n; i++) if (($1 " " $2) ~ pattern[i]) { print reason[i] >known; next }
       print >left
     }' "${work}/all"

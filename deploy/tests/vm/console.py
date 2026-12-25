@@ -369,6 +369,7 @@ def updates():
         return
     state = care()["state"]
     note("%d updates, %d of them for security; restart needed: %s; Redgres: %s" % (state["package_count"], state["security_count"], state["reboot_needed"], state["release"]))
+    note(" ".join(p["name"] + ("" if p.get("from") else " (new)") for p in state["packages"])[:2000])
     status, data, _ = call("POST", "/server/care/update", {"plan": state["plan"], "scope": "all", "databases": False, "owner_password": "not the password"})
     ok("a wrong password updates nothing", status == 403, why(status, data))
     wanted = [p for p in state["packages"] if not p.get("restarts")]

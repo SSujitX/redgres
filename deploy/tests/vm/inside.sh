@@ -166,14 +166,15 @@ denials() {
     sed -E 's/^.*(avc: +denied|SELINUX_ERR)/\1/; s/ msg=audit\([^)]*\)//; s/ (pid|ppid|ino|dev|path)=[^ ]*//g' | sort -u
 }
 
-# AlmaLinux: nothing was denied, and every file has the label of the policy.
+# AlmaLinux: nothing was denied, and every file has the label of the policy. What Redis makes
+# in its folder gets a label for containers from the policy itself, which restorecon does not know.
 selinux() {
   [[ "${ID}" == almalinux ]] || return 0
   is 'SELinux is enforcing' Enforcing "$(getenforce)"
   is 'auditd records' active "$(systemctl is-active auditd)"
   is 'SELinux denied nothing since the start of this system' '' "$(denials | grep -vxFf denials.before)"
   is 'no domain was made permissive' '' "$(semanage permissive -l 2>/dev/null | sed -n '/[Cc]ustomized/,$p' | grep -v '[Cc]ustomized' | grep .)"
-  is 'every file has the label of the policy' '' "$(restorecon -Rnv /opt/redgres /etc/redgres /usr/libexec/redgres /usr/local/sbin \
+  is 'every file has the label of the policy' '' "$(restorecon -Rnv -e /var/lib/redgres/redis/data /opt/redgres /etc/redgres /usr/libexec/redgres /usr/local/sbin \
     /etc/postgresql /etc/pgbouncer /etc/yum.repos.d /etc/pki/rpm-gpg /etc/pki/tls /etc/logrotate.d /etc/systemd /etc/letsencrypt /etc/docker \
     /var/lib/pgsql /var/lib/redgres /var/lib/redgres-* /var/log/postgresql /var/log/pgbouncer 2>/dev/null)"
   echo '       what runs in which domain:'
@@ -219,6 +220,9 @@ remove() {
   state compare before after >compare.log 2>&1
   is 'the machine is what it was before the installation' 0 "$?"
   sed 's/^/       /' compare.log
+  # Who brought a package, or marked it.
+  ! grep -qE '^  (packages|marks) ' compare.log || [[ ! -f /var/log/apt/history.log ]] ||
+    grep -E '^(Commandline|Install|Upgrade|Purge|Remove)' /var/log/apt/history.log | cut -c 1-1500 | sed 's/^/       | /'
 }
 
 # A new server after the old one is gone: everything comes out of the downloaded file, with

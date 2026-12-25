@@ -429,9 +429,20 @@ check 'and autoremove is never used' not_called 'autoremove'
 check 'the data of Docker and of certbot goes with them' gone /var/lib/docker /var/lib/containerd /etc/docker /etc/letsencrypt /var/lib/letsencrypt /var/log/letsencrypt /etc/apt/keyrings
 check 'the accounts of the packages go' test ! -s "${R}/accounts"
 check 'forwarding is off again' test "$(cat "${R}/proc/sys/net/ipv4/ip_forward")" -eq 0
+check 'and what the kernel allows with that stays, when nobody forbids it' test "$(cat "${R}/proc/sys/net/ipv4/conf/all/accept_redirects")" -eq 1
 check 'the chains of Docker go, and no others' eval 'called "^iptables -w -t nat -X DOCKER" && not_called "^iptables .*MINE"'
 check 'the log of the installation and its records are gone' gone /var/lib/redgres-install
 check 'a name that somebody chose stays' not_called '^hostnamectl'
+
+for case in 'active 0' 'inactive 1'; do
+  complete "record-redirects-${case% *}"
+  mkdir -p "${R}/etc/ufw"
+  echo 'net/ipv4/conf/all/accept_redirects=0' >"${R}/etc/ufw/sysctl.conf"
+  echo "Status: ${case% *}" >"${R}/ufw-status"
+  uninstall -y
+  check "what UFW forbids others stays forbidden only while it is active (${case% *})" \
+    test "$(cat "${R}/proc/sys/net/ipv4/ip_forward")$(cat "${R}/proc/sys/net/ipv4/conf/all/accept_redirects")" == "0${case#* }"
+done
 
 complete record-paths 'path /var/lib/docker' 'path /etc/letsencrypt' 'path /etc/apt/keyrings' 'user postgres' 'group postgres'
 uninstall -y

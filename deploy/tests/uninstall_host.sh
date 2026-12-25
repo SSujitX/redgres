@@ -174,7 +174,7 @@ case "${me}" in
     ;;
   hostnamectl) echo "$2" >"${R}/proc/sys/kernel/hostname" ;;
   iptables) [[ "$*" != *'-t nat -S' ]] || printf '%s\n' '-P PREROUTING ACCEPT' '-N DOCKER' '-N MINE' '-N DOCKER_MINE' '-A PREROUTING -m addrtype --dst-type LOCAL -j DOCKER' '-A PREROUTING -j MINE' '-A OUTPUT -j DOCKER_MINE' '-A DOCKER_MINE -j RETURN' ;;
-  ufw) echo 'Status: inactive' ;;
+  ufw) cat "${R}/ufw-status" 2>/dev/null || echo 'Status: inactive' ;;
   firewall-cmd | firewall-offline-cmd)
     [[ "${me}" == firewall-offline-cmd || ! -e "${R}/firewalld-stopped" ]] || exit 252
     case "$*" in
@@ -199,11 +199,12 @@ ln -s fake "${fake}/dnf"
 empty_host() {
   R="${work}/$1"
   export R
-  mkdir -p "${R}/proc/sys/"{kernel,net/ipv4} "${R}"/{etc/systemd/system,var/lib,root,tmp}
+  mkdir -p "${R}/proc/sys/"{kernel,net/ipv4/conf/all} "${R}"/{etc/systemd/system,var/lib,root,tmp}
   : >"${R}/calls"
   touch "${R}/"{clusters,packages,zones,needs,recommends,by-hand,containers,images,volumes,networks,accounts}
   echo web1 >"${R}/proc/sys/kernel/hostname"
   echo 1 >"${R}/proc/sys/net/ipv4/ip_forward"
+  echo 1 >"${R}/proc/sys/net/ipv4/conf/all/accept_redirects"
   printf '127.0.0.1 localhost\n' >"${R}/etc/hosts"
 }
 # App-only host unless the caller adds more.
